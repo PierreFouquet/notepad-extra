@@ -434,18 +434,20 @@ OS_FLOORS_ONLINE=1 bash scripts/os-floors.sh  # exit status sums 1 (a floor is d
   extensions (Windows ESU, Debian LTS, Ubuntu ESM) and the Windows Long-Term
   Servicing Channel do not count. One exception, the maintainer's call (#179):
   Ubuntu 22.04 and its glibc 2.35 leave with GitHub's ubuntu-22.04 build runner
-  on 2027-04-17, six weeks before Ubuntu's own end. The floors, their sources and their review
-  dates live in `packaging/support-floors.toml`; the bundle metadata, the `.msi`
-  launch condition, the Linux build runner and the README are copies of it, and
-  a shell test (`declared_os_floors_match_the_support_floors_file`) fails when
-  any copy drifts. Re-check every floor at each release and on each review date;
-  raising a floor is its own issue, never part of another change. A weekly
-  workflow (`os-floors.yml`, running `scripts/os-floors.sh`) flags a floor whose
-  review date or recorded end has arrived or is a week or less away, whose
-  recorded end has passed, or that the endoflife.date database lists as
-  end-of-life or as ending earlier than recorded. It opens an issue for it and
-  closes that issue on the first run that finds nothing, so raising a floor
-  clears the alarm with no change to the check (#177); the database is the
+  on 2027-04-17, six weeks before Ubuntu's own end. The floors, their sources
+  and their review dates live in `packaging/support-floors.toml`; the bundle
+  metadata, the `.msi` launch condition, the Linux build runner and the README
+  are copies of it, and a shell test
+  (`declared_os_floors_match_the_support_floors_file`) fails when any copy
+  drifts. Re-check every floor at each release and on each review date; raising
+  a floor is its own issue, never part of another change. A weekly workflow
+  (`os-floors.yml`, running `scripts/os-floors.sh`) flags a floor whose review
+  date or recorded end has arrived or is less than two weeks away (so the first
+  warning comes 7 to 13 days ahead), whose recorded end has passed, or that the
+  endoflife.date database lists as end-of-life or as ending earlier than
+  recorded. It opens an issue for it and closes that issue on the first run that
+  finds nothing with every lookup answered, so raising a floor clears the alarm
+  with no change to the check (#177); the database is the
   alarm, the vendor pages stay the authority. On a PR the check fails only when
   it is broken (a malformed floors file, a floor the database does not list); a
   floor that is due, or a database that does not answer, is a warning there.

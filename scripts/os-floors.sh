@@ -7,18 +7,19 @@
 # Windows and Fedora reviews weeks overdue, with the .msi still installing on an
 # out-of-support Windows. This script is that flag. It runs weekly from
 # .github/workflows/os-floors.yml, which opens or updates an issue on findings
-# and closes it on the first run that finds nothing. Everything it checks comes
-# from the floors file and the database, so raising a floor clears its findings
-# with no change here.
+# and closes it on the first run that finds nothing with every lookup answered.
+# Everything it checks comes from the floors file and the database, so raising
+# a floor clears its findings with no change here.
 #
 #   offline  every `*_next_review` and `*_support_ends` date, and
 #            `linux_glibc_next_review`, against today (UTC). A review date or
-#            an end that has arrived or is a week or less away is a finding:
-#            the run is weekly, so the alarm comes in the week before the date
-#            rather than up to six days after it. An end that has passed is a
-#            finding too. A floor's end, once it is that close, is reported in
-#            place of its review date. A YYYY-MM date is due from the first day
-#            of its month and passed after its last.
+#            an end that has arrived or is less than two weeks away is a
+#            finding: the run is weekly, so the first warning comes 7 to 13
+#            days before the date, whatever day of the week it falls on. An
+#            end that has passed is a finding too. A floor's end, once it is
+#            that close, is reported in place of its review date. A YYYY-MM
+#            date is due from the first day of its month and passed after its
+#            last.
 #   online   (OS_FLOORS_ONLINE=1) each floor release against the endoflife.date
 #            API, the one source that covers every platform here. It is an
 #            alarm, not the authority: a finding says to confirm on the vendor
@@ -156,19 +157,22 @@ day_number() {
   local doy=$(((153 * (m > 2 ? m - 3 : m + 9) + 2) / 5 + d - 1))
   echo $((era * 146097 + yoe * 365 + yoe / 4 - yoe / 100 + doy - 719468))
 }
-# Whether the date $1 is a week or less after today.
-within_a_week() { (($(day_number "$1") - $(day_number "$today") <= 7)); }
+# Whether the date $1 is less than two weeks (13 days or fewer) after today.
+# The run is weekly, so 13 days gives every date its first warning 7 to 13 days
+# ahead. A week's window gave a date that falls on a Tuesday, as Windows' ends
+# do, one day's notice from the Monday run.
+due_soon() { (($(day_number "$1") - $(day_number "$today") <= 13)); }
 
 label_of() { printf '%s %s' "${name[$1]}" "${floor[${min_key[$1]}]}"; }
 
 # A finding for the review date in key $2 of the release labelled $1, whose
-# source is $3, once it has arrived or is a week or less away.
+# source is $3, once it has arrived or is less than two weeks away.
 check_review() {
   local label="$1" key="$2" source="$3" review="${floor[$2]}"
   if arrived "$review"; then
     findings+=("$label: its review date, $review (\`$key\`), has arrived. Re-check it on $source.")
-  elif within_a_week "$review"; then
-    findings+=("$label: its review date, $review (\`$key\`), is a week or less away. Re-check it on $source.")
+  elif due_soon "$review"; then
+    findings+=("$label: its review date, $review (\`$key\`), is less than two weeks away. Re-check it on $source.")
   fi
 }
 
@@ -181,8 +185,8 @@ check_dates() {
       findings+=("$label: its recorded end, $ends (\`${p}_support_ends\`), has passed. Confirm on ${floor[${p}_source]}, then raise the floor or record the vendor's new date.")
     elif arrived "$ends"; then
       findings+=("$label: its recorded end, $ends (\`${p}_support_ends\`), has arrived. Confirm on ${floor[${p}_source]}, then raise the floor or record the vendor's new date.")
-    elif within_a_week "$ends"; then
-      findings+=("$label: its recorded end, $ends (\`${p}_support_ends\`), is a week or less away. Confirm on ${floor[${p}_source]}, then raise the floor or record the vendor's new date.")
+    elif due_soon "$ends"; then
+      findings+=("$label: its recorded end, $ends (\`${p}_support_ends\`), is less than two weeks away. Confirm on ${floor[${p}_source]}, then raise the floor or record the vendor's new date.")
     else
       check_review "$label" "${p}_next_review" "${floor[${p}_source]}"
     fi
@@ -275,7 +279,7 @@ check_online() {
 report() {
   local line
   if [ $((${#findings[@]} + ${#errors[@]} + ${#unanswered[@]})) -eq 0 ]; then
-    echo "No findings: no review date or recorded end has arrived or is a week or less away${OS_FLOORS_ONLINE:+, and endoflife.date lists no floor as end-of-life or ending earlier}."
+    echo "No findings: no review date or recorded end has arrived or is less than two weeks away${OS_FLOORS_ONLINE:+, and endoflife.date lists no floor as end-of-life or ending earlier}."
     return
   fi
   for line in "${findings[@]}"; do echo "- $line"; done
@@ -308,7 +312,7 @@ windows_next_review = "2027-10-13"
 windows_source = "https://example.invalid/windows"
 debian_min = "13"
 debian_support_ends = "2028-08"
-debian_next_review = "2028-08"
+debian_next_review = "2028-07"
 debian_source = "https://example.invalid/debian"
 ubuntu_min = "22.04"
 ubuntu_support_ends = "2027-05-31"
@@ -388,9 +392,9 @@ EOF
         error:*) echo "${BASH_REMATCH[1]}|error" ;;
         *"has passed."*) echo "${BASH_REMATCH[1]}|passed" ;;
         *"recorded end"*"has arrived."*) echo "${BASH_REMATCH[1]}|ends" ;;
-        *"recorded end"*"is a week or less away."*) echo "${BASH_REMATCH[1]}|ending" ;;
+        *"recorded end"*"is less than two weeks away."*) echo "${BASH_REMATCH[1]}|ending" ;;
         *"has arrived."*) echo "${BASH_REMATCH[1]}|arrived" ;;
-        *"is a week or less away."*) echo "${BASH_REMATCH[1]}|soon" ;;
+        *"is less than two weeks away."*) echo "${BASH_REMATCH[1]}|soon" ;;
         *" is end-of-life "*) echo "${BASH_REMATCH[1]}|eol" ;;
         *"earlier than the recorded"*) echo "${BASH_REMATCH[1]}|earlier" ;;
         *) echo "${BASH_REMATCH[1]}|?" ;;
@@ -417,28 +421,39 @@ $want"
   }
 
   local f="$dir/floors.toml"
-  # Eight days before the first review date: nothing is due.
-  expect "$f" 2027-04-09 "" 0 ""
-  [[ "$last_out" == "No findings: "* ]] || fail "no finding, but the report reads: $last_out"
-  # A week before a review date it is a finding, and on the day itself.
-  expect "$f" 2027-04-10 "" 1 "Ubuntu 22.04|soon
+  # Fourteen days before the first review date: nothing is due.
+  expect "$f" 2027-04-03 "" 0 ""
+  [ "$last_out" = "No findings: no review date or recorded end has arrived or is less than two weeks away." ] ||
+    fail "no finding, but the report reads: $last_out"
+  # Thirteen days before a review date it is a finding, so the weekly run warns
+  # 7 to 13 days ahead, and on the day itself.
+  expect "$f" 2027-04-04 "" 1 "Ubuntu 22.04|soon
 glibc 2.35|soon"
+  [[ "$last_out" == *'- **Ubuntu 22.04**: its review date, 2027-04-17 (`ubuntu_next_review`), is less than two weeks away. Re-check it on https://example.invalid/ubuntu.'* ]] ||
+    fail "the review finding does not name its date, key and source: $last_out"
   expect "$f" 2027-04-17 "" 1 "Ubuntu 22.04|arrived
 glibc 2.35|arrived"
-  # So is an end, in place of the review date: a week before it, on the day
-  # itself (the last day of support), and passed the day after.
-  expect "$f" 2027-05-11 "" 1 "Ubuntu 22.04|arrived
+  # So is an end, in place of the review date: thirteen days before it, on the
+  # day itself (the last day of support), and passed the day after.
+  expect "$f" 2027-05-05 "" 1 "Ubuntu 22.04|arrived
 glibc 2.35|arrived"
-  expect "$f" 2027-05-12 "" 1 "Ubuntu 22.04|arrived
+  expect "$f" 2027-05-06 "" 1 "Ubuntu 22.04|arrived
 Fedora 44|ending
 glibc 2.35|arrived"
-  expect "$f" 2027-05-19 "" 1 "Ubuntu 22.04|arrived
+  [[ "$last_out" == *"- **Fedora 44**: its recorded end, 2027-05-19 (\`fedora_support_ends\`), is less than two weeks away. Confirm on https://example.invalid/fedora, then raise the floor or record the vendor's new date."* ]] ||
+    fail "the end finding does not name its date, key and source: $last_out"
+  expect "$f" 2027-05-17 "" 1 "Ubuntu 22.04|arrived
+Fedora 44|ending
+glibc 2.35|arrived"
+  expect "$f" 2027-05-18 "" 1 "Ubuntu 22.04|ending
+Fedora 44|ending
+glibc 2.35|arrived"
+  expect "$f" 2027-05-19 "" 1 "Ubuntu 22.04|ending
 Fedora 44|ends
 glibc 2.35|arrived"
-  expect "$f" 2027-05-23 "" 1 "Ubuntu 22.04|arrived
-Fedora 44|passed
-glibc 2.35|arrived"
-  expect "$f" 2027-05-24 "" 1 "Ubuntu 22.04|ending
+  [[ "$last_out" == *"- **Fedora 44**: its recorded end, 2027-05-19 (\`fedora_support_ends\`), has arrived. Confirm on https://example.invalid/fedora,"* ]] ||
+    fail "the end finding does not name its date, key and source: $last_out"
+  expect "$f" 2027-05-20 "" 1 "Ubuntu 22.04|ending
 Fedora 44|passed
 glibc 2.35|arrived"
   expect "$f" 2027-05-31 "" 1 "Ubuntu 22.04|ends
@@ -447,12 +462,15 @@ glibc 2.35|arrived"
   expect "$f" 2027-06-01 "" 1 "Ubuntu 22.04|passed
 Fedora 44|passed
 glibc 2.35|arrived"
-  # A YYYY-MM date is a week or less away from seven days before its month and
-  # due from its first day; a YYYY-MM end has passed after its last.
-  expect "$f" 2027-08-24 "" 1 "Ubuntu 22.04|passed
+  [[ "$last_out" == *"- **Ubuntu 22.04**: its recorded end, 2027-05-31 (\`ubuntu_support_ends\`), has passed. Confirm on https://example.invalid/ubuntu,"* ]] ||
+    fail "the end finding does not name its date, key and source: $last_out"
+  # A YYYY-MM end is less than two weeks away from thirteen days before its
+  # month, due from its first day and passed after its last. Windows' end,
+  # 2027-10-12, is less than two weeks away from 2027-09-29.
+  expect "$f" 2027-08-18 "" 1 "Ubuntu 22.04|passed
 Fedora 44|passed
 glibc 2.35|arrived"
-  expect "$f" 2027-08-25 "" 1 "macOS 15.0|ending
+  expect "$f" 2027-08-19 "" 1 "macOS 15.0|ending
 Ubuntu 22.04|passed
 Fedora 44|passed
 glibc 2.35|arrived"
@@ -465,20 +483,22 @@ Ubuntu 22.04|passed
 Fedora 44|passed
 glibc 2.35|arrived"
   expect "$f" 2027-09-30 "" 1 "macOS 15.0|ends
+Windows 11 24H2|ending
 Ubuntu 22.04|passed
 Fedora 44|passed
 glibc 2.35|arrived"
   expect "$f" 2027-10-01 "" 1 "macOS 15.0|passed
+Windows 11 24H2|ending
 Ubuntu 22.04|passed
 Fedora 44|passed
 glibc 2.35|arrived"
   # Windows' end, 2027-10-12, comes the day before its review: the end warns
-  # first, a week ahead, where the review date alone would warn a day later.
-  expect "$f" 2027-10-04 "" 1 "macOS 15.0|passed
+  # first, where the review date alone would warn a day later.
+  expect "$f" 2027-09-28 "" 1 "macOS 15.0|ends
 Ubuntu 22.04|passed
 Fedora 44|passed
 glibc 2.35|arrived"
-  expect "$f" 2027-10-05 "" 1 "macOS 15.0|passed
+  expect "$f" 2027-09-29 "" 1 "macOS 15.0|ends
 Windows 11 24H2|ending
 Ubuntu 22.04|passed
 Fedora 44|passed
@@ -488,6 +508,26 @@ Windows 11 24H2|passed
 Ubuntu 22.04|passed
 Fedora 44|passed
 glibc 2.35|arrived"
+  # A YYYY-MM review date before its floor's end, as Debian's is here: less
+  # than two weeks away from thirteen days before its month and due from its
+  # first day, until the end comes close enough to be reported in its place.
+  debian_at() {
+    expect "$f" "$1" "" 1 "macOS 15.0|passed
+Windows 11 24H2|passed${2:+
+Debian 13|$2}
+Ubuntu 22.04|passed
+Fedora 44|passed
+openSUSE Leap 16.0|passed
+glibc 2.35|arrived"
+  }
+  debian_at 2028-06-17 ""
+  debian_at 2028-06-18 soon
+  debian_at 2028-06-30 soon
+  debian_at 2028-07-01 arrived
+  debian_at 2028-07-18 arrived
+  debian_at 2028-07-19 ending
+  debian_at 2028-08-01 ends
+  debian_at 2028-09-01 passed
 
   # A malformed file, a missing key or a non-ISO date stops the check.
   sed 's/^fedora_min = "44"$/fedora_min = 44/' "$f" >"$dir/unquoted.toml"
@@ -511,6 +551,8 @@ glibc 2.35|arrived"
 
   # Online, on a day with no date due: every floor release in support.
   expect "$f" 2027-01-01 "$a" 0 ""
+  [ "$last_out" = "No findings: no review date or recorded end has arrived or is less than two weeks away, and endoflife.date lists no floor as end-of-life or ending earlier." ] ||
+    fail "no finding online, but the report reads: $last_out"
   # Floors the database lists as end-of-life: Windows 11 23H2 and Fedora 43,
   # as main's floors file stood when #174 raised them. The day and the answers
   # are the ones above: the floors file is all that differs, so raising the

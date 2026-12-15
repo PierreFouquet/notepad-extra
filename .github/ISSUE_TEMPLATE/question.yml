@@ -50,6 +50,7 @@ body:
       label: macOS version (if relevant)
       options:
         - N/A (not on macOS)
+        - macOS 27
         - macOS 26 (Tahoe)
         - macOS 15 (Sequoia)
         - Other / not listed

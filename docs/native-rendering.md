@@ -192,7 +192,7 @@ a lit on/off toggle (which read as if the word labelled the current mode). A
 ## Dialogs are in-app panels, not native windows
 
 The `rfd` `xdg-portal` backend (chosen to stay off GTK build deps) has no
-portal *message* dialog — rfd 0.17 would spawn `zenity` for one — and native
+portal *message* dialog — rfd would spawn `zenity` for one — and native
 modals aren't headless-testable. So the
 confirm-close bar (#31), About panel (#40), find/replace bar (#33) and drag-drop
 overlay (#42) are all ordinary in-app widgets pushed into the layout — keeping

@@ -22,7 +22,7 @@ shipped under their permissive branch.
 
 | SPDX expression | Crates |
 | --- | ---: |
-| MIT OR Apache-2.0 | 102 |
+| MIT OR Apache-2.0 | 103 |
 | MIT | 65 |
 | Apache-2.0 OR MIT | 19 |
 | MIT/Apache-2.0 | 10 |
@@ -38,10 +38,10 @@ shipped under their permissive branch.
 | MIT OR Zlib OR Apache-2.0 | 2 |
 | BSD-3-Clause | 2 |
 | BSD-2-Clause OR Apache-2.0 OR MIT | 2 |
-| Apache-2.0/MIT | 2 |
 | CC0-1.0 | 1 |
 | BSL-1.0 | 1 |
 | BSD-2-Clause | 1 |
+| Apache-2.0/MIT | 1 |
 | Apache-2.0 OR GPL-2.0-only | 1 |
 | Apache-2.0 AND MIT | 1 |
 | Apache-2.0 / MIT | 1 |
@@ -178,7 +178,7 @@ shipped under their permissive branch.
 | plist | 1.10.5 | MIT |
 | png | 0.18.1 | MIT OR Apache-2.0 |
 | polling | 3.12.0 | Apache-2.0 OR MIT |
-| pollster | 0.4.0 | Apache-2.0/MIT |
+| pollster | 1.0.3 | MIT OR Apache-2.0 |
 | powerfmt | 0.2.1 | MIT OR Apache-2.0 |
 | proc-macro-crate | 3.5.0 | MIT OR Apache-2.0 |
 | proc-macro2 | 1.0.107 | MIT OR Apache-2.0 |
@@ -197,7 +197,7 @@ shipped under their permissive branch.
 | regex | 1.13.2 | MIT OR Apache-2.0 |
 | regex-automata | 0.4.19 | MIT OR Apache-2.0 |
 | regex-syntax | 0.8.12 | MIT OR Apache-2.0 |
-| rfd | 0.17.2 | MIT |
+| rfd | 0.18.0 | MIT |
 | roxmltree | 0.21.3 | MIT OR Apache-2.0 |
 | rustc-hash | 1.1.0 | Apache-2.0/MIT |
 | rustc-hash | 2.1.4 | Apache-2.0 OR MIT |

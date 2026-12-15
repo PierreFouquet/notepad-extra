@@ -9,7 +9,9 @@
 # (Home/Pro or Enterprise/Education) is still in standard support; the Long-Term
 # Servicing Channel does not count as such an edition (Microsoft reserves LTSC
 # for fixed-purpose devices, not general-purpose PCs), so an LTSC release in
-# support never holds the floor at an otherwise end-of-life version.
+# support never holds the floor at an otherwise end-of-life version. One
+# exception, the maintainer's call (#179): Ubuntu 22.04 and its glibc leave with
+# the Linux build runner, six weeks before Ubuntu's own end (see its entry).
 #
 # Floors move on the vendors' dates, so each one below records the date its
 # vendor drops it and the date to re-check it. Re-check every floor at each

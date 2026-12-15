@@ -12,19 +12,13 @@ name: "os-floors"
 # in native-ci.yml and packaging.yml. A disable here pauses only this check. If
 # GitHub disables it in a quiet spell (it emails a warning first), the release
 # checklist's floor re-check is the second line.
+#
+# Weekly only, never on a PR (the maintainer's call, #177): a PR that changes
+# the floors file, the check or this workflow runs the check's two commands
+# locally (AGENTS.md §6). A manual run on main clears the alarm right after a
+# floor is raised, without waiting for Monday.
 on:
   workflow_dispatch:
-  # A change to the floors, the check or this workflow runs the check before it
-  # merges. That run fails only when the check is broken (its self-test, a
-  # malformed floors file, a floor the database does not list): a floor that is
-  # due is a warning there, since raising it is its own issue (AGENTS.md §7)
-  # and the weekly run tracks it, and so is endoflife.date not answering,
-  # which is no fault of the PR.
-  pull_request:
-    paths:
-      - packaging/support-floors.toml
-      - scripts/os-floors.sh
-      - .github/workflows/os-floors.yml
   schedule:
     - cron: "0 7 * * 1" # Mondays, 07:00 UTC
 
@@ -74,9 +68,9 @@ jobs:
           delimiter="report_$(openssl rand -hex 16)"
           printf 'status=%s\nfindings=%s\nreport<<%s\n%s\n%s\n' \
             "$status" "$findings" "$delimiter" "$(cat "$RUNNER_TEMP/report.md")" "$delimiter" >> "$GITHUB_OUTPUT"
-      # A broken check fails every run. On main anything else fails the run
-      # too; on a PR a due floor or a missing answer is a warning.
-      - name: fail on a broken check, or on main on anything found
+      # Anything but a clean check fails the run: a broken check, a floor that
+      # is due, or a database that did not answer (the run summary says which).
+      - name: fail on a broken check or on anything found
         env:
           STATUS: ${{ steps.check.outputs.status }}
         run: |
@@ -84,18 +78,11 @@ jobs:
             echo "::error title=Supported-OS floors::The check is broken (see the run summary)."
             exit 1
           fi
-          [ "$STATUS" != 0 ] || exit 0
-          [ "$GITHUB_EVENT_NAME" = pull_request ] || exit 1
-          if ((STATUS & 1)); then
-            echo "::warning title=Supported-OS floors::A floor is due (see the run summary). Raising it is its own issue (AGENTS.md §7); the weekly run tracks it."
-          fi
-          if ((STATUS & 4)); then
-            echo "::warning title=Supported-OS floors::endoflife.date did not answer for a floor (see the run summary); the weekly run asks again."
-          fi
+          [ "$STATUS" = 0 ]
 
   # One open issue carries the findings, opened, updated and closed only by
-  # main's own runs (the schedule, or a manual run on main), never by a PR or a
-  # branch. A run with the same report only refreshes its run link, without
+  # main's own runs (the schedule, or a manual run on main), never by a manual
+  # run on another branch. A run with the same report only refreshes its run link, without
   # notifying anyone; a changed report (a finding added, gone or reworded) also
   # adds a comment, which notifies the issue's subscribers. The body ends with
   # a hash of its report to tell the two apart. A run that finds nothing, every
@@ -103,8 +90,8 @@ jobs:
   # or their dates recorded, and the next one to come due opens a new issue. A
   # run that found nothing only because a lookup failed leaves it as it is.
   #
-  # The close also needs the check job to have succeeded, which off a PR it
-  # does only on exit status 0. A check that never ran (a failed checkout or
+  # The close also needs the check job to have succeeded, which it does only
+  # on exit status 0. A check that never ran (a failed checkout or
   # self-test) sets no status, and GitHub's `==` turns a missing value into 0,
   # so `status == '0'` alone would close a live issue on such a run.
   issue:

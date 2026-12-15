@@ -334,11 +334,11 @@ justify what does not.
 
 Mirror of `.github/workflows/native-ci.yml` (fmt, clippy, tests, windowed smoke,
 coverage, fuzz, licences), `.github/workflows/audit.yml` (`cargo audit`, also
-weekly), `.github/workflows/os-floors.yml` (the supported-OS floors, weekly and
-on a PR that touches the floors file, the check or its workflow) and
-`.github/workflows/packaging.yml` (metainfo and desktop-file validation, then
-the deb / rpm / AppImage / msi / dmg build-install-launch smokes — those run on
-every PR but only CI can run them).
+weekly), `.github/workflows/os-floors.yml` (the supported-OS floors, weekly
+only: a change to the floors file, the check or its workflow runs its two
+commands below locally) and `.github/workflows/packaging.yml` (metainfo and
+desktop-file validation, then the deb / rpm / AppImage / msi / dmg
+build-install-launch smokes — those run on every PR but only CI can run them).
 Run the commands from the repository root on the **newest stable Rust**: CI
 installs `dtolnay/rust-toolchain@stable`, so `rustup update stable` first. A
 clippy or coverage pass on an older toolchain is not evidence (#132 needed a
@@ -447,11 +447,11 @@ OS_FLOORS_ONLINE=1 bash scripts/os-floors.sh  # exit status sums 1 (a floor is d
   endoflife.date database lists as end-of-life or as ending earlier than
   recorded. It opens an issue for it and closes that issue on the first run that
   finds nothing with every lookup answered, so raising a floor clears the alarm
-  with no change to the check (#177); the database is the
-  alarm, the vendor pages stay the authority. On a PR the check fails only when
-  it is broken (a malformed floors file, a floor the database does not list); a
-  floor that is due, or a database that does not answer, is a warning there.
-  Never advertise or test on an OS release its vendor has dropped.
+  with no change to the check (#177); the database is the alarm, the vendor
+  pages stay the authority. It never runs on a PR: a change to the floors file,
+  the check or its workflow runs the check's two §6 commands locally, and a
+  manual run on main clears the alarm right after a floor is raised. Never
+  advertise or test on an OS release its vendor has dropped.
 
 ## 8. Non-optimisations
 

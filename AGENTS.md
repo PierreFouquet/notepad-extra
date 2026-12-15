@@ -334,9 +334,11 @@ justify what does not.
 
 Mirror of `.github/workflows/native-ci.yml` (fmt, clippy, tests, windowed smoke,
 coverage, fuzz, licences), `.github/workflows/audit.yml` (`cargo audit`, also
-weekly) and `.github/workflows/packaging.yml` (metainfo and desktop-file
-validation, then the deb / rpm / AppImage / msi / dmg build-install-launch
-smokes — those run on every PR but only CI can run them). Run the commands from
+weekly), `.github/workflows/os-floors.yml` (the supported-OS floors, weekly and
+on a PR that touches them) and `.github/workflows/packaging.yml` (metainfo and
+desktop-file validation, then the deb / rpm / AppImage / msi / dmg
+build-install-launch smokes — those run on every PR but only CI can run them).
+Run the commands from
 the repository root on the **newest stable Rust**: CI installs
 `dtolnay/rust-toolchain@stable`, so `rustup update stable` first. A clippy or
 coverage pass on an older toolchain is not evidence (#132 needed a follow-up
@@ -361,6 +363,8 @@ PACKAGING_DEPS_ONLINE=1 bash scripts/packaging-deps.sh --check     # packaging/d
 cargo audit                                   # RustSec advisories (needs cargo-audit); .cargo/audit.toml holds the assessed ignores
 bash scripts/vendored-crates.sh check         # each vendor/<crate> == its crates.io release (sha256-checked) + its notepad-extra.patch
 bash scripts/vendored-crates.sh audit         # cargo audit with vendored crates checked as the crates.io release they came from
+bash scripts/os-floors.sh --self-test         # the floor check's own tests, offline
+OS_FLOORS_ONLINE=1 bash scripts/os-floors.sh  # no OS floor past its review date or its end, none end-of-life by endoflife.date (needs curl, jq)
 ```
 
 - **Coverage gate.** Every new line in `notepad-core` / `notepad-syntax` needs a
@@ -433,7 +437,11 @@ bash scripts/vendored-crates.sh audit         # cargo audit with vendored crates
   launch condition, the Linux build runner and the README are copies of it, and
   a shell test (`declared_os_floors_match_the_support_floors_file`) fails when
   any copy drifts. Re-check every floor at each release and on each review date;
-  raising a floor is its own issue, never part of another change. Never advertise
+  raising a floor is its own issue, never part of another change. A weekly
+  workflow (`os-floors.yml`, running `scripts/os-floors.sh`) flags a floor whose
+  review date has arrived, whose recorded end has passed, or that the
+  endoflife.date database lists as end-of-life, and opens an issue for it (#177);
+  the database is the alarm, the vendor pages stay the authority. Never advertise
   or test on an OS release its vendor has dropped.
 
 ## 8. Non-optimisations

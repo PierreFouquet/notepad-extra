@@ -22,7 +22,11 @@ The RustSec advisory scan (`cargo audit`, #129) runs from its own
 [`.github/workflows/audit.yml`](../.github/workflows/audit.yml) on every PR *and*
 weekly — kept separate (#133) because GitHub disables a workflow that carries a
 `schedule` after 60 days of repository inactivity, and that must never take the
-PR gates down with it.
+PR gates down with it. The supported-OS floor check (`scripts/os-floors.sh`, #177)
+has its own [`.github/workflows/os-floors.yml`](../.github/workflows/os-floors.yml)
+for the same reason: weekly, and on a PR that touches the floors, the script or
+the workflow. Its `--self-test` pins the date checks and the database verdicts
+offline.
 
 ## Property tests
 

@@ -115,7 +115,8 @@ Installers are built and attached automatically **when you publish a GitHub Rele
    and the man page `.TH` line ([`packaging/linux/notepad-extra.1`](packaging/linux/notepad-extra.1)).
    A test enforces that all three agree, so none can silently drift.
 2. Re-check the OS floors in [`packaging/support-floors.toml`](packaging/support-floors.toml)
-   against the vendor lifecycle pages it cites (see [Supported OS versions](#supported-os-versions)).
+   against the vendor lifecycle pages it cites (see [Supported OS versions](#supported-os-versions));
+   `OS_FLOORS_ONLINE=1 bash scripts/os-floors.sh` lists any floor that is due.
    If a floor has moved, raise it in its own issue first; a test keeps the bundle metadata,
    the `.msi` launch condition and this README in step with that file.
 3. On GitHub, **Releases → Draft a new release**, create the tag (e.g. `v0.5.0`), and click **Publish**.
@@ -158,7 +159,10 @@ Windows Server is not gated (it is not a client SKU), and nothing blocks an inst
 the Linux floors are what the packages are built for and tested on. The floors, their sources
 and the review dates live in [`packaging/support-floors.toml`](packaging/support-floors.toml),
 the single source of truth; a test keeps the bundle metadata, the `.msi` launch condition, the
-build runner and this README in step with it. Raising a floor is its own issue.
+build runner and this README in step with it. Raising a floor is its own issue. Every week,
+[`.github/workflows/os-floors.yml`](.github/workflows/os-floors.yml) checks each floor against
+its review date, its recorded end and the [endoflife.date](https://endoflife.date) database,
+and opens an issue when one is due.
 
 ## Project layout
 

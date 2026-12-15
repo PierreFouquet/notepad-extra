@@ -435,17 +435,15 @@ mod tests {
         }
     }
 
-    /// A native watcher with room for `room` directories, refusing the rest with
+    /// A native watcher with room for `ROOM` directories, refusing the rest with
     /// `MaxFilesWatch`. A directory named `gone` fails the way a vanished one does.
-    struct Budget {
-        room: usize,
+    struct Budget<const ROOM: usize> {
         watched: Vec<PathBuf>,
     }
 
-    impl Watcher for Budget {
+    impl<const ROOM: usize> Watcher for Budget<ROOM> {
         fn new<F: notify::EventHandler>(_: F, _: Config) -> notify::Result<Self> {
             Ok(Self {
-                room: 0,
                 watched: Vec::new(),
             })
         }
@@ -453,7 +451,7 @@ mod tests {
             if path.ends_with("gone") {
                 return Err(notify::Error::path_not_found());
             }
-            if self.watched.len() == self.room {
+            if self.watched.len() == ROOM {
                 return Err(notify::Error::new(ErrorKind::MaxFilesWatch));
             }
             self.watched.push(path.to_path_buf());
@@ -496,13 +494,72 @@ mod tests {
             .into_iter()
             .map(PathBuf::from)
             .collect();
-        let mut native = Budget {
-            room: 2,
+        let mut native = Budget::<2> {
             watched: Vec::new(),
         };
         let refused = watch_dirs(&mut native, &dirs);
         assert_eq!(native.watched, [PathBuf::from("/a"), PathBuf::from("/b")]);
         assert_eq!(refused, [PathBuf::from("/c"), PathBuf::from("/d")]);
+    }
+
+    /// `spawn_watch` hands the poller exactly the directories the native watcher
+    /// refused, and starts no poller when it refused none (#171): polling every
+    /// watched directory, or always, would rescan directories the native watcher
+    /// already covers.
+    #[test]
+    fn the_poller_watches_only_the_directories_the_native_watcher_refused() {
+        let dirs = [
+            tempfile::tempdir().expect("tempdir"),
+            tempfile::tempdir().expect("tempdir"),
+        ];
+        let files: Vec<PathBuf> = dirs
+            .iter()
+            .map(|dir| {
+                let path = dir.path().join("watched.txt");
+                std::fs::write(&path, b"initial").expect("seed the file");
+                path
+            })
+            .collect();
+        let mut canonical: Vec<PathBuf> = files
+            .iter()
+            .map(|f| canonical_parent(f).expect("a parent"))
+            .collect();
+        canonical.sort();
+
+        // Room for one of the two directories: the other is refused and polled.
+        let (_rx, watchers) = spawn_watch_with::<Budget<1>>(files.clone()).expect("the watchers");
+        let native = &watchers._native.watched;
+        let polled: Vec<PathBuf> = watchers
+            ._poll
+            .as_ref()
+            .expect("a poller for the refused directory")
+            .watched_paths()
+            .expect("the poller lists its paths")
+            .into_iter()
+            .map(|watched| watched.path)
+            .collect();
+        assert_eq!(native.len(), 1, "the native watcher keeps one directory");
+        assert_eq!(polled.len(), 1, "the poller takes only the refused one");
+        let mut both = [native[0].clone(), polled[0].clone()];
+        both.sort();
+        assert_eq!(
+            both.as_slice(),
+            canonical.as_slice(),
+            "together they cover both directories"
+        );
+
+        // Room for both: nothing is refused, so no poller runs.
+        let (_rx, watchers) = spawn_watch_with::<Budget<2>>(files).expect("the watchers");
+        let mut native = watchers._native.watched.clone();
+        native.sort();
+        assert_eq!(
+            native, canonical,
+            "the native watcher keeps both directories"
+        );
+        assert!(
+            watchers._poll.is_none(),
+            "no poller starts when the native watcher takes every directory"
+        );
     }
 
     /// The #171 regression, over the real filesystem: a directory the native

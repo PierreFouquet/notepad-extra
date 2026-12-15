@@ -335,9 +335,10 @@ justify what does not.
 Mirror of `.github/workflows/native-ci.yml` (fmt, clippy, tests, windowed smoke,
 coverage, fuzz, licences), `.github/workflows/audit.yml` (`cargo audit`, also
 weekly), `.github/workflows/os-floors.yml` (the supported-OS floors, weekly and
-on a PR that touches them) and `.github/workflows/packaging.yml` (metainfo and
-desktop-file validation, then the deb / rpm / AppImage / msi / dmg
-build-install-launch smokes — those run on every PR but only CI can run them).
+on a PR that touches the floors file, the check or its workflow) and
+`.github/workflows/packaging.yml` (metainfo and desktop-file validation, then
+the deb / rpm / AppImage / msi / dmg build-install-launch smokes — those run on
+every PR but only CI can run them).
 Run the commands from the repository root on the **newest stable Rust**: CI
 installs `dtolnay/rust-toolchain@stable`, so `rustup update stable` first. A
 clippy or coverage pass on an older toolchain is not evidence (#132 needed a

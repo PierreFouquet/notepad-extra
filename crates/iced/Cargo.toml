@@ -121,9 +121,12 @@ proptest = "1"
 # The shipped binary is packaged with standard cargo tooling. cargo-deb and
 # cargo-generate-rpm build the Linux packages, cargo-bundle the macOS .app/.dmg,
 # and cargo-wix the Windows .msi (via wix/main.wxs). Besides the crate's name
-# and the per-format metadata below, cargo-deb and cargo-generate-rpm use its
-# version, description, license and repository; cargo-bundle its version,
-# authors, description and license; cargo-wix its version. There is no
+# and the per-format metadata below, cargo-deb uses its version, description,
+# license, repository and authors (the authors become the Copyright line of
+# the copyright file it writes, as `[package.metadata.deb]` sets no
+# `copyright`); cargo-generate-rpm its version, description, license and
+# repository; cargo-bundle, which builds only the macOS format here
+# (packaging/build-macos.sh), and cargo-wix its version. There is no
 # `homepage` field: it would repeat `repository`, which cargo warns about, and
 # cargo-deb and cargo-generate-rpm take the project URL from `repository` when
 # it is absent. The .msi's help link is set in wix/main.wxs (#170).

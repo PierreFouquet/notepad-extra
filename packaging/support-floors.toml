@@ -57,12 +57,16 @@ macos_source_min_version_key = "https://developer.apple.com/documentation/bundle
 # mainstream support to 2027-01-12, and IoT Enterprise LTSC 2021, to 2032-01-13:
 # LTSC is a fixed-purpose-device channel and does not hold the floor at 10).
 # Windows 11 Enterprise LTSC 2024 is build 26100 and passes the floor like any
-# 24H2. The dates below are each release's last day of updates as the
-# release-information page (windows_source_builds) gives them; the lifecycle
-# pages give the same end as a Pacific-time cut-off, mostly 06:59:59 the next
-# morning. Checked 2026-12-15. Windows 11 23H2 (build 10.0.22631) is out of
-# support in every edition: Home/Pro ended 2025-11-11, Enterprise/Education
-# 2026-11-10 (#174). 24H2 (build 26100): Home/Pro ended 2026-10-13,
+# 24H2. The dates below are each release's last day of updates. The
+# release-information page (windows_source_builds) gives them as ISO dates for
+# the releases in its table; it no longer lists 23H2 and shows no date for 24H2
+# Home/Pro, whose ends come from the lifecycle pages. Those give each end as a
+# Pacific-time cut-off, 06:59:59 the next morning, except for 26H2, where they
+# give 10/10/2028 06:59:59 (Home/Pro) and 10/9/2029 08:00:00
+# (Enterprise/Education); the release-information page's dates, both Patch
+# Tuesdays, are taken. Checked 2026-12-15. Windows 11 23H2 (build 10.0.22631)
+# is out of support in every edition: Home/Pro ended 2025-11-11,
+# Enterprise/Education 2026-11-10 (#174). 24H2 (build 26100): Home/Pro ended 2026-10-13,
 # Enterprise/Education run to 2027-10-12, so it is supported under the
 # any-edition rule and is the floor. 25H2 (build 26200): Home/Pro to 2027-10-12,
 # Enterprise/Education to 2028-10-10. 26H1 (build 28000): Home/Pro to
@@ -110,11 +114,15 @@ ubuntu_source = "https://ubuntu.com/about/release-cycle"
 # Fedora maintains a release until four weeks after the release two versions
 # later ships. Checked 2026-12-15: Fedora 45 slipped to its second backup date
 # and shipped on 2026-11-03, so 43 went EOL on 2026-12-02 (fedora_source_eol,
-# and Bodhi's F43 entry), two weeks after the 2026-11-17 projected from 45's
+# and Bodhi's F43 entry), 15 days after the 2026-11-17 projected from 45's
 # early target (#174). 44 (glibc 2.43) and 45 are supported. Fedora 46 is
 # targeted for 2027-04-20 (backup 2027-04-27), which puts 44's end at
 # 2027-05-19 at the earliest; Bodhi's provisional F44 end, 2027-06-02, allows
-# for a slip. Fedora announces the exact date when 46 ships.
+# for a slip. Fedora announces the exact date when 46 ships. The f-46 schedule
+# (fedora_source_schedule) labels these rows one release low: its "Fedora Linux
+# 42 EOL auto closure", 2027-05-19, is 44's end, and its "Fedora Linux 44 End of
+# Life", 2028-05-24, is 46's (the f-45 schedule gives the same rows for 43 and
+# 45, and Bodhi gives 46 that end).
 fedora_min = "44"
 fedora_support_ends = "2027-05-19"
 fedora_next_review = "2027-05-19"

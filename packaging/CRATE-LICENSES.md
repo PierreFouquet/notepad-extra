@@ -8,7 +8,7 @@ Gentoo #13) and the umbrella dependency strategy (#17). Regenerate with
 
 - **Resolved for target:** `x86_64-unknown-linux-gnu` (the Linux source distros' build target;
   Windows/macOS-only crates are excluded).
-- **External crates:** 245 (the three workspace crates are ours, GPL-3.0-or-later).
+- **External crates:** 246 (the three workspace crates are ours, GPL-3.0-or-later).
 - **Vendored code + font** (iced `text_editor` fork, DejaVu Sans Mono) are not
   crates — see [THIRD-PARTY.md](../THIRD-PARTY.md) (#77).
 - **Per-distro dependency lists** (Gentoo `CRATES=`, RPM bundled `Provides:`)
@@ -40,6 +40,7 @@ shipped under their permissive branch.
 | BSD-2-Clause OR Apache-2.0 OR MIT | 2 |
 | Apache-2.0/MIT | 2 |
 | CC0-1.0 | 1 |
+| BSL-1.0 | 1 |
 | BSD-2-Clause | 1 |
 | Apache-2.0 OR GPL-2.0-only | 1 |
 | Apache-2.0 AND MIT | 1 |
@@ -165,7 +166,7 @@ shipped under their permissive branch.
 | mio | 1.2.6 | MIT |
 | multiversion_no_op | 1.0.0 | Apache-2.0 OR MIT |
 | nom | 8.0.0 | MIT |
-| notify | 8.2.2 | CC0-1.0 |
+| notify | 9.0.0 | CC0-1.0 |
 | notify-types | 2.3.1 | MIT OR Apache-2.0 |
 | num-conv | 0.2.2 | MIT OR Apache-2.0 |
 | num-traits | 0.2.19 | MIT OR Apache-2.0 |
@@ -286,6 +287,7 @@ shipped under their permissive branch.
 | xcursor | 0.3.12 | MIT |
 | xkbcommon-dl | 0.4.2 | MIT |
 | xkeysym | 0.2.1 | MIT OR Apache-2.0 OR Zlib |
+| xxhash-rust | 0.8.21 | BSL-1.0 |
 | yaml-rust | 0.4.5 | MIT/Apache-2.0 |
 | yazi | 0.2.2 | Apache-2.0 OR MIT |
 | yoke | 0.8.4 | Unicode-3.0 |

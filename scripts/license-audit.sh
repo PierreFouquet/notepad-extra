@@ -54,11 +54,13 @@ OUT="packaging/CRATE-LICENSES.md"
 
 # Licences that are all GPL-3.0-or-later-compatible and accepted by Debian +
 # Fedora. Extend this list only after confirming a new licence clears both.
+# BSL-1.0 (#171): the GNU licence list counts the Boost Software License as
+# GPL-compatible, Debian ships it in main and Fedora's allowed list includes it.
 ALLOWED='{
   "MIT":1,"Apache-2.0":1,"Apache-2.0 WITH LLVM-exception":1,
   "BSD-2-Clause":1,"BSD-3-Clause":1,"ISC":1,
   "Zlib":1,"0BSD":1,"Unlicense":1,"Unicode-3.0":1,
-  "CC0-1.0":1
+  "CC0-1.0":1,"BSL-1.0":1
 }'
 
 command -v jq >/dev/null || { echo "error: jq is required" >&2; exit 2; }

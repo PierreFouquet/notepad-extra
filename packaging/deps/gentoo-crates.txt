@@ -113,7 +113,7 @@ miniz_oxide@0.9.1
 mio@1.2.6
 multiversion_no_op@1.0.0
 nom@8.0.0
-notify@8.2.2
+notify@9.0.0
 notify-types@2.3.1
 num-conv@0.2.2
 num-traits@0.2.19
@@ -234,6 +234,7 @@ x11rb-protocol@0.13.2
 xcursor@0.3.12
 xkbcommon-dl@0.4.2
 xkeysym@0.2.1
+xxhash-rust@0.8.21
 yaml-rust@0.4.5
 yazi@0.2.2
 yoke@0.8.4

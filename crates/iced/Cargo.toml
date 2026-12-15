@@ -79,7 +79,7 @@ png = { version = "0.18", default-features = false }
 # invariant holds. Lives only in this shell: the pure core stays I/O-free and
 # receives the watch verdict as a `DiskChanged` message (the watcher is an edge
 # Effect/subscription, matching the #28 split).
-notify = "8"
+notify = "9"
 
 # The vendored `text_editor` (src/text_editor.rs) carries two upstream iced
 # methods we don't build — `highlight` (syntax highlighting via `iced_highlighter`,

@@ -102,12 +102,18 @@ jobs:
   # lookup answered (exit status 0), closes the issue: the floors were raised
   # or their dates recorded, and the next one to come due opens a new issue. A
   # run that found nothing only because a lookup failed leaves it as it is.
+  #
+  # The close also needs the check job to have succeeded, which off a PR it
+  # does only on exit status 0. A check that never ran (a failed checkout or
+  # self-test) sets no status, and GitHub's `==` turns a missing value into 0,
+  # so `status == '0'` alone would close a live issue on such a run.
   issue:
     name: "tracking issue"
     needs: check
     if: >-
       ${{ !cancelled() &&
-      (needs.check.outputs.findings == 'true' || needs.check.outputs.status == '0') &&
+      (needs.check.outputs.findings == 'true' ||
+       (needs.check.result == 'success' && needs.check.outputs.status == '0')) &&
       (github.event_name == 'schedule' ||
        (github.event_name == 'workflow_dispatch' && github.ref_name == github.event.repository.default_branch)) }}
     runs-on: ubuntu-latest
@@ -120,6 +126,7 @@ jobs:
       RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
       REPORT: ${{ needs.check.outputs.report }}
       FINDINGS: ${{ needs.check.outputs.findings }}
+      STATUS: ${{ needs.check.outputs.status }}
     steps:
       - name: open, update or close the tracking issue
         run: |
@@ -128,9 +135,10 @@ jobs:
           number="$(gh issue list --state open --limit 1000 --json number,title \
             --jq 'map(select(.title == env.TITLE)) | .[0].number // empty')"
           if [ "$FINDINGS" != true ]; then
-            if [ -n "$number" ]; then
+            # Only a run that found nothing, every lookup answered, closes it.
+            if [ "$STATUS" = 0 ] && [ -n "$number" ]; then
               gh issue close "$number" --reason completed \
-                --comment "The weekly check found nothing due ([run]($RUN_URL)), so this is closed. The next floor to come due opens a new issue."
+                --comment "The floor check found nothing due, every lookup answered ([run]($RUN_URL)), so this is closed. The next floor to come due opens a new issue."
             fi
             exit 0
           fi
@@ -140,7 +148,7 @@ jobs:
             echo
             printf '%s\n' "$REPORT"
             echo
-            echo "Confirm each date on the vendor page \`packaging/support-floors.toml\` cites, then raise the floor or record the vendor's date and a new review date (AGENTS.md §7). \`.github/workflows/os-floors.yml\` updates this issue every week while the findings stand, and closes it on the first run that finds nothing."
+            echo "Confirm each date on the vendor page \`packaging/support-floors.toml\` cites, then raise the floor or record the vendor's date and a new review date (AGENTS.md §7). \`.github/workflows/os-floors.yml\` updates this issue every week while the findings stand, and closes it on the first run that finds nothing with every lookup answered."
             echo
             echo "$marker"
           } > "$RUNNER_TEMP/body.md"

@@ -70,7 +70,6 @@ body:
       options:
         - N/A (not on Windows)
         - Windows 11
-        - Windows 10
         - Other / not listed
     validations:
       required: false
@@ -81,9 +80,9 @@ body:
       description: macOS only.
       options:
         - N/A (not on macOS)
+        - macOS 27
         - macOS 26 (Tahoe)
         - macOS 15 (Sequoia)
-        - macOS 14 (Sonoma)
         - Other / not listed
     validations:
       required: false
@@ -109,7 +108,7 @@ body:
     attributes:
       label: Exact OS version / build (optional)
       description: The precise release if you have it — handy for "Other / not listed".
-      placeholder: "e.g. Windows 11 24H2, macOS 26.1, Ubuntu 24.04.1, Fedora 41"
+      placeholder: "e.g. Windows 11 24H2, macOS 26.1, Ubuntu 24.04.1, Fedora 44"
     validations:
       required: false
   - type: dropdown

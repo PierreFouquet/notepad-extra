@@ -5,7 +5,6 @@ edition = "2024"
 description = "Thin iced render shell for notepad-extra's native rewrite: executes the pure core's Effects (#28)."
 authors = ["Pierre Fouquet"]
 license = "GPL-3.0-or-later"
-homepage = "https://github.com/PierreFouquet/notepad-extra"
 repository = "https://github.com/PierreFouquet/notepad-extra"
 
 # The shipped binary is `notepad-extra`, not the crate name (#95): the desktop
@@ -121,12 +120,16 @@ proptest = "1"
 # --- Native packaging (#43) ---------------------------------------------------
 # The shipped binary is packaged with standard cargo tooling. cargo-deb and
 # cargo-generate-rpm build the Linux packages, cargo-bundle the macOS .app/.dmg,
-# and cargo-wix the Windows .msi (via wix/main.wxs). All read this crate's
-# package fields (version, description, license, homepage) plus the
-# per-format metadata below. The `notepad-extra` binary needs no system
-# GUI-toolkit runtime (software-rendered iced + xdg-portal dialogs) — only the
-# X11/Wayland/xkb/font libraries it dlopens remain (see `depends`/`requires`;
-# #44 proves them).
+# and cargo-wix the Windows .msi (via wix/main.wxs). Besides the crate's name
+# and the per-format metadata below, cargo-deb and cargo-generate-rpm use its
+# version, description, license and repository; cargo-bundle its version,
+# authors, description and license; cargo-wix its version. There is no
+# `homepage` field: it would repeat `repository`, which cargo warns about, and
+# cargo-deb and cargo-generate-rpm take the project URL from `repository` when
+# it is absent. The .msi's help link is set in wix/main.wxs (#170).
+# The `notepad-extra` binary needs no system GUI-toolkit runtime
+# (software-rendered iced + xdg-portal dialogs) — only the X11/Wayland/xkb/font
+# libraries it dlopens remain (see `depends`/`requires`; #44 proves them).
 
 # cargo-deb: asset *source* paths are relative to this manifest (`crates/iced/`),
 # so repo-root files use `../../`; the built binary is taken from the workspace

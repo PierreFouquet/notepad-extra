@@ -5,7 +5,6 @@ edition = "2024"
 description = "Shared syntect-backed language catalogue for notepad-extra: extension detection, the grouped picker list, and the SyntaxSet/ThemeSet the render shell highlights with (#32)."
 authors = ["Pierre Fouquet"]
 license = "GPL-3.0-or-later"
-homepage = "https://github.com/PierreFouquet/notepad-extra"
 repository = "https://github.com/PierreFouquet/notepad-extra"
 
 # This is the single source of truth for languages (#32): extension → syntax

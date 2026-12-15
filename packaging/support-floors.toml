@@ -120,7 +120,7 @@ ubuntu_source = "https://ubuntu.com/about/release-cycle"
 # targeted for 2027-04-20 (backup 2027-04-27), which puts 44's end at
 # 2027-05-19 at the earliest; Bodhi's provisional F44 end, 2027-06-02, allows
 # for a slip. Fedora announces the exact date when 46 ships. The f-46 schedule
-# (fedora_source_schedule) labels these rows one release low: its "Fedora Linux
+# (fedora_source_schedule) labels these rows two releases low: its "Fedora Linux
 # 42 EOL auto closure", 2027-05-19, is 44's end, and its "Fedora Linux 44 End of
 # Life", 2028-05-24, is 46's (the f-45 schedule gives the same rows for 43 and
 # 45, and Bodhi gives 46 that end).

@@ -25,23 +25,36 @@
 #            outlast Home / Pro); `eol` elsewhere. A floor listed as end-of-life,
 #            or with an end earlier than the file records, is a finding. A later
 #            end is not: projections slip (Fedora's do), and the review date
-#            catches those. A release the database does not list, or a lookup
-#            that fails, is an error.
+#            catches those. A release the database does not list, or an answer
+#            without a true or false end-of-life flag, means the check is broken.
+#            A lookup with no usable answer (no connection, an HTTP error, a body
+#            that is not JSON) is reported apart: it says nothing about a floor.
 #
 # Usage:
 #   scripts/os-floors.sh                     # offline check
 #   OS_FLOORS_ONLINE=1 scripts/os-floors.sh  # offline and online, as CI runs it
 #   scripts/os-floors.sh --self-test         # pin the checks on fixtures (offline)
 #
-# The findings go to stdout as a Markdown list, errors after them. Exit status:
-# 0 no finding and no error, 1 findings (with or without errors), 2 errors only:
-# the check could not finish (an unreadable or malformed floors file, a lookup
-# that failed). OS_FLOORS_FILE and OS_FLOORS_TODAY (YYYY-MM-DD) override the
-# floors file and today's date; the self-test sets both.
+# The findings go to stdout as a Markdown list, what stopped the check after
+# them. The exit status is the sum of:
+#   1  findings;
+#   2  the check is broken: an unreadable or malformed floors file, a floor
+#      release endoflife.date does not list, an answer without a true or false
+#      end-of-life flag, or a command in this script failing;
+#   4  no usable answer from endoflife.date for a floor: most likely an outage,
+#      which says nothing about the floors.
+# 0 means nothing was found and nothing stood in the way. The workflow opens its
+# issue on 1 and fails a PR only on 2: a broken check is the PR's to fix, while
+# a due floor is its own issue and an outage is nobody's. OS_FLOORS_FILE and
+# OS_FLOORS_TODAY (YYYY-MM-DD) override the floors file and today's date; the
+# self-test sets both.
 #
 # Requires: bash 4.4+, date; curl and jq online; jq for the self-test, which
 # runs the online check on recorded answers through a stand-in for curl.
-set -euo pipefail
+set -Eeuo pipefail
+# A command that fails unexpectedly means a broken check (exit status 2), never
+# findings (1) or an outage (4); -E carries the trap into functions.
+trap 'exit 2' ERR
 
 self="$(cd "$(dirname "$0")" && pwd)/$(basename "$0")"
 cd "$(dirname "$0")/.."
@@ -50,7 +63,7 @@ cd "$(dirname "$0")/.."
 export LC_ALL=C
 
 floors_file="${OS_FLOORS_FILE:-packaging/support-floors.toml}"
-today="${OS_FLOORS_TODAY:-$(date -u +%F)}"
+today="" # set_today
 
 platforms=(macos windows debian ubuntu fedora opensuse_leap)
 declare -A name=(
@@ -64,7 +77,8 @@ declare -A min_key=(
 
 declare -A floor=()
 findings=()
-errors=()
+errors=()     # the check is broken
+unanswered=() # endoflife.date gave no usable answer
 
 die() {
   echo "error: $*" >&2
@@ -72,6 +86,12 @@ die() {
 }
 
 is_date() { [[ "$1" =~ ^[0-9]{4}-[0-9]{2}(-[0-9]{2})?$ ]]; }
+
+# Today's date (UTC), or OS_FLOORS_TODAY's.
+set_today() {
+  today="${OS_FLOORS_TODAY:-$(date -u +%F)}"
+  [[ "$today" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]] || die "OS_FLOORS_TODAY is not YYYY-MM-DD: $today"
+}
 
 # Read the flat floors file (only `key = "value"` lines and comments, the format
 # its header fixes) into `floor`, and check that every key this script reads is
@@ -188,7 +208,10 @@ judge_release() {
   ends="${floor[${p}_support_ends]}"
   case "$is_eol" in
     true)
-      findings+=("**$label** is end-of-life${from:+ since $from} by endoflife.date ($url). Confirm on ${floor[${p}_source]}, then raise the floor.")
+      # The date goes into an issue body only when it is one.
+      local since=""
+      if is_date "$from"; then since=" since $from"; fi
+      findings+=("**$label** is end-of-life$since by endoflife.date ($url). Confirm on ${floor[${p}_source]}, then raise the floor.")
       ;;
     false)
       # ISO dates compare as strings, and a day inside a YYYY-MM end sorts
@@ -197,7 +220,7 @@ judge_release() {
         findings+=("**$label**: endoflife.date gives its end as $from ($url), earlier than the recorded $ends (\`${p}_support_ends\`). Confirm on ${floor[${p}_source]} and record the vendor's date.")
       fi
       ;;
-    *) errors+=("**$label**: endoflife.date answered \`$is_eol\` for its end-of-life flag ($url)") ;;
+    *) errors+=("**$label**: endoflife.date's answer has no true or false end-of-life flag ($url)") ;;
   esac
 }
 
@@ -220,12 +243,12 @@ check_online() {
         continue
         ;;
       *)
-        errors+=("$label: no answer from $url (HTTP status ${code:-none})")
+        unanswered+=("$label: no answer from $url (HTTP status ${code:-none})")
         continue
         ;;
     esac
     if ! answer="$(read_answer "$field" <<<"${out%$'\n'*}")"; then
-      errors+=("$label: unreadable answer from $url")
+      unanswered+=("$label: unreadable answer from $url (not JSON)")
       continue
     fi
     judge_release "$p" "${answer%% *}" "${answer#* }" "$url"
@@ -234,15 +257,15 @@ check_online() {
 
 report() {
   local line
-  if [ ${#findings[@]} -eq 0 ] && [ ${#errors[@]} -eq 0 ]; then
+  if [ $((${#findings[@]} + ${#errors[@]} + ${#unanswered[@]})) -eq 0 ]; then
     echo "No findings: no review date is a week or less away, no recorded end has passed${OS_FLOORS_ONLINE:+, and endoflife.date lists no floor as end-of-life or ending earlier}."
     return
   fi
   for line in "${findings[@]}"; do echo "- $line"; done
-  if [ ${#errors[@]} -gt 0 ]; then
+  if [ $((${#errors[@]} + ${#unanswered[@]})) -gt 0 ]; then
     [ ${#findings[@]} -eq 0 ] || echo
     echo "The check could not finish:"
-    for line in "${errors[@]}"; do echo "- $line"; done
+    for line in "${errors[@]}" "${unanswered[@]}"; do echo "- $line"; done
   fi
 }
 
@@ -252,11 +275,10 @@ report() {
 # mismatch.
 self_test() {
   command -v jq >/dev/null || die "the self-test needs jq: it runs the online check on recorded answers"
-  local dir failures=0
+  local failures=0
+  # Global, not local: the trap runs after this function has returned.
   dir="$(mktemp -d)"
-  # Expanded now: the trap runs after this function's locals are gone.
-  # shellcheck disable=SC2064
-  trap "rm -rf '$dir'" EXIT
+  trap 'rm -rf "$dir"' EXIT
   cat >"$dir/floors.toml" <<'EOF'
 # Fixture: the shape of packaging/support-floors.toml, with fixed dates.
 macos_min_version = "15.0"
@@ -293,8 +315,10 @@ EOF
   # argument) from $OS_FLOORS_ANSWERS/<product>_<release>.json, with a 404 page
   # as the API does for a release it does not list, or, when a
   # <product>_<release>.down file is there instead, with nothing and curl's
-  # exit status for a host it cannot reach. It writes the status after the
-  # answer only for `-w '\n%{http_code}'`, the way curl does.
+  # exit status for a host it cannot reach, or, for a <product>_<release>.html
+  # file, with that page and status 200, as an error page in front of the API
+  # might. It writes the status after the answer only for
+  # `-w '\n%{http_code}'`, the way curl does.
   mkdir "$dir/bin"
   cat >"$dir/bin/curl" <<'EOF'
 #!/usr/bin/env bash
@@ -303,6 +327,8 @@ base="$OS_FLOORS_ANSWERS/${rest%%/*}_${rest##*/}"
 code=200 status=0
 if [ -f "$base.json" ]; then
   cat "$base.json"
+elif [ -f "$base.html" ]; then
+  cat "$base.html"
 elif [ -f "$base.down" ]; then
   code=000 status=7
 else
@@ -341,6 +367,7 @@ EOF
       [[ "$line" =~ $re ]] || continue
       case "$section:${BASH_REMATCH[2]}" in
         error:*"does not list"*) echo "${BASH_REMATCH[1]}|unlisted" ;;
+        error:*"no answer from"* | error:*"unreadable answer from"*) echo "${BASH_REMATCH[1]}|noanswer" ;;
         error:*) echo "${BASH_REMATCH[1]}|error" ;;
         *"has passed."*) echo "${BASH_REMATCH[1]}|passed" ;;
         *"has arrived."*) echo "${BASH_REMATCH[1]}|arrived" ;;
@@ -445,19 +472,50 @@ Fedora 43|eol"
   cp -R "$a" "$dir/earlier"
   sed 's/"eoasFrom":"2028-08-09"/"eoasFrom":"2028-07-31"/' "$a/debian_13.json" >"$dir/earlier/debian_13.json"
   expect "$f" 2027-01-01 "$dir/earlier" 1 "Debian 13|earlier"
-  # A release the database does not list, or a lookup with no answer, stops
-  # the check with exit status 2, and the other floors are still checked...
-  cp -R "$a" "$dir/gaps"
-  rm "$dir/gaps/opensuse_16.0.json" "$dir/gaps/macos_15.json"
-  touch "$dir/gaps/macos_15.down"
-  expect "$f" 2027-01-01 "$dir/gaps" 2 "macOS 15.0|error
+  # A lookup with no usable answer, a host that cannot be reached or a page
+  # that is not JSON, adds 4 to the exit status, once per floor, and the other
+  # floors are still checked.
+  cp -R "$a" "$dir/down"
+  rm "$dir/down/macos_15.json" "$dir/down/debian_13.json"
+  touch "$dir/down/macos_15.down"
+  printf '<!DOCTYPE html><html><body>Service unavailable</body></html>\n' >"$dir/down/debian_13.html"
+  expect "$f" 2027-01-01 "$dir/down" 4 "macOS 15.0|noanswer
+Debian 13|noanswer"
+  # A release the database does not list, or an answer without a true or false
+  # flag, means the check is broken: 2.
+  cp -R "$a" "$dir/broken"
+  rm "$dir/broken/opensuse_16.0.json"
+  sed 's/"isEol":false,//' "$a/fedora_44.json" >"$dir/broken/fedora_44.json"
+  expect "$f" 2027-01-01 "$dir/broken" 2 "Fedora 44|error
 openSUSE Leap 16.0|unlisted"
-  # ...while findings take exit status 1 over errors, so the issue still opens.
-  cp "$a/windows_11-23h2-e.json" "$a/fedora_43.json" "$dir/gaps/"
-  expect "$dir/eol.toml" 2027-01-01 "$dir/gaps" 1 "Windows 11 23H2|eol
+  # The parts add up, so a broken check shows through a floor that is due, and
+  # findings still open the issue whatever else went wrong.
+  cp "$a/windows_11-23h2-e.json" "$a/fedora_43.json" "$dir/broken/"
+  expect "$dir/eol.toml" 2027-01-01 "$dir/broken" 3 "Windows 11 23H2|eol
 Fedora 43|eol
-macOS 15.0|error
 openSUSE Leap 16.0|unlisted"
+  cp "$a/windows_11-23h2-e.json" "$a/fedora_43.json" "$dir/down/"
+  expect "$dir/eol.toml" 2027-01-01 "$dir/down" 5 "Windows 11 23H2|eol
+Fedora 43|eol
+macOS 15.0|noanswer
+Debian 13|noanswer"
+  cp "$dir/down/macos_15.down" "$dir/down/debian_13.html" "$dir/broken/"
+  rm "$dir/broken/macos_15.json" "$dir/broken/debian_13.json"
+  expect "$dir/eol.toml" 2027-01-01 "$dir/broken" 7 "Windows 11 23H2|eol
+Fedora 43|eol
+openSUSE Leap 16.0|unlisted
+macOS 15.0|noanswer
+Debian 13|noanswer"
+
+  # A command that fails unexpectedly (here date(1), for today's date, inside a
+  # function) means a broken check, never findings.
+  mkdir "$dir/failing"
+  printf '#!/bin/sh\nexit 1\n' >"$dir/failing/date"
+  chmod +x "$dir/failing/date"
+  local status=0
+  PATH="$dir/failing:$PATH" OS_FLOORS_FILE="$f" OS_FLOORS_TODAY="" \
+    bash "$self" >/dev/null 2>&1 || status=$?
+  [ "$status" = 2 ] || fail "a failing command: exit $status, expected 2"
 
   # Day numbers, across a leap day and a year end.
   local pair
@@ -500,6 +558,9 @@ openSUSE Leap 16.0|unlisted"
   verdict debian false 2028-07-31 1/0
   verdict ubuntu false 2027-06-01 0/0
   verdict ubuntu null "" 0/1
+  # An end-of-life date that is not a date stays out of the finding.
+  verdict fedora true "@someone" 1/0
+  [[ "${findings[0]}" != *"@someone"* ]] || fail "a non-date end reached the finding: ${findings[0]}"
 
   if [ "$failures" -gt 0 ]; then
     echo "self-test: $failures failure(s)" >&2
@@ -517,13 +578,13 @@ case "${1:-}" in
   *) die "unknown argument: $1 (see the header of $0)" ;;
 esac
 
-[[ "$today" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]] || die "OS_FLOORS_TODAY is not YYYY-MM-DD: $today"
+set_today
 load_floors
 check_dates
 [ -z "${OS_FLOORS_ONLINE:-}" ] || check_online
 report
-if [ ${#findings[@]} -gt 0 ]; then
-  exit 1
-elif [ ${#errors[@]} -gt 0 ]; then
-  exit 2
-fi
+status=0
+[ ${#findings[@]} -eq 0 ] || status=$((status + 1))
+[ ${#errors[@]} -eq 0 ] || status=$((status + 2))
+[ ${#unanswered[@]} -eq 0 ] || status=$((status + 4))
+exit "$status"

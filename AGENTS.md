@@ -363,7 +363,7 @@ cargo audit                                   # RustSec advisories (needs cargo-
 bash scripts/vendored-crates.sh check         # each vendor/<crate> == its crates.io release (sha256-checked) + its notepad-extra.patch
 bash scripts/vendored-crates.sh audit         # cargo audit with vendored crates checked as the crates.io release they came from
 bash scripts/os-floors.sh --self-test         # the floor check's own tests, offline (needs jq)
-OS_FLOORS_ONLINE=1 bash scripts/os-floors.sh  # OS floors due (exit 1: each is raised in its own issue, §7) or a check that cannot finish (exit 2: fix it) (needs curl, jq)
+OS_FLOORS_ONLINE=1 bash scripts/os-floors.sh  # exit status sums 1 (a floor is due: raise each in its own issue, §7), 2 (the check is broken: fix it) and 4 (endoflife.date did not answer) (needs curl, jq)
 ```
 
 - **Coverage gate.** Every new line in `notepad-core` / `notepad-syntax` needs a
@@ -442,8 +442,9 @@ OS_FLOORS_ONLINE=1 bash scripts/os-floors.sh  # OS floors due (exit 1: each is r
   passed, or that the endoflife.date database lists as end-of-life or as ending
   earlier than recorded, and opens an issue for it (#177); the database is the
   alarm, the vendor pages stay the authority. On a PR the check fails only when
-  it cannot run; a floor that is due is a warning there. Never advertise
-  or test on an OS release its vendor has dropped.
+  it is broken (a malformed floors file, a floor the database does not list); a
+  floor that is due, or a database that does not answer, is a warning there.
+  Never advertise or test on an OS release its vendor has dropped.
 
 ## 8. Non-optimisations
 

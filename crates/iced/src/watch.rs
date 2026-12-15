@@ -11,10 +11,13 @@
 //! The core compares fingerprints and owns the reload/conflict state machine.
 
 use notepad_core::DiskMeta;
-use notify::{Event, EventKind, RecommendedWatcher, RecursiveMode, Watcher};
+use notify::{
+    Config, ErrorKind, Event, EventKind, PollWatcher, RecommendedWatcher, RecursiveMode, Watcher,
+};
 use std::collections::{HashMap, HashSet};
 use std::hash::{Hash, Hasher};
 use std::path::{Path, PathBuf};
+use std::sync::mpsc::Sender;
 use std::time::Duration;
 
 /// How long the filesystem must go quiet before a change batch is emitted. An
@@ -22,6 +25,29 @@ use std::time::Duration;
 /// create/modify/rename/remove events; coalescing them within this window turns
 /// the burst into a single "it changed" rather than a reload flurry.
 pub const WATCH_DEBOUNCE: Duration = Duration::from_millis(300);
+
+/// How often [`PollWatcher`] rescans a directory the native watcher refused (see
+/// [`Watchers`]). An external edit there surfaces within about this long plus
+/// [`WATCH_DEBOUNCE`]; each scan lists the directory and stats its entries, on the
+/// poller's own thread.
+pub const POLL_INTERVAL: Duration = Duration::from_secs(2);
+
+/// The live watchers behind one watched set. Holding it keeps the watch running;
+/// dropping it stops every watcher in it.
+///
+/// The platform's native watcher takes every directory it can. A directory it
+/// refuses because a watch limit is reached (`ErrorKind::MaxFilesWatch`) is polled
+/// instead (#171), so it still reports changes, a little later. notify 9 caps the
+/// FSEvents stream roots of a whole macOS process at a twelfth of the soft
+/// `RLIMIT_NOFILE`: 21 roots under the usual soft limit of 256, each watched
+/// directory being one root. The cap counts every live watcher, and when the
+/// watched set changes, iced may start the new subscription before it drops the
+/// old one, so the old watcher's roots can count against the new one's. On Linux,
+/// inotify's per-user watch limit (`max_user_watches`) reports the same error kind.
+pub struct Watchers<W = RecommendedWatcher> {
+    _native: W,
+    _poll: Option<PollWatcher>,
+}
 
 /// Fingerprint bytes already in hand (just read, or about to be written) together
 /// with `path`'s mtime and length, forming the [`DiskMeta`] baseline the core
@@ -64,10 +90,11 @@ fn files_in_touched_dirs(
 /// A path's parent directory in canonical form (symlinks resolved), falling back
 /// to the plain parent when it can't be canonicalized (e.g. it no longer exists).
 ///
-/// Canonicalising is what keeps directory matching consistent across backends:
-/// macOS FSEvents reports realpaths (a temp dir under `/var/folders` surfaces as
-/// `/private/var/folders`), so the watched directory and the event paths must be
-/// compared in the same canonical form or they never match.
+/// Canonicalising keeps both sides of the match in one form. Each directory is
+/// keyed and watched under its canonical path, so files opened through different
+/// spellings of it (a symlinked directory, `..`, macOS's `/var` for
+/// `/private/var`) share one watch. An event path's parent, canonicalised the same
+/// way, finds that key whichever form the watcher reports it in.
 fn canonical_parent(p: &Path) -> Option<PathBuf> {
     p.parent().map(|parent| {
         parent
@@ -93,11 +120,62 @@ fn note_touched_dirs(
     }
 }
 
+/// notify's event handler: forward each event's paths to the debounce thread.
+fn forward_to(raw_tx: Sender<Vec<PathBuf>>) -> impl FnMut(notify::Result<Event>) + Send + 'static {
+    move |res: notify::Result<Event>| {
+        if let Ok(event) = res {
+            // Ignore access-only events (open / read / close-without-write): the
+            // shell reads a file to fingerprint it, which would otherwise re-arm
+            // the watch in an endless feedback loop.
+            if matches!(event.kind, EventKind::Access(_)) {
+                return;
+            }
+            // Sending fails only once the debounce thread has exited (its receiver
+            // dropped), which is exactly when we no longer care — ignore the error.
+            let _ = raw_tx.send(event.paths);
+        }
+    }
+}
+
+/// Watch each of `dirs` with `watcher`, non-recursively, and return the ones it
+/// refused because a watch limit is reached, for [`poll_dirs`] to take over. Any
+/// other failure stays best-effort: a directory that cannot be watched at all (it
+/// vanished, no permission) simply reports no changes for the files under it.
+fn watch_dirs<'a, W: Watcher>(
+    watcher: &mut W,
+    dirs: impl IntoIterator<Item = &'a PathBuf>,
+) -> Vec<PathBuf> {
+    dirs.into_iter()
+        .filter(|dir| {
+            matches!(
+                watcher.watch(dir, RecursiveMode::NonRecursive),
+                Err(err) if matches!(err.kind, ErrorKind::MaxFilesWatch)
+            )
+        })
+        .cloned()
+        .collect()
+}
+
+/// A [`PollWatcher`] over `dirs`, rescanning every [`POLL_INTERVAL`]: `None` when
+/// there are none, or when it cannot start (those directories then report no
+/// changes, as before #171).
+fn poll_dirs(dirs: &[PathBuf], raw_tx: Sender<Vec<PathBuf>>) -> Option<PollWatcher> {
+    if dirs.is_empty() {
+        return None;
+    }
+    let config = Config::default().with_poll_interval(POLL_INTERVAL);
+    let mut poll = PollWatcher::new(forward_to(raw_tx), config).ok()?;
+    for dir in dirs {
+        let _ = poll.watch(dir, RecursiveMode::NonRecursive);
+    }
+    Some(poll)
+}
+
 /// Start watching `files`. Returns a receiver of debounced change batches (each a
 /// non-empty set of the *open* files whose directory saw activity) and the live
-/// watcher — which the caller **must keep alive** for as long as it wants events;
-/// dropping it stops the watch and lets the debounce thread exit. `None` if a
-/// watcher could not be created at all.
+/// [`Watchers`], which the caller **must keep alive** for as long as it wants
+/// events; dropping them stops the watch and lets the debounce thread exit. `None`
+/// if the native watcher could not be created at all.
 ///
 /// Each file's **parent directory** is watched (non-recursive), not the file node,
 /// and events are mapped back to open files by directory (see
@@ -109,7 +187,18 @@ pub fn spawn_watch(
     files: Vec<PathBuf>,
 ) -> Option<(
     iced::futures::channel::mpsc::UnboundedReceiver<Vec<PathBuf>>,
-    RecommendedWatcher,
+    Watchers,
+)> {
+    spawn_watch_with::<RecommendedWatcher>(files)
+}
+
+/// [`spawn_watch`] with the native watcher as a parameter, so a test can stand in
+/// one that is already at its watch limit.
+fn spawn_watch_with<W: Watcher>(
+    files: Vec<PathBuf>,
+) -> Option<(
+    iced::futures::channel::mpsc::UnboundedReceiver<Vec<PathBuf>>,
+    Watchers<W>,
 )> {
     // Group the watched files by the (canonical) directory we'll watch for each.
     // Keying by the canonical directory — and watching it — keeps the watch and
@@ -123,31 +212,15 @@ pub fn spawn_watch(
         }
     }
 
-    // notify's callback thread → a std channel of raw event paths.
+    // The watchers' callback threads → a std channel of raw event paths.
     let (raw_tx, raw_rx) = std::sync::mpsc::channel::<Vec<PathBuf>>();
-    let mut watcher = notify::recommended_watcher(move |res: notify::Result<Event>| {
-        if let Ok(event) = res {
-            // Ignore access-only events (open / read / close-without-write): the
-            // shell reads a file to fingerprint it, which would otherwise re-arm
-            // the watch in an endless feedback loop.
-            if matches!(event.kind, EventKind::Access(_)) {
-                return;
-            }
-            // Sending fails only once the debounce thread has exited (its receiver
-            // dropped), which is exactly when we no longer care — ignore the error.
-            let _ = raw_tx.send(event.paths);
-        }
-    })
-    .ok()?;
-    for dir in by_dir.keys() {
-        // Best-effort: a directory we cannot watch simply reports no changes for
-        // the files under it, rather than failing the whole watch.
-        let _ = watcher.watch(dir, RecursiveMode::NonRecursive);
-    }
+    let mut native = W::new(forward_to(raw_tx.clone()), Config::default()).ok()?;
+    let refused = watch_dirs(&mut native, by_dir.keys());
+    let poll = poll_dirs(&refused, raw_tx);
 
     // Debounce thread: coalesce a burst into one batch after a quiet window, then
     // emit the open files whose directory saw activity. It exits when either
-    // channel closes — the watcher is dropped (raw side disconnects) or the
+    // channel closes — the watchers are dropped (raw side disconnects) or the
     // subscription is torn down (the batch receiver is dropped).
     let (batch_tx, batch_rx) = iced::futures::channel::mpsc::unbounded::<Vec<PathBuf>>();
     std::thread::spawn(move || {
@@ -167,7 +240,13 @@ pub fn spawn_watch(
         }
     });
 
-    Some((batch_rx, watcher))
+    Some((
+        batch_rx,
+        Watchers {
+            _native: native,
+            _poll: poll,
+        },
+    ))
 }
 
 #[cfg(test)]
@@ -334,5 +413,148 @@ mod tests {
                 Err(TryRecvError::Empty) => std::thread::sleep(Duration::from_millis(50)),
             }
         }
+    }
+
+    /// A native watcher whose watch budget is already spent: it refuses every
+    /// directory with `MaxFilesWatch`, as FSEvents does once a process's stream
+    /// roots reach a twelfth of its soft `RLIMIT_NOFILE` (#171).
+    struct AtLimit;
+
+    impl Watcher for AtLimit {
+        fn new<F: notify::EventHandler>(_: F, _: Config) -> notify::Result<Self> {
+            Ok(Self)
+        }
+        fn watch(&mut self, _: &Path, _: RecursiveMode) -> notify::Result<()> {
+            Err(notify::Error::new(ErrorKind::MaxFilesWatch))
+        }
+        fn unwatch(&mut self, _: &Path) -> notify::Result<()> {
+            Ok(())
+        }
+        fn kind() -> notify::WatcherKind {
+            notify::WatcherKind::NullWatcher
+        }
+    }
+
+    /// A native watcher with room for `room` directories, refusing the rest with
+    /// `MaxFilesWatch`. A directory named `gone` fails the way a vanished one does.
+    struct Budget {
+        room: usize,
+        watched: Vec<PathBuf>,
+    }
+
+    impl Watcher for Budget {
+        fn new<F: notify::EventHandler>(_: F, _: Config) -> notify::Result<Self> {
+            Ok(Self {
+                room: 0,
+                watched: Vec::new(),
+            })
+        }
+        fn watch(&mut self, path: &Path, _: RecursiveMode) -> notify::Result<()> {
+            if path.ends_with("gone") {
+                return Err(notify::Error::path_not_found());
+            }
+            if self.watched.len() == self.room {
+                return Err(notify::Error::new(ErrorKind::MaxFilesWatch));
+            }
+            self.watched.push(path.to_path_buf());
+            Ok(())
+        }
+        fn unwatch(&mut self, _: &Path) -> notify::Result<()> {
+            Ok(())
+        }
+        fn kind() -> notify::WatcherKind {
+            notify::WatcherKind::NullWatcher
+        }
+    }
+
+    /// Whether a batch naming `path` arrives on `rx` within `wait`.
+    fn batch_names(
+        rx: &mut iced::futures::channel::mpsc::UnboundedReceiver<Vec<PathBuf>>,
+        path: &Path,
+        wait: Duration,
+    ) -> bool {
+        use iced::futures::channel::mpsc::TryRecvError;
+        let deadline = std::time::Instant::now() + wait;
+        while std::time::Instant::now() < deadline {
+            match rx.try_recv() {
+                Ok(paths) if paths.iter().any(|p| p == path) => return true,
+                Ok(_) => {}
+                Err(TryRecvError::Empty) => std::thread::sleep(Duration::from_millis(50)),
+                Err(TryRecvError::Closed) => return false,
+            }
+        }
+        false
+    }
+
+    /// The native watcher keeps every directory it accepts, and only the ones it
+    /// refuses at its watch limit go to the poller (#171). A directory that fails
+    /// for another reason stays unwatched: polling a vanished directory would
+    /// fail too.
+    #[test]
+    fn only_directories_refused_at_a_watch_limit_go_to_the_poller() {
+        let dirs: Vec<PathBuf> = ["/a", "/gone", "/b", "/c", "/d"]
+            .into_iter()
+            .map(PathBuf::from)
+            .collect();
+        let mut native = Budget {
+            room: 2,
+            watched: Vec::new(),
+        };
+        let refused = watch_dirs(&mut native, &dirs);
+        assert_eq!(native.watched, [PathBuf::from("/a"), PathBuf::from("/b")]);
+        assert_eq!(refused, [PathBuf::from("/c"), PathBuf::from("/d")]);
+    }
+
+    /// The #171 regression, over the real filesystem: a directory the native
+    /// watcher refuses at its watch limit still reports a change to a file in it,
+    /// through the poll fallback. Without the fallback it reported nothing.
+    #[test]
+    fn a_directory_refused_at_the_native_watch_limit_is_polled_instead() {
+        use std::io::Write;
+        let dir = tempfile::tempdir().expect("tempdir");
+        let path = dir.path().join("watched.txt");
+        std::fs::write(&path, b"initial").expect("seed the file");
+
+        let (mut rx, _watchers) =
+            spawn_watch_with::<AtLimit>(vec![path.clone()]).expect("the watchers");
+
+        std::fs::OpenOptions::new()
+            .append(true)
+            .open(&path)
+            .and_then(|mut f| f.write_all(b" more"))
+            .expect("append to the watched file");
+
+        // One poll interval plus the debounce window, with room for a slow runner.
+        assert!(
+            batch_names(&mut rx, &path, POLL_INTERVAL * 5),
+            "a change in a directory refused at the watch limit should surface by polling"
+        );
+    }
+
+    /// Dropping the watchers stops the poll fallback too: the debounce thread sees
+    /// every sender gone and closes the batch channel.
+    #[test]
+    fn dropping_the_watchers_stops_the_poll_fallback() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let path = dir.path().join("watched.txt");
+        std::fs::write(&path, b"initial").expect("seed the file");
+
+        let (mut rx, watchers) =
+            spawn_watch_with::<AtLimit>(vec![path.clone()]).expect("the watchers");
+        drop(watchers);
+
+        use iced::futures::channel::mpsc::TryRecvError;
+        let deadline = std::time::Instant::now() + POLL_INTERVAL * 5;
+        let closed = loop {
+            match rx.try_recv() {
+                Err(TryRecvError::Closed) => break true,
+                _ if std::time::Instant::now() >= deadline => break false,
+                _ => std::thread::sleep(Duration::from_millis(50)),
+            }
+        };
+        assert!(
+            closed,
+            "the batch channel should close once the watchers are dropped"
+        );
     }
 }

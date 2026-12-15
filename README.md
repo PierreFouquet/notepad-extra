@@ -129,7 +129,7 @@ Artifacts produced:
 
 | Platform | Files | Covers |
 | --- | --- | --- |
-| Linux x86_64 + aarch64 | `.deb`, `.rpm`, `.AppImage` | Debian 13+ / Ubuntu 22.04+ (deb), Fedora 43+ / openSUSE Leap 16.0+ (rpm), **any distro** with glibc 2.35+ (AppImage) |
+| Linux x86_64 + aarch64 | `.deb`, `.rpm`, `.AppImage` | Debian 13+ / Ubuntu 22.04+ (deb), Fedora 44+ / openSUSE Leap 16.0+ (rpm), **any distro** with glibc 2.35+ (AppImage) |
 | macOS Intel + Apple Silicon | `.dmg` / `.app` | macOS 15 (Sequoia)+ — declared in the `.app` as `LSMinimumSystemVersion` |
 | Windows x64 + ARM64 | `.msi` (x64) / portable `.exe` (x64 + ARM64) | Windows 11 24H2+ (build 26100 or newer; the `.msi` refuses older client Windows); ARM64 has no `.msi` — use the portable `.exe` |
 
@@ -150,7 +150,7 @@ vendors' dates:
 | Windows | Windows 11 24H2+ (build 26100) — the `.msi` refuses older client Windows; the portable `.exe` has the same floor but does not check it | 2027-10-12 (24H2 Enterprise/Education) | 2027-10-13 → 25H2 (build 26200) |
 | Debian | Debian 13 | Aug 2028 (projected: about a year after Debian 14 ships) | Aug 2028 |
 | Ubuntu | Ubuntu 22.04 LTS | 2027-05-31 | 2027-04-17 (the build runner retires) → 24.04 |
-| Fedora | Fedora 43 | 2026-11-17 (four weeks after Fedora 45 ships) | 2026-11-17 → 44 |
+| Fedora | Fedora 44 | 2027-05-19 (projected: four weeks after Fedora 46 ships) | 2027-05-19 → 45 |
 | openSUSE | Leap 16.0 | 2027-10-31 | 2027-10-31 |
 | any Linux | glibc 2.35 — the packages are linked on Ubuntu 22.04 | 2027-05-31 (with Ubuntu 22.04) | 2027-04-17 → glibc 2.39 |
 

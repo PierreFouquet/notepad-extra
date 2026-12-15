@@ -54,19 +54,27 @@ macos_source_min_version_key = "https://developer.apple.com/documentation/bundle
 # mainstream support to 2027-01-12, and IoT Enterprise LTSC 2021, to 2032-01-13:
 # LTSC is a fixed-purpose-device channel and does not hold the floor at 10).
 # Windows 11 Enterprise LTSC 2024 is build 26100 and passes the floor like any
-# 24H2. Windows 11 23H2 (build 10.0.22631): Home/Pro
-# ended 2025-11-11, Enterprise/Education run to 2026-11-10, so it is supported
-# under the any-edition rule. 24H2 (build 26100): Home/Pro to 2026-10-13,
-# Enterprise/Education to 2027-10-12. 25H2 (build 26200): Home/Pro to 2027-10-12,
-# Enterprise/Education to 2028-10-10. ARM64 shares these dates. Windows Server is
-# not a client SKU and is not gated (CI's windows-latest runner is Windows Server
-# 2025, build 26100).
-# Review: 2026-11-11 -> "11 24H2" / build "26100"; 2027-10-13 -> "11 25H2" /
-# build "26200".
-windows_min_version = "11 23H2"
-windows_min_build = "22631"
-windows_support_ends = "2026-11-10"
-windows_next_review = "2026-11-11"
+# 24H2. The dates below are each release's last day of updates as the
+# release-information page (windows_source_builds) gives them; the lifecycle
+# pages give the same end as a Pacific-time cut-off, mostly 06:59:59 the next
+# morning. Checked 2026-12-15. Windows 11 23H2 (build 10.0.22631) is out of
+# support in every edition: Home/Pro ended 2025-11-11, Enterprise/Education
+# 2026-11-10 (#174). 24H2 (build 26100): Home/Pro ended 2026-10-13,
+# Enterprise/Education run to 2027-10-12, so it is supported under the
+# any-edition rule and is the floor. 25H2 (build 26200): Home/Pro to 2027-10-12,
+# Enterprise/Education to 2028-10-10. 26H1 (build 28000): Home/Pro to
+# 2028-03-14, Enterprise/Education to 2029-03-13. 26H2 (build 26300): Home/Pro
+# to 2028-10-10, Enterprise/Education to 2029-10-09. Build numbers do not follow
+# release dates (26H1's 28000 is above 26H2's 26300), so the floor build is the
+# lowest build among the supported releases. ARM64 shares these dates. Windows
+# Server is not a client SKU and is not gated (CI's windows-latest runner is
+# Windows Server 2025, build 26100).
+# Review: 2027-10-13 -> "11 25H2" / build "26200"; 2028-10-11 -> build "26300"
+# (26H2; 26H1, build 28000, passes it).
+windows_min_version = "11 24H2"
+windows_min_build = "26100"
+windows_support_ends = "2027-10-12"
+windows_next_review = "2027-10-13"
 windows_source = "https://learn.microsoft.com/en-us/lifecycle/products/windows-11-enterprise-and-education"
 windows_source_home_pro = "https://learn.microsoft.com/en-us/lifecycle/products/windows-11-home-and-pro"
 windows_source_builds = "https://learn.microsoft.com/en-us/windows/release-health/windows11-release-information"

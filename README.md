@@ -131,7 +131,7 @@ Artifacts produced:
 | --- | --- | --- |
 | Linux x86_64 + aarch64 | `.deb`, `.rpm`, `.AppImage` | Debian 13+ / Ubuntu 22.04+ (deb), Fedora 43+ / openSUSE Leap 16.0+ (rpm), **any distro** with glibc 2.35+ (AppImage) |
 | macOS Intel + Apple Silicon | `.dmg` / `.app` | macOS 15 (Sequoia)+ — declared in the `.app` as `LSMinimumSystemVersion` |
-| Windows x64 + ARM64 | `.msi` (x64) / portable `.exe` (x64 + ARM64) | Windows 11 23H2+ (build 22631 or newer; the `.msi` refuses older client Windows); ARM64 has no `.msi` — use the portable `.exe` |
+| Windows x64 + ARM64 | `.msi` (x64) / portable `.exe` (x64 + ARM64) | Windows 11 24H2+ (build 26100 or newer; the `.msi` refuses older client Windows); ARM64 has no `.msi` — use the portable `.exe` |
 
 > GitHub-hosted ARM runners (`*-arm`) are free for public repositories; on private repos those jobs are billable.
 
@@ -147,7 +147,7 @@ vendors' dates:
 | Platform | Minimum | Vendor support ends | Next review |
 | --- | --- | --- | --- |
 | macOS | macOS 15 (Sequoia)+ — enforced by the `.app`'s `LSMinimumSystemVersion` | Sep 2027 (expected: Apple drops a major when the third one after it ships) | Sep 2027 → macOS 26 |
-| Windows | Windows 11 23H2+ (build 22631) — the `.msi` refuses older client Windows; the portable `.exe` has the same floor but does not check it | 2026-11-10 (23H2 Enterprise/Education) | 2026-11-11 → 24H2 (build 26100) |
+| Windows | Windows 11 24H2+ (build 26100) — the `.msi` refuses older client Windows; the portable `.exe` has the same floor but does not check it | 2027-10-12 (24H2 Enterprise/Education) | 2027-10-13 → 25H2 (build 26200) |
 | Debian | Debian 13 | Aug 2028 (projected: about a year after Debian 14 ships) | Aug 2028 |
 | Ubuntu | Ubuntu 22.04 LTS | 2027-05-31 | 2027-04-17 (the build runner retires) → 24.04 |
 | Fedora | Fedora 43 | 2026-11-17 (four weeks after Fedora 45 ships) | 2026-11-17 → 44 |

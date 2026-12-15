@@ -338,14 +338,13 @@ weekly), `.github/workflows/os-floors.yml` (the supported-OS floors, weekly and
 on a PR that touches them) and `.github/workflows/packaging.yml` (metainfo and
 desktop-file validation, then the deb / rpm / AppImage / msi / dmg
 build-install-launch smokes — those run on every PR but only CI can run them).
-Run the commands from
-the repository root on the **newest stable Rust**: CI installs
-`dtolnay/rust-toolchain@stable`, so `rustup update stable` first. A clippy or
-coverage pass on an older toolchain is not evidence (#132 needed a follow-up
-commit for a lint only the newer clippy raises). Never add a `schedule` trigger
-to a workflow that gates PRs: GitHub disables such a workflow — every trigger —
-after 60 days of repository inactivity (#133); scheduled work gets its own
-workflow file.
+Run the commands from the repository root on the **newest stable Rust**: CI
+installs `dtolnay/rust-toolchain@stable`, so `rustup update stable` first. A
+clippy or coverage pass on an older toolchain is not evidence (#132 needed a
+follow-up commit for a lint only the newer clippy raises). Never add a
+`schedule` trigger to a workflow that gates PRs: GitHub disables such a workflow
+— every trigger — after 60 days of repository inactivity (#133); scheduled work
+gets its own workflow file.
 
 ```bash
 rustup update stable                          # CI runs the newest stable; match it before trusting any result below
@@ -363,8 +362,8 @@ PACKAGING_DEPS_ONLINE=1 bash scripts/packaging-deps.sh --check     # packaging/d
 cargo audit                                   # RustSec advisories (needs cargo-audit); .cargo/audit.toml holds the assessed ignores
 bash scripts/vendored-crates.sh check         # each vendor/<crate> == its crates.io release (sha256-checked) + its notepad-extra.patch
 bash scripts/vendored-crates.sh audit         # cargo audit with vendored crates checked as the crates.io release they came from
-bash scripts/os-floors.sh --self-test         # the floor check's own tests, offline
-OS_FLOORS_ONLINE=1 bash scripts/os-floors.sh  # no OS floor past its review date or its end, none end-of-life by endoflife.date (needs curl, jq)
+bash scripts/os-floors.sh --self-test         # the floor check's own tests, offline (needs jq)
+OS_FLOORS_ONLINE=1 bash scripts/os-floors.sh  # OS floors due (exit 1: each is raised in its own issue, §7) or a check that cannot finish (exit 2: fix it) (needs curl, jq)
 ```
 
 - **Coverage gate.** Every new line in `notepad-core` / `notepad-syntax` needs a
@@ -439,9 +438,11 @@ OS_FLOORS_ONLINE=1 bash scripts/os-floors.sh  # no OS floor past its review date
   any copy drifts. Re-check every floor at each release and on each review date;
   raising a floor is its own issue, never part of another change. A weekly
   workflow (`os-floors.yml`, running `scripts/os-floors.sh`) flags a floor whose
-  review date has arrived, whose recorded end has passed, or that the
-  endoflife.date database lists as end-of-life, and opens an issue for it (#177);
-  the database is the alarm, the vendor pages stay the authority. Never advertise
+  review date has arrived or is a week or less away, whose recorded end has
+  passed, or that the endoflife.date database lists as end-of-life or as ending
+  earlier than recorded, and opens an issue for it (#177); the database is the
+  alarm, the vendor pages stay the authority. On a PR the check fails only when
+  it cannot run; a floor that is due is a warning there. Never advertise
   or test on an OS release its vendor has dropped.
 
 ## 8. Non-optimisations

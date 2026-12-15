@@ -13,9 +13,10 @@
 # the vendors' dates, so each one below records the date its vendor drops it and
 # the date to re-check it. Re-check every floor at each release and on each review
 # date; raising a floor is its own issue. scripts/os-floors.sh flags a review date
-# that has arrived, an end that has passed and a floor the endoflife.date database
-# lists as end-of-life; .github/workflows/os-floors.yml runs it weekly and opens
-# an issue on findings (#177). The toolchain's own floors (winit:
+# that has arrived or is a week or less away, an end that has passed, and a floor
+# the endoflife.date database lists as end-of-life or as ending earlier than
+# recorded here; .github/workflows/os-floors.yml runs it weekly and opens an
+# issue on findings (#177). The toolchain's own floors (winit:
 # Windows 10+, macOS 10.12 / 11.0+, glibc 2.17+) are all below these, so the
 # vendor dates alone decide.
 #

@@ -10,8 +10,11 @@
 #
 #   offline  every `*_next_review` and `*_support_ends` date, and
 #            `linux_glibc_next_review`, against today (UTC). A review date that
-#            has arrived, or an end that has passed, is a finding. A YYYY-MM date
-#            is due from the first day of its month and passed after its last.
+#            has arrived or is a week or less away is a finding: the run is
+#            weekly, so the alarm comes in the week before the date rather than
+#            up to six days after it. An end that has passed is a finding too.
+#            A YYYY-MM date is due from the first day of its month and passed
+#            after its last.
 #   online   (OS_FLOORS_ONLINE=1) each floor release against the endoflife.date
 #            API, the one source that covers every platform here. It is an
 #            alarm, not the authority: a finding says to confirm on the vendor
@@ -22,19 +25,22 @@
 #            outlast Home / Pro); `eol` elsewhere. A floor listed as end-of-life,
 #            or with an end earlier than the file records, is a finding. A later
 #            end is not: projections slip (Fedora's do), and the review date
-#            catches those.
+#            catches those. A release the database does not list, or a lookup
+#            that fails, is an error.
 #
 # Usage:
 #   scripts/os-floors.sh                     # offline check
 #   OS_FLOORS_ONLINE=1 scripts/os-floors.sh  # offline and online, as CI runs it
-#   scripts/os-floors.sh --self-test         # pin the checks on a fixture (offline)
+#   scripts/os-floors.sh --self-test         # pin the checks on fixtures (offline)
 #
-# The findings go to stdout as a Markdown list. Exit status: 0 no finding,
-# 1 findings, 2 the check could not finish (an unreadable or malformed floors
-# file, a lookup that failed). OS_FLOORS_FILE and OS_FLOORS_TODAY (YYYY-MM-DD)
-# override the floors file and today's date; the self-test sets both.
+# The findings go to stdout as a Markdown list, errors after them. Exit status:
+# 0 no finding and no error, 1 findings (with or without errors), 2 errors only:
+# the check could not finish (an unreadable or malformed floors file, a lookup
+# that failed). OS_FLOORS_FILE and OS_FLOORS_TODAY (YYYY-MM-DD) override the
+# floors file and today's date; the self-test sets both.
 #
-# Requires: bash 4.4+, date (+ curl and jq online).
+# Requires: bash 4.4+, date; curl and jq online; jq for the self-test, which
+# runs the online check on recorded answers through a stand-in for curl.
 set -euo pipefail
 
 self="$(cd "$(dirname "$0")" && pwd)/$(basename "$0")"
@@ -105,24 +111,47 @@ arrived() { ! [[ "$(today_at "$1")" < "$1" ]]; }
 # Whether the date $1 has passed (today is after it).
 passed() { [[ "$(today_at "$1")" > "$1" ]]; }
 
+# The days from 1970-01-01 to the date $1 (a YYYY-MM date counts from the first
+# of its month), in shell arithmetic so no particular date(1) is needed: GNU and
+# BSD date add days differently. The civil-to-days formula over 400-year eras.
+day_number() {
+  local y=$((10#${1:0:4})) m=$((10#${1:5:2})) d="${1:8:2}"
+  d=$((10#${d:-01}))
+  ((y -= m <= 2)) || true
+  local era=$((y / 400))
+  local yoe=$((y - era * 400))
+  local doy=$(((153 * (m > 2 ? m - 3 : m + 9) + 2) / 5 + d - 1))
+  echo $((era * 146097 + yoe * 365 + yoe / 4 - yoe / 100 + doy - 719468))
+}
+# Whether the date $1 is a week or less after today.
+within_a_week() { (($(day_number "$1") - $(day_number "$today") <= 7)); }
+
 label_of() { printf '%s %s' "${name[$1]}" "${floor[${min_key[$1]}]}"; }
 
+# A finding for the review date in key $2 of the release labelled $1, whose
+# source is $3, once it has arrived or is a week or less away.
+check_review() {
+  local label="$1" key="$2" source="$3" review="${floor[$2]}"
+  if arrived "$review"; then
+    findings+=("$label: its review date, $review (\`$key\`), has arrived. Re-check it on $source.")
+  elif within_a_week "$review"; then
+    findings+=("$label: its review date, $review (\`$key\`), is a week or less away. Re-check it on $source.")
+  fi
+}
+
 check_dates() {
-  local p label ends review
+  local p label ends
   for p in "${platforms[@]}"; do
-    label="$(label_of "$p")"
+    label="**$(label_of "$p")**"
     ends="${floor[${p}_support_ends]}"
-    review="${floor[${p}_next_review]}"
     if passed "$ends"; then
-      findings+=("**$label**: its recorded end, $ends (\`${p}_support_ends\`), has passed. Confirm on ${floor[${p}_source]}, then raise the floor or record the vendor's new date.")
-    elif arrived "$review"; then
-      findings+=("**$label**: its review date, $review (\`${p}_next_review\`), has arrived. Re-check it on ${floor[${p}_source]}.")
+      findings+=("$label: its recorded end, $ends (\`${p}_support_ends\`), has passed. Confirm on ${floor[${p}_source]}, then raise the floor or record the vendor's new date.")
+    else
+      check_review "$label" "${p}_next_review" "${floor[${p}_source]}"
     fi
   done
-  review="${floor[linux_glibc_next_review]}"
-  if arrived "$review"; then
-    findings+=("**glibc ${floor[linux_min_glibc]}** (${floor[linux_min_glibc_from]}): its review date, $review (\`linux_glibc_next_review\`), has arrived. Re-check it on ${floor[linux_glibc_source]}.")
-  fi
+  check_review "**glibc ${floor[linux_min_glibc]}** (${floor[linux_min_glibc_from]})" \
+    linux_glibc_next_review "${floor[linux_glibc_source]}"
 }
 
 # The endoflife.date product, release and lifecycle field that match the floor
@@ -143,8 +172,16 @@ eol_lookup() {
   esac
 }
 
+# From an endoflife.date release answer on stdin, the flag and the date of the
+# lifecycle field $1, as "flag date": `is<Field>` (true, false, or null when the
+# answer lacks it) and `<field>From` (empty when the answer gives none).
+read_answer() {
+  jq -r --arg is "is${1^}" --arg from "${1}From" '.result | "\(.[$is]) \(.[$from] // "")"'
+}
+
 # Judge platform $1's floor from endoflife.date's answer: $2 whether it is
-# end-of-life (true / false), $3 the date it ends (or null), $4 where it came from.
+# end-of-life (true / false), $3 the date it ends (or empty), $4 where it came
+# from.
 judge_release() {
   local p="$1" is_eol="$2" from="$3" url="$4" label ends
   label="$(label_of "$p")"
@@ -154,7 +191,9 @@ judge_release() {
       findings+=("**$label** is end-of-life${from:+ since $from} by endoflife.date ($url). Confirm on ${floor[${p}_source]}, then raise the floor.")
       ;;
     false)
-      if is_date "$from" && [[ "${from:0:${#ends}}" < "$ends" ]]; then
+      # ISO dates compare as strings, and a day inside a YYYY-MM end sorts
+      # after it, so only an end before the recorded month counts as earlier.
+      if is_date "$from" && [[ "$from" < "$ends" ]]; then
         findings+=("**$label**: endoflife.date gives its end as $from ($url), earlier than the recorded $ends (\`${p}_support_ends\`). Confirm on ${floor[${p}_source]} and record the vendor's date.")
       fi
       ;;
@@ -165,27 +204,38 @@ judge_release() {
 check_online() {
   command -v curl >/dev/null || die "curl is required for the online check"
   command -v jq >/dev/null || die "jq is required for the online check"
-  local p product release field url json is_eol from
+  local p label product release field url out code answer
   for p in "${platforms[@]}"; do
+    label="**$(label_of "$p")**"
     read -r product release field <<<"$(eol_lookup "$p")"
     url="https://endoflife.date/api/v1/products/$product/releases/$release"
-    if ! json="$(curl -fsS --max-time 30 --retry 3 "$url")"; then
-      errors+=("**$(label_of "$p")**: no answer from $url")
+    # The answer, then its HTTP status on a line of its own: 000 when no answer
+    # came, and then curl fails too, which only the status needs to say.
+    out="$(curl -sS --max-time 30 --retry 3 -w '\n%{http_code}' "$url")" || true
+    code="${out##*$'\n'}"
+    case "$code" in
+      200) ;;
+      404)
+        errors+=("$label: endoflife.date does not list release \`$release\` of \`$product\` ($url). Check the floor's name; the database can take a few days to add a new release.")
+        continue
+        ;;
+      *)
+        errors+=("$label: no answer from $url (HTTP status ${code:-none})")
+        continue
+        ;;
+    esac
+    if ! answer="$(read_answer "$field" <<<"${out%$'\n'*}")"; then
+      errors+=("$label: unreadable answer from $url")
       continue
     fi
-    if ! read -r is_eol from < <(jq -r --arg is "is${field^}" --arg from "${field}From" \
-      '.result | "\(.[$is]) \(.[$from] // "")"' <<<"$json"); then
-      errors+=("**$(label_of "$p")**: unreadable answer from $url")
-      continue
-    fi
-    judge_release "$p" "$is_eol" "$from" "$url"
+    judge_release "$p" "${answer%% *}" "${answer#* }" "$url"
   done
 }
 
 report() {
   local line
   if [ ${#findings[@]} -eq 0 ] && [ ${#errors[@]} -eq 0 ]; then
-    echo "No findings: every floor is before its review date and its recorded end${OS_FLOORS_ONLINE:+, and none is end-of-life by endoflife.date}."
+    echo "No findings: no review date is a week or less away, no recorded end has passed${OS_FLOORS_ONLINE:+, and endoflife.date lists no floor as end-of-life or ending earlier}."
     return
   fi
   for line in "${findings[@]}"; do echo "- $line"; done
@@ -196,9 +246,12 @@ report() {
   fi
 }
 
-# Runs the offline check on a fixture floors file at fixed dates, and the
-# online verdicts on fixed endoflife.date answers, and fails on any mismatch.
+# Runs the whole check, offline and online, on a fixture floors file at fixed
+# dates, the online half on answers endoflife.date gave on 2026-12-15, served by
+# a stand-in for curl; then the lookups and verdicts on their own. Fails on any
+# mismatch.
 self_test() {
+  command -v jq >/dev/null || die "the self-test needs jq: it runs the online check on recorded answers"
   local dir failures=0
   dir="$(mktemp -d)"
   # Expanded now: the trap runs after this function's locals are gone.
@@ -236,60 +289,183 @@ linux_glibc_next_review = "2027-04-17"
 linux_glibc_source = "https://example.invalid/glibc"
 EOF
 
+  # A stand-in for curl: answers an endoflife.date release URL (its last
+  # argument) from $OS_FLOORS_ANSWERS/<product>_<release>.json, with a 404 page
+  # as the API does for a release it does not list, or, when a
+  # <product>_<release>.down file is there instead, with nothing and curl's
+  # exit status for a host it cannot reach. It writes the status after the
+  # answer only for `-w '\n%{http_code}'`, the way curl does.
+  mkdir "$dir/bin"
+  cat >"$dir/bin/curl" <<'EOF'
+#!/usr/bin/env bash
+url="${!#}" rest="${url#*/products/}"
+base="$OS_FLOORS_ANSWERS/${rest%%/*}_${rest##*/}"
+code=200 status=0
+if [ -f "$base.json" ]; then
+  cat "$base.json"
+elif [ -f "$base.down" ]; then
+  code=000 status=7
+else
+  code=404
+  printf '<!DOCTYPE html><html><head><title>Page not Found | endoflife.date</title></head></html>'
+fi
+for ((i = 1; i < $#; i++)); do
+  j=$((i + 1))
+  if [ "${!i}" = -w ] && [ "${!j}" = '\n%{http_code}' ]; then printf '\n%s' "$code"; fi
+done
+exit "$status"
+EOF
+  chmod +x "$dir/bin/curl"
+
+  local a="$dir/answers"
+  mkdir "$a"
+  printf '%s\n' '{"schema_version":"1.2.1","result":{"name":"15","codename":"Sequoia","label":"macOS 15 (Sequoia)","releaseDate":"2024-09-16","isLts":false,"ltsFrom":null,"isEol":false,"eolFrom":null,"isMaintained":true,"latest":{"name":"15.8.3","date":"2026-11-09","link":"https://developer.apple.com/documentation/macos-release-notes/macos-15-release-notes"},"custom":null}}' >"$a/macos_15.json"
+  printf '%s\n' '{"schema_version":"1.2.1","result":{"name":"11-24h2-e","codename":null,"label":"11 24H2 (E)","releaseDate":"2024-10-01","isLts":false,"ltsFrom":null,"isEoas":false,"eoasFrom":"2027-10-12","isEol":false,"eolFrom":"2027-10-12","isEoes":null,"eoesFrom":null,"isMaintained":true,"latest":{"name":"10.0.26100","date":null,"link":"https://learn.microsoft.com/windows/release-health/windows11-release-information"},"custom":null}}' >"$a/windows_11-24h2-e.json"
+  printf '%s\n' '{"schema_version":"1.2.1","result":{"name":"11-23h2-e","codename":null,"label":"11 23H2 (E)","releaseDate":"2023-10-31","isLts":false,"ltsFrom":null,"isEoas":true,"eoasFrom":"2026-11-10","isEol":true,"eolFrom":"2026-11-10","isEoes":null,"eoesFrom":null,"isMaintained":false,"latest":{"name":"10.0.22631","date":null,"link":"https://learn.microsoft.com/windows/release-health/windows11-release-information"},"custom":null}}' >"$a/windows_11-23h2-e.json"
+  printf '%s\n' '{"schema_version":"1.2.1","result":{"name":"13","codename":"Trixie","label":"13 (Trixie)","releaseDate":"2025-08-09","isLts":false,"ltsFrom":null,"isEoas":false,"eoasFrom":"2028-08-09","isEol":false,"eolFrom":"2030-06-30","isEoes":false,"eoesFrom":"2035-06-30","isMaintained":true,"latest":{"name":"13.8","date":"2026-11-21","link":"https://www.debian.org/News/2026/20261121"},"custom":null}}' >"$a/debian_13.json"
+  printf '%s\n' '{"schema_version":"1.2.1","result":{"name":"22.04","codename":"Jammy Jellyfish","label":"22.04 '"'"'Jammy Jellyfish'"'"' (LTS)","releaseDate":"2022-04-21","isLts":true,"ltsFrom":null,"isEoas":true,"eoasFrom":"2024-09-30","isEol":false,"eolFrom":"2027-06-01","isEoes":false,"eoesFrom":"2032-04-21","isMaintained":true,"latest":{"name":"22.04.5","date":"2024-09-12","link":"https://wiki.ubuntu.com/JammyJellyfish/ReleaseNotes/"},"custom":null}}' >"$a/ubuntu_22.04.json"
+  printf '%s\n' '{"schema_version":"1.2.1","result":{"name":"44","codename":null,"label":"44","releaseDate":"2026-04-28","isLts":false,"ltsFrom":null,"isEol":false,"eolFrom":"2027-06-02","isMaintained":true,"latest":null,"custom":null}}' >"$a/fedora_44.json"
+  printf '%s\n' '{"schema_version":"1.2.1","result":{"name":"43","codename":null,"label":"43","releaseDate":"2025-10-28","isLts":false,"ltsFrom":null,"isEol":true,"eolFrom":"2026-12-02","isMaintained":false,"latest":null,"custom":null}}' >"$a/fedora_43.json"
+  printf '%s\n' '{"schema_version":"1.2.1","result":{"name":"16.0","codename":null,"label":"Leap 16.0","releaseDate":"2025-10-01","isLts":false,"ltsFrom":null,"isEol":false,"eolFrom":"2027-10-31","isMaintained":true,"latest":null,"custom":null}}' >"$a/opensuse_16.0.json"
+
   fail() {
     echo "self-test: FAIL: $*" >&2
     failures=$((failures + 1))
   }
 
-  # Run the offline check on floors file $1 at date $2 and expect exit status
-  # $3, exactly the finding lines $4 (one "<label>|<state>" per line, state
-  # "arrived" or "passed"), in that order.
+  # The finding and error lines of the report $1, each as "<label>|<kind>".
+  kinds() {
+    local line section=finding re='^- \*\*([^*]+)\*\*(.*)$'
+    while IFS= read -r line; do
+      [ "$line" != "The check could not finish:" ] || section=error
+      [[ "$line" =~ $re ]] || continue
+      case "$section:${BASH_REMATCH[2]}" in
+        error:*"does not list"*) echo "${BASH_REMATCH[1]}|unlisted" ;;
+        error:*) echo "${BASH_REMATCH[1]}|error" ;;
+        *"has passed."*) echo "${BASH_REMATCH[1]}|passed" ;;
+        *"has arrived."*) echo "${BASH_REMATCH[1]}|arrived" ;;
+        *"is a week or less away."*) echo "${BASH_REMATCH[1]}|soon" ;;
+        *" is end-of-life "*) echo "${BASH_REMATCH[1]}|eol" ;;
+        *"earlier than the recorded"*) echo "${BASH_REMATCH[1]}|earlier" ;;
+        *) echo "${BASH_REMATCH[1]}|?" ;;
+      esac
+    done <<<"$1"
+  }
+
+  # Run the check on the floors file $1 at the date $2, online on the answers
+  # in the directory $3 when it is not empty, and expect the exit status $4
+  # and exactly the lines $5 ("<label>|<kind>", one per line, in order).
   expect() {
-    local file="$1" day="$2" want_status="$3" want="$4" out status=0 got
-    out="$(OS_FLOORS_FILE="$file" OS_FLOORS_TODAY="$day" OS_FLOORS_ONLINE='' \
+    local file="$1" day="$2" answers="$3" want_status="$4" want="$5" out status=0 got
+    out="$(PATH="$dir/bin:$PATH" OS_FLOORS_FILE="$file" OS_FLOORS_TODAY="$day" \
+      OS_FLOORS_ONLINE="${answers:+1}" OS_FLOORS_ANSWERS="$answers" \
       bash "$self" 2>/dev/null)" || status=$?
-    [ "$status" = "$want_status" ] || fail "$day: exit $status, expected $want_status"
-    got="$(sed -n 's/^- \*\*\([^*]*\)\*\*.* has \(arrived\|passed\)\..*/\1|\2/p' <<<"$out")"
-    [ "$got" = "$want" ] || fail "$day: findings
+    local run="$day${answers:+ online, ${answers##*/}}"
+    [ "$status" = "$want_status" ] || fail "$run: exit $status, expected $want_status"
+    got="$(kinds "$out")"
+    [ "$got" = "$want" ] || fail "$run: lines
 $got
 expected
 $want"
   }
 
   local f="$dir/floors.toml"
-  # The day before the first review: nothing is due.
-  expect "$f" 2027-04-16 0 ""
-  # A review date is due on the day itself.
-  expect "$f" 2027-04-17 1 "Ubuntu 22.04|arrived
+  # Eight days before the first review date: nothing is due.
+  expect "$f" 2027-04-09 "" 0 ""
+  # A week before a review date it is a finding, and on the day itself.
+  expect "$f" 2027-04-10 "" 1 "Ubuntu 22.04|soon
+glibc 2.35|soon"
+  expect "$f" 2027-04-17 "" 1 "Ubuntu 22.04|arrived
 glibc 2.35|arrived"
-  # An end is passed the day after it; the last day of support is not a finding.
-  expect "$f" 2027-05-31 1 "Ubuntu 22.04|arrived
+  expect "$f" 2027-05-12 "" 1 "Ubuntu 22.04|arrived
+Fedora 44|soon
+glibc 2.35|arrived"
+  # An end is passed the day after it; the last day of support is not.
+  expect "$f" 2027-05-31 "" 1 "Ubuntu 22.04|arrived
 Fedora 44|passed
 glibc 2.35|arrived"
-  expect "$f" 2027-06-01 1 "Ubuntu 22.04|passed
+  expect "$f" 2027-06-01 "" 1 "Ubuntu 22.04|passed
 Fedora 44|passed
 glibc 2.35|arrived"
-  # A YYYY-MM review is due from the first of its month, a YYYY-MM end passed
-  # after the last day of its month.
-  expect "$f" 2027-08-31 1 "Ubuntu 22.04|passed
+  # A YYYY-MM review is a week or less away from seven days before its month,
+  # due from its first day, and a YYYY-MM end passed after its last.
+  expect "$f" 2027-08-24 "" 1 "Ubuntu 22.04|passed
 Fedora 44|passed
 glibc 2.35|arrived"
-  expect "$f" 2027-09-30 1 "macOS 15.0|arrived
+  expect "$f" 2027-08-25 "" 1 "macOS 15.0|soon
 Ubuntu 22.04|passed
 Fedora 44|passed
 glibc 2.35|arrived"
-  expect "$f" 2027-10-01 1 "macOS 15.0|passed
+  expect "$f" 2027-08-31 "" 1 "macOS 15.0|soon
+Ubuntu 22.04|passed
+Fedora 44|passed
+glibc 2.35|arrived"
+  expect "$f" 2027-09-01 "" 1 "macOS 15.0|arrived
+Ubuntu 22.04|passed
+Fedora 44|passed
+glibc 2.35|arrived"
+  expect "$f" 2027-09-30 "" 1 "macOS 15.0|arrived
+Ubuntu 22.04|passed
+Fedora 44|passed
+glibc 2.35|arrived"
+  expect "$f" 2027-10-01 "" 1 "macOS 15.0|passed
+Ubuntu 22.04|passed
+Fedora 44|passed
+glibc 2.35|arrived"
+  # A passed end is reported in place of its review date.
+  expect "$f" 2027-10-06 "" 1 "macOS 15.0|passed
+Windows 11 24H2|soon
+Ubuntu 22.04|passed
+Fedora 44|passed
+glibc 2.35|arrived"
+  expect "$f" 2027-10-13 "" 1 "macOS 15.0|passed
+Windows 11 24H2|passed
 Ubuntu 22.04|passed
 Fedora 44|passed
 glibc 2.35|arrived"
 
   # A malformed file, a missing key or a non-ISO date stops the check.
   sed 's/^fedora_min = "44"$/fedora_min = 44/' "$f" >"$dir/unquoted.toml"
-  expect "$dir/unquoted.toml" 2027-01-01 2 ""
+  expect "$dir/unquoted.toml" 2027-01-01 "" 2 ""
   grep -v '^opensuse_leap_source' "$f" >"$dir/missing.toml"
-  expect "$dir/missing.toml" 2027-01-01 2 ""
+  expect "$dir/missing.toml" 2027-01-01 "" 2 ""
   sed 's/^debian_next_review = .*/debian_next_review = "August 2028"/' "$f" >"$dir/date.toml"
-  expect "$dir/date.toml" 2027-01-01 2 ""
+  expect "$dir/date.toml" 2027-01-01 "" 2 ""
+
+  # Online, on a day with no date due: every floor release in support.
+  expect "$f" 2027-01-01 "$a" 0 ""
+  # Floors the database lists as end-of-life: Windows 11 23H2 and Fedora 43,
+  # as main's floors file stood when #174 raised them.
+  sed -e 's/^windows_min_version = .*/windows_min_version = "11 23H2"/' \
+    -e 's/^fedora_min = .*/fedora_min = "43"/' "$f" >"$dir/eol.toml"
+  expect "$dir/eol.toml" 2027-01-01 "$a" 1 "Windows 11 23H2|eol
+Fedora 43|eol"
+  # Debian's end is its regular security support (`eoas`), not LTS (`eol`):
+  # an earlier `eoasFrom` alone is a finding.
+  cp -R "$a" "$dir/earlier"
+  sed 's/"eoasFrom":"2028-08-09"/"eoasFrom":"2028-07-31"/' "$a/debian_13.json" >"$dir/earlier/debian_13.json"
+  expect "$f" 2027-01-01 "$dir/earlier" 1 "Debian 13|earlier"
+  # A release the database does not list, or a lookup with no answer, stops
+  # the check with exit status 2, and the other floors are still checked...
+  cp -R "$a" "$dir/gaps"
+  rm "$dir/gaps/opensuse_16.0.json" "$dir/gaps/macos_15.json"
+  touch "$dir/gaps/macos_15.down"
+  expect "$f" 2027-01-01 "$dir/gaps" 2 "macOS 15.0|error
+openSUSE Leap 16.0|unlisted"
+  # ...while findings take exit status 1 over errors, so the issue still opens.
+  cp "$a/windows_11-23h2-e.json" "$a/fedora_43.json" "$dir/gaps/"
+  expect "$dir/eol.toml" 2027-01-01 "$dir/gaps" 1 "Windows 11 23H2|eol
+Fedora 43|eol
+macOS 15.0|error
+openSUSE Leap 16.0|unlisted"
+
+  # Day numbers, across a leap day and a year end.
+  local pair
+  for pair in 1970-01-01=0 2000-02-29=11016 2000-03-01=11017 2026-12-31=20818 \
+    2027-01-01=20819 2028-02-29=21243 2028-03-01=21244 2028-03=21244; do
+    [ "$(day_number "${pair%=*}")" = "${pair#*=}" ] ||
+      fail "day number of ${pair%=*}: $(day_number "${pair%=*}"), expected ${pair#*=}"
+  done
 
   # The lookups name the release and the policy's field on each platform.
   floors_file="$f"
@@ -320,6 +496,7 @@ glibc 2.35|arrived"
   verdict fedora false 2027-05-18 1/0
   verdict macos false "" 0/0
   verdict debian false 2028-08-09 0/0
+  verdict debian false 2028-08-01 0/0
   verdict debian false 2028-07-31 1/0
   verdict ubuntu false 2027-06-01 0/0
   verdict ubuntu null "" 0/1

@@ -25,8 +25,9 @@ weekly — kept separate (#133) because GitHub disables a workflow that carries 
 PR gates down with it. The supported-OS floor check (`scripts/os-floors.sh`, #177)
 has its own [`.github/workflows/os-floors.yml`](../.github/workflows/os-floors.yml)
 for the same reason: weekly, and on a PR that touches the floors, the script or
-the workflow. Its `--self-test` pins the date checks and the database verdicts
-offline.
+the workflow. Its `--self-test` runs the whole check offline: the date checks on
+a fixture floors file at fixed dates, and the online half on recorded
+endoflife.date answers served by a stand-in for curl.
 
 ## Property tests
 

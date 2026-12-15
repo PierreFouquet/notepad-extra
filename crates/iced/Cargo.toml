@@ -75,7 +75,8 @@ png = { version = "0.18", default-features = false }
 # filesystem-event crate — inotify on Linux, FSEvents on macOS,
 # ReadDirectoryChangesW on Windows, all pure-Rust bindings (no C to compile; only
 # the usual `libc` FFI declarations) — plus its `PollWatcher`, which rescans the
-# directories a native watcher refuses at its watch limit (#171). Permissive
+# directories a native watcher refuses at its watch limit (#171), or every
+# watched directory when the native watcher cannot start (#175). Permissive
 # licence (CC0-1.0) and purely **local** filesystem events — it opens no
 # sockets, so the offline invariant holds. Lives only in this shell: the pure
 # core stays I/O-free and receives the watch verdict as a `DiskChanged` message

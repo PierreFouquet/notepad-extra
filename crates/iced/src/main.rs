@@ -333,9 +333,10 @@ fn watch_worker(
         16,
         move |mut output: Sender<Message>| async move {
             let Some((mut batches, watchers)) = watch::spawn_watch(files) else {
-                // The native watcher could not be created: idle forever rather
-                // than ending the stream (iced would treat an ended stream as done
-                // and not restart it until the watched set — the key — changes).
+                // No watcher could start, neither the native one nor the poller
+                // that stands in for it (#175): idle forever rather than ending
+                // the stream (iced would treat an ended stream as done and not
+                // restart it until the watched set — the key — changes).
                 std::future::pending::<()>().await;
                 return;
             };
@@ -344,10 +345,10 @@ fn watch_worker(
                     break; // the application side went away
                 }
             }
-            // Keep the watchers (the native one and any poll fallback, #171)
-            // alive for the whole loop; drop them here (and on stream
-            // cancellation), stopping the watch and letting its debounce thread
-            // exit.
+            // Keep the watchers (the native one if it started, and any poll
+            // fallback, #171 / #175) alive for the whole loop; drop them here
+            // (and on stream cancellation), stopping the watch and letting its
+            // debounce thread exit.
             drop(watchers);
         },
     ))

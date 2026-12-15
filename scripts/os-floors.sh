@@ -54,7 +54,7 @@
 set -Eeuo pipefail
 # A command that fails unexpectedly means a broken check (exit status 2), never
 # findings (1) or an outage (4); -E carries the trap into functions.
-trap 'exit 2' ERR
+trap 'echo "error: line $LINENO: \`$BASH_COMMAND\` failed" >&2; exit 2' ERR
 
 self="$(cd "$(dirname "$0")" && pwd)/$(basename "$0")"
 cd "$(dirname "$0")/.."
@@ -85,12 +85,21 @@ die() {
   exit 2
 }
 
-is_date() { [[ "$1" =~ ^[0-9]{4}-[0-9]{2}(-[0-9]{2})?$ ]]; }
+# Whether $1 is a calendar date, YYYY-MM-DD or YYYY-MM. A month or day that does
+# not exist would still sort and count, and move an alarm by weeks.
+is_date() {
+  [[ "$1" =~ ^([0-9]{4})-(0[1-9]|1[0-2])(-([0-3][0-9]))?$ ]] || return 1
+  [ -n "${BASH_REMATCH[4]}" ] || return 0
+  local y=$((10#${BASH_REMATCH[1]})) m=$((10#${BASH_REMATCH[2]})) d=$((10#${BASH_REMATCH[4]}))
+  local days=(31 28 31 30 31 30 31 31 30 31 30 31)
+  if ((y % 4 == 0 && y % 100 != 0 || y % 400 == 0)); then days[1]=29; fi
+  ((d >= 1 && d <= days[m - 1]))
+}
 
 # Today's date (UTC), or OS_FLOORS_TODAY's.
 set_today() {
   today="${OS_FLOORS_TODAY:-$(date -u +%F)}"
-  [[ "$today" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]] || die "OS_FLOORS_TODAY is not YYYY-MM-DD: $today"
+  [ ${#today} = 10 ] && is_date "$today" || die "OS_FLOORS_TODAY is not a YYYY-MM-DD date: $today"
 }
 
 # Read the flat floors file (only `key = "value"` lines and comments, the format
@@ -387,6 +396,7 @@ EOF
     out="$(PATH="$dir/bin:$PATH" OS_FLOORS_FILE="$file" OS_FLOORS_TODAY="$day" \
       OS_FLOORS_ONLINE="${answers:+1}" OS_FLOORS_ANSWERS="$answers" \
       bash "$self" 2>/dev/null)" || status=$?
+    last_out="$out"
     local run="$day${answers:+ online, ${answers##*/}}"
     [ "$status" = "$want_status" ] || fail "$run: exit $status, expected $want_status"
     got="$(kinds "$out")"
@@ -399,6 +409,7 @@ $want"
   local f="$dir/floors.toml"
   # Eight days before the first review date: nothing is due.
   expect "$f" 2027-04-09 "" 0 ""
+  [[ "$last_out" == "No findings: "* ]] || fail "no finding, but the report reads: $last_out"
   # A week before a review date it is a finding, and on the day itself.
   expect "$f" 2027-04-10 "" 1 "Ubuntu 22.04|soon
 glibc 2.35|soon"
@@ -458,6 +469,18 @@ glibc 2.35|arrived"
   expect "$dir/missing.toml" 2027-01-01 "" 2 ""
   sed 's/^debian_next_review = .*/debian_next_review = "August 2028"/' "$f" >"$dir/date.toml"
   expect "$dir/date.toml" 2027-01-01 "" 2 ""
+  # So does a date the calendar does not have, which would otherwise sort past
+  # its alarm: a thirteenth month, a 29 February outside a leap year. A real
+  # leap day is a date. Today's date is checked the same way, and must name a
+  # day.
+  sed 's/^ubuntu_next_review = .*/ubuntu_next_review = "2027-13-01"/' "$f" >"$dir/month.toml"
+  expect "$dir/month.toml" 2027-01-01 "" 2 ""
+  sed 's/^ubuntu_next_review = .*/ubuntu_next_review = "2027-02-29"/' "$f" >"$dir/day.toml"
+  expect "$dir/day.toml" 2027-01-01 "" 2 ""
+  sed 's/^ubuntu_next_review = .*/ubuntu_next_review = "2028-02-29"/' "$f" >"$dir/leap.toml"
+  expect "$dir/leap.toml" 2027-01-01 "" 0 ""
+  expect "$f" 2027-04-31 "" 2 ""
+  expect "$f" 2027-04 "" 2 ""
 
   # Online, on a day with no date due: every floor release in support.
   expect "$f" 2027-01-01 "$a" 0 ""
@@ -467,6 +490,8 @@ glibc 2.35|arrived"
     -e 's/^fedora_min = .*/fedora_min = "43"/' "$f" >"$dir/eol.toml"
   expect "$dir/eol.toml" 2027-01-01 "$a" 1 "Windows 11 23H2|eol
 Fedora 43|eol"
+  [[ "$last_out" == *"**Fedora 43** is end-of-life since 2026-12-02 by"* ]] ||
+    fail "the end-of-life finding lacks its date: $last_out"
   # Debian's end is its regular security support (`eoas`), not LTS (`eol`):
   # an earlier `eoasFrom` alone is a finding.
   cp -R "$a" "$dir/earlier"

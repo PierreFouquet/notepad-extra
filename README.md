@@ -161,8 +161,9 @@ and the review dates live in [`packaging/support-floors.toml`](packaging/support
 the single source of truth; a test keeps the bundle metadata, the `.msi` launch condition, the
 build runner and this README in step with it. Raising a floor is its own issue. Every week,
 [`.github/workflows/os-floors.yml`](.github/workflows/os-floors.yml) checks each floor against
-its review date, its recorded end and the [endoflife.date](https://endoflife.date) database,
-and opens an issue when one is due.
+its review date, its recorded end and the [endoflife.date](https://endoflife.date) database.
+It opens an issue from a week before a date comes due, and closes it on the first run that
+finds nothing, once the floor is raised or its dates are updated.
 
 ## Project layout
 

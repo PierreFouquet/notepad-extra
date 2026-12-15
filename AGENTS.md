@@ -439,9 +439,11 @@ OS_FLOORS_ONLINE=1 bash scripts/os-floors.sh  # exit status sums 1 (a floor is d
   any copy drifts. Re-check every floor at each release and on each review date;
   raising a floor is its own issue, never part of another change. A weekly
   workflow (`os-floors.yml`, running `scripts/os-floors.sh`) flags a floor whose
-  review date has arrived or is a week or less away, whose recorded end has
-  passed, or that the endoflife.date database lists as end-of-life or as ending
-  earlier than recorded, and opens an issue for it (#177); the database is the
+  review date or recorded end has arrived or is a week or less away, whose
+  recorded end has passed, or that the endoflife.date database lists as
+  end-of-life or as ending earlier than recorded. It opens an issue for it and
+  closes that issue on the first run that finds nothing, so raising a floor
+  clears the alarm with no change to the check (#177); the database is the
   alarm, the vendor pages stay the authority. On a PR the check fails only when
   it is broken (a malformed floors file, a floor the database does not list); a
   floor that is due, or a database that does not answer, is a warning there.

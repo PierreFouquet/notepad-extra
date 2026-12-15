@@ -40,6 +40,7 @@ jobs:
     name: "supported-OS floors (#177)"
     runs-on: ubuntu-latest
     outputs:
+      status: ${{ steps.check.outputs.status }}
       findings: ${{ steps.check.outputs.findings }}
       report: ${{ steps.check.outputs.report }}
     steps:
@@ -92,45 +93,57 @@ jobs:
             echo "::warning title=Supported-OS floors::endoflife.date did not answer for a floor (see the run summary); the weekly run asks again."
           fi
 
-  # One open issue carries the findings, opened or updated only by main's own
-  # runs (the schedule, or a manual run on main), never by a PR or a branch.
-  # A run with the same report only refreshes its run link, without notifying
-  # anyone; a changed report (a finding added, gone or reworded) also adds a
-  # comment, which notifies the issue's subscribers. The body ends with a hash
-  # of its report to tell the two apart.
+  # One open issue carries the findings, opened, updated and closed only by
+  # main's own runs (the schedule, or a manual run on main), never by a PR or a
+  # branch. A run with the same report only refreshes its run link, without
+  # notifying anyone; a changed report (a finding added, gone or reworded) also
+  # adds a comment, which notifies the issue's subscribers. The body ends with
+  # a hash of its report to tell the two apart. A run that finds nothing, every
+  # lookup answered (exit status 0), closes the issue: the floors were raised
+  # or their dates recorded, and the next one to come due opens a new issue. A
+  # run that found nothing only because a lookup failed leaves it as it is.
   issue:
     name: "tracking issue"
     needs: check
     if: >-
-      ${{ !cancelled() && needs.check.outputs.findings == 'true' &&
+      ${{ !cancelled() &&
+      (needs.check.outputs.findings == 'true' || needs.check.outputs.status == '0') &&
       (github.event_name == 'schedule' ||
        (github.event_name == 'workflow_dispatch' && github.ref_name == github.event.repository.default_branch)) }}
     runs-on: ubuntu-latest
     permissions:
-      issues: write # to open or update the tracking issue
+      issues: write # to open, update or close the tracking issue
     env:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
       TITLE: "Support floors: a floor is due for review or past its vendor's end"
       RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
       REPORT: ${{ needs.check.outputs.report }}
+      FINDINGS: ${{ needs.check.outputs.findings }}
     steps:
-      - name: open or update the tracking issue
+      - name: open, update or close the tracking issue
         run: |
+          # Every open issue, matched on the exact title: a search could miss
+          # an issue opened moments before, until GitHub's index catches up.
+          number="$(gh issue list --state open --limit 1000 --json number,title \
+            --jq 'map(select(.title == env.TITLE)) | .[0].number // empty')"
+          if [ "$FINDINGS" != true ]; then
+            if [ -n "$number" ]; then
+              gh issue close "$number" --reason completed \
+                --comment "The weekly check found nothing due ([run]($RUN_URL)), so this is closed. The next floor to come due opens a new issue."
+            fi
+            exit 0
+          fi
           marker="<!-- os-floors report $(printf '%s' "$REPORT" | sha256sum | cut -d ' ' -f 1) -->"
           {
             echo "The weekly supported-OS floor check ([latest run]($RUN_URL)) found:"
             echo
             printf '%s\n' "$REPORT"
             echo
-            echo "Confirm each date on the vendor page \`packaging/support-floors.toml\` cites, then raise the floor or record the vendor's date and a new review date (AGENTS.md §7). \`.github/workflows/os-floors.yml\` updates this issue every week while the findings stand; close it once they are fixed."
+            echo "Confirm each date on the vendor page \`packaging/support-floors.toml\` cites, then raise the floor or record the vendor's date and a new review date (AGENTS.md §7). \`.github/workflows/os-floors.yml\` updates this issue every week while the findings stand, and closes it on the first run that finds nothing."
             echo
             echo "$marker"
           } > "$RUNNER_TEMP/body.md"
-          # Every open issue, matched on the exact title: a search could miss
-          # an issue opened moments before, until GitHub's index catches up.
-          number="$(gh issue list --state open --limit 1000 --json number,title \
-            --jq 'map(select(.title == env.TITLE)) | .[0].number // empty')"
           if [ -z "$number" ]; then
             gh issue create --title "$TITLE" --body-file "$RUNNER_TEMP/body.md"
           else

@@ -44,6 +44,12 @@ pub const POLL_INTERVAL: Duration = Duration::from_secs(2);
 /// watched set changes, iced may start the new subscription before it drops the
 /// old one, so the old watcher's roots can count against the new one's. On Linux,
 /// inotify's per-user watch limit (`max_user_watches`) reports the same error kind.
+///
+/// A refused directory stays polled for as long as this `Watchers` lives: nothing
+/// retries it natively once the old watcher frees its roots, as that would need a
+/// timer. So after a change of the watched set near the cap, some directories
+/// report changes up to [`POLL_INTERVAL`] later than the rest until the set
+/// changes again, but none goes unwatched.
 pub struct Watchers<W = RecommendedWatcher> {
     _native: W,
     _poll: Option<PollWatcher>,

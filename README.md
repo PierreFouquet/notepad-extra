@@ -115,7 +115,8 @@ Installers are built and attached automatically **when you publish a GitHub Rele
    and the man page `.TH` line ([`packaging/linux/notepad-extra.1`](packaging/linux/notepad-extra.1)).
    A test enforces that all three agree, so none can silently drift.
 2. Re-check the OS floors in [`packaging/support-floors.toml`](packaging/support-floors.toml)
-   against the vendor lifecycle pages it cites (see [Supported OS versions](#supported-os-versions)).
+   against the vendor lifecycle pages it cites (see [Supported OS versions](#supported-os-versions));
+   `OS_FLOORS_ONLINE=1 bash scripts/os-floors.sh` lists any floor that is due.
    If a floor has moved, raise it in its own issue first; a test keeps the bundle metadata,
    the `.msi` launch condition and this README in step with that file.
 3. On GitHub, **Releases → Draft a new release**, create the tag (e.g. `v0.5.0`), and click **Publish**.
@@ -129,9 +130,9 @@ Artifacts produced:
 
 | Platform | Files | Covers |
 | --- | --- | --- |
-| Linux x86_64 + aarch64 | `.deb`, `.rpm`, `.AppImage` | Debian 13+ / Ubuntu 22.04+ (deb), Fedora 43+ / openSUSE Leap 16.0+ (rpm), **any distro** with glibc 2.35+ (AppImage) |
+| Linux x86_64 + aarch64 | `.deb`, `.rpm`, `.AppImage` | Debian 13+ / Ubuntu 22.04+ (deb), Fedora 44+ / openSUSE Leap 16.0+ (rpm), **any distro** with glibc 2.35+ (AppImage) |
 | macOS Intel + Apple Silicon | `.dmg` / `.app` | macOS 15 (Sequoia)+ — declared in the `.app` as `LSMinimumSystemVersion` |
-| Windows x64 + ARM64 | `.msi` (x64) / portable `.exe` (x64 + ARM64) | Windows 11 23H2+ (build 22631 or newer; the `.msi` refuses older client Windows); ARM64 has no `.msi` — use the portable `.exe` |
+| Windows x64 + ARM64 | `.msi` (x64) / portable `.exe` (x64 + ARM64) | Windows 11 24H2+ (build 26100 or newer; the `.msi` refuses older client Windows); ARM64 has no `.msi` — use the portable `.exe` |
 
 > GitHub-hosted ARM runners (`*-arm`) are free for public repositories; on private repos those jobs are billable.
 
@@ -141,16 +142,18 @@ An OS release is supported for exactly as long as its vendor's standard support 
 day a release goes end-of-life it is no longer supported here, and paid or opt-in extensions
 (Windows ESU, Debian LTS, Ubuntu ESM) do not count. Nor does the Windows Long-Term Servicing
 Channel, which Microsoft reserves for fixed-purpose devices: an LTSC release still in support
-does not keep an end-of-life Windows version on the list. The floors therefore move on the
-vendors' dates:
+does not keep an end-of-life Windows version on the list. One exception drops a release
+early: the Linux packages are built on GitHub's Ubuntu 22.04 runner, which GitHub retires on
+2027-04-17, so Ubuntu 22.04 and its glibc 2.35 leave the list then, six weeks before
+Canonical's 2027-05-31 (#179). Otherwise the floors move on the vendors' dates:
 
 | Platform | Minimum | Vendor support ends | Next review |
 | --- | --- | --- | --- |
 | macOS | macOS 15 (Sequoia)+ — enforced by the `.app`'s `LSMinimumSystemVersion` | Sep 2027 (expected: Apple drops a major when the third one after it ships) | Sep 2027 → macOS 26 |
-| Windows | Windows 11 23H2+ (build 22631) — the `.msi` refuses older client Windows; the portable `.exe` has the same floor but does not check it | 2026-11-10 (23H2 Enterprise/Education) | 2026-11-11 → 24H2 (build 26100) |
+| Windows | Windows 11 24H2+ (build 26100) — the `.msi` refuses older client Windows; the portable `.exe` has the same floor but does not check it | 2027-10-12 (24H2 Enterprise/Education) | 2027-10-13 → 25H2 (build 26200) |
 | Debian | Debian 13 | Aug 2028 (projected: about a year after Debian 14 ships) | Aug 2028 |
 | Ubuntu | Ubuntu 22.04 LTS | 2027-05-31 | 2027-04-17 (the build runner retires) → 24.04 |
-| Fedora | Fedora 43 | 2026-11-17 (four weeks after Fedora 45 ships) | 2026-11-17 → 44 |
+| Fedora | Fedora 44 | 2027-05-19 (projected: four weeks after Fedora 46 ships) | 2027-05-19 → 45 |
 | openSUSE | Leap 16.0 | 2027-10-31 | 2027-10-31 |
 | any Linux | glibc 2.35 — the packages are linked on Ubuntu 22.04 | 2027-05-31 (with Ubuntu 22.04) | 2027-04-17 → glibc 2.39 |
 
@@ -158,7 +161,11 @@ Windows Server is not gated (it is not a client SKU), and nothing blocks an inst
 the Linux floors are what the packages are built for and tested on. The floors, their sources
 and the review dates live in [`packaging/support-floors.toml`](packaging/support-floors.toml),
 the single source of truth; a test keeps the bundle metadata, the `.msi` launch condition, the
-build runner and this README in step with it. Raising a floor is its own issue.
+build runner and this README in step with it. Raising a floor is its own issue. Every week,
+[`.github/workflows/os-floors.yml`](.github/workflows/os-floors.yml) checks each floor against
+its review date, its recorded end and the [endoflife.date](https://endoflife.date) database.
+It opens an issue 7 to 13 days before a date comes due, and closes it on the first run that
+finds nothing with every lookup answered, once the floor is raised or its dates are updated.
 
 ## Project layout
 

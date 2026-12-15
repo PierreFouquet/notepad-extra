@@ -81,7 +81,7 @@
           the build meets the floor. Otherwise Setup shows the Message and stops
           before changing anything (a Condition under Product is a row of the
           LaunchCondition table, checked by the LaunchConditions action).
-          Review dates: 2026-11-11 (24H2, build 26100), 2027-10-13 (25H2, 26200).
+          Review dates: 2027-10-13 (25H2, build 26200), 2028-10-11 (26H2, 26300).
         -->
         <Property Id="WINDOWSBUILD">
             <RegistrySearch Id="CurrentBuildNumber"
@@ -90,8 +90,8 @@
                             Name="CurrentBuildNumber"
                             Type="raw"/>
         </Property>
-        <Condition Message="Notepad Extra requires Windows 11 23H2 or later, the oldest Windows release still supported by Microsoft. This computer runs Windows build [WINDOWSBUILD]. Update Windows and run Setup again.">
-            <![CDATA[Installed OR MsiNTProductType <> 1 OR WINDOWSBUILD >= 22631]]>
+        <Condition Message="Notepad Extra requires Windows 11 24H2 or later, the oldest Windows release still supported by Microsoft. This computer runs Windows build [WINDOWSBUILD]. Update Windows and run Setup again.">
+            <![CDATA[Installed OR MsiNTProductType <> 1 OR WINDOWSBUILD >= 26100]]>
         </Condition>
 
         <Directory Id="TARGETDIR" Name="SourceDir">

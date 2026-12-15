@@ -1,0 +1,150 @@
+name: "os-floors"
+
+# The supported-OS floor check (#177): weekly, every floor in
+# packaging/support-floors.toml against its review date, its recorded end and
+# the endoflife.date database (scripts/os-floors.sh says what counts as a
+# finding). #174 found two floors weeks past their review dates, the .msi still
+# installing on an out-of-support Windows; nothing had flagged the dates.
+#
+# In its own workflow because of the `schedule`, as audit.yml is (#133): GitHub
+# disables a workflow that carries one after 60 days without repository
+# activity, every trigger with it, so schedules stay out of the main PR gates
+# in native-ci.yml and packaging.yml. A disable here pauses only this check. If
+# GitHub disables it in a quiet spell (it emails a warning first), the release
+# checklist's floor re-check is the second line.
+#
+# Weekly only, never on a PR (the maintainer's call, #177): a PR that changes
+# the floors file, the check or this workflow runs the check's two commands
+# locally (AGENTS.md §6). A manual run on main clears the alarm right after a
+# floor is raised, without waiting for Monday.
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "0 7 * * 1" # Mondays, 07:00 UTC
+
+permissions:
+  contents: read
+
+# One run at a time per branch, so two runs on main cannot both open an issue.
+concurrency:
+  group: os-floors-${{ github.ref }}
+
+jobs:
+  check:
+    name: "supported-OS floors (#177)"
+    runs-on: ubuntu-latest
+    outputs:
+      status: ${{ steps.check.outputs.status }}
+      findings: ${{ steps.check.outputs.findings }}
+      report: ${{ steps.check.outputs.report }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: self-test
+        run: bash scripts/os-floors.sh --self-test
+      # The exit status sums 1 (findings), 2 (the check is broken) and 4 (no
+      # answer from endoflife.date); scripts/os-floors.sh says what each
+      # covers. The report (stdout) goes to the run summary and to the issue
+      # job; the script's errors (stderr, such as a malformed floors file) go
+      # to the summary too.
+      - name: check the floors
+        id: check
+        env:
+          OS_FLOORS_ONLINE: "1"
+        run: |
+          status=0
+          bash scripts/os-floors.sh > "$RUNNER_TEMP/report.md" 2> "$RUNNER_TEMP/stderr.txt" || status=$?
+          cat "$RUNNER_TEMP/report.md" "$RUNNER_TEMP/stderr.txt"
+          {
+            cat "$RUNNER_TEMP/report.md"
+            if [ -s "$RUNNER_TEMP/stderr.txt" ]; then
+              printf '\n```text\n%s\n```\n' "$(cat "$RUNNER_TEMP/stderr.txt")"
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+          # Above 7 the script died before it could sum anything.
+          findings=false
+          if [ "$status" -le 7 ] && ((status & 1)); then findings=true; fi
+          delimiter="report_$(openssl rand -hex 16)"
+          printf 'status=%s\nfindings=%s\nreport<<%s\n%s\n%s\n' \
+            "$status" "$findings" "$delimiter" "$(cat "$RUNNER_TEMP/report.md")" "$delimiter" >> "$GITHUB_OUTPUT"
+      # Anything but a clean check fails the run: a broken check, a floor that
+      # is due, or a database that did not answer (the run summary says which).
+      - name: fail on a broken check or on anything found
+        env:
+          STATUS: ${{ steps.check.outputs.status }}
+        run: |
+          if [ "$STATUS" -gt 7 ] || ((STATUS & 2)); then
+            echo "::error title=Supported-OS floors::The check is broken (see the run summary)."
+            exit 1
+          fi
+          [ "$STATUS" = 0 ]
+
+  # One open issue carries the findings, opened, updated and closed only by
+  # main's own runs (the schedule, or a manual run on main), never by a manual
+  # run on another branch. A run with the same report only refreshes its run link, without
+  # notifying anyone; a changed report (a finding added, gone or reworded) also
+  # adds a comment, which notifies the issue's subscribers. The body ends with
+  # a hash of its report to tell the two apart. A run that finds nothing, every
+  # lookup answered (exit status 0), closes the issue: the floors were raised
+  # or their dates recorded, and the next one to come due opens a new issue. A
+  # run that found nothing only because a lookup failed leaves it as it is.
+  #
+  # The close also needs the check job to have succeeded, which it does only
+  # on exit status 0. A check that never ran (a failed checkout or
+  # self-test) sets no status, and GitHub's `==` turns a missing value into 0,
+  # so `status == '0'` alone would close a live issue on such a run.
+  issue:
+    name: "tracking issue"
+    needs: check
+    if: >-
+      ${{ !cancelled() &&
+      (needs.check.outputs.findings == 'true' ||
+       (needs.check.result == 'success' && needs.check.outputs.status == '0')) &&
+      (github.event_name == 'schedule' ||
+       (github.event_name == 'workflow_dispatch' && github.ref_name == github.event.repository.default_branch)) }}
+    runs-on: ubuntu-latest
+    permissions:
+      issues: write # to open, update or close the tracking issue
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TITLE: "Support floors: a floor is due for review or past its vendor's end"
+      RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+      REPORT: ${{ needs.check.outputs.report }}
+      FINDINGS: ${{ needs.check.outputs.findings }}
+      STATUS: ${{ needs.check.outputs.status }}
+    steps:
+      - name: open, update or close the tracking issue
+        run: |
+          # Every open issue, matched on the exact title: a search could miss
+          # an issue opened moments before, until GitHub's index catches up.
+          number="$(gh issue list --state open --limit 1000 --json number,title \
+            --jq 'map(select(.title == env.TITLE)) | .[0].number // empty')"
+          if [ "$FINDINGS" != true ]; then
+            # Only a run that found nothing, every lookup answered, closes it.
+            if [ "$STATUS" = 0 ] && [ -n "$number" ]; then
+              gh issue close "$number" --reason completed \
+                --comment "The floor check found nothing due, every lookup answered ([run]($RUN_URL)), so this is closed. The next floor to come due opens a new issue."
+            fi
+            exit 0
+          fi
+          marker="<!-- os-floors report $(printf '%s' "$REPORT" | sha256sum | cut -d ' ' -f 1) -->"
+          {
+            echo "The weekly supported-OS floor check ([latest run]($RUN_URL)) found:"
+            echo
+            printf '%s\n' "$REPORT"
+            echo
+            echo "Confirm each date on the vendor page \`packaging/support-floors.toml\` cites, then raise the floor or record the vendor's date and a new review date (AGENTS.md §7). \`.github/workflows/os-floors.yml\` updates this issue every week while the findings stand, and closes it on the first run that finds nothing with every lookup answered."
+            echo
+            echo "$marker"
+          } > "$RUNNER_TEMP/body.md"
+          if [ -z "$number" ]; then
+            gh issue create --title "$TITLE" --body-file "$RUNNER_TEMP/body.md"
+          else
+            old="$(gh issue view "$number" --json body --jq .body)"
+            gh issue edit "$number" --body-file "$RUNNER_TEMP/body.md"
+            if [[ "$old" != *"$marker"* ]]; then
+              gh issue comment "$number" --body "The report changed ([run]($RUN_URL)); the issue body lists the current one."
+            fi
+          fi

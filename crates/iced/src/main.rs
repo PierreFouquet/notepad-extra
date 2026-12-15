@@ -333,9 +333,10 @@ fn watch_worker(
         16,
         move |mut output: Sender<Message>| async move {
             let Some((mut batches, watchers)) = watch::spawn_watch(files) else {
-                // The native watcher could not be created: idle forever rather
-                // than ending the stream (iced would treat an ended stream as done
-                // and not restart it until the watched set — the key — changes).
+                // No watcher could start, neither the native one nor the poller
+                // that stands in for it (#175): idle forever rather than ending
+                // the stream (iced would treat an ended stream as done and not
+                // restart it until the watched set — the key — changes).
                 std::future::pending::<()>().await;
                 return;
             };
@@ -344,10 +345,10 @@ fn watch_worker(
                     break; // the application side went away
                 }
             }
-            // Keep the watchers (the native one and any poll fallback, #171)
-            // alive for the whole loop; drop them here (and on stream
-            // cancellation), stopping the watch and letting its debounce thread
-            // exit.
+            // Keep the watchers (the native one if it started, and any poll
+            // fallback, #171 / #175) alive for the whole loop; drop them here
+            // (and on stream cancellation), stopping the watch and letting its
+            // debounce thread exit.
             drop(watchers);
         },
     ))
@@ -7819,6 +7820,23 @@ mod tests {
                 );
             }
         }
+        // release.yml says which distro floors that glibc covers.
+        let release = read(".github/workflows/release.yml");
+        let distros = release
+            .split_once("any supported distro (")
+            .and_then(|(_, rest)| rest.split_once(')'))
+            .map(|(list, _)| list)
+            .expect("release.yml names the distros its glibc covers: `any supported distro (…)`");
+        assert_eq!(
+            distros,
+            format!(
+                "Debian {}, Ubuntu {ubuntu}, Fedora {}, Leap {}",
+                floor("debian_min"),
+                floor("fedora_min"),
+                floor("opensuse_leap_min")
+            ),
+            "release.yml's distro list must match packaging/support-floors.toml"
+        );
 
         // Docs: the README states every floor, and the download table appended to
         // each release's notes states the two that users pick a file by.
@@ -7839,6 +7857,57 @@ mod tests {
                 readme.contains(&needle),
                 "README.md does not state the floor {needle:?} from packaging/support-floors.toml"
             );
+        }
+        // Its Supported OS table gives each floor's end and review date as the file
+        // records them; a YYYY-MM date reads "Sep 2027" there.
+        let as_written = |date: &str| match date.split('-').collect::<Vec<_>>().as_slice() {
+            [year, month] => {
+                const MONTHS: [&str; 12] = [
+                    "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov",
+                    "Dec",
+                ];
+                let month: usize = month.parse().expect("a numeric month");
+                format!("{} {year}", MONTHS[month - 1])
+            }
+            _ => date.to_owned(),
+        };
+        let table = readme
+            .split_once("| Platform | Minimum | Vendor support ends | Next review |")
+            .map(|(_, rest)| rest.split("\n\n").next().unwrap_or(rest))
+            .expect("README.md has its Supported OS table");
+        for (platform, ends, review) in [
+            ("macOS", "macos_support_ends", "macos_next_review"),
+            ("Windows", "windows_support_ends", "windows_next_review"),
+            ("Debian", "debian_support_ends", "debian_next_review"),
+            ("Ubuntu", "ubuntu_support_ends", "ubuntu_next_review"),
+            ("Fedora", "fedora_support_ends", "fedora_next_review"),
+            (
+                "openSUSE",
+                "opensuse_leap_support_ends",
+                "opensuse_leap_next_review",
+            ),
+            (
+                "any Linux",
+                "ubuntu_support_ends",
+                "linux_glibc_next_review",
+            ),
+        ] {
+            let cells: Vec<&str> = table
+                .lines()
+                .find(|line| line.starts_with(&format!("| {platform} |")))
+                .unwrap_or_else(|| panic!("README.md's Supported OS table has no {platform} row"))
+                .split('|')
+                .map(str::trim)
+                .collect();
+            assert_eq!(cells.len(), 6, "README.md's {platform} row has four cells");
+            for (cell, key) in [(cells[3], ends), (cells[4], review)] {
+                let date = as_written(floor(key));
+                assert!(
+                    cell.starts_with(&date),
+                    "README.md's {platform} row gives {cell:?} where packaging/support-floors.toml's \
+                     `{key}` is {date:?}"
+                );
+            }
         }
         let downloads = read(".github/release-downloads.md");
         for needle in [macos_named.as_str(), windows.as_str()] {

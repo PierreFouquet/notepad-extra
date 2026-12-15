@@ -26,7 +26,8 @@ use std::time::Duration;
 /// the burst into a single "it changed" rather than a reload flurry.
 pub const WATCH_DEBOUNCE: Duration = Duration::from_millis(300);
 
-/// How often [`PollWatcher`] rescans a directory the native watcher refused (see
+/// How often [`PollWatcher`] rescans a directory the native watcher refused, or
+/// every watched directory when the native watcher could not start (see
 /// [`Watchers`]). An external edit there surfaces within about this long plus
 /// [`WATCH_DEBOUNCE`]; each scan lists the directory and stats its entries, on the
 /// poller's own thread.
@@ -50,8 +51,16 @@ pub const POLL_INTERVAL: Duration = Duration::from_secs(2);
 /// timer. So after a change of the watched set near the cap, some directories
 /// report changes up to [`POLL_INTERVAL`] later than the rest until the set
 /// changes again, but none goes unwatched.
+///
+/// When the native watcher cannot be created at all, the poller takes every
+/// directory (#175). On Linux this happens once the user's inotify instances
+/// reach `fs.inotify.max_user_instances` (128 by default, a limit shared with
+/// every program the user runs): notify's inotify backend opens its instance
+/// (`inotify_init1`) when it is created, and that fails with EMFILE. Every
+/// change of the watched set builds a new `Watchers`, which tries the native
+/// watcher again.
 pub struct Watchers<W = RecommendedWatcher> {
-    _native: W,
+    _native: Option<W>,
     _poll: Option<PollWatcher>,
 }
 
@@ -164,7 +173,7 @@ fn watch_dirs<'a, W: Watcher>(
 
 /// A [`PollWatcher`] over `dirs`, rescanning every [`POLL_INTERVAL`]: `None` when
 /// there are none, or when it cannot start (those directories then report no
-/// changes, as before #171).
+/// changes).
 fn poll_dirs(dirs: &[PathBuf], raw_tx: Sender<Vec<PathBuf>>) -> Option<PollWatcher> {
     if dirs.is_empty() {
         return None;
@@ -181,7 +190,8 @@ fn poll_dirs(dirs: &[PathBuf], raw_tx: Sender<Vec<PathBuf>>) -> Option<PollWatch
 /// non-empty set of the *open* files whose directory saw activity) and the live
 /// [`Watchers`], which the caller **must keep alive** for as long as it wants
 /// events; dropping them stops the watch and lets the debounce thread exit. `None`
-/// if the native watcher could not be created at all.
+/// only if no watcher could start: neither the native one nor the poller that
+/// stands in for it (#175).
 ///
 /// Each file's **parent directory** is watched (non-recursive), not the file node,
 /// and events are mapped back to open files by directory (see
@@ -199,7 +209,7 @@ pub fn spawn_watch(
 }
 
 /// [`spawn_watch`] with the native watcher as a parameter, so a test can stand in
-/// one that is already at its watch limit.
+/// one that is already at its watch limit, or one that cannot start.
 fn spawn_watch_with<W: Watcher>(
     files: Vec<PathBuf>,
 ) -> Option<(
@@ -220,9 +230,18 @@ fn spawn_watch_with<W: Watcher>(
 
     // The watchers' callback threads → a std channel of raw event paths.
     let (raw_tx, raw_rx) = std::sync::mpsc::channel::<Vec<PathBuf>>();
-    let mut native = W::new(forward_to(raw_tx.clone()), Config::default()).ok()?;
-    let refused = watch_dirs(&mut native, by_dir.keys());
-    let poll = poll_dirs(&refused, raw_tx);
+    // The poller takes the directories the native watcher refuses at a watch
+    // limit (#171), and every directory when the native watcher cannot start at
+    // all (#175).
+    let mut native = W::new(forward_to(raw_tx.clone()), Config::default()).ok();
+    let to_poll = match native.as_mut() {
+        Some(native) => watch_dirs(native, by_dir.keys()),
+        None => by_dir.keys().cloned().collect(),
+    };
+    let poll = poll_dirs(&to_poll, raw_tx);
+    if native.is_none() && poll.is_none() {
+        return None;
+    }
 
     // Debounce thread: coalesce a burst into one batch after a quiet window, then
     // emit the open files whose directory saw activity. It exits when either
@@ -441,6 +460,28 @@ mod tests {
         }
     }
 
+    /// A native watcher that cannot start at all, as notify's inotify backend
+    /// cannot once the user's inotify instances reach
+    /// `fs.inotify.max_user_instances`: its `inotify_init1` fails with EMFILE (#175).
+    struct Unstartable;
+
+    impl Watcher for Unstartable {
+        fn new<F: notify::EventHandler>(_: F, _: Config) -> notify::Result<Self> {
+            Err(notify::Error::io(std::io::Error::other(
+                "too many inotify instances",
+            )))
+        }
+        fn watch(&mut self, _: &Path, _: RecursiveMode) -> notify::Result<()> {
+            unreachable!("a watcher that never started is never asked to watch")
+        }
+        fn unwatch(&mut self, _: &Path) -> notify::Result<()> {
+            unreachable!("a watcher that never started is never asked to unwatch")
+        }
+        fn kind() -> notify::WatcherKind {
+            notify::WatcherKind::NullWatcher
+        }
+    }
+
     /// A native watcher with room for `ROOM` directories, refusing the rest with
     /// `MaxFilesWatch`. A directory named `gone` fails the way a vanished one does.
     struct Budget<const ROOM: usize> {
@@ -508,16 +549,9 @@ mod tests {
         assert_eq!(refused, [PathBuf::from("/c"), PathBuf::from("/d")]);
     }
 
-    /// `spawn_watch` hands the poller exactly the directories the native watcher
-    /// refused, and starts no poller when it refused none (#171): polling every
-    /// watched directory, or always, would rescan directories the native watcher
-    /// already covers.
-    #[test]
-    fn the_poller_watches_only_the_directories_the_native_watcher_refused() {
-        let dirs = [
-            tempfile::tempdir().expect("tempdir"),
-            tempfile::tempdir().expect("tempdir"),
-        ];
+    /// A seeded `watched.txt` in each of `dirs`, and those directories in the
+    /// canonical form `spawn_watch` watches them under, sorted.
+    fn seed_files(dirs: &[tempfile::TempDir]) -> (Vec<PathBuf>, Vec<PathBuf>) {
         let files: Vec<PathBuf> = dirs
             .iter()
             .map(|dir| {
@@ -531,19 +565,46 @@ mod tests {
             .map(|f| canonical_parent(f).expect("a parent"))
             .collect();
         canonical.sort();
+        (files, canonical)
+    }
 
-        // Room for one of the two directories: the other is refused and polled.
-        let (_rx, watchers) = spawn_watch_with::<Budget<1>>(files.clone()).expect("the watchers");
-        let native = &watchers._native.watched;
-        let polled: Vec<PathBuf> = watchers
-            ._poll
-            .as_ref()
-            .expect("a poller for the refused directory")
+    /// The directories `poll` rescans, sorted.
+    fn polled_dirs(poll: &PollWatcher) -> Vec<PathBuf> {
+        let mut polled: Vec<PathBuf> = poll
             .watched_paths()
             .expect("the poller lists its paths")
             .into_iter()
             .map(|watched| watched.path)
             .collect();
+        polled.sort();
+        polled
+    }
+
+    /// `spawn_watch` hands the poller exactly the directories the native watcher
+    /// refused, and starts no poller when it refused none (#171): polling every
+    /// watched directory, or always, would rescan directories the native watcher
+    /// already covers.
+    #[test]
+    fn the_poller_watches_only_the_directories_the_native_watcher_refused() {
+        let dirs = [
+            tempfile::tempdir().expect("tempdir"),
+            tempfile::tempdir().expect("tempdir"),
+        ];
+        let (files, canonical) = seed_files(&dirs);
+
+        // Room for one of the two directories: the other is refused and polled.
+        let (_rx, watchers) = spawn_watch_with::<Budget<1>>(files.clone()).expect("the watchers");
+        let native = &watchers
+            ._native
+            .as_ref()
+            .expect("the native watcher started")
+            .watched;
+        let polled = polled_dirs(
+            watchers
+                ._poll
+                .as_ref()
+                .expect("a poller for the refused directory"),
+        );
         assert_eq!(native.len(), 1, "the native watcher keeps one directory");
         assert_eq!(polled.len(), 1, "the poller takes only the refused one");
         let mut both = [native[0].clone(), polled[0].clone()];
@@ -556,7 +617,12 @@ mod tests {
 
         // Room for both: nothing is refused, so no poller runs.
         let (_rx, watchers) = spawn_watch_with::<Budget<2>>(files).expect("the watchers");
-        let mut native = watchers._native.watched.clone();
+        let mut native = watchers
+            ._native
+            .as_ref()
+            .expect("the native watcher started")
+            .watched
+            .clone();
         native.sort();
         assert_eq!(
             native, canonical,
@@ -568,18 +634,36 @@ mod tests {
         );
     }
 
-    /// The #171 regression, over the real filesystem: a directory the native
-    /// watcher refuses at its watch limit still reports a change to a file in it,
-    /// through the poll fallback. Without the fallback it reported nothing.
+    /// When the native watcher cannot start at all, the poller takes every
+    /// watched directory (#175), instead of `spawn_watch` giving up and leaving
+    /// every open file unwatched.
     #[test]
-    fn a_directory_refused_at_the_native_watch_limit_is_polled_instead() {
+    fn every_directory_is_polled_when_the_native_watcher_cannot_start() {
+        let dirs = [
+            tempfile::tempdir().expect("tempdir"),
+            tempfile::tempdir().expect("tempdir"),
+        ];
+        let (files, canonical) = seed_files(&dirs);
+
+        let (_rx, watchers) =
+            spawn_watch_with::<Unstartable>(files).expect("the poll fallback starts");
+        assert!(watchers._native.is_none(), "no native watcher started");
+        assert_eq!(
+            polled_dirs(watchers._poll.as_ref().expect("a poller")),
+            canonical,
+            "the poller takes every watched directory"
+        );
+    }
+
+    /// Whether an append to a file watched with `W` as the native watcher
+    /// surfaces as a batch naming it, over the real filesystem.
+    fn a_change_surfaces_with<W: Watcher>() -> bool {
         use std::io::Write;
         let dir = tempfile::tempdir().expect("tempdir");
         let path = dir.path().join("watched.txt");
         std::fs::write(&path, b"initial").expect("seed the file");
 
-        let (mut rx, _watchers) =
-            spawn_watch_with::<AtLimit>(vec![path.clone()]).expect("the watchers");
+        let (mut rx, _watchers) = spawn_watch_with::<W>(vec![path.clone()]).expect("the watchers");
 
         std::fs::OpenOptions::new()
             .append(true)
@@ -588,36 +672,65 @@ mod tests {
             .expect("append to the watched file");
 
         // One poll interval plus the debounce window, with room for a slow runner.
+        batch_names(&mut rx, &path, POLL_INTERVAL * 5)
+    }
+
+    /// The #171 regression, over the real filesystem: a directory the native
+    /// watcher refuses at its watch limit still reports a change to a file in it,
+    /// through the poll fallback. Without the fallback it reported nothing.
+    #[test]
+    fn a_directory_refused_at_the_native_watch_limit_is_polled_instead() {
         assert!(
-            batch_names(&mut rx, &path, POLL_INTERVAL * 5),
+            a_change_surfaces_with::<AtLimit>(),
             "a change in a directory refused at the watch limit should surface by polling"
         );
     }
 
-    /// Dropping the watchers stops the poll fallback too: the debounce thread sees
-    /// every sender gone and closes the batch channel.
+    /// The #175 regression, over the real filesystem: when the native watcher
+    /// cannot start at all, a change to a watched file still surfaces, through
+    /// the poll fallback. Before, `spawn_watch` gave up and nothing was watched.
     #[test]
-    fn dropping_the_watchers_stops_the_poll_fallback() {
+    fn a_change_surfaces_by_polling_when_the_native_watcher_cannot_start() {
+        assert!(
+            a_change_surfaces_with::<Unstartable>(),
+            "a change should surface by polling when the native watcher cannot start"
+        );
+    }
+
+    /// Whether the batch channel closes once the watchers built with `W` as the
+    /// native watcher are dropped.
+    fn dropping_the_watchers_closes_the_channel<W: Watcher>() -> bool {
         let dir = tempfile::tempdir().expect("tempdir");
         let path = dir.path().join("watched.txt");
         std::fs::write(&path, b"initial").expect("seed the file");
 
-        let (mut rx, watchers) =
-            spawn_watch_with::<AtLimit>(vec![path.clone()]).expect("the watchers");
+        let (mut rx, watchers) = spawn_watch_with::<W>(vec![path.clone()]).expect("the watchers");
         drop(watchers);
 
         use iced::futures::channel::mpsc::TryRecvError;
         let deadline = std::time::Instant::now() + POLL_INTERVAL * 5;
-        let closed = loop {
+        loop {
             match rx.try_recv() {
                 Err(TryRecvError::Closed) => break true,
                 _ if std::time::Instant::now() >= deadline => break false,
                 _ => std::thread::sleep(Duration::from_millis(50)),
             }
-        };
+        }
+    }
+
+    /// Dropping the watchers stops the poll fallback too, whether it covers the
+    /// directories refused at a watch limit (#171) or every directory because the
+    /// native watcher could not start (#175): the debounce thread sees every
+    /// sender gone and closes the batch channel.
+    #[test]
+    fn dropping_the_watchers_stops_the_poll_fallback() {
         assert!(
-            closed,
+            dropping_the_watchers_closes_the_channel::<AtLimit>(),
             "the batch channel should close once the watchers are dropped"
+        );
+        assert!(
+            dropping_the_watchers_closes_the_channel::<Unstartable>(),
+            "the batch channel should close once the poll-only watchers are dropped"
         );
     }
 }

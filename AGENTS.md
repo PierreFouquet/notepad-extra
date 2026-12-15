@@ -334,16 +334,18 @@ justify what does not.
 
 Mirror of `.github/workflows/native-ci.yml` (fmt, clippy, tests, windowed smoke,
 coverage, fuzz, licences), `.github/workflows/audit.yml` (`cargo audit`, also
-weekly) and `.github/workflows/packaging.yml` (metainfo and desktop-file
-validation, then the deb / rpm / AppImage / msi / dmg build-install-launch
-smokes — those run on every PR but only CI can run them). Run the commands from
-the repository root on the **newest stable Rust**: CI installs
-`dtolnay/rust-toolchain@stable`, so `rustup update stable` first. A clippy or
-coverage pass on an older toolchain is not evidence (#132 needed a follow-up
-commit for a lint only the newer clippy raises). Never add a `schedule` trigger
-to a workflow that gates PRs: GitHub disables such a workflow — every trigger —
-after 60 days of repository inactivity (#133); scheduled work gets its own
-workflow file.
+weekly), `.github/workflows/os-floors.yml` (the supported-OS floors, weekly
+only: a change to the floors file, the check or its workflow runs its two
+commands below locally) and `.github/workflows/packaging.yml` (metainfo and
+desktop-file validation, then the deb / rpm / AppImage / msi / dmg
+build-install-launch smokes — those run on every PR but only CI can run them).
+Run the commands from the repository root on the **newest stable Rust**: CI
+installs `dtolnay/rust-toolchain@stable`, so `rustup update stable` first. A
+clippy or coverage pass on an older toolchain is not evidence (#132 needed a
+follow-up commit for a lint only the newer clippy raises). Never add a
+`schedule` trigger to a workflow that gates PRs: GitHub disables such a workflow
+— every trigger — after 60 days of repository inactivity (#133); scheduled work
+gets its own workflow file.
 
 ```bash
 rustup update stable                          # CI runs the newest stable; match it before trusting any result below
@@ -361,6 +363,8 @@ PACKAGING_DEPS_ONLINE=1 bash scripts/packaging-deps.sh --check     # packaging/d
 cargo audit                                   # RustSec advisories (needs cargo-audit); .cargo/audit.toml holds the assessed ignores
 bash scripts/vendored-crates.sh check         # each vendor/<crate> == its crates.io release (sha256-checked) + its notepad-extra.patch
 bash scripts/vendored-crates.sh audit         # cargo audit with vendored crates checked as the crates.io release they came from
+bash scripts/os-floors.sh --self-test         # the floor check's own tests, offline (needs jq)
+OS_FLOORS_ONLINE=1 bash scripts/os-floors.sh  # exit status sums 1 (a floor is due: raise each in its own issue, §7), 2 (the check is broken: fix it) and 4 (endoflife.date did not answer) (needs curl, jq)
 ```
 
 - **Coverage gate.** Every new line in `notepad-core` / `notepad-syntax` needs a
@@ -428,13 +432,26 @@ bash scripts/vendored-crates.sh audit         # cargo audit with vendored crates
 - **Supported OS versions** (#135): an OS release is supported for exactly as
   long as its vendor's standard support lasts, and no longer. Paid or opt-in
   extensions (Windows ESU, Debian LTS, Ubuntu ESM) and the Windows Long-Term
-  Servicing Channel do not count. The floors, their sources and their review
-  dates live in `packaging/support-floors.toml`; the bundle metadata, the `.msi`
-  launch condition, the Linux build runner and the README are copies of it, and
-  a shell test (`declared_os_floors_match_the_support_floors_file`) fails when
-  any copy drifts. Re-check every floor at each release and on each review date;
-  raising a floor is its own issue, never part of another change. Never advertise
-  or test on an OS release its vendor has dropped.
+  Servicing Channel do not count. One exception, the maintainer's call (#179):
+  Ubuntu 22.04 and its glibc 2.35 leave with GitHub's ubuntu-22.04 build runner
+  on 2027-04-17, six weeks before Ubuntu's own end. The floors, their sources
+  and their review dates live in `packaging/support-floors.toml`; the bundle
+  metadata, the `.msi` launch condition, the Linux build runner and the README
+  are copies of it, and a shell test
+  (`declared_os_floors_match_the_support_floors_file`) fails when any copy
+  drifts. Re-check every floor at each release and on each review date; raising
+  a floor is its own issue, never part of another change. A weekly workflow
+  (`os-floors.yml`, running `scripts/os-floors.sh`) flags a floor whose review
+  date or recorded end has arrived or is less than two weeks away (so the first
+  warning comes 7 to 13 days ahead), whose recorded end has passed, or that the
+  endoflife.date database lists as end-of-life or as ending earlier than
+  recorded. It opens an issue for it and closes that issue on the first run that
+  finds nothing with every lookup answered, so raising a floor clears the alarm
+  with no change to the check (#177); the database is the alarm, the vendor
+  pages stay the authority. It never runs on a PR: a change to the floors file,
+  the check or its workflow runs the check's two §6 commands locally, and a
+  manual run on main clears the alarm right after a floor is raised. Never
+  advertise or test on an OS release its vendor has dropped.
 
 ## 8. Non-optimisations
 

@@ -332,10 +332,10 @@ fn watch_worker(
     Box::pin(iced::stream::channel(
         16,
         move |mut output: Sender<Message>| async move {
-            let Some((mut batches, watcher)) = watch::spawn_watch(files) else {
-                // A watcher could not be created: idle forever rather than ending
-                // the stream (iced would treat an ended stream as done and not
-                // restart it until the watched set — the key — changes).
+            let Some((mut batches, watchers)) = watch::spawn_watch(files) else {
+                // The native watcher could not be created: idle forever rather
+                // than ending the stream (iced would treat an ended stream as done
+                // and not restart it until the watched set — the key — changes).
                 std::future::pending::<()>().await;
                 return;
             };
@@ -344,10 +344,11 @@ fn watch_worker(
                     break; // the application side went away
                 }
             }
-            // Keep the watcher alive for the whole loop; drop it here (and on
-            // stream cancellation), stopping the watch and letting its debounce
-            // thread exit.
-            drop(watcher);
+            // Keep the watchers (the native one and any poll fallback, #171)
+            // alive for the whole loop; drop them here (and on stream
+            // cancellation), stopping the watch and letting its debounce thread
+            // exit.
+            drop(watchers);
         },
     ))
 }
@@ -3052,77 +3053,69 @@ impl Shell {
         // fold into it (Phase C). Each picker is styled to match the chrome
         // (`theme::picker`) and opens a matching menu (`theme::picker_menu`).
         // Each "label + picker" is one wrappable unit so a label never separates
-        // from its dropdown; the bar reflows onto extra rows on a narrow window
-        // (the same greedy wrap the toolbar uses) rather than clipping a picker.
-        // The leading width is a rough per-unit estimate — pickers size to their
-        // widest option, so a generous constant keeps a wrap ahead of a clip.
-        let controls_items: Vec<(f32, Element<'_, Message>)> = vec![
-            (
-                310.0,
-                row![
-                    text("Editor font:").font(ui),
-                    pick_list(
-                        families,
-                        Some(self.core.editor_font().to_string()),
-                        Message::SetEditorFont,
-                    )
-                    .style(theme::picker(t))
-                    .menu_style(theme::picker_menu(t))
-                    .font(ui)
-                    .text_size(14)
-                    // Bound the width so a long system-font name can't balloon the
-                    // picker and crowd the bar; the selected name still shows and
-                    // the dropdown lists the full set.
-                    .width(Length::Fixed(200.0)),
-                ]
-                .spacing(6)
-                .align_y(iced::Alignment::Center)
-                .into(),
-            ),
-            (
-                280.0,
-                row![
-                    text("UI font:").font(ui),
-                    pick_list(
-                        families,
-                        Some(self.core.ui_font().to_string()),
-                        Message::SetUiFont,
-                    )
-                    .style(theme::picker(t))
-                    .menu_style(theme::picker_menu(t))
-                    .font(ui)
-                    .text_size(14)
-                    .width(Length::Fixed(200.0)),
-                ]
-                .spacing(6)
-                .align_y(iced::Alignment::Center)
-                .into(),
-            ),
-            (
-                240.0,
-                row![
-                    text("Language:").font(ui),
-                    pick_list(
-                        language_options(),
-                        Some(language_selection),
-                        Message::SetLanguage
-                    )
-                    .style(theme::picker(t))
-                    .menu_style(theme::picker_menu(t))
-                    .font(ui)
-                    .text_size(14),
-                ]
-                .spacing(6)
-                .align_y(iced::Alignment::Center)
-                .into(),
-            ),
-        ];
+        // from its dropdown, and the bar reflows onto extra rows on a narrow
+        // window rather than squeezing a picker against its edge. Unlike the
+        // toolbar, it wraps on the units' laid-out widths (`Row::wrap`), not on
+        // estimates: the language picker sizes to its longest entry and the UI
+        // font is the user's choice, so no constant holds (#169).
+        let editor_font_unit = row![
+            text("Editor font:").font(ui),
+            pick_list(
+                families,
+                Some(self.core.editor_font().to_string()),
+                Message::SetEditorFont,
+            )
+            .style(theme::picker(t))
+            .menu_style(theme::picker_menu(t))
+            .font(ui)
+            .text_size(14)
+            // Bound the width so a long system-font name can't balloon the
+            // picker and crowd the bar; the selected name still shows and
+            // the dropdown lists the full set.
+            .width(Length::Fixed(200.0)),
+        ]
+        .spacing(6)
+        .align_y(iced::Alignment::Center);
+        let ui_font_unit = row![
+            text("UI font:").font(ui),
+            pick_list(
+                families,
+                Some(self.core.ui_font().to_string()),
+                Message::SetUiFont,
+            )
+            .style(theme::picker(t))
+            .menu_style(theme::picker_menu(t))
+            .font(ui)
+            .text_size(14)
+            .width(Length::Fixed(200.0)),
+        ]
+        .spacing(6)
+        .align_y(iced::Alignment::Center);
+        let language_unit = row![
+            text("Language:").font(ui),
+            pick_list(
+                language_options(),
+                Some(language_selection),
+                Message::SetLanguage
+            )
+            .style(theme::picker(t))
+            .menu_style(theme::picker_menu(t))
+            .font(ui)
+            .text_size(14),
+        ]
+        .spacing(6)
+        .align_y(iced::Alignment::Center);
+        let controls_units = [editor_font_unit, ui_font_unit, language_unit]
+            .into_iter()
+            .zip(CONTROLS_UNIT_IDS)
+            .map(|(unit, id)| container(unit).id(id).into());
         let controls = container(
-            container(wrap_items(
-                controls_items,
-                self.window_width.max(1.0) - 16.0,
-                6.0,
-            ))
+            container(
+                Row::with_children(controls_units)
+                    .spacing(6)
+                    .align_y(iced::Alignment::Center)
+                    .wrap(),
+            )
             .padding([4, 8])
             .width(Fill),
         )
@@ -3722,6 +3715,14 @@ fn encoding_options() -> &'static [String] {
             .collect()
     })
 }
+
+/// Widget ids of the controls bar's three "label + picker" units, in bar order
+/// (#169), so the Simulator tests can find where each unit was laid out.
+const CONTROLS_UNIT_IDS: [&str; 3] = [
+    "controls-editor-font",
+    "controls-ui-font",
+    "controls-language",
+];
 
 /// Greedily pack width-tagged chrome items into as many left-aligned rows as the
 /// `available` width needs, so a toolbar reflows onto extra lines instead of
@@ -8473,5 +8474,72 @@ mod ui_tests {
             shell.confirm_overwrite.is_none(),
             "Overwrite issued the write and cleared the bar"
         );
+    }
+
+    #[test]
+    fn the_controls_bar_wraps_a_picker_instead_of_squeezing_it_off_the_edge() {
+        // #169: the controls bar wrapped on hard-coded width estimates, and the
+        // Language unit's (240 px) was far below its laid-out width (≈406 px in
+        // the bundled font, as the picker sizes to its longest language name).
+        // On windows 542–626 px and 858–1038 px wide, a row the estimates
+        // thought fit did not, and its last unit was squeezed: 391 of the
+        // Language unit's 406 px at the default 1024 px. At every width the
+        // widest unit fits in, each unit must keep the width it has on a wide
+        // window and end inside the bar's padding.
+        use iced::{Rectangle, Size};
+        use iced_test::{Simulator, selector};
+
+        const BAR_PADDING_X: f32 = 8.0;
+        // Load the bundled family, which the default preferences pick for the
+        // UI. The fonts load into iced's process-wide font system, so loading
+        // them for the first Simulator is enough, and the widths do not depend
+        // on the fonts the machine happens to have.
+        let with_fonts = iced::Settings {
+            fonts: fonts::BUNDLED_FONT_FACES
+                .iter()
+                .map(|face| Cow::Borrowed(*face))
+                .collect(),
+            ..iced::Settings::default()
+        };
+        let units_at = |shell: &mut Shell, settings: iced::Settings, width: f32| {
+            let _ = shell.update(Message::WindowResized(width));
+            let mut ui = Simulator::with_size(settings, Size::new(width, 768.0), shell.view());
+            CONTROLS_UNIT_IDS
+                .iter()
+                .map(|id| {
+                    ui.find(selector::id(*id))
+                        .unwrap_or_else(|e| panic!("{id}: {e:?}"))
+                        .bounds()
+                })
+                .collect::<Vec<Rectangle>>()
+        };
+
+        let (mut shell, _) = Shell::new();
+        let natural = units_at(&mut shell, with_fonts, 4000.0);
+        assert!(
+            natural.windows(2).all(|pair| pair[0].y == pair[1].y),
+            "a wide window holds the whole bar on one row: {natural:?}"
+        );
+        let widest = natural.iter().map(|unit| unit.width).fold(0.0, f32::max);
+        let narrowest_fit = (widest + 2.0 * BAR_PADDING_X).ceil() as u32;
+        // A 4 px step: the narrowest band the estimates squeezed a unit on,
+        // 612–626 px (the UI-font unit), is 15 px wide.
+        for width in (narrowest_fit..=1400).step_by(4) {
+            let width = width as f32;
+            let units = units_at(&mut shell, iced::Settings::default(), width);
+            for ((id, unit), wide) in CONTROLS_UNIT_IDS.iter().zip(&units).zip(&natural) {
+                assert!(
+                    (unit.width - wide.width).abs() < 0.5,
+                    "{id} on a {width} px window: squeezed to {} px of its {} px",
+                    unit.width,
+                    wide.width
+                );
+                assert!(
+                    unit.x + unit.width <= width - BAR_PADDING_X + 0.5,
+                    "{id} on a {width} px window: ends at {} px, past the bar's edge",
+                    unit.x + unit.width
+                );
+            }
+        }
     }
 }

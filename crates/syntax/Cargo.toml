@@ -5,8 +5,13 @@ edition = "2024"
 description = "Shared syntect-backed language catalogue for notepad-extra: extension detection, the grouped picker list, and the SyntaxSet/ThemeSet the render shell highlights with (#32)."
 authors = ["Pierre Fouquet"]
 license = "GPL-3.0-or-later"
-homepage = "https://github.com/PierreFouquet/notepad-extra"
 repository = "https://github.com/PierreFouquet/notepad-extra"
+
+# A `homepage` that repeats `repository` adds nothing (#170). Cargo releases that
+# know this lint refuse such a manifest; older ones warn that `lints.cargo` is
+# unused and build on.
+[lints.cargo]
+redundant_homepage = "deny"
 
 # This is the single source of truth for languages (#32): extension → syntax
 # auto-detection *and* the manual picker are both derived from syntect's own

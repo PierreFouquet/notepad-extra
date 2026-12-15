@@ -74,7 +74,7 @@ jobs:
         run: gh release upload "${{ github.event.release.tag_name }}" dist/* --clobber
       - name: save as run artifacts (manual runs)
         if: github.event_name != 'release'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: linux-${{ matrix.platform }}
           path: dist/*
@@ -110,7 +110,7 @@ jobs:
         run: gh release upload "${{ github.event.release.tag_name }}" dist/* --clobber
       - name: save as run artifacts (manual runs)
         if: github.event_name != 'release'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: macos-${{ matrix.platform }}
           path: dist/*
@@ -172,7 +172,7 @@ jobs:
           gh release upload "${{ github.event.release.tag_name }}" $files --clobber
       - name: save as run artifacts (manual runs)
         if: github.event_name != 'release'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: windows-${{ matrix.arch }}
           path: dist/*

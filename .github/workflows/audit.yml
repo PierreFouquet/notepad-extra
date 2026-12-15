@@ -33,8 +33,8 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - uses: swatinem/rust-cache@v2
       # Built from source with `cargo install` rather than fetched with
-      # `taiki-e/install-action`: it is exactly what a developer runs locally, so
-      # CI and local results cannot diverge. It is slower on a cold cache, but
+      # `taiki-e/install-action`, so CI runs the same tool a developer installs
+      # (the newest release, built here). It is slower on a cold cache, but
       # rust-cache keeps `~/.cargo/bin` warm afterwards. install-action v1 had
       # no cargo-audit recipe and fell back to an old `cargo-binstall` that could
       # not parse cargo-audit's manifest; v2, which native-ci.yml uses since

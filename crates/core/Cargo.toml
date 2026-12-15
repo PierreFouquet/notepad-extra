@@ -7,6 +7,12 @@ authors = ["Pierre Fouquet"]
 license = "GPL-3.0-or-later"
 repository = "https://github.com/PierreFouquet/notepad-extra"
 
+# A `homepage` that repeats `repository` adds nothing (#170). Cargo releases that
+# know this lint refuse such a manifest; older ones warn that `lints.cargo` is
+# unused and build on.
+[lints.cargo]
+redundant_homepage = "deny"
+
 # The core is toolkit-agnostic and must build offline with no C libraries. Side
 # effects (file I/O, dialogs) are described as `Effect` values and executed by
 # the render shell, never here.

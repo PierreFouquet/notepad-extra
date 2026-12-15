@@ -97,6 +97,13 @@ unexpected_cfgs = { level = "warn", check-cfg = [
     "cfg(notepad_extra_upstream_advanced)",
 ] }
 
+# A `homepage` that repeats `repository` adds nothing (#170): no packaging tool
+# here needs it (see "Native packaging" below). Cargo releases that know this
+# lint refuse such a manifest; older ones warn that `lints.cargo` is unused and
+# build on.
+[lints.cargo]
+redundant_homepage = "deny"
+
 [dev-dependencies]
 # Real temp files for the preferences save→reload round-trip test (#38). Already
 # in `Cargo.lock` via the workspace, so it adds nothing to vendor for #17.
@@ -127,9 +134,10 @@ proptest = "1"
 # `copyright`); cargo-generate-rpm its version, description, license and
 # repository; cargo-bundle, which builds only the macOS format here
 # (packaging/build-macos.sh), and cargo-wix its version. There is no
-# `homepage` field: it would repeat `repository`, which cargo warns about, and
-# cargo-deb and cargo-generate-rpm take the project URL from `repository` when
-# it is absent. The .msi's help link is set in wix/main.wxs (#170).
+# `homepage` field: it would repeat `repository`, which cargo flags (denied in
+# `[lints.cargo]` above), and cargo-deb and cargo-generate-rpm take the project
+# URL from `repository` when it is absent. The .msi's help link is set in
+# wix/main.wxs (#170).
 # The `notepad-extra` binary needs no system GUI-toolkit runtime
 # (software-rendered iced + xdg-portal dialogs) — only the X11/Wayland/xkb/font
 # libraries it dlopens remain (see `depends`/`requires`; #44 proves them).

@@ -7,6 +7,12 @@ authors = ["Pierre Fouquet"]
 license = "GPL-3.0-or-later"
 repository = "https://github.com/PierreFouquet/notepad-extra"
 
+# A `homepage` that repeats `repository` adds nothing (#170). Cargo releases that
+# know this lint refuse such a manifest; older ones warn that `lints.cargo` is
+# unused and build on.
+[lints.cargo]
+redundant_homepage = "deny"
+
 # This is the single source of truth for languages (#32): extension → syntax
 # auto-detection *and* the manual picker are both derived from syntect's own
 # `SyntaxSet`, so adding a language means adding a syntax in one place. Depended

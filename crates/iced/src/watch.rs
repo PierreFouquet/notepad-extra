@@ -55,9 +55,10 @@ pub const POLL_INTERVAL: Duration = Duration::from_secs(2);
 /// When the native watcher cannot be created at all, the poller takes every
 /// directory (#175). On Linux this happens once the user's inotify instances
 /// reach `fs.inotify.max_user_instances` (128 by default, a limit shared with
-/// every program the user runs): notify's inotify backend calls `inotify_init`
-/// when it is created, and that fails with EMFILE. Every change of the watched
-/// set builds a new `Watchers`, which tries the native watcher again.
+/// every program the user runs): notify's inotify backend opens its instance
+/// (`inotify_init1`) when it is created, and that fails with EMFILE. Every
+/// change of the watched set builds a new `Watchers`, which tries the native
+/// watcher again.
 pub struct Watchers<W = RecommendedWatcher> {
     _native: Option<W>,
     _poll: Option<PollWatcher>,
@@ -461,7 +462,7 @@ mod tests {
 
     /// A native watcher that cannot start at all, as notify's inotify backend
     /// cannot once the user's inotify instances reach
-    /// `fs.inotify.max_user_instances`: its `inotify_init` fails with EMFILE (#175).
+    /// `fs.inotify.max_user_instances`: its `inotify_init1` fails with EMFILE (#175).
     struct Unstartable;
 
     impl Watcher for Unstartable {

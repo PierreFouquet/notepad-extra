@@ -47,7 +47,7 @@ jobs:
     # release.yml. GitHub deprecated this image on 2026-09-17; brownouts run
     # March-April 2027 and it retires on 2027-04-17
     # (https://github.com/actions/runner-images/issues/14254). The floor and the
-    # runner move together to ubuntu-24.04 / glibc 2.39 in April-May 2027, as
+    # runner move together to ubuntu-24.04 / glibc 2.39 by 2027-04-17 (#179), as
     # their own issue; do not bump the runner alone, and keep the two in step
     # (a test checks the runner against the floor).
     runs-on: ubuntu-22.04

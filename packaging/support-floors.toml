@@ -106,8 +106,11 @@ debian_source = "https://www.debian.org/releases/"
 
 # Ubuntu LTS releases in standard security maintenance: 22.04 (glibc 2.35, to
 # 2027-05-31), 24.04 (glibc 2.39) and 26.04 (glibc 2.43). The review date is the
-# retirement of the ubuntu-22.04 runner (see the glibc entry): the build must
-# move to 24.04 / glibc 2.39 by then, and the floor follows on 2027-06-01.
+# retirement of the ubuntu-22.04 runner (see the glibc entry): the build moves
+# to 24.04 / glibc 2.39 by then, and the floor moves with it, six weeks before
+# 22.04's own end, since packages built on 24.04 do not run on 22.04. Keeping a
+# 22.04 build alive in a container for those six weeks is not worth it: an
+# exception to the support policy (AGENTS.md §7), the maintainer's call (#179).
 ubuntu_min = "22.04"
 ubuntu_support_ends = "2027-05-31"
 ubuntu_next_review = "2027-04-17"
@@ -145,7 +148,8 @@ opensuse_leap_source = "https://en.opensuse.org/Lifetime"
 # (https://github.com/actions/runner-images/issues/14254). ubuntu-latest moves to
 # 26.04 between 2026-10-19 and 2026-11-19
 # (https://github.com/actions/runner-images/issues/14748). The floor and the
-# runner move together to Ubuntu 24.04 / glibc 2.39 in April-May 2027.
+# runner move together to Ubuntu 24.04 / glibc 2.39 by 2027-04-17, six weeks
+# before Ubuntu 22.04's end (see the Ubuntu entry, #179).
 linux_min_glibc = "2.35"
 linux_min_glibc_from = "Ubuntu 22.04"
 linux_glibc_next_review = "2027-04-17"

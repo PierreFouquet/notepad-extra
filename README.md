@@ -142,8 +142,10 @@ An OS release is supported for exactly as long as its vendor's standard support 
 day a release goes end-of-life it is no longer supported here, and paid or opt-in extensions
 (Windows ESU, Debian LTS, Ubuntu ESM) do not count. Nor does the Windows Long-Term Servicing
 Channel, which Microsoft reserves for fixed-purpose devices: an LTSC release still in support
-does not keep an end-of-life Windows version on the list. The floors therefore move on the
-vendors' dates:
+does not keep an end-of-life Windows version on the list. One exception runs the other way:
+the Linux packages are built on GitHub's Ubuntu 22.04 runner, which GitHub retires on
+2027-04-17, so Ubuntu 22.04 and its glibc 2.35 leave the list then, six weeks before
+Canonical's 2027-05-31 (#179). Otherwise the floors move on the vendors' dates:
 
 | Platform | Minimum | Vendor support ends | Next review |
 | --- | --- | --- | --- |

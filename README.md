@@ -36,6 +36,26 @@ To cover a language the set doesn't already highlight:
 
 Everything stays offline and pure-Rust (fancy-regex, no oniguruma C dependency).
 
+## Installing
+
+Download the file for your system from the [latest release](https://github.com/PierreFouquet/notepad-extra/releases/latest).
+The builds are not signed with a paid Microsoft or Apple certificate, so Windows and macOS
+ask for confirmation the first time.
+
+| System | File | First start |
+| --- | --- | --- |
+| Windows | `.msi`, or the portable `.exe` | If "Windows protected your PC" appears: **More info → Run anyway**. Nothing else to install. |
+| macOS | `.dmg` | Drag the app to **Applications** and open it. macOS answers that it could not verify the app: choose **Done**, then **System Settings → Privacy & Security → Open Anyway**. Needed once. |
+| Debian, Ubuntu, Mint, LMDE | `.deb` | `sudo apt install ./notepad-extra_*.deb`, which also installs the libraries it needs (`dpkg -i` does not). |
+| Fedora, openSUSE Leap | `.rpm` | `sudo dnf install ./notepad-extra-*.rpm` or `sudo zypper install --allow-unsigned-rpm ./notepad-extra-*.rpm` |
+| Bazzite, Silverblue, Kinoite | `.AppImage` | Allow it to run, as in the next row. The base system is read-only here, so the `.rpm` works only through `rpm-ostree install ./notepad-extra-*.rpm` and a reboot. |
+| Any other Linux | `.AppImage` | A downloaded file is not executable, and a double-click then does nothing. Allow it in the file's properties, or run `chmod +x notepad-extra-*.AppImage`. |
+
+If the app still does not start, run it from a terminal and
+[open an issue](https://github.com/PierreFouquet/notepad-extra/issues) with what it prints:
+`notepad-extra` for an installed package, `./notepad-extra-*.AppImage` for the AppImage (add
+`--appimage-extract-and-run` if it complains about FUSE).
+
 ## Keyboard shortcuts
 
 | Action | Shortcut |

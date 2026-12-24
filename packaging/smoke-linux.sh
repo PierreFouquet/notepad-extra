@@ -98,9 +98,10 @@ x11_window_is_drawn() {
   [[ "$info" == *"Map State: IsViewable"* ]] || return 1
   read -r id width height < <(awk '/Window id:/ { id = $4 } /^ *Width:/ { width = $2 }
     /^ *Height:/ { print id, width, $2 }' <<<"$info")
-  # The pixels, of four bytes each, are the end of the image.
+  # The end of the image is its pixels, of four bytes each. Half of them, because those
+  # of a part outside the screen are missing.
   colours="$(xwd -silent -display "$X_DISPLAY" -id "$id" 2>/dev/null |
-    tail -c $((width * height * 4)) | od -An -v -t x4 -w4 | sort -u | wc -l)"
+    tail -c $((width * height * 2)) | od -An -v -t x4 -w4 | sort -u | wc -l)"
   [ "$colours" -gt 1 ]
 }
 

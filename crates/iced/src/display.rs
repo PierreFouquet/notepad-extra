@@ -27,16 +27,24 @@ pub fn leave_a_dead_wayland_display() {
     let mut args = std::env::args_os();
     if let (Some(name), Ok(program)) = (args.next(), std::env::current_exe()) {
         // `exec` returns only when it failed.
-        let error = Command::new(program)
-            .arg0(name)
-            .args(args)
-            .env_remove("WAYLAND_DISPLAY")
-            .exec();
+        let error = without_wayland_display(program, name, args).exec();
         let _ = writeln!(
             std::io::stderr(),
             "notepad-extra: cannot start again without WAYLAND_DISPLAY: {error}"
         );
     }
+}
+
+/// The command that starts `program` as this process was, files to open included, but
+/// without `WAYLAND_DISPLAY`.
+fn without_wayland_display(
+    program: PathBuf,
+    name: OsString,
+    args: impl Iterator<Item = OsString>,
+) -> Command {
+    let mut command = Command::new(program);
+    command.arg0(name).args(args).env_remove("WAYLAND_DISPLAY");
+    command
 }
 
 /// Whether `var`, a reader of environment variables, describes a session whose
@@ -60,7 +68,7 @@ fn names_a_dead_wayland_display(var: impl Fn(&str) -> Option<OsString>) -> bool 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::os::unix::net::UnixListener;
+    use std::os::unix::net::{UnixDatagram, UnixListener};
 
     /// The verdict for a session with exactly these variables.
     fn is_dead(vars: &[(&str, &str)]) -> bool {
@@ -82,9 +90,11 @@ mod tests {
         // A bare name without a runtime directory to look in.
         assert!(is_dead(&[x11, wayland]));
 
-        // A socket file that a crashed compositor left behind refuses connections.
+        // A socket file that a crashed compositor left behind refuses connections. A
+        // `UnixListener` would do so only once every copy of it is closed, and a child
+        // process that another test is starting holds one for a moment.
         let socket = dir.path().join("wayland-0");
-        drop(UnixListener::bind(&socket).unwrap());
+        drop(UnixDatagram::bind(&socket).unwrap());
         assert!(socket.exists());
         assert!(is_dead(&[x11, wayland, runtime]));
 
@@ -92,6 +102,19 @@ mod tests {
         // with winit's own message.
         assert!(!is_dead(&[wayland, runtime]));
         assert!(!is_dead(&[("DISPLAY", ""), wayland, runtime]));
+    }
+
+    #[test]
+    fn the_new_start_opens_the_same_files_without_the_variable() {
+        let command = without_wayland_display(
+            "/usr/bin/notepad-extra".into(),
+            "notepad-extra".into(),
+            ["a b.txt", "--", "c.rs"].map(OsString::from).into_iter(),
+        );
+        assert_eq!(command.get_program(), "/usr/bin/notepad-extra");
+        assert!(command.get_args().eq(["a b.txt", "--", "c.rs"]));
+        // `None` stands for a variable that the child does not inherit.
+        assert!(command.get_envs().eq([("WAYLAND_DISPLAY".as_ref(), None)]));
     }
 
     #[test]

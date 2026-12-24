@@ -416,9 +416,9 @@ EOF
   # <product>.down file is there, with nothing and curl's exit status for a host
   # it cannot reach, or, for a <product>.html file, with that content and
   # status 200, as an error page in front of the API might. For a <product>.retry
-  # file, a first attempt fails with that page. Like curl, it writes an error's
-  # page only without -f, and the status after the answer only for
-  # `-w '\n%{http_code}'`.
+  # file, the first attempt fails with that page and status 503, and only --retry
+  # makes a second one. Like curl, it writes an error's page only without -f, and
+  # the status after the answer only for `-w '\n%{http_code}'`.
   mkdir "$dir/bin"
   cat >"$dir/bin/curl" <<'EOF'
 #!/usr/bin/env bash
@@ -428,7 +428,10 @@ releases=("$base"_*.json)
 code=200 status=0 error_pages=yes
 [[ "$1" != -*f* ]] || error_pages=no
 if [ -f "$base.retry" ] && [ "$error_pages" = yes ]; then cat "$base.retry"; fi
-if [ -f "$base.html" ]; then
+if [ -f "$base.retry" ] && [[ " $* " != *" --retry "* ]]; then
+  code=503
+  [ "$error_pages" = yes ] || status=22
+elif [ -f "$base.html" ]; then
   cat "$base.html"
 elif [ -f "$base.down" ]; then
   code=000 status=7

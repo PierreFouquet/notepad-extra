@@ -374,7 +374,7 @@ OS_FLOORS_ONLINE=1 bash scripts/os-floors.sh  # exit status sums 1 (a floor is d
 
 - **Coverage gate.** Every new line in `notepad-core` / `notepad-syntax` needs a
   test; a small file effectively needs 100 %. The shell's `view` is smoke-tested
-  (xvfb) and Simulator-tested, not coverage-gated. Coverage must not depend on
+  (its window has to appear) and Simulator-tested, not coverage-gated. Coverage must not depend on
   proptest luck: a line reached only by random inputs (including a test-module
   "reference" oracle that only a proptest calls) makes the gate flaky — give it a
   deterministic unit test. Check with `PROPTEST_CASES=1 bash scripts/coverage.sh`.
@@ -389,10 +389,11 @@ OS_FLOORS_ONLINE=1 bash scripts/os-floors.sh  # exit status sums 1 (a floor is d
   promoting a crate already in `Cargo.lock`. A crate that `dlopen`s a system
   library at runtime (as `rfd` does `libdbus-1`, and winit the X11 / Wayland /
   xkbcommon libraries) must have that library named in the deb `depends` and rpm
-  `requires` in `crates/iced/Cargo.toml` and in the README's Linux prerequisites;
-  the packaging clean-install smokes are the check (#131 did this for `libdbus-1`,
-  #186 for `libX11-xcb`), and `both_linux_packages_declare_every_library_opened_at_runtime`
-  lists them.
+  `requires` in `crates/iced/Cargo.toml` and in the README's Linux prerequisites
+  (#131 did this for `libdbus-1`, #186 for `libX11-xcb`). Add it to the list in
+  `both_linux_packages_declare_every_library_opened_at_runtime` too: the packaging
+  smokes find a missing library only if a start needs it, not one that is opened
+  later, as `libdbus-1` is.
 - **Patched crates.** Stay on the newest release of each crate that the rest of
   the graph allows. When that release still has a bug that hits us and upstream
   has a fix, apply upstream's commit to a copy under `vendor/<crate>/`,

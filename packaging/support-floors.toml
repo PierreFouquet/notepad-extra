@@ -119,12 +119,12 @@ debian_source = "https://www.debian.org/releases/"
 
 # Ubuntu LTS releases in standard security maintenance: 22.04 (glibc 2.35, to
 # 2027-05-31), 24.04 (glibc 2.39) and 26.04 (glibc 2.43). An interim release is
-# supported for nine months: 26.10 (glibc 2.44, 2026-10-15) to July 2027. The review date is the
-# retirement of the ubuntu-22.04 runner (see the glibc entry): the build moves
-# to 24.04 / glibc 2.39 by then, and the floor moves with it, six weeks before
-# 22.04's own end, since packages built on 24.04 do not run on 22.04. Keeping a
-# 22.04 build alive in a container for those six weeks is not worth it: an
-# exception to the support policy (AGENTS.md §7), the maintainer's call (#179).
+# supported for nine months: 26.10 (glibc 2.44, released 2026-10-15) to July 2027.
+# The review date is the retirement of the ubuntu-22.04 runner (see the glibc
+# entry): the build moves to 24.04 / glibc 2.39 by then, and the floor moves with
+# it, six weeks before 22.04's own end, since packages built on 24.04 do not run on
+# 22.04. Keeping a 22.04 build alive in a container for those six weeks is not worth
+# it: an exception to the support policy (AGENTS.md §7), the maintainer's call (#179).
 ubuntu_min = "22.04"
 ubuntu_releases = "22.04 24.04 26.04 26.10"
 ubuntu_support_ends = "2027-05-31"

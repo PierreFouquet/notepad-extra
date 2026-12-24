@@ -127,7 +127,7 @@ jobs:
             # Only a run that found nothing, every lookup answered, closes it.
             if [ "$STATUS" = 0 ] && [ -n "$number" ]; then
               gh issue close "$number" --reason completed \
-                --comment "The floor check found nothing due, every lookup answered ([run]($RUN_URL)), so this is closed. The next floor to come due opens a new issue."
+                --comment "The floor check found nothing due, every lookup answered ([run]($RUN_URL)), so this is closed. The next finding opens a new issue."
             fi
             exit 0
           fi

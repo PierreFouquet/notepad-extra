@@ -87,9 +87,10 @@ first.
 
 - Rust (latest stable) via [rustup](https://rustup.rs/)
 - **Linux only** — the editor is software-rendered (no GPU required), but it dlopens the
-  X11 (including `libX11-xcb`), Wayland, xkbcommon and fontconfig client libraries at
-  runtime, plus `libdbus-1` for the Open/Save dialogs (spoken to the desktop portal; falls
-  back to `zenity` without it). On a typical desktop they are already installed; on a bare machine, CI adds:
+  X11 (including `libX11-xcb`), Wayland and xkbcommon client libraries at runtime, plus
+  `libdbus-1` for the Open/Save dialogs (spoken to the desktop portal; falls back to `zenity`
+  without it), and reads fontconfig's configuration files. A typical desktop already has them
+  all. CI's machines add:
 
   ```bash
   sudo apt-get update && sudo apt-get install -y \
@@ -181,8 +182,8 @@ Canonical's 2027-05-31 (#179). Otherwise the floors move on the vendors' dates:
 Every pull request installs the packages and opens the app on each of these systems: every
 supported Debian, Ubuntu, Fedora and openSUSE Leap release, openSUSE Tumbleweed, Arch Linux,
 Gentoo, LMDE, Fedora Silverblue and Kinoite, Bazzite, Windows 11 (on Arm; on x86-64 its server
-sibling, Windows Server 2025) and every supported macOS. It also opens the app from the menu
-of the popular Linux desktops, on X11 (Cinnamon, GNOME, KDE Plasma, LXQt, MATE, Xfce) and on
+sibling, Windows Server 2025) and every supported macOS. It also opens the app from its menu entry
+in the popular Linux desktops, on X11 (Cinnamon, GNOME, KDE Plasma, LXQt, MATE, Xfce) and on
 Wayland (Cinnamon, GNOME, KDE Plasma, Sway). See
 [`.github/workflows/packaging.yml`](.github/workflows/packaging.yml).
 

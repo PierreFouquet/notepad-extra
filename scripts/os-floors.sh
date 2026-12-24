@@ -36,7 +36,8 @@
 #            that is out, is not older than the floor and is not listed. (There
 #            is no such list for Windows, whose test machines come in no choice
 #            of release.) A release the database does not list, or an answer
-#            without a true or false end-of-life flag, means the check is broken.
+#            without a list of releases or without a true or false end-of-life
+#            flag, means the check is broken.
 #            A lookup with no usable answer (no connection, an HTTP error, a body
 #            that is not JSON) is reported apart: it says nothing about a floor.
 #
@@ -49,8 +50,9 @@
 # them. The exit status is the sum of:
 #   1  findings;
 #   2  the check is broken: an unreadable or malformed floors file, a release
-#      in it that endoflife.date does not list, an answer without a true or
-#      false end-of-life flag, or a command in this script failing;
+#      in it that endoflife.date does not list, an answer without a list of
+#      releases or without a true or false end-of-life flag, or a command in
+#      this script failing;
 #   4  no usable answer from endoflife.date for a floor: most likely an outage,
 #      which says nothing about the floors.
 # 0 means nothing was found and nothing stood in the way. The workflow opens its
@@ -413,9 +415,8 @@ EOF
   # with a 404 page as the API does for a product it does not have, or, when a
   # <product>.down file is there, with nothing and curl's exit status for a host
   # it cannot reach, or, for a <product>.html file, with that content and
-  # status 200, as an error page in front of the API might. It writes the status after
-  # the answer only for
-  # `-w '\n%{http_code}'`, the way curl does.
+  # status 200, as an error page in front of the API might. It writes the
+  # status after the answer only for `-w '\n%{http_code}'`, the way curl does.
   mkdir "$dir/bin"
   cat >"$dir/bin/curl" <<'EOF'
 #!/usr/bin/env bash

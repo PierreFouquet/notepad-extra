@@ -162,9 +162,10 @@ highlighting for 80+ languages, find/replace/go-to-line, word wrap, editor zoom 
 and light/dark themes, and preserves each file's original line endings on save.\
 """
 # `$auto` derives the ELF-linked libs (libc6, libgcc-s1); the rest are dlopened
-# by winit/softbuffer (X11/Wayland/xkb), cosmic-text (fontconfig) and rfd's
-# xdg-portal file dialogs (libdbus-1, #131) and so are invisible to shlibdeps —
-# they must be named. The packaging smokes check that the list has every library a
+# by winit/softbuffer (X11/Wayland/xkb) and rfd's xdg-portal file dialogs
+# (libdbus-1, #131) and so are invisible to shlibdeps — they must be named.
+# libfontconfig1 is there for the font configuration it depends on, which
+# cosmic-text reads as files. The packaging smokes check that the list has every library a
 # start needs: they install the package into a clean container and launch it with the
 # display server outside that container, so nothing but this list can supply one
 # (#44; #186, where Xvfb inside the container had been supplying libx11-xcb1).

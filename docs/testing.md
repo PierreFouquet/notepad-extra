@@ -162,10 +162,10 @@ widget is missing or mis-wired: clicking **New** opens a second tab, the in-tab
 and typing marks the document dirty. Selectors match on text, so these run
 unchanged on all three CI OSes with no fonts and no GPU.
 
-The CI `shell` job additionally launches the built binary under `xvfb` (software
-renderer) and treats a clean startup as success — the complementary "the real
-window actually comes up" check that the headless Simulator, by design, does not
-make.
+The CI `shell` job additionally starts the built binary on Linux (software
+renderer) and waits for the editor's window, on X11 and on Wayland, with
+`packaging/smoke-linux.sh binary` — the complementary "the real window actually
+comes up" check that the headless Simulator, by design, does not make.
 
 [`iced_test`]: https://docs.rs/iced_test
 

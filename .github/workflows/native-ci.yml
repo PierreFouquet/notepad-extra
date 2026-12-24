@@ -44,7 +44,7 @@ jobs:
     # Windows & macOS are first-class for this epic (#25), so the shell is built
     # and its headless wiring tested on all three desktop OSes. The software
     # renderer (tiny-skia) needs no GPU anywhere; only Linux gets the extra
-    # windowed launch under a virtual display (xvfb).
+    # windowed launch, on virtual X11 and Wayland displays.
     name: "iced shell — ${{ matrix.os }}"
     strategy:
       fail-fast: false

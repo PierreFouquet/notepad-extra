@@ -225,9 +225,14 @@ jobs:
         with:
           name: windows-${{ matrix.arch }}
           path: target
+      - name: fetch the .msi that users of the last release have
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release download --repo PierreFouquet/notepad-extra --pattern "*x86_64.msi" --output target\last-release.msi
       - name: install the .msi and open the app, then the portable .exe
         shell: pwsh
-        run: ./packaging/smoke-windows.ps1 -Arch ${{ matrix.arch }}
+        run: ./packaging/smoke-windows.ps1 -Arch ${{ matrix.arch }} -Released target\last-release.msi
 
   # ---- macOS ---------------------------------------------------------------
   macos-build:

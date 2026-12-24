@@ -1,12 +1,15 @@
-# Install the built .msi over another build, open the app from it and uninstall it, then
-# open the portable .exe, on a Windows that lacks what the build machine has (issues #44,
-# #183).
+# Install the built .msi over the last release and over another build, open the app from
+# it and uninstall it, then open the portable .exe, on a Windows that lacks what the build
+# machine has (issues #44, #183).
 #
-# Usage: packaging/smoke-windows.ps1 -Arch x86_64|arm64
+# Usage: packaging/smoke-windows.ps1 -Arch x86_64|arm64 -Released <.msi of the last release>
 #
 # Run on Windows after packaging/build-windows.ps1. It renames the
 # Visual C++ runtime in System32, so run it on a throwaway machine only.
-param([Parameter(Mandatory)][ValidateSet("x86_64", "arm64")][string]$Arch)
+param(
+  [Parameter(Mandatory)][ValidateSet("x86_64", "arm64")][string]$Arch,
+  [Parameter(Mandatory)][string]$Released
+)
 $ErrorActionPreference = "Stop"
 Set-Location (Join-Path $PSScriptRoot "..")
 
@@ -33,8 +36,12 @@ function Test-Editor([string]$Exe, [string]$What) {
   # The app must open as a window, not as a command in a terminal (#185): 2 is the
   # GUI subsystem in the PE header, 3 the console one.
   $bytes = [IO.File]::ReadAllBytes($Exe)
-  $subsystem = [BitConverter]::ToUInt16($bytes, [BitConverter]::ToInt32($bytes, 0x3C) + 0x5C)
+  $header = [BitConverter]::ToInt32($bytes, 0x3C)
+  $subsystem = [BitConverter]::ToUInt16($bytes, $header + 0x5C)
   if ($subsystem -ne 2) { throw "${What}: built for subsystem $subsystem, not the GUI (2)" }
+  # Windows on Arm would run an x86_64 exe as well, so only this tells the two apart (#124).
+  $cpu = @{ 0x8664 = "x86_64"; 0xAA64 = "arm64" }[[int][BitConverter]::ToUInt16($bytes, $header + 4)]
+  if ($cpu -ne $Arch) { throw "${What}: built for the CPU '$cpu'" }
   # Explorer and Task Manager take the name, the version and the icon from the file (#193).
   $version = [regex]::Match((Get-Content Cargo.toml -Raw), '(?m)^version = "([^"]+)"').Groups[1].Value
   $details = (Get-Item $Exe).VersionInfo
@@ -76,6 +83,8 @@ function Invoke-Setup([string]$Action, [string]$Msi) {
   $setup = Start-Process msiexec -Wait -PassThru `
     -ArgumentList $Action, "`"$Msi`"", "/qn", "/norestart", "/l*v", "`"$log`""
   if ($setup.ExitCode -notin 0, 3010) {
+    # The action that failed, and the end, which is mostly a list of properties.
+    Select-String "Return value 3" $log -Context 15, 0 | Out-String | Write-Host
     Get-Content $log -Tail 40 | Write-Host
     throw "msiexec $Action $Msi failed (exit $($setup.ExitCode))"
   }
@@ -122,25 +131,31 @@ $folder = "C:\Program Files\Notepad Extra"
 $exe = "$folder\notepad-extra.exe"
 $shortcut = "$env:ProgramData\Microsoft\Windows\Start Menu\Programs\Notepad Extra.lnk"
 
-Invoke-Setup "/i" (New-OtherBuild $msi)
-$other = Get-InstalledEntry
-if ($other.Count -ne 1) { throw "the .msi did not install the app" }
-[IO.File]::AppendAllText($exe, "the exe of the other build")
-Invoke-Setup "/i" $msi
-$entry = Get-InstalledEntry
-# An entry's key is the product code.
-if ($entry.Count -ne 1 -or $entry[0].PSChildName -eq $other[0].PSChildName) {
-  throw "the .msi did not replace another build of the same version"
+# The last release is the x86_64 one on an Arm PC too: that is what its users have (#124).
+foreach ($old in (Resolve-Path $Released).Path, (New-OtherBuild $msi)) {
+  $name = Split-Path $old -Leaf
+  Invoke-Setup "/i" $old
+  $other = Get-InstalledEntry
+  if ($other.Count -ne 1) { throw "$name did not install the app" }
+  [IO.File]::AppendAllText($exe, "the exe of the other build")
+  Invoke-Setup "/i" $msi
+  $entry = Get-InstalledEntry
+  # An entry's key is the product code.
+  if ($entry.Count -ne 1 -or $entry[0].PSChildName -eq $other[0].PSChildName) {
+    throw "the .msi did not replace $name"
+  }
+  if ((Get-FileHash $exe).Hash -ne (Get-FileHash target\release\notepad-extra.exe).Hash) {
+    throw "the installed exe is still the one of $name"
+  }
+  if ((New-Object -ComObject WScript.Shell).CreateShortcut($shortcut).TargetPath -ne $exe) {
+    throw "the Start menu entry does not open $exe"
+  }
+  Test-Editor $exe "the $Arch .msi, installed over $name,"
+  Invoke-Setup "/x" $msi
+  if ((Get-InstalledEntry).Count -ne 0 -or (Test-Path $folder) -or (Test-Path $shortcut)) {
+    throw "uninstalling left something behind"
+  }
+  Write-Host "ok: the $Arch .msi replaced $name and uninstalled"
 }
-if ((Get-FileHash $exe).Hash -ne (Get-FileHash target\release\notepad-extra.exe).Hash) {
-  throw "the installed exe is still the one of the other build"
-}
-if (-not (Test-Path $shortcut)) { throw "the .msi made no Start menu entry" }
-Test-Editor $exe "the $Arch .msi"
-Invoke-Setup "/x" $msi
-if ((Get-InstalledEntry).Count -ne 0 -or (Test-Path $folder) -or (Test-Path $shortcut)) {
-  throw "uninstalling left something behind"
-}
-Write-Host "ok: the $Arch .msi replaced another build and uninstalled"
 
 Test-Editor (Resolve-Path target\release\notepad-extra.exe).Path "the portable $Arch .exe"

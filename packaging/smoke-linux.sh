@@ -163,6 +163,7 @@ elif command -v apt-get; then
     libx11-6 libx11-xcb1 libxcb1 libxcursor1 libxi6 libxkbcommon0 libxkbcommon-x11-0 \
     libwayland-client0 libfontconfig1 fuse3
 elif command -v zypper; then
+  zypper --non-interactive refresh --force # or it keeps an index for ten minutes
   zypper --non-interactive install --no-recommends libX11-6 libX11-xcb1 libxcb1 libXcursor1 \
     libXi6 libxkbcommon0 libxkbcommon-x11-0 libwayland-client0 fontconfig fuse3
 elif command -v pacman; then
@@ -179,13 +180,20 @@ fi'
 
 # start_container <what> <install command> [docker option...]
 start_container() {
-  local what="$1" install="$2"
+  local what="$1" install="$2" attempt=1
   shift 2
   # label=disable: SELinux, where the host has it, would keep the mounts from the container.
   CONTAINER="$("${ENGINE[@]}" run -d --rm --security-opt label=disable "$@" \
     -v /tmp/.X11-unix:/tmp/.X11-unix -v "$WORK:/run/smoke" "$IMAGE" sleep 1800)"
-  "${ENGINE[@]}" exec "$CONTAINER" sh -c "$install" >"$WORK/install.log" 2>&1 ||
-    fail "$what did not install in $IMAGE" "$WORK/install.log"
+  # A distribution's mirrors can be in the middle of an update, without the files that its
+  # own index names (#200). A package that cannot be installed fails every time.
+  until "${ENGINE[@]}" exec "$CONTAINER" sh -c "$install" >"$WORK/install.log" 2>&1; do
+    [ "$attempt" -lt 3 ] || fail "$what did not install in $IMAGE" "$WORK/install.log"
+    echo "$what did not install in $IMAGE, trying again in a minute:" >&2
+    tail -n 3 "$WORK/install.log" >&2
+    attempt=$((attempt + 1))
+    sleep 60
+  done
   # A normal user, written by hand because not every image has useradd.
   "${ENGINE[@]}" exec "$CONTAINER" sh -c 'echo "smoke:x:1234:1234::/tmp/smoke:/bin/sh" >>/etc/passwd
     echo "smoke:x:1234:" >>/etc/group; mkdir -m 755 /tmp/smoke && chown 1234:1234 /tmp/smoke'
@@ -259,7 +267,8 @@ case "$FORMAT" in
     # The package is unsigned. Its Requires still come from the distribution's
     # repositories, and nothing weaker than a Requires is installed.
     start_container "the .rpm" 'if command -v zypper
-      then zypper --non-interactive install --no-recommends --allow-unsigned-rpm /pkg/*.rpm
+      then zypper --non-interactive refresh --force
+        zypper --non-interactive install --no-recommends --allow-unsigned-rpm /pkg/*.rpm
       else dnf install -y --nogpgcheck --setopt=install_weak_deps=False /pkg/*.rpm; fi' \
       -v "$(dirname "$PACKAGE"):/pkg:ro"
     launch_everywhere rpm -- notepad-extra

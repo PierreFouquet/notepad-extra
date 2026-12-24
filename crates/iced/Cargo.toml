@@ -164,9 +164,11 @@ and light/dark themes, and preserves each file's original line endings on save.\
 # `$auto` derives the ELF-linked libs (libc6, libgcc-s1); the rest are dlopened
 # by winit/softbuffer (X11/Wayland/xkb), cosmic-text (fontconfig) and rfd's
 # xdg-portal file dialogs (libdbus-1, #131) and so are invisible to shlibdeps —
-# they must be named. #44 (install into a clean container + launch under xvfb) is
-# the check that this list is complete.
-depends = "$auto, libxkbcommon0, libxkbcommon-x11-0, libwayland-client0, libx11-6, libxcb1, libxcursor1, libxrandr2, libxi6, libfontconfig1, libdbus-1-3"
+# they must be named. The packaging smoke is the check that this list is complete:
+# it installs the package into a clean container and launches it with the display
+# server outside that container, so nothing but this list can supply a library
+# (#44; #186, where Xvfb inside the container had been supplying libx11-xcb1).
+depends = "$auto, libxkbcommon0, libxkbcommon-x11-0, libwayland-client0, libx11-6, libx11-xcb1, libxcb1, libxcursor1, libxrandr2, libxi6, libfontconfig1, libdbus-1-3"
 assets = [
     ["target/release/notepad-extra", "usr/bin/notepad-extra", "755"],
     ["../../packaging/linux/io.github.PierreFouquet.NotepadExtra.desktop", "usr/share/applications/io.github.PierreFouquet.NotepadExtra.desktop", "644"],
@@ -200,6 +202,7 @@ libxkbcommon = "*"
 "libxkbcommon-x11" = "*"
 libwayland-client = "*"
 libX11 = "*"
+"libX11-xcb" = "*"
 libxcb = "*"
 libXcursor = "*"
 libXrandr = "*"

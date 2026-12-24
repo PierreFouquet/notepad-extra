@@ -7696,6 +7696,58 @@ mod tests {
         );
     }
 
+    /// The libraries winit, softbuffer and rfd open at runtime are invisible to the
+    /// tools that derive a package's dependencies, so both packages name them by
+    /// hand, and one that is missing means an app that installs and never starts
+    /// (#186). Each row is one library: what opens it, its Debian package and its
+    /// Fedora one. The packaging smokes prove the list is complete; this keeps the
+    /// two packages and the README in step without building either.
+    #[test]
+    fn both_linux_packages_declare_every_library_opened_at_runtime() {
+        const OPENED_AT_RUNTIME: &[(&str, &str, &str)] = &[
+            ("winit: libX11", "libx11-6", "libX11"),
+            ("winit: libX11-xcb", "libx11-xcb1", "libX11-xcb"),
+            ("winit: libxcb", "libxcb1", "libxcb"),
+            ("winit: libXcursor", "libxcursor1", "libXcursor"),
+            ("winit: libXi", "libxi6", "libXi"),
+            ("winit: libxkbcommon", "libxkbcommon0", "libxkbcommon"),
+            (
+                "winit: libxkbcommon-x11",
+                "libxkbcommon-x11-0",
+                "libxkbcommon-x11",
+            ),
+            (
+                "winit: libwayland-client",
+                "libwayland-client0",
+                "libwayland-client",
+            ),
+            ("rfd: libdbus-1", "libdbus-1-3", "dbus-libs"),
+        ];
+
+        let manifest = include_str!("../Cargo.toml");
+        let deb: Vec<&str> = manifest
+            .lines()
+            .find_map(|line| line.strip_prefix("depends = \""))
+            .and_then(|list| list.strip_suffix('"'))
+            .expect("[package.metadata.deb] has a one-line `depends`")
+            .split(", ")
+            .collect();
+        let rpm: Vec<&str> = manifest
+            .split("[package.metadata.generate-rpm.requires]")
+            .nth(1)
+            .expect("[package.metadata.generate-rpm.requires] exists")
+            .lines()
+            .take_while(|line| !line.starts_with('['))
+            .filter_map(|line| line.split_once(" = "))
+            .map(|(name, _version)| name.trim_matches('"'))
+            .collect();
+
+        for (library, debian, fedora) in OPENED_AT_RUNTIME {
+            assert!(deb.contains(debian), "{library}: the deb lacks {debian}");
+            assert!(rpm.contains(fedora), "{library}: the rpm lacks {fedora}");
+        }
+    }
+
     /// The released exe must start on a Windows without the Visual C++
     /// Redistributable (#184). The setting lives in `.cargo/config.toml`, which a
     /// `RUSTFLAGS` variable or a moved file silently disables.

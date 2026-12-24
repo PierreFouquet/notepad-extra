@@ -66,13 +66,13 @@ first.
 
 - Rust (latest stable) via [rustup](https://rustup.rs/)
 - **Linux only** — the editor is software-rendered (no GPU required), but it dlopens the
-  X11/Wayland, xkbcommon and fontconfig client libraries at runtime, plus `libdbus-1` for
-  the Open/Save dialogs (spoken to the desktop portal; falls back to `zenity` without it).
-  On a typical desktop they are already installed; CI adds just:
+  X11 (including `libX11-xcb`), Wayland, xkbcommon and fontconfig client libraries at
+  runtime, plus `libdbus-1` for the Open/Save dialogs (spoken to the desktop portal; falls
+  back to `zenity` without it). On a typical desktop they are already installed; CI adds just:
 
   ```bash
   sudo apt-get update && sudo apt-get install -y \
-    libxkbcommon0 libxkbcommon-x11-0
+    libx11-xcb1 libxkbcommon0 libxkbcommon-x11-0
   ```
 
   (The packaged `.deb`/`.rpm` declare the full runtime dependency set — see

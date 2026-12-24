@@ -20,6 +20,11 @@
 //! it stays untestable-window-free: [`Shell::apply_core`] and friends are
 //! exercised headlessly (see the tests below), matching the epic's DoD.
 #![forbid(unsafe_code)]
+// A release build is a window, not a command: without this, Windows opens a
+// terminal next to the editor, and closing that terminal kills the app past the
+// unsaved-changes guard (#185). Debug builds keep the console, for `eprintln!` and
+// panic messages during development, and so do the tests, which print their results.
+#![cfg_attr(not(any(debug_assertions, test)), windows_subsystem = "windows")]
 
 use iced::widget::text::Wrapping;
 use iced::widget::{
@@ -32,6 +37,8 @@ use notepad_core::{DiskMeta, DiskStatus, Effect, FindOption, TabId};
 use std::borrow::Cow;
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
+use std::process::ExitCode;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, OnceLock};
 
 // Vendored copy of iced 0.14's `text_editor`, extended with a visible vertical
@@ -56,6 +63,18 @@ use highlight::SyntectHighlighter;
 // The whole modernisation is a `view`-layer change — `notepad_core` and every
 // `Message`/`Effect` are untouched.
 mod theme;
+
+// A leftover Wayland display that would keep the app from starting on X11 (#192).
+#[cfg(target_os = "linux")]
+mod display;
+
+// A failed start or a crash, shown to the user in a native dialog (#187).
+mod failure;
+
+// What build.rs embeds in the Windows exe (#193), included here for its tests.
+#[cfg(test)]
+#[path = "../windows_resource.rs"]
+mod windows_resource;
 
 // External-change watch (#51): the `notify` filesystem watcher bridged to a
 // debounced stream of `Message::DiskEvent`s. The reload/conflict *decision* logic
@@ -102,7 +121,15 @@ fn window_settings() -> iced::window::Settings {
     settings
 }
 
-pub fn main() -> iced::Result {
+pub fn main() -> ExitCode {
+    failure::run(run, failure::show_dialog)
+}
+
+/// Build the app and run it until its window closes. Everything that can fail at
+/// startup happens in here, under [`failure::run`] (#187).
+fn run() -> iced::Result {
+    #[cfg(target_os = "linux")]
+    display::leave_a_dead_wayland_display();
     // Register the one bundled family (#61) so the app renders offline. Read the
     // saved preferences once and use them for both the app-wide `default_font`
     // first-paint baseline and the shell's initial state (#96) — `boot_with`
@@ -130,8 +157,20 @@ pub fn main() -> iced::Result {
     for face in fonts::BUNDLED_FONT_FACES {
         app = app.font(*face);
     }
-    app.run()
+    app.run()?;
+    // When the Wayland compositor ends the connection, because it is gone or because it
+    // rejects something the app did, winit returns an error. iced drops that and returns
+    // as after a normal exit, so the window would vanish without a word (#187).
+    #[cfg(target_os = "linux")]
+    assert!(
+        EXIT_REQUESTED.load(Ordering::Relaxed),
+        "the connection to the display was lost"
+    );
+    Ok(())
 }
+
+/// Whether the app has asked for its own end, through [`request_exit`].
+static EXIT_REQUESTED: AtomicBool = AtomicBool::new(false);
 
 /// Map raw window events to shell messages for the drag-and-drop subscription
 /// (#42) and the window-close guard (#69). We track the three drag phases the
@@ -174,6 +213,7 @@ fn on_window_event(
 /// close only when a window exists (there always is one). iced 0.14 has no
 /// `iced::exit()`, so closing the last window *is* the process exit.
 fn request_exit() -> Task<Message> {
+    EXIT_REQUESTED.store(true, Ordering::Relaxed);
     iced::window::latest().and_then(iced::window::close)
 }
 
@@ -5591,6 +5631,8 @@ mod tests {
         // task can't be driven headlessly.
         let (mut shell, _) = Shell::new();
         let _ = shell.run_effect(Effect::Quit);
+        // Without this, `run` would take the end for a lost connection (#187).
+        assert!(EXIT_REQUESTED.load(Ordering::Relaxed));
     }
 
     // ---- Find / Replace / Go-to-line wiring (#33) ----
@@ -7681,6 +7723,242 @@ mod tests {
         );
     }
 
+    /// The libraries winit, softbuffer and rfd open at runtime are invisible to the
+    /// tools that derive a package's dependencies, so both packages name them by
+    /// hand, and one that is missing means an app that installs and never starts
+    /// (#186). Each row is one library: what opens it, its Debian package and its
+    /// soname, by which the rpm asks for it because package names differ between the
+    /// rpm distributions (#191). The packaging smokes prove that the list has what a
+    /// start needs; this keeps the two packages in step without building either, and is
+    /// the only check on libdbus-1, which is opened for the first file dialog and not
+    /// before.
+    #[test]
+    fn both_linux_packages_declare_every_library_opened_at_runtime() {
+        const OPENED_AT_RUNTIME: &[(&str, &str, &str)] = &[
+            ("winit", "libx11-6", "libX11.so.6"),
+            ("winit", "libx11-xcb1", "libX11-xcb.so.1"),
+            ("winit", "libxcb1", "libxcb.so.1"),
+            ("winit", "libxcursor1", "libXcursor.so.1"),
+            ("winit", "libxi6", "libXi.so.6"),
+            ("winit", "libxkbcommon0", "libxkbcommon.so.0"),
+            ("winit", "libxkbcommon-x11-0", "libxkbcommon-x11.so.0"),
+            ("winit", "libwayland-client0", "libwayland-client.so.0"),
+            ("rfd", "libdbus-1-3", "libdbus-1.so.3"),
+        ];
+
+        let manifest = include_str!("../Cargo.toml");
+        use std::collections::BTreeSet;
+        let deb: BTreeSet<&str> = manifest
+            .lines()
+            .find_map(|line| line.strip_prefix("depends = \""))
+            .and_then(|list| list.strip_suffix('"'))
+            .expect("[package.metadata.deb] has a one-line `depends`")
+            .split(", ")
+            .collect();
+        let rpm: BTreeSet<&str> = manifest
+            .split("[package.metadata.generate-rpm.requires]")
+            .nth(1)
+            .expect("[package.metadata.generate-rpm.requires] exists")
+            .lines()
+            .take_while(|line| !line.starts_with('['))
+            .filter_map(|line| line.split_once(" = "))
+            .map(|(name, _version)| name.trim_matches('"'))
+            .collect();
+
+        // Besides the libraries: what cargo-deb derives by itself, and the font
+        // configuration, which the app reads as files. Anything else is a leftover, or a
+        // name that only some of the distributions know.
+        let packages = OPENED_AT_RUNTIME.iter().map(|(_, debian, _)| *debian);
+        let expected = packages.chain(["$auto", "libfontconfig1"]).collect();
+        assert_eq!(deb, expected, "the deb's `depends`");
+        // How rpm writes the soname of a 64-bit library, on x86_64 and aarch64.
+        let sonames = OPENED_AT_RUNTIME.iter().map(|(_, _, soname)| soname);
+        let sonames: Vec<_> = sonames.map(|name| format!("{name}()(64bit)")).collect();
+        let sonames = sonames.iter().map(String::as_str);
+        let expected = sonames.chain(["fontconfig"]).collect();
+        assert_eq!(rpm, expected, "the rpm's `requires`");
+    }
+
+    /// Every package introduces the app with the same words (#194). `cargo deb` and
+    /// `cargo generate-rpm` show the crate's description as the package's summary, which
+    /// was once a note about this crate's place in the code.
+    #[test]
+    fn every_package_describes_the_app_in_the_same_words() {
+        let manifest = include_str!("../Cargo.toml");
+        let desktop_entry =
+            include_str!("../../../packaging/linux/io.github.PierreFouquet.NotepadExtra.desktop");
+        let metainfo = include_str!(
+            "../../../packaging/linux/io.github.PierreFouquet.NotepadExtra.metainfo.xml"
+        );
+        let installer = include_str!("../wix/main.wxs");
+        // The .deb and the .rpm show this one itself.
+        let summary = env!("CARGO_PKG_DESCRIPTION");
+        for (what, text, expected) in [
+            ("menu entry", desktop_entry, format!("Comment={summary}")),
+            (
+                "AppStream",
+                metainfo,
+                format!("<summary>{summary}</summary>"),
+            ),
+            (
+                "Windows shortcut",
+                installer,
+                format!("Description=\"{summary}\""),
+            ),
+            (
+                "Windows installer",
+                installer,
+                "Description=\"Notepad Extra — small, fast, fully offline text and code editor\""
+                    .to_string(),
+            ),
+            // That dash is garbled by a wrong encoding.
+            (
+                "Windows installer",
+                installer,
+                r#"<?xml version="1.0" encoding="utf-8"?>"#.to_string(),
+            ),
+        ] {
+            assert!(
+                text.lines().any(|line| line.trim() == expected),
+                "{what}: no line {expected:?}"
+            );
+        }
+
+        // "200+ languages" stays true, and the same everywhere.
+        let text = manifest.split("\nextended-description = ").nth(1).unwrap();
+        let claimed: usize = text
+            .split('+')
+            .find_map(|text| text.rsplit(' ').next()?.parse().ok())
+            .expect("no number before a \"+\"");
+        let languages = notepad_syntax::syntax_set().syntaxes().len();
+        assert!(
+            (claimed..claimed + 100).contains(&languages),
+            "{claimed}+ languages, but there are {languages}"
+        );
+        let plus = format!("{claimed}+ languages");
+        for (what, text, expected) in [
+            ("AppStream", metainfo, &plus),
+            ("README", include_str!("../../../README.md"), &plus),
+            (
+                "man page",
+                include_str!("../../../packaging/linux/notepad-extra.1"),
+                &format!("over {claimed} languages"),
+            ),
+        ] {
+            assert!(text.contains(expected), "{what}: no {expected:?}");
+            let counts = text.matches("+ languages").count();
+            assert_eq!(
+                counts,
+                text.matches(&plus).count(),
+                "{what}: another number of languages"
+            );
+        }
+    }
+
+    /// Whoever gets a package also gets the licence, which the GPL asks for (#198). The
+    /// portable .exe is one bare file; its About panel links to the text.
+    #[test]
+    fn every_package_carries_the_licence() {
+        let manifest = include_str!("../Cargo.toml");
+        for (what, text, expected) in [
+            (".deb", manifest, r#"license-file = ["../../LICENSE""#),
+            (
+                ".rpm",
+                manifest,
+                r#"{ source = "LICENSE", dest = "/usr/share/licenses/"#,
+            ),
+            (
+                "AppImage",
+                include_str!("../../../packaging/appimage/build-appimage.sh"),
+                r#"install -Dm644 "$ROOT/LICENSE" "#,
+            ),
+            (
+                ".dmg",
+                include_str!("../../../packaging/build-macos.sh"),
+                r#"cp "$ROOT/LICENSE" "#,
+            ),
+            (
+                ".msi",
+                include_str!("../wix/main.wxs"),
+                r#"Source="..\..\LICENSE""#,
+            ),
+        ] {
+            assert!(text.contains(expected), "{what}: no {expected}");
+        }
+    }
+
+    /// A new release of a packaging tool can break the build of a package on the day it
+    /// comes out (#134), so the scripts install the versions that
+    /// `packaging/tool-versions.env` names (#145), and nothing else in the packaging
+    /// scripts or the workflows installs one of these tools.
+    #[test]
+    fn the_packaging_tools_are_installed_at_their_pinned_versions() {
+        const TOOLS: [&str; 4] = [
+            "cargo-bundle",
+            "cargo-deb",
+            "cargo-generate-rpm",
+            "cargo-wix",
+        ];
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let versions = std::fs::read_to_string(root.join("packaging/tool-versions.env")).unwrap();
+        let mut installed = Vec::new();
+        for folder in ["packaging", "packaging/appimage", ".github/workflows"] {
+            for file in std::fs::read_dir(root.join(folder)).unwrap() {
+                let file = file.unwrap().path();
+                let extension = file.extension().and_then(|extension| extension.to_str());
+                if !matches!(extension, Some("sh" | "ps1" | "yml")) {
+                    continue;
+                }
+                // The commands themselves say `cargo deb`, so a line of code with a tool's
+                // name installs it.
+                let script = std::fs::read_to_string(&file).unwrap();
+                for line in script.lines().map(str::trim) {
+                    let Some(tool) = TOOLS.iter().find(|tool| line.contains(**tool)) else {
+                        continue;
+                    };
+                    if line.starts_with('#') {
+                        continue;
+                    }
+                    let variable = tool.to_uppercase().replace('-', "_");
+                    let pinned =
+                        |version| format!("cargo install {tool} --version {version} --locked");
+                    assert!(
+                        line == pinned(format!("\"${variable}\"")) // bash
+                            || line == pinned(format!("$tools.{variable}")), // PowerShell
+                        "{}: not the pinned version: {line}",
+                        file.display()
+                    );
+                    installed.push(*tool);
+                    let pin = versions
+                        .lines()
+                        .find_map(|line| line.strip_prefix(&format!("{variable}=")))
+                        .unwrap_or_else(|| panic!("tool-versions.env lacks {variable}"));
+                    // With an operator such as ^ in front, cargo would choose.
+                    let numbers: Vec<_> = pin.split('.').map(str::parse::<u32>).collect();
+                    assert!(
+                        numbers.len() == 3 && numbers.iter().all(Result::is_ok),
+                        "{variable} is not exact: {pin}"
+                    );
+                }
+            }
+        }
+        installed.sort_unstable();
+        assert_eq!(installed, TOOLS);
+    }
+
+    /// The released exe must start on a Windows without the Visual C++
+    /// Redistributable (#184). The setting lives in `.cargo/config.toml`, which a
+    /// `RUSTFLAGS` variable or a moved file silently disables.
+    #[cfg(all(windows, target_env = "msvc"))]
+    #[test]
+    fn the_windows_exe_carries_its_own_c_runtime() {
+        let static_runtime = cfg!(target_feature = "crt-static");
+        assert!(
+            static_runtime,
+            "the C runtime is linked dynamically, so the exe needs VCRUNTIME140.dll"
+        );
+    }
+
     /// Guard against supported-OS floor drift (#135). The policy is "vendor
     /// standard support only", so every floor moves on its vendor's dates; each is
     /// declared once, in `packaging/support-floors.toml`, and copied by hand into
@@ -7698,8 +7976,12 @@ mod tests {
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("..")
             .join("..");
+        // Git checks text out with CRLF endings on Windows, and one check below spans
+        // two lines.
         let read = |rel: &str| {
-            std::fs::read_to_string(root.join(rel)).unwrap_or_else(|e| panic!("read {rel}: {e}"))
+            std::fs::read_to_string(root.join(rel))
+                .unwrap_or_else(|e| panic!("read {rel}: {e}"))
+                .replace("\r\n", "\n")
         };
 
         let floors_file = read("packaging/support-floors.toml");
@@ -7765,6 +8047,40 @@ mod tests {
         }
         assert!(is_iso_date(floor("linux_glibc_next_review")));
 
+        // The lists packaging.yml starts the packages on (#190) hold every supported
+        // release, oldest first, so a raised floor has to leave its list as well.
+        for (releases, oldest) in [
+            (
+                "macos_releases",
+                floor("macos_min_version").trim_end_matches(".0"),
+            ),
+            ("debian_releases", floor("debian_min")),
+            ("ubuntu_releases", floor("ubuntu_min")),
+            ("fedora_releases", floor("fedora_min")),
+            ("opensuse_leap_releases", floor("opensuse_leap_min")),
+        ] {
+            assert_eq!(
+                floor(releases).split(' ').next(),
+                Some(oldest),
+                "`{releases}` in support-floors.toml must start with the floor"
+            );
+        }
+        let packaging = read(".github/workflows/packaging.yml");
+        for line in [
+            "bash packaging/smoke-matrix.sh --self-test",
+            r#"matrix="$(bash packaging/smoke-matrix.sh)""#,
+            "include: ${{ fromJson(needs.releases.outputs.systems) }}",
+            "include: ${{ fromJson(needs.releases.outputs.desktops) }}",
+            "include: ${{ fromJson(needs.releases.outputs.macos) }}",
+        ] {
+            assert!(
+                packaging
+                    .lines()
+                    .any(|found| found.trim().starts_with(line)),
+                "packaging.yml no longer takes its systems from packaging/smoke-matrix.sh: no {line:?}"
+            );
+        }
+
         // macOS: the `.app`'s LSMinimumSystemVersion is cargo-bundle's
         // `minimum_system_version`, read from the `[package.metadata.bundle.osx]`
         // table of this crate's manifest (and only from that table).
@@ -7804,16 +8120,25 @@ mod tests {
         );
 
         // Linux: the packages are linked on the runner whose glibc is the floor, so
-        // the runner and the floor move together; both workflows must still name
-        // the floor's Ubuntu release and its glibc.
+        // the runner and the floor move together: both workflows must build on the
+        // floor's Ubuntu release and name its glibc.
         let ubuntu = floor("ubuntu_min");
         let glibc = floor("linux_min_glibc");
-        for workflow in [
-            ".github/workflows/packaging.yml",
-            ".github/workflows/release.yml",
+        for (workflow, runners) in [
+            (
+                ".github/workflows/packaging.yml",
+                format!(
+                    "          - {{ arch: x86_64, runner: ubuntu-{ubuntu} }}\n          \
+                     - {{ arch: aarch64, runner: ubuntu-{ubuntu}-arm }}\n"
+                ),
+            ),
+            (
+                ".github/workflows/release.yml",
+                format!("        platform: [\"ubuntu-{ubuntu}\", \"ubuntu-{ubuntu}-arm\"]\n"),
+            ),
         ] {
             let yaml = read(workflow);
-            for needle in [format!("ubuntu-{ubuntu}"), format!("glibc {glibc}")] {
+            for needle in [runners, format!("glibc {glibc}")] {
                 assert!(
                     yaml.contains(&needle),
                     "{workflow} no longer builds on the glibc baseline {needle:?} the floors file names"
@@ -7839,26 +8164,28 @@ mod tests {
         );
 
         // Docs: the README states every floor, and the download table appended to
-        // each release's notes states the two that users pick a file by.
+        // each release's notes states the three that users pick a file by.
         let macos_major = macos.split('.').next().unwrap_or(macos);
         let macos_named = format!("macOS {macos_major} ({})", floor("macos_min_name"));
         let readme = read("README.md");
-        for needle in [
-            format!("{macos_named}+"),
-            windows.clone(),
-            format!("build {build}"),
-            format!("Debian {}", floor("debian_min")),
-            format!("Ubuntu {}", floor("ubuntu_min")),
-            format!("Fedora {}", floor("fedora_min")),
-            format!("Leap {}", floor("opensuse_leap_min")),
-            format!("glibc {glibc}"),
+        // The README's table of released files says which systems each one covers.
+        for row in [
+            format!(
+                "Debian {}+ / Ubuntu {ubuntu}+ (deb), Fedora {}+ / openSUSE Leap {}+ (rpm), \
+                 **any distro** with glibc {glibc}+ (AppImage) |",
+                floor("debian_min"),
+                floor("fedora_min"),
+                floor("opensuse_leap_min")
+            ),
+            format!("| `.dmg` | {macos_named}+ "),
+            format!("| `.msi` / portable `.exe` | {windows}+ (build {build} "),
         ] {
             assert!(
-                readme.contains(&needle),
-                "README.md does not state the floor {needle:?} from packaging/support-floors.toml"
+                readme.contains(&row),
+                "README.md's table of released files does not say {row:?}"
             );
         }
-        // Its Supported OS table gives each floor's end and review date as the file
+        // Its Supported OS table gives each floor, its end and its review date as the file
         // records them; a YYYY-MM date reads "Sep 2027" there.
         let as_written = |date: &str| match date.split('-').collect::<Vec<_>>().as_slice() {
             [year, month] => {
@@ -7875,19 +8202,46 @@ mod tests {
             .split_once("| Platform | Minimum | Vendor support ends | Next review |")
             .map(|(_, rest)| rest.split("\n\n").next().unwrap_or(rest))
             .expect("README.md has its Supported OS table");
-        for (platform, ends, review) in [
-            ("macOS", "macos_support_ends", "macos_next_review"),
-            ("Windows", "windows_support_ends", "windows_next_review"),
-            ("Debian", "debian_support_ends", "debian_next_review"),
-            ("Ubuntu", "ubuntu_support_ends", "ubuntu_next_review"),
-            ("Fedora", "fedora_support_ends", "fedora_next_review"),
+        for (platform, minimum, ends, review) in [
+            (
+                "macOS",
+                format!("{macos_named}+ "),
+                "macos_support_ends",
+                "macos_next_review",
+            ),
+            (
+                "Windows",
+                format!("{windows}+ (build {build}) "),
+                "windows_support_ends",
+                "windows_next_review",
+            ),
+            (
+                "Debian",
+                format!("Debian {}", floor("debian_min")),
+                "debian_support_ends",
+                "debian_next_review",
+            ),
+            (
+                "Ubuntu",
+                format!("Ubuntu {ubuntu} LTS"),
+                "ubuntu_support_ends",
+                "ubuntu_next_review",
+            ),
+            (
+                "Fedora",
+                format!("Fedora {}", floor("fedora_min")),
+                "fedora_support_ends",
+                "fedora_next_review",
+            ),
             (
                 "openSUSE",
+                format!("Leap {}", floor("opensuse_leap_min")),
                 "opensuse_leap_support_ends",
                 "opensuse_leap_next_review",
             ),
             (
                 "any Linux",
+                format!("glibc {glibc} "),
                 "ubuntu_support_ends",
                 "linux_glibc_next_review",
             ),
@@ -7900,6 +8254,13 @@ mod tests {
                 .map(str::trim)
                 .collect();
             assert_eq!(cells.len(), 6, "README.md's {platform} row has four cells");
+            // What follows a floor there says how it is enforced.
+            assert!(
+                cells[2].starts_with(&minimum) && (minimum.ends_with(' ') || cells[2] == minimum),
+                "README.md's {platform} row gives {:?} where packaging/support-floors.toml has \
+                 {minimum:?}",
+                cells[2]
+            );
             for (cell, key) in [(cells[3], ends), (cells[4], review)] {
                 let date = as_written(floor(key));
                 assert!(
@@ -7910,7 +8271,8 @@ mod tests {
             }
         }
         let downloads = read(".github/release-downloads.md");
-        for needle in [macos_named.as_str(), windows.as_str()] {
+        let glibc_named = format!("glibc {glibc} or newer");
+        for needle in [&macos_named, &windows, &glibc_named] {
             assert!(
                 downloads.contains(needle),
                 ".github/release-downloads.md does not state the floor {needle:?}"

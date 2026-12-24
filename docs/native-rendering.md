@@ -197,7 +197,8 @@ modals aren't headless-testable. So the
 confirm-close bar (#31), About panel (#40), find/replace bar (#33) and drag-drop
 overlay (#42) are all ordinary in-app widgets pushed into the layout — keeping
 the app fully offline and its wiring testable. Only file open/save use a real
-native picker.
+native picker, and an app that cannot start or has crashed reports that in a native
+error dialog, since it has no window left to draw in (#187, `failure.rs`).
 
 ## A layout gotcha
 
@@ -208,9 +209,9 @@ boundary and long lines overflow with nothing to scroll (#34).
 
 ## Verifying a visual change
 
-`view`/`draw` need a real renderer, so they aren't unit-tested; CI only smoke-
-launches the binary under `xvfb`. To actually *look* at a change locally without
-a display, drive it headlessly:
+The headless tests check what `view` contains and not how it looks, and CI only
+checks that the window opens and is not blank. To actually *look* at a change
+locally without a display, drive it headlessly:
 
 ```sh
 Xvfb :99 -screen 0 1280x820x24 &

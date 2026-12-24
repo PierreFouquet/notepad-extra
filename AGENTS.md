@@ -322,7 +322,7 @@ Then record the invariant in the table above.
 | anything drawn or measured in the editor | `crates/iced/src/text_editor.rs`; mark each hunk `// NOTEPAD-EXTRA(#NN): reason`, add a row to `crates/iced/VENDORED.md` | widget tests in that file; never O(document) in `draw`/`layout` |
 | chrome, layout, wiring, effects | `crates/iced/src/main.rs` (`view`, `dispatch`, `run_effect`) | `mod tests` drives `Shell::update`; `mod ui_tests` uses the `iced_test` Simulator (headless, no GPU) |
 | languages | `crates/syntax` (the syntect set is the single source of truth) | its tests |
-| packaging, desktop identity | `packaging/`, `crates/iced/Cargo.toml` metadata | `packaging.yml` smoke tests; `appstreamcli validate --no-net`, `desktop-file-validate` |
+| packaging, desktop identity | `packaging/`, `crates/iced/Cargo.toml` metadata | `packaging.yml` smoke tests (`packaging/smoke-linux.sh`, `smoke-desktop.sh`, `smoke-windows.ps1`, `smoke-macos.sh`), run on every system `packaging/smoke-matrix.sh` derives from the floors file, and on Windows (#190): they must take away what the test machine has and a user may not, and see the editor's window (#183); `appstreamcli validate --no-net`, `desktop-file-validate` |
 
 Write the test first. Behaviour lives in the pure core so a test is a synthetic
 `Message` stream asserted against `State`, with no window or GPU. The PR
@@ -337,8 +337,14 @@ coverage, fuzz, licences), `.github/workflows/audit.yml` (`cargo audit`, also
 weekly), `.github/workflows/os-floors.yml` (the supported-OS floors, weekly
 only: a change to the floors file, the check or its workflow runs its two
 commands below locally) and `.github/workflows/packaging.yml` (metainfo and
-desktop-file validation, then the deb / rpm / AppImage / msi / dmg
-build-install-launch smokes — those run on every PR but only CI can run them).
+desktop-file validation, then each package is built once, and installed and
+opened on every supported system and in the popular Linux desktops, on every PR.
+The Linux ones also run locally: build with `packaging/build-linux.sh <format>`,
+which installs the pinned packaging tool it needs, then
+`packaging/smoke-linux.sh deb debian:13`, `… rpm fedora:45`,
+`… appimage archlinux`, or `packaging/smoke-desktop.sh debian:13 cinnamon x11`;
+`packaging/smoke-matrix.sh` lists what CI runs. The msi and dmg ones need CI or
+that OS).
 Run the commands from the repository root on the **newest stable Rust**: CI
 installs `dtolnay/rust-toolchain@stable`, so `rustup update stable` first. A
 clippy or coverage pass on an older toolchain is not evidence (#132 needed a
@@ -353,7 +359,7 @@ cargo fmt --all -- --check
 cargo clippy --locked --workspace --all-targets -- -D warnings
 cargo test --locked --package notepad-core --package notepad-syntax --all-targets
 cargo test --locked --package notepad-iced --all-targets
-cargo build --locked --package notepad-iced && xvfb-run -a timeout 10 ./target/debug/notepad-extra   # windowed smoke (Linux, software renderer): exit 124 = the window stayed up
+cargo build --locked --package notepad-iced && bash packaging/smoke-linux.sh binary target/debug/notepad-extra   # windowed smoke (Linux, software renderer): the window appears on X11 and Wayland (needs xvfb, weston, x11-utils, x11-apps)
 bash scripts/coverage.sh                      # core + syntax: ≥ 99 % lines, aggregate AND per file (needs cargo-llvm-cov, jq)
 PROPTEST_CASES=1 bash scripts/coverage.sh     # the same gate with one proptest case: it must still hold (no proptest luck); CI pins PROPTEST_RNG_SEED=1
 cargo metadata --locked --format-version 1 --manifest-path crates/core/fuzz/Cargo.toml >/dev/null   # fuzz lockfile in sync
@@ -364,15 +370,16 @@ cargo audit                                   # RustSec advisories (needs cargo-
 bash scripts/vendored-crates.sh check         # each vendor/<crate> == its crates.io release (sha256-checked) + its notepad-extra.patch
 bash scripts/vendored-crates.sh audit         # cargo audit with vendored crates checked as the crates.io release they came from
 bash scripts/os-floors.sh --self-test         # the floor check's own tests, offline (needs jq)
-OS_FLOORS_ONLINE=1 bash scripts/os-floors.sh  # exit status sums 1 (a floor is due: raise each in its own issue, §7), 2 (the check is broken: fix it) and 4 (endoflife.date did not answer) (needs curl, jq)
+bash packaging/smoke-matrix.sh --self-test    # every supported system leads to its CI jobs (needs jq)
+OS_FLOORS_ONLINE=1 bash scripts/os-floors.sh  # exit status sums 1 (a floor is due: raise each in its own issue; or a list of tested releases is out of date: correct it, §7), 2 (the check is broken: fix it) and 4 (endoflife.date did not answer) (needs curl, jq)
 ```
 
 - **Coverage gate.** Every new line in `notepad-core` / `notepad-syntax` needs a
   test; a small file effectively needs 100 %. The shell's `view` is smoke-tested
-  (xvfb) and Simulator-tested, not coverage-gated. Coverage must not depend on
-  proptest luck: a line reached only by random inputs (including a test-module
-  "reference" oracle that only a proptest calls) makes the gate flaky — give it a
-  deterministic unit test. Check with `PROPTEST_CASES=1 bash scripts/coverage.sh`.
+  (its window has to appear) and Simulator-tested, not coverage-gated. Coverage
+  must not depend on proptest luck: a line reached only by random inputs
+  (including a test-module "reference" oracle that only a proptest calls) makes
+  the gate flaky — give it a deterministic unit test. Check with `PROPTEST_CASES=1 bash scripts/coverage.sh`.
   CI runs the newest stable Rust; coverage regions differ between compiler
   versions, so verify with the same version when a CI number disagrees with yours.
 - **Dependencies.** Default: none. If one is unavoidable it must be pure Rust and
@@ -384,8 +391,16 @@ OS_FLOORS_ONLINE=1 bash scripts/os-floors.sh  # exit status sums 1 (a floor is d
   promoting a crate already in `Cargo.lock`. A crate that `dlopen`s a system
   library at runtime (as `rfd` does `libdbus-1`, and winit the X11 / Wayland /
   xkbcommon libraries) must have that library named in the deb `depends` and rpm
-  `requires` in `crates/iced/Cargo.toml` and in the README's Linux prerequisites;
-  the packaging clean-install smokes are the check (#131 did this for `libdbus-1`).
+  `requires` in `crates/iced/Cargo.toml` and in the README's Linux prerequisites
+  (#131 did this for `libdbus-1`, #186 for `libX11-xcb`). Add it to the list in
+  `both_linux_packages_declare_every_library_opened_at_runtime` too: the packaging
+  smokes find a missing library only if a start needs it, not one that is opened
+  later, as `libdbus-1` is.
+- **Packaging tools.** The tools that build the packages are pinned in
+  `packaging/tool-versions.env` (#145), and only the `packaging/build-*` scripts
+  install them, so CI, a release and a local build use the same ones. Raise one in
+  its own change: `packaging.yml` then builds, installs and opens every package
+  with it.
 - **Patched crates.** Stay on the newest release of each crate that the rest of
   the graph allows. When that release still has a bug that hits us and upstream
   has a fix, apply upstream's commit to a copy under `vendor/<crate>/`,
@@ -447,11 +462,14 @@ OS_FLOORS_ONLINE=1 bash scripts/os-floors.sh  # exit status sums 1 (a floor is d
   endoflife.date database lists as end-of-life or as ending earlier than
   recorded. It opens an issue for it and closes that issue on the first run that
   finds nothing with every lookup answered, so raising a floor clears the alarm
-  with no change to the check (#177); the database is the alarm, the vendor
-  pages stay the authority. It never runs on a PR: a change to the floors file,
-  the check or its workflow runs the check's two §6 commands locally, and a
-  manual run on main clears the alarm right after a floor is raised. Never
-  advertise or test on an OS release its vendor has dropped.
+  with no change to the check (#177). Except for Windows, the file also lists every
+  supported release (`*_releases`), which is what `packaging.yml` starts the
+  packages on (#190): when a release ships or is dropped, change its list and the
+  tests follow; the same check flags a list that no longer matches the database.
+  The database is the alarm, the vendor pages stay the authority. It never runs on
+  a PR: a change to the floors file, the check or its workflow runs the check's two
+  §6 commands locally, and a manual run on main clears the alarm right after a
+  floor is raised. Never advertise or test on an OS release its vendor has dropped.
 
 ## 8. Non-optimisations
 

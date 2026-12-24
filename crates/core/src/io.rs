@@ -192,7 +192,7 @@ fn open_external_with(
 ///
 /// The child is reaped on a throwaway thread rather than left unwaited: on Unix an
 /// unwaited child lingers as a zombie in the process table until the app exits, one
-/// per opened link. The launcher (`xdg-open` / `open` / `cmd /c start`) forks the
+/// per opened link. The launcher (`xdg-open` / `open` / `rundll32`) forks the
 /// real browser and returns almost immediately, so the wait thread finishes at once
 /// and never holds anything up.
 fn spawn_detached(program: &str, args: &[String]) -> Result<(), String> {

@@ -25,6 +25,13 @@
 # toolchain's own floors (winit: Windows 10+, macOS 10.12 / 11.0+, glibc 2.17+)
 # are all below these, so the vendor dates alone decide.
 #
+# The `*_releases` keys list every supported release of a platform, oldest first, so
+# the first one is the floor. packaging/smoke-matrix.sh turns them into the machines
+# packaging.yml starts the packages on (#190): drop a release here when its vendor
+# does, add one when it ships, and the tests follow. The weekly check reports a list
+# that no longer matches. Windows has no list because GitHub offers no choice of
+# Windows 11 release to test on.
+#
 # Format: deliberately flat, only `key = "string"` lines and comments, so the test
 # that pins these values (`declared_os_floors_match_the_support_floors_file` in
 # crates/iced/src/main.rs) reads it without a TOML dependency. Keep it so: no
@@ -34,24 +41,30 @@
 # Where each floor is copied to (the test keeps every copy equal to this file):
 #   macos_min_version  -> crates/iced/Cargo.toml [package.metadata.bundle.osx] minimum_system_version
 #   windows_min_build  -> crates/iced/wix/main.wxs launch condition (`WINDOWSBUILD >= <build>`)
-#   all *_min* keys    -> README.md ("Supported OS versions" + the release "Covers" table),
-#                         .github/release-downloads.md
+#   all *_min* keys    -> README.md ("Supported OS versions" + the release "Covers" table)
+#   macOS, Windows, glibc -> .github/release-downloads.md
 #   ubuntu_min / linux_min_glibc -> the ubuntu-22.04 runner in
 #                         .github/workflows/packaging.yml and release.yml
+#   the Linux distros  -> the comment on that runner in release.yml
 
 # ---- macOS -------------------------------------------------------------------
 # Apple ships security updates for the current major and the two before it and
 # announces no end dates: a major drops out when the next one ships each
 # September. macOS 27 shipped 2026-09-14 (https://support.apple.com/en-us/127257);
 # the September 2026 security releases covered 27, 26 (Tahoe) and 15 (Sequoia,
-# 15.8.1 on 2026-09-28, https://support.apple.com/en-us/149229), while 14 (Sonoma)
-# got nothing after 14.8.9 on 2026-08-06 (https://support.apple.com/en-us/148172).
+# 15.8.1 on 2026-09-28, https://support.apple.com/en-us/149229) and left out 14
+# (Sonoma), last patched before them on 2026-08-06 (14.8.9,
+# https://support.apple.com/en-us/148172).
 # Sequoia runs on Intel and Apple silicon, so both .dmg slices stay. Tahoe (26) is
 # the last Intel macOS; 27 is Apple-silicon only.
 # Review: September 2027 (macOS 28 ships -> floor "26.0"); September 2028 (floor
-# "27.0", and the Intel build can be retired).
+# "27.0", and the Intel build can be retired). A new macOS goes into the list once
+# GitHub has a runner for it, whose label packaging/smoke-matrix.sh has to know
+# (https://github.com/actions/runner-images): a job for a runner that does not exist
+# waits instead of failing.
 macos_min_version = "15.0"
 macos_min_name = "Sequoia"
+macos_releases = "15 26 27"
 macos_support_ends = "2027-09"
 macos_next_review = "2027-09"
 macos_source = "https://support.apple.com/en-us/100100"
@@ -104,18 +117,27 @@ windows_source_builds = "https://learn.microsoft.com/en-us/windows/release-healt
 # after the next stable ships, so 13's end is projected for August 2028 (Debian 14
 # is due mid-2027); Debian announces the exact date then.
 debian_min = "13"
+debian_releases = "13"
 debian_support_ends = "2028-08"
 debian_next_review = "2028-08"
 debian_source = "https://www.debian.org/releases/"
 
+# Linux Mint Debian Edition: Debian 13 with Mint's own packages, so its floor is
+# Debian's and only the list is kept here. Mint announces no end date. LMDE 6 ended on
+# 2026-01-01, eleven weeks after LMDE 7 came out, so 7 will leave before Debian 13 does.
+lmde_releases = "7"
+lmde_source = "https://www.linuxmint.com/download_lmde.php"
+
 # Ubuntu LTS releases in standard security maintenance: 22.04 (glibc 2.35, to
-# 2027-05-31), 24.04 (glibc 2.39) and 26.04 (glibc 2.43). The review date is the
-# retirement of the ubuntu-22.04 runner (see the glibc entry): the build moves
-# to 24.04 / glibc 2.39 by then, and the floor moves with it, six weeks before
-# 22.04's own end, since packages built on 24.04 do not run on 22.04. Keeping a
-# 22.04 build alive in a container for those six weeks is not worth it: an
-# exception to the support policy (AGENTS.md §7), the maintainer's call (#179).
+# 2027-05-31), 24.04 (glibc 2.39) and 26.04 (glibc 2.43). An interim release is
+# supported for nine months: 26.10 (glibc 2.44, released 2026-10-15) to July 2027.
+# The review date is the retirement of the ubuntu-22.04 runner (see the glibc
+# entry): the build moves to 24.04 / glibc 2.39 by then, and the floor moves with
+# it, six weeks before 22.04's own end, since packages built on 24.04 do not run on
+# 22.04. Keeping a 22.04 build alive in a container for those six weeks is not worth
+# it: an exception to the support policy (AGENTS.md §7), the maintainer's call (#179).
 ubuntu_min = "22.04"
+ubuntu_releases = "22.04 24.04 26.04 26.10"
 ubuntu_support_ends = "2027-05-31"
 ubuntu_next_review = "2027-04-17"
 ubuntu_source = "https://ubuntu.com/about/release-cycle"
@@ -133,6 +155,7 @@ ubuntu_source = "https://ubuntu.com/about/release-cycle"
 # Life", 2028-05-24, is 46's (the f-45 schedule gives the same rows for 43 and
 # 45, and Bodhi gives 46 that end).
 fedora_min = "44"
+fedora_releases = "44 45"
 fedora_support_ends = "2027-05-19"
 fedora_next_review = "2027-05-19"
 fedora_source = "https://docs.fedoraproject.org/en-US/releases/lifecycle/"
@@ -141,8 +164,10 @@ fedora_source_bodhi = "https://bodhi.fedoraproject.org/releases/F44"
 fedora_source_schedule = "https://fedorapeople.org/groups/schedule/f-46/f-46-key-tasks.html"
 
 # openSUSE Leap 15.6 went EOL on 2026-04-30; Leap 16.0 (glibc 2.40) is maintained
-# to 2027-10-31.
+# to 2027-10-31. Leap 16.1 (glibc 2.40) gets the same 24 months, to about November
+# 2028; a Leap leaves when the second release after it ships.
 opensuse_leap_min = "16.0"
+opensuse_leap_releases = "16.0 16.1"
 opensuse_leap_support_ends = "2027-10-31"
 opensuse_leap_next_review = "2027-10-31"
 opensuse_leap_source = "https://en.opensuse.org/Lifetime"

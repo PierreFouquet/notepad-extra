@@ -40,7 +40,7 @@ body:
     id: version
     attributes:
       label: App version
-      description: See the release you downloaded, or the title bar / About.
+      description: See the name of the file you downloaded, or About.
       placeholder: "0.3.4"
     validations:
       required: true
@@ -95,8 +95,9 @@ body:
         - N/A (not on Linux)
         - Ubuntu
         - Debian
-        - Linux Mint
+        - Linux Mint / LMDE
         - Fedora
+        - Bazzite / Silverblue / Kinoite
         - RHEL / CentOS / Rocky / AlmaLinux
         - openSUSE
         - Arch / Manjaro
@@ -131,10 +132,9 @@ body:
         - ".msi (Windows)"
         - ".exe portable, no install (Windows)"
         - ".dmg (macOS)"
-        - ".app (macOS)"
         - ".deb (Debian/Ubuntu)"
-        - ".rpm (Fedora/RHEL/openSUSE)"
-        - ".AppImage (any Linux)"
+        - ".rpm (Fedora/openSUSE)"
+        - ".AppImage.tar.gz (any Linux)"
         - Built from source
         - Other / not sure
     validations:

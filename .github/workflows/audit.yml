@@ -21,6 +21,9 @@ on:
   schedule:
     - cron: "0 7 * * 1" # Mondays, 07:00 UTC
 
+permissions:
+  contents: read
+
 env:
   CARGO_TERM_COLOR: always
 
@@ -28,6 +31,7 @@ jobs:
   audit:
     name: "dependency vulnerability audit (#129)"
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable

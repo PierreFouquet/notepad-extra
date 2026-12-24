@@ -64,8 +64,9 @@ body:
         - N/A (not on Linux)
         - Ubuntu
         - Debian
-        - Linux Mint
+        - Linux Mint / LMDE
         - Fedora
+        - Bazzite / Silverblue / Kinoite
         - RHEL / CentOS / Rocky / AlmaLinux
         - openSUSE
         - Arch / Manjaro

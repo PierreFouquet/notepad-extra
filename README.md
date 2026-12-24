@@ -25,7 +25,7 @@ Linux, built as a native Rust GUI with [iced](https://iced.rs/). Inspired by Not
 ### Adding a language
 
 Languages come from syntect's bundled grammar set (the extended
-[`two-face`](https://github.com/CosmicHorrorDev/two-face) set, ~200 languages), compiled
+[`two-face`](https://github.com/CosmicHorrorDev/two-face) set, 200+ languages), compiled
 into the binary — there is no per-language table to maintain and no mode files to vendor.
 To cover a language the set doesn't already highlight:
 
@@ -35,6 +35,35 @@ To cover a language the set doesn't already highlight:
 - If it's a **genuinely new grammar**, add its `.sublime-syntax` to the set the crate loads.
 
 Everything stays offline and pure-Rust (fancy-regex, no oniguruma C dependency).
+
+## Installing
+
+Download the file for your system from the [latest release](https://github.com/PierreFouquet/notepad-extra/releases/latest).
+The builds are not signed with a paid Microsoft or Apple certificate, so Windows and macOS
+ask for confirmation the first time you open a new download.
+[Supported OS versions](#supported-os-versions) lists the oldest supported release of each system.
+
+| System | File | First start |
+| --- | --- | --- |
+| Windows | `.msi`, or the portable `.exe` | If "Windows protected your PC" appears: **More info → Run anyway**. Smart App Control, where it is on, has no such button and blocks an unsigned app that Microsoft does not know. Nothing else to install. |
+| macOS | `.dmg` | Drag the app to **Applications** and open it. macOS answers that it could not verify the app: choose **Done**, then **System Settings → Privacy & Security → Open Anyway** (scroll down) and confirm with your password. The button is there for about an hour after you tried to open the app. Needed once for each download. |
+| Debian, Ubuntu, Mint, LMDE, Pop!_OS | `.deb` | `sudo apt install ./notepad-extra_*.deb`, which also installs the libraries it needs (`dpkg -i` does not). |
+| Fedora, openSUSE | `.rpm` | `sudo dnf install ./notepad-extra-*.rpm` or `sudo zypper install --allow-unsigned-rpm ./notepad-extra-*.rpm` |
+| Bazzite, Silverblue, Kinoite | `.AppImage.tar.gz` | Unpack it and open the AppImage inside, as in the next row. The base system is read-only here, so the `.rpm` does not install the way it does on Fedora. |
+| Any other Linux | `.AppImage.tar.gz` | Unpack it, with your file manager or `tar -xzf notepad-extra-*.AppImage.tar.gz`, and open the AppImage inside. Nothing to install. |
+
+Where there are two files, match the CPU: `x86_64`, `amd64` or `x64` is Intel/AMD, and `aarch64`
+or `arm64` is ARM, including Apple silicon.
+
+Type the Linux commands in a terminal opened in the folder with the download; most file
+managers offer that in their right-click menu. If an older download is still in there, delete it
+first, because the `*` stands for any version.
+
+If the app still does not start,
+[open an issue](https://github.com/PierreFouquet/notepad-extra/issues) with the text of the
+error dialog. If there is no dialog on Linux, run the app from a terminal and send what it
+prints: `notepad-extra` for an installed package, `./notepad-extra-*.AppImage` for the AppImage
+(add `--appimage-extract-and-run` if it complains about FUSE).
 
 ## Keyboard shortcuts
 
@@ -49,11 +78,11 @@ Everything stays offline and pure-Rust (fancy-regex, no oniguruma C dependency).
 | Replace | `Ctrl/Cmd + H` |
 | Find next / previous | `F3` / `Shift + F3` |
 | Go to line | `Ctrl/Cmd + G` |
+| Zoom in / out / reset | `Ctrl/Cmd + +` / `-` / `0` |
+| Close find bar / About panel | `Esc` |
 
 > Find, Replace and Go-to-line share one bar; each shortcut opens it with that
 > field focused, so you can type straight away.
-| Zoom in / out / reset | `Ctrl/Cmd + +` / `-` / `0` |
-| Close find bar / About panel | `Esc` |
 
 ## Development
 
@@ -66,13 +95,14 @@ first.
 
 - Rust (latest stable) via [rustup](https://rustup.rs/)
 - **Linux only** — the editor is software-rendered (no GPU required), but it dlopens the
-  X11/Wayland, xkbcommon and fontconfig client libraries at runtime, plus `libdbus-1` for
-  the Open/Save dialogs (spoken to the desktop portal; falls back to `zenity` without it).
-  On a typical desktop they are already installed; CI adds just:
+  X11 (including `libX11-xcb`), Wayland and xkbcommon client libraries at runtime, plus
+  `libdbus-1` for the Open/Save dialogs (spoken to the desktop portal; falls back to `zenity`
+  without it), and reads fontconfig's configuration files. A typical desktop already has them
+  all. CI's machines add:
 
   ```bash
   sudo apt-get update && sudo apt-get install -y \
-    libxkbcommon0 libxkbcommon-x11-0
+    libx11-xcb1 libxkbcommon0 libxkbcommon-x11-0
   ```
 
   (The packaged `.deb`/`.rpm` declare the full runtime dependency set — see
@@ -113,10 +143,13 @@ Installers are built and attached automatically **when you publish a GitHub Rele
 1. Bump the version in **`Cargo.toml`** (`[workspace.package]`), the metainfo `<release>` entry
    ([`packaging/linux/io.github.PierreFouquet.NotepadExtra.metainfo.xml`](packaging/linux/io.github.PierreFouquet.NotepadExtra.metainfo.xml))
    and the man page `.TH` line ([`packaging/linux/notepad-extra.1`](packaging/linux/notepad-extra.1)).
-   A test enforces that all three agree, so none can silently drift.
+   A test enforces that all three agree, so none can silently drift. A build then updates
+   `Cargo.lock`, and `cargo update -p notepad-core -p notepad-syntax --manifest-path crates/core/fuzz/Cargo.toml`
+   the fuzz lockfile.
 2. Re-check the OS floors in [`packaging/support-floors.toml`](packaging/support-floors.toml)
    against the vendor lifecycle pages it cites (see [Supported OS versions](#supported-os-versions));
-   `OS_FLOORS_ONLINE=1 bash scripts/os-floors.sh` lists any floor that is due.
+   `OS_FLOORS_ONLINE=1 bash scripts/os-floors.sh` lists any floor that is due
+   and any tested release that is out of date.
    If a floor has moved, raise it in its own issue first; a test keeps the bundle metadata,
    the `.msi` launch condition and this README in step with that file.
 3. On GitHub, **Releases → Draft a new release**, create the tag (e.g. `v0.5.0`), and click **Publish**.
@@ -130,9 +163,9 @@ Artifacts produced:
 
 | Platform | Files | Covers |
 | --- | --- | --- |
-| Linux x86_64 + aarch64 | `.deb`, `.rpm`, `.AppImage` | Debian 13+ / Ubuntu 22.04+ (deb), Fedora 44+ / openSUSE Leap 16.0+ (rpm), **any distro** with glibc 2.35+ (AppImage) |
-| macOS Intel + Apple Silicon | `.dmg` / `.app` | macOS 15 (Sequoia)+ — declared in the `.app` as `LSMinimumSystemVersion` |
-| Windows x64 + ARM64 | `.msi` (x64) / portable `.exe` (x64 + ARM64) | Windows 11 24H2+ (build 26100 or newer; the `.msi` refuses older client Windows); ARM64 has no `.msi` — use the portable `.exe` |
+| Linux x86_64 + aarch64 | `.deb`, `.rpm`, `.AppImage.tar.gz` | Debian 13+ / Ubuntu 22.04+ (deb), Fedora 44+ / openSUSE Leap 16.0+ (rpm), **any distro** with glibc 2.35+ (AppImage) |
+| macOS Intel + Apple Silicon | `.dmg` | macOS 15 (Sequoia)+ — declared in the `.app` as `LSMinimumSystemVersion` |
+| Windows x64 + ARM64 | `.msi` / portable `.exe` | Windows 11 24H2+ (build 26100 or newer; the `.msi` refuses older client Windows) |
 
 > GitHub-hosted ARM runners (`*-arm`) are free for public repositories; on private repos those jobs are billable.
 
@@ -157,15 +190,25 @@ Canonical's 2027-05-31 (#179). Otherwise the floors move on the vendors' dates:
 | openSUSE | Leap 16.0 | 2027-10-31 | 2027-10-31 |
 | any Linux | glibc 2.35 — the packages are linked on Ubuntu 22.04 | 2027-05-31 (with Ubuntu 22.04) | 2027-04-17 → glibc 2.39 |
 
+Every pull request installs the packages and opens the app on each of these systems: every
+supported Debian, Ubuntu, Fedora and openSUSE Leap release, openSUSE Tumbleweed, Arch Linux,
+Gentoo, LMDE, Fedora Silverblue and Kinoite, Bazzite, Windows 11 (on Arm; on x86-64 its server
+sibling, Windows Server 2025) and every supported macOS. It also opens the app from its menu entry
+in the popular Linux desktops, on X11 (Cinnamon, GNOME, KDE Plasma, LXQt, MATE, Xfce) and on
+Wayland (Cinnamon, GNOME, KDE Plasma, Sway). See
+[`.github/workflows/packaging.yml`](.github/workflows/packaging.yml).
+
 Windows Server is not gated (it is not a client SKU), and nothing blocks an install on Linux:
 the Linux floors are what the packages are built for and tested on. The floors, their sources
 and the review dates live in [`packaging/support-floors.toml`](packaging/support-floors.toml),
 the single source of truth; a test keeps the bundle metadata, the `.msi` launch condition, the
 build runner and this README in step with it. Raising a floor is its own issue. Every week,
 [`.github/workflows/os-floors.yml`](.github/workflows/os-floors.yml) checks each floor against
-its review date, its recorded end and the [endoflife.date](https://endoflife.date) database.
+its review date, its recorded end and the [endoflife.date](https://endoflife.date) database,
+and the tested releases against the ones that database lists as supported.
 It opens an issue 7 to 13 days before a date comes due, and closes it on the first run that
-finds nothing with every lookup answered, once the floor is raised or its dates are updated.
+finds nothing with every lookup answered, once the floor is raised, its dates are updated or
+the tested releases are corrected.
 
 ## Project layout
 
@@ -176,7 +219,7 @@ crates/syntax/           # Shared syntect-backed language catalogue
 crates/core/             # Pure update core (State / Message / Effect) — no window, no GPU
 crates/iced/             # Thin iced render shell — builds the `notepad-extra` binary
 vendor/cosmic-text/      # cosmic-text 0.15.0 + an unreleased upstream fix, via [patch.crates-io] (#149)
-packaging/               # Native packaging scripts + Linux desktop/metainfo/man assets
+packaging/               # Packaging scripts, the tests that install and open each package, Linux desktop assets
 icons/                   # Application icons (all platforms)
 docs/testing.md          # Test standard
 docs/native-rendering.md # Render-shell drawing notes & traps

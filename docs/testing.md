@@ -28,7 +28,7 @@ for the same reason. It runs weekly only, never on a PR: a change to the floors,
 the script or the workflow runs the script's two commands locally (AGENTS.md
 §6). Its `--self-test` runs the whole check offline: the date checks on a
 fixture floors file at fixed dates, and the online half on recorded
-endoflife.date answers served by a stand-in for curl.
+endoflife.date answers (and a few made-up ones) served by a stand-in for curl.
 
 ## Property tests
 
@@ -162,10 +162,11 @@ widget is missing or mis-wired: clicking **New** opens a second tab, the in-tab
 and typing marks the document dirty. Selectors match on text, so these run
 unchanged on all three CI OSes with no fonts and no GPU.
 
-The CI `shell` job additionally launches the built binary under `xvfb` (software
-renderer) and treats a clean startup as success — the complementary "the real
-window actually comes up" check that the headless Simulator, by design, does not
-make.
+The CI `shell` job additionally starts the built binary on Linux (software
+renderer) and waits for the editor's window, on X11 and on Wayland, with
+`packaging/smoke-linux.sh binary` — the complementary "the real window actually
+comes up" check that the headless Simulator, by design, does not make. It then ends
+the Wayland compositor, which the app must report instead of vanishing (#187).
 
 [`iced_test`]: https://docs.rs/iced_test
 
@@ -181,5 +182,5 @@ make.
 | CI coverage gate (~100% logic) | `native-ci.yml` → `scripts/coverage.sh` |
 | Render-shell wiring (headless) | `crates/iced` `mod tests` |
 | Render-shell `view` interaction (headless) | `crates/iced` `mod ui_tests` (`iced_test` Simulator) |
-| Windowed launch under `xvfb` | `native-ci.yml` → `shell` job smoke |
-| Packaged install/launch under `xvfb` | deferred — needs packaging (#43/#44) |
+| Windowed launch on X11 and Wayland | `native-ci.yml` → `shell` job smoke (`packaging/smoke-linux.sh binary`) |
+| Packaged install and launch, on every supported system and in the popular desktops | `packaging.yml` → `packaging/smoke-*` (#44, #190) |

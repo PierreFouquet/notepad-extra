@@ -29,7 +29,7 @@ cosmic-text = { path = "vendor/cosmic-text" }
 # `version.workspace = true`, so a release bump has a single source of truth and
 # the packagers (deb/rpm/msi/dmg, #43) all read the same number.
 [workspace.package]
-version = "0.6.0"
+version = "0.6.1"
 
 # Syntax highlighting (#32) runs on syntect + fancy-regex, whose regex engine is
 # an order of magnitude slower when built without optimisation — enough to make
@@ -50,8 +50,10 @@ opt-level = 3
 # and AppImage users notice first. Thin LTO + one codegen unit shrink and
 # de-duplicate across the 200+ crate graph; stripping drops the symbol tables
 # (before/after sizes are recorded in the #100 PR). `panic` deliberately stays
-# at the default `unwind`: rfd runs its dialogs on their own threads where an
-# abort would be a surprise, and unwind keeps `RUST_BACKTRACE` builds useful.
+# at the default `unwind`: the error dialog for a crash or a failed start catches
+# the panic (#187, crates/iced/src/failure.rs), rfd runs its dialogs on their own
+# threads where an abort would be a surprise, and unwind keeps `RUST_BACKTRACE`
+# builds useful.
 [profile.release]
 lto = "thin"
 codegen-units = 1

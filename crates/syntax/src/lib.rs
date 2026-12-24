@@ -31,7 +31,7 @@ use two_face::theme::{EmbeddedLazyThemeSet, EmbeddedThemeName};
 /// entry resolve to the same (uncoloured) rendering.
 pub const PLAIN_TEXT: &str = "Plain Text";
 
-/// The shared syntax set (~250 languages), loaded once. We use **`two-face`**'s
+/// The shared syntax set (over 200 languages), loaded once. We use **`two-face`**'s
 /// extended set rather than syntect's own defaults: the built-in Sublime set is
 /// dated and lacks TOML, JSONC, TypeScript, Kotlin, Swift, Dockerfile and more.
 ///
@@ -429,7 +429,7 @@ mod tests {
 
     #[test]
     fn bundled_syntaxes_load() {
-        // two-face's extended set is ~200 languages; assert a healthy floor so a
+        // two-face's extended set is over 200 languages; assert a healthy floor so a
         // broken embed (empty dump) or an accidental fall-back to syntect's much
         // smaller default set is caught.
         let n = syntax_set().syntaxes().len();

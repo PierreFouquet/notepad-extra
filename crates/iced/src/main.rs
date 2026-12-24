@@ -8168,22 +8168,7 @@ mod tests {
         let macos_major = macos.split('.').next().unwrap_or(macos);
         let macos_named = format!("macOS {macos_major} ({})", floor("macos_min_name"));
         let readme = read("README.md");
-        for needle in [
-            format!("{macos_named}+"),
-            windows.clone(),
-            format!("build {build}"),
-            format!("Debian {}", floor("debian_min")),
-            format!("Ubuntu {}", floor("ubuntu_min")),
-            format!("Fedora {}", floor("fedora_min")),
-            format!("Leap {}", floor("opensuse_leap_min")),
-            format!("glibc {glibc}"),
-        ] {
-            assert!(
-                readme.contains(&needle),
-                "README.md does not state the floor {needle:?} from packaging/support-floors.toml"
-            );
-        }
-        // Its table of released files says which systems each one covers.
+        // The README's table of released files says which systems each one covers.
         for row in [
             format!(
                 "Debian {}+ / Ubuntu {ubuntu}+ (deb), Fedora {}+ / openSUSE Leap {}+ (rpm), \
@@ -8200,7 +8185,7 @@ mod tests {
                 "README.md's table of released files does not say {row:?}"
             );
         }
-        // Its Supported OS table gives each floor's end and review date as the file
+        // Its Supported OS table gives each floor, its end and its review date as the file
         // records them; a YYYY-MM date reads "Sep 2027" there.
         let as_written = |date: &str| match date.split('-').collect::<Vec<_>>().as_slice() {
             [year, month] => {
@@ -8217,19 +8202,46 @@ mod tests {
             .split_once("| Platform | Minimum | Vendor support ends | Next review |")
             .map(|(_, rest)| rest.split("\n\n").next().unwrap_or(rest))
             .expect("README.md has its Supported OS table");
-        for (platform, ends, review) in [
-            ("macOS", "macos_support_ends", "macos_next_review"),
-            ("Windows", "windows_support_ends", "windows_next_review"),
-            ("Debian", "debian_support_ends", "debian_next_review"),
-            ("Ubuntu", "ubuntu_support_ends", "ubuntu_next_review"),
-            ("Fedora", "fedora_support_ends", "fedora_next_review"),
+        for (platform, minimum, ends, review) in [
+            (
+                "macOS",
+                format!("{macos_named}+ "),
+                "macos_support_ends",
+                "macos_next_review",
+            ),
+            (
+                "Windows",
+                format!("{windows}+ (build {build}) "),
+                "windows_support_ends",
+                "windows_next_review",
+            ),
+            (
+                "Debian",
+                format!("Debian {}", floor("debian_min")),
+                "debian_support_ends",
+                "debian_next_review",
+            ),
+            (
+                "Ubuntu",
+                format!("Ubuntu {ubuntu} LTS"),
+                "ubuntu_support_ends",
+                "ubuntu_next_review",
+            ),
+            (
+                "Fedora",
+                format!("Fedora {}", floor("fedora_min")),
+                "fedora_support_ends",
+                "fedora_next_review",
+            ),
             (
                 "openSUSE",
+                format!("Leap {}", floor("opensuse_leap_min")),
                 "opensuse_leap_support_ends",
                 "opensuse_leap_next_review",
             ),
             (
                 "any Linux",
+                format!("glibc {glibc} "),
                 "ubuntu_support_ends",
                 "linux_glibc_next_review",
             ),
@@ -8242,6 +8254,13 @@ mod tests {
                 .map(str::trim)
                 .collect();
             assert_eq!(cells.len(), 6, "README.md's {platform} row has four cells");
+            // What follows a floor there says how it is enforced.
+            assert!(
+                cells[2].starts_with(&minimum) && (minimum.ends_with(' ') || cells[2] == minimum),
+                "README.md's {platform} row gives {:?} where packaging/support-floors.toml has \
+                 {minimum:?}",
+                cells[2]
+            );
             for (cell, key) in [(cells[3], ends), (cells[4], review)] {
                 let date = as_written(floor(key));
                 assert!(

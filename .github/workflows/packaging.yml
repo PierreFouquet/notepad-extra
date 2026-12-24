@@ -27,8 +27,9 @@ name: "packaging"
 # list no longer matches what the vendors support. The Linux scripts also run on a
 # developer's machine.
 #
-# The build commands are the ones release.yml (#45) ships with — both drive the
-# shared packaging/ scripts — so CI and release can't drift.
+# The build commands are the ones release.yml (#45) ships with. On Linux and macOS
+# both workflows drive the shared packaging/ scripts, so they can't drift; the
+# Windows commands are written out in both, so change them together.
 on:
   push:
     branches: [main]
@@ -40,6 +41,9 @@ on:
 concurrency:
   group: packaging-${{ github.event.pull_request.number || github.run_id }}
   cancel-in-progress: true
+
+permissions:
+  contents: read
 
 env:
   CARGO_TERM_COLOR: always

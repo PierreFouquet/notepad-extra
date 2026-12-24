@@ -18,6 +18,9 @@ on:
   # weekly advisory scan lives in its own `audit.yml` instead, so the worst an
   # inactivity-disable can do is pause that one scan.
 
+permissions:
+  contents: read
+
 env:
   CARGO_TERM_COLOR: always
 

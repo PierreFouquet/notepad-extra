@@ -6,9 +6,10 @@ name: "release"
 # of touching a release.
 #
 # Every platform builds with just the Rust toolchain and the packaging tools —
-# the native binary needs no system GUI-toolkit build deps (#45). Every job drives
-# the same packaging/ scripts the #44 smoke workflow install-tests, so what ships
-# here is exactly what CI proved installs and launches.
+# the native binary needs no system GUI-toolkit build deps (#45). Every job builds
+# with the commands whose packages the #44 smoke workflow installs and opens: the
+# Linux and macOS ones share the packaging/ scripts, the Windows ones are written
+# out in both, so change them together.
 on:
   release:
     types: [published]

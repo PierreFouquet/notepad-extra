@@ -7704,28 +7704,21 @@ mod tests {
     /// tools that derive a package's dependencies, so both packages name them by
     /// hand, and one that is missing means an app that installs and never starts
     /// (#186). Each row is one library: what opens it, its Debian package and its
-    /// Fedora one. The packaging smokes prove the list is complete; this keeps the
-    /// two packages and the README in step without building either.
+    /// soname, by which the rpm asks for it because package names differ between the
+    /// rpm distributions (#191). The packaging smokes prove the list is complete;
+    /// this keeps the two packages in step without building either.
     #[test]
     fn both_linux_packages_declare_every_library_opened_at_runtime() {
         const OPENED_AT_RUNTIME: &[(&str, &str, &str)] = &[
-            ("winit: libX11", "libx11-6", "libX11"),
-            ("winit: libX11-xcb", "libx11-xcb1", "libX11-xcb"),
-            ("winit: libxcb", "libxcb1", "libxcb"),
-            ("winit: libXcursor", "libxcursor1", "libXcursor"),
-            ("winit: libXi", "libxi6", "libXi"),
-            ("winit: libxkbcommon", "libxkbcommon0", "libxkbcommon"),
-            (
-                "winit: libxkbcommon-x11",
-                "libxkbcommon-x11-0",
-                "libxkbcommon-x11",
-            ),
-            (
-                "winit: libwayland-client",
-                "libwayland-client0",
-                "libwayland-client",
-            ),
-            ("rfd: libdbus-1", "libdbus-1-3", "dbus-libs"),
+            ("winit", "libx11-6", "libX11.so.6"),
+            ("winit", "libx11-xcb1", "libX11-xcb.so.1"),
+            ("winit", "libxcb1", "libxcb.so.1"),
+            ("winit", "libxcursor1", "libXcursor.so.1"),
+            ("winit", "libxi6", "libXi.so.6"),
+            ("winit", "libxkbcommon0", "libxkbcommon.so.0"),
+            ("winit", "libxkbcommon-x11-0", "libxkbcommon-x11.so.0"),
+            ("winit", "libwayland-client0", "libwayland-client.so.0"),
+            ("rfd", "libdbus-1-3", "libdbus-1.so.3"),
         ];
 
         let manifest = include_str!("../Cargo.toml");
@@ -7746,9 +7739,18 @@ mod tests {
             .map(|(name, _version)| name.trim_matches('"'))
             .collect();
 
-        for (library, debian, fedora) in OPENED_AT_RUNTIME {
-            assert!(deb.contains(debian), "{library}: the deb lacks {debian}");
-            assert!(rpm.contains(fedora), "{library}: the rpm lacks {fedora}");
+        for (opened_by, debian, soname) in OPENED_AT_RUNTIME {
+            assert!(deb.contains(debian), "{opened_by}: the deb lacks {debian}");
+            // How rpm writes the soname of a 64-bit library, on x86_64 and aarch64.
+            let provided = format!("{soname}()(64bit)");
+            assert!(
+                rpm.contains(&provided.as_str()),
+                "{opened_by}: the rpm lacks {provided}"
+            );
+        }
+        // A package name would tie the rpm to one distribution's naming.
+        for name in rpm.iter().filter(|name| name.starts_with("lib")) {
+            assert!(name.contains(".so."), "the rpm asks for the package {name}");
         }
     }
 

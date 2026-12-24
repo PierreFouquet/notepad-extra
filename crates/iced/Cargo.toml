@@ -183,7 +183,8 @@ assets = [
 # cargo-generate-rpm reads its own asset list; source paths are relative to the
 # workspace root, where the release/CI scripts invoke `cargo generate-rpm`.
 # auto-req (find-requires on the ELF) covers the linked libs; `requires` names
-# the dlopened ones by their Fedora package names.
+# the dlopened ones by soname, the name rpm gives a library on every distribution:
+# package names differ, and Fedora's do not exist on openSUSE (#191).
 [package.metadata.generate-rpm]
 name = "notepad-extra"
 assets = [
@@ -198,18 +199,19 @@ assets = [
 ]
 
 [package.metadata.generate-rpm.requires]
-libxkbcommon = "*"
-"libxkbcommon-x11" = "*"
-libwayland-client = "*"
-libX11 = "*"
-"libX11-xcb" = "*"
-libxcb = "*"
-libXcursor = "*"
-libXrandr = "*"
-libXi = "*"
+"libxkbcommon.so.0()(64bit)" = "*"
+"libxkbcommon-x11.so.0()(64bit)" = "*"
+"libwayland-client.so.0()(64bit)" = "*"
+"libX11.so.6()(64bit)" = "*"
+"libX11-xcb.so.1()(64bit)" = "*"
+"libxcb.so.1()(64bit)" = "*"
+"libXcursor.so.1()(64bit)" = "*"
+"libXrandr.so.2()(64bit)" = "*"
+"libXi.so.6()(64bit)" = "*"
+# The font configuration is read as files; the package has this name everywhere.
 fontconfig = "*"
 # rfd's xdg-portal backend dlopens libdbus-1 for the file dialogs (#131).
-dbus-libs = "*"
+"libdbus-1.so.3()(64bit)" = "*"
 
 # macOS .app / .dmg via cargo-bundle. It assembles an .icns from these PNG
 # sources at build time. It resolves their paths from the directory it is started

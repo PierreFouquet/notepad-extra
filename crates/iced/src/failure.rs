@@ -12,6 +12,8 @@
 use std::any::Any;
 use std::fmt::Display;
 use std::panic::{AssertUnwindSafe, catch_unwind};
+#[cfg(not(any(windows, target_os = "macos")))]
+use std::process::Command;
 use std::process::ExitCode;
 
 /// The exit code Rust itself gives a process whose main thread panicked. Kept, so
@@ -61,16 +63,55 @@ fn dialog_text(reason: &str) -> String {
 }
 
 /// Show `reason` in a native error dialog and wait until it is dismissed.
-///
-/// On Linux `rfd` starts `zenity` for this. Without it no dialog appears, and the
-/// message on stderr, which desktops started by systemd keep in the user's journal,
-/// is what remains.
+#[cfg(any(windows, target_os = "macos"))]
 pub fn show_dialog(reason: &str) {
     rfd::MessageDialog::new()
         .set_level(rfd::MessageLevel::Error)
         .set_title("Notepad Extra")
         .set_description(dialog_text(reason))
         .show();
+}
+
+/// Show `reason` through the first dialog program this desktop has.
+///
+/// Linux has no error dialog of its own to call. `rfd` starts `zenity` and gives up
+/// without it, but a KDE desktop has `kdialog` instead, so the programs are started
+/// from here. With none of them installed the message stays on stderr, which
+/// desktops started by systemd keep in the user's journal.
+#[cfg(not(any(windows, target_os = "macos")))]
+pub fn show_dialog(reason: &str) {
+    run_first_installed(dialog_commands(&dialog_text(reason)));
+}
+
+/// The programs that can show `text`, best first: the dialogs of the GTK desktops
+/// (GNOME, Cinnamon, Xfce, MATE) and of KDE, then a notification, which nearly every
+/// desktop can show but which holds less text and is easier to miss.
+#[cfg(not(any(windows, target_os = "macos")))]
+fn dialog_commands(text: &str) -> [Command; 3] {
+    let command = |program: &str, args: &[&str]| {
+        let mut command = Command::new(program);
+        command.args(args);
+        command
+    };
+    const TITLE: &str = "Notepad Extra";
+    [
+        // --no-markup: the text is not Pango markup, and a path may hold a `<`.
+        command(
+            "zenity",
+            &["--error", "--no-markup", "--title", TITLE, "--text", text],
+        ),
+        command("kdialog", &["--title", TITLE, "--error", text]),
+        command("notify-send", &["--urgency=critical", "--", TITLE, text]),
+    ]
+}
+
+/// Run the first of `commands` whose program exists and wait for it to end. Returns
+/// whether there was one.
+#[cfg(not(any(windows, target_os = "macos")))]
+fn run_first_installed(commands: impl IntoIterator<Item = Command>) -> bool {
+    commands
+        .into_iter()
+        .any(|mut command| command.status().is_ok())
 }
 
 #[cfg(test)]
@@ -131,5 +172,46 @@ mod tests {
             text.ends_with("https://github.com/PierreFouquet/notepad-extra/issues"),
             "{text}"
         );
+    }
+
+    /// Every Linux dialog program gets the whole text as one argument, so a reason
+    /// with spaces or a leading `-` cannot turn into options.
+    #[cfg(not(any(windows, target_os = "macos")))]
+    #[test]
+    fn linux_asks_zenity_then_kdialog_then_a_notification() {
+        let text = dialog_text("--help <b>");
+        let commands = dialog_commands(&text);
+        let programs: Vec<_> = commands.iter().map(Command::get_program).collect();
+        assert_eq!(programs, ["zenity", "kdialog", "notify-send"]);
+        for command in &commands {
+            assert_eq!(
+                command.get_args().last().and_then(|arg| arg.to_str()),
+                Some(text.as_str()),
+                "{command:?}"
+            );
+        }
+    }
+
+    /// A desktop without the first program gets the next one, and only one of them.
+    #[cfg(not(any(windows, target_os = "macos")))]
+    #[test]
+    fn a_missing_dialog_program_falls_through_to_the_next_installed_one() {
+        let dir = tempfile::tempdir().unwrap();
+        let touch = |name: &str| {
+            let mut command = Command::new("touch");
+            command.arg(dir.path().join(name));
+            command
+        };
+        let missing = || Command::new(dir.path().join("not-installed"));
+
+        assert!(run_first_installed([
+            missing(),
+            touch("second"),
+            touch("third")
+        ]));
+        assert!(dir.path().join("second").exists());
+        assert!(!dir.path().join("third").exists(), "a second dialog opened");
+
+        assert!(!run_first_installed([missing()]));
     }
 }

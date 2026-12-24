@@ -209,8 +209,8 @@ boundary and long lines overflow with nothing to scroll (#34).
 
 ## Verifying a visual change
 
-`view`/`draw` need a real renderer, so they aren't unit-tested; CI only checks
-that the binary opens its window. To actually *look* at a change locally without a
+The headless tests check what `view` contains and not how it looks, and CI only
+checks that the window opens and is not blank. To actually *look* at a change locally without a
 display, drive it headlessly:
 
 ```sh

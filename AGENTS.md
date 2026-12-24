@@ -359,7 +359,7 @@ cargo fmt --all -- --check
 cargo clippy --locked --workspace --all-targets -- -D warnings
 cargo test --locked --package notepad-core --package notepad-syntax --all-targets
 cargo test --locked --package notepad-iced --all-targets
-cargo build --locked --package notepad-iced && bash packaging/smoke-linux.sh binary target/debug/notepad-extra   # windowed smoke (Linux, software renderer): the window appears on X11 and Wayland (needs xvfb, weston, x11-utils)
+cargo build --locked --package notepad-iced && bash packaging/smoke-linux.sh binary target/debug/notepad-extra   # windowed smoke (Linux, software renderer): the window appears on X11 and Wayland (needs xvfb, weston, x11-utils, x11-apps)
 bash scripts/coverage.sh                      # core + syntax: ≥ 99 % lines, aggregate AND per file (needs cargo-llvm-cov, jq)
 PROPTEST_CASES=1 bash scripts/coverage.sh     # the same gate with one proptest case: it must still hold (no proptest luck); CI pins PROPTEST_RNG_SEED=1
 cargo metadata --locked --format-version 1 --manifest-path crates/core/fuzz/Cargo.toml >/dev/null   # fuzz lockfile in sync

@@ -17,11 +17,16 @@
 # mounted through FUSE, as on a desktop, and also self-extracted, the documented
 # fallback where FUSE is missing.
 #
-# Needs on the host: docker, Xvfb, weston and xwininfo (x11-utils). CONTAINER_ENGINE
-# replaces docker with another command that takes the same options: the images of the
+# Needs on the host: docker, Xvfb, weston, xwininfo (x11-utils) and xwd (x11-apps).
+# CONTAINER_ENGINE replaces docker with another command that takes the same options: the images of the
 # Fedora Atomic systems have more layers than docker can stack, and `sudo podman` runs
 # them.
 set -euo pipefail
+umask 022 # the container's user reads some of the files made here
+
+for tool in Xvfb weston xwininfo xwd; do
+  command -v "$tool" >/dev/null || { echo "$tool is not installed" >&2; exit 1; }
+done
 
 FORMAT="${1:-}"
 IMAGE="${2:-}"
@@ -69,8 +74,10 @@ wait_for() {
 }
 
 start_display_servers() {
-  # -ac: the app runs as another user, inside the container.
-  Xvfb -displayfd 3 -screen 0 1280x800x24 -ac 3>"$WORK/display" >"$WORK/xvfb.log" 2>&1 &
+  # -ac: the app runs as another user, inside the container. -noreset: Xvfb would start
+  # anew whenever its last client leaves, as xwininfo does all the time, and throw out an
+  # app that is just connecting.
+  Xvfb -noreset -displayfd 3 -screen 0 1280x800x24 -ac 3>"$WORK/display" >"$WORK/xvfb.log" 2>&1 &
   PIDS+=($!)
   wait_for "$WORK/xvfb.log" -s "$WORK/display"
   X_DISPLAY=":$(cat "$WORK/display")"
@@ -81,6 +88,19 @@ start_display_servers() {
   PIDS+=("$WESTON")
   wait_for "$WORK/weston.log" -S "$WORK/$WAYLAND_SOCKET_NAME"
   chmod 755 "$WORK" && chmod 777 "$WORK/$WAYLAND_SOCKET_NAME"
+}
+
+# Whether the editor's window is on the X11 screen and something is drawn in it: an empty
+# one has a single colour.
+x11_window_is_drawn() {
+  local info id colours
+  info="$(LC_ALL=C.UTF-8 xwininfo -display "$X_DISPLAY" -name "$TITLE" 2>/dev/null)" || return 1
+  [[ "$info" == *"Map State: IsViewable"* ]] || return 1
+  id="$(awk '/Window id:/ { print $4 }' <<<"$info")"
+  # The end of the image is pixels only, of four bytes each.
+  colours="$(xwd -silent -display "$X_DISPLAY" -id "$id" 2>/dev/null | tail -c 2000000 |
+    od -An -v -t x4 -w4 | sort -u | wc -l)"
+  [ "$colours" -gt 1 ]
 }
 
 # launch <label> <x11|wayland> <command...>: run the command, which must stop after
@@ -96,14 +116,8 @@ launch() {
   local app=$!
   while kill -0 "$app" 2>/dev/null; do
     case "$backend" in
-      x11)
-        # A mapped window with the editor's title.
-        LC_ALL=C.UTF-8 xwininfo -display "$X_DISPLAY" -name "$TITLE" 2>/dev/null |
-          grep -q "Map State: IsViewable" && seen=yes
-        ;;
-      wayland)
-        "$ROOT/packaging/wayland-window.sh" "$TITLE" "$WORK/app.log" && seen=yes
-        ;;
+      x11) x11_window_is_drawn && seen=yes ;;
+      wayland) "$ROOT/packaging/wayland-window.sh" "$TITLE" "$WORK/app.log" && seen=yes ;;
     esac
     sleep 0.3
   done
@@ -111,7 +125,7 @@ launch() {
   [ "$code" = 124 ] || fail "$label on $backend exited early (code $code)" "$WORK/app.log"
   ! grep -qE 'panicked at|^notepad-extra: ' "$WORK/app.log" ||
     fail "$label on $backend ended in an error" "$WORK/app.log"
-  [ "$seen" = yes ] || fail "$label on $backend stayed up but showed no window" "$WORK/app.log"
+  [ "$seen" = yes ] || fail "$label on $backend stayed up but showed no window, or a blank one" "$WORK/app.log"
   echo "ok: $label opened its window on $backend"
 }
 
@@ -161,14 +175,15 @@ else
     libxkbcommon libxkbcommon-x11 libwayland-client fontconfig fuse3
 fi'
 
-# start_container <package> <install command> [docker option...]
+# start_container <what> <install command> [docker option...]
 start_container() {
-  local package="$1" install="$2"
+  local what="$1" install="$2"
   shift 2
-  CONTAINER="$("${ENGINE[@]}" run -d --rm "$@" -v "$package:/pkg/$(basename "$package"):ro" \
+  # label=disable: SELinux, where the host has it, would keep the mounts from the container.
+  CONTAINER="$("${ENGINE[@]}" run -d --rm --security-opt label=disable "$@" \
     -v /tmp/.X11-unix:/tmp/.X11-unix -v "$WORK:/run/smoke" "$IMAGE" sleep 1800)"
   "${ENGINE[@]}" exec "$CONTAINER" sh -c "$install" >"$WORK/install.log" 2>&1 ||
-    fail "$FORMAT did not install in $IMAGE" "$WORK/install.log"
+    fail "$what did not install in $IMAGE" "$WORK/install.log"
   # A normal user, written by hand because not every image has useradd.
   "${ENGINE[@]}" exec "$CONTAINER" sh -c 'echo "smoke:x:1234:1234::/tmp/smoke:/bin/sh" >>/etc/passwd
     echo "smoke:x:1234:" >>/etc/group; mkdir -m 755 /tmp/smoke && chown 1234:1234 /tmp/smoke'
@@ -206,7 +221,7 @@ smoke_appimage() {
   [ -x "$appimage" ] || fail "the unpacked $(basename "$appimage") is not executable"
   # FUSE needs the device, open to every user as udev leaves it on a desktop, and the
   # right to mount, which a container lacks.
-  start_container "$1" "$DESKTOP_LIBRARIES && chmod 666 /dev/fuse" --device /dev/fuse --cap-add SYS_ADMIN \
+  start_container "the libraries of a desktop" "$DESKTOP_LIBRARIES && chmod 666 /dev/fuse" --device /dev/fuse --cap-add SYS_ADMIN \
     --security-opt apparmor=unconfined
   appimage="/run/smoke/unpacked/$(basename "$appimage")"
   launch_everywhere "AppImage (mounted with FUSE)" -- "$appimage"
@@ -231,8 +246,9 @@ case "$FORMAT" in
   deb)
     PACKAGE="$(built "$ROOT"/target/debian/*.deb)"
     start_display_servers
-    start_container "$PACKAGE" \
-      'apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends /pkg/*.deb'
+    start_container "the .deb" \
+      'apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends /pkg/*.deb' \
+      -v "$(dirname "$PACKAGE"):/pkg:ro"
     launch_everywhere deb -- notepad-extra
     ;;
   rpm)
@@ -240,9 +256,10 @@ case "$FORMAT" in
     start_display_servers
     # The package is unsigned. Its Requires still come from the distribution's
     # repositories, and nothing weaker than a Requires is installed.
-    start_container "$PACKAGE" 'if command -v zypper
+    start_container "the .rpm" 'if command -v zypper
       then zypper --non-interactive install --no-recommends --allow-unsigned-rpm /pkg/*.rpm
-      else dnf install -y --nogpgcheck --setopt=install_weak_deps=False /pkg/*.rpm; fi'
+      else dnf install -y --nogpgcheck --setopt=install_weak_deps=False /pkg/*.rpm; fi' \
+      -v "$(dirname "$PACKAGE"):/pkg:ro"
     launch_everywhere rpm -- notepad-extra
     ;;
   appimage)
@@ -252,6 +269,7 @@ case "$FORMAT" in
     ;;
   binary)
     [ -x "$IMAGE" ] || fail "$IMAGE is not an executable file"
+    IMAGE="$(realpath "$IMAGE")" # a bare name would be looked up in PATH
     start_display_servers
     launch "$IMAGE" x11 env WAYLAND_DISPLAY= DISPLAY="$X_DISPLAY" timeout "$UP_SECONDS" "$IMAGE"
     launch "$IMAGE, with a leftover WAYLAND_DISPLAY," x11 env XDG_RUNTIME_DIR="$WORK" \

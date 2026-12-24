@@ -53,7 +53,8 @@ inside() {
   # Cinnamon's compositor cannot run without a screen, but it can run in a window.
   if [ "$backend" = x11 ] || [ "$desktop" = cinnamon ]; then
     export DISPLAY=:1
-    Xvfb "$DISPLAY" -screen 0 1280x800x24 >"$HOME/xvfb.log" 2>&1 &
+    # -noreset: see smoke-linux.sh.
+    Xvfb "$DISPLAY" -noreset -screen 0 1280x800x24 >"$HOME/xvfb.log" 2>&1 &
     wait_until 10 xprop -root || { echo "Xvfb did not start"; return 1; }
   fi
   if [ "$desktop" = sway ]; then

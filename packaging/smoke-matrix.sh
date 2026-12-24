@@ -47,7 +47,8 @@ systems() {
   system opensuse/tumbleweed:latest "rpm appimage" x86_64 ubuntu-24.04
   system archlinux:latest appimage x86_64 ubuntu-24.04
   system gentoo/stage3:amd64-desktop-systemd appimage x86_64 ubuntu-24.04
-  # LMDE 7 is Debian 13 with Mint's desktop, and is supported as long.
+  # LMDE 7 is Debian 13 with Mint's own packages, and is supported as long. The image is
+  # the system without its desktop, which smoke-desktop.sh tests on Debian.
   [[ " $DEBIAN " != *" 13 "* ]] ||
     system linuxmintd/lmde7-amd64:latest "deb appimage" x86_64 ubuntu-24.04
   # The read-only Fedora systems, as complete desktop images: nothing is added. They

@@ -146,7 +146,7 @@ jobs:
       - name: install the display servers for the launch
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends xvfb weston x11-utils
+          sudo apt-get install -y --no-install-recommends xvfb weston x11-utils x11-apps
       - name: pull the system's image
         run: $CONTAINER_ENGINE pull --quiet "$IMAGE"
       # Every format is tried, so one run tells which of them work here.

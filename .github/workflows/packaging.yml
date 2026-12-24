@@ -76,6 +76,7 @@ jobs:
       - name: read them from packaging/support-floors.toml
         id: matrix
         run: |
+          bash packaging/smoke-matrix.sh --self-test
           matrix="$(bash packaging/smoke-matrix.sh)"
           printf '%s\n' "$matrix" | tee -a "$GITHUB_OUTPUT"
 

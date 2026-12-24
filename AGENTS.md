@@ -370,6 +370,7 @@ cargo audit                                   # RustSec advisories (needs cargo-
 bash scripts/vendored-crates.sh check         # each vendor/<crate> == its crates.io release (sha256-checked) + its notepad-extra.patch
 bash scripts/vendored-crates.sh audit         # cargo audit with vendored crates checked as the crates.io release they came from
 bash scripts/os-floors.sh --self-test         # the floor check's own tests, offline (needs jq)
+bash packaging/smoke-matrix.sh --self-test    # every supported system leads to its CI jobs (needs jq)
 OS_FLOORS_ONLINE=1 bash scripts/os-floors.sh  # exit status sums 1 (a floor is due: raise each in its own issue; or a list of tested releases is out of date: correct it, §7), 2 (the check is broken: fix it) and 4 (endoflife.date did not answer) (needs curl, jq)
 ```
 

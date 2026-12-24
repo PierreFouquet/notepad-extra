@@ -8061,6 +8061,7 @@ mod tests {
         }
         let packaging = read(".github/workflows/packaging.yml");
         for line in [
+            "bash packaging/smoke-matrix.sh --self-test",
             r#"matrix="$(bash packaging/smoke-matrix.sh)""#,
             "include: ${{ fromJson(needs.releases.outputs.systems) }}",
             "include: ${{ fromJson(needs.releases.outputs.desktops) }}",

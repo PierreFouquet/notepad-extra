@@ -5,12 +5,64 @@
 #
 # Usage: packaging/smoke-matrix.sh   # prints `systems=<json>`, `desktops=<json>`
 #                                    # and `macos=<json>`, the form of $GITHUB_OUTPUT
+#        packaging/smoke-matrix.sh --self-test
 # Requires: jq.
 set -euo pipefail
 shopt -s inherit_errexit
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 FLOORS="${OS_FLOORS_FILE:-$ROOT/packaging/support-floors.toml}"
+
+# Two releases of each system and every job they have to lead to. A job that is lost
+# leaves the workflow green, so nothing else would notice (#190).
+self_test() {
+  local floors jobs expected system
+  floors="$(mktemp)"
+  printf '%s_releases = "%s"\n' debian "13 14" ubuntu "24.04 26.04" fedora "44 45" \
+    opensuse_leap "16.0 16.1" lmde "7 8" macos "26 27" >"$floors"
+  jobs="$(OS_FLOORS_FILE="$floors" bash "$0" | sed 's/^[a-z]*=//' | jq -r '.[] | join(" ")')"
+  rm "$floors"
+  expected="$(
+    for system in debian:13 debian:14 ubuntu:24.04 ubuntu:26.04; do
+      echo "$system deb appimage x86_64 ubuntu-24.04 docker"
+      echo "$system deb appimage aarch64 ubuntu-24.04-arm docker"
+    done
+    for system in fedora:44 fedora:45 opensuse/leap:16.0 opensuse/leap:16.1 opensuse/tumbleweed:latest; do
+      echo "$system rpm appimage x86_64 ubuntu-24.04 docker"
+      echo "$system rpm appimage aarch64 ubuntu-24.04-arm docker"
+    done
+    cat <<'EOF'
+archlinux:latest appimage x86_64 ubuntu-24.04 docker
+gentoo/stage3:amd64-desktop-systemd appimage x86_64 ubuntu-24.04 docker
+linuxmintd/lmde7-amd64:latest deb appimage x86_64 ubuntu-24.04 docker
+linuxmintd/lmde8-amd64:latest deb appimage x86_64 ubuntu-24.04 docker
+quay.io/fedora-ostree-desktops/silverblue:45 appimage x86_64 ubuntu-24.04 sudo podman
+quay.io/fedora-ostree-desktops/kinoite:45 appimage x86_64 ubuntu-24.04 sudo podman
+ghcr.io/ublue-os/bazzite:stable appimage x86_64 ubuntu-24.04 sudo podman
+debian:14 cinnamon x11
+debian:14 xfce x11
+debian:14 mate x11
+debian:14 lxqt x11
+debian:14 kde x11
+debian:13 gnome x11
+debian:14 cinnamon wayland
+debian:14 gnome wayland
+debian:14 kde wayland
+debian:14 sway wayland
+fedora:45 gnome wayland
+fedora:45 kde wayland
+26 arm64 macos-26
+26 x86_64 macos-26-intel
+27 arm64 xcode-27
+EOF
+  )"
+  diff <(echo "$expected") <(echo "$jobs") || { echo "self-test: the jobs differ (<: expected)" >&2; exit 1; }
+  echo "self-test: ok"
+}
+if [ "${1:-}" = --self-test ]; then
+  self_test
+  exit
+fi
 
 # releases <key>: the space-separated list in that key, oldest release first.
 releases() {
@@ -23,6 +75,7 @@ DEBIAN="$(releases debian_releases)"
 UBUNTU="$(releases ubuntu_releases)"
 FEDORA="$(releases fedora_releases)"
 LEAP="$(releases opensuse_leap_releases)"
+LMDE="$(releases lmde_releases)"
 MACOS="$(releases macos_releases)"
 
 # --- a clean container of every supported Linux ---------------------------------
@@ -44,13 +97,12 @@ systems() {
   for v in $FEDORA; do both "fedora:$v" "rpm appimage"; done
   for v in $LEAP; do both "opensuse/leap:$v" "rpm appimage"; done
   # Rolling distributions have no release to drop.
-  system opensuse/tumbleweed:latest "rpm appimage" x86_64 ubuntu-24.04
+  both opensuse/tumbleweed:latest "rpm appimage"
   system archlinux:latest appimage x86_64 ubuntu-24.04
   system gentoo/stage3:amd64-desktop-systemd appimage x86_64 ubuntu-24.04
-  # LMDE 7 is Debian 13 with Mint's own packages, and is supported as long. The image is
-  # the system without its desktop, which smoke-desktop.sh tests on Debian.
-  [[ " $DEBIAN " != *" 13 "* ]] ||
-    system linuxmintd/lmde7-amd64:latest "deb appimage" x86_64 ubuntu-24.04
+  # Debian with Linux Mint's own packages, for x86_64 only. The image has no desktop;
+  # Mint's, Cinnamon, is tested on Debian below.
+  for v in $LMDE; do system "linuxmintd/lmde$v-amd64:latest" "deb appimage" x86_64 ubuntu-24.04; done
   # The read-only Fedora systems, as complete desktop images: nothing is added. They
   # have too many layers for docker.
   v="${FEDORA##* }"
@@ -68,7 +120,7 @@ desktops() {
   # Debian 13 is the last one whose GNOME has an X11 session.
   [[ " $DEBIAN " != *" 13 "* ]] || desktop debian:13 gnome x11
   for name in cinnamon gnome kde sway; do desktop "$debian" "$name" wayland; done
-  # The newest Fedora has the newest GNOME and Plasma, which are Wayland only.
+  # The newest Fedora has the newest GNOME and Plasma, whose sessions are for Wayland.
   for name in gnome kde; do desktop "$fedora" "$name" wayland; done
 }
 

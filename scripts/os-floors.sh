@@ -11,8 +11,8 @@
 # Everything it checks comes from the floors file and the database, so raising
 # a floor clears its findings with no change here.
 #
-#   offline  every `*_next_review` and `*_support_ends` date, and
-#            `linux_glibc_next_review`, against today (UTC). A review date or
+#   offline  every `*_next_review` and `*_support_ends` date, with those of
+#            glibc and LMDE, which have no floor in the database, against today (UTC). A review date or
 #            an end that has arrived or is less than two weeks away is a
 #            finding: the run is weekly, so the first warning comes 7 to 13
 #            days before the date, whatever day of the week it falls on. An
@@ -156,11 +156,13 @@ load_floors() {
       release="$next"
     done
   done
-  for key in linux_min_glibc linux_min_glibc_from linux_glibc_next_review linux_glibc_source; do
+  for key in linux_min_glibc linux_min_glibc_from linux_glibc_next_review linux_glibc_source \
+    lmde_releases lmde_next_review lmde_source; do
     [ -n "${floor[$key]-}" ] || die "$floors_file lacks \`$key\`"
   done
-  is_date "${floor[linux_glibc_next_review]}" ||
-    die "$floors_file: \`linux_glibc_next_review\` is not an ISO date"
+  for key in linux_glibc_next_review lmde_next_review; do
+    is_date "${floor[$key]}" || die "$floors_file: \`$key\` is not an ISO date"
+  done
 }
 
 # Today cut to the precision of the date $1, so a YYYY-MM date compares by month.
@@ -218,6 +220,7 @@ check_dates() {
   done
   check_review "**glibc ${floor[linux_min_glibc]}** (${floor[linux_min_glibc_from]})" \
     linux_glibc_next_review "${floor[linux_glibc_source]}"
+  check_review "**LMDE ${floor[lmde_releases]}**" lmde_next_review "${floor[lmde_source]}"
 }
 
 # The endoflife.date product, release and lifecycle field that match the floor
@@ -415,6 +418,9 @@ linux_min_glibc = "2.35"
 linux_min_glibc_from = "Ubuntu 22.04"
 linux_glibc_next_review = "2027-04-17"
 linux_glibc_source = "https://example.invalid/glibc"
+lmde_releases = "7"
+lmde_next_review = "2029-01"
+lmde_source = "https://example.invalid/lmde"
 EOF
 
   # A stand-in for curl: answers an endoflife.date product URL (its last
@@ -624,7 +630,8 @@ Debian 13|$2}
 Ubuntu 22.04|passed
 Fedora 44|passed
 openSUSE Leap 16.0|passed
-glibc 2.35|arrived"
+glibc 2.35|arrived${3:+
+LMDE 7|$3}"
   }
   debian_at 2028-06-17 ""
   debian_at 2028-06-18 soon
@@ -634,6 +641,10 @@ glibc 2.35|arrived"
   debian_at 2028-07-19 ending
   debian_at 2028-08-01 ends
   debian_at 2028-09-01 passed
+  # LMDE has nothing but its review date.
+  debian_at 2028-12-18 passed
+  debian_at 2028-12-19 passed soon
+  debian_at 2029-01-01 passed arrived
 
   # A malformed file, a missing key or a non-ISO date stops the check.
   sed 's/^fedora_min = "44"$/fedora_min = 44/' "$f" >"$dir/unquoted.toml"

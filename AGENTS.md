@@ -67,7 +67,9 @@ render shell), [`crates/iced/VENDORED.md`](crates/iced/VENDORED.md) (the forked
    still needs rule 3's permission). Any red run is yours to fix: push the fix to
    the same branch. Never skip, disable or quarantine a test to get green; never
    push an empty commit or close/reopen to re-run CI. If a failure is also red on
-   `main`, say so in the PR instead of retrying.
+   `main`, say so in the PR instead of retrying. A job that GitHub cancelled because
+   it had no machine for it never ran, so starting it again is not a retry:
+   `restart-unstarted.yml` does that by itself for the newest run of a branch (#202).
 7. **Review the change before its PR.** Two full reviews, then a review of each
    part of the change on its own, fixing what each round finds before the next
    (see "Reviews" below).
@@ -371,6 +373,7 @@ bash scripts/vendored-crates.sh check         # each vendor/<crate> == its crate
 bash scripts/vendored-crates.sh audit         # cargo audit with vendored crates checked as the crates.io release they came from
 bash scripts/os-floors.sh --self-test         # the floor check's own tests, offline (needs jq)
 bash packaging/smoke-matrix.sh --self-test    # every supported system leads to its CI jobs (needs jq)
+bash scripts/restart-unstarted-jobs.sh --self-test   # which runs restart-unstarted.yml may restart (needs jq)
 OS_FLOORS_ONLINE=1 bash scripts/os-floors.sh  # exit status sums 1 (a floor is due: raise each in its own issue; or a list of tested releases is out of date: correct it, §7), 2 (the check is broken: fix it) and 4 (endoflife.date did not answer) (needs curl, jq)
 ```
 

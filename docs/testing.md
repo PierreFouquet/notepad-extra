@@ -160,7 +160,8 @@ which the tests feed back through `Shell::update`. Each is written to fail if it
 widget is missing or mis-wired: clicking **New** opens a second tab, the in-tab
 `×` closes a clean tab, **Find** reveals the find bar, **About** opens the modal,
 and typing marks the document dirty. Selectors match on text, so these run
-unchanged on all three CI OSes with no fonts and no GPU.
+unchanged on all three CI OSes, on both chips of each (#203), with no fonts and no
+GPU.
 
 The CI `shell` job additionally starts the built binary on Linux (software
 renderer) and waits for the editor's window, on X11 and on Wayland, with

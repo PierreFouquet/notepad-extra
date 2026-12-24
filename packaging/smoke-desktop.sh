@@ -133,7 +133,7 @@ LOG="$(mktemp)"
 # --init: the app's parent ends, and without an init to collect it a dead app stays in
 # the process list, where it looks like a running one.
 CONTAINER="$(docker run -d --rm --init --shm-size=1g -v "$HERE/../target:/target:ro" -v "$HERE:/packaging:ro" \
-  "$IMAGE" sleep 1200)"
+  "$IMAGE" sleep 1800)"
 trap 'docker rm -f "$CONTAINER" >/dev/null 2>&1 || true; rm -f "$LOG"' EXIT
 in_container() { docker exec "$CONTAINER" "$@"; }
 
@@ -167,15 +167,24 @@ else
     kde) packages="plasma-workspace plasma-desktop kwin xorg-x11-server-Xwayland" ;;
     *) echo "unknown desktop '$DESKTOP'" >&2; exit 2 ;;
   esac
-  install="dnf install -y --nogpgcheck --setopt=install_weak_deps=False \
+  install="dnf install -y --refresh --nogpgcheck --setopt=install_weak_deps=False \
     dbus-daemon procps-ng glib2 mesa-dri-drivers $packages /target/generate-rpm/$package"
 fi
 
-in_container sh -c "$install" >"$LOG" 2>&1 || {
-  echo "FAILED: $DESKTOP and the package did not install in $IMAGE" >&2
-  tail -n 20 "$LOG" >&2
-  exit 1
-}
+# Three times at most, because the distribution's mirrors can be in the middle of an
+# update (#200); `--refresh`, or dnf would keep the index it has.
+attempt=1
+until in_container sh -c "$install" >"$LOG" 2>&1; do
+  if [ "$attempt" -eq 3 ]; then
+    echo "FAILED: $DESKTOP and the package did not install in $IMAGE" >&2
+    tail -n 20 "$LOG" >&2
+    exit 1
+  fi
+  echo "$DESKTOP and the package did not install in $IMAGE, trying again in $((attempt * attempt)) min:" >&2
+  tail -n 3 "$LOG" >&2
+  sleep $((60 * attempt * attempt))
+  attempt=$((attempt + 1))
+done
 in_container sh -c '
   set -e
   useradd -m smoke

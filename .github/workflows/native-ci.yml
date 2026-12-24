@@ -46,14 +46,17 @@ jobs:
 
   shell:
     # Windows & macOS are first-class for this epic (#25), so the shell is built
-    # and its headless wiring tested on all three desktop OSes. The software
-    # renderer (tiny-skia) needs no GPU anywhere; only Linux gets the extra
-    # windowed launch, on virtual X11 and Wayland displays.
+    # and its headless wiring tested on all three desktop OSes, each on both chips
+    # its packages are for (#203): our own code is the same on either, but libraries
+    # it uses are not, tiny-skia and memchr among them. The core's tests run here as
+    # well, because the core uses such libraries too. The software renderer
+    # (tiny-skia) needs no GPU anywhere; only Linux gets the extra windowed launch,
+    # on virtual X11 and Wayland displays.
     name: "iced shell — ${{ matrix.os }}"
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
+        os: [ubuntu-latest, ubuntu-24.04-arm, macos-latest, macos-26-intel, windows-latest, windows-11-arm]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
     steps:
@@ -85,8 +88,11 @@ jobs:
       - name: test (headless shell wiring + UI simulator)
         # `--all-targets` runs the `ui_tests` module too — iced_test's Simulator
         # drives the real widget tree with no window / GPU (#70), so it needs no
-        # xvfb and runs identically on all three matrix OSes.
+        # xvfb and runs identically on every matrix OS.
         run: cargo test --locked --package notepad-iced --all-targets --verbose
+      - name: test the core (unit + proptest + stress)
+        if: matrix.os != 'ubuntu-latest' # where the job above has done it
+        run: cargo test --locked --package notepad-core --package notepad-syntax --all-targets --verbose
       # The editor's window has to appear. A process that stays alive proves nothing:
       # one that failed to start waits in its error dialog (#187).
       - name: windowed smoke (X11 and Wayland, software renderer)
@@ -177,3 +183,14 @@ jobs:
       # plus its recorded notepad-extra.patch, file for file.
       - name: patched crates match their release plus the recorded patch
         run: bash scripts/vendored-crates.sh check
+
+  # restart-unstarted.yml only ever runs from main, so this is what checks a change to
+  # the script it calls (#202).
+  restart-script:
+    name: "restart of jobs without a machine — self-test"
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - name: self-test
+        run: bash scripts/restart-unstarted-jobs.sh --self-test

@@ -89,7 +89,8 @@ function Get-InstalledEntry {
 # A copy of the .msi that is another build of the same version to Windows (#195): each
 # build has a product code and a package code of its own.
 function New-OtherBuild([string]$Msi) {
-  $copy = Join-Path $env:TEMP "notepad-extra-other-build.msi"
+  # A plain string: COM rejects what a command such as Join-Path returns.
+  $copy = "$env:TEMP\notepad-extra-other-build.msi"
   Copy-Item $Msi $copy -Force
   function Invoke-Com($Object, [string]$Kind, [string]$Name, [object[]]$Arguments) {
     $Object.GetType().InvokeMember($Name, $Kind, $null, $Object, $Arguments)

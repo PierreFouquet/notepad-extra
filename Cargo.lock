@@ -1432,7 +1432,7 @@ dependencies = [
 
 [[package]]
 name = "notepad-core"
-version = "0.6.0"
+version = "0.6.1"
 dependencies = [
  "chardetng",
  "encoding_rs",
@@ -1447,7 +1447,7 @@ dependencies = [
 
 [[package]]
 name = "notepad-iced"
-version = "0.6.0"
+version = "0.6.1"
 dependencies = [
  "iced",
  "iced_core",
@@ -1465,7 +1465,7 @@ dependencies = [
 
 [[package]]
 name = "notepad-syntax"
-version = "0.6.0"
+version = "0.6.1"
 dependencies = [
  "proptest",
  "serde",

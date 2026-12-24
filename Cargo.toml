@@ -29,7 +29,7 @@ cosmic-text = { path = "vendor/cosmic-text" }
 # `version.workspace = true`, so a release bump has a single source of truth and
 # the packagers (deb/rpm/msi/dmg, #43) all read the same number.
 [workspace.package]
-version = "0.6.0"
+version = "0.6.1"
 
 # Syntax highlighting (#32) runs on syntect + fancy-regex, whose regex engine is
 # an order of magnitude slower when built without optimisation — enough to make

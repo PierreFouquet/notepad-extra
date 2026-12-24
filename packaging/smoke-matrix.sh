@@ -62,9 +62,10 @@ systems() {
 
 desktop() { jq -nc --arg image "$1" --arg desktop "$2" --arg display "$3" '$ARGS.named'; }
 desktops() {
-  # The newest Debian still has an X11 session of every desktop.
   local debian="debian:${DEBIAN##* }" fedora="fedora:${FEDORA##* }" name
-  for name in cinnamon xfce mate lxqt gnome kde; do desktop "$debian" "$name" x11; done
+  for name in cinnamon xfce mate lxqt kde; do desktop "$debian" "$name" x11; done
+  # Debian 13 is the last one whose GNOME has an X11 session.
+  [[ " $DEBIAN " != *" 13 "* ]] || desktop debian:13 gnome x11
   for name in cinnamon gnome kde sway; do desktop "$debian" "$name" wayland; done
   # The newest Fedora has the newest GNOME and Plasma, which are Wayland only.
   for name in gnome kde; do desktop "$fedora" "$name" wayland; done
@@ -76,10 +77,10 @@ mac() { jq -nc --arg version "$1" --arg arch "$2" --arg runner "$3" '$ARGS.named
 macos() {
   local v
   for v in $MACOS; do
-    # The runner of macOS 27 is named after Xcode.
+    # From macOS 27 on, GitHub names the runner after Xcode, which has the same number.
     case "$v" in
-      27) mac "$v" arm64 xcode-27 ;;
-      *) mac "$v" arm64 "macos-$v" ;;
+      15 | 26) mac "$v" arm64 "macos-$v" ;;
+      *) mac "$v" arm64 "xcode-$v" ;;
     esac
     # macOS 26 is the last one for Intel.
     [ "$v" -gt 26 ] || mac "$v" x86_64 "macos-$v-intel"

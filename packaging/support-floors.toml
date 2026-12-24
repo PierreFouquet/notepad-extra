@@ -56,7 +56,10 @@
 # Sequoia runs on Intel and Apple silicon, so both .dmg slices stay. Tahoe (26) is
 # the last Intel macOS; 27 is Apple-silicon only.
 # Review: September 2027 (macOS 28 ships -> floor "26.0"); September 2028 (floor
-# "27.0", and the Intel build can be retired).
+# "27.0", and the Intel build can be retired). A new macOS goes into the list once
+# GitHub has a runner for it, whose label packaging/smoke-matrix.sh has to know
+# (https://github.com/actions/runner-images): a job for a runner that does not exist
+# waits instead of failing.
 macos_min_version = "15.0"
 macos_min_name = "Sequoia"
 macos_releases = "15 26 27"

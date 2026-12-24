@@ -7918,16 +7918,25 @@ mod tests {
         );
 
         // Linux: the packages are linked on the runner whose glibc is the floor, so
-        // the runner and the floor move together; both workflows must still name
-        // the floor's Ubuntu release and its glibc.
+        // the runner and the floor move together: both workflows must build on the
+        // floor's Ubuntu release and name its glibc.
         let ubuntu = floor("ubuntu_min");
         let glibc = floor("linux_min_glibc");
-        for workflow in [
-            ".github/workflows/packaging.yml",
-            ".github/workflows/release.yml",
+        for (workflow, runners) in [
+            (
+                ".github/workflows/packaging.yml",
+                format!(
+                    "          - {{ arch: x86_64, runner: ubuntu-{ubuntu} }}\n          \
+                     - {{ arch: aarch64, runner: ubuntu-{ubuntu}-arm }}\n"
+                ),
+            ),
+            (
+                ".github/workflows/release.yml",
+                format!("        platform: [\"ubuntu-{ubuntu}\", \"ubuntu-{ubuntu}-arm\"]\n"),
+            ),
         ] {
             let yaml = read(workflow);
-            for needle in [format!("ubuntu-{ubuntu}"), format!("glibc {glibc}")] {
+            for needle in [runners, format!("glibc {glibc}")] {
                 assert!(
                     yaml.contains(&needle),
                     "{workflow} no longer builds on the glibc baseline {needle:?} the floors file names"

@@ -101,6 +101,7 @@ self_test() {
     local lack="The job was not acquired by Runner of type hosted even after multiple attempts"
     case "$1" in
       unstarted) echo "cancelled|0|$lack|Due to capacity constraints, jobs may experience longer queue times." ;;
+      too-long) echo "cancelled|5|The job has exceeded the maximum execution time of 45m0s|The operation was canceled." ;;
       pretender) echo "cancelled|5|$lack|The run was canceled by @someone." ;;
       by-person) echo "cancelled|0|The run was canceled by @someone." ;;
       by-push) echo "cancelled|0|Canceling since a higher priority waiting request for packaging-1 exists" ;;
@@ -109,11 +110,11 @@ self_test() {
       *) echo "$1|5|Node.js 20 is deprecated" ;;
     esac
   }
-  sleep() { [ ! -s "$dir/busy" ] || sed -i 's/.//' "$dir/busy"; } # a minute passes
+  # A minute passes: one character less of each file that says how long something lasts.
+  sleep() { [ "$1" != 60 ] || sed -i 's/.//' "$dir/busy" "$dir/broken"; }
   gh() {
     local attempt words status id
-    if [ -s "$dir/broken" ]; then # one character for each answer that fails
-      sed -i 's/.//' "$dir/broken"
+    if [ -s "$dir/broken" ] && [[ "$*" == *"$BROKEN_FOR" ]]; then
       echo '{"message": "Server Error"}'
       return 1
     fi
@@ -165,13 +166,14 @@ self_test() {
       failures=$((failures + 1))
     fi
   }
-  local NEWER="" REFUSED="" BROKEN="" RUNS
+  local NEWER="" REFUSED="" BROKEN="" BROKEN_FOR="" RUNS
   local other="did not end for want of a machine alone" reason="cancelled for another reason"
   RUNS="success unstarted skipped/success success success" check "a job without a machine" 1 "$other"
   RUNS="unstarted/unstarted/success" check "no machine twice" 2 "$other"
   RUNS="unstarted/failure" check "a failure once it has a machine" 1 "$other"
   RUNS="unstarted failure" check "a failure next to it" 0 "$other"
   RUNS="unstarted timed_out" check "a time-out next to it" 0 "$other"
+  RUNS="unstarted too-long" check "a job over its time limit next to it" 0 "$other"
   RUNS="unstarted by-person" check "cancelled by a person" 0 "$reason"
   RUNS="unstarted by-push" check "cancelled by a newer push" 0 "$reason"
   RUNS="unstarted silent" check "cancelled without a reason" 0 "$reason"
@@ -181,8 +183,9 @@ self_test() {
   RUNS="unstarted" check "never a machine" "$MAX_RESTARTS" "given up after $MAX_RESTARTS restarts (failed)"
   RUNS="unstarted$(printf ' success%.0s' {1..100})" check "more jobs than one answer lists" 0 "$other"
   REFUSED=1 RUNS="unstarted/success" check "restarted by somebody else" 1 "$other"
-  BROKEN=xxxxxxxxx RUNS="unstarted/success" check "an answer to the tenth try" 1 "$other"
+  BROKEN=xxxxxxxxx RUNS="unstarted/success" check "no answer for nine minutes" 1 "$other"
   BROKEN=xxxxxxxxxx RUNS="unstarted" check "no answer for ten minutes" 0 "(failed)"
+  BROKEN=xxxxxxxxxx BROKEN_FOR=/annotations RUNS="unstarted" check "no answer about the reason" 0 "(failed)"
   NEWER='{"id": 9, "head_repository": {"id": 1}},' RUNS="unstarted" check "a newer run" 0 "a newer run"
   NEWER='{"id": 9, "head_repository": {"id": 2}},' RUNS="unstarted/success" \
     check "a newer run of a fork's branch" 1 "$other"

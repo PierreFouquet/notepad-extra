@@ -195,6 +195,7 @@ assets = [
     { source = "target/release/notepad-extra", dest = "/usr/bin/notepad-extra", mode = "755" },
     { source = "packaging/linux/io.github.PierreFouquet.NotepadExtra.desktop", dest = "/usr/share/applications/io.github.PierreFouquet.NotepadExtra.desktop", mode = "644" },
     { source = "packaging/linux/io.github.PierreFouquet.NotepadExtra.metainfo.xml", dest = "/usr/share/metainfo/io.github.PierreFouquet.NotepadExtra.metainfo.xml", mode = "644" },
+    { source = "LICENSE", dest = "/usr/share/licenses/notepad-extra/LICENSE", mode = "644" },
     { source = "packaging/linux/notepad-extra.1", dest = "/usr/share/man/man1/notepad-extra.1", mode = "644" },
     { source = "icons/32x32.png", dest = "/usr/share/icons/hicolor/32x32/apps/io.github.PierreFouquet.NotepadExtra.png", mode = "644" },
     { source = "icons/64x64.png", dest = "/usr/share/icons/hicolor/64x64/apps/io.github.PierreFouquet.NotepadExtra.png", mode = "644" },

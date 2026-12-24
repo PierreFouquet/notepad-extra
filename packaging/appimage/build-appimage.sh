@@ -26,6 +26,7 @@ rm -rf "$APPDIR"
 install -Dm755 "$BIN"                                       "$APPDIR/usr/bin/notepad-extra"
 install -Dm644 "$ROOT/packaging/linux/$APPID.desktop"       "$APPDIR/usr/share/applications/$APPID.desktop"
 install -Dm644 "$ROOT/packaging/linux/$APPID.metainfo.xml"  "$APPDIR/usr/share/metainfo/$APPID.metainfo.xml"
+install -Dm644 "$ROOT/LICENSE"                              "$APPDIR/usr/share/licenses/notepad-extra/LICENSE"
 install -Dm644 "$ROOT/packaging/linux/notepad-extra.1"      "$APPDIR/usr/share/man/man1/notepad-extra.1"
 for pair in 32x32:32x32 64x64:64x64 128x128:128x128 "128x128@2x:256x256"; do
   src="${pair%%:*}"; dst="${pair##*:}"

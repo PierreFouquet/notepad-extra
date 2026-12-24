@@ -7849,6 +7849,38 @@ mod tests {
         }
     }
 
+    /// Whoever gets a package also gets the licence, which the GPL asks for (#198). The
+    /// portable .exe is one bare file; its About panel links to the text.
+    #[test]
+    fn every_package_carries_the_licence() {
+        let manifest = include_str!("../Cargo.toml");
+        for (what, text, expected) in [
+            (".deb", manifest, r#"license-file = ["../../LICENSE""#),
+            (
+                ".rpm",
+                manifest,
+                r#"{ source = "LICENSE", dest = "/usr/share/licenses/"#,
+            ),
+            (
+                "AppImage",
+                include_str!("../../../packaging/appimage/build-appimage.sh"),
+                r#"install -Dm644 "$ROOT/LICENSE" "#,
+            ),
+            (
+                ".dmg",
+                include_str!("../../../packaging/build-macos.sh"),
+                r#"cp "$ROOT/LICENSE" "#,
+            ),
+            (
+                ".msi",
+                include_str!("../wix/main.wxs"),
+                r#"Source="..\..\LICENSE""#,
+            ),
+        ] {
+            assert!(text.contains(expected), "{what}: no {expected}");
+        }
+    }
+
     /// A new release of a packaging tool can break the build of a package on the day it
     /// comes out (#134), so the scripts install the versions that
     /// `packaging/tool-versions.env` names (#145), and nothing else in the packaging

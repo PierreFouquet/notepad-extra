@@ -18,6 +18,8 @@ APP="$ROOT/target/release/bundle/osx/Notepad Extra.app"
 # cargo-bundle builds an app without an icon when the icon paths match nothing.
 [ -s "$APP/Contents/Resources/Notepad Extra.icns" ] || { echo "the app bundle has no icon" >&2; exit 1; }
 
+cp "$ROOT/LICENSE" "$APP/Contents/Resources/LICENSE" # (#198)
+
 # Seal the whole bundle (#188). The linker signs only the executable, and only on
 # Apple silicon, so a downloaded copy of an app left like that is "damaged" to
 # Gatekeeper, with no way to open it from the Finder or System Settings. The

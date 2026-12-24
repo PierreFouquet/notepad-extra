@@ -32,6 +32,7 @@ use notepad_core::{DiskMeta, DiskStatus, Effect, FindOption, TabId};
 use std::borrow::Cow;
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
+use std::process::ExitCode;
 use std::sync::{Arc, OnceLock};
 
 // Vendored copy of iced 0.14's `text_editor`, extended with a visible vertical
@@ -56,6 +57,9 @@ use highlight::SyntectHighlighter;
 // The whole modernisation is a `view`-layer change — `notepad_core` and every
 // `Message`/`Effect` are untouched.
 mod theme;
+
+// A failed start or a crash, shown to the user in a native dialog (#187).
+mod failure;
 
 // External-change watch (#51): the `notify` filesystem watcher bridged to a
 // debounced stream of `Message::DiskEvent`s. The reload/conflict *decision* logic
@@ -102,7 +106,13 @@ fn window_settings() -> iced::window::Settings {
     settings
 }
 
-pub fn main() -> iced::Result {
+pub fn main() -> ExitCode {
+    failure::run(run, failure::show_dialog)
+}
+
+/// Build the app and run it until its window closes. Everything that can fail at
+/// startup happens in here, under [`failure::run`] (#187).
+fn run() -> iced::Result {
     // Register the one bundled family (#61) so the app renders offline. Read the
     // saved preferences once and use them for both the app-wide `default_font`
     // first-paint baseline and the shell's initial state (#96) — `boot_with`

@@ -15,7 +15,7 @@
 # Needs on the host: docker. The desktop itself runs inside the container.
 set -euo pipefail
 
-SELF="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/$(basename "${BASH_SOURCE[0]}")"
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 APP_ID="io.github.PierreFouquet.NotepadExtra"
 TITLE="Untitled — Notepad Extra"
 
@@ -42,11 +42,7 @@ wayland_desktop_is_up() {
 }
 
 x11_window_is_mapped() { xwininfo -name "$TITLE" | grep -q 'Map State: IsViewable'; }
-# From the app's own protocol log: the title, then a frame handed over.
-wayland_window_is_mapped() {
-  grep -q "set_title(\"$TITLE\")" "$HOME/app.log" &&
-    grep -qE 'wl_surface[@#][0-9]+\.attach\(wl_buffer' "$HOME/app.log"
-}
+wayland_window_is_mapped() { "$HERE/wayland-window.sh" "$TITLE" "$HOME/app.log"; }
 
 inside() {
   local desktop="$1" backend="$2"
@@ -123,16 +119,23 @@ if [ $# -ne 3 ]; then
   exit 2
 fi
 IMAGE="$1" DESKTOP="$2" BACKEND="$3"
-ROOT="$(cd "$(dirname "$SELF")/.." && pwd)"
 
-CONTAINER="$(docker run -d --rm --shm-size=1g -v "$ROOT/target:/target:ro" -v "$SELF:/smoke.sh:ro" \
+LOG="$(mktemp)"
+CONTAINER="$(docker run -d --rm --shm-size=1g -v "$HERE/../target:/target:ro" -v "$HERE:/packaging:ro" \
   "$IMAGE" sleep 1200)"
-trap 'docker rm -f "$CONTAINER" >/dev/null 2>&1 || true' EXIT
+trap 'docker rm -f "$CONTAINER" >/dev/null 2>&1 || true; rm -f "$LOG"' EXIT
 in_container() { docker exec "$CONTAINER" "$@"; }
+
+# The file name of the one package in a build folder; older builds may lie next to it.
+built() {
+  [ $# -eq 1 ] && [ -f "$1" ] || { echo "expected exactly one package, found: $*" >&2; exit 1; }
+  basename "$1"
+}
 
 # The desktop's own packages, then the app. Without the recommended extras, which
 # bring office suites and games but no part of the session.
 if in_container test -e /usr/bin/apt-get; then
+  package="$(built "$HERE"/../target/debian/*.deb)"
   case "$DESKTOP" in
     gnome) packages="gnome-shell python3-dbusmock" ;;
     kde) packages="plasma-workspace plasma-desktop kwin-x11 kwin-wayland xwayland" ;;
@@ -144,8 +147,9 @@ if in_container test -e /usr/bin/apt-get; then
     *) echo "unknown desktop '$DESKTOP'" >&2; exit 2 ;;
   esac
   install="apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
-    dbus procps libglib2.0-bin libcap2-bin libgl1-mesa-dri xvfb x11-utils $packages /target/debian/*.deb"
+    dbus procps libglib2.0-bin libcap2-bin libgl1-mesa-dri xvfb x11-utils $packages /target/debian/$package"
 else
+  package="$(built "$HERE"/../target/generate-rpm/*.rpm)"
   case "$DESKTOP" in
     gnome) packages="gnome-shell python3-dbusmock" ;;
     kde) packages="plasma-workspace plasma-desktop kwin xorg-x11-server-Xwayland" ;;
@@ -153,10 +157,9 @@ else
     *) echo "unknown desktop '$DESKTOP'" >&2; exit 2 ;;
   esac
   install="dnf install -y --nogpgcheck --setopt=install_weak_deps=False \
-    dbus-daemon procps-ng glib2 mesa-dri-drivers $packages /target/generate-rpm/*.rpm"
+    dbus-daemon procps-ng glib2 mesa-dri-drivers $packages /target/generate-rpm/$package"
 fi
 
-LOG="$(mktemp)"
 in_container sh -c "$install" >"$LOG" 2>&1 || {
   echo "FAILED: $DESKTOP and the package did not install in $IMAGE" >&2
   tail -n 20 "$LOG" >&2
@@ -176,7 +179,7 @@ in_container sh -c '
   docker exec -d "$CONTAINER" python3 -m dbusmock --system --template logind
 
 if docker exec -u smoke -e HOME=/home/smoke "$CONTAINER" \
-  timeout 120 dbus-run-session -- bash /smoke.sh --inside "$DESKTOP" "$BACKEND" >"$LOG" 2>&1; then
+  timeout 120 dbus-run-session -- bash /packaging/smoke-desktop.sh --inside "$DESKTOP" "$BACKEND" >"$LOG" 2>&1; then
   echo "ok: $DESKTOP on $BACKEND ($IMAGE) opened the editor from its menu entry"
 else
   echo "FAILED: $DESKTOP on $BACKEND ($IMAGE)" >&2

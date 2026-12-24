@@ -64,10 +64,12 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          # libxkbcommon0 + the X11 companion (libxkbcommon-x11-0) that winit
-          # dlopens as libxkbcommon-x11.so; xvfb provides the virtual display.
+          # The X11 and xkbcommon libraries winit dlopens that the runner may lack
+          # (the README's list), then the virtual displays and the tool that looks for
+          # the window.
           sudo apt-get install -y --no-install-recommends \
-            xvfb libxkbcommon0 libxkbcommon-x11-0
+            libx11-xcb1 libxkbcommon0 libxkbcommon-x11-0 \
+            xvfb weston x11-utils
       - name: rustfmt
         if: runner.os == 'Linux'
         run: cargo fmt --package notepad-iced -- --check
@@ -80,22 +82,11 @@ jobs:
         # drives the real widget tree with no window / GPU (#70), so it needs no
         # xvfb and runs identically on all three matrix OSes.
         run: cargo test --locked --package notepad-iced --all-targets --verbose
-      - name: windowed smoke (xvfb, software renderer)
+      # The editor's window has to appear. A process that stays alive proves nothing:
+      # one that failed to start waits in its error dialog (#187).
+      - name: windowed smoke (X11 and Wayland, software renderer)
         if: runner.os == 'Linux'
-        run: |
-          # A clean startup that stays alive until `timeout` kills it (exit 124)
-          # is success; any earlier exit means the window failed to come up.
-          set +e
-          # The crate's binary is `notepad-extra` (#95) — the name the desktop
-          # entry and man page promise.
-          xvfb-run -a timeout 10 ./target/debug/notepad-extra
-          code=$?
-          set -e
-          if [ "$code" != "124" ]; then
-            echo "shell exited early (code $code) — startup failed"
-            exit 1
-          fi
-          echo "shell started and ran under xvfb"
+        run: bash packaging/smoke-linux.sh binary target/debug/notepad-extra
 
   coverage:
     name: "core + syntax — coverage gate"

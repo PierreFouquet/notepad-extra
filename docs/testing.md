@@ -28,7 +28,7 @@ for the same reason. It runs weekly only, never on a PR: a change to the floors,
 the script or the workflow runs the script's two commands locally (AGENTS.md
 §6). Its `--self-test` runs the whole check offline: the date checks on a
 fixture floors file at fixed dates, and the online half on recorded
-endoflife.date answers served by a stand-in for curl.
+endoflife.date answers (and a few made-up ones) served by a stand-in for curl.
 
 ## Property tests
 
@@ -181,5 +181,5 @@ make.
 | CI coverage gate (~100% logic) | `native-ci.yml` → `scripts/coverage.sh` |
 | Render-shell wiring (headless) | `crates/iced` `mod tests` |
 | Render-shell `view` interaction (headless) | `crates/iced` `mod ui_tests` (`iced_test` Simulator) |
-| Windowed launch under `xvfb` | `native-ci.yml` → `shell` job smoke |
-| Packaged install/launch under `xvfb` | deferred — needs packaging (#43/#44) |
+| Windowed launch on X11 and Wayland | `native-ci.yml` → `shell` job smoke (`packaging/smoke-linux.sh binary`) |
+| Packaged install and launch, on every supported system and in the popular desktops | `packaging.yml` → `packaging/smoke-*` (#44, #190) |

@@ -3,6 +3,7 @@
 # its window on X11 and on Wayland (issues #44, #183).
 #
 # Usage: packaging/smoke-linux.sh deb|rpm|appimage <container image>
+#        packaging/smoke-linux.sh binary <path>   # a build, on this machine
 #
 # The package goes into a clean container and runs there as a normal user. A .deb or
 # .rpm gets nothing but the dependencies it declares. The display servers run on the
@@ -93,9 +94,7 @@ launch() {
           grep -q "Map State: IsViewable" && seen=yes
         ;;
       wayland)
-        # The client's own protocol log: the title, then a frame handed over.
-        grep -q "set_title(\"$TITLE\")" "$WORK/app.log" &&
-          grep -qE 'wl_surface[@#][0-9]+\.attach\(wl_buffer' "$WORK/app.log" && seen=yes
+        "$ROOT/packaging/wayland-window.sh" "$TITLE" "$WORK/app.log" && seen=yes
         ;;
     esac
     sleep 0.3
@@ -176,7 +175,7 @@ smoke_appimage() {
   [ -x "$appimage" ] || fail "the unpacked $(basename "$appimage") is not executable"
   # FUSE needs the device, open to every user as udev leaves it on a desktop, and the
   # right to mount, which a container lacks.
-  start_container "$1" "$DESKTOP_LIBRARIES; chmod 666 /dev/fuse" --device /dev/fuse --cap-add SYS_ADMIN \
+  start_container "$1" "$DESKTOP_LIBRARIES && chmod 666 /dev/fuse" --device /dev/fuse --cap-add SYS_ADMIN \
     --security-opt apparmor=unconfined
   appimage="/run/smoke/unpacked/$(basename "$appimage")"
   launch_everywhere "AppImage (mounted with FUSE)" -- "$appimage"
@@ -194,7 +193,7 @@ built() {
 }
 
 if [ -z "$IMAGE" ]; then
-  echo "usage: $0 deb|rpm|appimage <container image>" >&2
+  echo "usage: $0 deb|rpm|appimage <container image>, or $0 binary <path>" >&2
   exit 2
 fi
 case "$FORMAT" in
@@ -220,8 +219,15 @@ case "$FORMAT" in
     start_display_servers
     smoke_appimage "$PACKAGE"
     ;;
+  binary)
+    [ -x "$IMAGE" ] || fail "$IMAGE is not an executable file"
+    start_display_servers
+    launch "$IMAGE" x11 env WAYLAND_DISPLAY= DISPLAY="$X_DISPLAY" timeout "$UP_SECONDS" "$IMAGE"
+    launch "$IMAGE" wayland env XDG_RUNTIME_DIR="$WORK" WAYLAND_DISPLAY="$WAYLAND_SOCKET_NAME" \
+      WAYLAND_DEBUG=1 timeout "$UP_SECONDS" "$IMAGE"
+    ;;
   *)
-    echo "unknown format '$FORMAT' (want: deb|rpm|appimage)" >&2
+    echo "unknown format '$FORMAT' (want: deb|rpm|appimage|binary)" >&2
     exit 2
     ;;
 esac

@@ -358,7 +358,7 @@ cargo fmt --all -- --check
 cargo clippy --locked --workspace --all-targets -- -D warnings
 cargo test --locked --package notepad-core --package notepad-syntax --all-targets
 cargo test --locked --package notepad-iced --all-targets
-cargo build --locked --package notepad-iced && xvfb-run -a timeout 10 ./target/debug/notepad-extra   # windowed smoke (Linux, software renderer): exit 124 = the window stayed up
+cargo build --locked --package notepad-iced && bash packaging/smoke-linux.sh binary target/debug/notepad-extra   # windowed smoke (Linux, software renderer): the window appears on X11 and Wayland (needs xvfb, weston, x11-utils)
 bash scripts/coverage.sh                      # core + syntax: ≥ 99 % lines, aggregate AND per file (needs cargo-llvm-cov, jq)
 PROPTEST_CASES=1 bash scripts/coverage.sh     # the same gate with one proptest case: it must still hold (no proptest luck); CI pins PROPTEST_RNG_SEED=1
 cargo metadata --locked --format-version 1 --manifest-path crates/core/fuzz/Cargo.toml >/dev/null   # fuzz lockfile in sync
@@ -457,11 +457,11 @@ OS_FLOORS_ONLINE=1 bash scripts/os-floors.sh  # exit status sums 1 (a floor is d
   with no change to the check (#177). The file also lists every supported release
   (`*_releases`), which is what `packaging.yml` starts the packages on (#190): when
   a release ships or is dropped, change its list and the tests follow; the same
-  check flags a list that no longer matches the database. The database is the alarm, the vendor
-  pages stay the authority. It never runs on a PR: a change to the floors file,
-  the check or its workflow runs the check's two §6 commands locally, and a
-  manual run on main clears the alarm right after a floor is raised. Never
-  advertise or test on an OS release its vendor has dropped.
+  check flags a list that no longer matches the database. The database is the
+  alarm, the vendor pages stay the authority. It never runs on a PR: a change to
+  the floors file, the check or its workflow runs the check's two §6 commands
+  locally, and a manual run on main clears the alarm right after a floor is
+  raised. Never advertise or test on an OS release its vendor has dropped.
 
 ## 8. Non-optimisations
 

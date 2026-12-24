@@ -15,7 +15,7 @@ trap cleanup EXIT
 fail() { echo "FAILED: $1" >&2; exit 1; }
 
 DMGS=("$ROOT"/target/release/bundle/osx/*.dmg)
-[ "${#DMGS[@]}" -eq 1 ] || fail "expected exactly one .dmg, found: ${DMGS[*]}"
+[ "${#DMGS[@]}" -eq 1 ] && [ -f "${DMGS[0]}" ] || fail "expected exactly one .dmg, found: ${DMGS[*]}"
 hdiutil attach -nobrowse -readonly -mountpoint "$WORK/image" "${DMGS[0]}" >/dev/null
 [ "$(readlink "$WORK/image/Applications")" = /Applications ] ||
   fail "the image has no link to /Applications"
@@ -32,8 +32,9 @@ codesign --display --verbose=2 "$APP" 2>&1 | grep -q '^Sealed Resources version=
 
 # Open it as the Finder does. The copy carries no quarantine attribute, because the
 # app names no developer and Gatekeeper would stop any runner at its first-launch
-# dialog, which only a person can answer.
-open "$APP"
+# dialog, which only a person can answer. In the background, because `open` waits for
+# as long as macOS shows a dialog of its own instead of the app.
+open "$APP" &
 # The width of the app's widest window, as the window server sees it; the editor
 # opens 1024 points wide, an error dialog (#187) is far narrower.
 widest_window() {
@@ -47,6 +48,8 @@ widest_window() {
 for _ in $(seq 40); do
   width="$(widest_window)"
   if [ "${width%.*}" -ge 800 ]; then
+    sleep 3
+    pgrep -x notepad-extra >/dev/null || fail "the app opened its window and then exited"
     echo "ok: the app from the .dmg verifies and opened its window ($width points wide)"
     exit 0
   fi

@@ -37,6 +37,8 @@ function Test-Editor([string]$Exe, [string]$What) {
   if ($app.MainWindowTitle -notlike "Untitled*Notepad Extra") {
     throw "${What}: no editor window, only '$($app.MainWindowTitle)'"
   }
+  Start-Sleep -Seconds 3
+  if ($app.HasExited) { throw ("${What}: the app opened its window and then exited (0x{0:X8})" -f $app.ExitCode) }
   Stop-Process -Id $app.Id -Force
   Write-Host "ok: $What opened the editor without the Visual C++ runtime"
 }

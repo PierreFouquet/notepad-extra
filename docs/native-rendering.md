@@ -197,7 +197,8 @@ modals aren't headless-testable. So the
 confirm-close bar (#31), About panel (#40), find/replace bar (#33) and drag-drop
 overlay (#42) are all ordinary in-app widgets pushed into the layout — keeping
 the app fully offline and its wiring testable. Only file open/save use a real
-native picker.
+native picker, and an app that cannot start or has crashed reports that in a native
+error dialog, since it has no window left to draw in (#187, `failure.rs`).
 
 ## A layout gotcha
 

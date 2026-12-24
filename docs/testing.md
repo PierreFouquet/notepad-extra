@@ -165,7 +165,8 @@ unchanged on all three CI OSes with no fonts and no GPU.
 The CI `shell` job additionally starts the built binary on Linux (software
 renderer) and waits for the editor's window, on X11 and on Wayland, with
 `packaging/smoke-linux.sh binary` — the complementary "the real window actually
-comes up" check that the headless Simulator, by design, does not make.
+comes up" check that the headless Simulator, by design, does not make. It then ends
+the Wayland compositor, which the app must report instead of vanishing (#187).
 
 [`iced_test`]: https://docs.rs/iced_test
 

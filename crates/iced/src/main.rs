@@ -38,6 +38,7 @@ use std::borrow::Cow;
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, OnceLock};
 
 // Vendored copy of iced 0.14's `text_editor`, extended with a visible vertical
@@ -156,8 +157,20 @@ fn run() -> iced::Result {
     for face in fonts::BUNDLED_FONT_FACES {
         app = app.font(*face);
     }
-    app.run()
+    app.run()?;
+    // When the Wayland compositor ends the connection, because it is gone or because it
+    // rejects something the app did, winit returns an error. iced drops that and returns
+    // as after a normal exit, so the window would vanish without a word (#187).
+    #[cfg(target_os = "linux")]
+    assert!(
+        EXIT_REQUESTED.load(Ordering::Relaxed),
+        "the connection to the display was lost"
+    );
+    Ok(())
 }
+
+/// Whether the app has asked for its own end, through [`request_exit`].
+static EXIT_REQUESTED: AtomicBool = AtomicBool::new(false);
 
 /// Map raw window events to shell messages for the drag-and-drop subscription
 /// (#42) and the window-close guard (#69). We track the three drag phases the
@@ -200,6 +213,7 @@ fn on_window_event(
 /// close only when a window exists (there always is one). iced 0.14 has no
 /// `iced::exit()`, so closing the last window *is* the process exit.
 fn request_exit() -> Task<Message> {
+    EXIT_REQUESTED.store(true, Ordering::Relaxed);
     iced::window::latest().and_then(iced::window::close)
 }
 
@@ -5617,6 +5631,8 @@ mod tests {
         // task can't be driven headlessly.
         let (mut shell, _) = Shell::new();
         let _ = shell.run_effect(Effect::Quit);
+        // Without this, `run` would take the end for a lost connection (#187).
+        assert!(EXIT_REQUESTED.load(Ordering::Relaxed));
     }
 
     // ---- Find / Replace / Go-to-line wiring (#33) ----

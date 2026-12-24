@@ -36,6 +36,7 @@ read -ra ENGINE <<<"${CONTAINER_ENGINE:-docker}"
 WORK="$(mktemp -d)"
 CONTAINER=""
 PIDS=()
+WESTON=""
 cleanup() {
   [ -z "$CONTAINER" ] || "${ENGINE[@]}" rm -f "$CONTAINER" >/dev/null 2>&1 || true
   [ "${#PIDS[@]}" -eq 0 ] || kill "${PIDS[@]}" 2>/dev/null || true
@@ -76,7 +77,8 @@ start_display_servers() {
   # The backend's file name: the short form is newer than Ubuntu 22.04's weston 9.
   XDG_RUNTIME_DIR="$WORK" weston --backend=headless-backend.so --socket="$WAYLAND_SOCKET_NAME" \
     --no-config >"$WORK/weston.log" 2>&1 &
-  PIDS+=($!)
+  WESTON=$!
+  PIDS+=("$WESTON")
   wait_for "$WORK/weston.log" -S "$WORK/$WAYLAND_SOCKET_NAME"
   chmod 755 "$WORK" && chmod 777 "$WORK/$WAYLAND_SOCKET_NAME"
 }
@@ -111,6 +113,27 @@ launch() {
     fail "$label on $backend ended in an error" "$WORK/app.log"
   [ "$seen" = yes ] || fail "$label on $backend stayed up but showed no window" "$WORK/app.log"
   echo "ok: $label opened its window on $backend"
+}
+
+# lose_wayland <binary>: end the compositor under the running app, which must say why it
+# ends as well. winit returns an error then, which iced drops (#187). Nothing here can
+# show a dialog, so that a developer's own desktop does not.
+lose_wayland() {
+  local code=0
+  env XDG_RUNTIME_DIR="$WORK" WAYLAND_DISPLAY="$WAYLAND_SOCKET_NAME" WAYLAND_DEBUG=1 \
+    DISPLAY= DBUS_SESSION_BUS_ADDRESS= timeout 30 "$1" >"$WORK/app.log" 2>&1 &
+  local app=$!
+  until "$ROOT/packaging/wayland-window.sh" "$TITLE" "$WORK/app.log"; do
+    kill -0 "$app" 2>/dev/null || fail "$1 on wayland showed no window" "$WORK/app.log"
+    sleep 0.3
+  done
+  kill -9 "$WESTON"
+  wait "$WESTON" 2>/dev/null || true
+  wait "$app" || code=$?
+  if [ "$code" != 101 ] || ! grep -q "the connection to the display was lost" "$WORK/app.log"; then
+    fail "$1 did not say that it lost its display (code $code)" "$WORK/app.log"
+  fi
+  echo "ok: $1 says so when it loses its display"
 }
 
 # The libraries an AppImage expects of a desktop, plus FUSE to mount it, from the
@@ -235,6 +258,7 @@ case "$FORMAT" in
       WAYLAND_DEBUG=1 timeout "$UP_SECONDS" "$IMAGE"
     ;;
   *)
+    lose_wayland "$IMAGE"
     echo "unknown format '$FORMAT' (want: deb|rpm|appimage|binary)" >&2
     exit 2
     ;;

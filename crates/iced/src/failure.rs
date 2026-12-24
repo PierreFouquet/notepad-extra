@@ -10,9 +10,10 @@
 //! failing exit code. The dialog is a parameter, so the tests need no window.
 
 use std::any::Any;
+use std::cell::RefCell;
 use std::error::Error;
 use std::io::Write as _;
-use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::panic::{self, AssertUnwindSafe, catch_unwind};
 #[cfg(not(any(windows, target_os = "macos")))]
 use std::process::Command;
 use std::process::ExitCode;
@@ -23,6 +24,11 @@ use std::time::{Duration, Instant};
 /// a script or a packaging smoke sees the same code as before the panic was caught.
 const PANIC_EXIT_CODE: u8 = 101;
 
+thread_local! {
+    /// Where the last panic on this thread happened. Only a panic hook learns that.
+    static PANICKED_AT: RefCell<String> = const { RefCell::new(String::new()) };
+}
+
 /// Run the app and pass the reason to `report` if it ends in an error or a panic.
 ///
 /// Unwinding is safe to assert here: nothing of the app is used after a panic, only
@@ -30,8 +36,15 @@ const PANIC_EXIT_CODE: u8 = 101;
 /// macOS inside its run-loop callbacks, where iced creates the window and handles
 /// events, and resumes it from the event loop, so those reach this function too. A
 /// panic while AppKit itself asks for a redraw cannot cross AppKit's frames and aborts
-/// the process; macOS then shows its own "quit unexpectedly" dialog.
+/// the process; macOS then shows its own "quit unexpectedly" dialog. A panic on another
+/// thread ends that thread and not the app, and is only written to stderr.
 pub fn run<E: Error>(app: impl FnOnce() -> Result<(), E>, report: impl FnOnce(&str)) -> ExitCode {
+    let write_to_stderr = panic::take_hook();
+    panic::set_hook(Box::new(move |info| {
+        write_to_stderr(info);
+        let place = info.location().map(ToString::to_string);
+        PANICKED_AT.set(place.unwrap_or_default());
+    }));
     match catch_unwind(AssertUnwindSafe(app)) {
         Ok(Ok(())) => ExitCode::SUCCESS,
         Ok(Err(error)) => {
@@ -44,9 +57,10 @@ pub fn run<E: Error>(app: impl FnOnce() -> Result<(), E>, report: impl FnOnce(&s
             report(&reason);
             ExitCode::FAILURE
         }
-        // The panic hook has already written the message and its location to stderr.
+        // The hook has already written this to stderr, which a Windows release lacks.
         Err(payload) => {
-            report(panic_message(payload.as_ref()));
+            let message = panic_message(payload.as_ref());
+            report(&format!("{message} ({})", PANICKED_AT.take()));
             ExitCode::from(PANIC_EXIT_CODE)
         }
     }
@@ -64,7 +78,13 @@ fn panic_message(payload: &(dyn Any + Send)) -> &str {
 
 /// The body of the error dialog: what happened, why, and where to report it. The
 /// address is only text, since the app itself never uses the network.
+///
+/// A panic can quote anything, such as a whole document. Linux starts no program with a
+/// NUL or more than 128 KiB in one argument, Windows ends its text at a NUL, and a dialog
+/// larger than the screen hides its button.
 fn dialog_text(reason: &str) -> String {
+    let reason = reason.replace('\0', " ");
+    let reason: String = reason.chars().take(2000).collect();
     format!(
         "Notepad Extra has to close because of an error:\n\n{reason}\n\n\
          Please report it at {}/issues",
@@ -140,6 +160,7 @@ fn run_first_working(commands: impl IntoIterator<Item = Command>, at_once: Durat
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::process::{Child, Command, Output, Stdio};
 
     /// Run `app` and return its exit code with everything it reported. `ExitCode`
     /// has no `PartialEq`, so codes are compared by their `Debug` form.
@@ -177,57 +198,64 @@ mod tests {
     }
 
     #[test]
-    fn a_panic_is_reported_with_its_message_and_keeps_rusts_exit_code() {
+    fn a_panic_is_reported_with_its_message_and_place_and_keeps_rusts_exit_code() {
+        fn check(app: impl FnOnce() -> iced::Result, message: &str) {
+            let (exit_code, reports) = outcome(app);
+            assert_eq!(exit_code, code(ExitCode::from(101)));
+            let [reason] = reports.as_slice() else {
+                panic!("not one report: {reports:?}");
+            };
+            // With its place, without which nobody could find the cause of a crash.
+            let expected = format!("{message} ({}:", file!());
+            assert!(reason.starts_with(&expected), "{reason}");
+        }
+
         // A formatted message is a `String` payload, the form `expect` produces for
         // the "Create event loop: …" panic a missing library ends in (#186).
         let library = "libX11-xcb.so.1";
-        assert_eq!(
-            outcome(|| panic!("Create event loop: {library} is missing")),
-            (
-                code(ExitCode::from(101)),
-                vec!["Create event loop: libX11-xcb.so.1 is missing".to_owned()]
-            )
+        check(
+            || panic!("Create event loop: {library} is missing"),
+            "Create event loop: libX11-xcb.so.1 is missing",
         );
         // A literal message is a `&'static str` payload.
-        assert_eq!(outcome(|| panic!("plain")).1, ["plain"]);
+        check(|| panic!("plain"), "plain");
         // A payload without text still ends in a report, not in silence.
-        assert_eq!(outcome(|| std::panic::panic_any(7_u8)).1, ["unknown error"]);
+        check(|| panic::panic_any(7_u8), "unknown error");
     }
+
+    /// Run the test `name` of this module again, in a process of its own that `IN_CHILD`
+    /// marks and `configure` prepares, and return what it wrote. For what belongs to a
+    /// whole process, such as its stderr and its environment.
+    fn run_in_child(name: &str, configure: impl FnOnce(&mut Command)) -> Output {
+        let mut child = Command::new(std::env::current_exe().unwrap());
+        child
+            .args([&format!("failure::tests::{name}"), "--exact", "--nocapture"])
+            .env(IN_CHILD, "1")
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped());
+        configure(&mut child);
+        let output = child.spawn().and_then(Child::wait_with_output).unwrap();
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        assert!(output.status.success(), "{stdout}");
+        assert!(stdout.contains("1 passed"), "it ran no test: {stdout}");
+        output
+    }
+
+    const IN_CHILD: &str = "NOTEPAD_EXTRA_TEST_IN_CHILD";
 
     /// The reason goes to stderr, where a terminal, the journal and the packaging
     /// smokes find it. `eprintln!` would panic once nobody reads stderr any more, and
-    /// end the app before its dialog. stderr belongs to the whole process, so the test
-    /// runs itself again, in one whose stderr is read and in one whose is closed.
+    /// end the app before its dialog.
     #[test]
     fn an_error_return_is_written_to_stderr_and_reported_even_if_that_is_closed() {
-        const IN_CHILD: &str = "NOTEPAD_EXTRA_TEST_STDERR";
+        const NAME: &str =
+            "an_error_return_is_written_to_stderr_and_reported_even_if_that_is_closed";
         if std::env::var_os(IN_CHILD).is_some() {
             assert_eq!(outcome(no_threads).1.len(), 1);
             return;
         }
-        let child = |stderr: std::process::Stdio| {
-            let output = std::process::Command::new(std::env::current_exe().unwrap())
-                .args([
-                    "failure::tests::an_error_return_is_written_to_stderr_and_reported_even_if_that_is_closed",
-                    "--exact",
-                    "--nocapture",
-                ])
-                .env(IN_CHILD, "1")
-                .stdout(std::process::Stdio::piped())
-                .stderr(stderr)
-                .spawn()
-                .and_then(std::process::Child::wait_with_output)
-                .unwrap();
-            let stdout = String::from_utf8_lossy(&output.stdout);
-            assert!(output.status.success(), "{stdout}");
-            assert!(
-                stdout.contains("1 passed"),
-                "the child ran no test: {stdout}"
-            );
-            String::from_utf8_lossy(&output.stderr).into_owned()
-        };
-
-        let stderr = child(std::process::Stdio::piped());
+        let stderr = run_in_child(NAME, |_| ()).stderr;
+        let stderr = String::from_utf8_lossy(&stderr);
         assert!(
             stderr.lines().any(|line| line.starts_with("notepad-extra: ")
                 && line.contains("no more threads")),
@@ -236,7 +264,9 @@ mod tests {
 
         let (reader, writer) = std::io::pipe().unwrap();
         drop(reader);
-        child(writer.into());
+        run_in_child(NAME, |child| {
+            child.stderr(writer);
+        });
     }
 
     #[test]
@@ -247,6 +277,10 @@ mod tests {
             text.ends_with("https://github.com/PierreFouquet/notepad-extra/issues"),
             "{text}"
         );
+        // Text that no dialog program could be started with.
+        let text = dialog_text(&format!("a\0b{}", "é".repeat(200_000)));
+        assert!(text.contains("\n\na béé"), "{text}");
+        assert!(text.len() < 5000 && text.ends_with("/issues"), "{text}");
     }
 
     /// Every Linux dialog program gets the whole text as one argument, so a reason
@@ -256,18 +290,47 @@ mod tests {
     fn linux_asks_zenity_then_kdialog_then_a_notification() {
         let text = dialog_text("--help <b>");
         let commands = dialog_commands(&text);
-        let programs: Vec<_> = commands.iter().map(Command::get_program).collect();
-        assert_eq!(programs, ["zenity", "kdialog", "notify-send"]);
-        for command in &commands {
-            assert_eq!(
-                command.get_args().last().and_then(|arg| arg.to_str()),
-                Some(text.as_str()),
-                "{command:?}"
-            );
+        let commands = commands.map(|command| {
+            let words = std::iter::once(command.get_program()).chain(command.get_args());
+            let words: Vec<_> = words.map(|word| word.to_str().unwrap()).collect();
+            words.join("|")
+        });
+        assert_eq!(
+            commands,
+            [
+                // zenity reads its text as markup unless told not to, and shows a general
+                // message instead of the reason when that fails to parse.
+                format!("zenity|--error|--no-markup|--title|Notepad Extra|--text|{text}"),
+                format!("kdialog|--title|Notepad Extra|--error|{text}"),
+                format!("notify-send|--urgency=critical|--|Notepad Extra|{text}"),
+            ]
+        );
+    }
+
+    /// The whole way, with programs that stand in for the real ones: a zenity that cannot
+    /// open its window, and a kdialog that can.
+    #[cfg(not(any(windows, target_os = "macos")))]
+    #[test]
+    fn a_failing_zenity_is_followed_by_kdialog() {
+        if std::env::var_os(IN_CHILD).is_some() {
+            show_dialog("no display");
+            return;
         }
-        // zenity reads its text as markup unless told not to, and shows a general
-        // message instead of the reason when that fails to parse.
-        assert!(commands[0].get_args().any(|arg| arg == "--no-markup"));
+        let dir = tempfile::tempdir().unwrap();
+        // Written by a shell and not by this process, where another test that is starting a
+        // program could hold them open for writing, and the system would not run them.
+        let script = r##"printf '#!/bin/sh\nexit 1\n' >zenity
+            printf '#!/bin/sh\necho "kdialog shows: $*"\n' >kdialog
+            chmod +x zenity kdialog"##;
+        let mut shell = Command::new("sh");
+        let written = shell.args(["-c", script]).current_dir(&dir).status();
+        assert!(written.unwrap().success());
+        let output = run_in_child("a_failing_zenity_is_followed_by_kdialog", |child| {
+            child.env("PATH", dir.path());
+        });
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        let shown = "kdialog shows: --title Notepad Extra --error Notepad Extra has to close";
+        assert!(stdout.contains(shown), "{stdout}");
     }
 
     /// A dialog program that is missing or cannot open its window is followed by the

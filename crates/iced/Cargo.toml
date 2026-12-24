@@ -162,7 +162,7 @@ macOS and Linux, inspired by Notepad++. It offers tabbed editing, syntax \
 highlighting for 200+ languages, find/replace/go-to-line, word wrap, editor zoom \
 and light/dark themes, and preserves each file's original line endings on save.\
 """
-# `$auto` derives the ELF-linked libs (libc6, libgcc-s1); the rest are dlopened
+# `$auto` derives the ELF-linked libs (libc6, which brings libgcc-s1); the rest are dlopened
 # by winit/softbuffer (X11/Wayland/xkb) and rfd's xdg-portal file dialogs
 # (libdbus-1, #131) and so are invisible to shlibdeps — they must be named.
 # libfontconfig1 is there for the font configuration it depends on, which
@@ -226,8 +226,6 @@ name = "Notepad Extra"
 identifier = "io.github.PierreFouquet.NotepadExtra"
 icon = ["icons/32x32.png", "icons/128x128.png", "icons/128x128@2x.png", "icons/icon.png"]
 category = "public.app-category.utilities"
-short_description = "Small, fast, fully offline text and code editor"
-long_description = "Notepad Extra is a small, fast, fully offline text and code editor for Windows, macOS and Linux, inspired by Notepad++."
 copyright = "Copyright © Pierre Fouquet. GNU GPL v3 or later."
 
 # macOS-only bundle settings. cargo-bundle 0.12 moved these under a nested

@@ -7747,14 +7747,15 @@ mod tests {
         ];
 
         let manifest = include_str!("../Cargo.toml");
-        let deb: Vec<&str> = manifest
+        use std::collections::BTreeSet;
+        let deb: BTreeSet<&str> = manifest
             .lines()
             .find_map(|line| line.strip_prefix("depends = \""))
             .and_then(|list| list.strip_suffix('"'))
             .expect("[package.metadata.deb] has a one-line `depends`")
             .split(", ")
             .collect();
-        let rpm: Vec<&str> = manifest
+        let rpm: BTreeSet<&str> = manifest
             .split("[package.metadata.generate-rpm.requires]")
             .nth(1)
             .expect("[package.metadata.generate-rpm.requires] exists")
@@ -7764,19 +7765,18 @@ mod tests {
             .map(|(name, _version)| name.trim_matches('"'))
             .collect();
 
-        for (opened_by, debian, soname) in OPENED_AT_RUNTIME {
-            assert!(deb.contains(debian), "{opened_by}: the deb lacks {debian}");
-            // How rpm writes the soname of a 64-bit library, on x86_64 and aarch64.
-            let provided = format!("{soname}()(64bit)");
-            assert!(
-                rpm.contains(&provided.as_str()),
-                "{opened_by}: the rpm lacks {provided}"
-            );
-        }
-        // A package name would tie the rpm to one distribution's naming.
-        for name in rpm.iter().filter(|name| name.starts_with("lib")) {
-            assert!(name.contains(".so."), "the rpm asks for the package {name}");
-        }
+        // Besides the libraries: what cargo-deb derives by itself, and the font
+        // configuration, which the app reads as files. Anything else is a leftover, or a
+        // name that only some of the distributions know.
+        let packages = OPENED_AT_RUNTIME.iter().map(|(_, debian, _)| *debian);
+        let expected = packages.chain(["$auto", "libfontconfig1"]).collect();
+        assert_eq!(deb, expected, "the deb's `depends`");
+        // How rpm writes the soname of a 64-bit library, on x86_64 and aarch64.
+        let sonames = OPENED_AT_RUNTIME.iter().map(|(_, _, soname)| soname);
+        let sonames: Vec<_> = sonames.map(|name| format!("{name}()(64bit)")).collect();
+        let sonames = sonames.iter().map(String::as_str);
+        let expected = sonames.chain(["fontconfig"]).collect();
+        assert_eq!(rpm, expected, "the rpm's `requires`");
     }
 
     /// Every package introduces the app with the same words (#194). `cargo deb` and
@@ -7801,16 +7801,17 @@ mod tests {
                 format!("<summary>{summary}</summary>"),
             ),
             (
-                "macOS",
-                manifest,
-                format!("short_description = \"{summary}\""),
-            ),
-            (
                 "Windows shortcut",
                 installer,
                 format!("Description=\"{summary}\""),
             ),
-            // The .msi's own description has a dash, which a wrong encoding garbles.
+            (
+                "Windows installer",
+                installer,
+                "Description=\"Notepad Extra — small, fast, fully offline text and code editor\""
+                    .to_string(),
+            ),
+            // That dash is garbled by a wrong encoding.
             (
                 "Windows installer",
                 installer,
@@ -7823,7 +7824,7 @@ mod tests {
             );
         }
 
-        // "200+ languages" stays true.
+        // "200+ languages" stays true, and the same everywhere.
         let text = manifest.split("\nextended-description = ").nth(1).unwrap();
         let claimed: usize = text
             .split('+')
@@ -7834,6 +7835,18 @@ mod tests {
             (claimed..claimed + 100).contains(&languages),
             "{claimed}+ languages, but there are {languages}"
         );
+        let plus = format!("{claimed}+ languages");
+        for (what, text, expected) in [
+            ("AppStream", metainfo, &plus),
+            ("README", include_str!("../../../README.md"), &plus),
+            (
+                "man page",
+                include_str!("../../../packaging/linux/notepad-extra.1"),
+                &format!("over {claimed} languages"),
+            ),
+        ] {
+            assert!(text.contains(expected), "{what}: no {expected:?}");
+        }
     }
 
     /// A new release of a packaging tool can break the build of a package on the day it

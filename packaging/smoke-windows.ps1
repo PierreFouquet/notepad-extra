@@ -1,5 +1,6 @@
-# Install the built .msi, open the app from it, then open the portable .exe, on a
-# Windows that lacks what the build machine has (issues #44, #183).
+# Install the built .msi over another build, open the app from it and uninstall it, then
+# open the portable .exe, on a Windows that lacks what the build machine has (issues #44,
+# #183).
 #
 # Usage: packaging/smoke-windows.ps1 -Arch x86_64|arm64
 #
@@ -64,20 +65,65 @@ function Test-Editor([string]$Exe, [string]$What) {
     throw
   }
   Stop-Process -Id $app.Id -Force
+  $app.WaitForExit() # until then the exe cannot be removed
   Write-Host "ok: $What opened the editor without the Visual C++ runtime"
+}
+
+# Install (/i) or uninstall (/x) an .msi without its dialogs.
+function Invoke-Setup([string]$Action, [string]$Msi) {
+  $log = Join-Path $env:TEMP "notepad-extra-msi.log"
+  $setup = Start-Process msiexec -Wait -PassThru `
+    -ArgumentList $Action, "`"$Msi`"", "/qn", "/norestart", "/l*v", "`"$log`""
+  if ($setup.ExitCode -notin 0, 3010) {
+    Get-Content $log -Tail 40 | Write-Host
+    throw "msiexec $Action $Msi failed (exit $($setup.ExitCode))"
+  }
+}
+
+# The app's entries under "Installed apps".
+function Get-InstalledEntry {
+  , @(Get-ItemProperty HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\* |
+      Where-Object DisplayName -eq "Notepad Extra")
+}
+
+# A copy of the .msi that is another build of the same version to Windows (#195): each
+# build has a product code and a package code of its own.
+function New-OtherBuild([string]$Msi) {
+  $copy = Join-Path $env:TEMP "notepad-extra-other-build.msi"
+  Copy-Item $Msi $copy -Force
+  function Invoke-Com($Object, [string]$Kind, [string]$Name, [object[]]$Arguments) {
+    $Object.GetType().InvokeMember($Name, $Kind, $null, $Object, $Arguments)
+  }
+  $code = { "{$((New-Guid).ToString().ToUpper())}" }
+  $installer = New-Object -ComObject WindowsInstaller.Installer
+  $database = Invoke-Com $installer InvokeMethod OpenDatabase @($copy, 1) # 1: for writing
+  $query = "UPDATE Property SET Value = '$(& $code)' WHERE Property = 'ProductCode'"
+  $view = Invoke-Com $database InvokeMethod OpenView @($query)
+  [void](Invoke-Com $view InvokeMethod Execute $null)
+  $summary = Invoke-Com $database GetProperty SummaryInformation @(1)
+  [void](Invoke-Com $summary SetProperty Property @(9, (& $code))) # 9: the package code
+  [void](Invoke-Com $summary InvokeMethod Persist $null)
+  [void](Invoke-Com $database InvokeMethod Commit $null)
+  # Setup cannot open the file until all of these have let go of it.
+  foreach ($object in $summary, $view, $database, $installer) {
+    [void][Runtime.InteropServices.Marshal]::FinalReleaseComObject($object)
+  }
+  $copy
 }
 
 Hide-VisualCRuntime
 
 $msi = @(Get-ChildItem target\wix\*.msi -ErrorAction SilentlyContinue)
 if ($msi.Count -ne 1) { throw "expected exactly one .msi under target\wix, found $($msi.Count)" }
-$log = Join-Path $env:TEMP "notepad-extra-msi.log"
-$install = Start-Process msiexec -Wait -PassThru `
-  -ArgumentList "/i", "`"$($msi[0].FullName)`"", "/qn", "/norestart", "/l*v", "`"$log`""
-if ($install.ExitCode -notin 0, 3010) {
-  Get-Content $log -Tail 40
-  throw "the .msi did not install (exit $($install.ExitCode))"
-}
-Test-Editor "C:\Program Files\Notepad Extra\notepad-extra.exe" "the $Arch .msi"
+$msi = $msi[0].FullName
+$exe = "C:\Program Files\Notepad Extra\notepad-extra.exe"
+Invoke-Setup "/i" (New-OtherBuild $msi)
+if ((Get-InstalledEntry).Count -ne 1) { throw "the .msi did not install the app" }
+Invoke-Setup "/i" $msi
+if ((Get-InstalledEntry).Count -ne 1) { throw "the .msi did not replace another build of the same version" }
+Test-Editor $exe "the $Arch .msi"
+Invoke-Setup "/x" $msi
+if ((Get-InstalledEntry).Count -ne 0 -or (Test-Path $exe)) { throw "uninstalling left the app behind" }
+Write-Host "ok: the $Arch .msi replaced another build and uninstalled"
 
 Test-Editor (Resolve-Path target\release\notepad-extra.exe).Path "the portable $Arch .exe"

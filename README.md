@@ -25,7 +25,7 @@ Linux, built as a native Rust GUI with [iced](https://iced.rs/). Inspired by Not
 ### Adding a language
 
 Languages come from syntect's bundled grammar set (the extended
-[`two-face`](https://github.com/CosmicHorrorDev/two-face) set, ~200 languages), compiled
+[`two-face`](https://github.com/CosmicHorrorDev/two-face) set, 200+ languages), compiled
 into the binary — there is no per-language table to maintain and no mode files to vendor.
 To cover a language the set doesn't already highlight:
 

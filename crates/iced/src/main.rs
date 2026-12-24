@@ -7758,6 +7758,48 @@ mod tests {
         }
     }
 
+    /// Every package introduces the app with the same words (#194). `cargo deb` and
+    /// `cargo generate-rpm` show the crate's description as the package's summary, which
+    /// was once a note about this crate's place in the code.
+    #[test]
+    fn every_package_describes_the_app_in_the_same_words() {
+        let manifest = include_str!("../Cargo.toml");
+        let desktop_entry =
+            include_str!("../../../packaging/linux/io.github.PierreFouquet.NotepadExtra.desktop");
+        let metainfo = include_str!(
+            "../../../packaging/linux/io.github.PierreFouquet.NotepadExtra.metainfo.xml"
+        );
+        // The .deb and the .rpm show this one itself.
+        let summary = env!("CARGO_PKG_DESCRIPTION");
+        for (what, text, line) in [
+            ("menu entry", desktop_entry, format!("Comment={summary}")),
+            (
+                "AppStream",
+                metainfo,
+                format!("<summary>{summary}</summary>"),
+            ),
+            (
+                "macOS",
+                manifest,
+                format!("\nshort_description = \"{summary}\""),
+            ),
+        ] {
+            assert!(text.contains(&line), "{what}: no {line:?}");
+        }
+
+        // "200+ languages" stays true.
+        let text = manifest.split("\nextended-description = ").nth(1).unwrap();
+        let claimed: usize = text
+            .split('+')
+            .find_map(|text| text.rsplit(' ').next()?.parse().ok())
+            .expect("no number before a \"+\"");
+        let languages = notepad_syntax::syntax_set().syntaxes().len();
+        assert!(
+            (claimed..claimed + 100).contains(&languages),
+            "{claimed}+ languages, but there are {languages}"
+        );
+    }
+
     /// The released exe must start on a Windows without the Visual C++
     /// Redistributable (#184). The setting lives in `.cargo/config.toml`, which a
     /// `RUSTFLAGS` variable or a moved file silently disables.

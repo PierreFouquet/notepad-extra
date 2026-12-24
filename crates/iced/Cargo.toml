@@ -2,7 +2,8 @@
 name = "notepad-iced"
 version.workspace = true
 edition = "2024"
-description = "Thin iced render shell for notepad-extra's native rewrite: executes the pure core's Effects (#28)."
+# The packages show this to users as their one-line summary (#194).
+description = "Small, fast, fully offline text and code editor"
 authors = ["Pierre Fouquet"]
 license = "GPL-3.0-or-later"
 repository = "https://github.com/PierreFouquet/notepad-extra"
@@ -158,7 +159,7 @@ license-file = ["../../LICENSE", "0"]
 extended-description = """\
 Notepad Extra is a small, fast, fully offline text and code editor for Windows, \
 macOS and Linux, inspired by Notepad++. It offers tabbed editing, syntax \
-highlighting for 80+ languages, find/replace/go-to-line, word wrap, editor zoom \
+highlighting for 200+ languages, find/replace/go-to-line, word wrap, editor zoom \
 and light/dark themes, and preserves each file's original line endings on save.\
 """
 # `$auto` derives the ELF-linked libs (libc6, libgcc-s1); the rest are dlopened

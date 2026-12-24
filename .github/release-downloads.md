@@ -4,8 +4,8 @@
 | Your system | Download |
 | --- | --- |
 | Any Linux distro with glibc 2.35 or newer | `.AppImage.tar.gz` — unpack and open, no install |
-| Debian / Ubuntu / Mint / Pop!_OS | `.deb` (integrates with your package manager) |
-| Fedora / openSUSE Leap | `.rpm` (integrates with your package manager) |
+| Debian / Ubuntu / Mint / LMDE / Pop!_OS | `.deb` (integrates with your package manager) |
+| Fedora / openSUSE | `.rpm` (integrates with your package manager) |
 | Windows 11 24H2 or later | `.msi` (installer) or `.exe` (portable, no install) |
 | macOS 15 (Sequoia) or later | `.dmg` |
 
@@ -13,8 +13,8 @@ Match the file to your CPU: `x86_64` / `amd64` / `x64` = Intel/AMD, `aarch64` / 
 
 **First start.** The builds are not signed with a paid Microsoft or Apple certificate, so Windows and macOS ask once for each download:
 
-- **Windows:** "Windows protected your PC" → **More info** → **Run anyway**.
-- **macOS:** drag the app to Applications and open it, choose **Done**, then **System Settings → Privacy & Security → Open Anyway**.
+- **Windows:** "Windows protected your PC" → **More info** → **Run anyway**. Smart App Control, where it is on, has no such button and blocks every unsigned app.
+- **macOS:** drag the app to Applications and open it, choose **Done**, then **System Settings → Privacy & Security → Open Anyway** (scroll down) and confirm with your password. The button is there for about an hour after you tried to open the app.
 
 On Linux:
 

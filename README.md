@@ -45,12 +45,19 @@ ask for confirmation the first time you open a new download.
 
 | System | File | First start |
 | --- | --- | --- |
-| Windows | `.msi`, or the portable `.exe` | If "Windows protected your PC" appears: **More info → Run anyway**. Nothing else to install. |
-| macOS | `.dmg` | Drag the app to **Applications** and open it. macOS answers that it could not verify the app: choose **Done**, then **System Settings → Privacy & Security → Open Anyway**. Needed once for each download. |
-| Debian, Ubuntu, Mint, LMDE | `.deb` | `sudo apt install ./notepad-extra_*.deb`, which also installs the libraries it needs (`dpkg -i` does not). |
-| Fedora, openSUSE Leap | `.rpm` | `sudo dnf install ./notepad-extra-*.rpm` or `sudo zypper install --allow-unsigned-rpm ./notepad-extra-*.rpm` |
+| Windows | `.msi`, or the portable `.exe` | If "Windows protected your PC" appears: **More info → Run anyway**. Smart App Control, where it is on, has no such button and blocks every unsigned app. Nothing else to install. |
+| macOS | `.dmg` | Drag the app to **Applications** and open it. macOS answers that it could not verify the app: choose **Done**, then **System Settings → Privacy & Security → Open Anyway** (scroll down) and confirm with your password. The button is there for about an hour after you tried to open the app. Needed once for each download. |
+| Debian, Ubuntu, Mint, LMDE, Pop!_OS | `.deb` | `sudo apt install ./notepad-extra_*.deb`, which also installs the libraries it needs (`dpkg -i` does not). |
+| Fedora, openSUSE | `.rpm` | `sudo dnf install ./notepad-extra-*.rpm` or `sudo zypper install --allow-unsigned-rpm ./notepad-extra-*.rpm` |
 | Bazzite, Silverblue, Kinoite | `.AppImage.tar.gz` | Unpack it and open the AppImage inside, as in the next row. The base system is read-only here, so the `.rpm` does not install the way it does on Fedora. |
 | Any other Linux | `.AppImage.tar.gz` | Unpack it, with your file manager or `tar -xzf notepad-extra-*.AppImage.tar.gz`, and open the AppImage inside. Nothing to install. |
+
+Where there are two files, match the CPU: `x86_64`, `amd64` or `x64` is Intel/AMD, and `aarch64`
+or `arm64` is ARM, including Apple silicon.
+
+Type the Linux commands in a terminal opened in the folder with the download; most file
+managers offer that in their right-click menu. If an older download is still in there, delete it
+first, because the `*` stands for any version.
 
 If the app still does not start,
 [open an issue](https://github.com/PierreFouquet/notepad-extra/issues) with the text of the
@@ -71,11 +78,11 @@ prints: `notepad-extra` for an installed package, `./notepad-extra-*.AppImage` f
 | Replace | `Ctrl/Cmd + H` |
 | Find next / previous | `F3` / `Shift + F3` |
 | Go to line | `Ctrl/Cmd + G` |
+| Zoom in / out / reset | `Ctrl/Cmd + +` / `-` / `0` |
+| Close find bar / About panel | `Esc` |
 
 > Find, Replace and Go-to-line share one bar; each shortcut opens it with that
 > field focused, so you can type straight away.
-| Zoom in / out / reset | `Ctrl/Cmd + +` / `-` / `0` |
-| Close find bar / About panel | `Esc` |
 
 ## Development
 
@@ -136,7 +143,9 @@ Installers are built and attached automatically **when you publish a GitHub Rele
 1. Bump the version in **`Cargo.toml`** (`[workspace.package]`), the metainfo `<release>` entry
    ([`packaging/linux/io.github.PierreFouquet.NotepadExtra.metainfo.xml`](packaging/linux/io.github.PierreFouquet.NotepadExtra.metainfo.xml))
    and the man page `.TH` line ([`packaging/linux/notepad-extra.1`](packaging/linux/notepad-extra.1)).
-   A test enforces that all three agree, so none can silently drift.
+   A test enforces that all three agree, so none can silently drift. A build then updates
+   `Cargo.lock`, and `cargo update -p notepad-core -p notepad-syntax --manifest-path crates/core/fuzz/Cargo.toml`
+   the fuzz lockfile.
 2. Re-check the OS floors in [`packaging/support-floors.toml`](packaging/support-floors.toml)
    against the vendor lifecycle pages it cites (see [Supported OS versions](#supported-os-versions));
    `OS_FLOORS_ONLINE=1 bash scripts/os-floors.sh` lists any floor that is due
@@ -155,7 +164,7 @@ Artifacts produced:
 | Platform | Files | Covers |
 | --- | --- | --- |
 | Linux x86_64 + aarch64 | `.deb`, `.rpm`, `.AppImage.tar.gz` | Debian 13+ / Ubuntu 22.04+ (deb), Fedora 44+ / openSUSE Leap 16.0+ (rpm), **any distro** with glibc 2.35+ (AppImage) |
-| macOS Intel + Apple Silicon | `.dmg` / `.app` | macOS 15 (Sequoia)+ — declared in the `.app` as `LSMinimumSystemVersion` |
+| macOS Intel + Apple Silicon | `.dmg` | macOS 15 (Sequoia)+ — declared in the `.app` as `LSMinimumSystemVersion` |
 | Windows x64 + ARM64 | `.msi` / portable `.exe` | Windows 11 24H2+ (build 26100 or newer; the `.msi` refuses older client Windows) |
 
 > GitHub-hosted ARM runners (`*-arm`) are free for public repositories; on private repos those jobs are billable.

@@ -163,35 +163,44 @@ mod tests {
     use super::compile;
 
     /// What `llvm-rc` writes for the same icon and version, given as a resource script:
-    /// `1 ICON "t.ico"`, and a `1 VERSIONINFO` with version 1,2,3,0, file OS 0x40004,
-    /// file type 1, the string table "040904B0" and the translation 0x409, 1200.
+    /// `1 ICON "t.ico"`, and a `1 VERSIONINFO` with version 1,2,3,0, file flags mask
+    /// 0x3F, file OS 0x40004, file type 1, the string table "040904B0" and the
+    /// translation 0x409, 1200.
     #[rustfmt::skip]
     const LLVM_RC: &[u8] = b"\
         \0\0\0\0\x20\0\0\0\xFF\xFF\0\0\xFF\xFF\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\
         \x29\0\0\0\x20\0\0\0\xFF\xFF\x03\0\xFF\xFF\x01\0\0\0\0\0\x10\x10\x09\x04\0\0\0\0\0\0\0\0\
         \0\0\0\0\0\0\0\0\0\0\0\0\x01\0\x20\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\
-        \0\0\0\0\0\0\0\0\x07\0\0\0\x14\0\0\0\x20\0\0\0\xFF\xFF\x0E\0\xFF\xFF\x01\0\0\0\0\0\
-        \x30\x10\x09\x04\0\0\0\0\0\0\0\0\0\0\x01\0\x01\0\x10\x10\0\0\x01\0\x20\0\x29\0\0\0\x01\0\
-        \x08\x01\0\0\x20\0\0\0\xFF\xFF\x10\0\xFF\xFF\x01\0\0\0\0\0\x30\0\x09\x04\0\0\0\0\0\0\0\0\
-        \x08\x01\x34\0\0\0V\0S\0_\0V\0E\0R\0S\0I\0O\0N\0_\0I\0N\0\
-        F\0O\0\0\0\0\0\xBD\x04\xEF\xFE\0\0\x01\0\x02\0\x01\0\0\0\x03\0\x02\0\x01\0\0\0\x03\0\
-        \x3F\0\0\0\0\0\0\0\x04\0\x04\0\x01\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0f\0\0\0\
-        \x01\0S\0t\0r\0i\0n\0g\0F\0i\0l\0e\0I\0n\0f\0o\0\0\0\
-        B\0\0\0\x01\0\x30\0\x34\0\x30\0\x39\0\x30\0\x34\0B\0\x30\0\0\0\x2A\0\x05\0\x01\0P\0\
-        r\0o\0d\0u\0c\0t\0N\0a\0m\0e\0\0\0\0\0E\0d\0\x20\0\xA9\0\
-        \0\0\0\0D\0\0\0\x01\0V\0a\0r\0F\0i\0l\0e\0I\0n\0f\0o\0\
-        \0\0\0\0\x24\0\x04\0\0\0T\0r\0a\0n\0s\0l\0a\0t\0i\0o\0n\0\
-        \0\0\0\0\x09\x04\xB0\x04\
+        \0\0\0\0\0\0\0\0\x07\0\0\0\x2A\0\0\0\x20\0\0\0\xFF\xFF\x03\0\xFF\xFF\x02\0\0\0\0\0\
+        \x10\x10\x09\x04\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\x01\0\x20\0\0\0\0\0\
+        \0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\x09\0\0\x22\0\0\0\x20\0\0\0\
+        \xFF\xFF\x0E\0\xFF\xFF\x01\0\0\0\0\0\x30\x10\x09\x04\0\0\0\0\0\0\0\0\0\0\x01\0\x02\0\x10\x10\
+        \0\0\x01\0\x20\0\x29\0\0\0\x01\0\x20\x20\0\0\x01\0\x20\0\x2A\0\0\0\x02\0\0\0\x08\x01\0\0\
+        \x20\0\0\0\xFF\xFF\x10\0\xFF\xFF\x01\0\0\0\0\0\x30\0\x09\x04\0\0\0\0\0\0\0\0\x08\x01\x34\0\
+        \0\0V\0S\0_\0V\0E\0R\0S\0I\0O\0N\0_\0I\0N\0F\0O\0\
+        \0\0\0\0\xBD\x04\xEF\xFE\0\0\x01\0\x02\0\x01\0\0\0\x03\0\x02\0\x01\0\0\0\x03\0\x3F\0\0\0\
+        \0\0\0\0\x04\0\x04\0\x01\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0f\0\0\0\x01\0S\0\
+        t\0r\0i\0n\0g\0F\0i\0l\0e\0I\0n\0f\0o\0\0\0B\0\0\0\
+        \x01\0\x30\0\x34\0\x30\0\x39\0\x30\0\x34\0B\0\x30\0\0\0\x2A\0\x05\0\x01\0P\0r\0o\0\
+        d\0u\0c\0t\0N\0a\0m\0e\0\0\0\0\0E\0d\0\x20\0\xA9\0\0\0\0\0\
+        D\0\0\0\x01\0V\0a\0r\0F\0i\0l\0e\0I\0n\0f\0o\0\0\0\0\0\
+        \x24\0\x04\0\0\0T\0r\0a\0n\0s\0l\0a\0t\0i\0o\0n\0\0\0\0\0\
+        \x09\x04\xB0\x04\
         ";
 
     #[test]
     fn the_file_is_what_a_resource_compiler_writes() {
-        // A directory with one entry (16x16 pixels, 1 plane, 32 bits, 41 bytes at offset
-        // 22), and an image whose header repeats planes and bits. 41 bytes need padding.
-        let mut icon = vec![0, 0, 1, 0, 1, 0];
-        icon.extend([16, 16, 0, 0, 1, 0, 32, 0, 41, 0, 0, 0, 22, 0, 0, 0]);
-        icon.extend([0; 41]);
-        (icon[22 + 12], icon[22 + 14], icon[22 + 40]) = (1, 32, 7);
+        // Two images of 16x16 and 32x32 pixels, each with 1 plane and 32 bits: a
+        // directory with their sizes and offsets, and the images, whose headers repeat
+        // planes and bits. Neither length is a multiple of four, so both need padding.
+        let mut icon = vec![0, 0, 1, 0, 2, 0];
+        icon.extend([16, 16, 0, 0, 1, 0, 32, 0, 41, 0, 0, 0, 38, 0, 0, 0]);
+        icon.extend([32, 32, 0, 0, 1, 0, 32, 0, 42, 0, 0, 0, 79, 0, 0, 0]);
+        for (length, last) in [(41, 7), (42, 9)] {
+            let mut image = vec![0; length];
+            (image[12], image[14], image[length - 1]) = (1, 32, last);
+            icon.extend(image);
+        }
         assert_eq!(
             compile(&icon, [1, 2, 3], &[("ProductName", "Ed ©")]),
             LLVM_RC

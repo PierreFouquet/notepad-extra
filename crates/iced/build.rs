@@ -17,7 +17,6 @@
 use std::env;
 use std::path::PathBuf;
 
-#[path = "windows_resource.rs"]
 mod windows_resource;
 
 fn main() {

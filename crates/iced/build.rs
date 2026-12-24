@@ -12,7 +12,8 @@
 //! No git, no network, no TOML parsing — nothing to vendor for the source-built
 //! packaging story (#17).
 //!
-//! On Windows the exe also gets its icon and its version details here (#193).
+//! A Windows exe built with the Microsoft toolchain, as every released one is, also
+//! gets its icon and its version details here (#193).
 
 use std::env;
 use std::path::PathBuf;

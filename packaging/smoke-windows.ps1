@@ -38,9 +38,10 @@ function Test-Editor([string]$Exe, [string]$What) {
   # Explorer and Task Manager take the name, the version and the icon from the file (#193).
   $version = [regex]::Match((Get-Content Cargo.toml -Raw), '(?m)^version = "([^"]+)"').Groups[1].Value
   $details = (Get-Item $Exe).VersionInfo
-  if ("$($details.ProductName) $($details.ProductVersion)" -ne "Notepad Extra $version") {
-    throw "${What}: Windows reads the name and version '$($details.ProductName) $($details.ProductVersion)'"
-  }
+  # Task Manager shows the description as the name, and Explorer the number as the version.
+  $read = "$($details.FileDescription), $($details.ProductName), $($details.ProductVersion), $($details.FileVersionRaw)"
+  $expected = "Notepad Extra, Notepad Extra, $version, $($version.Split('-')[0]).0"
+  if ($read -ne $expected) { throw "${What}: Windows reads the details '$read', not '$expected'" }
   if ([Win32.Shell]::ExtractIconEx($Exe, -1, 0, 0, 0) -ne 1) { throw "${What}: the exe has no icon" }
   $stderr = New-TemporaryFile
   $app = Start-Process $Exe -PassThru -RedirectStandardError $stderr

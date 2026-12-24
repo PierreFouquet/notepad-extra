@@ -56,8 +56,7 @@
 #   4  no usable answer from endoflife.date for a floor: most likely an outage,
 #      which says nothing about the floors.
 # 0 means nothing was found and nothing stood in the way. The workflow opens its
-# issue on 1 and fails a PR only on 2: a broken check is the PR's to fix, while
-# a due floor is its own issue and an outage is nobody's. OS_FLOORS_FILE and
+# issue on 1, and its run fails on anything but 0. OS_FLOORS_FILE and
 # OS_FLOORS_TODAY (YYYY-MM-DD) override the floors file and today's date; the
 # self-test sets both.
 #
@@ -234,7 +233,7 @@ eol_lookup() {
 }
 
 # From endoflife.date's answer for a product on stdin, the lifecycle field $1 of
-# every numbered release that is out by today, as lines of "release flag date":
+# every release that is out by today, as lines of "release flag date":
 # `is<Field>` (true, false, or null when the answer lacks it) and `<field>From`
 # (empty when the answer gives none).
 read_answer() {
@@ -316,8 +315,9 @@ check_online() {
     read -r product release field <<<"$(eol_lookup "$p")"
     url="https://endoflife.date/api/v1/products/$product"
     # The answer, then its HTTP status on a line of its own: 000 when no answer
-    # came, and then curl fails too, which only the status needs to say.
-    out="$(curl -sS --max-time 30 --retry 3 -w '\n%{http_code}' "$url")" || true
+    # came, and then curl fails too, which only the status needs to say. Without
+    # -f, the page of a failed attempt stays in front of the answer to its retry.
+    out="$(curl -fsS --max-time 30 --retry 3 -w '\n%{http_code}' "$url")" || true
     code="${out##*$'\n'}"
     case "$code" in
       200) ;;
@@ -415,15 +415,19 @@ EOF
   # with a 404 page as the API does for a product it does not have, or, when a
   # <product>.down file is there, with nothing and curl's exit status for a host
   # it cannot reach, or, for a <product>.html file, with that content and
-  # status 200, as an error page in front of the API might. It writes the
-  # status after the answer only for `-w '\n%{http_code}'`, the way curl does.
+  # status 200, as an error page in front of the API might. For a <product>.retry
+  # file, a first attempt fails with that page. Like curl, it writes an error's
+  # page only without -f, and the status after the answer only for
+  # `-w '\n%{http_code}'`.
   mkdir "$dir/bin"
   cat >"$dir/bin/curl" <<'EOF'
 #!/usr/bin/env bash
 url="${!#}"
 base="$OS_FLOORS_ANSWERS/${url##*/products/}"
 releases=("$base"_*.json)
-code=200 status=0
+code=200 status=0 error_pages=yes
+[[ "$1" != -*f* ]] || error_pages=no
+if [ -f "$base.retry" ] && [ "$error_pages" = yes ]; then cat "$base.retry"; fi
 if [ -f "$base.html" ]; then
   cat "$base.html"
 elif [ -f "$base.down" ]; then
@@ -432,7 +436,11 @@ elif [[ "$url" == https://endoflife.date/api/v1/products/* && -f "${releases[0]}
   jq -sc '{schema_version: .[0].schema_version, result: {releases: map(.result)}}' "${releases[@]}"
 else
   code=404
-  printf '<!DOCTYPE html><html><head><title>Page not Found | endoflife.date</title></head></html>'
+  if [ "$error_pages" = yes ]; then
+    printf '<!DOCTYPE html><html><head><title>Page not Found | endoflife.date</title></head></html>'
+  else
+    status=22
+  fi
 fi
 for ((i = 1; i < $#; i++)); do
   j=$((i + 1))
@@ -654,6 +662,10 @@ Fedora 43|eol"
   cp -R "$a" "$dir/earlier"
   sed 's/"eoasFrom":"2028-08-09"/"eoasFrom":"2028-07-31"/' "$a/debian_13.json" >"$dir/earlier/debian_13.json"
   expect "$f" 2027-01-01 "$dir/earlier" 1 "Debian 13|earlier"
+  # Nor does it make Debian's floor good for as long as LTS lasts.
+  cp -R "$a" "$dir/lts"
+  sed -i 's/"isEoas":false/"isEoas":true/' "$dir/lts/debian_13.json"
+  expect "$f" 2027-01-01 "$dir/lts" 1 "Debian 13|eol"
   # A lookup with no usable answer, a host that cannot be reached or a page
   # that is not JSON, adds 4 to the exit status, once per floor, and the other
   # floors are still checked.
@@ -662,8 +674,15 @@ Fedora 43|eol"
   printf '<!DOCTYPE html><html><body>Service unavailable</body></html>\n' >"$dir/down/debian.html"
   expect "$f" 2027-01-01 "$dir/down" 4 "macOS 15.0|noanswer
 Debian 13|noanswer"
-  # An answer in another shape, a release the database does not list, or an answer
-  # without a true or false flag means the check is broken: 2.
+  # An outage that ends before the last retry changes nothing.
+  cp -R "$a" "$dir/retried"
+  printf '<!DOCTYPE html><html><body>Service unavailable</body></html>\n' >"$dir/retried/macos.retry"
+  expect "$f" 2027-01-01 "$dir/retried" 0 ""
+  # A product or a release the database does not list, an answer in another shape,
+  # or one without a true or false flag means the check is broken: 2.
+  cp -R "$a" "$dir/gone"
+  rm "$dir/gone"/ubuntu_*.json
+  expect "$f" 2027-01-01 "$dir/gone" 2 "Ubuntu 22.04|unlisted"
   cp -R "$a" "$dir/reshaped"
   printf '{"schema_version":"2.0.0","result":{}}\n' >"$dir/reshaped/ubuntu.html"
   expect "$f" 2027-01-01 "$dir/reshaped" 2 "Ubuntu 22.04|error"
@@ -714,7 +733,7 @@ Debian 13|noanswer"
   expect "$dir/newer.toml" 2027-01-01 "$dir/dropped" 2 "Fedora 45|error"
   # A list has to be there, hold nothing but releases, and start with the floor.
   local list
-  for list in '' '"44, 45"' '"45 44"'; do
+  for list in '' '"44 45, 46"' '"45 44"'; do
     { grep -v '^fedora_releases' "$f"; echo "${list:+fedora_releases = $list}"; } >"$dir/list.toml"
     expect "$dir/list.toml" 2027-01-01 "" 2 ""
   done

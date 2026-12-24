@@ -34,7 +34,7 @@ codesign --display --verbose=2 "$APP" 2>&1 | grep -q '^Sealed Resources version=
 # app names no developer and Gatekeeper would stop any runner at its first-launch
 # dialog, which only a person can answer. In the background, because `open` waits for
 # as long as macOS shows a dialog of its own instead of the app.
-open "$APP" &
+open --stderr "$WORK/stderr" "$APP" &
 # The width of the app's widest window, as the window server sees it; the editor
 # opens 1024 points wide, an error dialog (#187) is far narrower.
 widest_window() {
@@ -50,6 +50,8 @@ for _ in $(seq 40); do
   if [ "${width%.*}" -ge 800 ]; then
     sleep 3
     pgrep -x notepad-extra >/dev/null || fail "the app opened its window and then exited"
+    # An app that crashed waits in its error dialog, and says why on stderr.
+    ! grep -E 'panicked at|^notepad-extra: ' "$WORK/stderr" || fail "the app ended in an error"
     echo "ok: the app from the .dmg verifies and opened its window ($width points wide)"
     exit 0
   fi

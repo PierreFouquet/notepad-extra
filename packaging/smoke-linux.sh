@@ -79,7 +79,8 @@ start_display_servers() {
 # launch <label> <x11|wayland> <command...>: run the command, which must stop after
 # UP_SECONDS on its own with `timeout`'s exit code 124, and check that its window
 # appeared meanwhile. Staying alive is not enough: an app that waits in an error
-# dialog (#187) is alive too.
+# dialog (#187) is alive too, and one that crashed later still has its window. Both
+# say why on stderr.
 launch() {
   local label="$1" backend="$2" seen=no code=0
   shift 2
@@ -101,6 +102,8 @@ launch() {
   done
   wait "$app" || code=$?
   [ "$code" = 124 ] || fail "$label on $backend exited early (code $code)" "$WORK/app.log"
+  ! grep -qE 'panicked at|^notepad-extra: ' "$WORK/app.log" ||
+    fail "$label on $backend ended in an error" "$WORK/app.log"
   [ "$seen" = yes ] || fail "$label on $backend stayed up but showed no window" "$WORK/app.log"
   echo "ok: $label opened its window on $backend"
 }

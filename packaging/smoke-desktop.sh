@@ -100,10 +100,12 @@ inside() {
     return 1
   }
   sleep 3
-  pgrep -x notepad-extra >/dev/null || {
-    echo "the app opened its window and then exited"
+  # An app that crashed waits in its error dialog (#187), with its window still open
+  # behind it, and says why on stderr.
+  if ! pgrep -x notepad-extra >/dev/null || grep -qE 'panicked at|^notepad-extra: ' "$HOME/app.log"; then
+    echo "the app opened its window and then ended in an error"
     return 1
-  }
+  fi
 }
 
 if [ "${1:-}" = --inside ]; then
@@ -126,7 +128,8 @@ CONTAINER="$(docker run -d --rm --shm-size=1g -v "$HERE/../target:/target:ro" -v
 trap 'docker rm -f "$CONTAINER" >/dev/null 2>&1 || true; rm -f "$LOG"' EXIT
 in_container() { docker exec "$CONTAINER" "$@"; }
 
-# The file name of the one package in a build folder; older builds may lie next to it.
+# The file name of the one package in a build folder. Fails when an older build lies
+# next to it, rather than test the wrong one.
 built() {
   [ $# -eq 1 ] && [ -f "$1" ] || { echo "expected exactly one package, found: $*" >&2; exit 1; }
   basename "$1"

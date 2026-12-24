@@ -7,7 +7,8 @@
 # has to tell: the window has the title, and its surface was handed a frame. The
 # surface matters. Without decorations from the compositor (weston, GNOME) the app
 # draws its title bar and borders on surfaces of their own and shows those first, so
-# a frame on just any surface does not mean that the editor was drawn.
+# a frame on just any surface does not mean that the editor was drawn. An error dialog
+# (#187) writes to the same log, so title and frame have to belong to one window.
 set -euo pipefail
 
 awk -v title="set_title(\"$1\")" '
@@ -17,6 +18,7 @@ awk -v title="set_title(\"$1\")" '
     window = $0
     sub(/.*wl_surface[@#]/, "", window)
     sub(/\).*/, "", window)
+    titled = drawn = 0
   }
   index($0, title) { titled = 1 }
   window && /wl_surface[@#][0-9]+\.attach\(wl_buffer/ {
@@ -25,5 +27,6 @@ awk -v title="set_title(\"$1\")" '
     sub(/.*wl_surface[@#]/, "", surface)
     if (surface == window) drawn = 1
   }
-  END { exit !(titled && drawn) }
+  titled && drawn { shown = 1 }
+  END { exit !shown }
 ' "$2"

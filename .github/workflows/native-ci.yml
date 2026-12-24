@@ -177,3 +177,14 @@ jobs:
       # plus its recorded notepad-extra.patch, file for file.
       - name: patched crates match their release plus the recorded patch
         run: bash scripts/vendored-crates.sh check
+
+  # restart-unstarted.yml only ever runs from main, so this is what checks a change to
+  # the script it calls (#202).
+  restart-script:
+    name: "restart of jobs without a machine — self-test"
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - name: self-test
+        run: bash scripts/restart-unstarted-jobs.sh --self-test

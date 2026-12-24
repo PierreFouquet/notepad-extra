@@ -322,7 +322,7 @@ Then record the invariant in the table above.
 | anything drawn or measured in the editor | `crates/iced/src/text_editor.rs`; mark each hunk `// NOTEPAD-EXTRA(#NN): reason`, add a row to `crates/iced/VENDORED.md` | widget tests in that file; never O(document) in `draw`/`layout` |
 | chrome, layout, wiring, effects | `crates/iced/src/main.rs` (`view`, `dispatch`, `run_effect`) | `mod tests` drives `Shell::update`; `mod ui_tests` uses the `iced_test` Simulator (headless, no GPU) |
 | languages | `crates/syntax` (the syntect set is the single source of truth) | its tests |
-| packaging, desktop identity | `packaging/`, `crates/iced/Cargo.toml` metadata | `packaging.yml` smoke tests; `appstreamcli validate --no-net`, `desktop-file-validate` |
+| packaging, desktop identity | `packaging/`, `crates/iced/Cargo.toml` metadata | `packaging.yml` smoke tests (`packaging/smoke-linux.sh`, `packaging/smoke-macos.sh`): they must take away what the test machine has and a user may not, and see the editor's window (#183); `appstreamcli validate --no-net`, `desktop-file-validate` |
 
 Write the test first. Behaviour lives in the pure core so a test is a synthetic
 `Message` stream asserted against `State`, with no window or GPU. The PR
@@ -338,7 +338,10 @@ weekly), `.github/workflows/os-floors.yml` (the supported-OS floors, weekly
 only: a change to the floors file, the check or its workflow runs its two
 commands below locally) and `.github/workflows/packaging.yml` (metainfo and
 desktop-file validation, then the deb / rpm / AppImage / msi / dmg
-build-install-launch smokes — those run on every PR but only CI can run them).
+build-install-launch smokes, which run on every PR. The Linux ones also run
+locally: build with `packaging/build-linux.sh <format>`, then
+`packaging/smoke-linux.sh deb debian:stable-slim`, `… rpm fedora:latest` or
+`… appimage`. The msi and dmg ones need CI or that OS).
 Run the commands from the repository root on the **newest stable Rust**: CI
 installs `dtolnay/rust-toolchain@stable`, so `rustup update stable` first. A
 clippy or coverage pass on an older toolchain is not evidence (#132 needed a
@@ -385,7 +388,9 @@ OS_FLOORS_ONLINE=1 bash scripts/os-floors.sh  # exit status sums 1 (a floor is d
   library at runtime (as `rfd` does `libdbus-1`, and winit the X11 / Wayland /
   xkbcommon libraries) must have that library named in the deb `depends` and rpm
   `requires` in `crates/iced/Cargo.toml` and in the README's Linux prerequisites;
-  the packaging clean-install smokes are the check (#131 did this for `libdbus-1`).
+  the packaging clean-install smokes are the check (#131 did this for `libdbus-1`,
+  #186 for `libX11-xcb`), and `both_linux_packages_declare_every_library_opened_at_runtime`
+  lists them.
 - **Patched crates.** Stay on the newest release of each crate that the rest of
   the graph allows. When that release still has a bug that hits us and upstream
   has a fix, apply upstream's commit to a copy under `vendor/<crate>/`,

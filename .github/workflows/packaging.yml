@@ -2,15 +2,19 @@ name: "packaging"
 
 # Issue #44 — build each native package and prove it installs and launches.
 #
-# The Linux packages carry hand-written runtime deps (the X11/Wayland/xkb/font
-# libraries winit/softbuffer/cosmic-text dlopen, which the automatic ELF scanners
-# can't see — see crates/iced/Cargo.toml). To prove that list is complete, the
-# .deb and .rpm are installed into a *clean* debian:stable-slim / fedora:latest
-# container — where only their declared deps are available — and then launched
-# headlessly under xvfb. A clean startup that survives until `timeout` kills it
-# (exit 124) is success; a missing runtime dep surfaces as an early exit. The
-# xvfb/xauth test harness is installed *after* the package so it can never mask a
-# missing dep. The AppImage bundles its own libs, so it is launched on the runner.
+# "Launches" means what a user gets, not that a process stays alive (#183): v0.6.0
+# passed every check here and did not start on Windows, macOS or a minimal Linux.
+# So each job takes away what the runner has and a user may not, and waits for the
+# editor's own window:
+#
+#   * Linux: the display servers run outside the container the package is installed
+#     in, so only its declared dependencies can supply a library (#186). X11 and
+#     Wayland are both tried, and the AppImage is mounted through FUSE. See
+#     packaging/smoke-linux.sh, which also runs on a developer's machine.
+#   * Windows: the Visual C++ runtime that comes with the runner's Visual Studio is
+#     moved out of reach (#184).
+#   * macOS: the app is taken out of the .dmg, its signature is verified as
+#     Gatekeeper does for a download, and it is opened through LaunchServices (#188).
 #
 # These are the same commands release.yml (#45) ships with — both drive the
 # shared packaging/ scripts — so CI and release can't drift.
@@ -64,25 +68,12 @@ jobs:
         run: cargo install cargo-deb --locked
       - name: build the .deb
         run: bash packaging/build-linux.sh deb
-      - name: install into a clean debian:stable-slim + launch under xvfb
+      - name: install the display servers for the launch
         run: |
-          docker run --rm -v "$PWD:/w" -w /w debian:stable-slim bash -euo pipefail -c '
-            apt-get update
-            # Install the package first, letting apt resolve ONLY its declared
-            # Depends from the archive — that is the check that the list is
-            # complete. The test harness (xvfb/xauth) goes in afterwards.
-            apt-get install -y --no-install-recommends ./target/debian/*.deb
-            apt-get install -y --no-install-recommends xvfb xauth
-            set +e
-            xvfb-run -a timeout 10 notepad-extra
-            code=$?
-            set -e
-            if [ "$code" != "124" ]; then
-              echo "notepad-extra exited early (code $code) — a declared runtime dep is likely missing"
-              exit 1
-            fi
-            echo "deb installed with only its declared deps and launched under xvfb"
-          '
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends xvfb weston x11-utils
+      - name: install into a clean debian:stable-slim + launch on X11 and Wayland
+        run: bash packaging/smoke-linux.sh deb debian:stable-slim
 
   rpm-smoke:
     name: "rpm — build · clean-install · launch"
@@ -98,23 +89,12 @@ jobs:
         run: cargo install cargo-generate-rpm --locked
       - name: build the .rpm
         run: bash packaging/build-linux.sh rpm
-      - name: install into a clean fedora:latest + launch under xvfb
+      - name: install the display servers for the launch
         run: |
-          docker run --rm -v "$PWD:/w" -w /w fedora:latest bash -euo pipefail -c '
-            # --nogpgcheck: the locally built rpm is unsigned. Its own Requires are
-            # still fully resolved from the Fedora repos — the point of the test.
-            dnf install -y --nogpgcheck ./target/generate-rpm/*.rpm
-            dnf install -y xorg-x11-server-Xvfb xorg-x11-xauth
-            set +e
-            xvfb-run -a timeout 10 notepad-extra
-            code=$?
-            set -e
-            if [ "$code" != "124" ]; then
-              echo "notepad-extra exited early (code $code) — a declared runtime dep is likely missing"
-              exit 1
-            fi
-            echo "rpm installed with only its declared deps and launched under xvfb"
-          '
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends xvfb weston x11-utils
+      - name: install into a clean fedora:latest + launch on X11 and Wayland
+        run: bash packaging/smoke-linux.sh rpm fedora:latest
 
   appimage-smoke:
     name: "AppImage — build · launch"
@@ -126,30 +106,19 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - uses: swatinem/rust-cache@v2
       # linuxdeploy bundles the app's NEEDED libs but not the ones winit/softbuffer
-      # dlopen, so the runner needs those (the same set a real desktop provides)
-      # plus a virtual display.
-      - name: install the runtime libs + virtual display
+      # dlopen, so the runner needs those (the same set a real desktop provides),
+      # plus FUSE to mount the image and the display servers.
+      - name: install the runtime libs, FUSE and the display servers
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            xvfb xauth \
+            xvfb weston x11-utils fuse3 \
             libxkbcommon0 libxkbcommon-x11-0 libwayland-client0 \
-            libx11-6 libxcb1 libxcursor1 libxrandr2 libxi6 libfontconfig1
+            libx11-6 libx11-xcb1 libxcb1 libxcursor1 libxrandr2 libxi6 libfontconfig1
       - name: build the AppImage
         run: bash packaging/build-linux.sh appimage
-      - name: launch under xvfb
-        env:
-          APPIMAGE_EXTRACT_AND_RUN: "1" # self-extract instead of FUSE-mount (no FUSE on the runner)
-        run: |
-          set +e
-          xvfb-run -a timeout 10 ./target/appimage/*.AppImage
-          code=$?
-          set -e
-          if [ "$code" != "124" ]; then
-            echo "AppImage exited early (code $code)"
-            exit 1
-          fi
-          echo "AppImage launched under xvfb"
+      - name: launch on X11 and Wayland
+        run: bash packaging/smoke-linux.sh appimage
 
   msi-smoke:
     name: "msi — build · install · launch"
@@ -178,11 +147,30 @@ jobs:
           if ($m.ExitCode -ne 0 -and $m.ExitCode -ne 3010) { throw "msiexec failed (exit $($m.ExitCode))" }
           $exe = "C:\Program Files\Notepad Extra\notepad-extra.exe"
           if (-not (Test-Path $exe)) { throw "installed exe not found at $exe" }
+          # The app must open as a window, not as a command in a terminal (#185):
+          # 2 is the GUI subsystem in the PE header, 3 the console one.
+          $bytes = [IO.File]::ReadAllBytes($exe)
+          $subsystem = [BitConverter]::ToUInt16($bytes, [BitConverter]::ToInt32($bytes, 0x3C) + 0x5C)
+          if ($subsystem -ne 2) { throw "the exe is built for subsystem $subsystem, not the GUI (2)" }
+          # Take the Visual C++ runtime away, as on a PC that never installed it
+          # (#184): the copies in System32, and whatever else is on the PATH.
+          foreach ($dll in Get-ChildItem C:\Windows\System32\vcruntime140*.dll, C:\Windows\System32\msvcp140*.dll) {
+            takeown /f $dll.FullName | Out-Null
+            icacls $dll.FullName /grant "Administrators:F" | Out-Null
+            Rename-Item $dll.FullName "$($dll.Name).off"
+          }
+          $env:Path = "C:\Windows\System32;C:\Windows"
           $app = Start-Process $exe -PassThru
-          Start-Sleep -Seconds 8
-          if ($app.HasExited) { throw "app exited early (exit $($app.ExitCode))" }
+          # Wait for the editor's own window: a process that shows an error dialog
+          # (#187) is alive as well.
+          for ($i = 0; $i -lt 40 -and $app.MainWindowTitle -notlike "Untitled*Notepad Extra"; $i++) {
+            if ($app.HasExited) { throw ("app exited early (0x{0:X8})" -f $app.ExitCode) }
+            Start-Sleep -Milliseconds 500
+            $app.Refresh()
+          }
+          if ($app.MainWindowTitle -notlike "Untitled*Notepad Extra") { throw "no editor window, only '$($app.MainWindowTitle)'" }
           Stop-Process -Id $app.Id -Force
-          Write-Host "msi installed and app launched"
+          Write-Host "msi installed, and the app opened its window without the Visual C++ runtime"
 
   dmg-smoke:
     name: "dmg — build · launch"
@@ -193,18 +181,5 @@ jobs:
       - uses: swatinem/rust-cache@v2
       - name: build the .app and .dmg
         run: bash packaging/build-macos.sh
-      - name: launch the bundled app
-        run: |
-          APP="target/release/bundle/osx/Notepad Extra.app"
-          BIN="$APP/Contents/MacOS/notepad-extra"
-          [ -x "$BIN" ] || { echo "app binary not found at $BIN"; exit 1; }
-          # macOS runners ship no `timeout`; launch in the background, confirm the
-          # window process is still alive after a few seconds, then stop it.
-          "$BIN" &
-          pid=$!
-          sleep 8
-          if ! kill -0 "$pid" 2>/dev/null; then
-            wait "$pid"; echo "app exited early (code $?)"; exit 1
-          fi
-          kill "$pid"
-          echo "dmg built and app launched"
+      - name: install the app from the .dmg, verify it and open it
+        run: bash packaging/smoke-macos.sh

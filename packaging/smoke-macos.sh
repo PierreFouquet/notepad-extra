@@ -1,0 +1,56 @@
+#!/usr/bin/env bash
+# Install the app from the built .dmg the way a user does, check that Gatekeeper
+# would not call it damaged, and prove that it opens its window (issues #44, #188).
+# Run on macOS after packaging/build-macos.sh.
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+WORK="$(mktemp -d)"
+cleanup() {
+  pkill -x notepad-extra 2>/dev/null || true
+  hdiutil detach "$WORK/image" >/dev/null 2>&1 || true
+  rm -rf "$WORK"
+}
+trap cleanup EXIT
+fail() { echo "FAILED: $1" >&2; exit 1; }
+
+DMGS=("$ROOT"/target/release/bundle/osx/*.dmg)
+[ "${#DMGS[@]}" -eq 1 ] || fail "expected exactly one .dmg, found: ${DMGS[*]}"
+hdiutil attach -nobrowse -readonly -mountpoint "$WORK/image" "${DMGS[0]}" >/dev/null
+[ "$(readlink "$WORK/image/Applications")" = /Applications ] ||
+  fail "the image has no link to /Applications"
+APP="$WORK/Notepad Extra.app"
+ditto "$WORK/image/Notepad Extra.app" "$APP"
+
+# The check behind the "is damaged and can't be opened" dialog. The app in v0.6.0,
+# signed only by the linker, failed it with "code has no resources but signature
+# indicates they must be present", and nothing else noticed.
+codesign --verify --deep --strict --verbose=2 "$APP" || fail "the app's signature does not verify"
+# The seal has to cover the bundle, not just the executable in it.
+codesign --display --verbose=2 "$APP" 2>&1 | grep -q '^Sealed Resources version=2' ||
+  fail "the signature does not seal the bundle's resources"
+
+# Open it as the Finder does. The copy carries no quarantine attribute, because the
+# app names no developer and Gatekeeper would stop any runner at its first-launch
+# dialog, which only a person can answer.
+open "$APP"
+# The width of the app's widest window, as the window server sees it; the editor
+# opens 1024 points wide, an error dialog (#187) is far narrower.
+widest_window() {
+  osascript -l JavaScript -e '
+    ObjC.import("CoreGraphics");
+    const list = ObjC.deepUnwrap(ObjC.castRefToObject(
+      $.CGWindowListCopyWindowInfo($.kCGWindowListOptionOnScreenOnly, $.kCGNullWindowID)));
+    Math.max(0, ...list.filter(w => w.kCGWindowOwnerName === "Notepad Extra")
+      .map(w => w.kCGWindowBounds.Width));'
+}
+for _ in $(seq 40); do
+  width="$(widest_window)"
+  if [ "${width%.*}" -ge 800 ]; then
+    echo "ok: the app from the .dmg verifies and opened its window ($width points wide)"
+    exit 0
+  fi
+  sleep 0.5
+done
+pgrep -x notepad-extra >/dev/null || fail "the app exited early"
+fail "the app is running but shows no editor window (widest: $width)"

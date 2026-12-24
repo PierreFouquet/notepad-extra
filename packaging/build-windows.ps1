@@ -24,6 +24,7 @@ if (-not (Test-Path "$wix\candle.exe")) {
   if ($hash -ne $tools.WIX_SHA256) { throw "the WiX download has the SHA-256 $hash" }
   # In two steps, so that a half-unpacked copy is not taken for a whole one next time.
   Expand-Archive "$wix.zip" "$wix.new" -Force
+  Remove-Item $wix -Recurse -Force -ErrorAction SilentlyContinue
   Move-Item "$wix.new" $wix
 }
 

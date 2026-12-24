@@ -12,6 +12,7 @@ cd "$ROOT"
 cargo install cargo-bundle --version "$CARGO_BUNDLE" --locked
 
 echo "==> cargo bundle (.app)"
+cargo fetch --locked # stop here if Cargo.lock is out of step: cargo bundle has no --locked
 cargo bundle --release --package notepad-iced --format osx
 APP="$ROOT/target/release/bundle/osx/Notepad Extra.app"
 [ -d "$APP" ] || { echo "expected app bundle not found at: $APP" >&2; exit 1; }

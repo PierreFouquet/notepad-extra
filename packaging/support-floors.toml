@@ -122,13 +122,10 @@ debian_support_ends = "2028-08"
 debian_next_review = "2028-08"
 debian_source = "https://www.debian.org/releases/"
 
-# Linux Mint Debian Edition, Debian with Mint's own packages. Mint announces no end
-# date: LMDE 6 ended on 2026-01-01, eleven weeks after LMDE 7 came out on 2025-10-14,
-# which was nine weeks after its base, Debian 13. It is no floor of its own, and the
-# weekly check knows only the review date, set for when LMDE 8 is likely to follow
-# Debian 14: test it then, and drop LMDE 7 once Mint does.
+# Linux Mint Debian Edition: Debian 13 with Mint's own packages, so its floor is
+# Debian's and only the list is kept here. Mint announces no end date. LMDE 6 ended on
+# 2026-01-01, eleven weeks after LMDE 7 came out, so 7 will leave before Debian 13 does.
 lmde_releases = "7"
-lmde_next_review = "2027-09"
 lmde_source = "https://www.linuxmint.com/download_lmde.php"
 
 # Ubuntu LTS releases in standard security maintenance: 22.04 (glibc 2.35, to

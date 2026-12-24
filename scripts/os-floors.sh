@@ -11,8 +11,8 @@
 # Everything it checks comes from the floors file and the database, so raising
 # a floor clears its findings with no change here.
 #
-#   offline  every `*_next_review` and `*_support_ends` date, with those of
-#            glibc and LMDE, which have no floor in the database, against today (UTC). A review date or
+#   offline  every `*_next_review` and `*_support_ends` date, and
+#            `linux_glibc_next_review`, against today (UTC). A review date or
 #            an end that has arrived or is less than two weeks away is a
 #            finding: the run is weekly, so the first warning comes 7 to 13
 #            days before the date, whatever day of the week it falls on. An
@@ -35,9 +35,10 @@
 #            release that is end-of-life is a finding, and so is a supported one
 #            that is out, is not older than the floor and is not listed. (There
 #            is no such list for Windows, whose test machines come in no choice
-#            of release.) A release the database does not list, or an answer
-#            without a list of releases or without a true or false end-of-life
-#            flag, means the check is broken.
+#            of release. LMDE has a list but no dates: Mint announces none.) A
+#            release the database does not list, or an answer without a list of
+#            releases or without a true or false end-of-life flag, means the
+#            check is broken.
 #            A lookup with no usable answer (no connection, an HTTP error, a body
 #            that is not JSON) is reported apart: it says nothing about a floor.
 #
@@ -79,16 +80,17 @@ today="" # set_today
 platforms=(macos windows debian ubuntu fedora opensuse_leap)
 declare -A name=(
   [macos]=macOS [windows]=Windows [debian]=Debian [ubuntu]=Ubuntu
-  [fedora]=Fedora [opensuse_leap]="openSUSE Leap"
+  [fedora]=Fedora [opensuse_leap]="openSUSE Leap" [lmde]=LMDE
 )
 declare -A min_key=(
   [macos]=macos_min_version [windows]=windows_min_version [debian]=debian_min
   [ubuntu]=ubuntu_min [fedora]=fedora_min [opensuse_leap]=opensuse_leap_min
+  [lmde]=lmde_min # taken from its list by load_floors
 )
 
 # The platforms with a `<platform>_releases` list: every supported release, oldest
 # first, so the floor is its first entry.
-listed=(macos debian ubuntu fedora opensuse_leap)
+listed=(macos debian ubuntu fedora opensuse_leap lmde)
 
 declare -A floor=()
 findings=()
@@ -141,6 +143,8 @@ load_floors() {
       is_date "${floor[$key]}" || die "$floors_file: \`$key\` is not an ISO date"
     done
   done
+  floor[lmde_min]="${floor[lmde_releases]-}"
+  floor[lmde_min]="${floor[lmde_min]%% *}"
   local release list next
   for p in "${listed[@]}"; do
     key="${p}_releases"
@@ -157,12 +161,11 @@ load_floors() {
     done
   done
   for key in linux_min_glibc linux_min_glibc_from linux_glibc_next_review linux_glibc_source \
-    lmde_releases lmde_next_review lmde_source; do
+    lmde_source; do
     [ -n "${floor[$key]-}" ] || die "$floors_file lacks \`$key\`"
   done
-  for key in linux_glibc_next_review lmde_next_review; do
-    is_date "${floor[$key]}" || die "$floors_file: \`$key\` is not an ISO date"
-  done
+  is_date "${floor[linux_glibc_next_review]}" ||
+    die "$floors_file: \`linux_glibc_next_review\` is not an ISO date"
 }
 
 # Today cut to the precision of the date $1, so a YYYY-MM date compares by month.
@@ -220,7 +223,6 @@ check_dates() {
   done
   check_review "**glibc ${floor[linux_min_glibc]}** (${floor[linux_min_glibc_from]})" \
     linux_glibc_next_review "${floor[linux_glibc_source]}"
-  check_review "**LMDE ${floor[lmde_releases]}**" lmde_next_review "${floor[lmde_source]}"
 }
 
 # The endoflife.date product, release and lifecycle field that match the floor
@@ -238,6 +240,7 @@ eol_lookup() {
     ubuntu) echo "ubuntu $v eol" ;;  # standard support; ESM is `eoes`
     fedora) echo "fedora $v eol" ;;
     opensuse_leap) echo "opensuse $v eol" ;;
+    lmde) echo "linuxmint $v eol" ;; # its releases are named lmde7 and so on there
   esac
 }
 
@@ -270,7 +273,7 @@ older() {
 judge_release() {
   local p="$1" is_eol="$2" from="$3" url="$4" label ends
   label="$(label_of "$p")"
-  ends="${floor[${p}_support_ends]}"
+  ends="${floor[${p}_support_ends]-}"
   case "$is_eol" in
     true)
       # The date goes into an issue body only when it is one.
@@ -319,7 +322,7 @@ check_online() {
   command -v curl >/dev/null || die "curl is required for the online check"
   command -v jq >/dev/null || die "jq is required for the online check"
   local p label product release field url out code answer line
-  for p in "${platforms[@]}"; do
+  for p in "${platforms[@]}" lmde; do
     label="**$(label_of "$p")**"
     read -r product release field <<<"$(eol_lookup "$p")"
     url="https://endoflife.date/api/v1/products/$product"
@@ -349,6 +352,7 @@ check_online() {
       errors+=("$label: endoflife.date's answer has no list of releases ($url)")
       continue
     fi
+    [ "$p" != lmde ] || answer="$(sed -n 's/^lmde//p' <<<"$answer")"
     if ! line="$(grep "^$release " <<<"$answer")"; then
       errors+=("$label: endoflife.date does not list release \`$release\` of \`$product\` ($url). Check the floor's name; the database can take a few days to add a new release.")
       continue
@@ -419,7 +423,6 @@ linux_min_glibc_from = "Ubuntu 22.04"
 linux_glibc_next_review = "2027-04-17"
 linux_glibc_source = "https://example.invalid/glibc"
 lmde_releases = "7"
-lmde_next_review = "2029-01"
 lmde_source = "https://example.invalid/lmde"
 EOF
 
@@ -427,12 +430,13 @@ EOF
   # argument) from the releases in $OS_FLOORS_ANSWERS/<product>_<release>.json,
   # with a 404 page as the API does for a product it does not have, or, when a
   # <product>.down file is there, with nothing and curl's exit status for a host
-  # it cannot reach, or, with a <product>.moved file, with a redirect that -f lets
-  # pass and only -L would follow, or, for a <product>.html file, with that content and
-  # status 200, as an error page in front of the API might. For a <product>.retry
-  # file, the first attempt fails with that page and status 503, and only --retry
-  # makes a second one. Like curl, it writes an error's page only without -f, and
-  # the status after the answer only for `-w '\n%{http_code}'`.
+  # it cannot reach, or, with a <product>.moved file, with the status in it, such
+  # as a redirect, which -f lets pass and only -L would follow, or, for a
+  # <product>.html file, with that content and status 200, as an error page in
+  # front of the API might. For a <product>.retry file, the first attempt fails
+  # with that page and status 503, and only --retry makes a second one, which
+  # --retry-max-time has to limit. Like curl, it writes an error's page only
+  # without -f, and the status after the answer only for `-w '\n%{http_code}'`.
   mkdir "$dir/bin"
   cat >"$dir/bin/curl" <<'EOF'
 #!/usr/bin/env bash
@@ -442,7 +446,7 @@ releases=("$base"_*.json)
 code=200 status=0 error_pages=yes
 [[ "$1" != -*f* ]] || error_pages=no
 if [ -f "$base.retry" ] && [ "$error_pages" = yes ]; then cat "$base.retry"; fi
-if [ -f "$base.retry" ] && [[ " $* " != *" --retry "* ]]; then
+if [ -f "$base.retry" ] && [[ " $* " != *" --retry "*" --retry-max-time "* ]]; then
   code=503
   [ "$error_pages" = yes ] || status=22
 elif [ -f "$base.html" ]; then
@@ -450,7 +454,8 @@ elif [ -f "$base.html" ]; then
 elif [ -f "$base.down" ]; then
   code=000 status=7
 elif [ -f "$base.moved" ]; then
-  code=301
+  code="$(cat "$base.moved")"
+  [[ "$code" == 3* || "$error_pages" = yes ]] || status=22
 elif [[ "$url" == https://endoflife.date/api/v1/products/* && -f "${releases[0]}" ]]; then
   jq -sc '{schema_version: .[0].schema_version, result: {releases: map(.result)}}' "${releases[@]}"
 else
@@ -479,6 +484,10 @@ EOF
   printf '%s\n' '{"schema_version":"1.2.1","result":{"name":"44","codename":null,"label":"44","releaseDate":"2026-04-28","isLts":false,"ltsFrom":null,"isEol":false,"eolFrom":"2027-06-02","isMaintained":true,"latest":null,"custom":null}}' >"$a/fedora_44.json"
   printf '%s\n' '{"schema_version":"1.2.1","result":{"name":"43","codename":null,"label":"43","releaseDate":"2025-10-28","isLts":false,"ltsFrom":null,"isEol":true,"eolFrom":"2026-12-02","isMaintained":false,"latest":null,"custom":null}}' >"$a/fedora_43.json"
   printf '%s\n' '{"schema_version":"1.2.1","result":{"name":"16.0","codename":null,"label":"Leap 16.0","releaseDate":"2025-10-01","isLts":false,"ltsFrom":null,"isEol":false,"eolFrom":"2027-10-31","isMaintained":true,"latest":null,"custom":null}}' >"$a/opensuse_16.0.json"
+
+  printf '%s\n' '{"schema_version":"1.2.1","result":{"name":"lmde7","codename":"Gigi","label":"LMDE 7 '"'"'Gigi'"'"'","releaseDate":"2025-10-14","isLts":false,"ltsFrom":null,"isEol":false,"eolFrom":null,"isMaintained":true,"latest":null,"custom":null}}' >"$a/linuxmint_lmde7.json"
+  # Linux Mint itself, in the same answer, is not LMDE.
+  printf '%s\n' '{"schema_version":"1.2.1","result":{"name":"27","codename":"Adrien","label":"27 '"'"'Adrien'"'"'","releaseDate":"2026-12-18","isLts":true,"ltsFrom":null,"isEol":false,"eolFrom":"2031-04-30","isMaintained":true,"latest":null,"custom":null}}' >"$a/linuxmint_27.json"
 
   # Two made-up ones, neither of which belongs in a list: a release older than the
   # floor that is still supported, and one with a name for a number.
@@ -630,8 +639,7 @@ Debian 13|$2}
 Ubuntu 22.04|passed
 Fedora 44|passed
 openSUSE Leap 16.0|passed
-glibc 2.35|arrived${3:+
-LMDE 7|$3}"
+glibc 2.35|arrived"
   }
   debian_at 2028-06-17 ""
   debian_at 2028-06-18 soon
@@ -641,10 +649,6 @@ LMDE 7|$3}"
   debian_at 2028-07-19 ending
   debian_at 2028-08-01 ends
   debian_at 2028-09-01 passed
-  # LMDE has nothing but its review date.
-  debian_at 2028-12-18 passed
-  debian_at 2028-12-19 passed soon
-  debian_at 2029-01-01 passed arrived
 
   # A malformed file, a missing key or a non-ISO date stops the check.
   sed 's/^fedora_min = "44"$/fedora_min = 44/' "$f" >"$dir/unquoted.toml"
@@ -708,8 +712,11 @@ Debian 13|noanswer"
   rm "$dir/gone"/ubuntu_*.json
   expect "$f" 2027-01-01 "$dir/gone" 2 "Ubuntu 22.04|unlisted"
   cp -R "$a" "$dir/moved"
-  touch "$dir/moved/ubuntu.moved"
-  expect "$f" 2027-01-01 "$dir/moved" 2 "Ubuntu 22.04|unlisted"
+  local code
+  for code in 301 410; do
+    echo "$code" >"$dir/moved/ubuntu.moved"
+    expect "$f" 2027-01-01 "$dir/moved" 2 "Ubuntu 22.04|unlisted"
+  done
   cp -R "$a" "$dir/reshaped"
   printf '{"schema_version":"2.0.0","result":{}}\n' >"$dir/reshaped/ubuntu.html"
   expect "$f" 2027-01-01 "$dir/reshaped" 2 "Ubuntu 22.04|error"
@@ -763,15 +770,20 @@ Debian 13|noanswer"
   # Every platform but Windows is held against its list, and has to have one.
   cp -R "$a" "$dir/all"
   local base platform
-  for base in macos_15:16 debian_13:14 ubuntu_22.04:24.04 fedora_44:45 opensuse_16.0:16.1; do
-    sed "s/\"name\":\"[0-9.]*\"/\"name\":\"${base#*:}\"/" "$a/${base%:*}.json" >"$dir/all/${base%_*}_${base#*:}.json"
+  for base in macos_15:16 debian_13:14 ubuntu_22.04:24.04 fedora_44:45 opensuse_16.0:16.1 \
+    linuxmint_lmde7:lmde8; do
+    sed "s/\"result\":{\"name\":\"[^\"]*\"/\"result\":{\"name\":\"${base#*:}\"/" "$a/${base%:*}.json" >"$dir/all/${base%_*}_${base#*:}.json"
   done
   expect "$f" 2027-01-01 "$dir/all" 1 "macOS 16|untested
 Debian 14|untested
 Ubuntu 24.04|untested
 Fedora 45|untested
-openSUSE Leap 16.1|untested"
-  for platform in macos debian ubuntu fedora opensuse_leap; do
+openSUSE Leap 16.1|untested
+LMDE 8|untested"
+  cp -R "$a" "$dir/lmde"
+  sed -i 's/"isEol":false,"eolFrom":null/"isEol":true,"eolFrom":"2027-12-01"/' "$dir/lmde/linuxmint_lmde7.json"
+  expect "$f" 2027-01-01 "$dir/lmde" 1 "LMDE 7|eol"
+  for platform in macos debian ubuntu fedora opensuse_leap lmde; do
     grep -v "^${platform}_releases" "$f" >"$dir/list.toml"
     expect "$dir/list.toml" 2027-01-01 "" 2 ""
   done
@@ -813,8 +825,9 @@ openSUSE Leap 16.1|untested"
   declare -A lookup=(
     [macos]="macos 15 eol" [windows]="windows 11-24h2-e eol" [debian]="debian 13 eoas"
     [ubuntu]="ubuntu 22.04 eol" [fedora]="fedora 44 eol" [opensuse_leap]="opensuse 16.0 eol"
+    [lmde]="linuxmint 7 eol"
   )
-  for p in "${platforms[@]}"; do
+  for p in "${platforms[@]}" lmde; do
     want="${lookup[$p]}"
     [ "$(eol_lookup "$p")" = "$want" ] || fail "lookup for $p: $(eol_lookup "$p"), expected $want"
   done

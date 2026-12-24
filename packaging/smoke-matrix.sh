@@ -13,13 +13,13 @@ shopt -s inherit_errexit
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 FLOORS="${OS_FLOORS_FILE:-$ROOT/packaging/support-floors.toml}"
 
-# Two releases of each system and every job they have to lead to. A job that is lost
+# Some releases of each system and every job they have to lead to. A job that is lost
 # leaves the workflow green, so nothing else would notice (#190).
 self_test() {
   local floors jobs expected system
   floors="$(mktemp)"
   printf '%s_releases = "%s"\n' debian "13 14" ubuntu "24.04 26.04" fedora "44 45" \
-    opensuse_leap "16.0 16.1" lmde "7 8" macos "26 27" >"$floors"
+    opensuse_leap "16.0 16.1" lmde "7 8" macos "15 26 27" >"$floors"
   jobs="$(OS_FLOORS_FILE="$floors" bash "$0" | sed 's/^[a-z]*=//' | jq -r '.[] | join(" ")')"
   rm "$floors"
   expected="$(
@@ -51,6 +51,8 @@ debian:14 kde wayland
 debian:14 sway wayland
 fedora:45 gnome wayland
 fedora:45 kde wayland
+15 arm64 macos-15
+15 x86_64 macos-15-intel
 26 arm64 macos-26
 26 x86_64 macos-26-intel
 27 arm64 xcode-27

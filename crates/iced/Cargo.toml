@@ -239,10 +239,9 @@ copyright = "Copyright © Pierre Fouquet. GNU GPL v3 or later."
 # support lasts; #99 introduced the key). Apple patches the current major and the
 # two before it, so the floor moves every September. Today that is 15 (Sequoia):
 # 14 (Sonoma) was absent from the September 2026 releases that covered 27, 26 and
-# 15. Declared as
-# LSMinimumSystemVersion in the .app's Info.plist so LaunchServices refuses to
-# open the app on older macOS, on both arch bundles (Sequoia runs on Intel and
-# Apple silicon alike). The value must equal `macos_min_version` in
+# 15. Declared as LSMinimumSystemVersion in the .app's Info.plist so LaunchServices
+# refuses to open the app on older macOS, on both arch bundles (Sequoia runs on Intel
+# and Apple silicon alike). The value must equal `macos_min_version` in
 # packaging/support-floors.toml, which also carries the sources and the review
 # dates; a test enforces that. Next review: September 2027 (macOS 28 ships ->
 # "26.0"); then September 2028 ("27.0", when the Intel build can be retired, 26

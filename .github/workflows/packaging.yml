@@ -4,7 +4,8 @@ name: "packaging"
 # system it is supported on (#190).
 #
 # "Launches" means what a user gets, not that a process stays alive (#183): v0.6.0
-# passed every check here and did not start on Windows, macOS or a minimal Linux.
+# passed every check here, and did not start on a Windows without the Visual C++
+# runtime, on macOS once downloaded, or on a minimal Linux.
 # So each package is built once and then started on machines that lack what the build
 # machine has, and every check waits for the editor's own window:
 #
@@ -34,6 +35,12 @@ on:
   pull_request:
   workflow_dispatch:
 
+# A newer push to a pull request replaces the run of the older one, which would only
+# keep it waiting for the few macOS runners. Every other run is left alone.
+concurrency:
+  group: packaging-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
 env:
   CARGO_TERM_COLOR: always
 
@@ -41,6 +48,7 @@ jobs:
   metadata:
     name: "metainfo + desktop validate"
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
       - name: install validators
@@ -55,6 +63,7 @@ jobs:
   releases:
     name: "supported releases"
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     outputs:
       systems: ${{ steps.matrix.outputs.systems }}
       desktops: ${{ steps.matrix.outputs.desktops }}
@@ -86,6 +95,7 @@ jobs:
           - { arch: x86_64, runner: ubuntu-22.04 }
           - { arch: aarch64, runner: ubuntu-22.04-arm }
     runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
@@ -98,8 +108,16 @@ jobs:
       # that action's catalogue at all.
       - name: install cargo-deb + cargo-generate-rpm
         run: cargo install cargo-deb cargo-generate-rpm --locked
-      - name: build the packages
-        run: bash packaging/build-linux.sh all
+      - name: build the .deb and the .rpm
+        run: |
+          bash packaging/build-linux.sh deb
+          bash packaging/build-linux.sh rpm
+      # Isolated as in release.yml: linuxdeploy comes from upstream and can fail on its
+      # own. The .deb and .rpm are then still tested, and every AppImage check fails
+      # because there is no AppImage.
+      - name: build the AppImage
+        continue-on-error: true
+        run: bash packaging/build-linux.sh appimage
       - uses: actions/upload-artifact@v7
         with:
           name: linux-${{ matrix.arch }}
@@ -117,7 +135,7 @@ jobs:
       matrix:
         include: ${{ fromJson(needs.releases.outputs.systems) }}
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 30
+    timeout-minutes: 45
     env:
       IMAGE: ${{ matrix.image }}
       FORMATS: ${{ matrix.formats }}
@@ -171,6 +189,7 @@ jobs:
           - { arch: x86_64, runner: windows-2025 }
           - { arch: arm64, runner: windows-11-arm }
     runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
@@ -211,6 +230,7 @@ jobs:
           - { system: "Windows 11 on Arm", runner: windows-11-arm, arch: x86_64 }
           - { system: "Windows 11 on Arm", runner: windows-11-arm, arch: arm64 }
     runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7
       - uses: actions/download-artifact@v8
@@ -231,6 +251,7 @@ jobs:
           - { arch: arm64, runner: macos-latest }
           - { arch: x86_64, runner: macos-15-intel }
     runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60 # the Intel runners have needed 25
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
@@ -253,6 +274,7 @@ jobs:
       matrix:
         include: ${{ fromJson(needs.releases.outputs.macos) }}
     runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7
       - uses: actions/download-artifact@v8

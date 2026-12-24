@@ -7,6 +7,7 @@
 #                                    # and `macos=<json>`, the form of $GITHUB_OUTPUT
 # Requires: jq.
 set -euo pipefail
+shopt -s inherit_errexit
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 FLOORS="${OS_FLOORS_FILE:-$ROOT/packaging/support-floors.toml}"
@@ -75,17 +76,18 @@ mac() { jq -nc --arg version "$1" --arg arch "$2" --arg runner "$3" '$ARGS.named
 macos() {
   local v
   for v in $MACOS; do
+    # The runner of macOS 27 is named after Xcode.
     case "$v" in
-      # macOS 27 runs on Apple silicon only, and its runner is named after Xcode.
       27) mac "$v" arm64 xcode-27 ;;
-      *)
-        mac "$v" arm64 "macos-$v"
-        mac "$v" x86_64 "macos-$v-intel"
-        ;;
+      *) mac "$v" arm64 "macos-$v" ;;
     esac
+    # macOS 26 is the last one for Intel.
+    [ "$v" -gt 26 ] || mac "$v" x86_64 "macos-$v-intel"
   done
 }
 
-echo "systems=$(systems | jq -sc .)"
-echo "desktops=$(desktops | jq -sc .)"
-echo "macos=$(macos | jq -sc .)"
+# Into variables first, so that a failure ends the script before it prints a list.
+systems="$(systems | jq -sc .)"
+desktops="$(desktops | jq -sc .)"
+macos="$(macos | jq -sc .)"
+printf 'systems=%s\ndesktops=%s\nmacos=%s\n' "$systems" "$desktops" "$macos"

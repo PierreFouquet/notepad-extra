@@ -118,7 +118,8 @@ debian_next_review = "2028-08"
 debian_source = "https://www.debian.org/releases/"
 
 # Ubuntu LTS releases in standard security maintenance: 22.04 (glibc 2.35, to
-# 2027-05-31), 24.04 (glibc 2.39) and 26.04 (glibc 2.43). The review date is the
+# 2027-05-31), 24.04 (glibc 2.39) and 26.04 (glibc 2.43). An interim release is
+# supported for nine months: 26.10 (glibc 2.44, 2026-10-15) to July 2027. The review date is the
 # retirement of the ubuntu-22.04 runner (see the glibc entry): the build moves
 # to 24.04 / glibc 2.39 by then, and the floor moves with it, six weeks before
 # 22.04's own end, since packages built on 24.04 do not run on 22.04. Keeping a
@@ -152,7 +153,8 @@ fedora_source_bodhi = "https://bodhi.fedoraproject.org/releases/F44"
 fedora_source_schedule = "https://fedorapeople.org/groups/schedule/f-46/f-46-key-tasks.html"
 
 # openSUSE Leap 15.6 went EOL on 2026-04-30; Leap 16.0 (glibc 2.40) is maintained
-# to 2027-10-31.
+# to 2027-10-31. Leap 16.1 (glibc 2.40) gets the same 24 months, to about November
+# 2028; a Leap leaves when the second release after it ships.
 opensuse_leap_min = "16.0"
 opensuse_leap_releases = "16.0 16.1"
 opensuse_leap_support_ends = "2027-10-31"

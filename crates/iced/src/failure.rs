@@ -169,6 +169,36 @@ mod tests {
         assert_eq!(outcome(|| std::panic::panic_any(7_u8)).1, ["unknown error"]);
     }
 
+    /// `eprintln!` panics once nobody reads stderr any more, which would end the app
+    /// before its dialog. stderr belongs to the whole process, so the test runs itself
+    /// again in one that has a closed pipe there.
+    #[test]
+    fn a_closed_stderr_does_not_keep_the_reason_from_being_reported() {
+        const IN_CHILD: &str = "NOTEPAD_EXTRA_TEST_CLOSED_STDERR";
+        if std::env::var_os(IN_CHILD).is_some() {
+            assert_eq!(outcome(|| Err("no display".to_owned())).1, ["no display"]);
+            return;
+        }
+        let (reader, writer) = std::io::pipe().unwrap();
+        drop(reader);
+        let child = std::process::Command::new(std::env::current_exe().unwrap())
+            .args([
+                "failure::tests::a_closed_stderr_does_not_keep_the_reason_from_being_reported",
+                "--exact",
+                "--nocapture",
+            ])
+            .env(IN_CHILD, "1")
+            .stderr(writer)
+            .output()
+            .unwrap();
+        let stdout = String::from_utf8_lossy(&child.stdout);
+        assert!(child.status.success(), "{stdout}");
+        assert!(
+            stdout.contains("1 passed"),
+            "the child ran no test: {stdout}"
+        );
+    }
+
     #[test]
     fn the_dialog_names_the_reason_and_where_to_report_it() {
         let text = dialog_text("no display");

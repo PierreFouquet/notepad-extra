@@ -7,6 +7,7 @@
 //! ended before it had a window, where GTK and Qt programs fall back to X11.
 
 use std::ffi::OsString;
+use std::io::Write as _;
 use std::os::unix::net::UnixStream;
 use std::os::unix::process::CommandExt;
 use std::path::PathBuf;
@@ -31,7 +32,10 @@ pub fn leave_a_dead_wayland_display() {
             .args(args)
             .env_remove("WAYLAND_DISPLAY")
             .exec();
-        eprintln!("notepad-extra: cannot start again without WAYLAND_DISPLAY: {error}");
+        let _ = writeln!(
+            std::io::stderr(),
+            "notepad-extra: cannot start again without WAYLAND_DISPLAY: {error}"
+        );
     }
 }
 

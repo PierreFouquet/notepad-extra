@@ -27,9 +27,8 @@ name: "packaging"
 # list no longer matches what the vendors support. The Linux scripts also run on a
 # developer's machine.
 #
-# The build commands are the ones release.yml (#45) ships with. On Linux and macOS
-# both workflows drive the shared packaging/ scripts, so they can't drift; the
-# Windows commands are written out in both, so change them together.
+# The build commands are the ones release.yml (#45) ships with: both workflows drive the
+# shared packaging/ scripts, so they can't drift.
 on:
   push:
     branches: [main]
@@ -106,19 +105,13 @@ jobs:
       - uses: swatinem/rust-cache@v2
         with:
           key: ${{ matrix.runner }}
-      # Build cargo-deb from source rather than taiki-e/install-action's prebuilt
-      # binary: that binary is linked against a newer glibc (2.39+) than
-      # ubuntu-22.04 ships (2.35), so it won't run here. cargo-generate-rpm isn't in
-      # that action's catalogue at all.
-      - name: install cargo-deb + cargo-generate-rpm
-        run: cargo install cargo-deb cargo-generate-rpm --locked
       - name: build the .deb and the .rpm
         run: |
           bash packaging/build-linux.sh deb
           bash packaging/build-linux.sh rpm
-      # Isolated as in release.yml: linuxdeploy comes from upstream and can fail on its
-      # own. The .deb and .rpm are then still tested, and every AppImage check fails
-      # because there is no AppImage.
+      # Isolated as in release.yml: linuxdeploy is downloaded and can fail on its own. The
+      # .deb and .rpm are then still tested, and every AppImage check fails because there
+      # is no AppImage.
       - name: build the AppImage
         continue-on-error: true
         run: bash packaging/build-linux.sh appimage
@@ -200,18 +193,9 @@ jobs:
       - uses: swatinem/rust-cache@v2
         with:
           key: ${{ matrix.runner }}
-      # cargo-wix isn't in taiki-e/install-action's catalogue; WiX Toolset 3.x
-      # itself ships on the windows runner image (cargo-wix finds it via %WIX%).
-      - name: install cargo-wix
-        run: cargo install cargo-wix --locked
-      - name: build the release binary
-        run: cargo build --release --package notepad-iced
-      # The wxs lives at crates/iced/wix/main.wxs (cargo-wix's default
-      # package-relative location); --no-build reuses the binary just built.
-      # Best effort on arm64, as in release.yml.
-      - name: build the .msi
-        continue-on-error: ${{ matrix.arch == 'arm64' }}
-        run: cargo wix --package notepad-iced --no-build --nocapture
+      - name: build the .exe and the .msi
+        shell: pwsh
+        run: ./packaging/build-windows.ps1
       - uses: actions/upload-artifact@v7
         with:
           name: windows-${{ matrix.arch }}

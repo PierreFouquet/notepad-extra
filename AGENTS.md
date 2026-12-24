@@ -340,7 +340,8 @@ commands below locally) and `.github/workflows/packaging.yml` (metainfo and
 desktop-file validation, then each package is built once, and installed and
 opened on every supported system and in the popular Linux desktops, on every PR.
 The Linux ones also run locally: build with `packaging/build-linux.sh <format>`,
-then `packaging/smoke-linux.sh deb debian:13`, `… rpm fedora:45`,
+which installs the pinned packaging tool it needs, then
+`packaging/smoke-linux.sh deb debian:13`, `… rpm fedora:45`,
 `… appimage archlinux`, or `packaging/smoke-desktop.sh debian:13 cinnamon x11`;
 `packaging/smoke-matrix.sh` lists what CI runs. The msi and dmg ones need CI or
 that OS).
@@ -394,6 +395,11 @@ OS_FLOORS_ONLINE=1 bash scripts/os-floors.sh  # exit status sums 1 (a floor is d
   `both_linux_packages_declare_every_library_opened_at_runtime` too: the packaging
   smokes find a missing library only if a start needs it, not one that is opened
   later, as `libdbus-1` is.
+- **Packaging tools.** The tools that build the packages are pinned in
+  `packaging/tool-versions.env` (#145), and only the `packaging/build-*` scripts
+  install them, so CI, a release and a local build use the same ones. Raise one in
+  its own change: `packaging.yml` then builds, installs and opens every package
+  with it.
 - **Patched crates.** Stay on the newest release of each crate that the rest of
   the graph allows. When that release still has a bug that hits us and upstream
   has a fix, apply upstream's commit to a copy under `vendor/<crate>/`,

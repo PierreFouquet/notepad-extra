@@ -9,6 +9,8 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 cd "$ROOT"
+# shellcheck source=packaging/tool-versions.env
+. packaging/tool-versions.env
 export APPIMAGE_EXTRACT_AND_RUN=1
 
 ARCH="$(uname -m)"
@@ -30,15 +32,24 @@ for pair in 32x32:32x32 64x64:64x64 128x128:128x128 "128x128@2x:256x256"; do
   install -Dm644 "$ROOT/icons/$src.png" "$APPDIR/usr/share/icons/hicolor/$dst/apps/$APPID.png"
 done
 
-# --- linuxdeploy (downloaded on demand; pinned to the arch we're on) ---
+# --- the tools (downloaded on demand, for the arch we're on) ---
 TOOLS="$ROOT/target/appimage/tools"; mkdir -p "$TOOLS"
-LD="$TOOLS/linuxdeploy-$ARCH.AppImage"
-if [ ! -x "$LD" ]; then
-  echo "==> fetching linuxdeploy ($ARCH)"
-  curl -fSL -o "$LD" \
-    "https://github.com/linuxdeploy/linuxdeploy/releases/download/continuous/linuxdeploy-$ARCH.AppImage"
-  chmod +x "$LD"
-fi
+# fetch <file> <url> <sha256>
+fetch() {
+  [ -x "$1" ] && return
+  echo "==> fetching $2"
+  curl -fsSL --retry 5 -o "$1" "$2"
+  echo "$3  $1" | sha256sum --check --quiet
+  chmod +x "$1"
+}
+LD="$TOOLS/linuxdeploy-$LINUXDEPLOY-$ARCH.AppImage"
+sha256="LINUXDEPLOY_SHA256_$ARCH"
+fetch "$LD" "https://github.com/linuxdeploy/linuxdeploy/releases/download/$LINUXDEPLOY/linuxdeploy-$ARCH.AppImage" "${!sha256}"
+# The part of the AppImage that starts it on the user's machine. linuxdeploy would
+# download the newest one by itself.
+export LDAI_RUNTIME_FILE="$TOOLS/runtime-$APPIMAGE_RUNTIME-$ARCH"
+sha256="APPIMAGE_RUNTIME_SHA256_$ARCH"
+fetch "$LDAI_RUNTIME_FILE" "https://github.com/AppImage/type2-runtime/releases/download/$APPIMAGE_RUNTIME/runtime-$ARCH" "${!sha256}"
 
 # --- build (linuxdeploy writes the AppImage into the CWD) ---
 cd "$ROOT/target/appimage"

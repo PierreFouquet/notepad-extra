@@ -7805,6 +7805,49 @@ mod tests {
         );
     }
 
+    /// A new release of a packaging tool can break the build of a package on the day it
+    /// comes out (#134), so the scripts install the versions that
+    /// `packaging/tool-versions.env` names (#145), and nothing else installs one.
+    #[test]
+    fn the_packaging_tools_are_installed_at_their_pinned_versions() {
+        let versions = include_str!("../../../packaging/tool-versions.env");
+        let mut installed = Vec::new();
+        for script in [
+            include_str!("../../../packaging/build-linux.sh"),
+            include_str!("../../../packaging/build-macos.sh"),
+            include_str!("../../../packaging/build-windows.ps1"),
+            include_str!("../../../.github/workflows/packaging.yml"),
+            include_str!("../../../.github/workflows/release.yml"),
+        ] {
+            for line in script.lines() {
+                let Some((_, install)) = line.split_once("cargo install ") else {
+                    continue;
+                };
+                let tool = install.split(' ').next().unwrap();
+                let variable = tool.to_uppercase().replace('-', "_");
+                assert!(
+                    install == format!("{tool} --version \"${variable}\" --locked")
+                        || install == format!("{tool} --version $tools.{variable} --locked"),
+                    "not the pinned version: {line}"
+                );
+                let pin = versions
+                    .lines()
+                    .find_map(|line| line.strip_prefix(&format!("{variable}=")))
+                    .unwrap_or_else(|| panic!("tool-versions.env lacks {variable}"));
+                assert_eq!(pin.split('.').count(), 3, "{variable} is not exact: {pin}");
+                installed.push(tool);
+            }
+        }
+        installed.sort_unstable();
+        let expected = [
+            "cargo-bundle",
+            "cargo-deb",
+            "cargo-generate-rpm",
+            "cargo-wix",
+        ];
+        assert_eq!(installed, expected);
+    }
+
     /// The released exe must start on a Windows without the Visual C++
     /// Redistributable (#184). The setting lives in `.cargo/config.toml`, which a
     /// `RUSTFLAGS` variable or a moved file silently disables.

@@ -6,15 +6,10 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
+# shellcheck source=packaging/tool-versions.env
+. packaging/tool-versions.env
 
-# Pinned (#134): cargo-bundle 0.12 changed the `[package.metadata.bundle]`
-# schema (the macOS keys moved under an `osx` table) and rejects the previous
-# layout, so an unpinned install broke the dmg build the day it was published.
-# Bump this together with the metadata in crates/iced/Cargo.toml.
-CARGO_BUNDLE_VERSION="0.12.0"
-if ! cargo bundle --version 2>/dev/null | grep -q "cargo-bundle ${CARGO_BUNDLE_VERSION}"; then
-  cargo install cargo-bundle --version "${CARGO_BUNDLE_VERSION}" --locked
-fi
+cargo install cargo-bundle --version "$CARGO_BUNDLE" --locked
 
 echo "==> cargo bundle (.app)"
 cargo bundle --release --package notepad-iced --format osx

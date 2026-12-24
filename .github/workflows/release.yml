@@ -6,10 +6,9 @@ name: "release"
 # of touching a release.
 #
 # Every platform builds with just the Rust toolchain and the packaging tools —
-# the native binary needs no system GUI-toolkit build deps (#45). Every job builds
-# with the commands whose packages the #44 smoke workflow installs and opens: the
-# Linux and macOS ones share the packaging/ scripts, the Windows ones are written
-# out in both, so change them together.
+# the native binary needs no system GUI-toolkit build deps (#45). Every job drives
+# the same packaging/ scripts the #44 smoke workflow installs and opens the packages
+# of, so what ships here is what CI proved installs and launches.
 on:
   release:
     types: [published]
@@ -47,13 +46,6 @@ jobs:
       - uses: swatinem/rust-cache@v2
         with:
           key: ${{ matrix.platform }}
-      # Build both from source rather than a prebuilt binary: on ubuntu-22.04
-      # (kept low so the .deb's auto-derived libc6 floor installs on older
-      # distros) taiki-e/install-action's cargo-deb is linked against a newer
-      # glibc than the runner has and won't run; compiling links against the
-      # runner's own glibc. cargo-generate-rpm isn't in that catalogue anyway.
-      - name: install cargo-deb + cargo-generate-rpm
-        run: cargo install cargo-deb cargo-generate-rpm --locked
       - name: build .deb + .rpm
         run: |
           bash packaging/build-linux.sh deb
@@ -121,9 +113,7 @@ jobs:
   # ---- Windows: .msi installer + portable .exe (x64 + arm64) --------------
   # cargo-wix builds the .msi; we also ship the raw release binary as a
   # portable .exe (download-and-run, no install). Both are renamed with the
-  # version + matrix arch so the two legs' assets never collide. The arm64 .msi
-  # is best-effort (WiX 3.x arm64 support is limited); the portable .exe always
-  # ships, so arm64 users are covered even if cargo-wix can't build their .msi.
+  # version + matrix arch so the two legs' assets never collide.
   publish-windows:
     permissions:
       contents: write
@@ -143,27 +133,16 @@ jobs:
       - uses: swatinem/rust-cache@v2
         with:
           key: ${{ matrix.platform }}
-      - name: install cargo-wix
-        run: cargo install cargo-wix --locked
-      - name: build the release binary
-        run: cargo build --release --package notepad-iced
-      - name: build the .msi
-        continue-on-error: ${{ matrix.arch == 'arm64' }}
-        run: cargo wix --package notepad-iced --no-build --nocapture
+      - name: build the .exe and the .msi
+        shell: pwsh
+        run: ./packaging/build-windows.ps1
       - name: collect packages
         shell: pwsh
         run: |
           $version = [regex]::Match((Get-Content Cargo.toml -Raw), '(?m)^version = "([0-9]+\.[0-9]+\.[0-9]+)"').Groups[1].Value
           New-Item -ItemType Directory -Force dist | Out-Null
-          # Portable binary — always ships.
           Copy-Item target\release\notepad-extra.exe "dist\notepad-extra-$version-${{ matrix.arch }}.exe"
-          # Installer — present unless the (best-effort) arm64 build was skipped.
-          $msi = Get-ChildItem target\wix\*.msi -ErrorAction SilentlyContinue | Select-Object -First 1
-          if ($msi) {
-            Copy-Item $msi.FullName "dist\notepad-extra-$version-${{ matrix.arch }}.msi"
-          } else {
-            Write-Host "no .msi produced (arch ${{ matrix.arch }}) — shipping the portable .exe only"
-          }
+          Copy-Item target\wix\*.msi "dist\notepad-extra-$version-${{ matrix.arch }}.msi"
           Get-ChildItem dist
       - name: upload onto the release
         if: github.event_name == 'release'

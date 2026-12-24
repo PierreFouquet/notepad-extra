@@ -123,7 +123,9 @@ fi
 IMAGE="$1" DESKTOP="$2" BACKEND="$3"
 
 LOG="$(mktemp)"
-CONTAINER="$(docker run -d --rm --shm-size=1g -v "$HERE/../target:/target:ro" -v "$HERE:/packaging:ro" \
+# --init: the app's parent ends, and without an init to collect it a dead app stays in
+# the process list, where it looks like a running one.
+CONTAINER="$(docker run -d --rm --init --shm-size=1g -v "$HERE/../target:/target:ro" -v "$HERE:/packaging:ro" \
   "$IMAGE" sleep 1200)"
 trap 'docker rm -f "$CONTAINER" >/dev/null 2>&1 || true; rm -f "$LOG"' EXIT
 in_container() { docker exec "$CONTAINER" "$@"; }
@@ -178,18 +180,21 @@ in_container sh -c '
   if [ -e /usr/bin/kwin_wayland ]; then setcap -r /usr/bin/kwin_wayland; fi'
 # GNOME Shell on Wayland does not start without a login manager to ask about the
 # session, and there is no systemd here to provide one.
-[ "$DESKTOP" != gnome ] ||
+if [ "$DESKTOP" = gnome ]; then
   docker exec -d "$CONTAINER" python3 -m dbusmock --system --template logind
+  in_container gdbus wait --system --timeout 30 org.freedesktop.login1
+fi
 
 if docker exec -u smoke -e HOME=/home/smoke "$CONTAINER" \
   timeout 120 dbus-run-session -- bash /packaging/smoke-desktop.sh --inside "$DESKTOP" "$BACKEND" >"$LOG" 2>&1; then
   echo "ok: $DESKTOP on $BACKEND ($IMAGE) opened the editor from its menu entry"
 else
   echo "FAILED: $DESKTOP on $BACKEND ($IMAGE)" >&2
-  grep -v '^dbus-daemon' "$LOG" | tail -n 10 >&2
+  { grep -v '^dbus-daemon' "$LOG" || true; } | tail -n 10 >&2
   for log in app desktop; do
     echo "--- the end of $log.log:" >&2
-    in_container tail -n 20 "/home/smoke/$log.log" >&2 || true
+    # Without the app's Wayland protocol lines, `[1234.567] …`.
+    { in_container grep -vE '^\[ *[0-9]+\.[0-9]+\]' "/home/smoke/$log.log" || true; } | tail -n 20 >&2
   done
   exit 1
 fi

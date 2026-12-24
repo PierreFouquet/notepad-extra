@@ -8,11 +8,17 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 WORK="$(mktemp -d)"
 cleanup() {
   pkill -x notepad-extra 2>/dev/null || true
+  # An image that is still busy stays mounted, and its files cannot be removed. That
+  # must not fail a smoke that has passed.
   hdiutil detach "$WORK/image" >/dev/null 2>&1 || true
-  rm -rf "$WORK"
+  rm -rf "$WORK" || true
 }
 trap cleanup EXIT
-fail() { echo "FAILED: $1" >&2; exit 1; }
+fail() {
+  echo "FAILED: $1" >&2
+  [ ! -s "$WORK/stderr" ] || { echo "--- the app's stderr:" >&2; tail -n 20 "$WORK/stderr" >&2; }
+  exit 1
+}
 
 DMGS=("$ROOT"/target/release/bundle/osx/*.dmg)
 [ "${#DMGS[@]}" -eq 1 ] && [ -f "${DMGS[0]}" ] || fail "expected exactly one .dmg, found: ${DMGS[*]}"
@@ -27,7 +33,8 @@ ditto "$WORK/image/Notepad Extra.app" "$APP"
 # indicates they must be present", and nothing else noticed.
 codesign --verify --deep --strict --verbose=2 "$APP" || fail "the app's signature does not verify"
 # The seal has to cover the bundle, not just the executable in it.
-codesign --display --verbose=2 "$APP" 2>&1 | grep -q '^Sealed Resources version=2' ||
+signature="$(codesign --display --verbose=2 "$APP" 2>&1)"
+[[ "$signature" == *"Sealed Resources version=2"* ]] ||
   fail "the signature does not seal the bundle's resources"
 
 # Open it as the Finder does. The copy carries no quarantine attribute, because the
@@ -51,7 +58,8 @@ for _ in $(seq 40); do
     sleep 3
     pgrep -x notepad-extra >/dev/null || fail "the app opened its window and then exited"
     # An app that crashed waits in its error dialog, and says why on stderr.
-    ! grep -E 'panicked at|^notepad-extra: ' "$WORK/stderr" || fail "the app ended in an error"
+    [ -e "$WORK/stderr" ] || fail "open did not keep the app's stderr"
+    ! grep -qE 'panicked at|^notepad-extra: ' "$WORK/stderr" || fail "the app ended in an error"
     echo "ok: the app from the .dmg verifies and opened its window ($width points wide)"
     exit 0
   fi

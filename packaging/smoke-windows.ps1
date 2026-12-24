@@ -30,19 +30,26 @@ function Test-Editor([string]$Exe, [string]$What) {
   if ($subsystem -ne 2) { throw "${What}: built for subsystem $subsystem, not the GUI (2)" }
   $stderr = New-TemporaryFile
   $app = Start-Process $Exe -PassThru -RedirectStandardError $stderr
-  for ($i = 0; $i -lt 60 -and $app.MainWindowTitle -notlike "Untitled*Notepad Extra"; $i++) {
-    if ($app.HasExited) { throw ("${What}: the app exited early (0x{0:X8})" -f $app.ExitCode) }
-    Start-Sleep -Milliseconds 500
-    $app.Refresh()
+  try {
+    for ($i = 0; $i -lt 60 -and $app.MainWindowTitle -notlike "Untitled*Notepad Extra"; $i++) {
+      if ($app.HasExited) { throw ("${What}: the app exited early (0x{0:X8})" -f $app.ExitCode) }
+      Start-Sleep -Milliseconds 500
+      $app.Refresh()
+    }
+    if ($app.MainWindowTitle -notlike "Untitled*Notepad Extra") {
+      throw "${What}: no editor window, only '$($app.MainWindowTitle)'"
+    }
+    Start-Sleep -Seconds 3
+    if ($app.HasExited) { throw ("${What}: the app opened its window and then exited (0x{0:X8})" -f $app.ExitCode) }
+    # An app that crashed waits in its error dialog, and says why on stderr.
+    if (Get-Content $stderr | Select-String "panicked at|^notepad-extra: ") {
+      throw "${What}: the app ended in an error"
+    }
+  } catch {
+    Write-Host "--- the app's stderr:"
+    Get-Content $stderr | Write-Host
+    throw
   }
-  if ($app.MainWindowTitle -notlike "Untitled*Notepad Extra") {
-    throw "${What}: no editor window, only '$($app.MainWindowTitle)'"
-  }
-  Start-Sleep -Seconds 3
-  if ($app.HasExited) { throw ("${What}: the app opened its window and then exited (0x{0:X8})" -f $app.ExitCode) }
-  # An app that crashed waits in its error dialog, and says why on stderr.
-  $errors = Get-Content $stderr | Select-String "panicked at|^notepad-extra: "
-  if ($errors) { throw "${What}: the app ended in an error: $errors" }
   Stop-Process -Id $app.Id -Force
   Write-Host "ok: $What opened the editor without the Visual C++ runtime"
 }

@@ -43,10 +43,14 @@ cleanup() {
 }
 trap cleanup EXIT
 
-# fail <reason> [log file]: stop, and show the end of the log that explains it.
+# fail <reason> [log file]: stop, and show the end of the log that explains it, without
+# the Wayland protocol lines (`[1234.567] …`) that would push the explanation out.
 fail() {
   echo "FAILED: $1" >&2
-  [ ! -s "${2:-}" ] || { echo "--- the end of $(basename "$2"):" >&2; tail -n 20 "$2" >&2; }
+  if [ -s "${2:-}" ]; then
+    echo "--- the end of $(basename "$2"):" >&2
+    { grep -vE '^\[ *[0-9]+\.[0-9]+\]' "$2" || true; } | tail -n 20 >&2
+  fi
   exit 1
 }
 

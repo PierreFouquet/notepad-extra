@@ -20,6 +20,12 @@ function Hide-VisualCRuntime {
   $env:Path = "C:\Windows\System32;C:\Windows"
 }
 
+# With the index -1 this only counts the icons in a file.
+Add-Type -Namespace Win32 -Name Shell -MemberDefinition @"
+[DllImport("shell32.dll", CharSet = CharSet.Unicode)]
+public static extern uint ExtractIconEx(string file, int index, IntPtr large, IntPtr small, uint count);
+"@
+
 # Start the exe and wait for the editor's own window: a process that shows an error
 # dialog (#187) is alive as well.
 function Test-Editor([string]$Exe, [string]$What) {
@@ -28,6 +34,13 @@ function Test-Editor([string]$Exe, [string]$What) {
   $bytes = [IO.File]::ReadAllBytes($Exe)
   $subsystem = [BitConverter]::ToUInt16($bytes, [BitConverter]::ToInt32($bytes, 0x3C) + 0x5C)
   if ($subsystem -ne 2) { throw "${What}: built for subsystem $subsystem, not the GUI (2)" }
+  # Explorer and Task Manager take the name, the version and the icon from the file (#193).
+  $version = [regex]::Match((Get-Content Cargo.toml -Raw), '(?m)^version = "([^"]+)"').Groups[1].Value
+  $details = (Get-Item $Exe).VersionInfo
+  if ("$($details.ProductName) $($details.ProductVersion)" -ne "Notepad Extra $version") {
+    throw "${What}: Windows reads the name and version '$($details.ProductName) $($details.ProductVersion)'"
+  }
+  if ([Win32.Shell]::ExtractIconEx($Exe, -1, 0, 0, 0) -ne 1) { throw "${What}: the exe has no icon" }
   $stderr = New-TemporaryFile
   $app = Start-Process $Exe -PassThru -RedirectStandardError $stderr
   try {

@@ -70,6 +70,11 @@ mod display;
 // A failed start or a crash, shown to the user in a native dialog (#187).
 mod failure;
 
+// What build.rs embeds in the Windows exe (#193), included here for its tests.
+#[cfg(test)]
+#[path = "../windows_resource.rs"]
+mod windows_resource;
+
 // External-change watch (#51): the `notify` filesystem watcher bridged to a
 // debounced stream of `Message::DiskEvent`s. The reload/conflict *decision* logic
 // lives in `notepad_core`; this module is only the edge that reports which watched

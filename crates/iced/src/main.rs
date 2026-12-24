@@ -7776,7 +7776,7 @@ mod tests {
         );
         // The .deb and the .rpm show this one itself.
         let summary = env!("CARGO_PKG_DESCRIPTION");
-        for (what, text, line) in [
+        for (what, text, expected) in [
             ("menu entry", desktop_entry, format!("Comment={summary}")),
             (
                 "AppStream",
@@ -7786,10 +7786,18 @@ mod tests {
             (
                 "macOS",
                 manifest,
-                format!("\nshort_description = \"{summary}\""),
+                format!("short_description = \"{summary}\""),
+            ),
+            (
+                "Windows shortcut",
+                include_str!("../wix/main.wxs"),
+                format!("Description=\"{summary}\""),
             ),
         ] {
-            assert!(text.contains(&line), "{what}: no {line:?}");
+            assert!(
+                text.lines().any(|line| line.trim() == expected),
+                "{what}: no line {expected:?}"
+            );
         }
 
         // "200+ languages" stays true.

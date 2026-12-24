@@ -35,13 +35,9 @@
             SummaryCodepage="1252"/>
 
         <!--
-          A build replaces an installed one of the same version too (#195), such as a
-          test build the release it fixes. Setup picks the files to copy before it
-          removes the old build, and by default skips an exe that is not newer than the
-          installed one, which would leave none: "a" copies the files in any case
-          ("omus" is the default).
+          A build also replaces an installed one of the same version (#195), such as a
+          test build the release it fixes.
         -->
-        <Property Id="REINSTALLMODE" Value="amus"/>
         <MajorUpgrade
             AllowSameVersionUpgrades="yes"
             Schedule="afterInstallInitialize"

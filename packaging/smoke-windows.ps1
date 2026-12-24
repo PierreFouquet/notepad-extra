@@ -117,14 +117,29 @@ Hide-VisualCRuntime
 $msi = @(Get-ChildItem target\wix\*.msi -ErrorAction SilentlyContinue)
 if ($msi.Count -ne 1) { throw "expected exactly one .msi under target\wix, found $($msi.Count)" }
 $msi = $msi[0].FullName
-$exe = "C:\Program Files\Notepad Extra\notepad-extra.exe"
+$folder = "C:\Program Files\Notepad Extra"
+$exe = "$folder\notepad-extra.exe"
+$shortcut = "$env:ProgramData\Microsoft\Windows\Start Menu\Programs\Notepad Extra.lnk"
+
 Invoke-Setup "/i" (New-OtherBuild $msi)
-if ((Get-InstalledEntry).Count -ne 1) { throw "the .msi did not install the app" }
+$other = Get-InstalledEntry
+if ($other.Count -ne 1) { throw "the .msi did not install the app" }
+[IO.File]::AppendAllText($exe, "the exe of the other build")
 Invoke-Setup "/i" $msi
-if ((Get-InstalledEntry).Count -ne 1) { throw "the .msi did not replace another build of the same version" }
+$entry = Get-InstalledEntry
+# An entry's key is the product code.
+if ($entry.Count -ne 1 -or $entry[0].PSChildName -eq $other[0].PSChildName) {
+  throw "the .msi did not replace another build of the same version"
+}
+if ((Get-FileHash $exe).Hash -ne (Get-FileHash target\release\notepad-extra.exe).Hash) {
+  throw "the installed exe is still the one of the other build"
+}
+if (-not (Test-Path $shortcut)) { throw "the .msi made no Start menu entry" }
 Test-Editor $exe "the $Arch .msi"
 Invoke-Setup "/x" $msi
-if ((Get-InstalledEntry).Count -ne 0 -or (Test-Path $exe)) { throw "uninstalling left the app behind" }
+if ((Get-InstalledEntry).Count -ne 0 -or (Test-Path $folder) -or (Test-Path $shortcut)) {
+  throw "uninstalling left something behind"
+}
 Write-Host "ok: the $Arch .msi replaced another build and uninstalled"
 
 Test-Editor (Resolve-Path target\release\notepad-extra.exe).Path "the portable $Arch .exe"

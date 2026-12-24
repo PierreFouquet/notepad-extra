@@ -60,12 +60,14 @@ jobs:
       - name: build .AppImage (isolated)
         continue-on-error: true
         run: bash packaging/build-linux.sh appimage
+      # The AppImage ships as the .tar.gz only: a bare one is not executable once
+      # downloaded, so a double-click does nothing (#189).
       - name: collect packages
         run: |
           mkdir -p dist
           cp target/debian/*.deb dist/
           cp target/generate-rpm/*.rpm dist/
-          cp target/appimage/*.AppImage dist/ 2>/dev/null || echo "no AppImage (isolated step may have failed)"
+          cp target/appimage/*.AppImage.tar.gz dist/ 2>/dev/null || echo "no AppImage (isolated step may have failed)"
           ls -1 dist/
       - name: upload onto the release
         if: github.event_name == 'release'

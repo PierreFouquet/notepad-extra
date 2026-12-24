@@ -48,8 +48,8 @@ ask for confirmation the first time.
 | macOS | `.dmg` | Drag the app to **Applications** and open it. macOS answers that it could not verify the app: choose **Done**, then **System Settings → Privacy & Security → Open Anyway**. Needed once. |
 | Debian, Ubuntu, Mint, LMDE | `.deb` | `sudo apt install ./notepad-extra_*.deb`, which also installs the libraries it needs (`dpkg -i` does not). |
 | Fedora, openSUSE Leap | `.rpm` | `sudo dnf install ./notepad-extra-*.rpm` or `sudo zypper install --allow-unsigned-rpm ./notepad-extra-*.rpm` |
-| Bazzite, Silverblue, Kinoite | `.AppImage` | Allow it to run, as in the next row. The base system is read-only here, so the `.rpm` works only through `rpm-ostree install ./notepad-extra-*.rpm` and a reboot. |
-| Any other Linux | `.AppImage` | A downloaded file is not executable, and a double-click then does nothing. Allow it in the file's properties, or run `chmod +x notepad-extra-*.AppImage`. |
+| Bazzite, Silverblue, Kinoite | `.AppImage.tar.gz` | Unpack it and open the AppImage inside, as in the next row. The base system is read-only here, so the `.rpm` works only through `rpm-ostree install ./notepad-extra-*.rpm` and a reboot. |
+| Any other Linux | `.AppImage.tar.gz` | Unpack it, with your file manager or `tar -xzf notepad-extra-*.AppImage.tar.gz`, and open the AppImage inside. Nothing to install. |
 
 If the app still does not start, run it from a terminal and
 [open an issue](https://github.com/PierreFouquet/notepad-extra/issues) with what it prints:
@@ -150,7 +150,7 @@ Artifacts produced:
 
 | Platform | Files | Covers |
 | --- | --- | --- |
-| Linux x86_64 + aarch64 | `.deb`, `.rpm`, `.AppImage` | Debian 13+ / Ubuntu 22.04+ (deb), Fedora 44+ / openSUSE Leap 16.0+ (rpm), **any distro** with glibc 2.35+ (AppImage) |
+| Linux x86_64 + aarch64 | `.deb`, `.rpm`, `.AppImage.tar.gz` | Debian 13+ / Ubuntu 22.04+ (deb), Fedora 44+ / openSUSE Leap 16.0+ (rpm), **any distro** with glibc 2.35+ (AppImage) |
 | macOS Intel + Apple Silicon | `.dmg` / `.app` | macOS 15 (Sequoia)+ — declared in the `.app` as `LSMinimumSystemVersion` |
 | Windows x64 + ARM64 | `.msi` (x64) / portable `.exe` (x64 + ARM64) | Windows 11 24H2+ (build 26100 or newer; the `.msi` refuses older client Windows); ARM64 has no `.msi` — use the portable `.exe` |
 

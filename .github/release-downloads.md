@@ -3,7 +3,7 @@
 
 | Your system | Download |
 | --- | --- |
-| Any Linux distro with glibc 2.35 or newer | `.AppImage` — runs anywhere, no install |
+| Any Linux distro with glibc 2.35 or newer | `.AppImage.tar.gz` — unpack and open, no install |
 | Debian / Ubuntu / Mint / Pop!_OS | `.deb` (integrates with your package manager) |
 | Fedora / openSUSE Leap | `.rpm` (integrates with your package manager) |
 | Windows 11 24H2 or later | `.msi` (installer) or `.exe` (portable, no install) |
@@ -15,7 +15,7 @@ Match the file to your CPU: `x86_64` / `amd64` / `x64` = Intel/AMD, `aarch64` / 
 
 - **Windows:** "Windows protected your PC" → **More info** → **Run anyway**.
 - **macOS:** drag the app to Applications and open it, choose **Done**, then **System Settings → Privacy & Security → Open Anyway**.
-- **AppImage:** allow it to run first, in the file's properties or with `chmod +x`.
-- **Bazzite, Silverblue and other read-only Fedora systems:** use the `.AppImage`; the `.rpm` needs `rpm-ostree install` and a reboot there.
+- **AppImage:** unpack the `.tar.gz` and open the AppImage inside.
+- **Bazzite, Silverblue and other read-only Fedora systems:** use the AppImage; the `.rpm` needs `rpm-ostree install` and a reboot there.
 
 More in the [README](https://github.com/PierreFouquet/notepad-extra#installing).

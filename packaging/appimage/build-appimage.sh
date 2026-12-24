@@ -1,8 +1,10 @@
 #!/usr/bin/env bash
 # Assemble an AppDir from the release binary + the #15 assets and package it into
-# a single-file AppImage with linuxdeploy (issue #43). Software-rendered iced
-# needs no GPU plugin. linuxdeploy is fetched on demand; APPIMAGE_EXTRACT_AND_RUN
-# lets it (and the produced AppImage) run in containers without FUSE.
+# a single-file AppImage with linuxdeploy (issue #43), then pack that file into the
+# .tar.gz that is released: a bare download loses the executable permission, an
+# archive keeps it (#189). Software-rendered iced needs no GPU plugin. linuxdeploy
+# is fetched on demand; APPIMAGE_EXTRACT_AND_RUN lets it (and the produced
+# AppImage) run in containers without FUSE.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -40,10 +42,13 @@ fi
 
 # --- build (linuxdeploy writes the AppImage into the CWD) ---
 cd "$ROOT/target/appimage"
-rm -f ./*.AppImage
+rm -f ./*.AppImage ./*.AppImage.tar.gz
 export OUTPUT="notepad-extra-$VERSION-$ARCH.AppImage"
 "$LD" --appdir "$APPDIR" \
   -d "$APPDIR/usr/share/applications/$APPID.desktop" \
   -i "$APPDIR/usr/share/icons/hicolor/256x256/apps/$APPID.png" \
   --output appimage
-echo "==> AppImage:"; ls -1 "$ROOT/target/appimage/"*.AppImage
+
+# --- pack it: tar records the mode, and unpacking restores it (#189) ---
+tar -czf "$OUTPUT.tar.gz" --mode=0755 --owner=0 --group=0 --numeric-owner "$OUTPUT"
+echo "==> AppImage:"; ls -1 "$ROOT/target/appimage/"*.AppImage.tar.gz

@@ -134,7 +134,7 @@ body:
         - ".app (macOS)"
         - ".deb (Debian/Ubuntu)"
         - ".rpm (Fedora/RHEL/openSUSE)"
-        - ".AppImage (any Linux)"
+        - ".AppImage.tar.gz (any Linux)"
         - Built from source
         - Other / not sure
     validations:

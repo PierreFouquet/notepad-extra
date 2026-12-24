@@ -10,9 +10,10 @@
 # their sockets are shared: installed inside the container, Xvfb pulls in Mesa and
 # its X libraries, which hid a missing dependency for two releases (#186).
 #
-# The AppImage bundles none of the libraries it opens at runtime, so it runs on the
-# host, mounted through FUSE as on a desktop and also self-extracted, the documented
-# fallback where FUSE is missing.
+# The AppImage is unpacked from its released archive and started as it comes out: the
+# archive exists to keep it executable (#189). It bundles none of the libraries it
+# opens at runtime, so it runs on the host, mounted through FUSE as on a desktop and
+# also self-extracted, the documented fallback where FUSE is missing.
 #
 # Needs on the host: docker (deb, rpm), Xvfb, weston, xwininfo (x11-utils) and, for
 # the AppImage, fusermount3 (fuse3) plus the runtime libraries.
@@ -111,8 +112,12 @@ smoke_container() {
 }
 
 smoke_appimage() {
-  local appimage="$1" extract
-  chmod +x "$appimage"
+  local appimage extract
+  mkdir "$WORK/unpacked"
+  tar -xzf "$1" -C "$WORK/unpacked"
+  appimage="$(built "$WORK"/unpacked/*)"
+  # No chmod: a user double-clicks what the archive holds.
+  [ -x "$appimage" ] || fail "the unpacked $(basename "$appimage") is not executable"
   for extract in "" 1; do
     local label="AppImage (${extract:+self-extracted}${extract:-mounted with FUSE})"
     label="${label/extracted1/extracted}"
@@ -150,7 +155,7 @@ case "$FORMAT" in
       'dnf install -y --nogpgcheck --setopt=install_weak_deps=False /pkg/*.rpm'
     ;;
   appimage)
-    PACKAGE="$(built "$ROOT"/target/appimage/*.AppImage)"
+    PACKAGE="$(built "$ROOT"/target/appimage/*.AppImage.tar.gz)"
     start_display_servers
     smoke_appimage "$PACKAGE"
     ;;

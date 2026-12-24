@@ -20,14 +20,16 @@ use std::process::Command;
 /// Starting again is the way to drop the variable because changing the environment
 /// of a running process is `unsafe`, and iced does not pass on winit's own setting to
 /// choose X11. The copy cannot loop: it no longer has the variable.
+///
+/// A failed replacement leaves SIGPIPE with its default action, so a start that then
+/// fails as well, with a stderr nobody reads any more, ends there without a dialog.
 pub fn leave_a_dead_wayland_display() {
     if !names_a_dead_wayland_display(|name| std::env::var_os(name)) {
         return;
     }
-    let mut args = std::env::args_os();
-    if let (Some(name), Ok(program)) = (args.next(), std::env::current_exe()) {
+    if let Ok(program) = std::env::current_exe() {
         // `exec` returns only when it failed.
-        let error = without_wayland_display(program, name, args).exec();
+        let error = without_wayland_display(program, std::env::args_os().skip(1)).exec();
         let _ = writeln!(
             std::io::stderr(),
             "notepad-extra: cannot start again without WAYLAND_DISPLAY: {error}"
@@ -35,15 +37,11 @@ pub fn leave_a_dead_wayland_display() {
     }
 }
 
-/// The command that starts `program` as this process was, files to open included, but
-/// without `WAYLAND_DISPLAY`.
-fn without_wayland_display(
-    program: PathBuf,
-    name: OsString,
-    args: impl Iterator<Item = OsString>,
-) -> Command {
+/// The command that starts `program` with the same arguments, so with the same files to
+/// open, but without `WAYLAND_DISPLAY`.
+fn without_wayland_display(program: PathBuf, args: impl Iterator<Item = OsString>) -> Command {
     let mut command = Command::new(program);
-    command.arg0(name).args(args).env_remove("WAYLAND_DISPLAY");
+    command.args(args).env_remove("WAYLAND_DISPLAY");
     command
 }
 
@@ -89,6 +87,14 @@ mod tests {
         assert!(is_dead(&[x11, wayland, runtime]));
         // A bare name without a runtime directory to look in.
         assert!(is_dead(&[x11, wayland]));
+        // Nor does winit look for a relative path in the working directory, even if a
+        // compositor would answer there.
+        let live = dir.path().join("live");
+        let _compositor = UnixListener::bind(&live).unwrap();
+        let up = "../".repeat(std::env::current_dir().unwrap().components().count());
+        let relative = format!("{up}{}", &live.to_str().unwrap()[1..]);
+        assert!(UnixStream::connect(&relative).is_ok());
+        assert!(is_dead(&[x11, ("WAYLAND_DISPLAY", &relative)]));
 
         // A socket file that a crashed compositor left behind refuses connections. A
         // `UnixListener` would do so only once every copy of it is closed, and a child
@@ -108,7 +114,6 @@ mod tests {
     fn the_new_start_opens_the_same_files_without_the_variable() {
         let command = without_wayland_display(
             "/usr/bin/notepad-extra".into(),
-            "notepad-extra".into(),
             ["a b.txt", "--", "c.rs"].map(OsString::from).into_iter(),
         );
         assert_eq!(command.get_program(), "/usr/bin/notepad-extra");

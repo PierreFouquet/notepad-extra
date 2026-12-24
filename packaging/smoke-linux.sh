@@ -192,7 +192,7 @@ launch_everywhere() {
   shift
   launch "$label" x11 as_user "DISPLAY=$X_DISPLAY" "$@"
   launch "$label, with a leftover WAYLAND_DISPLAY," x11 \
-    as_user "DISPLAY=$X_DISPLAY" WAYLAND_DISPLAY=gone "$@"
+    as_user "DISPLAY=$X_DISPLAY" XDG_RUNTIME_DIR=/run/smoke WAYLAND_DISPLAY=gone "$@"
   launch "$label" wayland as_user XDG_RUNTIME_DIR=/run/smoke \
     "WAYLAND_DISPLAY=$WAYLAND_SOCKET_NAME" WAYLAND_DEBUG=1 "$@"
 }
@@ -254,11 +254,13 @@ case "$FORMAT" in
     [ -x "$IMAGE" ] || fail "$IMAGE is not an executable file"
     start_display_servers
     launch "$IMAGE" x11 env WAYLAND_DISPLAY= DISPLAY="$X_DISPLAY" timeout "$UP_SECONDS" "$IMAGE"
+    launch "$IMAGE, with a leftover WAYLAND_DISPLAY," x11 env XDG_RUNTIME_DIR="$WORK" \
+      WAYLAND_DISPLAY=gone DISPLAY="$X_DISPLAY" timeout "$UP_SECONDS" "$IMAGE"
     launch "$IMAGE" wayland env XDG_RUNTIME_DIR="$WORK" WAYLAND_DISPLAY="$WAYLAND_SOCKET_NAME" \
       WAYLAND_DEBUG=1 timeout "$UP_SECONDS" "$IMAGE"
+    lose_wayland "$IMAGE"
     ;;
   *)
-    lose_wayland "$IMAGE"
     echo "unknown format '$FORMAT' (want: deb|rpm|appimage|binary)" >&2
     exit 2
     ;;

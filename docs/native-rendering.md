@@ -208,9 +208,9 @@ boundary and long lines overflow with nothing to scroll (#34).
 
 ## Verifying a visual change
 
-`view`/`draw` need a real renderer, so they aren't unit-tested; CI only
-checks that the binary opens its window. To actually *look* at a change locally without
-a display, drive it headlessly:
+`view`/`draw` need a real renderer, so they aren't unit-tested; CI only checks
+that the binary opens its window. To actually *look* at a change locally without a
+display, drive it headlessly:
 
 ```sh
 Xvfb :99 -screen 0 1280x820x24 &

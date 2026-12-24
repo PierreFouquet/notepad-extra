@@ -322,7 +322,7 @@ Then record the invariant in the table above.
 | anything drawn or measured in the editor | `crates/iced/src/text_editor.rs`; mark each hunk `// NOTEPAD-EXTRA(#NN): reason`, add a row to `crates/iced/VENDORED.md` | widget tests in that file; never O(document) in `draw`/`layout` |
 | chrome, layout, wiring, effects | `crates/iced/src/main.rs` (`view`, `dispatch`, `run_effect`) | `mod tests` drives `Shell::update`; `mod ui_tests` uses the `iced_test` Simulator (headless, no GPU) |
 | languages | `crates/syntax` (the syntect set is the single source of truth) | its tests |
-| packaging, desktop identity | `packaging/`, `crates/iced/Cargo.toml` metadata | `packaging.yml` smoke tests (`packaging/smoke-linux.sh`, `smoke-desktop.sh`, `smoke-windows.ps1`, `smoke-macos.sh`), run on every system `packaging/smoke-matrix.sh` derives from the floors file (#190): they must take away what the test machine has and a user may not, and see the editor's window (#183); `appstreamcli validate --no-net`, `desktop-file-validate` |
+| packaging, desktop identity | `packaging/`, `crates/iced/Cargo.toml` metadata | `packaging.yml` smoke tests (`packaging/smoke-linux.sh`, `smoke-desktop.sh`, `smoke-windows.ps1`, `smoke-macos.sh`), run on every system `packaging/smoke-matrix.sh` derives from the floors file, and on Windows (#190): they must take away what the test machine has and a user may not, and see the editor's window (#183); `appstreamcli validate --no-net`, `desktop-file-validate` |
 
 Write the test first. Behaviour lives in the pure core so a test is a synthetic
 `Message` stream asserted against `State`, with no window or GPU. The PR
@@ -369,15 +369,15 @@ cargo audit                                   # RustSec advisories (needs cargo-
 bash scripts/vendored-crates.sh check         # each vendor/<crate> == its crates.io release (sha256-checked) + its notepad-extra.patch
 bash scripts/vendored-crates.sh audit         # cargo audit with vendored crates checked as the crates.io release they came from
 bash scripts/os-floors.sh --self-test         # the floor check's own tests, offline (needs jq)
-OS_FLOORS_ONLINE=1 bash scripts/os-floors.sh  # exit status sums 1 (a floor is due: raise each in its own issue, §7), 2 (the check is broken: fix it) and 4 (endoflife.date did not answer) (needs curl, jq)
+OS_FLOORS_ONLINE=1 bash scripts/os-floors.sh  # exit status sums 1 (a floor is due: raise each in its own issue; or a list of tested releases is out of date: correct it, §7), 2 (the check is broken: fix it) and 4 (endoflife.date did not answer) (needs curl, jq)
 ```
 
 - **Coverage gate.** Every new line in `notepad-core` / `notepad-syntax` needs a
   test; a small file effectively needs 100 %. The shell's `view` is smoke-tested
-  (its window has to appear) and Simulator-tested, not coverage-gated. Coverage must not depend on
-  proptest luck: a line reached only by random inputs (including a test-module
-  "reference" oracle that only a proptest calls) makes the gate flaky — give it a
-  deterministic unit test. Check with `PROPTEST_CASES=1 bash scripts/coverage.sh`.
+  (its window has to appear) and Simulator-tested, not coverage-gated. Coverage
+  must not depend on proptest luck: a line reached only by random inputs
+  (including a test-module "reference" oracle that only a proptest calls) makes
+  the gate flaky — give it a deterministic unit test. Check with `PROPTEST_CASES=1 bash scripts/coverage.sh`.
   CI runs the newest stable Rust; coverage regions differ between compiler
   versions, so verify with the same version when a CI number disagrees with yours.
 - **Dependencies.** Default: none. If one is unavoidable it must be pure Rust and
@@ -455,10 +455,10 @@ OS_FLOORS_ONLINE=1 bash scripts/os-floors.sh  # exit status sums 1 (a floor is d
   endoflife.date database lists as end-of-life or as ending earlier than
   recorded. It opens an issue for it and closes that issue on the first run that
   finds nothing with every lookup answered, so raising a floor clears the alarm
-  with no change to the check (#177). The file also lists every supported release
-  (`*_releases`), which is what `packaging.yml` starts the packages on (#190): when
-  a release ships or is dropped, change its list and the tests follow; the same
-  check flags a list that no longer matches the database. The database is the
+  with no change to the check (#177). Except for Windows, the file also lists every
+  supported release (`*_releases`), which is what `packaging.yml` starts the
+  packages on (#190): when a release ships or is dropped, change its list and the
+  tests follow; the same check flags a list that no longer matches the database. The database is the
   alarm, the vendor pages stay the authority. It never runs on a PR: a change to
   the floors file, the check or its workflow runs the check's two §6 commands
   locally, and a manual run on main clears the alarm right after a floor is

@@ -95,8 +95,9 @@ body:
         - N/A (not on Linux)
         - Ubuntu
         - Debian
-        - Linux Mint
+        - Linux Mint / LMDE
         - Fedora
+        - Bazzite / Silverblue / Kinoite
         - RHEL / CentOS / Rocky / AlmaLinux
         - openSUSE
         - Arch / Manjaro
@@ -133,7 +134,7 @@ body:
         - ".dmg (macOS)"
         - ".app (macOS)"
         - ".deb (Debian/Ubuntu)"
-        - ".rpm (Fedora/RHEL/openSUSE)"
+        - ".rpm (Fedora/openSUSE)"
         - ".AppImage.tar.gz (any Linux)"
         - Built from source
         - Other / not sure

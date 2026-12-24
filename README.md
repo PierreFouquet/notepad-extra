@@ -41,6 +41,7 @@ Everything stays offline and pure-Rust (fancy-regex, no oniguruma C dependency).
 Download the file for your system from the [latest release](https://github.com/PierreFouquet/notepad-extra/releases/latest).
 The builds are not signed with a paid Microsoft or Apple certificate, so Windows and macOS
 ask for confirmation the first time you open a new download.
+[Supported OS versions](#supported-os-versions) lists the oldest release of each system that works.
 
 | System | File | First start |
 | --- | --- | --- |
@@ -138,7 +139,8 @@ Installers are built and attached automatically **when you publish a GitHub Rele
    A test enforces that all three agree, so none can silently drift.
 2. Re-check the OS floors in [`packaging/support-floors.toml`](packaging/support-floors.toml)
    against the vendor lifecycle pages it cites (see [Supported OS versions](#supported-os-versions));
-   `OS_FLOORS_ONLINE=1 bash scripts/os-floors.sh` lists any floor that is due.
+   `OS_FLOORS_ONLINE=1 bash scripts/os-floors.sh` lists any floor that is due
+   and any tested release that is out of date.
    If a floor has moved, raise it in its own issue first; a test keeps the bundle metadata,
    the `.msi` launch condition and this README in step with that file.
 3. On GitHub, **Releases → Draft a new release**, create the tag (e.g. `v0.5.0`), and click **Publish**.

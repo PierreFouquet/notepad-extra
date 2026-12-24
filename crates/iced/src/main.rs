@@ -20,6 +20,11 @@
 //! it stays untestable-window-free: [`Shell::apply_core`] and friends are
 //! exercised headlessly (see the tests below), matching the epic's DoD.
 #![forbid(unsafe_code)]
+// A release build is a window, not a command: without this, Windows opens a
+// terminal next to the editor, and closing that terminal kills the app past the
+// unsaved-changes guard (#185). Debug builds keep the console, for `eprintln!` and
+// panic messages during development.
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 use iced::widget::text::Wrapping;
 use iced::widget::{

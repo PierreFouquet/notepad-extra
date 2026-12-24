@@ -328,8 +328,13 @@ check_online() {
         continue
         ;;
     esac
-    if ! answer="$(read_answer "$field" <<<"${out%$'\n'*}")"; then
+    out="${out%$'\n'*}"
+    if ! jq -e . <<<"$out" >/dev/null 2>&1; then
       unanswered+=("$label: unreadable answer from $url (not JSON)")
+      continue
+    fi
+    if ! answer="$(read_answer "$field" <<<"$out" 2>/dev/null)"; then
+      errors+=("$label: endoflife.date's answer has no list of releases ($url)")
       continue
     fi
     if ! line="$(grep "^$release " <<<"$answer")"; then
@@ -407,8 +412,8 @@ EOF
   # argument) from the releases in $OS_FLOORS_ANSWERS/<product>_<release>.json,
   # with a 404 page as the API does for a product it does not have, or, when a
   # <product>.down file is there, with nothing and curl's exit status for a host
-  # it cannot reach, or, for a <product>.html file, with that page and status
-  # 200, as an error page in front of the API might. It writes the status after
+  # it cannot reach, or, for a <product>.html file, with that content and
+  # status 200, as an error page in front of the API might. It writes the status after
   # the answer only for
   # `-w '\n%{http_code}'`, the way curl does.
   mkdir "$dir/bin"
@@ -447,7 +452,8 @@ EOF
   printf '%s\n' '{"schema_version":"1.2.1","result":{"name":"43","codename":null,"label":"43","releaseDate":"2025-10-28","isLts":false,"ltsFrom":null,"isEol":true,"eolFrom":"2026-12-02","isMaintained":false,"latest":null,"custom":null}}' >"$a/fedora_43.json"
   printf '%s\n' '{"schema_version":"1.2.1","result":{"name":"16.0","codename":null,"label":"Leap 16.0","releaseDate":"2025-10-01","isLts":false,"ltsFrom":null,"isEol":false,"eolFrom":"2027-10-31","isMaintained":true,"latest":null,"custom":null}}' >"$a/opensuse_16.0.json"
 
-  # A release older than the floor, and one that has a name for a number.
+  # Two made-up ones, neither of which belongs in a list: a release older than the
+  # floor that is still supported, and one with a name for a number.
   printf '%s\n' '{"schema_version":"1.2.1","result":{"name":"15.6","codename":null,"label":"Leap 15.6","releaseDate":"2024-06-12","isLts":false,"ltsFrom":null,"isEol":false,"eolFrom":"2027-04-30","isMaintained":true,"latest":null,"custom":null}}' >"$a/opensuse_15.6.json"
   printf '%s\n' '{"schema_version":"1.2.1","result":{"name":"tumbleweed","codename":null,"label":"Tumbleweed","releaseDate":"2014-11-04","isLts":false,"ltsFrom":null,"isEol":false,"eolFrom":null,"isMaintained":true,"latest":null,"custom":null}}' >"$a/opensuse_tumbleweed.json"
 
@@ -655,8 +661,11 @@ Fedora 43|eol"
   printf '<!DOCTYPE html><html><body>Service unavailable</body></html>\n' >"$dir/down/debian.html"
   expect "$f" 2027-01-01 "$dir/down" 4 "macOS 15.0|noanswer
 Debian 13|noanswer"
-  # A release the database does not list, or an answer without a true or false
-  # flag, means the check is broken: 2.
+  # An answer in another shape, a release the database does not list, or an answer
+  # without a true or false flag means the check is broken: 2.
+  cp -R "$a" "$dir/reshaped"
+  printf '{"schema_version":"2.0.0","result":{}}\n' >"$dir/reshaped/ubuntu.html"
+  expect "$f" 2027-01-01 "$dir/reshaped" 2 "Ubuntu 22.04|error"
   cp -R "$a" "$dir/broken"
   rm "$dir/broken/opensuse_16.0.json"
   sed 's/"isEol":false,//' "$a/fedora_44.json" >"$dir/broken/fedora_44.json"

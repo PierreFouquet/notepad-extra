@@ -48,7 +48,8 @@ jobs:
     # Windows & macOS are first-class for this epic (#25), so the shell is built
     # and its headless wiring tested on all three desktop OSes, each on both chips
     # its packages are for (#203): our own code is the same on either, but libraries
-    # it uses are not, tiny-skia and memchr among them. The software renderer
+    # it uses are not, tiny-skia and memchr among them. The core's tests run here as
+    # well, because the core uses such libraries too. The software renderer
     # (tiny-skia) needs no GPU anywhere; only Linux gets the extra windowed launch,
     # on virtual X11 and Wayland displays.
     name: "iced shell — ${{ matrix.os }}"
@@ -89,6 +90,9 @@ jobs:
         # drives the real widget tree with no window / GPU (#70), so it needs no
         # xvfb and runs identically on every matrix OS.
         run: cargo test --locked --package notepad-iced --all-targets --verbose
+      - name: test the core (unit + proptest + stress)
+        if: matrix.os != 'ubuntu-latest' # where the job above has done it
+        run: cargo test --locked --package notepad-core --package notepad-syntax --all-targets --verbose
       # The editor's window has to appear. A process that stays alive proves nothing:
       # one that failed to start waits in its error dialog (#187).
       - name: windowed smoke (X11 and Wayland, software renderer)

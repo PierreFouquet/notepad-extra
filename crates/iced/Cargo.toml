@@ -212,11 +212,14 @@ fontconfig = "*"
 dbus-libs = "*"
 
 # macOS .app / .dmg via cargo-bundle. It assembles an .icns from these PNG
-# sources at build time. Icon paths are relative to this manifest.
+# sources at build time. It resolves their paths from the directory it is started
+# in, not from this manifest: packaging/build-macos.sh starts it in the workspace
+# root. Paths that match nothing are no error to cargo-bundle, it just builds an
+# app without an icon, so the script checks that the icon is there (#188).
 [package.metadata.bundle]
 name = "Notepad Extra"
 identifier = "io.github.PierreFouquet.NotepadExtra"
-icon = ["../../icons/32x32.png", "../../icons/128x128.png", "../../icons/128x128@2x.png", "../../icons/icon.png"]
+icon = ["icons/32x32.png", "icons/128x128.png", "icons/128x128@2x.png", "icons/icon.png"]
 category = "public.app-category.utilities"
 short_description = "Small, fast, fully offline text and code editor"
 long_description = "Notepad Extra is a small, fast, fully offline text and code editor for Windows, macOS and Linux, inspired by Notepad++."

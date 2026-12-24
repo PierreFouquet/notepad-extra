@@ -76,8 +76,7 @@
           modify and uninstall of an existing install are never blocked; a
           MajorUpgrade is a fresh install of a new product code and is gated like
           one), `MsiNTProductType <> 1` (1 = workstation, 2 = domain controller,
-          3 = server: server SKUs are not client Windows and are not gated; CI's
-          windows-latest runner is Windows Server 2025, build 26100 anyway), or
+          3 = server: server SKUs are not client Windows and are not gated), or
           the build meets the floor. Otherwise Setup shows the Message and stops
           before changing anything (a Condition under Product is a row of the
           LaunchCondition table, checked by the LaunchConditions action).

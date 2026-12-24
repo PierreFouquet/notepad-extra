@@ -11,11 +11,14 @@
 
 Match the file to your CPU: `x86_64` / `amd64` / `x64` = Intel/AMD, `aarch64` / `arm64` = ARM (including Apple Silicon).
 
-**First start.** The builds are not signed with a paid Microsoft or Apple certificate, so both systems ask once:
+**First start.** The builds are not signed with a paid Microsoft or Apple certificate, so Windows and macOS ask once for each download:
 
 - **Windows:** "Windows protected your PC" → **More info** → **Run anyway**.
 - **macOS:** drag the app to Applications and open it, choose **Done**, then **System Settings → Privacy & Security → Open Anyway**.
+
+On Linux:
+
 - **AppImage:** unpack the `.tar.gz` and open the AppImage inside.
-- **Bazzite, Silverblue and other read-only Fedora systems:** use the AppImage; the `.rpm` needs `rpm-ostree install` and a reboot there.
+- **Bazzite, Silverblue and other read-only Fedora systems:** use the AppImage; the `.rpm` does not install there the way it does on Fedora.
 
 More in the [README](https://github.com/PierreFouquet/notepad-extra#installing).

@@ -40,21 +40,22 @@ Everything stays offline and pure-Rust (fancy-regex, no oniguruma C dependency).
 
 Download the file for your system from the [latest release](https://github.com/PierreFouquet/notepad-extra/releases/latest).
 The builds are not signed with a paid Microsoft or Apple certificate, so Windows and macOS
-ask for confirmation the first time.
+ask for confirmation the first time you open a new download.
 
 | System | File | First start |
 | --- | --- | --- |
 | Windows | `.msi`, or the portable `.exe` | If "Windows protected your PC" appears: **More info → Run anyway**. Nothing else to install. |
-| macOS | `.dmg` | Drag the app to **Applications** and open it. macOS answers that it could not verify the app: choose **Done**, then **System Settings → Privacy & Security → Open Anyway**. Needed once. |
+| macOS | `.dmg` | Drag the app to **Applications** and open it. macOS answers that it could not verify the app: choose **Done**, then **System Settings → Privacy & Security → Open Anyway**. Needed once for each download. |
 | Debian, Ubuntu, Mint, LMDE | `.deb` | `sudo apt install ./notepad-extra_*.deb`, which also installs the libraries it needs (`dpkg -i` does not). |
 | Fedora, openSUSE Leap | `.rpm` | `sudo dnf install ./notepad-extra-*.rpm` or `sudo zypper install --allow-unsigned-rpm ./notepad-extra-*.rpm` |
-| Bazzite, Silverblue, Kinoite | `.AppImage.tar.gz` | Unpack it and open the AppImage inside, as in the next row. The base system is read-only here, so the `.rpm` works only through `rpm-ostree install ./notepad-extra-*.rpm` and a reboot. |
+| Bazzite, Silverblue, Kinoite | `.AppImage.tar.gz` | Unpack it and open the AppImage inside, as in the next row. The base system is read-only here, so the `.rpm` does not install the way it does on Fedora. |
 | Any other Linux | `.AppImage.tar.gz` | Unpack it, with your file manager or `tar -xzf notepad-extra-*.AppImage.tar.gz`, and open the AppImage inside. Nothing to install. |
 
-If the app still does not start, run it from a terminal and
-[open an issue](https://github.com/PierreFouquet/notepad-extra/issues) with what it prints:
-`notepad-extra` for an installed package, `./notepad-extra-*.AppImage` for the AppImage (add
-`--appimage-extract-and-run` if it complains about FUSE).
+If the app still does not start,
+[open an issue](https://github.com/PierreFouquet/notepad-extra/issues) with the text of the
+error dialog. If there is no dialog on Linux, run the app from a terminal and send what it
+prints: `notepad-extra` for an installed package, `./notepad-extra-*.AppImage` for the AppImage
+(add `--appimage-extract-and-run` if it complains about FUSE).
 
 ## Keyboard shortcuts
 
@@ -88,7 +89,7 @@ first.
 - **Linux only** — the editor is software-rendered (no GPU required), but it dlopens the
   X11 (including `libX11-xcb`), Wayland, xkbcommon and fontconfig client libraries at
   runtime, plus `libdbus-1` for the Open/Save dialogs (spoken to the desktop portal; falls
-  back to `zenity` without it). On a typical desktop they are already installed; CI adds just:
+  back to `zenity` without it). On a typical desktop they are already installed; on a bare machine, CI adds:
 
   ```bash
   sudo apt-get update && sudo apt-get install -y \
@@ -194,7 +195,8 @@ build runner and this README in step with it. Raising a floor is its own issue. 
 its review date, its recorded end and the [endoflife.date](https://endoflife.date) database,
 and the tested releases against the ones that database lists as supported.
 It opens an issue 7 to 13 days before a date comes due, and closes it on the first run that
-finds nothing with every lookup answered, once the floor is raised or its dates are updated.
+finds nothing with every lookup answered, once the floor is raised, its dates are updated or
+the tested releases are corrected.
 
 ## Project layout
 
@@ -205,7 +207,7 @@ crates/syntax/           # Shared syntect-backed language catalogue
 crates/core/             # Pure update core (State / Message / Effect) — no window, no GPU
 crates/iced/             # Thin iced render shell — builds the `notepad-extra` binary
 vendor/cosmic-text/      # cosmic-text 0.15.0 + an unreleased upstream fix, via [patch.crates-io] (#149)
-packaging/               # Native packaging scripts + Linux desktop/metainfo/man assets
+packaging/               # Packaging scripts, the tests that install and open each package, Linux desktop assets
 icons/                   # Application icons (all platforms)
 docs/testing.md          # Test standard
 docs/native-rendering.md # Render-shell drawing notes & traps

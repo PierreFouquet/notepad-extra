@@ -17,8 +17,8 @@ use std::process::Command;
 /// the replacement fails, return and let the start take its course.
 ///
 /// Starting again is the way to drop the variable because changing the environment
-/// of a running process is `unsafe`, and winit offers iced no other choice of
-/// display. The copy cannot loop: it no longer has the variable.
+/// of a running process is `unsafe`, and iced does not pass on winit's own setting to
+/// choose X11. The copy cannot loop: it no longer has the variable.
 pub fn leave_a_dead_wayland_display() {
     if !names_a_dead_wayland_display(|name| std::env::var_os(name)) {
         return;

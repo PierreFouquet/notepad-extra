@@ -7705,8 +7705,10 @@ mod tests {
     /// hand, and one that is missing means an app that installs and never starts
     /// (#186). Each row is one library: what opens it, its Debian package and its
     /// soname, by which the rpm asks for it because package names differ between the
-    /// rpm distributions (#191). The packaging smokes prove the list is complete;
-    /// this keeps the two packages in step without building either.
+    /// rpm distributions (#191). The packaging smokes
+    /// prove that the list has what a start needs; this keeps the two packages in step
+    /// without building either, and is the only check on libdbus-1, which is opened
+    /// for the first file dialog and not before.
     #[test]
     fn both_linux_packages_declare_every_library_opened_at_runtime() {
         const OPENED_AT_RUNTIME: &[(&str, &str, &str)] = &[

@@ -164,10 +164,12 @@ and light/dark themes, and preserves each file's original line endings on save.\
 # `$auto` derives the ELF-linked libs (libc6, libgcc-s1); the rest are dlopened
 # by winit/softbuffer (X11/Wayland/xkb), cosmic-text (fontconfig) and rfd's
 # xdg-portal file dialogs (libdbus-1, #131) and so are invisible to shlibdeps —
-# they must be named. The packaging smoke is the check that this list is complete:
-# it installs the package into a clean container and launches it with the display
-# server outside that container, so nothing but this list can supply a library
+# they must be named. The packaging smokes check that the list has every library a
+# start needs: they install the package into a clean container and launch it with the
+# display server outside that container, so nothing but this list can supply one
 # (#44; #186, where Xvfb inside the container had been supplying libx11-xcb1).
+# libdbus-1 is opened only for a file dialog, so only the unit test
+# `both_linux_packages_declare_every_library_opened_at_runtime` guards it.
 depends = "$auto, libxkbcommon0, libxkbcommon-x11-0, libwayland-client0, libx11-6, libx11-xcb1, libxcb1, libxcursor1, libxrandr2, libxi6, libfontconfig1, libdbus-1-3"
 assets = [
     ["target/release/notepad-extra", "usr/bin/notepad-extra", "755"],

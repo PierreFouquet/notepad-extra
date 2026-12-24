@@ -18,7 +18,7 @@ cd "$ROOT"
 . packaging/tool-versions.env
 
 echo "==> building release binary (notepad-iced → notepad-extra)"
-cargo build --release --package notepad-iced
+cargo build --release --locked --package notepad-iced
 
 # The tools are built from source: the prebuilt cargo-deb that taiki-e/install-action
 # offers needs a newer glibc than the ubuntu-22.04 runner has, and that action does not
@@ -33,6 +33,8 @@ build_deb() {
 build_rpm() {
   cargo install cargo-generate-rpm --version "$CARGO_GENERATE_RPM" --locked
   echo "==> cargo generate-rpm"
+  # An older version's package would stay next to the new one.
+  rm -f "$ROOT"/target/generate-rpm/*.rpm
   cargo generate-rpm -p crates/iced
   ls -1 "$ROOT"/target/generate-rpm/*.rpm
 }

@@ -21,6 +21,8 @@ BIN="$ROOT/target/release/notepad-extra"
 [ -x "$BIN" ] || { echo "release binary missing — run 'cargo build --release -p notepad-iced' first" >&2; exit 1; }
 
 # --- assemble the AppDir (mirrors the deb/rpm install layout) ---
+# An AppImage from an earlier build goes first, so that a failure below leaves none.
+rm -f "$ROOT"/target/appimage/*.AppImage "$ROOT"/target/appimage/*.AppImage.tar.gz
 APPDIR="$ROOT/target/appimage/AppDir"
 rm -rf "$APPDIR"
 install -Dm755 "$BIN"                                       "$APPDIR/usr/bin/notepad-extra"
@@ -54,13 +56,12 @@ fetch "$LDAI_RUNTIME_FILE" "https://github.com/AppImage/type2-runtime/releases/d
 
 # --- build (linuxdeploy writes the AppImage into the CWD) ---
 cd "$ROOT/target/appimage"
-rm -f ./*.AppImage ./*.AppImage.tar.gz
-export OUTPUT="notepad-extra-$VERSION-$ARCH.AppImage"
+export LDAI_OUTPUT="notepad-extra-$VERSION-$ARCH.AppImage"
 "$LD" --appdir "$APPDIR" \
   -d "$APPDIR/usr/share/applications/$APPID.desktop" \
   -i "$APPDIR/usr/share/icons/hicolor/256x256/apps/$APPID.png" \
   --output appimage
 
 # --- pack it: tar records the mode, and unpacking restores it (#189) ---
-tar -czf "$OUTPUT.tar.gz" --mode=0755 --owner=0 --group=0 --numeric-owner "$OUTPUT"
+tar -czf "$LDAI_OUTPUT.tar.gz" --mode=0755 --owner=0 --group=0 --numeric-owner "$LDAI_OUTPUT"
 echo "==> AppImage:"; ls -1 "$ROOT/target/appimage/"*.AppImage.tar.gz

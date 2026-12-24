@@ -40,6 +40,7 @@ jobs:
       matrix:
         platform: ["ubuntu-22.04", "ubuntu-22.04-arm"]
     runs-on: ${{ matrix.platform }}
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
@@ -85,6 +86,7 @@ jobs:
       matrix:
         platform: ["macos-15-intel", "macos-latest"]
     runs-on: ${{ matrix.platform }}
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
@@ -127,6 +129,7 @@ jobs:
           - platform: "windows-11-arm"
             arch: "arm64"
     runs-on: ${{ matrix.platform }}
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
@@ -164,6 +167,7 @@ jobs:
   downloads-guide:
     if: github.event_name == 'release'
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     permissions:
       contents: write
     steps:

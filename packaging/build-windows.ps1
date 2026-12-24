@@ -22,15 +22,18 @@ if (-not (Test-Path "$wix\candle.exe")) {
     "https://github.com/wixtoolset/wix3/releases/download/$($tools.WIX)/wix314-binaries.zip"
   $hash = (Get-FileHash "$wix.zip" -Algorithm SHA256).Hash
   if ($hash -ne $tools.WIX_SHA256) { throw "the WiX download has the SHA-256 $hash" }
-  Expand-Archive "$wix.zip" $wix
+  # In two steps, so that a half-unpacked copy is not taken for a whole one next time.
+  Expand-Archive "$wix.zip" "$wix.new" -Force
+  Move-Item "$wix.new" $wix
 }
 
 Write-Host "==> building release binary (notepad-iced -> notepad-extra.exe)"
-cargo build --release --package notepad-iced
+cargo build --release --locked --package notepad-iced
 
 # cargo-wix finds the installer's definition at crates/iced/wix/main.wxs, its default
 # place in a package; --no-build takes the binary just built.
 Write-Host "==> cargo wix"
 Remove-Item target\wix\*.msi -ErrorAction SilentlyContinue
 cargo wix --package notepad-iced --no-build --nocapture --bin-path $wix
+if (-not (Test-Path target\wix\*.msi)) { throw "cargo wix left no .msi in target\wix" }
 Get-ChildItem target\wix\*.msi

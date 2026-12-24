@@ -39,6 +39,6 @@ STAGE="$(mktemp -d)"
 trap 'rm -rf "$STAGE"' EXIT
 ditto "$APP" "$STAGE/Notepad Extra.app"
 ln -s /Applications "$STAGE/Applications"
-rm -f "$DMG"
-hdiutil create -volname "Notepad Extra" -srcfolder "$STAGE" -ov -format UDZO "$DMG"
+rm -f "$ROOT"/target/release/bundle/osx/*.dmg # an older version's as well
+hdiutil create -volname "Notepad Extra" -srcfolder "$STAGE" -format UDZO "$DMG"
 echo "==> dmg: $DMG"

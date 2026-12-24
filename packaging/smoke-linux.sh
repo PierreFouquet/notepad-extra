@@ -163,7 +163,7 @@ elif command -v apt-get; then
     libx11-6 libx11-xcb1 libxcb1 libxcursor1 libxi6 libxkbcommon0 libxkbcommon-x11-0 \
     libwayland-client0 libfontconfig1 fuse3
 elif command -v zypper; then
-  zypper --non-interactive refresh --force # or it keeps an index for ten minutes
+  zypper --non-interactive refresh --force
   zypper --non-interactive install --no-recommends libX11-6 libX11-xcb1 libxcb1 libXcursor1 \
     libXi6 libxkbcommon0 libxkbcommon-x11-0 libwayland-client0 fontconfig fuse3
 elif command -v pacman; then
@@ -174,8 +174,8 @@ elif command -v emerge; then
     x11-libs/libxcb x11-libs/libXcursor x11-libs/libXi x11-libs/libxkbcommon dev-libs/wayland \
     media-libs/fontconfig sys-fs/fuse:3
 else
-  dnf install -y --setopt=install_weak_deps=False libX11 libX11-xcb libxcb libXcursor libXi \
-    libxkbcommon libxkbcommon-x11 libwayland-client fontconfig fuse3
+  dnf install -y --refresh --setopt=install_weak_deps=False libX11 libX11-xcb libxcb \
+    libXcursor libXi libxkbcommon libxkbcommon-x11 libwayland-client fontconfig fuse3
 fi'
 
 # start_container <what> <install command> [docker option...]
@@ -186,13 +186,14 @@ start_container() {
   CONTAINER="$("${ENGINE[@]}" run -d --rm --security-opt label=disable "$@" \
     -v /tmp/.X11-unix:/tmp/.X11-unix -v "$WORK:/run/smoke" "$IMAGE" sleep 1800)"
   # A distribution's mirrors can be in the middle of an update, without the files that its
-  # own index names (#200). A package that cannot be installed fails every time.
+  # own index names (#200), so every try fetches the index again, which zypper and dnf do
+  # only when told to. A package that cannot be installed fails every time.
   until "${ENGINE[@]}" exec "$CONTAINER" sh -c "$install" >"$WORK/install.log" 2>&1; do
     [ "$attempt" -lt 3 ] || fail "$what did not install in $IMAGE" "$WORK/install.log"
-    echo "$what did not install in $IMAGE, trying again in a minute:" >&2
+    echo "$what did not install in $IMAGE, trying again in $((attempt * attempt)) min:" >&2
     tail -n 3 "$WORK/install.log" >&2
+    sleep $((60 * attempt * attempt))
     attempt=$((attempt + 1))
-    sleep 60
   done
   # A normal user, written by hand because not every image has useradd.
   "${ENGINE[@]}" exec "$CONTAINER" sh -c 'echo "smoke:x:1234:1234::/tmp/smoke:/bin/sh" >>/etc/passwd
@@ -269,7 +270,7 @@ case "$FORMAT" in
     start_container "the .rpm" 'if command -v zypper
       then zypper --non-interactive refresh --force
         zypper --non-interactive install --no-recommends --allow-unsigned-rpm /pkg/*.rpm
-      else dnf install -y --nogpgcheck --setopt=install_weak_deps=False /pkg/*.rpm; fi' \
+      else dnf install -y --refresh --nogpgcheck --setopt=install_weak_deps=False /pkg/*.rpm; fi' \
       -v "$(dirname "$PACKAGE"):/pkg:ro"
     launch_everywhere rpm -- notepad-extra
     ;;

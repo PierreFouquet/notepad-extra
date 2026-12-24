@@ -167,12 +167,12 @@ else
     kde) packages="plasma-workspace plasma-desktop kwin xorg-x11-server-Xwayland" ;;
     *) echo "unknown desktop '$DESKTOP'" >&2; exit 2 ;;
   esac
-  install="dnf install -y --nogpgcheck --setopt=install_weak_deps=False \
+  install="dnf install -y --refresh --nogpgcheck --setopt=install_weak_deps=False \
     dbus-daemon procps-ng glib2 mesa-dri-drivers $packages /target/generate-rpm/$package"
 fi
 
 # Three times at most, because the distribution's mirrors can be in the middle of an
-# update (#200).
+# update (#200); `--refresh`, or dnf would keep the index it has.
 attempt=1
 until in_container sh -c "$install" >"$LOG" 2>&1; do
   if [ "$attempt" -eq 3 ]; then
@@ -180,10 +180,10 @@ until in_container sh -c "$install" >"$LOG" 2>&1; do
     tail -n 20 "$LOG" >&2
     exit 1
   fi
-  echo "$DESKTOP and the package did not install in $IMAGE, trying again in a minute:" >&2
+  echo "$DESKTOP and the package did not install in $IMAGE, trying again in $((attempt * attempt)) min:" >&2
   tail -n 3 "$LOG" >&2
+  sleep $((60 * attempt * attempt))
   attempt=$((attempt + 1))
-  sleep 60
 done
 in_container sh -c '
   set -e

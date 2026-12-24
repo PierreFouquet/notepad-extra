@@ -1,0 +1,12 @@
+# Build settings every `cargo` command in this repository picks up.
+
+# Link the C runtime into the Windows binary (#184). By default an MSVC build
+# imports VCRUNTIME140.dll, which is part of the Visual C++ Redistributable and not
+# of Windows: on a PC without it the app exits before `main` runs. With the static
+# runtime the exe needs only DLLs that ship with Windows. `cfg` rather than a target
+# triple, so x86_64 and arm64 stay alike.
+#
+# A `RUSTFLAGS` environment variable replaces this setting instead of adding to it.
+# The `the_windows_exe_carries_its_own_c_runtime` test fails when it is lost.
+[target.'cfg(all(windows, target_env = "msvc"))']
+rustflags = ["-C", "target-feature=+crt-static"]

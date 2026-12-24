@@ -7696,6 +7696,19 @@ mod tests {
         );
     }
 
+    /// The released exe must start on a Windows without the Visual C++
+    /// Redistributable (#184). The setting lives in `.cargo/config.toml`, which a
+    /// `RUSTFLAGS` variable or a moved file silently disables.
+    #[cfg(all(windows, target_env = "msvc"))]
+    #[test]
+    fn the_windows_exe_carries_its_own_c_runtime() {
+        let static_runtime = cfg!(target_feature = "crt-static");
+        assert!(
+            static_runtime,
+            "the C runtime is linked dynamically, so the exe needs VCRUNTIME140.dll"
+        );
+    }
+
     /// Guard against supported-OS floor drift (#135). The policy is "vendor
     /// standard support only", so every floor moves on its vendor's dates; each is
     /// declared once, in `packaging/support-floors.toml`, and copied by hand into

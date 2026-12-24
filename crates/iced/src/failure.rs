@@ -11,6 +11,7 @@
 
 use std::any::Any;
 use std::fmt::Display;
+use std::io::Write as _;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 #[cfg(not(any(windows, target_os = "macos")))]
 use std::process::Command;
@@ -23,14 +24,18 @@ const PANIC_EXIT_CODE: u8 = 101;
 /// Run the app and pass the reason to `report` if it ends in an error or a panic.
 ///
 /// Unwinding is safe to assert here: nothing of the app is used after a panic, only
-/// the message it left. winit catches a panic inside its Windows and macOS callbacks
-/// and resumes it from the event loop, so those reach this function too.
+/// the message it left. winit catches a panic inside its Windows callbacks, and inside
+/// most of its macOS ones, and resumes it from the event loop, so those reach this
+/// function too. A panic while AppKit itself asks for a redraw cannot cross AppKit's
+/// frames and aborts the process; macOS then shows its own "quit unexpectedly" dialog.
 pub fn run<E: Display>(app: impl FnOnce() -> Result<(), E>, report: impl FnOnce(&str)) -> ExitCode {
     match catch_unwind(AssertUnwindSafe(app)) {
         Ok(Ok(())) => ExitCode::SUCCESS,
         Ok(Err(error)) => {
             let reason = error.to_string();
-            eprintln!("notepad-extra: {reason}");
+            // Not `eprintln!`, which panics when nobody reads stderr any more, and
+            // would do so before the dialog.
+            let _ = writeln!(std::io::stderr(), "notepad-extra: {reason}");
             report(&reason);
             ExitCode::FAILURE
         }
@@ -190,6 +195,9 @@ mod tests {
                 "{command:?}"
             );
         }
+        // zenity reads its text as markup unless told not to, and shows nothing at all
+        // when that fails to parse.
+        assert!(commands[0].get_args().any(|arg| arg == "--no-markup"));
     }
 
     /// A desktop without the first program gets the next one, and only one of them.

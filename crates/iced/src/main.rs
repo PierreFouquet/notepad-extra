@@ -63,9 +63,11 @@ use highlight::SyntectHighlighter;
 // `Message`/`Effect` are untouched.
 mod theme;
 
-// A failed start or a crash, shown to the user in a native dialog (#187).
+// A leftover Wayland display that would keep the app from starting on X11 (#192).
 #[cfg(target_os = "linux")]
 mod display;
+
+// A failed start or a crash, shown to the user in a native dialog (#187).
 mod failure;
 
 // External-change watch (#51): the `notify` filesystem watcher bridged to a

@@ -10,12 +10,14 @@
 //! failing exit code. The dialog is a parameter, so the tests need no window.
 
 use std::any::Any;
-use std::fmt::Display;
+use std::error::Error;
 use std::io::Write as _;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 #[cfg(not(any(windows, target_os = "macos")))]
 use std::process::Command;
 use std::process::ExitCode;
+#[cfg(not(any(windows, target_os = "macos")))]
+use std::time::{Duration, Instant};
 
 /// The exit code Rust itself gives a process whose main thread panicked. Kept, so
 /// a script or a packaging smoke sees the same code as before the panic was caught.
@@ -24,15 +26,18 @@ const PANIC_EXIT_CODE: u8 = 101;
 /// Run the app and pass the reason to `report` if it ends in an error or a panic.
 ///
 /// Unwinding is safe to assert here: nothing of the app is used after a panic, only
-/// the message it left. winit catches a panic inside its Windows callbacks, and inside
-/// most of its macOS ones, and resumes it from the event loop, so those reach this
-/// function too. A panic while AppKit itself asks for a redraw cannot cross AppKit's
-/// frames and aborts the process; macOS then shows its own "quit unexpectedly" dialog.
-pub fn run<E: Display>(app: impl FnOnce() -> Result<(), E>, report: impl FnOnce(&str)) -> ExitCode {
+/// the message it left. winit catches a panic inside its Windows callbacks, and on
+/// macOS inside its run-loop callbacks, where iced creates the window and handles
+/// events, and resumes it from the event loop, so those reach this function too. A
+/// panic while AppKit itself asks for a redraw cannot cross AppKit's frames and aborts
+/// the process; macOS then shows its own "quit unexpectedly" dialog.
+pub fn run<E: Error>(app: impl FnOnce() -> Result<(), E>, report: impl FnOnce(&str)) -> ExitCode {
     match catch_unwind(AssertUnwindSafe(app)) {
         Ok(Ok(())) => ExitCode::SUCCESS,
         Ok(Err(error)) => {
-            let reason = error.to_string();
+            // The text of an `iced::Error` is a fixed sentence, and what caused it is
+            // only in the debug form.
+            let reason = format!("{error} ({error:?})");
             // Not `eprintln!`, which panics when nobody reads stderr any more, and
             // would do so before the dialog.
             let _ = writeln!(std::io::stderr(), "notepad-extra: {reason}");
@@ -68,6 +73,7 @@ fn dialog_text(reason: &str) -> String {
 }
 
 /// Show `reason` in a native error dialog and wait until it is dismissed.
+/// On X11 the editor's window stays on the screen, frozen, for as long as that.
 #[cfg(any(windows, target_os = "macos"))]
 pub fn show_dialog(reason: &str) {
     rfd::MessageDialog::new()
@@ -77,15 +83,20 @@ pub fn show_dialog(reason: &str) {
         .show();
 }
 
-/// Show `reason` through the first dialog program this desktop has.
+/// Show `reason` through the first dialog program that works on this desktop, and wait
+/// until it is dismissed. On X11 the editor's window stays on the screen, frozen, for as
+/// long as that.
 ///
 /// Linux has no error dialog of its own to call. `rfd` starts `zenity` and gives up
 /// without it, but a KDE desktop has `kdialog` instead, so the programs are started
-/// from here. With none of them installed the message stays on stderr, which
-/// desktops started by systemd keep in the user's journal.
+/// from here. With none of them the message stays on stderr, which desktops started
+/// by systemd keep in the user's journal.
 #[cfg(not(any(windows, target_os = "macos")))]
 pub fn show_dialog(reason: &str) {
-    run_first_installed(dialog_commands(&dialog_text(reason)));
+    run_first_working(
+        dialog_commands(&dialog_text(reason)),
+        Duration::from_secs(1),
+    );
 }
 
 /// The programs that can show `text`, best first: the dialogs of the GTK desktops
@@ -110,13 +121,21 @@ fn dialog_commands(text: &str) -> [Command; 3] {
     ]
 }
 
-/// Run the first of `commands` whose program exists and wait for it to end. Returns
-/// whether there was one.
+/// Run `commands` one after the other until one has shown its message. Returns whether
+/// one did.
+///
+/// A dialog that cannot open a display ends in an error, while a notification may still
+/// reach the user. One that is closed without its button ends in an error as well, and
+/// must not be followed by another. The time tells them apart: a failure to start takes
+/// less than `at_once`, reading and closing a dialog takes more.
 #[cfg(not(any(windows, target_os = "macos")))]
-fn run_first_installed(commands: impl IntoIterator<Item = Command>) -> bool {
-    commands
-        .into_iter()
-        .any(|mut command| command.status().is_ok())
+fn run_first_working(commands: impl IntoIterator<Item = Command>, at_once: Duration) -> bool {
+    commands.into_iter().any(|mut command| {
+        let started = Instant::now();
+        command
+            .status()
+            .is_ok_and(|status| status.success() || started.elapsed() >= at_once)
+    })
 }
 
 #[cfg(test)]
@@ -125,7 +144,7 @@ mod tests {
 
     /// Run `app` and return its exit code with everything it reported. `ExitCode`
     /// has no `PartialEq`, so codes are compared by their `Debug` form.
-    fn outcome(app: impl FnOnce() -> Result<(), String>) -> (String, Vec<String>) {
+    fn outcome(app: impl FnOnce() -> iced::Result) -> (String, Vec<String>) {
         let mut reports = Vec::new();
         let code = run(app, |reason| reports.push(reason.to_owned()));
         (format!("{code:?}"), reports)
@@ -135,20 +154,27 @@ mod tests {
         format!("{code:?}")
     }
 
+    /// An error of the one kind that reaches `main` as a return: iced panics when it
+    /// cannot create a window.
+    fn no_threads() -> iced::Result {
+        let cause = std::io::Error::other("no more threads");
+        Err(iced::Error::ExecutorCreationFailed(cause))
+    }
+
     #[test]
     fn a_normal_exit_reports_nothing() {
         assert_eq!(outcome(|| Ok(())), (code(ExitCode::SUCCESS), vec![]));
     }
 
     #[test]
-    fn an_error_return_is_reported_and_fails() {
-        assert_eq!(
-            outcome(|| Err("no graphics adapter".to_owned())),
-            (
-                code(ExitCode::FAILURE),
-                vec!["no graphics adapter".to_owned()]
-            )
-        );
+    fn an_error_return_is_reported_with_its_cause_and_fails() {
+        let (exit_code, reports) = outcome(no_threads);
+        assert_eq!(exit_code, code(ExitCode::FAILURE));
+        let [reason] = reports.as_slice() else {
+            panic!("not one report: {reports:?}");
+        };
+        assert!(reason.contains("executor could not be created"), "{reason}");
+        assert!(reason.contains("no more threads"), "{reason}");
     }
 
     #[test]
@@ -169,34 +195,49 @@ mod tests {
         assert_eq!(outcome(|| std::panic::panic_any(7_u8)).1, ["unknown error"]);
     }
 
-    /// `eprintln!` panics once nobody reads stderr any more, which would end the app
-    /// before its dialog. stderr belongs to the whole process, so the test runs itself
-    /// again in one that has a closed pipe there.
+    /// The reason goes to stderr, where a terminal, the journal and the packaging
+    /// smokes find it. `eprintln!` would panic once nobody reads stderr any more, and
+    /// end the app before its dialog. stderr belongs to the whole process, so the test
+    /// runs itself again, in one whose stderr is read and in one whose is closed.
     #[test]
-    fn a_closed_stderr_does_not_keep_the_reason_from_being_reported() {
-        const IN_CHILD: &str = "NOTEPAD_EXTRA_TEST_CLOSED_STDERR";
+    fn an_error_return_is_written_to_stderr_and_reported_even_if_that_is_closed() {
+        const IN_CHILD: &str = "NOTEPAD_EXTRA_TEST_STDERR";
         if std::env::var_os(IN_CHILD).is_some() {
-            assert_eq!(outcome(|| Err("no display".to_owned())).1, ["no display"]);
+            assert_eq!(outcome(no_threads).1.len(), 1);
             return;
         }
+        let child = |stderr: std::process::Stdio| {
+            let output = std::process::Command::new(std::env::current_exe().unwrap())
+                .args([
+                    "failure::tests::an_error_return_is_written_to_stderr_and_reported_even_if_that_is_closed",
+                    "--exact",
+                    "--nocapture",
+                ])
+                .env(IN_CHILD, "1")
+                .stdout(std::process::Stdio::piped())
+                .stderr(stderr)
+                .spawn()
+                .and_then(std::process::Child::wait_with_output)
+                .unwrap();
+            let stdout = String::from_utf8_lossy(&output.stdout);
+            assert!(output.status.success(), "{stdout}");
+            assert!(
+                stdout.contains("1 passed"),
+                "the child ran no test: {stdout}"
+            );
+            String::from_utf8_lossy(&output.stderr).into_owned()
+        };
+
+        let stderr = child(std::process::Stdio::piped());
+        assert!(
+            stderr.lines().any(|line| line.starts_with("notepad-extra: ")
+                && line.contains("no more threads")),
+            "{stderr}"
+        );
+
         let (reader, writer) = std::io::pipe().unwrap();
         drop(reader);
-        let child = std::process::Command::new(std::env::current_exe().unwrap())
-            .args([
-                "failure::tests::a_closed_stderr_does_not_keep_the_reason_from_being_reported",
-                "--exact",
-                "--nocapture",
-            ])
-            .env(IN_CHILD, "1")
-            .stderr(writer)
-            .output()
-            .unwrap();
-        let stdout = String::from_utf8_lossy(&child.stdout);
-        assert!(child.status.success(), "{stdout}");
-        assert!(
-            stdout.contains("1 passed"),
-            "the child ran no test: {stdout}"
-        );
+        child(writer.into());
     }
 
     #[test]
@@ -225,31 +266,42 @@ mod tests {
                 "{command:?}"
             );
         }
-        // zenity reads its text as markup unless told not to, and shows nothing at all
-        // when that fails to parse.
+        // zenity reads its text as markup unless told not to, and shows a general
+        // message instead of the reason when that fails to parse.
         assert!(commands[0].get_args().any(|arg| arg == "--no-markup"));
     }
 
-    /// A desktop without the first program gets the next one, and only one of them.
+    /// A dialog program that is missing or cannot open its window is followed by the
+    /// next one, and one that has shown the message by none.
     #[cfg(not(any(windows, target_os = "macos")))]
     #[test]
-    fn a_missing_dialog_program_falls_through_to_the_next_installed_one() {
+    fn dialog_programs_are_tried_until_one_shows_the_message() {
         let dir = tempfile::tempdir().unwrap();
+        let missing = || Command::new(dir.path().join("not-installed"));
+        let fails = || {
+            let mut command = Command::new("sh");
+            command.args(["-c", "exit 1"]);
+            command
+        };
         let touch = |name: &str| {
             let mut command = Command::new("touch");
             command.arg(dir.path().join(name));
             command
         };
-        let missing = || Command::new(dir.path().join("not-installed"));
+        let ran = |name: &str| dir.path().join(name).exists();
 
-        assert!(run_first_installed([
-            missing(),
-            touch("second"),
-            touch("third")
-        ]));
-        assert!(dir.path().join("second").exists());
-        assert!(!dir.path().join("third").exists(), "a second dialog opened");
+        // With this limit every failure counts as one to start.
+        let always = Duration::MAX;
+        assert!(run_first_working(
+            [missing(), fails(), touch("third"), touch("fourth")],
+            always
+        ));
+        assert!(ran("third"));
+        assert!(!ran("fourth"), "a second dialog opened");
+        assert!(!run_first_working([missing(), fails()], always));
 
-        assert!(!run_first_installed([missing()]));
+        // With this one every failure comes from a dialog the user has closed.
+        assert!(run_first_working([fails(), touch("next")], Duration::ZERO));
+        assert!(!ran("next"), "a second dialog opened");
     }
 }

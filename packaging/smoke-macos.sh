@@ -5,9 +5,13 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+# The checks below find the app by its name, and the cleanup ends it.
+! pgrep -x notepad-extra >/dev/null || { echo "close Notepad Extra first" >&2; exit 1; }
 WORK="$(mktemp -d)"
+OPENER=""
 cleanup() {
   pkill -x notepad-extra 2>/dev/null || true
+  [ -z "$OPENER" ] || kill "$OPENER" 2>/dev/null || true
   # An image that is still busy stays mounted, and its files cannot be removed. That
   # must not fail a smoke that has passed.
   hdiutil detach "$WORK/image" >/dev/null 2>&1 || true
@@ -42,6 +46,7 @@ signature="$(codesign --display --verbose=2 "$APP" 2>&1)"
 # dialog, which only a person can answer. In the background, because `open` waits for
 # as long as macOS shows a dialog of its own instead of the app.
 open --stderr "$WORK/stderr" "$APP" &
+OPENER=$!
 # The width of the app's widest window, as the window server sees it; the editor
 # opens 1024 points wide, an error dialog (#187) is far narrower.
 widest_window() {
@@ -65,5 +70,5 @@ for _ in $(seq 40); do
   fi
   sleep 0.5
 done
-pgrep -x notepad-extra >/dev/null || fail "the app exited early"
+pgrep -x notepad-extra >/dev/null || fail "the app is not running: it exited early, or macOS did not start it"
 fail "the app is running but shows no editor window (widest: $width)"

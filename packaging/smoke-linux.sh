@@ -18,9 +18,9 @@
 # fallback where FUSE is missing.
 #
 # Needs on the host: docker, Xvfb, weston, xwininfo (x11-utils) and xwd (x11-apps).
-# CONTAINER_ENGINE replaces docker with another command that takes the same options: the images of the
-# Fedora Atomic systems have more layers than docker can stack, and `sudo podman` runs
-# them.
+# CONTAINER_ENGINE replaces docker with another command that takes the same options: the
+# images of the Fedora Atomic systems have more layers than docker can stack, and `sudo
+# podman` runs them.
 set -euo pipefail
 umask 022 # the container's user reads some of the files made here
 

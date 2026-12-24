@@ -131,7 +131,7 @@ $folder = "C:\Program Files\Notepad Extra"
 $exe = "$folder\notepad-extra.exe"
 $shortcut = "$env:ProgramData\Microsoft\Windows\Start Menu\Programs\Notepad Extra.lnk"
 
-# The last release is the x86_64 one on an Arm PC too: that is what its users have (#124).
+# The released one is for x86_64 on an Arm PC too: v0.6.0 had no other for its users (#124).
 foreach ($old in (Resolve-Path $Released).Path, (New-OtherBuild $msi)) {
   $name = Split-Path $old -Leaf
   Invoke-Setup "/i" $old
@@ -150,7 +150,7 @@ foreach ($old in (Resolve-Path $Released).Path, (New-OtherBuild $msi)) {
   if ((New-Object -ComObject WScript.Shell).CreateShortcut($shortcut).TargetPath -ne $exe) {
     throw "the Start menu entry does not open $exe"
   }
-  Test-Editor $exe "the $Arch .msi, installed over $name,"
+  Test-Editor $exe "the $Arch .msi over $name"
   Invoke-Setup "/x" $msi
   if ((Get-InstalledEntry).Count -ne 0 -or (Test-Path $folder) -or (Test-Path $shortcut)) {
     throw "uninstalling left something behind"

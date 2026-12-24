@@ -35,7 +35,7 @@ jobs:
   check:
     name: "supported-OS floors (#177)"
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 30 # a database that hangs holds each lookup for over two minutes
     outputs:
       status: ${{ steps.check.outputs.status }}
       findings: ${{ steps.check.outputs.findings }}

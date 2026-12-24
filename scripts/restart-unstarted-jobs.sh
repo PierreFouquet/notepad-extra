@@ -5,7 +5,7 @@
 # happened to every second job for an Apple-chip Mac. Nothing ran, so nothing failed, and
 # starting the job again is all there is to do. This never retries a failure away
 # (AGENTS.md §2 rule 6): a run in which any job failed, or was cancelled by a person
-# or by a newer push, is left as it is.
+# or by a newer push, is left as it is, and so is one that a newer run has replaced.
 #
 # .github/workflows/restart-unstarted.yml calls it when a run has ended without
 # passing. It stays until the run needs no further restart, because GitHub starts no
@@ -20,13 +20,13 @@ shopt -s inherit_errexit
 
 MAX_RESTARTS=20 # about five hours of waiting for a machine
 
-# An answer of the API. This waits for hours, so a lookup that fails is made again; the
-# third failure ends the script.
+# An answer of the API. This waits for hours, so a lookup that fails is made again, for
+# ten minutes; then the script ends.
 get() {
   local try answer
-  for try in 1 2 3; do
+  for try in {1..10}; do
     ! answer="$(gh api "$1")" || { echo "$answer"; return; }
-    [ "$try" = 3 ] || sleep 60
+    [ "$try" = 10 ] || sleep 60
   done
   return 1
 }
@@ -36,13 +36,16 @@ verdict() {
   local jobs ids id reasons run newest
   jobs="$(get "repos/$REPO/actions/runs/$RUN/jobs?per_page=100")"
   ids="$(jq '.jobs[] | select(.conclusion == "cancelled") | .id' <<<"$jobs")"
-  # A job that waits for one without a machine is reported as skipped.
-  if [ -z "$ids" ] || ! jq -e '.total_count <= 100
-      and all(.jobs[]; .conclusion | IN("success", "skipped", "cancelled"))' <<<"$jobs" >/dev/null; then
+  # A job that waits for one without a machine is reported as skipped. A cancelled one
+  # must not have had a machine: a job that runs can write any message about itself.
+  if [ -z "$ids" ] || ! jq -e '.total_count <= 100 and all(.jobs[];
+      (.conclusion | IN("success", "skipped"))
+      or (.conclusion == "cancelled" and (.runner_id // 0) == 0))' <<<"$jobs" >/dev/null; then
     echo "it did not end for want of a machine alone"
     return
   fi
-  # A cancellation by a person or by a newer push says so instead.
+  # A cancellation by a person or by a newer push has another message. Some have none, as
+  # has a job that was left out when a person restarted another one: no reason to restart.
   for id in $ids; do
     reasons="$(get "repos/$REPO/check-runs/$id/annotations")"
     if ! jq -e 'any(.[]; .message | contains("was not acquired by Runner"))' <<<"$reasons" >/dev/null; then
@@ -51,8 +54,9 @@ verdict() {
     fi
   done
   # Restarting an older run would take a machine from the newer one, or cancel it: the
-  # runs of a pull request share a concurrency group. A fork can have a branch of the
-  # same name.
+  # runs of a pull request share a concurrency group. This is looked up last, because a
+  # push between it and the restart goes unnoticed. A fork can have a branch of the same
+  # name.
   run="$(get "repos/$REPO/actions/runs/$RUN")"
   newest="$(get "repos/$REPO/actions/workflows/$(jq .workflow_id <<<"$run")/runs?$(
     jq -r '@uri "branch=\(.head_branch)&event=\(.event)&per_page=30"' <<<"$run"
@@ -67,12 +71,13 @@ verdict() {
 }
 
 restart_unstarted() {
-  local restarts=0 verdict
+  local restarts=0 status verdict
   while true; do
-    until [ "$(gh api "repos/$REPO/actions/runs/$RUN" --jq .status || true)" = completed ]; do sleep 60; done
+    status="$(get "repos/$REPO/actions/runs/$RUN" | jq -r .status)"
+    [ "$status" = completed ] || { sleep 60; continue; }
     verdict="$(verdict)"
     [ "$verdict" = restart ] || { echo "run $RUN: left as it is: $verdict"; return; }
-    [ "$restarts" -lt "$MAX_RESTARTS" ] || { echo "run $RUN: still no machine after $restarts restarts" >&2; return 1; }
+    [ "$restarts" -lt "$MAX_RESTARTS" ] || { echo "run $RUN: given up after $restarts restarts" >&2; return 1; }
     restarts=$((restarts + 1))
     echo "run $RUN: a job got no machine, restart $restarts"
     # Refused if somebody has restarted the run in the meantime, which is as good.
@@ -88,19 +93,30 @@ self_test() {
   dir="$(mktemp -d)"
   REPO=owner/repo RUN=7
 
-  # One job per word: its conclusion, or why it was cancelled. The words after a "/"
-  # describe the run after its first restart, and so on; the last ones stay.
+  # One job per word, as GitHub describes it: its conclusion, the id of its machine and
+  # its messages. The words after a "/" describe the run after its first restart, and so
+  # on; the last ones stay. A restarted run still reads as completed for a minute, and
+  # ends a minute later.
   job() {
+    local lack="The job was not acquired by Runner of type hosted even after multiple attempts"
     case "$1" in
-      unstarted) echo "cancelled|The job was not acquired by Runner of type hosted even after multiple attempts" ;;
-      by-person) echo "cancelled|The run was canceled by @someone." ;;
-      by-push) echo "cancelled|Canceling since a higher priority waiting request for packaging-1 exists" ;;
-      *) echo "$1|Node.js 20 is deprecated" ;;
+      unstarted) echo "cancelled|0|$lack|Due to capacity constraints, jobs may experience longer queue times." ;;
+      pretender) echo "cancelled|5|$lack|The run was canceled by @someone." ;;
+      by-person) echo "cancelled|0|The run was canceled by @someone." ;;
+      by-push) echo "cancelled|0|Canceling since a higher priority waiting request for packaging-1 exists" ;;
+      silent) echo "cancelled|0" ;;
+      queued) echo "|0" ;;
+      *) echo "$1|5|Node.js 20 is deprecated" ;;
     esac
   }
-  sleep() { :; }
+  sleep() { [ ! -s "$dir/busy" ] || sed -i 's/.//' "$dir/busy"; } # a minute passes
   gh() {
-    local attempt words
+    local attempt words status id
+    if [ -s "$dir/broken" ]; then # one character for each answer that fails
+      sed -i 's/.//' "$dir/broken"
+      echo '{"message": "Server Error"}'
+      return 1
+    fi
     attempt="$(cat "$dir/restarts")"
     IFS=/ read -ra words <<<"$RUNS"
     [ "$attempt" -lt "${#words[@]}" ] || attempt=$((${#words[@]} - 1))
@@ -108,21 +124,26 @@ self_test() {
     case "$*" in
       *"-X POST repos/owner/repo/actions/runs/7/rerun-failed-jobs")
         echo $(($(cat "$dir/restarts") + 1)) >"$dir/restarts"
+        printf xx >"$dir/busy"
         [ -z "$REFUSED" ] || return 1
         ;;
-      *"/runs/7 --jq .status") echo completed ;;
-      *"/runs/7") echo '{"id": 7, "workflow_id": 3, "head_branch": "fix/a&b", "event": "pull_request", "head_repository": {"id": 1}}' ;;
+      *"/runs/7")
+        status=completed
+        [ "$(cat "$dir/busy")" != x ] || status=in_progress
+        jq -n --arg status "$status" '{$status, id: 7, workflow_id: 3, head_branch: "fix/a&b", event: "pull_request", head_repository: {id: 1}}'
+        ;;
       *"/workflows/3/runs?branch=fix%2Fa%26b&event=pull_request&per_page=30") echo "{\"workflow_runs\": [$NEWER
         {\"id\": 7, \"head_repository\": {\"id\": 1}}, {\"id\": 5, \"head_repository\": {\"id\": 1}}]}" ;;
       *"/runs/7/jobs?per_page=100")
         for i in "${!words[@]}"; do
-          jq -n --argjson id "$i" --arg job "$(job "${words[$i]}")" '{$id, conclusion: ($job | split("|")[0])}'
-        done | jq -s '{total_count: length, jobs: .}'
+          echo "$i|$(job "${words[$i]}")"
+        done | jq -Rn --argjson busy "$([ -s "$dir/busy" ] && echo true || echo false)" '
+          [inputs | split("|") | {id: (.[0] | tonumber), runner_id: (.[2] | tonumber),
+            conclusion: (if $busy or .[1] == "" then null else .[1] end)}] | {total_count: length, jobs: .}'
         ;;
       *"/check-runs/"*"/annotations")
-        [ -z "$BROKEN" ] || { echo '{"message": "Server Error"}'; return 1; }
         id="${2#*/check-runs/}"
-        jq -n --arg job "$(job "${words[${id%%/*}]}")" '[{message: ($job | split("|")[1])}]'
+        jq -n --arg job "$(job "${words[${id%%/*}]}")" '$job | split("|")[2:] | map({message: .})'
         ;;
       *) echo "self-test: unexpected call: gh $*" >&2; return 1 ;;
     esac
@@ -131,6 +152,8 @@ self_test() {
   check() {
     local output status
     echo 0 >"$dir/restarts"
+    printf '%s' "$BROKEN" >"$dir/broken"
+    printf '' >"$dir/busy"
     # Not in a condition, where a failing command would not end the script.
     set +e
     output="$(set -e; restart_unstarted 2>&1)"
@@ -151,11 +174,15 @@ self_test() {
   RUNS="unstarted timed_out" check "a time-out next to it" 0 "$other"
   RUNS="unstarted by-person" check "cancelled by a person" 0 "$reason"
   RUNS="unstarted by-push" check "cancelled by a newer push" 0 "$reason"
+  RUNS="unstarted silent" check "cancelled without a reason" 0 "$reason"
+  RUNS="unstarted pretender" check "a job that ran and says it did not" 0 "$other"
+  RUNS="unstarted queued" check "restarted by a person a moment ago" 0 "$other"
   RUNS="success skipped" check "nothing cancelled" 0 "$other"
-  RUNS="unstarted" check "never a machine" "$MAX_RESTARTS" "still no machine after $MAX_RESTARTS restarts (failed)"
+  RUNS="unstarted" check "never a machine" "$MAX_RESTARTS" "given up after $MAX_RESTARTS restarts (failed)"
   RUNS="unstarted$(printf ' success%.0s' {1..100})" check "more jobs than one answer lists" 0 "$other"
   REFUSED=1 RUNS="unstarted/success" check "restarted by somebody else" 1 "$other"
-  BROKEN=1 RUNS="unstarted" check "no answer to a lookup" 0 "(failed)"
+  BROKEN=xxxxxxxxx RUNS="unstarted/success" check "an answer to the tenth try" 1 "$other"
+  BROKEN=xxxxxxxxxx RUNS="unstarted" check "no answer for ten minutes" 0 "(failed)"
   NEWER='{"id": 9, "head_repository": {"id": 1}},' RUNS="unstarted" check "a newer run" 0 "a newer run"
   NEWER='{"id": 9, "head_repository": {"id": 2}},' RUNS="unstarted/success" \
     check "a newer run of a fork's branch" 1 "$other"

@@ -1,9 +1,9 @@
 name: "restart-unstarted"
 
-# Restart a run that ended only because GitHub had no machine for one of its jobs
-# (#202). In late 2026 that is an everyday event for the Apple-chip Macs, and until
-# then the run looked cancelled and somebody had to restart it by hand. A run in which
-# a job failed, or that a person or a newer push cancelled, is left as it is;
+# Restart a run that did not pass only because GitHub had no machine for one of its jobs
+# (#202). In late 2026 that is an everyday event for the Apple-chip Macs: the run counts
+# as failed, and somebody had to restart it by hand. A run in which a job failed, that a
+# person or a newer push cancelled, or that a newer run has replaced, is left as it is;
 # scripts/restart-unstarted-jobs.sh decides.
 #
 # GitHub always takes this file, and so the script, from the default branch: a pull
@@ -24,7 +24,11 @@ permissions:
 
 jobs:
   restart:
-    if: github.event.workflow_run.conclusion != 'success'
+    # Not for a run that was restarted from here: the job that did it is still with it,
+    # and counts its restarts.
+    if: >-
+      github.event.workflow_run.conclusion != 'success' &&
+      github.event.workflow_run.triggering_actor.login != 'github-actions[bot]'
     runs-on: ubuntu-latest
     timeout-minutes: 360
     steps:

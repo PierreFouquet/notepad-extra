@@ -69,7 +69,7 @@ render shell), [`crates/iced/VENDORED.md`](crates/iced/VENDORED.md) (the forked
    push an empty commit or close/reopen to re-run CI. If a failure is also red on
    `main`, say so in the PR instead of retrying. A job that GitHub cancelled because
    it had no machine for it never ran, so starting it again is not a retry:
-   `restart-unstarted.yml` does that by itself (#202).
+   `restart-unstarted.yml` does that by itself for the newest run of a branch (#202).
 7. **Review the change before its PR.** Two full reviews, then a review of each
    part of the change on its own, fixing what each round finds before the next
    (see "Reviews" below).

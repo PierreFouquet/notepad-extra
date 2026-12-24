@@ -41,7 +41,7 @@ Everything stays offline and pure-Rust (fancy-regex, no oniguruma C dependency).
 Download the file for your system from the [latest release](https://github.com/PierreFouquet/notepad-extra/releases/latest).
 The builds are not signed with a paid Microsoft or Apple certificate, so Windows and macOS
 ask for confirmation the first time you open a new download.
-[Supported OS versions](#supported-os-versions) lists the oldest release of each system that works.
+[Supported OS versions](#supported-os-versions) lists the oldest supported release of each system.
 
 | System | File | First start |
 | --- | --- | --- |

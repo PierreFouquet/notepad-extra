@@ -73,7 +73,6 @@ fn dialog_text(reason: &str) -> String {
 }
 
 /// Show `reason` in a native error dialog and wait until it is dismissed.
-/// On X11 the editor's window stays on the screen, frozen, for as long as that.
 #[cfg(any(windows, target_os = "macos"))]
 pub fn show_dialog(reason: &str) {
     rfd::MessageDialog::new()

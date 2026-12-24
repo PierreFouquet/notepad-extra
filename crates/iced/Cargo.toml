@@ -171,7 +171,7 @@ and light/dark themes, and preserves each file's original line endings on save.\
 # (#44; #186, where Xvfb inside the container had been supplying libx11-xcb1).
 # libdbus-1 is opened only for a file dialog, so only the unit test
 # `both_linux_packages_declare_every_library_opened_at_runtime` guards it.
-depends = "$auto, libxkbcommon0, libxkbcommon-x11-0, libwayland-client0, libx11-6, libx11-xcb1, libxcb1, libxcursor1, libxrandr2, libxi6, libfontconfig1, libdbus-1-3"
+depends = "$auto, libxkbcommon0, libxkbcommon-x11-0, libwayland-client0, libx11-6, libx11-xcb1, libxcb1, libxcursor1, libxi6, libfontconfig1, libdbus-1-3"
 assets = [
     ["target/release/notepad-extra", "usr/bin/notepad-extra", "755"],
     ["../../packaging/linux/io.github.PierreFouquet.NotepadExtra.desktop", "usr/share/applications/io.github.PierreFouquet.NotepadExtra.desktop", "644"],
@@ -209,7 +209,6 @@ assets = [
 "libX11-xcb.so.1()(64bit)" = "*"
 "libxcb.so.1()(64bit)" = "*"
 "libXcursor.so.1()(64bit)" = "*"
-"libXrandr.so.2()(64bit)" = "*"
 "libXi.so.6()(64bit)" = "*"
 # The font configuration is read as files; the package has this name everywhere.
 fontconfig = "*"

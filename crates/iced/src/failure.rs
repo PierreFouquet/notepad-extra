@@ -87,7 +87,7 @@ fn panic_message(payload: &(dyn Any + Send)) -> &str {
 /// argument, Windows ends its text at a NUL, and a dialog larger than the screen hides
 /// its button.
 fn excerpt(text: &str) -> String {
-    let lines: Vec<&str> = text.lines().take(20).collect();
+    let lines: Vec<&str> = text.lines().take(10).collect();
     let text = lines.join("\n").replace('\0', " ");
     text.chars().take(1000).collect()
 }
@@ -300,11 +300,12 @@ mod tests {
 
         let lines = "line\n".repeat(500);
         let reason = &outcome(|| panic!("{lines}")).1[0];
-        assert_eq!(reason.lines().count(), 20, "{reason}");
+        assert_eq!(reason.lines().count(), 10, "{reason}");
 
-        // An error return goes the same way.
+        // An error return goes the same way. It is short of `long` because the test harness
+        // does not hold back what `run` writes to stderr.
         let reason = &outcome(|| {
-            let cause = std::io::Error::other(long.clone());
+            let cause = std::io::Error::other("é".repeat(1000));
             Err(iced::Error::ExecutorCreationFailed(cause))
         })
         .1[0];

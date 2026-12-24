@@ -2,8 +2,9 @@ name: "os-floors"
 
 # The supported-OS floor check (#177): weekly, every floor in
 # packaging/support-floors.toml against its review date, its recorded end and
-# the endoflife.date database (scripts/os-floors.sh says what counts as a
-# finding). #174 found two floors weeks past their review dates, the .msi still
+# the endoflife.date database, and the releases packaging.yml tests on against the
+# ones that database lists as supported (#190). scripts/os-floors.sh says what
+# counts as a finding. #174 found two floors weeks past their review dates, the .msi still
 # installing on an out-of-support Windows; nothing had flagged the dates.
 #
 # In its own workflow because of the `schedule`, as audit.yml is (#133): GitHub

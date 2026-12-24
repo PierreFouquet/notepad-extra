@@ -45,7 +45,7 @@ ask for confirmation the first time you open a new download.
 
 | System | File | First start |
 | --- | --- | --- |
-| Windows | `.msi`, or the portable `.exe` | If "Windows protected your PC" appears: **More info → Run anyway**. Smart App Control, where it is on, has no such button and blocks every unsigned app. Nothing else to install. |
+| Windows | `.msi`, or the portable `.exe` | If "Windows protected your PC" appears: **More info → Run anyway**. Smart App Control, where it is on, has no such button and blocks an unsigned app that Microsoft does not know. Nothing else to install. |
 | macOS | `.dmg` | Drag the app to **Applications** and open it. macOS answers that it could not verify the app: choose **Done**, then **System Settings → Privacy & Security → Open Anyway** (scroll down) and confirm with your password. The button is there for about an hour after you tried to open the app. Needed once for each download. |
 | Debian, Ubuntu, Mint, LMDE, Pop!_OS | `.deb` | `sudo apt install ./notepad-extra_*.deb`, which also installs the libraries it needs (`dpkg -i` does not). |
 | Fedora, openSUSE | `.rpm` | `sudo dnf install ./notepad-extra-*.rpm` or `sudo zypper install --allow-unsigned-rpm ./notepad-extra-*.rpm` |

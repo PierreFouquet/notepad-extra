@@ -13,7 +13,7 @@ Match the file to your CPU: `x86_64` / `amd64` / `x64` = Intel/AMD, `aarch64` / 
 
 **First start.** The builds are not signed with a paid Microsoft or Apple certificate, so Windows and macOS ask once for each download:
 
-- **Windows:** "Windows protected your PC" → **More info** → **Run anyway**. Smart App Control, where it is on, has no such button and blocks every unsigned app.
+- **Windows:** "Windows protected your PC" → **More info** → **Run anyway**. Smart App Control, where it is on, has no such button and blocks an unsigned app that Microsoft does not know.
 - **macOS:** drag the app to Applications and open it, choose **Done**, then **System Settings → Privacy & Security → Open Anyway** (scroll down) and confirm with your password. The button is there for about an hour after you tried to open the app.
 
 On Linux:

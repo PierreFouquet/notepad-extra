@@ -7788,8 +7788,12 @@ mod tests {
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("..")
             .join("..");
+        // Git checks text out with CRLF endings on Windows, and one check below spans
+        // two lines.
         let read = |rel: &str| {
-            std::fs::read_to_string(root.join(rel)).unwrap_or_else(|e| panic!("read {rel}: {e}"))
+            std::fs::read_to_string(root.join(rel))
+                .unwrap_or_else(|e| panic!("read {rel}: {e}"))
+                .replace("\r\n", "\n")
         };
 
         let floors_file = read("packaging/support-floors.toml");

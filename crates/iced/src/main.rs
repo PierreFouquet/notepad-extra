@@ -7774,6 +7774,7 @@ mod tests {
         let metainfo = include_str!(
             "../../../packaging/linux/io.github.PierreFouquet.NotepadExtra.metainfo.xml"
         );
+        let installer = include_str!("../wix/main.wxs");
         // The .deb and the .rpm show this one itself.
         let summary = env!("CARGO_PKG_DESCRIPTION");
         for (what, text, expected) in [
@@ -7790,8 +7791,14 @@ mod tests {
             ),
             (
                 "Windows shortcut",
-                include_str!("../wix/main.wxs"),
+                installer,
                 format!("Description=\"{summary}\""),
+            ),
+            // The .msi's own description has a dash, which a wrong encoding garbles.
+            (
+                "Windows installer",
+                installer,
+                r#"<?xml version="1.0" encoding="utf-8"?>"#.to_string(),
             ),
         ] {
             assert!(
@@ -7859,7 +7866,7 @@ mod tests {
                         .lines()
                         .find_map(|line| line.strip_prefix(&format!("{variable}=")))
                         .unwrap_or_else(|| panic!("tool-versions.env lacks {variable}"));
-                    // Anything but three numbers lets cargo choose.
+                    // With an operator such as ^ in front, cargo would choose.
                     let numbers: Vec<_> = pin.split('.').map(str::parse::<u32>).collect();
                     assert!(
                         numbers.len() == 3 && numbers.iter().all(Result::is_ok),

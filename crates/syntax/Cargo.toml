@@ -30,7 +30,7 @@ syntect = { version = "5", default-features = false, features = ["default-fancy"
 
 # syntect's *default* syntaxes are the dated Sublime set — missing TOML, JSONC,
 # TypeScript, Kotlin, Swift, Dockerfile and more. `two-face` bundles bat's much
-# larger set (~250 languages) as embedded dumps, so those resolve and highlight.
+# larger set (over 200 languages) as embedded dumps, so those resolve and highlight.
 # `default-features = false` drops its `syntect-onig` default; `syntect-fancy`
 # selects the pure-Rust fancy-regex dump, keeping oniguruma out of the tree.
 two-face = { version = "0.5", default-features = false, features = ["syntect-fancy"] }

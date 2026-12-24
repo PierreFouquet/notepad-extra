@@ -177,13 +177,22 @@ Canonical's 2027-05-31 (#179). Otherwise the floors move on the vendors' dates:
 | openSUSE | Leap 16.0 | 2027-10-31 | 2027-10-31 |
 | any Linux | glibc 2.35 — the packages are linked on Ubuntu 22.04 | 2027-05-31 (with Ubuntu 22.04) | 2027-04-17 → glibc 2.39 |
 
+Every pull request installs the packages and opens the app on each of these systems: every
+supported Debian, Ubuntu, Fedora and openSUSE Leap release, openSUSE Tumbleweed, Arch Linux,
+Gentoo, LMDE, Fedora Silverblue and Kinoite, Bazzite, Windows 11 (on Arm; on x86-64 its server
+sibling, Windows Server 2025) and every supported macOS. It also opens the app from the menu
+of the popular Linux desktops, on X11 (Cinnamon, GNOME, KDE Plasma, LXQt, MATE, Xfce) and on
+Wayland (GNOME, KDE Plasma, Sway). See
+[`.github/workflows/packaging.yml`](.github/workflows/packaging.yml).
+
 Windows Server is not gated (it is not a client SKU), and nothing blocks an install on Linux:
 the Linux floors are what the packages are built for and tested on. The floors, their sources
 and the review dates live in [`packaging/support-floors.toml`](packaging/support-floors.toml),
 the single source of truth; a test keeps the bundle metadata, the `.msi` launch condition, the
 build runner and this README in step with it. Raising a floor is its own issue. Every week,
 [`.github/workflows/os-floors.yml`](.github/workflows/os-floors.yml) checks each floor against
-its review date, its recorded end and the [endoflife.date](https://endoflife.date) database.
+its review date, its recorded end and the [endoflife.date](https://endoflife.date) database,
+and the tested releases against the ones that database lists as supported.
 It opens an issue 7 to 13 days before a date comes due, and closes it on the first run that
 finds nothing with every lookup answered, once the floor is raised or its dates are updated.
 

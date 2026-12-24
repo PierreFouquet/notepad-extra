@@ -7851,6 +7851,32 @@ mod tests {
         }
         assert!(is_iso_date(floor("linux_glibc_next_review")));
 
+        // The lists packaging.yml starts the packages on (#190) hold every supported
+        // release, oldest first, so a raised floor has to leave its list as well.
+        for (releases, oldest) in [
+            (
+                "macos_releases",
+                floor("macos_min_version").trim_end_matches(".0"),
+            ),
+            ("debian_releases", floor("debian_min")),
+            ("ubuntu_releases", floor("ubuntu_min")),
+            ("fedora_releases", floor("fedora_min")),
+            ("opensuse_leap_releases", floor("opensuse_leap_min")),
+        ] {
+            assert_eq!(
+                floor(releases).split(' ').next(),
+                Some(oldest),
+                "`{releases}` in support-floors.toml must start with the floor"
+            );
+        }
+        let packaging = read(".github/workflows/packaging.yml");
+        for matrix in ["systems", "desktops", "macos"] {
+            assert!(
+                packaging.contains(&format!("fromJson(needs.releases.outputs.{matrix})")),
+                "packaging.yml no longer takes its {matrix} from packaging/smoke-matrix.sh"
+            );
+        }
+
         // macOS: the `.app`'s LSMinimumSystemVersion is cargo-bundle's
         // `minimum_system_version`, read from the `[package.metadata.bundle.osx]`
         // table of this crate's manifest (and only from that table).

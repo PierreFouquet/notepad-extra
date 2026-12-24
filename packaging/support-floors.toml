@@ -25,6 +25,13 @@
 # toolchain's own floors (winit: Windows 10+, macOS 10.12 / 11.0+, glibc 2.17+)
 # are all below these, so the vendor dates alone decide.
 #
+# The `*_releases` keys list every supported release of a platform, oldest first, so
+# the first one is the floor. packaging/smoke-matrix.sh turns them into the machines
+# packaging.yml starts the packages on (#190): drop a release here when its vendor
+# does, add one when it ships, and the tests follow. The weekly check reports a list
+# that no longer matches. Windows has no list because GitHub offers no choice of
+# Windows 11 release to test on.
+#
 # Format: deliberately flat, only `key = "string"` lines and comments, so the test
 # that pins these values (`declared_os_floors_match_the_support_floors_file` in
 # crates/iced/src/main.rs) reads it without a TOML dependency. Keep it so: no
@@ -52,6 +59,7 @@
 # "27.0", and the Intel build can be retired).
 macos_min_version = "15.0"
 macos_min_name = "Sequoia"
+macos_releases = "15 26 27"
 macos_support_ends = "2027-09"
 macos_next_review = "2027-09"
 macos_source = "https://support.apple.com/en-us/100100"
@@ -104,6 +112,7 @@ windows_source_builds = "https://learn.microsoft.com/en-us/windows/release-healt
 # after the next stable ships, so 13's end is projected for August 2028 (Debian 14
 # is due mid-2027); Debian announces the exact date then.
 debian_min = "13"
+debian_releases = "13"
 debian_support_ends = "2028-08"
 debian_next_review = "2028-08"
 debian_source = "https://www.debian.org/releases/"
@@ -116,6 +125,7 @@ debian_source = "https://www.debian.org/releases/"
 # 22.04 build alive in a container for those six weeks is not worth it: an
 # exception to the support policy (AGENTS.md §7), the maintainer's call (#179).
 ubuntu_min = "22.04"
+ubuntu_releases = "22.04 24.04 26.04 26.10"
 ubuntu_support_ends = "2027-05-31"
 ubuntu_next_review = "2027-04-17"
 ubuntu_source = "https://ubuntu.com/about/release-cycle"
@@ -133,6 +143,7 @@ ubuntu_source = "https://ubuntu.com/about/release-cycle"
 # Life", 2028-05-24, is 46's (the f-45 schedule gives the same rows for 43 and
 # 45, and Bodhi gives 46 that end).
 fedora_min = "44"
+fedora_releases = "44 45"
 fedora_support_ends = "2027-05-19"
 fedora_next_review = "2027-05-19"
 fedora_source = "https://docs.fedoraproject.org/en-US/releases/lifecycle/"
@@ -143,6 +154,7 @@ fedora_source_schedule = "https://fedorapeople.org/groups/schedule/f-46/f-46-key
 # openSUSE Leap 15.6 went EOL on 2026-04-30; Leap 16.0 (glibc 2.40) is maintained
 # to 2027-10-31.
 opensuse_leap_min = "16.0"
+opensuse_leap_releases = "16.0 16.1"
 opensuse_leap_support_ends = "2027-10-31"
 opensuse_leap_next_review = "2027-10-31"
 opensuse_leap_source = "https://en.opensuse.org/Lifetime"

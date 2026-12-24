@@ -1,0 +1,86 @@
+#!/usr/bin/env bash
+# The systems packaging.yml starts the packages on, as GitHub Actions matrices, from
+# the supported releases in packaging/support-floors.toml (#190). A release that is
+# added to or dropped from that file is added to or dropped from the tests with it.
+#
+# Usage: packaging/smoke-matrix.sh   # prints `systems=<json>`, `desktops=<json>`
+#                                    # and `macos=<json>`, the form of $GITHUB_OUTPUT
+# Requires: jq.
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+FLOORS="${OS_FLOORS_FILE:-$ROOT/packaging/support-floors.toml}"
+
+# releases <key>: the space-separated list in that key, oldest release first.
+releases() {
+  local list
+  list="$(sed -n "s/^$1 = \"\(.*\)\"\$/\1/p" "$FLOORS")"
+  [ -n "$list" ] || { echo "$FLOORS lacks \`$1\`" >&2; exit 2; }
+  echo "$list"
+}
+DEBIAN="$(releases debian_releases)"
+UBUNTU="$(releases ubuntu_releases)"
+FEDORA="$(releases fedora_releases)"
+LEAP="$(releases opensuse_leap_releases)"
+MACOS="$(releases macos_releases)"
+
+# --- a clean container of every supported Linux ---------------------------------
+
+system() { jq -nc --arg image "$1" --arg formats "$2" --arg arch "$3" --arg runner "$4" '$ARGS.named'; }
+# both <image> <formats>: on x86_64 and on aarch64, which are both released.
+both() {
+  system "$1" "$2" x86_64 ubuntu-24.04
+  system "$1" "$2" aarch64 ubuntu-24.04-arm
+}
+systems() {
+  local v
+  for v in $DEBIAN; do both "debian:$v" "deb appimage"; done
+  for v in $UBUNTU; do both "ubuntu:$v" "deb appimage"; done
+  for v in $FEDORA; do both "fedora:$v" "rpm appimage"; done
+  for v in $LEAP; do both "opensuse/leap:$v" "rpm appimage"; done
+  # Rolling distributions have no release to drop.
+  system opensuse/tumbleweed:latest "rpm appimage" x86_64 ubuntu-24.04
+  system archlinux:latest appimage x86_64 ubuntu-24.04
+  system gentoo/stage3:amd64-desktop-systemd appimage x86_64 ubuntu-24.04
+  # LMDE 7 is Debian 13 with Mint's desktop, and is supported as long.
+  [[ " $DEBIAN " != *" 13 "* ]] ||
+    system linuxmintd/lmde7-amd64:latest "deb appimage" x86_64 ubuntu-24.04
+  # The read-only Fedora systems, as complete desktop images: nothing is added.
+  v="${FEDORA##* }"
+  system "quay.io/fedora-ostree-desktops/silverblue:$v" appimage x86_64 ubuntu-24.04
+  system "quay.io/fedora-ostree-desktops/kinoite:$v" appimage x86_64 ubuntu-24.04
+  system ghcr.io/ublue-os/bazzite:stable appimage x86_64 ubuntu-24.04
+}
+
+# --- a real desktop -------------------------------------------------------------
+
+desktop() { jq -nc --arg image "$1" --arg desktop "$2" --arg display "$3" '$ARGS.named'; }
+desktops() {
+  # The newest Debian still has an X11 session of every desktop.
+  local debian="debian:${DEBIAN##* }" fedora="fedora:${FEDORA##* }" name
+  for name in cinnamon xfce mate lxqt gnome kde; do desktop "$debian" "$name" x11; done
+  for name in gnome kde sway; do desktop "$debian" "$name" wayland; done
+  # The newest Fedora has the newest GNOME and Plasma, which are Wayland only.
+  for name in gnome kde; do desktop "$fedora" "$name" wayland; done
+}
+
+# --- every macOS that has a runner ----------------------------------------------
+
+mac() { jq -nc --arg version "$1" --arg arch "$2" --arg runner "$3" '$ARGS.named'; }
+macos() {
+  local v
+  for v in $MACOS; do
+    case "$v" in
+      # macOS 27 runs on Apple silicon only, and its runner is named after Xcode.
+      27) mac "$v" arm64 xcode-27 ;;
+      *)
+        mac "$v" arm64 "macos-$v"
+        mac "$v" x86_64 "macos-$v-intel"
+        ;;
+    esac
+  done
+}
+
+echo "systems=$(systems | jq -sc .)"
+echo "desktops=$(desktops | jq -sc .)"
+echo "macos=$(macos | jq -sc .)"

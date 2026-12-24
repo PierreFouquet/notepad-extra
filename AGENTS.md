@@ -322,7 +322,7 @@ Then record the invariant in the table above.
 | anything drawn or measured in the editor | `crates/iced/src/text_editor.rs`; mark each hunk `// NOTEPAD-EXTRA(#NN): reason`, add a row to `crates/iced/VENDORED.md` | widget tests in that file; never O(document) in `draw`/`layout` |
 | chrome, layout, wiring, effects | `crates/iced/src/main.rs` (`view`, `dispatch`, `run_effect`) | `mod tests` drives `Shell::update`; `mod ui_tests` uses the `iced_test` Simulator (headless, no GPU) |
 | languages | `crates/syntax` (the syntect set is the single source of truth) | its tests |
-| packaging, desktop identity | `packaging/`, `crates/iced/Cargo.toml` metadata | `packaging.yml` smoke tests (`packaging/smoke-linux.sh`, `packaging/smoke-macos.sh`): they must take away what the test machine has and a user may not, and see the editor's window (#183); `appstreamcli validate --no-net`, `desktop-file-validate` |
+| packaging, desktop identity | `packaging/`, `crates/iced/Cargo.toml` metadata | `packaging.yml` smoke tests (`packaging/smoke-linux.sh`, `smoke-desktop.sh`, `smoke-windows.ps1`, `smoke-macos.sh`), run on every system `packaging/smoke-matrix.sh` derives from the floors file (#190): they must take away what the test machine has and a user may not, and see the editor's window (#183); `appstreamcli validate --no-net`, `desktop-file-validate` |
 
 Write the test first. Behaviour lives in the pure core so a test is a synthetic
 `Message` stream asserted against `State`, with no window or GPU. The PR
@@ -337,11 +337,13 @@ coverage, fuzz, licences), `.github/workflows/audit.yml` (`cargo audit`, also
 weekly), `.github/workflows/os-floors.yml` (the supported-OS floors, weekly
 only: a change to the floors file, the check or its workflow runs its two
 commands below locally) and `.github/workflows/packaging.yml` (metainfo and
-desktop-file validation, then the deb / rpm / AppImage / msi / dmg
-build-install-launch smokes, which run on every PR. The Linux ones also run
-locally: build with `packaging/build-linux.sh <format>`, then
-`packaging/smoke-linux.sh deb debian:stable-slim`, `… rpm fedora:latest` or
-`… appimage`. The msi and dmg ones need CI or that OS).
+desktop-file validation, then each package is built once, and installed and
+opened on every supported system and in the popular Linux desktops, on every PR.
+The Linux ones also run locally: build with `packaging/build-linux.sh <format>`,
+then `packaging/smoke-linux.sh deb debian:13`, `… rpm fedora:45`,
+`… appimage archlinux`, or `packaging/smoke-desktop.sh debian:13 cinnamon x11`;
+`packaging/smoke-matrix.sh` lists what CI runs. The msi and dmg ones need CI or
+that OS).
 Run the commands from the repository root on the **newest stable Rust**: CI
 installs `dtolnay/rust-toolchain@stable`, so `rustup update stable` first. A
 clippy or coverage pass on an older toolchain is not evidence (#132 needed a
@@ -452,7 +454,10 @@ OS_FLOORS_ONLINE=1 bash scripts/os-floors.sh  # exit status sums 1 (a floor is d
   endoflife.date database lists as end-of-life or as ending earlier than
   recorded. It opens an issue for it and closes that issue on the first run that
   finds nothing with every lookup answered, so raising a floor clears the alarm
-  with no change to the check (#177); the database is the alarm, the vendor
+  with no change to the check (#177). The file also lists every supported release
+  (`*_releases`), which is what `packaging.yml` starts the packages on (#190): when
+  a release ships or is dropped, change its list and the tests follow; the same
+  check flags a list that no longer matches the database. The database is the alarm, the vendor
   pages stay the authority. It never runs on a PR: a change to the floors file,
   the check or its workflow runs the check's two §6 commands locally, and a
   manual run on main clears the alarm right after a floor is raised. Never

@@ -210,8 +210,8 @@ boundary and long lines overflow with nothing to scroll (#34).
 ## Verifying a visual change
 
 The headless tests check what `view` contains and not how it looks, and CI only
-checks that the window opens and is not blank. To actually *look* at a change locally without a
-display, drive it headlessly:
+checks that the window opens and is not blank. To actually *look* at a change
+locally without a display, drive it headlessly:
 
 ```sh
 Xvfb :99 -screen 0 1280x820x24 &

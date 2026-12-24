@@ -68,8 +68,8 @@ jobs:
         run: |
           sudo apt-get update
           # The X11 and xkbcommon libraries winit dlopens that the runner may lack
-          # (the README's list), then the virtual displays and the tool that looks for
-          # the window.
+          # (the README's list), then the virtual displays and the tools that look for
+          # the window and into it.
           sudo apt-get install -y --no-install-recommends \
             libx11-xcb1 libxkbcommon0 libxkbcommon-x11-0 \
             xvfb weston x11-utils x11-apps

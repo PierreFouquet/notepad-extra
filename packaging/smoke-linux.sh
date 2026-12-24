@@ -93,13 +93,14 @@ start_display_servers() {
 # Whether the editor's window is on the X11 screen and something is drawn in it: an empty
 # one has a single colour.
 x11_window_is_drawn() {
-  local info id colours
+  local info id width height colours
   info="$(LC_ALL=C.UTF-8 xwininfo -display "$X_DISPLAY" -name "$TITLE" 2>/dev/null)" || return 1
   [[ "$info" == *"Map State: IsViewable"* ]] || return 1
-  id="$(awk '/Window id:/ { print $4 }' <<<"$info")"
-  # The end of the image is pixels only, of four bytes each.
-  colours="$(xwd -silent -display "$X_DISPLAY" -id "$id" 2>/dev/null | tail -c 2000000 |
-    od -An -v -t x4 -w4 | sort -u | wc -l)"
+  read -r id width height < <(awk '/Window id:/ { id = $4 } /^ *Width:/ { width = $2 }
+    /^ *Height:/ { print id, width, $2 }' <<<"$info")
+  # The pixels, of four bytes each, are the end of the image.
+  colours="$(xwd -silent -display "$X_DISPLAY" -id "$id" 2>/dev/null |
+    tail -c $((width * height * 4)) | od -An -v -t x4 -w4 | sort -u | wc -l)"
   [ "$colours" -gt 1 ]
 }
 
@@ -221,8 +222,8 @@ smoke_appimage() {
   [ -x "$appimage" ] || fail "the unpacked $(basename "$appimage") is not executable"
   # FUSE needs the device, open to every user as udev leaves it on a desktop, and the
   # right to mount, which a container lacks.
-  start_container "the libraries of a desktop" "$DESKTOP_LIBRARIES && chmod 666 /dev/fuse" --device /dev/fuse --cap-add SYS_ADMIN \
-    --security-opt apparmor=unconfined
+  start_container "the libraries of a desktop" "$DESKTOP_LIBRARIES && chmod 666 /dev/fuse" \
+    --device /dev/fuse --cap-add SYS_ADMIN --security-opt apparmor=unconfined
   appimage="/run/smoke/unpacked/$(basename "$appimage")"
   launch_everywhere "AppImage (mounted with FUSE)" -- "$appimage"
   launch_everywhere "AppImage (self-extracted)" APPIMAGE_EXTRACT_AND_RUN=1 -- "$appimage"

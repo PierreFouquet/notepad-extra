@@ -11,7 +11,8 @@
   cargo-wix supplies `$(var.Version)` from the crate version and
   `$(var.CargoTargetBinDir)` = the workspace `target\<profile>` bin dir. The
   UpgradeCode GUID below is STABLE across releases so MajorUpgrade can replace
-  older installs in place — do not regenerate it.
+  older installs in place — do not regenerate it. InstallerVersion 500 is what an
+  arm64 package needs at least (#124); every Windows since 7 has it.
 -->
 <Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
     <Product
@@ -27,7 +28,7 @@
             Keywords="Installer"
             Description="Notepad Extra — small, fast, fully offline text and code editor"
             Manufacturer="Pierre Fouquet"
-            InstallerVersion="450"
+            InstallerVersion="500"
             Languages="1033"
             Compressed="yes"
             InstallScope="perMachine"

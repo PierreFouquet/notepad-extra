@@ -156,7 +156,7 @@ Artifacts produced:
 | --- | --- | --- |
 | Linux x86_64 + aarch64 | `.deb`, `.rpm`, `.AppImage.tar.gz` | Debian 13+ / Ubuntu 22.04+ (deb), Fedora 44+ / openSUSE Leap 16.0+ (rpm), **any distro** with glibc 2.35+ (AppImage) |
 | macOS Intel + Apple Silicon | `.dmg` / `.app` | macOS 15 (Sequoia)+ — declared in the `.app` as `LSMinimumSystemVersion` |
-| Windows x64 + ARM64 | `.msi` (x64) / portable `.exe` (x64 + ARM64) | Windows 11 24H2+ (build 26100 or newer; the `.msi` refuses older client Windows); ARM64 has no `.msi` — use the portable `.exe` |
+| Windows x64 + ARM64 | `.msi` / portable `.exe` | Windows 11 24H2+ (build 26100 or newer; the `.msi` refuses older client Windows) |
 
 > GitHub-hosted ARM runners (`*-arm`) are free for public repositories; on private repos those jobs are billable.
 

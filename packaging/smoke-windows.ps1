@@ -3,7 +3,7 @@
 #
 # Usage: packaging/smoke-windows.ps1 -Arch x86_64|arm64
 #
-# Run on Windows after `cargo build --release` and `cargo wix`. It renames the
+# Run on Windows after packaging/build-windows.ps1. It renames the
 # Visual C++ runtime in System32, so run it on a throwaway machine only.
 param([Parameter(Mandatory)][ValidateSet("x86_64", "arm64")][string]$Arch)
 $ErrorActionPreference = "Stop"
@@ -70,20 +70,14 @@ function Test-Editor([string]$Exe, [string]$What) {
 Hide-VisualCRuntime
 
 $msi = @(Get-ChildItem target\wix\*.msi -ErrorAction SilentlyContinue)
-if ($msi.Count -eq 1) {
-  $log = Join-Path $env:TEMP "notepad-extra-msi.log"
-  $install = Start-Process msiexec -Wait -PassThru `
-    -ArgumentList "/i", "`"$($msi[0].FullName)`"", "/qn", "/norestart", "/l*v", "`"$log`""
-  if ($install.ExitCode -notin 0, 3010) {
-    Get-Content $log -Tail 40
-    throw "the .msi did not install (exit $($install.ExitCode))"
-  }
-  Test-Editor "C:\Program Files\Notepad Extra\notepad-extra.exe" "the $Arch .msi"
-} elseif ($msi.Count -gt 1 -or $Arch -ne "arm64") {
-  throw "expected exactly one .msi under target\wix, found $($msi.Count)"
-} else {
-  # The arm64 .msi is best effort, as in release.yml (#124).
-  Write-Host "no arm64 .msi was built"
+if ($msi.Count -ne 1) { throw "expected exactly one .msi under target\wix, found $($msi.Count)" }
+$log = Join-Path $env:TEMP "notepad-extra-msi.log"
+$install = Start-Process msiexec -Wait -PassThru `
+  -ArgumentList "/i", "`"$($msi[0].FullName)`"", "/qn", "/norestart", "/l*v", "`"$log`""
+if ($install.ExitCode -notin 0, 3010) {
+  Get-Content $log -Tail 40
+  throw "the .msi did not install (exit $($install.ExitCode))"
 }
+Test-Editor "C:\Program Files\Notepad Extra\notepad-extra.exe" "the $Arch .msi"
 
 Test-Editor (Resolve-Path target\release\notepad-extra.exe).Path "the portable $Arch .exe"

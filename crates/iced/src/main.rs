@@ -7846,6 +7846,12 @@ mod tests {
             ),
         ] {
             assert!(text.contains(expected), "{what}: no {expected:?}");
+            let counts = text.matches("+ languages").count();
+            assert_eq!(
+                counts,
+                text.matches(&plus).count(),
+                "{what}: another number of languages"
+            );
         }
     }
 

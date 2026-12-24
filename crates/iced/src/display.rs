@@ -21,8 +21,8 @@ use std::process::Command;
 /// of a running process is `unsafe`, and iced does not pass on winit's own setting to
 /// choose X11. The copy cannot loop: it no longer has the variable.
 ///
-/// A failed replacement leaves SIGPIPE with its default action, so a start that then
-/// fails as well, with a stderr nobody reads any more, ends there without a dialog.
+/// A failed replacement leaves SIGPIPE with its default action, so with a stderr nobody
+/// reads any more the message below ends the app, without a dialog.
 pub fn leave_a_dead_wayland_display() {
     if !names_a_dead_wayland_display(|name| std::env::var_os(name)) {
         return;

@@ -17,6 +17,7 @@ use std::panic::{self, AssertUnwindSafe, catch_unwind};
 #[cfg(not(any(windows, target_os = "macos")))]
 use std::process::Command;
 use std::process::ExitCode;
+use std::sync::Once;
 #[cfg(not(any(windows, target_os = "macos")))]
 use std::time::{Duration, Instant};
 
@@ -39,12 +40,17 @@ thread_local! {
 /// the process; macOS then shows its own "quit unexpectedly" dialog. A panic on another
 /// thread ends that thread and not the app, and is only written to stderr.
 pub fn run<E: Error>(app: impl FnOnce() -> Result<(), E>, report: impl FnOnce(&str)) -> ExitCode {
-    let write_to_stderr = panic::take_hook();
-    panic::set_hook(Box::new(move |info| {
-        write_to_stderr(info);
-        let place = info.location().map(ToString::to_string);
-        PANICKED_AT.set(place.unwrap_or_default());
-    }));
+    // Once, for the tests: they call this side by side, and between the two steps a panic
+    // in another one would lose its place.
+    static HOOK: Once = Once::new();
+    HOOK.call_once(|| {
+        let write_to_stderr = panic::take_hook();
+        panic::set_hook(Box::new(move |info| {
+            write_to_stderr(info);
+            let place = info.location().map(ToString::to_string);
+            PANICKED_AT.set(place.unwrap_or_default());
+        }));
+    });
     match catch_unwind(AssertUnwindSafe(app)) {
         Ok(Ok(())) => ExitCode::SUCCESS,
         Ok(Err(error)) => {
@@ -54,12 +60,12 @@ pub fn run<E: Error>(app: impl FnOnce() -> Result<(), E>, report: impl FnOnce(&s
             // Not `eprintln!`, which panics when nobody reads stderr any more, and
             // would do so before the dialog.
             let _ = writeln!(std::io::stderr(), "notepad-extra: {reason}");
-            report(&reason);
+            report(&excerpt(&reason));
             ExitCode::FAILURE
         }
         // The hook has already written this to stderr, which a Windows release lacks.
         Err(payload) => {
-            let message = panic_message(payload.as_ref());
+            let message = excerpt(panic_message(payload.as_ref()));
             report(&format!("{message} ({})", PANICKED_AT.take()));
             ExitCode::from(PANIC_EXIT_CODE)
         }
@@ -76,15 +82,19 @@ fn panic_message(payload: &(dyn Any + Send)) -> &str {
         .unwrap_or("unknown error")
 }
 
+/// As much of `text` as a dialog can show, since a panic can quote anything, such as a
+/// whole document. Linux starts no program with a NUL or more than 128 KiB in one
+/// argument, Windows ends its text at a NUL, and a dialog larger than the screen hides
+/// its button.
+fn excerpt(text: &str) -> String {
+    let lines: Vec<&str> = text.lines().take(20).collect();
+    let text = lines.join("\n").replace('\0', " ");
+    text.chars().take(1000).collect()
+}
+
 /// The body of the error dialog: what happened, why, and where to report it. The
 /// address is only text, since the app itself never uses the network.
-///
-/// A panic can quote anything, such as a whole document. Linux starts no program with a
-/// NUL or more than 128 KiB in one argument, Windows ends its text at a NUL, and a dialog
-/// larger than the screen hides its button.
 fn dialog_text(reason: &str) -> String {
-    let reason = reason.replace('\0', " ");
-    let reason: String = reason.chars().take(2000).collect();
     format!(
         "Notepad Extra has to close because of an error:\n\n{reason}\n\n\
          Please report it at {}/issues",
@@ -277,10 +287,28 @@ mod tests {
             text.ends_with("https://github.com/PierreFouquet/notepad-extra/issues"),
             "{text}"
         );
-        // Text that no dialog program could be started with.
-        let text = dialog_text(&format!("a\0b{}", "é".repeat(200_000)));
-        assert!(text.contains("\n\na béé"), "{text}");
-        assert!(text.len() < 5000 && text.ends_with("/issues"), "{text}");
+    }
+
+    #[test]
+    fn a_reason_too_long_for_a_dialog_is_cut_but_keeps_the_place() {
+        // No dialog program starts with this, and no screen has room for it.
+        let long = format!("a\0b{}", "é".repeat(200_000));
+        let reason = &outcome(|| panic!("{long}")).1[0];
+        let (message, place) = reason.split_once(" (").expect("no place");
+        assert_eq!(message, format!("a b{}", "é".repeat(997)));
+        assert!(place.starts_with(file!()), "{place}");
+
+        let lines = "line\n".repeat(500);
+        let reason = &outcome(|| panic!("{lines}")).1[0];
+        assert_eq!(reason.lines().count(), 20, "{reason}");
+
+        // An error return goes the same way.
+        let reason = &outcome(|| {
+            let cause = std::io::Error::other(long.clone());
+            Err(iced::Error::ExecutorCreationFailed(cause))
+        })
+        .1[0];
+        assert_eq!(reason.chars().count(), 1000);
     }
 
     /// Every Linux dialog program gets the whole text as one argument, so a reason

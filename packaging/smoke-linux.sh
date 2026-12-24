@@ -36,30 +36,32 @@ cleanup() {
 }
 trap cleanup EXIT
 
+# fail <reason> [log file]: stop, and show the end of the log that explains it.
 fail() {
   echo "FAILED: $1" >&2
-  [ ! -s "$WORK/app.log" ] || { echo "--- output of the app:" >&2; tail -n 20 "$WORK/app.log" >&2; }
+  [ ! -s "${2:-}" ] || { echo "--- the end of $(basename "$2"):" >&2; tail -n 20 "$2" >&2; }
   exit 1
 }
 
-# Wait up to 5 s for a display server's socket.
+# wait_for_socket <socket> <server log>: wait up to 5 s for a display server.
 wait_for_socket() {
   for _ in $(seq 25); do
     [ ! -S "$1" ] || return 0
     sleep 0.2
   done
-  fail "no display server at $1"
+  fail "no display server at $1" "$2"
 }
 
 start_display_servers() {
   # -ac: the app runs as another user, inside the container.
   Xvfb "$X_DISPLAY" -screen 0 1280x800x24 -ac >"$WORK/xvfb.log" 2>&1 &
   PIDS+=($!)
-  wait_for_socket "/tmp/.X11-unix/X${X_DISPLAY#:}"
-  XDG_RUNTIME_DIR="$WORK" weston --backend=headless --socket="$WAYLAND_SOCKET_NAME" \
+  wait_for_socket "/tmp/.X11-unix/X${X_DISPLAY#:}" "$WORK/xvfb.log"
+  # The backend's file name: the short form is newer than Ubuntu 22.04's weston 9.
+  XDG_RUNTIME_DIR="$WORK" weston --backend=headless-backend.so --socket="$WAYLAND_SOCKET_NAME" \
     --no-config >"$WORK/weston.log" 2>&1 &
   PIDS+=($!)
-  wait_for_socket "$WORK/$WAYLAND_SOCKET_NAME"
+  wait_for_socket "$WORK/$WAYLAND_SOCKET_NAME" "$WORK/weston.log"
   chmod 755 "$WORK" && chmod 777 "$WORK/$WAYLAND_SOCKET_NAME"
 }
 
@@ -89,8 +91,8 @@ launch() {
     sleep 0.3
   done
   wait "$app" || code=$?
-  [ "$code" = 124 ] || fail "$label on $backend exited early (code $code)"
-  [ "$seen" = yes ] || fail "$label on $backend stayed up but showed no window"
+  [ "$code" = 124 ] || fail "$label on $backend exited early (code $code)" "$WORK/app.log"
+  [ "$seen" = yes ] || fail "$label on $backend stayed up but showed no window" "$WORK/app.log"
   echo "ok: $label opened its window on $backend"
 }
 
@@ -100,7 +102,7 @@ smoke_container() {
   CONTAINER="$(docker run -d --rm -v "$package:/pkg/$(basename "$package"):ro" \
     -v /tmp/.X11-unix:/tmp/.X11-unix -v "$WORK:/run/smoke" "$IMAGE" sleep 900)"
   docker exec "$CONTAINER" sh -c "$install" >"$WORK/install.log" 2>&1 ||
-    { tail -n 20 "$WORK/install.log" >&2; fail "$FORMAT did not install in $IMAGE"; }
+    fail "$FORMAT did not install in $IMAGE" "$WORK/install.log"
   launch "$FORMAT in $IMAGE" x11 \
     docker exec -e DISPLAY="$X_DISPLAY" "$CONTAINER" timeout "$UP_SECONDS" notepad-extra
   launch "$FORMAT in $IMAGE" wayland \

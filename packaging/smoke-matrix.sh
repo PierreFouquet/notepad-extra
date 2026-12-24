@@ -26,7 +26,11 @@ MACOS="$(releases macos_releases)"
 
 # --- a clean container of every supported Linux ---------------------------------
 
-system() { jq -nc --arg image "$1" --arg formats "$2" --arg arch "$3" --arg runner "$4" '$ARGS.named'; }
+# system <image> <formats> <arch> <runner> [container engine]
+system() {
+  jq -nc --arg image "$1" --arg formats "$2" --arg arch "$3" --arg runner "$4" \
+    --arg engine "${5:-docker}" '$ARGS.named'
+}
 # both <image> <formats>: on x86_64 and on aarch64, which are both released.
 both() {
   system "$1" "$2" x86_64 ubuntu-24.04
@@ -45,11 +49,12 @@ systems() {
   # LMDE 7 is Debian 13 with Mint's desktop, and is supported as long.
   [[ " $DEBIAN " != *" 13 "* ]] ||
     system linuxmintd/lmde7-amd64:latest "deb appimage" x86_64 ubuntu-24.04
-  # The read-only Fedora systems, as complete desktop images: nothing is added.
+  # The read-only Fedora systems, as complete desktop images: nothing is added. They
+  # have too many layers for docker.
   v="${FEDORA##* }"
-  system "quay.io/fedora-ostree-desktops/silverblue:$v" appimage x86_64 ubuntu-24.04
-  system "quay.io/fedora-ostree-desktops/kinoite:$v" appimage x86_64 ubuntu-24.04
-  system ghcr.io/ublue-os/bazzite:stable appimage x86_64 ubuntu-24.04
+  system "quay.io/fedora-ostree-desktops/silverblue:$v" appimage x86_64 ubuntu-24.04 "sudo podman"
+  system "quay.io/fedora-ostree-desktops/kinoite:$v" appimage x86_64 ubuntu-24.04 "sudo podman"
+  system ghcr.io/ublue-os/bazzite:stable appimage x86_64 ubuntu-24.04 "sudo podman"
 }
 
 # --- a real desktop -------------------------------------------------------------
@@ -59,7 +64,7 @@ desktops() {
   # The newest Debian still has an X11 session of every desktop.
   local debian="debian:${DEBIAN##* }" fedora="fedora:${FEDORA##* }" name
   for name in cinnamon xfce mate lxqt gnome kde; do desktop "$debian" "$name" x11; done
-  for name in gnome kde sway; do desktop "$debian" "$name" wayland; done
+  for name in cinnamon gnome kde sway; do desktop "$debian" "$name" wayland; done
   # The newest Fedora has the newest GNOME and Plasma, which are Wayland only.
   for name in gnome kde; do desktop "$fedora" "$name" wayland; done
 }

@@ -16,7 +16,10 @@
 # mounted through FUSE, as on a desktop, and also self-extracted, the documented
 # fallback where FUSE is missing.
 #
-# Needs on the host: docker, Xvfb, weston and xwininfo (x11-utils).
+# Needs on the host: docker, Xvfb, weston and xwininfo (x11-utils). CONTAINER_ENGINE
+# replaces docker with another command that takes the same options: the images of the
+# Fedora Atomic systems have more layers than docker can stack, and `sudo podman` runs
+# them.
 set -euo pipefail
 
 FORMAT="${1:-}"
@@ -27,11 +30,13 @@ X_DISPLAY="" # chosen by Xvfb, so that several smokes can run at once
 WAYLAND_SOCKET_NAME="wayland-smoke"
 UP_SECONDS=8 # how long each launch has to stay up
 
+read -ra ENGINE <<<"${CONTAINER_ENGINE:-docker}"
+
 WORK="$(mktemp -d)"
 CONTAINER=""
 PIDS=()
 cleanup() {
-  [ -z "$CONTAINER" ] || docker rm -f "$CONTAINER" >/dev/null 2>&1 || true
+  [ -z "$CONTAINER" ] || "${ENGINE[@]}" rm -f "$CONTAINER" >/dev/null 2>&1 || true
   [ "${#PIDS[@]}" -eq 0 ] || kill "${PIDS[@]}" 2>/dev/null || true
   rm -rf "$WORK"
 }
@@ -44,11 +49,12 @@ fail() {
   exit 1
 }
 
-# wait_for <server log> <test expression...>: wait up to 5 s for a display server.
+# wait_for <server log> <test expression...>: wait up to 30 s for a display server; the
+# first start on a fresh machine can take more than 5.
 wait_for() {
   local log="$1"
   shift
-  for _ in $(seq 25); do
+  for _ in $(seq 150); do
     ! test "$@" || return 0
     sleep 0.2
   done
@@ -129,12 +135,12 @@ fi'
 start_container() {
   local package="$1" install="$2"
   shift 2
-  CONTAINER="$(docker run -d --rm "$@" -v "$package:/pkg/$(basename "$package"):ro" \
+  CONTAINER="$("${ENGINE[@]}" run -d --rm "$@" -v "$package:/pkg/$(basename "$package"):ro" \
     -v /tmp/.X11-unix:/tmp/.X11-unix -v "$WORK:/run/smoke" "$IMAGE" sleep 1800)"
-  docker exec "$CONTAINER" sh -c "$install" >"$WORK/install.log" 2>&1 ||
+  "${ENGINE[@]}" exec "$CONTAINER" sh -c "$install" >"$WORK/install.log" 2>&1 ||
     fail "$FORMAT did not install in $IMAGE" "$WORK/install.log"
   # A normal user, written by hand because not every image has useradd.
-  docker exec "$CONTAINER" sh -c 'echo "smoke:x:1234:1234::/tmp/smoke:/bin/sh" >>/etc/passwd
+  "${ENGINE[@]}" exec "$CONTAINER" sh -c 'echo "smoke:x:1234:1234::/tmp/smoke:/bin/sh" >>/etc/passwd
     echo "smoke:x:1234:" >>/etc/group; mkdir -m 755 /tmp/smoke && chown 1234:1234 /tmp/smoke'
 }
 
@@ -145,7 +151,7 @@ as_user() {
     variables+=(-e "$1")
     shift
   done
-  docker exec -u 1234:1234 -e HOME=/tmp/smoke "${variables[@]}" "$CONTAINER" \
+  "${ENGINE[@]}" exec -u 1234:1234 -e HOME=/tmp/smoke "${variables[@]}" "$CONTAINER" \
     timeout "$UP_SECONDS" "${@:2}"
 }
 

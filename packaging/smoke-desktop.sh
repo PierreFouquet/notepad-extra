@@ -54,11 +54,13 @@ inside() {
   export LANG=C.UTF-8
   mkdir "$XDG_RUNTIME_DIR" && chmod 700 "$XDG_RUNTIME_DIR"
 
-  if [ "$backend" = x11 ]; then
+  # Cinnamon's compositor cannot run without a screen, but it can run in a window.
+  if [ "$backend" = x11 ] || [ "$desktop" = cinnamon ]; then
     export DISPLAY=:1
     Xvfb "$DISPLAY" -screen 0 1280x800x24 >"$HOME/xvfb.log" 2>&1 &
     wait_until 10 xprop -root || { echo "Xvfb did not start"; return 1; }
-  else
+  fi
+  if [ "$desktop" = sway ]; then
     export WLR_BACKENDS=headless WLR_RENDERER=pixman # sway has no option for these
   fi
 
@@ -78,6 +80,7 @@ inside() {
       start="kwin_wayland --virtual --width 1280 --height 800 --xwayland plasmashell"
       ;;
     cinnamon-x11) export XDG_CURRENT_DESKTOP=X-Cinnamon; start="cinnamon-session" ;;
+    cinnamon-wayland) export XDG_CURRENT_DESKTOP=X-Cinnamon; start="cinnamon --wayland --nested" ;;
     xfce-x11) export XDG_CURRENT_DESKTOP=XFCE; start="xfce4-session" ;;
     mate-x11) export XDG_CURRENT_DESKTOP=MATE; start="mate-session" ;;
     lxqt-x11) export XDG_CURRENT_DESKTOP=LXQt; start="startlxqt" ;;

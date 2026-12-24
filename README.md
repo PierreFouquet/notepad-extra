@@ -182,7 +182,7 @@ supported Debian, Ubuntu, Fedora and openSUSE Leap release, openSUSE Tumbleweed,
 Gentoo, LMDE, Fedora Silverblue and Kinoite, Bazzite, Windows 11 (on Arm; on x86-64 its server
 sibling, Windows Server 2025) and every supported macOS. It also opens the app from the menu
 of the popular Linux desktops, on X11 (Cinnamon, GNOME, KDE Plasma, LXQt, MATE, Xfce) and on
-Wayland (GNOME, KDE Plasma, Sway). See
+Wayland (Cinnamon, GNOME, KDE Plasma, Sway). See
 [`.github/workflows/packaging.yml`](.github/workflows/packaging.yml).
 
 Windows Server is not gated (it is not a client SKU), and nothing blocks an install on Linux:

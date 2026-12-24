@@ -7,8 +7,8 @@
 #
 # smoke-linux.sh starts the packages on bare display servers, which shows that they
 # declare what they need. A desktop adds what a bare server lacks: a window manager
-# that decides where and whether a window appears, a settings daemon the toolkit
-# reads the scale and theme from, and a launcher that starts the app without a
+# that decides where and whether a window appears, in most X11 sessions a settings daemon
+# the toolkit reads the scale and theme from, and a launcher that starts the app without a
 # terminal.
 #
 # The installed package is the .deb or .rpm built before (packaging/build-linux.sh).
@@ -90,12 +90,18 @@ inside() {
     echo "the $desktop desktop did not start"
     return 1
   }
-  sleep 5 # the panel and the settings daemon follow the window manager
+  sleep 5 # the panel and any settings daemon follow the window manager
 
-  # `gio launch` starts a menu entry the way the menus do. Only the variable that
-  # makes the Wayland client log its protocol is added.
+  # `gio launch` reads a menu entry the way the menus do, but starts one that they hide
+  # as well. The app gets the environment of this script, which lacks what a session adds
+  # to its own, and the variable that makes the Wayland client log its protocol.
+  local entry="/usr/share/applications/$APP_ID.desktop"
+  if grep -E '^(NoDisplay|Hidden)=true|^(Only|Not)ShowIn=' "$entry"; then
+    echo "not every menu shows the app"
+    return 1
+  fi
   WAYLAND_DEBUG="$([ "$backend" = x11 ] || echo 1)" \
-    gio launch "/usr/share/applications/$APP_ID.desktop" >"$HOME/app.log" 2>&1 &
+    gio launch "$entry" >"$HOME/app.log" 2>&1 &
   wait_until 20 "${backend}_window_is_mapped" || {
     echo "no editor window appeared"
     return 1
@@ -191,7 +197,8 @@ if docker exec -u smoke -e HOME=/home/smoke "$CONTAINER" \
 else
   echo "FAILED: $DESKTOP on $BACKEND ($IMAGE)" >&2
   { grep -v '^dbus-daemon' "$LOG" || true; } | tail -n 10 >&2
-  for log in app desktop; do
+  for log in app desktop xvfb; do
+    in_container test -s "/home/smoke/$log.log" || continue
     echo "--- the end of $log.log:" >&2
     # Without the app's Wayland protocol lines, as in smoke-linux.sh.
     { in_container grep -vE '^\[[ 0-9:]+\.[0-9]+\]' "/home/smoke/$log.log" || true; } | tail -n 20 >&2

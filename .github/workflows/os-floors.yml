@@ -35,6 +35,7 @@ jobs:
   check:
     name: "supported-OS floors (#177)"
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     outputs:
       status: ${{ steps.check.outputs.status }}
       findings: ${{ steps.check.outputs.findings }}
@@ -106,6 +107,7 @@ jobs:
       (github.event_name == 'schedule' ||
        (github.event_name == 'workflow_dispatch' && github.ref_name == github.event.repository.default_branch)) }}
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     permissions:
       issues: write # to open, update or close the tracking issue
     env:

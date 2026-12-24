@@ -141,14 +141,20 @@ load_floors() {
       is_date "${floor[$key]}" || die "$floors_file: \`$key\` is not an ISO date"
     done
   done
-  local release list
+  local release list next
   for p in "${listed[@]}"; do
     key="${p}_releases"
     list="${floor[$key]-}"
-    [[ "$list" =~ ^[0-9.]+(\ [0-9.]+)*$ ]] || die "$floors_file: \`$key\` is not a list of releases"
+    [[ "$list" =~ ^[0-9]+(\.[0-9]+)*(\ [0-9]+(\.[0-9]+)*)*$ ]] || die "$floors_file: \`$key\` is not a list of releases"
     read -r _ release _ <<<"$(eol_lookup "$p")"
     [ "${list%% *}" = "$release" ] ||
       die "$floors_file: \`$key\` starts with ${list%% *}, not with the floor, $release"
+    # The tests take the last one for the newest.
+    for next in ${list#"$release"}; do
+      older "$release" "$next" ||
+        die "$floors_file: \`$key\` is not sorted, oldest first: $next comes after $release"
+      release="$next"
+    done
   done
   for key in linux_min_glibc linux_min_glibc_from linux_glibc_next_review linux_glibc_source; do
     [ -n "${floor[$key]-}" ] || die "$floors_file lacks \`$key\`"
@@ -291,7 +297,7 @@ check_list() {
       errors+=("**${name[$p]} $release**: endoflife.date does not list it as released ($url). Check its name in \`$key\`.")
   done
   while read -r release flag _; do
-    [[ "$release" =~ ^[0-9]+(\.[0-9]+)*$ ]] || continue # "tumbleweed"
+    [[ "$release" =~ ^[0-9]+(\.[0-9]+)*$ ]] || continue # a name, not a number
     if older "$release" "$min" || [ "$release" = "$min" ]; then continue; fi
     case "$flag: ${floor[$key]} " in
       true:*" $release "*)
@@ -299,7 +305,7 @@ check_list() {
         ;;
       false:*" $release "*) ;;
       false:*)
-        findings+=("**${name[$p]} $release** is supported but not tested, by endoflife.date ($url). Confirm on $source, then add it to \`$key\`.")
+        findings+=("**${name[$p]} $release** is supported but not tested, by endoflife.date ($url). Confirm on $source, then add it to \`$key\` once packaging.yml has a machine to test it on.")
         ;;
       null:*) errors+=("**${name[$p]} $release**: endoflife.date's answer has no true or false end-of-life flag ($url)") ;;
     esac
@@ -317,12 +323,13 @@ check_online() {
     # The answer, then its HTTP status on a line of its own: 000 when no answer
     # came, and then curl fails too, which only the status needs to say. Without
     # -f, the page of a failed attempt stays in front of the answer to its retry.
-    out="$(curl -fsS --max-time 30 --retry 3 -w '\n%{http_code}' "$url")" || true
+    # A server that is overloaded can ask for any wait before a retry.
+    out="$(curl -fsS --max-time 30 --retry 3 --retry-max-time 120 -w '\n%{http_code}' "$url")" || true
     code="${out##*$'\n'}"
     case "$code" in
       200) ;;
-      404)
-        errors+=("$label: endoflife.date does not list \`$product\` ($url). Check the lookup in this script.")
+      3?? | 404 | 410)
+        errors+=("$label: endoflife.date does not list \`$product\` at $url (HTTP status $code). Check the lookup in this script.")
         continue
         ;;
       *)
@@ -414,7 +421,8 @@ EOF
   # argument) from the releases in $OS_FLOORS_ANSWERS/<product>_<release>.json,
   # with a 404 page as the API does for a product it does not have, or, when a
   # <product>.down file is there, with nothing and curl's exit status for a host
-  # it cannot reach, or, for a <product>.html file, with that content and
+  # it cannot reach, or, with a <product>.moved file, with a redirect that -f lets
+  # pass and only -L would follow, or, for a <product>.html file, with that content and
   # status 200, as an error page in front of the API might. For a <product>.retry
   # file, the first attempt fails with that page and status 503, and only --retry
   # makes a second one. Like curl, it writes an error's page only without -f, and
@@ -435,6 +443,8 @@ elif [ -f "$base.html" ]; then
   cat "$base.html"
 elif [ -f "$base.down" ]; then
   code=000 status=7
+elif [ -f "$base.moved" ]; then
+  code=301
 elif [[ "$url" == https://endoflife.date/api/v1/products/* && -f "${releases[0]}" ]]; then
   jq -sc '{schema_version: .[0].schema_version, result: {releases: map(.result)}}' "${releases[@]}"
 else
@@ -686,6 +696,9 @@ Debian 13|noanswer"
   cp -R "$a" "$dir/gone"
   rm "$dir/gone"/ubuntu_*.json
   expect "$f" 2027-01-01 "$dir/gone" 2 "Ubuntu 22.04|unlisted"
+  cp -R "$a" "$dir/moved"
+  touch "$dir/moved/ubuntu.moved"
+  expect "$f" 2027-01-01 "$dir/moved" 2 "Ubuntu 22.04|unlisted"
   cp -R "$a" "$dir/reshaped"
   printf '{"schema_version":"2.0.0","result":{}}\n' >"$dir/reshaped/ubuntu.html"
   expect "$f" 2027-01-01 "$dir/reshaped" 2 "Ubuntu 22.04|error"
@@ -721,7 +734,7 @@ Debian 13|noanswer"
     -e 's/"eolFrom":"2027-06-02"/"eolFrom":"2027-12-08"/' "$a/fedora_44.json" >"$dir/newer/fedora_45.json"
   expect "$f" 2026-12-31 "$dir/newer" 0 ""
   expect "$f" 2027-01-01 "$dir/newer" 1 "Fedora 45|untested"
-  [[ "$last_out" == *"- **Fedora 45** is supported but not tested, by endoflife.date (https://endoflife.date/api/v1/products/fedora). Confirm on https://example.invalid/fedora, then add it to \`fedora_releases\`."* ]] ||
+  [[ "$last_out" == *"- **Fedora 45** is supported but not tested, by endoflife.date (https://endoflife.date/api/v1/products/fedora). Confirm on https://example.invalid/fedora, then add it to \`fedora_releases\` once packaging.yml has a machine to test it on."* ]] ||
     fail "the untested release's finding does not name its source and list: $last_out"
   # Listed, it is fine, until it is end-of-life or its flag is missing. Listed
   # before it is out, it is a release the database does not list.
@@ -731,13 +744,30 @@ Debian 13|noanswer"
   cp -R "$dir/newer" "$dir/dropped"
   sed -i 's/"isEol":false/"isEol":true/' "$dir/dropped/fedora_45.json"
   expect "$dir/newer.toml" 2027-01-01 "$dir/dropped" 1 "Fedora 45|dropped"
+  [[ "$last_out" == *"- **Fedora 45** is tested but no longer supported, by endoflife.date (https://endoflife.date/api/v1/products/fedora). Confirm on https://example.invalid/fedora, then take it out of \`fedora_releases\`."* ]] ||
+    fail "the dropped release's finding does not name its source and list: $last_out"
   expect "$f" 2027-01-01 "$dir/dropped" 0 ""
   sed -i 's/"isEol":true,//' "$dir/dropped/fedora_45.json"
   expect "$dir/newer.toml" 2027-01-01 "$dir/dropped" 2 "Fedora 45|error"
-  # A list has to be there, hold nothing but releases, and start with the floor.
+  # Every platform but Windows is held against its list, and has to have one.
+  cp -R "$a" "$dir/all"
+  local base platform
+  for base in macos_15:16 debian_13:14 ubuntu_22.04:24.04 fedora_44:45 opensuse_16.0:16.1; do
+    sed "s/\"name\":\"[0-9.]*\"/\"name\":\"${base#*:}\"/" "$a/${base%:*}.json" >"$dir/all/${base%_*}_${base#*:}.json"
+  done
+  expect "$f" 2027-01-01 "$dir/all" 1 "macOS 16|untested
+Debian 14|untested
+Ubuntu 24.04|untested
+Fedora 45|untested
+openSUSE Leap 16.1|untested"
+  for platform in macos debian ubuntu fedora opensuse_leap; do
+    grep -v "^${platform}_releases" "$f" >"$dir/list.toml"
+    expect "$dir/list.toml" 2027-01-01 "" 2 ""
+  done
+  # A list holds nothing but releases, starts with the floor and is sorted.
   local list
-  for list in '' '"44 45, 46"' '"45 44"'; do
-    { grep -v '^fedora_releases' "$f"; echo "${list:+fedora_releases = $list}"; } >"$dir/list.toml"
+  for list in '"44 45, 46"' '"44 ."' '"45 44"' '"44 46 45"' '"44 44"'; do
+    { grep -v '^fedora_releases' "$f"; echo "fedora_releases = $list"; } >"$dir/list.toml"
     expect "$dir/list.toml" 2027-01-01 "" 2 ""
   done
   # Releases compare number by number.

@@ -464,11 +464,11 @@ OS_FLOORS_ONLINE=1 bash scripts/os-floors.sh  # exit status sums 1 (a floor is d
   with no change to the check (#177). Except for Windows, the file also lists every
   supported release (`*_releases`), which is what `packaging.yml` starts the
   packages on (#190): when a release ships or is dropped, change its list and the
-  tests follow; the same check flags a list that no longer matches the database. The database is the
-  alarm, the vendor pages stay the authority. It never runs on a PR: a change to
-  the floors file, the check or its workflow runs the check's two §6 commands
-  locally, and a manual run on main clears the alarm right after a floor is
-  raised. Never advertise or test on an OS release its vendor has dropped.
+  tests follow; the same check flags a list that no longer matches the database.
+  The database is the alarm, the vendor pages stay the authority. It never runs on
+  a PR: a change to the floors file, the check or its workflow runs the check's two
+  §6 commands locally, and a manual run on main clears the alarm right after a
+  floor is raised. Never advertise or test on an OS release its vendor has dropped.
 
 ## 8. Non-optimisations
 

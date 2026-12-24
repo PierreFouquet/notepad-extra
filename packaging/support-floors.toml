@@ -41,18 +41,20 @@
 # Where each floor is copied to (the test keeps every copy equal to this file):
 #   macos_min_version  -> crates/iced/Cargo.toml [package.metadata.bundle.osx] minimum_system_version
 #   windows_min_build  -> crates/iced/wix/main.wxs launch condition (`WINDOWSBUILD >= <build>`)
-#   all *_min* keys    -> README.md ("Supported OS versions" + the release "Covers" table),
-#                         .github/release-downloads.md
+#   all *_min* keys    -> README.md ("Supported OS versions" + the release "Covers" table)
+#   macOS, Windows, glibc -> .github/release-downloads.md
 #   ubuntu_min / linux_min_glibc -> the ubuntu-22.04 runner in
 #                         .github/workflows/packaging.yml and release.yml
+#   the Linux distros  -> the comment on that runner in release.yml
 
 # ---- macOS -------------------------------------------------------------------
 # Apple ships security updates for the current major and the two before it and
 # announces no end dates: a major drops out when the next one ships each
 # September. macOS 27 shipped 2026-09-14 (https://support.apple.com/en-us/127257);
 # the September 2026 security releases covered 27, 26 (Tahoe) and 15 (Sequoia,
-# 15.8.1 on 2026-09-28, https://support.apple.com/en-us/149229), while 14 (Sonoma)
-# got nothing after 14.8.9 on 2026-08-06 (https://support.apple.com/en-us/148172).
+# 15.8.1 on 2026-09-28, https://support.apple.com/en-us/149229) and left out 14
+# (Sonoma), last patched before them on 2026-08-06 (14.8.9,
+# https://support.apple.com/en-us/148172).
 # Sequoia runs on Intel and Apple silicon, so both .dmg slices stay. Tahoe (26) is
 # the last Intel macOS; 27 is Apple-silicon only.
 # Review: September 2027 (macOS 28 ships -> floor "26.0"); September 2028 (floor

@@ -8060,10 +8060,17 @@ mod tests {
             );
         }
         let packaging = read(".github/workflows/packaging.yml");
-        for matrix in ["systems", "desktops", "macos"] {
+        for line in [
+            r#"matrix="$(bash packaging/smoke-matrix.sh)""#,
+            "include: ${{ fromJson(needs.releases.outputs.systems) }}",
+            "include: ${{ fromJson(needs.releases.outputs.desktops) }}",
+            "include: ${{ fromJson(needs.releases.outputs.macos) }}",
+        ] {
             assert!(
-                packaging.contains(&format!("fromJson(needs.releases.outputs.{matrix})")),
-                "packaging.yml no longer takes its {matrix} from packaging/smoke-matrix.sh"
+                packaging
+                    .lines()
+                    .any(|found| found.trim().starts_with(line)),
+                "packaging.yml no longer takes its systems from packaging/smoke-matrix.sh: no {line:?}"
             );
         }
 
@@ -8150,7 +8157,7 @@ mod tests {
         );
 
         // Docs: the README states every floor, and the download table appended to
-        // each release's notes states the two that users pick a file by.
+        // each release's notes states the three that users pick a file by.
         let macos_major = macos.split('.').next().unwrap_or(macos);
         let macos_named = format!("macOS {macos_major} ({})", floor("macos_min_name"));
         let readme = read("README.md");
@@ -8167,6 +8174,23 @@ mod tests {
             assert!(
                 readme.contains(&needle),
                 "README.md does not state the floor {needle:?} from packaging/support-floors.toml"
+            );
+        }
+        // Its table of released files says which systems each one covers.
+        for row in [
+            format!(
+                "Debian {}+ / Ubuntu {ubuntu}+ (deb), Fedora {}+ / openSUSE Leap {}+ (rpm), \
+                 **any distro** with glibc {glibc}+ (AppImage) |",
+                floor("debian_min"),
+                floor("fedora_min"),
+                floor("opensuse_leap_min")
+            ),
+            format!("| `.dmg` | {macos_named}+ "),
+            format!("| `.msi` / portable `.exe` | {windows}+ (build {build} "),
+        ] {
+            assert!(
+                readme.contains(&row),
+                "README.md's table of released files does not say {row:?}"
             );
         }
         // Its Supported OS table gives each floor's end and review date as the file
@@ -8221,7 +8245,8 @@ mod tests {
             }
         }
         let downloads = read(".github/release-downloads.md");
-        for needle in [macos_named.as_str(), windows.as_str()] {
+        let glibc_named = format!("glibc {glibc} or newer");
+        for needle in [&macos_named, &windows, &glibc_named] {
             assert!(
                 downloads.contains(needle),
                 ".github/release-downloads.md does not state the floor {needle:?}"

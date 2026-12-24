@@ -238,8 +238,8 @@ copyright = "Copyright © Pierre Fouquet. GNU GPL v3 or later."
 # (#135: an OS release is supported here exactly as long as its vendor's standard
 # support lasts; #99 introduced the key). Apple patches the current major and the
 # two before it, so the floor moves every September. Today that is 15 (Sequoia):
-# 14 (Sonoma) got its last update, 14.8.9, on 2026-08-06 and was absent from the
-# September 2026 releases that covered 27, 26 and 15. Declared as
+# 14 (Sonoma) was absent from the September 2026 releases that covered 27, 26 and
+# 15. Declared as
 # LSMinimumSystemVersion in the .app's Info.plist so LaunchServices refuses to
 # open the app on older macOS, on both arch bundles (Sequoia runs on Intel and
 # Apple silicon alike). The value must equal `macos_min_version` in

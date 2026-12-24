@@ -158,7 +158,6 @@ else
   case "$DESKTOP" in
     gnome) packages="gnome-shell python3-dbusmock" ;;
     kde) packages="plasma-workspace plasma-desktop kwin xorg-x11-server-Xwayland" ;;
-    sway) packages="sway" ;;
     *) echo "unknown desktop '$DESKTOP'" >&2; exit 2 ;;
   esac
   install="dnf install -y --nogpgcheck --setopt=install_weak_deps=False \
@@ -193,8 +192,8 @@ else
   { grep -v '^dbus-daemon' "$LOG" || true; } | tail -n 10 >&2
   for log in app desktop; do
     echo "--- the end of $log.log:" >&2
-    # Without the app's Wayland protocol lines, `[1234.567] …`.
-    { in_container grep -vE '^\[ *[0-9]+\.[0-9]+\]' "/home/smoke/$log.log" || true; } | tail -n 20 >&2
+    # Without the app's Wayland protocol lines, as in smoke-linux.sh.
+    { in_container grep -vE '^\[[ 0-9:]+\.[0-9]+\]' "/home/smoke/$log.log" || true; } | tail -n 20 >&2
   done
   exit 1
 fi

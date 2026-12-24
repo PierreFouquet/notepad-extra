@@ -44,12 +44,13 @@ cleanup() {
 trap cleanup EXIT
 
 # fail <reason> [log file]: stop, and show the end of the log that explains it, without
-# the Wayland protocol lines (`[1234.567] …`) that would push the explanation out.
+# the Wayland protocol lines that would push the explanation out: `[1234.567] …`, or
+# `[12:34:56.789012] …` from libwayland 1.26 on.
 fail() {
   echo "FAILED: $1" >&2
   if [ -s "${2:-}" ]; then
     echo "--- the end of $(basename "$2"):" >&2
-    { grep -vE '^\[ *[0-9]+\.[0-9]+\]' "$2" || true; } | tail -n 20 >&2
+    { grep -vE '^\[[ 0-9:]+\.[0-9]+\]' "$2" || true; } | tail -n 20 >&2
   fi
   exit 1
 }

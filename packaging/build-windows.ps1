@@ -1,8 +1,10 @@
 # Build the release .exe and the .msi for this machine's CPU (issues #43, #124).
 # Shared by packaging.yml, which tests them, and release.yml, which ships them.
 #
-# Usage: packaging/build-windows.ps1   (on Windows, with PowerShell 7)
+# Usage: packaging/build-windows.ps1   (on Windows)
+#Requires -Version 7.4
 $ErrorActionPreference = "Stop"
+# From 7.4 on this ends the script when cargo fails.
 $PSNativeCommandUseErrorActionPreference = $true
 Set-Location (Join-Path $PSScriptRoot "..")
 $tools = Get-Content packaging\tool-versions.env -Raw | ConvertFrom-StringData

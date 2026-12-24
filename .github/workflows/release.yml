@@ -7,8 +7,8 @@ name: "release"
 #
 # Every platform builds with just the Rust toolchain and the packaging tools —
 # the native binary needs no system GUI-toolkit build deps (#45). Every job drives
-# the same packaging/ scripts the #44 smoke workflow installs and opens the packages
-# of, so what ships here is what CI proved installs and launches.
+# the packaging/ scripts, so it builds the packages the way the #44 smoke workflow
+# builds the ones it installs and opens.
 on:
   release:
     types: [published]
@@ -30,8 +30,8 @@ jobs:
   # their own issue; do not bump the runner alone (a test checks it against the
   # floor).
   # deb + rpm must succeed; the AppImage step is isolated (continue-on-error)
-  # because linuxdeploy is fetched from upstream and can regress independently
-  # of this repo — a linuxdeploy failure must never discard the deb/rpm.
+  # because linuxdeploy is downloaded and can fail on its own — which must never
+  # discard the deb/rpm.
   publish-linux:
     permissions:
       contents: write

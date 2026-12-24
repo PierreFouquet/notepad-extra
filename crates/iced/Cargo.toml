@@ -232,7 +232,7 @@ copyright = "Copyright © Pierre Fouquet. GNU GPL v3 or later."
 
 # macOS-only bundle settings. cargo-bundle 0.12 moved these under a nested
 # `osx` table (alias `macos`) and rejects the old flat
-# `osx_minimum_system_version` key outright (#134) — `packaging/build-macos.sh`
+# `osx_minimum_system_version` key outright (#134) — `packaging/tool-versions.env`
 # pins the tool to that schema.
 [package.metadata.bundle.osx]
 # The macOS floor is the lowest major Apple still ships security updates for

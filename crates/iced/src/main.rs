@@ -7815,45 +7815,61 @@ mod tests {
 
     /// A new release of a packaging tool can break the build of a package on the day it
     /// comes out (#134), so the scripts install the versions that
-    /// `packaging/tool-versions.env` names (#145), and nothing else installs one.
+    /// `packaging/tool-versions.env` names (#145), and nothing else in the packaging
+    /// scripts or the workflows installs one of these tools.
     #[test]
     fn the_packaging_tools_are_installed_at_their_pinned_versions() {
-        let versions = include_str!("../../../packaging/tool-versions.env");
-        let mut installed = Vec::new();
-        for script in [
-            include_str!("../../../packaging/build-linux.sh"),
-            include_str!("../../../packaging/build-macos.sh"),
-            include_str!("../../../packaging/build-windows.ps1"),
-            include_str!("../../../.github/workflows/packaging.yml"),
-            include_str!("../../../.github/workflows/release.yml"),
-        ] {
-            for line in script.lines() {
-                let Some((_, install)) = line.split_once("cargo install ") else {
-                    continue;
-                };
-                let tool = install.split(' ').next().unwrap();
-                let variable = tool.to_uppercase().replace('-', "_");
-                assert!(
-                    install == format!("{tool} --version \"${variable}\" --locked")
-                        || install == format!("{tool} --version $tools.{variable} --locked"),
-                    "not the pinned version: {line}"
-                );
-                let pin = versions
-                    .lines()
-                    .find_map(|line| line.strip_prefix(&format!("{variable}=")))
-                    .unwrap_or_else(|| panic!("tool-versions.env lacks {variable}"));
-                assert_eq!(pin.split('.').count(), 3, "{variable} is not exact: {pin}");
-                installed.push(tool);
-            }
-        }
-        installed.sort_unstable();
-        let expected = [
+        const TOOLS: [&str; 4] = [
             "cargo-bundle",
             "cargo-deb",
             "cargo-generate-rpm",
             "cargo-wix",
         ];
-        assert_eq!(installed, expected);
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let versions = std::fs::read_to_string(root.join("packaging/tool-versions.env")).unwrap();
+        let mut installed = Vec::new();
+        for folder in ["packaging", "packaging/appimage", ".github/workflows"] {
+            for file in std::fs::read_dir(root.join(folder)).unwrap() {
+                let file = file.unwrap().path();
+                let extension = file.extension().and_then(|extension| extension.to_str());
+                if !matches!(extension, Some("sh" | "ps1" | "yml")) {
+                    continue;
+                }
+                // The commands themselves say `cargo deb`, so a line of code with a tool's
+                // name installs it.
+                let script = std::fs::read_to_string(&file).unwrap();
+                for line in script.lines().map(str::trim) {
+                    let Some(tool) = TOOLS.iter().find(|tool| line.contains(**tool)) else {
+                        continue;
+                    };
+                    if line.starts_with('#') {
+                        continue;
+                    }
+                    let variable = tool.to_uppercase().replace('-', "_");
+                    let pinned =
+                        |version| format!("cargo install {tool} --version {version} --locked");
+                    assert!(
+                        line == pinned(format!("\"${variable}\"")) // bash
+                            || line == pinned(format!("$tools.{variable}")), // PowerShell
+                        "{}: not the pinned version: {line}",
+                        file.display()
+                    );
+                    installed.push(*tool);
+                    let pin = versions
+                        .lines()
+                        .find_map(|line| line.strip_prefix(&format!("{variable}=")))
+                        .unwrap_or_else(|| panic!("tool-versions.env lacks {variable}"));
+                    // Anything but three numbers lets cargo choose.
+                    let numbers: Vec<_> = pin.split('.').map(str::parse::<u32>).collect();
+                    assert!(
+                        numbers.len() == 3 && numbers.iter().all(Result::is_ok),
+                        "{variable} is not exact: {pin}"
+                    );
+                }
+            }
+        }
+        installed.sort_unstable();
+        assert_eq!(installed, TOOLS);
     }
 
     /// The released exe must start on a Windows without the Visual C++

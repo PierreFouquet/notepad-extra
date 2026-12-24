@@ -1,7 +1,7 @@
 name: "diagnose-launch (temporary)"
 
-# Temporary (#183): runs the *published* v0.6.0 files on real Windows and macOS
-# the way a user meets them: no Visual C++ runtime, and a quarantined download.
+# Temporary (#183): runs the *published* v0.6.0 files on real macOS
+# the way a user meets them, as a quarantined download.
 # Removed before the fix is proposed; the lasting checks live in packaging.yml.
 on:
   push:
@@ -15,70 +15,6 @@ env:
   BASE: https://github.com/PierreFouquet/notepad-extra/releases/download/v0.6.0
 
 jobs:
-  windows:
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { os: windows-11-arm, asset: notepad-extra-0.6.0-arm64.exe }
-          - { os: windows-11-arm, asset: notepad-extra-0.6.0-x86_64.exe }
-          - { os: windows-2025, asset: notepad-extra-0.6.0-x86_64.exe }
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 10
-    steps:
-      - name: diagnose
-        shell: pwsh
-        run: |
-          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
-          Add-Type @'
-          using System; using System.Text; using System.Collections.Generic; using System.Runtime.InteropServices;
-          public static class W {
-            delegate bool CB(IntPtr h, IntPtr l);
-            [DllImport("user32.dll")] static extern bool EnumWindows(CB c, IntPtr l);
-            [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern int GetWindowText(IntPtr h, StringBuilder s, int n);
-            [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern int GetClassName(IntPtr h, StringBuilder s, int n);
-            [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
-            [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint p);
-            public static List<string> All() { var r = new List<string>(); EnumWindows((h,l) => { if (IsWindowVisible(h)) {
-              var t = new StringBuilder(300); GetWindowText(h,t,300); var c = new StringBuilder(300); GetClassName(h,c,300); uint p; GetWindowThreadProcessId(h, out p);
-              if (t.Length > 0) r.Add("pid=" + p + " class=" + c + " title=" + t); } return true; }, IntPtr.Zero); return r; }
-          }
-          '@
-          function Shot($name) {
-            try {
-              $b = [System.Windows.Forms.SystemInformation]::VirtualScreen
-              $i = New-Object System.Drawing.Bitmap $b.Width, $b.Height
-              $g = [System.Drawing.Graphics]::FromImage($i); $g.CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size)
-              $s = New-Object System.Drawing.Bitmap $i, 900, ([int](900 * $b.Height / $b.Width))
-              $m = New-Object System.IO.MemoryStream; $s.Save($m, [System.Drawing.Imaging.ImageFormat]::Jpeg)
-              Write-Host "SHOT $name $([Convert]::ToBase64String($m.ToArray()))"
-            } catch { Write-Host "no screenshot: $_" }
-          }
-          function Launch($name, $exe) {
-            Write-Host "=== $name"
-            $p = Start-Process explorer.exe -ArgumentList "`"$exe`"" -PassThru; Start-Sleep 8
-            $q = Get-Process notepad-extra -ErrorAction SilentlyContinue
-            Write-Host "running: $([bool]$q)"; [W]::All() | ForEach-Object { Write-Host "  window $_" }
-            Shot $name; $q | Stop-Process -Force -ErrorAction SilentlyContinue
-            $psi = New-Object System.Diagnostics.ProcessStartInfo $exe; $psi.UseShellExecute = $false
-            $r = [System.Diagnostics.Process]::Start($psi)
-            if ($r.WaitForExit(5000)) { Write-Host ("direct start: exited 0x{0:X8}" -f $r.ExitCode) } else { Write-Host "direct start: still running after 5 s"; $r.Kill() }
-          }
-          Write-Host ([System.Environment]::OSVersion.VersionString) (Get-CimInstance Win32_OperatingSystem).Caption
-          New-Item -ItemType Directory C:\ne | Out-Null
-          $exe = "C:\ne\notepad-extra.exe"
-          Invoke-WebRequest "$env:BASE/${{ matrix.asset }}" -OutFile $exe
-          Get-ItemProperty HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\*, HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\* -ErrorAction SilentlyContinue |
-            Where-Object DisplayName -like "*Visual C++*" | ForEach-Object { Write-Host "  installed: $($_.DisplayName)" }
-          $env:Path = "C:\Windows\System32;C:\Windows"
-          Launch "with-vcruntime" $exe
-          $dll = "C:\Windows\System32\vcruntime140.dll"
-          Write-Host "vcruntime140.dll owner: $((Get-Acl $dll).Owner)"
-          takeown /f $dll | Out-Null; icacls $dll /grant "Administrators:F" | Out-Null
-          Rename-Item $dll vcruntime140.dll.off
-          Launch "without-vcruntime" $exe
-          exit 0
-
   macos:
     strategy:
       fail-fast: false
@@ -88,12 +24,11 @@ jobs:
           - { os: macos-15, arch: arm64 }
           - { os: macos-15-intel, arch: x86_64 }
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 10
+    timeout-minutes: 4
     steps:
       - name: diagnose
         run: |
           sw_vers; spctl --status || true
-          sudo spctl --global-enable || true; spctl --status || true
           shot() { screencapture -x s.png && sips -Z 900 -s format jpeg -s formatOptions 45 s.png --out s.jpg >/dev/null && echo "SHOT $1 $(base64 < s.jpg | tr -d '\n')" || echo "no screenshot"; }
           quarantine() { xattr -r -w com.apple.quarantine "0083;$(printf %x "$(date +%s)");Safari;$(uuidgen)" "$1"; }
           try() {
@@ -101,11 +36,11 @@ jobs:
             codesign -dvvv "$2" 2>&1 | grep -E 'Identifier|flags|Signature|Sealed|Info.plist|not signed' || true
             codesign --verify --deep --strict --verbose=2 "$2" 2>&1 || true
             spctl --assess --type execute -vvv "$2" 2>&1 || true
-            open "$2" 2>&1 || true; sleep 8
+            open "$2" >open.log 2>&1 & o=$!
+            sleep 9; cat open.log
             pgrep -fl notepad-extra || echo "NOT RUNNING"
             shot "$1"
-            /usr/bin/log show --last 20s --style compact --predicate 'process == "syspolicyd" OR process == "CoreServicesUIAgent"' 2>/dev/null | grep -iE 'notepad|damaged|reject|denied|malware|gatekeeper|prompt' | cut -c1-260 | tail -12 || true
-            pkill notepad-extra || true; pkill CoreServicesUIAgent || true; sleep 1
+            pkill CoreServicesUIAgent || true; kill -9 $o 2>/dev/null || true; pkill -9 notepad-extra || true; sleep 1
           }
           curl -fsSL -o ne.dmg "$BASE/notepad-extra-0.6.0-${{ matrix.arch }}.dmg"
           hdiutil attach -nobrowse -mountpoint "$PWD/mnt" ne.dmg >/dev/null

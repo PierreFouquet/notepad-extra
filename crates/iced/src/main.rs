@@ -64,6 +64,8 @@ use highlight::SyntectHighlighter;
 mod theme;
 
 // A failed start or a crash, shown to the user in a native dialog (#187).
+#[cfg(target_os = "linux")]
+mod display;
 mod failure;
 
 // External-change watch (#51): the `notify` filesystem watcher bridged to a
@@ -118,6 +120,8 @@ pub fn main() -> ExitCode {
 /// Build the app and run it until its window closes. Everything that can fail at
 /// startup happens in here, under [`failure::run`] (#187).
 fn run() -> iced::Result {
+    #[cfg(target_os = "linux")]
+    display::leave_a_dead_wayland_display();
     // Register the one bundled family (#61) so the app renders offline. Read the
     // saved preferences once and use them for both the app-wide `default_font`
     // first-paint baseline and the shell's initial state (#96) — `boot_with`

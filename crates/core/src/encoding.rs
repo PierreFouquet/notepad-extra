@@ -180,7 +180,7 @@ impl Decode {
 /// Bytes that are not valid in that encoding become U+FFFD.
 ///
 /// This copies `bytes` once. If you already have the file as a `Vec<u8>`, use
-/// [`decode_owned`] (ADR-0145).
+/// [`Decode::Detect`] (ADR-0145).
 pub fn decode(bytes: &[u8]) -> (String, FileEncoding) {
     decode_owned(bytes.to_vec())
 }
@@ -188,7 +188,7 @@ pub fn decode(bytes: &[u8]) -> (String, FileEncoding) {
 /// Like [`decode`], but takes the bytes over (ADR-0145). Valid UTF-8, which most
 /// files are, becomes the `String` without a copy, even with a BOM. Any other
 /// encoding needs new memory for the text.
-pub fn decode_owned(bytes: Vec<u8>) -> (String, FileEncoding) {
+pub(crate) fn decode_owned(bytes: Vec<u8>) -> (String, FileEncoding) {
     if let Some((enc, bom_len)) = Encoding::for_bom(&bytes) {
         let detected = FileEncoding { enc, bom: true };
         if enc == UTF_8 {
@@ -224,14 +224,14 @@ pub fn decode_owned(bytes: Vec<u8>) -> (String, FileEncoding) {
 /// [`decode_strict`]. A BOM of that encoding is not part of the text, and `bom` in
 /// the result says whether there was one. Everything else is decoded.
 ///
-/// This copies `bytes` once, [`decode_with_owned`] does not (#126).
+/// This copies `bytes` once, [`Decode::Tolerant`] does not (#126).
 pub fn decode_with(bytes: &[u8], want: FileEncoding) -> (String, FileEncoding) {
     decode_with_owned(bytes.to_vec(), want)
 }
 
 /// Like [`decode_with`], but takes the bytes over (#126). Valid UTF-8 is not
 /// copied.
-pub fn decode_with_owned(bytes: Vec<u8>, want: FileEncoding) -> (String, FileEncoding) {
+pub(crate) fn decode_with_owned(bytes: Vec<u8>, want: FileEncoding) -> (String, FileEncoding) {
     let (strip, bom) = matching_bom(&bytes, want);
     let decoded = FileEncoding { enc: want.enc, bom };
     if want.enc == UTF_8 {
@@ -245,7 +245,7 @@ pub fn decode_with_owned(bytes: Vec<u8>, want: FileEncoding) -> (String, FileEnc
 /// `Err` if any bytes are not valid in that encoding (ADR-0037). In the encodings
 /// with one byte for each character every byte is valid, so those never fail.
 ///
-/// This copies `bytes` once, [`decode_strict_owned`] does not (#126).
+/// This copies `bytes` once, [`Decode::Strict`] does not (#126).
 pub fn decode_strict(bytes: &[u8], want: FileEncoding) -> Result<(String, FileEncoding), String> {
     decode_strict_owned(bytes.to_vec(), want)
 }
@@ -253,7 +253,7 @@ pub fn decode_strict(bytes: &[u8], want: FileEncoding) -> Result<(String, FileEn
 /// Like [`decode_strict`], but takes the bytes over (#126). Valid UTF-8 is not
 /// copied. The standard library and `encoding_rs` agree on what valid UTF-8 is, and
 /// a random test checks that both ways give the same.
-pub fn decode_strict_owned(
+pub(crate) fn decode_strict_owned(
     bytes: Vec<u8>,
     want: FileEncoding,
 ) -> Result<(String, FileEncoding), String> {

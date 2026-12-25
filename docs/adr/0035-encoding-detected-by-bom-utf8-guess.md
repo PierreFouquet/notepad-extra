@@ -21,7 +21,7 @@ The first rule that fits decides:
 
 The guess may be any encoding the crate knows. It can leave out ISO-2022-JP and UTF-8, because in a
 web browser guessing those is harmful. We allow both: these are the user's own files, not web pages
-that could run a script.
+that could run a script. So far this makes no difference, because rule 2 takes all such files first.
 
 ## Consequences
 

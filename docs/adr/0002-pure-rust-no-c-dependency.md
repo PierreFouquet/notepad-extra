@@ -26,6 +26,7 @@ core also forbids `unsafe` code.
 - syntect runs on `fancy-regex` instead of its default engine, and iced's own highlighter is not
   used because it would bring that engine back (ADR-0062).
 - FLTK was not chosen as the toolkit, although it is smaller and more mature than iced (ADR-0005).
-- Building needs Rust and no development packages for other libraries. On Linux, the libraries for
-  windows and dialogs are opened when the app runs, so the packages list them by hand (ADR-0087).
+- Building needs Rust and no development packages for other libraries. Nothing in CI checks this yet
+  (#273). On Linux, the libraries for windows and dialogs are opened when the app runs, so the
+  packages list them by hand (ADR-0087).
 - Rhai fits as the language for plugins (ADR-0010).

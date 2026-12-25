@@ -19,7 +19,8 @@ one there converts: the file is written in it at the next save, and is not read 
 
 ## Consequences
 
-- Choosing an encoding never throws away the text, and reopening never changes the file.
+- Choosing an encoding never throws away the text, and reopening never changes the file. But
+  reopening replaces unsaved changes without asking (#212).
 - The first dropdown always shows a value, even for an encoding that was detected but is not in its
   list. The second is an action and never shows one.
 - Each can refuse: a save that would lose characters (ADR-0036), and a reopening for which the bytes

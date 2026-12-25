@@ -1,43 +1,39 @@
 #![no_main]
-//! Fuzz the multi-encoding decode path (#50, folding in #59/#103). On open we
-//! hand `decode` the raw bytes of *any* file — text, a legacy code page, UTF-16,
-//! or outright binary — and when another program changed the file, we hand
-//! `decode_with` its new bytes plus the tab's encoding. Neither may ever panic or
-//! error: a binary or undetectable file must open lossily (ADR-0034), so for
-//! arbitrary bytes both must:
+//! Fuzz decoding (#50, with #59 and #103). When a file is opened, `decode` gets its
+//! raw bytes, whatever they are: text, an old code page, UTF-16 or a binary file.
+//! When another program changed an open file, `decode_with` gets the new bytes and
+//! the tab's encoding. Neither may panic or fail, because every file has to open
+//! (ADR-0034). So for any bytes:
 //!
-//! * return a valid Unicode `String` that is always representable again — the
-//!   decoded text re-encodes as UTF-8 without ever tripping the lossy guard;
-//! * report an encoding that is self-consistent — if its label is one the picker
-//!   knows, it round-trips through `from_label` to the very same encoding (a
-//!   guard against the label/table drift `from_label` and `label` could suffer);
-//! * force-decode under every offered encoding without panicking.
+//! * the text they return can always be saved as UTF-8 again;
+//! * if the list of encodings has the label of the reported encoding, `from_label`
+//!   gives that same encoding back, so `label` and `from_label` agree;
+//! * `decode_with` works with every encoding in the list.
 
 use libfuzzer_sys::fuzz_target;
 use notepad_core::encoding::{self, FileEncoding};
 
 fuzz_target!(|bytes: &[u8]| {
-    // Auto-detect path: never panics, never errors, always valid Unicode text.
+    // Opening: the encoding is detected.
     let (text, enc) = encoding::decode(bytes);
 
-    // Decoded text is always representable, so re-encoding at the default UTF-8
-    // encoding never trips the lossy guard (#103's "UTF-8 round-trips" floor).
+    // Any decoded text can be written as UTF-8, so this save is never refused for
+    // losing characters (#103).
     assert!(
         encoding::encode_for_save(&text, FileEncoding::default()).is_ok(),
         "decoded text failed to re-encode as UTF-8",
     );
 
-    // The detected encoding is self-consistent: if the picker names this label,
-    // parsing it back yields exactly this encoding (an exotic auto-detected guess
-    // outside the table simply isn't in `from_label`, which is fine).
+    // If the list has this label, reading it back must give the same encoding. An
+    // encoding that was guessed and is not in the list is unknown to `from_label`,
+    // which is fine.
     let label = enc.label();
     if let Some(parsed) = FileEncoding::from_label(label) {
         assert_eq!(parsed, enc, "label {label:?} round-trips to a different encoding");
     }
 
-    // Forced-decode path (reopen): every offered encoding force-decodes the same
-    // arbitrary bytes without panicking, and the forced text is likewise always
-    // representable back as UTF-8.
+    // Reloading a changed file: every encoding in the list decodes any bytes
+    // without a panic, and that text can be saved as UTF-8 too.
     for &opt in encoding::options() {
         let want = FileEncoding::from_label(opt).expect("options() label must parse");
         let (forced, _got) = encoding::decode_with(bytes, want);
@@ -46,8 +42,8 @@ fuzz_target!(|bytes: &[u8]| {
             "force-decoded text ({opt}) failed to re-encode as UTF-8",
         );
 
-        // Strict reopen path (#50): Ok or a named Err, but never a panic. When it
-        // does accept the bytes, that text is likewise always representable again.
+        // Reopening in another encoding (#50): either text or an error, never a
+        // panic. The text can be saved as UTF-8 too.
         if let Ok((strict, _)) = encoding::decode_strict(bytes, want) {
             assert!(
                 encoding::encode_for_save(&strict, FileEncoding::default()).is_ok(),

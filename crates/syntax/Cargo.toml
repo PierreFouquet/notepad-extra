@@ -7,30 +7,29 @@ authors = ["Pierre Fouquet"]
 license = "GPL-3.0-or-later"
 repository = "https://github.com/PierreFouquet/notepad-extra"
 
-# There is no `homepage` that repeats `repository` (ADR-0102). A cargo that does
-# not know this lint warns that `lints.cargo` is unused and builds on.
+# There is no `homepage` that repeats `repository` (ADR-0102). A cargo that does not
+# know this lint warns that `lints.cargo` is unused, and builds all the same.
 [lints.cargo]
 redundant_homepage = "deny"
 
-# This is the single source of truth for languages (ADR-0151). `notepad-core`
-# uses it for detection and the catalogue, and sees names only (ADR-0152);
+# All languages come from this crate (ADR-0151). `notepad-core` finds a file's
+# language with it, offers the list to pick from and sees only names (ADR-0152).
 # `notepad-iced` highlights with the same sets.
 [dependencies]
-# syntect with the **fancy-regex** backend (ADR-0062). We disable the default
-# feature set (which pulls `regex-onig`, a C dependency) and opt into
-# `default-fancy`, whose only difference is `regex-fancy` instead of
-# `regex-onig`. `cargo tree | grep -i onig` has to stay empty.
+# syntect with the **fancy-regex** engine (ADR-0062). The default features would
+# bring in `regex-onig`, a C library. `default-fancy` is the same but for
+# `regex-fancy` in its place. `cargo tree | grep -i onig` has to stay empty.
 syntect = { version = "5", default-features = false, features = ["default-fancy"] }
 
-# The languages and themes (ADR-0063). `default-features = false` drops the
-# `syntect-onig` default, which would bring oniguruma back; `syntect-fancy`
-# selects the dump for the fancy-regex backend.
+# The languages and themes (ADR-0063). The default feature `syntect-onig` would
+# bring oniguruma back. `syntect-fancy` takes the files made for the fancy-regex
+# engine.
 two-face = { version = "0.5", default-features = false, features = ["syntect-fancy"] }
 
-# The light/dark [`ThemeMode`] (#36) is persisted in the preferences file, so it
-# derives serde `Serialize`/`Deserialize`. Only the derive is needed here; the
-# actual (de)serialisation lives in `notepad-core`'s `Preferences`, which already
-# depends on serde (ADR-0096).
+# [`ThemeMode`] (#36), light or dark, is saved in the settings file, so it needs
+# serde's `Serialize` and `Deserialize`. Only the derive is used here. Reading and
+# writing happen in `Preferences` in `notepad-core`, which needs serde anyway
+# (ADR-0096).
 serde = { version = "1.0", features = ["derive"] }
 
 [dev-dependencies]

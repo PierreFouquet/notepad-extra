@@ -1,7 +1,8 @@
 #![no_main]
-//! Fuzz the diff/apply/invert core of the editing model (#30). For any pair of
-//! strings, `diff` must produce an edit that turns `old` into `new` when applied,
-//! and whose inverse turns it back — never panicking or splitting a UTF-8 char.
+//! Fuzz `diff`, `apply` and `invert`, which editing and undo are built on (#30).
+//! For any two strings, `diff` must return an edit that turns `old` into `new`, and
+//! the inverse of that edit must turn it back. Nothing may panic or split a UTF-8
+//! character.
 
 use libfuzzer_sys::fuzz_target;
 use notepad_core::diff;

@@ -1,58 +1,53 @@
-//! The status-bar readout (#37): caret line/column, selection length, document
-//! length & line count, EOL style, and encoding.
+//! What the status bar shows (#37): line and column of the caret, how much is
+//! selected, how long the document is, its line endings and its encoding.
 //!
-//! It is a **pure function** of the active [`Document`] plus the caret /
-//! selection the render shell reads from its editor widget — no window, no I/O
-//! (ADR-0004). The shell only converts its cursor to byte offsets (via
-//! [`Document::offset_at`]) and renders the returned [`StatusBar`]; all the
-//! counting lives here.
+//! All the counting is done here, from the [`Document`] and the caret and selection
+//! (ADR-0004). The shell only turns its cursor into byte offsets and draws the
+//! [`StatusBar`] it gets back.
 //!
-//! Every count is **character**-based, not byte-based: a multi-byte glyph is a
-//! single column and a single selected character (ADR-0126).
+//! Columns and lengths are counted in **characters**, not bytes, so an emoji is one
+//! column (ADR-0126).
 //!
-//! The shell calls this after almost every message, so it must not scale with the
-//! document (#126): the three document-wide totals are the [`Document`]'s cached
-//! counts, and the caret line comes from its line index, leaving only the
-//! caret's own line (for the character column) and the selection to be walked.
+//! The shell calls this after almost every message, so it must never read the whole
+//! document (#126). The totals and the line of the caret come from what the
+//! [`Document`] keeps ready. Only the caret's own line and the selection are read.
 
 use crate::document::Document;
 use crate::find;
 
-/// A snapshot of everything the status bar displays, derived purely from a
-/// document's text and the caret / selection.
+/// Everything the status bar shows for one document, caret and selection.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StatusBar {
-    /// 1-based line of the caret.
+    /// Line of the caret, counted from 1.
     pub line: usize,
-    /// 1-based column of the caret, counted in characters.
+    /// Column of the caret, counted from 1 in characters.
     pub column: usize,
-    /// Number of characters currently selected (`0` when there is no selection).
+    /// Number of selected characters, `0` without a selection.
     pub selection: usize,
-    /// Total number of characters in the document.
+    /// Number of characters in the document.
     pub chars: usize,
-    /// Total number of words in the document (#55), counted with Unicode word
-    /// segmentation (UAX #29, ADR-0022): each CJK ideograph is a word, and
-    /// `don't` is one word.
+    /// Number of words in the document (#55), found by the Unicode rules (UAX #29,
+    /// ADR-0022): each Chinese character is a word, and `don't` is one word.
     pub words: usize,
-    /// Total number of lines. A trailing newline counts a final empty line,
-    /// matching [`find::line_count`] and the editor widget's own line count.
+    /// Number of lines. A line break at the end starts one more, empty line, as in
+    /// [`find::line_count`].
     pub lines: usize,
-    /// Line-ending style label: `"LF"` or `"CRLF"`.
+    /// Line endings: `"LF"` or `"CRLF"`.
     pub eol: &'static str,
-    /// Encoding label for the active document (e.g. `"UTF-8"`, `"Windows-1252"`),
-    /// from [`crate::FileEncoding::label`]. An auto-detected encoding that the
-    /// picker does not offer shows its canonical name (#50).
+    /// Encoding of the document, such as `"UTF-8"` or `"Windows-1252"`, from
+    /// [`crate::FileEncoding::label`]. An encoding that was guessed and is not in
+    /// the list is shown by its official name (#50).
     pub encoding: String,
-    /// Language label (e.g. `"Rust"`, `"Plain Text"`).
+    /// Language, such as `"Rust"` or `"Plain Text"`.
     pub language: &'static str,
 }
 
-/// Compute the [`StatusBar`] for `doc` with the caret at byte offset `caret` and
-/// the other end of the selection, if any, at byte offset `anchor`.
+/// The [`StatusBar`] for `doc`, with the caret at byte `caret` and the other end of
+/// the selection, if there is one, at byte `anchor`.
 ///
-/// Offsets are clamped into range and onto char boundaries, so any value the
-/// widget supplies — stale, mid-glyph, or out of range — is safe: this never
-/// panics. `anchor == Some(caret)` (an empty selection) reports `selection: 0`.
+/// Any offsets are allowed: they are moved to a character boundary inside the text,
+/// so this never panics. `anchor == Some(caret)` is an empty selection and gives
+/// `selection: 0`.
 pub fn status(doc: &Document, caret: usize, anchor: Option<usize>) -> StatusBar {
     let text = doc.content();
     let (line, column) = char_position(doc, caret);
@@ -69,12 +64,9 @@ pub fn status(doc: &Document, caret: usize, anchor: Option<usize>) -> StatusBar 
     }
 }
 
-/// 0-based (line, character-column) of byte `offset`, clamped into range and
-/// onto a char boundary. Unlike [`Document::line_col_of`] (which returns a
-/// *byte* column for the widget's cursor), the column here counts characters,
-/// so a multi-byte glyph advances it by one. The line is a binary search over
-/// the document's line index and the column a walk of the caret's line only, so
-/// this costs O(log lines + caret line), never O(document) (#126).
+/// The line and the column of byte `offset`, both counted from 0. The column is in
+/// characters, while [`Document::line_col_of`] gives it in bytes. The line comes
+/// from the document's line index, and only the caret's own line is read (#126).
 fn char_position(doc: &Document, offset: usize) -> (usize, usize) {
     let text = doc.content();
     let offset = find::floor_boundary(text, offset);
@@ -83,8 +75,8 @@ fn char_position(doc: &Document, offset: usize) -> (usize, usize) {
     (line, column)
 }
 
-/// Number of characters in the byte range between `a` and `b` (order doesn't
-/// matter), with both ends clamped onto char boundaries.
+/// Number of characters between the bytes `a` and `b`, in either order. Both are
+/// moved to a character boundary first.
 fn char_span(text: &str, a: usize, b: usize) -> usize {
     let lo = find::floor_boundary(text, a.min(b));
     let hi = find::floor_boundary(text, a.max(b));
@@ -98,8 +90,7 @@ mod tests {
     use crate::text::EndOfLine;
     use proptest::prelude::*;
 
-    /// A throwaway document with the given text, LF endings and a plain-text
-    /// label — enough to exercise the status readout.
+    /// A document with this text, `\n` line endings and plain text as its language.
     fn doc(content: &str) -> Document {
         doc_with(content, EndOfLine::Lf, "Plain Text")
     }
@@ -124,7 +115,7 @@ mod tests {
     #[test]
     fn caret_reports_one_based_line_and_column() {
         let text = "one\ntwo\nthree";
-        // Offset 6 is the third char of "two" (o), i.e. "tw|o" -> line 2, col 3.
+        // Byte 6 is after "tw" in "two", so line 2, column 3.
         let s = status(&doc(text), 6, None);
         assert_eq!((s.line, s.column), (2, 3));
         // Start of line 2.
@@ -134,25 +125,25 @@ mod tests {
 
     #[test]
     fn column_counts_characters_not_bytes() {
-        // "😀" is four UTF-8 bytes; the caret just after it is column 2, not 5.
+        // "😀" has four bytes. The caret right after it is in column 2, not 5.
         let text = "😀x";
         let after_emoji = "😀".len(); // 4
         let s = status(&doc(text), after_emoji, None);
         assert_eq!(s.column, 2);
-        // ...and the caret at end of "😀x" is column 3.
+        // At the end of "😀x" it is in column 3.
         assert_eq!(status(&doc(text), text.len(), None).column, 3);
     }
 
     #[test]
     fn selection_length_counts_characters_and_is_order_independent() {
-        let text = "héllo"; // 5 chars, 'é' is two bytes -> 6 bytes total
+        let text = "héllo"; // 5 characters, 6 bytes: 'é' has two
         let end = text.len();
         assert_eq!(status(&doc(text), end, Some(0)).selection, 5);
-        // Anchor and caret swapped: same length.
+        // The other way round it is just as long.
         assert_eq!(status(&doc(text), 0, Some(end)).selection, 5);
-        // An empty selection (anchor == caret) counts nothing.
+        // An empty selection counts nothing.
         assert_eq!(status(&doc(text), 3, Some(3)).selection, 0);
-        // No anchor at all: nothing selected.
+        // No selection at all.
         assert_eq!(status(&doc(text), 3, None).selection, 0);
     }
 
@@ -166,17 +157,17 @@ mod tests {
 
     #[test]
     fn word_count_is_unicode_aware() {
-        // Whitespace-separated words across line breaks.
+        // Words with spaces and line breaks between them.
         assert_eq!(status(&doc("hello world"), 0, None).words, 2);
         assert_eq!(status(&doc("one\ntwo\nthree"), 0, None).words, 3);
-        // Punctuation splits words (unlike a whitespace split), but an
+        // Punctuation ends a word, which splitting at spaces would not do. An
         // apostrophe inside a word does not.
         assert_eq!(status(&doc("a,b,c"), 0, None).words, 3);
         assert_eq!(status(&doc("don't stop"), 0, None).words, 2);
-        // Leading/trailing/standalone punctuation and whitespace count nothing.
+        // Punctuation and spaces on their own are not words.
         assert_eq!(status(&doc("  ...  "), 0, None).words, 0);
         assert_eq!(status(&doc(""), 0, None).words, 0);
-        // Each CJK ideograph is its own word (no spaces to split on).
+        // Each Chinese character is a word, although there are no spaces.
         assert_eq!(status(&doc("你好"), 0, None).words, 2);
     }
 
@@ -185,7 +176,7 @@ mod tests {
         let text = "a\n";
         let s = status(&doc(text), text.len(), None);
         assert_eq!(s.lines, 2);
-        assert_eq!(s.line, 2); // caret on the empty final line
+        assert_eq!(s.line, 2); // the caret is on the empty last line
         assert_eq!(s.column, 1);
     }
 
@@ -195,26 +186,25 @@ mod tests {
         assert_eq!(s.eol, "CRLF");
         assert_eq!(s.language, "Rust");
         assert_eq!(s.encoding, "UTF-8");
-        // The default (no-BOM) UTF-8 document round-trips to the plain label.
     }
 
     #[test]
     fn out_of_range_and_mid_char_offsets_are_clamped_never_panic() {
-        let text = "abé"; // 'é' occupies bytes 2..4
-        // Caret far past the end clamps to end-of-text.
+        let text = "abé"; // 'é' is bytes 2..4
+        // A caret far past the end goes to the end of the text.
         let s = status(&doc(text), 999, Some(999));
-        assert_eq!(s.column, 4); // 3 chars -> column 4
-        assert_eq!(s.selection, 0); // both ends clamp to the same spot
-        // A mid-'é' offset floors to the 'é' boundary (column 3, not a panic).
+        assert_eq!(s.column, 4); // after 3 characters
+        assert_eq!(s.selection, 0); // both ends are in the same place
+        // Inside 'é' the caret goes to its start: column 3, and no panic.
         assert_eq!(status(&doc(text), 3, None).column, 3);
-        // Selection across a mid-glyph offset floors both ends.
+        // Inside 'é' the end of a selection goes to its start too.
         assert_eq!(status(&doc(text), 3, Some(0)).selection, 2);
     }
 
     proptest! {
-        /// `status` never panics on any (text, caret, anchor) and every field is
-        /// internally consistent: the caret line is within the line count, and
-        /// the selection can't exceed the document's character count.
+        /// `status` never panics, whatever the text and the offsets, and its
+        /// numbers fit together: the caret's line exists, and no more is selected
+        /// than there is.
         #[test]
         fn status_is_always_sane(
             text in ".{0,300}",
@@ -229,8 +219,8 @@ mod tests {
             prop_assert_eq!(s.lines, find::line_count(&text));
             prop_assert!(s.line <= s.lines);
             prop_assert!(s.selection <= s.chars);
-            // Every word holds at least one character and words never overlap,
-            // so the word count can never exceed the character count.
+            // Every word has at least one character and words do not overlap, so
+            // there are never more words than characters.
             prop_assert!(s.words <= s.chars);
             prop_assert_eq!(s.eol, "LF");
             prop_assert_eq!(s.encoding, "UTF-8");

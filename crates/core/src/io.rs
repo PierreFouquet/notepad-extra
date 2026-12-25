@@ -1,57 +1,49 @@
-//! Filesystem + URL helpers. These are the *executors* the render shell calls
-//! when it performs an [`crate::Effect`];
-//! `update` itself never calls them.
+//! Reading and writing files, and opening links. The shell calls these to carry out
+//! an [`crate::Effect`]; `update` itself never does.
 
 use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
-/// Whether `url` is safe to hand to the OS URL handler for the About dialog's
-/// external links (#40). It must be an `https` URL with an actual host, no
-/// userinfo, and no control characters or whitespace (ADR-0009).
+/// Whether `url` may be handed to the system to open, for the links in the About
+/// dialog (#40). It must be `https`, name a host and no user, and hold no spaces or
+/// control characters (ADR-0009).
 ///
-/// This checks only the *shape*, which is not a substitute for parsing
-/// attacker-controlled input: do not pass it a URL drawn from document content.
+/// This only looks at the form of the URL. Never pass one that comes from a
+/// document.
 pub fn is_safe_external_url(url: &str) -> bool {
     const PREFIX: &str = "https://";
     let Some(rest) = url.strip_prefix(PREFIX) else {
         return false;
     };
-    // No control characters or whitespace anywhere in the URL.
+    // No spaces or control characters anywhere.
     if url.chars().any(|c| c.is_control() || c.is_whitespace()) {
         return false;
     }
-    // The authority is everything up to the first '/', '?' or '#'. Require a
-    // non-empty host and reject userinfo: a `@` lets `https://github.com@evil`
-    // disguise its real host (the part after `@`), so refuse any authority
-    // carrying one.
+    // The host is everything up to the first '/', '?' or '#'. There must be one,
+    // and it must not have an `@`: in `https://github.com@evil` the real host is
+    // `evil`.
     let authority = rest.split(['/', '?', '#']).next().unwrap_or("");
     !authority.is_empty() && !authority.contains('@')
 }
 
-/// Read `path` as UTF-8 text. Non-UTF-8 input surfaces an error rather than
-/// panicking. Kept for the preferences file, which is always UTF-8 JSON;
-/// documents open through [`read_file_bytes`] + `encoding::decode_owned` instead so
-/// any encoding — including binary — loads (#50/#59).
+/// Read `path` as UTF-8 text. Any other content is an error. This is for the
+/// preferences file. Documents are read with [`read_file_bytes`] and
+/// `encoding::decode_owned`, so that every encoding opens (#50, #59).
 pub fn read_file(path: &Path) -> Result<String, String> {
     fs::read_to_string(path).map_err(|e| format!("Failed to read file: {e}"))
 }
 
-/// Read `path` as raw bytes for the multi-encoding document loader (#50/#59).
-/// Unlike [`read_file`], this **never** errors on the file's *content*: any byte
-/// sequence — a legacy code page, UTF-16, or an outright binary — reads back and
-/// is handed to `encoding::decode_owned`. Only genuine I/O failures (missing file, a
-/// directory, permission denied) surface an error, so a binary file *opens*
-/// (lossily) rather than being rejected (ADR-0034).
+/// Read the bytes of `path`, to open it as a document (#50, #59). The content is
+/// never an error, so a binary file opens too (ADR-0034). Only a file that cannot
+/// be read is one, such as a missing file, a folder, or one without permission.
 pub fn read_file_bytes(path: &Path) -> Result<Vec<u8>, String> {
     fs::read(path).map_err(|e| format!("Failed to read file: {e}"))
 }
 
-/// Write raw `bytes` to `path`, creating parent directories as needed — the
-/// byte-level counterpart to [`write_file`] for documents saved in a chosen
-/// encoding (#50). Callers encode the EOL-joined text with
-/// `encoding::encode_for_save` first (which also blocks a lossy save), so line
-/// endings and the encoding's BOM round-trip exactly.
+/// Write `bytes` to `path`, and create missing folders. For documents, `bytes` come
+/// from `encoding::encode_for_save`, which adds the BOM and refuses to lose
+/// characters. The line endings must be put back before that (#50).
 pub fn write_file_bytes(path: &Path, bytes: &[u8]) -> Result<(), String> {
     if let Some(parent) = path.parent()
         && !parent.as_os_str().is_empty()
@@ -62,9 +54,8 @@ pub fn write_file_bytes(path: &Path, bytes: &[u8]) -> Result<(), String> {
     fs::write(path, bytes).map_err(|e| format!("Failed to save file: {e}"))
 }
 
-/// Write `content` to `path` verbatim, creating parent directories as needed.
-/// Callers pass EOL-joined bytes (see [`crate::EndOfLine::join`]) so line
-/// endings round-trip exactly.
+/// Write `content` to `path` as it is, and create missing folders. Line endings
+/// must already be put back (see [`crate::EndOfLine::join`]).
 pub fn write_file(path: &Path, content: &str) -> Result<(), String> {
     if let Some(parent) = path.parent()
         && !parent.as_os_str().is_empty()
@@ -75,10 +66,9 @@ pub fn write_file(path: &Path, content: &str) -> Result<(), String> {
     fs::write(path, content).map_err(|e| format!("Failed to save file: {e}"))
 }
 
-/// The sibling temp path an atomic write stages into: `{path}.tmp` in the *same*
-/// directory, so the follow-up rename stays on one filesystem (the only place
-/// rename is atomic). Appending — not replacing the extension — keeps it beside
-/// the real file (`preferences.json` → `preferences.json.tmp`).
+/// The temporary file for [`write_file_atomic`]: `preferences.json.tmp` for
+/// `preferences.json`. It has to be in the same folder, because a rename is only
+/// atomic within one file system.
 fn tmp_sibling(path: &Path) -> PathBuf {
     let mut name = path
         .file_name()
@@ -91,12 +81,10 @@ fn tmp_sibling(path: &Path) -> PathBuf {
     }
 }
 
-/// Write `content` to `path` atomically: stage it in a sibling temp file, flush
-/// that to disk, then `rename` it over `path`. Because the rename is atomic on a
-/// single filesystem, a crash or power-cut mid-write leaves either the old file
-/// or the complete new one — never the truncated half-write a plain in-place
-/// [`write_file`] can produce. Used for the preferences file (ADR-0052). A failed
-/// rename cleans up the temp so a stray `.tmp` is never left behind.
+/// Write `content` to a temporary file first, make sure it is on the disk, then
+/// rename it to `path`. If the app or the computer stops halfway, `path` holds
+/// either the whole old content or the whole new one, never half of it. Used for
+/// the preferences (ADR-0052). If the rename fails, the temporary file is removed.
 pub fn write_file_atomic(path: &Path, content: &str) -> Result<(), String> {
     if let Some(parent) = path.parent()
         && !parent.as_os_str().is_empty()
@@ -105,8 +93,8 @@ pub fn write_file_atomic(path: &Path, content: &str) -> Result<(), String> {
         fs::create_dir_all(parent).map_err(|e| format!("Failed to create dir: {e}"))?;
     }
     let tmp = tmp_sibling(path);
-    // Write and fsync the temp before the rename, so the bytes are durable on
-    // disk by the time the rename publishes them.
+    // Without the `sync_all`, the rename could reach the disk before the content
+    // does.
     let write = (|| {
         let mut f = fs::File::create(&tmp)?;
         f.write_all(content.as_bytes())?;
@@ -117,23 +105,21 @@ pub fn write_file_atomic(path: &Path, content: &str) -> Result<(), String> {
         return Err(format!("Failed to save file: {e}"));
     }
     fs::rename(&tmp, path).map_err(|e| {
-        let _ = fs::remove_file(&tmp); // don't leave a stray temp on a failed rename
+        let _ = fs::remove_file(&tmp); // do not leave it lying around
         format!("Failed to save file: {e}")
     })
 }
 
-/// The platform command — program name and argument list — that hands `url` to
-/// the OS's default handler (the user's own browser), or `None` when `url` is
-/// not a [safe external URL](is_safe_external_url).
+/// The command that asks the system to open `url` in the user's browser, or `None`
+/// if it is not a [safe URL](is_safe_external_url). The app itself never uses the
+/// network (ADR-0009).
 ///
-/// Split out from [`open_external`] so the platform mapping is pure and testable
-/// on its own, separately from the [`spawn_detached`] step that actually launches
-/// the handler. The app itself never touches the network — it only asks the OS to
-/// open the link (ADR-0009).
+/// * **Windows:** `rundll32 url.dll,FileProtocolHandler <url>`
+/// * **macOS:** `open <url>`
+/// * **Linux and others:** `xdg-open <url>`
 ///
-/// * **Windows:** `rundll32 url.dll,FileProtocolHandler <url>`.
-/// * **macOS:** `open <url>`.
-/// * **Linux/other:** `xdg-open <url>`.
+/// Separate from [`open_external`], so that it can be tested without starting
+/// anything.
 fn opener_argv(url: &str) -> Option<(&'static str, Vec<String>)> {
     if !is_safe_external_url(url) {
         return None;
@@ -155,20 +141,16 @@ fn opener_argv(url: &str) -> Option<(&'static str, Vec<String>)> {
     }
 }
 
-/// Open `url` in the user's default browser via the OS handler, for the About
-/// dialog's external links (#40). Refuses anything that is not a
-/// [safe external URL](is_safe_external_url) — so a non-`https` or malformed URL
-/// can never reach a shell command — and spawns the handler *detached* (never
-/// waiting on it), so a slow browser can't stall the editor. The app makes no
-/// network request of its own; it only delegates to the OS.
+/// Open `url` in the user's browser, for the links in the About dialog (#40).
+/// Anything but a [safe URL](is_safe_external_url) is refused, so it never reaches
+/// the system. This does not wait for the browser, so a slow one does not hold up
+/// the editor.
 pub fn open_external(url: &str) -> Result<(), String> {
     open_external_with(url, spawn_detached)
 }
 
-/// [`open_external`] with the process spawn injected, so the URL guard and the
-/// argv wiring can be exercised without launching a real browser. The public
-/// wrapper passes [`spawn_detached`]; tests pass a stand-in that records what it
-/// receives (or forces a failure) instead of touching the OS.
+/// [`open_external`] with the start of the program passed in, so that a test can
+/// check the rest without opening a browser.
 fn open_external_with(
     url: &str,
     spawn: impl FnOnce(&str, &[String]) -> Result<(), String>,
@@ -178,16 +160,13 @@ fn open_external_with(
     spawn(program, &args)
 }
 
-/// Spawn `program` with `args` as a *detached* child — the editor never blocks on
-/// it, so a slow browser can't stall the UI — mapping a launch failure to an error
-/// string. Split from [`open_external`] so this last OS-touching step can be driven
-/// in tests with a harmless command instead of a real URL handler.
+/// Start `program` without waiting for it, so a slow browser does not hold up the
+/// editor. Returns an error if it cannot be started. Separate from
+/// [`open_external`], so that a test can run a harmless command.
 ///
-/// The child is reaped on a throwaway thread rather than left unwaited: on Unix an
-/// unwaited child lingers as a zombie in the process table until the app exits, one
-/// per opened link. The launcher (`xdg-open` / `open` / `rundll32`) forks the
-/// real browser and returns almost immediately, so the wait thread finishes at once
-/// and never holds anything up.
+/// A separate thread waits for the program to end. Without that, every opened
+/// link would leave a dead process (a zombie) behind on Unix until the app closes.
+/// The programs that open links end almost at once, so the thread does too.
 fn spawn_detached(program: &str, args: &[String]) -> Result<(), String> {
     let child = std::process::Command::new(program)
         .args(args)
@@ -280,17 +259,15 @@ mod tests {
         write_file_atomic(&path, "first").expect("w1");
         write_file_atomic(&path, "second").expect("w2");
         assert_eq!(read_file(&path).expect("read"), "second");
-        // The staged temp is renamed away, never left beside the real file.
+        // The temporary file was renamed and is gone.
         assert!(!dir.path().join("preferences.json.tmp").exists());
     }
 
     #[test]
     fn atomic_write_survives_a_torn_write() {
-        // #96: model a crash *after* the temp is staged but *before* the rename —
-        // the temp holds a half-written new snapshot, the rename never happened.
-        // Because the previous file is only replaced by the atomic rename, readers
-        // still see the last good bytes, not a truncated file that would reset to
-        // defaults.
+        // A crash after writing the temporary file and before the rename (#96): the
+        // temporary file holds half of the new content. The real file still holds
+        // the old one, so the settings are not lost.
         let dir = tempdir().expect("tempdir");
         let path = dir.path().join("preferences.json");
         write_file_atomic(&path, "GOOD").expect("commit good");
@@ -300,8 +277,8 @@ mod tests {
 
     #[test]
     fn atomic_write_over_a_directory_errors_and_keeps_no_temp() {
-        // If the target path is a directory, the rename can't publish over it: the
-        // write surfaces an error (never a panic) and cleans up its staged temp.
+        // A folder at `path` makes the rename fail. That must give an error, no
+        // panic, and leave no temporary file.
         let dir = tempdir().expect("tempdir");
         let target = dir.path().join("preferences.json");
         fs::create_dir(&target).expect("make target a dir");
@@ -317,8 +294,8 @@ mod tests {
 
     #[test]
     fn read_file_as_utf8_still_errors_on_non_utf8() {
-        // The UTF-8 text reader stays strict — it backs the preferences file,
-        // which must be valid UTF-8 JSON. Documents take the byte path instead.
+        // Text that is not UTF-8 stays an error here, because this reads the
+        // preferences. Documents are read as bytes.
         let dir = tempdir().expect("tempdir");
         let path = dir.path().join("binary.bin");
         fs::write(&path, [0xFF, 0xFE, 0x00, 0x01]).expect("write bytes");
@@ -327,9 +304,8 @@ mod tests {
 
     #[test]
     fn read_file_bytes_reads_arbitrary_bytes_back_never_errors_on_content() {
-        // #59: a non-UTF-8 / binary file must *open*. The byte reader returns the
-        // exact bytes (for `encoding::decode` to interpret) rather than erroring
-        // the way the UTF-8 text reader does.
+        // A binary file must open (#59). So reading its bytes returns them as they
+        // are, where `read_file` would give an error.
         let dir = tempdir().expect("tempdir");
         let path = dir.path().join("binary.bin");
         let bytes = [0xFF, 0xFE, 0x00, 0x01, 0x80, 0x9F];
@@ -339,8 +315,7 @@ mod tests {
 
     #[test]
     fn read_file_bytes_still_errors_on_io_failure() {
-        // Only genuine I/O — a missing file or a directory — surfaces an error;
-        // never the file's content.
+        // A missing file and a folder are errors. The content never is.
         let dir = tempdir().expect("tempdir");
         assert!(read_file_bytes(&dir.path().join("nope.bin")).is_err());
         assert!(read_file_bytes(dir.path()).is_err());
@@ -366,9 +341,8 @@ mod tests {
 
     #[test]
     fn write_file_bytes_reports_an_error_when_the_write_itself_fails() {
-        // The target's parent already exists (so `create_dir_all` is skipped), but
-        // the path names an existing directory, so the write can't succeed — the
-        // `fs::write` error surfaces rather than panicking.
+        // The folder exists, so none has to be created, but `path` is itself a
+        // folder. Writing to it must give an error, not a panic.
         let dir = tempdir().expect("tempdir");
         assert!(write_file_bytes(dir.path(), b"data").is_err());
     }
@@ -385,13 +359,13 @@ mod tests {
         assert!(!is_safe_external_url("https://exa mple.com")); // whitespace
         assert!(!is_safe_external_url("https://example.com\n")); // control
         assert!(!is_safe_external_url("")); // empty
-        // Userinfo hides the real host (everything after `@`), so reject it — both
-        // a bare `user@host` and the `trusted.com@evil.com` disguise.
+        // A name before `@` hides the real host behind it, so both forms are
+        // refused: a plain `user@host`, and `trusted.com@evil.com`.
         assert!(!is_safe_external_url("https://user@example.com"));
         assert!(!is_safe_external_url(
             "https://github.com@evil.example/path"
         ));
-        // A `@` only in the *path* is fine — the host is still github.com.
+        // An `@` in the path is fine, the host is still github.com.
         assert!(is_safe_external_url("https://github.com/sponsors/@user"));
     }
 
@@ -400,18 +374,15 @@ mod tests {
         let dir = tempdir().expect("tempdir");
         let file = dir.path().join("iamafile");
         fs::write(&file, "x").expect("seed file");
-        // A regular file cannot be a parent directory: create_dir_all must fail
-        // and surface an error rather than panicking.
+        // A file cannot hold a folder. That must give an error, not a panic.
         let nested = file.join("sub").join("child.txt");
         assert!(write_file(&nested, "data").is_err());
     }
 
     #[test]
     fn read_a_directory_errors_not_panics() {
-        // Reading a directory as if it were a file is a bad-path case (like a
-        // permission-denied or missing file): it must surface an error through
-        // the same `Result`, never panic (#29). Root-independent, unlike a
-        // chmod-based permission test.
+        // Reading a folder as a file must give an error, not a panic (#29). A test
+        // with file permissions would not work when it runs as root.
         let dir = tempdir().expect("tempdir");
         assert!(read_file(dir.path()).is_err());
     }
@@ -420,9 +391,8 @@ mod tests {
 
     #[test]
     fn opener_argv_builds_a_command_for_safe_https() {
-        // Whatever the platform, a safe https URL maps to *some* handler command
-        // whose final argument is the URL verbatim (the program itself differs
-        // per OS: xdg-open / open / rundll32).
+        // The program differs on each system, but the last argument is always the
+        // URL as it is.
         let url = "https://github.com/PierreFouquet/notepad-extra";
         let (program, args) = opener_argv(url).expect("safe url maps to a command");
         assert!(!program.is_empty());
@@ -431,8 +401,7 @@ mod tests {
 
     #[test]
     fn opener_argv_rejects_unsafe_urls() {
-        // The pure guard that keeps a non-https or malformed URL from ever
-        // reaching a shell command.
+        // Anything but a proper https URL gives no command at all.
         assert!(opener_argv("http://example.com").is_none());
         assert!(opener_argv("file:///etc/passwd").is_none());
         assert!(opener_argv("javascript:alert(1)").is_none());
@@ -441,23 +410,21 @@ mod tests {
 
     #[test]
     fn open_external_refuses_unsafe_urls_without_spawning() {
-        // The public entry point returns an error for an unsafe URL — and,
-        // because the guard runs *before* the spawn, never launches a process.
+        // An unsafe URL gives an error, and no program is started.
         assert!(open_external("javascript:alert(1)").is_err());
         assert!(open_external("http://example.com").is_err());
         assert!(open_external("").is_err());
     }
 
     #[test]
-    // `&spy` is deliberate: reusing one stand-in across both calls exercises its
-    // body on the safe path (a fresh closure per call would leave the never-run
-    // one uncovered). Clippy's needless-borrow heuristic doesn't see the reuse.
+    // `&spy` is used twice on purpose. With a closure for each call, the one for
+    // the unsafe URL would never run and count as not covered. Clippy does not see
+    // that it is used again.
     #[allow(clippy::needless_borrows_for_generic_args)]
     fn open_external_spawns_iff_the_url_is_safe() {
-        // The URL guard runs *before* the spawn: an unsafe URL is rejected without
-        // the spawn ever being reached, while a safe URL forwards its platform argv
-        // (from `opener_argv`) to the spawn. One call-counting stand-in proves both,
-        // without launching a real handler.
+        // The URL is checked before anything is started: an unsafe one never gets
+        // there, a safe one does, with the arguments from `opener_argv`. A stand-in
+        // counts the calls, so no browser opens.
         let calls = std::cell::Cell::new(0u32);
         let forwarded = std::cell::RefCell::new(None);
         let spy = |program: &str, args: &[String]| {
@@ -467,11 +434,11 @@ mod tests {
             Ok(())
         };
 
-        // Unsafe URL: the guard rejects it and the spawn is never invoked.
+        // An unsafe URL: refused, and nothing is started.
         assert!(open_external_with("javascript:alert(1)", &spy).is_err());
         assert_eq!(calls.get(), 0, "spawn must not run for an unsafe URL");
 
-        // Safe URL: the spawn runs exactly once and receives the URL as its last arg.
+        // A safe URL: one start, with the URL as the last argument.
         let url = "https://github.com/PierreFouquet/notepad-extra";
         assert!(open_external_with(url, &spy).is_ok());
         assert_eq!(calls.get(), 1, "spawn runs once for a safe URL");
@@ -480,8 +447,7 @@ mod tests {
 
     #[test]
     fn open_external_propagates_spawn_failure() {
-        // A spawn failure (e.g. the handler binary is missing) surfaces through
-        // the same `Result` rather than panicking.
+        // If the program cannot be started, that is an error, not a panic.
         let result = open_external_with(
             "https://example.com/ok",
             |_program: &str, _args: &[String]| Err("boom".to_string()),
@@ -491,8 +457,8 @@ mod tests {
 
     #[test]
     fn spawn_detached_launches_a_harmless_command() {
-        // The real spawn path: a no-op system command launches and detaches
-        // cleanly, returning Ok without waiting on the child.
+        // Really start a command, one that does nothing. This returns without
+        // waiting for it.
         #[cfg(windows)]
         let (program, args) = ("cmd", vec!["/C".to_string(), "exit".to_string()]);
         #[cfg(not(windows))]
@@ -502,7 +468,7 @@ mod tests {
 
     #[test]
     fn spawn_detached_maps_launch_failure_to_error() {
-        // A program that cannot be launched yields an error string, never a panic.
+        // A program that does not exist gives an error, not a panic.
         assert!(spawn_detached("notepad-extra-nonexistent-program-xyz", &[]).is_err());
     }
 }

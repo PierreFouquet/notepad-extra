@@ -1,84 +1,80 @@
-//! Line & text operations (#54): sort / reverse / de-duplicate / blank-strip
-//! lines, change case, trim trailing whitespace, and convert between tabs and
-//! spaces.
+//! The commands that change text (#54): sort, reverse and clean up lines, change
+//! upper and lower case, remove spaces at the ends of lines, and turn tabs into
+//! spaces and back.
 //!
-//! Every operation is a **pure function of text** — no window, no I/O — and
-//! which region to touch is decided here too (ADR-0004). The render shell reads
-//! the live selection from its editor widget, hands the byte range to
-//! [`apply_to`], and splices the resulting edit into its buffer in place (#137).
+//! The shell gives the text and the selection to [`apply_to`], which works out both
+//! the new text and what it applies to (ADR-0004). The shell then puts the change
+//! into its editor (#137).
 //!
-//! ## Region scoping
+//! ## What a command applies to
 //!
-//! Each op runs on the **selection if there is one, else the whole document**
-//! (the [`apply_to`] entry point). Line-structured ops ([`TextOp::is_line_op`])
-//! grow a partial selection out to whole lines first, while character ops touch
-//! exactly the selected span (ADR-0029).
+//! The selection, or the whole document without one. A command on lines
+//! ([`TextOp::is_line_op`]) grows the selection to whole lines first. The others
+//! change just what is selected (ADR-0029).
 //!
 //! ## Line endings
 //!
-//! The in-memory buffer is canonically `\n` (CRLF is re-applied only on save,
-//! see [`crate::text::EndOfLine`]), so the line ops split and re-join on `\n`
-//! with no CRLF handling. A single trailing newline is treated as the *last
-//! line's terminator*, not an extra empty line (ADR-0146), so sorting
-//! `"b\na\n"` yields `"a\nb\n"`.
+//! The text in memory has `\n` only (see [`crate::text::EndOfLine`]), so the
+//! commands on lines do not have to know about `\r\n`. One `\n` at the very end
+//! belongs to the last line and does not start another one (ADR-0146). So sorting
+//! `"b\na\n"` gives `"a\nb\n"`.
 
 use crate::find::floor_boundary;
 use unicode_segmentation::UnicodeSegmentation;
 
-/// The tab width the shell passes when converting between tabs and spaces
-/// (ADR-0148). The pure converters take the width as a parameter.
+/// How many spaces make a tab when the shell converts one into the other
+/// (ADR-0148).
 pub const DEFAULT_TAB_WIDTH: usize = 4;
 
-/// One line/text transformation. `Copy` — every variant is a plain enum or a
-/// couple of `bool`/`usize` fields — so the shell threads it by value.
+/// One command that changes text.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TextOp {
-    /// Sort lines. `descending` flips the order; `case_insensitive` folds case
-    /// for the comparison (the lines themselves keep their original case).
-    /// Ordering is by Unicode scalar value (ADR-0147).
+    /// Sort the lines by the number of each character (ADR-0147). `descending`
+    /// sorts from last to first. `case_insensitive` ignores upper and lower case
+    /// when comparing; the lines keep theirs.
     SortLines {
         descending: bool,
         case_insensitive: bool,
     },
-    /// Reverse the order of the lines.
+    /// Turn the order of the lines around.
     ReverseLines,
-    /// Drop every line that duplicates an earlier one, keeping the first
-    /// occurrence and the original order.
+    /// Remove every line that is the same as an earlier one. The others keep their
+    /// order.
     RemoveDuplicateLines,
-    /// Drop lines that are empty or contain only whitespace.
+    /// Remove lines that are empty or hold only spaces and tabs.
     RemoveBlankLines,
-    /// Map every character to upper case.
+    /// Turn everything into upper case.
     Uppercase,
-    /// Map every character to lower case.
+    /// Turn everything into lower case.
     Lowercase,
-    /// Capitalise the first letter of each word and lower-case the rest, using
-    /// Unicode word boundaries (ADR-0150), so `don't` → `Don't`.
+    /// Start every word with a capital and write the rest in lower case. Words are
+    /// found by the Unicode rules (ADR-0150), so `don't` becomes `Don't`.
     TitleCase,
-    /// Swap the case of every cased character (`aBc` → `AbC`).
+    /// Turn upper case into lower case and the other way round (`aBc` becomes
+    /// `AbC`).
     ToggleCase,
-    /// Strip trailing spaces and tabs from every line.
+    /// Remove spaces and tabs at the end of every line.
     TrimTrailingWhitespace,
-    /// Replace each tab with `width` spaces.
+    /// Turn each tab into `width` spaces.
     TabsToSpaces { width: usize },
-    /// Fold every run of `width` consecutive spaces into one tab, leaving the
-    /// remainder as spaces. Applies throughout the region, not just to the
-    /// leading indentation (ADR-0149).
+    /// Turn every `width` spaces in a row into one tab. What is left over stays
+    /// spaces. This applies everywhere, not only at the start of a line (ADR-0149).
     SpacesToTabs { width: usize },
 }
 
-/// The outcome of [`apply_to`]: the rewritten document plus the byte range the
-/// transformed region now occupies, which the shell can re-select.
+/// What [`apply_to`] returns: the new text, and the range that was changed, so that
+/// the shell can select it again.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Applied {
-    /// The whole document after splicing the transformed region back in.
+    /// The whole document with the change in it.
     pub content: String,
-    /// The `[start, end)` byte range the transformed region now spans.
+    /// The bytes `[start, end)` that the changed part takes up now.
     pub selection: (usize, usize),
 }
 
 impl TextOp {
-    /// Whether this op operates on whole lines. Line ops grow a partial
-    /// selection out to line boundaries in [`region`]; character ops don't.
+    /// Whether the command works on whole lines. For those, the selection grows to
+    /// whole lines.
     pub fn is_line_op(self) -> bool {
         matches!(
             self,
@@ -90,8 +86,7 @@ impl TextOp {
         )
     }
 
-    /// Transform an isolated region of text (the substring [`apply_to`] carved
-    /// out). Pure and total: it never panics and never looks past `text`.
+    /// Change `text`, which is only the part the command applies to. Never panics.
     pub fn apply(self, text: &str) -> String {
         match self {
             TextOp::SortLines {
@@ -124,12 +119,11 @@ impl TextOp {
     }
 }
 
-/// Apply `op` to `content`, restricted to the region implied by `selection`.
+/// Run `op` on the part of `content` that `selection` stands for: that range of
+/// bytes, or the whole document for `None` and for an empty range.
 ///
-/// `selection` is a byte range from the editor; `None` or an empty range means
-/// "the whole document". The range is clamped onto char boundaries, so any
-/// value the widget supplies — stale, reversed, mid-glyph, out of range — is
-/// safe. Line ops widen a partial selection to whole lines first.
+/// Any range is allowed, also one that is reversed or too long, or that ends inside
+/// a character. For a command on lines it grows to whole lines first.
 pub fn apply_to(content: &str, op: TextOp, selection: Option<(usize, usize)>) -> Applied {
     let (start, end) = region(content, op, selection);
     let transformed = op.apply(&content[start..end]);
@@ -144,9 +138,8 @@ pub fn apply_to(content: &str, op: TextOp, selection: Option<(usize, usize)>) ->
     }
 }
 
-/// The `[start, end)` region of `content` an op transforms. A non-empty
-/// selection scopes it; anything else means the whole document. Line ops widen
-/// the span to cover every line it touches.
+/// The bytes `[start, end)` a command changes: the selection, or the whole document
+/// without one. For a command on lines, all lines the selection touches.
 fn region(content: &str, op: TextOp, selection: Option<(usize, usize)>) -> (usize, usize) {
     let (a, b) = match selection {
         Some((x, y)) => {
@@ -155,7 +148,7 @@ fn region(content: &str, op: TextOp, selection: Option<(usize, usize)>) -> (usiz
             if lo < hi {
                 (lo, hi)
             } else {
-                (0, content.len()) // an empty selection acts on the whole document
+                (0, content.len()) // an empty selection means everything
             }
         }
         None => (0, content.len()),
@@ -169,10 +162,9 @@ fn region(content: &str, op: TextOp, selection: Option<(usize, usize)>) -> (usiz
     }
 }
 
-/// Split `text` into lines, hand them to `f`, and re-join. A single trailing
-/// newline is preserved as the final line's terminator (see the module docs), so
-/// the transform sees the real lines and never the empty tail `split('\n')`
-/// would otherwise append.
+/// Split `text` into lines, change them with `f`, and join them again. One `\n` at
+/// the very end is kept aside (ADR-0146), so `f` never sees the empty line that
+/// `split('\n')` would add for it.
 fn map_lines<'a, F>(text: &'a str, f: F) -> String
 where
     F: FnOnce(Vec<&'a str>) -> Vec<&'a str>,
@@ -182,9 +174,9 @@ where
         None => (text, ""),
     };
     let lines = f(body.split('\n').collect());
-    // Size the output exactly up front (ADR-0136). `join` allocates to fit, so
-    // pushing the trailing newline afterwards would grow the buffer by one byte,
-    // which on a large document means a second allocation and a full copy.
+    // Reserve the exact size (ADR-0136). `lines.join` would do that too, but
+    // without room for the last `\n`, and adding that would copy a large document
+    // once more.
     let total: usize = lines.iter().map(|l| l.len()).sum::<usize>()
         + lines.len().saturating_sub(1)
         + trailing.len();
@@ -199,14 +191,13 @@ where
     out
 }
 
-/// Stable sort of `lines` by Unicode scalar order, optionally case-folded for
-/// the comparison and/or descending. Case folding compares on a lower-cased key
-/// computed once per line (not once per comparison), and the returned lines keep
-/// their original casing.
+/// Sort `lines` by the number of each character (ADR-0147), on request without
+/// regard to upper and lower case, and on request from last to first. The lines
+/// themselves do not change.
 fn sort_lines(lines: Vec<&str>, descending: bool, case_insensitive: bool) -> Vec<&str> {
     let mut lines = lines;
     if case_insensitive {
-        // Decorate with a folded key so `to_lowercase` runs once per line.
+        // Work out the lower case form once per line, not once per comparison.
         let mut keyed: Vec<(String, &str)> =
             lines.into_iter().map(|l| (l.to_lowercase(), l)).collect();
         keyed.sort_by(|(x, _), (y, _)| x.cmp(y));
@@ -223,29 +214,26 @@ fn sort_lines(lines: Vec<&str>, descending: bool, case_insensitive: bool) -> Vec
     }
 }
 
-/// Drop lines that duplicate an earlier one, keeping the first occurrence and
-/// the original order.
+/// Remove every line that is the same as an earlier one. The others keep their
+/// order.
 fn remove_duplicate_lines(lines: Vec<&str>) -> Vec<&str> {
-    // Pre-sized to the line count so the set never rehashes while filling (#126).
+    // With room for all lines from the start, the set never has to grow (#126).
     let mut seen = std::collections::HashSet::with_capacity(lines.len());
     lines.into_iter().filter(|l| seen.insert(*l)).collect()
 }
 
-/// Title-case: capitalise the first character of each Unicode word segment and
-/// lower-case the rest. Non-word segments (spaces, punctuation) pass through a
-/// no-op, so the exact spacing and punctuation are preserved.
+/// Start every word with a capital and write the rest in lower case. Spaces and
+/// punctuation stay as they are.
 ///
-/// Writes every segment into one pre-sized output (ADR-0136). The rest of an
-/// ASCII word is lower-cased in place after being appended; a word with any
-/// non-ASCII tail still goes through `str::to_lowercase` on that tail, because
-/// its result is *not* a per-char map — Greek capital sigma lower-cases to `ς`
-/// at the end of a word and `σ` elsewhere, judged within that same substring —
-/// and the output must stay identical to the straightforward form.
+/// Everything goes into one text of the right size (ADR-0136). The rest of an ASCII
+/// word is changed in place. Any other rest goes through `str::to_lowercase` as a
+/// whole and not letter by letter: a Greek capital sigma becomes `ς` at the end of
+/// a word and `σ` elsewhere.
 fn title_case(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     for word in text.split_word_bounds() {
-        // Segments are never empty, so `next()` always yields the first char;
-        // written branch-free rather than as an `if let` with a dead arm.
+        // A word is never empty, so there always is a first character. An `if let`
+        // would have a branch that no test can reach.
         let mut chars = word.chars();
         out.extend(chars.next().into_iter().flat_map(char::to_uppercase));
         let rest = chars.as_str();
@@ -260,10 +248,10 @@ fn title_case(text: &str) -> String {
     out
 }
 
-/// Swap the case of every cased character, leaving case-less characters (digits,
-/// punctuation, most CJK) untouched. The per-character case mappings are
-/// iterators (`ß` upper-cases to `SS`), extended straight into one pre-sized
-/// output (ADR-0136).
+/// Turn upper case into lower case and the other way round. Characters without
+/// case, such as digits, punctuation and most Chinese characters, stay. One
+/// character can become several (`ß` becomes `SS`). They go straight into one text
+/// (ADR-0136).
 fn toggle_case(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     for c in text.chars() {
@@ -278,9 +266,9 @@ fn toggle_case(text: &str) -> String {
     out
 }
 
-/// Fold every run of `width` consecutive spaces into a tab, leaving the
-/// remainder as spaces. A `width` of `0` is a no-op guard (never divides by
-/// zero). Runs never cross a non-space character, so newlines break them.
+/// Turn every `width` spaces in a row into a tab. What is left over stays spaces. A
+/// `width` of `0` changes nothing. A row of spaces ends at any other character, so
+/// also at the end of a line.
 fn spaces_to_tabs(text: &str, width: usize) -> String {
     if width == 0 {
         return text.to_string();
@@ -309,13 +297,12 @@ mod tests {
     use super::*;
     use proptest::prelude::*;
 
-    /// Convenience: apply an op to the whole of `text`.
+    /// Run a command on all of `text`.
     fn whole(op: TextOp, text: &str) -> String {
         apply_to(text, op, None).content
     }
 
-    /// The straightforward pre-#126 bodies, kept verbatim as the oracle the
-    /// single-buffer rewrites are checked against (ADR-0137).
+    /// The simple versions that the faster ones are compared with (ADR-0137).
     mod reference {
         use unicode_segmentation::UnicodeSegmentation;
 
@@ -365,22 +352,22 @@ mod tests {
 
     #[test]
     fn title_case_keeps_context_sensitive_lowercasing() {
-        // Final sigma: `Σ` lower-cases to `ς` at the end of a word and `σ` inside
-        // it. The non-ASCII tail path must defer to `str::to_lowercase` so this
-        // matches the reference exactly; a per-char map would give `σ` for both.
+        // `Σ` becomes `ς` at the end of a word and `σ` inside it. Only
+        // `str::to_lowercase` on the whole rest of the word gets that right; letter
+        // by letter, both would be `σ`.
         let text = "ΟΔΥΣΣΕΥΣ ΣΟΦΟΣ straße ÉCOLE";
         let got = whole(TextOp::TitleCase, text);
         assert_eq!(got, reference::title_case(text));
         assert_eq!(got, "Οδυσσευς Σοφος Straße École");
-        // One-char words (`a`) have an empty tail; multi-char expansions (`ß` has
-        // no single-char upper-case, `ŉ` upper-cases to two chars) still work.
+        // A word of one letter (`a`) has no rest. A letter whose upper case is two
+        // characters (`ß`, `ŉ`) works too.
         assert_eq!(whole(TextOp::TitleCase, "a ß ŉ"), "A SS ʼN");
     }
 
     #[test]
     fn toggle_case_handles_multi_char_mappings() {
-        // `ß` → `SS` and `İ` → `i̇` expand to more than one char; digits and CJK
-        // are case-less and pass through.
+        // `ß` becomes `SS` and `İ` becomes `i̇`, both more than one character.
+        // Digits and Chinese characters have no case and stay.
         assert_eq!(
             whole(TextOp::ToggleCase, "straße İ 42 日本"),
             "STRASSE i̇ 42 日本"
@@ -389,8 +376,8 @@ mod tests {
 
     #[test]
     fn map_lines_output_is_sized_exactly() {
-        // The rebuilt text is allocated once at its final size — no growth
-        // step — whether or not a trailing newline is re-attached.
+        // The new text gets its final size at once and never has to grow, with or
+        // without a `\n` at the end.
         for text in ["b\na\nc", "b\na\nc\n", "", "\n", "single"] {
             let out = map_lines(text, |mut lines| {
                 lines.reverse();
@@ -439,8 +426,8 @@ mod tests {
 
     #[test]
     fn sort_preserves_a_single_trailing_newline_like_coreutils() {
-        // The trailing newline terminates the last line rather than becoming a
-        // leading blank line after the sort.
+        // The `\n` at the end belongs to the last line. It must not become an empty
+        // first line.
         assert_eq!(whole(ASC, "b\na\n"), "a\nb\n");
         assert_eq!(whole(ASC, "b\na"), "a\nb");
     }
@@ -451,9 +438,9 @@ mod tests {
             whole(ASC_CI, "Banana\napple\nCherry"),
             "apple\nBanana\nCherry"
         );
-        // Case-sensitive would sort the capitals first.
+        // With regard to case, capitals come first.
         assert_eq!(whole(ASC, "Banana\napple\nCherry"), "Banana\nCherry\napple");
-        // Descending folds case the same way and simply reverses the order.
+        // From last to first, case is ignored in the same way.
         assert_eq!(
             whole(DESC_CI, "Banana\napple\nCherry"),
             "Cherry\nBanana\napple"
@@ -493,9 +480,9 @@ mod tests {
     fn title_case_uses_word_boundaries() {
         assert_eq!(whole(TextOp::TitleCase, "hello world"), "Hello World");
         assert_eq!(whole(TextOp::TitleCase, "HELLO WORLD"), "Hello World");
-        // An apostrophe stays inside the word (UAX #29), so it is not a boundary.
+        // The apostrophe is part of the word (UAX #29).
         assert_eq!(whole(TextOp::TitleCase, "don't stop"), "Don't Stop");
-        // A hyphen is a boundary, so both halves capitalise.
+        // A hyphen ends a word, so both halves get a capital.
         assert_eq!(whole(TextOp::TitleCase, "well-known"), "Well-Known");
     }
 
@@ -505,7 +492,7 @@ mod tests {
             whole(TextOp::TrimTrailingWhitespace, "a  \nb\t\n  c \n"),
             "a\nb\n  c\n"
         );
-        // Idempotent.
+        // Doing it twice changes nothing more.
         let once = whole(TextOp::TrimTrailingWhitespace, "a  \nb\t");
         assert_eq!(whole(TextOp::TrimTrailingWhitespace, &once), once);
     }
@@ -521,23 +508,23 @@ mod tests {
 
     #[test]
     fn spaces_to_tabs_leaves_a_short_remainder_as_spaces() {
-        // Five spaces at width 4 -> one tab + one space.
+        // Five spaces with width 4 give one tab and one space.
         assert_eq!(whole(TextOp::SpacesToTabs { width: 4 }, "     x"), "\t x");
-        // A width of zero is a guarded no-op.
+        // A width of zero changes nothing.
         assert_eq!(whole(TextOp::SpacesToTabs { width: 0 }, "   x"), "   x");
     }
 
     #[test]
     fn selection_scopes_the_op_and_line_ops_widen_to_whole_lines() {
         let text = "zebra\napple\nmango\n";
-        // Select only inside "apple" (bytes 6..8, "pp"): a line op still sorts
-        // the whole lines the selection touches — here just the one line, so no
-        // change — proving it widened rather than sorting the two characters.
+        // Only the "pp" in "apple" is selected (bytes 6..8). A command on lines
+        // takes the whole line, and sorting one line changes nothing. Without
+        // growing, it would have sorted the two letters.
         let applied = apply_to(text, ASC, Some((6, 8)));
         assert_eq!(applied.content, text);
 
-        // Select from inside line 1 to inside line 2: sorts those two lines,
-        // leaving line 3 untouched.
+        // From inside line 1 to inside line 2: those two are sorted, and line 3
+        // stays.
         let applied = apply_to(text, ASC, Some((2, 8)));
         assert_eq!(applied.content, "apple\nzebra\nmango\n");
     }
@@ -545,20 +532,20 @@ mod tests {
     #[test]
     fn character_op_touches_exactly_the_selection() {
         let text = "hello world";
-        // Upper-case only "world".
+        // Only "world" is selected.
         let applied = apply_to(text, TextOp::Uppercase, Some((6, 11)));
         assert_eq!(applied.content, "hello WORLD");
-        // The re-select range covers the transformed span.
+        // The returned range covers the changed part.
         assert_eq!(applied.selection, (6, 11));
     }
 
     #[test]
     fn reversed_and_out_of_range_selection_never_panics() {
-        let text = "abé"; // 'é' spans bytes 2..4
-        // Reversed order and a wildly out-of-range end both clamp safely.
+        let text = "abé"; // 'é' is bytes 2..4
+        // A reversed selection that ends far outside the text is fine.
         let applied = apply_to(text, TextOp::Uppercase, Some((999, 0)));
         assert_eq!(applied.content, "ABÉ");
-        // A mid-glyph offset floors onto the boundary rather than panicking.
+        // An offset inside a character is moved, and does not panic.
         let _ = apply_to(text, TextOp::Uppercase, Some((3, 3)));
     }
 
@@ -570,8 +557,8 @@ mod tests {
     }
 
     proptest! {
-        /// A sort is a permutation: same multiset of lines, just reordered, and
-        /// the result is idempotent.
+        /// Sorting keeps all lines and only changes their order. Doing it twice
+        /// changes nothing more.
         #[test]
         fn sort_is_a_permutation_and_idempotent(text in "[a-c\n]{0,40}") {
             let sorted = whole(ASC, &text);
@@ -583,15 +570,15 @@ mod tests {
             prop_assert_eq!(whole(ASC, &sorted), sorted);
         }
 
-        /// De-duplication is idempotent and its output is a subsequence of the
-        /// input with no repeats.
+        /// After removing duplicates no line is there twice, and doing it again
+        /// changes nothing.
         #[test]
         fn dedupe_is_idempotent_subset(text in "[a-c\n]{0,40}") {
             let once = whole(TextOp::RemoveDuplicateLines, &text);
             prop_assert_eq!(whole(TextOp::RemoveDuplicateLines, &once), once.clone());
-            // Compare the *logical* lines — strip a single trailing newline first,
-            // exactly as `map_lines` does, so the terminator isn't miscounted as a
-            // second empty line. No logical line may equal an earlier one.
+            // Take off one `\n` at the end first, as `map_lines` does, or it counts
+            // as an empty line. After that, no line may be the same as an earlier
+            // one.
             let body = once.strip_suffix('\n').unwrap_or(&once);
             let mut seen = std::collections::HashSet::new();
             for l in body.split('\n') {
@@ -599,9 +586,9 @@ mod tests {
             }
         }
 
-        /// The single-buffer case conversions equal the straightforward per-word /
-        /// per-char forms on arbitrary text — ASCII and not, final sigma, `ß`,
-        /// combining marks, digits and punctuation included.
+        /// The case commands give the same as the simple versions for any text:
+        /// ASCII or not, with a sigma at the end of a word, `ß`, combining accents,
+        /// digits and punctuation.
         #[test]
         fn case_ops_match_their_reference_forms(
             text in "[a-zA-Z0-9 .'\\-ΣσςΟΔΥΕßİiı日本é\u{301}\n]{0,40}",
@@ -613,7 +600,7 @@ mod tests {
             }
         }
 
-        /// The exactly-sized line re-join equals `join` + trailing newline.
+        /// Joining lines gives the same as `join` with a `\n` at the end.
         #[test]
         fn map_lines_matches_join(text in "[a-c\n]{0,40}") {
             fn sorted(mut lines: Vec<&str>) -> Vec<&str> {
@@ -623,8 +610,8 @@ mod tests {
             prop_assert_eq!(map_lines(&text, sorted), reference::map_lines(&text, sorted));
         }
 
-        /// Splicing preserves the untouched prefix and suffix around the region,
-        /// and never panics on any text / selection.
+        /// The text before and after the changed part stays the same, and no text
+        /// or selection causes a panic.
         #[test]
         fn apply_to_preserves_surrounding_text(
             text in ".{0,60}",
@@ -634,8 +621,8 @@ mod tests {
             let applied = apply_to(&text, TextOp::Uppercase, Some((a, b)));
             let lo = floor_boundary(&text, a.min(b));
             let hi = floor_boundary(&text, a.max(b));
-            // With a real selection the prefix/suffix are verbatim; an empty one
-            // means the whole document, so only assert the invariant when lo<hi.
+            // Only a real selection has text around it. An empty one means the
+            // whole document.
             if lo < hi {
                 prop_assert!(applied.content.starts_with(&text[..lo]));
                 prop_assert!(applied.content.ends_with(&text[hi..]));

@@ -1,70 +1,62 @@
-//! Pure render-geometry maths for the vendored `text_editor` widget (#79):
-//! line-number gutter sizing and scrollbar thumb geometry. The widget
-//! (`crates/iced/src/text_editor.rs`) builds its `Rectangle`s from these numbers.
-//! Why this is here and not in the widget: ADR-0070.
-//!
-//! Everything here is plain `f32` / integer arithmetic, with no `iced` types.
+//! The sums behind the line-number gutter and the scrollbars of the `text_editor`
+//! widget (#79), which builds its rectangles from these numbers
+//! (`crates/iced/src/text_editor.rs`). Plain numbers only, no `iced` types. Why
+//! they are here and not in the widget: ADR-0070.
 
-/// Padding, in logical px, on each side of the numbers inside the line-number
-/// gutter (#41). Also used by the widget to right-align the numbers within the
-/// reserved strip, so it is public.
+/// Space in logical px on each side of the line numbers (#41). The widget needs it
+/// too, to align the numbers to the right.
 pub const GUTTER_PAD: f32 = 6.0;
 
-/// Minimum on-screen scrollbar thumb length in logical px (#34), so the thumb
-/// stays grabbable even for a very long document.
+/// The shortest a scrollbar thumb gets, in logical px (#34), so that it can still
+/// be grabbed in a very long document.
 pub const MIN_THUMB_LEN: f32 = 24.0;
 
-/// Number of decimal digits in `n`, at least 1 (a zero- or one-line document
-/// still shows "1"). Used to size the gutter to its largest line number.
+/// How many decimal digits `n` has, at least 1: an empty document still shows "1".
+/// The gutter is made wide enough for its largest line number with this.
 pub fn digit_count(n: usize) -> u32 {
     n.max(1).ilog10() + 1
 }
 
-/// Width in logical px of the line-number gutter for a document of `line_count`
-/// lines at `text_size` px, or `0.0` when disabled (#41).
+/// Width in logical px of the line-number gutter for `line_count` lines at
+/// `text_size` px, or `0.0` when it is switched off (#41): room for the widest line
+/// number, and [`GUTTER_PAD`] on each side.
 ///
-/// Sized to hold the widest line number (its digit count) plus [`GUTTER_PAD`] on
-/// each side. A single source of truth so `layout`, `update`, `mouse_interaction`
-/// and `draw` all reserve exactly the same strip — they must agree or clicks land
-/// on the wrong column.
+/// `layout`, `update`, `mouse_interaction` and `draw` must all take the width from
+/// here. If they disagree, clicks land in the wrong column.
 pub fn gutter_width(enabled: bool, line_count: usize, text_size: f32) -> f32 {
     if !enabled {
         return 0.0;
     }
-    // ~0.6 em per digit is a safe overestimate for the proportional default font;
-    // right-aligned numbers simply sit within the reserved column.
+    // A digit of the default font is about 0.6 em wide. [`GUTTER_PAD`] covers the
+    // rest.
     let digits = digit_count(line_count) as f32;
     (digits * text_size * 0.6).ceil() + GUTTER_PAD * 2.0
 }
 
-/// The width remaining after insetting a strip of `gutter` px off the left of a
-/// region `width` px wide, clamped at `0.0` so a gutter wider than the region can
-/// never produce a negative width (#41).
+/// What is left of `width` px after taking off the `gutter`. Never negative, also
+/// when the gutter is wider than the whole area (#41).
 pub fn inset_width(width: f32, gutter: f32) -> f32 {
     (width - gutter).max(0.0)
 }
 
-/// One axis of scrollbar-thumb geometry (#34): how long the thumb is and how far
-/// along its track it sits, plus the document's maximum scroll distance.
+/// The thumb of one scrollbar (#34): how long it is, where on its track it sits,
+/// and how far the document can scroll.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct ScrollThumb {
     /// Thumb length in px, never below [`MIN_THUMB_LEN`].
     pub length: f32,
-    /// Thumb start position measured from the track's start, in px.
+    /// Start of the thumb, in px from the start of the track.
     pub offset_along_track: f32,
-    /// The largest meaningful scroll offset (content beyond the viewport), at
-    /// least `1.0` so callers can divide by it safely.
+    /// How far the content can scroll (what does not fit in the viewport). At least
+    /// `1.0`, so it is safe to divide by it.
     pub max_scroll: f32,
 }
 
-/// Scrollbar-thumb geometry for one axis, shared by the horizontal and vertical
-/// bars so the two never disagree. `viewport_len` is the visible extent,
-/// `content_len` the total, `offset` the current scroll, and `track_len` the
-/// length of the scrollbar track — all in px along the same axis.
+/// Work out the thumb for one scrollbar, horizontal or vertical. `viewport_len` is
+/// the visible part, `content_len` the whole, `offset` how far it is scrolled now
+/// and `track_len` the length of the track, all in px along the same direction.
 ///
-/// The thumb is at least [`MIN_THUMB_LEN`] long, `max_scroll` is at least `1.0`
-/// (so the division is safe even with no overflow to scroll), and `offset` is
-/// clamped into `[0, max_scroll]` before being mapped onto the track.
+/// An `offset` below zero or past the end is moved into the range first.
 pub fn scroll_thumb(
     viewport_len: f32,
     content_len: f32,
@@ -100,7 +92,7 @@ mod tests {
         let three = gutter_width(true, 999, 14.0);
         assert!(two > one, "two digits are wider than one");
         assert!(three > two, "three digits are wider than two");
-        // A one-line document still reserves a (one-digit) gutter, never zero.
+        // A document with one line still gets a gutter, one digit wide.
         assert!(gutter_width(true, 1, 14.0) > 0.0);
     }
 
@@ -111,21 +103,20 @@ mod tests {
 
     #[test]
     fn gutter_width_is_the_exact_reserved_strip() {
-        // The tests above only check the width *grows* with digits and font size,
-        // which any monotonic formula satisfies — `digits + text_size` passes them
-        // just as happily as `digits * text_size`. The widget's `layout`, `update`,
-        // `mouse_interaction` and `draw` must all reserve the same strip, so pin
-        // the arithmetic itself: ceil(digits * text_size * 0.6) + GUTTER_PAD * 2.
+        // The tests above only check that the width grows, and a wrong formula such
+        // as `digits + text_size` grows too. So this one checks the numbers
+        // themselves: ceil(digits * text_size * 0.6) + GUTTER_PAD * 2.
         assert_eq!(gutter_width(true, 9, 14.0), 21.0); // 1 digit: ceil(8.4) + 12
         assert_eq!(gutter_width(true, 99, 14.0), 29.0); // 2 digits: ceil(16.8) + 12
         assert_eq!(gutter_width(true, 999, 14.0), 38.0); // 3 digits: ceil(25.2) + 12
-        // Half the font size is not half the gutter — the padding is a constant.
+        // Half the font size is not half the gutter, because the padding stays the
+        // same.
         assert_eq!(gutter_width(true, 9, 7.0), 17.0); // ceil(4.2) + 12
     }
 
     #[test]
     fn digit_count_counts_decimal_digits() {
-        assert_eq!(digit_count(0), 1); // empty/one-line document → "1"
+        assert_eq!(digit_count(0), 1); // an empty document shows "1"
         assert_eq!(digit_count(1), 1);
         assert_eq!(digit_count(9), 1);
         assert_eq!(digit_count(10), 2);
@@ -137,13 +128,14 @@ mod tests {
     fn inset_width_never_goes_negative() {
         assert_eq!(inset_width(100.0, 30.0), 70.0);
         assert_eq!(inset_width(100.0, 100.0), 0.0);
-        // A gutter wider than the region clamps at zero, never negative.
+        // A gutter wider than the area leaves zero, not less.
         assert_eq!(inset_width(40.0, 50.0), 0.0);
     }
 
     #[test]
     fn thumb_is_at_least_the_minimum_length() {
-        // A hugely taller-than-viewport document still gets a grabbable thumb.
+        // A document far taller than the viewport still gets a thumb that can be
+        // grabbed.
         let t = scroll_thumb(100.0, 1_000_000.0, 0.0, 300.0);
         assert!(t.length >= MIN_THUMB_LEN);
     }
@@ -156,9 +148,9 @@ mod tests {
 
     #[test]
     fn thumb_geometry_is_exact() {
-        // As with the gutter, the surrounding tests only assert the thumb's *shape*
-        // (at least MIN_THUMB_LEN, starts at 0, travels forward), which survives
-        // `content_len + viewport_len` in place of `-`. Pin the numbers.
+        // The other tests only check that the thumb is long enough, starts at 0 and
+        // moves forward. They would also pass with `content_len + viewport_len` in
+        // place of `-`, so this one checks the numbers.
         // viewport 100 of content 400 on a 300px track, scrolled halfway (150):
         //   ratio   = 100/400              = 0.25
         //   length  = 300 * 0.25           = 75
@@ -170,7 +162,7 @@ mod tests {
         assert_eq!(t.max_scroll, 300.0);
         assert_eq!(t.offset_along_track, 112.5);
 
-        // Fully scrolled: the thumb ends flush with the track end (travel exactly).
+        // Scrolled to the end, the thumb touches the end of the track.
         let end = scroll_thumb(100.0, 400.0, 300.0, 300.0);
         assert_eq!(end.offset_along_track, 225.0);
     }
@@ -186,8 +178,8 @@ mod tests {
     }
 
     proptest! {
-        /// The gutter width is finite, non-negative, and zero exactly when
-        /// disabled — for any line count and any sane font size.
+        /// The gutter width is finite, never negative, and zero only when it is
+        /// switched off, for any number of lines and any sensible font size.
         #[test]
         fn gutter_width_is_finite_and_nonnegative(
             enabled in any::<bool>(),
@@ -200,7 +192,7 @@ mod tests {
             prop_assert_eq!(w == 0.0, !enabled);
         }
 
-        /// `inset_width` is never negative and never exceeds the original width.
+        /// `inset_width` is never negative and never more than the original width.
         #[test]
         fn inset_width_stays_in_range(width in 0.0f32..10_000.0, gutter in 0.0f32..10_000.0) {
             let w = inset_width(width, gutter);
@@ -208,9 +200,9 @@ mod tests {
             prop_assert!(w <= width);
         }
 
-        /// Thumb geometry never panics or produces NaN, keeps the minimum length,
-        /// and keeps `max_scroll >= 1.0` so callers can divide by it — for any
-        /// finite, positive-ish inputs (the ranges the widget can actually pass).
+        /// The thumb never panics or gives NaN, keeps its shortest length, and
+        /// keeps `max_scroll >= 1.0` so that it is safe to divide by, for every
+        /// value the widget can pass.
         #[test]
         fn thumb_geometry_is_well_formed(
             viewport in 1.0f32..5_000.0,

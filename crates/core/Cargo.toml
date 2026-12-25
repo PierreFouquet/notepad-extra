@@ -7,32 +7,32 @@ authors = ["Pierre Fouquet"]
 license = "GPL-3.0-or-later"
 repository = "https://github.com/PierreFouquet/notepad-extra"
 
-# There is no `homepage` that repeats `repository` (ADR-0102). A cargo that does
-# not know this lint warns that `lints.cargo` is unused and builds on.
+# There is no `homepage` that repeats `repository` (ADR-0102). A cargo that does not
+# know this lint warns that `lints.cargo` is unused, and builds all the same.
 [lints.cargo]
 redundant_homepage = "deny"
 
 # No GUI toolkit belongs here (ADR-0004), and nothing that needs the network or a
 # C library (ADR-0001, ADR-0002).
 [dependencies]
-# Language detection + the picker catalogue (#32), as `&'static str` names: no
-# syntect type may reach this crate's API (ADR-0152).
+# Languages: finding one by file name, and the list to pick from (#32). It gives
+# names as `&'static str`: no syntect type may reach this crate's API (ADR-0152).
 notepad-syntax = { path = "../syntax" }
 
 # Find / Replace (#33): ADR-0030.
 regex = { version = "1", default-features = false, features = ["std", "unicode"] }
 
-# Preferences persistence (#38): ADR-0157.
+# Saving the preferences (#38): ADR-0157.
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 
-# Multi-encoding open/save (#50/#59/#103): `encoding_rs` converts, `chardetng`
-# guesses the encoding of a file with no BOM (ADR-0141).
+# Opening and saving in many encodings (#50, #59, #103): `encoding_rs` converts,
+# `chardetng` guesses the encoding of a file with no BOM (ADR-0141).
 encoding_rs = "0.8"
 chardetng = "1"
 
-# Unicode word segmentation (UAX #29) for the status-bar word count (ADR-0022) and
-# for Title Case (ADR-0150).
+# Finding words by the Unicode rules (UAX #29), for the word count in the status bar
+# (ADR-0022) and for Title Case (ADR-0150).
 unicode-segmentation = "1"
 
 [dev-dependencies]

@@ -1,11 +1,10 @@
 #![no_main]
-//! Fuzz the Find / Replace engine (#33), which compiles an arbitrary regex and
-//! searches arbitrary text (ADR-0103). For *any* pattern + options + text +
-//! replacement:
+//! Fuzz Find and Replace (#33): compile any regex and search any text (ADR-0103).
+//! Whatever the pattern, the options, the text and the replacement:
 //!
-//! * compiling never panics (invalid / empty patterns return `Err`);
-//! * every reported match is an in-bounds range on UTF-8 char boundaries;
-//! * navigation, go-to-line and replace never panic and stay in bounds.
+//! * compiling never panics (an invalid or empty pattern returns `Err`);
+//! * every match lies inside the text, on UTF-8 character boundaries;
+//! * finding, going to a line and replacing never panic or leave the text.
 
 use arbitrary::{Arbitrary, Unstructured};
 use libfuzzer_sys::fuzz_target;
@@ -23,7 +22,8 @@ struct Input {
     offset: usize,
 }
 
-// Hand-rolled, not derived on the core types (ADR-0107).
+// Plain booleans and not the core's `SearchOptions`, which cannot produce random
+// values (ADR-0107).
 impl<'a> Arbitrary<'a> for Input {
     fn arbitrary(u: &mut Unstructured<'a>) -> arbitrary::Result<Self> {
         Ok(Input {
@@ -46,18 +46,18 @@ fn check(text: &str, m: Match) {
 }
 
 fuzz_target!(|input: Input| {
-    // Go-to-line and offset→(line,col) are pure and defined for any input.
+    // Going to a line and working out a position accept any input.
     let off = goto_line_offset(&input.text, input.offset);
     assert!(off <= input.text.len());
     assert!(input.text.is_char_boundary(off));
-    let _ = line_col_of(&input.text, input.offset); // any offset clamps safely
+    let _ = line_col_of(&input.text, input.offset); // any offset is allowed
 
     let options = SearchOptions {
         case_sensitive: input.case_sensitive,
         whole_word: input.whole_word,
         regex: input.regex,
     };
-    // An empty or invalid pattern is a normal `Err`, not a crash.
+    // An empty or invalid pattern gives a normal `Err`, not a crash.
     let Ok(m) = Matcher::new(&input.pattern, options) else {
         return;
     };

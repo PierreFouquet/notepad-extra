@@ -125,3 +125,4 @@ decision to the user.
 | Issue | Change | Status |
 | --- | --- | --- |
 | #157 | Written down as it is today | accepted |
+| #236 | `Reload` asks first if the file is very large | accepted |

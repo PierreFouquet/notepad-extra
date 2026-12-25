@@ -101,3 +101,4 @@ that nobody sits in front of a frozen window and wonders why.
 | Issue | Change | Status |
 | --- | --- | --- |
 | #157 | Written down as it is today | accepted |
+| #236 | Open, `Reload` and `Reopen as…` read a file in one way, so the question comes before all three | accepted |

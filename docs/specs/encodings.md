@@ -102,3 +102,4 @@ keeps it when the file is saved, and never loses a letter by saving in one that 
 | Issue | Change | Status |
 | --- | --- | --- |
 | #157 | Written down as it is today | accepted |
+| #236 | `Reopen as…` asks first if the file is very large | accepted |

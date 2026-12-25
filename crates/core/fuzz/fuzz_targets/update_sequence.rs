@@ -37,6 +37,8 @@ fn arb_message(u: &mut Unstructured) -> arbitrary::Result<Message> {
             id: TabId::arbitrary(u)?,
             path: PathBuf::from(String::arbitrary(u)?),
             disk: None,
+            content: String::arbitrary(u)?,
+            encoding: FileEncoding::default(),
         },
         // Find, Replace and Go to line (#33). The check of `find.current` below
         // finds a match that is out of date, for example after an undo made the

@@ -114,12 +114,12 @@ struct Baseline {
     /// the edit brings a whole new text, cloned once when undo or redo changes the
     /// text in place. An edit back to the saved text removes it again.
     text: Option<String>,
-    /// The counts of the saved text, which are those of `content` while `text` is
-    /// `None`. Different counts mean different texts, and then nothing has to be
-    /// read.
-    totals: Totals,
-    /// The number of lines of the saved text, for the same quick check.
-    lines: usize,
+    /// The counts and the number of lines of the saved text, which are those of
+    /// `content` while `text` is `None`. Different counts mean different texts, and
+    /// then nothing has to be read. `None` if the text was edited while it was being
+    /// saved, because counting the written text would take far longer than comparing
+    /// it.
+    counts: Option<(Totals, usize)>,
     /// The encoding at the last load or save. Choosing another one makes an
     /// unchanged document unsaved, so that the next save converts the file.
     encoding: FileEncoding,
@@ -143,8 +143,7 @@ impl Document {
             line_starts: vec![0],
             saved: Baseline {
                 text: None,
-                totals: Totals::default(),
-                lines: 1,
+                counts: Some((Totals::default(), 1)),
                 encoding: FileEncoding::default(),
             },
         }
@@ -288,8 +287,7 @@ impl Document {
         self.line_starts = line_starts(&text);
         self.saved = Baseline {
             text: None, // the same as the content (#140)
-            totals: self.totals,
-            lines: self.line_starts.len(),
+            counts: Some((self.totals, self.line_starts.len())),
             encoding,
         };
         self.content = text;
@@ -300,15 +298,25 @@ impl Document {
         self.disk = disk;
     }
 
-    /// The text and the encoding were just written to disk, so they are the saved
-    /// ones now. The "•" goes, and undoing back to here later clears it again.
-    /// Nothing is counted, and the copy of the older text is dropped (ADR-0020).
-    pub(crate) fn mark_saved(&mut self) {
-        self.saved.text = None;
-        self.saved.totals = self.totals;
-        self.saved.lines = self.line_starts.len();
-        self.saved.encoding = self.encoding;
+    /// A copy of the text, to be written to the file. What is typed from now on is a
+    /// new undo step, so undo can stop at exactly this text (ADR-0024), even if it
+    /// was typed while the file was being written (#163).
+    pub(crate) fn text_to_save(&mut self) -> String {
         self.history.mark_saved();
+        self.content.clone()
+    }
+
+    /// The file now holds `text` in this `encoding`, so they are the saved ones. The
+    /// "•" goes if the document has not changed since [`Document::text_to_save`]. If
+    /// it has, `text` is moved here to compare with (#163). Nothing is counted, and
+    /// the copy of the older text is dropped (ADR-0020).
+    pub(crate) fn mark_saved(&mut self, text: String, encoding: FileEncoding) {
+        self.saved = Baseline {
+            text: Some(text),
+            counts: None,
+            encoding,
+        };
+        self.refresh_dirty();
     }
 
     /// Make `new_content` the text, as one undo step. Every change of the whole
@@ -424,18 +432,19 @@ impl Document {
         self.refresh_dirty();
     }
 
-    /// Check whether a change brought the text back to the saved one, and drop the
-    /// copy of the saved text if so (#140). The lengths are compared first, then
-    /// the counts, and the bytes only if all of those are equal (#126).
+    /// Check whether the text is the saved one, after either of them has changed, and
+    /// drop the copy of the saved text if so (#140). The lengths are compared first,
+    /// then the counts, and the bytes only if all of those are equal (#126).
     fn refresh_dirty(&mut self) {
+        let counts = (self.totals, self.line_starts.len());
         let back_on_saved = self.saved.text.as_ref().is_some_and(|saved| {
             self.content.len() == saved.len()
-                && self.totals == self.saved.totals
-                && self.line_starts.len() == self.saved.lines
+                && self.saved.counts.is_none_or(|saved| saved == counts)
                 && self.content == *saved
         });
         if back_on_saved {
             self.saved.text = None;
+            self.saved.counts = Some(counts);
         }
     }
 
@@ -463,8 +472,11 @@ impl Document {
         );
         assert_eq!(self.line_count(), find::line_count(&self.content));
         let saved = self.saved.text.as_deref().unwrap_or(&self.content);
-        assert_eq!(self.saved.totals, Totals::of(saved));
-        assert_eq!(self.saved.lines, find::line_count(saved));
+        if let Some(counts) = self.saved.counts {
+            assert_eq!(counts, (Totals::of(saved), find::line_count(saved)));
+        } else {
+            assert!(self.saved.text.is_some(), "a clean document has no counts");
+        }
         assert_ne!(
             self.saved.text.as_deref(),
             Some(self.content.as_str()),
@@ -567,6 +579,12 @@ mod tests {
             None,
         );
         d
+    }
+
+    /// Save `d`, with nothing edited while the file is written.
+    fn save(d: &mut Document) {
+        let text = d.text_to_save();
+        d.mark_saved(text, d.encoding);
     }
 
     #[test]
@@ -723,7 +741,7 @@ mod tests {
         d.commit("ab".into());
         d.encoding = FileEncoding::from_label("Windows-1252").unwrap();
         assert!(d.dirty());
-        d.mark_saved();
+        save(&mut d);
         assert!(!d.dirty());
         d.assert_derived_data_matches_recount();
         // Only choosing another encoding makes the document unsaved.
@@ -757,7 +775,7 @@ mod tests {
         // So does a save, which also takes the new number of lines.
         assert!(d.commit("edited\n".into()));
         assert!(d.saved.text.is_some());
-        d.mark_saved();
+        save(&mut d);
         assert_eq!(d.saved.text, None);
         assert!(!d.dirty());
         d.assert_derived_data_matches_recount();
@@ -770,6 +788,28 @@ mod tests {
             FileEncoding::default(),
             None,
         );
+        assert_eq!(d.saved.text, None);
+        assert!(!d.dirty());
+        d.assert_derived_data_matches_recount();
+    }
+
+    #[test]
+    fn a_save_moves_the_written_text_in_if_the_document_has_changed_since() {
+        let mut d = doc("a");
+        assert!(d.commit("ab".into()));
+        let written = d.text_to_save();
+        let memory = written.as_ptr();
+        assert!(d.commit("abc".into()));
+        d.mark_saved(written, d.encoding);
+        // Moved and not cloned, in place of the older text.
+        assert_eq!(d.saved.text.as_deref(), Some("ab"));
+        assert_eq!(d.saved.text.as_ref().map(|s| s.as_ptr()), Some(memory));
+        d.assert_derived_data_matches_recount();
+        // The counts of the written text are not known, so the bytes decide.
+        assert!(d.commit("--".into()));
+        assert!(d.dirty());
+        // An edit back to it drops the copy, and the counts are known again.
+        assert!(d.commit("ab".into()));
         assert_eq!(d.saved.text, None);
         assert!(!d.dirty());
         d.assert_derived_data_matches_recount();
@@ -805,7 +845,7 @@ mod tests {
         // way has to copy it first (#140).
         let mut d = doc("a");
         assert!(d.commit("ab".into()));
-        d.mark_saved();
+        save(&mut d);
         assert_eq!(d.saved.text, None);
         assert!(d.undo().is_some());
         assert_eq!(d.content(), "a");
@@ -819,7 +859,7 @@ mod tests {
         // A redo away from the saved text copies it too: save after an undo, then
         // redo.
         assert!(d.undo().is_some());
-        d.mark_saved();
+        save(&mut d);
         assert_eq!(d.saved.text, None);
         assert!(d.redo().is_some());
         assert_eq!(d.content(), "ab");

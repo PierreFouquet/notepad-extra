@@ -66,6 +66,8 @@ decision to the user.
   files are not announced either, and `Save` overwrites them without asking.
 - #278: after `Keep in editor` the announcement comes back with the next change to any file in that
   folder, and `Save` asks again.
+- #210: while the question about loading a very large file again waits, nothing says that the file was
+  deleted or changed once more, and `Load anyway` forgets it.
 - #232: the announcement stays when a file is moved away and back, or is put back with its old time
   and size.
 - #211: a change is noticed a moment late, and a `Save` in that moment overwrites it without asking.

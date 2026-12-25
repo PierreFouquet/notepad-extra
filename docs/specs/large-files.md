@@ -47,8 +47,8 @@ that nobody sits in front of a frozen window and wonders why.
   `N more large files are waiting.`, and the next one is asked about after each answer.
 - An answer counts only for the file that was shown when it was given. A second, late click does not
   answer for the next file.
-- The question about an open file goes away if its tab is closed or saved under another name, or if
-  its file is read once more.
+- The question about an open file goes away if its tab is closed or saved, or if its file is read
+  once more.
 
 ### What to expect
 
@@ -64,7 +64,8 @@ that nobody sits in front of a frozen window and wonders why.
 ### Known problems
 
 - #210: `Open anyway` and `Load anyway` take the text the file had when the question came up. If the
-  file changed in the meantime, saving can overwrite the newer content.
+  file changed or was deleted in the meantime, nothing says so, and saving can overwrite the newer
+  content.
 - #138: a jump far down in a file with highlighting, for example with Ctrl+End, can take very long:
   about 40 seconds at 200,000 lines of Rust.
 - #139: without line wrapping, changing the size of the window is slow: about half a second for each
@@ -101,6 +102,7 @@ that nobody sits in front of a frozen window and wonders why.
   `ui_tests::large_file_bar_cancel_button_loads_nothing`,
   `ui_tests::load_anyway_button_reloads_a_large_file`,
   `ui_tests::cancelling_the_reload_of_a_large_file_keeps_the_text_and_the_announcement`,
+  `tests::saving_a_tab_withdraws_the_question_about_loading_it_again`,
   `tests::a_question_about_loading_again_goes_when_its_tab_has_no_use_for_it`.
 - Several files: `tests::a_second_gated_file_waits_behind_the_first_instead_of_replacing_it`,
   `tests::opening_one_gated_file_still_offers_the_next`,

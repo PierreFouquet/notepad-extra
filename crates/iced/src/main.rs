@@ -617,8 +617,8 @@ enum Message {
     SetEncoding(String),
     /// The "Reopen as…" picker chose a label: read the active tab's file again in that
     /// encoding, because the detected one was wrong. The bytes have to be valid in it
-    /// ([`core::Message::ReopenAs`], [`Effect::ReadFileAs`]). The core ignores this for
-    /// a tab without a file, and a label it does not know.
+    /// ([`core::Message::ReopenAs`]). The core ignores this for a tab without a file, and
+    /// a label it does not know.
     ReopenAs(String),
 
     // ---- Preferences persistence (#38) ----
@@ -1307,7 +1307,7 @@ impl Shell {
         }
         if moves_caret_or_text {
             self.refresh_readouts();
-            self.drop_outdated_large_opens();
+            self.drop_questions_of_closed_tabs();
         }
         task
     }
@@ -1464,6 +1464,10 @@ impl Shell {
             // Every file that is read comes through here (#236), to open it or to
             // replace the text of a tab that has it open.
             Message::FileRead { file, result } => {
+                // Only what was read last for a tab counts, so an older question goes.
+                if file.tab.is_some() {
+                    self.confirm_large_open.retain(|p| p.file.tab != file.tab);
+                }
                 // Take the fingerprint first, while the bytes are here, so that the file
                 // is read only once (#51). The decoding then takes the bytes over, so
                 // that valid UTF-8, the usual case, is not copied (#126).
@@ -1480,10 +1484,6 @@ impl Shell {
                     }
                 };
                 self.error = None;
-                // Only what was read last for a tab counts, so an older question goes.
-                if file.tab.is_some() {
-                    self.confirm_large_open.retain(|p| p.file.tab != file.tab);
-                }
                 // A large file (#102, ADR-0048): put the decoded text aside and ask
                 // first. `LargeOpenConfirmed` then loads it. It waits behind those
                 // already there (#148).
@@ -1535,6 +1535,9 @@ impl Shell {
                 // another program (ADR-0044).
                 Ok(disk) => {
                     self.error = None;
+                    // The text of a question about this tab is older than the save. A
+                    // yes would bring it back, and the next save would lose this one.
+                    self.confirm_large_open.retain(|p| p.file.tab != Some(id));
                     self.apply_core(
                         core::Message::FileSaved {
                             id,
@@ -2009,17 +2012,11 @@ impl Shell {
         }
     }
 
-    /// Drop the questions about loading a file again whose tab was closed or belongs to
-    /// another file by now. After Save As, a yes would put the old file's text under the
-    /// new file's name (#236).
-    fn drop_outdated_large_opens(&mut self) {
+    /// Drop the questions about loading a file again whose tab was closed (#236).
+    fn drop_questions_of_closed_tabs(&mut self) {
         let docs = &self.core.docs;
-        self.confirm_large_open.retain(|p| {
-            p.file.tab.is_none_or(|id| {
-                docs.iter()
-                    .any(|d| d.id == id && d.path.as_ref() == Some(&p.file.path))
-            })
-        });
+        self.confirm_large_open
+            .retain(|p| p.file.tab.is_none_or(|id| docs.iter().any(|d| d.id == id)));
     }
 
     /// Bring the editor buffers in line with the core's documents (#94, ADR-0041), in
@@ -6215,6 +6212,28 @@ mod tests {
     }
 
     #[test]
+    fn saving_a_tab_withdraws_the_question_about_loading_it_again() {
+        // The text that waits is older than the save, whether the tab was saved to its
+        // file or under another name. A yes would bring it back as if it were the saved
+        // one, and the next save would write it over what was just saved (#236).
+        for path in ["/tmp/grown.log", "/tmp/other.log"] {
+            let (mut shell, id) = asking_to_load_again(true);
+            let question = front_id(&shell);
+            let _ = shell.update(Message::TabSelected(0));
+            let _ = shell.update(Message::Edit(paste("mine ")));
+            let _ = shell.update(Message::Saved {
+                id,
+                path: PathBuf::from(path),
+                result: Ok(changed_meta()),
+            });
+            assert!(shell.confirm_large_open.is_empty(), "saved to {path}");
+            // A late click on the question changes nothing either.
+            let _ = shell.update(Message::LargeOpenConfirmed(question));
+            assert_eq!(shell.core.active_doc().content(), "mine small");
+        }
+    }
+
+    #[test]
     fn a_question_about_loading_again_goes_when_its_tab_has_no_use_for_it() {
         // Closing the tab.
         let (mut shell, _) = asking_to_load_again(true);
@@ -6230,18 +6249,8 @@ mod tests {
             "only the question about a file that is not open yet stays"
         );
 
-        // Saving the tab under another name. A yes would put the old file's text under
-        // the new name.
-        let (mut shell, id) = asking_to_load_again(true);
-        let _ = shell.update(Message::Saved {
-            id,
-            path: PathBuf::from("/tmp/other.log"),
-            result: Ok(changed_meta()),
-        });
-        assert!(shell.confirm_large_open.is_empty());
-
         // Reading the file once more: another encoding was picked, or the file is small
-        // again.
+        // again, or cannot be read.
         let (mut shell, id) = asking_to_load_again(false);
         let old = front_id(&shell);
         let big = "b".repeat(LARGE_FILE_LINE_BYTES);
@@ -6251,6 +6260,17 @@ mod tests {
         let _ = shell.update(reload_result("/tmp/grown.log", id, "cut", true));
         assert!(shell.confirm_large_open.is_empty());
         assert_eq!(shell.core.docs[0].content(), "cut");
+
+        let (mut shell, id) = asking_to_load_again(false);
+        let _ = shell.update(Message::FileRead {
+            file: FileToRead {
+                tab: Some(id),
+                ..FileToRead::opening("/tmp/grown.log")
+            },
+            result: Err("gone".to_string()),
+        });
+        assert!(shell.confirm_large_open.is_empty());
+        assert_eq!(shell.error.as_deref(), Some("gone"));
     }
 
     #[test]

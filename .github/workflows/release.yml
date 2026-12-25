@@ -5,9 +5,9 @@ name: "release"
 # `workflow_dispatch` is a manual fallback that saves the packages as run artifacts
 # instead of touching a release.
 #
-# Every platform builds with just the Rust toolchain and the packaging tools —
-# the native binary needs no system GUI-toolkit build deps (#45). Every job drives
-# the packaging/ scripts, as packaging.yml does (ADR-0182).
+# To build, every platform needs only Rust and the packaging tools, and no libraries of a
+# GUI toolkit (#45). Every job uses the scripts in packaging/, as packaging.yml does
+# (ADR-0182).
 on:
   release:
     types: [published]

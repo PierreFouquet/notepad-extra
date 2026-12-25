@@ -1,19 +1,18 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-  WiX v3 installer for Notepad Extra (issue #43), built with cargo-wix for both
-  Windows chips (ADR-0193).
+  The Windows installer (#43). cargo-wix builds it with WiX 3, for both Windows chips
+  (ADR-0193).
 
-  Location: cargo-wix looks for `wix/main.wxs` alongside the *package* manifest,
-  so this lives under `crates/iced/` (the `notepad-iced` crate), not the
-  workspace root. cargo-wix passes light.exe `-b <package manifest dir>` as the
-  base for resolving relative `Source`/`SourceFile` paths, so repo-root assets
-  are reached with `..\..\` — the same convention cargo-deb uses (#43).
+  cargo-wix looks for `wix/main.wxs` next to the manifest of the crate, so this file is in
+  `crates/iced/` and not in the root. Paths in it start from `crates/iced/`, so files in
+  the root of the repository need `..\..\`.
 
-  cargo-wix supplies `$(var.Version)` from the crate version and
-  `$(var.CargoTargetBinDir)` = the workspace `target\<profile>` bin dir. The
-  UpgradeCode GUID below is STABLE across releases so MajorUpgrade can replace
-  older installs in place — do not regenerate it. InstallerVersion 500 is what an
-  arm64 package needs at least (#124); every Windows since 7 has it.
+  cargo-wix sets `$(var.Version)` to the version of the crate, and
+  `$(var.CargoTargetBinDir)` to the folder of the workspace with the built exe.
+
+  Never change the UpgradeCode. A new version finds the installed one by it and replaces
+  it. InstallerVersion 500 is the least that an arm64 package needs (#124), and every
+  Windows since 7 has it.
 -->
 <Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
     <Product
@@ -36,7 +35,7 @@
             SummaryCodepage="1252"/>
 
         <!--
-          A build also replaces an installed one of the same version (#195, ADR-0092).
+          This also replaces an installed app of the same version (#195, ADR-0092).
         -->
         <MajorUpgrade
             AllowSameVersionUpgrades="yes"
@@ -47,32 +46,28 @@
         <Property Id="DiskPrompt" Value="Notepad Extra Installation"/>
 
         <!--
-          Supported-OS floor (#135, ADR-0080). `windows_min_build` in
-          packaging/support-floors.toml has the value, and a test keeps the build
-          number in the condition below equal to it; write that number in exactly
-          this one place. Its dates and the next step: docs/supported-systems.md.
-          The portable .exe has the same floor, but nothing enforces it there
-          (ADR-0188).
+          The oldest Windows that Setup accepts (#135, ADR-0080). Its build number must
+          equal `windows_min_build` in packaging/support-floors.toml, which a test
+          checks, so write it only once here, in the condition below. Dates and what
+          comes next: docs/supported-systems.md. The portable .exe has the same limit,
+          but does not check it (ADR-0188).
 
-          The build comes from the registry, because VersionNT and WindowsBuild
-          stop at Windows 8.1 (ADR-0187). `CurrentBuildNumber` is a REG_SZ, which a
-          WiX v3 RegistrySearch with Type="raw" returns with no prefix (only DWORD
-          "#", REG_BINARY "#x", REG_EXPAND_SZ "#%" and REG_MULTI_SZ "[~]" are
-          prefixed). MSI conditional syntax compares a property against an integer
-          literal numerically whenever the property converts to an integer, and is
-          false otherwise ("Conditional Statement Syntax"), so a missing value fails
-          closed. The search reads the registry view of the package architecture
-          (WiX's Win64 default follows candle's -arch); this key is not on the WOW64
-          shared list, and cargo-wix builds a 64-bit package.
+          The build number comes from the registry, because Windows Installer's own
+          VersionNT and WindowsBuild stop at Windows 8.1 (ADR-0187). It is stored there
+          as a text (REG_SZ). WiX passes a text on as it is, while other types get a
+          prefix such as "#". Windows Installer then compares it as a number. If it is
+          missing or not a number, the comparison is false, and Setup refuses. The
+          search looks in the part of the registry that fits the package, which is the
+          64-bit one, because cargo-wix builds a 64-bit package.
 
-          The condition passes when any of these holds: `Installed` (repair,
-          modify and uninstall of an existing install are never blocked; a
-          MajorUpgrade is a fresh install of a new product code and is gated like
-          one), `MsiNTProductType <> 1` (1 = workstation, 2 = domain controller,
-          3 = server: servers are not gated, ADR-0189), or the build meets the
-          floor. Otherwise Setup shows the Message and stops before changing
-          anything (a Condition under Product is a row of the LaunchCondition table,
-          checked by the LaunchConditions action).
+          Setup goes on if one of these is true:
+          * `Installed`: this same package is already installed, so repairing and
+            removing it always work. A newer version counts as a new install and is
+            checked.
+          * `MsiNTProductType <> 1`: this is a Windows Server (2 or 3), which is not
+            checked (ADR-0189). 1 is a Windows for PCs.
+          * The build number is high enough.
+          Otherwise it shows the message and stops before it has changed anything.
         -->
         <Property Id="WINDOWSBUILD">
             <RegistrySearch Id="CurrentBuildNumber"

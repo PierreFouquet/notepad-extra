@@ -1,22 +1,17 @@
 //! Syntax highlighting for the editor widget (#32).
 //!
-//! Implements the [`iced_core::text::Highlighter`] trait on top of
-//! [`notepad_syntax`]'s **fancy-regex** `SyntaxSet` / `ThemeSet`. The vendored
-//! `text_editor` plugs this in through `highlight_with::<_>()`. iced's own gated
-//! `highlighter` feature must stay off: it would bring oniguruma, a C dependency,
-//! into the crate tree. Why: ADR-0062.
+//! [`SyntectHighlighter`] is an [`iced_core::text::Highlighter`] built on syntect and
+//! the languages and themes of [`notepad_syntax`]. The editor gets it through
+//! `highlight_with`. iced's own `highlighter` feature must stay off, because it would
+//! bring in oniguruma, a C library (ADR-0062).
 //!
-//! The highlighter is fed **one line at a time** and keeps *sparse checkpoints*
-//! of the parser + highlighter state: a snapshot of the state *entering* every
-//! `CHECKPOINT_INTERVAL`th line (ADR-0067). Re-highlighting after an edit resumes
-//! from the nearest checkpoint at or before the changed line and re-parses from
-//! there — the incremental model iced's editor expects (see the trait's
-//! `change_line` / `current_line`, and the protocol note on
-//! [`SyntectHighlighter`]'s `change_line`).
+//! What colours a line gets depends on the lines before it. So the highlighter goes
+//! through the text line by line and keeps its state at every
+//! `CHECKPOINT_INTERVAL`th line. After an edit it goes on from the last kept state at
+//! or before the changed line (ADR-0067).
 //!
-//! Only colour is applied (ADR-0173). The theme follows the app's light/dark
-//! toggle (#36): the syntect theme is chosen by [`notepad_syntax::highlight_theme`]
-//! from the active [`ThemeMode`].
+//! It sets colours only, no bold or italic (ADR-0173). The colours follow the app's
+//! light or dark theme (#36).
 
 use std::ops::Range;
 
@@ -29,30 +24,25 @@ use syntect::highlighting::{
 };
 use syntect::parsing::{ParseState, ScopeStack, SyntaxSet};
 
-/// Identifies *what* to highlight: the effective syntax name (from the core's
-/// [`notepad_core::Document::language`]) and the light/dark [`ThemeMode`]
-/// (#36). `PartialEq` lets the widget rebuild the highlighter only when one of
-/// these actually changes — so toggling the theme re-highlights the buffer.
+/// The language and the theme to highlight with. The language is the name that
+/// [`notepad_core::Document::language`] returns. When either one changes, the widget
+/// highlights the text again (#36).
 ///
-/// The syntax must stay a borrowed `&'static str` (#126): the shell builds one
-/// `Settings` per frame for the editor widget, which then compares and clones it
-/// on every layout, so an owned `String` would be a heap allocation per frame.
-/// Every name the core can hand us borrows the process-wide syntax set
-/// (`Document::language` is `&'static str`).
+/// `syntax` must stay a `&'static str` (#126). The shell makes a `Settings` for every
+/// frame, and the widget copies and compares it on every layout. A `String` would
+/// allocate memory each time.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Settings {
     pub syntax: &'static str,
     pub theme: ThemeMode,
 }
 
-/// One highlighted span's style, produced by [`SyntectHighlighter`] and turned
-/// into an iced [`Format`] by [`to_format`].
+/// The style of one piece of a line. [`to_format`] turns it into an iced [`Format`].
 #[derive(Debug, Clone, Copy)]
 pub struct Highlight(Style);
 
-/// The `to_format` strategy handed to `highlight_with`: map a syntect style to an
-/// iced text [`Format`]. Colour only: the font is left as the editor's own
-/// (ADR-0173). A plain `fn` (no captures) as the widget requires.
+/// The iced [`Format`] for a highlighted piece of text, for `highlight_with`. It sets
+/// the colour only. The font stays the editor's own (ADR-0173).
 pub fn to_format(highlight: &Highlight, _theme: &iced::Theme) -> Format<Font> {
     Format {
         color: Some(convert_color(highlight.0.foreground)),
@@ -64,61 +54,54 @@ fn convert_color(c: syntect::highlighting::Color) -> Color {
     Color::from_rgba8(c.r, c.g, c.b, f32::from(c.a) / 255.0)
 }
 
-/// Lines between two state checkpoints (#126).
-///
-/// A snapshot is a deep clone of syntect's `ParseState` + `HighlightState`, ~1.5 KB
-/// each on a Rust buffer, and an edit re-highlights up to `CHECKPOINT_INTERVAL - 1`
-/// extra lines. Why 32: ADR-0067.
+/// How many lines lie between two kept states (#126). A larger number needs less
+/// memory (one state is about 1.5 KB for Rust code), but an edit then highlights more
+/// lines again, up to `CHECKPOINT_INTERVAL - 1` too many. Why 32: ADR-0067.
 const CHECKPOINT_INTERVAL: usize = 32;
 
-/// Capacity (in spans) above which the reusable span buffer is handed back after
-/// an ordinary line, and the capacity it is trimmed to (#126). A span is a byte
-/// range plus a style, ~32 bytes. Why these sizes: ADR-0174.
+/// A very long line leaves a large buffer behind. If it has room for more than
+/// `SPANS_SHRINK_ABOVE` spans, it is cut to `SPANS_KEEP` after the next ordinary line
+/// (#126). A span is about 32 bytes. Why these sizes: ADR-0174.
 const SPANS_SHRINK_ABOVE: usize = 4096;
 const SPANS_KEEP: usize = 1024;
 
-/// A snapshot of the parser and highlighter state *at the start* of a line.
-/// Both syntect types are `Clone`, which is what makes a checkpoint possible.
+/// The state of the parser and the highlighter at the start of a line.
 #[derive(Debug, Clone)]
 struct LineState {
     parser: ParseState,
     highlight: HighlightState,
 }
 
-/// A syntect-backed [`Highlighter`](highlighter::Highlighter) over the shared,
-/// process-wide fancy-regex sets (so constructing one loads nothing).
+/// The editor's [`Highlighter`](highlighter::Highlighter). It uses the languages and
+/// themes that the whole program shares, so making one loads nothing.
 pub struct SyntectHighlighter {
     syntaxes: &'static SyntaxSet,
     inner: SyntectInner<'static>,
-    /// `checkpoints[k]` is the state entering line `k * CHECKPOINT_INTERVAL`
-    /// (#126). `checkpoints[0]` is the pristine start-of-document state, so the
-    /// vector is never empty, and a checkpoint is only ever taken on the way
-    /// *past* its line, so every one sits at or before `current_line`:
-    /// `checkpoints.len() == current_line / CHECKPOINT_INTERVAL + 1` always.
+    /// `checkpoints[k]` is the state at the start of line `k * CHECKPOINT_INTERVAL`
+    /// (#126). There is one for every such line up to `current_line`, line 0 included,
+    /// so the list is never empty, and
+    /// `checkpoints.len() == current_line / CHECKPOINT_INTERVAL + 1` always holds.
     checkpoints: Vec<LineState>,
-    /// The live state entering `current_line`, advanced *in place* by each
-    /// `highlight_line` — no per-line clone; one is taken only when a checkpoint
-    /// line is reached.
+    /// The state at the start of `current_line`. `highlight_line` changes it in place
+    /// and copies it only for a checkpoint.
     state: LineState,
     current_line: usize,
-    /// The spans of the most recently highlighted line, handed out by reference.
-    /// One buffer serves every line (ADR-0174).
+    /// The spans of the line highlighted last. Every line uses this same buffer
+    /// (ADR-0174).
     spans: Vec<(Range<usize>, Highlight)>,
 }
 
 impl SyntectHighlighter {
     fn build(settings: &Settings) -> Self {
         let syntaxes = notepad_syntax::syntax_set();
-        // An unknown / "Plain Text" name resolves to syntect's plain-text syntax,
-        // which emits only default-styled spans — i.e. visually unhighlighted —
-        // so the view needs no separate "no highlighting" code path.
+        // Plain text is a language like the others, whose spans all have the default
+        // colour. An unknown name is treated as plain text too.
         let syntax = syntaxes
             .find_syntax_by_name(settings.syntax)
             .unwrap_or_else(|| syntaxes.find_syntax_plain_text());
 
-        // The paired theme is borrowed from the process-wide embedded set, so the
-        // reference is `'static` too — no `Box::leak` (which iced_highlighter
-        // needs) and no self-borrow (#36).
+        // The theme belongs to the built-in set, which lives as long as the program
+        // (#36).
         let theme = notepad_syntax::highlight_theme(settings.theme);
 
         let inner = SyntectInner::new(theme);
@@ -152,25 +135,19 @@ impl highlighter::Highlighter for SyntectHighlighter {
     }
 
     fn change_line(&mut self, line: usize) {
-        // Protocol (checked against `iced_graphics::text::Editor::highlight`):
-        // after this call iced re-highlights every line from `current_line()`
-        // up to the last *visible* line, so resuming a few lines *before* the
-        // changed one is sound — those lines merely get their identical spans
-        // re-applied (`BufferLine::set_attrs_list` is a no-op on equal
-        // attributes). That is what makes sparse checkpoints possible (#126).
+        // After this call, `iced_graphics::text::Editor::highlight` starts at
+        // `current_line()` and highlights every line up to the last visible one. So
+        // we may go back further than `line`: the lines in between get the same
+        // colours again, which changes nothing (#126).
         //
-        // Nothing we hold describes `line` or anything after it once
-        // `line >= current_line`: the live state enters `current_line`, which
-        // depends only on the lines before it, and every checkpoint sits at or
-        // before `current_line`. So keep resuming where we are — which also
-        // makes an out-of-range `line` a no-op rather than a reset.
+        // If `line` has not been highlighted yet, nothing we keep depends on it. The
+        // same goes for a number past the end of the text.
         if line >= self.current_line {
             return;
         }
-        // Rewind to the last checkpoint at or before `line` and drop the stale
-        // ones after it. The `.min` is a belt-and-braces clamp: the invariant on
-        // `checkpoints` gives `len - 1 == current_line / INTERVAL >= line /
-        // INTERVAL`, so the index is in range and `checkpoints[0]` survives.
+        // Go back to the last checkpoint at or before `line`. The ones after it are
+        // out of date. `min` changes nothing as long as there is a checkpoint for
+        // every interval up to `current_line` (see `checkpoints`).
         let k = (line / CHECKPOINT_INTERVAL).min(self.checkpoints.len() - 1);
         self.checkpoints.truncate(k + 1);
         self.state = self.checkpoints[k].clone();
@@ -178,12 +155,9 @@ impl highlighter::Highlighter for SyntectHighlighter {
     }
 
     fn highlight_line(&mut self, line: &str) -> Self::Iterator<'_> {
-        // Advance the live state in place: `parse_line` moves the parser past
-        // this line, and the ranged iterator moves the highlighter's scope and
-        // style stacks as it walks the ops — once drained, `state` is the state
-        // *entering the next line*. Draining eagerly into the reusable `spans`
-        // buffer also keeps the borrows of `line` and `ops` out of the returned
-        // iterator (its lifetime is tied to `self` alone).
+        // `parse_line` moves the parser past this line. The iterator below does the
+        // same for the highlighter, but only if it runs to its end. After that,
+        // `state` is the one at the start of the next line.
         let ops = self
             .state
             .parser
@@ -195,17 +169,17 @@ impl highlighter::Highlighter for SyntectHighlighter {
             RangedHighlightIterator::new(&mut self.state.highlight, &ops, line, &self.inner)
                 .map(|(style, _text, range)| (range, Highlight(style))),
         );
-        // A reused buffer keeps the capacity of the *longest* line it ever saw.
-        // Give it back once an ordinary line follows (ADR-0174).
+        // After a very long line, give its memory back at the next ordinary one
+        // (ADR-0174).
         if self.spans.capacity() > SPANS_SHRINK_ABOVE && self.spans.len() <= SPANS_KEEP {
             self.spans.shrink_to(SPANS_KEEP);
         }
 
         self.current_line += 1;
         if self.current_line.is_multiple_of(CHECKPOINT_INTERVAL) {
-            // Snapshot the state entering this checkpoint line. In sequence this
-            // always appends (see the `checkpoints` invariant); the replace arm
-            // is defensive.
+            // The next line is a checkpoint line, so keep the state. This always adds
+            // to the end of the list (see `checkpoints`). Replacing an entry is only a
+            // precaution.
             let k = self.current_line / CHECKPOINT_INTERVAL;
             if let Some(slot) = self.checkpoints.get_mut(k) {
                 *slot = self.state.clone();
@@ -235,8 +209,7 @@ mod tests {
         }
     }
 
-    /// The set of foreground colours a syntax produces for one line, under a given
-    /// theme — used to prove the theme actually drives the palette (#36).
+    /// The text colours that one line gets in the given language and theme.
     fn line_colors(
         syntax: &'static str,
         theme: ThemeMode,
@@ -251,10 +224,9 @@ mod tests {
             .collect()
     }
 
-    /// Toggling the theme (#36) changes the palette: the same Rust line comes out
-    /// with a different set of colours under the light vs the dark theme, and the
-    /// two [`Settings`] compare unequal (which is what makes the widget rebuild
-    /// the highlighter on a theme switch).
+    /// The same line has other colours in the dark theme than in the light one (#36).
+    /// The two [`Settings`] must differ too, because the widget highlights again only
+    /// when they change.
     #[test]
     fn theme_mode_changes_the_palette() {
         let light = line_colors("Rust", ThemeMode::Light, "fn main() {}");
@@ -271,9 +243,8 @@ mod tests {
         );
     }
 
-    /// Every span a Rust line produces must carry a colour, and a keyword must
-    /// come out a different colour than surrounding whitespace/identifiers —
-    /// proving real highlighting (not one flat colour) is happening.
+    /// Every piece of a Rust line has a colour, and the keyword has another one than
+    /// the text around it.
     #[test]
     fn rust_keyword_is_coloured_distinctly() {
         let mut hl = SyntectHighlighter::new(&settings("Rust"));
@@ -294,9 +265,9 @@ mod tests {
         assert!(differs, "highlighting should use more than one colour");
     }
 
-    /// The reusable span buffer gives back the capacity of an enormous line once
-    /// an ordinary line follows (#126): one multi-megabyte line would otherwise
-    /// pin tens of MB of span storage for the life of the highlighter.
+    /// After a line of several megabytes, the span buffer gives its memory back at the
+    /// next ordinary line (#126). Otherwise it would hold tens of MB for as long as
+    /// the highlighter lives.
     #[test]
     fn the_span_buffer_gives_back_the_capacity_of_an_enormous_line() {
         let mut hl = SyntectHighlighter::new(&settings("Rust"));
@@ -323,13 +294,12 @@ mod tests {
             hl.spans.capacity() >= SPANS_KEEP,
             "the trim keeps room for ordinary lines, not just this one"
         );
-        // The short line's spans are the usual ones, untouched by the trim.
+        // Making the buffer smaller did not cut off the short line's spans.
         assert_eq!(short.last().map(|(r, _)| r.end), Some("fn main() {}".len()));
     }
 
-    /// The reported regression: a TOML buffer must actually highlight (the
-    /// language now comes from the extended two-face set). More than one colour
-    /// across a representative line proves it, end to end through the highlighter.
+    /// TOML is highlighted. It is not one of syntect's own languages and comes from
+    /// two-face (ADR-0063).
     #[test]
     fn toml_highlights_with_multiple_colours() {
         let mut hl = SyntectHighlighter::new(&settings("TOML"));
@@ -348,8 +318,7 @@ mod tests {
         );
     }
 
-    /// Plain Text resolves to the plain-text syntax: spans exist but every one is
-    /// the same (default) colour — i.e. visually unhighlighted.
+    /// Plain text is all in one colour, even if it looks like code.
     #[test]
     fn plain_text_is_single_coloured() {
         let mut hl = SyntectHighlighter::new(&settings(notepad_syntax::PLAIN_TEXT));
@@ -364,13 +333,11 @@ mod tests {
         assert!(colors.len() <= 1, "plain text must not colour tokens");
     }
 
-    /// An unknown syntax name must fall back rather than panic.
+    /// A language nobody knows is shown as plain text.
     #[test]
     fn unknown_syntax_falls_back_to_plain_text() {
-        // Asserting only "didn't panic" would leave the name's real claim — the
-        // *fall back to plain text* — unchecked: falling back to Rust, or to
-        // whatever syntax happened to be first in the set, would pass too. Check
-        // the same property `plain_text_is_single_coloured` does.
+        // One colour for the whole line, as in `plain_text_is_single_coloured`. As Rust,
+        // for example, it would have several.
         let mut hl = SyntectHighlighter::new(&settings("Not A Real Syntax"));
         let spans: Vec<_> = hl.highlight_line("fn main() {}").collect();
         assert!(!spans.is_empty(), "the line still yields spans");
@@ -387,12 +354,10 @@ mod tests {
         );
     }
 
-    // --- Sparse checkpoints (#126) ---
+    // --- Checkpoints (#126) ---
 
-    /// Rust lines whose highlighting depends on *state carried across lines*:
-    /// block comments and raw strings that open on one line and close on a
-    /// later one, so resuming from a wrong state would visibly mis-colour the
-    /// lines in between. Long enough to span several checkpoints.
+    /// `n` lines of Rust with comments and raw strings that run over several lines. If
+    /// the highlighter goes on from a wrong state, these lines get wrong colours.
     fn stateful_corpus(n: usize) -> Vec<String> {
         (0..n)
             .map(|i| match i % 9 {
@@ -415,18 +380,16 @@ mod tests {
         hl.highlight_line(line).map(|(r, h)| (r, h.0)).collect()
     }
 
-    /// Every line's spans from a brand-new highlighter run over the whole buffer.
+    /// The spans of every line, from a new highlighter that starts at the top.
     fn fresh_run(lines: &[String]) -> Vec<Spans> {
         let mut hl = SyntectHighlighter::new(&settings("Rust"));
         lines.iter().map(|l| spans_of(&mut hl, l)).collect()
     }
 
-    /// For every line `k`: a highlighter that has done the whole buffer, told
-    /// that `k` changed, resumes at a checkpoint at or (at most 31 lines)
-    /// before `k`, and re-highlighting from `current_line()` to the end yields
-    /// exactly the spans a fresh run produces for each of those lines. The same
-    /// instance is rewound again and again, so repeated rewinds — and
-    /// re-taking checkpoints on the way back down — are covered too.
+    /// After the whole text is highlighted, a change is reported for each line `k` in
+    /// turn. The highlighter must go back to a checkpoint at most 31 lines before `k`,
+    /// and from there to the end give the same spans as a new one. It is the same
+    /// highlighter every time, so going back often is tested too.
     #[test]
     fn resuming_from_a_checkpoint_reproduces_a_fresh_run_for_every_line() {
         let lines = stateful_corpus(3 * CHECKPOINT_INTERVAL + 7);
@@ -462,11 +425,9 @@ mod tests {
         }
     }
 
-    /// An actual edit: line `k` is replaced by text that *changes the state* for
-    /// everything after it (an unterminated block comment), then put back. In
-    /// both directions the resumed highlighter must match a fresh run over the
-    /// current buffer — proving stale checkpoints after the edit are dropped
-    /// and re-taken, never reused.
+    /// Line `k` is replaced by the start of a comment, which changes the colours of all
+    /// that follows, and is then put back. Both times the highlighter must give the
+    /// same spans as a new one. It would not if it used an outdated checkpoint.
     #[test]
     fn resuming_after_an_edit_matches_a_fresh_run_of_the_edited_buffer() {
         let lines = stateful_corpus(2 * CHECKPOINT_INTERVAL + 5);
@@ -491,8 +452,8 @@ mod tests {
                 );
             }
 
-            // Undo the edit: the checkpoints taken while highlighting the edited
-            // buffer must be discarded again.
+            // Put the line back. The checkpoints from the edited text are now out of
+            // date.
             hl.change_line(k);
             let from = hl.current_line();
             for (i, line) in lines.iter().enumerate().skip(from) {
@@ -505,8 +466,8 @@ mod tests {
         }
     }
 
-    /// Checkpoints are sparse — one per `CHECKPOINT_INTERVAL` lines plus the
-    /// start-of-document state — which is the whole memory win of #126.
+    /// There is one checkpoint per `CHECKPOINT_INTERVAL` lines, plus one at the start
+    /// (ADR-0067).
     #[test]
     fn checkpoints_are_one_per_interval() {
         let lines = stateful_corpus(5 * CHECKPOINT_INTERVAL + 3);
@@ -516,20 +477,18 @@ mod tests {
             let _ = hl.highlight_line(l).count();
         }
         assert_eq!(hl.checkpoints.len(), lines.len() / CHECKPOINT_INTERVAL + 1);
-        // A rewind drops the checkpoints after the resume point…
+        // Going back drops the checkpoints after that point.
         hl.change_line(CHECKPOINT_INTERVAL + 1);
         assert_eq!(hl.current_line(), CHECKPOINT_INTERVAL);
         assert_eq!(hl.checkpoints.len(), 2);
-        // …and a settings change starts over from the pristine state.
+        // New settings start again at the top.
         hl.update(&settings("TOML"));
         assert_eq!(hl.current_line(), 0);
         assert_eq!(hl.checkpoints.len(), 1);
     }
 
-    /// `change_line` at or after the current line is a no-op: everything held
-    /// describes only lines before `current_line`, so nothing is stale. That is
-    /// also what keeps an out-of-range index bounded — it never resets or
-    /// empties anything.
+    /// A change at or after the current line does nothing, however large its number,
+    /// because the highlighter has not come that far yet.
     #[test]
     fn change_line_is_bounded() {
         let mut hl = SyntectHighlighter::new(&settings("Rust"));
@@ -543,9 +502,9 @@ mod tests {
             let _ = hl.highlight_line(&format!("let y{i} = {i};")).count();
         }
         let at = hl.current_line();
-        hl.change_line(at); // the line being appended next: nothing to redo
+        hl.change_line(at); // the next line to highlight
         assert_eq!(hl.current_line(), at);
-        hl.change_line(9999); // way past the end
+        hl.change_line(9999); // far past the end
         assert_eq!(hl.current_line(), at);
         assert!(hl.checkpoints.len() == at / CHECKPOINT_INTERVAL + 1);
         hl.change_line(0);
@@ -553,9 +512,8 @@ mod tests {
         assert_eq!(hl.checkpoints.len(), 1);
     }
 
-    /// Soak: highlighting a very large buffer and a single very long line must
-    /// complete without panicking (huge-file highlight-perf focus of #32; the
-    /// widget-level soak is #80).
+    /// A very large text and a very long line are highlighted without a panic (#32).
+    /// The same for the whole widget is #80.
     #[test]
     fn huge_input_highlights_without_panic() {
         let mut hl = SyntectHighlighter::new(&settings("Rust"));
@@ -564,15 +522,15 @@ mod tests {
                 .highlight_line(&format!("let v{} = {};", i % 97, i))
                 .count();
         }
-        // The retained state is one checkpoint per interval, not one per line (#126).
+        // One state per interval is kept, not one per line (#126).
         assert_eq!(hl.checkpoints.len(), 15_000 / CHECKPOINT_INTERVAL + 1);
-        // A single very long line (mirrors #32's "one enormous line" focus).
+        // One very long line.
         let mut hl = SyntectHighlighter::new(&settings("Rust"));
         let long = "a+".repeat(40_000);
         let _ = hl.highlight_line(&long).count();
     }
 
-    /// Malformed / binary-ish input must not panic the parser.
+    /// Control characters and unfinished code do not make the parser panic.
     #[test]
     fn malformed_input_does_not_panic() {
         let mut hl = SyntectHighlighter::new(&settings("Rust"));

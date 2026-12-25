@@ -8,31 +8,25 @@ authors = ["Pierre Fouquet"]
 license = "GPL-3.0-or-later"
 repository = "https://github.com/PierreFouquet/notepad-extra"
 
-# The shipped binary is `notepad-extra`, not the crate name (#95): the desktop
-# entry (`Exec=notepad-extra %F`), the man page `notepad-extra(1)` and the
-# packaged install all point at that name, so the built binary must match. The
-# workspace root is a virtual manifest with no package of its own, so this binary
-# name is unambiguous across the workspace.
+# The program is called `notepad-extra`, not like the crate (#95). The desktop entry
+# (`Exec=notepad-extra %F`), the man page and the packages all use this name.
 [[bin]]
 name = "notepad-extra"
 path = "src/main.rs"
 
-# The shell is deliberately *thin* (ADR-0004): it only renders `view`s and executes
-# the `Effect`s that `notepad-core`'s `update(State, Message)` returns (dialogs via
-# `rfd`, file I/O via `notepad-core::io`, the window title).
+# This crate only draws the window and carries out what `notepad-core` asks for, such as
+# a dialog or writing a file. What the app does is decided in `notepad-core` (ADR-0004).
 [dependencies]
 notepad-core = { path = "../core" }
 
-# Syntax highlighting (#32). The shared syntect-backed catalogue: the shell's
-# `SyntectHighlighter` (src/highlight.rs) parses with these same `SyntaxSet` /
-# `ThemeSet`, so what it colours can never disagree with what the core detects.
-# iced's own `iced_highlighter` stays off, and syntect on fancy-regex: ADR-0062.
+# Syntax highlighting (#32), in src/highlight.rs. `notepad-syntax` holds the languages
+# for the core too, so the core never detects one that the editor cannot colour. Why
+# syntect with fancy-regex, and not `iced_highlighter`: ADR-0062.
 notepad-syntax = { path = "../syntax" }
 syntect = { version = "5", default-features = false, features = ["default-fancy"] }
 
 # Software renderer only (`tiny-skia`): no wgpu, no GPU requirement (#26, ADR-0006).
-# The `x11`/`wayland` features wire the software surface (softbuffer) to the Linux
-# display servers; without them softbuffer builds with no backend.
+# Without `x11` and `wayland` it could not show a window on Linux.
 iced = { version = "0.14", default-features = false, features = [
     "tiny-skia",
     "x11",
@@ -41,34 +35,31 @@ iced = { version = "0.14", default-features = false, features = [
     "advanced",
 ] }
 
-# For the vendored editor widget, src/text_editor.rs (#34, ADR-0068), which reaches
-# the scroll offset at `iced_graphics::text::Editor::buffer().scroll()`. Both must be
-# the exact versions iced itself resolves, so that cargo unifies the types.
+# For our copy of iced's editor widget, src/text_editor.rs (#34, ADR-0068). It reads the
+# scroll position from `iced_graphics::text::Editor::buffer().scroll()`. Both must be
+# exactly the versions that iced uses itself, or their types would not match iced's.
 iced_core = "=0.14.0"
 iced_graphics = "=0.14.0"
 
-# Native file dialogs, on Linux through the desktop portal only: ADR-0008. rfd speaks
-# D-Bus over `libdbus-1`, which it `dlopen`s at **runtime** (falling back to `zenity`
-# when the library or the portal is absent), so the deb/rpm metadata below has to name
-# it (#131). The `wayland` default feature only serves `set_parent`, which we never
-# call.
+# The system's own file dialogs, on Linux through the desktop portal only (ADR-0008).
+# There rfd opens the library `libdbus-1` while it runs, and uses `zenity` if the library
+# or the portal is missing. So the deb and the rpm have to name the library below (#131).
+# rfd's `wayland` feature is only for `set_parent`, which we never call.
 rfd = { version = "0.18", default-features = false, features = ["xdg-portal"] }
 
-# Decodes the embedded `icons/icon.png` into RGBA for the window icon (#66). Why not
-# iced's `image` feature: ADR-0101.
+# Reads `icons/icon.png` for the window icon (#66). Why not iced's `image` feature:
+# ADR-0101.
 png = { version = "0.18", default-features = false }
 
-# External-change watch (#51): detect when a file open in a tab is modified,
-# deleted or renamed by another program (ADR-0194). Its `PollWatcher` rescans the
-# directories a native watcher refuses at its watch limit (#171), or every watched
-# directory when the native watcher cannot start (#175, ADR-0046).
+# Notices when another program changes, deletes or renames an open file (#51, ADR-0194).
+# Its `PollWatcher` takes over the folders that the system's own watcher refuses because
+# of its limit (#171), and all of them if that one cannot start (#175, ADR-0046).
 notify = "9"
 
-# Two upstream iced methods in the vendored `text_editor` (src/text_editor.rs) hang off
-# these private cfgs, which are never set: `highlight` (`iced_highlighter`) and `class`
-# (the `advanced` style setter). Do not turn them into Cargo features: `cargo test
-# --all-features` would switch them on and fail to compile. Why: ADR-0069. `check-cfg`
-# makes the names known, so the gates don't trip the `-D warnings` clippy job (#34).
+# Two of iced's methods in src/text_editor.rs are compiled only with these cfgs, which are
+# never set: `highlight` and `class`. Do not turn them into Cargo features: `cargo test
+# --all-features` would switch them on and fail to compile (ADR-0069). Without the names
+# here, the compiler warns about unknown cfgs, and clippy in CI fails (#34).
 [lints.rust]
 unexpected_cfgs = { level = "warn", check-cfg = [
     "cfg(notepad_extra_upstream_highlighter)",
@@ -81,18 +72,17 @@ unexpected_cfgs = { level = "warn", check-cfg = [
 redundant_homepage = "deny"
 
 [dev-dependencies]
-# Real temp files for the preferences save→reload round-trip test (#38).
+# Files and folders for tests that really write to the disk, such as the one that saves the
+# preferences and reads them back (#38).
 tempfile = "3.6"
 
-# Headless UI interaction tests (#70): iced 0.14's `Simulator` drives the real
-# widget tree with the tiny-skia software renderer — no window, no GPU — finding
-# widgets by their visible text and returning the `Message`s they emit, which the
-# tests feed back through `Shell::update`. Why this way: ADR-0108.
+# Tests of the interface without a window (#70). iced's `Simulator` builds the real
+# widgets, finds one by its visible text, clicks it and returns the messages it sends,
+# which the test passes on to `Shell::update` (ADR-0108).
 iced_test = "=0.14.0"
 
-# Property tests for the shell's buffer sync (#137): after any sequence of edits,
-# undo / redo, replaces and text operations, every tab's editor buffer must
-# hold exactly its document's text.
+# Tests with random input (#137): after any series of edits, undos, replacements and text
+# operations, the editor of every tab must hold the same text as its document.
 proptest = "1"
 
 # --- Native packaging (#43) ---------------------------------------------------
@@ -104,12 +94,10 @@ proptest = "1"
 # cargo-generate-rpm its version, description, license and repository; cargo-bundle and
 # cargo-wix its version. The .msi's help link is set in wix/main.wxs (#170).
 
-# cargo-deb: asset *source* paths are relative to this manifest (`crates/iced/`),
-# so repo-root files use `../../`; the built binary is taken from the workspace
-# `target/` dir (cargo-deb special-cases `target/`).
+# cargo-deb looks for the files in `assets` from this folder, so those in the root of the
+# repository need `../../`. Only `target/` stands for the one of the workspace.
 [package.metadata.deb]
-# The Debian package, binary and #15 assets are all `notepad-extra`, not the
-# crate name `notepad-iced`.
+# The package has the name of the program, not of the crate (#15).
 name = "notepad-extra"
 maintainer = "Pierre Fouquet <pierrefouquet93@gmail.com>"
 section = "editors"
@@ -121,13 +109,13 @@ macOS and Linux, inspired by Notepad++. It offers tabbed editing, syntax \
 highlighting for 200+ languages, find/replace/go-to-line, word wrap, editor zoom \
 and light/dark themes, and preserves each file's original line endings on save.\
 """
-# `$auto` derives the ELF-linked libs (libc6, which brings libgcc-s1). The rest are
-# dlopened by winit/softbuffer (X11/Wayland/xkb) and rfd (libdbus-1, #131), so no tool
-# finds them and they must be named here: ADR-0087. libfontconfig1 is there for the font
-# configuration it depends on, which cosmic-text reads as files. A library missing here
-# fails packaging/smoke-linux.sh only if a start needs it. libdbus-1 is opened only for
-# a file dialog, so only the unit test
-# `both_linux_packages_declare_every_library_opened_at_runtime` guards it.
+# `$auto` stands for the libraries the program is linked to (libc6, which brings
+# libgcc-s1). winit, softbuffer and rfd open the others while the app runs, where no tool
+# finds them, so they must be named here (ADR-0087). libfontconfig1 is there for the font
+# configuration it depends on, which cosmic-text reads as files. If a library is missing
+# here, packaging/smoke-linux.sh fails only if the app needs it to start. libdbus-1 is
+# opened with the first file dialog (#131), so only the test
+# `both_linux_packages_declare_every_library_opened_at_runtime` notices that it is missing.
 depends = "$auto, libxkbcommon0, libxkbcommon-x11-0, libwayland-client0, libx11-6, libx11-xcb1, libxcb1, libxcursor1, libxi6, libfontconfig1, libdbus-1-3"
 assets = [
     ["target/release/notepad-extra", "usr/bin/notepad-extra", "755"],
@@ -140,10 +128,11 @@ assets = [
     ["../../icons/128x128@2x.png", "usr/share/icons/hicolor/256x256/apps/io.github.PierreFouquet.NotepadExtra.png", "644"],
 ]
 
-# cargo-generate-rpm reads its own asset list; source paths are relative to the
-# workspace root, where packaging/build-linux.sh starts it. auto-req (find-requires on
-# the ELF) covers the linked libs; `requires` names the dlopened ones by soname, never by
-# a package name, which differs between distributions (#191, ADR-0088).
+# cargo-generate-rpm has its own list. Its files are looked for from the root of the
+# repository, where packaging/build-linux.sh starts it. It finds the libraries the program
+# is linked to by itself. `requires` names the ones the app opens while it runs, by the
+# name of the library file and never of a package, which is not the same in every
+# distribution (#191, ADR-0088).
 [package.metadata.generate-rpm]
 name = "notepad-extra"
 assets = [
@@ -169,14 +158,14 @@ assets = [
 "libXi.so.6()(64bit)" = "*"
 # The font configuration is read as files; the package has this name everywhere.
 fontconfig = "*"
-# rfd's xdg-portal backend dlopens libdbus-1 for the file dialogs (#131).
+# rfd opens it for the file dialogs (#131).
 "libdbus-1.so.3()(64bit)" = "*"
 
-# macOS .app / .dmg via cargo-bundle. It assembles an .icns from these PNG
-# sources at build time. It resolves their paths from the directory it is started
-# in, not from this manifest: packaging/build-macos.sh starts it in the workspace
-# root. Paths that match nothing are no error to cargo-bundle, it just builds an
-# app without an icon, so the script checks that the icon is there (#188).
+# The macOS .app and .dmg, built by cargo-bundle, which makes one icon file from these
+# images. It looks for them from the folder it is started in, and
+# packaging/build-macos.sh starts it in the root of the repository. If it finds none, it
+# builds an app without an icon and reports no error, so the script checks that the icon
+# is there (#188).
 [package.metadata.bundle]
 name = "Notepad Extra"
 identifier = "io.github.PierreFouquet.NotepadExtra"
@@ -184,12 +173,10 @@ icon = ["icons/32x32.png", "icons/128x128.png", "icons/128x128@2x.png", "icons/i
 category = "public.app-category.utilities"
 copyright = "Copyright © Pierre Fouquet. GNU GPL v3 or later."
 
-# macOS-only bundle settings, in the schema of cargo-bundle 0.12: it wants them under
-# this nested `osx` table (alias `macos`) and rejects the old flat
-# `osx_minimum_system_version` key outright (#134).
+# cargo-bundle 0.12 wants the settings for macOS in this separate table. It refuses the
+# older `osx_minimum_system_version` in the table above (#134).
 [package.metadata.bundle.osx]
-# The macOS floor (#135, #99, ADR-0078). It becomes LSMinimumSystemVersion in the .app's
-# Info.plist, so LaunchServices refuses to open the app on older macOS, on both arch
-# bundles. The value must equal `macos_min_version` in packaging/support-floors.toml; a
-# test enforces that. Its dates and the next step: docs/supported-systems.md.
+# The oldest supported macOS (#135, #99, ADR-0078). An older one refuses to open the app.
+# The value must equal `macos_min_version` in packaging/support-floors.toml, which a test
+# checks. Dates and what comes next: docs/supported-systems.md.
 minimum_system_version = "15.0"

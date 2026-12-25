@@ -1,53 +1,47 @@
 #!/usr/bin/env bash
-# Dependency-license audit for the source-built distro packages (issue #17).
+# Checks the licences of all our dependencies and lists them (#17).
 #
-# Reads the resolved dependency graph straight from `cargo metadata` (no network,
-# no crate downloads) and emits the licence inventory that the packagers of the
-# source-built distros (Debian #7, Fedora/RHEL #8, openSUSE #12, Gentoo #13) audit
-# against.
+# The list is for the people who package the app for the distributions that build from
+# source (Debian #7, Fedora/RHEL #8, openSUSE #12, Gentoo #13). It is made from what
+# `cargo metadata` says about the crates.
 #
-# Every crate's SPDX expression is classified against the ALLOWED list below. A
-# crate passes if at least one of its licence choices is fully allowed. A
-# copyleft-*only* crate fails and blocks the audit until a human decides: ADR-0097.
+# Many crates offer a choice of licences. A crate passes if at least one choice is made up
+# only of licences in the ALLOWED list below. One that comes *only* under a copyleft
+# licence fails, until a person decides about it: ADR-0097.
 #
-# The vendored code + font (the iced `text_editor` fork, DejaVu Sans Mono) are
-# NOT crate dependencies and are recorded separately in ../THIRD-PARTY.md (#77);
-# this audit covers only the `Cargo.lock` crate graph, which THIRD-PARTY.md
-# deliberately does not enumerate.
+# The code and the font that we have copied into this repository (iced's `text_editor`,
+# DejaVu Sans Mono) are not dependencies. They are in THIRD-PARTY.md (#77).
 #
 # Usage:
 #   scripts/license-audit.sh              # print the inventory + summary to stdout
 #   scripts/license-audit.sh --write      # (re)generate packaging/CRATE-LICENSES.md
-#   scripts/license-audit.sh --check      # CI gate: fail if that file is stale
+#   scripts/license-audit.sh --check      # for CI: fail if that file is out of date
 #
-# In every mode the script exits non-zero if any crate needs manual review, so it
-# doubles as a "did someone just add a copyleft-only dependency?" gate.
+# In every mode the script also fails if a crate needs a person to look at its licence.
 #
-# Platform: the graph is filtered to one target triple (default: the host's), so
-# crates that only Windows or macOS uses (windows-sys, core-foundation, …) are left
-# out on Linux: ADR-0203. Override with TARGET=<triple>.
+# Platform: the list is for one target, this machine's or the one in TARGET=<triple>. On
+# Linux, crates that only Windows or macOS uses (windows-sys, core-foundation, …) are
+# left out: ADR-0203.
 #
-# Metadata resolves offline (local checkout / registry cache) by default; set
-# LICENSE_AUDIT_ONLINE=1 to let cargo populate the index first — needed in CI,
-# where the registry is not pre-cached.
+# cargo works offline here. With LICENSE_AUDIT_ONLINE=1 it may fetch the registry index
+# first. CI needs that, because it starts without one.
 #
 # Requires: cargo, jq.
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
 
-# Pin collation so the generated ordering is identical on every machine — glibc's
-# locale-aware sort ignores punctuation (tiny-xlib after tinyvec_macros) while a C
-# locale sorts by byte (tiny-xlib before tinystr); without this the CI --check
-# re-render disagrees with a locally generated file.
+# Sort in the same way on every machine, or `--check` in CI would reject a list that was
+# generated elsewhere. In most locales glibc ignores punctuation when it sorts (tiny-xlib
+# after tinyvec_macros). In the C locale it compares byte by byte (tiny-xlib before
+# tinystr).
 export LC_ALL=C
 
 TARGET="${TARGET:-$(rustc -vV | sed -n 's/^host: //p')}"
 OUT="packaging/CRATE-LICENSES.md"
 
-# Licences that are all GPL-3.0-or-later-compatible and accepted by Debian +
-# Fedora. Extend this list only after confirming a new licence clears both
-# (ADR-0097). BSL-1.0: ADR-0204.
+# Licences that are compatible with GPL-3.0-or-later and accepted by Debian and Fedora.
+# Add one only after checking all of that (ADR-0097). BSL-1.0: ADR-0204.
 ALLOWED='{
   "MIT":1,"Apache-2.0":1,"Apache-2.0 WITH LLVM-exception":1,
   "BSD-2-Clause":1,"BSD-3-Clause":1,"ISC":1,
@@ -61,8 +55,8 @@ offline_flag=(--offline)
 [ -n "${LICENSE_AUDIT_ONLINE:-}" ] && offline_flag=()
 meta="$(cargo metadata --format-version 1 "${offline_flag[@]}" --filter-platform "$TARGET")"
 
-# One jq program shared by the report and the gate. Emits, per external crate,
-# a TSV line: status<TAB>name<TAB>version<TAB>license  (status = OK | REVIEW).
+# Prints one line for each crate that is not ours:
+# status<TAB>name<TAB>version<TAB>license, where the status is OK or REVIEW.
 JQ='
   def allowed: '"$ALLOWED"';
   # an OR-group passes if every AND-ed token in it is allowed
@@ -145,7 +139,7 @@ case "${1:-}" in
     ;;
 esac
 
-# The audit gate: any crate we could not clear automatically blocks the build.
+# Fail if there is a crate whose licence a person has to look at.
 if [ -n "$review" ]; then
   echo >&2
   echo "error: $(wc -l <<<"$review" | tr -d ' ') crate(s) need a manual licence review:" >&2

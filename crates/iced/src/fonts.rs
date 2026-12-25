@@ -1,29 +1,25 @@
-//! Font bundling + family resolution (#61).
+//! The fonts: one that is built in, and those of the computer (#61).
 //!
-//! Exactly **one** family — DejaVu Sans Mono — is embedded into the binary as bytes
-//! ([`BUNDLED_FONT_FACES`], registered at startup via the iced application builder's
-//! `.font(..)`). It is the default for both the editor and the UI, so a fresh
-//! install with *zero* system fonts still renders. Why: ADR-0061.
+//! DejaVu Sans Mono is part of the program ([`BUNDLED_FONT_FACES`]) and the default
+//! for the editor and the interface, so the app can show text on a computer without
+//! any fonts (ADR-0061). Its source and licence: `fonts/ATTRIBUTION.md`.
 //!
-//! Every *other* choice in the two font pickers comes from the machine's own
-//! installed fonts, which iced's global font database already loads (see
-//! [`available_families`]). Those are best-effort. See `fonts/ATTRIBUTION.md`.
+//! All the other fonts in the two pickers are the ones installed on the computer
+//! ([`available_families`]).
 
 use std::collections::{BTreeSet, HashMap};
 use std::sync::{Mutex, OnceLock};
 
 use iced::Font;
 
-/// The single family we bundle and can always render, whatever the host has
-/// installed. Matches [`core::State::DEFAULT_EDITOR_FONT`] /
-/// [`core::State::DEFAULT_UI_FONT`] so the core's default resolves to a real
-/// embedded face.
+/// The family that is built in, so it always works. It must stay the same as
+/// [`notepad_core::State::DEFAULT_EDITOR_FONT`] and
+/// [`notepad_core::State::DEFAULT_UI_FONT`]. Otherwise the default font would be one
+/// that the computer may not have.
 pub const BUNDLED_FAMILY: &str = "DejaVu Sans Mono";
 
-/// The embedded faces of [`BUNDLED_FAMILY`] (Book / Bold / Oblique / Bold-Oblique),
-/// byte-for-byte upstream. `main` hands each to the iced builder's `.font(..)` so
-/// they load into the global font database at startup. Kept as `&'static [u8]`
-/// (not owned) so registration never copies them.
+/// The font files of [`BUNDLED_FAMILY`], exactly as published: normal, bold, oblique
+/// and bold oblique. `run` registers them with iced at the start.
 pub const BUNDLED_FONT_FACES: &[&[u8]] = &[
     include_bytes!("../fonts/dejavu-sans-mono/DejaVuSansMono.ttf"),
     include_bytes!("../fonts/dejavu-sans-mono/DejaVuSansMono-Bold.ttf"),
@@ -31,14 +27,12 @@ pub const BUNDLED_FONT_FACES: &[&[u8]] = &[
     include_bytes!("../fonts/dejavu-sans-mono/DejaVuSansMono-BoldOblique.ttf"),
 ];
 
-/// Resolve a family *name* (from the core prefs or a picker) to an [`iced::Font`].
+/// The [`iced::Font`] for the family called `name`. An empty name gives the bundled
+/// family.
 ///
-/// iced's [`Font::with_name`] takes a `&'static str`, but the chosen family is a
-/// runtime string, so we intern it (see [`intern`]) — leaking a *bounded* number
-/// of short strings, one per distinct family ever selected — and reuse it after.
-/// That makes this safe to call from `view` on every frame without leaking per
-/// frame. An empty / whitespace name falls back to the bundled family, matching
-/// the core's own normalisation, so the editor is never left unrenderable.
+/// iced wants a font name that lives as long as the program. So each name is stored
+/// once and never freed (see [`intern`]). That is a few short strings, one per font
+/// ever chosen, and `view` can call this on every frame.
 pub fn resolve(name: &str) -> Font {
     let name = name.trim();
     let name = if name.is_empty() {
@@ -49,10 +43,9 @@ pub fn resolve(name: &str) -> Font {
     Font::with_name(intern(name))
 }
 
-/// Intern `name` to a `'static` string so it can go into [`Font::with_name`].
-/// The bundled family is already `'static`, so it short-circuits with no leak;
-/// any other name is leaked once and cached, so repeated resolves of the same
-/// family reuse the same allocation.
+/// `name` as a string that lives as long as the program, which [`Font::with_name`]
+/// needs. The first call for a name stores it for good, and later calls return the
+/// same copy.
 fn intern(name: &str) -> &'static str {
     if name == BUNDLED_FAMILY {
         return BUNDLED_FAMILY;
@@ -68,20 +61,17 @@ fn intern(name: &str) -> &'static str {
     leaked
 }
 
-/// The families the pickers offer: the bundled family plus every family in iced's
-/// global font database — which already has the OS's installed fonts loaded (its
-/// backend calls `load_system_fonts` on init). Sorted and de-duplicated, computed
-/// once and cached.
+/// The families the pickers offer, sorted and without duplicates: the bundled one and
+/// all that are installed on the computer. The list is made once, so a font installed
+/// later appears after a restart.
 ///
-/// Accessing the global font system here forces its (one-time) initialisation,
-/// which is exactly what we want — the same database the renderer draws from is
-/// the one we enumerate, so a listed family is one iced can actually resolve.
+/// The names come from the font database that iced draws with, so iced can use every
+/// family in the list.
 pub fn available_families() -> &'static [String] {
     static FAMILIES: OnceLock<Vec<String>> = OnceLock::new();
     FAMILIES.get_or_init(|| {
         let mut set: BTreeSet<String> = BTreeSet::new();
-        // The bundled family is always offered, even if font enumeration finds
-        // nothing (a headless / fontless host).
+        // Offered even if the font database is empty or cannot be read.
         set.insert(BUNDLED_FAMILY.to_string());
         if let Ok(mut system) = iced_graphics::text::font_system().write() {
             for face in system.raw().db().faces() {
@@ -99,7 +89,7 @@ mod tests {
     use super::*;
     use iced::font::Family;
 
-    /// The valid `sfnt` magic numbers a TrueType/OpenType file can start with.
+    /// Whether `bytes` start like a TrueType or OpenType file (`sfnt`).
     fn is_sfnt(bytes: &[u8]) -> bool {
         matches!(
             bytes.get(0..4),
@@ -112,8 +102,8 @@ mod tests {
 
     #[test]
     fn all_bundled_faces_are_real_fonts() {
-        // The offline guarantee (#61) rests on these embedding correctly: every
-        // face must be present, non-trivial, and a valid sfnt.
+        // Without these files the app has no font of its own (#61). Each must be there,
+        // have a plausible size and start like a font.
         assert_eq!(BUNDLED_FONT_FACES.len(), 4, "Book/Bold/Oblique/BoldOblique");
         for (i, face) in BUNDLED_FONT_FACES.iter().enumerate() {
             assert!(face.len() > 10_000, "face {i} implausibly small");
@@ -146,8 +136,8 @@ mod tests {
 
     #[test]
     fn interning_is_stable_across_calls() {
-        // Two resolves of the same non-bundled name reuse one interned &'static
-        // str, so `view` calling `resolve` every frame does not leak per frame.
+        // Both calls must return the same copy of the name. Otherwise `view`, which
+        // calls `resolve` on every frame, would use more memory with each frame.
         let (a, b) = ("Some Installed Face", "Some Installed Face");
         let (Family::Name(x), Family::Name(y)) = (resolve(a).family, resolve(b).family) else {
             panic!("expected named families");
@@ -165,7 +155,7 @@ mod tests {
             families.iter().any(|f| f == BUNDLED_FAMILY),
             "the bundled family must always be offered"
         );
-        // Sorted + de-duplicated (BTreeSet invariant), so the picker is orderly.
+        // Sorted and without duplicates, as the picker shows them.
         let mut sorted = families.to_vec();
         sorted.sort();
         sorted.dedup();

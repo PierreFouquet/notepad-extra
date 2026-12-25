@@ -1,47 +1,37 @@
-# Bundled font — attribution & licensing
+# The bundled font: where it comes from and its licence
 
-Notepad Extra is **fully offline** (epic #25): text must render without depending
-on any system-installed font. To guarantee that with the smallest possible
-footprint, **exactly one** font family is vendored here and embedded into the
-binary as bytes (`include_bytes!`, registered at startup — see `src/fonts.rs`).
-Everything else in the two font pickers (#61) comes from the **OS's own installed
-fonts**, which iced's text backend already loads; those are a best-effort bonus,
-not a guarantee.
+Notepad Extra works fully offline (#25), so it has to be able to show text on a computer without any
+fonts. For that, one font family is part of the program. Its files are in this folder and are
+registered with iced at the start (`src/fonts.rs`). All other fonts in the two pickers (#61) are the
+ones installed on the user's computer.
 
-## The one bundled family: DejaVu Sans Mono
+## DejaVu Sans Mono
 
-| File(s) | Styles | Licence | Upstream |
+| Files | Styles | Licence | Source |
 | --- | --- | --- | --- |
-| `dejavu-sans-mono/DejaVuSansMono*.ttf` | Book, Bold, Oblique, Bold-Oblique | DejaVu Fonts Licence (Bitstream Vera derivative) — see `LICENSE` | Debian `fonts-dejavu-core` |
+| `dejavu-sans-mono/DejaVuSansMono*.ttf` | Book, Bold, Oblique, Bold Oblique | DejaVu Fonts Licence, based on Bitstream Vera's, see `dejavu-sans-mono/LICENSE` | Debian's `fonts-dejavu-core` |
 
-Why this font, specifically:
+Why this font (ADR-0061):
 
-- **Monospaced** — the editor buffer is the surface where guaranteed, correctly
-  aligned rendering matters most.
-- **Trivially clean licensing** — the DejaVu/Bitstream-Vera licence is permissive,
-  GPL-3-compatible, and (unlike OFL) carries **no Reserved Font Name**, so there
-  is none of the subset/rename friction that makes multi-font vendoring awkward
-  for packagers.
-- **Already shipped by both distros** — Debian `fonts-dejavu-core` and Fedora
-  `dejavu-sans-mono-fonts`. So although we embed the bytes for the portable
-  Windows / macOS / AppImage builds, a Debian or Fedora package can **de-vendor**
-  it to the system copy with no conflict (#17 / #7 / #8). Unmodified,
-  byte-for-byte upstream — never subset or edited.
+- All its letters have the same width, and the editor is where that matters most.
+- Its licence is permissive and fits the GPL-3. Unlike many fonts under the Open Font License, it has
+  no Reserved Font Name. Such a name may not be used for a changed copy, which makes bundling
+  several fonts awkward for packagers.
+- Debian (`fonts-dejavu-core`) and Fedora (`dejavu-sans-mono-fonts`) both ship it. We embed the files
+  for the Windows, macOS and AppImage builds, and a Debian or Fedora package can use the system's
+  copy instead (#17, #7, #8).
 
-## Everything else: the user's own OS fonts
+The files are exactly as published. They have not been cut down or edited.
 
-The editor-font and UI-font pickers list this bundled family **plus** every font
-family installed on the running machine (enumerated from iced's global font
-database). Those system choices are:
+## The other fonts
 
-- **not bundled or redistributed** by us (no licensing burden — they are the
-  user's own fonts), and
-- **not guaranteed** — they render only if actually installed. If a picked family
-  is missing, that is a local OS-font matter; the bundled DejaVu Sans Mono remains
-  the default and the offline safety net, so the app always renders.
+Besides DejaVu Sans Mono, the pickers for the editor font and the interface font list every font
+family installed on the computer.
 
-## Re-vendoring
+- We do not bundle or pass on these fonts, so they bring us no licence duties.
+- They work only while they are installed. DejaVu Sans Mono stays the default and always works.
 
-Refresh by replacing the files under `dejavu-sans-mono/` with the same-named,
-**unmodified** files from Debian's `fonts-dejavu-core` package (or upstream
-DejaVu), keeping `LICENSE` in step.
+## Updating the font
+
+Replace the files in `dejavu-sans-mono/` with the files of the same name from Debian's
+`fonts-dejavu-core` package or from DejaVu itself, unchanged. Update `LICENSE` with them.

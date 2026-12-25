@@ -1,7 +1,7 @@
-# cargo-audit configuration — the RustSec advisory gate (#129), which
-# .github/workflows/audit.yml runs against the committed `Cargo.lock`.
+# Settings for `cargo audit`, which compares `Cargo.lock` with the list of known security
+# problems (RustSec). .github/workflows/audit.yml runs it (#129).
 #
-# An advisory listed here no longer fails the build. Each one needs a section in
+# An advisory listed here no longer fails the check. Each one needs a section in
 # docs/advisories.md, which has the reason, the condition that ends it and the rules
 # for adding one. Why: ADR-0100.
 

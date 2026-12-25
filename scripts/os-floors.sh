@@ -1,47 +1,51 @@
 #!/usr/bin/env bash
 # Supported-OS floor check (#177).
 #
-# packaging/support-floors.toml records, per platform, the floor release, the
-# date its vendor drops it (`*_support_ends`) and the date to re-check it
-# (`*_next_review`). This script reports the ones that need attention (ADR-0083). It
-# runs weekly from .github/workflows/os-floors.yml, which opens or updates an issue
-# on findings and closes it on the first run that finds nothing with every lookup
-# answered. Everything it checks comes from the floors file and the database, so
-# raising a floor clears its findings with no change here.
+# packaging/support-floors.toml has, for each platform, the oldest release we support (the
+# floor), the date its vendor drops it (`*_support_ends`) and the date to check it again
+# (`*_next_review`). This script reports the ones that need attention (ADR-0083).
+# .github/workflows/os-floors.yml runs it every week. It opens or updates an issue when
+# there are findings, and closes it on the first run that finds nothing and got every
+# answer. Everything checked comes from that file and the database, so raising a floor
+# clears its findings with no change here.
 #
-#   offline  every `*_next_review` and `*_support_ends` date, and
-#            `linux_glibc_next_review`, against today (UTC). A review date or
-#            an end that has arrived or is less than two weeks away is a
-#            finding (ADR-0201). An end that has passed is a finding too. A
-#            floor's end, once it is that close, is reported in place of its
-#            review date. A YYYY-MM date is due from the first day of its month
-#            and passed after its last.
-#   online   (OS_FLOORS_ONLINE=1) each floor release against the endoflife.date
-#            API, which is an alarm and not the authority (ADR-0200): a finding
-#            says to confirm on the vendor page the floors file cites. It reads
-#            the field that matches the policy (ADR-0079, ADR-0080): Debian's
-#            `eoas`, regular security support (its `eol` is Debian LTS);
-#            Windows' Enterprise / Education edition, which outlasts Home / Pro;
-#            `eol` elsewhere. A floor listed as end-of-life, or with an end
-#            earlier than the file records, is a finding; a later end is not.
-#            The `*_releases` lists, which packaging.yml starts the packages on
-#            (#190), are held against the same answer: a listed release that is
-#            end-of-life is a finding, and so is a supported one that is out, is
-#            not older than the floor and is not listed. (There is no such list
-#            for Windows, whose test machines come in no choice of release. LMDE
-#            has a list but no dates: Mint announces none.) A release the
-#            database does not list, or an answer without a list of releases or
-#            without a true or false end-of-life flag, means the check is broken.
-#            A lookup with no usable answer (no connection, an HTTP error, a body
-#            that is not JSON) is reported apart: it says nothing about a floor.
+#   offline  Compares every `*_next_review` and `*_support_ends` date, and
+#            `linux_glibc_next_review`, with today (UTC). A date that has arrived or is
+#            less than two weeks away is a finding (ADR-0201), and so is an end that has
+#            passed. Once a floor's end is that close, it is reported instead of the
+#            review date. A YYYY-MM date is due from the first day of its month and
+#            passed after its last.
+#
+#   online   (OS_FLOORS_ONLINE=1) Also asks endoflife.date about each floor. That site is
+#            an alarm and not the authority (ADR-0200), so a finding says to confirm it
+#            on the vendor's page, which the floors file names. A floor that is listed
+#            as end-of-life, or whose end is earlier than in our file, is a finding. A
+#            later end is not.
+#
+#            Which end counts follows our policy (ADR-0079, ADR-0080). For Debian it is
+#            `eoas`, the regular security support, because its `eol` is Debian LTS. For
+#            Windows it is that of the Enterprise and Education editions, which is later
+#            than Home's and Pro's. For all others it is `eol`.
+#
+#            The same answer is compared with the `*_releases` lists, the releases that
+#            packaging.yml tests on (#190). A release in a list that is end-of-life is a
+#            finding. So is one that is out, supported and not older than the floor, but
+#            not in the list. Windows has no list, because GitHub offers no choice of
+#            Windows releases to test on. LMDE has a list but no dates, because Mint
+#            announces none.
+#
+#            The check itself is broken if the database does not have a release, or if
+#            an answer has no list of releases or no true or false end-of-life flag.
+#            No usable answer at all (no connection, an HTTP error, a body that is not
+#            JSON) is reported separately, because it says nothing about a floor.
 #
 # Usage:
 #   scripts/os-floors.sh                     # offline check
 #   OS_FLOORS_ONLINE=1 scripts/os-floors.sh  # offline and online, as CI runs it
 #   scripts/os-floors.sh --self-test         # pin the checks on fixtures (offline)
 #
-# The findings go to stdout as a Markdown list, what stopped the check after
-# them. The exit status is the sum of:
+# The findings go to stdout as a Markdown list, followed by what stopped the check. The
+# exit status is the sum of:
 #   1  findings;
 #   2  the check is broken: an unreadable or malformed floors file, a release
 #      in it that endoflife.date does not list, an answer without a list of
@@ -168,9 +172,9 @@ arrived() { ! [[ "$(today_at "$1")" < "$1" ]]; }
 # Whether the date $1 has passed (today is after it).
 passed() { [[ "$(today_at "$1")" > "$1" ]]; }
 
-# The days from 1970-01-01 to the date $1 (a YYYY-MM date counts from the first
-# of its month), in shell arithmetic so no particular date(1) is needed: GNU and
-# BSD date add days differently. The civil-to-days formula over 400-year eras.
+# The days from 1970-01-01 to the date $1. A YYYY-MM date counts from the first of its
+# month. The formula is known as "days from civil" and counts in blocks of 400 years. We
+# do not use `date` for this, because those of GNU and BSD add days in different ways.
 day_number() {
   local y=$((10#${1:0:4})) m=$((10#${1:5:2})) d="${1:8:2}"
   d=$((10#${d:-01}))
@@ -215,9 +219,8 @@ check_dates() {
     linux_glibc_next_review "${floor[linux_glibc_source]}"
 }
 
-# The endoflife.date product, release and lifecycle field that match the floor
-# policy for platform $1, as "product release field". The field names the pair
-# `is<Field>` / `<field>From` in the API's answer.
+# Where endoflife.date has the end of support that counts for platform $1, as "product
+# release field". The field stands for `is<Field>` and `<field>From` in the answer.
 eol_lookup() {
   local v="${floor[${min_key[$1]}]}"
   case "$1" in
@@ -234,10 +237,10 @@ eol_lookup() {
   esac
 }
 
-# From endoflife.date's answer for a product on stdin, the lifecycle field $1 of
-# every release that is out by today, as lines of "release flag date":
-# `is<Field>` (true, false, or null when the answer lacks it) and `<field>From`
-# (empty when the answer gives none).
+# Reads endoflife.date's answer for a product from stdin. Prints a line "release flag
+# date" for every release that is out by today. For the field $1, the flag is
+# `is<Field>` (true, false, or null if it is missing) and the date is `<field>From`
+# (empty if there is none).
 read_answer() {
   jq -r --arg is "is${1^}" --arg from "${1}From" --arg today "$today" '.result.releases[]
     | select((.releaseDate // "") <= $today) | "\(.name) \(.[$is]) \(.[$from] // "")"'
@@ -257,9 +260,9 @@ older() {
   return 1
 }
 
-# Judge platform $1's floor from endoflife.date's answer: $2 whether it is
-# end-of-life (true / false), $3 the date it ends (or empty), $4 where it came
-# from.
+# Compare platform $1's floor with endoflife.date's answer: $2 says whether it is
+# end-of-life (true or false), $3 is the date it ends (or empty), $4 the address of the
+# answer.
 judge_release() {
   local p="$1" is_eol="$2" from="$3" url="$4" label ends
   label="$(label_of "$p")"
@@ -282,8 +285,8 @@ judge_release() {
   esac
 }
 
-# Hold platform $1's list of tested releases against endoflife.date's answer: $2 its
-# lines from read_answer, $3 where it came from. The floor itself is judge_release's.
+# Compare platform $1's list of tested releases with endoflife.date's answer: $2 has its
+# lines from read_answer, $3 is its address. judge_release looks at the floor itself.
 check_list() {
   local p="$1" answer="$2" url="$3" key="${1}_releases" min release flag
   local source="${floor[${p}_source]}"
@@ -316,10 +319,10 @@ check_online() {
     label="**$(label_of "$p")**"
     read -r product release field <<<"$(eol_lookup "$p")"
     url="https://endoflife.date/api/v1/products/$product"
-    # The answer, then its HTTP status on a line of its own: 000 when no answer
-    # came, and then curl fails too, which only the status needs to say. Without
-    # -f, the page of a failed attempt stays in front of the answer to its retry.
-    # A server that is overloaded can ask for any wait before a retry.
+    # This gives the answer and, on a line of its own, the HTTP status. That is 000 if no
+    # answer came, so curl's own failure can be ignored. Without -f, the page of a failed
+    # attempt would stay in front of the answer to the next one. --retry-max-time is
+    # there because an overloaded server can ask for a wait of any length.
     out="$(curl -fsS --max-time 30 --retry 3 --retry-max-time 120 -w '\n%{http_code}' "$url")" || true
     code="${out##*$'\n'}"
     case "$code" in
@@ -367,10 +370,9 @@ report() {
   fi
 }
 
-# Runs the whole check, offline and online, on a fixture floors file at fixed
-# dates, the online half on answers endoflife.date gave on 2026-12-15, served by
-# a stand-in for curl; then the lookups and verdicts on their own. Fails on any
-# mismatch.
+# Runs the whole check, offline and online, on a made-up floors file and at fixed dates.
+# The online part gets the answers that endoflife.date gave on 2026-12-15, from a
+# stand-in for curl. Then the single functions are tested on their own.
 self_test() {
   command -v jq >/dev/null || die "the self-test needs jq: it runs the online check on recorded answers"
   local failures=0
@@ -416,17 +418,17 @@ lmde_releases = "7"
 lmde_source = "https://example.invalid/lmde"
 EOF
 
-  # A stand-in for curl: answers an endoflife.date product URL (its last
-  # argument) from the releases in $OS_FLOORS_ANSWERS/<product>_<release>.json,
-  # with a 404 page as the API does for a product it does not have, or, when a
-  # <product>.down file is there, with nothing and curl's exit status for a host
-  # it cannot reach, or, with a <product>.moved file, with the status in it, such
-  # as a redirect, which -f lets pass and only -L would follow, or, for a
-  # <product>.html file, with that content and status 200, as an error page in
-  # front of the API might. For a <product>.retry file, the first attempt fails
-  # with that page and status 503, and only --retry makes a second one, which
-  # --retry-max-time has to limit. Like curl, it writes an error's page only
-  # without -f, and the status after the answer only for `-w '\n%{http_code}'`.
+  # A stand-in for curl. It answers a product URL, its last argument, from the releases in
+  # $OS_FLOORS_ANSWERS/<product>_<release>.json, and with a 404 page if there are none.
+  # A file next to them changes the answer:
+  #   <product>.down   no answer, and curl's exit status for a host it cannot reach.
+  #   <product>.moved  the status in the file, such as a redirect, which -f lets pass and
+  #                    only -L would follow.
+  #   <product>.html   that page with status 200, as from an error page before the API.
+  #   <product>.retry  that page with status 503 first, and the real answer only to
+  #                    --retry, which --retry-max-time has to limit.
+  # Like curl, it writes the page of an error only without -f, and the status only for
+  # `-w '\n%{http_code}'`.
   mkdir "$dir/bin"
   cat >"$dir/bin/curl" <<'EOF'
 #!/usr/bin/env bash

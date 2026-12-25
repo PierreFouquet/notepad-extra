@@ -27,8 +27,8 @@ jobs:
         with:
           components: rustfmt, clippy
       - uses: swatinem/rust-cache@v2
-      # `notepad-syntax` is checked here as well (#98): no other job runs fmt or
-      # clippy on it.
+      # `notepad-syntax` is checked here as well (#98): no other job checks its format or
+      # runs clippy on its tests.
       - name: rustfmt
         run: cargo fmt --package notepad-core --package notepad-syntax -- --check
       - name: clippy (deny warnings)
@@ -37,10 +37,10 @@ jobs:
         run: cargo test --locked --package notepad-core --package notepad-syntax --all-targets --verbose
 
   shell:
-    # Builds the shell and tests its headless wiring on all three desktop OSes
-    # (ADR-0003), each on both chips its packages are for, and the core's tests with it
-    # (ADR-0110). The software renderer (tiny-skia) needs no GPU anywhere; only Linux
-    # gets the extra windowed launch, on virtual X11 and Wayland displays.
+    # Builds the shell and runs its tests and the core's (ADR-0110) on Linux, Windows and
+    # macOS (ADR-0003), each on both chips its packages are for. None of this needs a GPU
+    # or a window. Only on Linux is the app opened as well, on virtual X11 and Wayland
+    # displays.
     name: "iced shell — ${{ matrix.os }}"
     strategy:
       fail-fast: false
@@ -54,9 +54,9 @@ jobs:
         with:
           components: rustfmt, clippy
       - uses: swatinem/rust-cache@v2
-      # Linux is the only target that dlopens X11/Wayland libs and needs a
-      # virtual display; macOS (AppKit) and Windows (Win32) use their native,
-      # always-compiled window + dialog backends — no extra packages.
+      # Only Linux needs extra packages: a virtual display, and the X11 and Wayland
+      # libraries that the app loads when it starts. What the app uses on macOS and
+      # Windows is part of the system.
       - name: install virtual display + runtime libs (Linux)
         if: runner.os == 'Linux'
         run: |
@@ -75,9 +75,9 @@ jobs:
       - name: build
         run: cargo build --locked --package notepad-iced
       - name: test (headless shell wiring + UI simulator)
-        # `--all-targets` runs the `ui_tests` module too — iced_test's Simulator
-        # drives the real widget tree with no window / GPU (#70), so it needs no
-        # xvfb and runs identically on every matrix OS.
+        # This includes the `ui_tests`. They click through the real widgets with
+        # iced_test's Simulator, which needs no window and no GPU (#70), so they run the
+        # same on every system.
         run: cargo test --locked --package notepad-iced --all-targets --verbose
       - name: test the core (unit + proptest + stress)
         if: matrix.os != 'ubuntu-latest' # where the job above has done it
@@ -126,10 +126,9 @@ jobs:
       # update the file silently.
       - name: verify the fuzz lockfile is in sync
         run: cargo metadata --locked --format-version 1 --manifest-path crates/core/fuzz/Cargo.toml > /dev/null
-      # Pin the gnu target: cargo-fuzz otherwise defaults to musl on this runner,
-      # whose statically linked libc is incompatible with the sanitizer (and its
-      # std isn't installed) — `error: sanitizer is incompatible with statically
-      # linked libc` / `E0463: can't find crate for std`.
+      # Without `--target`, cargo-fuzz builds for musl here, and that fails. Its libc is
+      # linked statically (`error: sanitizer is incompatible with statically linked
+      # libc`), and its std is not installed (`E0463: can't find crate for std`).
       - name: build fuzz targets
         run: cargo fuzz build --fuzz-dir crates/core/fuzz --target x86_64-unknown-linux-gnu
       # From cargo's own list, so that no target is forgotten: ADR-0198.
@@ -149,17 +148,17 @@ jobs:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
       - uses: swatinem/rust-cache@v2
-      # Two gates in one (see scripts/license-audit.sh): fails if a copyleft-only
-      # dependency sneaks into the tree, or if packaging/CRATE-LICENSES.md is out
-      # of date with Cargo.lock. Online so cargo can populate the registry index.
+      # Fails if a dependency comes only under a copyleft licence, or if
+      # packaging/CRATE-LICENSES.md does not match Cargo.lock (see
+      # scripts/license-audit.sh). Online, so that cargo can fetch the registry index.
       - name: licence audit + inventory freshness
         run: LICENSE_AUDIT_ONLINE=1 bash scripts/license-audit.sh --check
-      # Keep the per-distro dependency lists (#8/#12/#13) in step with Cargo.lock.
+      # The dependency lists for the distributions (#8, #12, #13) must match Cargo.lock.
       - name: packaging dependency lists freshness
         run: PACKAGING_DEPS_ONLINE=1 bash scripts/packaging-deps.sh --check
-      # A crate patched in from vendor/ has no Cargo.lock checksum. This stands in
-      # for it (#149): each copy must equal its crates.io release (sha256-checked)
-      # plus its recorded notepad-extra.patch, file for file.
+      # The crates in vendor/ have no checksum in Cargo.lock, so this takes its place
+      # (#149). Each copy must be its crates.io release, checked by sha256, plus its
+      # notepad-extra.patch, file for file.
       - name: patched crates match their release plus the recorded patch
         run: bash scripts/vendored-crates.sh check
 

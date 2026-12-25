@@ -1,11 +1,11 @@
 name: "packaging"
 
-# Issue #44 — build each native package and prove it installs and launches, on every
-# system it is supported on (#190).
+# Builds every package (#44), then installs it and opens the app on every system we
+# support (#190).
 #
-# "Launches" means what a user gets, not that a process stays alive (#183, ADR-0093).
-# Each package is built once and then started on machines that lack what the build
-# machine has, and every check waits for the editor's own window:
+# A process that stays alive is not enough: every check waits for the editor's own window
+# (#183, ADR-0093). Each package is built once, and then tested on machines that lack
+# what the build machine has:
 #
 #   * Linux: a clean container of each supported release. The display servers run
 #     outside of it, so only the package's declared dependencies can supply a library
@@ -15,18 +15,16 @@ name: "packaging"
 #     GNOME, KDE Plasma, Cinnamon, … session (ADR-0184). See packaging/smoke-desktop.sh.
 #   * Windows: the Visual C++ runtime that comes with the runner's Visual Studio is
 #     moved out of reach (#184). See packaging/smoke-windows.ps1.
-#   * macOS: the app is taken out of the .dmg, its signature is verified as
-#     Gatekeeper does for a download, and it is opened through LaunchServices (#188).
-#     See packaging/smoke-macos.sh.
+#   * macOS: the app is taken out of the .dmg, its signature is checked as Gatekeeper
+#     does for a download, and it is opened as the Finder does it (#188). See
+#     packaging/smoke-macos.sh.
 #
-# Which releases those are is decided in packaging/support-floors.toml alone:
-# packaging/smoke-matrix.sh turns its lists into the matrices below, so dropping or
-# adding a release there changes the tests with it (ADR-0183), and os-floors.yml reports
-# when a list no longer matches what the vendors support. The Linux scripts also run on a
-# developer's machine.
+# The releases come from packaging/support-floors.toml. packaging/smoke-matrix.sh turns
+# its lists into the matrices below, so a release that is added or dropped there is added
+# to or dropped from the tests (ADR-0183). os-floors.yml reports when a list no longer
+# matches what the vendors support. The Linux scripts also run on a developer's machine.
 #
-# The build commands are the ones release.yml (#45) ships with: both workflows drive the
-# shared packaging/ scripts (ADR-0182).
+# release.yml (#45) builds with the same scripts in packaging/ (ADR-0182).
 on:
   push:
     branches: [main]

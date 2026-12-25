@@ -1,13 +1,13 @@
-//! Custom theme for the native shell (#70). Single source of truth for every
-//! chrome colour: a palette of design tokens defining the app's light and dark
-//! looks (ADR-0053). The shell hand-styles its chrome from [`Tokens`]; the custom
-//! [`iced::Theme`] built alongside (see `main.rs`) covers what it does not style
-//! itself, such as the editor's bracket-match boxes.
+//! The app's colours and styles (#70). Every colour of the interface is defined
+//! here, once for the light theme and once for the dark one (ADR-0053). The shell
+//! styles its buttons, bars and cards from [`Tokens`]. The [`iced::Theme`] built
+//! from the same colours in `main.rs` covers the rest, such as the boxes around
+//! matching brackets in the editor.
 use iced::widget::{button, container, text_input};
 use iced::{Background, Border, Color, Shadow};
 
-/// One theme's worth of colour tokens. `Copy` (every field is a `Color`), so a
-/// `Tokens` threads into each `.style()` closure by value with no allocation.
+/// The colours of one theme. What each name is for: `docs/design/app.md`. It is
+/// `Copy`, so every `.style()` closure can take its own.
 #[derive(Debug, Clone, Copy)]
 pub struct Tokens {
     pub accent: Color,
@@ -25,6 +25,8 @@ pub struct Tokens {
     pub btn_active: Color,
     pub tabs_bg: Color,
     pub tab_fg: Color,
+    /// Always equal to `app_bg`, in both themes, so that the active tab joins the
+    /// editor below it (ADR-0053, ADR-0054).
     pub tab_active_bg: Color,
     pub tab_active_fg: Color,
     pub tab_border: Color,
@@ -38,8 +40,7 @@ pub struct Tokens {
     pub overlay: Color,
 }
 
-/// Build a `Color` from a packed `0xRRGGBB`. `const` (composed from components,
-/// not the non-const `Color::from_rgb8`), so [`LIGHT`] / [`DARK`] are true consts.
+/// The colour written as `0xRRGGBB`.
 const fn rgb(hex: u32) -> Color {
     Color::from_rgb(
         ((hex >> 16) & 0xff) as f32 / 255.0,
@@ -48,7 +49,7 @@ const fn rgb(hex: u32) -> Color {
     )
 }
 
-/// Light-theme tokens — the app's light palette.
+/// The colours of the light theme.
 pub const LIGHT: Tokens = Tokens {
     accent: rgb(0x2563eb),
     accent_hover: rgb(0x1d4ed8),
@@ -78,9 +79,7 @@ pub const LIGHT: Tokens = Tokens {
     overlay: Color::from_rgba(0.07, 0.09, 0.15, 0.38),
 };
 
-/// Dark-theme tokens — the app's dark palette. The Monokai-ish `app_bg` `#272822`
-/// must stay **equal** to `tab_active_bg`, which is what lets the active tab visually
-/// fold into the editor below it (ADR-0054).
+/// The colours of the dark theme.
 pub const DARK: Tokens = Tokens {
     accent: rgb(0x4a90e2),
     accent_hover: rgb(0x5b9de8),
@@ -112,9 +111,8 @@ pub const DARK: Tokens = Tokens {
 
 // ---- Buttons --------------------------------------------------------------
 
-/// A fully-specified `button::Style` from its three colours (the shared body of
-/// every button helper). `iced_widget` 0.14's `Style` carries a `snap` field with
-/// no `Default`, so it is written out in full here.
+/// The button style that all the others here start from: a fill, a text colour and
+/// an outline of 1 px.
 fn button_base(bg: Color, fg: Color, border: Color) -> button::Style {
     button::Style {
         background: Some(Background::Color(bg)),
@@ -129,7 +127,7 @@ fn button_base(bg: Color, fg: Color, border: Color) -> button::Style {
     }
 }
 
-/// Solid file-action button (New / Open / Save).
+/// A solid button, for frequent actions such as New, Open and Save.
 pub fn btn(t: Tokens) -> impl Fn(&iced::Theme, button::Status) -> button::Style {
     move |_, status| match status {
         button::Status::Hovered => button_base(t.btn_hover, t.text, t.btn_border),
@@ -138,9 +136,7 @@ pub fn btn(t: Tokens) -> impl Fn(&iced::Theme, button::Status) -> button::Style 
     }
 }
 
-/// The ghost look for one button status: transparent and
-/// muted until hovered. Factored out of the closure so [`ghost`] and [`toggle`]
-/// share one body (and so the two are the *same* opaque type where it matters).
+/// The look of [`ghost`], and of [`toggle`] while it is off.
 fn ghost_style(t: Tokens, status: button::Status) -> button::Style {
     match status {
         button::Status::Hovered => button_base(t.btn_hover, t.text, Color::TRANSPARENT),
@@ -149,8 +145,7 @@ fn ghost_style(t: Tokens, status: button::Status) -> button::Style {
     }
 }
 
-/// The accent "on" look for one button status. Shared by
-/// [`toggle`]'s on-state (see [`ghost_style`] for why it's a free fn).
+/// The look of [`accent`], and of [`toggle`] while it is on.
 fn accent_style(t: Tokens, status: button::Status) -> button::Style {
     let bg = if matches!(status, button::Status::Hovered) {
         t.accent_hover
@@ -160,25 +155,23 @@ fn accent_style(t: Tokens, status: button::Status) -> button::Style {
     button_base(bg, t.accent_fg, t.accent)
 }
 
-/// Ghost / utility button (Save As, Theme…): transparent
-/// and muted until hovered. A real, fully-functional button; only the look
-/// differs from [`btn`].
+/// A plain button, for less frequent actions such as Save As. It has no fill and
+/// muted text until the pointer is over it.
 pub fn ghost(t: Tokens) -> impl Fn(&iced::Theme, button::Status) -> button::Style {
     move |_, status| ghost_style(t, status)
 }
 
-/// A solid accent button — the primary call-to-action in the panels (a confirm
-/// bar's Save, the About panel's Close). The same look [`toggle`] shows in its
-/// "on" state.
+/// The main button of a question or a panel, such as Save when a tab closes, or
+/// Close in About. A [`toggle`] that is on looks the same.
 pub fn accent(t: Tokens) -> impl Fn(&iced::Theme, button::Status) -> button::Style {
     move |_, status| accent_style(t, status)
 }
 
-/// A toolbar toggle (Find / Wrap / gutter / About): the accent "on" look while
-/// `on`, the ghost look otherwise. This is **one** function — hence one opaque
-/// type — so it can be handed straight to `.style()` for a state that flips at
-/// runtime. `if on { accent(t) } else { ghost(t) }` cannot: each `impl Fn`
-/// helper is a *distinct* opaque type, so the two `if`-arms don't unify.
+/// A button for something that is on or off, such as Find or Wrap: like [`accent`]
+/// while `on`, like [`ghost`] otherwise.
+///
+/// `if on { accent(t) } else { ghost(t) }` does not compile, because the two
+/// functions return different types.
 pub fn toggle(t: Tokens, on: bool) -> impl Fn(&iced::Theme, button::Status) -> button::Style {
     move |_, status| {
         if on {
@@ -189,11 +182,11 @@ pub fn toggle(t: Tokens, on: bool) -> impl Fn(&iced::Theme, button::Status) -> b
     }
 }
 
-/// The destructive-action button (Don't Save / Discard all).
+/// The button for an action that loses something, such as Don't Save or Overwrite.
 pub fn danger(t: Tokens) -> impl Fn(&iced::Theme, button::Status) -> button::Style {
     move |_, status| {
         let bg = if matches!(status, button::Status::Hovered) {
-            // Nudge toward white on hover for a pressed-brighter cue.
+            // Let the background show through a little on hover.
             Color {
                 a: 0.85,
                 ..t.danger
@@ -205,8 +198,8 @@ pub fn danger(t: Tokens) -> impl Fn(&iced::Theme, button::Status) -> button::Sty
     }
 }
 
-/// One cell of the segmented zoom control (`A− │ A │ A+`): square corners so the
-/// three cells butt together inside the group's rounded, clipped border.
+/// One of the joined zoom buttons (`A− │ A │ A+`). It has square corners and no
+/// outline, so that the three touch each other inside [`segment_group`].
 pub fn segment(t: Tokens) -> impl Fn(&iced::Theme, button::Status) -> button::Style {
     move |_, status| {
         let bg = match status {
@@ -225,9 +218,8 @@ pub fn segment(t: Tokens) -> impl Fn(&iced::Theme, button::Status) -> button::St
     }
 }
 
-/// The rounded, clipped frame around the segmented zoom control (`A− │ A │ A+`):
-/// a 1px `btn_border` outline with no fill, so the three [`segment`] cells butt
-/// together edge-to-edge inside it and read as one control.
+/// The rounded outline around the joined zoom buttons. It has no fill of its own:
+/// the [`segment`]s cover it.
 pub fn segment_group(t: Tokens) -> impl Fn(&iced::Theme) -> container::Style {
     move |_| container::Style {
         border: Border {
@@ -239,9 +231,8 @@ pub fn segment_group(t: Tokens) -> impl Fn(&iced::Theme) -> container::Style {
     }
 }
 
-/// A tab's select-button: transparent fill so it folds into the tab container's
-/// own background, carrying only the tab's foreground colour. Square corners so
-/// it merges with the surrounding tab body.
+/// The name of a tab, which is a button that selects it. Only the text has a
+/// colour. The fill comes from [`tab_body`] behind it.
 pub fn tab_label(fg: Color) -> impl Fn(&iced::Theme, button::Status) -> button::Style {
     move |_, _status| button::Style {
         border: Border {
@@ -253,7 +244,7 @@ pub fn tab_label(fg: Color) -> impl Fn(&iced::Theme, button::Status) -> button::
     }
 }
 
-/// A tab's close (`×`) button: muted and transparent, reddening on hover.
+/// The `×` that closes a tab. It turns red under the pointer.
 pub fn tab_close(t: Tokens) -> impl Fn(&iced::Theme, button::Status) -> button::Style {
     move |_, status| {
         let (bg, fg) = match status {
@@ -274,7 +265,7 @@ pub fn tab_close(t: Tokens) -> impl Fn(&iced::Theme, button::Status) -> button::
 
 // ---- Containers -----------------------------------------------------------
 
-/// A flat filled bar (toolbar, controls bar, status bar) painted `bg`.
+/// A plain area filled with `bg`, such as the toolbar, the tab strip or a divider.
 pub fn bar(bg: Color) -> impl Fn(&iced::Theme) -> container::Style {
     move |_| container::Style {
         background: Some(bg.into()),
@@ -282,10 +273,9 @@ pub fn bar(bg: Color) -> impl Fn(&iced::Theme) -> container::Style {
     }
 }
 
-/// The 2px Chrome-style accent strip sitting on top of a tab: the accent colour
-/// for the active tab, transparent otherwise. iced's `Border` is uniform-width,
-/// so a top-only accent has to be its own thin container rather than a border
-/// side — this styles that container.
+/// The thin strip along the top of a tab: `accent` on the active tab, transparent
+/// on the others. It is a separate container, because iced's `Border` is always
+/// on all four sides.
 pub fn tab_top(active: bool, t: Tokens) -> impl Fn(&iced::Theme) -> container::Style {
     let fill = if active { t.accent } else { Color::TRANSPARENT };
     move |_| container::Style {
@@ -294,12 +284,11 @@ pub fn tab_top(active: bool, t: Tokens) -> impl Fn(&iced::Theme) -> container::S
     }
 }
 
-/// A tab's body surface, square-cornered so adjacent tabs butt together. The
-/// active tab is filled with `tab_active_bg` (which equals `app_bg`) and drops
-/// its border entirely, so it folds cleanly into the editor rendered directly
-/// below — a bottom border would otherwise draw a line between them, and iced's
-/// `Border` is uniform-width so it can't be dropped on just that one side.
-/// Inactive tabs are `tabs_bg` with a hairline `tab_border` to separate them.
+/// The body of a tab, with square corners so that neighbours touch.
+///
+/// The active tab has the editor's colour and no outline. An outline would draw a
+/// line between the tab and the editor below it, and iced's `Border` cannot leave
+/// out one side. The other tabs have an outline of 1 px to set them apart.
 pub fn tab_body(active: bool, t: Tokens) -> impl Fn(&iced::Theme) -> container::Style {
     let bg = if active { t.tab_active_bg } else { t.tabs_bg };
     let (border_color, border_width) = if active {
@@ -318,12 +307,11 @@ pub fn tab_body(active: bool, t: Tokens) -> impl Fn(&iced::Theme) -> container::
     }
 }
 
-/// An elevated card (find bar, About panel, confirm / quit bars, context menu,
-/// tab-overflow menu): the popup background with a crisp 1px popup border and
-/// rounded corners — the shared surface for every floating panel.
+/// The surface of everything that floats or asks: the find bar, the questions,
+/// About, the right-click menu and the menu of tabs that do not fit.
 ///
-/// It must have **no** soft drop shadow: the software renderer smears one over the
-/// panel as the pointer moves across its controls (ADR-0057).
+/// It must not have a soft shadow: the software renderer smears one over the panel
+/// as the pointer moves over its buttons (ADR-0057).
 pub fn card(t: Tokens) -> impl Fn(&iced::Theme) -> container::Style {
     move |_| container::Style {
         text_color: Some(t.text),
@@ -337,7 +325,8 @@ pub fn card(t: Tokens) -> impl Fn(&iced::Theme) -> container::Style {
     }
 }
 
-/// A status-bar / mode pill (rounded rectangle in `pill_bg`).
+/// A pill: a short state on a rounded background, such as the language in the status
+/// bar.
 pub fn pill(t: Tokens) -> impl Fn(&iced::Theme) -> container::Style {
     move |_| container::Style {
         text_color: Some(t.text),
@@ -350,10 +339,8 @@ pub fn pill(t: Tokens) -> impl Fn(&iced::Theme) -> container::Style {
     }
 }
 
-/// The bottom status bar — filled `status_bg` with the muted `status_fg` as its
-/// default text colour (so the readouts read quieter than the toolbar).
-/// Distinct from [`bar`] only in that it also sets the text
-/// colour.
+/// The status bar. Unlike [`bar`] it also sets the text colour, which is quieter
+/// than the toolbar's.
 pub fn status_bar(t: Tokens) -> impl Fn(&iced::Theme) -> container::Style {
     move |_| container::Style {
         text_color: Some(t.status_fg),
@@ -364,8 +351,7 @@ pub fn status_bar(t: Tokens) -> impl Fn(&iced::Theme) -> container::Style {
 
 // ---- Inputs & pickers -----------------------------------------------------
 
-/// A text input with the accent focus ring. `text_input::Style` has no `Default`,
-/// so every field is explicit.
+/// A text field. Its outline turns to the accent colour while it has the focus.
 pub fn input(t: Tokens) -> impl Fn(&iced::Theme, text_input::Status) -> text_input::Style {
     move |_, status| {
         let focused = matches!(status, text_input::Status::Focused { .. });
@@ -384,8 +370,8 @@ pub fn input(t: Tokens) -> impl Fn(&iced::Theme, text_input::Status) -> text_inp
     }
 }
 
-/// A pick-list (font / language / encoding dropdowns) styled as a ghost-ish
-/// button: button background and border, accent on hover / open.
+/// A dropdown, such as the ones for font, language and encoding. It looks like a
+/// solid button, with an accent outline under the pointer and while it is open.
 pub fn picker(
     t: Tokens,
 ) -> impl Fn(&iced::Theme, iced::widget::pick_list::Status) -> iced::widget::pick_list::Style {
@@ -409,11 +395,10 @@ pub fn picker(
     }
 }
 
-/// The dropdown menu a pick-list opens (fonts, language, encoding, "Reopen as…"):
-/// popup background / border, accent-tinted selection — so the menu matches the
-/// [`card`] surfaces rather than iced's default palette.
+/// The menu that a [`picker`] opens. It has the colours of a [`card`], with the
+/// selected entry in the accent colour.
 ///
-/// Like [`card`], it must cast **no** soft drop shadow (ADR-0057).
+/// Like a [`card`], it must not have a soft shadow (ADR-0057).
 pub fn picker_menu(t: Tokens) -> impl Fn(&iced::Theme) -> iced::widget::overlay::menu::Style {
     move |_| iced::widget::overlay::menu::Style {
         background: Background::Color(t.popup_bg),
@@ -433,10 +418,8 @@ pub fn picker_menu(t: Tokens) -> impl Fn(&iced::Theme) -> iced::widget::overlay:
 mod tests {
     use super::*;
 
-    /// Every floating surface must stay shadow-free (ADR-0057) — the elevated
-    /// cards (find / About / confirm bars / context + overflow menus) and the
-    /// pick-list dropdown menus (both font pickers, language, encoding, "Reopen
-    /// as…"). This fails if any regains a soft (blurred) shadow.
+    /// Cards and dropdown menus, which are everything that floats, must not get a
+    /// blurred shadow (ADR-0057).
     #[test]
     fn floating_surfaces_cast_no_soft_shadow() {
         for t in [LIGHT, DARK] {

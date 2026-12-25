@@ -1,4 +1,5 @@
-# Supported OS versions: the single source of truth for every platform floor (ADR-0082).
+# The OS versions we support, and the oldest one of each platform, its floor. Every other
+# place that names a floor is a copy of this file (ADR-0082).
 #
 # Which releases count: ADR-0078 to ADR-0081. The dates and their sources, and how to
 # raise a floor or correct a value: docs/supported-systems.md. Update that page together
@@ -9,13 +10,13 @@
 # packaging.yml starts the packages on (#190, ADR-0183): drop a release here when its
 # vendor does, add one when it ships, and the tests follow.
 #
-# Format: deliberately flat, only `key = "string"` lines and comments, so the test
-# that pins these values (`declared_os_floors_match_the_support_floors_file` in
-# crates/iced/src/main.rs) reads it without a TOML dependency. Keep it so: no
-# tables, no non-string values, no trailing comment after a value. Dates are ISO
-# (YYYY-MM-DD, or YYYY-MM where the vendor has announced no day).
+# Format: only `key = "string"` lines and comments. No tables, no values that are not
+# strings, and no comment after a value. The scripts and the test that checks the copies
+# (`declared_os_floors_match_the_support_floors_file` in crates/iced/src/main.rs) read the
+# file themselves and understand nothing else. Dates are written as YYYY-MM-DD, or as
+# YYYY-MM where the vendor has announced no day.
 #
-# Where each floor is copied to (the test keeps every copy equal to this file):
+# Where the copies are. The test fails if one of them differs from this file:
 #   macos_min_version  -> crates/iced/Cargo.toml [package.metadata.bundle.osx] minimum_system_version
 #   windows_min_build  -> crates/iced/wix/main.wxs launch condition (`WINDOWSBUILD >= <build>`)
 #   all *_min* keys    -> README.md ("Supported OS versions" + the release "Covers" table)

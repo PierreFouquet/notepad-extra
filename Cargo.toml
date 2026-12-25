@@ -1,16 +1,11 @@
-# --- Native-rewrite workspace (issue #25) -------------------------------------
-# The root is a *virtual* manifest: it defines only the workspace and its shared
-# profiles, no package of its own. The native app lives entirely under `crates/`:
-#   * notepad-syntax — shared syntect-backed language catalogue (#32)
-#   * notepad-core   — pure, UI-free `update(State, Message) -> Effect` core (#28)
-#   * notepad-iced   — thin iced render shell; builds the `notepad-extra` binary
-# The native cutover (#46) removed the last of the original app's source, so the
-# workspace is now native-only.
+# The app consists of three crates (#25). This file holds what they share.
+#   * notepad-syntax: the languages and colour themes (#32)
+#   * notepad-core: what the app does, without a window (#28, ADR-0004)
+#   * notepad-iced: the window; this one builds the program `notepad-extra`
 [workspace]
 members = ["crates/syntax", "crates/core", "crates/iced"]
-# `vendor/` holds patched third-party crates (see [patch.crates-io] below). They
-# are dependencies, not workspace members: our fmt / clippy / test gates do not
-# apply to upstream code.
+# `vendor/` holds other people's crates with our patches (see [patch.crates-io] below).
+# They are left out here, so that our formatting, clippy and tests do not run on them.
 exclude = ["vendor"]
 resolver = "2"
 
@@ -21,8 +16,8 @@ resolver = "2"
 [patch.crates-io]
 cosmic-text = { path = "vendor/cosmic-text" }
 
-# The one product version (ADR-0179). Every crate inherits it via
-# `version.workspace = true`, and the packagers (deb/rpm/msi/dmg, #43) read it.
+# The version of the app. Every crate takes it from here with `version.workspace = true`,
+# and so does every package (#43, ADR-0179).
 [workspace.package]
 version = "0.6.1"
 

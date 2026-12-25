@@ -8294,6 +8294,18 @@ mod tests {
     }
 
     #[test]
+    fn saving_the_file_that_is_being_asked_about_does_not_call_off_its_close() {
+        let (mut shell, _) = Shell::new();
+        let id = open_edited_and_changed(&mut shell, "/tmp/note.txt");
+        let choice = CloseChoice::Save;
+        let _ = shell.update(Message::CloseChoiceMade { id, choice });
+        let _ = shell.update(Message::Save);
+        let _ = answer_overwrite(&mut shell, OverwriteChoice::Overwrite);
+        written(&mut shell, id);
+        assert!(!is_open(&shell, id));
+    }
+
+    #[test]
     fn cancelling_the_overwrite_question_calls_off_the_close_that_waits_for_it() {
         let (mut shell, _) = Shell::new();
         let id = open_edited_and_changed(&mut shell, "/tmp/note.txt");

@@ -94,6 +94,8 @@ The app shows which files have unsaved changes and asks before it throws any of 
   `app::tests::cancelling_the_overwrite_during_close_keeps_the_tab`,
   `app::tests::saving_a_changed_file_elsewhere_during_close_closes_the_tab_once_it_is_written`,
   `tests::cancelling_the_overwrite_question_calls_off_the_close_that_waits_for_it`,
+  `tests::saving_the_file_that_is_being_asked_about_does_not_call_off_its_close`,
+  `app::tests::closing_another_unsaved_tab_does_not_call_off_the_first_close`,
   `tests::cancelling_the_save_picker_during_close_does_not_close_later`,
   `tests::saving_via_the_shell_closes_the_tab_after_the_write_lands`.
 - Quitting: `app::tests::quit_exits_iff_nothing_is_dirty`,

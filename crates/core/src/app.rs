@@ -3889,6 +3889,10 @@ mod tests {
         update(&mut s, Message::Edited("mine".into()));
         let plain = s.active_doc().id;
         let b = edited_and_changed_on_disk(&mut s, "/t/b.txt");
+        // A file that was only read is left alone, although it has changed on disk.
+        load_with_meta(&mut s, "/t/log.txt", "old", meta(1, 3));
+        let (id, meta) = (s.active_doc().id, Some(meta(2, 9)));
+        update(&mut s, Message::DiskChanged { id, meta });
 
         // The file that nobody else has changed is written at once.
         let fx = update(&mut s, Message::QuitSaveAll);
@@ -3971,6 +3975,17 @@ mod tests {
             Some(1)
         );
         assert!(!has_quit(&saved(&mut s, id, "/t/b.txt")));
+    }
+
+    #[test]
+    fn closing_another_unsaved_tab_does_not_call_off_the_first_close() {
+        let mut s = State::default();
+        let a = edited_and_changed_on_disk(&mut s, "/t/a.txt");
+        edited_and_changed_on_disk(&mut s, "/t/b.txt");
+        update(&mut s, Message::TabCloseSave(a));
+        assert!(confirm_close(&update(&mut s, Message::TabClosed(1))).is_some());
+        saved(&mut s, a, "/t/a.txt");
+        assert!(s.docs.iter().all(|d| d.id != a), "the first tab is closed");
     }
 
     #[test]

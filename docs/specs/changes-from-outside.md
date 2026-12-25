@@ -81,6 +81,8 @@ decision to the user.
   which appears between the two clicks.
 - #305, too: when the tab that is being closed is not the active one, a double click on `Overwrite`
   can press `Reload` in the announcement for the active tab. Its unsaved text is then gone.
+- #314: if two open files have the same name, the question about overwriting does not say which one
+  it is about.
 - #250: nothing marks a tab whose file changed until that tab is selected.
 - #208: a tab whose file was deleted is not unsaved, so it closes without asking, although its text
   exists nowhere else. It should count as unsaved (ADR-0133).

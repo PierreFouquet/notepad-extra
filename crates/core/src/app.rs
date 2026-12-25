@@ -434,7 +434,8 @@ pub enum Message {
     /// one is written, or a path is asked for first if it has none
     /// (`PickSavePath`). After that come the ones whose file has changed on disk,
     /// with one [`Effect::ConfirmOverwrite`] at a time. The [`Message::FileSaved`]
-    /// for the last one quits the app. If one save is cancelled or fails
+    /// for the last one quits the app, or asks again with [`Effect::ConfirmQuit`] if
+    /// something is unsaved by then. If one save is cancelled or fails
     /// ([`Message::SaveAbandoned`]), the app stays open.
     QuitSaveAll,
 
@@ -630,9 +631,10 @@ pub enum Effect {
     /// [`Message::TabCloseDiscard`], or nothing to cancel. `title` is the
     /// document's name, for the question.
     ConfirmClose { id: TabId, title: String },
-    /// The user wants to quit while `dirty` documents have unsaved changes (#69).
-    /// The shell shows one question for all of them, with their number and the
-    /// buttons "Save all", "Discard all" and "Cancel". It answers with
+    /// The user wants to quit while `dirty` documents have unsaved changes (#69). This
+    /// also comes after [`Message::QuitSaveAll`] if something is still unsaved when the
+    /// last file is written. The shell shows one question for all of them, with their
+    /// number and the buttons "Save all", "Discard all" and "Cancel". It answers with
     /// [`Message::QuitSaveAll`], [`Message::QuitDiscardAll`], or nothing to cancel.
     ConfirmQuit { dirty: usize },
     /// A save would overwrite the file of document `id`, which has changed on disk

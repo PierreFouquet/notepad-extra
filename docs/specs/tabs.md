@@ -52,6 +52,8 @@ belongs to its file, so switching away and back changes nothing.
 
 ### Known problems
 
+- #244: in a narrow window the `×` of the active tab can be cut off.
+- #252: in the menu of `▾ N more`, the scroll bar covers the `×` of the entries.
 - #144: two tabs with the same language share the state of the highlighting, so an open comment in
   one can colour the text of the other.
 - #199: on Linux, a file whose name is not valid UTF-8 is shown as `Untitled`, and its language is

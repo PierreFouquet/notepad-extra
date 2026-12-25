@@ -38,7 +38,7 @@ the app has to end.
 - The user sees a dialog with the title `Notepad Extra` (ADR-0075). It says
   `Notepad Extra has to close because of an error:`, then the reason, then where to report it:
   `https://github.com/PierreFouquet/notepad-extra/issues`.
-- This holds for a start that fails and for a crash later on.
+- This holds for a start that fails and for a crash later on, with two exceptions (ADR-0075).
 - A reason that is longer than 10 lines or 1000 characters is shortened. The place in the program
   where it happened is still shown.
 - On Windows and macOS the dialog is the system's own. On Linux it is shown with `zenity`, or

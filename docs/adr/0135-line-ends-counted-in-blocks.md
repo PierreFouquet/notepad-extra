@@ -24,5 +24,5 @@ the block that holds the line.
   normal or missing. Finding a line is 15 to 20 times as fast.
 - Searching for one `\n` after another was the other option. It is slower when lines are very short.
 - A block must not be longer than 255 bytes, or the counter overflows.
-- Editing no longer runs this at all, because the document keeps its own line index (ADR-0018). It
+- Editing no longer runs this at all, because the document keeps its own line index (ADR-0122). It
   serves loading a file, the tests and the fuzz targets.

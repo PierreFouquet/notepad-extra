@@ -24,5 +24,5 @@ panel is drawn in the window too.
 - The rest of the window stays usable while a question is open, so things can change under it. An
   answer therefore names the document or file it is for, not the active tab.
 - If a file changed on disk and the user also tries to save it, only the question about overwriting
-  is shown. Both are about the same file.
+  is shown. It can be about another tab than the active one (#218).
 - When the app fails to start or crashes there is no window to ask in. ADR-0075 covers that.

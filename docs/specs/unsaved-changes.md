@@ -44,6 +44,8 @@ The app shows which files have unsaved changes and asks before it throws any of 
 
 ### Known problems
 
+- #234: `Save` in the questions about two tabs, one right after the other, leaves the first tab open.
+- #217: on a Mac, the system may end the app on Cmd+Q before the question can be asked.
 - #163: text that is typed while a save is still running is marked as saved, so closing does not ask
   about it.
 - #207: `Save` in the question about a tab and `Save all` do not ask before they overwrite a

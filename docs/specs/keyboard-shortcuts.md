@@ -73,6 +73,9 @@ These work wherever the keyboard is: in the text, in the find bar, or nowhere in
 
 ### Known problems
 
+- #279: on a Mac, Ctrl+A, Ctrl+E, Ctrl+B, Ctrl+F and Ctrl+D do nothing in the text.
+- #217: on a Mac, the system may take Cmd+Q and Cmd+H before the app sees them.
+- #225: zooming with Ctrl+= or Ctrl+- while the keyboard is in the find bar also types the sign.
 - #223: Tab types nothing in the text, so a tab can only be pasted.
 - #222: with a keyboard layout that is not Latin, such as Russian, the shortcuts of the
   first table do nothing. Copy, cut, paste and select all do work there.

@@ -387,8 +387,8 @@ that OS).
 Run the commands from the repository root on the **newest stable Rust**: CI
 installs `dtolnay/rust-toolchain@stable`, so `rustup update stable` first. A
 clippy or coverage pass on an older toolchain is not evidence (ADR-0206). Never add
-a `schedule` trigger to a workflow that gates PRs (ADR-0109); scheduled work gets
-its own workflow file.
+a `schedule` trigger to a workflow that gates PRs; scheduled work gets its own
+workflow file. `audit.yml` has one today, and whether it may is open (ADR-0109).
 
 ```bash
 rustup update stable                          # CI runs the newest stable; match it before trusting any result below
@@ -453,8 +453,9 @@ OS_FLOORS_ONLINE=1 bash scripts/os-floors.sh  # exit status sums 1 (a floor is d
   checksum and for `cargo audit`, which a copy does not get (CI runs `check` in the
   licence job and `audit` in `audit.yml`). Today: `vendor/cosmic-text` (ADR-0099).
 - **Vendored widget.** Every divergence from upstream iced is marked
-  `// NOTEPAD-EXTRA(#NN)`, with nothing after it. What was changed and why is in the
-  issue's row in `crates/iced/VENDORED.md` (ADR-0068). Tests
+  `// NOTEPAD-EXTRA(#NN)`, with nothing after it. Some older ones are not yet
+  (#266). What was changed and why is in the issue's row in
+  `crates/iced/VENDORED.md` (ADR-0068). Tests
   in `text_editor.rs` enforce that the markers are well-formed, that one sits
   above each anchored divergence, that every catalogued issue still has a marker
   (add the number to `every_documented_divergence_issue_has_a_marker`) and that

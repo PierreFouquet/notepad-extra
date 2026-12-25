@@ -69,11 +69,13 @@ The keys are in [Keyboard shortcuts](keyboard-shortcuts.md).
   caret and the selection stay as they are.
 - `Cut` and `Copy` do nothing when nothing is selected. `Paste` does nothing when the clipboard
   holds no text.
-- Cutting and pasting can be undone in one step each.
+- Cutting and pasting can be undone in one step each. A paste without a line break belongs to the same
+  step as the typing right before or after it (ADR-0024).
 - Every choice closes the menu. So does a click anywhere else, which does nothing more than that.
 
 ### Known problems
 
+- #228: after scrolling sideways, a click can put the caret into the wrong column.
 - #139: without wrapping, changing the window's size is slow in a very long document, about half a
   second for each step at 200,000 lines.
 - #155: in text with carriage returns that are not part of a `CRLF` ending, the line numbers count

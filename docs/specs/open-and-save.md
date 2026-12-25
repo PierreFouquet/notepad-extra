@@ -50,13 +50,15 @@ How a file gets into the app and back onto the disk, without a change the user d
 
 - A failed read or save takes the place of the status bar, as `Error: ` and what went wrong, for
   example `Error: Failed to read file: …` or `Error: Failed to save file: …`.
-- The message goes away with its `×`, with the next edit, or with the next file that is read or
-  saved without a problem. Moving the caret does not remove it.
+- The message goes away with its `×`, with the next typing in the text, or with the next file that is
+  read or saved without a problem. Moving the caret does not remove it.
 - When a save fails, the text stays in the tab and the tab stays unsaved.
 - When one of several files cannot be read, the others still open.
 
 ### Known problems
 
+- #211: if another program changed the file less than about a second ago, `Save` overwrites the change
+  without a question.
 - #163: text that is typed while a save is still running is marked as saved, although it is not in
   the file.
 - #199: on Linux, a file whose name is not valid UTF-8 is shown as `Untitled`.

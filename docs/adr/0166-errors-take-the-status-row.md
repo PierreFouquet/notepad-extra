@@ -13,8 +13,8 @@ to dismiss it, or clearing it at the next edit.
 
 ## Decision
 
-Both. The error has a `×`, and the next real change to the text clears it. Moving the caret does
-not.
+Both. The error has a `×`, and it goes away when the user types, deletes or pastes in the text.
+Moving the caret does not clear it, and neither do Undo and the text operations.
 
 ## Consequences
 

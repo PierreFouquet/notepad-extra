@@ -18,7 +18,8 @@ decision to the user.
 - A file counts as changed when its time or size differs and its content differs too (ADR-0044). A
   file that was only touched, or written again with the same content, is not announced.
 - A save made by the app itself is not announced.
-- A file that is open through a symbolic link is announced when the file behind the link changes.
+- A file that is open through a symbolic link is announced when the file behind the link changes, if
+  both are in the same folder (ADR-0045).
 - The text in the tab never changes by itself (ADR-0043).
 
 ### Announcing
@@ -56,6 +57,13 @@ decision to the user.
 
 ### Known problems
 
+- #277: a file that is open through a link to another folder is not watched. A change is not
+  announced, and `Save` overwrites it without a question.
+- #278: after `Keep in editor` the announcement comes back with the next change to any file in that
+  folder, and `Save` asks again.
+- #232: a file that is moved away and back is still announced as gone.
+- #211: a change is noticed a moment late, and a `Save` in that moment overwrites it without a
+  question.
 - #207: `Save` in the question about closing a tab, and `Save all` when quitting, overwrite
   a changed file without this question.
 - #218: the question about overwriting stays when another tab is selected or when its own

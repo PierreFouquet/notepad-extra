@@ -45,8 +45,8 @@ file is stored. An error is shown there too.
 
 - When something fails, such as opening or saving a file, `Error: …` takes the place of the whole
   bar, with `×` at the end.
-- It stays until the user presses `×`, changes the text, or a later open, save or reload works.
-  Moving the caret does not remove it.
+- It stays until the user presses `×`, or types, deletes or pastes in the text, or a later open, save
+  or reload works. Moving the caret, Undo and the text operations do not remove it.
 - An error never changes a document.
 
 ### Known problems

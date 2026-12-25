@@ -230,3 +230,4 @@ Code, scripts and rules point to a decision by its number, such as ADR-0030.
 | [0215](0215-a-raised-floor-is-a-minor-release.md) | A release that drops a system is a minor version, not a patch | accepted |
 | [0216](0216-word-count-has-no-switch.md) | The word count is always shown and has no switch | proposed |
 | [0217](0217-everything-is-called-notepad-extra.md) | The program and its download files are called notepad-extra | accepted |
+| [0218](0218-releases-are-built-with-the-newest-stable-rust.md) | Releases are built with the newest stable Rust | proposed |

@@ -9,10 +9,6 @@ checklists and first-contact checks as files in the repository. A decision then 
 plan is agreed before the work starts. Two more lists say how the app and its code are designed, so
 that new features follow the same design.
 
-Today both are scattered. The choice of iced is in a comment on #26. The plugin design is in a
-comment on #6, whose own text still describes the Tauri app. The reason search cannot hang is a
-comment in `find.rs`.
-
 This file follows the format it introduces.
 
 ## Contract
@@ -20,7 +16,7 @@ This file follows the format it introduces.
 ### Where things go
 
 ```text
-AGENTS.md               the rules, as today
+AGENTS.md               the rules
 docs/
   README.md             what each folder is for, and where to start
   adr/                  one file per decision: 0030-linear-time-regex.md
@@ -32,8 +28,8 @@ docs/
   design/app.md         how the app looks and behaves: principles, colours, elements, words
   design/code.md        how the code is designed, after "A Philosophy of Software Design"
   mockups/              pictures of proposed elements, created when first needed
-  testing.md            as today
-  native-rendering.md   as today
+  testing.md            how the project tests
+  native-rendering.md   drawing traps in the shell
 evals/                  first-contact checks, one per user-visible feature
 ```
 
@@ -73,6 +69,8 @@ evals/                  first-contact checks, one per user-visible feature
 - There is one spec per feature or area, kept up to date for as long as the feature exists. A change
   does not get a file of its own. It gets a row in the `Changes` table of the spec it touches, and
   edits that spec's contract if the behaviour changes.
+- A bug that contradicts the contract is listed under `Known problems` in it, with the number of its
+  issue, until it is fixed.
 - A spec has the parts this file has: status, issue, contract, out of scope, acceptance, changes.
   `Acceptance` names the tests that prove the contract.
 
@@ -98,7 +96,8 @@ evals/                  first-contact checks, one per user-visible feature
 
 ### Comments in code
 
-- A comment says what the code does, or warns what breaks if this exact line is changed.
+- A comment says what the caller can rely on, what the code cannot say itself, or what breaks if this
+  exact line is changed.
 - A choice between alternatives, a policy or a trade-off goes into an ADR. The comment keeps a
   pointer:
 
@@ -108,8 +107,7 @@ evals/                  first-contact checks, one per user-visible feature
   ```
 
 - A comment that does both is split.
-- This covers Rust, scripts, workflows, manifests and packaging files. It replaces the AGENTS.md §7
-  rule that doc comments explain the reasoning.
+- This covers Rust, scripts, workflows, manifests and packaging files.
 - The fork markers in `text_editor.rs` stay as pointers, `// NOTEPAD-EXTRA(#34)`, because a move to a
   newer iced needs them to find each change. Their reasons move to `crates/iced/VENDORED.md`, and the
   tests that read the markers change to match.

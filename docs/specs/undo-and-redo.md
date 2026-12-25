@@ -24,6 +24,8 @@ Every change to the text can be taken back, one step at a time, and brought back
 - Typing over a selection starts a new step.
 - A paste, a `Replace`, a `Replace all` with every match it changed, and a text operation are one
   step each, however large they are.
+- A paste without a line break belongs to the same step as the typing right before or after it
+  (ADR-0024).
 
 ### What is kept
 

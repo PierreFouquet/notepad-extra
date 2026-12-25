@@ -54,6 +54,8 @@ starts, instead of standing still without a word.
 
 ### Known problems
 
+- #210: `Open anyway` opens the text the file had when the question came up. If the file changed in
+  the meantime, saving can overwrite the newer content.
 - #138: a jump far down in a file with highlighting, for example with Ctrl+End, can take very long:
   about 40 seconds at 200,000 lines of Rust.
 - #139: without line wrapping, changing the size of the window is slow: about half a second for each
@@ -63,7 +65,7 @@ starts, instead of standing still without a word.
 ## Out of scope
 
 - Opening only a part of a file, or opening it without highlighting.
-- Asking when a file is read again with `Reload` or `Reopen as…`, or when a large text is pasted.
+- Asking when a file is read again with `Reload` or `Reopen as…` (#236), or when a large text is pasted.
 - Changing the limits.
 
 ## Acceptance

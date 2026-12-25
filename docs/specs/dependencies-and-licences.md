@@ -31,7 +31,8 @@ Which code from others the project uses, under which conditions, and how that is
   have a fix (ADR-0098).
 - Each copy under `vendor/` is exactly that release plus the recorded patch, and says when it can
   go.
-- The editor widget is a copy of iced's with every change marked (ADR-0068).
+- The editor widget is a copy of iced's with every change marked (ADR-0068). Some older changes are
+  not marked yet (#266).
 
 ### Known security problems
 

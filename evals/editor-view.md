@@ -17,7 +17,8 @@ app.
    counting.
 5. Select one word with the mouse, copy it, and paste it at the end of the same line, using only the
    mouse.
-6. Close the app, start it again and open the file again.
+6. Change the wrapping and hide the line numbers. Close the app without saving, start it again and
+   open the file again.
 
 ## Expected
 
@@ -27,5 +28,6 @@ app.
    the number of lines in the status bar.
 3. The numbers go away, the text moves to the left, and both come back.
 4. With the caret beside the first bracket, that bracket and the last one are both marked.
-5. The word is there twice, and the document is marked as unsaved.
-6. Wrapping and line numbers are as they were left.
+5. The word is there a second time, right behind the end of the line, and the document is marked as
+   unsaved.
+6. Wrapping and line numbers are as you left them.

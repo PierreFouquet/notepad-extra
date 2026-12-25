@@ -14,8 +14,7 @@ The app is open with an empty document.
 4. Select the word `quick` by dragging over it, and say how many characters are selected.
 5. Click somewhere in the text, so that nothing is selected.
 6. Say in which encoding the file would be saved.
-7. Try to open a file that does not exist: start the app from a terminal with a made-up file name.
-   Then get rid of the message.
+7. Drag a folder from the file manager into the window. Then get rid of the message.
 
 ## Expected
 

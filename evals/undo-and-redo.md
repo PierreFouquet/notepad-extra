@@ -4,8 +4,8 @@ Spec: docs/specs/undo-and-redo.md
 
 ## Start
 
-A text file with at least a hundred lines, open in the app. A long article copied into a new
-document and saved will do.
+A text file with at least a hundred lines, just opened in the app. You can make one by copying a long
+article into a new document. Save it, close it and open it again.
 
 ## Steps
 
@@ -19,7 +19,8 @@ document and saved will do.
 ## Expected
 
 1. Both sentences are at the end of the text.
-2. The second sentence is gone in one go, not letter by letter. The first one is still there.
+2. The whole second sentence is gone at once. The first one is still there, and so is the empty line
+   after it.
 3. The second sentence is there again.
 4. The word is back, and the view has moved to it.
 5. Undo still works after saving, and the dot after the name says that the text is no longer the

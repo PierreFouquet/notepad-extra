@@ -23,17 +23,18 @@ Price: 25 euro
 4. Replace the first of them with `dog`, and then all others at once.
 5. Take the last replacement back.
 6. Go straight to line 5.
-7. With a regular expression, turn `10 euro` into `EUR 10` and `25 euro` into `EUR 25`.
+7. Turn on regular expressions, a way to describe a pattern. Replace `(\d+) euro` with `EUR $1`
+   everywhere.
 8. Search for something that is not in the text.
 
 ## Expected
 
-1. The number of matches is shown, and which of them is selected. After the last one comes the first
-   again.
-2. The number is smaller: `category` and `cats` no longer count.
-3. The number is smaller again: `Cat` no longer counts.
+1. The app shows that there are 7 matches, and which of them is selected. After the last one comes the
+   first again.
+2. Only 5 are left, because `category` and `cats` no longer count.
+3. Only 4 are left, because `Cat` no longer counts.
 4. The first change happens alone, and the next place is selected. Then all others change together.
 5. All the places that changed together change back together.
-6. The cursor is at the start of `Price: 10 euro`.
-7. Both prices are changed, for example with `(\d+) euro` and `EUR $1`.
+6. The status bar says `Ln 5, Col 1`, the start of `Price: 10 euro`.
+7. The prices are now `EUR 10` and `EUR 25`.
 8. The app says that there are no matches, and the text stays as it is.

@@ -24,6 +24,8 @@ Close the other editor and start the app.
 4. Go back to `sample.py` and then to `sample.txt` again.
 5. Let the app decide the language of `sample.txt` by itself again.
 6. In an empty new tab, type `<b>hello</b>` and have it coloured as HTML.
+7. Open two long files in the same language, each with a few hundred lines. Go to the end of the first
+   one, change to the second one and scroll down.
 
 ## Expected
 
@@ -33,4 +35,5 @@ Close the other editor and start the app.
 3. It gets the colours of step 1. The text itself does not change, and nothing says it is unsaved.
 4. Each tab still has its own language and colours.
 5. The colours are gone, and the window says `Plain Text`.
-6. The tags get a colour, and the window says `HTML`.
+6. The names of the tags, here `b`, get a colour, and the window says `HTML`.
+7. Both files are coloured from top to bottom.

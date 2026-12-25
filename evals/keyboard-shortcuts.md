@@ -4,8 +4,8 @@ Spec: docs/specs/keyboard-shortcuts.md
 
 ## Start
 
-The app is open with an empty document. Click in the text once, then use only the keyboard. Where it
-says Ctrl, use Cmd on a Mac.
+The app is open with an empty document. Click in the text once, then use only the keyboard. Use the
+shortcuts you know from other programs, because the app does not list its own.
 
 ## Steps
 
@@ -20,11 +20,12 @@ says Ctrl, use Cmd on a Mac.
 
 ## Expected
 
-1. The text is there twice: the first paste replaced the selection.
+1. The text is there twice. The first paste replaced the selected text, and the second one starts right
+   where the first one ends.
 2. One copy goes away and comes back.
 3. The caret jumps to the start, and only the first word is selected.
 4. The search opens ready for typing, and the found word is selected in the text.
-5. The search is gone, and the text is as it was.
+5. The search is gone, and the text is as it was. The word you found may still be selected.
 6. No letter or sign is added to the text by a shortcut.
 7. The app asks for a name, and the tab shows it afterwards.
 8. The app closes without a question, because everything is saved.

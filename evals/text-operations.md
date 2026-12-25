@@ -29,6 +29,7 @@ cherry
 1. The lines are in the order of the alphabet, with the empty one first.
 2. Four lines are left: `apple`, `cherry`, `fig` and `pear`.
 3. The line is `FIG`, and all others are unchanged.
-4. `cherry` comes before `apple`. `FIG` and `pear` are where they were.
+4. `cherry` comes before `apple`. `FIG` and `pear` are where they were, also if you selected the two
+   lines up to the start of the third.
 5. Each operation is taken back in one step, and at the end the text is the one from the start.
 6. The second time nothing changes.

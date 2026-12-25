@@ -4,15 +4,15 @@ Spec: docs/specs/themes.md
 
 ## Start
 
-The app is open for the first time, with a few lines of text in it. If the app was used before, set
-it to the light look first.
+The app is open with a saved file that has a few lines of text, and it is light. If it is dark, make it
+light first.
 
 ## Steps
 
 1. Make the app dark.
 2. Read the text, the buttons, the tabs and the line at the bottom.
 3. Open the search and the information about the app, and look at both.
-4. Close the app and start it again.
+4. Close the app, start it again and open the file again.
 5. Make the app light again.
 
 ## Expected

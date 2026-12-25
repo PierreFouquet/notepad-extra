@@ -4,7 +4,7 @@ Spec: docs/specs/zoom-and-fonts.md
 
 ## Start
 
-The app is open with a few lines of text in it.
+The app is open with a saved file that has a few lines of text.
 
 ## Steps
 

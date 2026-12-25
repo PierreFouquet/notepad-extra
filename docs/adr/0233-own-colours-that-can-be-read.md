@@ -12,10 +12,10 @@ ADR-0053 took the colours one to one from the first version of the app. Some of 
 both themes and 3.3 on the blue of the dark one (#238). Line numbers (#239) and selected text (#237)
 are too faint as well.
 
-In the light theme a darker red is enough. In the dark theme there are two ways: darker colours with
-white text, or the same colours with dark text. The blue is also the strip on top of the active tab and
-the outline of a focused field. The lightest blue that is dark enough for white text, `#3a76ce`, makes
-both harder to see:
+For the text on red and blue, a darker red is enough in the light theme. In the dark theme there are two
+ways: darker colours with white text, or the same colours with dark text. The blue is also the strip on
+top of the active tab and the outline of a focused field. The lightest blue that is dark enough for
+white text, `#3a76ce`, makes both harder to see:
 
 | The blue against | Today | `#3a76ce` |
 | --- | --- | --- |

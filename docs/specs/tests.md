@@ -83,3 +83,4 @@ A change has every kind that applies to it (ADR-0103):
 | Issue | Change | Status |
 | --- | --- | --- |
 | #157 | Written down as it is today | accepted |
+| #268 | The random streams of messages and the fuzz target `update_sequence` contain every kind of message, and a test notices when one is missing | accepted |

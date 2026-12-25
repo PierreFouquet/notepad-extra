@@ -125,6 +125,7 @@ decision to the user.
   `tests::save_as_in_the_overwrite_question_is_about_the_file_it_names`,
   `tests::save_as_in_the_toolbar_takes_the_place_of_the_question_about_its_tab`,
   `tests::a_question_about_another_file_cancels_the_overwrite_question_it_replaces`,
+  `tests::an_answer_to_a_question_that_is_gone_does_nothing`,
   `app::tests::a_changed_file_is_never_overwritten_without_an_answer`,
   `app::tests::answers_to_a_disk_prompt_for_a_closed_tab_touch_nothing`.
 - Saving over a change when closing or quitting: see [unsaved changes](unsaved-changes.md).

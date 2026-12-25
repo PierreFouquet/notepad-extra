@@ -93,7 +93,7 @@ MIT WITH LLVM-exception
 (MIT OR Zlib
 MIT OR Zlib)
 MIT OR OR WITH Zlib
-MIT OR Zlib WITH OR
+MIT OR Zlib WITH WITH
 MIT or Zlib
 
 LICENCES
@@ -111,7 +111,7 @@ error: 11 crate(s) need a manual licence review:
   crate 1.0.0 — GPL-2.0-only AND (MIT OR Apache-2.0)
   crate 1.0.0 — GPL-2.0-only OR ((MIT OR Zlib) AND GPL-2.0-only)
   crate 1.0.0 — MIT OR OR WITH Zlib
-  crate 1.0.0 — MIT OR Zlib WITH OR
+  crate 1.0.0 — MIT OR Zlib WITH WITH
   crate 1.0.0 — MIT OR Zlib)
   crate 1.0.0 — MIT WITH LLVM-exception
   crate 1.0.0 — MIT or Zlib

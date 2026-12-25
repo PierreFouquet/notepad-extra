@@ -1,34 +1,22 @@
 //! The document model (#126): one open buffer, its text, and the derived data
-//! the shell reads on **every frame** — kept in sync structurally rather than
-//! recomputed.
+//! the shell reads on **every frame**, updated by each edit (ADR-0122).
 //!
-//! The status bar (#37/#55) shows the document's character, word and line
-//! totals plus the caret's line/column, and the tab strip shows the unsaved
-//! ("•") marker. `Shell::view` asks for all of them on every redraw — every
-//! keystroke, scroll, mouse move and the 500 ms caret blink — and until #126 each
-//! answer was recomputed from scratch: `chars().count()`, `unicode_words()` and a
-//! `\n` scan over the whole buffer, a whole-buffer compare against the saved
-//! copy, and an O(n) walk from the top of the text to turn the widget's
-//! `(line, column)` caret into a byte offset. At 200k lines that was ~50 ms per
-//! frame, and it grew with the document.
-//!
-//! [`Document`] therefore owns its text privately and keeps three derived
+//! [`Document`] owns its text privately (ADR-0018) and keeps three derived
 //! values alongside it:
 //!
 //! * the character and UAX #29 word totals ([`Document::char_count`],
 //!   [`Document::word_count`]), and the number of `\r`s, which says whether the
 //!   editor's lines can disagree with the line index ([`Document::has_cr`],
-//!   #153),
+//!   ADR-0027),
 //! * a **line-start index** — the byte offset of every line's first byte —
 //!   which doubles as the line count and makes `(line, column)` ↔ byte-offset
 //!   conversion a binary search ([`Document::line_start`],
 //!   [`Document::offset_at`], [`Document::line_col_of`]),
 //! * whether the text is byte-equal to the saved baseline, so
 //!   [`Document::dirty`] is a flag read, not a compare. The baseline is held as
-//!   a second copy of the text only while the two differ (#140).
+//!   a second copy of the text only while the two differ (ADR-0020).
 //!
-//! Every mutation goes through a `Document` method, so there is no path that
-//! rewrites the buffer and forgets the derived data: a load/reload recounts in
+//! Every mutation goes through a `Document` method: a load/reload recounts in
 //! one pass, while an edit, undo, redo or replace updates everything
 //! **incrementally** from its single-span [`Edit`] — the totals by delta, the
 //! index by splicing, and the words by recounting only the lines the edit
@@ -55,15 +43,16 @@ use unicode_segmentation::UnicodeSegmentation;
 /// The text is private: read it with [`Document::content`] and change it only
 /// through the crate's mutation methods ([`Document::load`],
 /// [`Document::commit`], [`Document::undo`], [`Document::redo`]), which keep
-/// the cached totals, the line-start index and the dirty flag in step (#126).
+/// the cached totals, the line-start index and the dirty flag in step
+/// (ADR-0018).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Document {
     pub id: TabId,
     /// `None` until the buffer is first saved to disk.
     pub path: Option<PathBuf>,
     /// Canonical text, always `\n`-terminated internally (see [`EndOfLine`]).
-    /// Private so every rewrite passes through a method that also updates the
-    /// derived data below — the structural guarantee #126 asks for.
+    /// Private: a rewrite that does not pass through a method here leaves the
+    /// derived data below wrong (ADR-0018).
     content: String,
     /// The on-disk line ending to restore on save.
     pub eol: EndOfLine,
@@ -72,9 +61,8 @@ pub struct Document {
     /// on every load and save; the manual override, if any, takes precedence.
     pub detected_lang: &'static str,
     /// A per-tab manual language override set from the picker (#32). `None` means
-    /// "auto-detect" (use [`Document::detected_lang`]). It is deliberately *not*
-    /// touched by load/save, so opening or re-saving a file never clobbers a
-    /// language the user chose by hand; it lasts the tab's lifetime.
+    /// "auto-detect" (use [`Document::detected_lang`]). Loading and saving a
+    /// document leave it alone, so it lasts the tab's lifetime (ADR-0065).
     pub manual_lang: Option<&'static str>,
     /// The text encoding this document reads and writes on disk (#50/#59/#103).
     /// Detected on open, changed via the status-bar picker
@@ -109,10 +97,9 @@ pub struct Document {
     saved: Baseline,
 }
 
-/// Document-wide totals the status bar shows, cached so a frame reads two
-/// integers instead of walking the buffer (#126), plus the `\r` count the shell
-/// reads on every message (#153). Lines are not here: the line-start index's
-/// length *is* the line count.
+/// Document-wide totals the status bar shows (ADR-0122), plus the `\r` count the
+/// shell reads on every message (ADR-0027). Lines are not here: the line-start
+/// index's length *is* the line count.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 struct Totals {
     chars: usize,
@@ -135,16 +122,13 @@ impl Totals {
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct Baseline {
     /// The text as last loaded from or saved to disk, or `None` while the
-    /// content is byte-equal to it (#140). A clean document's baseline *is* its
-    /// content, so a copy would only double its memory (12 MB per 12 MB file)
-    /// and cost a clone per load and save. The first edit away from it takes
+    /// content is byte-equal to it (ADR-0020). The first edit away from it takes
     /// the old text over (by move when the edit adopts a whole new text, by
     /// one clone when undo/redo rewrites in place), and an edit back onto the
     /// saved bytes drops the copy again. So `text.is_some()` is exactly "the
     /// content differs from what was last loaded or saved" (not from the file
     /// as it is now, which may have changed since), the cached half of
-    /// [`Document::dirty`] (#126), re-derived on every mutation and never a
-    /// hash.
+    /// [`Document::dirty`], re-derived on every mutation (ADR-0019).
     text: Option<String>,
     /// The saved text's totals (the content's while `text` is `None`), kept so
     /// a dirty refresh can rule out equality without reading the bytes (a
@@ -197,8 +181,8 @@ impl Document {
 
     /// Total number of words in the document (#55), per Unicode word
     /// segmentation (UAX #29, via [`UnicodeSegmentation::unicode_words`]): `don't`
-    /// is one word, `你好` is two, punctuation and whitespace count nothing.
-    /// O(1): cached and maintained incrementally (#126).
+    /// is one word, `你好` is two, punctuation and whitespace count nothing
+    /// (ADR-0022). O(1): cached and maintained incrementally (#126).
     pub fn word_count(&self) -> usize {
         self.totals.words
     }
@@ -206,11 +190,10 @@ impl Document {
     /// Whether the text holds a `\r` (#153). The editor ends a line at a lone
     /// `\r` and takes `\r\n` and `\n\r` as one ending each, while the line
     /// index breaks at `\n` alone and counts a `\r` as a column, so the two
-    /// disagree on positions after one. The shell asks this before every
-    /// position conversion and, when it is true, converts through the editor's
-    /// own lines instead of [`Document::offset_at`] / [`Document::line_col_of`].
-    /// O(1): the count is kept with the other totals, so the check costs no
-    /// scan per message.
+    /// disagree on positions after one. When this is true, a position has to be
+    /// converted through the editor's own lines instead of
+    /// [`Document::offset_at`] / [`Document::line_col_of`] (ADR-0027). O(1): the
+    /// count is kept with the other totals.
     pub fn has_cr(&self) -> bool {
         self.totals.crs > 0
     }
@@ -232,8 +215,7 @@ impl Document {
     /// reports — the indexed counterpart of [`find::offset_at`], with the same
     /// clamping: the line saturates onto the last line, the column onto the
     /// line's own end (never spilling into the next line), and the result is
-    /// floored onto a char boundary. O(1) instead of a scan from the top, which
-    /// the shell paid several times per frame (#126).
+    /// floored onto a char boundary. O(1) (#126).
     pub fn offset_at(&self, line: usize, column: usize) -> usize {
         let line = line.min(self.line_starts.len() - 1);
         let start = self.line_starts[line];
@@ -249,8 +231,7 @@ impl Document {
     /// The 0-based line and **byte** column of `offset` (clamped into range and
     /// onto a char boundary) — the indexed counterpart of [`find::line_col_of`],
     /// which the shell uses to turn core byte ranges into widget cursors. A
-    /// binary search over the line-start index, O(log lines), instead of
-    /// counting every `\n` before the offset (#126).
+    /// binary search over the line-start index, O(log lines) (#126).
     pub fn line_col_of(&self, offset: usize) -> (usize, usize) {
         let offset = find::floor_boundary(&self.content, offset);
         let line = self.line_of(offset);
@@ -262,7 +243,7 @@ impl Document {
     /// (a pending *convert*). O(1): the text compare is whether a baseline copy
     /// is held, re-derived on every mutation (#126, #140); the encoding compare
     /// is two enum fields. Exact — reverting the text to the saved bytes clears
-    /// it.
+    /// it (ADR-0019).
     pub fn dirty(&self) -> bool {
         self.saved.text.is_some() || self.encoding != self.saved.encoding
     }
@@ -281,11 +262,8 @@ impl Document {
         self.disk.as_ref()
     }
 
-    /// The tab / window title: the file name, or `Untitled` for a fresh buffer.
-    ///
-    /// Deliberately the basename, not the full path (#97 item 4). The window shows
-    /// just the file name (the shell appends " — Notepad Extra"), so a deep
-    /// path can't crowd the app name out of the title bar.
+    /// The tab / window title: the file name without its folder (ADR-0040), or
+    /// `Untitled` for a fresh buffer. The shell appends " — Notepad Extra".
     pub fn title(&self) -> &str {
         match &self.path {
             Some(p) => {
@@ -297,8 +275,8 @@ impl Document {
         }
     }
 
-    /// A lone, untouched `Untitled` buffer that opening a file should replace
-    /// rather than leave behind (ports `logic.js`'s `shouldReuseBlankTab`).
+    /// An untouched `Untitled` buffer, which opening a file replaces if it is the
+    /// only tab (ADR-0039).
     pub(crate) fn is_pristine_blank(&self) -> bool {
         self.path.is_none() && !self.dirty() && self.content.is_empty()
     }
@@ -316,7 +294,7 @@ impl Document {
     /// load, a reload after an external change, or a reopen under another
     /// encoding. Re-counts everything in a single pass (the one O(n) a load
     /// pays), resets the history, and takes `text` by move. The clean document
-    /// keeps no baseline copy (#140), so a load copies nothing (#126). Path and
+    /// keeps no baseline copy (ADR-0020), so a load copies nothing. Path and
     /// language are the caller's business: a reload keeps them, a load sets
     /// them.
     pub(crate) fn load(
@@ -350,7 +328,7 @@ impl Document {
     /// The current text and encoding were just written to disk: they become the
     /// clean baseline, so the "•" clears and undoing back to this point later
     /// clears it again. The totals come from the live cache, so no recount, and
-    /// the copy of the old baseline is dropped rather than overwritten (#140).
+    /// the copy of the old baseline is dropped (ADR-0020).
     pub(crate) fn mark_saved(&mut self) {
         self.saved.text = None;
         self.saved.totals = self.totals;
@@ -379,11 +357,9 @@ impl Document {
 
     /// [`Document::commit`] for a rewrite the core makes itself (replace-next,
     /// replace-all, the text operations), returning a copy of the applied
-    /// [`Edit`]. The shell applies that same span to the editor buffer it
-    /// already has instead of rebuilding the buffer from the whole text, which
-    /// made cosmic-text reshape every line (#137). The copy is O(edit). A
-    /// keystroke goes through `commit`: its text came from the editor, so the
-    /// buffer needs nothing.
+    /// [`Edit`], O(edit). The shell applies that same span to its editor buffer
+    /// (ADR-0026). A keystroke goes through `commit`: its text came from the
+    /// editor, so the buffer needs nothing.
     pub(crate) fn commit_rewrite(&mut self, new_content: String) -> Option<Edit> {
         let edit = crate::history::diff(&self.content, &new_content)?;
         let applied = edit.clone();
@@ -552,9 +528,8 @@ enum Rewrite {
 /// Number of words in `text`, per Unicode word segmentation (UAX #29). This
 /// counts only *word-like* segments — runs of letters/numbers, apostrophe-joined
 /// words like `don't`, and individual CJK ideographs — while whitespace and
-/// standalone punctuation contribute nothing. It therefore differs from a plain
-/// whitespace split (`"a,b,c"` is three words, not one; `"你好"` is two, not one),
-/// which is the more Unicode-correct behaviour the status bar aims for (#55).
+/// standalone punctuation contribute nothing: `"a,b,c"` is three words, `"你好"`
+/// is two (ADR-0022).
 fn words(text: &str) -> usize {
     text.unicode_words().count()
 }
@@ -568,10 +543,7 @@ fn crs(text: &str) -> usize {
 /// The line-start index of `text` from scratch: `0`, then the byte after every
 /// `\n`. Its length is [`find::line_count`], and the vector is sized to exactly
 /// that up front: `match_indices` gives `extend` no length hint, so a growing
-/// `Vec` doubles its way up and ends at up to twice the entries it holds — on a
-/// 200k-line file, a megabyte of index pinned for the life of the tab for
-/// nothing. Counting the newlines first is a vectorised pass far cheaper than
-/// the index walk itself (#126).
+/// `Vec` would end at up to twice the entries it holds (ADR-0122).
 fn line_starts(text: &str) -> Vec<usize> {
     let mut starts = Vec::with_capacity(find::line_count(text));
     starts.push(0);

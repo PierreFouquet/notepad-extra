@@ -18,8 +18,8 @@ path = ".."
 [dependencies.notepad-syntax]
 path = "../../syntax"
 
-# Detach from the parent workspace on purpose: fuzz builds need nightly and a
-# sanitizer runtime, so they must never be pulled into the normal `cargo test`.
+# Detached from the parent workspace, so that the normal `cargo test` never pulls
+# in the fuzz builds (ADR-0106).
 [workspace]
 
 [[bin]]

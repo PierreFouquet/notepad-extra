@@ -4,9 +4,8 @@
 //!
 //! Nothing here touches a toolkit. The render shell reports the editor's new
 //! full text as [`crate::Message::Edited`]; the core [`diff`]s it against the
-//! stored content and records the delta, so a 1M-line paste costs **one** small
-//! [`Edit`] rather than a per-keystroke snapshot. Undo/redo return the [`Edit`]
-//! to apply back to the buffer, keeping the whole thing pure and testable.
+//! stored content and records the one span that changed (ADR-0023). Undo/redo
+//! return the [`Edit`] to apply back to the buffer.
 
 use std::collections::VecDeque;
 
@@ -45,13 +44,8 @@ impl Edit {
 /// (a cursor move produces no edit). The result is always char-boundary aligned,
 /// so it never splits a UTF-8 codepoint even when bytes happen to match mid-char.
 ///
-/// The two scans compare the bytes in blocks ([`common_prefix`],
-/// [`common_suffix`]) rather than one at a time: the widget hands the core the
-/// whole buffer on every keystroke, so this runs over the entire document per
-/// edit and was 75–80 % of the core's per-keystroke cost on a big file. A
-/// byte loop ran 6–9× slower than a plain `memcmp` on 13 MB (release: 6.9 ms
-/// for a change at the end, 11.4 ms at the start, against 1.1 ms for `==`),
-/// and the blockwise form brings both scans down to that `memcmp` figure (#126).
+/// This runs over the entire document on every keystroke, so the two scans
+/// ([`common_prefix`], [`common_suffix`]) compare the bytes in blocks (ADR-0125).
 /// There is no up-front `old == new`: a common prefix spanning two equal-length
 /// strings *is* equality, so the first scan answers that question for free.
 pub fn diff(old: &str, new: &str) -> Option<Edit> {
@@ -87,9 +81,7 @@ pub fn diff(old: &str, new: &str) -> Option<Edit> {
 /// slice compare of each block is one `memcmp` call (`<[u8]>::eq` is
 /// specialised to it), so the scan runs at memory speed until the first block
 /// that differs, then narrows inside that block with the next size down, and
-/// finishes byte by byte within the last 64 (#126). The 4 KiB coarse block
-/// keeps the call count small (one per page) while bounding the re-scan of the
-/// differing block to a trivial 4 KiB.
+/// finishes byte by byte within the last 64. Why these sizes: ADR-0125.
 const COARSE_BLOCK: usize = 4096;
 const FINE_BLOCK: usize = 64;
 
@@ -125,9 +117,8 @@ fn common_suffix(a: &[u8], b: &[u8]) -> usize {
     s
 }
 
-/// Upper bound on undo depth. Past this the oldest entries are dropped so a
-/// long editing session can't grow the history without limit (epic #25's
-/// "memory soak under sustained editing").
+/// Upper bound on undo depth. Past this the oldest entries are dropped
+/// (ADR-0124).
 const MAX_UNDO: usize = 500;
 
 /// One committed history step: an [`Edit`] plus a never-reused id. The id lets
@@ -153,21 +144,20 @@ enum Clean {
 /// The undo/redo history for one [`crate::Document`]. It tracks where the
 /// saved state sits in the stack ([`History::dirty`]), but the unsaved-changes
 /// ("•") flag is [`crate::Document::dirty`], which compares content, not stack
-/// position, so typing a change and deleting it again reads as clean.
+/// position (ADR-0019), so typing a change and deleting it again reads as clean.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct History {
-    /// Oldest at the front, newest at the back. A deque, not a `Vec`, because
-    /// the depth cap evicts from the *front*: once a long session sits at
-    /// [`MAX_UNDO`], every keystroke evicts one entry, and `Vec::drain(0..1)`
-    /// shifted the whole stack down each time — O(depth) per record. `pop_front`
-    /// is O(1) (#126; measured 5× faster for records at the cap).
+    /// Oldest at the front, newest at the back. A deque, because the depth cap
+    /// evicts from the *front*, once per keystroke when a long session sits at
+    /// [`MAX_UNDO`] (ADR-0124).
     undo: VecDeque<Entry>,
     /// Only ever pushed, popped and cleared at the back, so a `Vec` is right.
     redo: Vec<Entry>,
     clean: Clean,
     next_id: u64,
     /// Whether the top entry may absorb the next adjacent keystroke. Sealed by
-    /// undo/redo, save, deletes, and newlines so those start a fresh undo step.
+    /// undo/redo, save, deletes, and newlines so those start a fresh undo step
+    /// (ADR-0024).
     coalescible: bool,
 }
 
@@ -302,9 +292,9 @@ mod tests {
     // ---- diff ----
 
     /// The byte-at-a-time `diff` the blockwise scans replaced (#126), kept
-    /// verbatim as the oracle: the new function must return exactly what this
-    /// one does for every input, including the char-boundary back-offs and the
-    /// no-overlap cap on the suffix.
+    /// verbatim as the oracle (ADR-0137): the new function must return exactly
+    /// what this one does for every input, including the char-boundary back-offs
+    /// and the no-overlap cap on the suffix.
     fn reference_diff(old: &str, new: &str) -> Option<Edit> {
         if old == new {
             return None;
@@ -409,8 +399,8 @@ mod tests {
         // The oracle itself must take every branch deterministically — the
         // equal-strings early return and both char-boundary back-offs — not only
         // when the proptest happens to generate such a pair, or the coverage gate
-        // flakes with the random seed. These are the cases the unit tests above
-        // pin for `diff`, run through both functions side by side.
+        // flakes with the random seed (ADR-0105). These are the cases the unit
+        // tests above pin for `diff`, run through both functions side by side.
         for (old, new) in [
             ("", ""),
             ("same", "same"),

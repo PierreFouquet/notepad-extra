@@ -2,34 +2,31 @@
 //! lines, change case, trim trailing whitespace, and convert between tabs and
 //! spaces.
 //!
-//! Every operation is a **pure function of text** — no window, no I/O — so the
-//! whole feature is asserted headlessly (epic #25's testing standard). The
-//! render shell reads the live selection from its editor widget, hands the byte
-//! range to [`apply_to`], and splices the resulting edit into its buffer in
-//! place (#137); the *decision* logic (which region to touch, how to
-//! transform it) lives here.
+//! Every operation is a **pure function of text** — no window, no I/O — and
+//! which region to touch is decided here too (ADR-0004). The render shell reads
+//! the live selection from its editor widget, hands the byte range to
+//! [`apply_to`], and splices the resulting edit into its buffer in place (#137).
 //!
 //! ## Region scoping
 //!
 //! Each op runs on the **selection if there is one, else the whole document**
 //! (the [`apply_to`] entry point). Line-structured ops ([`TextOp::is_line_op`])
-//! grow a partial selection out to whole lines first — you can't sort half a
-//! line — while character ops touch exactly the selected span.
+//! grow a partial selection out to whole lines first, while character ops touch
+//! exactly the selected span (ADR-0029).
 //!
 //! ## Line endings
 //!
 //! The in-memory buffer is canonically `\n` (CRLF is re-applied only on save,
 //! see [`crate::text::EndOfLine`]), so the line ops split and re-join on `\n`
 //! with no CRLF handling. A single trailing newline is treated as the *last
-//! line's terminator*, not an extra empty line — matching `sort(1)` — so sorting
-//! `"b\na\n"` yields `"a\nb\n"` rather than sprouting a leading blank line.
+//! line's terminator*, not an extra empty line (ADR-0146), so sorting
+//! `"b\na\n"` yields `"a\nb\n"`.
 
 use crate::find::floor_boundary;
 use unicode_segmentation::UnicodeSegmentation;
 
-/// The default tab width used when converting between tabs and spaces. The pure
-/// converters take the width as a parameter (so a future width preference can
-/// feed them), but the shell has no width control yet and passes this.
+/// The tab width the shell passes when converting between tabs and spaces
+/// (ADR-0148). The pure converters take the width as a parameter.
 pub const DEFAULT_TAB_WIDTH: usize = 4;
 
 /// One line/text transformation. `Copy` — every variant is a plain enum or a
@@ -38,7 +35,7 @@ pub const DEFAULT_TAB_WIDTH: usize = 4;
 pub enum TextOp {
     /// Sort lines. `descending` flips the order; `case_insensitive` folds case
     /// for the comparison (the lines themselves keep their original case).
-    /// Ordering is by Unicode scalar value, not locale collation.
+    /// Ordering is by Unicode scalar value (ADR-0147).
     SortLines {
         descending: bool,
         case_insensitive: bool,
@@ -55,7 +52,7 @@ pub enum TextOp {
     /// Map every character to lower case.
     Lowercase,
     /// Capitalise the first letter of each word and lower-case the rest, using
-    /// Unicode word boundaries (UAX #29) so `don't` → `Don't`, not `Don'T`.
+    /// Unicode word boundaries (ADR-0150), so `don't` → `Don't`.
     TitleCase,
     /// Swap the case of every cased character (`aBc` → `AbC`).
     ToggleCase,
@@ -64,8 +61,8 @@ pub enum TextOp {
     /// Replace each tab with `width` spaces.
     TabsToSpaces { width: usize },
     /// Fold every run of `width` consecutive spaces into one tab, leaving the
-    /// remainder as spaces. Applies throughout the region, not just leading
-    /// indentation (the "(All)" behaviour).
+    /// remainder as spaces. Applies throughout the region, not just to the
+    /// leading indentation (ADR-0149).
     SpacesToTabs { width: usize },
 }
 
@@ -185,9 +182,9 @@ where
         None => (text, ""),
     };
     let lines = f(body.split('\n').collect());
-    // Size the output exactly up front (#126): `join` allocates to fit, so the
-    // old `join` + `push_str(trailing)` grew the buffer by one byte — which on a
-    // large document meant a second allocation and a full copy to double it.
+    // Size the output exactly up front (ADR-0136). `join` allocates to fit, so
+    // pushing the trailing newline afterwards would grow the buffer by one byte,
+    // which on a large document means a second allocation and a full copy.
     let total: usize = lines.iter().map(|l| l.len()).sum::<usize>()
         + lines.len().saturating_sub(1)
         + trailing.len();
@@ -238,13 +235,12 @@ fn remove_duplicate_lines(lines: Vec<&str>) -> Vec<&str> {
 /// lower-case the rest. Non-word segments (spaces, punctuation) pass through a
 /// no-op, so the exact spacing and punctuation are preserved.
 ///
-/// Writes every segment into one pre-sized output rather than building a
-/// `String` per word (#126). The rest of an ASCII word is lower-cased in place
-/// after being appended; a word with any non-ASCII tail still goes through
-/// `str::to_lowercase` on that tail, because its result is *not* a per-char map
-/// — Greek capital sigma lower-cases to `ς` at the end of a word and `σ`
-/// elsewhere, judged within that same substring — and the output must stay
-/// identical to the straightforward form.
+/// Writes every segment into one pre-sized output (ADR-0136). The rest of an
+/// ASCII word is lower-cased in place after being appended; a word with any
+/// non-ASCII tail still goes through `str::to_lowercase` on that tail, because
+/// its result is *not* a per-char map — Greek capital sigma lower-cases to `ς`
+/// at the end of a word and `σ` elsewhere, judged within that same substring —
+/// and the output must stay identical to the straightforward form.
 fn title_case(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     for word in text.split_word_bounds() {
@@ -267,7 +263,7 @@ fn title_case(text: &str) -> String {
 /// Swap the case of every cased character, leaving case-less characters (digits,
 /// punctuation, most CJK) untouched. The per-character case mappings are
 /// iterators (`ß` upper-cases to `SS`), extended straight into one pre-sized
-/// output instead of a `Vec<char>` per character (#126; measured 2.5× faster).
+/// output (ADR-0136).
 fn toggle_case(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     for c in text.chars() {
@@ -319,7 +315,7 @@ mod tests {
     }
 
     /// The straightforward pre-#126 bodies, kept verbatim as the oracle the
-    /// single-buffer rewrites are checked against.
+    /// single-buffer rewrites are checked against (ADR-0137).
     mod reference {
         use unicode_segmentation::UnicodeSegmentation;
 

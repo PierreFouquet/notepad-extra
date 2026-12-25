@@ -16,8 +16,7 @@ struct Input {
     caret: usize,
 }
 
-// Hand-rolled rather than derived on the core types, so the core stays free of
-// the `arbitrary` dependency.
+// Hand-rolled, not derived on the core types (ADR-0107).
 impl<'a> Arbitrary<'a> for Input {
     fn arbitrary(u: &mut Unstructured<'a>) -> arbitrary::Result<Self> {
         Ok(Input {

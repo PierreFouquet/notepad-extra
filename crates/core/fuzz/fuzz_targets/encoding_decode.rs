@@ -1,9 +1,10 @@
 #![no_main]
 //! Fuzz the multi-encoding decode path (#50, folding in #59/#103). On open we
 //! hand `decode` the raw bytes of *any* file — text, a legacy code page, UTF-16,
-//! or outright binary — and on *reopen* we hand `decode_with` those same bytes
-//! plus a user-chosen encoding. Neither may ever panic or error: a binary or
-//! undetectable file must open lossily (#59), so for arbitrary bytes both must:
+//! or outright binary — and when another program changed the file, we hand
+//! `decode_with` its new bytes plus the tab's encoding. Neither may ever panic or
+//! error: a binary or undetectable file must open lossily (ADR-0034), so for
+//! arbitrary bytes both must:
 //!
 //! * return a valid Unicode `String` that is always representable again — the
 //!   decoded text re-encodes as UTF-8 without ever tripping the lossy guard;

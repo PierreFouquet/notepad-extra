@@ -1,15 +1,9 @@
-//! Pure render-geometry maths for the vendored `text_editor` widget (#79).
+//! Pure render-geometry maths for the vendored `text_editor` widget (#79):
+//! line-number gutter sizing and scrollbar thumb geometry. The widget
+//! (`crates/iced/src/text_editor.rs`) builds its `Rectangle`s from these numbers.
+//! Why this is here and not in the widget: ADR-0070.
 //!
-//! The native widget (`crates/iced/src/text_editor.rs`) is where the hardest
-//! numeric code lives — line-number gutter sizing, scrollbar thumb geometry — yet
-//! it sits in the render shell, *outside* the coverage gate the epic's Definition
-//! of Done sets for logic (#25 / #27). These functions are the renderer-free part
-//! of that maths, lifted here into the pure core so the gate covers them and they
-//! get unit + property tests, while the widget keeps only the thin
-//! `iced`-typed assembly (building `Rectangle`s from these numbers).
-//!
-//! Everything here is plain `f32` / integer arithmetic — no `iced` types — so it
-//! stays in the dependency-free core.
+//! Everything here is plain `f32` / integer arithmetic, with no `iced` types.
 
 /// Padding, in logical px, on each side of the numbers inside the line-number
 /// gutter (#41). Also used by the widget to right-align the numbers within the
@@ -68,10 +62,9 @@ pub struct ScrollThumb {
 /// `content_len` the total, `offset` the current scroll, and `track_len` the
 /// length of the scrollbar track — all in px along the same axis.
 ///
-/// Clamps are chosen to match the widget's original inline maths exactly: the
-/// thumb is at least [`MIN_THUMB_LEN`] long, `max_scroll` is at least `1.0` (so
-/// the division is safe even with no overflow to scroll), and `offset` is clamped
-/// into `[0, max_scroll]` before being mapped onto the track.
+/// The thumb is at least [`MIN_THUMB_LEN`] long, `max_scroll` is at least `1.0`
+/// (so the division is safe even with no overflow to scroll), and `offset` is
+/// clamped into `[0, max_scroll]` before being mapped onto the track.
 pub fn scroll_thumb(
     viewport_len: f32,
     content_len: f32,

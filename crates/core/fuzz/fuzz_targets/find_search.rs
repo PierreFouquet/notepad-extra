@@ -1,7 +1,7 @@
 #![no_main]
-//! Fuzz the Find / Replace engine (#33) — the "anything parsing/decoding" target
-//! the epic's DoD calls for, since it compiles an arbitrary regex and searches
-//! arbitrary text. For *any* pattern + options + text + replacement:
+//! Fuzz the Find / Replace engine (#33), which compiles an arbitrary regex and
+//! searches arbitrary text (ADR-0103). For *any* pattern + options + text +
+//! replacement:
 //!
 //! * compiling never panics (invalid / empty patterns return `Err`);
 //! * every reported match is an in-bounds range on UTF-8 char boundaries;
@@ -23,8 +23,7 @@ struct Input {
     offset: usize,
 }
 
-// Hand-rolled rather than derived on the core types, so the core stays free of
-// the `arbitrary` dependency.
+// Hand-rolled, not derived on the core types (ADR-0107).
 impl<'a> Arbitrary<'a> for Input {
     fn arbitrary(u: &mut Unstructured<'a>) -> arbitrary::Result<Self> {
         Ok(Input {

@@ -1,25 +1,15 @@
 //! Pure Find / Replace / Go-to-line over the text buffer (#33).
 //!
 //! Everything here is a deterministic function of `(text, pattern, options)` —
-//! no cursor state, no widget, no I/O — so the whole feature is exercised as
-//! plain assertions with no window or GPU (epic #25's testing standard). The
-//! [`crate::app`] layer holds the live search cursor and drives these
-//! primitives in response to `Message`s.
+//! no cursor state, no widget, no I/O (ADR-0004). The [`crate::app`] layer holds
+//! the live search cursor and drives these primitives in response to `Message`s.
 //!
-//! ## Why the `regex` crate (and not `fancy-regex`)
-//!
-//! Search runs on whatever the user types, including hostile input. The `regex`
-//! crate is a finite-automaton engine with **linear-time** matching: it never
-//! backtracks, so no pattern — however pathological — can hang the UI. That
-//! *is* the epic's "catastrophic-regex guard", achieved by construction rather
-//! than with a timeout. The trade-off is no backreferences / lookaround; those
-//! are a later, opt-in concern (`fancy-regex`) and are intentionally
-//! unsupported this round.
+//! Matching takes **linear time**, so no pattern can hang the UI (ADR-0030).
+//! Backreferences and lookaround are not supported (ADR-0031).
 
 use regex::{Regex, RegexBuilder, Replacer};
 
-/// A half-open byte range `[start, end)` into the searched text. Byte offsets
-/// (not char indices) because that is what slicing and the buffer speak; the
+/// A half-open byte range `[start, end)` into the searched text (ADR-0138). The
 /// engine only ever yields offsets on UTF-8 char boundaries.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Match {
@@ -57,8 +47,8 @@ pub struct SearchOptions {
 /// (e.g. in the find bar) instead of panicking — invalid input is expected.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SearchError {
-    /// An empty pattern matches nothing on purpose (the user has just started
-    /// typing); the find bar shows this as "no matches", not an error.
+    /// The pattern is empty. That is no search at all, not something to show as
+    /// an error (ADR-0033).
     EmptyPattern,
     /// The regex failed to compile: bad syntax, or it blew the size limit.
     InvalidRegex(String),
@@ -84,8 +74,7 @@ pub struct Replacement {
 }
 
 /// Cap the compiled program so a monster pattern (`a{999999}{999999}`) fails to
-/// build instead of eating memory — the compile-time half of the regex guard.
-/// Comfortably fits any realistic search.
+/// build instead of eating memory (ADR-0032).
 const COMPILE_SIZE_LIMIT: usize = 1 << 20; // 1 MiB
 
 /// A compiled search: the user's pattern as a finite-automaton matcher, plus
@@ -120,8 +109,7 @@ impl Matcher {
         };
         let re = RegexBuilder::new(&full)
             .case_insensitive(!options.case_sensitive)
-            // `^`/`$` anchor to line boundaries, which is what an editor's find
-            // is expected to do.
+            // `^`/`$` anchor to line boundaries (ADR-0134).
             .multi_line(true)
             .size_limit(COMPILE_SIZE_LIMIT)
             .build()
@@ -187,9 +175,9 @@ impl Matcher {
     /// the total number of matches, and the 1-based position among them of the
     /// match starting at byte `start` (`0` when `start` is `None` or no match
     /// starts there). The find bar refreshes both readouts on every edit while
-    /// it is open, which used to cost two full automaton runs over the document;
-    /// this is exactly one. Matches never overlap, so at most one has a given
-    /// start and the ordinal is well defined.
+    /// it is open, and the two calls would be two full automaton runs over the
+    /// document; this is exactly one. Matches never overlap, so at most one has
+    /// a given start and the ordinal is well defined.
     pub fn count_and_ordinal(&self, text: &str, start: Option<usize>) -> (usize, usize) {
         let mut count = 0usize;
         let mut ordinal = 0usize;
@@ -213,10 +201,8 @@ impl Matcher {
     /// a single pass. In regex mode `replacement` may reference capture groups
     /// (`$1`, `${name}`); in literal mode it is inserted verbatim.
     ///
-    /// Each replacement is written straight into the output buffer through a
-    /// [`regex::Replacer`] (its `replace_append` hook), rather than built in a
-    /// fresh `String` per match and copied over — half a million matches used
-    /// to mean half a million short-lived allocations (#126).
+    /// Each replacement is written straight into the output buffer through
+    /// the `replace_append` hook of a [`regex::Replacer`] (ADR-0136).
     pub fn replace_all(&self, text: &str, replacement: &str) -> (String, usize) {
         let mut expander = Expander {
             matcher: self,
@@ -239,9 +225,9 @@ impl Matcher {
             .or_else(|| self.re.captures(text))?;
         let m = caps.get(0).expect("group 0 always present on a match");
         let (start, end) = (m.start(), m.end());
-        // Expand straight into the rebuilt buffer instead of via a scratch
-        // `String` (#126). `replacement.len()` is the exact size in literal mode
-        // and a close estimate under `$n` expansion.
+        // Expand straight into the rebuilt buffer (ADR-0136).
+        // `replacement.len()` is the exact size in literal mode and a close
+        // estimate under `$n` expansion.
         let mut out = String::with_capacity(text.len() - (end - start) + replacement.len());
         out.push_str(&text[..start]);
         self.expand_into(&caps, replacement, &mut out);
@@ -268,10 +254,9 @@ impl Matcher {
     }
 }
 
-/// The [`regex::Replacer`] behind [`Matcher::replace_all`] (#126): expands each
-/// match's replacement directly into the engine's output buffer and counts the
-/// matches as it goes, so the whole rewrite is one allocation (the output) plus
-/// whatever the engine needs — no per-match `String`.
+/// The [`regex::Replacer`] behind [`Matcher::replace_all`]: expands each match's
+/// replacement directly into the engine's output buffer (ADR-0136) and counts the
+/// matches as it goes.
 struct Expander<'a> {
     matcher: &'a Matcher,
     replacement: &'a str,
@@ -324,16 +309,8 @@ fn newlines_in_block(block: &[u8]) -> usize {
     usize::from(tally)
 }
 
-/// Count the `\n` bytes in `bytes` — the fastest std-only form (#126). The
-/// obvious `bytes().filter(..).count()` is a scalar loop the compiler does not
-/// vectorise well; summing a `u8` tally over fixed-size blocks does vectorise,
-/// and measured ~11× faster on a 10 MB buffer whether the newlines are dense
-/// (every 5 bytes), typical (every 80) or absent. Nothing runs it per edit any
-/// more — the `Document` keeps its line count in its index and go-to-line reads
-/// that — but [`line_count`] stays the pure helper the tests, the fuzz targets
-/// and the `Document`'s own from-scratch recount (sizing the index at load)
-/// rely on, and [`goto_line_offset`] skips whole blocks with it; it needs no
-/// `memchr` dependency.
+/// Count the `\n` bytes in `bytes`, in fixed-size blocks so that the compiler
+/// vectorises the loop. Why not the obvious loop or `memchr`: ADR-0135.
 fn count_newlines(bytes: &[u8]) -> usize {
     bytes.chunks(NEWLINE_BLOCK).map(newlines_in_block).sum()
 }
@@ -344,9 +321,7 @@ fn count_newlines(bytes: &[u8]) -> usize {
 ///
 /// Walks the text in [`NEWLINE_BLOCK`]-byte blocks using the vectorised tally
 /// from [`count_newlines`] to skip whole blocks, and only steps byte by byte
-/// inside the one block that holds the target newline (#126). Measured 15–20×
-/// faster than the previous per-byte loop on a 10 MB document, and — unlike a
-/// `find('\n')`-per-line walk — not slower when lines are very short.
+/// inside the one block that holds the target newline (ADR-0135).
 pub fn goto_line_offset(text: &str, line: usize) -> usize {
     let line = line.max(1);
     if line == 1 {
@@ -392,8 +367,7 @@ pub fn goto_line_offset(text: &str, line: usize) -> usize {
 /// The 0-based line and byte-column of `offset` within `text` (clamped into
 /// range and onto a char boundary). Column is a **byte** index within its line,
 /// matching what iced's `text_editor` cursor uses — the shell turns a [`Match`]
-/// range into an editor selection with this. Pure, so it is tested here rather
-/// than in the window-bound shell.
+/// range into an editor selection with this.
 pub fn line_col_of(text: &str, offset: usize) -> (usize, usize) {
     let offset = floor_boundary(text, offset);
     let prefix = &text[..offset];
@@ -408,9 +382,7 @@ pub fn line_col_of(text: &str, offset: usize) -> (usize, usize) {
 /// reports — the inverse of [`line_col_of`]. The column is clamped to the
 /// line's own length (so it can't spill into the next line) and floored onto a
 /// char boundary; `line` / `column` may be anything (they saturate), so any
-/// cursor the widget hands us maps to a safe, in-bounds offset. Pure, so the
-/// shell's cursor→offset conversion is proven here, not in the window-bound
-/// shell.
+/// cursor the widget hands us maps to a safe, in-bounds offset.
 pub fn offset_at(text: &str, line: usize, column: usize) -> usize {
     let line_start = goto_line_offset(text, line.saturating_add(1));
     let line_end = text[line_start..]
@@ -765,7 +737,7 @@ mod tests {
     }
 
     /// The straightforward pre-#126 forms, kept as the oracle for the block-wise
-    /// newline tally and go-to-line walk.
+    /// newline tally and go-to-line walk (ADR-0137).
     mod reference {
         pub fn line_count(text: &str) -> usize {
             text.bytes().filter(|&b| b == b'\n').count() + 1
@@ -863,7 +835,7 @@ mod tests {
         assert_eq!(n.len(), 3);
     }
 
-    // ---- property-based invariants (epic #25 Definition of Done) ------------
+    // ---- property-based invariants (ADR-0103) -------------------------------
 
     proptest! {
         /// No pattern/text pair may ever panic, and every reported match must be
@@ -996,7 +968,7 @@ mod tests {
         /// One pass reports exactly what the two separate passes do, for any
         /// start — a real match start, a non-start, or none. Both the `None` and
         /// the `Some` form are checked on every case, so no line here depends on
-        /// which one a random draw picked (the coverage gate must not either).
+        /// which one a random draw picked (ADR-0105).
         #[test]
         fn count_and_ordinal_matches_the_two_pass_form(
             pattern in "[ab]{1,2}|a\\*",

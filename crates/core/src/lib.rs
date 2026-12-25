@@ -10,9 +10,7 @@
 //! [`update`] never touches the filesystem, a window, or a GPU. It mutates
 //! [`State`] and returns [`Effect`]s that describe the side effects the render
 //! shell must perform (open a file dialog, read/write a path, set the window
-//! title). This is what makes the epic's testing standard tractable: adversarial
-//! cases are just synthetic `Message` streams asserted against `State`, with no
-//! toolkit in the loop. iced's Model-View-Update shell maps straight onto it.
+//! title). Why: ADR-0004.
 #![forbid(unsafe_code)]
 
 pub mod app;

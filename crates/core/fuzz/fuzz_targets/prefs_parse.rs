@@ -1,8 +1,7 @@
 #![no_main]
-//! Fuzz the preferences config parser (#38) — the "anything parsing/decoding"
-//! target the epic's DoD calls for. `Preferences::from_json` runs at startup on
-//! whatever bytes the config file holds, which a user may have hand-edited or
-//! which may be truncated/corrupt. For *any* input it must:
+//! Fuzz the preferences config parser (#38, ADR-0103). `Preferences::from_json`
+//! runs at startup on whatever bytes the config file holds, which a user may have
+//! hand-edited or which may be truncated/corrupt. For *any* input it must:
 //!
 //! * never panic (recover to defaults instead of erroring);
 //! * always yield a current-schema value whose font size, once applied, stays

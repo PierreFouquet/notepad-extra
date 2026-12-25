@@ -1,21 +1,18 @@
 //! Language catalogue for notepad-extra (#32).
 //!
-//! syntect is the **single source of truth** for languages: its bundled
-//! [`SyntaxSet`] resolves file extensions to syntaxes *and* backs the manual
-//! language picker, so a language is added in exactly one place. This crate
-//! exposes three things:
+//! One [`SyntaxSet`] is the **single source of truth** for languages: it resolves
+//! file extensions to syntaxes *and* backs the manual language picker (ADR-0151).
+//! This crate exposes:
 //!
 //!  * [`detect`] — extension → syntax **name** (for auto-detection and the
 //!    status bar), owned by the pure core.
 //!  * [`catalog`] — the grouped picker list the render shell draws.
-//!  * [`syntax_set`] — the shared set the shell's highlighter parses with (so
-//!    detection and rendering never disagree).
+//!  * [`syntax_set`] — the shared set the shell's highlighter parses with.
 //!  * [`ThemeMode`] / [`highlight_theme`] — the light/dark highlight-theme
 //!    pairing the shell colours with (#36).
 //!
-//! **Offline & no C dependency.** The default syntaxes/themes are embedded
-//! binary dumps (no runtime fetch), and syntect is built with its **fancy-regex**
-//! backend (pure Rust) instead of oniguruma — see `Cargo.toml`.
+//! The syntaxes and themes are embedded binary dumps from two-face (ADR-0063),
+//! and syntect is built with its **fancy-regex** backend (ADR-0062).
 
 use std::borrow::Cow;
 use std::collections::HashMap;
@@ -31,15 +28,12 @@ use two_face::theme::{EmbeddedLazyThemeSet, EmbeddedThemeName};
 /// entry resolve to the same (uncoloured) rendering.
 pub const PLAIN_TEXT: &str = "Plain Text";
 
-/// The shared syntax set (over 200 languages), loaded once. We use **`two-face`**'s
-/// extended set rather than syntect's own defaults: the built-in Sublime set is
-/// dated and lacks TOML, JSONC, TypeScript, Kotlin, Swift, Dockerfile and more.
+/// The shared syntax set (over 200 languages), loaded once: **`two-face`**'s
+/// extended set (ADR-0063).
 ///
-/// The **`_no_newlines`** variant is deliberate: iced's editor (cosmic-text)
+/// It has to be the **`_no_newlines`** variant: iced's editor (cosmic-text)
 /// feeds the highlighter one line at a time *without* its trailing `\n`, and
-/// newline-stripped grammars are the ones built for that input. `two-face`'s
-/// dumps are embedded (no runtime fetch) and built with the fancy-regex backend,
-/// so this stays fully offline and oniguruma-free.
+/// newline-stripped grammars are the ones built for that input.
 pub fn syntax_set() -> &'static SyntaxSet {
     static SET: OnceLock<SyntaxSet> = OnceLock::new();
     SET.get_or_init(two_face::syntax::extra_no_newlines)
@@ -60,17 +54,14 @@ pub enum ThemeMode {
     Dark,
 }
 
-/// The embedded theme set (two-face's, ~30 themes), loaded once. We use
-/// **two-face**'s set rather than syntect's own defaults because it carries
-/// **Monokai** — the app's dark editor theme — which syntect's defaults lack.
-/// The dumps are embedded (no runtime fetch) and built
-/// with the fancy-regex backend, so this stays fully offline and oniguruma-free.
+/// The embedded theme set (two-face's, ~30 themes; ADR-0063), loaded once.
 fn embedded_themes() -> &'static EmbeddedLazyThemeSet {
     static SET: OnceLock<EmbeddedLazyThemeSet> = OnceLock::new();
     SET.get_or_init(two_face::theme::extra)
 }
 
-/// The concrete syntect highlight [`Theme`] paired with a UI [`ThemeMode`] (#36):
+/// The concrete syntect highlight [`Theme`] paired with a UI [`ThemeMode`] (#36,
+/// ADR-0153):
 ///
 ///  * [`ThemeMode::Light`] → **InspiredGitHub** (GitHub-light).
 ///  * [`ThemeMode::Dark`] → **Monokai Extended** (Monokai).
@@ -87,10 +78,10 @@ pub fn highlight_theme(mode: ThemeMode) -> &'static Theme {
 }
 
 /// Extension → syntax-**name** aliases for extensions the bundled set doesn't
-/// carry but users reasonably expect to highlight. Each target name is asserted
-/// to exist in the set by
-/// a test, so the alias always resolves. First-match; the set itself is tried
-/// first, so an alias only ever *fills a gap*, never overrides a real grammar.
+/// carry but users reasonably expect to highlight (ADR-0151). Each target name is
+/// asserted to exist in the set by a test, so the alias always resolves.
+/// First-match; the set itself is tried first, so an alias only ever *fills a
+/// gap*, never overrides a real grammar.
 const EXT_ALIASES: &[(&str, &str)] = &[
     // JSON-family extensions the JSON grammar doesn't list (comments/newline-
     // delimited variants still read fine as JSON, matching the old `.jsonc` → JSON).
@@ -106,18 +97,12 @@ const EXT_ALIASES: &[(&str, &str)] = &[
 ];
 
 /// Map a path (or bare filename) to a syntax **name**, defaulting to
-/// [`PLAIN_TEXT`]. Detection is by file extension only — matching the previous
-/// behaviour and keeping the pure core free of file contents. First-line /
-/// shebang detection is intentionally out of scope for #32.
+/// [`PLAIN_TEXT`]. Only the name counts, never the content (ADR-0064).
 ///
 /// The returned `&'static str` borrows the process-wide [`syntax_set`], so it is
 /// cheap to store on a document and compare.
 ///
-/// Each step is one hash lookup in the once-built [`Index`] (#126). syntect's
-/// own `find_syntax_by_extension` is a linear scan over every syntax's
-/// extension list (~750 case-folding string compares), and this used to run it
-/// up to three times per call plus two `to_ascii_lowercase` allocations; the
-/// steps, their order and their results are unchanged.
+/// Each step is one hash lookup in the once-built [`Index`] (ADR-0154).
 pub fn detect(path: &str) -> &'static str {
     let index = index();
     let name = basename(path);
@@ -163,8 +148,8 @@ fn ascii_lowercase(s: &str) -> Cow<'_, str> {
 }
 
 /// Hash indexes over the [`syntax_set`] for the lookups [`detect`] and
-/// [`canonical`] make (#126). Built once, on first use, from the same set the
-/// shell highlights with, so detection and rendering still cannot disagree.
+/// [`canonical`] make (ADR-0154). Built once, on first use, from the same set the
+/// shell highlights with.
 struct Index {
     /// ASCII-lower-cased extension / file-name token → syntax name. Where two
     /// syntaxes claim one token the **later** one in set order wins, exactly as
@@ -220,8 +205,8 @@ fn basename(path: &str) -> &str {
 /// runtime `String` (e.g. a picker selection) into the same `&'static str`
 /// detection produces, so both sides compare and store identically.
 ///
-/// One hash lookup (#126) in place of syntect's linear `find_syntax_by_name`
-/// scan; same result.
+/// One hash lookup (ADR-0154), with the result of syntect's
+/// `find_syntax_by_name`.
 pub fn canonical(name: &str) -> Option<&'static str> {
     if name == PLAIN_TEXT {
         return Some(PLAIN_TEXT);
@@ -258,10 +243,10 @@ pub struct LanguageGroup {
     pub languages: Vec<&'static str>,
 }
 
-/// Curated grouping, in display order. Membership is **first-match-wins** across
-/// this list, so every syntax lands in exactly one group; any syntax not named
-/// here falls into the trailing "Other" bucket. Names that aren't in the current
-/// syntax set are simply skipped, so this list is safe to keep aspirational.
+/// Curated grouping, in display order (ADR-0155). Membership is
+/// **first-match-wins** across this list, so every syntax lands in exactly one
+/// group; any syntax not named here falls into the trailing "Other" bucket. Names
+/// that aren't in the current syntax set are simply skipped.
 const GROUP_ORDER: &[(&str, &[&str])] = &[
     (
         "Popular",
@@ -533,7 +518,8 @@ mod tests {
     }
 
     /// The pre-#126 bodies — syntect's own linear scans, three of them per
-    /// call — kept verbatim as the oracle the indexed forms are checked against.
+    /// call — kept verbatim as the oracle the indexed forms are checked against
+    /// (ADR-0137).
     mod reference {
         use super::super::{EXT_ALIASES, PLAIN_TEXT, basename, extension_of, syntax_set};
 
@@ -676,11 +662,9 @@ mod tests {
 
     #[test]
     fn dotless_shell_config_names_are_intentionally_plain_text() {
-        // The old table also listed the *dot-less* forms `bashrc` / `zshrc` /
-        // `profile` (#97 item 6, `logic.js:77`). Those are not real on-disk
-        // filenames — the actual files carry a leading dot (`.bashrc`, …) — so
-        // treating a bare `bashrc` as an unknown, extension-less name (→ Plain
-        // Text) is deliberate, documented here so it isn't "fixed" by accident.
+        // The *dot-less* forms `bashrc` / `zshrc` / `profile` are not real on-disk
+        // filenames — the actual files carry a leading dot (`.bashrc`, …). Plain
+        // Text is right for them (ADR-0156).
         for name in ["bashrc", "zshrc", "profile"] {
             assert_eq!(detect(name), PLAIN_TEXT, "{name} is not a real filename");
         }

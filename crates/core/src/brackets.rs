@@ -3,14 +3,12 @@
 //!
 //! Like the status-bar readout (#37), this is a **pure function** of the buffer
 //! text plus the caret byte offset the render shell reads from its editor
-//! widget — no window, no I/O — so the whole thing is asserted headlessly (the
-//! epic #25 testing standard). The shell calls [`match_at`] with the caret it
-//! already computes for [`crate::status()`] and highlights the returned offsets.
+//! widget — no window, no I/O (ADR-0004). The shell calls [`match_at`] with the
+//! caret it already computes for [`crate::status()`] and highlights the returned
+//! offsets.
 //!
 //! Only the three ASCII pairs `()`, `[]`, `{}` are matched. Matching is by
-//! nesting depth alone; it is **not** string/comment-aware, because the native
-//! build has no syntax model yet — that arrives with syntax highlighting (#32),
-//! at which point matching can learn to skip brackets inside strings/comments.
+//! nesting depth alone; it is **not** string/comment-aware (ADR-0127).
 
 /// One bracket adjacent to the caret and its partner, as byte offsets into the
 /// document. `here` is always a bracket character; `partner` is `Some` only when
@@ -29,9 +27,8 @@ pub struct BracketMatch {
 /// caret touches no bracket.
 ///
 /// The caret sits *between* characters, so two positions are "adjacent": the
-/// character immediately before it and the one at/after it. Following the common
-/// editor convention (Vim's `%`), the character **before** the caret
-/// wins when both are brackets — that highlights the bracket you just typed.
+/// character immediately before it and the one at/after it. The character
+/// **before** the caret wins when both are brackets (ADR-0128).
 ///
 /// `caret` is clamped into range and onto a char boundary, so any value the
 /// widget hands us (stale, mid-glyph, past the end) is safe: this never panics.
@@ -255,7 +252,7 @@ mod tests {
         // `is_bracket`), so its final `else` is defensive: a stray non-bracket
         // must report no partner rather than misbehave. Exercised directly since
         // the public entry point can't reach it — this keeps the guard covered
-        // deterministically instead of leaving it to a lucky proptest draw.
+        // deterministically (ADR-0105).
         let m = resolve("x", 0, 'x');
         assert_eq!((m.here, m.partner), (0, None));
     }

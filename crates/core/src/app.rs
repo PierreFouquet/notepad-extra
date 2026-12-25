@@ -3,7 +3,7 @@
 //! `update` is the only place application state changes. It performs no I/O; it
 //! returns [`Effect`]s that the render shell executes, feeding results back in
 //! as new [`Message`]s. Everything here is deterministic and window-free, so it
-//! can be driven entirely from tests.
+//! can be driven entirely from tests (ADR-0004).
 
 use crate::encoding::FileEncoding;
 use crate::find::{self, Match, Matcher, SearchError, SearchOptions};
@@ -23,10 +23,7 @@ pub type TabId = u64;
 /// never stats a file itself — it only compares fingerprints the shell hands it —
 /// so `DiskMeta` is a plain value with no I/O.
 ///
-/// Change detection is `mtime`+`len` with a `hash` tiebreak, matching mature
-/// editors: a bare `touch` (mtime moves, bytes unchanged) folds to the same
-/// `hash`, so it is not mistaken for a real edit, while a same-size, same-mtime
-/// rewrite is still caught by the `hash`.
+/// How a change is recognised from it: ADR-0044.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct DiskMeta {
     /// The file's last-modified time, or `None` on a platform / filesystem that
@@ -51,6 +48,7 @@ impl DiskMeta {
 
 /// How a document's buffer relates to its file on disk (#51). Drives the
 /// external-change bar the shell shows; `InSync` (the default) shows nothing.
+/// Why a change is only marked: ADR-0043.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum DiskStatus {
     /// The buffer's baseline matches the file on disk (or the tab has no file).
@@ -63,7 +61,7 @@ pub enum DiskStatus {
     /// change re-prompting on the next watch event.
     Modified(DiskMeta),
     /// The file was deleted or renamed out from under us. The buffer is kept in
-    /// memory as "unsaved / source gone".
+    /// memory; it does not become dirty by this (ADR-0133).
     Gone,
 }
 
@@ -161,9 +159,8 @@ pub struct State {
     /// [`State::pending_close`]. `None` means no quit is in progress. Armed by
     /// [`Message::QuitSaveAll`], drained one id at a time by [`Message::FileSaved`]
     /// (the app quits once it empties), and cleared wholesale by
-    /// [`Message::SaveAbandoned`] if any of those saves is cancelled or fails — so
-    /// a single cancelled Save-As aborts the quit and the app stays open rather
-    /// than exiting with the remaining tabs' changes only half-written.
+    /// [`Message::SaveAbandoned`] if any of those saves is cancelled or fails, so
+    /// a single cancelled Save-As aborts the quit (ADR-0042).
     pending_quit: Option<Vec<TabId>>,
     next_id: TabId,
 }
@@ -203,15 +200,12 @@ impl State {
     /// How much one zoom step moves the font size, in points.
     const FONT_SIZE_STEP: u16 = 1;
 
-    /// The font family the editor buffer opens in (#61). This is the single
-    /// family the shell **bundles** (embedded as bytes), so a fresh install
-    /// renders with zero system fonts — the offline guarantee. The pickers let
-    /// the user switch to any OS-installed family, but the default stays the
-    /// bundled one. Monospaced, for correctly aligned code.
+    /// The font family the editor buffer opens in (#61). It must be the family the
+    /// shell **bundles** (embedded as bytes): any other may be missing on a fresh
+    /// install (ADR-0061).
     pub const DEFAULT_EDITOR_FONT: &'static str = "DejaVu Sans Mono";
-    /// The font family the UI chrome opens in (#61). Defaults to the same bundled
-    /// family as the editor so the whole app is guaranteed to render offline; the
-    /// UI-font picker can switch it to any installed family independently.
+    /// The font family the UI chrome opens in (#61): the bundled one, like
+    /// [`State::DEFAULT_EDITOR_FONT`]. The UI-font picker switches it independently.
     pub const DEFAULT_UI_FONT: &'static str = "DejaVu Sans Mono";
 
     fn alloc_id(&mut self) -> TabId {
@@ -352,17 +346,14 @@ impl State {
 /// The zoom bounds (#35) must form a non-empty range with a default inside it.
 /// Checked at compile time so a bad edit to the constants never builds.
 ///
-/// The exact 6–96 pt span is a deliberate decision (#97 item 5): the earlier
-/// build clamped to 8–40 px, and the wider native range is confirmed intended,
-/// not a regression. Pinning the values means a silent edit back toward the
-/// narrower bounds fails to compile — 40 pt would satisfy the range invariants
-/// above while quietly dropping the ceiling, so the invariants alone can't catch it.
+/// The exact 6–96 pt span is pinned too (ADR-0058): 40 pt would satisfy the range
+/// invariants while quietly dropping the ceiling, so they alone can't catch it.
 const _: () = {
     assert!(State::MIN_FONT_SIZE > 0);
     assert!(State::MIN_FONT_SIZE < State::MAX_FONT_SIZE);
     assert!(State::DEFAULT_FONT_SIZE >= State::MIN_FONT_SIZE);
     assert!(State::DEFAULT_FONT_SIZE <= State::MAX_FONT_SIZE);
-    // The decided parity values (#97 item 5), pinned so a silent change trips here.
+    // The decided values, pinned so a silent change trips here.
     assert!(State::MIN_FONT_SIZE == 6);
     assert!(State::MAX_FONT_SIZE == 96);
 };
@@ -457,7 +448,7 @@ pub enum Message {
     // ---- Find / Replace / Go-to-line (#33) ----
     /// Open the find / replace bar and refresh its readout. Opening leaves the
     /// caret where it is — a residual query is recounted but not re-selected
-    /// (#97 item 2); the search waits for Enter / Find Next.
+    /// (ADR-0129).
     FindOpened,
     /// Open the find bar with `query` pre-seeded from the editor's single-line
     /// selection (#97 item 1). Like [`Message::FindOpened`] it recounts without
@@ -583,8 +574,8 @@ pub enum Message {
     OpenUrl(String),
 }
 
-/// A side effect for the render shell to perform. `update` returns these instead
-/// of doing I/O, which is what keeps it pure and testable.
+/// A side effect for the render shell to perform. `update` returns these and does
+/// no I/O itself (ADR-0004).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Effect {
     /// Show the native "open file" picker.
@@ -635,12 +626,10 @@ pub enum Effect {
     RevealRange { start: usize, end: usize },
     /// The core rewrote document `id`'s text by exactly `edit` (undo, redo,
     /// replace-next, replace-all, a text operation): apply the same span to
-    /// that document's editor buffer (#137). Rebuilding the buffer from the
-    /// whole text instead made cosmic-text reshape every line (about 1.1 s per
-    /// Ctrl+Z at 20k lines) and threw away the scroll position. `edit.at` is a
-    /// byte offset into the text *before* the edit, which is what the buffer
-    /// still holds. It always comes before any [`Effect::RevealRange`] in the
-    /// same batch, whose offsets are into the text *after* it.
+    /// that document's editor buffer (ADR-0026). `edit.at` is a byte offset into
+    /// the text *before* the edit, which is what the buffer still holds. It
+    /// always comes before any [`Effect::RevealRange`] in the same batch, whose
+    /// offsets are into the text *after* it.
     ApplyEdit {
         id: TabId,
         edit: crate::history::Edit,
@@ -657,20 +646,18 @@ pub enum Effect {
     /// [`Effect::ConfirmClose`]; `dirty` is the count for the prompt's wording.
     ConfirmQuit { dirty: usize },
     /// A Save would overwrite document `id`'s file, which changed on disk since we
-    /// loaded/saved it (the stale-save guard, #51). The shell must warn before
+    /// loaded/saved it (the stale-save guard, ADR-0130). The shell must warn before
     /// clobbering the newer disk copy, replying with [`Message::OverwriteConfirmed`]
     /// (write anyway), [`Message::SaveAsRequested`] (write elsewhere), or nothing
     /// (cancel). `title` names the document for the prompt.
     ConfirmOverwrite { id: TabId, title: String },
     /// It is safe to exit: no unsaved changes remain (or the user chose to discard
     /// them, or every save-before-quit has landed). The shell performs the actual
-    /// window close / process exit (#69). The core never exits a process itself —
-    /// like every other side effect, the decision is made here and carried out by
-    /// the shell.
+    /// window close / process exit (#69); the core never exits a process itself.
     Quit,
     /// Persist the app-wide preferences to the config file (#38). Emitted when a
     /// persistable setting (zoom #35, word-wrap #34) changes; the shell writes
-    /// the JSON and swallows any write error rather than interrupting editing.
+    /// the JSON and does not report a write error (ADR-0051).
     SavePreferences(Preferences),
     /// Open `url` in the user's default browser via the OS handler (an About
     /// link, #40). Only ever emitted for a URL the core already vetted with
@@ -703,9 +690,8 @@ pub fn update(state: &mut State, message: Message) -> Vec<Effect> {
 
             let reuse = state.docs.len() == 1 && state.docs[0].is_pristine_blank();
             if reuse {
-                // Recycling a throwaway blank tab into a freshly-opened file: the
-                // file's own detection wins, so drop any language the blank tab
-                // carried (this is a new document, not an existing manual pick).
+                // Recycle the untouched blank tab (ADR-0039). A language picked on
+                // it is dropped, so the file's own detection wins (ADR-0132).
                 let doc = &mut state.docs[0];
                 doc.path = Some(path);
                 doc.detected_lang = language;
@@ -734,7 +720,7 @@ pub fn update(state: &mut State, message: Message) -> Vec<Effect> {
             // A reopen/reload re-reads the same file: replace the buffer like a
             // fresh load (re-detect EOL, reset history + baseline, adopt the fresh
             // on-disk fingerprint and clear any external-change status), but keep
-            // the path and language.
+            // the path and language (ADR-0065).
             let (eol, normalized) = EndOfLine::normalize(content);
             if let Some(doc) = state.doc_mut(id) {
                 doc.load(normalized, eol, encoding, disk);
@@ -753,8 +739,8 @@ pub fn update(state: &mut State, message: Message) -> Vec<Effect> {
             let Some(edit) = state.docs[state.active].undo() else {
                 return vec![];
             };
-            // Land the caret on what the undo changed rather than at (0,0): the
-            // edit now occupies `at..at + inserted.len()`, so reveal its end (#94).
+            // Land the caret on what the undo changed (ADR-0025): the edit now
+            // occupies `at..at + inserted.len()`, so reveal its end.
             let caret = edit.at + edit.inserted.len();
             // The shell applies the same edit to its buffer, first (#137).
             let mut fx = vec![Effect::ApplyEdit {
@@ -792,11 +778,10 @@ pub fn update(state: &mut State, message: Message) -> Vec<Effect> {
         Message::SaveRequested => {
             let doc = state.active_doc();
             match &doc.path {
-                // The file changed on disk since we loaded/saved it: warn before
-                // clobbering the newer copy (#51). The live watch keeps
-                // `disk_status` current, so the staleness is already known here —
-                // no stat needed, the guard stays pure. `OverwriteConfirmed` then
-                // proceeds with the same write.
+                // The watch has reported that the file changed on disk since we
+                // loaded/saved it: warn before clobbering the newer copy
+                // (ADR-0130). `OverwriteConfirmed` then proceeds with the same
+                // write.
                 Some(_) if doc.disk_status != DiskStatus::InSync => {
                     vec![Effect::ConfirmOverwrite {
                         id: doc.id,
@@ -812,9 +797,9 @@ pub fn update(state: &mut State, message: Message) -> Vec<Effect> {
             id: state.active_doc().id,
         }],
 
-        // Save-As to a freshly-picked path: no stale-save guard — the native save
-        // picker already confirmed any overwrite, and the tab's `disk_status`
-        // refers to the *old* file, not this new destination.
+        // Save-As to a freshly-picked path: no stale-save guard, because the tab's
+        // `disk_status` refers to the *old* file, not this new destination
+        // (ADR-0130).
         Message::SavePathChosen { id, path } => match state.doc_mut(id) {
             Some(doc) => vec![write_effect(doc, path)],
             None => vec![],
@@ -823,7 +808,7 @@ pub fn update(state: &mut State, message: Message) -> Vec<Effect> {
         Message::FileSaved { id, path, disk } => {
             if let Some(doc) = state.doc_mut(id) {
                 // Re-detect from the (possibly new, on Save As) path, but leave any
-                // manual language override untouched — saving must not clobber it.
+                // manual language override untouched (ADR-0065).
                 doc.detected_lang = notepad_syntax::detect(path.to_str().unwrap_or(""));
                 doc.path = Some(path);
                 // The write used the document's current text and encoding, so they
@@ -865,8 +850,7 @@ pub fn update(state: &mut State, message: Message) -> Vec<Effect> {
             }
             // A cancelled Save-As or a failed write for one of the documents in a
             // "save all before quitting" (#69) aborts the whole quit: clearing
-            // `pending_quit` leaves the app open with every tab intact, rather than
-            // exiting with some tabs saved and this one's changes silently lost.
+            // `pending_quit` leaves the app open with every tab intact (ADR-0042).
             if state
                 .pending_quit
                 .as_ref()
@@ -986,8 +970,7 @@ pub fn update(state: &mut State, message: Message) -> Vec<Effect> {
         // ---- Find / Replace / Go-to-line (#33) ----
         Message::FindOpened => {
             state.find.open = true;
-            // Recount for the readout but leave the caret alone: opening the bar
-            // must not jump to the first match of a residual query (#97 item 2).
+            // Recount for the readout but leave the caret alone (ADR-0129).
             refresh_find(state, false)
         }
 
@@ -1159,21 +1142,20 @@ pub fn update(state: &mut State, message: Message) -> Vec<Effect> {
 
         // ---- External-change watch (#51) ----
         // The watch reports a fresh on-disk fingerprint (or `None` for a deleted /
-        // renamed file). Compare it to the stored baseline and only *mark* the tab
-        // — never touch the buffer. The decision is pure and total, so the whole
-        // reload/conflict flow is driven from tests as synthetic message streams.
+        // renamed file). Compare it to the stored baseline (ADR-0044) and only
+        // *mark* the tab — never touch the buffer (ADR-0043).
         Message::DiskChanged { id, meta } => {
             let Some(doc) = state.doc_mut(id) else {
                 return vec![]; // the tab was closed before the event arrived
             };
             match meta {
                 // The file is gone (deleted / renamed away). Keep the buffer in
-                // memory as "unsaved / source gone"; the shell offers Save As.
+                // memory; the shell offers Save As. It is not made dirty: ADR-0133.
                 None => doc.disk_status = DiskStatus::Gone,
                 Some(fresh) => match doc.disk {
-                    // No baseline was captured at load (a rare stat failure): adopt
-                    // this fingerprint rather than cry wolf — without a baseline we
-                    // can't prove the content changed.
+                    // No baseline was captured at load (a rare stat failure), so
+                    // nothing proves the content changed: adopt this fingerprint
+                    // (ADR-0044).
                     None => {
                         doc.disk = Some(fresh);
                         doc.disk_status = DiskStatus::InSync;
@@ -1242,8 +1224,7 @@ pub fn update(state: &mut State, message: Message) -> Vec<Effect> {
         // ---- About dialog + external links (#40) ----
         // Opening/closing the panel is a pure UI flag with no side effect. A link
         // click becomes an `OpenUrl` effect only when the URL is a safe `https`
-        // one — the vetting lives here, in the pure core, so the rejection is
-        // tested headlessly and an unsafe link never reaches the OS handler.
+        // one, so an unsafe link never reaches the OS handler (ADR-0009).
         Message::AboutOpened => {
             state.about_open = true;
             vec![]
@@ -1857,8 +1838,8 @@ mod tests {
 
     #[test]
     fn title_is_the_basename_not_the_full_path() {
-        // #97 item 4: the window/tab title is deliberately the file's basename,
-        // never the full path. A fresh buffer is Untitled.
+        // The window/tab title is the file's basename, never the full path
+        // (ADR-0040). A fresh buffer is Untitled.
         let mut s = State::default();
         assert_eq!(s.active_doc().title(), "Untitled");
 
@@ -3542,8 +3523,8 @@ mod tests {
 
     #[test]
     fn open_url_drops_unsafe_links_in_the_core() {
-        // The vetting lives in the pure core, so an unsafe scheme never becomes an
-        // effect and can never reach the OS handler — asserted headlessly.
+        // An unsafe scheme never becomes an effect, so it can never reach the OS
+        // handler (ADR-0009).
         let mut s = State::default();
         for bad in [
             "http://example.com",
@@ -4164,7 +4145,7 @@ mod tests {
         // result does not depend on PROPTEST_CASES or a seed, and require every
         // kind the stream is meant to produce. That also covers the strategy's
         // own code without relying on a lucky draw, which the single-case
-        // coverage check needs (#142).
+        // coverage check needs (ADR-0105).
         use proptest::strategy::ValueTree;
         use proptest::test_runner::TestRunner;
         use std::collections::BTreeSet;

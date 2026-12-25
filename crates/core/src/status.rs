@@ -2,15 +2,13 @@
 //! length & line count, EOL style, and encoding.
 //!
 //! It is a **pure function** of the active [`Document`] plus the caret /
-//! selection the render shell reads from its editor widget — no window, no I/O —
-//! so the whole readout is asserted headlessly (epic #25's testing standard).
-//! The shell only converts its cursor to byte offsets (via
+//! selection the render shell reads from its editor widget — no window, no I/O
+//! (ADR-0004). The shell only converts its cursor to byte offsets (via
 //! [`Document::offset_at`]) and renders the returned [`StatusBar`]; all the
 //! counting lives here.
 //!
 //! Every count is **character**-based, not byte-based: a multi-byte glyph is a
-//! single column and a single selected character, which is what a user expects
-//! (bytes would over-count `é`, `😀`, …).
+//! single column and a single selected character (ADR-0126).
 //!
 //! The shell calls this on **every redraw**, so it must not scale with the
 //! document (#126): the three document-wide totals are the [`Document`]'s cached
@@ -32,11 +30,9 @@ pub struct StatusBar {
     pub selection: usize,
     /// Total number of characters in the document.
     pub chars: usize,
-    /// Total number of words in the document (#55). Counted with Unicode word
-    /// segmentation (UAX #29) rather than whitespace splitting, so it is correct
-    /// for scripts without spaces (each CJK ideograph is a word) and for
-    /// punctuation-joined words (`don't` is one word), matching the module's
-    /// character-based, Unicode-correct counting elsewhere.
+    /// Total number of words in the document (#55), counted with Unicode word
+    /// segmentation (UAX #29, ADR-0022): each CJK ideograph is a word, and
+    /// `don't` is one word.
     pub words: usize,
     /// Total number of lines. A trailing newline counts a final empty line,
     /// matching [`find::line_count`] and the editor widget's own line count.

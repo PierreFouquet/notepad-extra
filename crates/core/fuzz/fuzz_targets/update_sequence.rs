@@ -8,8 +8,8 @@ use libfuzzer_sys::fuzz_target;
 use notepad_core::{DiskMeta, FileEncoding, FindOption, Message, State, TabId, update};
 use std::path::PathBuf;
 
-// Built here rather than deriving `Arbitrary` on the core types, so the core
-// stays free of the `arbitrary` dependency.
+// Built by hand, not derived on the core types (ADR-0107). A new `Message` has to
+// be added here to be fuzzed.
 fn arb_message(u: &mut Unstructured) -> arbitrary::Result<Message> {
     Ok(match u.int_in_range(0u8..=34)? {
         0 => Message::NewTab,

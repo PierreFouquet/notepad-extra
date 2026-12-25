@@ -2,23 +2,21 @@
 //!
 //! Notepad Extra reads and writes text as UTF-8 internally; this module is the
 //! pure boundary that turns raw file **bytes** into that internal `String` on
-//! open and back into bytes on save. It lives in the core (epic #25's testing
-//! standard) so every path is unit- and fuzz-tested with no toolkit or I/O in
-//! the loop: the render shell reads/writes the actual file and calls these
-//! functions around the raw bytes.
+//! open and back into bytes on save. The render shell reads/writes the actual
+//! file and calls these functions around the raw bytes (ADR-0004).
 //!
 //! Three guarantees hold by construction:
 //! - **Never panics on arbitrary bytes.** [`decode`] always yields *some* text
 //!   (malformed sequences become U+FFFD), so a binary or mis-detected file
-//!   opens rather than erroring (#59).
+//!   opens rather than erroring (ADR-0034).
 //! - **UTF-8 round-trips byte-identically.** A valid-UTF-8 file with no BOM
 //!   decodes as UTF-8 and re-encodes to the exact same bytes (#103).
 //! - **Saves are never silently lossy.** [`encode_for_save`] refuses (returns
 //!   `Err`) when the buffer holds a character the chosen legacy encoding cannot
-//!   represent, rather than writing a corrupted file (#103's defined policy).
+//!   represent (ADR-0036).
 //!
 //! Encoding is [`encoding_rs`] (the WHATWG Encoding Standard) plus [`chardetng`]
-//! for the no-BOM detection heuristic — both pure Rust, offline, no C.
+//! for the no-BOM detection heuristic (ADR-0141).
 
 use chardetng::{EncodingDetector, Iso2022JpDetection, Utf8Detection};
 use encoding_rs::{
@@ -31,14 +29,14 @@ use encoding_rs::{
 /// `bom` is meaningful only for UTF-8 and UTF-16 (legacy code pages have no
 /// BOM); it distinguishes the `"UTF-8"` and `"UTF-8 BOM"` picker entries and
 /// records, for a decoded file, whether the on-disk bytes carried a signature
-/// so a round-tripped save reproduces it.
+/// so a round-tripped save reproduces it (ADR-0139).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct FileEncoding {
     enc: &'static Encoding,
     bom: bool,
 }
 
-/// The default: UTF-8 with no BOM. Keeps the common path byte-identical.
+/// The default: UTF-8 with no BOM (ADR-0140).
 impl Default for FileEncoding {
     fn default() -> Self {
         FileEncoding {
@@ -57,10 +55,9 @@ struct Entry {
     bom: bool,
 }
 
-/// The encodings offered in the picker, in display order. UTF-16 defaults to a
-/// BOM because BOM-less UTF-16 is ambiguous and conventionally signed; the
-/// legacy code pages never carry a BOM. `decode` can still auto-detect any
-/// [`encoding_rs`] encoding regardless of what this list exposes.
+/// The encodings offered in the picker, in display order (ADR-0143). UTF-16 has
+/// a BOM here (ADR-0142); the legacy code pages never carry one. `decode` can
+/// still auto-detect an encoding that this list does not expose.
 static ENCODINGS: &[Entry] = &[
     Entry {
         label: "UTF-8",
@@ -155,33 +152,30 @@ pub fn options() -> &'static [&'static str] {
 }
 
 /// Auto-detect the encoding of `bytes` and decode to text. Never fails and never
-/// panics — a binary or undetectable file opens lossily (#59). The policy
-/// reconciles #59 and #103:
+/// panics — a binary or undetectable file opens lossily (ADR-0034). The first of
+/// these that fits decides (ADR-0035):
 ///
-/// 1. A recognised **BOM** wins (UTF-8 / UTF-16 LE / UTF-16 BE): decode the
-///    remainder as that encoding, `bom: true`.
-/// 2. else **valid UTF-8** → UTF-8 with no BOM, so the default path is exact.
-/// 3. else the **[`chardetng`] guess**, which always returns a concrete
-///    encoding (Windows-1252 for the undetermined / binary case — the WHATWG
-///    fallback, and byte-preserving, so a binary file round-trips instead of
-///    filling with U+FFFD).
+/// 1. A recognised **BOM** (UTF-8 / UTF-16 LE / UTF-16 BE): decode the remainder
+///    as that encoding, `bom: true`.
+/// 2. **Valid UTF-8** → UTF-8 with no BOM.
+/// 3. The **[`chardetng`] guess**, which always returns a concrete encoding:
+///    Windows-1252 for the undetermined / binary case (ADR-0144).
 ///
 /// Malformed sequences under the chosen encoding decode to U+FFFD.
 ///
-/// Borrowing form of [`decode_owned`]: it copies the input once (the copy the
-/// returned `String` must own anyway). A caller that already holds the file's
-/// `Vec<u8>` — the shell's read path — should hand it to `decode_owned`, which
-/// turns valid UTF-8 into the `String` with no copy at all (#126).
+/// Borrowing form of [`decode_owned`]: it copies the input once. A caller that
+/// already holds the file's `Vec<u8>` should hand it to `decode_owned`
+/// (ADR-0145).
 pub fn decode(bytes: &[u8]) -> (String, FileEncoding) {
     decode_owned(bytes.to_vec())
 }
 
-/// [`decode`] taking the bytes by value (#126). Same detection policy and the
+/// [`decode`] taking the bytes by value (ADR-0145). Same detection policy and the
 /// same text, byte for byte, but the dominant case — valid UTF-8, no BOM —
 /// is `String::from_utf8` on the buffer itself: one validation pass and **no
-/// copy**, where `decode` validated and then copied. A UTF-8 BOM is stripped
-/// with a `drain` (an in-place shift, still no second buffer). The other
-/// encodings must transcode, so they allocate the output exactly as before.
+/// copy**. A UTF-8 BOM is stripped with a `drain` (an in-place shift, still no
+/// second buffer). The other encodings must transcode, so they allocate the
+/// output.
 pub fn decode_owned(bytes: Vec<u8>) -> (String, FileEncoding) {
     if let Some((enc, bom_len)) = Encoding::for_bom(&bytes) {
         let detected = FileEncoding { enc, bom: true };
@@ -205,9 +199,8 @@ pub fn decode_owned(bytes: Vec<u8>) -> (String, FileEncoding) {
         // it, it did not copy it.
         Err(err) => err.into_bytes(),
     };
-    // We decode trusted local files, not scriptable web content, so both
-    // ISO-2022-JP and UTF-8 are allowed guesses (the UTF-8 case is already
-    // handled above, so `Allow` only affects mixed/edge byte streams).
+    // ISO-2022-JP and UTF-8 are both allowed guesses (ADR-0035). Valid UTF-8 is
+    // already handled above.
     let mut detector = EncodingDetector::new(Iso2022JpDetection::Allow);
     detector.feed(&bytes, true);
     let enc = detector.guess(None, Utf8Detection::Allow);
@@ -215,13 +208,13 @@ pub fn decode_owned(bytes: Vec<u8>) -> (String, FileEncoding) {
     (text.into_owned(), FileEncoding { enc, bom: false })
 }
 
-/// Force-decode `bytes` as `want` — used by *reopen*, when the user picks a
-/// specific encoding for a clean tab to fix a wrong auto-detect. A leading BOM
-/// matching `want`'s family is stripped (so U+FEFF never leaks into the buffer)
-/// and reflected in the returned `bom`; otherwise all bytes are decoded.
+/// Force-decode `bytes` as `want`, replacing what is not valid in it. Used to
+/// reload a file that another program changed; "Reopen as…" goes through
+/// [`decode_strict`]. A leading BOM matching `want`'s family is stripped (so
+/// U+FEFF never leaks into the buffer) and reflected in the returned `bom`;
+/// otherwise all bytes are decoded.
 ///
-/// Borrowing form of [`decode_with_owned`] (one copy of the input; see
-/// [`decode`] for why the shell should prefer the owned form) (#126).
+/// Borrowing form of [`decode_with_owned`] (one copy of the input) (#126).
 pub fn decode_with(bytes: &[u8], want: FileEncoding) -> (String, FileEncoding) {
     decode_with_owned(bytes.to_vec(), want)
 }
@@ -242,12 +235,8 @@ pub fn decode_with_owned(bytes: Vec<u8>, want: FileEncoding) -> (String, FileEnc
 /// Like [`decode_with`] a matching leading BOM is stripped (and reflected in the
 /// returned `bom`), but this **refuses** (returns `Err`) when the bytes are not
 /// valid `want` — i.e. a decode would have to substitute U+FFFD for a malformed
-/// sequence. This mirrors [`encode_for_save`]'s lossy guard on the save side: an
-/// incompatible reopen is blocked and the buffer left untouched, rather than
-/// silently filling the view with mojibake. (The single-byte legacy code pages
-/// are total — every byte maps — so a reopen under them always succeeds; the
-/// block bites UTF-8 / UTF-16 / Shift_JIS / GBK, whose multi-byte forms can be
-/// malformed.)
+/// sequence (ADR-0037). The single-byte legacy code pages are total — every byte
+/// maps — so a reopen under them always succeeds.
 ///
 /// Borrowing form of [`decode_strict_owned`] (one copy of the input) (#126).
 pub fn decode_strict(bytes: &[u8], want: FileEncoding) -> Result<(String, FileEncoding), String> {
@@ -333,7 +322,7 @@ fn count_malformed(bytes: &[u8], enc: &'static Encoding) -> usize {
 /// carries one. UTF-8 and UTF-16 can represent all of Unicode and always
 /// succeed. A legacy code page that cannot represent some character returns
 /// `Err` naming the encoding and the count — the caller **blocks the save** and
-/// leaves the file untouched, rather than writing a corrupted file (#103).
+/// leaves the file untouched (ADR-0036).
 ///
 /// `encoding_rs` cannot *encode* to UTF-16, so UTF-16 is produced by hand from
 /// [`str::encode_utf16`].
@@ -368,8 +357,8 @@ pub fn encode_for_save(text: &str, encoding: FileEncoding) -> Result<Vec<u8>, St
         return Ok(out);
     }
     // Legacy code page: `encode` substitutes an HTML numeric reference for any
-    // character it cannot map and reports `had_errors`. We refuse rather than
-    // write that substitution.
+    // character it cannot map and reports `had_errors`. Its output must not be
+    // written then (ADR-0036).
     let (bytes, _, had_errors) = enc.encode(text);
     if had_errors {
         let n = count_unmappable(text, enc);
@@ -407,7 +396,8 @@ mod tests {
     }
 
     /// The pre-#126 borrowed decoders, verbatim, as the oracle the owned
-    /// (zero-copy) forms must agree with byte for byte on arbitrary input.
+    /// (zero-copy) forms must agree with byte for byte on arbitrary input
+    /// (ADR-0137).
     mod reference {
         use super::super::*;
 
@@ -467,13 +457,11 @@ mod tests {
         }
     }
 
-    /// The reference bodies above are only *called* by the owned-vs-borrowed
-    /// proptest, whose random bytes are rarely valid UTF-8 and only sometimes
-    /// carry the BOM that matches the wanted encoding — so their plain-UTF-8 and
-    /// matching-BOM branches were covered by luck, and the per-file coverage gate
-    /// flaked in CI (99.5 % one run, 97.8 % the next on identical code). Walk
-    /// those branches deterministically, asserting the production decoders agree
-    /// with the oracle on each (#126).
+    /// Apart from this test, only the owned-vs-borrowed proptest *calls* the
+    /// reference bodies above, and its random bytes are rarely valid UTF-8 and
+    /// only sometimes carry the BOM that matches the wanted encoding. Walk every
+    /// branch deterministically (ADR-0105), asserting the production decoders
+    /// agree with the oracle on each (#126).
     #[test]
     fn reference_oracles_agree_with_the_decoders_on_every_branch() {
         // Plain UTF-8, no BOM: the oracle's `from_utf8` success return.
@@ -540,7 +528,7 @@ mod tests {
 
     #[test]
     fn owned_decode_of_valid_utf8_reuses_the_buffer() {
-        // The whole point of the owned forms (#126): a valid UTF-8 file becomes
+        // The whole point of the owned forms (ADR-0145): a valid UTF-8 file becomes
         // the `String` *in place* — same allocation, no copy — with and without a
         // BOM (the BOM path shifts in place, so the pointer still holds).
         let mut bytes = Vec::with_capacity(64);
@@ -711,9 +699,9 @@ mod tests {
         // "Reopen as UTF-16" on a file that has no BOM yields a BOM-less
         // `FileEncoding` (`decode_with` reports what the bytes carried), and
         // saving it back must write exactly the bytes read, not grow the file by
-        // a BOM the user never had — in both byte orders. The labelled encodings
-        // always carry a BOM, so this is the only way the no-BOM UTF-16 save path
-        // is reached; it was covered by a proptest's luck before (#126).
+        // a BOM the user never had (ADR-0139) — in both byte orders. The labelled
+        // encodings always carry a BOM, so this is the only way the no-BOM UTF-16
+        // save path is reached.
         for (label, bom) in [("UTF-16 LE", [0xFF, 0xFE]), ("UTF-16 BE", [0xFE, 0xFF])] {
             let with_bom = encode_for_save("Hi 世", fe(label)).unwrap();
             assert_eq!(

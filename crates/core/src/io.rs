@@ -9,14 +9,10 @@ use std::path::{Path, PathBuf};
 
 /// Whether `url` is safe to hand to the OS URL handler for the About dialog's
 /// external links (#40). It must be an `https` URL with an actual host, no
-/// userinfo, and no control characters or whitespace.
+/// userinfo, and no control characters or whitespace (ADR-0009).
 ///
-/// This is a deliberately conservative *shape* check, sufficient because every
-/// caller today feeds a compile-time constant (the About links). If a future
-/// feature ever opens URLs drawn from document content (e.g. clickable links in
-/// the editor), graduate this to a real URL parse with host validation / an
-/// allowlist before that lands — a shape check is not a substitute for parsing
-/// attacker-controlled input.
+/// This checks only the *shape*, which is not a substitute for parsing
+/// attacker-controlled input: do not pass it a URL drawn from document content.
 pub fn is_safe_external_url(url: &str) -> bool {
     const PREFIX: &str = "https://";
     let Some(rest) = url.strip_prefix(PREFIX) else {
@@ -47,7 +43,7 @@ pub fn read_file(path: &Path) -> Result<String, String> {
 /// sequence — a legacy code page, UTF-16, or an outright binary — reads back and
 /// is handed to `encoding::decode`. Only genuine I/O failures (missing file, a
 /// directory, permission denied) surface an error, so a binary file *opens*
-/// (lossily) rather than being rejected.
+/// (lossily) rather than being rejected (ADR-0034).
 pub fn read_file_bytes(path: &Path) -> Result<Vec<u8>, String> {
     fs::read(path).map_err(|e| format!("Failed to read file: {e}"))
 }
@@ -100,10 +96,8 @@ fn tmp_sibling(path: &Path) -> PathBuf {
 /// that to disk, then `rename` it over `path`. Because the rename is atomic on a
 /// single filesystem, a crash or power-cut mid-write leaves either the old file
 /// or the complete new one — never the truncated half-write a plain in-place
-/// [`write_file`] can produce. Used for the preferences file (#96), where a torn
-/// write would otherwise reset every setting to defaults (`Preferences::from_json`
-/// recovers to defaults on invalid JSON). A failed rename cleans up the temp so a
-/// stray `.tmp` is never left behind.
+/// [`write_file`] can produce. Used for the preferences file (ADR-0052). A failed
+/// rename cleans up the temp so a stray `.tmp` is never left behind.
 pub fn write_file_atomic(path: &Path, content: &str) -> Result<(), String> {
     if let Some(parent) = path.parent()
         && !parent.as_os_str().is_empty()
@@ -136,7 +130,7 @@ pub fn write_file_atomic(path: &Path, content: &str) -> Result<(), String> {
 /// Split out from [`open_external`] so the platform mapping is pure and testable
 /// on its own, separately from the [`spawn_detached`] step that actually launches
 /// the handler. The app itself never touches the network — it only asks the OS to
-/// open the link (#40).
+/// open the link (ADR-0009).
 ///
 /// * **Windows:** `rundll32 url.dll,FileProtocolHandler <url>`.
 /// * **macOS:** `open <url>`.

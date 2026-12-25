@@ -5,7 +5,7 @@ use std::borrow::Cow;
 
 /// A file's line-ending style. The editor stores text canonically with `\n`
 /// (see [`EndOfLine::to_lf`]) and re-applies the original ending on save (see
-/// [`EndOfLine::join`]) so bytes round-trip exactly.
+/// [`EndOfLine::join`]). Why: ADR-0021.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum EndOfLine {
     /// Unix `\n`.
@@ -16,12 +16,12 @@ pub enum EndOfLine {
 }
 
 impl EndOfLine {
-    /// Detect the dominant line ending: `CRLF` if the content contains any
-    /// `\r\n`, otherwise `LF`. Mirrors `logic.js`'s `detectEol`.
+    /// Detect the line ending: `CRLF` if the content contains any `\r\n`,
+    /// otherwise `LF`. Mirrors `logic.js`'s `detectEol`. What this means for a
+    /// file with both: ADR-0131.
     ///
     /// `str::contains` with a two-byte needle is already a memchr-class scan
-    /// (measured level with a hand-rolled `find('\r')` loop, and 4× faster on a
-    /// lone-`\r` worst case), so this is the single-pass form (#126).
+    /// (ADR-0123).
     pub fn detect(content: &str) -> Self {
         if content.contains("\r\n") {
             EndOfLine::Crlf
@@ -31,21 +31,14 @@ impl EndOfLine {
     }
 
     /// Detect the line ending **and** normalise to canonical `\n` in one step,
-    /// taking the buffer by value (#126).
-    ///
-    /// The load path used to run [`EndOfLine::detect`] and then
-    /// [`EndOfLine::to_lf`]: two full scans plus an unconditional copy of the
-    /// whole buffer — even for the common LF file, where `to_lf` copied 10+ MB
-    /// only to produce an identical string. Here:
+    /// taking the buffer by value so that nothing is copied (ADR-0123):
     ///
     /// * an LF file is **returned as-is**: no scan beyond the detection pass,
     ///   no copy, the same allocation handed straight back;
     /// * a CRLF file is compacted **in place** (`Vec::dedup_by` drops each `\r`
-    ///   that precedes a `\n`, keeping a lone `\r` as before), so the peak
-    ///   memory is one buffer rather than two. Removing ASCII bytes cannot break
-    ///   UTF-8, so the re-validation on the way back to `String` always succeeds
-    ///   (it is the price of `#![forbid(unsafe_code)]`, and far cheaper than a
-    ///   second buffer).
+    ///   that precedes a `\n`, keeping a lone `\r` as before). Removing ASCII
+    ///   bytes cannot break UTF-8, so the re-validation on the way back to
+    ///   `String` always succeeds.
     ///
     /// Equivalent to `(detect(&content), to_lf(&content))`, byte for byte.
     pub fn normalize(content: String) -> (Self, String) {
@@ -72,9 +65,7 @@ impl EndOfLine {
     /// Normalize any `\r\n` to `\n` for the canonical in-memory buffer.
     ///
     /// Borrowing form of [`EndOfLine::normalize`]: it must return a fresh
-    /// `String`, so the one copy is unavoidable — but it is now a plain
-    /// `memcpy` followed by the in-place compaction, rather than a searching
-    /// `replace` that rebuilt the text segment by segment (#126).
+    /// `String`, so it copies once.
     pub fn to_lf(content: &str) -> String {
         Self::normalize(content.to_owned()).1
     }
@@ -90,9 +81,8 @@ impl EndOfLine {
     }
 
     /// [`EndOfLine::join`] without the needless copy: `Lf` borrows `text`
-    /// unchanged, `Crlf` builds the re-joined string (#126). `str::replace` with
-    /// a `char` needle is the memchr-driven form and measured faster than a
-    /// pre-sized split/push loop, so the CRLF arm keeps it.
+    /// unchanged, `Crlf` builds the re-joined string. `str::replace` with a
+    /// `char` needle is the memchr-driven form (ADR-0123).
     pub fn join_cow(self, text: &str) -> Cow<'_, str> {
         match self {
             EndOfLine::Lf => Cow::Borrowed(text),
@@ -131,8 +121,8 @@ mod tests {
     use proptest::prelude::*;
 
     /// The pre-#126 bodies, kept as the oracle the single-pass / zero-copy
-    /// forms are checked against: `to_lf` was a searching `replace`, `join` an
-    /// unconditional copy.
+    /// forms are checked against (ADR-0137): `to_lf` was a searching `replace`,
+    /// `join` an unconditional copy.
     mod reference {
         pub fn to_lf(content: &str) -> String {
             content.replace("\r\n", "\n")

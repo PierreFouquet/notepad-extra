@@ -1,4 +1,4 @@
-//! Adversarial / stress tests for the update core (epic #25 Definition of Done).
+//! Adversarial / stress tests for the update core (ADR-0103).
 //!
 //! These assert the core stays correct and panic-free under abuse: hundreds of
 //! opens, million-line pastes, rapid tab churn, and — for find/replace (#33) —
@@ -529,8 +529,8 @@ fn status_and_dirty_on_a_200k_line_document_cost_nothing_per_frame() {
     // copy. Ten thousand frames' worth of those calls would have taken the old
     // code many minutes; with the cached totals, the indexed caret maths and the
     // dirty flag they finish in well under a second even unoptimised. The bound
-    // is deliberately loose for a slow CI runner — it only trips if an O(n)
-    // recount sneaks back onto the per-frame path.
+    // is loose (ADR-0158): it only trips if an O(n) recount sneaks back onto the
+    // per-frame path.
     let s = two_hundred_thousand_lines();
     let doc = s.active_doc();
     let lines = doc.line_count();
@@ -641,8 +641,7 @@ fn undo_and_redo_between_unsaved_states_copy_nothing() {
     // unchanged and costs a full copy of the text per step (≈120 µs here at
     // 5.4 MB in debug, against ≈3 µs for the step itself). The bound is set
     // against a clone timed on the same machine, before and after the steps
-    // with the slower kept, so it holds on a slow or busy runner as well as a
-    // fast one.
+    // with the slower kept (ADR-0158).
     let mut s = two_hundred_thousand_lines(); // the loaded text plus "x": dirty
     let unsaved = s.active_doc().content().to_string();
     // A newline never joins a typing run, so this is an undo step of its own.
@@ -683,14 +682,13 @@ fn typing_at_the_top_of_a_200k_line_document_diffs_at_memory_speed() {
     // Every keystroke reaches the core as the whole new text, and `diff` finds
     // the one changed span by scanning both buffers from each end. A keystroke
     // at the very top leaves no common prefix, so the suffix scan covers the
-    // entire document. This pins the scan alone, with nothing else in the timed
-    // region (no `String` rebuild, no line-index shift), so the ratio between
-    // the two implementations is the whole signal: on this 5.4 MB fixture in a
-    // debug build one scan is ~0.5 ms once the prefix and suffix compare 4 KiB
-    // blocks with `memcmp`, against ~25 ms with the byte-at-a-time loop (#126).
-    // Four hundred scans take ~0.2 s and ~10 s respectively; the 2 s bound is
-    // ten times the measured cost (a slow CI runner) and a fifth of what the byte
-    // loop needs on a fast machine, so the un-optimised code cannot meet it.
+    // entire document. This pins the scan alone, so nothing else may enter the
+    // timed region (no `String` rebuild, no line-index shift; ADR-0158). On this
+    // 5.4 MB fixture in a debug build one scan is ~0.5 ms once the prefix and
+    // suffix compare 4 KiB blocks with `memcmp`, against ~25 ms with the
+    // byte-at-a-time loop (#126). Four hundred scans take ~0.2 s and ~10 s
+    // respectively; the 2 s bound is ten times the first and a fifth of the
+    // second.
     let text = "lorem ipsum dolor sit amet\n".repeat(200_000);
     let mut next = String::with_capacity(text.len() + 1);
     next.push('x');

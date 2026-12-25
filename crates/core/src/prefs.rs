@@ -3,26 +3,23 @@
 //! version field so the light/dark theme (#36) and future settings can be added
 //! later without breaking an existing config.
 //!
-//! This lives in the pure core (not the render shell) on purpose: the
-//! serialize/parse round-trip, the corrupt-config recovery, and the schema
-//! migration are then unit-, property- and fuzz-testable with no window in the
-//! loop — exactly what the epic's Definition of Done for #38 asks for. The shell
-//! owns only *where* the file lives and the actual read/write syscalls.
+//! The serialize/parse round-trip, the corrupt-config recovery, and the schema
+//! migration live here in the pure core (ADR-0049). The shell owns only *where*
+//! the file lives and the actual read/write syscalls.
 
 use crate::app::State;
 use notepad_syntax::ThemeMode;
 use serde::{Deserialize, Serialize};
 
 /// The current on-disk schema version. Bump this only when the *meaning* of an
-/// existing field changes and [`Preferences::migrated`] must transform it;
-/// purely additive fields (guarded by `#[serde(default)]`) need no bump, because
-/// an older file simply falls back to the field's default.
+/// existing field changes and [`Preferences::migrated`] must transform it; a new
+/// field with a `#[serde(default)]` needs no bump (ADR-0050).
 pub const CURRENT_VERSION: u32 = 1;
 
-/// The persistable preferences, mirrored to a JSON file. Every field carries a
-/// `serde` default so a partial file (an older schema, or one a user hand-edited
-/// and left a key out of) loads the rest and fills the gap with the app default,
-/// rather than failing the whole parse.
+/// The persistable preferences, mirrored to a JSON file. Every field needs a
+/// `serde` default: without one, a file that lacks the key (an older schema, or
+/// one a user hand-edited) fails the whole parse and loses every other setting
+/// too (ADR-0050).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Preferences {
     /// Schema version of the file this was read from (or the current version for
@@ -37,9 +34,8 @@ pub struct Preferences {
     /// Whether soft word-wrap is on (#34).
     #[serde(default = "default_word_wrap")]
     pub word_wrap: bool,
-    /// Whether the line-number gutter is shown (#41). Additive, so a config
-    /// written by an older build (before this key existed) loads with the field
-    /// filled from its default — on — rather than failing the parse.
+    /// Whether the line-number gutter is shown (#41). On in a config written by
+    /// an older build, before this key existed.
     #[serde(default = "default_show_line_numbers")]
     pub show_line_numbers: bool,
     /// The bundled font family the editor buffer renders in (#61). A display name
@@ -56,9 +52,9 @@ pub struct Preferences {
     #[serde(default = "default_ui_font")]
     pub ui_font: String,
     /// The UI light/dark theme, paired with a matching syntect highlight theme
-    /// (#36). Additive, so a config written by an older build (before this key
-    /// existed) loads with the field defaulted to light rather than failing the
-    /// parse. The wire form is `"light"` / `"dark"` (see [`ThemeMode`]).
+    /// (#36). Light in a config written by an older build, before this key
+    /// existed (ADR-0060). The wire form is `"light"` / `"dark"` (see
+    /// [`ThemeMode`]).
     #[serde(default = "default_theme")]
     pub theme: ThemeMode,
 }
@@ -108,8 +104,8 @@ impl Default for Preferences {
 }
 
 impl Preferences {
-    /// Serialize to the on-disk JSON string. Pretty-printed so the file stays
-    /// readable and hand-editable (offline, local-only — #38).
+    /// Serialize to the on-disk JSON string, pretty-printed so the file stays
+    /// readable and hand-editable (ADR-0157).
     ///
     /// `Preferences` is a fixed struct of primitives, so serialization cannot
     /// fail; the `unwrap_or_default` is a belt-and-braces fallback that keeps
@@ -121,8 +117,7 @@ impl Preferences {
     /// Parse preferences from `text`, recovering to defaults rather than
     /// erroring. Missing fields fall back per-field via their `serde` defaults;
     /// a wholly corrupt / non-JSON file yields [`Preferences::default`]. Either
-    /// way this never panics and never blocks startup — the #38 DoD's
-    /// "missing / corrupt config recovers to defaults" guarantee, by construction.
+    /// way this never panics and never blocks startup (ADR-0050).
     ///
     /// Unknown fields are ignored (serde's default), so a file written by a
     /// *newer* build with extra keys still loads on an older one.

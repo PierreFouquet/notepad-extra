@@ -1,5 +1,5 @@
 # Build the release .exe and the .msi for this machine's CPU (issues #43, #124).
-# Shared by packaging.yml, which tests them, and release.yml, which ships them.
+# Shared by packaging.yml, which tests them, and release.yml, which ships them (ADR-0182).
 #
 # Usage: packaging/build-windows.ps1   (on Windows)
 #Requires -Version 7.4
@@ -11,8 +11,8 @@ $tools = Get-Content packaging\tool-versions.env -Raw | ConvertFrom-StringData
 
 cargo install cargo-wix --version $tools.CARGO_WIX --locked
 
-# The WiX Toolset that cargo-wix drives. GitHub's x86_64 runners have it installed and
-# its Arm ones do not, so both take the same pinned copy.
+# The WiX Toolset that cargo-wix drives (ADR-0193). GitHub's x86_64 runners have it
+# installed and its Arm ones do not, so both take the same pinned copy (ADR-0085).
 $wix = Join-Path $PWD "target\wix-toolset\$($tools.WIX)"
 if (-not (Test-Path "$wix\candle.exe")) {
   Write-Host "==> fetching WiX ($($tools.WIX))"

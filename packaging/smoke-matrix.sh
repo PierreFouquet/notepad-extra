@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # The systems packaging.yml starts the packages on, as GitHub Actions matrices, from
 # the supported releases in packaging/support-floors.toml (#190). A release that is
-# added to or dropped from that file is added to or dropped from the tests with it.
+# added to or dropped from that file is added to or dropped from the tests with it
+# (ADR-0183).
 #
 # Usage: packaging/smoke-matrix.sh   # prints `systems=<json>`, `desktops=<json>`
 #                                    # and `macos=<json>`, the form of $GITHUB_OUTPUT
@@ -113,7 +114,7 @@ systems() {
   system ghcr.io/ublue-os/bazzite:stable appimage x86_64 ubuntu-24.04 "sudo podman"
 }
 
-# --- a real desktop -------------------------------------------------------------
+# --- a real desktop (ADR-0184) ---------------------------------------------------
 
 desktop() { jq -nc --arg image "$1" --arg desktop "$2" --arg display "$3" '$ARGS.named'; }
 desktops() {

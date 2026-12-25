@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-  WiX v3 installer for Notepad Extra (issue #43), built with cargo-wix.
+  WiX v3 installer for Notepad Extra (issue #43), built with cargo-wix for both
+  Windows chips (ADR-0193).
 
   Location: cargo-wix looks for `wix/main.wxs` alongside the *package* manifest,
   so this lives under `crates/iced/` (the `notepad-iced` crate), not the
@@ -35,8 +36,7 @@
             SummaryCodepage="1252"/>
 
         <!--
-          A build also replaces an installed one of the same version (#195), such as a
-          test build the release it fixes.
+          A build also replaces an installed one of the same version (#195, ADR-0092).
         -->
         <MajorUpgrade
             AllowSameVersionUpgrades="yes"
@@ -47,46 +47,32 @@
         <Property Id="DiskPrompt" Value="Notepad Extra Installation"/>
 
         <!--
-          Supported-OS floor (#135). Policy: a Windows release is supported for
-          exactly as long as Microsoft's standard support for any edition of it
-          lasts; Extended Security Updates do not count. The floor is therefore
-          the oldest Windows 11 release still in that window. It is recorded as
-          `windows_min_version` / `windows_min_build` in
-          packaging/support-floors.toml together with its sources and review
-          date, and a test keeps the build number in the condition below equal to
-          that file (it is written in exactly this one place). The portable .exe
-          has the same floor, but nothing enforces it there.
+          Supported-OS floor (#135, ADR-0080). `windows_min_build` in
+          packaging/support-floors.toml has the value, and a test keeps the build
+          number in the condition below equal to it; write that number in exactly
+          this one place. Its dates and the next step: docs/supported-systems.md.
+          The portable .exe has the same floor, but nothing enforces it there
+          (ADR-0188).
 
-          Why a registry search rather than the built-in VersionNT / WindowsBuild
-          properties: the Windows Installer reference documents their values only
-          up to Windows 8.1 (VersionNT 603, WindowsBuild 9600; "Operating System
-          Property Values" under learn.microsoft.com/windows/win32/msi), and a
-          process whose manifest does not declare a newer Windows is told it runs
-          on the last one it declares ("Targeting your application for Windows":
-          GetVersionEx "will return the Windows 8 version"), so under msiexec they
-          cannot express a Windows 11 floor. The real build is the REG_SZ value
-          `CurrentBuildNumber` under HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion
-          (`CurrentBuild` is equal on current Windows but carried placeholder text
-          on older NT releases). A WiX v3 RegistrySearch with Type="raw" returns a
-          REG_SZ with no prefix (only DWORD "#", REG_BINARY "#x", REG_EXPAND_SZ
-          "#%" and REG_MULTI_SZ "[~]" are prefixed), and MSI conditional syntax
-          compares a property against an integer literal numerically whenever the
-          property converts to an integer: only a "string or property value that
-          cannot be converted to an integer" makes the comparison false
-          ("Conditional Statement Syntax"), so a missing value fails closed. The
-          search reads the registry view of the package architecture (WiX's Win64
-          default follows candle's -arch); this key is not on the WOW64 shared
-          list, and cargo-wix builds a 64-bit package.
+          The build comes from the registry, because VersionNT and WindowsBuild
+          stop at Windows 8.1 (ADR-0187). `CurrentBuildNumber` is a REG_SZ, which a
+          WiX v3 RegistrySearch with Type="raw" returns with no prefix (only DWORD
+          "#", REG_BINARY "#x", REG_EXPAND_SZ "#%" and REG_MULTI_SZ "[~]" are
+          prefixed). MSI conditional syntax compares a property against an integer
+          literal numerically whenever the property converts to an integer, and is
+          false otherwise ("Conditional Statement Syntax"), so a missing value fails
+          closed. The search reads the registry view of the package architecture
+          (WiX's Win64 default follows candle's -arch); this key is not on the WOW64
+          shared list, and cargo-wix builds a 64-bit package.
 
           The condition passes when any of these holds: `Installed` (repair,
           modify and uninstall of an existing install are never blocked; a
           MajorUpgrade is a fresh install of a new product code and is gated like
           one), `MsiNTProductType <> 1` (1 = workstation, 2 = domain controller,
-          3 = server: server SKUs are not client Windows and are not gated), or
-          the build meets the floor. Otherwise Setup shows the Message and stops
-          before changing anything (a Condition under Product is a row of the
-          LaunchCondition table, checked by the LaunchConditions action).
-          Review dates: 2027-10-13 (25H2, build 26200), 2028-10-11 (26H2, 26300).
+          3 = server: servers are not gated, ADR-0189), or the build meets the
+          floor. Otherwise Setup shows the Message and stops before changing
+          anything (a Condition under Product is a row of the LaunchCondition table,
+          checked by the LaunchConditions action).
         -->
         <Property Id="WINDOWSBUILD">
             <RegistrySearch Id="CurrentBuildNumber"

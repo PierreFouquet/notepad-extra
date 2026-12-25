@@ -5,11 +5,8 @@
 # Usage: packaging/smoke-desktop.sh <container image> <desktop> <x11|wayland>
 #        e.g. packaging/smoke-desktop.sh debian:13 cinnamon x11
 #
-# smoke-linux.sh starts the packages on bare display servers, which shows that they
-# declare what they need. A desktop adds what a bare server lacks: a window manager
-# that decides where and whether a window appears, in most X11 sessions a settings daemon
-# the toolkit reads the scale and theme from, and a launcher that starts the app without a
-# terminal.
+# What this adds to smoke-linux.sh, which starts the packages on bare display servers:
+# ADR-0184.
 #
 # The installed package is the .deb or .rpm built before (packaging/build-linux.sh).
 # Needs on the host: docker. The desktop itself runs inside the container.
@@ -171,8 +168,7 @@ else
     dbus-daemon procps-ng glib2 mesa-dri-drivers $packages /target/generate-rpm/$package"
 fi
 
-# Three times at most, because the distribution's mirrors can be in the middle of an
-# update (#200); `--refresh`, or dnf would keep the index it has.
+# Three times at most (#200, ADR-0185); `--refresh`, or dnf would keep the index it has.
 attempt=1
 until in_container sh -c "$install" >"$LOG" 2>&1; do
   if [ "$attempt" -eq 3 ]; then

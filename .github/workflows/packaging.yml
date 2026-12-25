@@ -3,10 +3,8 @@ name: "packaging"
 # Issue #44 — build each native package and prove it installs and launches, on every
 # system it is supported on (#190).
 #
-# "Launches" means what a user gets, not that a process stays alive (#183): v0.6.0
-# passed every check here, and did not start on a Windows without the Visual C++
-# runtime, on macOS once downloaded, or on a minimal Linux.
-# So each package is built once and then started on machines that lack what the build
+# "Launches" means what a user gets, not that a process stays alive (#183, ADR-0093).
+# Each package is built once and then started on machines that lack what the build
 # machine has, and every check waits for the editor's own window:
 #
 #   * Linux: a clean container of each supported release. The display servers run
@@ -14,7 +12,7 @@ name: "packaging"
 #     (#186). X11 and Wayland are both tried, and the AppImage is mounted through
 #     FUSE. See packaging/smoke-linux.sh.
 #   * Linux desktops: the menu entry of the installed package, started in a running
-#     GNOME, KDE Plasma, Cinnamon, … session. See packaging/smoke-desktop.sh.
+#     GNOME, KDE Plasma, Cinnamon, … session (ADR-0184). See packaging/smoke-desktop.sh.
 #   * Windows: the Visual C++ runtime that comes with the runner's Visual Studio is
 #     moved out of reach (#184). See packaging/smoke-windows.ps1.
 #   * macOS: the app is taken out of the .dmg, its signature is verified as
@@ -23,20 +21,20 @@ name: "packaging"
 #
 # Which releases those are is decided in packaging/support-floors.toml alone:
 # packaging/smoke-matrix.sh turns its lists into the matrices below, so dropping or
-# adding a release there changes the tests with it, and os-floors.yml reports when a
-# list no longer matches what the vendors support. The Linux scripts also run on a
+# adding a release there changes the tests with it (ADR-0183), and os-floors.yml reports
+# when a list no longer matches what the vendors support. The Linux scripts also run on a
 # developer's machine.
 #
 # The build commands are the ones release.yml (#45) ships with: both workflows drive the
-# shared packaging/ scripts, so they can't drift.
+# shared packaging/ scripts (ADR-0182).
 on:
   push:
     branches: [main]
   pull_request:
   workflow_dispatch:
 
-# A newer push to a pull request replaces the run of the older one, which would only
-# keep it waiting for the few macOS runners. Every other run is left alone.
+# A newer push to a pull request replaces the run of the older one. Every other run is
+# left alone (ADR-0195).
 concurrency:
   group: packaging-${{ github.event.pull_request.number || github.run_id }}
   cancel-in-progress: true
@@ -83,15 +81,10 @@ jobs:
   # ---- Linux ---------------------------------------------------------------
   linux-build:
     name: "deb, rpm, AppImage — build (${{ matrix.arch }})"
-    # Build on ubuntu-22.04 on purpose (#135): its glibc 2.35 is the baseline for
-    # the Ubuntu 22.04 floor in packaging/support-floors.toml, the lowest glibc of
-    # any supported distro, so the auto-derived `libc6 (>= …)` floor stays low
-    # enough to install on every one of them. Mirrors release.yml. GitHub deprecated
-    # this image on 2026-09-17; brownouts run March-April 2027 and it retires on
-    # 2027-04-17 (https://github.com/actions/runner-images/issues/14254). The floor
-    # and the runner move together to ubuntu-24.04 / glibc 2.39 by 2027-04-17 (#179),
-    # as their own issue; do not bump the runner alone, and keep the two in step
-    # (a test checks the runner against the floor).
+    # Built on ubuntu-22.04 on purpose (#135, ADR-0086): its glibc 2.35 is the lowest of
+    # any supported distro. Mirrors release.yml. Do not bump the runner alone: it moves
+    # together with the floor in packaging/support-floors.toml, by 2027-04-17 (ADR-0081),
+    # and a test checks it against that floor.
     strategy:
       fail-fast: false
       matrix:
@@ -110,9 +103,8 @@ jobs:
         run: |
           bash packaging/build-linux.sh deb
           bash packaging/build-linux.sh rpm
-      # Isolated as in release.yml: linuxdeploy is downloaded and can fail on its own. The
-      # .deb and .rpm are then still tested, and every AppImage check fails because there
-      # is no AppImage.
+      # Isolated as in release.yml (ADR-0090). When it fails, the .deb and .rpm are still
+      # tested, and every AppImage check fails because there is no AppImage.
       - name: build the AppImage
         continue-on-error: true
         run: bash packaging/build-linux.sh appimage
@@ -206,8 +198,8 @@ jobs:
           if-no-files-found: error
 
   # GitHub has Windows 11 itself only on Arm, where the x86_64 packages run emulated;
-  # Windows Server 2025 is Windows 11 24H2's x86_64 sibling, the same build. Neither
-  # lets a workflow choose among the supported Windows 11 releases.
+  # Windows Server 2025 is Windows 11 24H2's x86_64 sibling, the same build. Why no list
+  # of releases: ADR-0183.
   windows-smoke:
     name: "${{ matrix.system }}, ${{ matrix.arch }} packages — install · launch"
     needs: windows-build

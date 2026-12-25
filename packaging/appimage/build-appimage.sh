@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Assemble an AppDir from the release binary + the #15 assets and package it into
 # a single-file AppImage with linuxdeploy (issue #43), then pack that file into the
-# .tar.gz that is released: a bare download loses the executable permission, an
-# archive keeps it (#189). Software-rendered iced needs no GPU plugin. linuxdeploy
+# .tar.gz that is released, because an archive keeps the executable permission (#189,
+# ADR-0089). Software-rendered iced needs no GPU plugin. linuxdeploy
 # is fetched on demand; APPIMAGE_EXTRACT_AND_RUN lets it (and the produced
 # AppImage) run in containers without FUSE.
 set -euo pipefail

@@ -1,36 +1,13 @@
-# Supported OS versions: the single source of truth for every platform floor.
+# Supported OS versions: the single source of truth for every platform floor (ADR-0082).
 #
-# Policy (#135, decided by the maintainer): "as soon as an OS release goes
-# end-of-life it is no longer supported by this application". A release is
-# supported for exactly as long as it is in its vendor's *standard* support.
-# Paid or opt-in extension programmes do not count: Windows Extended Security
-# Updates, Debian LTS (volunteers / Freexian), Ubuntu Expanded Security
-# Maintenance. A Windows *version* counts as supported while any edition of it
-# (Home/Pro or Enterprise/Education) is still in standard support; the Long-Term
-# Servicing Channel does not count as such an edition (Microsoft reserves LTSC
-# for fixed-purpose devices, not general-purpose PCs), so an LTSC release in
-# support never holds the floor at an otherwise end-of-life version. One
-# exception, the maintainer's call (#179): Ubuntu 22.04 and its glibc leave with
-# the Linux build runner, six weeks before Ubuntu's own end (see its entry).
-#
-# Floors move on the vendors' dates, so each one below records the date its
-# vendor drops it and the date to re-check it. Re-check every floor at each
-# release and on each review date; raising a floor is its own issue.
-# scripts/os-floors.sh flags a review date or an end that has arrived or is less
-# than two weeks away, an end that has passed, and a floor the endoflife.date
-# database lists as end-of-life or as ending earlier than recorded here.
-# .github/workflows/os-floors.yml runs it weekly, so a date's first warning
-# comes 7 to 13 days ahead; it opens an issue on findings and closes it on the
-# first run that finds nothing with every lookup answered (#177). The
-# toolchain's own floors (winit: Windows 10+, macOS 10.12 / 11.0+, glibc 2.17+)
-# are all below these, so the vendor dates alone decide.
+# Which releases count: ADR-0078 to ADR-0081. The dates and their sources, and how to
+# raise a floor or correct a value: docs/supported-systems.md. Update that page together
+# with this file. scripts/os-floors.sh checks these values once a week (#177, ADR-0083).
 #
 # The `*_releases` keys list every supported release of a platform, oldest first, so
 # the first one is the floor. packaging/smoke-matrix.sh turns them into the machines
-# packaging.yml starts the packages on (#190): drop a release here when its vendor
-# does, add one when it ships, and the tests follow. The weekly check reports a list
-# that no longer matches. Windows has no list because GitHub offers no choice of
-# Windows 11 release to test on.
+# packaging.yml starts the packages on (#190, ADR-0183): drop a release here when its
+# vendor does, add one when it ships, and the tests follow.
 #
 # Format: deliberately flat, only `key = "string"` lines and comments, so the test
 # that pins these values (`declared_os_floors_match_the_support_floors_file` in
@@ -48,20 +25,9 @@
 #   the Linux distros  -> the comment on that runner in release.yml
 
 # ---- macOS -------------------------------------------------------------------
-# Apple ships security updates for the current major and the two before it and
-# announces no end dates: a major drops out when the next one ships each
-# September. macOS 27 shipped 2026-09-14 (https://support.apple.com/en-us/127257);
-# the September 2026 security releases covered 27, 26 (Tahoe) and 15 (Sequoia,
-# 15.8.1 on 2026-09-28, https://support.apple.com/en-us/149229) and left out 14
-# (Sonoma), last patched before them on 2026-08-06 (14.8.9,
-# https://support.apple.com/en-us/148172).
-# Sequoia runs on Intel and Apple silicon, so both .dmg slices stay. Tahoe (26) is
-# the last Intel macOS; 27 is Apple-silicon only.
-# Review: September 2027 (macOS 28 ships -> floor "26.0"); September 2028 (floor
-# "27.0", and the Intel build can be retired). A new macOS goes into the list once
-# GitHub has a runner for it, whose label packaging/smoke-matrix.sh has to know
-# (https://github.com/actions/runner-images): a job for a runner that does not exist
-# waits instead of failing.
+# A new macOS goes into the list only once GitHub has a runner for it, whose label
+# packaging/smoke-matrix.sh has to know: a job for a runner that does not exist waits
+# instead of failing.
 macos_min_version = "15.0"
 macos_min_name = "Sequoia"
 macos_releases = "15 26 27"
@@ -71,32 +37,9 @@ macos_source = "https://support.apple.com/en-us/100100"
 macos_source_min_version_key = "https://developer.apple.com/documentation/bundleresources/information-property-list/lsminimumsystemversion"
 
 # ---- Windows -----------------------------------------------------------------
-# Windows 10 left standard support on 2025-10-14 (its consumer ESU, to
-# 2027-10-12, is excluded by policy, and so are Windows 10 Enterprise LTSC 2021,
-# mainstream support to 2027-01-12, and IoT Enterprise LTSC 2021, to 2032-01-13:
-# LTSC is a fixed-purpose-device channel and does not hold the floor at 10).
-# Windows 11 Enterprise LTSC 2024 is build 26100 and passes the floor like any
-# 24H2. The dates below are each release's last day of updates. The
-# release-information page (windows_source_builds) gives them as ISO dates for
-# the releases in its table; it no longer lists 23H2 and shows no date for 24H2
-# Home/Pro, whose ends come from the lifecycle pages. Those give each end as a
-# Pacific-time cut-off, 06:59:59 the next morning, except for 26H2, where they
-# give 10/10/2028 06:59:59 (Home/Pro) and 10/9/2029 08:00:00
-# (Enterprise/Education); the release-information page's dates, both Patch
-# Tuesdays, are taken. Checked 2026-12-15. Windows 11 23H2 (build 10.0.22631)
-# is out of support in every edition: Home/Pro ended 2025-11-11,
-# Enterprise/Education 2026-11-10 (#174). 24H2 (build 26100): Home/Pro ended 2026-10-13,
-# Enterprise/Education run to 2027-10-12, so it is supported under the
-# any-edition rule and is the floor. 25H2 (build 26200): Home/Pro to 2027-10-12,
-# Enterprise/Education to 2028-10-10. 26H1 (build 28000): Home/Pro to
-# 2028-03-14, Enterprise/Education to 2029-03-13. 26H2 (build 26300): Home/Pro
-# to 2028-10-10, Enterprise/Education to 2029-10-09. Build numbers do not follow
-# release dates (26H1's 28000 is above 26H2's 26300), so the floor build is the
-# lowest build among the supported releases. ARM64 shares these dates. Windows
-# Server is not a client SKU and is not gated (CI's windows-latest runner is
-# Windows Server 2025, build 26100).
-# Review: 2027-10-13 -> "11 25H2" / build "26200"; 2028-10-11 -> build "26300"
-# (26H2; 26H1, build 28000, passes it).
+# Build numbers do not follow release dates (26H1's 28000 is above 26H2's 26300): the
+# floor build is the lowest one among the supported releases. No `windows_releases` list,
+# because GitHub offers no choice of Windows 11 release to test on.
 windows_min_version = "11 24H2"
 windows_min_build = "26100"
 windows_support_ends = "2027-10-12"
@@ -106,54 +49,30 @@ windows_source_home_pro = "https://learn.microsoft.com/en-us/lifecycle/products/
 windows_source_builds = "https://learn.microsoft.com/en-us/windows/release-health/windows11-release-information"
 
 # ---- Linux -------------------------------------------------------------------
-# Nothing blocks an install on Linux; these are the releases the packages are
-# built for and tested on. The binding constraint is glibc: the .deb / .rpm /
-# .AppImage are linked on GitHub's ubuntu-22.04 runner (glibc 2.35), the lowest
-# glibc among the supported distros, so one build runs on all of them.
+# Nothing blocks an install on Linux; these are the releases the packages are built for
+# and tested on.
 
-# Debian 12 (bookworm) left regular security support on 2026-07-12
-# (https://www.debian.org/News/2026/20260712); Debian 13 (trixie, glibc 2.41) is
-# stable. Debian keeps oldstable in regular security support for about a year
-# after the next stable ships, so 13's end is projected for August 2028 (Debian 14
-# is due mid-2027); Debian announces the exact date then.
+# Debian 13's end is a projection until Debian announces the date.
 debian_min = "13"
 debian_releases = "13"
 debian_support_ends = "2028-08"
 debian_next_review = "2028-08"
 debian_source = "https://www.debian.org/releases/"
 
-# Linux Mint Debian Edition: Debian 13 with Mint's own packages, so its floor is
-# Debian's and only the list is kept here. Mint announces no end date. LMDE 6 ended on
-# 2026-01-01, eleven weeks after LMDE 7 came out, so 7 will leave before Debian 13 does.
+# Linux Mint Debian Edition: its floor is Debian's, so only the list is kept here.
 lmde_releases = "7"
 lmde_source = "https://www.linuxmint.com/download_lmde.php"
 
-# Ubuntu LTS releases in standard security maintenance: 22.04 (glibc 2.35, to
-# 2027-05-31), 24.04 (glibc 2.39) and 26.04 (glibc 2.43). An interim release is
-# supported for nine months: 26.10 (glibc 2.44, released 2026-10-15) to July 2027.
-# The review date is the retirement of the ubuntu-22.04 runner (see the glibc
-# entry): the build moves to 24.04 / glibc 2.39 by then, and the floor moves with
-# it, six weeks before 22.04's own end, since packages built on 24.04 do not run on
-# 22.04. Keeping a 22.04 build alive in a container for those six weeks is not worth
-# it: an exception to the support policy (AGENTS.md §7), the maintainer's call (#179).
+# The review date is the retirement of the ubuntu-22.04 runner, before Ubuntu's own end:
+# ADR-0081. An interim release (26.10) is in the list for its nine months of support.
 ubuntu_min = "22.04"
 ubuntu_releases = "22.04 24.04 26.04 26.10"
 ubuntu_support_ends = "2027-05-31"
 ubuntu_next_review = "2027-04-17"
 ubuntu_source = "https://ubuntu.com/about/release-cycle"
 
-# Fedora maintains a release until four weeks after the release two versions
-# later ships. Checked 2026-12-15: Fedora 45 slipped to its second backup date
-# and shipped on 2026-11-03, so 43 went EOL on 2026-12-02 (fedora_source_eol,
-# and Bodhi's F43 entry), 15 days after the 2026-11-17 projected from 45's
-# early target (#174). 44 (glibc 2.43) and 45 are supported. Fedora 46 is
-# targeted for 2027-04-20 (backup 2027-04-27), which puts 44's end at
-# 2027-05-19 at the earliest; Bodhi's provisional F44 end, 2027-06-02, allows
-# for a slip. Fedora announces the exact date when 46 ships. The f-46 schedule
-# (fedora_source_schedule) labels these rows two releases low: its "Fedora Linux
-# 42 EOL auto closure", 2027-05-19, is 44's end, and its "Fedora Linux 44 End of
-# Life", 2028-05-24, is 46's (the f-45 schedule gives the same rows for 43 and
-# 45, and Bodhi gives 46 that end).
+# Fedora's schedule page labels its end-of-life rows two releases low; which row is
+# which: docs/supported-systems.md.
 fedora_min = "44"
 fedora_releases = "44 45"
 fedora_support_ends = "2027-05-19"
@@ -163,22 +82,15 @@ fedora_source_eol = "https://docs.fedoraproject.org/en-US/releases/eol/"
 fedora_source_bodhi = "https://bodhi.fedoraproject.org/releases/F44"
 fedora_source_schedule = "https://fedorapeople.org/groups/schedule/f-46/f-46-key-tasks.html"
 
-# openSUSE Leap 15.6 went EOL on 2026-04-30; Leap 16.0 (glibc 2.40) is maintained
-# to 2027-10-31. Leap 16.1 (glibc 2.40) gets the same 24 months, to about November
-# 2028; a Leap leaves when the second release after it ships.
+# A Leap release leaves when the second one after it ships.
 opensuse_leap_min = "16.0"
 opensuse_leap_releases = "16.0 16.1"
 opensuse_leap_support_ends = "2027-10-31"
 opensuse_leap_next_review = "2027-10-31"
 opensuse_leap_source = "https://en.opensuse.org/Lifetime"
 
-# The glibc floor is Ubuntu 22.04's. GitHub deprecated the ubuntu-22.04 image on
-# 2026-09-17; brownouts run March-April 2027 and it retires on 2027-04-17
-# (https://github.com/actions/runner-images/issues/14254). ubuntu-latest moves to
-# 26.04 between 2026-10-19 and 2026-11-19
-# (https://github.com/actions/runner-images/issues/14748). The floor and the
-# runner move together to Ubuntu 24.04 / glibc 2.39 by 2027-04-17, six weeks
-# before Ubuntu 22.04's end (see the Ubuntu entry, #179).
+# The glibc of the machine that builds the packages (ADR-0086). It moves only together
+# with that runner in packaging.yml and release.yml.
 linux_min_glibc = "2.35"
 linux_min_glibc_from = "Ubuntu 22.04"
 linux_glibc_next_review = "2027-04-17"

@@ -17,24 +17,21 @@ repository = "https://github.com/PierreFouquet/notepad-extra"
 name = "notepad-extra"
 path = "src/main.rs"
 
-# The shell is deliberately *thin*: all behaviour lives in `notepad-core`'s pure
-# `update(State, Message) -> Vec<Effect>`. This crate only renders `view`s and
-# executes the returned `Effect`s (dialogs via `rfd`, file I/O via
-# `notepad-core::io`, the window title). Syntax highlighting is a separate
-# concern tracked in #32; the software-renderer / no-GPU choice is #26.
+# The shell is deliberately *thin* (ADR-0004): it only renders `view`s and executes
+# the `Effect`s that `notepad-core`'s `update(State, Message)` returns (dialogs via
+# `rfd`, file I/O via `notepad-core::io`, the window title).
 [dependencies]
 notepad-core = { path = "../core" }
 
 # Syntax highlighting (#32). The shared syntect-backed catalogue: the shell's
 # `SyntectHighlighter` (src/highlight.rs) parses with these same `SyntaxSet` /
 # `ThemeSet`, so what it colours can never disagree with what the core detects.
-# `syntect` reaches the shell transitively through this crate (fancy-regex, no
-# oniguruma C dep) — we never enable iced's own `iced_highlighter` path.
+# iced's own `iced_highlighter` stays off, and syntect on fancy-regex: ADR-0062.
 notepad-syntax = { path = "../syntax" }
 syntect = { version = "5", default-features = false, features = ["default-fancy"] }
 
-# Software renderer only (`tiny-skia`) — no wgpu, no GPU requirement (#26). The
-# `x11`/`wayland` features wire the software surface (softbuffer) to the Linux
+# Software renderer only (`tiny-skia`): no wgpu, no GPU requirement (#26, ADR-0006).
+# The `x11`/`wayland` features wire the software surface (softbuffer) to the Linux
 # display servers; without them softbuffer builds with no backend.
 iced = { version = "0.14", default-features = false, features = [
     "tiny-skia",
@@ -44,106 +41,68 @@ iced = { version = "0.14", default-features = false, features = [
     "advanced",
 ] }
 
-# Word-wrap (#34) exposed that iced 0.14's `text_editor` renders no scrollbar and
-# offers no horizontal scroll. To add a visible scrollbar we vendor the widget
-# (`src/text_editor.rs`) and reach its concrete editor's scroll offset, which
-# lives on `iced_graphics::text::Editor::buffer().scroll()`. Both crates are
-# pinned to the exact versions iced 0.14 already resolves, so cargo unifies the
-# types and this adds nothing to vendor for the source-built story (#17).
+# For the vendored editor widget, src/text_editor.rs (#34, ADR-0068), which reaches
+# the scroll offset at `iced_graphics::text::Editor::buffer().scroll()`. Both must be
+# the exact versions iced itself resolves, so that cargo unifies the types.
 iced_core = "=0.14.0"
 iced_graphics = "=0.14.0"
 
-# Native file dialogs. `xdg-portal` keeps us off GTK system build deps (a goal of
-# the native rewrite). Since rfd 0.17 the portal backend speaks D-Bus through
-# hand-written FFI over `libdbus-1`, which it `dlopen`s at **runtime** (falling
-# back to `zenity` when the library or the portal is absent) — so there is still
-# no C library to compile or link at build time, and the old `async-std` executor
-# feature (removed upstream) is gone with the `ashpd`/`zbus` stack it drove: each
-# dialog runs on its own thread. `libdbus-1` joins the dlopened runtime libraries
-# declared in the deb/rpm metadata below (#131). The `wayland` default feature
-# only serves `set_parent`, which we never call, so it stays off.
+# Native file dialogs, on Linux through the desktop portal only: ADR-0008. rfd speaks
+# D-Bus over `libdbus-1`, which it `dlopen`s at **runtime** (falling back to `zenity`
+# when the library or the portal is absent), so the deb/rpm metadata below has to name
+# it (#131). The `wayland` default feature only serves `set_parent`, which we never
+# call.
 rfd = { version = "0.18", default-features = false, features = ["xdg-portal"] }
 
-# Decode the embedded `icons/icon.png` into RGBA for the window icon (#66). Pure
-# Rust and already in `Cargo.lock`, so it adds nothing to vendor for the
-# source-built packaging story (#17). iced's `from_file_data` needs its `image`
-# feature (off under our `default-features = false` build), so we decode here and
-# hand raw RGBA to `window::icon::from_rgba`.
+# Decodes the embedded `icons/icon.png` into RGBA for the window icon (#66). Why not
+# iced's `image` feature: ADR-0101.
 png = { version = "0.18", default-features = false }
 
 # External-change watch (#51): detect when a file open in a tab is modified,
-# deleted or renamed by another program. `notify` is the standard cross-platform
-# filesystem-event crate — inotify on Linux, FSEvents on macOS,
-# ReadDirectoryChangesW on Windows, all pure-Rust bindings (no C to compile; only
-# the usual `libc` FFI declarations) — plus its `PollWatcher`, which rescans the
-# directories a native watcher refuses at its watch limit (#171), or every
-# watched directory when the native watcher cannot start (#175). Permissive
-# licence (CC0-1.0) and purely **local** filesystem events — it opens no
-# sockets, so the offline invariant holds. Lives only in this shell: the pure
-# core stays I/O-free and receives the watch verdict as a `DiskChanged` message
-# (the watcher is an edge Effect/subscription, matching the #28 split).
+# deleted or renamed by another program (ADR-0194). Its `PollWatcher` rescans the
+# directories a native watcher refuses at its watch limit (#171), or every watched
+# directory when the native watcher cannot start (#175, ADR-0046).
 notify = "9"
 
-# The vendored `text_editor` (src/text_editor.rs) carries two upstream iced
-# methods we don't build — `highlight` (syntax highlighting via `iced_highlighter`,
-# tracked in #32; we use our own syntect path) and `class` (the `advanced` style
-# setter — we use the `style` closure instead). Upstream gates them on Cargo
-# features; here they hang off **private cfgs that are never set**, so the code
-# stays compiled out. They are deliberately NOT Cargo features: a real feature is
-# switched on by `cargo test --all-features`, which then fails to compile because
-# `iced_highlighter` is not a dependency (#25). `check-cfg` makes the cfg names
-# known so the compiled-out `#[cfg(...)]` gates don't trip the `-D warnings`
-# clippy job (#34).
+# Two upstream iced methods in the vendored `text_editor` (src/text_editor.rs) hang off
+# these private cfgs, which are never set: `highlight` (`iced_highlighter`) and `class`
+# (the `advanced` style setter). Do not turn them into Cargo features: `cargo test
+# --all-features` would switch them on and fail to compile. Why: ADR-0069. `check-cfg`
+# makes the names known, so the gates don't trip the `-D warnings` clippy job (#34).
 [lints.rust]
 unexpected_cfgs = { level = "warn", check-cfg = [
     "cfg(notepad_extra_upstream_highlighter)",
     "cfg(notepad_extra_upstream_advanced)",
 ] }
 
-# A `homepage` that repeats `repository` adds nothing (#170): no packaging tool
-# here needs it (see "Native packaging" below). Cargo releases that know this
-# lint refuse such a manifest; older ones warn that `lints.cargo` is unused and
-# build on.
+# No `homepage` that repeats `repository` (#170, ADR-0102). Cargo releases that know this
+# lint refuse such a manifest; older ones warn that `lints.cargo` is unused and build on.
 [lints.cargo]
 redundant_homepage = "deny"
 
 [dev-dependencies]
-# Real temp files for the preferences save→reload round-trip test (#38). Already
-# in `Cargo.lock` via the workspace, so it adds nothing to vendor for #17.
+# Real temp files for the preferences save→reload round-trip test (#38).
 tempfile = "3.6"
 
 # Headless UI interaction tests (#70): iced 0.14's `Simulator` drives the real
 # widget tree with the tiny-skia software renderer — no window, no GPU — finding
 # widgets by their visible text and returning the `Message`s they emit, which the
-# tests feed back through `Shell::update`. This exercises `view` end-to-end on all
-# three CI OSes. Dev-only (never shipped) and, per the #70 plan's source check,
-# it enables `iced_renderer` with only `fira-sans`, so it pulls in no wgpu and
-# stays tiny-skia-only like the shell itself.
+# tests feed back through `Shell::update`. Why this way: ADR-0108.
 iced_test = "=0.14.0"
 
 # Property tests for the shell's buffer sync (#137): after any sequence of edits,
 # undo / redo, replaces and text operations, every tab's editor buffer must
-# hold exactly its document's text. Already in `Cargo.lock` as notepad-core's
-# dev-dependency, so nothing new to vendor or audit.
+# hold exactly its document's text.
 proptest = "1"
 
 # --- Native packaging (#43) ---------------------------------------------------
-# The shipped binary is packaged with standard cargo tooling. cargo-deb and
-# cargo-generate-rpm build the Linux packages, cargo-bundle the macOS .app/.dmg,
-# and cargo-wix the Windows .msi (via wix/main.wxs). Besides the crate's name
-# and the per-format metadata below, cargo-deb uses its version, description,
-# license, repository and authors (the authors become the Copyright line of
-# the copyright file it writes, as `[package.metadata.deb]` sets no
-# `copyright`); cargo-generate-rpm its version, description, license and
-# repository; cargo-bundle, which builds only the macOS format here
-# (packaging/build-macos.sh), and cargo-wix its version. There is no
-# `homepage` field: it would repeat `repository`, which cargo flags (denied in
-# `[lints.cargo]` above), and cargo-deb and cargo-generate-rpm take the project
-# URL from `repository` when it is absent. The .msi's help link is set in
-# wix/main.wxs (#170).
-# The `notepad-extra` binary needs no system GUI-toolkit runtime
-# (software-rendered iced + xdg-portal dialogs) — only the X11/Wayland/xkb/font
-# libraries it dlopens remain (see `depends`/`requires`; #44 proves them).
+# cargo-deb and cargo-generate-rpm build the Linux packages, cargo-bundle the macOS
+# .app/.dmg, and cargo-wix the Windows .msi, via wix/main.wxs (ADR-0084). Besides the
+# crate's name and the per-format metadata below, cargo-deb uses its version,
+# description, license, repository and authors (the authors become the Copyright line of
+# the copyright file it writes, as `[package.metadata.deb]` sets no `copyright`);
+# cargo-generate-rpm its version, description, license and repository; cargo-bundle and
+# cargo-wix its version. The .msi's help link is set in wix/main.wxs (#170).
 
 # cargo-deb: asset *source* paths are relative to this manifest (`crates/iced/`),
 # so repo-root files use `../../`; the built binary is taken from the workspace
@@ -162,15 +121,12 @@ macOS and Linux, inspired by Notepad++. It offers tabbed editing, syntax \
 highlighting for 200+ languages, find/replace/go-to-line, word wrap, editor zoom \
 and light/dark themes, and preserves each file's original line endings on save.\
 """
-# `$auto` derives the ELF-linked libs (libc6, which brings libgcc-s1); the rest
-# are dlopened by winit/softbuffer (X11/Wayland/xkb) and rfd's xdg-portal file
-# dialogs (libdbus-1, #131) and so are invisible to shlibdeps — they must be named.
-# libfontconfig1 is there for the font configuration it depends on, which
-# cosmic-text reads as files. The packaging smokes check that the list has every library a
-# start needs: they install the package into a clean container and launch it with the
-# display server outside that container, so nothing but this list can supply one
-# (#44; #186, where Xvfb inside the container had been supplying libx11-xcb1).
-# libdbus-1 is opened only for a file dialog, so only the unit test
+# `$auto` derives the ELF-linked libs (libc6, which brings libgcc-s1). The rest are
+# dlopened by winit/softbuffer (X11/Wayland/xkb) and rfd (libdbus-1, #131), so no tool
+# finds them and they must be named here: ADR-0087. libfontconfig1 is there for the font
+# configuration it depends on, which cosmic-text reads as files. A library missing here
+# fails packaging/smoke-linux.sh only if a start needs it. libdbus-1 is opened only for
+# a file dialog, so only the unit test
 # `both_linux_packages_declare_every_library_opened_at_runtime` guards it.
 depends = "$auto, libxkbcommon0, libxkbcommon-x11-0, libwayland-client0, libx11-6, libx11-xcb1, libxcb1, libxcursor1, libxi6, libfontconfig1, libdbus-1-3"
 assets = [
@@ -185,10 +141,9 @@ assets = [
 ]
 
 # cargo-generate-rpm reads its own asset list; source paths are relative to the
-# workspace root, where the release/CI scripts invoke `cargo generate-rpm`.
-# auto-req (find-requires on the ELF) covers the linked libs; `requires` names
-# the dlopened ones by soname, the name rpm gives a library on every distribution:
-# package names differ, and Fedora's do not exist on openSUSE (#191).
+# workspace root, where packaging/build-linux.sh starts it. auto-req (find-requires on
+# the ELF) covers the linked libs; `requires` names the dlopened ones by soname, never by
+# a package name, which differs between distributions (#191, ADR-0088).
 [package.metadata.generate-rpm]
 name = "notepad-extra"
 assets = [
@@ -229,21 +184,12 @@ icon = ["icons/32x32.png", "icons/128x128.png", "icons/128x128@2x.png", "icons/i
 category = "public.app-category.utilities"
 copyright = "Copyright © Pierre Fouquet. GNU GPL v3 or later."
 
-# macOS-only bundle settings. cargo-bundle 0.12 moved these under a nested
-# `osx` table (alias `macos`) and rejects the old flat
-# `osx_minimum_system_version` key outright (#134) — `packaging/tool-versions.env`
-# pins the tool to that schema.
+# macOS-only bundle settings, in the schema of cargo-bundle 0.12: it wants them under
+# this nested `osx` table (alias `macos`) and rejects the old flat
+# `osx_minimum_system_version` key outright (#134).
 [package.metadata.bundle.osx]
-# The macOS floor is the lowest major Apple still ships security updates for
-# (#135: an OS release is supported here exactly as long as its vendor's standard
-# support lasts; #99 introduced the key). Apple patches the current major and the
-# two before it, so the floor moves every September. Today that is 15 (Sequoia):
-# 14 (Sonoma) was absent from the September 2026 releases that covered 27, 26 and
-# 15. Declared as LSMinimumSystemVersion in the .app's Info.plist so LaunchServices
-# refuses to open the app on older macOS, on both arch bundles (Sequoia runs on Intel
-# and Apple silicon alike). The value must equal `macos_min_version` in
-# packaging/support-floors.toml, which also carries the sources and the review
-# dates; a test enforces that. Next review: September 2027 (macOS 28 ships ->
-# "26.0"); then September 2028 ("27.0", when the Intel build can be retired, 26
-# Tahoe being the last Intel macOS).
+# The macOS floor (#135, #99, ADR-0078). It becomes LSMinimumSystemVersion in the .app's
+# Info.plist, so LaunchServices refuses to open the app on older macOS, on both arch
+# bundles. The value must equal `macos_min_version` in packaging/support-floors.toml; a
+# test enforces that. Its dates and the next step: docs/supported-systems.md.
 minimum_system_version = "15.0"

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Install the app from the built .dmg the way a user does, check that Gatekeeper
-# would not call it damaged, and prove that it opens its window (issues #44, #188).
-# Run on macOS after packaging/build-macos.sh.
+# would not call it damaged, and prove that it opens its window (issues #44, #188,
+# ADR-0093). Run on macOS after packaging/build-macos.sh.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -32,9 +32,9 @@ hdiutil attach -nobrowse -readonly -mountpoint "$WORK/image" "${DMGS[0]}" >/dev/
 APP="$WORK/Notepad Extra.app"
 ditto "$WORK/image/Notepad Extra.app" "$APP"
 
-# The check behind the "is damaged and can't be opened" dialog. The app in v0.6.0,
-# signed only by the linker, failed it with "code has no resources but signature
-# indicates they must be present", and nothing else noticed.
+# The check behind the "is damaged and can't be opened" dialog (ADR-0091). An app signed
+# only by the linker fails it with "code has no resources but signature indicates they
+# must be present".
 codesign --verify --deep --strict --verbose=2 "$APP" || fail "the app's signature does not verify"
 # The seal has to cover the bundle, not just the executable in it.
 signature="$(codesign --display --verbose=2 "$APP" 2>&1)"

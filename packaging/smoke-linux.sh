@@ -8,10 +8,11 @@
 # The package goes into a clean container and runs there as a normal user. A .deb or
 # .rpm gets nothing but the dependencies it declares. The display servers run on the
 # host and only their sockets are shared: installed inside the container, Xvfb pulls
-# in Mesa and its X libraries, which hid a missing dependency for two releases (#186).
+# in Mesa and its X libraries, which hide a missing dependency (#186). Why it is tested
+# this way: ADR-0093.
 #
 # The AppImage is unpacked from its released archive and started as it comes out: the
-# archive exists to keep it executable (#189). It bundles none of the libraries it
+# archive exists to keep it executable (#189, ADR-0089). It bundles none of the libraries it
 # opens at runtime and counts on the desktop for them, so a container image without a
 # desktop gets those first; an image of a whole desktop system gets nothing. It is
 # mounted through FUSE, as on a desktop, and also self-extracted, the documented
@@ -185,9 +186,9 @@ start_container() {
   # label=disable: SELinux, where the host has it, would keep the mounts from the container.
   CONTAINER="$("${ENGINE[@]}" run -d --rm --security-opt label=disable "$@" \
     -v /tmp/.X11-unix:/tmp/.X11-unix -v "$WORK:/run/smoke" "$IMAGE" sleep 1800)"
-  # A distribution's mirrors can be in the middle of an update, without the files that its
-  # own index names (#200), so every try fetches the index again, which zypper and dnf do
-  # only when told to. A package that cannot be installed fails every time.
+  # Three tries, because a distribution's mirrors can be in the middle of an update (#200,
+  # ADR-0185). Every try has to fetch the index again, which zypper and dnf do only when
+  # told to.
   until "${ENGINE[@]}" exec "$CONTAINER" sh -c "$install" >"$WORK/install.log" 2>&1; do
     [ "$attempt" -lt 3 ] || fail "$what did not install in $IMAGE" "$WORK/install.log"
     echo "$what did not install in $IMAGE, trying again in $((attempt * attempt)) min:" >&2

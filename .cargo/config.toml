@@ -1,10 +1,8 @@
 # Build settings every `cargo` command in this repository picks up.
 
-# Link the C runtime into the Windows binary (#184). By default an MSVC build
-# imports VCRUNTIME140.dll, which is part of the Visual C++ Redistributable and not
-# of Windows: on a PC without it the app exits before `main` runs. With the static
-# runtime the exe needs only DLLs that ship with Windows. `cfg` rather than a target
-# triple, so x86_64 and arm64 stay alike.
+# Link the C runtime into the Windows binary (#184). Without this the exe needs
+# VCRUNTIME140.dll, which is not part of Windows, and does not start on a PC that
+# lacks it. Why: ADR-0074. The `cfg` covers x86_64 and arm64.
 #
 # A `RUSTFLAGS` environment variable replaces this setting instead of adding to it.
 # The `the_windows_exe_carries_its_own_c_runtime` test fails when it is lost.

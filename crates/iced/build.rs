@@ -1,16 +1,9 @@
 //! Bake the version string the About panel shows (#40) in at build time.
 //!
-//! Notepad Extra is **fully offline** — it must never touch the network at
-//! runtime — so the version is compiled in and exposed as `NOTEPAD_EXTRA_VERSION`
-//! for `env!` to read. It is the workspace `[workspace.package]` version, the
-//! single source of truth every crate inherits via `version.workspace = true`:
-//! whatever number sits in the root `Cargo.toml` is exactly what a build reports
-//! — yours, a tester's, or a release — before anything is tagged or shipped.
-//!
-//! An explicit `NOTEPAD_EXTRA_VERSION` env var still wins when set, so a
-//! reproducible packaging build can pin the string without editing the manifest.
-//! No git, no network, no TOML parsing — nothing to vendor for the source-built
-//! packaging story (#17).
+//! It is exposed as `NOTEPAD_EXTRA_VERSION` for `env!` to read, and it is the
+//! workspace `[workspace.package]` version, which every crate inherits via
+//! `version.workspace = true`. An explicit `NOTEPAD_EXTRA_VERSION` env var still
+//! wins when set. Why: ADR-0177.
 //!
 //! A Windows exe built with the Microsoft toolchain, as every released one is, also
 //! gets its icon and its version details here (#193).

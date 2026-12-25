@@ -6231,6 +6231,11 @@ mod tests {
         for path in ["/tmp/grown.log", "/tmp/other.log"] {
             let (mut shell, id) = asking_to_load_again(true);
             let question = front_id(&shell);
+            read_gated(
+                &mut shell,
+                "/tmp/new.log",
+                "b".repeat(LARGE_FILE_LINE_BYTES),
+            );
             let _ = shell.update(Message::TabSelected(0));
             let _ = shell.update(Message::Edit(paste("mine ")));
             let _ = shell.update(Message::Saved {
@@ -6238,7 +6243,11 @@ mod tests {
                 path: PathBuf::from(path),
                 result: Ok(changed_meta()),
             });
-            assert!(shell.confirm_large_open.is_empty(), "saved to {path}");
+            assert_eq!(
+                queued(&shell),
+                [Path::new("/tmp/new.log")],
+                "saved to {path}: only the question about the other file stays"
+            );
             // A late click on the question changes nothing either.
             let _ = shell.update(Message::LargeOpenConfirmed(question));
             assert_eq!(shell.core.active_doc().content(), "mine small");

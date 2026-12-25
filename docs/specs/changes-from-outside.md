@@ -125,3 +125,4 @@ decision to the user.
 | Issue | Change | Status |
 | --- | --- | --- |
 | #157 | Written down as it is today | accepted |
+| #286 | A change is reported after about two seconds at the latest, even if something keeps writing in a watched folder | accepted |

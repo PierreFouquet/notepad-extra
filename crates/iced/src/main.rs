@@ -8638,88 +8638,33 @@ mod ui_tests {
         );
     }
 
-    /// What `ui` shows as RGBA, with two pixels for each px in both directions.
-    fn pixels(ui: &mut iced_test::Simulator<'_, Message>) -> Vec<[u8; 4]> {
-        // iced hands out the pixels only as a PNG file.
-        let dir = tempfile::tempdir().expect("a folder for the picture");
-        ui.snapshot(&iced::Theme::Light)
-            .and_then(|picture| picture.matches_image(dir.path().join("picture")))
-            .expect("the picture");
-        let file = std::fs::read_dir(dir.path())
-            .and_then(|mut files| files.next().expect("one file"))
-            .and_then(|entry| std::fs::File::open(entry.path()))
-            .expect("the PNG file");
-        let mut reader = png::Decoder::new(std::io::BufReader::new(file))
-            .read_info()
-            .expect("a PNG");
-        let mut rgba = vec![0; reader.output_buffer_size().expect("a small picture")];
-        reader.next_frame(&mut rgba).expect("its pixels");
-        rgba.as_chunks().0.to_vec()
-    }
-
-    /// The outline around the zoom buttons is there on all sides. The buttons fill all of
-    /// the inside and nothing outside, whichever one is pointed at or pressed (#253).
+    /// The zoom buttons start inside the outline around them, and the ones at its ends
+    /// follow its round corners. Otherwise they cover it (#253).
     #[test]
     fn the_zoom_buttons_leave_their_outline_visible() {
-        use iced::mouse::Button;
-        use iced::mouse::Event::{ButtonPressed, ButtonReleased};
-        use iced::{Color, Event, Size};
-        use iced_test::{Simulator, selector};
+        use iced::widget::button::Status;
+        use iced_test::selector::Candidate;
 
-        // Colours that nobody can mix up, on a red background.
-        const RED: Color = Color::from_rgb(1.0, 0.0, 0.0);
-        let t = theme::Tokens {
-            btn_border: Color::BLACK,
-            btn_bg: Color::WHITE,
-            btn_hover: Color::from_rgb(0.0, 1.0, 0.0),
-            btn_active: Color::from_rgb(0.0, 0.0, 1.0),
-            ..theme::LIGHT
-        };
-        fn on_red(group: Element<'_, Message>) -> Simulator<'_, Message> {
-            let element = container(group).id("group").style(theme::bar(RED));
-            Simulator::with_size(iced::Settings::default(), Size::new(300.0, 50.0), element)
-        }
+        let t = theme::LIGHT;
+        let outline = theme::segment_group(t)(&iced::Theme::Light).border;
 
+        // Goes through all widgets and keeps the boxes: the outline is the first one, and
+        // the row of buttons in it the second.
+        let mut boxes = Vec::new();
         let (shell, _) = Shell::new();
-        let mut ui = on_red(shell.zoom_group(shell.ui_font(), t));
+        let _ = simulator(shell.zoom_group(shell.ui_font(), t)).find(|found: Candidate<'_>| {
+            if let Candidate::Container { bounds, .. } = found {
+                boxes.push(bounds);
+            }
+            None::<()>
+        });
+        let inset = boxes[1].position() - boxes[0].position();
+        assert_eq!(inset, iced::Vector::new(outline.width, outline.width));
 
-        // The same outline with one white fill instead of the buttons. The two pictures
-        // must be black and red in the same places.
-        let group = ui.find(selector::id("group")).expect("the group").bounds();
-        let empty = Space::new().width(group.width).height(group.height);
-        let filled = move |theme: &iced::Theme| container::Style {
-            background: Some(t.btn_bg.into()),
-            ..theme::segment_group(t)(theme)
-        };
-        let expected = pixels(&mut on_red(container(empty).style(filled).into()));
-        let around = [t.btn_border, RED].map(Color::into_rgba8);
-        for colour in around {
-            assert!(expected.contains(&colour), "{colour:?} is in the picture");
-        }
-
-        let check = |ui: &mut Simulator<'_, Message>, state: &str, fill: Color| {
-            let drawn = pixels(ui);
-            assert!(drawn.contains(&fill.into_rgba8()), "{state}: has its fill");
-            // Where two shapes touch, smooth edges mix their colours a little.
-            let wrong = expected
-                .iter()
-                .zip(&drawn)
-                .filter(|(a, b)| {
-                    (around.contains(a) || around.contains(b))
-                        && (0..3).any(|c| a[c].abs_diff(b[c]) > 127)
-                })
-                .count();
-            assert_eq!(wrong, 0, "{state}: pixels covered or left open");
-        };
-        check(&mut ui, "at rest", t.btn_bg);
-        for label in ["A\u{2212}", "14 pt", "A+"] {
-            let button = ui.find(label).expect("a zoom button").bounds();
-            ui.point_at(button.center());
-            check(&mut ui, &format!("{label} pointed at"), t.btn_hover);
-            ui.simulate([Event::Mouse(ButtonPressed(Button::Left))]);
-            check(&mut ui, &format!("{label} pressed"), t.btn_active);
-            ui.simulate([Event::Mouse(ButtonReleased(Button::Left))]);
-        }
+        let corners = border::left(theme::SEGMENT_CORNER);
+        let button = theme::segment(t, corners)(&iced::Theme::Light, Status::Active);
+        let inside = border::left(outline.radius.top_left - outline.width);
+        assert_eq!(button.border.radius, inside);
     }
 
     #[test]

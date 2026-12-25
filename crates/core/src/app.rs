@@ -410,8 +410,9 @@ pub enum Message {
     TabSelected(usize),
     /// Close the tab at `index`. A clean tab closes at once. For a tab with unsaved
     /// changes, [`Effect::ConfirmClose`] lets the shell ask the user first, and the
-    /// answer is one of the two messages below. After the last tab closes, a blank
-    /// one opens.
+    /// answer is one of the two messages below. An earlier [`Message::TabCloseSave`]
+    /// for that tab no longer counts then. After the last tab closes, a blank one
+    /// opens.
     TabClosed(usize),
     /// The user chose not to save an unsaved tab: close it now (#31).
     TabCloseDiscard(TabId),

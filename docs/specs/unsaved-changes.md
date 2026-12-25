@@ -23,8 +23,8 @@ The app shows which files have unsaved changes and asks before it throws any of 
 - `Save` saves the file and then closes the tab. An `Untitled` tab asks for a place first. If
   another program has changed the file, the app asks before it overwrites it; see [changes from
   outside](changes-from-outside.md).
-- If the file picker is closed without a choice, that question is cancelled or the save fails, the
-  tab stays open and unsaved. A later save does not close it.
+- The tab stays open and unsaved if the file picker is closed without a choice, if the question about
+  overwriting is cancelled, or if the save fails. A later save does not close it.
 - Closing the tab again before it is saved starts over: the question comes back, and the earlier
   answer no longer closes the tab.
 - `Don’t Save` closes the tab and throws the changes away.
@@ -43,8 +43,8 @@ The app shows which files have unsaved changes and asks before it throws any of 
   after the last file is written.
 - Files that another program has changed come last. The app asks about them one after the other, and
   overwrites none without an answer.
-- If one of the file pickers is closed without a choice, a question about overwriting is cancelled or
-  one save fails, the app stays open (ADR-0042). Files that were already written stay saved.
+- The app stays open (ADR-0042) if one of the file pickers is closed without a choice, if a question
+  about overwriting is cancelled, or if one save fails. Files that were already written stay saved.
 - The text can still be edited in the meantime. If something is unsaved when the last file is written,
   the app asks again instead of closing.
 - Quitting again before everything is saved starts over too, so that `Cancel` keeps the app open.
@@ -59,6 +59,9 @@ The app shows which files have unsaved changes and asks before it throws any of 
   can press `Reload` in the announcement for the active tab. Its unsaved text is then gone.
 - #313: if the user is quitting and closes the tab that the app asks about, the app stays open and
   does not ask about the other files.
+- #211, #277, #286: a change by another program is sometimes noticed late or not at all. Saving on
+  closing or quitting then overwrites it without asking; see [changes from
+  outside](changes-from-outside.md).
 - #234: `Save` in the questions about two tabs, one right after the other, leaves the first tab open.
 - #217: on a Mac, the system may end the app on Cmd+Q before the question can be asked.
 - #163: text that is typed while a save is still running is marked as saved, so closing does not ask

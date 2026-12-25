@@ -25,8 +25,9 @@ decision to the user.
 ### Announcing
 
 - The announcement is shown under the tabs while the tab it belongs to is active. For another tab it
-  appears when that tab is selected. While a tab or the app waits for a save before it closes, no
-  announcement is shown. It comes back when the save is done or called off.
+  appears when that tab is selected.
+- It is not shown while the app asks about overwriting a file, or while a tab or the app waits for a
+  save before it closes. It comes back afterwards.
 - A changed file, with nothing unsaved in the tab: `“name” changed on disk.` with `Reload` and
   `Keep mine`.
 - A changed file, with unsaved edits in the tab:
@@ -59,9 +60,9 @@ decision to the user.
 - A tab that was going to close, or the app if it was going to quit, does so once the file is
   written, under its own name or a new one. `Cancel`, or closing the file picker without a choice,
   calls that off.
-- There is one question at a time. When quitting, the files are asked about one after the other. If
-  the user saves another changed file while the question is shown, the question about that file takes
-  its place, and the first one counts as cancelled.
+- There is one question about overwriting at a time. When quitting, the files are asked about one
+  after the other. If the user saves another changed file while the question is shown, the question
+  about that file takes its place, and the first one counts as cancelled.
 - Saving under a new name asks nothing more.
 
 ### Known problems
@@ -81,6 +82,10 @@ decision to the user.
   which appears between the two clicks.
 - #305, too: when the tab that is being closed is not the active one, a double click on `Overwrite`
   can press `Reload` in the announcement for the active tab. Its unsaved text is then gone.
+- #334: after an ordinary `Save`, `Reload` is offered until the file is written. Pressing it can put
+  the other program's text into the tab as if it were saved, and the next `Save` then overwrites the
+  user's own.
+- #319: an Arabic or Hebrew file name turns the whole question around.
 - #314: if two open files have the same name, the question about overwriting does not say which one
   it is about.
 - #250: nothing marks a tab whose file changed until that tab is selected.

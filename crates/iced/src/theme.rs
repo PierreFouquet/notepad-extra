@@ -458,32 +458,32 @@ mod tests {
     /// and in every state (`docs/design/app.md`). A new style with text, or a new fill
     /// behind text, needs a line here. Another value for a colour does not.
     ///
-    /// Not here: selected text (#237), and text that gets its colour in `main.rs`, such
-    /// as that of a [`tab_label`].
+    /// Not here: selected text (#237), line numbers (#239), and text that gets its colour
+    /// in `main.rs`, such as that of a [`tab_label`].
     #[test]
     fn the_text_of_every_style_stands_out_from_its_background() {
         let any = &iced::Theme::Light; // our styles do not look at it
         let mut too_faint = Vec::new();
         for (theme, t) in [("light", LIGHT), ("dark", DARK)] {
-            // What a fill can lie on. It matters if the fill lets some of it through.
-            let behind = [
-                t.toolbar_bg,
-                t.tabs_bg,
-                t.tab_active_bg,
-                t.popup_bg,
-                t.status_bg,
+            // What a fill can lie on. It matters if the fill lets some of it through. Each
+            // style is tried on all of them, also where the app does not use it today.
+            let areas = [
+                ("toolbar_bg", t.toolbar_bg),
+                ("tabs_bg", t.tabs_bg),
+                ("tab_active_bg", t.tab_active_bg),
+                ("popup_bg", t.popup_bg),
+                ("status_bg", t.status_bg),
             ];
             let mut check = |what: &str, text: Color, fill: Background| {
                 let Background::Color(fill) = fill else {
                     panic!("{what}: this test only knows plain colours");
                 };
-                let contrast = behind
-                    .map(|below| over(fill, below))
-                    .map(|drawn| over(text, drawn).relative_contrast(drawn))
-                    .into_iter()
-                    .fold(f32::INFINITY, f32::min);
-                if contrast < 4.5 {
-                    too_faint.push(format!("{theme}, {what}: {contrast:.2}"));
+                for (area, below) in areas {
+                    let drawn = over(fill, below);
+                    let contrast = over(text, drawn).relative_contrast(drawn);
+                    if contrast < 4.5 {
+                        too_faint.push(format!("{theme}, {what}, on {area}: {contrast:.2}"));
+                    }
                 }
             };
 
@@ -529,6 +529,9 @@ mod tests {
                 menu.selected_background,
             );
         }
-        assert!(too_faint.is_empty(), "too faint: {too_faint:#?}");
+        assert!(
+            too_faint.is_empty(),
+            "less than 4.5 to 1 (docs/design/app.md): {too_faint:#?}"
+        );
     }
 }

@@ -183,7 +183,7 @@ evals/                  first-contact checks, one per user-visible feature
 | Interface | Interface designer | Beginner, Intermediate user, Advanced user, Accessibility user, Platform regular, Small or old machine |
 | Preferences, starting, closing | Data guardian | Fussy user, Platform regular, Returning user |
 | Packages, supported systems | Release engineer, Distro maintainer, Security | Platform regular, Returning user, Locked-down office user |
-| Dependencies, forked code | Upstream keeper, Distro maintainer, Security | none |
+| Dependencies, forked code | Upstream keeper, Distro maintainer, Security, Performance | none |
 | Docs, CI, process | New contributor | none |
 | Plugins, from the start of #6 | Security | Plugin author |
 | Translation, from the start of #56 | Translator | Non-English writer |
@@ -240,4 +240,4 @@ Reviewers check that.
 | #157 | Add the scaffolding and the design lists, and move existing decisions into it | accepted |
 | #206 | Move decisions out of code comments, one commit per area | accepted |
 | #157 | All wording is simple, clear and sounds human | accepted |
-| #303 | Code is the simplest that does the job, and fast. The performance reviewer looks at every change to Rust code | accepted |
+| #303 | Write the simplest code that does the whole job, and make it fast. The performance reviewer looks at every change to Rust code | accepted |

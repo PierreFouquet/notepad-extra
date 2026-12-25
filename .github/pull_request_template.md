@@ -28,31 +28,29 @@ Spec: <!-- docs/specs/<area>.md, with the accepted row this PR carries out -->
 
 ## Test-driven Definition of Done
 
-Notepad Extra is developed **test-first**. Behaviour lives in the pure `update`/logic
-core (no window or GPU) so it can be exercised as synthetic message streams. Tick the
-kinds of tests that apply, and confirm the rest — a change isn't "done" until it's
-covered in CI.
+Tests come before the code (ADR-0103), and what the app does is in the core, where a test needs no
+window. Tick the kinds of tests that fit this change, and say why the others do not.
 
-- [ ] **Unit tests** on the pure `update`/logic core.
-- [ ] **Property-based tests** (`proptest`) wherever inputs vary.
-- [ ] **Adversarial / stress tests** for extreme actions (huge/one-line files, thousands of tabs, catastrophic regex, binary input, rapid repeated actions).
-- [ ] **Edge & error-path tests** (cancelled dialogs, missing / permission-denied files, out-of-range input).
-- [ ] **Fuzz targets** (`cargo-fuzz`) added/updated for anything that parses or decodes bytes — or N/A.
-- [ ] I added a **regression test** that fails before this change and passes after (bug fixes).
+- [ ] **Unit tests** in the core.
+- [ ] **Property-based tests** (`proptest`) where the input varies.
+- [ ] **Stress tests** for extreme use: huge files, one endless line, thousands of tabs, hostile search patterns, binary files, the same action many times.
+- [ ] **Edge and error tests**: cancelled dialogs, missing or forbidden files, input out of range.
+- [ ] **Fuzz targets** (`cargo-fuzz`) for anything that parses or decodes bytes, or N/A.
+- [ ] For a bug fix: a **regression test** that fails before this change and passes after it.
 
-## Local checks (mirror CI)
+## Checks on your machine
 
-The full list, with the exact commands, is `AGENTS.md` §6; run it on the newest stable Rust (`rustup update stable`).
+`AGENTS.md` §6 has all commands. Run them with the newest stable Rust (`rustup update stable`).
 
 - [ ] `cargo fmt --all -- --check` is clean.
 - [ ] `cargo clippy --locked --workspace --all-targets -- -D warnings` is clean.
-- [ ] `cargo test --locked --workspace --all-targets` passes — or, for a small contained change, the affected crate(s), named here: …
-- [ ] Coverage gate holds: `bash scripts/coverage.sh` (core + syntax, aggregate & per-file ≥ 99 %), and with `PROPTEST_CASES=1` too; `view`/render is smoke-tested only.
-- [ ] Fuzz crate still in step: `cargo metadata --locked --manifest-path crates/core/fuzz/Cargo.toml` and `cargo check --locked --manifest-path crates/core/fuzz/Cargo.toml` pass (lockfile regenerated if the core's dependencies changed).
-- [ ] Dependencies touched: `LICENSE_AUDIT_ONLINE=1 bash scripts/license-audit.sh --check`, `PACKAGING_DEPS_ONLINE=1 bash scripts/packaging-deps.sh --check` and `cargo audit` are clean (plus `bash scripts/vendored-crates.sh check` and `audit` if `vendor/` changed), and any runtime-loaded library is in the deb/rpm dependency lists — or N/A.
-- [ ] Shell touched: windowed smoke `bash packaging/smoke-linux.sh binary target/debug/notepad-extra` passes — or N/A.
+- [ ] `cargo test --locked --workspace --all-targets` passes. For a small change the affected crates are enough, named here: …
+- [ ] Coverage is at least 99 %, in total and in each file: `bash scripts/coverage.sh`, and with `PROPTEST_CASES=1` too.
+- [ ] The fuzz targets still build: `cargo metadata --locked --manifest-path crates/core/fuzz/Cargo.toml` and `cargo check --locked --manifest-path crates/core/fuzz/Cargo.toml` pass. The lockfile there is made again if the core's dependencies changed.
+- [ ] Dependencies touched: `LICENSE_AUDIT_ONLINE=1 bash scripts/license-audit.sh --check`, `PACKAGING_DEPS_ONLINE=1 bash scripts/packaging-deps.sh --check` and `cargo audit` are clean, and so are `bash scripts/vendored-crates.sh check` and `audit` if `vendor/` changed. A library that the app loads while it runs is in the deb and rpm lists. Or N/A.
+- [ ] Shell touched: the window opens, `bash packaging/smoke-linux.sh binary target/debug/notepad-extra`. Or N/A.
 - [ ] Planning docs: `bash scripts/planning-docs.sh --check` passes.
-- [ ] Packaging metadata still validates if touched (`appstreamcli validate --no-net …`, `desktop-file-validate …`); the `packaging.yml` jobs are green on the PR.
+- [ ] Packaging files touched: `appstreamcli validate --no-net …` and `desktop-file-validate …` pass. The `packaging.yml` jobs are green on the PR.
 
 ## Reviews
 
@@ -72,14 +70,14 @@ The full list, with the exact commands, is `AGENTS.md` §6; run it on the newest
 
 ## Project constraints
 
-- [ ] **Fully offline** — no new runtime network of any kind (no CDN fonts, telemetry, or update pings; fonts bundled as bytes) and it still builds offline from vendored crates.
-- [ ] **Cross-platform** — Windows (x64/ARM64) and macOS (Intel/Apple-Silicon) stay first-class; nothing is Linux-only without cause.
-- [ ] **Identity & licensing preserved** — app-id `io.github.PierreFouquet.NotepadExtra`, `GPL-3.0-or-later`, and packaging assets (`.desktop`, `metainfo.xml`, icons, man page) unchanged unless this PR is specifically about them.
-- [ ] **Vendored/third-party code** — any vendored widget divergence is documented and upstream license/attribution is preserved.
+- [ ] **Offline:** the app still never uses the network, not for fonts, statistics or updates.
+- [ ] **All systems:** it works on Windows and macOS as well as on Linux, on both kinds of processors.
+- [ ] **Name and licence:** the app id `io.github.PierreFouquet.NotepadExtra`, `GPL-3.0-or-later` and the packaging files (`.desktop`, `metainfo.xml`, icons, man page) are unchanged, unless this PR is about them.
+- [ ] **Other people's code:** each change to it is marked and listed in its `VENDORED.md`, and its licence and authors are still named.
 
 ## Screenshots / notes
 
-<!-- UI changes: before/after screenshots. Anything reviewers should know. -->
+<!-- For a change you can see: a picture from before and after. Anything reviewers should know. -->
 
 ---
 
@@ -99,42 +97,42 @@ are Rust modules in this repository, all others are sandboxed Rhai scripts.
 - **Name:**
 - **What it does (one line):**
 - **Tier:**
-  - [ ] **Official** — compiled Rust module (Cargo feature) submitted into this repo
-  - [ ] **Unofficial** — drop-in [Rhai](https://rhai.rs) script (no recompile)
+  - [ ] **Official**: a Rust module, part of this repository and of the program
+  - [ ] **Unofficial**: a [Rhai](https://rhai.rs) script that the app loads
 
 ## Capability manifest (`plugin.toml`)
 
-- [ ] A `plugin.toml` is included declaring the plugin's identity and **every capability it needs** (nothing implicit).
-- [ ] The plugin requests the **minimum** capabilities required — no unused grants.
+- [ ] A `plugin.toml` names the plugin and **everything it needs to be allowed**.
+- [ ] It asks for nothing that it does not use.
 
 <!-- Paste the plugin.toml here: -->
 ```toml
 
 ```
 
-## Security attestation — REQUIRED
+## Security (required)
 
-By checking these, you affirm the plugin is safe to run on other people's machines. PRs
-that cannot honestly tick these will not be merged. Reviewers verify each one.
+Other people will run this plugin, so all of these have to be true. Reviewers check each one, and a
+plugin that fails one is not merged.
 
-- [ ] **Fully offline.** The plugin performs **no network access of any kind** — no HTTP, sockets, DNS, telemetry, or update checks. Notepad Extra never touches the network stack, and neither does this plugin.
-- [ ] **No keylogging / no global input capture.** It does not record keystrokes, install global hooks, or capture input outside its own declared UI surface and the events the host hands it.
-- [ ] **No covert data exfiltration.** It does not read, collect, or transmit user documents, clipboard, environment, credentials, or system info beyond what its declared purpose needs and the manifest grants.
-- [ ] **Filesystem access is declared and scoped.** Any file read/write is covered by a `plugin.toml` capability; no access outside the granted paths, and none by default.
-- [ ] **No process spawning / shelling out / native code loading** (for Rhai plugins), and no `unsafe`/FFI to escape the sandbox (for Rust plugins) unless explicitly declared and justified below.
-- [ ] **No obfuscation.** No minified, encoded, packed, or otherwise unreadable payloads; the source is human-reviewable as submitted.
-- [ ] **Respects sandbox limits.** Rhai plugins keep the host's operation limit (`set_max_operations`, the fuel analogue) and do not attempt to disable or raise it; nothing busy-loops or hangs the UI.
+- [ ] **Offline.** It never uses the network: no HTTP, sockets, DNS, statistics or update checks.
+- [ ] **No spying on input.** It records no keystrokes and sees only the events that the app gives it.
+- [ ] **No secret copying of data.** It reads documents, the clipboard, environment variables, passwords or facts about the system only if its purpose needs that and `plugin.toml` says so.
+- [ ] **Files only where allowed.** `plugin.toml` names every path it reads or writes, and it touches no other.
+- [ ] **No way out of the sandbox.** A Rhai plugin starts no programs and loads no native code. A Rust plugin has no `unsafe` or FFI, unless it is explained below.
+- [ ] **Readable.** Nothing in it is minified, encoded or packed, so a person can review it.
+- [ ] **Keeps to the limits.** It does not raise or switch off the limit on operations (`set_max_operations`), and it never makes the app hang.
 
-Anything requiring elevated capability (justify why it's safe and necessary):
+If it needs more than that, say why this is necessary and safe:
 
-<!-- e.g. "declares fs:read on ~/.config/<plugin> to persist settings" -->
+<!-- for example: "reads ~/.config/<plugin>, where it keeps its settings" -->
 
 ## Plugin testing & licensing
 
-- [ ] Verified the plugin **loads, runs, and unloads cleanly** with no leaked resources or lingering threads.
-- [ ] Tested edge & error paths — missing/denied capability, malformed input, cancelled actions.
-- [ ] Compatible with `GPL-3.0-or-later`; any bundled third-party code/assets have their license and attribution preserved, and I have the right to contribute this.
+- [ ] It **loads, runs and unloads**, and leaves nothing behind.
+- [ ] It was tried with a permission refused, with broken input and with an action cancelled.
+- [ ] Its licence fits `GPL-3.0-or-later`, other people's work in it still has its licence and authors, and I am allowed to contribute it.
 
 ## How to try it
 
-<!-- Steps for a reviewer to load and exercise the plugin, plus a sample file/input if useful. -->
+<!-- How a reviewer can load the plugin and try it, with an example file if that helps. -->

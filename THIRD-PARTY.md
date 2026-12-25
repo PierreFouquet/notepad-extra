@@ -1,71 +1,52 @@
-# Third-party code and assets vendored into this repository
+# Other people's work in this repository
 
-Notepad Extra is licensed `GPL-3.0-or-later` (see [LICENSE](LICENSE)). A small
-amount of third-party code and one font family are **vendored**: copied into
-this tree rather than fetched from crates.io when building. That includes one
-crate, cosmic-text, which is still a dependency but is built from its patched
-copy here. This file is the canonical record
-of what, from where, and under which license, for distro licensing review
-(Debian `debian/copyright`, Fedora license audit — #7 / #8 / #17 / #47).
+Notepad Extra is licensed under `GPL-3.0-or-later` (see [LICENSE](LICENSE)). It contains a little code and
+one font family by other people, copied into this repository. This file says what that is, where it comes
+from and which licence it has. It is written for the people who check licences for the distributions
+(#7, #8, #17, #47).
 
-Ordinary crate dependencies (resolved via `Cargo.lock`) are *not* listed here;
-their licenses travel with the crates themselves. For the audited, per-crate
-licence inventory those distro reviews consume — regenerated from `cargo
-metadata` by [`scripts/license-audit.sh`](scripts/license-audit.sh) — see
-[packaging/CRATE-LICENSES.md](packaging/CRATE-LICENSES.md).
+The other crates we use are not copied here. Cargo gets them when it builds the app, and
+[packaging/CRATE-LICENSES.md](packaging/CRATE-LICENSES.md) lists them with their licences.
+[`scripts/license-audit.sh`](scripts/license-audit.sh) makes that list.
 
-## Vendored source code
+## Code
 
-### `crates/iced/src/text_editor.rs` — iced `text_editor` widget
+### `crates/iced/src/text_editor.rs`: the `text_editor` widget of iced
 
-- **Upstream:** the `text_editor` widget from
-  [iced](https://github.com/iced-rs/iced)'s `iced_widget` crate, vendored from
-  **iced 0.14** (first taken from 0.14.0; the workspace currently resolves
-  `iced_widget` 0.14.2).
-- **License:** **MIT** — Copyright 2019 Héctor Ramón, Iced contributors. The
-  full permission notice is preserved as the file's header comment, as the MIT
-  license requires. The license text is reproduced below.
-- **Local changes:** extended with a visible scrollbar (#34), a line-number
-  gutter / active-line / bracket-match rendering (#41), syntect highlighting
-  hooks (#32), and unfocused range-selection painting (#33). Every divergence
-  is tagged `// NOTEPAD-EXTRA(#NN)`; provenance and the re-vendor policy are
-  documented in [crates/iced/VENDORED.md](crates/iced/VENDORED.md).
-- **Combined-work licensing:** MIT is GPL-compatible, so the file participates
-  in the `GPL-3.0-or-later` combined work; the MIT notice governs the vendored
-  portions themselves.
+- **From:** the crate `iced_widget` of [iced](https://github.com/iced-rs/iced) 0.14. It was first copied
+  from 0.14.0, and the workspace now uses 0.14.2.
+- **Licence:** MIT, Copyright 2019 Héctor Ramón, Iced contributors. The notice is at the top of the file,
+  as the licence asks, and the text is below.
+- **Our changes:** scrollbars (#34), line numbers, the band on the current line and matching brackets (#41),
+  a selection that stays visible without focus (#33), and more. All of them are listed in
+  [crates/iced/VENDORED.md](crates/iced/VENDORED.md), with how to move to a newer iced. In the file they are
+  marked `// NOTEPAD-EXTRA(#NN)`.
+- **With the GPL:** MIT code may be part of a GPL program. The parts by iced keep the MIT notice.
 
-### `vendor/cosmic-text/` — cosmic-text 0.15.0, patched
+### `vendor/cosmic-text/`: cosmic-text 0.15.0 with a fix
 
-- **Upstream:** [cosmic-text](https://github.com/pop-os/cosmic-text) **0.15.0**
-  as published on crates.io (upstream git `c82ee1c`). The workspace substitutes
-  it for the crates.io release through `[patch.crates-io]` in the root
-  `Cargo.toml`.
-- **License:** **MIT OR Apache-2.0**, as upstream. Both licence files,
-  `LICENSE-MIT` and `LICENSE-APACHE`, are kept unchanged in `vendor/cosmic-text/`.
-- **Local changes:** one upstream commit,
-  [`1e0074c`](https://github.com/pop-os/cosmic-text/commit/1e0074c83926041c16f9ee76afafe91819927013),
-  applied verbatim to `src/shape.rs`. It stops a line that mixes bidi paragraph
-  directions from panicking the text widgets (#149). The published manifest's
-  test, bench and dev-dependency sections are dropped, and the tests, benches,
-  fonts and screenshots are not copied. The exact diff from the release is
-  `vendor/cosmic-text/notepad-extra.patch`, and CI checks the copy against the
-  release plus that patch (`scripts/vendored-crates.sh check`). Provenance and
-  when to drop the copy are in
-  [vendor/cosmic-text/VENDORED.md](vendor/cosmic-text/VENDORED.md).
-- **Combined-work licensing:** both licences are GPL-compatible; the crate's
-  own notice governs the vendored code.
+- **From:** [cosmic-text](https://github.com/pop-os/cosmic-text) **0.15.0** as published on crates.io
+  (`c82ee1c` in its repository). `[patch.crates-io]` in the root `Cargo.toml` makes the workspace use this
+  copy.
+- **Licence:** MIT OR Apache-2.0. Both texts, `LICENSE-MIT` and `LICENSE-APACHE`, are in the folder.
+- **Our changes:** one commit by its own authors,
+  [`1e0074c`](https://github.com/pop-os/cosmic-text/commit/1e0074c83926041c16f9ee76afafe91819927013), which
+  stops a crash with text in both directions (#149). Tests, benches, fonts and screenshots are left out.
+  `vendor/cosmic-text/notepad-extra.patch` has the exact difference, and CI compares the copy with the
+  release plus that patch. [vendor/cosmic-text/VENDORED.md](vendor/cosmic-text/VENDORED.md) says more, and
+  when the copy can go.
+- **With the GPL:** both licences allow the code to be part of a GPL-3 program.
 
-## Vendored assets
+## Font
 
-### `crates/iced/fonts/dejavu-sans-mono/` — DejaVu Sans Mono
+### `crates/iced/fonts/dejavu-sans-mono/`: DejaVu Sans Mono
 
-- **Upstream:** the [DejaVu fonts](https://dejavu-fonts.github.io/) (via Debian
-  `fonts-dejavu-core`), byte-for-byte unmodified.
-- **License:** DejaVu Fonts License (a Bitstream Vera derivative, permissive
-  and GPL-compatible).
-- **Details:** see
-  [crates/iced/fonts/ATTRIBUTION.md](crates/iced/fonts/ATTRIBUTION.md), which
-  records the rationale, styles, and de-vendoring path for distro packages.
+- **From:** the [DejaVu fonts](https://dejavu-fonts.github.io/), through Debian's `fonts-dejavu-core`. The
+  files are unchanged.
+- **Licence:** the DejaVu Fonts Licence, which is based on Bitstream Vera's. It is permissive and fits the
+  GPL.
+- **More:** [crates/iced/fonts/ATTRIBUTION.md](crates/iced/fonts/ATTRIBUTION.md) says why it is this font,
+  which styles there are, and how a distribution can use its own copy.
 
 ## MIT License (iced)
 

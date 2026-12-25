@@ -3,13 +3,13 @@
 
 | Your system | Download |
 | --- | --- |
-| Any Linux distro with glibc 2.35 or newer | `.AppImage.tar.gz` — unpack and open, no install |
-| Debian / Ubuntu / Mint / LMDE / Pop!_OS | `.deb` (integrates with your package manager) |
-| Fedora / openSUSE | `.rpm` (integrates with your package manager) |
+| Any Linux distro with glibc 2.35 or newer | `.AppImage.tar.gz` (unpack and open, nothing to install) |
+| Debian / Ubuntu / Mint / LMDE / Pop!_OS | `.deb` |
+| Fedora / openSUSE | `.rpm` |
 | Windows 11 24H2 or later | `.msi` (installer) or `.exe` (portable, no install) |
 | macOS 15 (Sequoia) or later | `.dmg` |
 
-Match the file to your CPU: `x86_64` / `amd64` / `x64` = Intel/AMD, `aarch64` / `arm64` = ARM (including Apple Silicon).
+Take the file for your processor: `x86_64`, `amd64` or `x64` for Intel and AMD, `aarch64` or `arm64` for ARM, including Apple silicon.
 
 **First start.** The builds are not signed with a paid Microsoft or Apple certificate, so Windows and macOS ask once for each download:
 
@@ -19,6 +19,6 @@ Match the file to your CPU: `x86_64` / `amd64` / `x64` = Intel/AMD, `aarch64` / 
 On Linux:
 
 - **AppImage:** unpack the `.tar.gz` and open the AppImage inside.
-- **Bazzite, Silverblue and other read-only Fedora systems:** use the AppImage; the `.rpm` does not install there the way it does on Fedora.
+- **Bazzite, Silverblue and other read-only Fedora systems:** use the AppImage, because the `.rpm` does not install there the way it does on Fedora.
 
 More in the [README](https://github.com/PierreFouquet/notepad-extra#installing).

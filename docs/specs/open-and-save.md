@@ -119,3 +119,4 @@ How files are opened and saved. The app changes nothing in them that the user di
 | Issue | Change | Status |
 | --- | --- | --- |
 | #157 | Written down as it is today | accepted |
+| #215 | Text pasted with Windows line endings gets the file's own ending on every line when it is saved | accepted |

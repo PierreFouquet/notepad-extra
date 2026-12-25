@@ -26,6 +26,8 @@ Which code from others the project uses, under which conditions, and how that is
 - The app is GPL-3.0-or-later (ADR-0016).
 - No crate in the Linux build is copyleft-only (ADR-0097, ADR-0234).
 - `packaging/CRATE-LICENSES.md` lists every one of those crates with its licence.
+- The check reads AND, OR and brackets in the licence of a crate. If it cannot read a licence, it fails
+  until a person has looked at it (ADR-0097).
 - `THIRD-PARTY.md` lists code and fonts that are copied into this repository, with where they come
   from, their licence and what was changed.
 

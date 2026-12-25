@@ -294,7 +294,9 @@ avoided. None is a bug to fix in passing. A change to one of them is a separate 
   500 KB; ADR-0048).
 - While whole words are selected, after a double-click, every message searches the first and the last
   selected line for words, because cosmic-text does: 3 ms in a single line of 500 KB (#220). The same
-  question before opening limits this.
+  question before opening limits this. Drawing makes the same search, so this comes on top of it. Flag
+  emoji are the exception (#321): there, twice the length takes four times as long. One search takes about
+  2 s in a line of 125 KB, and no question comes before opening.
 - If an edit leaves the length and all counts as they were in the saved text, `refresh_dirty` has to compare
   the bytes: 1.8 ms at 12 MB (ADR-0019).
 - The first undo or redo away from a saved state clones the text: about 1.2 ms at 12 MB (ADR-0020).
@@ -304,9 +306,10 @@ avoided. None is a bug to fix in passing. A change to one of them is a separate 
   `LARGE_FILE_LINE_BYTES` 500 KB; ADR-0048).
 - In text with a `\r` (files with only CR, pasted CRLF), every conversion between an offset and a position
   walks the editor's lines, at about 16 ns per line (ADR-0027). With the caret on the last line and a
-  selection, that is 6.7 ms per message at 200,000 lines and 9.8 MB, and 1.7 ms at 50,000 lines, where the
-  app starts to ask before opening. The selection of a text operation takes 3 ms at 200,000 lines. Without
-  a `\r` it is 0.2 µs, and whether there is one is remembered.
+  selection that starts on the line before, that is 6.7 ms per message at 200,000 lines and 9.8 MB, and
+  1.7 ms at 50,000 lines, where the app starts to ask before opening. A selection within one line costs
+  about half of that (#220). The selection of a text operation takes 3 ms at 200,000 lines. Without a `\r`
+  it is 0.2 µs, and whether there is one is remembered.
 - Saving copies the text once, because `Effect::WriteFile` holds its own `String` (ADR-0004): 1 ms at 12 MB,
   little beside the writing itself. #147 is about removing it.
 

@@ -109,13 +109,16 @@ in_debian() {
   case "$(curl -sS "https://sources.debian.org/api/src/$1/" | jq -r '.type // .error' 2>/dev/null | tr -d '\r')" in
     package) echo present ;;
     404) echo missing ;;
-    *) echo "error: could not reach Debian: sources.debian.org says nothing about $1. The report is not complete." >&2
+    *) echo "error: sources.debian.org does not say whether Debian has $1, so this report is not complete." \
+         "Check the network, or try again later." >&2
        return 1 ;;
   esac
 }
 
 do_debian_gap() {
   command -v curl >/dev/null || { echo "error: curl is required for debian-gap" >&2; exit 2; }
+  local rows
+  rows="$(crate_rows --with-vendored)"
   echo "NETWORK: checking each crate against Debian (sources.debian.org) …" >&2
   echo "# Debian dependency-gap report (#7) — generated $(date -u +%Y-%m-%dT%H:%MZ)"
   echo "# Debian packages a crate as source package 'rust-<crate>' (binary"
@@ -139,7 +142,7 @@ do_debian_gap() {
     else
       printf 'MISSING  %s %s (%s)\n' "$name" "$version" "$deb"; missing=$((missing+1))
     fi
-  done < <(crate_rows --with-vendored)
+  done <<<"$rows"
   echo "# Summary: $present present, $missing to package, $patched patched." >&2
 }
 
@@ -154,13 +157,14 @@ self_test() {
   local dir failures=0
   dir="$(mktemp -d)"
   # A Mac, on which cargo knows two crates: one with the name of the target that cargo is
-  # asked for, and a copy under vendor/.
+  # asked for, and a copy under vendor/. For one target it fails.
   cat >"$dir/rustc" <<'EOF'
 #!/usr/bin/env bash
 echo 'host: aarch64-apple-darwin'
 EOF
   cat >"$dir/cargo" <<'EOF'
 #!/usr/bin/env bash
+[ "${!#}" != no-such-target ] || exit 101
 printf '{"workspace_members": [], "packages": [{"id": "1", "name": "%s", "version": "1.0.0", "source": "registry+https://github.com/rust-lang/crates.io-index"},
   {"id": "2", "name": "copy", "version": "2.0.0", "source": null}]}' "${!#}"
 EOF
@@ -188,8 +192,9 @@ EOF
   reports '{"type": "package"}' 0 'PRESENT  x86_64-pc-windows-msvc 1.0.0' x86_64-pc-windows-msvc
   reports '{"type": "package"}' 0 'PATCHED  copy 2.0.0 (rust-copy present'
   reports '{"error": 404}' 0 'MISSING  x86_64-unknown-linux-gnu 1.0.0'
-  reports '<html>Bad gateway</html>' 1 'error: could not reach Debian'
-  reports '' 1 'error: could not reach Debian'
+  reports '{"error": 500}' 1 'error: sources.debian.org does not say'
+  reports '{"type": "package"}' 101 '' no-such-target
+  reports '' 1 'error: sources.debian.org does not say'
   rm -r "$dir"
   [ "$failures" -eq 0 ] || { echo "self-test: $failures failure(s)" >&2; exit 1; }
   echo "self-test: ok"

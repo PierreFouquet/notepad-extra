@@ -94,6 +94,7 @@ Finding text in the active tab, replacing it, and going to a line by its number.
   `ui_tests::find_bar_inputs_carry_the_ids_the_accelerators_focus`,
   `tests::escape_dismisses_about_then_find_then_is_inert`,
   `tests::opening_find_prefills_from_a_single_line_selection`,
+  `tests::opening_find_takes_over_a_double_clicked_word`,
   `tests::opening_find_ignores_a_multiline_selection`,
   `app::tests::opening_the_bar_does_not_move_the_caret_on_a_residual_query`,
   `app::tests::seeding_the_query_from_a_selection_counts_without_revealing`,

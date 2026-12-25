@@ -157,3 +157,4 @@ The keys are in [Keyboard shortcuts](keyboard-shortcuts.md).
 | Issue | Change | Status |
 | --- | --- | --- |
 | #157 | Written down as it is today | accepted |
+| #220 | A word or line selected with a double- or triple-click counts as selected for the status bar and for `Text ops…` too | accepted |

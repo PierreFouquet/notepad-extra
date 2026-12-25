@@ -28,7 +28,7 @@ The keys are in [Keyboard shortcuts](keyboard-shortcuts.md).
 - The mouse wheel moves the view by four rows for each step.
 - Moving the caret or typing brings the caret back into view.
 - The view is never further to the right than the longest line on screen needs. So when a long line goes
-  out of sight, shorter lines are shown from their start again.
+  out of sight and the lines still on screen all fit, they are shown from their start again.
 - Undo, redo, replacing and the text operations keep the view where it is, unless the place they
   changed is out of sight (ADR-0026).
 
@@ -63,8 +63,8 @@ The keys are in [Keyboard shortcuts](keyboard-shortcuts.md).
   window is in front.
 - A click in the text puts the caret there, and you can type. A click on a line number puts it at
   the left end of that row.
-- A click, a selection and the popup of an input method go by where the text is drawn, however far it is
-  scrolled.
+- However far the text is scrolled sideways, clicking and dragging take the character under the pointer.
+  An input method, with which you write Chinese or Japanese for example, opens its popup at the caret.
 - Each tab keeps its own caret, selection and scroll position (ADR-0041).
 
 ### Right-click menu
@@ -94,12 +94,16 @@ The keys are in [Keyboard shortcuts](keyboard-shortcuts.md).
   move to it.
 - #230: near the right or bottom edge of the window, part of the right-click menu is cut
   off.
+- #310: in a line that runs from right to left, the blue of a selection and the caret are drawn at the
+  left edge and not at the text.
 - #290: without wrapping, scrolling one tab sideways scrolls the others too.
 - #291: a click on the toolbar or the status bar does not close the right-click menu. A button that
   is clicked there does its work as usual.
 - #283: line numbers can be drawn over the status bar and the tabs.
 - #284: Ctrl+Home does not scroll to the top when the caret is already there.
 - #285: the scrollbar at the bottom covers the last row of the text.
+- #318: after scrolling sideways, a click on a line number puts the caret at the first column still on
+  screen and not at the start of the line.
 
 ## Out of scope
 
@@ -143,7 +147,8 @@ The keys are in [Keyboard shortcuts](keyboard-shortcuts.md).
   `tests::active_bracket_is_none_when_the_caret_touches_no_bracket`.
 - Scrolled sideways:
   `text_editor::tests::dragging_after_scrolling_sideways_selects_what_is_drawn_under_the_pointer`,
-  `text_editor::tests::the_input_method_opens_at_the_caret_after_scrolling_sideways`.
+  `text_editor::tests::the_input_method_opens_at_the_caret_after_scrolling_sideways`,
+  `text_editor::tests::the_pointer_is_a_hand_over_the_handle_of_the_bottom_scrollbar`.
 - Caret and tabs: `tests::switching_tabs_restores_the_caret`,
   `tests::closing_the_active_tab_keeps_the_survivor_caret`.
 - Right-click menu: `tests::right_click_opens_the_menu_and_every_action_closes_it`,

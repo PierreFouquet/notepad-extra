@@ -614,6 +614,7 @@ where
         let internal = self.content.0.borrow_mut();
 
         let text_size = self.text_size.unwrap_or_else(|| renderer.default_size());
+        // NOTEPAD-EXTRA(#228)
         let translation = text_origin - Point::ORIGIN;
 
         let cursor = match internal.editor.selection() {
@@ -1266,6 +1267,7 @@ where
             _ => {}
         }
 
+        // NOTEPAD-EXTRA(#228)
         // Do not move this up: following the caret above changes `horizontal_offset`.
         let bounds = layout.bounds();
         let EditorGeometry {
@@ -2100,6 +2102,7 @@ impl<Message> Update<Message> {
             Event::Mouse(event) => match event {
                 mouse::Event::ButtonPressed(mouse::Button::Left) => {
                     if let Some(cursor_position) = cursor.position_over(bounds) {
+                        // NOTEPAD-EXTRA(#228)
                         let cursor_position = Point::ORIGIN + (cursor_position - text_origin);
 
                         let click = mouse::Click::new(
@@ -2118,6 +2121,7 @@ impl<Message> Update<Message> {
                 mouse::Event::ButtonReleased(mouse::Button::Left) => Some(Update::Release),
                 mouse::Event::CursorMoved { .. } => match state.drag_click {
                     Some(mouse::click::Kind::Single) => {
+                        // NOTEPAD-EXTRA(#228)
                         let cursor_position =
                             Point::ORIGIN + (cursor.position_over(bounds)? - text_origin);
 
@@ -2849,6 +2853,23 @@ mod tests {
             })
         }
 
+        /// What the pointer looks like at `position`.
+        fn pointer_at(&mut self, position: Point) -> mouse::Interaction {
+            let mut pointer = mouse::Interaction::None;
+            self.run(|ui, renderer, actions| {
+                let cursor = mouse::Cursor::Available(position);
+                let (state, _) = ui.update(&[], cursor, renderer, &mut clipboard::Null, actions);
+                if let iced_test::runtime::user_interface::State::Updated {
+                    mouse_interaction,
+                    ..
+                } = state
+                {
+                    pointer = mouse_interaction;
+                }
+            });
+            pointer
+        }
+
         /// Drags the handle of the bottom scrollbar until the pointer is at `x`.
         fn scroll_sideways(&mut self, x: f32) {
             let sent = self.drag(Point::new(48.0, 191.0), Point::new(x, 191.0));
@@ -2924,6 +2945,20 @@ mod tests {
         }
     }
 
+    /// The pointer is a hand over the handle of the bottom scrollbar, and only there. The
+    /// handle has to be where it was dragged to (#228).
+    #[test]
+    fn the_pointer_is_a_hand_over_the_handle_of_the_bottom_scrollbar() {
+        let mut window = Window::new(&"x".repeat(2_000));
+        window.scroll_sideways(200.0);
+        for (x, pointer) in [
+            (48.0, mouse::Interaction::Text),
+            (200.0, mouse::Interaction::Grab),
+        ] {
+            assert_eq!(window.pointer_at(Point::new(x, 191.0)), pointer, "at {x}");
+        }
+    }
+
     /// The popup of an input method opens at the caret, also after scrolling sideways
     /// (#228).
     #[test]
@@ -2937,6 +2972,15 @@ mod tests {
         assert!(
             (popup.x - click.x).abs() < 10.0 && popup.contains(Point::new(popup.x, click.y)),
             "clicked at {click:?}, but the popup is for a caret at {popup:?}"
+        );
+
+        // The view follows the caret, and the popup is right in that same frame.
+        window.content.perform(Action::Move(Motion::Home));
+        let (_, popup) = window.frame();
+        let x = popup.expect("the editor still has the focus").x;
+        assert!(
+            (0.0..60.0).contains(&x),
+            "the caret is at the start of the line, but the popup is at {x}"
         );
     }
 

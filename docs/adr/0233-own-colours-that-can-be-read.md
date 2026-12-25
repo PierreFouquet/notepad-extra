@@ -26,7 +26,8 @@ white text, `#3a76ce`, makes both harder to see:
 
 The app has its own palette of named colours, one set for light and one for dark. They began as the
 colours of the first version. Where text would otherwise have less contrast than the design list asks
-for, a value changes, or a new name is added to the list (ADR-0118).
+for, it takes another colour from the list, a value changes, or a new name is added to the list
+(ADR-0118).
 
 In the dark theme, the text on `accent`, `accent_hover` and `danger` is black, and these three stay as
 they are.

@@ -119,3 +119,4 @@ How files are opened and saved. The app changes nothing in them that the user di
 | Issue | Change | Status |
 | --- | --- | --- |
 | #157 | Written down as it is today | accepted |
+| #163 | A save marks as saved only what it has written. Text that is typed or undone while the file is being written stays unsaved, and so does another encoding that is chosen in that time. If the tab was to close after the save, the app then asks again, as it already does when quitting | accepted |

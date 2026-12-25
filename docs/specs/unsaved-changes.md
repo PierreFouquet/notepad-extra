@@ -132,3 +132,4 @@ The app shows which files have unsaved changes and asks before it throws any of 
 | --- | --- | --- |
 | #157 | Written down as it is today | accepted |
 | #207 | `Save` in the question about closing a tab, and `Save all` when quitting, ask before they overwrite a file that another program has changed. `Save all` asks about one file after the other. Every answer, `Save As…` too, is about the file that the question names (ADR-0007) | accepted |
+| #163 | A save marks as saved only what it has written. Text that is typed or undone while the file is being written stays unsaved, and so does another encoding that is chosen in that time. If the tab was to close after the save, the app then asks again, as it already does when quitting | accepted |

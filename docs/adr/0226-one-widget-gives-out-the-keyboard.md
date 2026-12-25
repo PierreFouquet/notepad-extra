@@ -18,14 +18,19 @@ keyboard.
 
 ## Decision
 
-A widget around the whole window gives out the keyboard. Only a click or Escape can take it away. If
-nothing has it after one of these, the text gets it. After a click on a button of the find bar, the
-field that had it gets it back.
+A widget around the whole window gives out the keyboard. Only a click or Escape can take it away from
+the text. If nothing has it after one of these, the text gets it. After a click on a button of the find
+bar, the field that had it gets it back. The match is selected then, and the next letter would replace
+it if the text had the keyboard.
 
-`Shell::view` tells this widget which document is shown, whether the find bar is open, and whether
-something covers the text. When one of these changes, the widget looks again. Another document always
-gets the keyboard, even from a field of the find bar. While the About panel covers the text, nothing
-has it.
+`Shell::view` tells this widget which document is shown, whether the find bar is open, and whether a
+menu or the About panel is open. The widget sees for itself when the list of a dropdown is open. When
+one of these changes, it looks again:
+
+- Another document always gets the keyboard, even from a field of the find bar.
+- While a menu, a list or the About panel is open, the text does not have it. Otherwise a letter meant
+  for the list could replace the selected text.
+- Behind the About panel nothing can have it, not even after Ctrl+F.
 
 Everything that comes and goes, such as a question, the find bar, a menu or a panel, has a fixed place
 in the tree of widgets, even while it is not shown. iced finds the state of a widget by its place. If
@@ -34,8 +39,10 @@ and what the highlighter has worked out.
 
 ## Consequences
 
-- A new button, shortcut or question needs nothing for this. A new panel that covers the text has to be
-  named in `Shell::view`.
+- A new button, shortcut, question or dropdown needs nothing for this. A new menu goes into `menus` in
+  `Shell::view`. A new panel that covers the text has to be named in `keyboard::Screen`.
+- A new text field needs an id. Without one the widget thinks that nothing has the keyboard, and the
+  text takes it away right after the click into the field.
 - What has the keyboard is known in one place, before any other widget sees a key.
-- A click, Escape, and a change of what is shown each cost up to three walks through the widgets on
-  screen. An ordinary key costs none.
+- A click or Escape costs up to three walks through the widgets on screen, and a change of what is
+  shown up to two. An ordinary key costs none.

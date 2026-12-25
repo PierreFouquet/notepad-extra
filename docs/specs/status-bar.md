@@ -54,9 +54,6 @@ file is stored. An error is shown there too.
 - #155: in text with carriage returns that are not part of a `CRLF` ending, the line, the column and
   the number of lines do not match what the editor shows.
 - #220: after a word or line is selected by double- or triple-click, `Sel` does not appear.
-- #219: turning the mouse wheel over the encoding while Ctrl is held picks the next
-  encoding, and marks the document as unsaved. Over `Reopen as…` it reads the file again as the
-  first or last encoding of the list.
 - #245: one line reads `1 lines`, one word `1 words` and one character `1 chars`.
 - #244: in a narrow window, parts of the bar are cut off.
 

@@ -15,7 +15,7 @@ are too faint as well.
 In the light theme a darker red is enough. In the dark theme there are two ways: darker colours with
 white text, or the same colours with dark text. The blue is also the strip on top of the active tab and
 the outline of a focused field. The lightest blue that is dark enough for white text, `#3a76ce`, makes
-both hard to see:
+both harder to see:
 
 | The blue against | Today | `#3a76ce` |
 | --- | --- | --- |
@@ -25,10 +25,11 @@ both hard to see:
 ## Decision
 
 The app has its own palette of named colours, one set for light and one for dark. They began as the
-colours of the first version. A value changes where text would otherwise have less contrast than the
-design list asks for, and by no more than that needs.
+colours of the first version. Where text would otherwise have less contrast than the design list asks
+for, a value changes, or a new name is added to the list (ADR-0118).
 
-In the dark theme, the text on blue and on red is black. The blue and the red stay as they are.
+In the dark theme, the text on `accent`, `accent_hover` and `danger` is black, and these three stay as
+they are.
 
 The rest of ADR-0053 still holds. The shell styles its bars, buttons, tabs, cards and menus from these
 names, and a custom `iced::Theme` made of the same colours covers what it does not style itself.
@@ -40,9 +41,9 @@ names, and a custom `iced::Theme` made of the same colours covers what it does n
   and #237 add their colours to it.
 - In both themes `tab_active_bg` must stay equal to `app_bg`, because that joins the active tab to the
   editor below it (ADR-0054).
-- Text on blue and on red is white in one theme and black in the other. So a style takes that colour by
-  its name, `accent_fg`.
-- Black on the red of the dark theme has 4.7 while the button is pointed at, close to the limit. White
+- Text on `accent` and `danger` is white in the light theme and black in the dark one. So a style takes
+  that colour by its name, `accent_fg`.
+- Black on `danger` has 4.7 in the dark theme while the button is pointed at, close to the limit. White
   there would need a darker red and a colour name of its own.
 - This is to replace ADR-0053. When it is accepted, the status of ADR-0053 becomes `superseded by
   ADR-0233`, and `theme.rs`, `main.rs` and `docs/native-rendering.md` point here instead.

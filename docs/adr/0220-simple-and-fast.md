@@ -7,24 +7,26 @@ Governs: AGENTS.md, docs/design/code.md, docs/specs/planning-docs.md
 
 ## Context
 
-The rules had speed budgets for the busiest paths (`AGENTS.md` §4) and a design standard (ADR-0120).
-Nothing said that speed also matters on the paths without a budget, or that the simplest solution
-wins.
+The rules had speed budgets, but only for the paths in the table of `AGENTS.md` §4, and a design
+standard (ADR-0120). Nothing said that speed also matters on the other paths, or that the simplest
+solution wins.
 
 The maintainer decided: "Keep code simple to achieve the result. And ensure it's efficient. The point
-of Rust is that it's fast, so ensuring performance is a must."
+of Rust is that it's fast, so ensuring performance is a must." Asked what comes first when the two
+conflict, they agreed to the order below.
 
 ## Decision
 
-Code is the simplest that does the whole job, and it does no work it could leave out. This holds
-everywhere, also where `AGENTS.md` §4 sets no budget. Where the two pull in different directions, the
-code meets the budget first, and among the ways to do that the simplest is chosen.
+Code is the simplest that does the whole job, and it does no work that is not needed. This holds
+everywhere, even where `AGENTS.md` §4 sets no budget.
 
-The performance reviewer looks at every change to code.
+Where the two conflict, the budget comes first, and then the simplest way to meet it. A faster way
+that is harder to read has to show with numbers that it is worth it.
+
+The performance reviewer looks at every change to Rust code.
 
 ## Consequences
 
-- A fast path that makes the code harder to read needs numbers that show it is worth it.
 - A simple solution is not good enough if it reads or copies the whole document where a part of it
-  would do.
+  would do. Costs that an ADR or `AGENTS.md` §4 already accepts stay accepted.
 - Every review of code takes a little longer, because one more persona takes part.

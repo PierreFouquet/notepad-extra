@@ -40,10 +40,10 @@ If something in the code breaks this list, open an issue for it, unless one alre
 11. **Be consistent.** The same thing is done the same way everywhere. A better way is adopted
     everywhere or not at all.
 12. **Make it obvious.** If a reviewer has to ask, the code changes, not the reviewer.
-13. **Simple and fast.** Take the simplest code that does the whole job, and let it do no work it could
-    leave out: no second pass over the text, no copy and no new string that nobody needs. If a faster
-    way is harder to read, show with numbers that it is worth it. The budgets in AGENTS.md §4 come
-    first (ADR-0220).
+13. **Simple and fast.** Take the code that is simplest to use and to read, not the shortest, and let
+    it do no work that is not needed: no second pass over the text, no copy and no new string. If a
+    faster way is harder to read, show with numbers that it is worth it, measured as in AGENTS.md §4
+    (ADR-0220).
 
 ## Comments
 

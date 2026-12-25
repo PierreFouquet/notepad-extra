@@ -13,5 +13,8 @@ do not suggest what was already ruled out.
 - A new cache is refreshed only where the data changes, and is listed in the §4 table with the tests
   that hold it.
 - Memory: nothing keeps a second copy of the text without an ADR.
-- If the change claims to be faster, there are numbers before and after, with the size of the input.
+- Paths without a budget do no needless work either: no second pass, copy or new string
+  (`docs/design/code.md` rule 13).
+- If the change claims to be faster, or is harder to read because it is faster, there are numbers
+  before and after, with the size of the input.
 

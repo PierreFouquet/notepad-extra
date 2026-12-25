@@ -2370,12 +2370,13 @@ impl Shell {
                 .on_press(msg)
         };
         let size = format!("{} pt", self.core.font_size());
-        // The outline is 1 px wide and has corners of 6 px, so inside it they are 5 px.
+        let left = border::left(theme::SEGMENT_CORNER);
+        let right = border::right(theme::SEGMENT_CORNER);
         container(
             row![
-                seg("A\u{2212}".to_owned(), Message::ZoomOut, border::left(5)),
+                seg("A\u{2212}".to_owned(), Message::ZoomOut, left),
                 seg(size, Message::ZoomReset, 0.into()),
-                seg("A+".to_owned(), Message::ZoomIn, border::right(5)),
+                seg("A+".to_owned(), Message::ZoomIn, right),
             ]
             .spacing(0),
         )

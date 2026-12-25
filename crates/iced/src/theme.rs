@@ -199,8 +199,8 @@ pub fn danger(t: Tokens) -> impl Fn(&iced::Theme, button::Status) -> button::Sty
 }
 
 /// One of the joined zoom buttons (`A− │ A │ A+`). It has no outline, so that the three
-/// touch each other inside [`segment_group`]. `corners` must be round where the button
-/// lies in a corner of that outline, and square everywhere else.
+/// touch each other inside [`segment_group`]. `corners` must be [`SEGMENT_CORNER`] where
+/// the button lies in a corner of that outline, and 0 everywhere else.
 pub fn segment(
     t: Tokens,
     corners: border::Radius,
@@ -221,6 +221,10 @@ pub fn segment(
         }
     }
 }
+
+/// How round a [`segment`] is in a corner of [`segment_group`]: the 6 px of the outline
+/// less its width of 1 px.
+pub const SEGMENT_CORNER: f32 = 5.0;
 
 /// The rounded outline around the joined zoom buttons. It has no fill of its own,
 /// because the [`segment`]s have one. They are drawn on top of it, so the container

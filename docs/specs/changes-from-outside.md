@@ -12,7 +12,9 @@ decision to the user.
 
 - Every open file that has a place on the disk is watched for as long as its tab is open. The app
   watches the folders of the files (ADR-0045).
-- A change is noticed about a third of a second after the other program stops writing.
+- A change is noticed about a third of a second after the other program stops writing. If something
+  keeps writing in the folder of an open file, such as a log, any change is noticed after about two
+  seconds at the latest.
 - Where the system refuses to watch a folder, or cannot watch at all, the app looks at the files
   every two seconds instead (ADR-0046).
 - A file counts as changed when its time or size differs and its content differs too (ADR-0044). A
@@ -60,8 +62,6 @@ decision to the user.
 
 - #277: a file that is open through a link to another folder is not watched. A change is not
   announced, and `Save` overwrites it without asking.
-- #286: while a program keeps writing in the folder of one open file, changes to the other open
-  files are not announced either, and `Save` overwrites them without asking.
 - #278: after `Keep in editor` the announcement comes back with the next change to any file in that
   folder, and `Save` asks again.
 - #232: the announcement stays when a file is moved away and back, or is put back with its old time
@@ -89,6 +89,8 @@ decision to the user.
 ## Acceptance
 
 - Noticing: `watch::tests::spawn_watch_reports_a_real_modification`,
+  `watch::tests::a_save_is_reported_once_and_soon`,
+  `watch::tests::a_change_is_reported_while_a_folder_is_never_quiet`,
   `watch::tests::a_sibling_change_maps_back_to_the_open_file_in_that_dir`,
   `watch::tests::a_write_through_a_symlink_target_still_surfaces_the_open_file`,
   `watch::tests::a_directory_refused_at_the_native_watch_limit_is_polled_instead`,

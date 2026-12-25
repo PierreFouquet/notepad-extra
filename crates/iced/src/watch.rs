@@ -15,16 +15,20 @@ use std::collections::{HashMap, HashSet};
 use std::hash::{Hash, Hasher};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::Sender;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 /// How long all watched folders must be quiet before a change is reported. One save sets
 /// off several events, and this makes one report of them (ADR-0045).
 pub const WATCH_DEBOUNCE: Duration = Duration::from_millis(300);
 
+/// About how long to wait for that quiet at most. If something keeps writing in a watched
+/// folder, what has changed by then is reported all the same (ADR-0045).
+pub const WATCH_DEBOUNCE_MAX: Duration = Duration::from_secs(2);
+
 /// How often we look for changes in the folders that the system's watcher does not cover
-/// (see [`Watchers`]). A change there is reported after at most about this time plus
-/// [`WATCH_DEBOUNCE`]. Each round lists these folders and reads the metadata of every
-/// entry, on a separate thread.
+/// (see [`Watchers`]). A change there is reported up to about this much later than
+/// elsewhere. Each round lists these folders and reads the metadata of every entry, on a
+/// separate thread.
 pub const POLL_INTERVAL: Duration = Duration::from_secs(2);
 
 /// Keeps the open files watched for as long as it lives. Dropping it ends the watch.
@@ -199,16 +203,20 @@ fn spawn_watch_with<W: Watcher>(
         return None;
     }
 
-    // This thread collects the events until it is quiet, and then sends the files they
-    // may concern. It ends when the `Watchers` or the receiver are dropped.
+    // This thread collects the events until it is quiet, or until it has waited long
+    // enough, and then sends the files they may concern. It ends when the `Watchers` or
+    // the receiver are dropped.
     let (batch_tx, batch_rx) = iced::futures::channel::mpsc::unbounded::<Vec<PathBuf>>();
     std::thread::spawn(move || {
         while let Ok(first) = raw_rx.recv() {
+            let started = Instant::now();
             let mut dirs_hit = HashSet::new();
             note_touched_dirs(&mut dirs_hit, first, &by_dir);
-            // This stops when nothing happens for `WATCH_DEBOUNCE`, or when the watchers
-            // are gone.
-            while let Ok(more) = raw_rx.recv_timeout(WATCH_DEBOUNCE) {
+            // This stops when nothing happens for `WATCH_DEBOUNCE`, when it has gone on
+            // for `WATCH_DEBOUNCE_MAX`, or when the watchers are gone.
+            while started.elapsed() < WATCH_DEBOUNCE_MAX
+                && let Ok(more) = raw_rx.recv_timeout(WATCH_DEBOUNCE)
+            {
                 note_touched_dirs(&mut dirs_hit, more, &by_dir);
             }
             let hits = files_in_touched_dirs(&dirs_hit, &by_dir);
@@ -472,6 +480,92 @@ mod tests {
             }
         }
         false
+    }
+
+    /// Stands in for a system's watcher in whose folders something happens when the test
+    /// says so.
+    struct ByHand(Box<dyn notify::EventHandler>);
+
+    impl ByHand {
+        /// Something happened to `path`.
+        fn event_for(&mut self, path: &Path) {
+            let event = Event::new(EventKind::Any).add_path(path.to_path_buf());
+            self.0.handle_event(Ok(event));
+        }
+    }
+
+    impl Watcher for ByHand {
+        fn new<F: notify::EventHandler>(handler: F, _: Config) -> notify::Result<Self> {
+            Ok(Self(Box::new(handler)))
+        }
+        fn watch(&mut self, _: &Path, _: RecursiveMode) -> notify::Result<()> {
+            Ok(())
+        }
+        fn unwatch(&mut self, _: &Path) -> notify::Result<()> {
+            Ok(())
+        }
+        fn kind() -> notify::WatcherKind {
+            notify::WatcherKind::NullWatcher
+        }
+    }
+
+    /// If something never stops writing in a watched folder, a change is reported all the
+    /// same, both in that folder and in another one (#286).
+    #[test]
+    fn a_change_is_reported_while_a_folder_is_never_quiet() {
+        let dirs = [
+            tempfile::tempdir().expect("tempdir"),
+            tempfile::tempdir().expect("tempdir"),
+        ];
+        let (files, _) = seed_files(&dirs);
+        for busy in &dirs {
+            let log = busy.path().join("busy.log");
+            let (mut rx, mut watchers) =
+                spawn_watch_with::<ByHand>(files.clone()).expect("the watchers");
+            let native = watchers._native.as_mut().expect("the native watcher");
+
+            native.event_for(&files[0]);
+            // The log is written again after each short look, long before
+            // `WATCH_DEBOUNCE` is over. The limit is much longer than needed, for slow
+            // machines.
+            let deadline = Instant::now() + WATCH_DEBOUNCE_MAX * 10;
+            let mut seen = false;
+            while !seen && Instant::now() < deadline {
+                native.event_for(&log);
+                seen = batch_names(&mut rx, &files[0], Duration::from_millis(20));
+            }
+            assert!(
+                seen,
+                "a change should surface while {} is written all the time",
+                log.display()
+            );
+        }
+    }
+
+    /// The events of one save make one report, and it does not wait for
+    /// `WATCH_DEBOUNCE_MAX`.
+    #[test]
+    fn a_save_is_reported_once_and_soon() {
+        let dirs = [tempfile::tempdir().expect("tempdir")];
+        let (files, _) = seed_files(&dirs);
+        // A slow machine can stretch any pause, so one good try is enough.
+        let once_and_soon = (0..10).any(|_| {
+            let (mut rx, mut watchers) =
+                spawn_watch_with::<ByHand>(files.clone()).expect("the watchers");
+            let native = watchers._native.as_mut().expect("the native watcher");
+            for _ in 0..20 {
+                native.event_for(&files[0]);
+            }
+            let soon = batch_names(&mut rx, &files[0], WATCH_DEBOUNCE_MAX);
+            // Without the watchers the channel closes, after any reports still to come.
+            drop(watchers);
+            let again = batch_names(&mut rx, &files[0], WATCH_DEBOUNCE_MAX);
+            soon && !again
+        });
+        assert!(
+            once_and_soon,
+            "twenty events in a row should make one report, soon after the last one"
+        );
     }
 
     /// Only the folders that the system's watcher refuses because of its limit are

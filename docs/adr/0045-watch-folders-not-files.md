@@ -30,5 +30,10 @@ resolved, so files opened through different spellings of a folder share one watc
 - A change to an unrelated file in the folder causes a check too. It ends quickly, because the time
   and the size of the open file are still the same (ADR-0044).
 - One save sets off several events. They are collected until all watched folders have been quiet for
-  300 ms, so the app checks once per save. While something keeps writing in one of them, such as a
-  log file, no change is reported at all (#286).
+  300 ms, so the app checks once per save. If something keeps writing in one of them, such as a log
+  file, the app checks after about two seconds all the same (#286). Waiting for each folder
+  separately would not help an open file in the same folder as the log.
+- A check in a busy folder can fall into the middle of a save. The rest of that save sets off more
+  events, and they lead to another check.
+- If the busy file is open itself, each check reads all of it, because its time and size have changed
+  (ADR-0044). That takes about 25 ms of processor time for 8 MB.

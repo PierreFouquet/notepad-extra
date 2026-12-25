@@ -3,42 +3,35 @@
 #
 # packaging/support-floors.toml records, per platform, the floor release, the
 # date its vendor drops it (`*_support_ends`) and the date to re-check it
-# (`*_next_review`). Nothing flagged those dates when they came: #174 found the
-# Windows and Fedora reviews weeks overdue, with the .msi still installing on an
-# out-of-support Windows. This script is that flag. It runs weekly from
-# .github/workflows/os-floors.yml, which opens or updates an issue on findings
-# and closes it on the first run that finds nothing with every lookup answered.
-# Everything it checks comes from the floors file and the database, so raising
-# a floor clears its findings with no change here.
+# (`*_next_review`). This script reports the ones that need attention (ADR-0083). It
+# runs weekly from .github/workflows/os-floors.yml, which opens or updates an issue
+# on findings and closes it on the first run that finds nothing with every lookup
+# answered. Everything it checks comes from the floors file and the database, so
+# raising a floor clears its findings with no change here.
 #
 #   offline  every `*_next_review` and `*_support_ends` date, and
 #            `linux_glibc_next_review`, against today (UTC). A review date or
 #            an end that has arrived or is less than two weeks away is a
-#            finding: the run is weekly, so the first warning comes 7 to 13
-#            days before the date, whatever day of the week it falls on. An
-#            end that has passed is a finding too. A floor's end, once it is
-#            that close, is reported in place of its review date. A YYYY-MM
-#            date is due from the first day of its month and passed after its
-#            last.
+#            finding (ADR-0201). An end that has passed is a finding too. A
+#            floor's end, once it is that close, is reported in place of its
+#            review date. A YYYY-MM date is due from the first day of its month
+#            and passed after its last.
 #   online   (OS_FLOORS_ONLINE=1) each floor release against the endoflife.date
-#            API, the one source that covers every platform here. It is an
-#            alarm, not the authority: a finding says to confirm on the vendor
-#            page the floors file cites. It reads the field that matches the
-#            policy (vendor standard support only): Debian's `eoas`, regular
-#            security support (its `eol` is Debian LTS); Windows' Enterprise /
-#            Education edition (any edition keeps a version supported, and those
-#            outlast Home / Pro); `eol` elsewhere. A floor listed as end-of-life,
-#            or with an end earlier than the file records, is a finding. A later
-#            end is not: projections slip (Fedora's do), and the review date
-#            catches those. The `*_releases` lists, which packaging.yml starts
-#            the packages on (#190), are held against the same answer: a listed
-#            release that is end-of-life is a finding, and so is a supported one
-#            that is out, is not older than the floor and is not listed. (There
-#            is no such list for Windows, whose test machines come in no choice
-#            of release. LMDE has a list but no dates: Mint announces none.) A
-#            release the database does not list, or an answer without a list of
-#            releases or without a true or false end-of-life flag, means the
-#            check is broken.
+#            API, which is an alarm and not the authority (ADR-0200): a finding
+#            says to confirm on the vendor page the floors file cites. It reads
+#            the field that matches the policy (ADR-0079, ADR-0080): Debian's
+#            `eoas`, regular security support (its `eol` is Debian LTS);
+#            Windows' Enterprise / Education edition, which outlasts Home / Pro;
+#            `eol` elsewhere. A floor listed as end-of-life, or with an end
+#            earlier than the file records, is a finding; a later end is not.
+#            The `*_releases` lists, which packaging.yml starts the packages on
+#            (#190), are held against the same answer: a listed release that is
+#            end-of-life is a finding, and so is a supported one that is out, is
+#            not older than the floor and is not listed. (There is no such list
+#            for Windows, whose test machines come in no choice of release. LMDE
+#            has a list but no dates: Mint announces none.) A release the
+#            database does not list, or an answer without a list of releases or
+#            without a true or false end-of-life flag, means the check is broken.
 #            A lookup with no usable answer (no connection, an HTTP error, a body
 #            that is not JSON) is reported apart: it says nothing about a floor.
 #
@@ -187,10 +180,7 @@ day_number() {
   local doy=$(((153 * (m > 2 ? m - 3 : m + 9) + 2) / 5 + d - 1))
   echo $((era * 146097 + yoe * 365 + yoe / 4 - yoe / 100 + doy - 719468))
 }
-# Whether the date $1 is less than two weeks (13 days or fewer) after today.
-# The run is weekly, so 13 days gives every date its first warning 7 to 13 days
-# ahead. A week's window gave a date that falls on a Tuesday, as Windows' ends
-# do, one day's notice from the Monday run.
+# Whether the date $1 is less than two weeks (13 days or fewer) after today: ADR-0201.
 due_soon() { (($(day_number "$1") - $(day_number "$today") <= 13)); }
 
 label_of() { printf '%s %s' "${name[$1]}" "${floor[${min_key[$1]}]}"; }

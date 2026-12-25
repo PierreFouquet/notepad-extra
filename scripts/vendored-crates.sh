@@ -1,10 +1,9 @@
 #!/usr/bin/env bash
-# Gates for the patched crates under vendor/ (#149).
+# Gates for the patched crates under vendor/ (#149): ADR-0098.
 #
-# A crate substituted with `[patch.crates-io]` by a path copy loses two things
-# crates.io gave it: the checksum in Cargo.lock, which pinned its exact
-# contents, and its place in `cargo audit`, which only matches advisories
-# against crates.io packages. This script puts both back.
+# A crate substituted with `[patch.crates-io]` by a path copy has no checksum in
+# Cargo.lock, and `cargo audit` does not see it, because it matches advisories only
+# against crates.io packages. This script stands in for both.
 #
 #   check  For each vendor/<crate>/: download the crates.io release named in its
 #          upstream.toml, verify the recorded sha256, apply notepad-extra.patch

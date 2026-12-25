@@ -2,16 +2,15 @@
 # Per-distro dependency artifacts for the source-built packages (issue #17).
 #
 # The source-built distros each want the crate graph expressed in their own
-# format. Three of those artifacts are pure functions of `Cargo.lock` and are
-# generated here — offline, deterministically — so #8 / #12 / #13 each start
-# with their dependency list already in hand:
+# format. Two of those artifacts are pure functions of `Cargo.lock`, generated
+# here offline and committed (ADR-0205):
 #
 #   gentoo   -> packaging/deps/gentoo-crates.txt      (cargo.eclass CRATES= list)
 #   rpm      -> packaging/deps/rpm-bundled-provides.txt (Fedora/openSUSE
 #               `Provides: bundled(crate(name)) = version`)
 #
-# Two more artifacts need the network (crate sources / the Debian archive), so
-# they are runnable helpers a packager invokes rather than committed data:
+# Two more need the network (crate sources / the Debian archive), so a packager
+# runs them when needed:
 #
 #   vendor      -> a `cargo vendor` tree + the `.cargo/config.toml` snippet the
 #                  SRPM/ebuild builds against (Fedora/openSUSE/Gentoo).
@@ -29,10 +28,10 @@
 #   scripts/packaging-deps.sh vendor [DIR] # NETWORK: build the vendor tree
 #   scripts/packaging-deps.sh debian-gap   # NETWORK: Debian availability report
 #
-# Platform: the offline lists resolve for one Linux target (default: the host's,
-# override with TARGET=) — the same scope as the licence audit, and what these
-# distros build. A packager who vendors *all* platforms (plain `cargo vendor`
-# does) should regenerate the RPM list from the vendor tree; see `vendor` below.
+# Platform: the offline lists resolve for one target (default: the host's, override
+# with TARGET=), the same scope as the licence audit: ADR-0203. A packager who
+# vendors *all* platforms (plain `cargo vendor` does) should regenerate the RPM
+# list from the vendor tree; see `vendor` below.
 #
 # Metadata resolves offline by default; set PACKAGING_DEPS_ONLINE=1 (as CI does)
 # to let cargo populate the registry index first.

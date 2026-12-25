@@ -2,16 +2,14 @@
 # Coverage gate for the native-rewrite logic crates (issue #27).
 #
 # Runs the pure-logic suites (notepad-core and notepad-syntax) under llvm
-# instrumentation and fails if line coverage falls below the gate — checked two
-# ways so a single under-tested file can't hide behind a high average (#80):
+# instrumentation and fails if line coverage falls below the gate, checked two
+# ways (ADR-0104):
 #
 #   * COVERAGE_GATE  (default 99) — the AGGREGATE line % across both crates, and
 #   * PER_FILE_GATE  (default 99) — the floor every individual source file must
 #     clear on its own.
 #
-# The epic's Definition of Done targets ~100% logic coverage; these crates have
-# no I/O to excuse, so the bar is high. The iced shell (notepad-iced) is
-# view-heavy and smoke-tested, not gated here — both packages must be named
+# The iced shell (notepad-iced) is not gated here. Both packages must be named
 # explicitly so each one's own `#[cfg(test)]` suite runs (listing only core would
 # compile notepad-syntax into the graph but never execute its tests,
 # under-reporting it).
@@ -29,28 +27,14 @@ PKGS=(--package notepad-core --package notepad-syntax)
 COV_JSON="$(mktemp)"
 trap 'rm -f "$COV_JSON"' EXIT
 
-# Resolve strictly against the committed Cargo.lock, mirroring the `--locked` on
-# the workflow's clippy/build/test steps (#129). Without it this gate would
-# silently update the lockfile mid-run and measure a dependency set that is not
-# the one the rest of CI just tested.
+# Resolve strictly against the committed Cargo.lock: ADR-0197.
 LOCKED=(--locked)
 
 # 0. Start from a clean instrumented target: drop both the raw profile data and
-#    the instrumented builds of the workspace crates that earlier runs left.
-#    - The profile data (#142): `--no-report` adds to what is already in the
-#      target directory rather than replacing it, so a second run would report
-#      the union of both. A `PROPTEST_CASES=1` check straight after a full run
-#      would pass on lines only the full run reached.
-#    - The builds (#154): `report` maps coverage over every instrumented test
-#      binary in the target directory, not just the ones this run executed. A
-#      build under another hash (a new toolchain, another cargo-llvm-cov
-#      version) writes its binaries under new names beside the old ones. Every
-#      function in an old binary counts as never run, and once the source has
-#      moved on since that build, its regions land on other lines: a fully
-#      tested file read 50 %. `--profraw-only` kept those binaries, so it is
-#      not used.
-#    `--workspace` removes both and keeps the dependencies' builds, so a run
-#    recompiles only the workspace crates.
+#    the instrumented builds of the workspace crates that earlier runs left
+#    (ADR-0199). `--workspace` removes both and keeps the dependencies' builds.
+#    Without it, `--no-report` below adds to the profile data that is there, and
+#    `report` counts every function in an old test binary as never run.
 cargo llvm-cov clean --workspace "${LOCKED[@]}"
 
 # 1. Run both suites once under instrumentation, keeping the raw profile data so

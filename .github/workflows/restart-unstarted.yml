@@ -1,10 +1,7 @@
 name: "restart-unstarted"
 
 # Restart a run that did not pass only because GitHub had no machine for one of its jobs
-# (#202). In late 2026 that is an everyday event for the Apple-chip Macs: the run counts
-# as failed, and somebody had to restart it by hand. A run in which a job failed, that a
-# person or a newer push cancelled, or that a newer run has replaced, is left as it is;
-# scripts/restart-unstarted-jobs.sh decides.
+# (#202). scripts/restart-unstarted-jobs.sh decides which runs those are: ADR-0111.
 #
 # GitHub always takes this file, and so the script, from the default branch: a pull
 # request cannot change what runs here with a token that may write actions.

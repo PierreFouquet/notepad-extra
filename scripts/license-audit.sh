@@ -1,20 +1,14 @@
 #!/usr/bin/env bash
 # Dependency-license audit for the source-built distro packages (issue #17).
 #
-# Source-built distros (Debian #7, Fedora/RHEL #8, openSUSE #12, Gentoo #13)
-# must account for every dependency's licence before they will ship the crate
-# tree. This script is the reusable groundwork #17 calls for: it reads the
-# resolved dependency graph straight from `cargo metadata` (no network, no crate
-# downloads) and emits a canonical licence inventory that those packagers audit
-# against — and that a Debian dependency-gap report (#7) consumes as its input.
+# Reads the resolved dependency graph straight from `cargo metadata` (no network,
+# no crate downloads) and emits the licence inventory that the packagers of the
+# source-built distros (Debian #7, Fedora/RHEL #8, openSUSE #12, Gentoo #13) audit
+# against.
 #
-# The whole native tree is pure-Rust and permissively licensed; the point of the
-# gate is to *keep* it that way. Every crate's SPDX expression is classified
-# against an allowlist of licences that are all GPL-3.0-or-later-compatible AND
-# accepted by Debian (DFSG) / Fedora. A crate passes if at least one of its
-# licence choices is fully allowed — so a dual `X OR GPL-2.0-only` crate passes
-# on its permissive branch (we pick that branch), while a copyleft-*only* crate
-# fails and blocks the audit until a human decides.
+# Every crate's SPDX expression is classified against the ALLOWED list below. A
+# crate passes if at least one of its licence choices is fully allowed. A
+# copyleft-*only* crate fails and blocks the audit until a human decides: ADR-0097.
 #
 # The vendored code + font (the iced `text_editor` fork, DejaVu Sans Mono) are
 # NOT crate dependencies and are recorded separately in ../THIRD-PARTY.md (#77);
@@ -29,10 +23,9 @@
 # In every mode the script exits non-zero if any crate needs manual review, so it
 # doubles as a "did someone just add a copyleft-only dependency?" gate.
 #
-# Platform: the graph is filtered to one target triple (default: the host's) so
-# the audit reflects what the Linux source distros actually build — Windows- and
-# macOS-only crates (windows-sys, core-foundation, …) are correctly excluded.
-# Override with TARGET=<triple>.
+# Platform: the graph is filtered to one target triple (default: the host's), so
+# crates that only Windows or macOS uses (windows-sys, core-foundation, …) are left
+# out on Linux: ADR-0203. Override with TARGET=<triple>.
 #
 # Metadata resolves offline (local checkout / registry cache) by default; set
 # LICENSE_AUDIT_ONLINE=1 to let cargo populate the index first — needed in CI,
@@ -53,9 +46,8 @@ TARGET="${TARGET:-$(rustc -vV | sed -n 's/^host: //p')}"
 OUT="packaging/CRATE-LICENSES.md"
 
 # Licences that are all GPL-3.0-or-later-compatible and accepted by Debian +
-# Fedora. Extend this list only after confirming a new licence clears both.
-# BSL-1.0 (#171): the GNU licence list counts the Boost Software License as
-# GPL-compatible, Debian ships it in main and Fedora's allowed list includes it.
+# Fedora. Extend this list only after confirming a new licence clears both
+# (ADR-0097). BSL-1.0: ADR-0204.
 ALLOWED='{
   "MIT":1,"Apache-2.0":1,"Apache-2.0 WITH LLVM-exception":1,
   "BSD-2-Clause":1,"BSD-3-Clause":1,"ISC":1,

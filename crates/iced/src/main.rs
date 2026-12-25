@@ -1464,9 +1464,17 @@ impl Shell {
             // Every file that is read comes through here (#236), to open it or to
             // replace the text of a tab that has it open.
             Message::FileRead { file, result } => {
-                // Only what was read last for a tab counts, so an older question goes.
-                if file.tab.is_some() {
-                    self.confirm_large_open.retain(|p| p.file.tab != file.tab);
+                if let Some(id) = file.tab {
+                    // The tab was closed or saved under another name in the meantime.
+                    let docs = &self.core.docs;
+                    if !docs
+                        .iter()
+                        .any(|d| d.id == id && d.path.as_ref() == Some(&file.path))
+                    {
+                        return Task::none();
+                    }
+                    // Only what was read last for a tab counts, so an older question goes.
+                    self.confirm_large_open.retain(|p| p.file.tab != Some(id));
                 }
                 // Take the fingerprint first, while the bytes are here, so that the file
                 // is read only once (#51). The decoding then takes the bytes over, so
@@ -6230,6 +6238,24 @@ mod tests {
             // A late click on the question changes nothing either.
             let _ = shell.update(Message::LargeOpenConfirmed(question));
             assert_eq!(shell.core.active_doc().content(), "mine small");
+        }
+    }
+
+    #[test]
+    fn a_file_that_arrives_after_its_tab_was_saved_under_another_name_is_ignored() {
+        // The file is read in the background, and that can take a while. If it were
+        // loaded, or asked about, the tab of b.txt would get the text of a.txt (#236).
+        let (mut shell, _) = Shell::new();
+        let id = open_file(&mut shell, "/tmp/a.txt", "mine");
+        let _ = shell.update(Message::Saved {
+            id,
+            path: PathBuf::from("/tmp/b.txt"),
+            result: Ok(changed_meta()),
+        });
+        for text in ["old".to_string(), "a".repeat(LARGE_FILE_LINE_BYTES)] {
+            let _ = shell.update(reload_result("/tmp/a.txt", id, &text, true));
+            assert!(shell.confirm_large_open.is_empty());
+            assert_eq!(shell.core.active_doc().content(), "mine");
         }
     }
 

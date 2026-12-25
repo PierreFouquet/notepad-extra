@@ -66,6 +66,8 @@ that nobody sits in front of a frozen window and wonders why.
 - #210: `Open anyway` and `Load anyway` take the text the file had when the question came up. If the
   file changed or was deleted in the meantime, nothing says so, and saving can overwrite the newer
   content.
+- #323: while an open file is being read again, before the question comes, a save can finish. The
+  question is then about the text from before the save and says nothing about a loss.
 - #138: a jump far down in a file with highlighting, for example with Ctrl+End, can take very long:
   about 40 seconds at 200,000 lines of Rust.
 - #139: without line wrapping, changing the size of the window is slow: about half a second for each
@@ -103,6 +105,7 @@ that nobody sits in front of a frozen window and wonders why.
   `ui_tests::load_anyway_button_reloads_a_large_file`,
   `ui_tests::cancelling_the_reload_of_a_large_file_keeps_the_text_and_the_announcement`,
   `tests::saving_a_tab_withdraws_the_question_about_loading_it_again`,
+  `tests::a_file_that_arrives_after_its_tab_was_saved_under_another_name_is_ignored`,
   `tests::a_question_about_loading_again_goes_when_its_tab_has_no_use_for_it`.
 - Several files: `tests::a_second_gated_file_waits_behind_the_first_instead_of_replacing_it`,
   `tests::opening_one_gated_file_still_offers_the_next`,

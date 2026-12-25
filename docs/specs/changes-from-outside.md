@@ -68,6 +68,8 @@ decision to the user.
   folder, and `Save` asks again.
 - #210: while the question about loading a very large file again waits, nothing says that the file was
   deleted or changed once more, and `Load anyway` forgets it.
+- #323: text that is typed or saved while `Reload` or `Reopen as…` reads the file is replaced by the
+  older text from the disk, and nothing says so.
 - #232: the announcement stays when a file is moved away and back, or is put back with its old time
   and size.
 - #211: a change is noticed a moment late, and a `Save` in that moment overwrites it without asking.

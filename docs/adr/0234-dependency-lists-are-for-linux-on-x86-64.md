@@ -22,8 +22,9 @@ machine they run on. `TARGET=` chooses another.
 
 ## Consequences
 
-- The lists hold what those packagers have to account for. On Arm the app uses one crate less, so
-  nothing is missing there.
+- The lists hold what those packagers have to account for. On the other processors that the
+  distributions build for, the app uses the same crates or up to three fewer, so nothing is missing
+  there.
 - The checks compare the same lists on a Mac or an Arm machine as in CI. Such a machine needs the
   network the first time, because cargo has only downloaded the crates of its own system.
 - The licence check of ADR-0097 does not see crates that only the Windows or the macOS build uses

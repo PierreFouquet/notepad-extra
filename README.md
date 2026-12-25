@@ -89,7 +89,8 @@ prints: `notepad-extra` for an installed package, `./notepad-extra-*.AppImage` f
 Contributing — the process (issues, branches, reviews, PRs, CI), the architecture to
 preserve, the performance budgets every change is measured against, and the exact checks to
 run — is in [`AGENTS.md`](AGENTS.md). It applies to coding agents and humans alike; read it
-first.
+first. What the app must do, why it is built this way, and how it should look are in
+[`docs/`](docs/README.md). Every change starts with a row in a spec there, before any code.
 
 ### Prerequisites
 
@@ -221,9 +222,11 @@ crates/iced/             # Thin iced render shell — builds the `notepad-extra`
 vendor/cosmic-text/      # cosmic-text 0.15.0 + an unreleased upstream fix, via [patch.crates-io] (#149)
 packaging/               # Packaging scripts, the tests that install and open each package, Linux desktop assets
 icons/                   # Application icons (all platforms)
+docs/README.md           # Where specs, decisions, design lists and reviewer checklists are
 docs/testing.md          # Test standard
 docs/native-rendering.md # Render-shell drawing notes & traps
-scripts/                 # Helper scripts (coverage gate, licence / packaging / vendored-crate checks)
+evals/                   # First-contact checks: can someone new do this from the screen alone?
+scripts/                 # Helper scripts (coverage gate, licence / packaging / vendored-crate / planning-docs checks)
 ```
 
 ## License

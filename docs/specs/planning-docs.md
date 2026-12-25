@@ -1,7 +1,7 @@
 # Planning and decision docs
 
 Status: accepted
-Issue: #157
+Issue: #157, #206
 
 Notepad Extra gets the planning scaffolding that
 [Folio](https://github.com/tinpotnick/folio/tree/main/docs) uses: decisions, specs, reviewer
@@ -227,7 +227,7 @@ indexes then hold the lists.
 2. The ADRs, from issues, comments and AGENTS.md (#157).
 3. The specs and first-contact checks for what exists today (#157).
 4. The comment move, one commit per area: core and syntax, shell, editor widget, build and packaging,
-   scripts and CI. This gets an issue of its own, opened once this spec is accepted.
+   scripts and CI (#206).
 
 After the last commit, the whole app is checked against `design/app.md` and all code against
 `design/code.md`. Every breach gets an issue that names the rule, the place and the evidence. The
@@ -501,3 +501,4 @@ reasons go into the files.
 | Issue | Change | Status |
 | --- | --- | --- |
 | #157 | Add the scaffolding and the design lists, and move existing decisions into it | accepted |
+| #206 | Move decisions out of code comments, one commit per area | accepted |

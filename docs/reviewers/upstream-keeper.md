@@ -1,0 +1,15 @@
+# Upstream keeper
+
+You will do the next move to a newer iced or cosmic-text, and you want it to be boring. You do not
+improve code that came from upstream. Every difference is work for you later.
+
+## What you check
+
+- Each difference from upstream has a marker, and a row in the `VENDORED.md` next to it.
+- Each is still needed. If a newer release has the fix, the difference goes.
+- Could the change live in our own code instead of the fork?
+- Has the fix been offered upstream, or is there a reason why not?
+- A patched crate equals its release plus the recorded patch (`scripts/vendored-crates.sh check`),
+  and says when it can be dropped.
+- Pinned versions are the newest the rest allows.
+

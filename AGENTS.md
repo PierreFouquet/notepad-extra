@@ -13,7 +13,10 @@ this file before changing anything. `CLAUDE.md` imports it; keep all rules here.
 - §8 Non-optimisations (do not "improve" these)
 
 Companion documents, each authoritative for its area: [`README.md`](README.md)
-(build, run, release), [`docs/testing.md`](docs/testing.md) (test standard),
+(build, run, release), [`docs/README.md`](docs/README.md) (specs, decisions,
+reviewers and where each belongs), [`docs/design/app.md`](docs/design/app.md) (how
+the app looks and behaves), [`docs/design/code.md`](docs/design/code.md) (how the
+code is designed), [`docs/testing.md`](docs/testing.md) (test standard),
 [`docs/native-rendering.md`](docs/native-rendering.md) (drawing traps in the
 render shell), [`crates/iced/VENDORED.md`](crates/iced/VENDORED.md) (the forked
 `text_editor` widget), [`vendor/cosmic-text/VENDORED.md`](vendor/cosmic-text/VENDORED.md)
@@ -22,7 +25,8 @@ render shell), [`crates/iced/VENDORED.md`](crates/iced/VENDORED.md) (the forked
 
 ## 1. Non-negotiables
 
-1. Every change is covered by an issue (§2).
+1. Every change is covered by an issue and by a spec row the maintainer has
+   accepted (§2 rule 1).
 2. NEVER open a PR without express permission. NEVER merge a PR without express
    permission that names that PR. "Express permission" means the person you are
    working for says so, in this task, in their own words; an earlier approval, a
@@ -39,6 +43,8 @@ render shell), [`crates/iced/VENDORED.md`](crates/iced/VENDORED.md) (the forked
 8. No tool or model names in code, comments or commit messages.
 9. A coding agent works only on the branch it was given and pushes only there.
    Its default end state is pushed commits plus a report, not a PR.
+10. Decisions live in `docs/adr/`, not in comments, issues or commit messages. A
+    comment points to one by its number (§7).
 
 ## 2. Development process
 
@@ -49,6 +55,15 @@ render shell), [`crates/iced/VENDORED.md`](crates/iced/VENDORED.md) (the forked
    a PR, but prefer **stacked PRs**, one per issue, each branched from the
    previous one (open PR 2 against PR 1's branch; when PR 1 merges, retarget PR 2
    to `main`). Reference the issue in commits and in the PR (`Closes #N`).
+
+   **A spec covers what it does.** The issue says why; the spec in
+   [`docs/specs/`](docs/specs/README.md) says what, and wins if they disagree.
+   Before any code, the change has a row in the `Changes` table of the spec it
+   touches, and the maintainer has accepted that row. This holds for every change,
+   also a bug fix, CI, packaging, a dependency or docs. Write the row, and any new
+   decision or design element, as `proposed`; push; stop. Only the maintainer's own
+   words naming it make it `accepted`, as in rule 2. A fix that a review asks for
+   within an accepted change needs no row of its own.
 2. **A PR is created only after express permission** (§1 item 2). Finishing the
    work, pushing the branch and reporting back is the default end state.
 3. **Never merge a PR yourself.** Merging needs express permission that names the
@@ -73,6 +88,11 @@ render shell), [`crates/iced/VENDORED.md`](crates/iced/VENDORED.md) (the forked
 7. **Review the change before its PR.** Two full reviews, then a review of each
    part of the change on its own, fixing what each round finds before the next
    (see "Reviews" below).
+8. **Follow the design lists.** What the user sees follows
+   [`docs/design/app.md`](docs/design/app.md), and an element that is not on that
+   list is proposed in the spec with a picture first. The code follows
+   [`docs/design/code.md`](docs/design/code.md). Something that breaks either list
+   gets an issue, even if it is old; it is not fixed in passing.
 
 ### Reviews
 
@@ -83,6 +103,13 @@ account of the change, so its read is not anchored on the author's. Check every
 finding against the code before acting on it, then fix it or answer it with the
 reason it stands. Re-run the §6 checks the fixes touch before the next round
 starts, so each round reviews the change as fixed.
+
+A reviewer takes on one or more personas from
+[`docs/reviewers/`](docs/reviewers/README.md) and works through their checklists.
+The table in [`docs/specs/planning-docs.md`](docs/specs/planning-docs.md#who-reviews-what)
+says which ones a change needs. Before a release, all of them run. What a round
+found, and what was done about it, is a file in
+[`docs/critiques/`](docs/critiques/README.md).
 
 1. **Two full reviews, one after the other.** Each reads the whole change against
    its base (`main`, or the branch a stacked PR builds on): the code, the tests, the docs, the commit messages and the issues it
@@ -103,7 +130,8 @@ starts, so each round reviews the change as fixed.
    are worth. Anything larger gets its own issue
    with the evidence. When unsure which it is, ask the person you work for.
 
-The PR says which rounds ran and what they changed.
+The PR links to the critiques, which say which rounds ran, with which personas,
+and what they changed.
 
 ### If you can create branches on `origin`
 
@@ -153,6 +181,8 @@ here constrains what you do inside your own fork.
   (never rewrite history on a shared branch), keep CI green per rule 6, stop when
   asked.
 - If a rule here blocks the task, report the conflict; do not work around the rule.
+- After three failed attempts at the same problem, stop and write
+  `docs/blockers/<task>.md` ([what goes in it](docs/blockers/README.md)).
 
 ## 3. Architecture you must preserve
 
@@ -323,6 +353,9 @@ Then record the invariant in the table above.
 | text algorithm (search, text ops, EOL, encoding) | its `crates/core/src/*.rs` module, pure functions over `&str` / owned buffers | proptest new == reference (keep the reference body in the test module); a fuzz target if it parses bytes |
 | anything drawn or measured in the editor | `crates/iced/src/text_editor.rs`; mark each hunk `// NOTEPAD-EXTRA(#NN): reason`, add a row to `crates/iced/VENDORED.md` | widget tests in that file; never O(document) in `draw`/`layout` |
 | chrome, layout, wiring, effects | `crates/iced/src/main.rs` (`view`, `dispatch`, `run_effect`) | `mod tests` drives `Shell::update`; `mod ui_tests` uses the `iced_test` Simulator (headless, no GPU) |
+| a colour, a size, a kind of button or panel | `crates/iced/src/theme.rs`, and `docs/design/app.md` in the same change | the test for it in `theme.rs`; `scripts/planning-docs.sh --check` keeps the two in step |
+| a decision, a rule for a feature | `docs/adr/`, `docs/specs/` ([`docs/README.md`](docs/README.md)) | `scripts/planning-docs.sh --check` |
+| a feature the user can see | also a first-contact check in `evals/` | a user persona runs it ([`evals/README.md`](evals/README.md)) |
 | languages | `crates/syntax` (the syntect set is the single source of truth) | its tests |
 | packaging, desktop identity | `packaging/`, `crates/iced/Cargo.toml` metadata | `packaging.yml` smoke tests (`packaging/smoke-linux.sh`, `smoke-desktop.sh`, `smoke-windows.ps1`, `smoke-macos.sh`), run on every system `packaging/smoke-matrix.sh` derives from the floors file, and on Windows (#190): they must take away what the test machine has and a user may not, and see the editor's window (#183); `appstreamcli validate --no-net`, `desktop-file-validate` |
 
@@ -335,7 +368,7 @@ justify what does not.
 ## 6. Checks a change must pass
 
 Mirror of `.github/workflows/native-ci.yml` (fmt, clippy, tests, windowed smoke,
-coverage, fuzz, licences), `.github/workflows/audit.yml` (`cargo audit`, also
+coverage, fuzz, licences, planning docs), `.github/workflows/audit.yml` (`cargo audit`, also
 weekly), `.github/workflows/os-floors.yml` (the supported-OS floors, weekly
 only: a change to the floors file, the check or its workflow runs its two
 commands below locally) and `.github/workflows/packaging.yml` (metainfo and
@@ -374,6 +407,8 @@ bash scripts/vendored-crates.sh audit         # cargo audit with vendored crates
 bash scripts/os-floors.sh --self-test         # the floor check's own tests, offline (needs jq)
 bash packaging/smoke-matrix.sh --self-test    # every supported system leads to its CI jobs (needs jq)
 bash scripts/restart-unstarted-jobs.sh --self-test   # which runs restart-unstarted.yml may restart (needs jq)
+bash scripts/planning-docs.sh --check         # decision pointers, statuses, personas, design list and indexes (--write regenerates the indexes)
+bash scripts/planning-docs.sh --self-test     # that check's own tests, offline
 OS_FLOORS_ONLINE=1 bash scripts/os-floors.sh  # exit status sums 1 (a floor is due: raise each in its own issue; or a list of tested releases is out of date: correct it, §7), 2 (the check is broken: fix it) and 4 (endoflife.date did not answer) (needs curl, jq)
 ```
 
@@ -440,8 +475,12 @@ OS_FLOORS_ONLINE=1 bash scripts/os-floors.sh  # exit status sums 1 (a floor is d
 - **Branches:** `<type>/<short-topic>` with type ∈ {`feat`, `fix`, `perf`,
   `refactor`, `docs`, `ci`, `packaging`, `test`}; a coding agent keeps the branch
   it was given.
-- **Doc comments** explain the reasoning and cite the issue, in the voice used
-  throughout the crates: a reader learns *why* the code is shaped this way.
+- **Comments** say what the caller can rely on, what the code cannot say itself, or
+  what breaks if this exact line is changed. Why it is done this way and not another
+  is a decision: it goes into [`docs/adr/`](docs/adr/README.md), and the comment
+  points there, as in `Engine choice: ADR-0030.` This covers Rust, scripts,
+  workflows, manifests and packaging files. [`docs/design/code.md`](docs/design/code.md)
+  has the rest.
 - **Rust:** edition 2024, `rustfmt` defaults, clippy clean under `-D warnings`.
 - **Project constraints** (also in the PR template): fully offline; Windows and
   macOS stay first-class; app id `io.github.PierreFouquet.NotepadExtra`, licence

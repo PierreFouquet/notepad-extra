@@ -15,6 +15,8 @@ This one template covers both regular changes and plugin submissions.
 
 Closes #
 
+Spec: <!-- docs/specs/<area>.md, with the accepted row this PR carries out -->
+
 ## Type of change
 
 - [ ] Bug fix (non-breaking change that fixes an issue)
@@ -49,15 +51,23 @@ The full list, with the exact commands, is `AGENTS.md` §6; run it on the newest
 - [ ] Fuzz crate still in step: `cargo metadata --locked --manifest-path crates/core/fuzz/Cargo.toml` and `cargo check --locked --manifest-path crates/core/fuzz/Cargo.toml` pass (lockfile regenerated if the core's dependencies changed).
 - [ ] Dependencies touched: `LICENSE_AUDIT_ONLINE=1 bash scripts/license-audit.sh --check`, `PACKAGING_DEPS_ONLINE=1 bash scripts/packaging-deps.sh --check` and `cargo audit` are clean (plus `bash scripts/vendored-crates.sh check` and `audit` if `vendor/` changed), and any runtime-loaded library is in the deb/rpm dependency lists — or N/A.
 - [ ] Shell touched: windowed smoke `bash packaging/smoke-linux.sh binary target/debug/notepad-extra` passes — or N/A.
+- [ ] Planning docs: `bash scripts/planning-docs.sh --check` passes.
 - [ ] Packaging metadata still validates if touched (`appstreamcli validate --no-net …`, `desktop-file-validate …`); the `packaging.yml` jobs are green on the PR.
 
 ## Reviews
 
 `AGENTS.md` §2 "Reviews": two full reviews, then one review per part of the change (up to four), fixing between rounds.
 
-- [ ] Two full reviews ran, the second after the first one's fixes. What they changed: …
-- [ ] Chunked reviews ran, one per part, and what each changed: …
+- [ ] Two full reviews ran, the second after the first one's fixes. Critiques: `docs/critiques/…`
+- [ ] Chunked reviews ran, one per part. Critiques: `docs/critiques/…`
+- [ ] The personas for this kind of change ran, or the critique says why one was skipped.
 - [ ] Findings outside the change were fixed here under their issue, or filed as their own issue: …
+
+## Design and decisions
+
+- [ ] What the user sees follows `docs/design/app.md`. A new element was accepted with its spec, or N/A.
+- [ ] The code follows `docs/design/code.md`.
+- [ ] Every decision this PR makes has an ADR, and none is explained only in a comment, or N/A.
 
 ## Project constraints
 

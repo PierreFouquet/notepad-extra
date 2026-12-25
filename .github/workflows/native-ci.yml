@@ -194,3 +194,15 @@ jobs:
       - uses: actions/checkout@v7
       - name: self-test
         run: bash scripts/restart-unstarted-jobs.sh --self-test
+
+  # Pointers to decisions, statuses, personas and indexes in docs/ (#157).
+  planning-docs:
+    name: "planning docs — pointers, statuses, indexes"
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - name: self-test
+        run: bash scripts/planning-docs.sh --self-test
+      - name: check
+        run: bash scripts/planning-docs.sh --check

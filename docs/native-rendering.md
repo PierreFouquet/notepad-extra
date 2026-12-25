@@ -104,10 +104,11 @@ character:
 
 - `layout` leaves it out of the width in which lines wrap. Otherwise the ends of wrapped lines are out of
   sight on the right.
-- `TextEditor::geometry` leaves it out for everything else: drawing, clicks, dragging, the scrollbars and
-  the popup of an input method.
+- `TextEditor::geometry` leaves it out for drawing, clicks, dragging, the scrollbars and the popup of an
+  input method.
 
-Both get the width from `TextEditor::gutter_width`.
+Both get the width from `TextEditor::gutter_width`. Following the caret sideways, in `update`, does not
+leave the strip out yet, so the caret can stay out of sight at the right edge (#229).
 
 ## Colours inside the widget
 

@@ -484,15 +484,14 @@ where
     }
 
     // NOTEPAD-EXTRA(#228)
-    /// Where everything is in a widget at `bounds`. Of `horizontal_offset`, which is
-    /// [`State::horizontal_offset`], it uses no more than the lines on screen need. Those
-    /// are the only lines it looks at.
+    /// Where everything is in a widget at `bounds`. Of [`State::horizontal_offset`] it
+    /// uses no more than the lines on screen need. Those are the only lines it looks at.
     fn geometry(
         &self,
         editor: &Renderer::Editor,
         renderer: &Renderer,
         bounds: Rectangle,
-        horizontal_offset: f32,
+        state: &State<Highlighter>,
     ) -> EditorGeometry {
         let inner = bounds.shrink(self.padding);
         let gutter = Rectangle {
@@ -502,7 +501,8 @@ where
         let text_bounds = inset_left(inner, gutter.width);
         // `min_bounds()` knows only the visible lines, and the scrollbar shows just that.
         let content_width = editor.min_bounds().width;
-        let offset = horizontal_offset.clamp(0.0, (content_width - text_bounds.width).max(0.0));
+        let max_offset = (content_width - text_bounds.width).max(0.0);
+        let offset = state.horizontal_offset.clamp(0.0, max_offset);
 
         EditorGeometry {
             gutter,
@@ -1275,12 +1275,7 @@ where
             text_origin,
             horizontal_bar,
             ..
-        } = self.geometry(
-            &self.content.0.borrow().editor,
-            renderer,
-            bounds,
-            state.horizontal_offset,
-        );
+        } = self.geometry(&self.content.0.borrow().editor, renderer, bounds, state);
 
         // --- Dragging a scrollbar (#34) ---
         // This must come before the editor gets the event, or a click on a thumb would
@@ -1607,14 +1602,16 @@ where
             style.background,
         );
 
-        // Everything below is placed relative to these, so that caret, selection and line
-        // numbers stay in line with the text.
+        // NOTEPAD-EXTRA(#228)
+        // Everything below is placed relative to the strip with the line numbers (#41) and
+        // to the text, which can be scrolled sideways (#34). So the caret, the selection
+        // and the line numbers stay in line with the text.
         let EditorGeometry {
             gutter,
             text_bounds,
             text_origin,
             horizontal_bar,
-        } = self.geometry(&internal.editor, renderer, bounds, state.horizontal_offset);
+        } = self.geometry(&internal.editor, renderer, bounds, state);
         let text_size = self.text_size.unwrap_or_else(|| renderer.default_size());
         let line_h = f32::from(self.line_height.to_absolute(text_size));
         let translation = text_origin - Point::ORIGIN;
@@ -1702,6 +1699,7 @@ where
                 );
             }
         } else {
+            // NOTEPAD-EXTRA(#228)
             renderer.fill_editor(&internal.editor, text_origin, style.value, text_bounds);
         }
 
@@ -1887,7 +1885,7 @@ where
                 text_bounds,
                 horizontal_bar,
                 ..
-            } = self.geometry(editor, renderer, bounds, state.horizontal_offset);
+            } = self.geometry(editor, renderer, bounds, state);
             let vertical_bar = vertical_bar(bounds, text_bounds, editor.vertical_extent());
             let over = |bar: BarGeometry| bar.thumb.contains(position);
             if horizontal_bar.is_some_and(over) || vertical_bar.is_some_and(over) {

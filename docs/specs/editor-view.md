@@ -158,6 +158,7 @@ The keys are in [Keyboard shortcuts](keyboard-shortcuts.md).
   `tests::context_cut_deletes_the_selection_while_copy_leaves_it`.
 - No test: dragging the scrollbar on the right, the wheel step, and when each scrollbar appears.
 - No test: how a wrapped line is broken, and the number and the band on it.
+- No test: that the letters are drawn where the selection and the caret are.
 - No test: drawing the current line, and hiding it during a selection.
 - No test: selecting a word or a line with the mouse, and the blinking of the caret.
 - No test: a click elsewhere closes the right-click menu.

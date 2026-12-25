@@ -33,10 +33,11 @@
 # platforms, as plain `cargo vendor` does, should regenerate the RPM list from the vendor
 # tree; see `vendor` below.
 #
-# cargo works offline here. With PACKAGING_DEPS_ONLINE=1, as in CI, it may fetch the
-# registry index first.
+# cargo works offline here. With PACKAGING_DEPS_ONLINE=1, as in CI, it may first fetch the
+# registry index and the crates that the Linux build uses. A machine that has never built
+# the app for that target needs this too.
 #
-# Requires: bash 4.4+, cargo, jq (+ curl for debian-gap).
+# Requires: cargo, jq (+ curl for debian-gap).
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
@@ -60,10 +61,10 @@ command -v jq >/dev/null || { echo "error: jq is required" >&2; exit 2; }
 # vendor/ (#149). They come with our source, so Gentoo's list of downloads leaves them
 # out. But they are part of the program, so the RPM list and the Debian report have them.
 crate_rows() {
-  local offline=(--offline) vendored=false
-  [ -n "${PACKAGING_DEPS_ONLINE:-}" ] && offline=()
+  local vendored=false
+  [ -n "${PACKAGING_DEPS_ONLINE:-}" ] || local -x CARGO_NET_OFFLINE=true
   [ "${1:-}" = --with-vendored ] && vendored=true
-  cargo metadata --format-version 1 "${offline[@]}" --filter-platform "$TARGET" \
+  cargo metadata --format-version 1 --filter-platform "$TARGET" \
     | jq -r --argjson vendored "$vendored" '
         (.workspace_members) as $ws
         | .packages[]

@@ -24,10 +24,11 @@
 # target in TARGET=<triple>. Crates that only Windows or macOS uses (windows-sys,
 # core-foundation, …) are left out: ADR-0234.
 #
-# cargo works offline here. With LICENSE_AUDIT_ONLINE=1 it may fetch the registry index
-# first. CI needs that, because it starts without one.
+# cargo works offline here. With LICENSE_AUDIT_ONLINE=1 it may first fetch the registry
+# index and the crates that the Linux build uses. CI needs that, because it starts without
+# them, and so does a machine that has never built the app for that target.
 #
-# Requires: bash 4.4+, cargo, jq.
+# Requires: cargo, jq.
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
@@ -79,9 +80,8 @@ if [ "${1:-}" = --self-test ]; then
   exit
 fi
 
-offline_flag=(--offline)
-[ -n "${LICENSE_AUDIT_ONLINE:-}" ] && offline_flag=()
-meta="$(cargo metadata --format-version 1 "${offline_flag[@]}" --filter-platform "$TARGET")"
+[ -n "${LICENSE_AUDIT_ONLINE:-}" ] || export CARGO_NET_OFFLINE=true
+meta="$(cargo metadata --format-version 1 --filter-platform "$TARGET")"
 
 # Prints one line for each crate that is not ours:
 # status<TAB>name<TAB>version<TAB>license, where the status is OK or REVIEW.

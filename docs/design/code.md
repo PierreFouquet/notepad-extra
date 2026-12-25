@@ -1,6 +1,6 @@
 # How the code is designed
 
-Status: proposed
+Status: accepted
 Issue: #157
 
 The standard is John Ousterhout's *A Philosophy of Software Design*. This file says in our own words

@@ -1,6 +1,6 @@
 # Planning and decision docs
 
-Status: proposed
+Status: accepted
 Issue: #157
 
 Notepad Extra gets the planning scaffolding that
@@ -13,7 +13,7 @@ Today both are scattered. The choice of iced is in a comment on #26. The plugin 
 comment on #6, whose own text still describes the Tauri app. The reason search cannot hang is a
 comment in `find.rs`.
 
-This file follows the format it introduces. Nothing below is built until its status is `accepted`.
+This file follows the format it introduces.
 
 ## Contract
 
@@ -79,8 +79,7 @@ evals/                  first-contact checks, one per user-visible feature
 ### Design
 
 - [`docs/design/app.md`](../design/app.md) lists how the app looks and behaves.
-  [`docs/design/code.md`](../design/code.md) lists how its code is designed. Both are written already,
-  as `proposed`, and are accepted together with this spec.
+  [`docs/design/code.md`](../design/code.md) lists how its code is designed.
 - Every new feature follows both. A spec that needs an element the first list does not have proposes
   it with a picture. The maintainer accepts the element with the spec, and it joins the list.
 - A deliberate exception is an ADR.
@@ -501,4 +500,4 @@ reasons go into the files.
 
 | Issue | Change | Status |
 | --- | --- | --- |
-| #157 | Add the scaffolding and the design lists, and move existing decisions into it | proposed |
+| #157 | Add the scaffolding and the design lists, and move existing decisions into it | accepted |

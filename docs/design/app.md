@@ -1,6 +1,6 @@
 # How the app looks and behaves
 
-Status: proposed
+Status: accepted
 Issue: #157
 
 New features follow this list. If something they need is on it, they use it as it is and need no

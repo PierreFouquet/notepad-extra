@@ -90,6 +90,8 @@ The keys are in [Keyboard shortcuts](keyboard-shortcuts.md).
   until you click into the text. Escape has the same effect.
 - #229: without wrapping and with line numbers on, the caret can go out of sight at the
   right edge, by the width of the line numbers.
+- #229: without wrapping and with line numbers on, a click moves the text when the view is all the way
+  to the right, and a double-click there selects nothing.
 - #229: without wrapping, a search result beyond the right edge is selected, but the view does not
   move to it.
 - #230: near the right or bottom edge of the window, part of the right-click menu is cut
@@ -127,6 +129,7 @@ The keys are in [Keyboard shortcuts](keyboard-shortcuts.md).
   `geometry::tests::thumb_sits_at_the_track_start_when_unscrolled`,
   `geometry::tests::thumb_travels_toward_the_end_as_offset_grows`,
   `geometry::tests::thumb_geometry_is_exact`,
+  `geometry::tests::dragging_the_thumb_scrolls_to_where_scroll_thumb_would_put_it`,
   `text_editor::tests::vertical_extent_matches_the_per_line_walk_in_both_wrap_modes`.
 - The view stays put: `text_editor::tests::rewrites_in_place_keep_the_scroll_position`,
   `tests::undo_then_redo_reveals_the_edit_site_not_the_top`.

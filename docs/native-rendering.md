@@ -93,8 +93,8 @@ drawing that is correct only after you resize the window has this problem.
   keeps its own `horizontal_offset`. It follows the caret only when the caret has moved, so that you can
   drag the scrollbar away from it (ADR-0175).
 - Do not draw or place a click by `horizontal_offset` itself. After a long line has gone out of sight, it
-  is more than the lines on screen need, and the text is drawn further to the right than it says. Use
-  `text_origin` from `TextEditor::geometry` (#228).
+  can be more than the lines on screen need. The text is then drawn further to the right than it says.
+  Use `text_origin` from `TextEditor::geometry` (#228).
 
 ## The strip with the line numbers
 

@@ -55,23 +55,18 @@ RPM_OUT="$DEPS_DIR/rpm-bundled-provides.txt"
 command -v jq >/dev/null || { echo "error: jq is required" >&2; exit 2; }
 
 # External packages, offline, as sorted "name<TAB>version<TAB>patched". "patched" is 1
-# for a copy under vendor/ and 0 otherwise; the lists use only the first two columns.
-#
-# By default these are the crates.io packages. `--with-vendored` adds the copies under
-# vendor/ (#149). They come with our source, so Gentoo's list of downloads leaves them
-# out. But they are part of the program, so the RPM list and the Debian report have them.
+# for a copy under vendor/ (#149) and 0 for a crate from crates.io. The copies come with
+# our source, so Gentoo's list of downloads leaves them out. But they are part of the
+# program, so the RPM list and the Debian report have them.
 crate_rows() {
-  local vendored=false
   [ -n "${PACKAGING_DEPS_ONLINE:-}" ] || local -x CARGO_NET_OFFLINE=true
-  [ "${1:-}" = --with-vendored ] && vendored=true
   # jq for Windows ends its lines with CR and LF.
   cargo metadata --format-version 1 --filter-platform "$TARGET" \
-    | jq -r --argjson vendored "$vendored" '
+    | jq -r '
         (.workspace_members) as $ws
         | .packages[]
         | select(.id as $id | ($ws | index($id)) | not)
-        | select(((.source // "") | test("registry.*crates.io"))
-                 or ($vendored and .source == null))
+        | select(.source == null or (.source | test("registry.*crates.io")))
         | "\(.name)\t\(.version)\t\(if .source == null then 1 else 0 end)"' \
     | tr -d '\r' | sort -u
 }
@@ -84,12 +79,12 @@ gen_header() {  # $1 = human description
 
 render_gentoo() {
   gen_header "Gentoo cargo.eclass CRATES list (#13). Paste into CRATES=\" ... \"."
-  crate_rows | awk -F'\t' '{printf "%s@%s\n", $1, $2}'
+  awk -F'\t' '$3 == 0 {printf "%s@%s\n", $1, $2}' <<<"$rows"
 }
 
 render_rpm() {
   gen_header "Fedora/openSUSE bundled-crate Provides (#8/#12) for the .spec %files-adjacent block."
-  crate_rows --with-vendored | awk -F'\t' '{printf "Provides: bundled(crate(%s)) = %s\n", $1, $2}'
+  awk -F'\t' '{printf "Provides: bundled(crate(%s)) = %s\n", $1, $2}' <<<"$rows"
 }
 
 do_vendor() {
@@ -117,8 +112,6 @@ in_debian() {
 
 do_debian_gap() {
   command -v curl >/dev/null || { echo "error: curl is required for debian-gap" >&2; exit 2; }
-  local rows
-  rows="$(crate_rows --with-vendored)"
   echo "NETWORK: checking each crate against Debian (sources.debian.org) …" >&2
   echo "# Debian dependency-gap report (#7) — generated $(date -u +%Y-%m-%dT%H:%MZ)"
   echo "# Debian packages a crate as source package 'rust-<crate>' (binary"
@@ -179,12 +172,13 @@ EOF
 "$(command -v jq)" "\$@" | awk '{ printf "%s\r\n", \$0 }'
 EOF
   chmod +x "$dir"/*
-  # reports <Debian's answer> <exit status> <words of the report> [target]
+  # reports <Debian's answer> <exit status> <words of the report> [target] [command]
   reports() {
     local report status=0
-    report="$(PATH="$dir:$PATH" ANSWER="$1" TARGET="${4:-}" bash scripts/packaging-deps.sh debian-gap 2>&1)" || status=$?
+    report="$(PATH="$dir:$PATH" ANSWER="$1" TARGET="${4:-}" bash scripts/packaging-deps.sh "${5:-debian-gap}" 2>&1)" || status=$?
     if [ "$status" != "$2" ] || [[ "$report" != *"$3"* ]]; then
-      printf 'self-test: FAIL: with the answer "%s": exit status %s, and not "%s":\n%s\n' "$1" "$status" "$3" "$report" >&2
+      printf 'self-test: FAIL: %s, target "%s", answer "%s": expected exit status %s and "%s", got %s and:\n%s\n' \
+        "${5:-debian-gap}" "${4:-}" "$1" "$2" "$3" "$status" "$report" >&2
       failures=$((failures + 1))
     fi
   }
@@ -194,6 +188,7 @@ EOF
   reports '{"error": 404}' 0 'MISSING  x86_64-unknown-linux-gnu 1.0.0'
   reports '{"error": 500}' 1 'error: sources.debian.org does not say'
   reports '{"type": "package"}' 101 '' no-such-target
+  reports '' 101 '' no-such-target --check
   reports '' 1 'error: sources.debian.org does not say'
   rm -r "$dir"
   [ "$failures" -eq 0 ] || { echo "self-test: $failures failure(s)" >&2; exit 1; }
@@ -201,6 +196,13 @@ EOF
 }
 
 mkdir -p "$DEPS_DIR"
+case "${1:-all}" in
+  vendor)      do_vendor "${2:-}"; exit ;;
+  --self-test) self_test; exit ;;
+esac
+
+# If cargo fails, this ends the script before a file is compared or changed.
+rows="$(crate_rows)"
 case "${1:-all}" in
   all)    render_gentoo > "$GENTOO_OUT"; render_rpm > "$RPM_OUT"
           echo "wrote $GENTOO_OUT and $RPM_OUT" ;;
@@ -212,8 +214,6 @@ case "${1:-all}" in
           check_one "$RPM_OUT"    render_rpm    || rc=1
           [ $rc -eq 0 ] && echo "packaging dependency lists are up to date"
           exit $rc ;;
-  vendor)      do_vendor "${2:-}" ;;
-  debian-gap)  do_debian_gap ;;
-  --self-test) self_test ;;
+  debian-gap) do_debian_gap ;;
   *) echo "usage: $0 [all|gentoo|rpm|--check|vendor [DIR]|debian-gap|--self-test]" >&2; exit 2 ;;
 esac

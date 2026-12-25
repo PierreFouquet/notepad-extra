@@ -5945,6 +5945,32 @@ mod tests {
     }
 
     #[test]
+    fn a_line_operation_keeps_whole_lines_selected_for_the_next_one() {
+        // Regression (#227): Shift+Down twice selects two lines and ends at the start of
+        // the third, which was sorted too. The second operation has to work on the same
+        // two lines.
+        let (mut shell, _) = Shell::new();
+        let _ = shell.update(Message::Edit(paste("z\nb\na")));
+        shell.active_editor_mut().move_to(Cursor {
+            position: Position { line: 0, column: 0 },
+            selection: None,
+        });
+        for _ in 0..2 {
+            let _ = shell.update(Message::Edit(text_editor::Action::Select(
+                text_editor::Motion::Down,
+            )));
+        }
+        for (label, first, second) in [("Sort Lines A→Z", "b", "z"), ("Reverse Lines", "z", "b")]
+        {
+            let _ = shell.update(Message::SelectTextOp(label.into()));
+            let lines = format!("{first}\n{second}\n");
+            assert_eq!(shell.core.active_doc().content(), format!("{lines}a"));
+            assert_eq!(shell.active_editor().text(), format!("{lines}a"));
+            assert_eq!(shell.active_editor().selection(), Some(lines));
+        }
+    }
+
+    #[test]
     fn a_word_selection_made_longer_with_the_keyboard_counts_in_full() {
         // Shift and an arrow key after a double-click move the caret on, and the editor
         // goes on selecting whole words (#220). The start of the first word is on another

@@ -9,7 +9,8 @@
 //! ## What an operation applies to
 //!
 //! The selection, or the whole document without one. An operation on lines
-//! ([`TextOp::is_line_op`]) grows the selection to whole lines first. The others
+//! ([`TextOp::is_line_op`]) grows the selection to whole lines first. A line that
+//! the selection only touches at its start is not one of them (#227). The others
 //! change just what is selected (ADR-0029).
 //!
 //! ## Line endings
@@ -126,7 +127,12 @@ impl TextOp {
 /// a character. For an operation on lines it grows to whole lines first.
 pub fn apply_to(content: &str, op: TextOp, selection: Option<(usize, usize)>) -> Applied {
     let (start, end) = region(content, op, selection);
-    let transformed = op.apply(&content[start..end]);
+    let mut transformed = op.apply(&content[start..end]);
+    // No line is left, so the last `\n` would stay behind as a blank line. Only the
+    // whole text keeps it (ADR-0146).
+    if op == TextOp::RemoveBlankLines && transformed == "\n" && end - start < content.len() {
+        transformed.clear();
+    }
     let mut new_content = String::with_capacity(content.len() - (end - start) + transformed.len());
     new_content.push_str(&content[..start]);
     new_content.push_str(&transformed);
@@ -139,7 +145,8 @@ pub fn apply_to(content: &str, op: TextOp, selection: Option<(usize, usize)>) ->
 }
 
 /// The bytes `[start, end)` an operation changes: the selection, or the whole document
-/// without one. For an operation on lines, all lines the selection touches.
+/// without one. For an operation on lines, all lines with a selected character. The
+/// `\n` of the last one is only part of it if it is selected too.
 fn region(content: &str, op: TextOp, selection: Option<(usize, usize)>) -> (usize, usize) {
     let (a, b) = match selection {
         Some((x, y)) => {
@@ -155,7 +162,11 @@ fn region(content: &str, op: TextOp, selection: Option<(usize, usize)>) -> (usiz
     };
     if op.is_line_op() {
         let start = content[..a].rfind('\n').map_or(0, |i| i + 1);
-        let end = content[b..].find('\n').map_or(content.len(), |i| b + i);
+        let end = if content[..b].ends_with('\n') {
+            b // the start of the next line, which has no selected character
+        } else {
+            content[b..].find('\n').map_or(content.len(), |i| b + i)
+        };
         (start, end)
     } else {
         (a, b)
@@ -348,6 +359,21 @@ mod tests {
             out.push_str(trailing);
             out
         }
+
+        /// The bytes of the lines with a character in `lo..hi`. A `\n` is a character
+        /// of the line it ends, and the last one is left out unless `lo..hi` has it.
+        pub fn lines_of(text: &str, lo: usize, hi: usize) -> (usize, usize) {
+            let mut at = 0;
+            let mut lines = Vec::new();
+            for line in text.split_inclusive('\n') {
+                lines.push((at, at + line.len()));
+                at += line.len();
+            }
+            lines.retain(|&(start, end)| start < hi && lo < end);
+            let end = lines[lines.len() - 1].1;
+            let without_ending = end - usize::from(text[..end].ends_with('\n'));
+            (lines[0].0, if hi < end { without_ending } else { end })
+        }
     }
 
     #[test]
@@ -530,6 +556,51 @@ mod tests {
     }
 
     #[test]
+    fn a_line_op_leaves_out_a_line_the_selection_only_touches_at_its_start() {
+        // Regression (#227): whole lines are selected with the `\n` of the last one, so
+        // the selection ends at the start of the next line, and that line changed too.
+        let cases = [
+            // Two whole lines, as Shift+Down twice selects them.
+            ("z\nb\na", (0, 4), "b\nz\na", (0, 4)),
+            // Only one `\n`, which belongs to the line before it.
+            ("z\nb\na", (1, 2), "z\nb\na", (0, 2)),
+            // Up to the start of an empty line, and past it, which selects it.
+            ("z\nb\n\na", (0, 4), "b\nz\n\na", (0, 4)),
+            ("z\nb\n\na", (0, 5), "\nb\nz\na", (0, 5)),
+            // Up to the end of a text that ends with a `\n`.
+            ("c\nz\nb\n", (2, 6), "c\nb\nz\n", (2, 6)),
+            // Without the last `\n`, as a triple-click selects a line.
+            ("z\nb\na", (0, 3), "b\nz\na", (0, 3)),
+        ];
+        for (text, selection, sorted, selected) in cases {
+            let applied = apply_to(text, ASC, Some(selection));
+            assert_eq!(applied.content, sorted, "{text:?} {selection:?}");
+            assert_eq!(applied.selection, selected, "{text:?} {selection:?}");
+            assert_eq!(
+                reference::lines_of(text, selection.0, selection.1),
+                selected,
+                "{text:?} {selection:?}"
+            );
+            // Doing it again works on the same lines, so nothing changes.
+            assert_eq!(apply_to(&applied.content, ASC, Some(selected)), applied);
+        }
+    }
+
+    #[test]
+    fn removing_only_blank_lines_leaves_none_of_them_behind() {
+        let remove = |text, selection| apply_to(text, TextOp::RemoveBlankLines, selection);
+        // The two blank lines are selected, and the next line is not (#227).
+        let applied = remove("a\n\n \nb", Some((2, 5)));
+        assert_eq!(applied.content, "a\nb");
+        assert_eq!(applied.selection, (2, 2));
+        assert_eq!(remove("\n\nb", Some((0, 2))).content, "b");
+        assert_eq!(remove("a\n\n\n", Some((2, 4))).content, "a\n");
+        // A text that ends with a `\n` still does afterwards (ADR-0146).
+        assert_eq!(remove("\n \n", Some((0, 3))).content, "\n");
+        assert_eq!(remove("\n \n", None).content, "\n");
+    }
+
+    #[test]
     fn character_op_touches_exactly_the_selection() {
         let text = "hello world";
         // Only "world" is selected.
@@ -608,6 +679,26 @@ mod tests {
                 lines
             }
             prop_assert_eq!(map_lines(&text, sorted), reference::map_lines(&text, sorted));
+        }
+
+        /// An operation on lines changes the lines with a selected character and no
+        /// others (#227), and what it returns as the selection is those lines.
+        #[test]
+        fn line_ops_change_exactly_the_lines_with_a_selected_character(
+            text in "[ab\n]{1,20}",
+            a in 0usize..20,
+            len in 1usize..20,
+        ) {
+            let lo = a.min(text.len() - 1);
+            let hi = (lo + len).min(text.len());
+            let (start, end) = reference::lines_of(&text, lo, hi);
+            let applied = apply_to(&text, TextOp::ReverseLines, Some((lo, hi)));
+            let lines = whole(TextOp::ReverseLines, &text[start..end]);
+            prop_assert_eq!(applied.selection, (start, start + lines.len()));
+            prop_assert_eq!(
+                applied.content,
+                [&text[..start], lines.as_str(), &text[end..]].concat()
+            );
         }
 
         /// The text before and after the changed part stays the same, and no text

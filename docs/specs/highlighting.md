@@ -13,13 +13,13 @@ name, and the user can choose another one.
 - The language comes from the file name alone. What is inside the file is never looked at
   (ADR-0064).
 - The extension is tried first, in upper or lower case: `script.PY` is Python.
-- If the extension says nothing, the whole file name is tried: `Dockerfile`, `Makefile`,
+- If the extension is missing or unknown, the whole file name is tried: `Dockerfile`, `Makefile`,
   `.gitignore`, `.bashrc`, `.zshrc` and `.profile` are all recognised.
-- A few extensions are treated as a close relative: `.jsonc`, `.json5` and `.ndjson` as JSON,
+- A few extensions use the language they are closest to: `.jsonc`, `.json5` and `.ndjson` as JSON,
   `.mjs`, `.cjs` and `.jsx` as JavaScript, `.mkd` as Markdown.
 - Everything else is `Plain Text`: `.txt`, an unknown extension, a name without an extension such as
   `README`, and `bashrc` without its dot.
-- A new tab is `Plain Text` until it is saved under a name that says more.
+- A new tab is `Plain Text` until it is saved with an extension the app knows.
 - Save As to another name tells the language again from the new name, unless the user chose one.
 
 ### Choosing a language
@@ -33,14 +33,14 @@ name, and the user can choose another one.
   least 150 of them (ADR-0063).
 - The names of the groups are rows in the list too, such as `──  Popular  ──`. Choosing one does
   nothing.
-- A chosen language counts for that tab only, and wins over the file name (ADR-0065).
+- A chosen language is used in that tab only, whatever the file is called (ADR-0065).
 - It stays through editing, saving, Save As, reloading, and switching tabs. It is gone when the tab
   is closed.
 - `Auto-detect` drops the choice, and the file name decides again.
 - `Plain Text` turns the colours off for that tab.
 - Choosing a language changes neither the text nor the unsaved mark.
 - Opening a file into the one untouched `Untitled` tab replaces that tab, and a language chosen
-  there goes with it. That is how it is today. Whether it stays so is open (ADR-0132).
+  there goes with it. This may still change (ADR-0132).
 
 ### Colours
 
@@ -58,7 +58,8 @@ name, and the user can choose another one.
 ### Known problems
 
 - #144: two tabs of the same language share their state, so an open comment in one can colour the
-  other.
+  other. Two long files can even lose their colours after a change of tab, until the text is
+  clicked.
 - #138: a jump over many lines that were not shown yet, such as to the end of a very long file,
   waits for all of them. At 200,000 lines of Rust that is about 40 seconds.
 - #199: a file whose name is not valid UTF-8 gets no language.
@@ -66,9 +67,9 @@ name, and the user can choose another one.
 ## Out of scope
 
 - Telling the language from the content, such as a `#!` line (ADR-0064).
-- Adding a language or a colour scheme of one's own (ADR-0066).
+- Adding your own language or colour scheme (ADR-0066).
 - Remembering a chosen language after the tab is closed.
-- Showing whether the language was detected or chosen.
+- Showing whether the language was detected or chosen (#251).
 - Folding, completion, error checking and other features that need to understand the code.
 
 ## Acceptance

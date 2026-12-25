@@ -20,7 +20,7 @@ decision to the user.
 - A save made by the app itself is not announced.
 - A file that is open through a symbolic link is announced when the file behind the link changes, if
   both are in the same folder (ADR-0045).
-- The text in the tab never changes by itself (ADR-0043).
+- The app never changes the text in the tab without being told to (ADR-0043).
 
 ### Announcing
 
@@ -33,17 +33,18 @@ decision to the user.
 - A file that is deleted, renamed or no longer readable:
   `“name” was deleted or moved on disk. Your text is kept here.` with `Save As…` and
   `Keep in editor`.
-- If the file gets its old content back, the announcement goes away by itself.
+- If the file gets its old content back, the announcement goes away.
 
 ### Answering
 
 - `Reload` replaces the text with the file from the disk. Unsaved edits and the undo history are
-  gone, and the caret is at the start. A language chosen by hand stays.
-- `Reload` works on the tab it was pressed in, also when another tab is selected before the file is
+  gone, and the caret is at the start. A language chosen by hand stays. The file is read in the
+  encoding the tab has; it is not recognised again.
+- `Reload` works on the tab it was pressed in, even if another tab is selected before the file is
   read.
 - `Keep mine` and `Keep in editor` leave the text alone and remove the announcement. The same change
-  is not announced again, and the next `Save` writes without a question. A later, different change
-  is announced again.
+  is not announced again, and the next `Save` writes without asking. A later, different change is
+  announced again.
 - `Save As…` shows the file picker, so that both versions are kept.
 
 ### Saving over a change
@@ -58,28 +59,31 @@ decision to the user.
 ### Known problems
 
 - #277: a file that is open through a link to another folder is not watched. A change is not
-  announced, and `Save` overwrites it without a question.
-- #286: while a program keeps writing in the folder of one open file, changes to the other open files
-  are not announced either, and `Save` overwrites them without a question.
+  announced, and `Save` overwrites it without asking.
+- #286: while a program keeps writing in the folder of one open file, changes to the other open
+  files are not announced either, and `Save` overwrites them without asking.
 - #278: after `Keep in editor` the announcement comes back with the next change to any file in that
   folder, and `Save` asks again.
-- #232: a file that is moved away and back is still announced as gone.
-- #211: a change is noticed a moment late, and a `Save` in that moment overwrites it without a
-  question.
+- #232: the announcement stays when a file is moved away and back, or is put back with its old time
+  and size.
+- #211: a change is noticed a moment late, and a `Save` in that moment overwrites it without asking.
 - #207: `Save` in the question about closing a tab, and `Save all` when quitting, overwrite
   a changed file without this question.
 - #218: the question about overwriting stays when another tab is selected or when its own
   tab is closed, and its `Save As…` then saves the tab that is active, not the one it names.
 - #250: nothing marks a tab whose file changed until that tab is selected.
-- #208: a tab whose file was deleted is not unsaved, so it closes without a question
-  although its text exists nowhere else. Whether it should ask is open (ADR-0133).
+- #208: a tab whose file was deleted is not unsaved, so it closes without asking, although its text
+  exists nowhere else. This may still change (ADR-0133).
 - #209: if the same file is open in two tabs, only one of them is told about a change.
 - #213: after another encoding was chosen but not saved, `Reload` reads the file in the new
   encoding and not in the one it is written in.
+- #287: if the other program saved the file in a different encoding, `Reload` shows `�` for the
+  letters it cannot read, and the next save writes them into the file.
+- #244: in a narrow window, `Save As…` and `Cancel` can be cut off.
 
 ## Out of scope
 
-- Loading a change by itself, also as a setting.
+- Loading a change without asking, even as a setting.
 - Comparing or merging the two versions: #53.
 
 ## Acceptance
@@ -110,10 +114,10 @@ decision to the user.
   `app::tests::save_as_to_a_new_path_ignores_a_stale_status`,
   `tests::saving_over_a_changed_file_raises_then_cancels_the_overwrite_bar`,
   `ui_tests::overwrite_bar_cancel_button_abandons_the_write`,
-  `ui_tests::overwrite_bar_overwrite_button_clears_the_bar`,
   `app::tests::answers_to_a_disk_prompt_for_a_closed_tab_touch_nothing`.
 - No test: the wording of the announcements and of the question.
 - No test: the announcement goes away when the file gets its old content back.
+- No test: `Overwrite` writes the file (#267).
 - First contact: `evals/changes-from-outside.md`.
 
 ## Changes

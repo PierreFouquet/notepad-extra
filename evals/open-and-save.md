@@ -14,14 +14,14 @@ shows the folder.
 3. Add a line to `two.txt` and save it.
 4. Keep a copy of `two.txt` under the name `three.txt`.
 5. Write a few words in a new document and save it as `four.txt`.
-6. Try to bring the folder itself into the app.
+6. Go one folder up, and try to bring the folder itself into the app.
 7. Look at the four files in another program.
 
 ## Expected
 
 1. The text of the file is shown, and its name is on a tab and in the title of the window.
 2. While the file is held over the window, the app says that it can be dropped. Then it opens in a
-   tab of its own.
+   new tab.
 3. The dot after the name goes away. No question is asked.
 4. The system's file dialog asks for the name. Afterwards the tab is named `three.txt`.
 5. The file dialog asks for a place, because the document has none. The tab then has the new name.

@@ -20,10 +20,11 @@ Every change to the text can be taken back, one step at a time, and brought back
 
 - Letters typed one after another are one step (ADR-0024).
 - A new line ends that step. So do typing at another place, an undo, a redo and a save.
-- Each deletion is a step of its own, also with the Backspace key held down.
-- Typing over a selection starts a new step.
-- A paste, a `Replace`, a `Replace all` with every match it changed, and a text operation are one
-  step each, however large they are.
+- Each deletion is a separate step, even with the Backspace key held down.
+- Typing over a selection starts a new step: the first letter, which replaces the selected text. The
+  letters after it are the next step.
+- A paste, a `Replace`, an `All` with every match it changed, and a text operation are one step
+  each, however large they are.
 - A paste without a line break belongs to the same step as the typing right before or after it
   (ADR-0024).
 
@@ -35,6 +36,11 @@ Every change to the text can be taken back, one step at a time, and brought back
 - Saving keeps the steps, so a change can be undone after it was saved. The tab is then unsaved.
 - Undoing or redoing back to the saved text makes the tab saved again.
 - `Reload` and `Reopen as…` empty the steps of the tab, and closing the tab removes them.
+
+### Known problems
+
+- #289: a `Replace` or an `All` that only adds text right behind the last typing, or behind the last
+  replacement, joins that step. One Undo then takes back both.
 
 ## Out of scope
 
@@ -63,7 +69,6 @@ Every change to the text can be taken back, one step at a time, and brought back
   `stress::million_line_paste_is_a_single_undo_step`.
 - What is kept: `history::tests::depth_cap_bounds_the_undo_stack`,
   `history::tests::a_new_edit_after_undo_clears_the_redo_future`,
-  `history::tests::undoing_back_to_a_saved_point_clears_dirty`,
   `history::tests::undo_and_redo_on_empty_stacks_are_noops`,
   `document::tests::undo_and_redo_apply_in_place_and_track_the_dirty_flag`.
 - Long documents: `stress::edit_storm_then_full_undo_walks_back_consistently`,

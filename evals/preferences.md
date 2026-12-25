@@ -9,7 +9,8 @@ there are line numbers.
 
 ## Steps
 
-1. Change the size of the text, turn the line numbers off, and change between light and dark.
+1. Change the size of the text and one of the fonts, turn the line numbers off, and change between
+   light and dark.
 2. Look for a way to save these settings.
 3. Close the app and start it again.
 4. Open any file, and make a second tab.
@@ -19,6 +20,6 @@ there are line numbers.
 
 1. Each change shows at once.
 2. There is none, and it is clear in step 3 that none is needed.
-3. All three changes are still there.
+3. All four changes are still there.
 4. They hold for every tab, and the file is not marked as unsaved.
 5. Every setting can be put back where it was changed.

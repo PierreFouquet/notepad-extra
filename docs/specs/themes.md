@@ -13,15 +13,21 @@ The app has a light and a dark look, and one button to change between them.
 - The change applies at once to the whole window: toolbar, tabs, editor, find bar, questions, status
   bar and About.
 - The colours of highlighted code change with it. Each theme has its own set, made for its
-  background.
-- It changes no document: not the text, the unsaved mark, the caret or what Undo does.
+  background. All text can be read in both.
+- It changes nothing in a document: not the text, the unsaved mark, the caret or what Undo does.
 - The theme is remembered and used at the next start.
 - A preferences file from before there were themes starts in the light one.
+
+### Known problems
+
+- #237: selected text, and so the match of a search, is hard to read.
+- #238: white text on red and on blue buttons is too faint.
+- #239: the line numbers are too faint in the light theme.
 
 ## Out of scope
 
 - Following the light or dark setting of the system (#87).
-- Themes or colours of one's own.
+- Your own themes or colours.
 - A high-contrast theme (#82).
 - A theme for one tab or one language.
 - A keyboard shortcut for the theme.

@@ -10,7 +10,7 @@ except where the tables say otherwise.
 
 ### Everywhere in the window
 
-These work wherever the keyboard is: in the text, in the find bar, or nowhere in particular.
+These work wherever the cursor is: in the text, in the find bar, or nowhere at all.
 
 | Action | Windows and Linux | Mac |
 | --- | --- | --- |
@@ -37,8 +37,8 @@ These work wherever the keyboard is: in the text, in the find bar, or nowhere in
 - Text selected on one line is put into the search field when the bar opens.
 - F3 and Shift+F3 also work while the find bar is closed, with the last search text.
 - Quit asks about unsaved changes first, like closing the window.
-- Escape closes one thing at a time, About before the find bar. With neither open it only takes the
-  keyboard away from the text.
+- Escape closes one thing at a time, About before the find bar. With neither open, you have to click
+  into the text again before you can type (#221).
 
 ### In the text
 
@@ -63,7 +63,8 @@ These work wherever the keyboard is: in the text, in the find bar, or nowhere in
 - Home and End mean the row on screen, so on a wrapped line they stop where the row does.
 - Going left by words stops at the start of a word, going right at the end of one.
 - Enter starts the new line at the left edge.
-- Backspace and Delete remove one character, also with Ctrl held.
+- Backspace and Delete remove one character, even with Ctrl held. If a symbol is made of several
+  characters, such as a flag, Delete removes all of it and Backspace only the last part.
 
 ### In the find bar
 
@@ -75,22 +76,24 @@ These work wherever the keyboard is: in the text, in the find bar, or nowhere in
 
 - #279: on a Mac, Ctrl+A, Ctrl+E, Ctrl+B, Ctrl+F and Ctrl+D do nothing in the text.
 - #217: on a Mac, the system may take Cmd+Q and Cmd+H before the app sees them.
-- #225: zooming with Ctrl+= or Ctrl+- while the keyboard is in the find bar also types the sign.
+- #225: zooming with Ctrl+= or Ctrl+- while the cursor is in the find bar also types the sign.
 - #223: Tab types nothing in the text, so a tab can only be pasted.
 - #222: with a keyboard layout that is not Latin, such as Russian, the shortcuts of the
   first table do nothing. Copy, cut, paste and select all do work there.
 - #222: combinations that mean nothing can type their character. Ctrl+1 types `1` and Alt+F
   types `f`.
-- #224: Undo and Redo act on the document also while the user types in the find bar.
+- #224: Undo and Redo change the document even while the user types in the find bar.
+- #282: Ctrl+F does not select the old search text, so what is typed is added to it.
+- #284: Ctrl+Home does not scroll to the top when the caret is already there.
 
 ## Out of scope
 
-- Closing a tab with Ctrl+W and changing tabs with Ctrl+Tab.
+- Closing a tab with Ctrl+W and changing tabs with Ctrl+Tab (#248).
 - Shortcuts for wrapping, line numbers, the theme, About, the fonts, the language and the text
   operations.
-- Reaching buttons, dropdowns, tabs and questions with the keyboard (#82).
+- Reaching buttons, dropdowns, tabs and questions with the keyboard (#82, #242).
 - Shift+Insert, Ctrl+Insert and Shift+Delete for the clipboard, and deleting a whole word in the
-  text.
+  text (#249).
 - Moving, copying or commenting out lines, and indenting several lines at once.
 - Changing the shortcuts, and a list of them inside the app.
 

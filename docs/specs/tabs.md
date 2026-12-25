@@ -17,7 +17,8 @@ belongs to its file, so switching away and back changes nothing.
   Untouched means: no file, no text and nothing unsaved. Text that was typed and deleted again
   counts as untouched. A changed encoding does not.
 - Several files opened together get one tab each.
-- Opening a file that is already open gives a second tab. The two tabs know nothing of each other.
+- Opening a file that is already open gives a second tab. The two tabs are separate: an edit in one
+  does not show in the other.
 - A tab shows the file name without its folder (ADR-0040), or `Untitled`.
 - An unsaved tab shows ` •` after the name. The window title is the name of the active file, then
   ` — Notepad Extra`, with `• ` in front while that file is unsaved.
@@ -44,10 +45,11 @@ belongs to its file, so switching away and back changes nothing.
 
 - Tabs that do not fit are left out of the strip, and a button `▾ N more` appears, where N is the
   number of tabs left out (ADR-0055).
-- The active tab is always on the strip. If it would not fit, the last tab before it makes way.
+- The active tab is always on the strip. If it would not fit, the last tab before it goes into the
+  menu instead.
 - The button opens a menu with the tabs that are left out. Each entry shows the name, the ` •` if it
   is unsaved, and a `×`.
-- Choosing an entry switches to that tab and closes the menu. A click outside the menu closes it.
+- Choosing an entry switches to that tab and closes the menu. A click in the text closes it.
 - The menu scrolls when it has more entries than fit.
 
 ### Known problems
@@ -58,12 +60,15 @@ belongs to its file, so switching away and back changes nothing.
   one can colour the text of the other.
 - #199: on Linux, a file whose name is not valid UTF-8 is shown as `Untitled`, and its language is
   not recognised.
-- #221: after a click on `New`, typing goes nowhere until the text area was clicked.
+- #221: after a click on `New`, nothing you type appears until you click into the text.
+- #290: without wrapping, scrolling one tab sideways scrolls the others too.
+- #291: a click on the toolbar or the status bar does not close the menu of `▾ N more`. A button
+  that is clicked there does its work as usual.
 
 ## Out of scope
 
 - Moving a tab by dragging it, pinning a tab, and two tabs side by side.
-- Switching to a tab or closing one from the keyboard.
+- Switching to a tab or closing one from the keyboard (#248).
 - Opening the tabs of the last session again: #81.
 
 ## Acceptance

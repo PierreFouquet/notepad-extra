@@ -44,14 +44,14 @@ the fonts and the language. There is no menu bar.
 ### Other menus
 
 - When the tabs do not fit, `▾ N more` at their end opens a list of the ones that are not shown
-  (ADR-0055). Choosing one goes to it. A click elsewhere, or on the button again, closes the list.
+  (ADR-0055). Choosing one goes to it. A click in the text, or on the button again, closes the list.
 - A long list scrolls. This holds for the tabs and for every dropdown.
 - A right-click in the text opens a menu for cutting, copying, pasting and selecting all.
-- Clicking outside an open dropdown closes it and changes nothing.
+- Clicking outside an open dropdown closes it.
 
 ### Narrow windows
 
-- Both bars go on in more rows when the window is too narrow, so nothing is cut off (ADR-0056).
+- When the window is too narrow, both bars wrap onto more rows, so nothing is cut off (ADR-0056).
 - A dropdown in the controls bar stays on one row with its name.
 
 ### Known problems
@@ -59,6 +59,10 @@ the fonts and the language. There is no menu bar.
 - #219: turning the mouse wheel over a closed dropdown while Ctrl is held picks the next
   entry. That changes a font, the language or the encoding, and over `Text ops…` it runs an action
   on the text.
+- #291: a click on the toolbar or the status bar does not close the right-click menu or the list of
+  tabs. A button that is clicked there does its work as usual.
+- #292: the click that closes a dropdown also reaches what is under it, in the text and on every
+  button to the left of the dropdown. A click in the text drops the selection.
 
 ## Out of scope
 

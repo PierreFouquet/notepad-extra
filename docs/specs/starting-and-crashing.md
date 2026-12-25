@@ -16,11 +16,11 @@ the app has to end.
 - A file that cannot be read is left out, and the others open. If none can be read, the app starts
   with an empty tab and shows the error.
 - A large file on the command line asks before it opens; see [large files](large-files.md).
-- Words that start with `-` and empty ones are ignored without a message. A file whose name starts
-  with `-` can be given as `./-name`.
-- Missing, damaged or older preferences never stop the start. Settings that cannot be read get their
-  defaults (ADR-0050).
-- Every start opens a window of its own, also when the app is already running.
+- On the command line, anything that starts with `-` is ignored, and no message says so. A file
+  whose name starts with `-` can be given as `./-name`.
+- Missing, damaged or older preferences never stop the start. If the file cannot be read, every
+  setting starts at its default (ADR-0050).
+- Starting the app again opens a second window.
 
 ### On Linux
 
@@ -38,29 +38,31 @@ the app has to end.
 - The user sees a dialog with the title `Notepad Extra` (ADR-0075). It says
   `Notepad Extra has to close because of an error:`, then the reason, then where to report it:
   `https://github.com/PierreFouquet/notepad-extra/issues`.
-- This holds for a start that fails and for a crash later on, with two exceptions (ADR-0075).
+- This holds for a start that fails and for a crash later on. There are two exceptions (ADR-0075):
+  an error in a background task is only written to the error output and the app goes on, and on
+  macOS some crashes while drawing show the system's own dialog.
 - A reason that is longer than 10 lines or 1000 characters is shortened. The place in the program
   where it happened is still shown.
 - On Windows and macOS the dialog is the system's own. On Linux it is shown with `zenity`, or
   `kdialog`, or as a notification, whichever works first.
-- The same text is always written to the error output, for someone who started the app in a
+- The reason is also written to the error output, in full, for someone who started the app in a
   terminal. On a Linux system with none of the three programs, that is the only place.
-- The exit code is 0 after a normal end, 1 when the start or the window failed, and 101 after a
-  crash.
-- A normal end shows nothing.
+- The exit code is 0 when the user closed the app. After a crash, and when no window can be opened,
+  it is 101. A few failed starts give 1.
+- When the user closes the app, no dialog appears.
 
 ### Known problems
 
 - #183: collects the cases in which the installed app does not start on real desktops.
 - #240: when one of several files on the command line cannot be read and a later one can,
   the message about the first is gone before the window appears.
-- #221: after the start, typing goes nowhere until the text area was clicked.
+- #221: after the start, nothing you type appears until you click into the text.
 
 ## Out of scope
 
 - Options on the command line, such as one that prints the version.
 - Handing a file to a window that is already open.
-- Keeping the open tabs and unsaved text for the next start, also after a crash: #81.
+- Keeping the open tabs and unsaved text for the next start, even after a crash: #81.
 - Remembering the size and place of the window. It starts at 1024 by 768.
 - On macOS, a file that is opened by a double click in the Finder.
 

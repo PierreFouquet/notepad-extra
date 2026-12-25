@@ -25,7 +25,7 @@ The app shows which files have unsaved changes and asks before it throws any of 
   later save does not close it.
 - `Don’t Save` closes the tab and throws the changes away.
 - `Cancel` leaves everything as it was.
-- The question is about the tab it names, also when another tab was selected in the meantime.
+- The question is about the tab it names, even if another tab was selected in the meantime.
 - The text can still be edited while the question is shown. Closing another unsaved tab replaces the
   question.
 
@@ -50,21 +50,22 @@ The app shows which files have unsaved changes and asks before it throws any of 
   about it.
 - #207: `Save` in the question about a tab and `Save all` do not ask before they overwrite a
   file that another program has changed; see [changes from outside](changes-from-outside.md).
-- #208: a tab whose file was deleted by another program is not unsaved, so it closes without
-  a question although its text exists nowhere else. Whether it should ask is open (ADR-0133).
+- #208: a tab whose file was deleted by another program is not unsaved, so it closes without asking,
+  although its text exists nowhere else. This may still change (ADR-0133).
 - #233: with several `Untitled` tabs, `Save all` asks for all places at once, and nothing
   says which file picker belongs to which tab.
+- #244: in a narrow window, `Don’t Save` and `Cancel` can be cut off.
 
 ## Out of scope
 
-- Saving by itself, and keeping unsaved text for the next start or after a crash (#81).
+- Saving automatically, and keeping unsaved text for the next start or after a crash (#81).
 - Choosing file by file, when quitting, what to save.
 
 ## Acceptance
 
 - What counts as unsaved: `app::tests::edit_sets_dirty_and_emits_title_only_on_the_edge`,
   `app::tests::reverting_to_the_saved_baseline_clears_the_dirty_marker`,
-  `history::tests::undoing_back_to_a_saved_point_clears_dirty`,
+  `document::tests::undo_and_redo_apply_in_place_and_track_the_dirty_flag`,
   `tests::reverting_a_new_doc_to_empty_clears_the_dirty_dot`,
   `tests::reverting_a_saved_doc_to_its_baseline_clears_the_dirty_dot`,
   `app::tests::set_encoding_on_a_clean_titled_tab_converts_and_dirties`,
@@ -72,7 +73,7 @@ The app shows which files have unsaved changes and asks before it throws any of 
 - The marker: `ui_tests::typing_in_the_editor_marks_the_document_dirty`,
   `tests::title_keeps_dirty_marker_and_app_name_across_updates`.
 - Closing a tab: `app::tests::closing_a_dirty_tab_asks_before_discarding`,
-  `app::tests::cancelling_the_close_prompt_leaves_everything_untouched`,
+  `tests::cancelling_the_close_keeps_the_tab_and_clears_the_prompt`,
   `app::tests::discarding_a_dirty_tab_closes_it`,
   `app::tests::discard_targets_the_document_by_id_not_index`,
   `app::tests::saving_a_titled_dirty_tab_before_close_writes_then_closes`,
@@ -89,8 +90,7 @@ The app shows which files have unsaved changes and asks before it throws any of 
   `app::tests::abandoning_a_save_during_quit_aborts_the_whole_quit`,
   `tests::the_window_holds_the_close_request_for_the_quit_guard`,
   `tests::close_request_and_ctrl_q_route_to_the_quit_guard`,
-  `tests::cancelling_quit_keeps_the_app_and_clears_the_prompt`,
-  `tests::cancelling_a_save_picker_during_quit_keeps_the_app`.
+  `tests::cancelling_quit_keeps_the_app_and_clears_the_prompt`.
 - Many tabs: `stress::quitting_with_thousands_of_dirty_tabs_confirms_with_the_full_count`,
   `stress::save_all_quit_across_many_tabs_exits_exactly_once`.
 - No test: the wording of the two questions.

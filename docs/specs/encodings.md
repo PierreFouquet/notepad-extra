@@ -12,21 +12,23 @@ keeps it when the file is saved, and never loses a letter by saving in one that 
 
 - The encoding is recognised in this order (ADR-0035): a mark at the start of the file (a BOM) for
   UTF-8, UTF-16 LE or UTF-16 BE; then valid UTF-8; then a guess from the bytes. When nothing fits
-  better, the guess is Windows-1252 today. Whether it stays so is open (ADR-0144).
-- Every file opens, also a binary one (ADR-0034). Bytes that mean nothing in the encoding are shown
+  better, the guess is Windows-1252. This may still change (ADR-0144).
+- Every file opens, even a binary one (ADR-0034). Bytes that mean nothing in the encoding are shown
   as `�`.
 - An empty file is UTF-8.
 - The status bar shows the encoding of the active tab. Each tab has its own.
 - The list there offers `UTF-8`, `UTF-8 BOM`, `UTF-16 LE`, `UTF-16 BE`, `Windows-1252`,
   `ISO-8859-2`, `ISO-8859-15`, `Shift_JIS` and `GBK`. A file recognised as another encoding shows
-  that one's name. Whether the list gets longer is open (ADR-0143).
+  that one's name. The list may still get longer (ADR-0143). A UTF-16 file without a BOM that was
+  reopened shows `UTF-16LE` or `UTF-16BE`.
 
 ### Saving in another encoding
 
 - Choosing an encoding in the list changes how the file is saved next time. The text, the line
   ending and the file stay as they are until then, and the tab is unsaved.
 - This also works in an `Untitled` tab.
-- A file that had a BOM keeps it when it is saved, and one without does not get one.
+- Unless another encoding is chosen, a file that had a BOM keeps it when it is saved, and one
+  without does not get one.
 - If the text has characters that the encoding does not have, the save is refused (ADR-0036). The
   file stays untouched, the tab stays unsaved, and the message names the encoding and how many
   characters it is about, for example
@@ -48,10 +50,11 @@ keeps it when the file is saved, and never loses a letter by saving in one that 
 
 ### Known problems
 
-- #212: `Reopen as…` in a tab with unsaved edits throws them away without a question, and
-  Undo does not bring them back.
-- #214: a file with a BOM that has invalid bytes shows them as `�`, and saving it writes the
-  `�` in their place without a word.
+- #212: `Reopen as…` in a tab with unsaved edits throws them away without asking, and Undo does not
+  bring them back.
+- #214: a file with a BOM that has invalid bytes shows them as `�`, and saving it writes the `�` in
+  their place and says nothing.
+- #288: a save as `Shift_JIS` writes `¥` as `\`, `‾` as `~` and `−` as `－`, and says nothing.
 
 ## Out of scope
 
@@ -73,7 +76,6 @@ keeps it when the file is saved, and never loses a letter by saving in one that 
 - Saving: `app::tests::set_encoding_on_a_clean_titled_tab_converts_and_dirties`,
   `app::tests::set_encoding_on_a_dirty_tab_converts_and_threads_into_the_next_save`,
   `app::tests::set_encoding_on_an_untitled_buffer_converts`,
-  `app::tests::a_convert_leaves_the_eol_untouched`,
   `app::tests::convert_then_save_clears_the_dirty_marker`,
   `encoding::tests::utf8_bom_flag_controls_the_signature`,
   `encoding::tests::windows_1252_round_trips_via_forced_decode`,
@@ -87,10 +89,11 @@ keeps it when the file is saved, and never loses a letter by saving in one that 
   `encoding::tests::decode_strict_accepts_valid_bytes_and_strips_bom`,
   `encoding::tests::decode_strict_blocks_invalid_utf8`,
   `encoding::tests::decode_strict_blocks_odd_length_utf16`,
-  `encoding::tests::decode_strict_never_blocks_a_total_single_byte_code_page`,
-  `encoding::tests::utf16_reopened_without_a_bom_saves_without_adding_one`.
+  `encoding::tests::decode_strict_never_blocks_a_total_single_byte_code_page` (only for
+  Windows-1252), `encoding::tests::utf16_reopened_without_a_bom_saves_without_adding_one`.
 - No test: a file recognised as an encoding outside the list shows that one's name.
 - No test: a refused save leaves the file on the disk as it was, through the whole app.
+- No test: choosing another encoding leaves the line endings as they are (#267).
 - First contact: `evals/encodings.md`.
 
 ## Changes

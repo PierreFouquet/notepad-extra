@@ -57,10 +57,10 @@ The keys are in [Keyboard shortcuts](keyboard-shortcuts.md).
 - Dragging selects text. A double-click selects a word, a triple-click the line.
 - There is one selection at a time. Typing or pasting replaces it.
 - It stays visible while the search field is in use.
-- The caret blinks, half a second on and half a second off, while the editor has the keyboard and
-  the window is in front.
-- A click in the text gives the editor the keyboard and puts the caret there. A click on a line
-  number puts it at the left end of that row.
+- The caret blinks, half a second on and half a second off, while the cursor is in the text and the
+  window is in front.
+- A click in the text puts the caret there, and you can type. A click on a line number puts it at
+  the left end of that row.
 - Each tab keeps its own caret, selection and scroll position (ADR-0041).
 
 ### Right-click menu
@@ -71,7 +71,7 @@ The keys are in [Keyboard shortcuts](keyboard-shortcuts.md).
   holds no text.
 - Cutting and pasting can be undone in one step each. A paste without a line break belongs to the same
   step as the typing right before or after it (ADR-0024).
-- Every choice closes the menu. So does a click anywhere else, which does nothing more than that.
+- Every choice closes the menu. So does a click in the text, which then does nothing else.
 
 ### Known problems
 
@@ -83,20 +83,26 @@ The keys are in [Keyboard shortcuts](keyboard-shortcuts.md).
 - #220: a word or line selected by double- or triple-click can be copied, cut and typed
   over, but counts as nothing selected for the status bar and for `Text ops…`, which then changes
   the whole document.
-- #221: at the start, and after a click on a button, a dropdown or a tab, typing goes
-  nowhere until the text is clicked. Escape has the same effect.
+- #221: at the start, and after a click on a button, a dropdown or a tab, nothing you type appears
+  until you click into the text. Escape has the same effect.
 - #229: without wrapping and with line numbers on, the caret can go out of sight at the
   right edge, by the width of the line numbers.
-- #229: without wrapping, a search result beyond the right edge is selected but not brought
-  into view.
+- #229: without wrapping, a search result beyond the right edge is selected, but the view does not
+  move to it.
 - #230: near the right or bottom edge of the window, part of the right-click menu is cut
   off.
+- #290: without wrapping, scrolling one tab sideways scrolls the others too.
+- #291: a click on the toolbar or the status bar does not close the right-click menu. A button that
+  is clicked there does its work as usual.
+- #283: line numbers can be drawn over the status bar and the tabs.
+- #284: Ctrl+Home does not scroll to the top when the caret is already there.
+- #285: the scrollbar at the bottom covers the last row of the text.
 
 ## Out of scope
 
 - Several selections or carets at once, and selecting a rectangle.
-- Extending the selection with Shift and a click.
-- Scrolling on when a drag leaves the text area.
+- Extending the selection with Shift and a click (#249).
+- Scrolling on when a drag leaves the text area (#249).
 - Scrolling sideways with the mouse wheel. Dragging the bottom scrollbar or moving the caret does
   it.
 - Moving by a page with a click beside the handle of a scrollbar. That is a click in the text.

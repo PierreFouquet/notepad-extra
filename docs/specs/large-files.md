@@ -3,8 +3,8 @@
 Status: accepted
 Issue: #157, #80, #102, #126, #148
 
-A very large file takes long to open and needs a lot of memory. The app says so and asks before it
-starts, instead of standing still without a word.
+A very large file takes long to open and needs a lot of memory. The app says so and asks first, so
+that nobody sits in front of a frozen window and wonders why.
 
 ## Contract
 
@@ -14,10 +14,10 @@ starts, instead of standing still without a word.
   - 50,000 lines or more;
   - 8 MiB of text or more, which is 8,388,608 bytes;
   - a single line of 500,000 bytes or more.
-- Lines are counted as the editor shows them: a Windows line ending, a Unix one and that of the
-  classic Mac OS each end one line, and a line ending at the very end does not start another.
+- A Windows line ending, a Unix one and that of the classic Mac OS each end one line. An empty line
+  at the very end is not counted here, although the editor and the status bar do count it.
 - It asks in the same way for a file that was picked, dropped or named on the command line.
-- A file below all three limits opens without a question.
+- A file below all three limits opens without asking.
 
 ### What it says
 
@@ -61,6 +61,8 @@ starts, instead of standing still without a word.
 - #139: without line wrapping, changing the size of the window is slow: about half a second for each
   step at 200,000 lines.
 - #162: the time and memory that opening needs are being looked into.
+- #294: a long line of characters that no font has, such as a block of zero bytes, freezes the app
+  far below these limits: 40 KB of zeros take almost a minute.
 
 ## Out of scope
 

@@ -17,7 +17,7 @@ Finding text in the active tab, replacing it, and going to a line by its number.
   several lines is not.
 - Opening the bar does not move the caret.
 - The search text, the replacement and the options are the same for all tabs, and are kept until the
-  app ends, also while the bar is closed.
+  app ends, even while the bar is closed.
 
 ### Finding
 
@@ -33,11 +33,11 @@ Finding text in the active tab, replacing it, and going to a line by its number.
 
 ### Options
 
-- Without options, capital and small letters are the same, parts of words are found, and every
-  character stands for itself.
-- `Aa` tells capital and small letters apart.
-- `W` finds whole words only.
-- `.*` reads the search text as a regular expression. `^` and `$` stand for the start and the end of
+- Without options, a search ignores capitals, also finds parts of words, and takes every character
+  literally.
+- With `Aa`, `Cat` does not find `cat`.
+- With `W`, only whole words are found.
+- With `.*`, the search text is a regular expression. `^` and `$` stand for the start and the end of
   a line.
 - Each option can be combined with the others, and a change searches again at once.
 - A regular expression that is not valid shows `⚠` and the reason in place of the count. Nothing is
@@ -74,6 +74,12 @@ Finding text in the active tab, replacing it, and going to a line by its number.
 - #241: the message for an invalid regular expression covers several lines and shows `(?:`
   and `)` around the search text, which the user did not type.
 - #231: Ctrl+F while the bar is open does not take over newly selected text.
+- #289: a `Replace` or an `All` that only adds text right behind the last typing, or behind the last
+  replacement, joins that step. One Undo then takes back both.
+- #281: after `All`, everything from the first to the last changed place is selected.
+- #282: Ctrl+F does not select the old search text, so what is typed is added to it.
+- #244: in a narrow window, `Go` and `×` are cut off.
+- #245: one match reads `1 matches`.
 
 ## Out of scope
 

@@ -15,7 +15,7 @@ button to save them: a setting is changed where it is used, and kept from then o
   light theme.
 - A setting is saved each time it is changed. Starting the app and editing text do not write the
   file.
-- The settings count for every tab. They never change a document.
+- The settings are the same for every tab. They never change a document.
 
 ### The file
 
@@ -36,8 +36,8 @@ button to save them: a setting is changed where it is used, and kept from then o
 
 - A missing file or a missing setting is no error. What is missing starts at its first value
   (ADR-0050).
-- A size outside 6 to 96 becomes the nearest allowed one. An empty font name becomes
-  `DejaVu Sans Mono`.
+- A size outside 6 to 96 becomes the nearest allowed one, if it is a whole number from 0 to 65,535.
+  Any other number counts as damage, see below. An empty font name becomes `DejaVu Sans Mono`.
 - Settings the app does not know are ignored, so a file from a newer version loads. They are gone
   after the next change.
 - If the file is damaged, or one setting holds the wrong kind of value, all settings start at their
@@ -58,7 +58,7 @@ button to save them: a setting is changed where it is used, and kept from then o
 - The language and encoding chosen for a file.
 - Keeping the settings next to the app, for use from a USB stick (#24).
 - Sharing settings between computers, and noticing changes to the file while the app runs. With two
-  windows open, the one that changes a setting last decides.
+  windows open, the last change is the one that is kept.
 
 ## Acceptance
 
@@ -68,7 +68,7 @@ button to save them: a setting is changed where it is used, and kept from then o
   `app::tests::apply_preferences_restores_zoom_and_wrap`,
   `app::tests::apply_preferences_restores_theme`,
   `app::tests::apply_preferences_does_not_itself_request_a_save`,
-  `tests::preferences_persist_across_a_simulated_restart`.
+  `tests::preferences_persist_across_a_simulated_restart` (only the reading, #267).
 - The file: `tests::config_path_lands_in_a_per_user_notepad_extra_dir`,
   `tests::a_missing_config_loads_defaults_like_first_run`,
   `io::tests::atomic_write_then_read_roundtrip_and_creates_dirs`.
@@ -79,11 +79,11 @@ button to save them: a setting is changed where it is used, and kept from then o
   `prefs::tests::parsing_arbitrary_text_never_panics`,
   `app::tests::apply_preferences_clamps_out_of_range_font_size`,
   `tests::a_corrupt_config_loads_defaults_without_panicking`.
-- Saving safely: `io::tests::atomic_write_survives_a_torn_write`,
-  `io::tests::atomic_write_overwrites_and_leaves_no_temp`,
+- Saving safely: `io::tests::atomic_write_overwrites_and_leaves_no_temp`,
   `tests::concurrent_pref_writes_coalesce_to_the_latest_snapshot`.
 - No test: the exact folder on each system.
 - No test: the app goes on working when the settings cannot be saved.
+- No test: a crash while saving leaves the old file or the new one (#267).
 - First contact: `evals/preferences.md`.
 
 ## Changes

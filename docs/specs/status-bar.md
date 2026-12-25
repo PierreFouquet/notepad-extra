@@ -11,8 +11,8 @@ file is stored. An error is shown there too.
 ### What it shows
 
 - On the left, from left to right: `Ln 4, Col 25`, `Sel 5`, `79 chars`, `11 words`, `6 lines`.
-- `Sel` shows only while something is selected (ADR-0059). The other values are always there today.
-  Whether they get a switch is open (ADR-0216).
+- `Sel` shows only while something is selected (ADR-0059). The other values are always there. This
+  may still change (ADR-0216).
 - On the right: the language, the line ending as `LF` or `CRLF`, the encoding, and `Reopen as…`.
 - Everything is about the active tab, and changes at once when the user types, moves the caret,
   selects, undoes, searches or goes to another tab.
@@ -29,7 +29,7 @@ file is stored. An error is shown there too.
   empty last line, which is counted.
 - Words follow the Unicode rules (ADR-0022): `don't` is one word, `a,b,c` is three, punctuation on
   its own is none, and in Chinese or Japanese each ideograph is one.
-- The counts are for the whole document, also while something is selected.
+- The counts are for the whole document, even while something is selected.
 
 ### What can be used there
 
@@ -58,6 +58,7 @@ file is stored. An error is shown there too.
   encoding, and marks the document as unsaved. Over `Reopen as…` it reads the file again as the
   first or last encoding of the list.
 - #245: one line reads `1 lines`, one word `1 words` and one character `1 chars`.
+- #244: in a narrow window, parts of the bar are cut off.
 
 ## Out of scope
 

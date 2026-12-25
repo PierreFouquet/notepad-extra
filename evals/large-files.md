@@ -22,7 +22,8 @@ On Windows, in PowerShell:
 1..10 > small.txt
 ```
 
-The computer has at least 4 GB of free memory. The app is open.
+The computer has at least 4 GB of free memory. The app is open, next to a window that shows the
+folder.
 
 ## Steps
 
@@ -34,7 +35,7 @@ The computer has at least 4 GB of free memory. The app is open.
 
 ## Expected
 
-1. The file opens at once, without a question.
+1. The file opens at once, and the app asks nothing.
 2. The app names the file and how many lines it has, and says that opening can take a while and use
    much memory. After cancelling, nothing has changed and `small.txt` is still shown.
 3. The question is about one of the two files, and says that 1 more is waiting.

@@ -12,9 +12,9 @@ window use.
 
 - The toolbar shows `A−`, the current size such as `14 pt`, and `A+`. `A−` makes the text one step
   smaller, `A+` one step larger, and the size in the middle goes back to 14.
-- Ctrl+`=` or Ctrl+`+`, Ctrl+`-` and Ctrl+`0` do the same (Cmd on a Mac), wherever the keyboard is.
+- Ctrl+`=` or Ctrl+`+`, Ctrl+`-` and Ctrl+`0` do the same (Cmd on a Mac), wherever the cursor is.
 - The size runs from 6 to 96 in steps of 1 (ADR-0058). At either end, going further does nothing.
-- One size counts for every tab. It changes the text in the editor and the line numbers, not the
+- The size is the same in every tab. It changes the text in the editor and the line numbers, not the
   toolbar, the tabs or the status bar.
 - Zooming changes neither the text nor the unsaved mark, and cannot be undone with Undo.
 - The size is remembered.
@@ -26,11 +26,11 @@ window use.
 - Both are `DejaVu Sans Mono` at first. It comes with the app and is always in the list (ADR-0061).
 - The rest of the list is the fonts installed on the system, each one once, sorted by name. Names
   that start with a small letter come last.
-- Every installed font is offered, also those whose letters differ in width.
+- Every installed font is offered, even those whose letters differ in width.
 - A choice applies at once, to every tab, and is remembered.
 - A font installed while the app runs appears after the next start.
 - If a remembered font is no longer installed, its name stays in the dropdown and the text is shown
-  in another font. It is used again as soon as it is back.
+  in another font. Once it is installed again, it is used from the next start on.
 
 ### Known problems
 
@@ -38,6 +38,8 @@ window use.
   a word processor.
 - #219: turning the mouse wheel over a closed dropdown while Ctrl is held picks the next
   entry. Someone who tries to zoom that way changes the font instead.
+- #280: the list offers `Iced-Icons`, which has no letters. As the interface font it makes nearly
+  every label disappear.
 
 ## Out of scope
 
@@ -66,7 +68,7 @@ window use.
   `fonts::tests::available_families_always_contains_the_bundled_family`,
   `fonts::tests::resolve_maps_a_name_to_that_family`,
   `fonts::tests::resolve_trims_and_defaults_empty_to_the_bundled_family`.
-- Remembering: `tests::preferences_persist_across_a_simulated_restart`.
+- Remembering: `tests::preferences_persist_across_a_simulated_restart` (only the reading, #267).
 - No test: which font is shown when the remembered one is missing.
 - No test: `UI font:` leaves the editor alone on screen, and the size leaves the toolbar alone.
 - First contact: `evals/zoom-and-fonts.md`.

@@ -3,7 +3,7 @@
 Status: accepted
 Issue: #157, #29, #31, #42, #51, #69, #92, #97, #102
 
-How a file gets into the app and back onto the disk, without a change the user did not make.
+How files are opened and saved. The app changes nothing in them that the user did not change.
 
 ## Contract
 
@@ -24,7 +24,7 @@ How a file gets into the app and back onto the disk, without a change the user d
 
 ### Saving
 
-- `Save`, or Ctrl+S, writes the active tab to its file, also when nothing was changed.
+- `Save`, or Ctrl+S, writes the active tab to its file, even when nothing was changed.
 - An `Untitled` tab has no file, so `Save` shows the system's file picker first.
 - `Save As`, or Ctrl+Shift+S, always shows the file picker. Afterwards the tab belongs to the new
   file: its name, and the language that goes with the name.
@@ -40,7 +40,7 @@ How a file gets into the app and back onto the disk, without a change the user d
 - A file with at least one Windows line ending counts as `CRLF`, any other as `LF`. The status bar
   shows which.
 - Saving gives every line that ending (ADR-0021). A file that mixed the two is therefore written
-  entirely as `CRLF`. That is how it is today. Whether it stays so is open (ADR-0131).
+  entirely as `CRLF`. This may still change (ADR-0131).
 - A new file gets `LF` and UTF-8 on every system.
 - A UTF-8 file with one kind of line ending that is opened and saved without an edit is the same,
   byte for byte.
@@ -57,8 +57,8 @@ How a file gets into the app and back onto the disk, without a change the user d
 
 ### Known problems
 
-- #211: if another program changed the file less than about a second ago, `Save` overwrites the change
-  without a question.
+- #211: if another program changed the file less than about a second ago, `Save` overwrites the
+  change without asking.
 - #163: text that is typed while a save is still running is marked as saved, although it is not in
   the file.
 - #199: on Linux, a file whose name is not valid UTF-8 is shown as `Untitled`.
@@ -71,12 +71,13 @@ How a file gets into the app and back onto the disk, without a change the user d
   changes the encoding cannot be reached until the message is closed.
 - #216: a save writes into the existing file. If the disk is full or the app is ended in the
   middle of it, the file can be left incomplete.
+- #295: `Save As` offers neither the name of the file nor its folder.
 
 ## Out of scope
 
 - Changing the line ending of a file.
 - Choosing several files at once in the file picker, or limiting it to a kind of file.
-- A list of recent files, saving by itself, and opening the last session again (#81).
+- A list of recent files, saving automatically, and opening the last session again (#81).
 - Printing (ADR-0015).
 - On macOS, opening a file by a double click in the Finder or by dropping it on the app's icon.
 
@@ -86,20 +87,17 @@ How a file gets into the app and back onto the disk, without a change the user d
   `tests::cancelling_the_open_dialog_leaves_everything_untouched`,
   `tests::on_window_event_maps_each_drag_phase`, `tests::the_drop_overlay_tracks_the_drag_phases`,
   `tests::dropping_files_opens_a_tab_each`, `tests::rapid_repeated_drops_stay_well_behaved`.
-- What cannot be opened: `io::tests::read_missing_errors`,
-  `io::tests::read_a_directory_errors_not_panics`,
+- What cannot be opened: `io::tests::read_file_bytes_still_errors_on_io_failure`,
   `tests::dropping_a_directory_is_skipped_not_opened`,
-  `tests::dropping_missing_or_binary_files_is_skipped`,
   `tests::a_failed_read_surfaces_an_error_without_touching_docs`.
 - Saving: `app::tests::save_without_path_asks_for_one_then_writes`,
   `app::tests::save_as_asks_for_a_path_for_the_active_tab_even_when_titled`,
   `app::tests::file_saved_clears_dirty_and_updates_language`,
   `app::tests::manual_override_survives_edits_and_save_as`,
   `app::tests::an_in_sync_save_writes_directly_without_a_prompt`,
-  `io::tests::write_creates_nested_dirs`, `io::tests::write_overwrites`.
+  `io::tests::write_file_bytes_roundtrips_and_creates_dirs`.
 - The same bytes: `app::tests::load_then_save_round_trips_bytes`,
-  `encoding::tests::valid_utf8_round_trips_byte_identically`,
-  `io::tests::crlf_bytes_preserved_exactly`.
+  `encoding::tests::valid_utf8_round_trips_byte_identically`.
 - Line endings: `text::tests::detect_prefers_crlf_when_present`,
   `text::tests::crlf_round_trips_through_lf_and_join`, `text::tests::lf_join_is_identity`,
   `app::tests::crlf_document_is_written_back_with_crlf`,
@@ -111,6 +109,7 @@ How a file gets into the app and back onto the disk, without a change the user d
   `tests::shift_variants_select_the_secondary_intent`.
 - No test: a failed save leaves the tab unsaved and shows the message.
 - No test: the system's file pickers themselves.
+- No test: a binary file that is dropped on the window opens (#267).
 - First contact: `evals/open-and-save.md`.
 
 ## Changes

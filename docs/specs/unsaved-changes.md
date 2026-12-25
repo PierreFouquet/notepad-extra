@@ -25,6 +25,8 @@ The app shows which files have unsaved changes and asks before it throws any of 
   outside](changes-from-outside.md).
 - If the file picker is closed without a choice, that question is cancelled or the save fails, the
   tab stays open and unsaved. A later save does not close it.
+- Closing the tab again before it is saved starts over: the question comes back, and the earlier
+  answer no longer closes the tab.
 - `Don’t Save` closes the tab and throws the changes away.
 - `Cancel` leaves everything as it was.
 - The question is about the tab it names, even if another tab was selected in the meantime.
@@ -45,11 +47,14 @@ The app shows which files have unsaved changes and asks before it throws any of 
   one save fails, the app stays open (ADR-0042). Files that were already written stay saved.
 - The text can still be edited in the meantime. If something is unsaved when the last file is written,
   the app asks again instead of closing.
+- Quitting again before everything is saved starts over too, so that `Cancel` keeps the app open.
 - `Discard all` closes the app without saving anything.
 - `Cancel` leaves everything as it was.
 
 ### Known problems
 
+- #305: a double click on `Overwrite` while quitting also answers the question about the next file,
+  which appears between the two clicks.
 - #234: `Save` in the questions about two tabs, one right after the other, leaves the first tab open.
 - #217: on a Mac, the system may end the app on Cmd+Q before the question can be asked.
 - #163: text that is typed while a save is still running is marked as saved, so closing does not ask
@@ -100,6 +105,7 @@ The app shows which files have unsaved changes and asks before it throws any of 
   `app::tests::cancelling_an_overwrite_on_quit_keeps_the_app_open`,
   `app::tests::quitting_leaves_out_a_waiting_file_that_was_closed_or_saved_in_the_meantime`,
   `app::tests::quitting_asks_again_about_what_was_typed_while_a_question_was_open`,
+  `app::tests::asking_again_to_close_or_quit_starts_over`,
   `app::tests::a_waiting_question_does_not_end_quitting_when_it_is_abandoned`,
   `tests::save_all_on_quit_shows_one_overwrite_question_after_the_other`,
   `tests::the_window_holds_the_close_request_for_the_quit_guard`,

@@ -75,7 +75,9 @@ decision to the user.
   and size.
 - #211: a change is noticed a moment late, and a `Save` in that moment overwrites it without asking.
 - #218: the question about overwriting stays when another tab is selected or when its own
-  tab is closed.
+  tab is closed. For a file that was deleted it also says that it changed.
+- #305: a double click on `Overwrite` while quitting also answers the question about the next file,
+  which appears between the two clicks.
 - #250: nothing marks a tab whose file changed until that tab is selected.
 - #208: a tab whose file was deleted is not unsaved, so it closes without asking, although its text
   exists nowhere else. It should count as unsaved (ADR-0133).

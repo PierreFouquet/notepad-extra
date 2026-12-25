@@ -37,4 +37,4 @@ resolved, so files opened through different spellings of a folder share one watc
   events, and they lead to another check. If it is the app's own save, the app can say that the file
   changed (#328).
 - If the busy file is open itself, each check reads all of it, because its time and size have changed
-  (ADR-0044). That takes about 25 ms of processor time for 8 MB.
+  (ADR-0044, #309). That takes about 25 ms of processor time for 8 MB.

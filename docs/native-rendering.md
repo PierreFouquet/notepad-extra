@@ -1,217 +1,143 @@
-# Native GUI rendering (the vendored `text_editor`)
+# Drawing in the shell
 
-Notes for anyone touching the iced render shell (`crates/iced`), especially the
-**vendored** `crates/iced/src/text_editor.rs`. Application behaviour lives in the
-pure `notepad-core`; this file is only about the *drawing* half, where the
-non-obvious traps are. If you're adding a gutter, an overlay, a decoration, a
-scrollbar, or any custom `draw` code, read this first — each rule below cost real
-debugging. See [docs/testing.md](testing.md) for how the logic is tested.
+Read this before you change how something is drawn in `crates/iced`, above all in our copy of iced's
+editor widget, `src/text_editor.rs`. Every rule here comes from a bug that took a long time to find.
+What the app does is decided in `notepad-core`, and [`testing.md`](testing.md) says how that is tested.
 
-## Software renderer, no GPU
+## No graphics card
 
-The shell renders with **`tiny-skia`** (CPU) via `softbuffer`, not `wgpu` — a
-deliberate #26 choice so the app needs no GPU and installs on minimal systems.
-`iced` is built `default-features = false` with just `tiny-skia`, `x11`,
-`wayland`, `thread-pool`, `advanced`. Consequences that surface constantly:
+iced draws with `tiny-skia`, on the processor, and shows the result with `softbuffer` (ADR-0006). It is
+built with `default-features = false` and only the features `tiny-skia`, `x11`, `wayland`,
+`thread-pool` and `advanced`. Two things follow from that:
 
-- The compositor only repaints **damaged regions** (see [Damage traps](#damage-traps-iced-014--tiny-skia)).
-- iced's `image` feature is off, so the window icon is decoded from
-  `icons/icon.png` by the `png` crate into raw RGBA (`window_icon` in `main.rs`).
-  macOS ignores runtime window icons — its dock icon comes from the `.app`
-  bundle at packaging time (#43).
+- Only the parts of the window that have changed are drawn again. Most of the traps below come from this.
+- iced's `image` feature is off. The window icon is decoded with the `png` crate instead (`window_icon`
+  in `main.rs`, ADR-0101). macOS ignores that icon and takes the one from the `.app` (#43).
 
-## Why the widget is vendored, and the seam
+## How the widget gets at the text's layout
 
-iced 0.14's stock `text_editor` draws no scrollbar and exposes no scroll offset,
-so word wrap (#34) forced us to copy it into the tree. The extension seam is the
-**`ScrollOffset` trait**, implemented for the concrete
-`iced_graphics::text::Editor`, which reaches into its cosmic-text `buffer()`:
+`src/text_editor.rs` is a changed copy of iced's widget (ADR-0068). Our trait `ScrollOffset` reads what
+iced does not offer from the cosmic-text buffer inside the editor:
 
-| Method | Returns | Used by |
+| Method | Gives | Used for |
 | --- | --- | --- |
-| `scroll_top` | pixels scrolled past the top | vertical scrollbar thumb |
-| `content_height` | full wrapped document height | scrollbar sizing |
-| `line_height` | pixels per line | thumb-drag → line delta |
-| `visible_line_tops` | `(buffer line, y-top)` per visible line | line-number gutter (#41) |
-| `glyph_bounds` | `(x, y-top, width)` of a glyph | bracket-match box (#41) |
+| `vertical_extent` | the height of the whole text and how far it is scrolled, together | the vertical scrollbar |
+| `scroll_top`, `content_height` | one of the two | tests |
+| `line_height` | the height of a row | dragging the vertical scrollbar |
+| `visible_line_tops` | each line on screen and where it starts | line numbers (#41) |
+| `glyph_bounds` | where a character is and how wide | the boxes around brackets (#41) |
+| `visible_runs_include_rtl` | whether right-to-left text is on screen | the editor's width without wrapping (ADR-0071) |
 
-Everything drawn by hand — scrollbars (#34), the gutter, active-line and bracket
-highlights (#41) — lives in that widget's `draw`. Dependencies (`iced_core`,
-`iced_graphics`) are **pinned** to the exact versions iced 0.14 resolves so cargo
-unifies the types and nothing extra is vendored for the source-built story (#17).
-The vendored copy keeps upstream's `#[cfg(feature = "highlighter"/"advanced")]`
-gates; both features are declared (empty) in `Cargo.toml` so `-D warnings` stays
-clean. Syntax highlighting (#32) deliberately leaves the `highlighter` feature
-**off**: enabling it pulls `iced_highlighter`, which builds syntect against
-**oniguruma** — a C dependency #25/#17 forbid. Instead the shell plugs its own
-`iced_core::text::Highlighter` into the widget's *unconditional* `highlight_with`
-(`crates/iced/src/highlight.rs`), backed by the shared **fancy-regex** syntect set
-in the `notepad-syntax` crate (pure Rust, no C dep, verified by
-`cargo tree | grep -i onig` staying empty). That crate also owns extension /
-whole-filename detection and the grouped picker catalogue, drawn from the
-**two-face** extended syntax set (~213 languages, so TOML/TypeScript/… resolve —
-syntect's own defaults do not).
+The scrollbars (#34), the line numbers, the band on the caret's line and the brackets (#41) are all
+drawn in the widget's `draw`. `iced_core` and `iced_graphics` are pinned to the versions iced itself
+uses, because the types would not match otherwise. Two of iced's methods, `highlight` and `class`, are
+in the copy but never compiled (ADR-0069).
 
-## Where decorations live (MVU split)
+Syntax highlighting (#32) needs no change to the widget. Our highlighter in `highlight.rs` is passed to
+`highlight_with`. The languages come from `notepad-syntax` (ADR-0063), which must stay free of
+oniguruma, a C library (ADR-0062). `cargo tree | grep -i onig` should print nothing.
 
-Keep logic in the pure core and draw in the shell, mirroring the status bar
-(#37): the shell reads the widget's live caret (`Content::cursor()`, no renderer
-needed) and calls a pure core function.
+## What the core decides and what the widget draws
 
-- **Bracket matching** — `notepad_core::brackets::match_at(text, caret)` returns
-  byte offsets; `Shell::active_bracket()` maps them to `(line, column)` and hands
-  them to the widget. Fully headless-testable.
-- **Active-line / line numbers** — pure *positioning* only; drawn in the widget
-  from the caret and the cosmic-text layout. "View smoke-tested" per the DoD.
-- **Caret moves from the core** — an `Effect::RevealRange { start, end }` (find,
-  go-to-line, replace) is byte offsets on the same canonical text the editor
-  holds; `run_effect` converts them to the widget's `(line, byte-column)` cursor
-  with `Document::line_col_of`, and the status readout converts back with
-  `Document::offset_at` — both through the document's line index, O(log n), never
-  a scan (#126). Reuse those, don't re-derive columns.
+The core works out what to show, and the shell draws it (ADR-0004):
 
-## Damage traps (iced 0.14 + tiny-skia)
+- **Brackets:** `notepad_core::brackets::match_at` finds the pair, as byte offsets. The shell turns them
+  into lines and columns after each message (`Readouts`) and hands them to the widget.
+- **Line numbers and the caret's line:** these depend only on the layout, so the widget does them alone.
+  The width of the strip comes from the core (`geometry::gutter_width`, ADR-0070).
+- **Moving the caret:** find, replace and go-to-line send `Effect::RevealRange` with byte offsets. Use
+  `editor_position` and `doc_offset` in `main.rs` to convert between offsets and editor positions, and do
+  not work out columns yourself. Text with a `\r` needs special care, and they take it (ADR-0027).
 
-The compositor computes per-primitive damage by diffing the previous and current
-frames and only repaints changed rectangles. Get a damage rect wrong and your
-decoration is correct in memory but paints only on a **full** redraw (e.g. a
-window resize) — it lags edits and scrolling.
+## Why something is not redrawn
 
-1. **`Alignment::Right` breaks `fill_text` damage.** A text item's damage rect is
-   `Rectangle::new(position, size)` — measured *rightward* from `position`
-   (`iced_graphics::text::Text::visible_bounds`). A right-aligned render draws
-   glyphs *leftward* from `position`, so the damage sits to the right of the
-   glyphs and never covers them. **Do:** left-anchor the render
-   (`Alignment::Default`) at a position you right-align yourself. The gutter
-   estimates digit width as `chars * text_size * 0.6` — the same factor
-   `gutter_width` reserves with, so they stay consistent.
+iced compares each frame with the one before and draws only the rectangles that differ. If it gets such
+a rectangle wrong, your drawing is right but does not show until the whole window is drawn again. A
+drawing that is correct only after you resize the window has this problem.
 
-2. **Anything outside the editor's text bounds isn't damaged on a plain edit.**
-   The editor's repaint region is its text rectangle. A left gutter sits
-   *outside* it, so a bare edit never marks it dirty; quads drawn *inside*
-   `text_bounds` (active-line band, bracket boxes) repaint fine. The same
-   editor-bounds limitation is behind #34's horizontal-smear fix: with wrap off,
-   panning the render sideways revealed a stale strip, fixed by re-running
-   `editor.update` at the full content width so iced marks the whole strip dirty.
+1. **Do not use `Alignment::Right` with `fill_text`.** iced assumes that a text starts at its position
+   and goes to the right. Text aligned to the right goes to the left, so iced redraws the wrong area.
+   Work out the left edge yourself and use the default alignment. The line numbers do this, with 0.6 of
+   the text size for each digit, the same estimate that `gutter_width` uses.
 
-3. **Don't read `buffer().layout_runs()` for per-line geometry.** Its iterator
-   lazily stops at the first un-shaped line, so it truncates and lags. Instead
-   walk `buffer.lines` from `scroll.line`, accumulating
-   `line.layout_opt().map_or(1, Vec::len) * line_height` — exactly how
-   `scroll_top` / `content_height` compute, and always current. Use
-   `layout_runs()` only when you need a shaped glyph's pixel `x` (e.g.
-   `glyph_bounds`), and treat "not found" as "off screen → draw nothing".
+2. **Nothing outside the text area is redrawn after an edit.** What you draw inside it, such as the band
+   and the brackets, is fine. The line numbers are outside it. Something similar left old strips on
+   screen when the text was scrolled sideways (#34). The widget now gives the editor the full width of
+   the text, so that iced redraws all of it.
 
-4. **A stock widget's text changing with no co-located pointer event can
-   under-damage — force a full redraw.** `pick_list` draws its selected label
-   with a vertically-*centred* `fill_text`, but the damage rect (trap 1's
-   `Rectangle::new(position, size)`) is anchored at the label's centre and only
-   extends *downward*, so it covers just the bottom half of the glyphs. A hover
-   re-damages the button's quad and clears the rest — which hides the bug — but a
-   **programmatic** label change with no pointer over the widget (the language
-   picker following a file's auto-detected syntax, #32) leaves the old glyphs'
-   top halves on screen: "garbled" until you hover. You can't patch a stock
-   widget's `draw`, so the shell forces **one full redraw** on the frame the
-   language changes: `Shell::update` flips a `repaint_nudge` bit whenever the
-   active tab's `language()` changes, and `Shell::app_style` nudges the background
-   clear-colour by `1/255` when it's set — iced's `present` does a whole-surface
-   repaint when the clear-colour differs from the last frame's, clearing the
-   stale pixels. Reserve this hammer for rare, genuinely-programmatic changes;
-   normal edits already damage correctly. (The status bar's language cell dodges
-   the same bug only by luck — its neighbours repack when the shorter text
-   changes width, incidentally damaging the region.)
+3. **Do not use `buffer().layout_runs()` to find out where lines are.** It stops at the first line that
+   has no layout yet. Walk through `buffer.lines` from `scroll.line` instead, and count
+   `line.layout_opt().map_or(1, Vec::len)` rows for each line, as `scroll_top` does. You need
+   `layout_runs()` only for the exact place of a character, as in `glyph_bounds`. If it does not find
+   the character, that character is off screen and there is nothing to draw.
 
-## Scrolling internals
+4. **A text in one of iced's own widgets can change without being redrawn properly.** `pick_list`
+   centres its text vertically, but iced redraws only from the middle down. So when the language was
+   detected (#32), the top halves of the old letters stayed until the pointer moved over the dropdown.
+   We cannot change iced's widget, so the shell redraws the whole window after every message except
+   pointer movements and resizes. `Shell::update` flips `repaint_nudge`, and `Shell::app_style` then
+   changes the background colour by 1/255, which nobody sees (ADR-0072). Typing and scrolling on Wayland
+   need this too. A change that sends no message, such as a button lighting up under the pointer, still
+   depends on iced's rectangles.
 
-- **cosmic-text stores scroll as `{ line, vertical, horizontal }`**, where `line`
-  is the *topmost visible buffer-line index* and `vertical` is only the sub-line
-  pixel offset within it. Returning `vertical` alone makes the thumb jump to
-  near-top on every new paragraph; the absolute offset is the rows above
-  `scroll.line` times `line_height`, plus `vertical` (see `scroll_top`).
-- **`min_bounds().height` is not the document height.** It routes through
-  `text::measure`, which only walks the *shaped, visible* window, so it reports
-  ~one viewport tall regardless of length. Count every buffer line's wrapped rows
-  instead (`content_height`).
-- **Vertical scroll is line-quantised** (`Action::Scroll { lines }`), so dragging
-  the vertical thumb translates a target pixel offset into a *relative line
-  delta*. Horizontal scroll is different — see below.
-- **Horizontal pan is the widget's own, not cosmic-text's.** iced's tiny-skia
-  renderer ignores cosmic-text's `scroll.horizontal`, so with wrap off the widget
-  keeps its own `horizontal_offset` in `State`, pans both the render and input
-  hit-testing by it, and follows the caret sideways in `RedrawRequested` (only
-  when the caret actually moves, so a scrollbar drag away from the caret sticks).
+## Scrolling
 
-## Coordinate offset (the gutter inset)
+- cosmic-text stores the scroll position as a line and the pixels within that line. If you use only the
+  pixels, the scrollbar jumps back to the top at every new line. Add the height of all rows above
+  `scroll.line`, as `scroll_top` does.
+- `min_bounds().height` is not the height of the text. It counts only what is on screen. Use
+  `content_height`.
+- The editor scrolls up and down by whole lines (`Action::Scroll`), so dragging the scrollbar has to be
+  turned into a number of lines.
+- Scrolling sideways is ours. The renderer ignores the sideways position of cosmic-text, so the widget
+  keeps its own `horizontal_offset` and shifts both the drawing and the clicks by it. It follows the
+  caret only when the caret has moved, so that you can drag the scrollbar away from it (ADR-0175).
 
-The gutter shrinks the text area from the left. Every place that maps between a
-screen point and a text position must subtract the gutter, or clicks land on the
-wrong character. They must all use the **same** `gutter_width(...)` (a pure fn of
-enabled/line-count/text-size, identical everywhere and unit-tested):
+## The strip with the line numbers
 
-- `layout` — subtract it from the wrap viewport width (else wrapped rows run
-  under the gutter);
-- `update` (scrollbar hit-test) and `Update::from_event` (click/drag) — subtract
-  it alongside `padding.left`;
-- `input_method` (pre-edit caret) and `draw` (`text_bounds`, translation).
+It is called `gutter` in the code, and takes its width from the left of the text. Everything that turns a
+point on the screen into a place in the text must leave out the same width, or a click lands on the wrong
+character:
 
-## Theme colours in a generic widget
+- `layout` leaves it out of the width in which lines wrap. Otherwise the ends of wrapped lines are out of
+  sight on the right.
+- `update` and `Update::from_event` leave it out for clicks, for dragging and for the scrollbars.
+- `input_method` and `draw` leave it out for the caret and the text.
 
-`draw` is generic over `Theme: Catalog`, which only exposes
-`theme.palette() -> Option<Palette>` (via the `theme::Base` supertrait) — **not**
-`extended_palette()`, which is inherent to the concrete `iced::Theme`. Use
-`palette()` for semantic colours (`success`/`danger` for matched/unmatched
-brackets) with a fixed fallback, and `theme.style(&self.class, status)` for the
-widget's own `Style` (background, text `value`, `selection`). `faint(color, a)`
-derives translucent tints from the theme's text colour so they read in both light
-and dark.
+All of them get the width from `geometry::gutter_width`.
 
-## Light / dark theme + syntect pairing (#36)
+## Colours inside the widget
 
-The UI theme is one app-wide `ThemeMode { Light, Dark }` in the pure core
-(persisted via #38, default light). The shell maps it two ways each frame: to the
-`iced::Theme` chrome (`Shell::theme` → `Theme::Light`/`Dark`, wired with `.theme()`
-on the application builder) and to the editor's syntect highlight theme, which
-`notepad_syntax::highlight_theme(mode)` pairs — **InspiredGitHub** for light,
-**Monokai Extended** for dark — the app's default light/dark pairing (light by
-default, Monokai for dark). Monokai isn't in syntect's *own* default theme set, so
-the themes come from `two-face` (already vendored for the syntaxes), keeping the
-app offline and oniguruma-free.
+`draw` works with any theme, so it knows only `theme.palette()`, not the `extended_palette()` of
+`iced::Theme`. Take the colour of a matched or unmatched bracket from `success` and `danger` there, and
+have another one ready for a theme without a palette. `theme.style(&self.class, status)` gives the
+background, text and selection. `faint(color, alpha)` makes a pale version of the text colour, which fits
+light and dark themes.
 
-Switching re-highlights for free: the vendored `text_editor` compares the
-highlighter's `Settings` (which carry the `ThemeMode`) and calls `update()` when
-they differ, rebuilding our `SyntectHighlighter` from line 0. The whole-window
-repaint is free too — the new `iced::Theme` changes the clear colour, so the
-software compositor redraws the surface (no repaint-nudge needed here, unlike the
-`pick_list` trap above).
+## The light and the dark theme
 
-The toolbar button's label names the theme you'll
-switch *to* (☾ Dark / ☀ Light), not the current state — a plain action button, not
-a lit on/off toggle (which read as if the word labelled the current mode). A
-🌙 emoji isn't in the bundled DejaVu Sans Mono, so ☾ stands in for it.
+The core holds one `ThemeMode` for the whole app (#36). It is saved, and light is the default (ADR-0060).
+The shell takes two things from it: the colours of the interface (`theme.rs`, ADR-0053), and the colours
+for code. Those are InspiredGitHub in the light theme and Monokai Extended in the dark one (ADR-0153).
 
-## Dialogs are in-app panels, not native windows
+When the theme changes, the widget sees that the highlighter's `Settings` are different and highlights
+the text again from the top.
 
-The `rfd` `xdg-portal` backend (chosen to stay off GTK build deps) has no
-portal *message* dialog — rfd would spawn `zenity` for one — and native
-modals aren't headless-testable. So the
-confirm-close bar (#31), About panel (#40), find/replace bar (#33) and drag-drop
-overlay (#42) are all ordinary in-app widgets pushed into the layout — keeping
-the app fully offline and its wiring testable. Only file open/save use a real
-native picker, and an app that cannot start or has crashed reports that in a native
-error dialog, since it has no window left to draw in (#187, `failure.rs`).
+The button in the toolbar names the theme it switches to (ADR-0167). The built-in font has no 🌙, so the
+button shows ☾.
 
-## A layout gotcha
+## Panels instead of windows
 
-The root column must be `width(Fill).height(Fill)`. Left at the default `Shrink`,
-iced's flex layout hands the editor a wrap width equal to the widest non-fill
-sibling (the toolbar) instead of the window width, so `Wrapping::Word` has no real
-boundary and long lines overflow with nothing to scroll (#34).
+Questions, the About panel, the find bar and the "drop to open" overlay are ordinary widgets inside the
+window (ADR-0007). Only two things are windows of the system: the file dialogs (ADR-0008), and the error
+dialog of an app that cannot start or has crashed (ADR-0075).
 
-## Verifying a visual change
+The column that holds everything must fill the window in both directions. Otherwise iced gives the editor
+the width of the toolbar to wrap in, and long lines run out of the window (#34).
 
-The headless tests check what `view` contains and not how it looks, and CI only
-checks that the window opens and is not blank. To actually *look* at a change
-locally without a display, drive it headlessly:
+## Looking at a change without a display
+
+The tests check what is there, not how it looks. To look at the app on a machine without a display:
 
 ```sh
 Xvfb :99 -screen 0 1280x820x24 &
@@ -219,9 +145,6 @@ DISPLAY=:99 cargo run &
 WID=$(DISPLAY=:99 xdotool search --name "Notepad Extra" | tail -1)
 DISPLAY=:99 xdotool windowfocus "$WID"
 DISPLAY=:99 xdotool type --window "$WID" 'fn main() {}'   # keys need --window
-DISPLAY=:99 xdotool key --window "$WID" Return            # newlines need explicit Return
-DISPLAY=:99 import -window root shot.png                  # ImageMagick screenshot
+DISPLAY=:99 xdotool key --window "$WID" Return            # `type` sends no Enter
+DISPLAY=:99 import -window root shot.png                  # a screenshot, with ImageMagick
 ```
-
-A decoration that looks right only *after* you resize the window is a repaint-
-region problem (traps 1–2), not a logic bug.

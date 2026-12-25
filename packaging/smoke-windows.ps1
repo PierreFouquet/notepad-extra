@@ -1,6 +1,6 @@
 # Install the built .msi over the last release and over another build, open the app from
 # it and uninstall it, then open the portable .exe, on a Windows that lacks what the build
-# machine has (issues #44, #183).
+# machine has (issues #44, #183, ADR-0093).
 #
 # Usage: packaging/smoke-windows.ps1 -Arch x86_64|arm64 -Released <.msi of the last release>
 #
@@ -13,8 +13,8 @@ param(
 $ErrorActionPreference = "Stop"
 Set-Location (Join-Path $PSScriptRoot "..")
 
-# Take the Visual C++ runtime away, as on a PC that never installed it (#184): the
-# copies in System32, and whatever else is on the PATH.
+# Take the Visual C++ runtime away, as on a PC that never installed it (#184, ADR-0074):
+# the copies in System32, and whatever else is on the PATH.
 function Hide-VisualCRuntime {
   foreach ($dll in Get-ChildItem C:\Windows\System32\vcruntime140*.dll, C:\Windows\System32\msvcp140*.dll) {
     takeown /f $dll.FullName | Out-Null
@@ -96,8 +96,8 @@ function Get-InstalledEntry {
       Where-Object DisplayName -eq "Notepad Extra")
 }
 
-# A copy of the .msi that is another build of the same version to Windows (#195): each
-# build has a product code and a package code of its own.
+# A copy of the .msi that is another build of the same version to Windows (#195,
+# ADR-0092): each build has a product code and a package code of its own.
 function New-OtherBuild([string]$Msi) {
   # A plain string: COM rejects what a command such as Join-Path returns.
   $copy = "$env:TEMP\notepad-extra-other-build.msi"

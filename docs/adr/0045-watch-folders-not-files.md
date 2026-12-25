@@ -1,0 +1,34 @@
+# ADR-0045: Folders are watched, not single files
+
+Status: accepted
+Date: 2026-07-19
+Issue: #51
+Governs: crates/iced/src/watch.rs
+
+## Context
+
+The app has to notice when another program changes a file that is open in a tab. The obvious way is
+to watch the file itself and to compare each event's path with the path that was opened. That misses
+two common cases:
+
+- Many programs save by writing a temporary file and renaming it over the old one. Events then carry
+  the temporary name, and the file that was watched is gone.
+- A file opened through a symbolic link, such as `CLAUDE.md -> AGENTS.md`, is written under the name
+  of its target. The first version of this feature compared paths and never noticed such a change.
+
+## Decision
+
+The folder of each open file is watched, without its subfolders. Any event in a folder makes the app
+check every open file in it again. Folders are compared in their canonical form, with links
+resolved, so files opened through different spellings of a folder share one watch.
+
+## Consequences
+
+- Saves through a temporary file, deletions, renames and writes to a link's target are all noticed.
+- A link whose target lies in another folder is not covered, because only the link's own folder is
+  watched (#277).
+- A change to an unrelated file in the folder causes a check too. It ends quickly, because the time
+  and the size of the open file are still the same (ADR-0044).
+- One save sets off several events. They are collected until all watched folders have been quiet for
+  300 ms, so the app checks once per save. While something keeps writing in one of them, such as a
+  log file, no change is reported at all (#286).

@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
-# Assemble an AppDir from the release binary + the #15 assets and package it into
-# a single-file AppImage with linuxdeploy (issue #43), then pack that file into the
-# .tar.gz that is released: a bare download loses the executable permission, an
-# archive keeps it (#189). Software-rendered iced needs no GPU plugin. linuxdeploy
-# is fetched on demand; APPIMAGE_EXTRACT_AND_RUN lets it (and the produced
-# AppImage) run in containers without FUSE.
+# Collect the release binary, the icons and the files of packaging/linux (#15) in an
+# AppDir, make one AppImage of it with linuxdeploy (#43), and pack that into the .tar.gz
+# that is released. An archive keeps the file executable (#189, ADR-0089).
+#
+# linuxdeploy is downloaded when needed. It is an AppImage too, and with
+# APPIMAGE_EXTRACT_AND_RUN it also runs in a container without FUSE. It needs no plugin
+# for a GPU, because iced draws without one here.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -20,7 +21,7 @@ APPID="io.github.PierreFouquet.NotepadExtra"
 BIN="$ROOT/target/release/notepad-extra"
 [ -x "$BIN" ] || { echo "release binary missing — run 'cargo build --release -p notepad-iced' first" >&2; exit 1; }
 
-# --- assemble the AppDir (mirrors the deb/rpm install layout) ---
+# --- fill the AppDir, with the same layout as the .deb and .rpm ---
 # An AppImage from an earlier build goes first, so that a failure below leaves none.
 rm -f "$ROOT"/target/appimage/*.AppImage "$ROOT"/target/appimage/*.AppImage.tar.gz
 APPDIR="$ROOT/target/appimage/AppDir"
@@ -35,7 +36,7 @@ for pair in 32x32:32x32 64x64:64x64 128x128:128x128 "128x128@2x:256x256"; do
   install -Dm644 "$ROOT/icons/$src.png" "$APPDIR/usr/share/icons/hicolor/$dst/apps/$APPID.png"
 done
 
-# --- the tools (downloaded on demand, for the arch we're on) ---
+# --- the tools, downloaded when needed, for this machine's CPU ---
 TOOLS="$ROOT/target/appimage/tools"; mkdir -p "$TOOLS"
 # fetch <file> <url> <sha256>
 fetch() {
@@ -54,7 +55,7 @@ export LDAI_RUNTIME_FILE="$TOOLS/runtime-$APPIMAGE_RUNTIME-$ARCH"
 sha256="APPIMAGE_RUNTIME_SHA256_$ARCH"
 fetch "$LDAI_RUNTIME_FILE" "https://github.com/AppImage/type2-runtime/releases/download/$APPIMAGE_RUNTIME/runtime-$ARCH" "${!sha256}"
 
-# --- build (linuxdeploy writes the AppImage into the CWD) ---
+# --- build (linuxdeploy writes the AppImage into the current folder) ---
 cd "$ROOT/target/appimage"
 export LDAI_OUTPUT="notepad-extra-$VERSION-$ARCH.AppImage"
 "$LD" --appdir "$APPDIR" \

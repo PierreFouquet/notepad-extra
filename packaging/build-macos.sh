@@ -21,12 +21,10 @@ APP="$ROOT/target/release/bundle/osx/Notepad Extra.app"
 
 cp "$ROOT/LICENSE" "$APP/Contents/Resources/LICENSE" # (#198)
 
-# Seal the whole bundle (#188). The linker signs only the executable, and only on
-# Apple silicon, so a downloaded copy of an app left like that is "damaged" to
-# Gatekeeper, with no way to open it from the Finder or System Settings. The
-# signature is ad hoc ("-"): it names no developer, so Gatekeeper still blocks the
-# first launch, but as an app from an unidentified developer, which the user can
-# allow. Only a Developer ID signature and notarization would remove that step.
+# Seal the whole bundle (#188). Without this a downloaded copy is "damaged" to
+# Gatekeeper, because the linker signs only the executable, and only on Apple silicon.
+# The signature is ad hoc ("-"), so the user still has to allow the first launch. Why
+# not a Developer ID: ADR-0091.
 echo "==> codesign (ad hoc)"
 codesign --force --sign - "$APP"
 codesign --verify --deep --strict --verbose=2 "$APP"

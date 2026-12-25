@@ -1,0 +1,104 @@
+# Unsaved changes
+
+Status: accepted
+Issue: #157, #31, #69, #93, #97, #126, #140
+
+The app shows which files have unsaved changes and asks before it throws any of them away.
+
+## Contract
+
+### What counts as unsaved
+
+- A tab is unsaved when its text differs from the text that was last opened or saved, or when
+  another encoding was chosen for the next save.
+- The comparison is exact (ADR-0019): typing something and taking it away again, by hand or with
+  Undo, makes the tab saved again. This also holds for a new, empty tab.
+- Changing the language, the zoom or any other setting does not make a tab unsaved.
+- An unsaved tab has ` •` after its name, and the window title has `• ` in front of it.
+
+### Closing a tab
+
+- Closing an unsaved tab asks `“name” has unsaved changes.` with the answers `Save`, `Don’t Save`
+  and `Cancel`. The question is in the window (ADR-0007).
+- `Save` saves the file and then closes the tab. An `Untitled` tab asks for a place first.
+- If the file picker is closed without a choice or the save fails, the tab stays open and unsaved. A
+  later save does not close it.
+- `Don’t Save` closes the tab and throws the changes away.
+- `Cancel` leaves everything as it was.
+- The question is about the tab it names, even if another tab was selected in the meantime.
+- The text can still be edited while the question is shown. Closing another unsaved tab replaces the
+  question.
+
+### Quitting
+
+- Closing the window, Alt+F4 and Ctrl+Q (Cmd+Q on a Mac) all quit in the same way.
+- With nothing unsaved, the app closes at once.
+- Otherwise it asks `1 unsaved document.` or `N unsaved documents.` with the answers `Save all`,
+  `Discard all` and `Cancel`. Only unsaved tabs are counted.
+- `Save all` saves every unsaved tab, asks for a place for each `Untitled` one, and closes the app
+  after the last file is written.
+- If one of the file pickers is closed without a choice or one save fails, the app stays open
+  (ADR-0042). Files that were already written stay saved.
+- `Discard all` closes the app without saving anything.
+- `Cancel` leaves everything as it was.
+
+### Known problems
+
+- #234: `Save` in the questions about two tabs, one right after the other, leaves the first tab open.
+- #217: on a Mac, the system may end the app on Cmd+Q before the question can be asked.
+- #163: text that is typed while a save is still running is marked as saved, so closing does not ask
+  about it.
+- #207: `Save` in the question about a tab and `Save all` do not ask before they overwrite a
+  file that another program has changed; see [changes from outside](changes-from-outside.md).
+- #208: a tab whose file was deleted by another program is not unsaved, so it closes without asking,
+  although its text exists nowhere else. It should count as unsaved (ADR-0133).
+- #233: with several `Untitled` tabs, `Save all` asks for all places at once, and nothing
+  says which file picker belongs to which tab.
+- #244: in a narrow window, `Don’t Save` and `Cancel` can be cut off.
+
+## Out of scope
+
+- Saving automatically, and keeping unsaved text for the next start or after a crash (#81).
+- Choosing file by file, when quitting, what to save.
+
+## Acceptance
+
+- What counts as unsaved: `app::tests::edit_sets_dirty_and_emits_title_only_on_the_edge`,
+  `app::tests::reverting_to_the_saved_baseline_clears_the_dirty_marker`,
+  `document::tests::undo_and_redo_apply_in_place_and_track_the_dirty_flag`,
+  `tests::reverting_a_new_doc_to_empty_clears_the_dirty_dot`,
+  `tests::reverting_a_saved_doc_to_its_baseline_clears_the_dirty_dot`,
+  `app::tests::set_encoding_on_a_clean_titled_tab_converts_and_dirties`,
+  `document::tests::mark_saved_adopts_the_text_and_encoding_as_the_baseline`.
+- The marker: `ui_tests::typing_in_the_editor_marks_the_document_dirty`,
+  `tests::title_keeps_dirty_marker_and_app_name_across_updates`.
+- Closing a tab: `app::tests::closing_a_dirty_tab_asks_before_discarding`,
+  `tests::cancelling_the_close_keeps_the_tab_and_clears_the_prompt`,
+  `app::tests::discarding_a_dirty_tab_closes_it`,
+  `app::tests::discard_targets_the_document_by_id_not_index`,
+  `app::tests::saving_a_titled_dirty_tab_before_close_writes_then_closes`,
+  `app::tests::saving_an_untitled_dirty_tab_before_close_picks_a_path_then_closes`,
+  `app::tests::abandoning_the_save_during_close_keeps_the_tab`,
+  `tests::cancelling_the_save_picker_during_close_does_not_close_later`,
+  `tests::saving_via_the_shell_closes_the_tab_after_the_write_lands`.
+- Quitting: `app::tests::quit_exits_iff_nothing_is_dirty`,
+  `app::tests::quit_confirm_counts_only_the_dirty_documents`,
+  `app::tests::discard_all_on_quit_exits`,
+  `app::tests::save_all_on_quit_writes_every_titled_doc_then_exits`,
+  `app::tests::save_all_on_quit_picks_a_path_for_an_untitled_doc_then_exits`,
+  `app::tests::save_all_fires_only_for_dirty_docs`,
+  `app::tests::abandoning_a_save_during_quit_aborts_the_whole_quit`,
+  `tests::the_window_holds_the_close_request_for_the_quit_guard`,
+  `tests::close_request_and_ctrl_q_route_to_the_quit_guard`,
+  `tests::cancelling_quit_keeps_the_app_and_clears_the_prompt`.
+- Many tabs: `stress::quitting_with_thousands_of_dirty_tabs_confirms_with_the_full_count`,
+  `stress::save_all_quit_across_many_tabs_exits_exactly_once`.
+- No test: the wording of the two questions.
+- No test: closing a second unsaved tab replaces the question about the first.
+- First contact: `evals/unsaved-changes.md`.
+
+## Changes
+
+| Issue | Change | Status |
+| --- | --- | --- |
+| #157 | Written down as it is today | accepted |

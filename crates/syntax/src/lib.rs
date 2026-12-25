@@ -1,21 +1,17 @@
-//! Language catalogue for notepad-extra (#32).
+//! The languages that notepad-extra knows (#32).
 //!
-//! syntect is the **single source of truth** for languages: its bundled
-//! [`SyntaxSet`] resolves file extensions to syntaxes *and* backs the manual
-//! language picker, so a language is added in exactly one place. This crate
-//! exposes three things:
+//! There is **one** [`SyntaxSet`], for finding a file's language, for the list to
+//! pick from and for the highlighting (ADR-0151). This crate offers:
 //!
-//!  * [`detect`] — extension → syntax **name** (for auto-detection and the
-//!    status bar), owned by the pure core.
-//!  * [`catalog`] — the grouped picker list the render shell draws.
-//!  * [`syntax_set`] — the shared set the shell's highlighter parses with (so
-//!    detection and rendering never disagree).
-//!  * [`ThemeMode`] / [`highlight_theme`] — the light/dark highlight-theme
-//!    pairing the shell colours with (#36).
+//! * [`detect`]: the **name** of a file's language, from the name of the file (for
+//!   auto-detection and the status bar).
+//! * [`catalog`]: the languages in groups, for the picker.
+//! * [`syntax_set`]: the set that the shell highlights with.
+//! * [`ThemeMode`] and [`highlight_theme`]: the colours of the code in the light and in
+//!   the dark theme (#36).
 //!
-//! **Offline & no C dependency.** The default syntaxes/themes are embedded
-//! binary dumps (no runtime fetch), and syntect is built with its **fancy-regex**
-//! backend (pure Rust) instead of oniguruma — see `Cargo.toml`.
+//! The languages and themes come from two-face and are built into the app
+//! (ADR-0063). syntect uses its **fancy-regex** engine (ADR-0062).
 
 use std::borrow::Cow;
 use std::collections::HashMap;
@@ -26,58 +22,48 @@ use syntect::highlighting::Theme;
 use syntect::parsing::SyntaxSet;
 use two_face::theme::{EmbeddedLazyThemeSet, EmbeddedThemeName};
 
-/// The syntax name that means "no highlighting". This is syntect's own built-in
-/// plain-text syntax, so [`detect`] returning it and the picker's "Plain Text"
-/// entry resolve to the same (uncoloured) rendering.
+/// The name of the language that means "no highlighting". It is syntect's own
+/// language for plain text, so a file for which [`detect`] returns it looks the
+/// same as one for which "Plain Text" was picked.
 pub const PLAIN_TEXT: &str = "Plain Text";
 
-/// The shared syntax set (over 200 languages), loaded once. We use **`two-face`**'s
-/// extended set rather than syntect's own defaults: the built-in Sublime set is
-/// dated and lacks TOML, JSONC, TypeScript, Kotlin, Swift, Dockerfile and more.
+/// All languages, over 200, from the larger set of **`two-face`** (ADR-0063).
+/// Loaded once.
 ///
-/// The **`_no_newlines`** variant is deliberate: iced's editor (cosmic-text)
-/// feeds the highlighter one line at a time *without* its trailing `\n`, and
-/// newline-stripped grammars are the ones built for that input. `two-face`'s
-/// dumps are embedded (no runtime fetch) and built with the fancy-regex backend,
-/// so this stays fully offline and oniguruma-free.
+/// It has to be the **`_no_newlines`** variant. iced's editor (cosmic-text) gives
+/// the highlighter each line *without* its `\n`, and this variant is made for that.
 pub fn syntax_set() -> &'static SyntaxSet {
     static SET: OnceLock<SyntaxSet> = OnceLock::new();
     SET.get_or_init(two_face::syntax::extra_no_newlines)
 }
 
-/// Which of the two paired highlight themes the editor renders with (#36),
-/// mirroring the app's UI light/dark toggle. The shell maps its UI theme to one
-/// of these and [`highlight_theme`] resolves it to a concrete syntect [`Theme`].
-/// Persisted as part of the preferences (#38), hence the serde derives; the wire
-/// form is the lowercase variant name (`"light"` / `"dark"`).
+/// The light or dark theme (#36). It sets the colours of the interface and, through
+/// [`highlight_theme`], those of the code. It is saved with the settings (#38) as
+/// `"light"` or `"dark"`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum ThemeMode {
-    /// Light UI chrome + a GitHub-light highlight theme. The default.
+    /// A light interface, and code in the colours of GitHub's light theme. The
+    /// default.
     #[default]
     Light,
-    /// Dark UI chrome + the Monokai highlight theme.
+    /// A dark interface, and code in the colours of Monokai.
     Dark,
 }
 
-/// The embedded theme set (two-face's, ~30 themes), loaded once. We use
-/// **two-face**'s set rather than syntect's own defaults because it carries
-/// **Monokai** — the app's dark editor theme — which syntect's defaults lack.
-/// The dumps are embedded (no runtime fetch) and built
-/// with the fancy-regex backend, so this stays fully offline and oniguruma-free.
+/// The themes that are built in (from two-face, about 30; ADR-0063). Loaded once.
 fn embedded_themes() -> &'static EmbeddedLazyThemeSet {
     static SET: OnceLock<EmbeddedLazyThemeSet> = OnceLock::new();
     SET.get_or_init(two_face::theme::extra)
 }
 
-/// The concrete syntect highlight [`Theme`] paired with a UI [`ThemeMode`] (#36):
+/// The syntect [`Theme`] for the code in the light or dark theme (#36, ADR-0153):
 ///
-///  * [`ThemeMode::Light`] → **InspiredGitHub** (GitHub-light).
-///  * [`ThemeMode::Dark`] → **Monokai Extended** (Monokai).
+/// * [`ThemeMode::Light`]: **InspiredGitHub**, the colours of GitHub's light theme.
+/// * [`ThemeMode::Dark`]: **Monokai Extended**.
 ///
-/// The theme is borrowed from the process-wide [`embedded_themes`] set, so the
-/// returned reference is `'static` — which is exactly what the shell's
-/// highlighter wants (no `Box::leak`, no self-borrow).
+/// The theme belongs to the built-in set ([`embedded_themes`]), which lives as long
+/// as the program, so the shell's highlighter can simply keep the reference.
 pub fn highlight_theme(mode: ThemeMode) -> &'static Theme {
     let name = match mode {
         ThemeMode::Light => EmbeddedThemeName::InspiredGithub,
@@ -86,46 +72,38 @@ pub fn highlight_theme(mode: ThemeMode) -> &'static Theme {
     embedded_themes().get(name)
 }
 
-/// Extension → syntax-**name** aliases for extensions the bundled set doesn't
-/// carry but users reasonably expect to highlight. Each target name is asserted
-/// to exist in the set by
-/// a test, so the alias always resolves. First-match; the set itself is tried
-/// first, so an alias only ever *fills a gap*, never overrides a real grammar.
+/// File extensions that the set does not have, each with the **name** of its
+/// language (ADR-0151). They are only asked after the set itself, so they fill gaps
+/// and never overrule it. A test checks that every language named here exists.
 const EXT_ALIASES: &[(&str, &str)] = &[
-    // JSON-family extensions the JSON grammar doesn't list (comments/newline-
-    // delimited variants still read fine as JSON, matching the old `.jsonc` → JSON).
+    // Kinds of JSON, with comments or one value per line, that the JSON grammar
+    // does not list. They still read well as JSON.
     ("jsonc", "JSON"),
     ("json5", "JSON"),
     ("ndjson", "JSON"),
-    // JavaScript module / JSX extensions not on the JavaScript grammar.
+    // JavaScript modules and JSX, which the JavaScript grammar does not list.
     ("mjs", "JavaScript"),
     ("cjs", "JavaScript"),
     ("jsx", "JavaScript"),
-    // A Markdown extension the grammar omits (old table had it).
+    // A Markdown extension that the grammar does not list.
     ("mkd", "Markdown"),
 ];
 
-/// Map a path (or bare filename) to a syntax **name**, defaulting to
-/// [`PLAIN_TEXT`]. Detection is by file extension only — matching the previous
-/// behaviour and keeping the pure core free of file contents. First-line /
-/// shebang detection is intentionally out of scope for #32.
+/// The **name** of the language for a path or a bare file name, or [`PLAIN_TEXT`].
+/// Only the name of the file counts, never its content (ADR-0064).
 ///
-/// The returned `&'static str` borrows the process-wide [`syntax_set`], so it is
-/// cheap to store on a document and compare.
+/// The returned `&'static str` belongs to the [`syntax_set`], so it is cheap to
+/// keep on a document and to compare.
 ///
-/// Each step is one hash lookup in the once-built [`Index`] (#126). syntect's
-/// own `find_syntax_by_extension` is a linear scan over every syntax's
-/// extension list (~750 case-folding string compares), and this used to run it
-/// up to three times per call plus two `to_ascii_lowercase` allocations; the
-/// steps, their order and their results are unchanged.
+/// Each step is one lookup in the [`Index`] (ADR-0154).
 pub fn detect(path: &str) -> &'static str {
     let index = index();
     let name = basename(path);
     let ext = extension_of(path);
 
-    // 1. Extension match. syntect matches extension tokens ignoring ASCII case
-    //    (`MAIN.RS` → Rust), so the index is keyed on the folded token and the
-    //    query is folded the same way — allocating only if it has upper case.
+    // 1. By extension. syntect ignores ASCII case there (`MAIN.RS` is Rust), so the
+    //    index has lower case only, and the extension is made lower case too. That
+    //    allocates only if it has upper case.
     let ext_lower = ext.map(ascii_lowercase);
     if let Some(ext) = &ext_lower
         && let Some(&syntax) = index.by_token.get(ext.as_ref())
@@ -133,16 +111,15 @@ pub fn detect(path: &str) -> &'static str {
         return syntax;
     }
 
-    // 2. Whole-filename match. syntect lists bare names (Dockerfile, Makefile, …)
-    //    in its extension tables, so a file with no dotted extension can still be
-    //    recognised by its full name.
+    // 2. By the whole name. syntect lists names such as Dockerfile and Makefile among
+    //    its extensions, so a file without an extension can still be recognised.
     if !name.is_empty()
         && let Some(&syntax) = index.by_token.get(ascii_lowercase(name).as_ref())
     {
         return syntax;
     }
 
-    // 3. Alias supplement for extensions the bundled grammars omit (e.g. `.jsonc`).
+    // 3. By our own list of extensions that the set does not have (such as `.jsonc`).
     if let Some(ext) = &ext_lower
         && let Some(&syntax) = index.aliases.get(ext.as_ref())
     {
@@ -152,8 +129,8 @@ pub fn detect(path: &str) -> &'static str {
     PLAIN_TEXT
 }
 
-/// `s` folded to ASCII lower case — borrowed as-is when it already is (the
-/// common case for an extension), so the fold costs nothing then (#126).
+/// `s` in ASCII lower case. If it is lower case already, as most extensions are, it
+/// is returned as it is, which costs nothing (#126).
 fn ascii_lowercase(s: &str) -> Cow<'_, str> {
     if s.bytes().any(|b| b.is_ascii_uppercase()) {
         Cow::Owned(s.to_ascii_lowercase())
@@ -162,20 +139,18 @@ fn ascii_lowercase(s: &str) -> Cow<'_, str> {
     }
 }
 
-/// Hash indexes over the [`syntax_set`] for the lookups [`detect`] and
-/// [`canonical`] make (#126). Built once, on first use, from the same set the
-/// shell highlights with, so detection and rendering still cannot disagree.
+/// The index for [`detect`] and [`canonical`] (ADR-0154). It is built once, when it
+/// is first needed, from the [`syntax_set`] that the shell highlights with.
 struct Index {
-    /// ASCII-lower-cased extension / file-name token → syntax name. Where two
-    /// syntaxes claim one token the **later** one in set order wins, exactly as
-    /// syntect's `find_syntax_by_extension` (a reverse scan) resolves it.
+    /// Extension or file name, in ASCII lower case, to the name of the language. If
+    /// two languages claim the same one, the **later** one in the set wins, as in
+    /// syntect's `find_syntax_by_extension`, which searches from the end.
     by_token: HashMap<String, &'static str>,
-    /// Exact syntax name → that name as the canonical `&'static str`. Later
-    /// duplicates win here too, mirroring `find_syntax_by_name`.
+    /// The name of a language to the same name as a `&'static str`. Here too the
+    /// later one wins, as in syntect's `find_syntax_by_name`.
     by_name: HashMap<&'static str, &'static str>,
-    /// [`EXT_ALIASES`] with each target resolved through `by_name`; an alias whose
-    /// target is not in the set is dropped, as `canonical` would have returned
-    /// `None` for it.
+    /// [`EXT_ALIASES`], each with its language looked up in `by_name`. An alias for
+    /// a language that is not in the set is left out.
     aliases: HashMap<&'static str, &'static str>,
 }
 
@@ -188,8 +163,8 @@ fn build_index() -> Index {
     let syntaxes = syntax_set().syntaxes();
     let mut by_token = HashMap::new();
     let mut by_name = HashMap::new();
-    // Forward order with overwriting inserts, so the last syntax wins — the
-    // same answer syntect's `.iter().rev().find(..)` gives.
+    // From the first to the last, each overwriting the one before, so the last one
+    // wins. syntect's `.iter().rev().find(..)` gives the same answer.
     for syntax in syntaxes {
         let name = syntax.name.as_str();
         for token in &syntax.file_extensions {
@@ -208,20 +183,18 @@ fn build_index() -> Index {
     }
 }
 
-/// The last path component (after either separator), or the whole string when it
-/// contains none.
+/// The last part of a path, after the last `/` or `\`, or the whole string if it
+/// has neither.
 fn basename(path: &str) -> &str {
     path.rsplit(['/', '\\']).next().unwrap_or(path)
 }
 
-/// Resolve `name` to the canonical `&'static str` for a known syntax (borrowing
-/// the process-wide [`syntax_set`]), or `None` if it is not a language we know.
-/// The plain-text sentinel resolves to [`PLAIN_TEXT`]. This lets a caller turn a
-/// runtime `String` (e.g. a picker selection) into the same `&'static str`
-/// detection produces, so both sides compare and store identically.
+/// `name` as the `&'static str` from the [`syntax_set`], or `None` if there is no
+/// language with this name. [`PLAIN_TEXT`] counts as one. A `String`, such as a
+/// name picked in the list, becomes the same `&'static str` that [`detect`]
+/// returns, so the two can be compared and kept in the same way.
 ///
-/// One hash lookup (#126) in place of syntect's linear `find_syntax_by_name`
-/// scan; same result.
+/// One lookup (ADR-0154), with the same result as syntect's `find_syntax_by_name`.
 pub fn canonical(name: &str) -> Option<&'static str> {
     if name == PLAIN_TEXT {
         return Some(PLAIN_TEXT);
@@ -229,39 +202,38 @@ pub fn canonical(name: &str) -> Option<&'static str> {
     index().by_name.get(name).copied()
 }
 
-/// Whether `name` is a syntax notepad-extra knows about (present in the set, or
-/// the plain-text sentinel). Used to validate a persisted / injected choice.
+/// Whether there is a language called `name`. [`PLAIN_TEXT`] counts as one. For
+/// checking a name that was saved or comes from outside.
 pub fn is_known(name: &str) -> bool {
     canonical(name).is_some()
 }
 
-/// The extension (without the dot) of the last path component, or `None` when
-/// there is no dot in the file name. Handles both `/` and `\` separators so
-/// Windows paths detect correctly; a leading-dot dotfile (`.gitignore`) has no
-/// extension.
+/// The extension of the file name in `path`, without the dot, or `None` if it has
+/// none. Both `/` and `\` separate folders, so Windows paths work too. A name with
+/// its only dot at the front (`.gitignore`) has no extension.
 fn extension_of(path: &str) -> Option<&str> {
     let name = basename(path);
     let dot = name.rfind('.')?;
     if dot == 0 {
-        return None; // ".gitignore" etc. — the whole name is not an extension
+        return None; // ".gitignore": the whole name is not an extension
     }
     let ext = &name[dot + 1..];
     if ext.is_empty() { None } else { Some(ext) }
 }
 
-/// One section of the language picker: a display name and the syntaxes under it,
-/// sorted alphabetically. [`PLAIN_TEXT`] is never in a group — the shell offers
-/// it (and "Auto-detect") as dedicated top-level entries.
+/// One group in the language picker: its name and its languages, in alphabetical
+/// order. [`PLAIN_TEXT`] is in no group. The shell puts it and "Auto-detect" at the
+/// top of the list.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LanguageGroup {
     pub name: &'static str,
     pub languages: Vec<&'static str>,
 }
 
-/// Curated grouping, in display order. Membership is **first-match-wins** across
-/// this list, so every syntax lands in exactly one group; any syntax not named
-/// here falls into the trailing "Other" bucket. Names that aren't in the current
-/// syntax set are simply skipped, so this list is safe to keep aspirational.
+/// The groups, in the order they are shown (ADR-0155). A language belongs to the
+/// **first** group that names it, so each one is in one group only. Any language
+/// not named here goes into "Other" at the end. A name that the syntax set does not
+/// have is skipped.
 const GROUP_ORDER: &[(&str, &[&str])] = &[
     (
         "Popular",
@@ -364,21 +336,21 @@ const GROUP_ORDER: &[(&str, &[&str])] = &[
     ),
 ];
 
-/// The label used for syntaxes not placed by [`GROUP_ORDER`].
+/// The group for all languages that [`GROUP_ORDER`] does not name.
 const OTHER_GROUP: &str = "Other";
 
-/// The grouped picker list, built once from the live [`syntax_set`]. Every
-/// syntax except [`PLAIN_TEXT`] appears exactly once; unmapped syntaxes collect
-/// under "Other". Groups (and "Other") are omitted when empty; languages within
-/// a group are sorted alphabetically (case-insensitive).
+/// All languages in groups, for the picker, made once from the [`syntax_set`].
+/// Every language except [`PLAIN_TEXT`] is in it once. The ones that no group names
+/// are under "Other". Empty groups are left out, and inside a group the order is
+/// alphabetical, without regard to case.
 pub fn catalog() -> &'static [LanguageGroup] {
     static CATALOG: OnceLock<Vec<LanguageGroup>> = OnceLock::new();
     CATALOG.get_or_init(build_catalog)
 }
 
 fn build_catalog() -> Vec<LanguageGroup> {
-    // The set of names actually available (deduplicated: syntect can list a name
-    // more than once, e.g. hidden variants).
+    // The names in the set. syntect can list one more than once (for hidden
+    // variants, for example); here each comes only once.
     let mut available: std::collections::BTreeSet<&'static str> = syntax_set()
         .syntaxes()
         .iter()
@@ -390,7 +362,8 @@ fn build_catalog() -> Vec<LanguageGroup> {
     for (group_name, members) in GROUP_ORDER {
         let mut languages: Vec<&'static str> = Vec::new();
         for &member in *members {
-            // `take` the name so a later group (or "Other") can't claim it again.
+            // Remove the name, so that no later group (and not "Other") gets it
+            // too.
             if let Some(&name) = available.get(member) {
                 available.remove(member);
                 languages.push(name);
@@ -405,7 +378,7 @@ fn build_catalog() -> Vec<LanguageGroup> {
         }
     }
 
-    // Everything left over, alphabetically, under "Other".
+    // All that is left, in alphabetical order, under "Other".
     if !available.is_empty() {
         let mut languages: Vec<&'static str> = available.into_iter().collect();
         sort_ci(&mut languages);
@@ -429,29 +402,30 @@ mod tests {
 
     #[test]
     fn bundled_syntaxes_load() {
-        // two-face's extended set is over 200 languages; assert a healthy floor so a
-        // broken embed (empty dump) or an accidental fall-back to syntect's much
-        // smaller default set is caught.
+        // two-face's larger set has over 200 languages. A much smaller number means
+        // that the built-in file is empty or broken, or that syntect's own small
+        // set is used.
         let n = syntax_set().syntaxes().len();
         assert!(n >= 150, "expected 150+ bundled syntaxes, got {n}");
     }
 
-    /// Rec. 601 relative luminance of a syntect colour in `[0, 1]`, for the
-    /// per-theme palette / contrast assertions below (#36).
+    /// How bright a colour is, from 0 to 1 (Rec. 601), for the theme tests below
+    /// (#36).
     fn luma(c: syntect::highlighting::Color) -> f32 {
         (0.299 * f32::from(c.r) + 0.587 * f32::from(c.g) + 0.114 * f32::from(c.b)) / 255.0
     }
 
     #[test]
     fn theme_mode_defaults_to_light() {
-        // A fresh install (and any config predating the theme key) opens light.
+        // A new installation opens in the light theme, and so does a settings file
+        // from before there was a theme.
         assert_eq!(ThemeMode::default(), ThemeMode::Light);
     }
 
     #[test]
     fn paired_highlight_themes_load_and_differ() {
-        // Per-theme palette correctness (#36): light resolves to a light-backed
-        // theme, dark to a dark-backed one, and the two are distinct palettes.
+        // The light theme has a light background, the dark theme a dark one, and
+        // they are not the same theme (#36).
         let light = highlight_theme(ThemeMode::Light);
         let dark = highlight_theme(ThemeMode::Dark);
         let lbg = light
@@ -473,8 +447,8 @@ mod tests {
 
     #[test]
     fn paired_themes_have_readable_contrast() {
-        // Contrast sanity (#36): in each theme the default foreground and the
-        // background must be far enough apart in luminance to stay readable.
+        // In each theme, text and background must differ enough in brightness to be
+        // readable (#36).
         for mode in [ThemeMode::Light, ThemeMode::Dark] {
             let theme = highlight_theme(mode);
             let bg = theme.settings.background.expect("theme has a background");
@@ -489,7 +463,7 @@ mod tests {
     #[test]
     fn detects_common_languages_by_extension() {
         assert_eq!(detect("/a/b/main.rs"), "Rust");
-        assert_eq!(detect("script.PY"), "Python"); // case-insensitive extension
+        assert_eq!(detect("script.PY"), "Python"); // upper case does not matter
         assert_eq!(detect("index.html"), "HTML");
         assert_eq!(detect(r"C:\proj\styles.css"), "CSS"); // Windows path
         assert_eq!(detect("data.json"), "JSON");
@@ -497,8 +471,7 @@ mod tests {
 
     #[test]
     fn detects_modern_languages_the_default_set_lacks() {
-        // These are the formats syntect's own defaults miss (the reported gap);
-        // the two-face set must resolve them.
+        // syntect's own set does not have these. two-face's set must have them.
         assert_eq!(detect("Cargo.toml"), "TOML");
         assert_eq!(detect("app.ts"), "TypeScript");
         assert_eq!(detect("main.kt"), "Kotlin");
@@ -508,7 +481,7 @@ mod tests {
 
     #[test]
     fn extension_aliases_fill_gaps_in_the_bundled_set() {
-        // Extensions the grammars don't list but the alias table maps.
+        // Extensions that only our own list knows.
         assert_eq!(detect("tsconfig.jsonc"), "JSON");
         assert_eq!(detect("data.json5"), "JSON");
         assert_eq!(detect("logs.ndjson"), "JSON");
@@ -516,14 +489,14 @@ mod tests {
         assert_eq!(detect("server.cjs"), "JavaScript");
         assert_eq!(detect("App.jsx"), "JavaScript");
         assert_eq!(detect("notes.mkd"), "Markdown");
-        // Case-insensitive, like the primary path.
+        // Upper case does not matter here either.
         assert_eq!(detect("Config.JSONC"), "JSON");
     }
 
     #[test]
     fn every_alias_target_exists_in_the_set() {
-        // An alias whose target isn't a real syntax would silently degrade to
-        // Plain Text — assert each resolves so the table can't rot.
+        // An alias for a language that does not exist would give Plain Text without
+        // any error.
         for (alias, target) in EXT_ALIASES {
             assert!(
                 canonical(target).is_some(),
@@ -532,8 +505,8 @@ mod tests {
         }
     }
 
-    /// The pre-#126 bodies — syntect's own linear scans, three of them per
-    /// call — kept verbatim as the oracle the indexed forms are checked against.
+    /// The simple version that the index is compared with (ADR-0137): syntect's own
+    /// searches through the whole set, up to three for one file.
     mod reference {
         use super::super::{EXT_ALIASES, PLAIN_TEXT, basename, extension_of, syntax_set};
 
@@ -577,10 +550,10 @@ mod tests {
 
     #[test]
     fn indexed_detection_matches_syntects_scans_for_every_known_token() {
-        // Exhaustive over the live set: every extension / file-name token any
-        // syntax declares — as written, upper-cased, behind a directory, and as a
-        // dotted extension on a stem — resolves to exactly what the three linear
-        // syntect scans resolved to (including which duplicate claimant wins).
+        // Every extension and file name that any language in the set lists: as
+        // written, in upper case, with a folder in front, and as the extension of a
+        // file. The index must give the same language as syntect's own search, also
+        // when two languages claim the same one.
         let mut checked = 0usize;
         for syntax in syntax_set().syntaxes() {
             for token in &syntax.file_extensions {
@@ -595,11 +568,11 @@ mod tests {
                     checked += 1;
                 }
             }
-            // And every syntax name canonicalises to the same name as before.
+            // And every name of a language must give the same result.
             assert_eq!(canonical(&syntax.name), reference::canonical(&syntax.name));
         }
         assert!(checked > 500, "the set should declare hundreds of tokens");
-        // Aliases, an unknown extension and the plain-text sentinel agree too.
+        // The same for our own list, an unknown extension and Plain Text.
         for path in [
             "x.jsonc",
             "X.MJS",
@@ -617,7 +590,7 @@ mod tests {
 
     #[test]
     fn lowercase_fold_borrows_when_already_lower() {
-        // The common case — an extension typed in lower case — must not allocate.
+        // An extension in lower case, as most are, must not allocate.
         assert!(matches!(ascii_lowercase("rs"), Cow::Borrowed("rs")));
         assert!(matches!(ascii_lowercase("日本.txt"), Cow::Borrowed(_)));
         assert_eq!(ascii_lowercase("RS"), Cow::<str>::Owned("rs".into()));
@@ -635,28 +608,22 @@ mod tests {
 
     #[test]
     fn detects_well_known_files_by_full_name() {
-        // Files with no dotted extension that syntect knows by name.
+        // Files without an extension that syntect knows by name.
         assert_eq!(detect("Dockerfile"), "Dockerfile");
         assert_eq!(detect("/repo/Makefile"), "Makefile");
-        assert_eq!(detect(".gitignore"), "Git Ignore"); // dotfile matched by name
-        // An extension still wins over the whole-name path when both could match.
+        assert_eq!(detect(".gitignore"), "Git Ignore"); // found by its whole name
+        // If there is an extension, it counts first, before the whole name.
         assert_eq!(detect("Cargo.toml"), "TOML");
     }
 
-    /// The two shell grammars two-face bundles (see `GROUP_ORDER`'s "Scripting"
-    /// group). A shell dotfile may resolve to either; item 6's concern is only
-    /// that it resolves to *a* shell rather than degrading to Plain Text.
+    /// The two shell grammars in two-face's set. A file such as `.bashrc` may get
+    /// either of them, but not Plain Text (#97 item 6).
     const SHELL_SYNTAXES: &[&str] = &["Bourne Again Shell (bash)", "ShellScript (Bash)"];
 
     #[test]
     fn shell_dotfiles_detect_as_a_shell_not_plain_text() {
-        // #97 item 6: shell rc/profile dotfiles should resolve to a shell grammar,
-        // and the pre-cutover review flagged that the native `detect` —
-        // which leans on syntect's whole-filename tokens (step 2 of `detect`,
-        // since a leading-dot name has no extension) — *might* now fall back to
-        // Plain Text. It doesn't: the real on-disk dotfiles resolve to a shell
-        // grammar. Lock that in so a future set/dump change can't silently
-        // regress it back to Plain Text.
+        // Names such as `.bashrc` have no extension. They must be found by their
+        // whole name, and not end up as Plain Text (#97 item 6).
         for name in [
             ".bashrc",
             ".zshrc",
@@ -670,17 +637,15 @@ mod tests {
                 "{name} should detect as a shell, got {got:?}"
             );
         }
-        // A directory prefix doesn't disturb the whole-name match.
+        // A folder in front makes no difference.
         assert!(SHELL_SYNTAXES.contains(&detect("/home/user/.zshrc")));
     }
 
     #[test]
     fn dotless_shell_config_names_are_intentionally_plain_text() {
-        // The old table also listed the *dot-less* forms `bashrc` / `zshrc` /
-        // `profile` (#97 item 6, `logic.js:77`). Those are not real on-disk
-        // filenames — the actual files carry a leading dot (`.bashrc`, …) — so
-        // treating a bare `bashrc` as an unknown, extension-less name (→ Plain
-        // Text) is deliberate, documented here so it isn't "fixed" by accident.
+        // `bashrc`, `zshrc` and `profile` *without* the dot are not names of real
+        // files. The real ones start with a dot (`.bashrc`, …). Plain Text is right
+        // for these (ADR-0156).
         for name in ["bashrc", "zshrc", "profile"] {
             assert_eq!(detect(name), PLAIN_TEXT, "{name} is not a real filename");
         }
@@ -695,8 +660,8 @@ mod tests {
 
     #[test]
     fn catalog_covers_every_syntax_exactly_once() {
-        // Union of all group languages must equal every syntax name except
-        // Plain Text, with no duplicates across (or within) groups.
+        // All groups together must have every language of the set except Plain
+        // Text, and none of them twice.
         let mut flattened: Vec<&str> = Vec::new();
         for group in catalog() {
             flattened.extend(group.languages.iter().copied());
@@ -729,16 +694,15 @@ mod tests {
 
     #[test]
     fn group_languages_are_sorted_case_insensitively() {
-        // Checked against `<=` on the lowercased names rather than by re-running
-        // `sort_ci`: the catalogue is *built* with `sort_ci`, so sorting a clone
-        // with it again and comparing only proves the function is idempotent —
-        // which a do-nothing `sort_ci` also is.
+        // This compares the names themselves and does not sort them again with
+        // `sort_ci`. The list was *made* with `sort_ci`, so sorting it once more
+        // would change nothing even if `sort_ci` did nothing at all.
         for group in catalog() {
             assert!(!group.languages.is_empty(), "group {} is empty", group.name);
             for pair in group.languages.windows(2) {
-                // Bound to locals first: an index expression inside the failure
-                // message is only evaluated on failure, which the coverage gate
-                // then sees as an uncovered line.
+                // In variables of their own, because an index inside the message
+                // only runs when the test fails, and the coverage check would then
+                // count that line as not covered.
                 let (lo, hi) = (pair[0], pair[1]);
                 assert!(
                     lo.to_ascii_lowercase() <= hi.to_ascii_lowercase(),
@@ -750,9 +714,9 @@ mod tests {
     }
 
     proptest! {
-        /// `detect` never panics and always returns a known syntax name for any
-        /// input string (arbitrary bytes-as-str, paths, separators) — and the
-        /// indexed lookup agrees with syntect's linear scans on all of them.
+        /// Whatever the string (paths, separators, any characters), `detect` does
+        /// not panic, returns a known language and agrees with syntect's own
+        /// search.
         #[test]
         fn detect_never_panics_and_returns_known(path in ".{0,200}") {
             let name = detect(&path);
@@ -760,8 +724,9 @@ mod tests {
             prop_assert_eq!(name, reference::detect(&path));
         }
 
-        /// Paths built from real-looking stems and extensions (mixed case, both
-        /// separators, dotfiles) detect identically through the index and the scans.
+        /// Paths with names and extensions that look real (upper and lower case,
+        /// both separators, a dot at the front) give the same language with the
+        /// index as with syntect's own search.
         #[test]
         fn indexed_detect_matches_scans_on_path_shapes(
             dir in "(/[a-z]{1,4}|C:\\\\[A-Z]{1,3}){0,2}",

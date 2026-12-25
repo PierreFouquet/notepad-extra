@@ -14,12 +14,12 @@ arbitrary = "1"
 [dependencies.notepad-core]
 path = ".."
 
-# Language detection (#32) is fuzzed alongside the other path helpers.
+# For fuzzing language detection (#32) together with the other path helpers.
 [dependencies.notepad-syntax]
 path = "../../syntax"
 
-# Detach from the parent workspace on purpose: fuzz builds need nightly and a
-# sanitizer runtime, so they must never be pulled into the normal `cargo test`.
+# Not part of the parent workspace, so that a normal `cargo test` never builds the
+# fuzz targets (ADR-0106).
 [workspace]
 
 [[bin]]

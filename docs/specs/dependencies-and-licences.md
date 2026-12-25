@@ -1,0 +1,70 @@
+# Dependencies and licences
+
+Status: accepted
+Issue: #157, #17, #47, #129, #131, #145, #149, #159, #168, #198
+
+Which code from others the project uses, under which conditions, and how that is checked.
+
+## Contract
+
+### Adding and updating
+
+- A new dependency is the exception (ADR-0096). It is pure Rust (ADR-0002), uses no network when the
+  app runs (ADR-0001) and has a licence that fits GPL-3.0-or-later (ADR-0097).
+- Every dependency stays on the newest release that the others allow (ADR-0214).
+- When `Cargo.lock` changes, these change with it: the lockfile of the fuzz crate,
+  `packaging/CRATE-LICENSES.md` and the lists in `packaging/deps/`.
+- A library that a crate opens at run time is named in the `.deb`, in the `.rpm` and in the README
+  (ADR-0087).
+
+### Licences
+
+- The app is GPL-3.0-or-later (ADR-0016).
+- No crate in the Linux build is copyleft-only (ADR-0097, ADR-0203).
+- `packaging/CRATE-LICENSES.md` lists every one of those crates with its licence.
+- `THIRD-PARTY.md` lists code and fonts that are copied into this repository, with where they come
+  from, their licence and what was changed.
+
+### Copies and patches
+
+- A crate is patched only if its newest usable release has a bug that hits the app and its authors
+  have a fix (ADR-0098).
+- Each copy under `vendor/` is exactly that release plus the recorded patch, and says when it can
+  go.
+- The editor widget is a copy of iced's with every change marked (ADR-0068). Some older changes are
+  not marked yet (#266).
+
+### Known security problems
+
+- Every pull request and every week, the dependencies are checked against the RustSec database
+  (ADR-0196). A patched crate is checked as the release it came from.
+- An advisory is ignored only if it cannot be fixed here. [`docs/advisories.md`](../advisories.md)
+  gives the reason and what ends it (ADR-0100).
+
+### Tools that build packages
+
+- They have a fixed version in `packaging/tool-versions.env`, and a new one is a separate change
+  (ADR-0085).
+
+## Out of scope
+
+- How the distributions package the crates for themselves.
+- The licence texts of the crates and the font inside our own packages (#204).
+- The licences of crates that only Windows or macOS uses. The check does not see them (ADR-0203).
+
+## Acceptance
+
+- Licences: `scripts/license-audit.sh --check`.
+- Lists for distributions: `scripts/packaging-deps.sh --check`.
+- Patched crates: `scripts/vendored-crates.sh check`, `scripts/vendored-crates.sh audit`.
+- Security: `.github/workflows/audit.yml`.
+- Libraries opened at run time: `both_linux_packages_declare_every_library_opened_at_runtime`.
+- Marked changes in the editor widget: `every_documented_divergence_issue_has_a_marker`.
+- Tools: `the_packaging_tools_are_installed_at_their_pinned_versions`.
+- That a new crate is needed, is pure Rust and opens no connection is checked by a reviewer.
+
+## Changes
+
+| Issue | Change | Status |
+| --- | --- | --- |
+| #157 | Written down as it is today | accepted |

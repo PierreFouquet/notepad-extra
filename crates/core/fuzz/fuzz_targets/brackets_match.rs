@@ -1,10 +1,10 @@
 #![no_main]
-//! Fuzz bracket matching (#41). For *any* text + caret offset, [`brackets::match_at`]
-//! must never panic and must return only valid results:
+//! Fuzz bracket matching (#41). Whatever the text and the caret offset,
+//! [`brackets::match_at`] must never panic, and what it returns must be right:
 //!
-//! * `here` and `partner` land on UTF-8 char boundaries, in bounds;
-//! * `here` and `partner` are actual bracket characters that form a real pair;
-//! * matching is involutive — matching back from the partner returns `here`.
+//! * `here` and `partner` are inside the text, on UTF-8 character boundaries;
+//! * both are brackets, and together they form a pair;
+//! * matching back from the partner gives `here` again.
 
 use arbitrary::{Arbitrary, Unstructured};
 use libfuzzer_sys::fuzz_target;
@@ -16,8 +16,6 @@ struct Input {
     caret: usize,
 }
 
-// Hand-rolled rather than derived on the core types, so the core stays free of
-// the `arbitrary` dependency.
 impl<'a> Arbitrary<'a> for Input {
     fn arbitrary(u: &mut Unstructured<'a>) -> arbitrary::Result<Self> {
         Ok(Input {
@@ -52,7 +50,7 @@ fuzz_target!(|input: Input| {
     let here = bracket_at(&text, m.here);
     if let Some(p) = m.partner {
         let partner = bracket_at(&text, p);
-        // One is an opener and the other its exact closer, in either order.
+        // One opens and the other is its own closing bracket, in either order.
         assert!(
             pairs(here, partner) || pairs(partner, here),
             "{here:?} and {partner:?} are not a matching pair"

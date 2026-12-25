@@ -1,36 +1,34 @@
-//! The editing model for issue #30: a single-span edit representation, a
-//! minimal `diff` between two document versions, and an undo/redo [`History`]
-//! with a memory-bounded, coalescing stack.
+//! Undo and redo (#30): an [`Edit`] is one changed place in the text, [`diff`]
+//! finds it by comparing two versions, and [`History`] keeps a limited number of
+//! them.
 //!
-//! Nothing here touches a toolkit. The render shell reports the editor's new
-//! full text as [`crate::Message::Edited`]; the core [`diff`]s it against the
-//! stored content and records the delta, so a 1M-line paste costs **one** small
-//! [`Edit`] rather than a per-keystroke snapshot. Undo/redo return the [`Edit`]
-//! to apply back to the buffer, keeping the whole thing pure and testable.
+//! The shell sends the whole new text with [`crate::Message::Edited`]. The core
+//! compares it with the old one and stores only the part that changed (ADR-0023).
+//! Undo and redo return the [`Edit`] to apply to the text.
 
 use std::collections::VecDeque;
 
-/// A single contiguous replacement: the bytes `content[at..at + removed.len()]`
-/// become `inserted`. This is the only shape an edit can take, because the shell
-/// hands us whole-buffer text and [`diff`] reduces each change to one span.
+/// One replacement in one place: the bytes `content[at..at + removed.len()]` become
+/// `inserted`. Every change has this shape, because [`diff`] gives one place for
+/// the whole difference.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Edit {
-    /// Byte offset into the (canonical `\n`) content. Always a char boundary.
+    /// Byte offset into the text. Always a character boundary.
     pub at: usize,
-    /// Text that used to occupy `at..at + removed.len()`.
+    /// The old text at `at`.
     pub removed: String,
-    /// Text that now occupies `at..at + inserted.len()`.
+    /// The new text at `at`.
     pub inserted: String,
 }
 
 impl Edit {
-    /// Apply this edit to `content` in place. Panics only on misuse (an edit
-    /// applied to content it wasn't derived from); the core never does that.
+    /// Make this change in `content`, which must be the text the edit was made for.
+    /// In any other text it may change the wrong place without any sign, or panic.
     pub fn apply(&self, content: &mut String) {
         content.replace_range(self.at..self.at + self.removed.len(), &self.inserted);
     }
 
-    /// The inverse edit: applying this then its inverse is a no-op.
+    /// The opposite edit, which takes this one back.
     pub fn invert(&self) -> Edit {
         Edit {
             at: self.at,
@@ -40,24 +38,17 @@ impl Edit {
     }
 }
 
-/// Reduce the change from `old` to `new` to a single minimal span by stripping
-/// the common prefix and suffix. Returns `None` when the strings are equal
-/// (a cursor move produces no edit). The result is always char-boundary aligned,
-/// so it never splits a UTF-8 codepoint even when bytes happen to match mid-char.
+/// The smallest change in one place that turns `old` into `new`: what is left
+/// without the start and the end they share. `None` if they are equal. It never
+/// splits a character, even when two different ones share some of their bytes.
 ///
-/// The two scans compare the bytes in blocks ([`common_prefix`],
-/// [`common_suffix`]) rather than one at a time: the widget hands the core the
-/// whole buffer on every keystroke, so this runs over the entire document per
-/// edit and was 75–80 % of the core's per-keystroke cost on a big file. A
-/// byte loop ran 6–9× slower than a plain `memcmp` on 13 MB (release: 6.9 ms
-/// for a change at the end, 11.4 ms at the start, against 1.1 ms for `==`),
-/// and the blockwise form brings both scans down to that `memcmp` figure (#126).
-/// There is no up-front `old == new`: a common prefix spanning two equal-length
-/// strings *is* equality, so the first scan answers that question for free.
+/// This reads the whole document on every keystroke, so [`common_prefix`] and
+/// [`common_suffix`] compare it in blocks (ADR-0125). Do not add an `old == new`
+/// before them: the first one already finds that out.
 pub fn diff(old: &str, new: &str) -> Option<Edit> {
     let (ob, nb) = (old.as_bytes(), new.as_bytes());
 
-    // Longest common prefix, in bytes, backed off to a char boundary.
+    // The shared start, in bytes, moved back to a character boundary.
     let max_pre = ob.len().min(nb.len());
     let mut p = common_prefix(&ob[..max_pre], &nb[..max_pre]);
     if p == max_pre && ob.len() == nb.len() {
@@ -67,9 +58,8 @@ pub fn diff(old: &str, new: &str) -> Option<Edit> {
         p -= 1;
     }
 
-    // Longest common suffix that doesn't overlap the prefix, char-aligned in
-    // both strings (the trailing bytes are shared, but the *start* of the suffix
-    // could land inside a multi-byte char).
+    // The shared end, without the part that already belongs to the shared start. It
+    // must begin at a character boundary in both texts.
     let max_suf = (ob.len() - p).min(nb.len() - p);
     let mut s = common_suffix(&ob[ob.len() - max_suf..], &nb[nb.len() - max_suf..]);
     while s > 0 && (!old.is_char_boundary(old.len() - s) || !new.is_char_boundary(new.len() - s)) {
@@ -83,17 +73,14 @@ pub fn diff(old: &str, new: &str) -> Option<Edit> {
     })
 }
 
-/// Block sizes for [`common_prefix`] / [`common_suffix`], coarse to fine. A
-/// slice compare of each block is one `memcmp` call (`<[u8]>::eq` is
-/// specialised to it), so the scan runs at memory speed until the first block
-/// that differs, then narrows inside that block with the next size down, and
-/// finishes byte by byte within the last 64 (#126). The 4 KiB coarse block
-/// keeps the call count small (one per page) while bounding the re-scan of the
-/// differing block to a trivial 4 KiB.
+/// Block sizes for [`common_prefix`] and [`common_suffix`]. Comparing two blocks is
+/// one `memcmp`, which is fast. The search goes in large blocks up to the first
+/// difference, then in small ones, and byte by byte only within the last 64. Why
+/// these sizes: ADR-0125.
 const COARSE_BLOCK: usize = 4096;
 const FINE_BLOCK: usize = 64;
 
-/// Length of the longest common prefix of two equal-length byte slices.
+/// How many bytes two slices of the same length share at the start.
 fn common_prefix(a: &[u8], b: &[u8]) -> usize {
     debug_assert_eq!(a.len(), b.len());
     let mut p = 0;
@@ -108,8 +95,7 @@ fn common_prefix(a: &[u8], b: &[u8]) -> usize {
     p
 }
 
-/// Length of the longest common suffix of two equal-length byte slices: the
-/// mirror of [`common_prefix`], walking in from the end.
+/// How many bytes two slices of the same length share at the end.
 fn common_suffix(a: &[u8], b: &[u8]) -> usize {
     debug_assert_eq!(a.len(), b.len());
     let n = a.len();
@@ -125,49 +111,45 @@ fn common_suffix(a: &[u8], b: &[u8]) -> usize {
     s
 }
 
-/// Upper bound on undo depth. Past this the oldest entries are dropped so a
-/// long editing session can't grow the history without limit (epic #25's
-/// "memory soak under sustained editing").
+/// How many undo steps are kept. After that the oldest ones are dropped (ADR-0124).
 const MAX_UNDO: usize = 500;
 
-/// One committed history step: an [`Edit`] plus a never-reused id. The id lets
-/// the dirty marker name a stack position that survives coalescing (which
-/// mutates an entry in place) but changes when a genuinely new step is pushed.
+/// One undo step: an [`Edit`] and a number that is never used again. The saved
+/// state is remembered by this number. It stays the same when more typing joins the
+/// step, and every new step gets a new one.
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct Entry {
     edit: Edit,
     id: u64,
 }
 
-/// Where the on-disk ("saved") content sits relative to the undo stack.
+/// Where in the undo steps the saved text is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Clean {
-    /// Saved with an empty undo stack (a fresh or freshly-loaded buffer).
+    /// Saved while there were no undo steps, as in a new or just opened document.
     Empty,
-    /// Saved when the entry with this id was on top of the undo stack.
+    /// Saved while the step with this number was the newest.
     At(u64),
-    /// The saved state is no longer reachable (it was evicted by the depth cap).
+    /// Undo cannot get back to the saved text, because its step was dropped
+    /// (ADR-0124).
     Gone,
 }
 
-/// The undo/redo history for one [`crate::Document`]. It tracks where the
-/// saved state sits in the stack ([`History::dirty`]), but the unsaved-changes
-/// ("•") flag is [`crate::Document::dirty`], which compares content, not stack
-/// position, so typing a change and deleting it again reads as clean.
+/// The undo and redo steps of one [`crate::Document`]. [`History::dirty`] only
+/// knows whether the saved step is on top. The "•" of a tab comes from
+/// [`crate::Document::dirty`], which compares the text (ADR-0019), so typing
+/// something and deleting it again counts as saved there.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct History {
-    /// Oldest at the front, newest at the back. A deque, not a `Vec`, because
-    /// the depth cap evicts from the *front*: once a long session sits at
-    /// [`MAX_UNDO`], every keystroke evicts one entry, and `Vec::drain(0..1)`
-    /// shifted the whole stack down each time — O(depth) per record. `pop_front`
-    /// is O(1) (#126; measured 5× faster for records at the cap).
+    /// Oldest at the front, newest at the back. A deque, because at [`MAX_UNDO`]
+    /// the oldest is dropped from the front, once for each new step (ADR-0124).
     undo: VecDeque<Entry>,
-    /// Only ever pushed, popped and cleared at the back, so a `Vec` is right.
+    /// Only its end is ever used, so a `Vec` is enough.
     redo: Vec<Entry>,
     clean: Clean,
     next_id: u64,
-    /// Whether the top entry may absorb the next adjacent keystroke. Sealed by
-    /// undo/redo, save, deletes, and newlines so those start a fresh undo step.
+    /// Whether typing right behind the newest step may join it. An undo, a redo, a
+    /// save, a deletion or a new line ends that (ADR-0024).
     coalescible: bool,
 }
 
@@ -184,13 +166,12 @@ impl Default for History {
 }
 
 impl History {
-    /// A fresh, clean history (the current content is the saved baseline).
+    /// An empty history, with the current text as the saved one.
     pub fn new() -> Self {
         History::default()
     }
 
-    /// Are there unsaved changes? True unless the undo stack is exactly at the
-    /// position it held when the buffer was last saved.
+    /// Whether the newest undo step is another one than at the last save.
     pub fn dirty(&self) -> bool {
         match self.clean {
             Clean::Gone => true,
@@ -199,8 +180,8 @@ impl History {
         }
     }
 
-    /// Mark the current content as saved: the present stack position becomes the
-    /// clean baseline, so undoing back to it later will clear the dirty flag.
+    /// The current text was saved. Undoing back to this step later counts as saved
+    /// again.
     pub fn mark_saved(&mut self) {
         self.clean = match self.undo.back() {
             Some(e) => Clean::At(e.id),
@@ -209,19 +190,20 @@ impl History {
         self.coalescible = false;
     }
 
-    /// Record a new edit. Invalidates the redo stack, coalesces adjacent typing
-    /// into the previous step where sensible, and enforces the depth cap.
+    /// Add a new edit. It clears the redo steps, joins the last step if it is more
+    /// of the same typing (ADR-0024), and drops the oldest step when there are too
+    /// many.
     pub fn record(&mut self, edit: Edit) {
         self.redo.clear();
 
-        // A pure, newline-free insertion can start/continue a typing run.
-        // Decided once here: it gates coalescing *and* seeds `coalescible`.
+        // Only added text without a line break can start or continue a run of
+        // typing.
         let typing = edit.removed.is_empty() && !edit.inserted.contains('\n');
         match self.coalescible_top(&edit, typing) {
-            // Append in place — the new text is moved onto the open step, with
-            // no clone of either side.
+            // More of the same typing: add the new text to the step, without
+            // copying it.
             Some(top) => top.edit.inserted.push_str(&edit.inserted),
-            // Still an open run of typing; `coalescible` stays set.
+            // A new step. More typing can join it only if it is typing itself.
             None => {
                 let id = self.next_id;
                 self.next_id += 1;
@@ -233,8 +215,8 @@ impl History {
         self.enforce_cap();
     }
 
-    /// Undo the most recent step, returning the [`Edit`] the caller must apply
-    /// to the buffer to revert it. `None` when there is nothing to undo.
+    /// Take back the newest step. Returns the [`Edit`] the caller has to apply to
+    /// the text, or `None` when there is nothing to undo.
     pub fn undo(&mut self) -> Option<Edit> {
         let entry = self.undo.pop_back()?;
         let inverse = entry.edit.invert();
@@ -243,7 +225,7 @@ impl History {
         Some(inverse)
     }
 
-    /// Redo the most recently undone step, returning the [`Edit`] to re-apply.
+    /// Bring back the step that was undone last. Returns the [`Edit`] to apply, or
     /// `None` when there is nothing to redo.
     pub fn redo(&mut self) -> Option<Edit> {
         let entry = self.redo.pop()?;
@@ -253,11 +235,10 @@ impl History {
         Some(forward)
     }
 
-    /// The top entry `edit` should merge into instead of becoming a new step —
-    /// or `None` to push. Merging needs an open typing run, both sides pure
-    /// newline-free insertions (`typing`, computed by the caller), textual
-    /// adjacency, and the top not sitting on the saved boundary (merging there
-    /// would silently keep the buffer "clean" after an edit).
+    /// The step that `edit` should join, or `None` if it becomes a new one. Both
+    /// must be typing without a line break, and `edit` must be right behind the step.
+    /// The step must not be the saved one either, or the text would still count as
+    /// saved after the edit.
     fn coalescible_top(&mut self, edit: &Edit, typing: bool) -> Option<&mut Entry> {
         if !self.coalescible || !typing {
             return None;
@@ -270,16 +251,16 @@ impl History {
         })
     }
 
-    /// Drop the oldest entries once the stack exceeds [`MAX_UNDO`]. If the saved
-    /// baseline is among the evicted entries it becomes unreachable. Each
-    /// eviction is an O(1) `pop_front` (#126) — `record` pushes one entry, so
-    /// at the cap this loop runs exactly once per keystroke.
+    /// Drop the oldest steps once there are more than [`MAX_UNDO`]. If the saved
+    /// one is among them, undo cannot get back to it any more. At the limit this
+    /// drops one step for each new one.
     fn enforce_cap(&mut self) {
         while self.undo.len() > MAX_UNDO
             && let Some(evicted) = self.undo.pop_front()
         {
             match self.clean {
-                // The empty-stack baseline is now behind us.
+                // The saved text was the one before the first step, and that step
+                // is gone.
                 Clean::Empty => self.clean = Clean::Gone,
                 Clean::At(id) if id == evicted.id => self.clean = Clean::Gone,
                 Clean::At(_) | Clean::Gone => {}
@@ -287,7 +268,7 @@ impl History {
         }
     }
 
-    /// Current undo depth (used by tests and stress assertions).
+    /// Current undo depth, for this module's tests.
     #[cfg(test)]
     pub(crate) fn undo_depth(&self) -> usize {
         self.undo.len()
@@ -301,10 +282,9 @@ mod tests {
 
     // ---- diff ----
 
-    /// The byte-at-a-time `diff` the blockwise scans replaced (#126), kept
-    /// verbatim as the oracle: the new function must return exactly what this
-    /// one does for every input, including the char-boundary back-offs and the
-    /// no-overlap cap on the suffix.
+    /// The simple `diff` that goes byte by byte (ADR-0137). `diff` must return the
+    /// same for any input, also where a character must not be split and where the
+    /// shared start and end would overlap.
     fn reference_diff(old: &str, new: &str) -> Option<Edit> {
         if old == new {
             return None;
@@ -338,16 +318,15 @@ mod tests {
         })
     }
 
-    /// `unit` repeated until the result is at least `target` bytes long (empty
-    /// for an empty unit), so a shared prefix or suffix can be stretched across
-    /// the coarse and fine block sizes without hand-writing kilobyte literals.
+    /// `unit` repeated until it has at least `target` bytes, or nothing for an
+    /// empty `unit`. Makes a shared start or end that is longer than a block.
     fn stretch(unit: &str, target: usize) -> String {
         unit.repeat(target / unit.len().max(1) + 1)
     }
 
-    /// Pieces mixing ASCII with 2-, 3- and 4-byte chars — including the `é` /
-    /// `©` pair whose trailing bytes agree while the chars differ, which is what
-    /// drives the suffix scan into its mid-char back-off.
+    /// A mix of ASCII and characters of 2, 3 and 4 bytes. In `é` and `©` the last
+    /// byte is the same although the characters differ, so the shared end stops
+    /// inside them and has to be moved.
     fn seam_text(max: usize) -> impl Strategy<Value = String> {
         prop::collection::vec(
             prop_oneof![
@@ -364,17 +343,16 @@ mod tests {
         .prop_map(|parts| parts.concat())
     }
 
-    /// Lengths that put a shared prefix or suffix on either side of, and exactly
-    /// on, the 64-byte and 4 KiB block sizes.
+    /// Lengths just below, at and just above the block sizes of 64 bytes and 4 KiB.
     fn block_straddling_len() -> impl Strategy<Value = usize> {
         prop_oneof![Just(0usize), 0usize..130, 4000usize..4200, 8100usize..8300,]
     }
 
     proptest! {
-        /// The blockwise scans return exactly what the byte loop did, for any
-        /// pair of strings: equal or empty, sharing nothing, or sharing a prefix
-        /// and suffix of any length around the block sizes, with the change
-        /// itself made of multi-byte chars whose bytes partially coincide (#126).
+        /// `diff` returns the same as the version that goes byte by byte, for any
+        /// two texts: equal, empty, with nothing in common, or with a shared start
+        /// and end of any length around the block sizes. The changed part has
+        /// characters that share some of their bytes (#126).
         #[test]
         fn chunked_diff_matches_the_reference(
             pre_unit in seam_text(6),
@@ -393,8 +371,8 @@ mod tests {
             prop_assert_eq!(diff(&new, &old), reference_diff(&new, &old));
             prop_assert_eq!(diff(&old, &old), None);
             prop_assert_eq!(diff(&new, &new), None);
-            // `None` means equal, and an edit applied to `old` reproduces `new`
-            // (with no edit, `buf` is `old`, which must then already be `new`).
+            // `None` means the texts are equal. Otherwise the edit must turn `old`
+            // into `new`.
             prop_assert_eq!(edit.is_none(), old == new);
             let mut buf = old.clone();
             if let Some(edit) = &edit {
@@ -406,11 +384,9 @@ mod tests {
 
     #[test]
     fn the_reference_diff_agrees_with_diff_on_every_hand_written_case() {
-        // The oracle itself must take every branch deterministically — the
-        // equal-strings early return and both char-boundary back-offs — not only
-        // when the proptest happens to generate such a pair, or the coverage gate
-        // flakes with the random seed. These are the cases the unit tests above
-        // pin for `diff`, run through both functions side by side.
+        // Every branch of the simple version must run each time, not only when the
+        // random texts happen to reach it (ADR-0105). These are the cases that the
+        // tests below check for `diff`.
         for (old, new) in [
             ("", ""),
             ("same", "same"),
@@ -421,10 +397,10 @@ mod tests {
             ("cat", "cut"),
             ("abcXbc", "abc"),
             ("ab", "abab"),
-            ("a😀b", "a🎉b"), // prefix back-off: the emoji share their first bytes
+            ("a😀b", "a🎉b"), // the emoji share their first bytes
             ("café", "cafe"),
             ("e", "e\u{0301}"),
-            ("é", "©"), // suffix back-off: trailing bytes agree, chars differ
+            ("é", "©"), // different characters with the same last byte
             ("aéaa", "aèaa"),
             ("line1\nline2", "line1\nCHANGED\nline2"),
         ] {
@@ -443,11 +419,10 @@ mod tests {
 
     #[test]
     fn diff_narrows_to_the_byte_at_every_block_boundary() {
-        // One changed byte, placed first, in the middle and last, in buffers whose
-        // length sits on, just under and just over the 64-byte and 4 KiB blocks
-        // (and a multiple of both). The expected edit is the single char, so a
-        // scan that overshoots a block, stops a block early or mis-sizes the
-        // final partial block is caught here rather than by the proptest's luck.
+        // One changed byte at the start, in the middle and at the end, in texts
+        // just shorter than, as long as and just longer than the blocks. The edit
+        // must be that one character. This finds a search that goes past a block,
+        // stops one too early or gets the last, shorter block wrong.
         for len in [
             1, 2, 63, 64, 65, 127, 128, 129, 4095, 4096, 4097, 4159, 4160, 4161, 8191, 8192, 8193,
             12_289,
@@ -472,9 +447,9 @@ mod tests {
                     "len {len}, change at {at}: disagrees with the byte loop"
                 );
             }
-            // A pure insertion and a pure deletion straddling the block seam, so
-            // the two buffers have *different* lengths and the suffix scan starts
-            // from different offsets in each.
+            // Text added and text removed in the middle. The two texts then have
+            // different lengths, so the search from the end starts at a different
+            // place in each.
             let mut grown = base.clone();
             grown.insert_str(len / 2, "XY");
             assert_eq!(
@@ -554,12 +529,9 @@ mod tests {
 
     #[test]
     fn diff_suffix_never_overlaps_the_prefix() {
-        // The deleted text repeats the tail that survives it, so the common suffix
-        // would happily run back *through* the common prefix if it were not capped
-        // by it: "abc|Xbc" -> "abc" shares the prefix "abc" and the trailing "bc".
-        // Without the cap the suffix eats into text the prefix already claimed and
-        // the two spans cross, which is not merely a wrong edit — it slices
-        // `new[3..1]` and panics.
+        // The deleted text ends like the text before it. "abc|Xbc" and "abc" share
+        // "abc" at the start and "bc" at the end, and those overlap. Without the
+        // limit on the shared end, `diff` would slice `new[3..1]` and panic.
         assert_eq!(
             diff("abcXbc", "abc"),
             Some(Edit {
@@ -568,7 +540,7 @@ mod tests {
                 inserted: String::new()
             })
         );
-        // The mirror case: a pure insertion whose new text repeats the prefix.
+        // The other way round: the added text repeats the start.
         assert_eq!(
             diff("ab", "abab"),
             Some(Edit {
@@ -581,7 +553,7 @@ mod tests {
 
     #[test]
     fn diff_respects_utf8_boundaries() {
-        // Emoji differ only in their middle bytes; the span must be the whole char.
+        // The two emoji start with the same bytes. The edit must hold them whole.
         let d = diff("a😀b", "a🎉b").unwrap();
         assert_eq!(
             d,
@@ -591,7 +563,8 @@ mod tests {
                 inserted: "🎉".into()
             }
         );
-        // é (2 bytes) -> e (1 byte): trailing bytes differ, no false suffix match.
+        // é (2 bytes) becomes e (1 byte). Their last bytes differ, so there is no
+        // shared end.
         let d = diff("café", "cafe").unwrap();
         assert_eq!(
             d,
@@ -601,7 +574,7 @@ mod tests {
                 inserted: "e".into()
             }
         );
-        // Combining mark appended.
+        // An accent added as a separate character.
         let d = diff("e", "e\u{0301}").unwrap();
         assert_eq!(d.at, 1);
         assert_eq!(d.inserted, "\u{0301}");
@@ -609,14 +582,12 @@ mod tests {
 
     #[test]
     fn diff_backs_off_a_suffix_that_matches_mid_char() {
-        // The cases above all stop the byte-level suffix scan on a boundary already,
-        // so none of them ever enter the char-boundary back-off — the loop this
-        // function's doc comment is about ("even when bytes happen to match
-        // mid-char"). These two do.
+        // In all the cases above, the shared end already begins at a character
+        // boundary. Here it does not, and has to be moved.
         //
-        // 'é' is C3 A9 and '©' is C2 A9: the *trailing* byte matches although the
-        // chars differ, so the raw suffix scan stops inside both chars and must be
-        // backed off to 0 rather than splitting either one.
+        // 'é' is C3 A9 and '©' is C2 A9. The last byte is the same although the
+        // characters differ, so there is no shared end, and neither character may
+        // be split.
         assert_eq!("é".as_bytes(), &[0xC3, 0xA9]);
         assert_eq!("©".as_bytes(), &[0xC2, 0xA9]);
         assert_eq!(
@@ -629,9 +600,9 @@ mod tests {
             "a suffix matching only mid-char must not shrink the span"
         );
 
-        // 'é' (C3 A9) vs 'è' (C3 A8) inside a longer string: the common suffix "aa"
-        // is real and must be *kept* — the back-off must not walk past a boundary it
-        // has already reached, or the edit span grows to swallow the trailing text.
+        // 'é' (C3 A9) and 'è' (C3 A8) in a longer text. The shared end "aa" must
+        // stay. If it were moved back too far, the edit would also hold the text
+        // after the change.
         assert_eq!(
             diff("aéaa", "aèaa"),
             Some(Edit {
@@ -663,8 +634,8 @@ mod tests {
 
     // ---- History: undo / redo ----
 
-    /// Drive text through a history the way the core does: diff old->new, record,
-    /// and keep the running content.
+    /// Change the text the way the core does: compare, record, and keep the new
+    /// text.
     fn type_into(h: &mut History, content: &mut String, new: &str) {
         if let Some(edit) = diff(content, new) {
             h.record(edit);
@@ -698,7 +669,7 @@ mod tests {
         let mut c = String::new();
         type_into(&mut h, &mut c, "a");
         type_into(&mut h, &mut c, "ab");
-        // Break the typing run so we get two undo steps.
+        // End the run of typing, so that there are two undo steps.
         h.coalescible = false;
         type_into(&mut h, &mut c, "ab\n");
         type_into(&mut h, &mut c, "ab\nx");
@@ -740,7 +711,7 @@ mod tests {
         let mut h = History::new();
         let mut c = String::new();
         type_into(&mut h, &mut c, "hi");
-        type_into(&mut h, &mut c, "hi\n"); // newline seals the run
+        type_into(&mut h, &mut c, "hi\n"); // the new line ends the run
         type_into(&mut h, &mut c, "hi\nx");
         assert_eq!(h.undo_depth(), 3);
     }
@@ -751,7 +722,7 @@ mod tests {
         let mut c = String::new();
         type_into(&mut h, &mut c, "abc");
         type_into(&mut h, &mut c, "ab"); // delete 'c'
-        type_into(&mut h, &mut c, "abd"); // type again -> new step
+        type_into(&mut h, &mut c, "abd"); // typing again starts a new step
         assert_eq!(h.undo_depth(), 3);
     }
 
@@ -764,7 +735,7 @@ mod tests {
         type_into(&mut h, &mut c, "ab");
         undo(&mut h, &mut c); // back to "a", redo has "ab"
         assert_eq!(c, "a");
-        type_into(&mut h, &mut c, "aX"); // diverge
+        type_into(&mut h, &mut c, "aX"); // type something else
         assert!(!redo(&mut h, &mut c), "redo future must be gone");
         assert_eq!(c, "aX");
     }
@@ -807,9 +778,9 @@ mod tests {
         h.coalescible = false;
         type_into(&mut h, &mut c, "ab");
         h.mark_saved(); // saved as "ab"
-        undo(&mut h, &mut c); // "a", dirty (saved state is in redo)
+        undo(&mut h, &mut c); // "a", unsaved (the saved text is a redo away)
         assert!(h.dirty());
-        type_into(&mut h, &mut c, "aZ"); // diverge; "ab" is now unreachable
+        type_into(&mut h, &mut c, "aZ"); // something else; "ab" cannot be reached now
         assert!(h.dirty(), "the saved state can no longer be reached");
     }
 
@@ -819,7 +790,7 @@ mod tests {
         let mut c = String::new();
         type_into(&mut h, &mut c, "ab");
         h.mark_saved();
-        type_into(&mut h, &mut c, "abc"); // adjacent, but must not merge across save
+        type_into(&mut h, &mut c, "abc"); // right behind it, but the save is in between
         assert!(h.dirty());
         undo(&mut h, &mut c);
         assert_eq!(c, "ab");
@@ -828,16 +799,15 @@ mod tests {
 
     #[test]
     fn coalescing_into_an_unsaved_top_step_ignores_a_lower_saved_baseline() {
-        // The saved-boundary guard only blocks merging into the *saved* entry
-        // itself. With a saved baseline sitting below a newer (unsaved) top step,
-        // adjacent typing must still coalesce into that top step.
+        // Typing must not join the saved step itself. When the saved step is
+        // further down, typing still joins the unsaved one on top of it.
         let mut h = History::new();
         let mut c = String::new();
         type_into(&mut h, &mut c, "a");
         h.mark_saved(); // clean = At("a")
-        h.coalescible = false; // seal so the next type starts a fresh top step
-        type_into(&mut h, &mut c, "ab"); // new top step; the saved baseline is below it
-        type_into(&mut h, &mut c, "abc"); // adjacent -> coalesces into the "ab" top
+        h.coalescible = false; // the next typing starts a new step
+        type_into(&mut h, &mut c, "ab"); // a new step above the saved one
+        type_into(&mut h, &mut c, "abc"); // right behind it: joins that step
         assert_eq!(
             h.undo_depth(),
             2,
@@ -850,9 +820,9 @@ mod tests {
 
     #[test]
     fn coalescing_appends_in_place_and_keeps_the_step_id() {
-        // The merge path extends the open step's text without replacing the
-        // entry: the same id stays on top (so a saved marker pinned to it still
-        // matches) and the inserted text grows by exactly the new keystroke.
+        // More typing makes the step longer but does not replace it: the number
+        // stays, so a saved mark on it still fits, and only the new letter is
+        // added.
         let mut h = History::new();
         let mut c = String::new();
         type_into(&mut h, &mut c, "a");
@@ -862,7 +832,8 @@ mod tests {
         let top = h.undo.back().expect("still one step");
         assert_eq!((top.id, top.edit.inserted.as_str()), (id, "abc"));
         assert_eq!(h.undo_depth(), 1);
-        // Non-adjacent typing (a gap at the start) must not merge, even mid-run.
+        // Typing in another place must start a new step, even in the middle of a
+        // run.
         type_into(&mut h, &mut c, "Xabc");
         assert_eq!(h.undo_depth(), 2);
     }
@@ -873,15 +844,14 @@ mod tests {
     fn depth_cap_bounds_the_undo_stack() {
         let mut h = History::new();
         let mut c = String::new();
-        // Each newline-terminated append is its own (sealed) step.
+        // Each of these ends with a line break, so each is a separate step.
         for i in 0..(MAX_UNDO + 200) {
             let next = format!("{c}{i}\n");
             type_into(&mut h, &mut c, &next);
         }
         assert_eq!(h.undo_depth(), MAX_UNDO, "history is bounded");
-        // The *oldest* steps were the ones evicted: undoing everything that is
-        // left walks back exactly MAX_UNDO steps and stops on the first surviving
-        // line, never reaching the evicted start of the session.
+        // The oldest steps were dropped. Undoing everything goes back MAX_UNDO
+        // steps and stops there, before it reaches the start of the session.
         let mut undone = 0;
         while undo(&mut h, &mut c) {
             undone += 1;
@@ -895,12 +865,12 @@ mod tests {
     fn evicting_the_saved_baseline_marks_it_gone() {
         let mut h = History::new();
         let mut c = String::new();
-        h.mark_saved(); // clean at the empty baseline
+        h.mark_saved(); // saved while the document is empty
         for i in 0..(MAX_UNDO + 5) {
             let next = format!("{c}{i}\n");
             type_into(&mut h, &mut c, &next);
         }
-        // The empty baseline fell off the bottom: no amount of undo returns clean.
+        // The saved state was dropped, so undo never gets back to it.
         assert!(h.dirty());
         while undo(&mut h, &mut c) {}
         assert!(h.dirty(), "the original saved state is unreachable");
@@ -908,13 +878,12 @@ mod tests {
 
     #[test]
     fn evicting_a_saved_entry_marks_it_gone() {
-        // Saving *after* a real edit pins the clean baseline to that entry (unlike
-        // the empty-baseline case above, which is `Clean::Empty`). When the depth
-        // cap later drains that entry off the bottom, the saved state is
-        // unreachable and the buffer stays dirty for good.
+        // Here the save comes after an edit, so the saved state is a step and not
+        // the empty start (`Clean::Empty`) as above. Once that step is dropped, the
+        // document stays unsaved for good.
         let mut h = History::new();
         let mut c = String::new();
-        type_into(&mut h, &mut c, "0\n"); // a first sealed step
+        type_into(&mut h, &mut c, "0\n"); // a separate first step
         h.mark_saved(); // clean = At(that entry), not Empty
         assert!(!h.dirty());
         for i in 1..=(MAX_UNDO + 1) {
@@ -930,10 +899,10 @@ mod tests {
 
     #[test]
     fn evicting_an_unrelated_entry_leaves_the_saved_baseline_reachable() {
-        // The two tests above only evict the baseline *itself*, where "is the
-        // baseline among the evicted?" is true — so they pass just as well if that
-        // test is inverted. This is the other side: the evicted entry is a stranger,
-        // the baseline must survive, and undoing back to it must come up clean.
+        // In the two tests above the saved step itself is dropped, so they would
+        // also pass if the check for that were the wrong way round. Here another
+        // step is dropped. The saved one must stay, and undoing back to it must
+        // count as saved.
         let mut h = History::new();
         let mut c = String::new();
         for i in 0..MAX_UNDO {
@@ -942,11 +911,11 @@ mod tests {
         }
         assert_eq!(h.undo_depth(), MAX_UNDO, "stack filled to the cap");
 
-        h.mark_saved(); // baseline pinned at the newest entry, far from the bottom
+        h.mark_saved(); // the newest step is the saved one
         assert!(!h.dirty());
 
-        // One more edit overflows by one, evicting the *oldest* entry — not the
-        // baseline, which is still sitting one step below the top.
+        // One more edit is one too many and drops the oldest step. The saved one is
+        // still there, one below the top.
         let next = format!("{c}x\n");
         type_into(&mut h, &mut c, &next);
         assert_eq!(h.undo_depth(), MAX_UNDO, "history stays bounded");

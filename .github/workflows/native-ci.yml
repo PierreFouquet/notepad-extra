@@ -1,22 +1,14 @@
 name: "native-ci"
 
-# Test infrastructure for the native (iced) rewrite crates — issue #27.
-# Scoped to the workspace's native crates under `crates/`.
-# Feature branches are covered by the `pull_request` trigger; the old
-# `feat/iced-migration` push entry was the Phase 0 integration branch, merged
-# and deleted via #60 (#98 hygiene).
+# The tests and checks of the workspace's crates under `crates/` (#27).
+# Feature branches are covered by the `pull_request` trigger.
 on:
   push:
     branches: [main]
   pull_request:
   workflow_dispatch:
-  # Deliberately NO `schedule` trigger here (#133). GitHub disables a workflow
-  # that carries one after 60 days without repository activity — the *whole*
-  # workflow, every trigger — and that is exactly what happened to this file
-  # after #129 added the weekly `cargo audit` run: a PR opened during a quiet
-  # spell got no fmt / clippy / test / coverage gate at all, silently. The
-  # weekly advisory scan lives in its own `audit.yml` instead, so the worst an
-  # inactivity-disable can do is pause that one scan.
+  # No `schedule` here: GitHub would switch this whole workflow off, PR runs included,
+  # after 60 days without activity in the repository. ADR-0109.
 
 permissions:
   contents: read
@@ -35,8 +27,8 @@ jobs:
         with:
           components: rustfmt, clippy
       - uses: swatinem/rust-cache@v2
-      # `notepad-syntax` rides along here (#98): it was only ever *tested* (via
-      # the coverage job), so fmt/clippy regressions in it slipped every gate.
+      # `notepad-syntax` is checked here as well (#98): no other job checks its format or
+      # runs clippy on its tests.
       - name: rustfmt
         run: cargo fmt --package notepad-core --package notepad-syntax -- --check
       - name: clippy (deny warnings)
@@ -45,13 +37,10 @@ jobs:
         run: cargo test --locked --package notepad-core --package notepad-syntax --all-targets --verbose
 
   shell:
-    # Windows & macOS are first-class for this epic (#25), so the shell is built
-    # and its headless wiring tested on all three desktop OSes, each on both chips
-    # its packages are for (#203): our own code is the same on either, but libraries
-    # it uses are not, tiny-skia and memchr among them. The core's tests run here as
-    # well, because the core uses such libraries too. The software renderer
-    # (tiny-skia) needs no GPU anywhere; only Linux gets the extra windowed launch,
-    # on virtual X11 and Wayland displays.
+    # Builds the shell and runs its tests and the core's (ADR-0110) on Linux, Windows and
+    # macOS (ADR-0003), each on both chips its packages are for. None of this needs a GPU
+    # or a window. Only on Linux is the app opened as well, on virtual X11 and Wayland
+    # displays.
     name: "iced shell — ${{ matrix.os }}"
     strategy:
       fail-fast: false
@@ -65,9 +54,9 @@ jobs:
         with:
           components: rustfmt, clippy
       - uses: swatinem/rust-cache@v2
-      # Linux is the only target that dlopens X11/Wayland libs and needs a
-      # virtual display; macOS (AppKit) and Windows (Win32) use their native,
-      # always-compiled window + dialog backends — no extra packages.
+      # Only Linux needs extra packages: a virtual display, and the X11 and Wayland
+      # libraries that the app loads when it starts. What the app uses on macOS and
+      # Windows is part of the system.
       - name: install virtual display + runtime libs (Linux)
         if: runner.os == 'Linux'
         run: |
@@ -86,15 +75,15 @@ jobs:
       - name: build
         run: cargo build --locked --package notepad-iced
       - name: test (headless shell wiring + UI simulator)
-        # `--all-targets` runs the `ui_tests` module too — iced_test's Simulator
-        # drives the real widget tree with no window / GPU (#70), so it needs no
-        # xvfb and runs identically on every matrix OS.
+        # This includes the `ui_tests`. They click through the real widgets with
+        # iced_test's Simulator, which needs no window and no GPU (#70), so they run the
+        # same on every system.
         run: cargo test --locked --package notepad-iced --all-targets --verbose
       - name: test the core (unit + proptest + stress)
         if: matrix.os != 'ubuntu-latest' # where the job above has done it
         run: cargo test --locked --package notepad-core --package notepad-syntax --all-targets --verbose
-      # The editor's window has to appear. A process that stays alive proves nothing:
-      # one that failed to start waits in its error dialog (#187).
+      # The editor's window has to appear (ADR-0093). A process that stays alive proves
+      # nothing: one that failed to start waits in its error dialog (#187).
       - name: windowed smoke (X11 and Wayland, software renderer)
         if: runner.os == 'Linux'
         run: bash packaging/smoke-linux.sh binary target/debug/notepad-extra
@@ -114,10 +103,7 @@ jobs:
           tool: cargo-llvm-cov
       - name: coverage gate
         run: bash scripts/coverage.sh --summary-only
-      # The same gate with a single proptest case (#142): coverage must not
-      # depend on what the property tests happen to draw. The seed is pinned so
-      # a result reproduces locally and the job cannot flake; local runs leave
-      # it random to try other draws.
+      # The same gate with a single proptest case and a fixed seed: ADR-0105.
       - name: coverage gate, one proptest case
         run: bash scripts/coverage.sh --summary-only
         env:
@@ -135,25 +121,17 @@ jobs:
       - uses: taiki-e/install-action@v2
         with:
           tool: cargo-fuzz
-      # The `--locked` the other jobs pass cannot be used here: `cargo fuzz` has
-      # no such flag and forwards nothing to cargo, and this crate is a detached
-      # workspace so the root lockfile does not cover it. Assert the same property
-      # with a tool that *does* support it — `cargo metadata --locked` fails if
-      # `crates/core/fuzz/Cargo.lock` is stale — and run it before the build,
-      # which would otherwise quietly update the lockfile and fuzz a dependency
-      # set nobody reviewed.
+      # `cargo fuzz` has no `--locked` and passes none on to cargo, so this checks the fuzz
+      # crate's own lockfile (ADR-0197). It has to come before the build, which would
+      # update the file silently.
       - name: verify the fuzz lockfile is in sync
         run: cargo metadata --locked --format-version 1 --manifest-path crates/core/fuzz/Cargo.toml > /dev/null
-      # Pin the gnu target: cargo-fuzz otherwise defaults to musl on this runner,
-      # whose statically linked libc is incompatible with the sanitizer (and its
-      # std isn't installed) — `error: sanitizer is incompatible with statically
-      # linked libc` / `E0463: can't find crate for std`.
+      # Without `--target`, cargo-fuzz builds for musl here, and that fails. Its libc is
+      # linked statically (`error: sanitizer is incompatible with statically linked
+      # libc`), and its std is not installed (`E0463: can't find crate for std`).
       - name: build fuzz targets
         run: cargo fuzz build --fuzz-dir crates/core/fuzz --target x86_64-unknown-linux-gnu
-      # Loop over `cargo fuzz list` rather than naming targets (#98): the old
-      # explicit list silently skipped half the targets (edit_diff, prefs_parse,
-      # brackets_match were built but never run), and a list can't forget a
-      # future seventh target.
+      # From cargo's own list, so that no target is forgotten: ADR-0198.
       - name: smoke-run every target (15s each)
         run: |
           for target in $(cargo fuzz list --fuzz-dir crates/core/fuzz); do
@@ -170,17 +148,17 @@ jobs:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
       - uses: swatinem/rust-cache@v2
-      # Two gates in one (see scripts/license-audit.sh): fails if a copyleft-only
-      # dependency sneaks into the tree, or if packaging/CRATE-LICENSES.md is out
-      # of date with Cargo.lock. Online so cargo can populate the registry index.
+      # Fails if a dependency comes only under a copyleft licence, or if
+      # packaging/CRATE-LICENSES.md does not match Cargo.lock (see
+      # scripts/license-audit.sh). Online, so that cargo can fetch the registry index.
       - name: licence audit + inventory freshness
         run: LICENSE_AUDIT_ONLINE=1 bash scripts/license-audit.sh --check
-      # Keep the per-distro dependency lists (#8/#12/#13) in step with Cargo.lock.
+      # The dependency lists for the distributions (#8, #12, #13) must match Cargo.lock.
       - name: packaging dependency lists freshness
         run: PACKAGING_DEPS_ONLINE=1 bash scripts/packaging-deps.sh --check
-      # A crate patched in from vendor/ has no Cargo.lock checksum. This stands in
-      # for it (#149): each copy must equal its crates.io release (sha256-checked)
-      # plus its recorded notepad-extra.patch, file for file.
+      # The crates in vendor/ have no checksum in Cargo.lock, so this takes its place
+      # (#149). Each copy must be its crates.io release, checked by sha256, plus its
+      # notepad-extra.patch, file for file.
       - name: patched crates match their release plus the recorded patch
         run: bash scripts/vendored-crates.sh check
 
@@ -194,3 +172,15 @@ jobs:
       - uses: actions/checkout@v7
       - name: self-test
         run: bash scripts/restart-unstarted-jobs.sh --self-test
+
+  # Pointers to decisions, statuses, personas and indexes in docs/ (#157).
+  planning-docs:
+    name: "planning docs — pointers, statuses, indexes"
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - name: self-test
+        run: bash scripts/planning-docs.sh --self-test
+      - name: check
+        run: bash scripts/planning-docs.sh --check

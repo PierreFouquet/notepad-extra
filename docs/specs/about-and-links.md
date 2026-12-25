@@ -1,0 +1,67 @@
+# About and links
+
+Status: accepted
+Issue: #157, #4, #40
+
+A small panel says which version of the app this is and under which licence, and leads to the
+project's pages.
+
+## Contract
+
+### The panel
+
+- `About` in the toolbar opens it in the middle of the window. The rest of the window is dimmed.
+- It shows `Notepad Extra` with the version, such as `Notepad Extra 0.6.1`, and the licence,
+  `GPL-3.0-or-later`.
+- The version is that of the installed release.
+- Its buttons are `Homepage`, `License`, `Report an issue` and `Close`.
+- `Close`, Escape, or a click outside the panel closes it.
+- While it is open, clicks do not reach the rest of the window, and typing does not change the text.
+- If the find bar is open as well, the first Escape closes the panel and the second one the find
+  bar.
+- Opening and closing it changes nothing in the documents or in the preferences.
+
+### The links
+
+- `Homepage` leads to the project on GitHub, `License` to the text of the licence there, and
+  `Report an issue` to its list of issues.
+- They open in the user's own browser (ADR-0009). The panel stays open.
+- The app itself does not go online for this, or for anything else (ADR-0001).
+- Only `https` addresses are ever handed to the browser. Anything else is ignored.
+- If no browser can be started, nothing happens, and the app goes on working.
+
+### Known problems
+
+- #226: the app's shortcuts still act on the window behind the panel. Ctrl+N opens a tab
+  there.
+- #293: a click on the text or the empty space of the panel closes it too.
+
+## Out of scope
+
+- Looking for a newer version.
+- Naming the authors, and listing the libraries the app is made of with their licences.
+- Showing the licence text without a browser.
+- Opening links that are in a document.
+
+## Acceptance
+
+- The panel: `app::tests::about_panel_opens_and_closes_without_side_effects`,
+  `app::tests::about_panel_does_not_disturb_the_buffer`, `tests::about_button_toggles_the_panel`,
+  `ui_tests::clicking_about_opens_the_centred_modal`,
+  `tests::escape_dismisses_about_then_find_then_is_inert`.
+- The version: `tests::about_version_is_resolved_from_the_workspace_version`,
+  `tests::shipped_metadata_matches_the_crate_version`.
+- The links: `app::tests::open_url_emits_an_effect_only_for_a_safe_https_link`,
+  `app::tests::open_url_drops_unsafe_links_in_the_core`, `io::tests::safe_url_accepts_https_only`,
+  `io::tests::opener_argv_builds_a_command_for_safe_https`,
+  `io::tests::open_external_refuses_unsafe_urls_without_spawning`.
+- No test: a click outside closes the panel, and clicks do not reach the window behind it.
+- No test: the panel says nothing when no browser can be started.
+- No test: a link changes nothing in the document (#267).
+- First contact: `evals/about-and-links.md`.
+
+## Changes
+
+| Issue | Change | Status |
+| --- | --- | --- |
+| #157 | Written down as it is today | accepted |

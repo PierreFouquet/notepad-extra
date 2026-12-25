@@ -2,10 +2,8 @@
 //!
 //! Explorer, the taskbar, "Open with" and Task Manager take an app's icon and name
 //! from the exe file, and a file without them gets a blank icon and its file name. The
-//! linker embeds them from a `.res` file, which is what the resource compiler of the
-//! Windows SDK makes out of a script. The format is short and has not changed since
-//! Windows NT, so `build.rs` writes the file itself: no SDK tool to find on the build
-//! machine and no crate that would do it for us.
+//! linker embeds them from a `.res` file, which `build.rs` writes itself. Why:
+//! ADR-0178.
 //!
 //! The crate's tests include this file as well, so it is checked on every system.
 

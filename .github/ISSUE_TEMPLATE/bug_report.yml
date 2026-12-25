@@ -6,9 +6,9 @@ body:
   - type: markdown
     attributes:
       value: |
-        Thanks for taking the time to report a bug! Please fill out the sections below so we can reproduce and fix it quickly.
+        Thanks for telling us! With the details below we can see the bug for ourselves and fix it.
 
-        Notepad Extra is developed **test-first**: every fix ships with a **regression test** (unit / `proptest` / fuzz as appropriate) that fails before the fix and passes after, so the bug can't come back. Clear, minimal reproduction steps below become that test — the more precise they are, the faster this gets fixed.
+        Every fix comes with a test that makes sure the bug stays away. Your steps become that test, so the more exact they are, the better.
   - type: checkboxes
     id: preflight
     attributes:
@@ -108,7 +108,7 @@ body:
     id: os-version-detail
     attributes:
       label: Exact OS version / build (optional)
-      description: The precise release if you have it — handy for "Other / not listed".
+      description: The exact version, if you know it. Most useful if you chose "Other / not listed".
       placeholder: "e.g. Windows 11 24H2, macOS 26.1, Ubuntu 24.04.1, Fedora 44"
     validations:
       required: false
@@ -143,6 +143,6 @@ body:
     id: logs
     attributes:
       label: Logs, screenshots, or sample file
-      description: Paste any error output, screenshots, or a snippet of a file that triggers the issue. Please don't include anything sensitive.
+      description: Error messages, screenshots, or a piece of a file that shows the problem. Please don't include anything sensitive.
     validations:
       required: false

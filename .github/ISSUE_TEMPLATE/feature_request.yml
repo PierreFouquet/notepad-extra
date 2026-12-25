@@ -10,16 +10,7 @@ body:
   - type: markdown
     attributes:
       value: |
-        ### How features get built here
-        Notepad Extra is developed **test-first**. Nothing ships until it's covered in CI, so a feature isn't "done" until it has:
-        1. **Unit tests** on the pure `update`/logic core (no window or GPU).
-        2. **Property-based tests** (`proptest`) wherever inputs vary.
-        3. **Adversarial / stress tests** for extreme actions (huge inputs, thousands of tabs, catastrophic regex, binary input, …).
-        4. **Edge & error-path tests** (cancelled dialogs, missing / permission-denied files, out-of-range input, …).
-        5. **Fuzz targets** (`cargo-fuzz`) for anything that parses or decodes bytes.
-        6. A green **coverage gate** — the build fails below threshold (logic ~100%; `view`/render smoke-tested).
-
-        You don't need to write any tests to file a request — just help us by listing the **scenarios and edge cases** the tests should cover in the field below.
+        Before a feature is built, a short spec says what it must do, and tests are written for it. You do not have to write either. But it helps a lot if you tell us below what should happen in ordinary and in unusual situations.
   - type: checkboxes
     id: preflight
     attributes:
@@ -51,13 +42,13 @@ body:
   - type: textarea
     id: test-scenarios
     attributes:
-      label: Test scenarios & edge cases
+      label: What should happen when…
       description: |
-        Since features here are built test-first, help us define "done": what should work, and what tricky inputs or situations should be handled correctly? Think normal cases, extremes, and error paths.
+        Think of the ordinary case, of extreme ones, and of things that go wrong. We turn these into tests.
       placeholder: |
-        - Normal: ...
-        - Edge / extreme: very large input, empty input, thousands of tabs, ...
-        - Error path: cancelled dialog, missing/read-only file, invalid input, ...
+        - Ordinary: ...
+        - Extreme: a very large file, an empty one, thousands of tabs, ...
+        - Something goes wrong: a cancelled dialog, a missing or read-only file, ...
     validations:
       required: false
   - type: textarea

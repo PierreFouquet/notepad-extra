@@ -1,0 +1,23 @@
+# About and links
+
+Spec: docs/specs/about-and-links.md
+
+## Start
+
+The app is open with a line of text in it. The computer has a web browser and is online.
+
+## Steps
+
+1. Find out which version of the app this is, and under which licence.
+2. Find the page of the project.
+3. Find where to report a problem.
+4. Go back to the text and type another word.
+5. Disconnect the computer from the internet, and do step 1 again.
+
+## Expected
+
+1. A panel in the middle of the window shows both. The text behind it is dimmed.
+2. The project's page opens in the browser, not in the app. The panel is still there.
+3. The project's list of issues opens in the browser.
+4. The panel can be closed in more than one way, and the text is as it was.
+5. The same panel shows, just as fast.

@@ -1,11 +1,9 @@
 #!/usr/bin/env bash
-# Restart the jobs of a workflow run that GitHub found no machine for (#202).
+# Restart the jobs of a workflow run that GitHub found no machine for (#202, ADR-0111).
 #
-# GitHub cancels a job that gets no runner for about 15 minutes. On 2026-12-24 that
-# happened to every second job for an Apple-chip Mac. Nothing ran, so nothing failed, and
-# starting the job again is all there is to do. This never retries a failure away
-# (AGENTS.md §2 rule 6): a run in which any job failed, or was cancelled by a person
-# or by a newer push, is left as it is, and so is one that a newer run has replaced.
+# GitHub cancels a job that gets no runner for about 15 minutes. A run in which any job
+# failed, or was cancelled by a person or by a newer push, is left as it is, and so is
+# one that a newer run has replaced.
 #
 # .github/workflows/restart-unstarted.yml calls it when a run has ended without
 # passing. It stays until the run needs no further restart, because GitHub starts no

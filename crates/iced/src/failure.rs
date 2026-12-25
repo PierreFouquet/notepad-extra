@@ -1,13 +1,8 @@
-//! Make a failed start, or a crash, visible (#187).
+//! Shows an error dialog when the app cannot start or crashes (#187, ADR-0075).
 //!
-//! iced and winit panic when the app cannot open a display, load a system library
-//! or create its window, and a panic message goes to stderr. An app started from a
-//! menu, an icon or an installer has no terminal, and a Windows release has no
-//! console at all (#185), so the user would only see that nothing happens.
-//!
-//! [`run`] is the one place that catches such an end: `main` hands it the whole
-//! app, and it turns an error return or a panic into a native error dialog plus a
-//! failing exit code. The dialog is a parameter, so the tests need no window.
+//! `main` hands the whole app to [`run`]. If it returns an error or panics, `run` shows
+//! the dialog and returns an exit code for a failure. The dialog is a parameter, so the
+//! tests need no window.
 
 use std::any::Any;
 use std::cell::RefCell;
@@ -21,8 +16,8 @@ use std::sync::Once;
 #[cfg(not(any(windows, target_os = "macos")))]
 use std::time::{Duration, Instant};
 
-/// The exit code Rust itself gives a process whose main thread panicked. Kept, so
-/// a script or a packaging smoke sees the same code as before the panic was caught.
+/// The exit code of a Rust program that panicked. We catch the panic, but scripts and the
+/// packaging tests should still see it (ADR-0075).
 const PANIC_EXIT_CODE: u8 = 101;
 
 thread_local! {
@@ -32,16 +27,13 @@ thread_local! {
 
 /// Run the app and pass the reason to `report` if it ends in an error or a panic.
 ///
-/// Unwinding is safe to assert here: nothing of the app is used after a panic, only
-/// the message it left. winit catches a panic inside its Windows callbacks, and on
-/// macOS inside its run-loop callbacks, where iced creates the window and handles
-/// events, and resumes it from the event loop, so those reach this function too. A
-/// panic while AppKit itself asks for a redraw cannot cross AppKit's frames and aborts
-/// the process; macOS then shows its own "quit unexpectedly" dialog. A panic on another
-/// thread ends that thread and not the app, and is only written to stderr.
+/// Two kinds of panic do not get here. One on another thread ends only that thread, and
+/// is written to stderr. One on macOS while the system asks the window to redraw itself
+/// aborts the process, and macOS shows its own "quit unexpectedly" dialog. Other panics
+/// inside callbacks of Windows and macOS do get here, because winit passes them on.
 pub fn run<E: Error>(app: impl FnOnce() -> Result<(), E>, report: impl FnOnce(&str)) -> ExitCode {
-    // Once, for the tests: they call this side by side, and between the two steps a panic
-    // in another one would lose its place.
+    // Only once, because the tests call this at the same time. A panic in one of them
+    // between `take_hook` and `set_hook` in another would lose its place.
     static HOOK: Once = Once::new();
     HOOK.call_once(|| {
         let write_to_stderr = panic::take_hook();
@@ -51,10 +43,11 @@ pub fn run<E: Error>(app: impl FnOnce() -> Result<(), E>, report: impl FnOnce(&s
             PANICKED_AT.set(place.unwrap_or_default());
         }));
     });
+    // `AssertUnwindSafe` is right, because after a panic only its message is used.
     match catch_unwind(AssertUnwindSafe(app)) {
         Ok(Ok(())) => ExitCode::SUCCESS,
         Ok(Err(error)) => {
-            // The text of an `iced::Error` is a fixed sentence, and what caused it is
+            // The text of an `iced::Error` is always the same sentence. The cause is
             // only in the debug form.
             let reason = format!("{error} ({error:?})");
             // Not `eprintln!`, which panics when nobody reads stderr any more, and
@@ -72,8 +65,8 @@ pub fn run<E: Error>(app: impl FnOnce() -> Result<(), E>, report: impl FnOnce(&s
     }
 }
 
-/// The text of a panic. `panic!` carries a `&str` when its message is a literal and
-/// a `String` when it is formatted; anything else has no text to show.
+/// The message of a panic. It is a `&str` or, if it was formatted, a `String`. Anything
+/// else has no text to show.
 fn panic_message(payload: &(dyn Any + Send)) -> &str {
     payload
         .downcast_ref::<&str>()
@@ -82,10 +75,10 @@ fn panic_message(payload: &(dyn Any + Send)) -> &str {
         .unwrap_or("unknown error")
 }
 
-/// As much of `text` as a dialog can show, since a panic can quote anything, such as a
-/// whole document. Linux starts no program with a NUL or more than 128 KiB in one
-/// argument, Windows ends its text at a NUL, and a dialog larger than the screen hides
-/// its button.
+/// As much of `text` as a dialog can show. A panic can quote anything, even a whole
+/// document. But Linux starts no program with a NUL or more than 128 KiB in one
+/// argument, Windows cuts a text at a NUL, and a dialog larger than the screen hides its
+/// button.
 fn excerpt(text: &str) -> String {
     let lines: Vec<&str> = text.lines().take(10).collect();
     let text = lines.join("\n").replace('\0', " ");
@@ -93,7 +86,7 @@ fn excerpt(text: &str) -> String {
 }
 
 /// The body of the error dialog: what happened, why, and where to report it. The
-/// address is only text, since the app itself never uses the network.
+/// address is only text (ADR-0001).
 fn dialog_text(reason: &str) -> String {
     format!(
         "Notepad Extra has to close because of an error:\n\n{reason}\n\n\
@@ -112,14 +105,11 @@ pub fn show_dialog(reason: &str) {
         .show();
 }
 
-/// Show `reason` through the first dialog program that works on this desktop, and wait
-/// until it is dismissed. On X11 the editor's window stays on the screen, frozen, for as
-/// long as that.
+/// Show `reason` with the first dialog program that works on this desktop, and wait
+/// until it is dismissed. On X11 the editor's window stays on the screen until then, but
+/// frozen.
 ///
-/// Linux has no error dialog of its own to call. `rfd` starts `zenity` and gives up
-/// without it, but a KDE desktop has `kdialog` instead, so the programs are started
-/// from here. With none of them the message stays on stderr, which desktops started
-/// by systemd keep in the user's journal.
+/// If none of them works, the message is only on stderr. Why not `rfd`: ADR-0172.
 #[cfg(not(any(windows, target_os = "macos")))]
 pub fn show_dialog(reason: &str) {
     run_first_working(
@@ -128,9 +118,8 @@ pub fn show_dialog(reason: &str) {
     );
 }
 
-/// The programs that can show `text`, best first: the dialogs of the GTK desktops
-/// (GNOME, Cinnamon, Xfce, MATE) and of KDE, then a notification, which nearly every
-/// desktop can show but which holds less text and is easier to miss.
+/// The programs that can show `text`, best first (ADR-0172): the dialogs of the GTK
+/// desktops (GNOME, Cinnamon, Xfce, MATE) and of KDE, then a notification.
 #[cfg(not(any(windows, target_os = "macos")))]
 fn dialog_commands(text: &str) -> [Command; 3] {
     let command = |program: &str, args: &[&str]| {
@@ -140,7 +129,7 @@ fn dialog_commands(text: &str) -> [Command; 3] {
     };
     const TITLE: &str = "Notepad Extra";
     [
-        // --no-markup: the text is not Pango markup, and a path may hold a `<`.
+        // --no-markup, because zenity would otherwise take a `<` in a path for markup.
         command(
             "zenity",
             &["--error", "--no-markup", "--title", TITLE, "--text", text],
@@ -153,10 +142,10 @@ fn dialog_commands(text: &str) -> [Command; 3] {
 /// Run `commands` one after the other until one has shown its message. Returns whether
 /// one did.
 ///
-/// A dialog that cannot open a display ends in an error, while a notification may still
-/// reach the user. One that is closed without its button ends in an error as well, and
-/// must not be followed by another. The time tells them apart: a failure to start takes
-/// less than `at_once`, reading and closing a dialog takes more.
+/// A program that cannot open its window ends in an error, and then the next one gets
+/// its turn. But a dialog that the user closes without its button ends in an error as
+/// well, and must not be followed by another. The time tells them apart: failing to open
+/// takes less than `at_once`, and reading and closing a dialog takes longer.
 #[cfg(not(any(windows, target_os = "macos")))]
 fn run_first_working(commands: impl IntoIterator<Item = Command>, at_once: Duration) -> bool {
     commands.into_iter().any(|mut command| {
@@ -172,8 +161,8 @@ mod tests {
     use super::*;
     use std::process::{Child, Command, Output, Stdio};
 
-    /// Run `app` and return its exit code with everything it reported. `ExitCode`
-    /// has no `PartialEq`, so codes are compared by their `Debug` form.
+    /// Run `app` and return its exit code and everything it reported. An `ExitCode`
+    /// cannot be compared, so this is its `Debug` form.
     fn outcome(app: impl FnOnce() -> iced::Result) -> (String, Vec<String>) {
         let mut reports = Vec::new();
         let code = run(app, |reason| reports.push(reason.to_owned()));
@@ -184,8 +173,8 @@ mod tests {
         format!("{code:?}")
     }
 
-    /// An error of the one kind that reaches `main` as a return: iced panics when it
-    /// cannot create a window.
+    /// The only kind of error that iced returns. When it cannot create a window, it
+    /// panics.
     fn no_threads() -> iced::Result {
         let cause = std::io::Error::other("no more threads");
         Err(iced::Error::ExecutorCreationFailed(cause))
@@ -215,27 +204,26 @@ mod tests {
             let [reason] = reports.as_slice() else {
                 panic!("not one report: {reports:?}");
             };
-            // With its place, without which nobody could find the cause of a crash.
+            // Without the place in the code, nobody could find the cause of a crash.
             let expected = format!("{message} ({}:", file!());
             assert!(reason.starts_with(&expected), "{reason}");
         }
 
-        // A formatted message is a `String` payload, the form `expect` produces for
-        // the "Create event loop: …" panic a missing library ends in (#186).
+        // A formatted message. This is what a missing library leads to (#186).
         let library = "libX11-xcb.so.1";
         check(
             || panic!("Create event loop: {library} is missing"),
             "Create event loop: libX11-xcb.so.1 is missing",
         );
-        // A literal message is a `&'static str` payload.
+        // A fixed message.
         check(|| panic!("plain"), "plain");
-        // A payload without text still ends in a report, not in silence.
+        // Something that is not a text.
         check(|| panic::panic_any(7_u8), "unknown error");
     }
 
-    /// Run the test `name` of this module again, in a process of its own that `IN_CHILD`
-    /// marks and `configure` prepares, and return what it wrote. For what belongs to a
-    /// whole process, such as its stderr and its environment.
+    /// Run the test `name` of this module again in a separate process and return what it
+    /// wrote. This is for tests that need their own stderr or environment. `configure`
+    /// sets those up. The test can tell by `IN_CHILD` that it is in the new process.
     fn run_in_child(name: &str, configure: impl FnOnce(&mut Command)) -> Output {
         let mut child = Command::new(std::env::current_exe().unwrap());
         child
@@ -253,9 +241,9 @@ mod tests {
 
     const IN_CHILD: &str = "NOTEPAD_EXTRA_TEST_IN_CHILD";
 
-    /// The reason goes to stderr, where a terminal, the journal and the packaging
-    /// smokes find it. `eprintln!` would panic once nobody reads stderr any more, and
-    /// end the app before its dialog.
+    /// The reason goes to stderr too, where a terminal, the journal and the packaging
+    /// tests find it. `eprintln!` would panic if nobody reads stderr any more, and the
+    /// app would end without its dialog.
     #[test]
     fn an_error_return_is_written_to_stderr_and_reported_even_if_that_is_closed() {
         const NAME: &str =
@@ -291,7 +279,7 @@ mod tests {
 
     #[test]
     fn a_reason_too_long_for_a_dialog_is_cut_but_keeps_the_place() {
-        // No dialog program starts with this, and no screen has room for it.
+        // A NUL, and far too much text.
         let long = format!("a\0b{}", "é".repeat(200_000));
         let reason = &outcome(|| panic!("{long}")).1[0];
         let (message, place) = reason.split_once(" (").expect("no place");
@@ -302,8 +290,8 @@ mod tests {
         let reason = &outcome(|| panic!("{lines}")).1[0];
         assert_eq!(reason.lines().count(), 10, "{reason}");
 
-        // An error return goes the same way. It is short of `long` because the test harness
-        // does not hold back what `run` writes to stderr.
+        // An error that is returned is cut as well. It is shorter than `long`, because
+        // `run` writes it to stderr and the tests would show all of it.
         let reason = &outcome(|| {
             let cause = std::io::Error::other("é".repeat(1000));
             Err(iced::Error::ExecutorCreationFailed(cause))
@@ -312,8 +300,8 @@ mod tests {
         assert_eq!(reason.chars().count(), 1000);
     }
 
-    /// Every Linux dialog program gets the whole text as one argument, so a reason
-    /// with spaces or a leading `-` cannot turn into options.
+    /// Each program gets the whole text as one argument. Otherwise a reason with spaces
+    /// or a `-` at the start could be taken for options.
     #[cfg(not(any(windows, target_os = "macos")))]
     #[test]
     fn linux_asks_zenity_then_kdialog_then_a_notification() {
@@ -327,8 +315,8 @@ mod tests {
         assert_eq!(
             commands,
             [
-                // zenity reads its text as markup unless told not to, and shows a general
-                // message instead of the reason when that fails to parse.
+                // Without --no-markup, zenity reads the text as markup. If that fails, it
+                // shows a general message instead of the reason.
                 format!("zenity|--error|--no-markup|--title|Notepad Extra|--text|{text}"),
                 format!("kdialog|--title|Notepad Extra|--error|{text}"),
                 format!("notify-send|--urgency=critical|--|Notepad Extra|{text}"),
@@ -336,8 +324,8 @@ mod tests {
         );
     }
 
-    /// The whole way, with programs that stand in for the real ones: a zenity that cannot
-    /// open its window, and a kdialog that can.
+    /// `show_dialog` itself, with scripts in place of the real programs: a zenity that
+    /// cannot open its window, and a kdialog that can.
     #[cfg(not(any(windows, target_os = "macos")))]
     #[test]
     fn a_failing_zenity_is_followed_by_kdialog() {
@@ -346,8 +334,9 @@ mod tests {
             return;
         }
         let dir = tempfile::tempdir().unwrap();
-        // Written by a shell and not by this process, where another test that is starting a
-        // program could hold them open for writing, and the system would not run them.
+        // A shell writes them, not this process. If another test started a program at the
+        // same moment, that program could hold the files open for writing, and the system
+        // would then refuse to run them.
         let script = r##"printf '#!/bin/sh\nexit 1\n' >zenity
             printf '#!/bin/sh\necho "kdialog shows: $*"\n' >kdialog
             chmod +x zenity kdialog"##;
@@ -362,8 +351,8 @@ mod tests {
         assert!(stdout.contains(shown), "{stdout}");
     }
 
-    /// A dialog program that is missing or cannot open its window is followed by the
-    /// next one, and one that has shown the message by none.
+    /// If a program is missing or cannot open its window, the next one is tried. After
+    /// one that has shown the message, no other is.
     #[cfg(not(any(windows, target_os = "macos")))]
     #[test]
     fn dialog_programs_are_tried_until_one_shows_the_message() {
@@ -381,7 +370,7 @@ mod tests {
         };
         let ran = |name: &str| dir.path().join(name).exists();
 
-        // With this limit every failure counts as one to start.
+        // With this limit, every failure counts as a program that could not open.
         let always = Duration::MAX;
         assert!(run_first_working(
             [missing(), fails(), touch("third"), touch("fourth")],
@@ -391,7 +380,7 @@ mod tests {
         assert!(!ran("fourth"), "a second dialog opened");
         assert!(!run_first_working([missing(), fails()], always));
 
-        // With this one every failure comes from a dialog the user has closed.
+        // With this one, every failure counts as a dialog that the user has closed.
         assert!(run_first_working([fails(), touch("next")], Duration::ZERO));
         assert!(!ran("next"), "a second dialog opened");
     }

@@ -7,39 +7,29 @@ authors = ["Pierre Fouquet"]
 license = "GPL-3.0-or-later"
 repository = "https://github.com/PierreFouquet/notepad-extra"
 
-# A `homepage` that repeats `repository` adds nothing (#170). Cargo releases that
-# know this lint refuse such a manifest; older ones warn that `lints.cargo` is
-# unused and build on.
+# There is no `homepage` that repeats `repository` (ADR-0102). A cargo that does not
+# know this lint warns that `lints.cargo` is unused, and builds all the same.
 [lints.cargo]
 redundant_homepage = "deny"
 
-# This is the single source of truth for languages (#32): extension → syntax
-# auto-detection *and* the manual picker are both derived from syntect's own
-# `SyntaxSet`, so adding a language means adding a syntax in one place. Depended
-# on by both `notepad-core` (detection + catalogue — no syntect types leak into
-# its API) and `notepad-iced` (the highlighter reuses these same sets).
+# All languages come from this crate (ADR-0151). `notepad-core` finds a file's
+# language with it, offers the list to pick from and sees only names (ADR-0152).
+# `notepad-iced` highlights with the same sets.
 [dependencies]
-# syntect with the **fancy-regex** backend: pure Rust, so it keeps the whole
-# tree free of the oniguruma C dependency the epic forbids (#25/#17). We disable
-# the default feature set (which pulls `regex-onig`) and opt into `default-fancy`,
-# whose only difference is `regex-fancy` instead of `regex-onig`. The `no-onig`
-# guarantee is asserted in CI via `cargo tree | grep -i onig` (see the crate's
-# README/tests). The default syntaxes and themes are embedded binary dumps, so
-# there is **no runtime fetch** — the offline guarantee holds.
+# syntect with the **fancy-regex** engine (ADR-0062). The default features would
+# bring in `regex-onig`, a C library. `default-fancy` is the same but for
+# `regex-fancy` in its place. `cargo tree | grep -i onig` has to stay empty.
 syntect = { version = "5", default-features = false, features = ["default-fancy"] }
 
-# syntect's *default* syntaxes are the dated Sublime set — missing TOML, JSONC,
-# TypeScript, Kotlin, Swift, Dockerfile and more. `two-face` bundles bat's much
-# larger set (over 200 languages) as embedded dumps, so those resolve and highlight.
-# `default-features = false` drops its `syntect-onig` default; `syntect-fancy`
-# selects the pure-Rust fancy-regex dump, keeping oniguruma out of the tree.
+# The languages and themes (ADR-0063). The default feature `syntect-onig` would
+# bring oniguruma back. `syntect-fancy` takes the files made for the fancy-regex
+# engine.
 two-face = { version = "0.5", default-features = false, features = ["syntect-fancy"] }
 
-# The light/dark [`ThemeMode`] (#36) is persisted in the preferences file, so it
-# derives serde `Serialize`/`Deserialize`. Only the derive is needed here; the
-# actual (de)serialisation lives in `notepad-core`'s `Preferences`. serde is
-# already in the workspace lock (via `notepad-core`), so this adds nothing new to
-# vendor for the source-built packaging story (#17).
+# [`ThemeMode`] (#36), light or dark, is saved in the settings file, so it needs
+# serde's `Serialize` and `Deserialize`. Only the derive is used here. Reading and
+# writing happen in `Preferences` in `notepad-core`, which needs serde anyway
+# (ADR-0096).
 serde = { version = "1.0", features = ["derive"] }
 
 [dev-dependencies]

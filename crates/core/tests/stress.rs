@@ -1,8 +1,9 @@
-//! Adversarial / stress tests for the update core (epic #25 Definition of Done).
+//! Stress tests for the update core (ADR-0103).
 //!
-//! These assert the core stays correct and panic-free under abuse: hundreds of
-//! opens, million-line pastes, rapid tab churn, and — for find/replace (#33) —
-//! catastrophic regexes, huge-document replace-all, and thousands of Find Next.
+//! The core must stay correct and must not panic, whatever it is given: hundreds of
+//! opened files, a paste of a million lines, thousands of tabs opened and closed,
+//! and for find and replace (#33) regexes that are very slow in other engines, a
+//! replace-all in a huge document and thousands of Find Next.
 
 use notepad_core::find::{self, goto_line_offset};
 use notepad_core::{
@@ -11,7 +12,7 @@ use notepad_core::{
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
-/// A regex-mode [`SearchOptions`].
+/// [`SearchOptions`] with the regex option on.
 fn regex_opts() -> SearchOptions {
     SearchOptions {
         regex: true,
@@ -35,7 +36,7 @@ fn hundreds_of_open_operations_stay_bounded() {
         assert!(!s.docs.is_empty());
         assert!(s.active < s.docs.len());
     }
-    // The first open reused the pristine blank tab; the other 499 added tabs.
+    // The first file used the blank tab, the other 499 got their own.
     assert_eq!(s.docs.len(), 500);
     assert_eq!(s.active, 499);
 }
@@ -66,8 +67,8 @@ fn million_line_paste_round_trips() {
 
 #[test]
 fn million_line_paste_is_a_single_undo_step() {
-    // The diff-based history stores the whole paste as one Edit, so a single
-    // undo must wipe it and a single redo must restore it — no per-line churn.
+    // The undo history keeps the whole paste as one edit, not one for each line. So
+    // one undo must take it away and one redo must bring it back.
     let mut s = State::default();
     let huge: String = "x\n".repeat(1_000_000);
     update(&mut s, Message::Edited(huge.clone()));
@@ -88,13 +89,13 @@ fn million_line_paste_is_a_single_undo_step() {
 
 #[test]
 fn huge_single_line_edit_then_undo() {
-    // A multi-hundred-MB one-liner: edit inside it, then undo, panic-free. The
-    // in-place replacement is its own history step (not coalesced), so we get two.
+    // One line of 5 MB: change it, then undo, without a panic. The replacement does
+    // not join the undo step of the paste, so there are two steps.
     let mut s = State::default();
     let base: String = "a".repeat(5_000_000);
     update(&mut s, Message::Edited(base.clone()));
     let mut edited = base.clone();
-    edited.replace_range(0..1, "B"); // replace the first char — a replacement, not an insert
+    edited.replace_range(0..1, "B"); // replaces the first character, does not insert one
     update(&mut s, Message::Edited(edited.clone()));
     assert_eq!(s.active_doc().content(), edited);
 
@@ -106,9 +107,9 @@ fn huge_single_line_edit_then_undo() {
 
 #[test]
 fn edit_storm_then_full_undo_walks_back_consistently() {
-    // Thousands of newline-terminated appends (each its own history step), then
-    // undo every step: the buffer must stay internally consistent and the depth
-    // cap must keep the history bounded without ever panicking.
+    // Thousands of lines are added, each as its own undo step, and then all of them
+    // are undone. The text must stay right and nothing may panic, although the
+    // history only keeps a limited number of steps.
     let mut s = State::default();
     let mut content = String::new();
     for i in 0..3000 {
@@ -116,14 +117,13 @@ fn edit_storm_then_full_undo_walks_back_consistently() {
         update(&mut s, Message::Edited(content.clone()));
         assert_eq!(s.active_doc().content(), content);
     }
-    // Undo far more times than the (capped) history depth; each step must leave a
-    // valid buffer and never panic.
+    // Undo far more often than there are steps in the history. No step may panic.
     for _ in 0..4000 {
         update(&mut s, Message::Undo);
         assert!(!s.docs.is_empty());
     }
-    // The oldest edits were capped away, so undo can't reach the empty buffer;
-    // what matters is it stayed panic-free and consistent throughout.
+    // The history has dropped the oldest edits, so undo does not get back to the
+    // empty text. A redo must still continue from the text that is left.
     let remaining = s.active_doc().content().to_string();
     update(&mut s, Message::Redo);
     assert!(s.active_doc().content().starts_with(&remaining));
@@ -135,8 +135,8 @@ fn rapid_tab_churn_never_underflows() {
     for _ in 0..1000 {
         update(&mut s, Message::NewTab);
     }
-    // Hammer the "close the first tab" path far more times than there are tabs;
-    // the core must always keep at least one document and a valid active index.
+    // Close the first tab far more often than there are tabs. There must always be
+    // at least one document, and `active` must stay inside the list.
     for _ in 0..5000 {
         update(&mut s, Message::TabClosed(0));
         assert!(!s.docs.is_empty());
@@ -147,9 +147,9 @@ fn rapid_tab_churn_never_underflows() {
 
 #[test]
 fn rapid_tab_switch_storm_stays_consistent() {
-    // Open a pile of distinct tabs, then jump the selection all over the strip
-    // tens of thousands of times. `active` must stay in range and each tab must
-    // keep exactly the content it was loaded with (#31).
+    // Open many different tabs, then jump between them tens of thousands of times.
+    // `active` must stay in range, and each tab must keep the text it was loaded
+    // with (#31).
     let mut s = State::default();
     for i in 0..200 {
         update(
@@ -177,13 +177,13 @@ fn rapid_tab_switch_storm_stays_consistent() {
 
 #[test]
 fn closing_thousands_of_dirty_tabs_via_discard_is_bounded() {
-    // Every tab is dirty, so every close routes through the confirm → discard
-    // path. Closing far past the tab count must never underflow, and each dirty
-    // tab must ask before it goes (#31).
+    // Every tab is unsaved, so each one must ask before it closes, and is then
+    // closed with "Don't Save". Closing goes on long after the last tab, and that
+    // must do no harm (#31).
     let mut s = State::default();
     for _ in 0..2000 {
         update(&mut s, Message::NewTab);
-        update(&mut s, Message::Edited("dirty".into())); // dirties the new active tab
+        update(&mut s, Message::Edited("dirty".into())); // the new tab is unsaved now
     }
     assert_eq!(s.docs.len(), 2001); // 2000 new + the original blank
     for _ in 0..5000 {
@@ -206,15 +206,14 @@ fn closing_thousands_of_dirty_tabs_via_discard_is_bounded() {
 
 #[test]
 fn quitting_with_thousands_of_dirty_tabs_confirms_with_the_full_count() {
-    // A quit with a huge pile of unsaved tabs raises exactly one prompt that
-    // counts every dirty document (no per-tab walk), and discard-all then exits
-    // in a single step (#69).
+    // With thousands of unsaved tabs, quitting asks one question that counts all of
+    // them, and not one for each tab. "Discard all" then quits in one step (#69).
     let mut s = State::default();
     for _ in 0..3000 {
         update(&mut s, Message::NewTab);
-        update(&mut s, Message::Edited("dirty".into())); // dirties the new active tab
+        update(&mut s, Message::Edited("dirty".into())); // the new tab is unsaved now
     }
-    // 3000 new dirty tabs + the original (clean) blank.
+    // 3000 new unsaved tabs and the first blank one, which is clean.
     assert_eq!(s.docs.len(), 3001);
     let fx = update(&mut s, Message::QuitRequested);
     assert!(
@@ -222,14 +221,14 @@ fn quitting_with_thousands_of_dirty_tabs_confirms_with_the_full_count() {
         "one prompt naming every dirty doc, and nothing else"
     );
     assert_eq!(s.docs.len(), 3001, "the prompt changes nothing");
-    // The user discards everything: a single Quit, no unbounded teardown.
+    // The user discards everything: one `Quit` and nothing else.
     assert_eq!(update(&mut s, Message::QuitDiscardAll), vec![Effect::Quit]);
 }
 
 #[test]
 fn save_all_quit_across_many_tabs_exits_exactly_once() {
-    // Save-all-then-quit fires one write per dirty tab and holds the exit until
-    // the very last write lands — never early, never twice (#69).
+    // "Save all" writes every unsaved tab, and the app quits after the very last
+    // write, not earlier and not twice (#69).
     let n = 1000;
     let mut s = State::default();
     for i in 0..n {
@@ -242,18 +241,18 @@ fn save_all_quit_across_many_tabs_exits_exactly_once() {
                 disk: None,
             },
         );
-        update(&mut s, Message::Edited(format!("edit {i}"))); // dirties the active tab
+        update(&mut s, Message::Edited(format!("edit {i}"))); // the active tab is unsaved now
     }
     assert_eq!(s.docs.len(), n);
     let ids: Vec<_> = s.docs.iter().map(|d| d.id).collect();
 
-    // One write per dirty tab, and no premature quit.
+    // One write for each unsaved tab, and no `Quit` yet.
     let fx = update(&mut s, Message::QuitSaveAll);
     assert_eq!(fx.len(), n);
     assert!(fx.iter().all(|e| matches!(e, Effect::WriteFile { .. })));
     assert!(!fx.iter().any(|e| matches!(e, Effect::Quit)));
 
-    // Every write but the last lands: the app must stay alive throughout.
+    // All writes but the last are done. The app must not quit during that.
     for &id in &ids[..n - 1] {
         let step = update(
             &mut s,
@@ -268,7 +267,7 @@ fn save_all_quit_across_many_tabs_exits_exactly_once() {
             "must not exit while saves are still outstanding"
         );
     }
-    // The final write drains the pending set → exactly one Quit.
+    // The last write empties the list, and there is one `Quit`.
     let last = update(
         &mut s,
         Message::FileSaved {
@@ -286,10 +285,9 @@ fn save_all_quit_across_many_tabs_exits_exactly_once() {
 
 #[test]
 fn many_large_tabs_are_retained_then_freed() {
-    // A proxy for the "memory footprint with many large tabs" concern: open a few
-    // hundred tabs each holding a sizeable buffer, prove every buffer survives
-    // intact, then close them all and prove the document list shrinks back to a
-    // single tab (no lingering entries) (#31).
+    // Many large tabs, standing in for a test of the memory they use: open a few
+    // hundred, check that every text is still whole, then close them all and check
+    // that only one tab is left in the list (#31).
     let mut s = State::default();
     let big = "lorem ipsum dolor sit amet\n".repeat(2000); // ~54 KB per tab
     for i in 0..250 {
@@ -307,7 +305,7 @@ fn many_large_tabs_are_retained_then_freed() {
     for doc in &s.docs {
         assert_eq!(doc.content().len(), big.len());
     }
-    // Freshly loaded tabs are clean, so each closes without a confirmation.
+    // Freshly loaded tabs are clean, so each one closes without a question.
     for _ in 0..250 {
         update(&mut s, Message::TabClosed(0));
         assert!(!s.docs.is_empty());
@@ -316,18 +314,18 @@ fn many_large_tabs_are_retained_then_freed() {
     assert!(s.active_doc().content().is_empty(), "ends on a fresh blank");
 }
 
-// ---- Find / Replace / Go-to-line adversarial cases (#33) ----
+// ---- Find, replace and go to line: extreme cases (#33) ----
 
 #[test]
 fn catastrophic_regex_pattern_stays_linear() {
-    // `(a+)+$` is the textbook exponential-backtracking bomb: a backtracking
-    // engine hangs for effectively forever on a long run of 'a' that fails the
-    // trailing anchor. The `regex` crate is a finite automaton, so this returns
-    // at once — completing at all *is* the assertion (no hang, no panic).
+    // `(a+)+$` is the best-known pattern that takes exponential time. An engine
+    // that backtracks practically never finishes on a long run of 'a' that does not
+    // end the line. The `regex` crate works without backtracking and answers at
+    // once. The test here is that it finishes at all, without a panic.
     let m = Matcher::new(r"(a+)+$", regex_opts()).expect("compiles");
     let evil = format!("{}!", "a".repeat(100_000)); // the '!' defeats the `$`
     assert_eq!(m.count(&evil), 0);
-    // A second classic, run for its side effect of simply terminating.
+    // Another well-known one. It only has to finish.
     let m2 = Matcher::new(r"(x+x+)+y", regex_opts()).expect("compiles");
     let _ = m2.count(&"x".repeat(100_000));
 }
@@ -335,7 +333,7 @@ fn catastrophic_regex_pattern_stays_linear() {
 #[test]
 fn replace_all_on_a_huge_document_is_bounded_and_undoable() {
     let mut s = State::default();
-    let huge = "foo bar\n".repeat(500_000); // ~3.5 MB, half a million matches
+    let huge = "foo bar\n".repeat(500_000); // 4 MB, half a million matches
     update(&mut s, Message::Edited(huge));
     update(&mut s, Message::FindOpened);
     update(&mut s, Message::FindQueryChanged("foo".into()));
@@ -344,7 +342,7 @@ fn replace_all_on_a_huge_document_is_bounded_and_undoable() {
     update(&mut s, Message::ReplaceAll);
     assert_eq!(s.find.count, 0);
     assert!(s.active_doc().content().starts_with("qux bar\n"));
-    // The whole replace-all collapses to a single undo step.
+    // The whole replace-all is one undo step.
     update(&mut s, Message::Undo);
     assert!(s.active_doc().content().starts_with("foo bar\n"));
 }
@@ -363,13 +361,14 @@ fn search_a_million_line_document() {
 
 #[test]
 fn find_in_a_single_enormous_line() {
-    // One line, no newlines, ~2 MB — catches off-by-one line handling on big
-    // input and proves go-to clamps when there is only one line.
+    // One line of 2 MB without a newline: finds mistakes in how lines are handled
+    // in large texts, and shows that go to line stays inside the text when there is
+    // only one line.
     let line = "ab".repeat(1_000_000);
     let m = Matcher::new("ab", SearchOptions::default()).expect("compiles");
     assert_eq!(m.count(&line), 1_000_000);
     assert_eq!(goto_line_offset(&line, 5), 0);
-    // The last match's end is exactly the buffer length.
+    // The last match ends where the text ends.
     let last = m.find_last(&line).expect("a match");
     assert_eq!(last.end, line.len());
 }
@@ -390,24 +389,24 @@ fn thousands_of_find_next_calls_stay_in_bounds() {
 #[test]
 fn go_to_line_never_leaves_the_buffer_on_a_huge_document() {
     let content = "line\n".repeat(200_000);
-    // Way past the end clamps to the final line's start; the offset is always a
-    // valid, in-bounds char boundary.
+    // A number far past the end gives the start of the last line. The result is
+    // always inside the text and at a character boundary.
     for line in [0, 1, 100_000, 200_000, 5_000_000] {
         let off = goto_line_offset(&content, line);
         assert!(off <= content.len());
         assert!(content.is_char_boundary(off));
     }
-    // Sanity against a known position: line 3 starts after two "line\n" chunks.
+    // One known position: line 3 starts after two times "line\n".
     assert_eq!(goto_line_offset(&content, 3), 10);
-    // `line_col_of` round-trips that offset back to (line 2, column 0).
+    // `line_col_of` turns that offset back into line 2, column 0 (both counted from
+    // 0).
     assert_eq!(find::line_col_of(&content, 10), (2, 0));
 }
 
 #[test]
 fn status_on_a_huge_single_line_stays_correct() {
-    // A single one-megabyte line: the caret at the end reports a character
-    // column of len+1, and selecting the whole line counts every character —
-    // computed without materialising anything pathological.
+    // One line of a million characters. With the caret at its end, the column is
+    // the length + 1, and with the whole line selected, every character is counted.
     let mut s = State::default();
     let huge = "x".repeat(1_000_000);
     update(
@@ -427,14 +426,14 @@ fn status_on_a_huge_single_line_stays_correct() {
     assert_eq!(st.chars, 1_000_000);
     assert_eq!(st.lines, 1);
     assert_eq!(st.selection, 0);
-    // Selecting the whole line counts all million characters.
+    // With the whole line selected, all million characters are counted.
     assert_eq!(status(doc, end, Some(0)).selection, 1_000_000);
 }
 
 #[test]
 fn status_on_a_million_line_document_stays_correct() {
-    // A million "a\n" lines: the trailing newline yields a final empty line, so
-    // the caret at end-of-text sits on line 1,000,001, column 1.
+    // A million lines "a\n". After the last newline there is one more, empty line,
+    // so the caret at the end of the text is in line 1,000,001, column 1.
     let mut s = State::default();
     let content = "a\n".repeat(1_000_000);
     update(
@@ -456,9 +455,9 @@ fn status_on_a_million_line_document_stays_correct() {
 
 #[test]
 fn rapid_zoom_storm_stays_within_bounds_and_leaves_editing_intact() {
-    // Editor zoom (#35): tens of thousands of interleaved zoom ops must always
-    // keep the font size in range, and must never disturb the buffer or its
-    // undo history — zoom is an app-wide view setting, not a document edit.
+    // Zoom (#35): tens of thousands of steps in, out and reset must keep the font
+    // size in its range. They must not touch the text or its undo history, because
+    // zooming is a setting of the app and not an edit.
     let mut s = State::default();
     update(&mut s, Message::Edited("hello".into()));
     let before = s.active_doc().content().to_string();
@@ -469,15 +468,15 @@ fn rapid_zoom_storm_stays_within_bounds_and_leaves_editing_intact() {
             1 => Message::ZoomOut,
             _ => Message::ZoomReset,
         };
-        // Zoom's only effect is to persist the new size (#38): it never emits a
-        // document-mutating effect and never touches the buffer.
+        // All that zooming does is to ask for the new size to be saved (#38). It
+        // has no effect on a document.
         let fx = update(&mut s, msg);
         assert!(fx.iter().all(|e| matches!(e, Effect::SavePreferences(_))));
         assert!(s.font_size() >= State::MIN_FONT_SIZE);
         assert!(s.font_size() <= State::MAX_FONT_SIZE);
     }
 
-    // The buffer, dirty flag and undo are untouched by all that zooming.
+    // The text, its unsaved state and the undo history are as they were.
     assert_eq!(s.active_doc().content(), before);
     assert!(s.active_doc().dirty());
     update(&mut s, Message::Undo);
@@ -486,8 +485,8 @@ fn rapid_zoom_storm_stays_within_bounds_and_leaves_editing_intact() {
 
 #[test]
 fn monotonic_zoom_to_each_extreme_settles_exactly_on_the_bound() {
-    // Push far past either end: the value must pin exactly at the bound, never
-    // oscillate, underflow, or overflow.
+    // Go far past each end: the size must stop at the limit, and not jump back,
+    // underflow or overflow.
     let mut s = State::default();
     for _ in 0..10_000 {
         update(&mut s, Message::ZoomIn);
@@ -499,10 +498,11 @@ fn monotonic_zoom_to_each_extreme_settles_exactly_on_the_bound() {
     assert_eq!(s.font_size(), State::MIN_FONT_SIZE);
 }
 
-// ---- Cached document totals and line index (#126) ----
+// ---- The remembered counts and the line index (#126) ----
 
-/// A 200k-line document loaded through the real `FileLoaded` path, then dirtied
-/// by one keystroke so neither readout can short-circuit on a pristine buffer.
+/// A document of 200k lines, loaded with `FileLoaded` like a real file and then
+/// made unsaved by one typed character, so that no shortcut for a clean document
+/// applies.
 fn two_hundred_thousand_lines() -> State {
     let mut s = State::default();
     let content = "lorem ipsum dolor sit amet\n".repeat(200_000);
@@ -522,15 +522,13 @@ fn two_hundred_thousand_lines() -> State {
 
 #[test]
 fn status_and_dirty_on_a_200k_line_document_cost_nothing_per_frame() {
-    // The shell asks for the status readout and every tab's dirty flag on every
-    // redraw. Before #126 each `status()` recounted the whole buffer (chars,
-    // UAX #29 words and newlines — ~50 ms per call at this size in release, far
-    // more in debug) and `dirty()` compared the whole buffer against its saved
-    // copy. Ten thousand frames' worth of those calls would have taken the old
-    // code many minutes; with the cached totals, the indexed caret maths and the
-    // dirty flag they finish in well under a second even unoptimised. The bound
-    // is deliberately loose for a slow CI runner — it only trips if an O(n)
-    // recount sneaks back onto the per-frame path.
+    // The shell asks for the status bar's numbers and the unsaved state after every
+    // message. They must come from what the document remembers and from its line
+    // index. A full recount in each `status()` costs about 50 ms at this size in a
+    // release build, and far more in a debug build, so ten thousand calls would
+    // take many minutes. As it is, they take well under a second, even in a debug
+    // build. The limit is wide (ADR-0158): only a recount of the whole text exceeds
+    // it.
     let s = two_hundred_thousand_lines();
     let doc = s.active_doc();
     let lines = doc.line_count();
@@ -539,8 +537,8 @@ fn status_and_dirty_on_a_200k_line_document_cost_nothing_per_frame() {
     let started = Instant::now();
     let mut checksum = 0usize;
     for frame in 0..10_000usize {
-        // Walk the caret across the whole document so the line index is
-        // binary-searched at many depths, not just at one hot entry.
+        // Move the caret through the whole document, so that the search in the line
+        // index ends at many different places.
         let caret = doc.offset_at((frame * 7919) % lines, frame % 30);
         let st = status(doc, caret, None);
         checksum += st.chars + st.words + st.lines + st.line + st.column;
@@ -553,14 +551,15 @@ fn status_and_dirty_on_a_200k_line_document_cost_nothing_per_frame() {
         "10_000 status()+dirty() calls took {elapsed:?}: a per-frame recount is back (#126)"
     );
 
-    // The cached numbers are the real ones.
+    // The remembered numbers are the right ones.
     let text = doc.content();
     let st = status(doc, text.len(), None);
     assert_eq!(st.chars, text.chars().count());
     assert_eq!(st.words, 200_000 * 5 + 1); // five per line, plus the appended "x"
     assert_eq!(st.lines, 200_001);
-    assert_eq!((st.line, st.column), (200_001, 2)); // after the trailing "x"
-    // And the indexed conversions agree with the pure scanning helpers.
+    assert_eq!((st.line, st.column), (200_001, 2)); // after the "x" at the end
+    // And the line index gives the same positions as the simple functions that go
+    // through the text.
     for line in [0, 1, 99_999, 200_000, 999_999] {
         assert_eq!(doc.line_start(line), goto_line_offset(text, line + 1));
         assert_eq!(doc.offset_at(line, 7), find::offset_at(text, line, 7));
@@ -572,11 +571,11 @@ fn status_and_dirty_on_a_200k_line_document_cost_nothing_per_frame() {
 
 #[test]
 fn the_cr_flag_on_a_200k_line_document_costs_nothing_per_message() {
-    // The shell reads `has_cr` before every position conversion, several
-    // times per message, to choose between the line index and a walk of the
-    // editor's lines (#153). It is a cached count: a hundred thousand reads
-    // take microseconds, where a scan for a `\r` costs about 0.4 ms each at
-    // this size: 37 s for the lot, measured.
+    // Before every conversion of a position, several times per message, the shell
+    // reads `has_cr` to choose between the line index and a walk over the editor's
+    // lines (#153). It is a remembered number, so a hundred thousand reads take
+    // microseconds. Searching the text for a `\r` takes about 0.4 ms at this size,
+    // and 37 s for all of them (measured).
     let mut s = two_hundred_thousand_lines();
     let started = Instant::now();
     let with_cr = (0..100_000)
@@ -588,7 +587,8 @@ fn the_cr_flag_on_a_200k_line_document_costs_nothing_per_message() {
         elapsed < Duration::from_secs(2),
         "100_000 has_cr() calls took {elapsed:?}: a scan of the document is back (#153)"
     );
-    // A `\r` at the very end, past every line the edit path recounts, is seen.
+    // A `\r` at the very end, far away from every line that was edited before, is
+    // noticed.
     let content = format!("{}\r", s.active_doc().content());
     update(&mut s, Message::Edited(content));
     assert!(s.active_doc().has_cr());
@@ -596,11 +596,12 @@ fn the_cr_flag_on_a_200k_line_document_costs_nothing_per_message() {
 
 #[test]
 fn typing_into_a_200k_line_document_keeps_the_cached_totals_exact() {
-    // Keystrokes arrive as the whole new text; the document must update its
-    // totals from the diff'd span alone (#126) and stay exact while the edits
-    // land mid-document, where every later line start has to shift. Chars and
-    // lines are re-derived cheaply after each keystroke; the (expensive) word
-    // oracle runs at the end over the final text.
+    // For each typed character the core gets the whole new text. The document must
+    // update its counts from the changed part alone (#126), and they must stay
+    // right while the typing goes on in the middle, where the start of every later
+    // line has to move. Characters and lines are counted again after each step,
+    // which is cheap. The words are slow to count, so they are only checked at the
+    // end.
     let mut s = two_hundred_thousand_lines();
     let mut caret = s.active_doc().line_start(100_000); // a byte offset
     let mut text = s.active_doc().content().to_string();
@@ -622,7 +623,7 @@ fn typing_into_a_200k_line_document_keeps_the_cached_totals_exact() {
         doc.word_count(),
         unicode_segmentation::UnicodeSegmentation::unicode_words(text.as_str()).count()
     );
-    // Undo the whole typing run: the counts walk back to the loaded baseline.
+    // Undo all the typing: the counts are those of the loaded text again.
     for _ in 0..200 {
         update(&mut s, Message::Undo);
     }
@@ -634,18 +635,18 @@ fn typing_into_a_200k_line_document_keeps_the_cached_totals_exact() {
 
 #[test]
 fn undo_and_redo_between_unsaved_states_copy_nothing() {
-    // Undo and redo rewrite the text in place, so leaving the saved state that
-    // way clones the old text once to keep as the baseline (#140). Between two
-    // unsaved states that copy already exists and nothing may be cloned: an
-    // eager clone thrown away when the copy is found leaves every result
-    // unchanged and costs a full copy of the text per step (≈120 µs here at
-    // 5.4 MB in debug, against ≈3 µs for the step itself). The bound is set
-    // against a clone timed on the same machine, before and after the steps
-    // with the slower kept, so it holds on a slow or busy runner as well as a
-    // fast one.
-    let mut s = two_hundred_thousand_lines(); // the loaded text plus "x": dirty
+    // Undo and redo change the text in place. When one of them leaves the saved
+    // state, the old text is copied once, to be kept as the saved text (#140).
+    // Between two unsaved states that copy exists already, and nothing may be
+    // copied. A copy that is made and thrown away again would not change any
+    // result, but it costs about 120 µs per step here (5.4 MB, debug build), and
+    // the step itself only about 3 µs. The limit is a multiple of the time for one
+    // copy on the same machine, taken before and after the steps, of which the
+    // slower one counts (ADR-0158).
+    let mut s = two_hundred_thousand_lines(); // the loaded text plus "x": unsaved
     let unsaved = s.active_doc().content().to_string();
-    // A newline never joins a typing run, so this is an undo step of its own.
+    // A newline never joins the step of the typing before it, so this is a
+    // separate undo step.
     update(&mut s, Message::Edited(format!("{unsaved}\n")));
 
     let time_a_clone = |s: &State| {
@@ -671,7 +672,7 @@ fn undo_and_redo_between_unsaved_states_copy_nothing() {
          for one clone of the text: a step copies the document (#140)"
     );
 
-    // The steps did what they say: back and forth between the two edits.
+    // The steps really did go back and forth between the two edits.
     update(&mut s, Message::Undo);
     let doc = s.active_doc();
     assert_eq!(doc.content(), unsaved);
@@ -680,17 +681,16 @@ fn undo_and_redo_between_unsaved_states_copy_nothing() {
 
 #[test]
 fn typing_at_the_top_of_a_200k_line_document_diffs_at_memory_speed() {
-    // Every keystroke reaches the core as the whole new text, and `diff` finds
-    // the one changed span by scanning both buffers from each end. A keystroke
-    // at the very top leaves no common prefix, so the suffix scan covers the
-    // entire document. This pins the scan alone, with nothing else in the timed
-    // region (no `String` rebuild, no line-index shift), so the ratio between
-    // the two implementations is the whole signal: on this 5.4 MB fixture in a
-    // debug build one scan is ~0.5 ms once the prefix and suffix compare 4 KiB
-    // blocks with `memcmp`, against ~25 ms with the byte-at-a-time loop (#126).
-    // Four hundred scans take ~0.2 s and ~10 s respectively; the 2 s bound is
-    // ten times the measured cost (a slow CI runner) and a fifth of what the byte
-    // loop needs on a fast machine, so the un-optimised code cannot meet it.
+    // For each typed character the core gets the whole new text, and `diff` finds
+    // the change by comparing both texts from each end. If the change is at the
+    // very top, nothing is equal at the start, so the comparison from the end goes
+    // through the whole document. Only that may be inside the timed part: no new
+    // `String` and no moving of line starts (ADR-0158).
+    //
+    // With 5.4 MB in a debug build, one comparison takes about 0.5 ms in blocks of
+    // 4 KiB with `memcmp`, and about 25 ms byte by byte (#126). For four hundred of
+    // them that is about 0.2 s or 10 s. The limit of 2 s is ten times the first and
+    // a fifth of the second.
     let text = "lorem ipsum dolor sit amet\n".repeat(200_000);
     let mut next = String::with_capacity(text.len() + 1);
     next.push('x');
@@ -715,9 +715,8 @@ fn typing_at_the_top_of_a_200k_line_document_diffs_at_memory_speed() {
 
 #[test]
 fn typing_at_the_top_of_a_200k_line_document_lands_single_char_edits() {
-    // The same keystrokes through the real `update()` path: each one reaches the
-    // core as the whole new text and must land as a single-character edit with
-    // exact cached totals, and undo must walk every one of them back (#126).
+    // The same typing through the real `update()`, where each character arrives as
+    // the whole new text. The text and all counts must be right afterwards (#126).
     let mut s = two_hundred_thousand_lines();
     let baseline_chars = s.active_doc().char_count();
     for i in 0..200u8 {
@@ -728,7 +727,7 @@ fn typing_at_the_top_of_a_200k_line_document_lands_single_char_edits() {
         update(&mut s, Message::Edited(next));
     }
 
-    // The edits really landed, as single-character edits with exact totals.
+    // Every edit has arrived, and the counts are right.
     let doc = s.active_doc();
     let typed: String = (0..200u8)
         .rev()
@@ -749,17 +748,17 @@ fn typing_at_the_top_of_a_200k_line_document_lands_single_char_edits() {
 
 #[test]
 fn deeply_nested_brackets_match_without_stack_overflow() {
-    // 100k nested pairs: the depth scan is iterative, so this must resolve
-    // without recursing (a recursive matcher would blow the stack here).
+    // 100k pairs inside each other. The search goes through them in a loop. If it
+    // called itself for each one, the stack would overflow here.
     let n = 100_000;
     let text = format!("{}{}", "(".repeat(n), ")".repeat(n));
 
-    // The outermost '(' (caret at 0) pairs with the very last ')'.
+    // The outermost '(' (caret at 0) belongs to the very last ')'.
     let m = brackets::match_at(&text, 0).expect("outer opener matches");
     assert_eq!(m.here, 0);
     assert_eq!(m.partner, Some(text.len() - 1));
 
-    // The innermost pair sits back-to-back at the middle: '(' at n-1, ')' at n.
+    // The innermost pair is in the middle: '(' at n-1 and ')' at n.
     let inner = brackets::match_at(&text, n).expect("innermost opener matches");
     assert_eq!(inner.here, n - 1);
     assert_eq!(inner.partner, Some(n));
@@ -767,9 +766,9 @@ fn deeply_nested_brackets_match_without_stack_overflow() {
 
 #[test]
 fn unbalanced_bracket_storm_scans_fully_without_panicking() {
-    // A single enormous run of openers with no closer: matching from the front
-    // scans the whole document to conclude there is no partner, and from the back
-    // finds nothing to its left — either way, no panic and no false match.
+    // Only opening brackets, and no closing one. From the front, the search goes
+    // through the whole document and finds no partner. From the back, there is
+    // nothing after the bracket. Neither may panic or find a wrong partner.
     let text = "(".repeat(200_000);
     let from_front = brackets::match_at(&text, 0).expect("touches the first '('");
     assert_eq!(
@@ -786,14 +785,14 @@ fn unbalanced_bracket_storm_scans_fully_without_panicking() {
 
 #[test]
 fn sweeping_the_caret_across_a_huge_bracket_document_stays_bounded() {
-    // A million-character line of balanced pairs; probing thousands of caret
-    // positions must never panic and must keep matched pairs consistent.
+    // A line of a million characters, all of them pairs. Thousands of caret
+    // positions must not panic, and each match must be right.
     let text = "()".repeat(500_000); // 1,000,000 chars
     for k in (0..text.len()).step_by(997) {
         if let Some(m) = brackets::match_at(&text, k)
             && let Some(p) = m.partner
         {
-            // Every "()" is a self-contained pair, so partners are adjacent.
+            // Every "()" is a separate pair, so the two are next to each other.
             assert_eq!(p.abs_diff(m.here), 1);
         }
     }

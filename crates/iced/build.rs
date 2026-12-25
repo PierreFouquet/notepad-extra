@@ -1,16 +1,8 @@
-//! Bake the version string the About panel shows (#40) in at build time.
+//! Builds the version that the About panel shows into the app (#40).
 //!
-//! Notepad Extra is **fully offline** — it must never touch the network at
-//! runtime — so the version is compiled in and exposed as `NOTEPAD_EXTRA_VERSION`
-//! for `env!` to read. It is the workspace `[workspace.package]` version, the
-//! single source of truth every crate inherits via `version.workspace = true`:
-//! whatever number sits in the root `Cargo.toml` is exactly what a build reports
-//! — yours, a tester's, or a release — before anything is tagged or shipped.
-//!
-//! An explicit `NOTEPAD_EXTRA_VERSION` env var still wins when set, so a
-//! reproducible packaging build can pin the string without editing the manifest.
-//! No git, no network, no TOML parsing — nothing to vendor for the source-built
-//! packaging story (#17).
+//! The code reads it with `env!("NOTEPAD_EXTRA_VERSION")`. It is the version in the root
+//! `Cargo.toml`, unless the environment variable `NOTEPAD_EXTRA_VERSION` is set during
+//! the build. Why: ADR-0177.
 //!
 //! A Windows exe built with the Microsoft toolchain, as every released one is, also
 //! gets its icon and its version details here (#193).
@@ -21,12 +13,11 @@ use std::path::PathBuf;
 mod windows_resource;
 
 fn main() {
-    // `CARGO_PKG_VERSION` is this crate's version, and the crate sets
-    // `version.workspace = true`, so it *is* the root `[workspace.package]` value.
+    // This crate has the version of the root `Cargo.toml` (`version.workspace = true`).
     let version = version_override().unwrap_or_else(|| env!("CARGO_PKG_VERSION").to_string());
     println!("cargo:rustc-env=NOTEPAD_EXTRA_VERSION={version}");
-    // A version bump recompiles this crate (and this script), so `CARGO_PKG_VERSION`
-    // stays current on its own; this only covers the override changing.
+    // A new version in `Cargo.toml` makes cargo run this script again anyway. For the
+    // environment variable it has to be told.
     println!("cargo:rerun-if-env-changed=NOTEPAD_EXTRA_VERSION");
 
     if env::var("CARGO_CFG_TARGET_ENV").is_ok_and(|env| env == "msvc") {
@@ -67,8 +58,8 @@ fn embed_windows_resource(version: &str) {
     println!("cargo:rustc-link-arg-bins={}", file.display());
 }
 
-/// An explicit override from the environment (empty / whitespace ignored). Lets a
-/// packaging or CI build pin the exact string without touching the manifest.
+/// The version from the environment, for somebody who builds a package and wants to
+/// show another one. An empty value does not count.
 fn version_override() -> Option<String> {
     env::var("NOTEPAD_EXTRA_VERSION")
         .ok()

@@ -1,0 +1,84 @@
+# Undo and redo
+
+Status: accepted
+Issue: #157, #30, #94, #126, #137
+
+Every change to the text can be taken back, one step at a time, and brought back again.
+
+## Contract
+
+### Using it
+
+- `Undo`, or Ctrl+Z, takes back the last step. `Redo`, or Ctrl+Shift+Z or Ctrl+Y, brings it back.
+- With nothing to undo or redo, nothing happens.
+- The caret goes to the end of the text that changed, and the view scrolls only as far as needed to
+  show it (ADR-0025).
+- Undoing everything and redoing everything gives exactly the same text again.
+- Undo and redo update the count in the find bar. No match is selected afterwards.
+
+### What one step is
+
+- Letters typed one after another are one step (ADR-0024).
+- A new line ends that step. So do typing at another place, an undo, a redo and a save.
+- Each deletion is a separate step, even with the Backspace key held down.
+- Typing over a selection starts a new step: the first letter, which replaces the selected text. The
+  letters after it are the next step.
+- A paste, a `Replace`, an `All` with every match it changed, and a text operation are one step
+  each, however large they are.
+- A paste without a line break belongs to the same step as the typing right before or after it
+  (ADR-0024).
+
+### What is kept
+
+- Each tab has its own steps. They stay when another tab is selected.
+- The last 500 steps of a tab are kept. Older ones are dropped.
+- A new edit after an undo removes the steps that could be redone.
+- Saving keeps the steps, so a change can be undone after it was saved. The tab is then unsaved.
+- Undoing or redoing back to the saved text makes the tab saved again.
+- `Reload` and `Reopen as…` empty the steps of the tab, and closing the tab removes them.
+
+### Known problems
+
+- #289: a `Replace` or an `All` that only adds text right behind the last typing, or behind the last
+  replacement, joins that step. One Undo then takes back both.
+
+## Out of scope
+
+- Undoing a change of the encoding, the language or a setting.
+- Bringing back a tab that was closed.
+- A list of the steps, and keeping them for the next start.
+
+## Acceptance
+
+- Using it: `app::tests::undo_and_redo_reveal_the_edit_site`,
+  `app::tests::undo_and_redo_hand_the_shell_the_exact_edit_first`,
+  `app::tests::redo_with_nothing_to_redo_changes_nothing_and_reveals_nothing`,
+  `app::tests::undo_all_then_redo_all_round_trips`,
+  `app::tests::undo_and_redo_reset_the_stale_find_highlight`,
+  `tests::undo_then_redo_resyncs_the_editor_buffer`,
+  `tests::undo_then_redo_reveals_the_edit_site_not_the_top`,
+  `tests::undo_with_nothing_to_undo_is_harmless`,
+  `tests::command_char_accelerators_map_to_their_intents`,
+  `tests::shift_variants_select_the_secondary_intent`.
+- Steps: `history::tests::adjacent_typing_coalesces_into_one_step`,
+  `history::tests::a_newline_breaks_the_typing_run`,
+  `history::tests::a_deletion_is_its_own_step_and_seals_typing`,
+  `history::tests::typing_after_save_does_not_coalesce_into_the_saved_step`,
+  `app::tests::replace_all_replaces_everything_in_one_undo_step`,
+  `app::tests::text_operation_is_a_single_undo_step_that_restores_exactly`,
+  `stress::million_line_paste_is_a_single_undo_step`.
+- What is kept: `history::tests::depth_cap_bounds_the_undo_stack`,
+  `history::tests::a_new_edit_after_undo_clears_the_redo_future`,
+  `history::tests::undo_and_redo_on_empty_stacks_are_noops`,
+  `document::tests::undo_and_redo_apply_in_place_and_track_the_dirty_flag`.
+- Long documents: `stress::edit_storm_then_full_undo_walks_back_consistently`,
+  `tests::undo_redo_on_a_large_document_does_not_rebuild_the_buffer`.
+- No test: each tab keeps its own steps when another tab is selected.
+- No test: `Reload` and `Reopen as…` empty the steps.
+- First contact: `evals/undo-and-redo.md`.
+
+## Changes
+
+| Issue | Change | Status |
+| --- | --- | --- |
+| #157 | Written down as it is today | accepted |

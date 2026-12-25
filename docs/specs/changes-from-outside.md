@@ -1,0 +1,127 @@
+# Changes from outside
+
+Status: accepted
+Issue: #157, #51, #127, #143, #171, #175
+
+Another program can change, move or delete a file that is open here. The app says so and leaves the
+decision to the user.
+
+## Contract
+
+### Noticing
+
+- Every open file that has a place on the disk is watched for as long as its tab is open. The app
+  watches the folders of the files (ADR-0045).
+- A change is noticed about a third of a second after the other program stops writing.
+- Where the system refuses to watch a folder, or cannot watch at all, the app looks at the files
+  every two seconds instead (ADR-0046).
+- A file counts as changed when its time or size differs and its content differs too (ADR-0044). A
+  file that was only touched, or written again with the same content, is not announced.
+- A save made by the app itself is not announced.
+- A file that is open through a symbolic link is announced when the file behind the link changes, if
+  both are in the same folder (ADR-0045).
+- The app never changes the text in the tab without being told to (ADR-0043).
+
+### Announcing
+
+- The announcement is shown under the tabs while the tab it belongs to is active. For another tab it
+  appears when that tab is selected.
+- A changed file, with nothing unsaved in the tab: `“name” changed on disk.` with `Reload` and
+  `Keep mine`.
+- A changed file, with unsaved edits in the tab:
+  `“name” changed on disk, and you have unsaved edits.` with `Reload`, `Keep mine` and `Save As…`.
+- A file that is deleted, renamed or no longer readable:
+  `“name” was deleted or moved on disk. Your text is kept here.` with `Save As…` and
+  `Keep in editor`.
+- If the file gets its old content back, the announcement goes away.
+
+### Answering
+
+- `Reload` replaces the text with the file from the disk. Unsaved edits and the undo history are
+  gone, and the caret is at the start. A language chosen by hand stays. The file is read in the
+  encoding the tab has; it is not recognised again.
+- `Reload` works on the tab it was pressed in, even if another tab is selected before the file is
+  read.
+- `Keep mine` and `Keep in editor` leave the text alone and remove the announcement. The same change
+  is not announced again, and the next `Save` writes without asking. A later, different change is
+  announced again.
+- `Save As…` shows the file picker, so that both versions are kept.
+
+### Saving over a change
+
+- `Save`, while a change is announced, asks first:
+  `“name” changed on disk since you opened it. Overwrite it?` with `Overwrite`, `Save As…` and
+  `Cancel`.
+- `Overwrite` writes the text of the tab the question names.
+- `Cancel` writes nothing, and the announcement is shown again.
+- Saving under a new name asks nothing more.
+
+### Known problems
+
+- #277: a file that is open through a link to another folder is not watched. A change is not
+  announced, and `Save` overwrites it without asking.
+- #286: while a program keeps writing in the folder of one open file, changes to the other open
+  files are not announced either, and `Save` overwrites them without asking.
+- #278: after `Keep in editor` the announcement comes back with the next change to any file in that
+  folder, and `Save` asks again.
+- #232: the announcement stays when a file is moved away and back, or is put back with its old time
+  and size.
+- #211: a change is noticed a moment late, and a `Save` in that moment overwrites it without asking.
+- #207: `Save` in the question about closing a tab, and `Save all` when quitting, overwrite
+  a changed file without this question.
+- #218: the question about overwriting stays when another tab is selected or when its own
+  tab is closed, and its `Save As…` then saves the tab that is active, not the one it names.
+- #250: nothing marks a tab whose file changed until that tab is selected.
+- #208: a tab whose file was deleted is not unsaved, so it closes without asking, although its text
+  exists nowhere else. It should count as unsaved (ADR-0133).
+- #209: if the same file is open in two tabs, only one of them is told about a change.
+- #213: after another encoding was chosen but not saved, `Reload` reads the file in the new
+  encoding and not in the one it is written in.
+- #287: if the other program saved the file in a different encoding, `Reload` shows `�` for the
+  letters it cannot read, and the next save writes them into the file.
+- #244: in a narrow window, `Save As…` and `Cancel` can be cut off.
+
+## Out of scope
+
+- Loading a change without asking, even as a setting.
+- Comparing or merging the two versions: #53.
+
+## Acceptance
+
+- Noticing: `watch::tests::spawn_watch_reports_a_real_modification`,
+  `watch::tests::a_sibling_change_maps_back_to_the_open_file_in_that_dir`,
+  `watch::tests::a_write_through_a_symlink_target_still_surfaces_the_open_file`,
+  `watch::tests::a_directory_refused_at_the_native_watch_limit_is_polled_instead`,
+  `watch::tests::a_change_surfaces_by_polling_when_the_native_watcher_cannot_start`,
+  `watch::tests::every_directory_is_polled_when_the_native_watcher_cannot_start`,
+  `tests::the_watch_set_tracks_open_titled_tabs`.
+- What is not announced: `app::tests::our_own_write_is_not_seen_as_an_external_change`,
+  `app::tests::a_touch_with_no_content_change_does_not_prompt`,
+  `tests::our_own_save_is_not_mistaken_for_an_external_change`.
+- The text stays: `app::tests::watch_verdicts_never_touch_the_buffer`,
+  `app::tests::external_change_while_clean_marks_modified_without_touching_the_buffer`,
+  `app::tests::external_change_while_dirty_preserves_unsaved_edits`,
+  `app::tests::a_deleted_file_is_marked_gone_and_keeps_the_buffer`.
+- The announcement: `tests::a_disk_change_arms_the_reload_bar_for_a_clean_tab`,
+  `tests::a_deleted_file_marks_the_tab_gone_and_keeps_the_text`.
+- Answers: `app::tests::reload_from_disk_emits_a_reload_then_replaces_the_buffer`,
+  `tests::a_reload_that_lands_after_a_tab_switch_rebuilds_the_reloaded_tabs_buffer`,
+  `tests::a_reload_for_a_tab_closed_meanwhile_touches_no_buffer`,
+  `app::tests::keep_mine_adopts_the_disk_baseline_and_stops_re_prompting`,
+  `ui_tests::disk_changed_bar_keep_mine_button_dismisses_it`,
+  `ui_tests::disk_changed_bar_reload_button_is_wired`.
+- Saving over a change: `app::tests::stale_save_guard_prompts_before_overwriting_a_changed_file`,
+  `app::tests::save_as_to_a_new_path_ignores_a_stale_status`,
+  `tests::saving_over_a_changed_file_raises_then_cancels_the_overwrite_bar`,
+  `ui_tests::overwrite_bar_cancel_button_abandons_the_write`,
+  `app::tests::answers_to_a_disk_prompt_for_a_closed_tab_touch_nothing`.
+- No test: the wording of the announcements and of the question.
+- No test: the announcement goes away when the file gets its old content back.
+- No test: `Overwrite` writes the file (#267).
+- First contact: `evals/changes-from-outside.md`.
+
+## Changes
+
+| Issue | Change | Status |
+| --- | --- | --- |
+| #157 | Written down as it is today | accepted |

@@ -1,15 +1,15 @@
 #![no_main]
-//! Fuzz the pure update core with arbitrary message streams. The core must
-//! never panic and must preserve its structural invariants after every step,
-//! no matter what sequence of events the shell feeds it.
+//! Fuzz the pure update core with random streams of messages. Whatever the shell
+//! sends, and in whatever order, the core must never panic, and what is checked
+//! below must hold after every step.
 
 use arbitrary::{Arbitrary, Unstructured};
 use libfuzzer_sys::fuzz_target;
 use notepad_core::{DiskMeta, FileEncoding, FindOption, Message, State, TabId, update};
 use std::path::PathBuf;
 
-// Built here rather than deriving `Arbitrary` on the core types, so the core
-// stays free of the `arbitrary` dependency.
+// Built by hand, not derived on the core types (ADR-0107). Add every new `Message`
+// here, or it is never fuzzed.
 fn arb_message(u: &mut Unstructured) -> arbitrary::Result<Message> {
     Ok(match u.int_in_range(0u8..=34)? {
         0 => Message::NewTab,
@@ -36,8 +36,9 @@ fn arb_message(u: &mut Unstructured) -> arbitrary::Result<Message> {
             path: PathBuf::from(String::arbitrary(u)?),
             disk: None,
         },
-        // Find / Replace / Go-to (#33): exercise the whole bar under fuzzing, so
-        // stale-offset regressions (e.g. undo/redo shrinking the buffer) surface.
+        // Find, Replace and Go to line (#33). The check of `find.current` below
+        // finds a match that is out of date, for example after an undo made the
+        // text shorter.
         12 => Message::FindOpened,
         13 => Message::FindClosed,
         14 => Message::FindQueryChanged(String::arbitrary(u)?),
@@ -52,30 +53,24 @@ fn arb_message(u: &mut Unstructured) -> arbitrary::Result<Message> {
         19 => Message::ReplaceNext,
         20 => Message::ReplaceAll,
         21 => Message::GoToLine(usize::arbitrary(u)?),
-        // Close-with-unsaved guard (#31): drive the discard / save-then-close /
-        // abandon paths with arbitrary ids so pending_close can never strand.
+        // Closing an unsaved tab (#31): discard, save and close, or give up saving,
+        // for any id.
         22 => Message::TabCloseDiscard(TabId::arbitrary(u)?),
         23 => Message::TabCloseSave(TabId::arbitrary(u)?),
         24 => Message::SaveAbandoned {
             id: TabId::arbitrary(u)?,
         },
-        // Editor zoom (#35): let a fuzzed stream storm the zoom controls so the
-        // font-size clamp is exercised alongside everything else.
+        // Zoom (#35), mixed with everything else, so that the limits of the font
+        // size are tested too.
         25 => Message::ZoomIn,
         26 => Message::ZoomOut,
         27 => Message::ZoomReset,
-        // Quit / window-close guard (#69): drive the request / discard-all /
-        // save-all paths so `pending_quit` can never strand — a save-all that
-        // never drains, or an abandon that leaves the app primed to exit on an
-        // unrelated later save, would surface here as a broken invariant.
+        // Quitting with unsaved files (#69): ask, discard all, save all.
         28 => Message::QuitRequested,
         29 => Message::QuitDiscardAll,
         30 => Message::QuitSaveAll,
-        // External-change watch (#51): drive the disk verdict (a fresh fingerprint
-        // or a gone file) and the reload / keep-mine / overwrite answers onto
-        // arbitrary ids, so the state machine and the stale-save guard are stormed
-        // alongside everything else — a `disk_status` that strands, or a buffer an
-        // external change silently rewrote, would surface as a broken invariant.
+        // A file changed by another program (#51): it has other contents or is gone,
+        // and the answers are reload, keep mine and overwrite, for any id.
         31 => Message::DiskChanged {
             id: TabId::arbitrary(u)?,
             meta: if bool::arbitrary(u)? {
@@ -114,10 +109,10 @@ fuzz_target!(|data: &[u8]| {
             state.active < state.docs.len(),
             "active index must stay in bounds"
         );
-        // Zoom (#35) must always leave the font size within its bounds.
+        // Zoom (#35) must always leave the font size inside its limits.
         assert!(state.font_size() >= State::MIN_FONT_SIZE);
         assert!(state.font_size() <= State::MAX_FONT_SIZE);
-        // A highlighted find match must never dangle past the active buffer.
+        // The highlighted match must never reach past the end of the text.
         if let Some(hit) = state.find.current {
             let content = state.active_doc().content();
             assert!(hit.end <= content.len(), "match end past buffer");

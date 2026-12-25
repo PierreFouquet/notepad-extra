@@ -1,0 +1,93 @@
+# Preferences
+
+Status: accepted
+Issue: #157, #38, #61, #96
+
+The app remembers a few settings from one start to the next. There is no settings window and no
+button to save them: a setting is changed where it is used, and kept from then on.
+
+## Contract
+
+### What is remembered
+
+- The size of the text, wrapping, line numbers, the editor font, the interface font and the theme.
+- The first start uses 14, no wrapping, line numbers on, `DejaVu Sans Mono` for both fonts, and the
+  light theme.
+- A setting is saved each time it is changed. Starting the app and editing text do not write the
+  file.
+- The settings are the same for every tab. They never change a document.
+
+### The file
+
+- They are kept in one file for each user of the computer:
+
+  | System | File |
+  | --- | --- |
+  | Windows | `%APPDATA%\notepad-extra\preferences.json` |
+  | macOS | `~/Library/Application Support/notepad-extra/preferences.json` |
+  | Linux | `$XDG_CONFIG_HOME/notepad-extra/preferences.json`, or `~/.config/notepad-extra/preferences.json` if that variable is not set |
+
+- The folder and the file are made at the first change. Until then there is none.
+- The file is plain text with one setting to a line, and can be edited by hand while the app is
+  closed. It is read once, at the start.
+- Deleting it brings back the settings of the first start.
+
+### When something is wrong
+
+- A missing file or a missing setting is no error. What is missing starts at its first value
+  (ADR-0050).
+- A size outside 6 to 96 becomes the nearest allowed one, if it is a whole number from 0 to 65,535.
+  Any other number counts as damage, see below. An empty font name becomes `DejaVu Sans Mono`.
+- Settings the app does not know are ignored, so a file from a newer version loads. They are gone
+  after the next change.
+- If the file is damaged, or one setting holds the wrong kind of value, all settings start at their
+  first values. The next change writes a good file over it.
+- A crash or power cut while saving leaves the old file or the new one, never half of one
+  (ADR-0052).
+- When many changes come quickly, such as several zoom steps, the last state is the one that is
+  kept.
+- If the settings cannot be saved, the app says nothing and goes on working (ADR-0051). They last
+  until it is closed.
+
+## Out of scope
+
+- A settings window.
+- The size and position of the window.
+- The tabs that were open (#81), and recently opened files.
+- What was searched for, and the search options.
+- The language and encoding chosen for a file.
+- Keeping the settings next to the app, for use from a USB stick (#24).
+- Sharing settings between computers, and noticing changes to the file while the app runs. With two
+  windows open, the last change is the one that is kept.
+
+## Acceptance
+
+- What is remembered: `prefs::tests::default_matches_a_fresh_state`,
+  `prefs::tests::round_trips_through_json`, `prefs::tests::json_round_trips_any_prefs`,
+  `app::tests::preferences_snapshot_reflects_the_live_prefs`,
+  `app::tests::apply_preferences_restores_zoom_and_wrap`,
+  `app::tests::apply_preferences_restores_theme`,
+  `app::tests::apply_preferences_does_not_itself_request_a_save`,
+  `tests::preferences_persist_across_a_simulated_restart` (only the reading, #267).
+- The file: `tests::config_path_lands_in_a_per_user_notepad_extra_dir`,
+  `tests::a_missing_config_loads_defaults_like_first_run`,
+  `io::tests::atomic_write_then_read_roundtrip_and_creates_dirs`.
+- Damaged or incomplete files: `prefs::tests::missing_fields_fall_back_per_field`,
+  `prefs::tests::corrupt_input_recovers_to_defaults`,
+  `prefs::tests::wrong_typed_field_recovers_to_defaults`,
+  `prefs::tests::unknown_fields_are_ignored_forward_compat`,
+  `prefs::tests::parsing_arbitrary_text_never_panics`,
+  `app::tests::apply_preferences_clamps_out_of_range_font_size`,
+  `tests::a_corrupt_config_loads_defaults_without_panicking`.
+- Saving safely: `io::tests::atomic_write_overwrites_and_leaves_no_temp`,
+  `tests::concurrent_pref_writes_coalesce_to_the_latest_snapshot`.
+- No test: the exact folder on each system.
+- No test: the app goes on working when the settings cannot be saved.
+- No test: a crash while saving leaves the old file or the new one (#267).
+- First contact: `evals/preferences.md`.
+
+## Changes
+
+| Issue | Change | Status |
+| --- | --- | --- |
+| #157 | Written down as it is today | accepted |

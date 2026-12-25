@@ -1,42 +1,28 @@
-# --- Native-rewrite workspace (issue #25) -------------------------------------
-# The root is a *virtual* manifest: it defines only the workspace and its shared
-# profiles, no package of its own. The native app lives entirely under `crates/`:
-#   * notepad-syntax — shared syntect-backed language catalogue (#32)
-#   * notepad-core   — pure, UI-free `update(State, Message) -> Effect` core (#28)
-#   * notepad-iced   — thin iced render shell; builds the `notepad-extra` binary
-# The native cutover (#46) removed the last of the original app's source, so the
-# workspace is now native-only.
+# The app consists of three crates (#25). This file holds what they share.
+#   * notepad-syntax: the languages and colour themes (#32)
+#   * notepad-core: what the app does, without a window (#28, ADR-0004)
+#   * notepad-iced: the window; this one builds the program `notepad-extra`
 [workspace]
 members = ["crates/syntax", "crates/core", "crates/iced"]
-# `vendor/` holds patched third-party crates (see [patch.crates-io] below). They
-# are dependencies, not workspace members: our fmt / clippy / test gates do not
-# apply to upstream code.
+# `vendor/` holds other people's crates with our patches (see [patch.crates-io] below).
+# They are left out here, so that our formatting, clippy and tests do not run on them.
 exclude = ["vendor"]
 resolver = "2"
 
-# cosmic-text 0.15.0 asserts that every bidi paragraph on one buffer line has
-# the same direction, so a line such as "abc\u{2029}שלום" panics the text
-# widgets on open or paste (#149). iced 0.14, the newest iced release, needs
-# cosmic-text 0.15, and every cosmic-text release through 0.19.0 still has the
-# assert. Upstream fixed it on `main` in 1e0074c, so `vendor/cosmic-text` is
-# 0.15.0 with exactly that commit applied (vendor/cosmic-text/VENDORED.md).
-# Drop this patch once the iced release used here depends on a cosmic-text
-# release that contains 1e0074c.
+# cosmic-text 0.15.0 with one upstream commit, 1e0074c. Without it a line such as
+# "abc\u{2029}שלום" panics the text widgets on open or paste (#149). Why a patched
+# copy: ADR-0098, ADR-0099. What it changes and when to drop it:
+# vendor/cosmic-text/VENDORED.md.
 [patch.crates-io]
 cosmic-text = { path = "vendor/cosmic-text" }
 
-# One product version for the whole workspace: every native crate inherits it via
-# `version.workspace = true`, so a release bump has a single source of truth and
-# the packagers (deb/rpm/msi/dmg, #43) all read the same number.
+# The version of the app. Every crate takes it from here with `version.workspace = true`,
+# and so does every package (#43, ADR-0179).
 [workspace.package]
 version = "0.6.1"
 
-# Syntax highlighting (#32) runs on syntect + fancy-regex, whose regex engine is
-# an order of magnitude slower when built without optimisation — enough to make
-# opening a large file feel sluggish in a plain `dev` build. Optimise just those
-# dependencies (and their regex backend); our own crates stay at the default dev
-# opt-level so incremental rebuilds and debugging are unaffected. Release builds
-# already optimise everything, so this only lifts the debug experience.
+# The highlighting engine (#32) and its regex backend are optimised in debug builds
+# too; our own crates are not. Why: ADR-0180.
 [profile.dev.package.syntect]
 opt-level = 3
 [profile.dev.package.fancy-regex]
@@ -44,16 +30,9 @@ opt-level = 3
 [profile.dev.package.regex-automata]
 opt-level = 3
 
-# Shipped-binary tuning (#100): with iced + tiny-skia + syntect + two-face's
-# embedded dumps in the tree, the default release profile (no LTO, 16 codegen
-# units, symbols kept) produces the large, unstripped binary distro reviewers
-# and AppImage users notice first. Thin LTO + one codegen unit shrink and
-# de-duplicate across the 200+ crate graph; stripping drops the symbol tables
-# (before/after sizes are recorded in the #100 PR). `panic` deliberately stays
-# at the default `unwind`: the error dialog for a crash or a failed start catches
-# the panic (#187, crates/iced/src/failure.rs), rfd runs its dialogs on their own
-# threads where an abort would be a surprise, and unwind keeps `RUST_BACKTRACE`
-# builds useful.
+# The shipped binary (#100, ADR-0094). Do not set `panic = "abort"`: the error dialog
+# for a crash or a failed start catches the panic (#187, crates/iced/src/failure.rs).
+# Why it unwinds: ADR-0076.
 [profile.release]
 lto = "thin"
 codegen-units = 1

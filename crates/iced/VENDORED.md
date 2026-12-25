@@ -1,94 +1,88 @@
 # Vendored widget: `src/text_editor.rs`
 
-`src/text_editor.rs` is a **fork of iced's `text_editor` widget**, carried in-tree
-because the migration needs capabilities the upstream widget neither renders nor
-exposes through its public API. This file records where it came from, why it
-diverges, how each divergence is marked, and how to re-sync it with a newer iced.
+`src/text_editor.rs` is a changed copy (a fork) of iced's `text_editor` widget. The app needs things
+that iced's own widget does not have and gives no access to. This file says where the copy came
+from, what was changed in it and why, and how to move it to a newer iced.
 
-## Upstream source
+## Where it came from
 
-- **Widget:** `text_editor` from the `iced_widget` crate (re-exported as
-  `iced::widget::text_editor`).
-- **Vendored from:** iced **0.14** (`iced_widget` 0.14.x — the workspace currently
-  resolves `iced_widget` 0.14.2; the fork was first taken from 0.14.0). The
-  `iced_core` / `iced_graphics` crates it builds against are pinned to `=0.14.0`
-  in `Cargo.toml`, so the vendored widget compiles against exactly the types iced
-  itself uses.
-- **Upstream licence:** MIT (the iced project). The fork keeps that licence;
-  per-file attribution for packaging (#77): the MIT copyright + permission
-  notice is preserved as `src/text_editor.rs`'s header comment, and the
-  repo-level record for licensing review is the top-level `THIRD-PARTY.md`.
+- **Widget:** `text_editor` from the crate `iced_widget`, which iced offers as
+  `iced::widget::text_editor`.
+- **Vendored from:** iced **0.14**. The copy was first taken from `iced_widget` 0.14.0, and the
+  workspace now uses 0.14.2. `iced_core` and `iced_graphics` are pinned to `=0.14.0` in
+  `Cargo.toml`, so that the copy uses the same types as iced itself.
+- **Licence:** MIT, and the copy keeps it. The licence asks that its text and the copyright notice
+  stay with the code (#77), so they are at the top of `src/text_editor.rs`. The list of everything we
+  have taken over from others is in `THIRD-PARTY.md`, in the root of the repository.
 
-The widget lays text out through cosmic-text. That crate is itself a patched
-copy while #149's fix is unreleased; see
+The widget lays out its text with cosmic-text. That crate is a patched copy too, until the fix for
+#149 is released (ADR-0099): see
 [`vendor/cosmic-text/VENDORED.md`](../../vendor/cosmic-text/VENDORED.md).
 
-## Why it is vendored
+## Why we need a copy
 
-iced 0.14's stock `text_editor`:
+iced 0.14's own `text_editor` lacks the following, and none of it can be added from outside the
+widget. ADR-0068 has the decision and what it costs.
 
-1. **Renders no scrollbar and exposes no scroll offset (#34).** Word-wrap /
-   horizontal-scroll work needs a visible scrollbar and the current scroll
-   position, but the generic `text::editor::Editor` trait hides the offset. The
-   fork reaches the concrete software-renderer editor's cosmic-text buffer to read
-   it (see `ScrollOffset`) and draws real scrollbar thumbs.
-2. **Has no line-number gutter, active-line highlight, or bracket matching (#41).**
-   These are drawn/measured inside the widget's `layout` and `draw`, which cannot
-   be extended from outside.
-3. **Will host syntect highlighting (#32).** Also a widget-internal concern.
-4. **Paints a range selection only while focused (#33).** Stock iced draws the
-   selection highlight inside `if let Some(focus)`, so a find match disappeared the
-   moment the find field took focus. The fork paints a *range* selection regardless
-   of focus (the caret still blinks only while focused) so find highlighting stays
-   visible.
+1. **A scrollbar, and a way to ask how far the text is scrolled (#34).**
+2. **Line numbers, a band on the caret's line and highlighted brackets (#41).** They have to be
+   measured and drawn inside the widget's `layout` and `draw`.
+3. **A selection that stays visible without focus (#33).**
 
-None of these can be layered on top of the upstream widget from the shell, so the
-widget is forked. Keeping the fork small and *documented* is the point of this
-file — see also **#79** (extracting the fork's pure geometry into tested helpers).
+Syntax highlighting (#32) needs no change. It uses iced's own `highlight_with`.
 
-## Divergence catalogue
+## What was changed
 
-Every local change is marked in the source with a greppable comment:
+Our changes are marked in the source with a comment that holds the number of the issue and nothing
+else:
 
-```bash
-// NOTEPAD-EXTRA(#NN): <one-line reason>
+```rust
+// NOTEPAD-EXTRA(#NN)
 ```
 
-so `rg 'NOTEPAD-EXTRA'` lists the full set, and a future diff against upstream is
-mechanical. The divergences, by area:
+`rg 'NOTEPAD-EXTRA'` lists them. The table below says for each issue what was changed and why. Where
+there was a choice, it names the ADR. An ordinary comment under a marker only says what breaks if
+that line is changed. The smaller parts of #34 and #41 inside `layout`, `update`, `draw` and
+`mouse_interaction` have no marker, only the issue number in an ordinary comment. The table names
+them all.
 
-| Area | Issue | Key added items |
+Tests in `text_editor.rs` fail if a marker looks any different, if an important change or an issue
+loses its marker, or if a marker's issue has no row here.
+
+| Area | Issue | What is changed, where and why |
 | --- | --- | --- |
-| Find-match highlighting while unfocused | #33 | the selection-drawing block in `draw` paints a `Selection::Range` regardless of focus (caret still gated on focus) |
-| Scrollbar + scroll offset | #34 | `trait ScrollOffset` + its `impl`; `struct BarGeometry`; `fn horizontal_bar`; `fn vertical_bar`; scrollbar drawing in `draw` |
-| Line-number gutter, active-line, bracket match | #41 | `struct BracketHighlight`; `const GUTTER_PAD`; `fn gutter_width`, `fn digit_count`, `fn inset_left`, `fn faint`; the `line_numbers` / `active_line` / `bracket` fields; the `line_numbers()` / `active_line()` / `bracket_match()` builder methods + private `gutter()`; gutter/active-line/bracket drawing + gutter reservation in `layout`/`draw` |
-| Geometry extracted to tested core helpers | #79 | `use notepad_core::geometry`: `fn inset_left` applies the core's clamp, gutter width and digit count come from `geometry`, and thumb sizing / placement in `horizontal_bar` / `vertical_bar` is `geometry::scroll_thumb` — the renderer-free maths lives in the pure core where it is unit-tested |
-| Compiled-out upstream methods | #25 | the upstream `highlight()` / `class()` methods are gated on the private cfgs `notepad_extra_upstream_highlighter` / `notepad_extra_upstream_advanced` (never set) instead of the upstream `highlighter` / `advanced` Cargo features, so `cargo test --all-features` can't switch on code that references the un-linked `iced_highlighter`; the cfg names are declared in `Cargo.toml`'s `[lints.rust] check-cfg` |
-| Large-document performance | #126 | `Content::text()` is rebuilt in one editor borrow with an exact pre-size and no per-line `String` (the shell calls it on every keystroke); `struct VerticalExtent` + `ScrollOffset::vertical_extent` (O(1) with wrapping off — one row per line — and a single fused pass with wrapping on; `scroll_top()` / `content_height()` are now conveniences over it); `draw` / `update` / `mouse_interaction` take one `vertical_extent()` and compute bar geometry only for pointer events that can touch a thumb; the no-wrap width *ratchet* in `layout` (the bounds are not handed back down to the viewport while only left-to-right text is on screen — that bounce used to cost two whole-buffer cosmic-text relayouts per layout; a visible right-to-left run makes the width fall back to the visible extent, because cosmic-text right-aligns RTL paragraphs to the buffer width) |
-| Caret-only `move_to` | #137 | `Content::move_to` with no selection drops any selection the editor holds (one collapsing `Action::Move`) before moving the caret; upstream keeps the old anchor, so the shell's in-place splice of an undo / redo / replace (and the caret-only reveal of go-to-line) turned it into a selection that the next paste overwrote |
-| Offsets through the buffer's own lines | #153 | `Content::offset_of` / `Content::position_of` convert between byte offsets of `text()` and cursor positions by walking the buffer's lines, sharing `text()`'s separator rule (now the free `fn separator`). The shell uses them for text holding a `\r`: cosmic-text breaks lines there, and where it breaks them depends on the edit history, so the core's `\n`-only line index cannot place a cursor |
+| Two methods left out | #25 | iced's methods `highlight()` and `class()` are compiled only with the private cfgs `notepad_extra_upstream_highlighter` and `notepad_extra_upstream_advanced`, which nothing ever sets. iced uses its Cargo features `highlighter` and `advanced` there. Both names are declared in `Cargo.toml`, under `[lints.rust] check-cfg`. We need neither method, because we highlight with our own `SyntectHighlighter` and style with the `style` closure, and `iced_highlighter` is not linked. Why private cfgs: ADR-0069. |
+| Selection visible without focus | #33 | `draw` paints a `Selection::Range` with or without focus. iced draws the selection only inside `if let Some(focus)`, so every match of a search vanished as soon as the find field had the focus. The caret is still drawn only with focus, and only in the visible half of its blinking. |
+| Scrollbars, scroll position, scrolling sideways | #34 | **Scroll position:** `trait ScrollOffset`, with its `impl` for `iced_graphics::text::Editor`, reads it from the cosmic-text buffer, because iced's trait `text::editor::Editor` does not offer it. The `Widget` impl and the `From` impl for `Element` therefore ask for `Renderer::Editor: ScrollOffset`. **Scrollbars:** `struct BarGeometry`, `fn horizontal_bar`, `fn vertical_bar` and `enum ThumbDrag`. Both bars are drawn near the end of `draw`. `update` handles the dragging of a thumb before the editor sees the event. `mouse_interaction` shows a hand over a thumb. iced draws no scrollbars, so nothing showed that a document goes on. **Scrolling sideways** (ADR-0175): the `State` fields `horizontal_offset`, `thumb_drag` and `last_caret_x`. Without wrapping, `layout` gives the editor the width of its text. `draw` and `Update::from_event` shift everything by the scroll position. The `RedrawRequested` arm of `update` follows the caret. |
+| Line numbers, the caret's line, matching brackets | #41 | iced has none of the three. New are `struct BracketHighlight`; `fn inset_left` and `fn faint`; the fields `line_numbers`, `active_line` and `bracket`, which `highlight_with` passes on; the builder methods `line_numbers()`, `active_line()` and `bracket_match()`, and the private `gutter()`; `ScrollOffset::visible_line_tops` and `ScrollOffset::glyph_bounds`. `draw` paints the caret's line and the brackets behind the text, and the line numbers last. The strip with the line numbers takes its width from the text. So `input_method`, `layout`, `update`, `draw`, `mouse_interaction` and `Update::from_event` (with a new parameter `gutter`) must all leave out the same strip, or a click lands on the wrong character. |
+| Maths in the core | #79 | `use notepad_core::geometry`: the width of the line numbers, the limit in `fn inset_left`, and the size and place of the thumb in `horizontal_bar` and `vertical_bar` (`geometry::scroll_thumb`) come from the core, where the coverage gate applies. The widget only turns them into a `Rectangle`. Why: ADR-0070. |
+| Speed in large documents | #126 | **`Content::text()`** borrows the editor once, works out the exact size and allocates once. iced's version uses `lines()` and `line()`, which must return a copy of each line, because the borrow of the `RefCell` cannot leave the method. With 200,000 lines that was 200,000 short-lived `String`s and as many borrows on every keystroke. **Scrollbars:** `struct VerticalExtent` and `ScrollOffset::vertical_extent` give the height of the text and the scroll position together, in O(1) without wrapping and in one pass over the lines with it. `scroll_top()` and `content_height()` only pass one of the two on (ADR-0176). `draw` calls it once per frame. `update` and `mouse_interaction` work out the scrollbars only for pointer events that can concern a thumb, and not for the others, such as the blinking of the caret. **Width without wrapping:** in `layout` the width only grows, because with each new width cosmic-text lays out every line again. `ScrollOffset::visible_runs_include_rtl` finds the one case in which the width is taken back (ADR-0071). |
+| `move_to` without a selection | #137 | `Content::move_to` without a selection first drops the one the editor has. iced's version only moves the caret and keeps the other end of the selection. After an undo, redo or replace (ADR-0026) and after go-to-line, something was then selected that nobody had selected, and the next paste replaced it. The editor has no call for dropping a selection, so `Action::Move(Motion::Left)` does it. |
+| Positions in text with a `\r` | #153 | `Content::offset_of` and `Content::position_of` convert between byte offsets in `text()` and cursor positions by walking the lines the editor really has. The shell uses them for text holding a `\r`. cosmic-text breaks lines there too, and where depends on the earlier edits, so the core's index of lines, which knows only `\n`, cannot place a cursor (ADR-0027). The free `fn separator` holds iced's rule for what follows a line. `text()` and both conversions use it, so that the offsets fit the text the core holds. |
 
-The remaining differences from a pristine upstream file are cosmetic (import
-grouping, `rustfmt`) and the ordinary 0.14.0 → 0.14.2 patch drift.
+The other differences from iced's file come from its new place and have no marker:
 
-When re-vendoring, restore each method's body from upstream but keep the
-`#[cfg(notepad_extra_upstream_*)]` gate in place of upstream's
-`#[cfg(feature = "…")]` — the two are 1:1 (`highlighter` → `…_highlighter`,
-`advanced` → `…_advanced`).
+- The imports name `iced_core` instead of `crate::core`, and the default `Theme` and `Renderer` are
+  `iced`'s.
+- Our own `fn text_editor()` takes the place of `iced::widget::text_editor`.
+- iced's method `State::is_focused()` is left out, because nothing here calls it. The one of the
+  trait `Focusable` is there.
+- The field `key_binding` has an `#[allow(clippy::type_complexity)]`, because our clippy job would
+  reject its type.
+- The rest is `rustfmt`, and what changed in iced between 0.14.0 and 0.14.2.
 
-## Re-vendor / upgrade policy
+## Moving to a newer iced
 
-To move the fork onto a newer iced:
+1. Raise `iced`, `iced_core` and `iced_graphics` in `Cargo.toml` together. Keep the last two pinned
+   to the exact versions that iced uses, so that the copy shares iced's types.
+2. Take the new `text_editor.rs` from the `iced_widget` release that belongs to it.
+3. Make the changes of every row of the table again, with their `// NOTEPAD-EXTRA(#NN)` markers.
+   Leave out what iced now does itself. For `highlight()` and `class()`, take the new code and
+   replace only `#[cfg(feature = "highlighter")]` by `#[cfg(notepad_extra_upstream_highlighter)]`,
+   and `#[cfg(feature = "advanced")]` by `#[cfg(notepad_extra_upstream_advanced)]`.
+4. Correct the version under "Vendored from" above. Run the widget's tests
+   (`cargo test -p notepad-iced text_editor`), and check that the window opens
+   (`packaging/smoke-linux.sh`, see `AGENTS.md` §6).
 
-1. Bump `iced`, `iced_core`, `iced_graphics` in `Cargo.toml` together (keep the
-   `iced_core`/`iced_graphics` pins exact so the vendored widget sees iced's own
-   types).
-2. Fetch the new upstream `text_editor.rs` from the matching `iced_widget` release.
-3. Re-apply each `// NOTEPAD-EXTRA(#NN)` hunk on top of it — the markers make the
-   set of changes to replay explicit.
-4. Update the "Vendored from" version above, run the widget's own tests
-   (`cargo test -p notepad-iced text_editor`), and confirm the windowed smoke.
-
-Prefer *upstreaming* a capability (e.g. an exposed scroll offset) over carrying a
-divergence, and delete the corresponding `NOTEPAD-EXTRA` hunk if/when upstream
-gains it.
+If iced can be made to offer something itself, such as the scroll position, that is better than a
+change of ours. Once iced has it, delete our code for it and its marker (ADR-0068).

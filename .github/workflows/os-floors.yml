@@ -1,24 +1,17 @@
 name: "os-floors"
 
-# The supported-OS floor check (#177): weekly, every floor in
-# packaging/support-floors.toml against its review date, its recorded end and
-# the endoflife.date database, and the releases packaging.yml tests on against
-# the ones that database lists as supported (#190). scripts/os-floors.sh says
-# what counts as a finding. #174 found two floors weeks past their review dates,
-# the .msi still installing on an out-of-support Windows; nothing had flagged
-# the dates.
+# The supported-OS floor check (#177): every floor in packaging/support-floors.toml
+# against its review date, its recorded end and the endoflife.date database, and the
+# releases packaging.yml tests on against the ones that database lists as supported
+# (#190). scripts/os-floors.sh says what counts as a finding.
 #
-# In its own workflow because of the `schedule`, as audit.yml is (#133): GitHub
-# disables a workflow that carries one after 60 days without repository
-# activity, every trigger with it, so schedules stay out of the main PR gates
-# in native-ci.yml and packaging.yml. A disable here pauses only this check. If
-# GitHub disables it in a quiet spell (it emails a warning first), the release
-# checklist's floor re-check is the second line.
+# Weekly, never on a PR: ADR-0083. A PR that changes the floors file, the check or this
+# workflow runs the check's two commands locally (AGENTS.md §6). A manual run on main
+# clears the alarm right after a floor is raised, without waiting for Monday.
 #
-# Weekly only, never on a PR (the maintainer's call, #177): a PR that changes
-# the floors file, the check or this workflow runs the check's two commands
-# locally (AGENTS.md §6). A manual run on main clears the alarm right after a
-# floor is raised, without waiting for Monday.
+# A workflow of its own because of the `schedule` (ADR-0109): GitHub switches a workflow
+# that has one off after 60 days without activity in the repository (it emails a warning
+# first).
 on:
   workflow_dispatch:
   schedule:
@@ -83,15 +76,11 @@ jobs:
           fi
           [ "$STATUS" = 0 ]
 
-  # One open issue carries the findings, opened, updated and closed only by
-  # main's own runs (the schedule, or a manual run on main), never by a manual
-  # run on another branch. A run with the same report only refreshes its run link, without
-  # notifying anyone; a changed report (a finding added, gone or reworded) also
-  # adds a comment, which notifies the issue's subscribers. The body ends with
-  # a hash of its report to tell the two apart. A run that finds nothing, every
-  # lookup answered (exit status 0), closes the issue: the floors were raised,
-  # their dates recorded or the lists changed, and the next finding opens a new issue. A
-  # run that found nothing only because a lookup failed leaves it as it is.
+  # One open issue carries the findings (ADR-0202). Only main's own runs touch it: the
+  # schedule, or a manual run on main. A run with the same report only refreshes its run
+  # link; a changed report also adds a comment, which notifies the issue's subscribers.
+  # The body ends with a hash of its report to tell the two apart. Only a run that finds
+  # nothing, every lookup answered (exit status 0), closes the issue.
   #
   # The close also needs the check job to have succeeded, which it does only
   # on exit status 0. A check that never ran (a failed checkout or

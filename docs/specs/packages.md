@@ -1,0 +1,103 @@
+# Packages
+
+Status: accepted
+Issue: #157, #43, #44, #110, #124, #183, #184, #186, #188, #189, #190, #191, #193, #194, #195, #198, #200
+
+What a user can download, what is in each file, and what is tested before it ships. Which systems
+they are for is in the [spec for supported systems](supported-systems.md), and how they get onto
+GitHub in the [spec for releases](releases.md).
+
+## Contract
+
+### The files
+
+`<v>` is the version. Every package exists for both chips.
+
+| System | File | Name |
+| --- | --- | --- |
+| Debian, Ubuntu, Mint, LMDE | `.deb` | `notepad-extra_<v>-1_amd64.deb`, `…_arm64.deb` |
+| Fedora, openSUSE | `.rpm` | `notepad-extra-<v>-1.x86_64.rpm`, `….aarch64.rpm` |
+| Any Linux | AppImage in an archive | `notepad-extra-<v>-x86_64.AppImage.tar.gz`, `…-aarch64.AppImage.tar.gz` |
+| macOS | `.dmg` | `notepad-extra-<v>-x86_64.dmg`, `…-arm64.dmg` |
+| Windows, installer | `.msi` | `notepad-extra-<v>-x86_64.msi`, `…-arm64.msi` |
+| Windows, portable | `.exe` | `notepad-extra-<v>-x86_64.exe`, `…-arm64.exe` |
+
+### Every package
+
+- The program in it is called `notepad-extra`, and its version is the one in the root `Cargo.toml`
+  (ADR-0179).
+- It describes the app in the same words as the others.
+- It carries the text of the licence. The bare `.exe` cannot; its About panel names the licence.
+- It holds nothing that only tests need (ADR-0213).
+- It is made by one of the scripts in `packaging/`, with tools of a pinned version (ADR-0182,
+  ADR-0085).
+
+### Linux
+
+- The `.deb` and `.rpm` install the program, a menu entry, the AppStream data, the man page, the
+  licence and the icon in four sizes, 32 to 256 pixels.
+- The menu entry shows in every desktop, and it offers the app for plain text and common code files.
+- The `.deb` and the `.rpm` name every library that the app opens at run time (ADR-0087). The `.rpm`
+  names them in a way that Fedora and openSUSE both understand (ADR-0088).
+- The AppImage starts after unpacking, without `chmod` (ADR-0089). It works with FUSE and without
+  it. It uses the X11, Wayland, keyboard and font libraries that a desktop normally has.
+- All three need glibc 2.35 or newer (ADR-0086).
+
+### macOS
+
+- The `.dmg` shows the app next to a link to the Applications folder.
+- The app has its icon, and one ad hoc signature covers all of it (ADR-0091). macOS asks once for
+  each download and lets the user allow it.
+
+### Windows
+
+- The `.msi` installs for all users, adds the app to the Start menu, and removes everything it
+  installed.
+- It replaces an older version, and another build of the same version (ADR-0092). It refuses to
+  replace a newer version.
+- It refuses a Windows below the floor and says why (ADR-0188).
+- The `.exe` runs without an installation (ADR-0190).
+- Neither needs anything that is not part of Windows, such as the Visual C++ runtime (ADR-0074).
+- Windows shows the app's name, version and icon for the program file.
+- Neither is signed, so Windows asks once for each download (ADR-0186).
+
+### Tests on every pull request
+
+- Each package is built once, then installed on each supported release it is meant for and opened
+  there (ADR-0183). It passes when the editor's window appears (ADR-0093).
+- On Linux that happens on X11, on X11 with a leftover Wayland setting, and on Wayland.
+- The installed app is also opened from its menu entry in the popular desktops (ADR-0184).
+- On Windows the `.msi` is installed over the last release and over another build of the same
+  version, and uninstalled.
+- A failed AppImage does not hide the result of the `.deb` and `.rpm` (ADR-0090).
+
+## Out of scope
+
+- Packages made by the distributions themselves, the AUR, Snap and Flathub. #110 and the issue of
+  each one track them.
+- Paid signatures for Windows and macOS (ADR-0186, ADR-0091).
+- A portable version that keeps its settings next to the program (#24).
+- The licence texts of the crates and the font inside the packages (#204).
+
+## Acceptance
+
+- Install and open: `packaging/smoke-linux.sh`, `packaging/smoke-windows.ps1`,
+  `packaging/smoke-macos.sh`.
+- Open from the menu of a desktop: `packaging/smoke-desktop.sh`.
+- Every supported release has its jobs: `packaging/smoke-matrix.sh --self-test`.
+- Libraries: `both_linux_packages_declare_every_library_opened_at_runtime`.
+- Words, licence and version: `every_package_describes_the_app_in_the_same_words`,
+  `every_package_carries_the_licence`, `shipped_metadata_matches_the_crate_version`.
+- Tools: `the_packaging_tools_are_installed_at_their_pinned_versions`.
+- C runtime on Windows: `the_windows_exe_carries_its_own_c_runtime`.
+- Name and icon of the window: `window_settings_carry_the_desktop_entry_app_id`,
+  `window_icon_decodes_from_the_embedded_png`.
+- The menu entry and the AppStream data are valid: `.github/workflows/packaging.yml`.
+- No test covers the questions that Windows and macOS ask at the first start, the file dialogs of an
+  installed package, or the refusal by the `.msi` on an old Windows.
+
+## Changes
+
+| Issue | Change | Status |
+| --- | --- | --- |
+| #157 | Written down as it is today | accepted |

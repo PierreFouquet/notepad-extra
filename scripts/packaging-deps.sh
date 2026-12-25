@@ -1,50 +1,48 @@
 #!/usr/bin/env bash
-# Per-distro dependency artifacts for the source-built packages (issue #17).
+# Lists of our dependencies for the distributions that build from source (#17).
 #
-# The source-built distros each want the crate graph expressed in their own
-# format. Three of those artifacts are pure functions of `Cargo.lock` and are
-# generated here — offline, deterministically — so #8 / #12 / #13 each start
-# with their dependency list already in hand:
+# Each of them wants the list in a format of its own. Two of these lists follow from
+# `Cargo.lock` alone, so they are generated here offline and committed (ADR-0205):
 #
 #   gentoo   -> packaging/deps/gentoo-crates.txt      (cargo.eclass CRATES= list)
 #   rpm      -> packaging/deps/rpm-bundled-provides.txt (Fedora/openSUSE
 #               `Provides: bundled(crate(name)) = version`)
 #
-# Two more artifacts need the network (crate sources / the Debian archive), so
-# they are runnable helpers a packager invokes rather than committed data:
+# Two more need the network, for the sources of the crates or for Debian's archive. A
+# packager runs them when needed:
 #
 #   vendor      -> a `cargo vendor` tree + the `.cargo/config.toml` snippet the
 #                  SRPM/ebuild builds against (Fedora/openSUSE/Gentoo).
-#   debian-gap  -> for #7: which crates already exist in Debian as `rust-*`
-#                  source packages vs. which the Debian Rust team must still
-#                  package (vendoring is discouraged on Debian).
+#   debian-gap  -> for #7: which crates Debian already has as `rust-*` source
+#                  packages, and which the Debian Rust team must still package
+#                  (vendoring is discouraged on Debian).
 #
-# Licences are handled by the sibling gate, scripts/license-audit.sh, and the
-# vendored code/font by ../THIRD-PARTY.md (#77) — not repeated here.
+# Licences are not covered here: scripts/license-audit.sh does that for the crates, and
+# THIRD-PARTY.md for the code and the font we have copied into this repository (#77).
 #
 # Usage:
 #   scripts/packaging-deps.sh [all]        # (re)generate both offline lists
 #   scripts/packaging-deps.sh gentoo|rpm   # just one
-#   scripts/packaging-deps.sh --check      # CI gate: fail if either is stale
+#   scripts/packaging-deps.sh --check      # for CI: fail if either is out of date
 #   scripts/packaging-deps.sh vendor [DIR] # NETWORK: build the vendor tree
 #   scripts/packaging-deps.sh debian-gap   # NETWORK: Debian availability report
 #
-# Platform: the offline lists resolve for one Linux target (default: the host's,
-# override with TARGET=) — the same scope as the licence audit, and what these
-# distros build. A packager who vendors *all* platforms (plain `cargo vendor`
-# does) should regenerate the RPM list from the vendor tree; see `vendor` below.
+# Platform: the offline lists are for one target, like the licence audit: ADR-0203. That
+# is this machine's, or the one in TARGET=. A packager who vendors *all* platforms, as
+# plain `cargo vendor` does, should regenerate the RPM list from the vendor tree; see
+# `vendor` below.
 #
-# Metadata resolves offline by default; set PACKAGING_DEPS_ONLINE=1 (as CI does)
-# to let cargo populate the registry index first.
+# cargo works offline here. With PACKAGING_DEPS_ONLINE=1, as in CI, it may fetch the
+# registry index first.
 #
 # Requires: cargo, jq (+ curl for debian-gap).
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
 
-# Pin collation so the generated ordering is identical on every machine (glibc's
-# locale-aware sort ignores punctuation, a C locale sorts by byte); otherwise the
-# CI --check re-render disagrees with a locally generated file.
+# Sort in the same way on every machine, or `--check` in CI would reject a list that was
+# generated elsewhere. In most locales glibc ignores punctuation when it sorts. In the C
+# locale it compares byte by byte.
 export LC_ALL=C
 
 TARGET="${TARGET:-$(rustc -vV | sed -n 's/^host: //p')}"
@@ -54,14 +52,12 @@ RPM_OUT="$DEPS_DIR/rpm-bundled-provides.txt"
 
 command -v jq >/dev/null || { echo "error: jq is required" >&2; exit 2; }
 
-# External packages as sorted "name<TAB>version<TAB>patched", offline (patched
-# is 1 for a vendor/ copy, 0 otherwise; the list renderers read only the first
-# two columns): every crates.io
-# package and, with `--with-vendored`, the patched copies under vendor/ that the
-# root manifest's [patch.crates-io] puts in place of a crates.io release (#149).
-# Those ship in this source tree, so the Gentoo download list leaves them out.
-# They are still compiled into the binary, so the RPM `bundled(crate(...))`
-# provides and the Debian gap report keep them.
+# External packages, offline, as sorted "name<TAB>version<TAB>patched". "patched" is 1
+# for a copy under vendor/ and 0 otherwise; the lists use only the first two columns.
+#
+# By default these are the crates.io packages. `--with-vendored` adds the copies under
+# vendor/ (#149). They come with our source, so Gentoo's list of downloads leaves them
+# out. But they are part of the program, so the RPM list and the Debian report have them.
 crate_rows() {
   local offline=(--offline) vendored=false
   [ -n "${PACKAGING_DEPS_ONLINE:-}" ] && offline=()

@@ -1,50 +1,42 @@
-//! Bracket matching (#41): given the caret, find the bracket adjacent to it and
-//! its partner.
+//! Finding the bracket next to the caret and its partner (#41).
 //!
-//! Like the status-bar readout (#37), this is a **pure function** of the buffer
-//! text plus the caret byte offset the render shell reads from its editor
-//! widget — no window, no I/O — so the whole thing is asserted headlessly (the
-//! epic #25 testing standard). The shell calls [`match_at`] with the caret it
-//! already computes for [`crate::status()`] and highlights the returned offsets.
+//! [`match_at`] only needs the text and the byte offset of the caret (ADR-0004).
+//! The shell calls it with the offset it also uses for [`crate::status()`] (#37),
+//! and highlights what it returns.
 //!
-//! Only the three ASCII pairs `()`, `[]`, `{}` are matched. Matching is by
-//! nesting depth alone; it is **not** string/comment-aware, because the native
-//! build has no syntax model yet — that arrives with syntax highlighting (#32),
-//! at which point matching can learn to skip brackets inside strings/comments.
+//! Only `()`, `[]` and `{}` count. They are matched by how deep they are nested and
+//! by nothing else, so brackets in strings and comments count too (ADR-0127).
 
-/// One bracket adjacent to the caret and its partner, as byte offsets into the
-/// document. `here` is always a bracket character; `partner` is `Some` only when
-/// the bracket is balanced by the *correct* opposite kind, and `None` when it is
-/// unbalanced or closed by the wrong kind (e.g. the `]` in `([)]`). The shell
-/// highlights `here` either way, in a "matched" or "unmatched" style.
+/// A bracket next to the caret and its partner, as byte offsets. `partner` is
+/// `None` if the bracket has none, or if the one in its place is of another kind,
+/// like the `]` in `([)]`. The shell highlights `here` in both cases, but in a
+/// different style.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct BracketMatch {
-    /// Byte offset of the bracket character adjacent to the caret.
+    /// The bracket next to the caret.
     pub here: usize,
-    /// Byte offset of the matching bracket, or `None` when unbalanced.
+    /// The bracket that belongs to it, or `None`.
     pub partner: Option<usize>,
 }
 
-/// Find the bracket adjacent to `caret` and its partner, or `None` when the
-/// caret touches no bracket.
+/// Find the bracket next to `caret` and its partner, or `None` if there is no
+/// bracket there.
 ///
-/// The caret sits *between* characters, so two positions are "adjacent": the
-/// character immediately before it and the one at/after it. Following the common
-/// editor convention (Vim's `%`), the character **before** the caret
-/// wins when both are brackets — that highlights the bracket you just typed.
+/// The caret is *between* two characters, and both are looked at. If both are
+/// brackets, the one before the caret is taken (ADR-0128).
 ///
-/// `caret` is clamped into range and onto a char boundary, so any value the
-/// widget hands us (stale, mid-glyph, past the end) is safe: this never panics.
+/// Any `caret` is allowed: it is moved to a character boundary inside the text, so
+/// this never panics.
 pub fn match_at(text: &str, caret: usize) -> Option<BracketMatch> {
     let caret = crate::find::floor_boundary(text, caret);
 
-    // The character ending at the caret (its byte offset is caret - its length).
+    // The character before the caret.
     if let Some(ch) = text[..caret].chars().next_back()
         && is_bracket(ch)
     {
         return Some(resolve(text, caret - ch.len_utf8(), ch));
     }
-    // Otherwise the character starting at the caret.
+    // Otherwise the character after the caret.
     if let Some(ch) = text[caret..].chars().next()
         && is_bracket(ch)
     {
@@ -53,16 +45,15 @@ pub fn match_at(text: &str, caret: usize) -> Option<BracketMatch> {
     None
 }
 
-/// Match the bracket `ch` at byte offset `off`, scanning the text by nesting
-/// depth. An opener scans forward, a closer scans backward; both start at their
-/// own bracket as depth 1 and stop at the character that returns depth to 0. That
-/// partner is reported only if it is the correct opposite kind, else `None`.
+/// Find the partner of the bracket `ch` at byte `off`: forwards for an opening
+/// bracket, backwards for a closing one. The search counts how deep it is nested
+/// and ends where the depth is back at 0. The bracket there is the partner only if
+/// it is of the right kind.
 ///
-/// The scan is **iterative** (no recursion, so arbitrarily deep nesting can't
-/// overflow the stack) and walks raw bytes: every bracket is single-byte ASCII,
-/// and no UTF-8 lead/continuation byte can equal one, so a multi-byte glyph is
-/// simply skipped over. It is O(distance to the partner) — linear in the worst
-/// case, with no backtracking.
+/// It is a loop and not a recursion, so deep nesting cannot overflow the stack. It
+/// goes through bytes: all brackets are ASCII, and no byte of a longer UTF-8
+/// character looks like one. It reads as far as the partner, or all the rest of the
+/// text in that direction if there is none.
 fn resolve(text: &str, off: usize, ch: char) -> BracketMatch {
     let bytes = text.as_bytes();
     let unmatched = BracketMatch {
@@ -71,7 +62,7 @@ fn resolve(text: &str, off: usize, ch: char) -> BracketMatch {
     };
 
     if let Some(want) = closing_of(ch) {
-        // Opener: walk forward to the closer that balances it.
+        // Opening bracket: go forwards to the one that closes it.
         let mut depth = 1i32;
         for (i, &b) in bytes.iter().enumerate().skip(off + 1) {
             if is_open(b) {
@@ -88,7 +79,7 @@ fn resolve(text: &str, off: usize, ch: char) -> BracketMatch {
         }
         unmatched
     } else if let Some(want) = opening_of(ch) {
-        // Closer: walk backward to the opener that balances it.
+        // Closing bracket: go backwards to the one that opens it.
         let mut depth = 1i32;
         for i in (0..off).rev() {
             let b = bytes[i];
@@ -110,13 +101,12 @@ fn resolve(text: &str, off: usize, ch: char) -> BracketMatch {
     }
 }
 
-/// Whether `ch` is one of the six brackets we match.
+/// Whether `ch` is one of the six brackets.
 fn is_bracket(ch: char) -> bool {
     closing_of(ch).is_some() || opening_of(ch).is_some()
 }
 
-/// The closing byte that pairs with opener `ch`, or `None` if `ch` isn't an
-/// opener.
+/// The bracket that closes `ch`, or `None` if `ch` does not open anything.
 fn closing_of(ch: char) -> Option<u8> {
     match ch {
         '(' => Some(b')'),
@@ -126,8 +116,7 @@ fn closing_of(ch: char) -> Option<u8> {
     }
 }
 
-/// The opening byte that pairs with closer `ch`, or `None` if `ch` isn't a
-/// closer.
+/// The bracket that opens for `ch`, or `None` if `ch` does not close anything.
 fn opening_of(ch: char) -> Option<u8> {
     match ch {
         ')' => Some(b'('),
@@ -150,14 +139,14 @@ mod tests {
     use super::*;
     use proptest::prelude::*;
 
-    /// Byte offsets of the matched pair, or `None`, for a caret at `caret`.
+    /// The bracket and its partner for a caret at `caret`, or `None`.
     fn pair(text: &str, caret: usize) -> Option<(usize, Option<usize>)> {
         match_at(text, caret).map(|m| (m.here, m.partner))
     }
 
     #[test]
     fn caret_before_an_opener_matches_its_closer() {
-        // "|()" — caret at 0 sits before '(', which matches ')' at 1.
+        // `|()`: the caret is before '(', which belongs to the ')' at 1.
         assert_eq!(pair("()", 0), Some((0, Some(1))));
         assert_eq!(pair("[]", 0), Some((0, Some(1))));
         assert_eq!(pair("{}", 0), Some((0, Some(1))));
@@ -165,58 +154,57 @@ mod tests {
 
     #[test]
     fn caret_after_a_closer_matches_its_opener() {
-        // "()|" — the char before the caret is ')' at 1, matching '(' at 0.
+        // `()|`: before the caret is the ')' at 1, which belongs to the '(' at 0.
         assert_eq!(pair("()", 2), Some((1, Some(0))));
-        // The backward scan resolves ']' and '}' closers too, not just ')'.
+        // Going backwards works for ']' and '}' too.
         assert_eq!(pair("[]", 2), Some((1, Some(0))));
         assert_eq!(pair("{}", 2), Some((1, Some(0))));
     }
 
     #[test]
     fn caret_between_two_brackets_prefers_the_one_before_it() {
-        // "(|)" — before the caret is '(' at 0 (wins over ')' at 1).
+        // `(|)`: the '(' before the caret is taken, not the ')' after it.
         assert_eq!(pair("()", 1), Some((0, Some(1))));
     }
 
     #[test]
     fn nested_brackets_match_the_right_partner() {
-        // "((()))": the outer '(' at 0 pairs with ')' at 5.
+        // `((()))`: the outer '(' at 0 belongs to the ')' at 5.
         assert_eq!(pair("((()))", 0), Some((0, Some(5))));
-        // The inner '(' at 2 pairs with ')' at 3.
+        // The inner '(' at 2 belongs to the ')' at 3.
         assert_eq!(pair("((()))", 3), Some((2, Some(3))));
-        // Mixed nesting: '{' at 0 pairs with '}' at 5.
+        // Different kinds: the '{' at 0 belongs to the '}' at 5.
         assert_eq!(pair("{[()]}", 0), Some((0, Some(5))));
     }
 
     #[test]
     fn nested_brackets_match_the_right_partner_walking_backward() {
-        // Every case above starts on an *opener*, so they only exercise the forward
-        // scan; the backward scan's nesting counter is only reached from a closer
-        // with other pairs in between. Without these, inverting that counter still
-        // passes the whole suite (the shallow "()|" cases never nest, and "())|"
-        // reports unmatched either way).
+        // The test above starts at an *opening* bracket, so it only searches
+        // forwards. The counter for going backwards needs a closing bracket with
+        // other pairs in between. Without this test, that counter could count the
+        // wrong way and all others would still pass.
         //
-        // "((()))|" — the outer ')' at 5 skips two nested pairs back to '(' at 0.
+        // `((()))|`: the outer ')' at 5 skips two pairs and finds the '(' at 0.
         assert_eq!(pair("((()))", 6), Some((5, Some(0))));
-        // "((()|))" — the inner ')' at 3 pairs with the '(' immediately before it.
+        // `((()|))`: the inner ')' at 3 belongs to the '(' right before it.
         assert_eq!(pair("((()))", 4), Some((3, Some(2))));
-        // Mixed nesting, backward: '}' at 5 skips "[()]" back to '{' at 0.
+        // Different kinds: the '}' at 5 skips "[()]" and finds the '{' at 0.
         assert_eq!(pair("{[()]}", 6), Some((5, Some(0))));
     }
 
     #[test]
     fn unbalanced_openers_and_closers_report_no_partner() {
-        assert_eq!(pair("(", 0), Some((0, None))); // lone opener
-        assert_eq!(pair(")", 1), Some((0, None))); // lone closer, caret after it
-        // "())": the extra ')' at 2 has no opener to its left.
+        assert_eq!(pair("(", 0), Some((0, None))); // nothing closes it
+        assert_eq!(pair(")", 1), Some((0, None))); // nothing opens it, caret after it
+        // `())`: nothing opens the last ')' at 2.
         assert_eq!(pair("())", 3), Some((2, None)));
     }
 
     #[test]
     fn wrong_kind_closer_is_treated_as_unmatched() {
-        // "(]" — the '(' is balanced (depth-wise) by ']', the wrong kind.
+        // `(]`: the ']' ends the nesting but is of the wrong kind.
         assert_eq!(pair("(]", 0), Some((0, None)));
-        // "([)]" — classic interleave: the outer '(' closes on ']', wrong kind.
+        // `([)]`: the outer '(' ends at the ']', which is of the wrong kind.
         assert_eq!(pair("([)]", 0), Some((0, None)));
     }
 
@@ -224,45 +212,43 @@ mod tests {
     fn caret_touching_no_bracket_is_none() {
         assert_eq!(pair("abc", 1), None);
         assert_eq!(pair("", 0), None);
-        // A bracket exists but the caret is nowhere near it.
+        // There is a bracket, but the caret is not next to it.
         assert_eq!(pair("a(b)c", 0), None);
     }
 
     #[test]
     fn multibyte_neighbours_do_not_break_offsets_or_matching() {
-        // "é(x)" — 'é' is two bytes (0..2); '(' is at 2, ')' at 4.
+        // `é(x)`: 'é' is bytes 0..2, '(' is at 2 and ')' at 4.
         let text = "é(x)";
-        // Caret just after '(' (byte 3): the '(' before it matches ')' at 4.
+        // The caret is right after the '(' and finds the ')' at 4.
         assert_eq!(pair(text, 3), Some((2, Some(4))));
-        // A multi-byte glyph inside the span must not confuse depth counting.
+        // A character of several bytes in between must not change the counting.
         let spanned = "(é)";
         assert_eq!(pair(spanned, 0), Some((0, Some("(é".len()))));
     }
 
     #[test]
     fn out_of_range_or_mid_glyph_caret_is_clamped_never_panics() {
-        let text = "(é)"; // 'é' occupies bytes 1..3
-        // Caret past the end clamps to end-of-text: char before is ')'.
+        let text = "(é)"; // 'é' is bytes 1..3
+        // A caret past the end goes to the end of the text, right after the ')'.
         assert_eq!(match_at(text, 999).map(|m| m.here), Some("(é".len()));
-        // A mid-'é' caret floors onto the 'é' boundary (byte 1); the char before
-        // is '(' at 0, so it still matches — and it does not panic.
+        // A caret inside 'é' goes to its start (byte 1). The '(' at 0 is before it,
+        // so this still finds a match and does not panic.
         assert_eq!(pair(text, 2), Some((0, Some("(é".len()))));
     }
 
     #[test]
     fn resolve_reports_no_match_for_a_non_bracket() {
-        // `match_at` only ever hands `resolve` a bracket (it guards with
-        // `is_bracket`), so its final `else` is defensive: a stray non-bracket
-        // must report no partner rather than misbehave. Exercised directly since
-        // the public entry point can't reach it — this keeps the guard covered
-        // deterministically instead of leaving it to a lucky proptest draw.
+        // `match_at` only calls `resolve` with a bracket, so its last `else` is
+        // never reached from there. Called with anything else, it must report no
+        // partner. This test covers that line in every run (ADR-0105).
         let m = resolve("x", 0, 'x');
         assert_eq!((m.here, m.partner), (0, None));
     }
 
     proptest! {
-        /// `match_at` never panics on any (text, caret) and its offsets always
-        /// land on bracket characters that form a valid pair.
+        /// `match_at` never panics, and its offsets are always brackets that form a
+        /// pair.
         #[test]
         fn never_panics_and_offsets_are_valid_brackets(
             text in ".{0,300}",
@@ -273,7 +259,8 @@ mod tests {
                 prop_assert!(is_bracket(here), "`here` must be a bracket, got {here:?}");
                 if let Some(p) = m.partner {
                     let partner = text[p..].chars().next().unwrap();
-                    // One is an opener and the other its exact closer.
+                    // One opens and the other closes, and both are of the same
+                    // kind.
                     let ok = closing_of(here) == Some(partner as u8)
                         || closing_of(partner) == Some(here as u8);
                     prop_assert!(ok, "{here:?} and {partner:?} are not a pair");
@@ -281,8 +268,8 @@ mod tests {
             }
         }
 
-        /// Matching is symmetric: if the bracket at `here` pairs with `partner`,
-        /// then a caret just past `partner` matches back to `here`.
+        /// It works both ways: if `partner` belongs to `here`, then a caret right
+        /// after `partner` finds `here`.
         #[test]
         fn matching_is_involutive(text in ".{0,300}", caret in 0usize..400) {
             if let Some(m) = match_at(&text, caret)

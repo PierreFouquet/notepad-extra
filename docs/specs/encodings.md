@@ -1,0 +1,104 @@
+# Encodings
+
+Status: accepted
+Issue: #157, #50, #59, #103, #126
+
+An encoding is the way letters are stored as bytes. The app recognises it when a file is opened,
+keeps it when the file is saved, and never loses a letter by saving in one that does not have it.
+
+## Contract
+
+### Opening
+
+- The encoding is recognised in this order (ADR-0035): a mark at the start of the file (a BOM) for
+  UTF-8, UTF-16 LE or UTF-16 BE; then valid UTF-8; then a guess from the bytes. When nothing fits
+  better, the guess is Windows-1252 (ADR-0144).
+- Every file opens, even a binary one (ADR-0034). Bytes that mean nothing in the encoding are shown
+  as `�`.
+- An empty file is UTF-8.
+- The status bar shows the encoding of the active tab. Each tab has its own.
+- The list there offers `UTF-8`, `UTF-8 BOM`, `UTF-16 LE`, `UTF-16 BE`, `Windows-1252`,
+  `ISO-8859-2`, `ISO-8859-15`, `Shift_JIS` and `GBK`. A file recognised as another encoding shows
+  that one's name. A UTF-16 file without a BOM that was reopened shows `UTF-16LE` or `UTF-16BE`.
+
+### Saving in another encoding
+
+- Choosing an encoding in the list changes how the file is saved next time. The text, the line
+  ending and the file stay as they are until then, and the tab is unsaved.
+- This also works in an `Untitled` tab.
+- Unless another encoding is chosen, a file that had a BOM keeps it when it is saved, and one
+  without does not get one.
+- If the text has characters that the encoding does not have, the save is refused (ADR-0036). The
+  file stays untouched, the tab stays unsaved, and the message names the encoding and how many
+  characters it is about, for example
+  `Error: Cannot save as Windows-1252: 2 character(s) not representable`.
+- UTF-8 and UTF-16 have every character, so a save in one of them is never refused for this reason.
+
+### Reading the file again
+
+- `Reopen as…` in the status bar is for a file that was recognised wrongly (ADR-0038). It reads the
+  file from the disk again in the chosen encoding.
+- It offers the same nine encodings.
+- If the bytes are not valid in the chosen encoding, it is refused and the text stays (ADR-0037).
+  The message says so, for example
+  `Error: Cannot reopen as UTF-8: 1 byte sequence(s) not valid UTF-8`.
+- `Windows-1252`, `ISO-8859-2` and `ISO-8859-15` have a meaning for every byte, so they are never
+  refused.
+- Afterwards the tab is not unsaved, and its undo history is empty.
+- In an `Untitled` tab it does nothing.
+
+### Known problems
+
+- #212: `Reopen as…` in a tab with unsaved edits throws them away without asking, and Undo does not
+  bring them back.
+- #214: a file with a BOM that has invalid bytes shows them as `�`, and saving it writes the `�` in
+  their place and says nothing.
+- #299: a file in an encoding that is not in the list cannot be corrected if it was recognised
+  wrongly. The list is to get longer (ADR-0143).
+- #288: a save as `Shift_JIS` writes `¥` as `\`, `‾` as `~` and `−` as `－`, and says nothing.
+
+## Out of scope
+
+- Showing the bytes of a file (ADR-0034).
+- A setting for the encoding of new files.
+
+## Acceptance
+
+- Recognising: `encoding::tests::empty_bytes_decode_as_utf8`,
+  `encoding::tests::plain_utf8_decodes_without_bom`,
+  `encoding::tests::utf8_bom_is_detected_and_stripped`,
+  `encoding::tests::utf16_le_round_trips_with_bom`,
+  `encoding::tests::utf16_be_round_trips_with_bom`,
+  `tests::opening_utf16_le_bom_bytes_decodes_and_status_names_the_encoding`.
+- Every file opens: `encoding::tests::arbitrary_binary_opens_without_error`,
+  `encoding::tests::decode_never_panics`,
+  `tests::opening_non_utf8_bytes_opens_lossily_without_error`.
+- The list: `encoding::tests::options_match_table`.
+- Saving: `app::tests::set_encoding_on_a_clean_titled_tab_converts_and_dirties`,
+  `app::tests::set_encoding_on_a_dirty_tab_converts_and_threads_into_the_next_save`,
+  `app::tests::set_encoding_on_an_untitled_buffer_converts`,
+  `app::tests::convert_then_save_clears_the_dirty_marker`,
+  `encoding::tests::utf8_bom_flag_controls_the_signature`,
+  `encoding::tests::windows_1252_round_trips_via_forced_decode`,
+  `encoding::tests::iso_8859_variants_round_trip`, `encoding::tests::shift_jis_and_gbk_round_trip`.
+- A refused save: `encoding::tests::lossy_legacy_save_is_blocked_with_a_named_error`,
+  `encoding::tests::lossy_count_is_accurate`, `encoding::tests::unicode_targets_never_reject`.
+- Reading again: `app::tests::reopen_as_on_a_titled_tab_re_reads_the_bytes`,
+  `app::tests::reopen_as_on_an_untitled_buffer_is_a_no_op`,
+  `tests::reloading_bytes_redecodes_the_active_tab_under_the_chosen_encoding`,
+  `tests::reloading_bytes_invalid_in_the_chosen_encoding_is_blocked`,
+  `encoding::tests::decode_strict_accepts_valid_bytes_and_strips_bom`,
+  `encoding::tests::decode_strict_blocks_invalid_utf8`,
+  `encoding::tests::decode_strict_blocks_odd_length_utf16`,
+  `encoding::tests::decode_strict_never_blocks_a_total_single_byte_code_page` (only for
+  Windows-1252), `encoding::tests::utf16_reopened_without_a_bom_saves_without_adding_one`.
+- No test: a file recognised as an encoding outside the list shows that one's name.
+- No test: a refused save leaves the file on the disk as it was, through the whole app.
+- No test: choosing another encoding leaves the line endings as they are (#267).
+- First contact: `evals/encodings.md`.
+
+## Changes
+
+| Issue | Change | Status |
+| --- | --- | --- |
+| #157 | Written down as it is today | accepted |

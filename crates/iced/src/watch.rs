@@ -1,14 +1,11 @@
-//! Filesystem-watch plumbing for the external-change feature (#51).
+//! Notices when another program changes a file that is open here (#51).
 //!
-//! The pure reload/conflict *decision* logic lives in [`notepad_core`]; this
-//! module is the edge that turns real `notify` filesystem events into the shell's
-//! [`crate::Message::DiskEvent`]s. It bridges `notify`'s callback thread to an
-//! async stream and coalesces bursts — an editor's temp-file + rename save (and
-//! our own [`notepad_core::io`] atomic write) fires several events in a rush —
-//! into one debounced batch per file, so a save never triggers a reload storm.
+//! [`spawn_watch`] tells the shell which open files may have changed, and
+//! [`fingerprint`] says how to recognise their content. What then happens is decided in
+//! [`notepad_core`].
 //!
-//! Nothing here decides anything: it only reports *which* watched files changed.
-//! The core compares fingerprints and owns the reload/conflict state machine.
+//! One save sets off several events, because many programs write a temporary file first
+//! and then rename it. They are collected, so that the shell checks a file only once.
 
 use notepad_core::DiskMeta;
 use notify::{
@@ -20,54 +17,32 @@ use std::path::{Path, PathBuf};
 use std::sync::mpsc::Sender;
 use std::time::Duration;
 
-/// How long the filesystem must go quiet before a change batch is emitted. An
-/// atomic save (write temp, then rename over the target) fires a burst of
-/// create/modify/rename/remove events; coalescing them within this window turns
-/// the burst into a single "it changed" rather than a reload flurry.
+/// How long all watched folders must be quiet before a change is reported. One save sets
+/// off several events, and this makes one report of them (ADR-0045).
 pub const WATCH_DEBOUNCE: Duration = Duration::from_millis(300);
 
-/// How often [`PollWatcher`] rescans a directory the native watcher refused, or
-/// every watched directory when the native watcher could not start (see
-/// [`Watchers`]). An external edit there surfaces within about this long plus
-/// [`WATCH_DEBOUNCE`]; each scan lists the directory and stats its entries, on the
-/// poller's own thread.
+/// How often we look for changes in the folders that the system's watcher does not cover
+/// (see [`Watchers`]). A change there is reported after at most about this time plus
+/// [`WATCH_DEBOUNCE`]. Each round lists these folders and reads the metadata of every
+/// entry, on a separate thread.
 pub const POLL_INTERVAL: Duration = Duration::from_secs(2);
 
-/// The live watchers behind one watched set. Holding it keeps the watch running;
-/// dropping it stops every watcher in it.
+/// Keeps the open files watched for as long as it lives. Dropping it ends the watch.
 ///
-/// The platform's native watcher takes every directory it can. A directory it
-/// refuses because a watch limit is reached (`ErrorKind::MaxFilesWatch`) is polled
-/// instead (#171), so it still reports changes, a little later. notify 9 caps the
-/// FSEvents stream roots of a whole macOS process at a twelfth of the soft
-/// `RLIMIT_NOFILE`: 21 roots under the usual soft limit of 256, each watched
-/// directory being one root. The cap counts every live watcher, and when the
-/// watched set changes, iced may start the new subscription before it drops the
-/// old one, so the old watcher's roots can count against the new one's. On Linux,
-/// inotify's per-user watch limit (`max_user_watches`) reports the same error kind.
-///
-/// A refused directory stays polled for as long as this `Watchers` lives: nothing
-/// retries it natively once the old watcher frees its roots, as that would need a
-/// timer. So after a change of the watched set near the cap, some directories
-/// report changes up to [`POLL_INTERVAL`] later than the rest until the set
-/// changes again, but none goes unwatched.
-///
-/// When the native watcher cannot be created at all, the poller takes every
-/// directory (#175). On Linux this happens once the user's inotify instances
-/// reach `fs.inotify.max_user_instances` (128 by default, a limit shared with
-/// every program the user runs): notify's inotify backend opens its instance
-/// (`inotify_init1`) when it is created, and that fails with EMFILE. Every
-/// change of the watched set builds a new `Watchers`, which tries the native
-/// watcher again.
+/// The system's own watcher takes every folder it can. A folder it refuses because of a
+/// limit (`ErrorKind::MaxFilesWatch`) is polled instead, for as long as this lives
+/// (#171), and its changes are reported up to [`POLL_INTERVAL`] later. If the system's
+/// watcher cannot start, all folders are polled (#175). When the set of open files
+/// changes, a new `Watchers` is made, which tries the system's watcher again. Why:
+/// ADR-0046.
 pub struct Watchers<W = RecommendedWatcher> {
     _native: Option<W>,
     _poll: Option<PollWatcher>,
 }
 
-/// Fingerprint bytes already in hand (just read, or about to be written) together
-/// with `path`'s mtime and length, forming the [`DiskMeta`] baseline the core
-/// compares against. The `hash` is the authority on content; mtime/len are the
-/// shell's cheap gate before it bothers to re-hash on a watch event.
+/// What identifies a version of the file at `path`: a hash and the length of its `bytes`,
+/// which the caller has at hand, and the file's time on the disk. The core compares these
+/// (ADR-0044). Without a file at `path`, there is no time.
 pub fn fingerprint(path: &Path, bytes: &[u8]) -> DiskMeta {
     DiskMeta {
         modified: std::fs::metadata(path).and_then(|m| m.modified()).ok(),
@@ -76,22 +51,18 @@ pub fn fingerprint(path: &Path, bytes: &[u8]) -> DiskMeta {
     }
 }
 
-/// A stable hash of `bytes` (std `DefaultHasher`). Not cryptographic — it only
-/// distinguishes "same content" from "changed content", so a collision could at
-/// worst miss a change, never corrupt data.
+/// A hash of `bytes`, to see whether the content of a file has changed. It is not meant
+/// for security. If two contents had the same hash, a change would go unnoticed, but no
+/// file would be damaged.
 pub fn hash_bytes(bytes: &[u8]) -> u64 {
     let mut h = std::collections::hash_map::DefaultHasher::new();
     bytes.hash(&mut h);
     h.finish()
 }
 
-/// Given the directories an event burst touched, return the watched files that
-/// live in them — our *own* stored paths, so the shell always matches and re-stats
-/// them. Matching by directory (not by exact event path) is what makes the watch
-/// robust: an atomic rename writes a temp file, and a symlinked open file (e.g.
-/// `CLAUDE.md -> AGENTS.md`) is written under its *target's* name — both land in
-/// the watched directory under a name that isn't the one we opened, yet both must
-/// still trigger a re-check of the file we hold open.
+/// The open files in the folders `dirs_hit`, by the paths under which they were opened.
+/// The paths in the events do not help here. They can be those of a temporary file or of
+/// a link's target (ADR-0045).
 fn files_in_touched_dirs(
     dirs_hit: &HashSet<PathBuf>,
     by_dir: &HashMap<PathBuf, Vec<PathBuf>>,
@@ -102,14 +73,12 @@ fn files_in_touched_dirs(
         .collect()
 }
 
-/// A path's parent directory in canonical form (symlinks resolved), falling back
-/// to the plain parent when it can't be canonicalized (e.g. it no longer exists).
+/// The folder of `p` with all links resolved, or as it is written if that fails, for
+/// example because it no longer exists.
 ///
-/// Canonicalising keeps both sides of the match in one form. Each directory is
-/// keyed and watched under its canonical path, so files opened through different
-/// spellings of it (a symlinked directory, `..`, macOS's `/var` for
-/// `/private/var`) share one watch. An event path's parent, canonicalised the same
-/// way, finds that key whichever form the watcher reports it in.
+/// One folder can be written in different ways: through a link, with `..`, or on macOS as
+/// `/var` and `/private/var`. Both the open files and the events go through this
+/// function, so the same folder always has the same name.
 fn canonical_parent(p: &Path) -> Option<PathBuf> {
     p.parent().map(|parent| {
         parent
@@ -118,9 +87,7 @@ fn canonical_parent(p: &Path) -> Option<PathBuf> {
     })
 }
 
-/// Record which *watched* directories an event burst touched (an event path whose
-/// canonical parent is a directory we watch), so [`files_in_touched_dirs`] can map
-/// them back to the open files to re-check.
+/// Add the watched folders that hold one of `paths` to `dirs_hit`.
 fn note_touched_dirs(
     dirs_hit: &mut HashSet<PathBuf>,
     paths: Vec<PathBuf>,
@@ -135,27 +102,25 @@ fn note_touched_dirs(
     }
 }
 
-/// notify's event handler: forward each event's paths to the debounce thread.
+/// The function that notify calls for every event. It sends on the paths of the event.
 fn forward_to(raw_tx: Sender<Vec<PathBuf>>) -> impl FnMut(notify::Result<Event>) + Send + 'static {
     move |res: notify::Result<Event>| {
         if let Ok(event) = res {
-            // Ignore access-only events (open / read / close-without-write): the
-            // shell reads a file to fingerprint it, which would otherwise re-arm
-            // the watch in an endless feedback loop.
+            // Opening and reading a file must not count. The shell reads a file to
+            // check it, so each check would lead to the next one, without end.
             if matches!(event.kind, EventKind::Access(_)) {
                 return;
             }
-            // Sending fails only once the debounce thread has exited (its receiver
-            // dropped), which is exactly when we no longer care — ignore the error.
+            // This fails only when nobody is waiting for events any more.
             let _ = raw_tx.send(event.paths);
         }
     }
 }
 
-/// Watch each of `dirs` with `watcher`, non-recursively, and return the ones it
-/// refused because a watch limit is reached, for [`poll_dirs`] to take over. Any
-/// other failure stays best-effort: a directory that cannot be watched at all (it
-/// vanished, no permission) simply reports no changes for the files under it.
+/// Watch `dirs` with `watcher`, without their subfolders, and return those it refused
+/// because of a limit, for [`poll_dirs`]. A folder that cannot be watched for another
+/// reason, because it is gone or not readable, is left out. Changes in it are not
+/// noticed.
 fn watch_dirs<'a, W: Watcher>(
     watcher: &mut W,
     dirs: impl IntoIterator<Item = &'a PathBuf>,
@@ -171,9 +136,8 @@ fn watch_dirs<'a, W: Watcher>(
         .collect()
 }
 
-/// A [`PollWatcher`] over `dirs`, rescanning every [`POLL_INTERVAL`]: `None` when
-/// there are none, or when it cannot start (those directories then report no
-/// changes).
+/// A [`PollWatcher`] that looks through `dirs` every [`POLL_INTERVAL`]. `None` if there
+/// are none or if it cannot start. In that case changes in them are not noticed.
 fn poll_dirs(dirs: &[PathBuf], raw_tx: Sender<Vec<PathBuf>>) -> Option<PollWatcher> {
     if dirs.is_empty() {
         return None;
@@ -186,19 +150,14 @@ fn poll_dirs(dirs: &[PathBuf], raw_tx: Sender<Vec<PathBuf>>) -> Option<PollWatch
     Some(poll)
 }
 
-/// Start watching `files`. Returns a receiver of debounced change batches (each a
-/// non-empty set of the *open* files whose directory saw activity) and the live
-/// [`Watchers`], which the caller **must keep alive** for as long as it wants
-/// events; dropping them stops the watch and lets the debounce thread exit. `None`
-/// only if no watcher could start: neither the native one nor the poller that
-/// stands in for it (#175).
+/// Watch `files` for changes by other programs.
 ///
-/// Each file's **parent directory** is watched (non-recursive), not the file node,
-/// and events are mapped back to open files by directory (see
-/// [`files_in_touched_dirs`]) — so atomic rename-replaces, deletes, and writes to
-/// a symlink's target are all caught, and the shell then re-stats the file it
-/// actually holds open. Access-only events (open/read/close-without-write) are
-/// ignored so the shell's own fingerprint reads don't feed back as fresh changes.
+/// The receiver gets lists of files that **may** have changed, by the paths given here.
+/// A list holds every file of a folder in which something happened, so the caller has to
+/// check them itself (ADR-0045). Files that were only read do not appear.
+///
+/// The caller must keep the [`Watchers`] for as long as it wants to hear of changes. The
+/// result is `None` only if neither the system's watcher nor polling could start (#175).
 pub fn spawn_watch(
     files: Vec<PathBuf>,
 ) -> Option<(
@@ -208,19 +167,17 @@ pub fn spawn_watch(
     spawn_watch_with::<RecommendedWatcher>(files)
 }
 
-/// [`spawn_watch`] with the native watcher as a parameter, so a test can stand in
-/// one that is already at its watch limit, or one that cannot start.
+/// [`spawn_watch`] with the system's watcher as a parameter, so that a test can use one
+/// that is at its limit or cannot start.
 fn spawn_watch_with<W: Watcher>(
     files: Vec<PathBuf>,
 ) -> Option<(
     iced::futures::channel::mpsc::UnboundedReceiver<Vec<PathBuf>>,
     Watchers<W>,
 )> {
-    // Group the watched files by the (canonical) directory we'll watch for each.
-    // Keying by the canonical directory — and watching it — keeps the watch and
-    // the event paths in the same path form on every backend (see
-    // [`canonical_parent`]); the stored values stay the *original* opened paths,
-    // which is what the shell holds tabs and baselines for.
+    // The open files by folder. The folders have their links resolved, so that events can
+    // be compared with them (see [`canonical_parent`]). The files keep the paths under
+    // which they were opened, because the shell knows them by those.
     let mut by_dir: HashMap<PathBuf, Vec<PathBuf>> = HashMap::new();
     for f in &files {
         if let Some(dir) = canonical_parent(f) {
@@ -228,11 +185,10 @@ fn spawn_watch_with<W: Watcher>(
         }
     }
 
-    // The watchers' callback threads → a std channel of raw event paths.
+    // Both watchers send the paths of their events through this.
     let (raw_tx, raw_rx) = std::sync::mpsc::channel::<Vec<PathBuf>>();
-    // The poller takes the directories the native watcher refuses at a watch
-    // limit (#171), and every directory when the native watcher cannot start at
-    // all (#175).
+    // Poll what the system's watcher refuses because of a limit (#171), or everything if
+    // it cannot start (#175).
     let mut native = W::new(forward_to(raw_tx.clone()), Config::default()).ok();
     let to_poll = match native.as_mut() {
         Some(native) => watch_dirs(native, by_dir.keys()),
@@ -243,24 +199,21 @@ fn spawn_watch_with<W: Watcher>(
         return None;
     }
 
-    // Debounce thread: coalesce a burst into one batch after a quiet window, then
-    // emit the open files whose directory saw activity. It exits when either
-    // channel closes — the watchers are dropped (raw side disconnects) or the
-    // subscription is torn down (the batch receiver is dropped).
+    // This thread collects the events until it is quiet, and then sends the files they
+    // may concern. It ends when the `Watchers` or the receiver are dropped.
     let (batch_tx, batch_rx) = iced::futures::channel::mpsc::unbounded::<Vec<PathBuf>>();
     std::thread::spawn(move || {
         while let Ok(first) = raw_rx.recv() {
             let mut dirs_hit = HashSet::new();
             note_touched_dirs(&mut dirs_hit, first, &by_dir);
-            // Keep draining until the filesystem goes quiet for a full window (a
-            // `Timeout`) or the watcher goes away (`Disconnected`); either ends the
-            // `while let`.
+            // This stops when nothing happens for `WATCH_DEBOUNCE`, or when the watchers
+            // are gone.
             while let Ok(more) = raw_rx.recv_timeout(WATCH_DEBOUNCE) {
                 note_touched_dirs(&mut dirs_hit, more, &by_dir);
             }
             let hits = files_in_touched_dirs(&dirs_hit, &by_dir);
             if !hits.is_empty() && batch_tx.unbounded_send(hits).is_err() {
-                break; // the subscription was torn down; stop.
+                break; // The receiver was dropped.
             }
         }
     });
@@ -278,9 +231,8 @@ fn spawn_watch_with<W: Watcher>(
 mod tests {
     use super::*;
 
-    /// An event on *any* file in a watched directory — including a sibling that we
-    /// did not open, such as a symlink's target (`CLAUDE.md -> AGENTS.md`) or an
-    /// atomic-save temp file — maps back to the open file(s) in that directory.
+    /// An event for any file in a folder leads to the open files in it. That can be a file
+    /// that is not open itself, such as the target of a link or a temporary file.
     #[test]
     fn a_sibling_change_maps_back_to_the_open_file_in_that_dir() {
         let mut by_dir: HashMap<PathBuf, Vec<PathBuf>> = HashMap::new();
@@ -291,10 +243,9 @@ mod tests {
         );
 
         let mut dirs_hit = HashSet::new();
-        // The real write lands on the symlink target `AGENTS.md`, a sibling we
-        // never opened — but it shares the watched directory.
+        // `CLAUDE.md` is a link to `AGENTS.md`, so a write to it is reported like this.
         note_touched_dirs(&mut dirs_hit, vec![PathBuf::from("/t/AGENTS.md")], &by_dir);
-        // An event in a directory we don't watch is ignored.
+        // An event in a folder that is not watched does not count.
         note_touched_dirs(
             &mut dirs_hit,
             vec![PathBuf::from("/elsewhere/x.txt")],
@@ -302,7 +253,7 @@ mod tests {
         );
 
         assert_eq!(dirs_hit, [PathBuf::from("/t")].into_iter().collect());
-        // We re-check the file we actually opened, not the sibling event path.
+        // The result is the file that is open, not the one in the event.
         assert_eq!(
             files_in_touched_dirs(&dirs_hit, &by_dir),
             vec![PathBuf::from("/t/CLAUDE.md")]
@@ -311,8 +262,8 @@ mod tests {
 
     #[test]
     fn fingerprint_same_bytes_same_hash_and_len() {
-        // Same content hashes identically (the touch-vs-edit distinction); the
-        // path need not exist — `modified` just falls back to `None`.
+        // The same content always has the same hash, so a file that was only touched is
+        // not taken for a changed one. The files need not exist.
         let a = fingerprint(Path::new("/does/not/exist"), b"hello");
         let b = fingerprint(Path::new("/nor/this"), b"hello");
         assert_eq!(a.hash, b.hash);
@@ -320,10 +271,7 @@ mod tests {
         assert_ne!(a.hash, fingerprint(Path::new("/x"), b"hello!").hash);
     }
 
-    /// End-to-end over the real filesystem: a modification to a watched file must
-    /// surface as a debounced batch naming that file. Exercises the actual
-    /// `notify` backend, the parent-directory watch, the debounce thread and the
-    /// watched-set filter together.
+    /// A real change to a real file is reported, by the system's own watcher.
     #[test]
     fn spawn_watch_reports_a_real_modification() {
         use std::io::Write;
@@ -331,7 +279,7 @@ mod tests {
         let path = dir.path().join("watched.txt");
         std::fs::write(&path, b"initial").expect("seed the file");
 
-        // Start watching *after* seeding, so only the modification below is seen.
+        // The watch starts after the file was written, so it sees only the change below.
         let (mut rx, _watcher) = spawn_watch(vec![path.clone()]).expect("a watcher");
 
         std::fs::OpenOptions::new()
@@ -340,8 +288,8 @@ mod tests {
             .and_then(|mut f| f.write_all(b" more"))
             .expect("append to the watched file");
 
-        // Poll for a batch mentioning our file. Generous deadline: a real inotify
-        // event plus the 300ms debounce window, kept robust on slow CI.
+        // This normally takes little more than the 300 ms of `WATCH_DEBOUNCE`. The limit
+        // is much longer, for slow machines.
         use iced::futures::channel::mpsc::TryRecvError;
         let deadline = std::time::Instant::now() + Duration::from_secs(10);
         let mut seen = false;
@@ -351,7 +299,7 @@ mod tests {
                     seen = true;
                     break;
                 }
-                Ok(_) => {} // some other batch; keep waiting
+                Ok(_) => {} // something else, so keep waiting
                 Err(TryRecvError::Empty) => std::thread::sleep(Duration::from_millis(50)),
                 Err(TryRecvError::Closed) => break,
             }
@@ -362,11 +310,9 @@ mod tests {
         );
     }
 
-    /// The exact regression that shipped broken first: the open file is a symlink
-    /// (`link.md -> real.md`) and the editor writes the *target*. Watching by
-    /// directory and re-emitting the opened path must still surface it — matching
-    /// the event's own path (`real.md`) against the opened path (`link.md`) would
-    /// miss it, which is why the bar never appeared.
+    /// The open file is a link (`link.md` to `real.md`) and another program writes
+    /// `real.md`. The event names `real.md`, but the change has to be reported for
+    /// `link.md`.
     #[cfg(unix)]
     #[test]
     fn a_write_through_a_symlink_target_still_surfaces_the_open_file() {
@@ -376,10 +322,10 @@ mod tests {
         std::fs::write(&real, b"initial").expect("seed the real file");
         std::os::unix::fs::symlink(&real, &link).expect("symlink link.md -> real.md");
 
-        // We open the *symlink*, as the user opened `CLAUDE.md -> AGENTS.md`.
+        // The link is what is open.
         let (mut rx, _watcher) = spawn_watch(vec![link.clone()]).expect("a watcher");
 
-        // The editor writes the target `real.md` — a sibling we never named.
+        // The other program writes the target.
         std::fs::write(&real, b"initial + external edit").expect("write the target");
 
         use iced::futures::channel::mpsc::TryRecvError;
@@ -387,8 +333,7 @@ mod tests {
         let mut seen = false;
         while std::time::Instant::now() < deadline {
             match rx.try_recv() {
-                // The batch names the file we *opened* (the symlink), not the event
-                // path — that is what the shell holds a tab and a baseline for.
+                // The path of the link, because the shell knows the tab by that.
                 Ok(paths) if paths.contains(&link) => {
                     seen = true;
                     break;
@@ -404,8 +349,7 @@ mod tests {
         );
     }
 
-    /// Dropping the watcher stops the watch: after it is gone, a later change
-    /// produces no further batches and the channel winds down.
+    /// After the watcher is dropped, no change is reported any more.
     #[test]
     fn dropping_the_watcher_stops_events() {
         use std::io::Write;
@@ -416,7 +360,7 @@ mod tests {
         let (mut rx, watcher) = spawn_watch(vec![path.clone()]).expect("a watcher");
         drop(watcher); // stop watching
 
-        // Give the teardown a moment, then change the file.
+        // Give it a moment to stop, and then change the file.
         std::thread::sleep(Duration::from_millis(100));
         std::fs::OpenOptions::new()
             .append(true)
@@ -424,8 +368,7 @@ mod tests {
             .and_then(|mut f| f.write_all(b" more"))
             .expect("append after dropping the watcher");
 
-        // No batch naming the file should arrive; the channel closes once the
-        // debounce thread notices the raw side is gone.
+        // The channel closes as soon as the thread behind it has ended.
         use iced::futures::channel::mpsc::TryRecvError;
         let deadline = std::time::Instant::now() + Duration::from_secs(2);
         while std::time::Instant::now() < deadline {
@@ -434,15 +377,15 @@ mod tests {
                     !paths.contains(&path),
                     "no events should arrive after the watcher is dropped"
                 ),
-                Err(TryRecvError::Closed) => break, // clean shutdown we expect
+                Err(TryRecvError::Closed) => break, // as it should
                 Err(TryRecvError::Empty) => std::thread::sleep(Duration::from_millis(50)),
             }
         }
     }
 
-    /// A native watcher whose watch budget is already spent: it refuses every
-    /// directory with `MaxFilesWatch`, as FSEvents does once a process's stream
-    /// roots reach a twelfth of its soft `RLIMIT_NOFILE` (#171).
+    /// Stands in for a system's watcher that has reached its limit and refuses every
+    /// folder. On macOS that happens when the app watches a twelfth as many folders as it
+    /// may have files open (#171, ADR-0046).
     struct AtLimit;
 
     impl Watcher for AtLimit {
@@ -460,9 +403,9 @@ mod tests {
         }
     }
 
-    /// A native watcher that cannot start at all, as notify's inotify backend
-    /// cannot once the user's inotify instances reach
-    /// `fs.inotify.max_user_instances`: its `inotify_init1` fails with EMFILE (#175).
+    /// Stands in for a system's watcher that cannot start. On Linux that happens when the
+    /// user's programs already have as many of them as `fs.inotify.max_user_instances`
+    /// allows (#175, ADR-0046).
     struct Unstartable;
 
     impl Watcher for Unstartable {
@@ -482,8 +425,8 @@ mod tests {
         }
     }
 
-    /// A native watcher with room for `ROOM` directories, refusing the rest with
-    /// `MaxFilesWatch`. A directory named `gone` fails the way a vanished one does.
+    /// Stands in for a system's watcher that takes `ROOM` folders and refuses the rest
+    /// because of its limit. A folder called `gone` fails like one that does not exist.
     struct Budget<const ROOM: usize> {
         watched: Vec<PathBuf>,
     }
@@ -512,7 +455,7 @@ mod tests {
         }
     }
 
-    /// Whether a batch naming `path` arrives on `rx` within `wait`.
+    /// Whether a change of `path` arrives on `rx` within `wait`.
     fn batch_names(
         rx: &mut iced::futures::channel::mpsc::UnboundedReceiver<Vec<PathBuf>>,
         path: &Path,
@@ -531,10 +474,9 @@ mod tests {
         false
     }
 
-    /// The native watcher keeps every directory it accepts, and only the ones it
-    /// refuses at its watch limit go to the poller (#171). A directory that fails
-    /// for another reason stays unwatched: polling a vanished directory would
-    /// fail too.
+    /// Only the folders that the system's watcher refuses because of its limit are
+    /// returned for polling (#171). One that does not exist is not, because polling it
+    /// would fail too.
     #[test]
     fn only_directories_refused_at_a_watch_limit_go_to_the_poller() {
         let dirs: Vec<PathBuf> = ["/a", "/gone", "/b", "/c", "/d"]
@@ -549,8 +491,8 @@ mod tests {
         assert_eq!(refused, [PathBuf::from("/c"), PathBuf::from("/d")]);
     }
 
-    /// A seeded `watched.txt` in each of `dirs`, and those directories in the
-    /// canonical form `spawn_watch` watches them under, sorted.
+    /// Write a file into each of `dirs`. Returns the files, and the folders by the names
+    /// under which they are watched, sorted.
     fn seed_files(dirs: &[tempfile::TempDir]) -> (Vec<PathBuf>, Vec<PathBuf>) {
         let files: Vec<PathBuf> = dirs
             .iter()
@@ -568,7 +510,7 @@ mod tests {
         (files, canonical)
     }
 
-    /// The directories `poll` rescans, sorted.
+    /// The folders that `poll` looks through, sorted.
     fn polled_dirs(poll: &PollWatcher) -> Vec<PathBuf> {
         let mut polled: Vec<PathBuf> = poll
             .watched_paths()
@@ -580,10 +522,8 @@ mod tests {
         polled
     }
 
-    /// `spawn_watch` hands the poller exactly the directories the native watcher
-    /// refused, and starts no poller when it refused none (#171): polling every
-    /// watched directory, or always, would rescan directories the native watcher
-    /// already covers.
+    /// Only the folders that the system's watcher refused are polled, and if it refused
+    /// none, nothing is (#171). Polling the others as well would be wasted work.
     #[test]
     fn the_poller_watches_only_the_directories_the_native_watcher_refused() {
         let dirs = [
@@ -592,7 +532,7 @@ mod tests {
         ];
         let (files, canonical) = seed_files(&dirs);
 
-        // Room for one of the two directories: the other is refused and polled.
+        // Room for one of the two folders. The other one is polled.
         let (_rx, watchers) = spawn_watch_with::<Budget<1>>(files.clone()).expect("the watchers");
         let native = &watchers
             ._native
@@ -615,7 +555,7 @@ mod tests {
             "together they cover both directories"
         );
 
-        // Room for both: nothing is refused, so no poller runs.
+        // Room for both, so nothing is polled.
         let (_rx, watchers) = spawn_watch_with::<Budget<2>>(files).expect("the watchers");
         let mut native = watchers
             ._native
@@ -634,9 +574,7 @@ mod tests {
         );
     }
 
-    /// When the native watcher cannot start at all, the poller takes every
-    /// watched directory (#175), instead of `spawn_watch` giving up and leaving
-    /// every open file unwatched.
+    /// If the system's watcher cannot start, all folders are polled (#175).
     #[test]
     fn every_directory_is_polled_when_the_native_watcher_cannot_start() {
         let dirs = [
@@ -655,8 +593,8 @@ mod tests {
         );
     }
 
-    /// Whether an append to a file watched with `W` as the native watcher
-    /// surfaces as a batch naming it, over the real filesystem.
+    /// Whether a real change to a real file is reported if `W` stands in for the system's
+    /// watcher.
     fn a_change_surfaces_with<W: Watcher>() -> bool {
         use std::io::Write;
         let dir = tempfile::tempdir().expect("tempdir");
@@ -671,13 +609,13 @@ mod tests {
             .and_then(|mut f| f.write_all(b" more"))
             .expect("append to the watched file");
 
-        // One poll interval plus the debounce window, with room for a slow runner.
+        // One `POLL_INTERVAL` and one `WATCH_DEBOUNCE` would do. The rest is for slow
+        // machines.
         batch_names(&mut rx, &path, POLL_INTERVAL * 5)
     }
 
-    /// The #171 regression, over the real filesystem: a directory the native
-    /// watcher refuses at its watch limit still reports a change to a file in it,
-    /// through the poll fallback. Without the fallback it reported nothing.
+    /// A change is still noticed in a folder that the system's watcher has refused
+    /// because of its limit (#171).
     #[test]
     fn a_directory_refused_at_the_native_watch_limit_is_polled_instead() {
         assert!(
@@ -686,9 +624,7 @@ mod tests {
         );
     }
 
-    /// The #175 regression, over the real filesystem: when the native watcher
-    /// cannot start at all, a change to a watched file still surfaces, through
-    /// the poll fallback. Before, `spawn_watch` gave up and nothing was watched.
+    /// A change is still noticed if the system's watcher cannot start (#175).
     #[test]
     fn a_change_surfaces_by_polling_when_the_native_watcher_cannot_start() {
         assert!(
@@ -697,8 +633,8 @@ mod tests {
         );
     }
 
-    /// Whether the batch channel closes once the watchers built with `W` as the
-    /// native watcher are dropped.
+    /// Whether the channel closes when the watchers are dropped, if `W` stands in for the
+    /// system's watcher.
     fn dropping_the_watchers_closes_the_channel<W: Watcher>() -> bool {
         let dir = tempfile::tempdir().expect("tempdir");
         let path = dir.path().join("watched.txt");
@@ -718,10 +654,8 @@ mod tests {
         }
     }
 
-    /// Dropping the watchers stops the poll fallback too, whether it covers the
-    /// directories refused at a watch limit (#171) or every directory because the
-    /// native watcher could not start (#175): the debounce thread sees every
-    /// sender gone and closes the batch channel.
+    /// Dropping the watchers ends the polling too, whether of the folders that the
+    /// system's watcher refused (#171) or of all of them (#175).
     #[test]
     fn dropping_the_watchers_stops_the_poll_fallback() {
         assert!(

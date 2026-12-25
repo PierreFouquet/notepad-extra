@@ -1,11 +1,11 @@
-//! Pure text helpers. No I/O, no toolkit — just deterministic string functions
-//! the core and shell share.
+//! Small functions on strings that the core and the shell share. No files, no
+//! window.
 
 use std::borrow::Cow;
 
-/// A file's line-ending style. The editor stores text canonically with `\n`
-/// (see [`EndOfLine::to_lf`]) and re-applies the original ending on save (see
-/// [`EndOfLine::join`]) so bytes round-trip exactly.
+/// A file's line ending. In memory the text uses `\n` only (see
+/// [`EndOfLine::to_lf`]), and a save puts the file's own ending back (see
+/// [`EndOfLine::join`]). Why: ADR-0021.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum EndOfLine {
     /// Unix `\n`.
@@ -16,12 +16,8 @@ pub enum EndOfLine {
 }
 
 impl EndOfLine {
-    /// Detect the dominant line ending: `CRLF` if the content contains any
-    /// `\r\n`, otherwise `LF`. Mirrors `logic.js`'s `detectEol`.
-    ///
-    /// `str::contains` with a two-byte needle is already a memchr-class scan
-    /// (measured level with a hand-rolled `find('\r')` loop, and 4× faster on a
-    /// lone-`\r` worst case), so this is the single-pass form (#126).
+    /// Tell the line ending: `CRLF` if the text contains any `\r\n`, otherwise
+    /// `LF`. What that means for a file with both: ADR-0131.
     pub fn detect(content: &str) -> Self {
         if content.contains("\r\n") {
             EndOfLine::Crlf
@@ -30,33 +26,23 @@ impl EndOfLine {
         }
     }
 
-    /// Detect the line ending **and** normalise to canonical `\n` in one step,
-    /// taking the buffer by value (#126).
+    /// Tell the line ending and turn the text into `\n` only, in one step. It takes
+    /// the text by value, so nothing is copied (ADR-0123):
     ///
-    /// The load path used to run [`EndOfLine::detect`] and then
-    /// [`EndOfLine::to_lf`]: two full scans plus an unconditional copy of the
-    /// whole buffer — even for the common LF file, where `to_lf` copied 10+ MB
-    /// only to produce an identical string. Here:
+    /// * a text without `\r\n` is returned as it is, in the same memory;
+    /// * in any other text, each `\r\n` is shortened to `\n` in place. A lone `\r`
+    ///   stays. Taking out ASCII bytes cannot break UTF-8, so the check on the way
+    ///   back to a `String` always passes.
     ///
-    /// * an LF file is **returned as-is**: no scan beyond the detection pass,
-    ///   no copy, the same allocation handed straight back;
-    /// * a CRLF file is compacted **in place** (`Vec::dedup_by` drops each `\r`
-    ///   that precedes a `\n`, keeping a lone `\r` as before), so the peak
-    ///   memory is one buffer rather than two. Removing ASCII bytes cannot break
-    ///   UTF-8, so the re-validation on the way back to `String` always succeeds
-    ///   (it is the price of `#![forbid(unsafe_code)]`, and far cheaper than a
-    ///   second buffer).
-    ///
-    /// Equivalent to `(detect(&content), to_lf(&content))`, byte for byte.
+    /// The result is the same as `(detect(&content), to_lf(&content))`.
     pub fn normalize(content: String) -> (Self, String) {
         if !content.contains("\r\n") {
             return (EndOfLine::Lf, content);
         }
         let mut bytes = content.into_bytes();
-        // `dedup_by` hands us (`next`, `prev`) where `prev` is the byte already
-        // kept: on `\r` followed by `\n` we overwrite the kept `\r` with `\n` and
-        // drop the `\n` — the same result as deleting the `\r`, done in one
-        // forward pass with no second buffer.
+        // `prev` is the last byte that was kept. For a `\r` followed by a `\n`,
+        // turn the kept `\r` into `\n` and drop the other one. That is the same as
+        // deleting the `\r`, in one pass and without a second buffer.
         bytes.dedup_by(|next, prev| {
             if *prev == b'\r' && *next == b'\n' {
                 *prev = b'\n';
@@ -69,30 +55,22 @@ impl EndOfLine {
         (EndOfLine::Crlf, text)
     }
 
-    /// Normalize any `\r\n` to `\n` for the canonical in-memory buffer.
-    ///
-    /// Borrowing form of [`EndOfLine::normalize`]: it must return a fresh
-    /// `String`, so the one copy is unavoidable — but it is now a plain
-    /// `memcpy` followed by the in-place compaction, rather than a searching
-    /// `replace` that rebuilt the text segment by segment (#126).
+    /// Turn every `\r\n` into `\n`, as the text is held in memory. Like
+    /// [`EndOfLine::normalize`], but it only borrows the text and so copies it
+    /// once.
     pub fn to_lf(content: &str) -> String {
         Self::normalize(content.to_owned()).1
     }
 
-    /// Re-join canonical `\n` text with this ending. Mirrors `logic.js`'s
-    /// `eolJoin`, so a CRLF file saved back out keeps its CRLF bytes.
-    ///
-    /// Allocates even for `Lf`, where the result equals the input; callers that
-    /// only need to *read* the joined text (the save path encodes it straight to
-    /// bytes) should use [`EndOfLine::join_cow`] and skip that copy (#126).
+    /// Put this ending back into a text with `\n`, to write it to a file. This
+    /// makes a copy even for `Lf`, where nothing changes; [`EndOfLine::join_cow`]
+    /// does not.
     pub fn join(self, text: &str) -> String {
         self.join_cow(text).into_owned()
     }
 
-    /// [`EndOfLine::join`] without the needless copy: `Lf` borrows `text`
-    /// unchanged, `Crlf` builds the re-joined string (#126). `str::replace` with
-    /// a `char` needle is the memchr-driven form and measured faster than a
-    /// pre-sized split/push loop, so the CRLF arm keeps it.
+    /// Like [`EndOfLine::join`], but without a needless copy: `Lf` returns the
+    /// borrowed `text`, and only `Crlf` builds a new one (ADR-0123).
     pub fn join_cow(self, text: &str) -> Cow<'_, str> {
         match self {
             EndOfLine::Lf => Cow::Borrowed(text),
@@ -100,7 +78,7 @@ impl EndOfLine {
         }
     }
 
-    /// Short label for the status bar (#37).
+    /// The name shown in the status bar (#37).
     pub fn label(self) -> &'static str {
         match self {
             EndOfLine::Lf => "LF",
@@ -109,14 +87,14 @@ impl EndOfLine {
     }
 }
 
-/// The final path segment, splitting on both `/` and `\` so a Windows path
-/// opened on Linux (or vice-versa) still yields the bare file name.
+/// The last part of a path. It splits at both `/` and `\`, so a Windows path on
+/// Linux also gives the bare file name, and the other way round.
 pub fn basename(path: &str) -> &str {
     path.rsplit(['/', '\\']).next().unwrap_or(path)
 }
 
-/// The lower-relevant extension of a filename (no dot), or `None` for
-/// extension-less names and dotfiles (`.bashrc` has no extension).
+/// The extension of a file name without its dot, or `None` for a name without one
+/// and for dotfiles such as `.bashrc`.
 pub fn extension_of(path: &str) -> Option<&str> {
     let name = basename(path);
     match name.rfind('.') {
@@ -130,9 +108,7 @@ mod tests {
     use super::*;
     use proptest::prelude::*;
 
-    /// The pre-#126 bodies, kept as the oracle the single-pass / zero-copy
-    /// forms are checked against: `to_lf` was a searching `replace`, `join` an
-    /// unconditional copy.
+    /// The simple versions that the faster ones are compared with (ADR-0137).
     mod reference {
         pub fn to_lf(content: &str) -> String {
             content.replace("\r\n", "\n")
@@ -172,8 +148,8 @@ mod tests {
 
     #[test]
     fn join_cow_borrows_for_lf_and_owns_for_crlf() {
-        // The save path's whole point (#126): an LF document is handed back as
-        // the very same borrow — no allocation — while CRLF must build new text.
+        // Saving a text with `\n` copies nothing: the same borrow comes back
+        // (#126). Only `\r\n` needs a new text.
         let text = "a\nb\n";
         let lf = EndOfLine::Lf.join_cow(text);
         assert!(
@@ -189,11 +165,10 @@ mod tests {
 
     #[test]
     fn normalize_returns_an_lf_buffer_untouched_without_copying() {
-        // The common case the load path pays for (#126): no `\r\n` means the
-        // *same allocation* comes back — same pointer, same capacity — rather
-        // than a byte-identical copy.
+        // Most files have no `\r\n`. Then loading must give back the same memory,
+        // with the same pointer and capacity, and not a copy (#126).
         let mut input = String::with_capacity(64);
-        input.push_str("one\ntwo\rthree\n"); // a lone \r is not CRLF and is kept
+        input.push_str("one\ntwo\rthree\n"); // a lone \r is not CRLF and stays
         let (ptr, cap) = (input.as_ptr(), input.capacity());
         let (eol, out) = EndOfLine::normalize(input);
         assert_eq!(eol, EndOfLine::Lf);
@@ -204,17 +179,17 @@ mod tests {
 
     #[test]
     fn normalize_compacts_crlf_in_place() {
-        // CRLF is detected and rewritten in the same buffer: the result is the
-        // canonical text and the allocation is reused (pointer unchanged).
+        // `\r\n` is found and shortened in the same buffer, so the pointer stays
+        // the same.
         let input = String::from("a\r\nb\r\n\r\nc\r\r\nd\r");
         let ptr = input.as_ptr();
         let (eol, out) = EndOfLine::normalize(input);
         assert_eq!(eol, EndOfLine::Crlf);
-        // Each `\r\n` → `\n`; the stray `\r` before `\r\n` and the trailing lone
-        // `\r` survive, exactly as `replace("\r\n", "\n")` leaves them.
+        // Each `\r\n` becomes `\n`. The extra `\r` before a `\r\n` and the lone one
+        // at the end stay, as with `replace("\r\n", "\n")`.
         assert_eq!(out, "a\nb\n\nc\r\nd\r");
         assert_eq!(out.as_ptr(), ptr, "CRLF text is compacted in place");
-        // And the multi-byte neighbours of a CRLF are untouched.
+        // Characters of several bytes next to a `\r\n` are not touched.
         let (_, out) = EndOfLine::normalize("é\r\n😀\r\n".to_string());
         assert_eq!(out, "é\n😀\n");
     }
@@ -243,10 +218,10 @@ mod tests {
     }
 
     proptest! {
-        /// The single-pass owned form agrees with the two-step borrowed one —
-        /// and with the pre-#126 `replace` — on any text, including stray `\r`,
-        /// `\r\r\n` runs (which, like `replace`, leave a `\r\n` behind: one pass,
-        /// no re-scan of its own output) and multi-byte neighbours.
+        /// `normalize` gives the same as `detect` and `to_lf`, and as the old
+        /// `replace`, for any text: with a lone `\r`, with characters of several
+        /// bytes, and with `\r\r\n`, which becomes `\r\n` because the result is not
+        /// searched again.
         #[test]
         fn normalize_matches_detect_then_to_lf(s in "[a-c\r\né😀]{0,60}") {
             let (eol, out) = EndOfLine::normalize(s.clone());
@@ -255,8 +230,8 @@ mod tests {
             prop_assert_eq!(&out, &reference::to_lf(&s));
         }
 
-        /// `join` / `join_cow` are the same text as the pre-#126 copy, for both
-        /// endings and any canonical input.
+        /// `join` and `join_cow` give the same text as the simple version, for both
+        /// endings.
         #[test]
         fn join_cow_matches_join_and_reference(s in "[a-c\n\ré]{0,60}") {
             for (eol, crlf) in [(EndOfLine::Lf, false), (EndOfLine::Crlf, true)] {

@@ -1,26 +1,16 @@
-//! Pure Find / Replace / Go-to-line over the text buffer (#33).
+//! Find, Replace and Go to line over a text (#33).
 //!
-//! Everything here is a deterministic function of `(text, pattern, options)` —
-//! no cursor state, no widget, no I/O — so the whole feature is exercised as
-//! plain assertions with no window or GPU (epic #25's testing standard). The
-//! [`crate::app`] layer holds the live search cursor and drives these
-//! primitives in response to `Message`s.
+//! The result depends only on the text, the pattern and the options (ADR-0004). The
+//! current match is kept in [`crate::app`], which calls these functions when a
+//! `Message` asks for it.
 //!
-//! ## Why the `regex` crate (and not `fancy-regex`)
-//!
-//! Search runs on whatever the user types, including hostile input. The `regex`
-//! crate is a finite-automaton engine with **linear-time** matching: it never
-//! backtracks, so no pattern — however pathological — can hang the UI. That
-//! *is* the epic's "catastrophic-regex guard", achieved by construction rather
-//! than with a timeout. The trade-off is no backreferences / lookaround; those
-//! are a later, opt-in concern (`fancy-regex`) and are intentionally
-//! unsupported this round.
+//! Searching takes **linear time**, so no pattern can hang the app (ADR-0030).
+//! Backreferences and lookaround are not supported (ADR-0031).
 
 use regex::{Regex, RegexBuilder, Replacer};
 
-/// A half-open byte range `[start, end)` into the searched text. Byte offsets
-/// (not char indices) because that is what slicing and the buffer speak; the
-/// engine only ever yields offsets on UTF-8 char boundaries.
+/// The byte range `[start, end)` of a match in the text (ADR-0138). Both ends are
+/// always on UTF-8 character boundaries.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Match {
     pub start: usize,
@@ -28,8 +18,9 @@ pub struct Match {
 }
 
 impl Match {
-    /// A zero-width match (e.g. from `a*` or `^`), which navigation must step
-    /// over by a char rather than by its length to make progress.
+    /// Whether the match is empty, as `a*` or `^` can give. A search that goes on
+    /// from an empty match has to step over a character, or it finds the same one
+    /// again.
     pub fn is_empty(self) -> bool {
         self.start == self.end
     }
@@ -40,27 +31,26 @@ impl Match {
     }
 }
 
-/// How a pattern is interpreted — mirrors the find bar's checkboxes.
+/// How a pattern is read. These are the options in the find bar.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct SearchOptions {
-    /// Case-sensitive when `true`; case-insensitive (the editor default) when
-    /// `false`.
+    /// `true` tells upper and lower case apart. `false`, the default, does not.
     pub case_sensitive: bool,
-    /// Match only whole words, by wrapping the pattern in `\b…\b`.
+    /// Match whole words only, by putting `\b` on both sides of the pattern.
     pub whole_word: bool,
-    /// Treat the pattern as a regular expression; otherwise it is a literal
-    /// string (every regex metacharacter is escaped and matched as typed).
+    /// Read the pattern as a regular expression. Otherwise it is plain text, and
+    /// every character stands for itself.
     pub regex: bool,
 }
 
-/// Why a pattern could not be turned into a [`Matcher`]. Surfaced to the user
-/// (e.g. in the find bar) instead of panicking — invalid input is expected.
+/// Why a pattern could not become a [`Matcher`]. Wrong input is normal here, so it
+/// is an error to show in the find bar and not a panic.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SearchError {
-    /// An empty pattern matches nothing on purpose (the user has just started
-    /// typing); the find bar shows this as "no matches", not an error.
+    /// The pattern is empty. That is no search at all, so it is not shown as an
+    /// error (ADR-0033).
     EmptyPattern,
-    /// The regex failed to compile: bad syntax, or it blew the size limit.
+    /// The regex did not compile: wrong syntax, or larger than the limit.
     InvalidRegex(String),
 }
 
@@ -73,24 +63,22 @@ impl std::fmt::Display for SearchError {
     }
 }
 
-/// The rewritten text plus where the replacement landed, returned by
-/// [`Matcher::replace_next`] so the shell can select the new text and continue.
+/// What [`Matcher::replace_next`] returns: the new text, and where the replacement
+/// is in it, so that it can be selected.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Replacement {
-    /// The full buffer after the single replacement.
+    /// The whole text after the replacement.
     pub text: String,
-    /// The byte range the inserted replacement now occupies.
+    /// The bytes the replacement takes up.
     pub range: Match,
 }
 
-/// Cap the compiled program so a monster pattern (`a{999999}{999999}`) fails to
-/// build instead of eating memory — the compile-time half of the regex guard.
-/// Comfortably fits any realistic search.
+/// A limit on the compiled pattern, so that one like `a{999999}{999999}` is refused
+/// instead of eating the memory (ADR-0032).
 const COMPILE_SIZE_LIMIT: usize = 1 << 20; // 1 MiB
 
-/// A compiled search: the user's pattern as a finite-automaton matcher, plus
-/// whether replacements expand `$1` group references (regex mode) or are
-/// inserted verbatim (literal mode).
+/// A compiled search. For a regular expression, a replacement can use groups such
+/// as `$1`; for plain text it is inserted as it is.
 #[derive(Debug, Clone)]
 pub struct Matcher {
     re: Regex,
@@ -98,16 +86,16 @@ pub struct Matcher {
 }
 
 impl Matcher {
-    /// Compile `pattern` under `options`. Returns a [`SearchError`] for an empty
-    /// pattern or a regex that will not build; never panics.
+    /// Compile `pattern`. An empty pattern, or a regex that does not compile, gives
+    /// a [`SearchError`]. Never panics.
     pub fn new(pattern: &str, options: SearchOptions) -> Result<Matcher, SearchError> {
         if pattern.is_empty() {
             return Err(SearchError::EmptyPattern);
         }
-        // Literal mode: escape everything so metacharacters match as typed.
-        // Regex mode: wrap in a *non-capturing* group so `whole_word` boundaries
-        // and top-level alternation (`a|b`) compose without renumbering the
-        // user's own capture groups (`$1` keeps meaning what they wrote).
+        // Plain text: escape it, so that every character stands for itself. Regex:
+        // put it in a group that captures nothing. Then `\b` applies to all of
+        // `a|b`, and the user's own groups keep their numbers (`$1` is still their
+        // first).
         let core = if options.regex {
             format!("(?:{pattern})")
         } else {
@@ -120,8 +108,7 @@ impl Matcher {
         };
         let re = RegexBuilder::new(&full)
             .case_insensitive(!options.case_sensitive)
-            // `^`/`$` anchor to line boundaries, which is what an editor's find
-            // is expected to do.
+            // `^` and `$` match at every line (ADR-0134).
             .multi_line(true)
             .size_limit(COMPILE_SIZE_LIMIT)
             .build()
@@ -132,17 +119,16 @@ impl Matcher {
         })
     }
 
-    /// The leftmost match whose start is at or after byte `from`. `from` is
-    /// clamped into range and onto a char boundary, so any offset is safe.
+    /// The first match that starts at byte `from` or later. Any `from` is allowed:
+    /// it is moved back to a character boundary inside the text.
     pub fn find_from(&self, text: &str, from: usize) -> Option<Match> {
         let from = floor_boundary(text, from);
         self.re.find_at(text, from).map(to_match)
     }
 
-    /// The rightmost match whose start is strictly before byte `before` — the
-    /// primitive behind "find previous". Scans forward (the automaton only goes
-    /// one way) keeping the last qualifying match; linear, and it never
-    /// materialises the whole match list.
+    /// The last match that starts before byte `before`, for "find previous". A
+    /// regex can only search forwards, so this goes through the matches from the
+    /// top and keeps the last one that fits. It never builds the whole list.
     pub fn find_last_before(&self, text: &str, before: usize) -> Option<Match> {
         let before = before.min(text.len());
         let mut last = None;
@@ -156,19 +142,19 @@ impl Matcher {
         last
     }
 
-    /// The last match in `text`, for wrap-around on "find previous".
+    /// The last match in `text`, for "find previous" when it wraps around.
     pub fn find_last(&self, text: &str) -> Option<Match> {
         self.re.find_iter(text).last().map(to_match)
     }
 
-    /// Total number of non-overlapping matches, for the "N matches" readout.
-    /// Streams the automaton, so it allocates nothing even on huge inputs.
+    /// How many matches there are, for "N matches" in the find bar. Matches do not
+    /// overlap. Nothing is allocated, even for a huge text.
     pub fn count(&self, text: &str) -> usize {
         self.re.find_iter(text).count()
     }
 
-    /// 1-based index of the match that starts at byte `start`, or `0` if no
-    /// match starts there — for the "3 of 10" readout.
+    /// Which match starts at byte `start`, counted from 1, for "3 of 10" in the
+    /// find bar. `0` if none starts there.
     pub fn ordinal_of(&self, text: &str, start: usize) -> usize {
         let mut n = 0;
         for m in self.re.find_iter(text) {
@@ -183,13 +169,11 @@ impl Matcher {
         0
     }
 
-    /// [`Matcher::count`] and [`Matcher::ordinal_of`] in **one** pass (#126):
-    /// the total number of matches, and the 1-based position among them of the
-    /// match starting at byte `start` (`0` when `start` is `None` or no match
-    /// starts there). The find bar refreshes both readouts on every edit while
-    /// it is open, which used to cost two full automaton runs over the document;
-    /// this is exactly one. Matches never overlap, so at most one has a given
-    /// start and the ordinal is well defined.
+    /// [`Matcher::count`] and [`Matcher::ordinal_of`] in one pass (#126): how many
+    /// matches there are, and which of them starts at byte `start`, counted from 1
+    /// (`0` when `start` is `None` or no match starts there). While the find bar is
+    /// open it needs both after every edit, and two calls would search the whole
+    /// document twice.
     pub fn count_and_ordinal(&self, text: &str, start: Option<usize>) -> (usize, usize) {
         let mut count = 0usize;
         let mut ordinal = 0usize;
@@ -202,21 +186,18 @@ impl Matcher {
         (count, ordinal)
     }
 
-    /// Every non-overlapping match, left to right. Materialises the list, so
-    /// callers on possibly-huge inputs prefer [`Matcher::count`] +
-    /// [`Matcher::find_from`]; kept for tests and bounded uses.
+    /// Every match from first to last, without overlaps. This builds the whole
+    /// list, so for a text that may be huge use [`Matcher::count`] and
+    /// [`Matcher::find_from`].
     pub fn find_all(&self, text: &str) -> Vec<Match> {
         self.re.find_iter(text).map(to_match).collect()
     }
 
-    /// Replace every match, returning the new text and the replacement count in
-    /// a single pass. In regex mode `replacement` may reference capture groups
-    /// (`$1`, `${name}`); in literal mode it is inserted verbatim.
+    /// Replace every match. Returns the new text and the number of replacements.
+    /// For a regular expression, `replacement` can use groups (`$1`, `${name}`);
+    /// for plain text it is inserted as it is.
     ///
-    /// Each replacement is written straight into the output buffer through a
-    /// [`regex::Replacer`] (its `replace_append` hook), rather than built in a
-    /// fresh `String` per match and copied over — half a million matches used
-    /// to mean half a million short-lived allocations (#126).
+    /// Works in one pass and writes straight into the new text (ADR-0136).
     pub fn replace_all(&self, text: &str, replacement: &str) -> (String, usize) {
         let mut expander = Expander {
             matcher: self,
@@ -227,10 +208,9 @@ impl Matcher {
         (out, expander.count)
     }
 
-    /// Replace the next match at or after byte `from`, wrapping to the top if
-    /// there is none after `from`. Returns the rewritten text and the byte range
-    /// the replacement occupies (so the shell can select it); `None` if the
-    /// pattern matches nowhere.
+    /// Replace the next match at byte `from` or later, or the first one in the text
+    /// if there is none. Returns the new text and where the replacement is in it,
+    /// or `None` if nothing matches.
     pub fn replace_next(&self, text: &str, from: usize, replacement: &str) -> Option<Replacement> {
         let from = floor_boundary(text, from);
         let caps = self
@@ -239,9 +219,8 @@ impl Matcher {
             .or_else(|| self.re.captures(text))?;
         let m = caps.get(0).expect("group 0 always present on a match");
         let (start, end) = (m.start(), m.end());
-        // Expand straight into the rebuilt buffer instead of via a scratch
-        // `String` (#126). `replacement.len()` is the exact size in literal mode
-        // and a close estimate under `$n` expansion.
+        // Write straight into the new text (ADR-0136). `replacement.len()` is exact
+        // for plain text and close enough for a replacement with `$1`.
         let mut out = String::with_capacity(text.len() - (end - start) + replacement.len());
         out.push_str(&text[..start]);
         self.expand_into(&caps, replacement, &mut out);
@@ -256,9 +235,8 @@ impl Matcher {
         })
     }
 
-    /// Write the replacement for one match into `dst`: expanded (`$1`) in regex
-    /// mode, verbatim in literal mode so a `$` in a literal find/replace is not
-    /// treated as a group reference.
+    /// Write the replacement for one match into `dst`. Only a regular expression
+    /// expands `$1`; in a plain text search a `$` is just a `$`.
     fn expand_into(&self, caps: &regex::Captures, replacement: &str, dst: &mut String) {
         if self.expand {
             caps.expand(replacement, dst);
@@ -268,10 +246,8 @@ impl Matcher {
     }
 }
 
-/// The [`regex::Replacer`] behind [`Matcher::replace_all`] (#126): expands each
-/// match's replacement directly into the engine's output buffer and counts the
-/// matches as it goes, so the whole rewrite is one allocation (the output) plus
-/// whatever the engine needs — no per-match `String`.
+/// Writes the replacements for [`Matcher::replace_all`] into the new text
+/// (ADR-0136) and counts them.
 struct Expander<'a> {
     matcher: &'a Matcher,
     replacement: &'a str,
@@ -285,9 +261,8 @@ impl Replacer for Expander<'_> {
     }
 }
 
-/// The byte offset a *forward* search should resume from after visiting `m`, so
-/// non-empty matches stay non-overlapping and a zero-width match still advances
-/// by one char instead of matching itself forever.
+/// Where to go on searching after `m`. That is its end, or one character further
+/// for an empty match, which would otherwise be found again forever.
 pub fn resume_after(text: &str, m: Match) -> usize {
     if m.is_empty() {
         boundary_after(text, m.start)
@@ -296,25 +271,23 @@ pub fn resume_after(text: &str, m: Match) -> usize {
     }
 }
 
-/// Number of lines in `text`: one more than the count of `\n`. An empty string
-/// is one (empty) line; a trailing `\n` yields a final empty line — the cursor
-/// model an editor uses (and what [`goto_line_offset`] clamps against).
+/// The number of lines in `text`: one more than it has `\n`. An empty text has one
+/// line, and a `\n` at the end starts one more, empty line, because the caret can
+/// go there.
 ///
-/// A pure helper over the text, not a production hot path: the shell reads the
-/// cached [`crate::Document::line_count`] and go-to-line uses the document's
-/// line index (#126). It is kept for the tests and fuzz targets that check those
-/// against a from-scratch count, and for the `Document`'s own recount at load.
+/// The app itself reads the count from [`crate::Document::line_count`] (#126). This
+/// one counts from scratch: when a document is loaded, and in the tests and fuzz
+/// targets.
 pub fn line_count(text: &str) -> usize {
     count_newlines(text.as_bytes()) + 1
 }
 
-/// Block size for [`count_newlines`] / [`goto_line_offset`]: a `u8` tally over
-/// a block this long cannot overflow (≤ 255), which is what lets the compiler
-/// turn the inner loop into straight-line SIMD compares and adds.
+/// Block size for [`count_newlines`] and [`goto_line_offset`]. It must not be more
+/// than 255, or the `u8` that counts a block can overflow. The `u8` is what lets
+/// the compiler handle many bytes at once (ADR-0135).
 const NEWLINE_BLOCK: usize = 128;
 
-/// Count the `\n` bytes in `block`, which must hold at most [`NEWLINE_BLOCK`]
-/// bytes so the `u8` tally cannot overflow.
+/// Count the `\n` in `block`, which may hold at most [`NEWLINE_BLOCK`] bytes.
 fn newlines_in_block(block: &[u8]) -> usize {
     debug_assert!(block.len() <= NEWLINE_BLOCK);
     let mut tally = 0u8;
@@ -324,44 +297,33 @@ fn newlines_in_block(block: &[u8]) -> usize {
     usize::from(tally)
 }
 
-/// Count the `\n` bytes in `bytes` — the fastest std-only form (#126). The
-/// obvious `bytes().filter(..).count()` is a scalar loop the compiler does not
-/// vectorise well; summing a `u8` tally over fixed-size blocks does vectorise,
-/// and measured ~11× faster on a 10 MB buffer whether the newlines are dense
-/// (every 5 bytes), typical (every 80) or absent. Nothing runs it per edit any
-/// more — the `Document` keeps its line count in its index and go-to-line reads
-/// that — but [`line_count`] stays the pure helper the tests, the fuzz targets
-/// and the `Document`'s own from-scratch recount (sizing the index at load)
-/// rely on, and [`goto_line_offset`] skips whole blocks with it; it needs no
-/// `memchr` dependency.
+/// Count the `\n` in `bytes`. Why in blocks, and not with a plain loop or `memchr`:
+/// ADR-0135.
 fn count_newlines(bytes: &[u8]) -> usize {
     bytes.chunks(NEWLINE_BLOCK).map(newlines_in_block).sum()
 }
 
-/// Byte offset of the start of 1-based `line`, clamped to `[1, line_count]`:
-/// a go-to of 0-or-below lands on the first line, past-the-end on the last.
-/// Never panics, never returns an offset off a char boundary.
+/// The byte offset where `line` starts, counted from 1. Line 0 gives the first
+/// line, and a number that is too large gives the last one. The offset is always on
+/// a character boundary.
 ///
-/// Walks the text in [`NEWLINE_BLOCK`]-byte blocks using the vectorised tally
-/// from [`count_newlines`] to skip whole blocks, and only steps byte by byte
-/// inside the one block that holds the target newline (#126). Measured 15–20×
-/// faster than the previous per-byte loop on a 10 MB document, and — unlike a
-/// `find('\n')`-per-line walk — not slower when lines are very short.
+/// Whole blocks of [`NEWLINE_BLOCK`] bytes are only counted. Just the block with
+/// the right `\n` is searched byte by byte (ADR-0135).
 pub fn goto_line_offset(text: &str, line: usize) -> usize {
     let line = line.max(1);
     if line == 1 {
         return 0;
     }
-    let want = line - 1; // newlines to pass before the target line starts
+    let want = line - 1; // how many `\n` come before the line
     let bytes = text.as_bytes();
     let mut seen = 0usize;
     let mut pos = 0usize;
-    // The last block that held a newline, for the past-the-end case below.
+    // The last block with a `\n`, in case there are not enough lines.
     let mut last_with_newline: Option<(usize, &[u8])> = None;
     for block in bytes.chunks(NEWLINE_BLOCK) {
         let n = newlines_in_block(block);
         if seen + n >= want {
-            // The target newline is inside this block: find it exactly.
+            // The `\n` we want is in this block: find it.
             let mut need = want - seen;
             for (i, &b) in block.iter().enumerate() {
                 if b == b'\n' {
@@ -378,8 +340,8 @@ pub fn goto_line_offset(text: &str, line: usize) -> usize {
         seen += n;
         pos += block.len();
     }
-    // Fewer lines than requested → the start of the final line, i.e. just past
-    // the last newline (or 0 when there is none).
+    // There are fewer lines than asked for, so return the start of the last one:
+    // just after the last `\n`, or 0 when there is none.
     last_with_newline.map_or(0, |(start, block)| {
         let last = block
             .iter()
@@ -389,28 +351,23 @@ pub fn goto_line_offset(text: &str, line: usize) -> usize {
     })
 }
 
-/// The 0-based line and byte-column of `offset` within `text` (clamped into
-/// range and onto a char boundary). Column is a **byte** index within its line,
-/// matching what iced's `text_editor` cursor uses — the shell turns a [`Match`]
-/// range into an editor selection with this. Pure, so it is tested here rather
-/// than in the window-bound shell.
+/// The 0-based line and byte column of `offset` in `text`. An offset past the end
+/// or inside a character is moved back to a valid one. The app itself uses
+/// [`crate::Document::line_col_of`].
 pub fn line_col_of(text: &str, offset: usize) -> (usize, usize) {
     let offset = floor_boundary(text, offset);
     let prefix = &text[..offset];
-    // Vectorised count for the line; `rfind` is a memchr-style reverse scan that
-    // only touches the current line, so this is one fast pass plus a short one.
+    // Two quick steps: count the `\n` in blocks, then `rfind` looks back over the
+    // last line only.
     let line = count_newlines(prefix.as_bytes());
     let line_start = prefix.rfind('\n').map_or(0, |i| i + 1);
     (line, offset - line_start)
 }
 
-/// The byte offset of the 0-based `line` and byte-`column` iced's cursor
-/// reports — the inverse of [`line_col_of`]. The column is clamped to the
-/// line's own length (so it can't spill into the next line) and floored onto a
-/// char boundary; `line` / `column` may be anything (they saturate), so any
-/// cursor the widget hands us maps to a safe, in-bounds offset. Pure, so the
-/// shell's cursor→offset conversion is proven here, not in the window-bound
-/// shell.
+/// The byte offset of a 0-based `line` and byte `column`, the reverse of
+/// [`line_col_of`]. Any numbers are allowed: the result is always a valid offset,
+/// and the column never reaches into the next line. The app itself uses
+/// [`crate::Document::offset_at`].
 pub fn offset_at(text: &str, line: usize, column: usize) -> usize {
     let line_start = goto_line_offset(text, line.saturating_add(1));
     let line_end = text[line_start..]
@@ -426,9 +383,9 @@ fn to_match(m: regex::Match) -> Match {
     }
 }
 
-/// Round `i` down to the nearest char boundary (clamped to `text.len()`), so an
-/// arbitrary offset is always safe to hand to the regex engine or to slice.
-/// Shared with [`crate::status()`], which floors widget-supplied offsets too.
+/// Move `i` back to the nearest character boundary, or to the end of the text if it
+/// is past it. After that it is safe to slice at `i` or to search from it. Used for
+/// every offset that comes from the editor.
 pub(crate) fn floor_boundary(text: &str, i: usize) -> usize {
     if i >= text.len() {
         return text.len();
@@ -440,7 +397,7 @@ pub(crate) fn floor_boundary(text: &str, i: usize) -> usize {
     i
 }
 
-/// The first char boundary strictly greater than `i` (clamped to `text.len()`).
+/// The next character boundary after `i`, or the end of the text.
 fn boundary_after(text: &str, i: usize) -> usize {
     if i >= text.len() {
         return text.len();
@@ -490,15 +447,15 @@ mod tests {
 
     #[test]
     fn literal_mode_escapes_metacharacters() {
-        // `a.c` as a literal must not match `abc` — only the exact "a.c".
+        // As plain text, `a.c` must not match `abc`, only "a.c".
         let m = literal("a.c");
         assert_eq!(m.find_all("abc a.c"), vec![Match { start: 4, end: 7 }]);
     }
 
     #[test]
     fn huge_pattern_hits_the_size_limit_gracefully() {
-        // A program that would blow past COMPILE_SIZE_LIMIT must fail to build,
-        // not allocate wildly or panic.
+        // A pattern larger than COMPILE_SIZE_LIMIT must be refused, without eating
+        // the memory or a panic.
         let err = Matcher::new(r"a{100000}{100000}", opts(true, false, true)).unwrap_err();
         assert!(matches!(err, SearchError::InvalidRegex(_)));
     }
@@ -576,10 +533,10 @@ mod tests {
 
     #[test]
     fn count_and_ordinal_handles_zero_width_matches() {
-        // `a*` matches empty at 0, "aa" at 1..3 and empty at 4 (the engine does
-        // not report an empty match that starts where the previous match ended,
-        // so there is none at 3) — three matches with distinct starts, each with
-        // its own ordinal.
+        // `a*` gives an empty match at 0, "aa" at 1..3 and an empty match at 4.
+        // There is none at 3, because the engine reports no empty match where the
+        // last match ended. That makes three matches with different starts, each
+        // with its own number.
         let m = Matcher::new("a*", opts(false, false, true)).unwrap();
         let text = "xaax";
         assert_eq!(
@@ -590,23 +547,23 @@ mod tests {
                 Match { start: 4, end: 4 },
             ]
         );
-        assert_eq!(m.count_and_ordinal(text, Some(0)), (3, 1)); // zero-width first
+        assert_eq!(m.count_and_ordinal(text, Some(0)), (3, 1)); // the first one is empty
         assert_eq!(m.count_and_ordinal(text, Some(1)), (3, 2));
-        assert_eq!(m.count_and_ordinal(text, Some(4)), (3, 3)); // zero-width last
-        // Byte 2 is inside the "aa" match and byte 3 is its end: neither starts one.
+        assert_eq!(m.count_and_ordinal(text, Some(4)), (3, 3)); // the last one is empty
+        // Byte 2 is inside "aa" and byte 3 is its end. No match starts at either.
         assert_eq!(m.count_and_ordinal(text, Some(2)), (3, 0));
         assert_eq!(m.count_and_ordinal(text, Some(3)), (3, 0));
     }
 
     #[test]
     fn resume_after_an_empty_match_lands_on_a_char_boundary() {
-        // The ASCII walk below never exercises the boundary skip: there, `start + 1`
-        // is always already a boundary. Only a multi-byte char forces the scan past
-        // a continuation byte — and a resume offset landing mid-char is worse than
-        // a wrong number, because `find_from` floors it straight back to `start`
-        // and the same zero-width match is found forever.
+        // The next test has only ASCII, where `start + 1` is always a boundary.
+        // With a character of several bytes it may not be. An offset inside a
+        // character would be moved back to `start` by `find_from`, and the same
+        // empty match would be found forever.
         //
-        // "xéx" = 78 | C3 A9 | 78 — boundaries at 0, 1, 3, 4; byte 2 is inside 'é'.
+        // "xéx" = 78 | C3 A9 | 78. The boundaries are 0, 1, 3 and 4; byte 2 is
+        // inside 'é'.
         let text = "xéx";
         assert!(!text.is_char_boundary(2), "byte 2 is mid-'é'");
 
@@ -617,12 +574,13 @@ mod tests {
             "must skip 'é' whole, not stop at the continuation byte"
         );
 
-        // A non-empty match still resumes at its end, multi-byte or not.
+        // After a match that is not empty, the search goes on at its end.
         assert_eq!(resume_after(text, Match { start: 1, end: 3 }), 3);
 
-        // And stepping really does terminate rather than stall on 'é'. `a*` matches
-        // empty at every boundary, so `find_from` always returns a hit — the walk
-        // ends at the end-of-text fixed point, not by running out of matches.
+        // Stepping through the text comes to an end and does not get stuck on 'é'.
+        // `a*` matches at every boundary, so `find_from` always finds something.
+        // The loop ends at the end of the text, where stepping no longer gets any
+        // further.
         let m = Matcher::new("a*", opts(false, false, true)).unwrap();
         let mut cursor = 0;
         let mut seen = Vec::new();
@@ -631,7 +589,7 @@ mod tests {
             seen.push(hit.start);
             let next = resume_after(text, hit);
             if next == cursor {
-                break; // the zero-width match at end-of-text
+                break; // the empty match at the end of the text
             }
             cursor = next;
         }
@@ -640,9 +598,9 @@ mod tests {
 
     #[test]
     fn empty_match_navigation_makes_progress() {
-        // `a*` matches empty everywhere plus "aa"; forward stepping must visit
-        // distinct positions and terminate at the tail rather than stalling on a
-        // zero-width match.
+        // `a*` matches "aa", and gives an empty match at every other place. Going
+        // forwards must visit each place once and stop at the end, and not get
+        // stuck on an empty match.
         let m = Matcher::new("a*", opts(false, false, true)).unwrap();
         let text = "xaax";
         let mut cursor = 0;
@@ -654,7 +612,7 @@ mod tests {
             starts.push(hit.start);
             let next = resume_after(text, hit);
             if next == cursor {
-                break; // fixed point: the zero-width match at end-of-text
+                break; // the empty match at the end of the text
             }
             assert!(next > cursor, "cursor must advance: {cursor} -> {next}");
             cursor = next;
@@ -664,7 +622,7 @@ mod tests {
 
     #[test]
     fn regex_anchors_are_per_line() {
-        // multi_line(true): `^` matches at each line start.
+        // multi_line(true): `^` matches at the start of every line.
         let m = Matcher::new("^b", opts(false, false, true)).unwrap();
         assert_eq!(
             m.find_all("a\nb\nb"),
@@ -711,7 +669,7 @@ mod tests {
 
     #[test]
     fn literal_replace_does_not_expand_dollar() {
-        // A `$1` in a *literal* replace must be inserted verbatim.
+        // In a plain text search, `$1` must be inserted as it is.
         let m = literal("x");
         let (out, _) = m.replace_all("x", "$1");
         assert_eq!(out, "$1");
@@ -723,7 +681,7 @@ mod tests {
         let r = m.replace_next("ab_ab", 0, "Z").unwrap();
         assert_eq!(r.text, "Z_ab");
         assert_eq!(r.range, Match { start: 0, end: 1 });
-        // Resuming from the reported range finds the second occurrence.
+        // Going on from the reported range finds the second one.
         let r2 = m.replace_next(&r.text, r.range.end, "Z").unwrap();
         assert_eq!(r2.text, "Z_Z");
     }
@@ -731,7 +689,8 @@ mod tests {
     #[test]
     fn replace_next_wraps_to_the_top() {
         let m = literal("ab");
-        // Starting past the only match, we wrap around and still replace it.
+        // Starting after the only match, the search wraps around and still replaces
+        // it.
         let r = m.replace_next("ab", 10, "Z").unwrap();
         assert_eq!(r.text, "Z");
     }
@@ -750,8 +709,8 @@ mod tests {
         assert_eq!(goto_line_offset(text, 1), 0);
         assert_eq!(goto_line_offset(text, 2), 4);
         assert_eq!(goto_line_offset(text, 3), 8);
-        assert_eq!(goto_line_offset(text, 0), 0); // below range → first line
-        assert_eq!(goto_line_offset(text, 999), 8); // past end → last line start
+        assert_eq!(goto_line_offset(text, 0), 0); // too small: first line
+        assert_eq!(goto_line_offset(text, 999), 8); // too large: start of the last line
     }
 
     #[test]
@@ -760,12 +719,12 @@ mod tests {
         assert_eq!(line_count("a"), 1);
         assert_eq!(line_count("a\n"), 2);
         assert_eq!(line_count("a\nb\n"), 3);
-        // The empty final line begins at end-of-text.
+        // The empty last line starts at the end of the text.
         assert_eq!(goto_line_offset("a\n", 2), 2);
     }
 
-    /// The straightforward pre-#126 forms, kept as the oracle for the block-wise
-    /// newline tally and go-to-line walk.
+    /// The simple versions that the ones working in blocks are compared with
+    /// (ADR-0137).
     mod reference {
         pub fn line_count(text: &str) -> usize {
             text.bytes().filter(|&b| b == b'\n').count() + 1
@@ -793,15 +752,15 @@ mod tests {
 
     #[test]
     fn block_wise_line_maths_crosses_block_boundaries_correctly() {
-        // Inputs engineered around the NEWLINE_BLOCK size: the target newline in
-        // the first block, exactly on a block edge, in a later block, and a
-        // past-the-end request whose last newline sits in an earlier block than
-        // the text's tail (so the recorded "last block with a newline" matters).
+        // The wanted `\n` is in the first block, right at the edge of a block, in a
+        // later block, and missing. For the missing one, the last `\n` is in an
+        // earlier block than the end of the text, so the block remembered for that
+        // case matters.
         let mut text = String::new();
         for i in 0..40 {
             text.push_str(&format!("{i:0>19}\n")); // 20-byte lines, 800 bytes
         }
-        text.push_str(&"x".repeat(3 * NEWLINE_BLOCK)); // a long final line, no newline
+        text.push_str(&"x".repeat(3 * NEWLINE_BLOCK)); // a long last line without `\n`
         for line in [1, 2, 6, 7, 8, 13, 14, 39, 40, 41, 42, 1_000] {
             assert_eq!(
                 goto_line_offset(&text, line),
@@ -811,12 +770,12 @@ mod tests {
         }
         assert_eq!(line_count(&text), reference::line_count(&text));
         assert_eq!(line_count(&text), 41);
-        // A newline exactly at a block boundary is attributed to the right block.
+        // A `\n` right at the edge of a block belongs to the right block.
         let edge = format!("{}\n{}\n", "a".repeat(NEWLINE_BLOCK - 1), "b");
         assert_eq!(goto_line_offset(&edge, 2), NEWLINE_BLOCK);
         assert_eq!(goto_line_offset(&edge, 3), NEWLINE_BLOCK + 2);
         assert_eq!(goto_line_offset(&edge, 99), NEWLINE_BLOCK + 2);
-        // No newline at all: every line clamps to the only line's start.
+        // Without any `\n`, every line number gives the start of the only line.
         assert_eq!(goto_line_offset("no newline here", 7), 0);
     }
 
@@ -828,15 +787,17 @@ mod tests {
         assert_eq!(line_col_of(text, 3), (1, 0)); // start of line 1
         assert_eq!(line_col_of(text, 5), (1, 2)); // before 'é'
         assert_eq!(line_col_of(text, 7), (1, 4)); // after 'é' (2 bytes)
-        // Out of range and mid-char offsets are clamped to a boundary, never panic.
+        // Offsets past the end or inside a character are moved to a boundary, no
+        // panic.
         assert_eq!(line_col_of(text, 999), (2, 1));
-        assert_eq!(line_col_of(text, 6), (1, 2)); // mid-'é' floors to its start
+        assert_eq!(line_col_of(text, 6), (1, 2)); // inside 'é': moved to its start
     }
 
     #[test]
     fn offset_at_inverts_line_col_of() {
         let text = "ab\ncdé\nx"; // 'é' is two bytes on line 1
-        // Every boundary offset round-trips: offset -> (line, byte-col) -> offset.
+        // Every boundary survives the way there and back: offset, line and column,
+        // offset.
         for off in [0usize, 1, 2, 3, 4, 5, 7, 8] {
             let (l, c) = line_col_of(text, off);
             assert_eq!(
@@ -845,11 +806,12 @@ mod tests {
                 "offset {off} did not round-trip"
             );
         }
-        // A column past the line's end clamps to the newline, never into the next line.
+        // A column past the end of its line gives the end of that line, not the
+        // next line.
         assert_eq!(offset_at(text, 0, 99), 2); // end of "ab"
-        // A line past the end clamps to the last line's start.
+        // A line past the end gives the start of the last line.
         assert_eq!(offset_at(text, 999, 0), 8);
-        // Saturating arithmetic: extreme inputs clamp to end-of-text, never overflow.
+        // Huge numbers give the end of the text and do not overflow.
         assert_eq!(offset_at(text, usize::MAX, usize::MAX), text.len());
     }
 
@@ -863,11 +825,11 @@ mod tests {
         assert_eq!(n.len(), 3);
     }
 
-    // ---- property-based invariants (epic #25 Definition of Done) ------------
+    // ---- property-based invariants (ADR-0103) -------------------------------
 
     proptest! {
-        /// No pattern/text pair may ever panic, and every reported match must be
-        /// a valid, in-bounds, char-boundary byte range of the text.
+        /// No pattern and no text may cause a panic, and every match must be a
+        /// valid range of the text, on character boundaries.
         #[test]
         fn matches_are_always_valid_ranges(
             pattern in ".{0,12}",
@@ -882,15 +844,15 @@ mod tests {
                     prop_assert!(hit.end <= text.len());
                     prop_assert!(text.is_char_boundary(hit.start));
                     prop_assert!(text.is_char_boundary(hit.end));
-                    // The reported slice is exactly what re-finding at that spot yields.
+                    // Searching again from the start of the match finds the same
+                    // match.
                     prop_assert_eq!(m.find_from(&text, hit.start), Some(hit));
                 }
             }
         }
 
-        /// Walking forward with `find_from` + `resume_after` visits matches in
-        /// non-decreasing order, strictly advances the cursor until the
-        /// end-of-text fixed point, and always terminates — never loops.
+        /// Going forwards with `find_from` and `resume_after` never goes back,
+        /// moves on with every step until the end of the text, and always stops.
         #[test]
         fn forward_walk_strictly_progresses(
             pattern in ".{1,6}",
@@ -909,7 +871,7 @@ mod tests {
                     let next = resume_after(&text, hit);
                     prop_assert!(next <= text.len());
                     if next == cursor {
-                        break; // end-of-text fixed point (zero-width tail match)
+                        break; // an empty match at the end of the text
                     }
                     prop_assert!(next > cursor);
                     cursor = next;
@@ -919,8 +881,8 @@ mod tests {
             }
         }
 
-        /// `replace_all` never changes the text when the pattern is absent, and
-        /// the reported count equals the number of matches found.
+        /// `replace_all` leaves the text alone when nothing matches, and its count
+        /// is the number of matches.
         #[test]
         fn replace_all_count_matches_find_count(
             needle in "[a-c]{1,3}",
@@ -935,10 +897,9 @@ mod tests {
             }
         }
 
-        /// The streaming `Replacer` produces exactly what expanding each match
-        /// into its own string and splicing would — in both literal mode (`$`
-        /// verbatim) and regex mode (`$1` / `$0` / `$$` expanded) — and
-        /// `replace_next` applied once agrees with the first step of it.
+        /// `replace_all` gives the same as replacing each match by hand, for plain
+        /// text (`$` stays) and for a regex (`$1`, `$0` and `$$` are expanded).
+        /// `replace_next` must agree with its first step.
         #[test]
         fn replace_all_matches_a_per_match_splice(
             text in "[ab@ ]{0,80}",
@@ -946,7 +907,7 @@ mod tests {
             regex in any::<bool>(),
         ) {
             let m = Matcher::new("(a)|(b)@", opts(false, false, regex)).unwrap();
-            // Reference: rebuild by hand from `find_all` + per-match expansion.
+            // The reference: build the text by hand from `find_all`.
             let mut expected = String::new();
             let mut last = 0;
             let hits = m.find_all(&text);
@@ -966,7 +927,7 @@ mod tests {
             }
         }
 
-        /// Go-to-line is always clamped to a real, in-bounds char boundary.
+        /// Going to a line always gives a character boundary inside the text.
         #[test]
         fn goto_line_is_always_in_bounds(text in ".{0,200}", line in 0usize..500) {
             let off = goto_line_offset(&text, line);
@@ -974,9 +935,9 @@ mod tests {
             prop_assert!(text.is_char_boundary(off));
         }
 
-        /// The block-wise newline tally and go-to-line walk agree with the plain
-        /// per-byte forms on texts long enough to span several blocks, with
-        /// newline densities from none to every byte.
+        /// Counting lines and going to a line in blocks agrees with going byte by
+        /// byte, for texts of several blocks, with anything from no `\n` to nothing
+        /// but `\n`.
         #[test]
         fn block_wise_line_maths_matches_the_per_byte_reference(
             text in "[a\n]{0,600}",
@@ -993,10 +954,9 @@ mod tests {
             );
         }
 
-        /// One pass reports exactly what the two separate passes do, for any
-        /// start — a real match start, a non-start, or none. Both the `None` and
-        /// the `Some` form are checked on every case, so no line here depends on
-        /// which one a random draw picked (the coverage gate must not either).
+        /// One pass gives the same as two, whether a match starts at `start`, none
+        /// does, or there is no `start`. Every case checks both `None` and `Some`,
+        /// so that the coverage does not depend on what was drawn (ADR-0105).
         #[test]
         fn count_and_ordinal_matches_the_two_pass_form(
             pattern in "[ab]{1,2}|a\\*",
@@ -1011,8 +971,8 @@ mod tests {
             );
         }
 
-        /// `offset_at` maps any (line, column) — however far out of range — to an
-        /// in-bounds char boundary, and never panics.
+        /// `offset_at` gives a character boundary inside the text for any line and
+        /// column, and never panics.
         #[test]
         fn offset_at_is_always_a_valid_boundary(
             text in ".{0,200}",

@@ -1,40 +1,42 @@
 # Notepad Extra
 
-Notepad but extra. A small, fast, **fully offline** text/code editor for Windows, macOS and
-Linux, built as a native Rust GUI with [iced](https://iced.rs/). Inspired by Notepad++.
+Notepad, but extra: a small and fast editor for text and code that never goes online. It runs on
+Windows, macOS and Linux, is written in Rust with [iced](https://iced.rs/), and takes after
+Notepad++.
 
 ## Features
 
-- Cross-platform: Windows (x64 + ARM64), macOS (Intel + Apple Silicon), Linux (x64 + ARM64)
-- **Works fully offline** — no runtime network access of any kind; fonts are embedded as bytes and all syntax data is compiled in
-- Tabbed editing with unsaved-change indicators, and a guard against closing a tab or quitting the app with unsaved work
-- **Syntax highlighting for 200+ languages** — C/C++/C#, Java, JavaScript/TypeScript/JSX, Python, Go, Rust, Ruby, PHP, Swift, Kotlin, HTML/CSS/SCSS, Markdown, SQL, YAML/TOML, shell, PowerShell, Haskell, and many more, grouped in the language menu (powered by [syntect](https://github.com/trishume/syntect) with the pure-Rust fancy-regex backend — no native highlighting dependency)
-- Automatic language detection from the file extension
-- **Find / Replace / Go-to-line** (`Ctrl+F` / `Ctrl+H` / `Ctrl+G`, `F3` for next) with regex, case and whole-word options
-- **Multi-encoding** open/save — BOM/heuristic detection on open, per-tab encoding, a convert picker and a separate "Reopen as…", with lossy saves blocked
-- **Word wrap** toggle
-- **Zoom** the editor font (`Ctrl++` / `Ctrl+-` / `Ctrl+0`)
-- **Light / Dark theme** toggle (remembers your choice, along with wrap, zoom, fonts and the gutter)
-- Separate **editor and UI font pickers** — bundled DejaVu Sans Mono is always available; the rest come from your installed fonts
-- **Status bar**: line/column, selection length, document length & line count, EOL style, encoding
-- **About dialog** with version, license and links (opens in your own browser; the app never fetches anything itself)
-- Preserves a file's original line endings (LF / CRLF) on save
-- Open / Save / **Save As** with broad file-type filters, plus drag-and-drop and command-line file opening
-- Line numbers, bracket matching, active-line highlight
+- **Works offline.** The app never uses the network. The font and all language data are part of the
+  program.
+- **Tabs**, with a dot for unsaved changes. The app asks before you close a tab or quit without saving.
+- **Syntax highlighting for 200+ languages**, for example C, C++, C#, Java, JavaScript, TypeScript,
+  Python, Go, Rust, Ruby, PHP, Swift, Kotlin, HTML, CSS, Markdown, SQL, YAML, TOML, shell and
+  PowerShell. The app picks the language from the file name, and you can choose another one.
+- **Find, replace and go to line**, with options for case, whole words and regular expressions.
+- **Encodings:** detected when you open a file. You can convert a file, or reopen it if the guess was
+  wrong. A save that would lose characters is refused.
+- **Line endings** (LF or CRLF) stay as they were in the file. A file that mixes both is saved with CRLF.
+- **Status bar** with position, selection, characters, words, lines, language, line ending and
+  encoding.
+- **Line numbers**, matching brackets and a highlighted current line.
+- **Word wrap, zoom, and a light and a dark theme.** The app remembers these, and your fonts.
+- **Your own fonts** for the text and for the interface. DejaVu Sans Mono is built in, and the rest are
+  the ones installed on your computer.
+- **Open files** from the dialog, by dropping them on the window, or from the command line.
+- Runs on Intel, AMD and ARM processors, including Apple silicon.
 
 ### Adding a language
 
-Languages come from syntect's bundled grammar set (the extended
-[`two-face`](https://github.com/CosmicHorrorDev/two-face) set, 200+ languages), compiled
-into the binary — there is no per-language table to maintain and no mode files to vendor.
-To cover a language the set doesn't already highlight:
+The languages come from [syntect](https://github.com/trishume/syntect) and
+[`two-face`](https://github.com/CosmicHorrorDev/two-face) and are built into the program. If a file is
+not highlighted:
 
-- If it's an **extension the grammar doesn't list** but which maps to an existing grammar,
-  add a `(extension, syntax-name)` row to `EXT_ALIASES` in
-  [`crates/syntax/src/lib.rs`](crates/syntax/src/lib.rs) — a test asserts every alias resolves.
-- If it's a **genuinely new grammar**, add its `.sublime-syntax` to the set the crate loads.
+- If only the **file extension** is unknown and the language itself is there, add a line to
+  `EXT_ALIASES` in [`crates/syntax/src/lib.rs`](crates/syntax/src/lib.rs). A test checks that the
+  language exists.
+- If the **language** is missing, add its `.sublime-syntax` file to the set that the crate loads.
 
-Everything stays offline and pure-Rust (fancy-regex, no oniguruma C dependency).
+It has to work offline and in pure Rust (ADR-0002, ADR-0062).
 
 ## Installing
 
@@ -80,159 +82,146 @@ prints: `notepad-extra` for an installed package, `./notepad-extra-*.AppImage` f
 | Go to line | `Ctrl/Cmd + G` |
 | Zoom in / out / reset | `Ctrl/Cmd + +` / `-` / `0` |
 | Close find bar / About panel | `Esc` |
+| Quit | `Ctrl/Cmd + Q` |
 
-> Find, Replace and Go-to-line share one bar; each shortcut opens it with that
-> field focused, so you can type straight away.
+Find, replace and go to line share one bar. Each shortcut opens it with the caret in the right field,
+so you can type straight away.
 
 ## Development
 
-Contributing — the process (issues, branches, reviews, PRs, CI), the architecture to
-preserve, the performance budgets every change is measured against, and the exact checks to
-run — is in [`AGENTS.md`](AGENTS.md). It applies to coding agents and humans alike; read it
-first.
+Start with [`AGENTS.md`](AGENTS.md), whether you are a person or a coding agent. It has the steps from
+an issue to a merged pull request, the structure of the code, how fast things have to be, and the checks
+to run. What the app must do, why it is built this way and how it should look is in
+[`docs/`](docs/README.md). Every change starts with a row in a spec there, before any code.
 
-### Prerequisites
+### What you need
 
-- Rust (latest stable) via [rustup](https://rustup.rs/)
-- **Linux only** — the editor is software-rendered (no GPU required), but it dlopens the
-  X11 (including `libX11-xcb`), Wayland and xkbcommon client libraries at runtime, plus
-  `libdbus-1` for the Open/Save dialogs (spoken to the desktop portal; falls back to `zenity`
-  without it), and reads fontconfig's configuration files. A typical desktop already has them
-  all. CI's machines add:
+- The newest stable Rust, from [rustup](https://rustup.rs/).
+- **On Linux**, a few libraries that the app loads while it runs: X11 (including `libX11-xcb`),
+  Wayland and xkbcommon for the window, and `libdbus-1` for the file dialogs. Without `libdbus-1` it
+  uses `zenity` for those. It also reads the font settings of fontconfig. An ordinary desktop has all of
+  this. A graphics card is not needed. The machines that run our tests only had to add:
 
   ```bash
   sudo apt-get update && sudo apt-get install -y \
     libx11-xcb1 libxkbcommon0 libxkbcommon-x11-0
   ```
 
-  (The packaged `.deb`/`.rpm` declare the full runtime dependency set — see
-  [`crates/iced/Cargo.toml`](crates/iced/Cargo.toml).)
+  The full list is in the `.deb` and `.rpm` settings in
+  [`crates/iced/Cargo.toml`](crates/iced/Cargo.toml).
 
-Windows and macOS need no extra system packages; they use their native window and dialog backends.
+Windows and macOS need nothing else.
 
-### Run & build
+### Run and build
 
 ```bash
 cargo run                # run the app
 cargo run -- notes.txt   # run the app and open files
-cargo build --release    # optimised binary → target/release/notepad-extra
+cargo build --release    # build the fast version: target/release/notepad-extra
 ```
 
-The built binary is named `notepad-extra`. Native installers are produced by the
-`packaging/` scripts (see [Releases](#releases)).
+The scripts in `packaging/` build the installers (see [Releases](#releases)).
 
 ### Tests
 
 ```bash
-cargo test --package notepad-core --package notepad-syntax   # pure logic: unit + property + stress
-cargo test --package notepad-iced --all-targets              # shell wiring + headless UI simulator
-scripts/coverage.sh                                          # coverage gate (needs `cargo install cargo-llvm-cov`)
+cargo test --package notepad-core --package notepad-syntax   # what the app does
+cargo test --package notepad-iced --all-targets              # the window and its buttons, without a display
+scripts/coverage.sh                                          # how much the tests cover (needs `cargo install cargo-llvm-cov`)
 ```
 
-Fuzz targets live under `crates/core/fuzz/` (nightly + `cargo-fuzz`). Everything runs in
-[`.github/workflows/native-ci.yml`](.github/workflows/native-ci.yml) (the advisory scan in
-[`.github/workflows/audit.yml`](.github/workflows/audit.yml)); see
-[docs/testing.md](docs/testing.md) for the full test standard and
-[docs/native-rendering.md](docs/native-rendering.md) for the render-shell drawing notes.
+[docs/testing.md](docs/testing.md) explains the kinds of tests, including the fuzz targets, and what CI
+runs. If you change how something is drawn, read
+[docs/native-rendering.md](docs/native-rendering.md) first.
 
 ## Releases
 
-Installers are built and attached automatically **when you publish a GitHub Release**
-([`.github/workflows/release.yml`](.github/workflows/release.yml), triggered on `release: published`):
+When you publish a release on GitHub,
+[`release.yml`](.github/workflows/release.yml) builds all installers and attaches them. To make a release:
 
-1. Bump the version in **`Cargo.toml`** (`[workspace.package]`), the metainfo `<release>` entry
-   ([`packaging/linux/io.github.PierreFouquet.NotepadExtra.metainfo.xml`](packaging/linux/io.github.PierreFouquet.NotepadExtra.metainfo.xml))
-   and the man page `.TH` line ([`packaging/linux/notepad-extra.1`](packaging/linux/notepad-extra.1)).
-   A test enforces that all three agree, so none can silently drift. A build then updates
-   `Cargo.lock`, and `cargo update -p notepad-core -p notepad-syntax --manifest-path crates/core/fuzz/Cargo.toml`
-   the fuzz lockfile.
-2. Re-check the OS floors in [`packaging/support-floors.toml`](packaging/support-floors.toml)
-   against the vendor lifecycle pages it cites (see [Supported OS versions](#supported-os-versions));
-   `OS_FLOORS_ONLINE=1 bash scripts/os-floors.sh` lists any floor that is due
-   and any tested release that is out of date.
-   If a floor has moved, raise it in its own issue first; a test keeps the bundle metadata,
-   the `.msi` launch condition and this README in step with that file.
-3. On GitHub, **Releases → Draft a new release**, create the tag (e.g. `v0.5.0`), and click **Publish**.
-4. CI builds every platform and uploads the bundles onto that release.
+1. Raise the version in three places: `Cargo.toml` (`[workspace.package]`), the `<release>` entry in
+   [`packaging/linux/io.github.PierreFouquet.NotepadExtra.metainfo.xml`](packaging/linux/io.github.PierreFouquet.NotepadExtra.metainfo.xml),
+   and the `.TH` line of the man page, [`packaging/linux/notepad-extra.1`](packaging/linux/notepad-extra.1).
+   A test checks that they agree. Then update both lockfiles: any build does it for `Cargo.lock`, and
+   `cargo update -p notepad-core -p notepad-syntax --manifest-path crates/core/fuzz/Cargo.toml` for
+   the fuzz targets.
+2. Check the oldest supported systems, as [`docs/supported-systems.md`](docs/supported-systems.md)
+   describes. `OS_FLOORS_ONLINE=1 bash scripts/os-floors.sh` says what is due. If a system has to go,
+   that is a separate issue and comes first, and the release gets a new middle number (ADR-0215).
+3. Have the reviewers in [`docs/reviewers/`](docs/reviewers/README.md) go over the app: all of them,
+   except the plugin author and the translator until their feature has been started (ADR-0116).
+4. On GitHub, choose **Releases → Draft a new release**, create the tag (such as `v0.5.0`), and click
+   **Publish**.
 
-> A manual `workflow_dispatch` run is also available; it saves the packages as run artifacts instead.
->
-> Only the current release is supported - older versions receive no further fixes.
+You can also start the workflow by hand. It then keeps the packages with the run and publishes nothing.
 
-Artifacts produced:
+Only the newest release gets fixes.
+
+These files are built:
 
 | Platform | Files | Covers |
 | --- | --- | --- |
 | Linux x86_64 + aarch64 | `.deb`, `.rpm`, `.AppImage.tar.gz` | Debian 13+ / Ubuntu 22.04+ (deb), Fedora 44+ / openSUSE Leap 16.0+ (rpm), **any distro** with glibc 2.35+ (AppImage) |
-| macOS Intel + Apple Silicon | `.dmg` | macOS 15 (Sequoia)+ — declared in the `.app` as `LSMinimumSystemVersion` |
-| Windows x64 + ARM64 | `.msi` / portable `.exe` | Windows 11 24H2+ (build 26100 or newer; the `.msi` refuses older client Windows) |
+| macOS Intel + Apple Silicon | `.dmg` | macOS 15 (Sequoia)+ (an older one refuses to open the app) |
+| Windows x64 + ARM64 | `.msi` / portable `.exe` | Windows 11 24H2+ (build 26100 or newer; the `.msi` does not install on an older one) |
 
-> GitHub-hosted ARM runners (`*-arm`) are free for public repositories; on private repos those jobs are billable.
+In a private copy of this repository, GitHub charges for the jobs on ARM machines (`*-arm`).
 
 ## Supported OS versions
 
-An OS release is supported for exactly as long as its vendor's standard support lasts: the
-day a release goes end-of-life it is no longer supported here, and paid or opt-in extensions
-(Windows ESU, Debian LTS, Ubuntu ESM) do not count. Nor does the Windows Long-Term Servicing
-Channel, which Microsoft reserves for fixed-purpose devices: an LTSC release still in support
-does not keep an end-of-life Windows version on the list. One exception drops a release
-early: the Linux packages are built on GitHub's Ubuntu 22.04 runner, which GitHub retires on
-2027-04-17, so Ubuntu 22.04 and its glibc 2.35 leave the list then, six weeks before
-Canonical's 2027-05-31 (#179). Otherwise the floors move on the vendors' dates:
+We support a system for as long as its maker does, and no longer (ADR-0078). Longer support that you have
+to pay for or sign up to does not count (Windows ESU, Debian LTS, Ubuntu ESM), and neither does the
+Windows Long-Term Servicing Channel (ADR-0079).
+
+Ubuntu 22.04 is the one exception. It leaves the list on 2027-04-17, six weeks before its own end,
+because GitHub then retires the machine we build the Linux packages on (#179, ADR-0081).
 
 | Platform | Minimum | Vendor support ends | Next review |
 | --- | --- | --- | --- |
-| macOS | macOS 15 (Sequoia)+ — enforced by the `.app`'s `LSMinimumSystemVersion` | Sep 2027 (expected: Apple drops a major when the third one after it ships) | Sep 2027 → macOS 26 |
-| Windows | Windows 11 24H2+ (build 26100) — the `.msi` refuses older client Windows; the portable `.exe` has the same floor but does not check it | 2027-10-12 (24H2 Enterprise/Education) | 2027-10-13 → 25H2 (build 26200) |
-| Debian | Debian 13 | Aug 2028 (projected: about a year after Debian 14 ships) | Aug 2028 |
-| Ubuntu | Ubuntu 22.04 LTS | 2027-05-31 | 2027-04-17 (the build runner retires) → 24.04 |
-| Fedora | Fedora 44 | 2027-05-19 (projected: four weeks after Fedora 46 ships) | 2027-05-19 → 45 |
+| macOS | macOS 15 (Sequoia)+ (an older one refuses to open the app) | Sep 2027 (expected: Apple drops a macOS when the third one after it comes out) | Sep 2027 → macOS 26 |
+| Windows | Windows 11 24H2+ (build 26100) which the `.msi` checks and the portable `.exe` does not | 2027-10-12 (24H2 Enterprise/Education) | 2027-10-13 → 25H2 (build 26200) |
+| Debian | Debian 13 | Aug 2028 (expected: about a year after Debian 14 comes out) | Aug 2028 |
+| Ubuntu | Ubuntu 22.04 LTS | 2027-05-31 | 2027-04-17 (the build machine goes) → 24.04 |
+| Fedora | Fedora 44 | 2027-05-19 (expected: four weeks after Fedora 46 comes out) | 2027-05-19 → 45 |
 | openSUSE | Leap 16.0 | 2027-10-31 | 2027-10-31 |
-| any Linux | glibc 2.35 — the packages are linked on Ubuntu 22.04 | 2027-05-31 (with Ubuntu 22.04) | 2027-04-17 → glibc 2.39 |
+| any Linux | glibc 2.35 (the packages are built on Ubuntu 22.04) | 2027-05-31 (with Ubuntu 22.04) | 2027-04-17 → glibc 2.39 |
 
-Every pull request installs the packages and opens the app on each of these systems: every
-supported Debian, Ubuntu, Fedora and openSUSE Leap release, openSUSE Tumbleweed, Arch Linux,
-Gentoo, LMDE, Fedora Silverblue and Kinoite, Bazzite, Windows 11 (on Arm; on x86-64 its server
-sibling, Windows Server 2025) and every supported macOS. It also opens the app from its menu entry
-in the popular Linux desktops, on X11 (Cinnamon, GNOME, KDE Plasma, LXQt, MATE, Xfce) and on
-Wayland (Cinnamon, GNOME, KDE Plasma, Sway). See
-[`.github/workflows/packaging.yml`](.github/workflows/packaging.yml).
+On every pull request, [CI](.github/workflows/packaging.yml) installs the packages and opens the app on
+all supported releases of Debian, Ubuntu, Fedora, openSUSE Leap and macOS, on Windows 11 for ARM, and on
+Windows Server 2025 in place of Windows 11 for Intel and AMD. It also does this on openSUSE Tumbleweed,
+Arch Linux, Gentoo, LMDE, Fedora Silverblue, Fedora Kinoite and Bazzite. In the popular Linux desktops it
+starts the app from the menu: Cinnamon, GNOME, KDE Plasma, LXQt, MATE and Xfce on X11, and Cinnamon,
+GNOME, KDE Plasma and Sway on Wayland.
 
-Windows Server is not gated (it is not a client SKU), and nothing blocks an install on Linux:
-the Linux floors are what the packages are built for and tested on. The floors, their sources
-and the review dates live in [`packaging/support-floors.toml`](packaging/support-floors.toml),
-the single source of truth; a test keeps the bundle metadata, the `.msi` launch condition, the
-build runner and this README in step with it. Raising a floor is its own issue. Every week,
-[`.github/workflows/os-floors.yml`](.github/workflows/os-floors.yml) checks each floor against
-its review date, its recorded end and the [endoflife.date](https://endoflife.date) database,
-and the tested releases against the ones that database lists as supported.
-It opens an issue 7 to 13 days before a date comes due, and closes it on the first run that
-finds nothing with every lookup answered, once the floor is raised, its dates are updated or
-the tested releases are corrected.
+On Linux nothing stops you from installing the app on an older system, but we do not test it there. The
+`.msi` does not check the version of a Windows Server either.
+
+The oldest supported releases and their dates are in
+[`packaging/support-floors.toml`](packaging/support-floors.toml), and
+[`docs/supported-systems.md`](docs/supported-systems.md) says where they come from. A check looks at them
+every week and opens an issue when one is due.
 
 ## Project layout
 
 ```text
-AGENTS.md                # Contributor & coding-agent guide: process, architecture, performance model, checks
-Cargo.toml               # Cargo workspace root (virtual manifest — shared version & profiles)
-crates/syntax/           # Shared syntect-backed language catalogue
-crates/core/             # Pure update core (State / Message / Effect) — no window, no GPU
-crates/iced/             # Thin iced render shell — builds the `notepad-extra` binary
-vendor/cosmic-text/      # cosmic-text 0.15.0 + an unreleased upstream fix, via [patch.crates-io] (#149)
-packaging/               # Packaging scripts, the tests that install and open each package, Linux desktop assets
-icons/                   # Application icons (all platforms)
-docs/testing.md          # Test standard
-docs/native-rendering.md # Render-shell drawing notes & traps
-scripts/                 # Helper scripts (coverage gate, licence / packaging / vendored-crate checks)
+AGENTS.md                # How to work on this project: steps, structure, speed, checks
+Cargo.toml               # The workspace: shared version and build settings
+crates/syntax/           # The languages and their colours
+crates/core/             # What the app does, without a window
+crates/iced/             # The window; builds the program `notepad-extra`
+vendor/cosmic-text/      # A copy of cosmic-text 0.15.0 with a fix that is not released yet (#149)
+packaging/               # Builds the packages, installs them and tries them
+icons/                   # The app's icons for all systems
+docs/README.md           # Where the specs, decisions, design lists and checklists are
+docs/testing.md          # How we test
+docs/native-rendering.md # What to know before you change how something is drawn
+evals/                   # First-contact checks: can someone new do this from the screen alone?
+scripts/                 # Checks for coverage, licences, packages, copied crates and these docs
 ```
 
 ## License
 
-Licensed under the GPL-3.0-or-later License — see [LICENSE](LICENSE) for details.
-
-The combined work includes a small amount of vendored third-party code and one
-bundled font under GPL-compatible permissive licenses — notably the iced
-`text_editor` widget (MIT), a patched copy of the cosmic-text crate (MIT OR
-Apache-2.0) and DejaVu Sans Mono (Bitstream Vera derivative).
-[THIRD-PARTY.md](THIRD-PARTY.md) is the canonical record of what is vendored,
-from where, and under which license.
+Notepad Extra is licensed under GPL-3.0-or-later, see [LICENSE](LICENSE). It contains some work by
+others under permissive licences: iced's `text_editor` widget (MIT), a patched copy of cosmic-text (MIT
+OR Apache-2.0) and the font DejaVu Sans Mono (based on Bitstream Vera).
+[THIRD-PARTY.md](THIRD-PARTY.md) has the details.

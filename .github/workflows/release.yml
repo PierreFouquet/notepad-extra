@@ -1,14 +1,13 @@
 name: "release"
 
 # Builds the native packages for every platform when a GitHub Release is
-# *published*, and uploads them straight onto that release. `workflow_dispatch`
-# is kept as a manual fallback that saves the packages as run artifacts instead
-# of touching a release.
+# *published*, and uploads them straight onto that release (ADR-0192).
+# `workflow_dispatch` is a manual fallback that saves the packages as run artifacts
+# instead of touching a release.
 #
-# Every platform builds with just the Rust toolchain and the packaging tools —
-# the native binary needs no system GUI-toolkit build deps (#45). Every job drives
-# the packaging/ scripts, so it builds the packages the way the #44 smoke workflow
-# builds the ones it installs and opens.
+# To build, every platform needs only Rust and the packaging tools, and no libraries of a
+# GUI toolkit (#45). Every job uses the scripts in packaging/, as packaging.yml does
+# (ADR-0182).
 on:
   release:
     types: [published]
@@ -19,19 +18,12 @@ env:
 
 jobs:
   # ---- Linux: .deb + .rpm + .AppImage, per arch --------------------------
-  # Built on ubuntu-22.04 on purpose (#135): its glibc 2.35 is the baseline for
-  # the Ubuntu 22.04 floor in packaging/support-floors.toml, the lowest glibc of
-  # any supported distro (Debian 13, Ubuntu 22.04, Fedora 44, Leap 16.0), so the
-  # auto-derived `libc6 (>= …)` floor stays low enough for all of them (mirrors
-  # #44). GitHub deprecated this image on 2026-09-17; brownouts run March-April
-  # 2027 and it retires on 2027-04-17
-  # (https://github.com/actions/runner-images/issues/14254). The floor and the
-  # runner move together to ubuntu-24.04 / glibc 2.39 by 2027-04-17 (#179), as
-  # their own issue; do not bump the runner alone (a test checks it against the
-  # floor).
-  # deb + rpm must succeed; the AppImage step is isolated (continue-on-error)
-  # because linuxdeploy is downloaded and can fail on its own — which must never
-  # discard the deb/rpm.
+  # Built on ubuntu-22.04 on purpose (#135, ADR-0086): its glibc 2.35 is the lowest of
+  # any supported distro (Debian 13, Ubuntu 22.04, Fedora 44, Leap 16.0). Do not bump
+  # the runner alone: it moves together with the floor in packaging/support-floors.toml,
+  # by 2027-04-17 (ADR-0081), and a test checks it against that floor.
+  # deb + rpm must succeed; the AppImage step is isolated (continue-on-error), so that
+  # its failure never discards the deb/rpm (ADR-0090).
   publish-linux:
     permissions:
       contents: write
@@ -54,8 +46,7 @@ jobs:
       - name: build .AppImage (isolated)
         continue-on-error: true
         run: bash packaging/build-linux.sh appimage
-      # The AppImage ships as the .tar.gz only: a bare one is not executable once
-      # downloaded, so a double-click does nothing (#189).
+      # The AppImage ships as the .tar.gz only (#189, ADR-0089).
       - name: collect packages
         run: |
           mkdir -p dist
@@ -113,9 +104,9 @@ jobs:
           path: dist/*
 
   # ---- Windows: .msi installer + portable .exe (x64 + arm64) --------------
-  # cargo-wix builds the .msi; we also ship the raw release binary as a
-  # portable .exe (download-and-run, no install). Both are renamed with the
-  # version + matrix arch so the two legs' assets never collide.
+  # cargo-wix builds the .msi; the raw release binary ships as a portable .exe as well
+  # (ADR-0190). Both are renamed with the version + matrix arch so the two legs' assets
+  # never collide.
   publish-windows:
     permissions:
       contents: write
@@ -123,7 +114,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          # Pinned (not windows-latest) to avoid the image-redirect surprise.
+          # Pinned, not windows-latest: ADR-0191.
           - platform: "windows-2025"
             arch: "x86_64"
           - platform: "windows-11-arm"

@@ -22,8 +22,8 @@
 use crate::find::floor_boundary;
 use unicode_segmentation::UnicodeSegmentation;
 
-/// How many spaces make a tab when the shell converts one into the other
-/// (ADR-0148).
+/// How many spaces make a tab when the shell converts one into the other. It is to
+/// become a preference (#300, ADR-0148).
 pub const DEFAULT_TAB_WIDTH: usize = 4;
 
 /// One text operation.

@@ -25,4 +25,4 @@ states an oldest version that works.
   warning.
 - Updating a dependency never waits for an old compiler.
 - Fuzzing is the exception: it needs a nightly Rust.
-- Whether a release is built with a fixed version instead is ADR-0218.
+- A release is the other exception: it gets a fixed version (ADR-0218).

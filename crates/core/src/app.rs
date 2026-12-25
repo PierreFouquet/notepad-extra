@@ -57,7 +57,7 @@ pub enum DiskStatus {
     /// again.
     Modified(DiskMeta),
     /// The file was deleted or renamed. The text stays in memory, and the tab does
-    /// not count as unsaved because of this (ADR-0133).
+    /// not count as unsaved yet, though it should (#208, ADR-0133).
     Gone,
 }
 
@@ -1113,8 +1113,8 @@ pub fn update(state: &mut State, message: Message) -> Vec<Effect> {
             };
             match meta {
                 // The file was deleted or renamed. The text stays in memory, and
-                // the shell offers Save As. The tab does not count as unsaved
-                // because of this: ADR-0133.
+                // the shell offers Save As. The tab should count as unsaved then,
+                // but does not yet (#208, ADR-0133).
                 None => doc.disk_status = DiskStatus::Gone,
                 Some(fresh) => match doc.disk {
                     // There is no fingerprint from the load, because the shell

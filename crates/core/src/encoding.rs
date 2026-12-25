@@ -49,9 +49,9 @@ struct Entry {
     bom: bool,
 }
 
-/// The encodings in the list, in this order (ADR-0143). UTF-16 has a BOM here
-/// (ADR-0142), the ones after it never do. `decode` can also find encodings that
-/// are not in the list.
+/// The encodings in the list, in this order. More are to come (#299, ADR-0143).
+/// UTF-16 has a BOM here (ADR-0142), the ones after it never do. `decode` can also
+/// find encodings that are not in the list.
 static ENCODINGS: &[Entry] = &[
     Entry {
         label: "UTF-8",

@@ -73,7 +73,7 @@ decision to the user.
   tab is closed, and its `Save As…` then saves the tab that is active, not the one it names.
 - #250: nothing marks a tab whose file changed until that tab is selected.
 - #208: a tab whose file was deleted is not unsaved, so it closes without asking, although its text
-  exists nowhere else. This may still change (ADR-0133).
+  exists nowhere else. It should count as unsaved (ADR-0133).
 - #209: if the same file is open in two tabs, only one of them is told about a change.
 - #213: after another encoding was chosen but not saved, `Reload` reads the file in the new
   encoding and not in the one it is written in.

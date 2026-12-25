@@ -121,7 +121,7 @@ Code, scripts and rules point to a decision by its number, such as ADR-0030.
 | [0106](0106-fuzz-crate-is-its-own-workspace.md) | The fuzz crate is a separate workspace | accepted |
 | [0107](0107-core-does-not-depend-on-arbitrary.md) | The core does not depend on arbitrary | accepted |
 | [0108](0108-the-interface-is-tested-through-the-simulator.md) | The interface is tested through the Simulator, without pixel snapshots | accepted |
-| [0109](0109-no-schedule-on-pr-workflows.md) | A workflow that gates PRs has no schedule | proposed |
+| [0109](0109-no-schedule-on-pr-workflows.md) | A workflow that gates PRs has no schedule | accepted |
 | [0110](0110-tests-on-both-chips.md) | Tests run on both chips of every system | accepted |
 | [0111](0111-restart-only-jobs-without-a-machine.md) | Only a job that never had a machine is restarted | accepted |
 | [0112](0112-cargo-audit-from-source.md) | cargo-audit is built from source | accepted |
@@ -143,9 +143,9 @@ Code, scripts and rules point to a decision by its number, such as ADR-0030.
 | [0128](0128-the-bracket-before-the-caret-comes-first.md) | The bracket before the caret is matched first | accepted |
 | [0129](0129-opening-find-leaves-the-caret.md) | Opening the find bar does not move the caret | accepted |
 | [0130](0130-save-asks-before-overwriting-a-changed-file.md) | Save asks before it overwrites a file that was changed outside the app | accepted |
-| [0131](0131-mixed-line-endings.md) | A file with mixed line endings is saved with `\r\n` throughout | proposed |
-| [0132](0132-language-of-a-replaced-untitled-tab.md) | A language chosen in an untouched Untitled tab is dropped when a file opens in it | proposed |
-| [0133](0133-a-document-whose-file-is-gone.md) | A document whose file is gone does not count as unsaved | proposed |
+| [0131](0131-mixed-line-endings.md) | A file with mixed line endings is saved with `\r\n` throughout, and the app says so | accepted |
+| [0132](0132-language-of-a-replaced-untitled-tab.md) | A language chosen in an untouched Untitled tab is dropped when a file opens in it | accepted |
+| [0133](0133-a-document-whose-file-is-gone.md) | A document whose file is gone counts as unsaved | accepted |
 | [0134](0134-caret-and-dollar-match-each-line.md) | In a search, ^ and $ match at every line | accepted |
 | [0135](0135-line-ends-counted-in-blocks.md) | Line ends are counted in blocks, without the memchr crate | accepted |
 | [0136](0136-rewrites-fill-one-buffer.md) | Commands that rewrite text fill one buffer | accepted |
@@ -155,12 +155,12 @@ Code, scripts and rules point to a decision by its number, such as ADR-0030.
 | [0140](0140-new-files-are-utf8-without-bom.md) | New files are UTF-8 without a BOM | accepted |
 | [0141](0141-encoding-rs-and-chardetng.md) | Encodings are handled by encoding_rs and chardetng | accepted |
 | [0142](0142-chosen-utf-16-has-a-bom.md) | UTF-16 chosen by hand is written with a BOM | accepted |
-| [0143](0143-nine-encodings-in-the-list.md) | The list offers nine encodings | proposed |
-| [0144](0144-unrecognised-bytes-open-as-windows-1252.md) | Bytes that nothing recognises open as Windows-1252 | proposed |
+| [0143](0143-a-longer-list-of-encodings.md) | The list of encodings covers more than the nine it began with | accepted |
+| [0144](0144-unrecognised-bytes-open-as-windows-1252.md) | Bytes that nothing recognises open as Windows-1252 | accepted |
 | [0145](0145-decoding-takes-over-the-files-bytes.md) | Decoding takes over the file's bytes instead of copying them | accepted |
 | [0146](0146-trailing-newline-ends-the-last-line.md) | For the line operations, a final line break ends the last line | accepted |
-| [0147](0147-lines-sorted-by-code-point.md) | Lines are sorted by the Unicode numbers of their characters | proposed |
-| [0148](0148-a-tab-is-four-spaces-when-converting.md) | A tab is four spaces when converting | proposed |
+| [0147](0147-lines-sorted-by-code-point.md) | Lines are sorted by the Unicode numbers of their characters | accepted |
+| [0148](0148-tab-width-is-a-preference.md) | The tab width for converting is a preference | accepted |
 | [0149](0149-spaces-become-tabs-everywhere.md) | Spaces become tabs everywhere, not only in the indentation | accepted |
 | [0150](0150-title-case-follows-unicode-words.md) | Title case finds words by the Unicode rules | accepted |
 | [0151](0151-one-syntax-set.md) | One set of languages serves detection, the picker and the colours | accepted |
@@ -228,7 +228,7 @@ Code, scripts and rules point to a decision by its number, such as ADR-0030.
 | [0213](0213-packages-hold-nothing-for-tests.md) | Packages hold nothing that only tests need | accepted |
 | [0214](0214-dependencies-stay-on-their-newest-release.md) | Dependencies stay on their newest release | accepted |
 | [0215](0215-a-raised-floor-is-a-minor-release.md) | A release that drops a system is a minor version, not a patch | accepted |
-| [0216](0216-word-count-has-no-switch.md) | The word count is always shown and has no switch | proposed |
+| [0216](0216-word-count-has-no-switch.md) | The word count is always shown and has no switch | accepted |
 | [0217](0217-everything-is-called-notepad-extra.md) | The program and its download files are called notepad-extra | accepted |
-| [0218](0218-releases-are-built-with-the-newest-stable-rust.md) | Releases are built with the newest stable Rust | proposed |
+| [0218](0218-releases-are-built-with-a-fixed-rust-version.md) | Releases are built with a fixed Rust version | accepted |
 | [0219](0219-everything-we-write-is-simple-and-clear.md) | Everything we write is simple, clear and sounds human | accepted |

@@ -17,8 +17,7 @@ stay green for months while the app is affected.
 ## Decision
 
 `cargo audit` checks the committed `Cargo.lock` against the RustSec database on every PR, on every
-push to `main` and every Monday. Whether the weekly run may stay in the same workflow as the PR run
-is still open (ADR-0109).
+push to `main` and every Monday. The weekly run gets a workflow of its own (ADR-0109, #301).
 
 ## Consequences
 

@@ -40,7 +40,7 @@ name, and the user can choose another one.
 - `Plain Text` turns the colours off for that tab.
 - Choosing a language changes neither the text nor the unsaved mark.
 - Opening a file into the one untouched `Untitled` tab replaces that tab, and a language chosen
-  there goes with it. This may still change (ADR-0132).
+  there goes with it (ADR-0132).
 
 ### Colours
 

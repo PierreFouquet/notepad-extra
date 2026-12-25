@@ -21,8 +21,8 @@ cover.
 
 ### Every workflow
 
-- `native-ci.yml` and `packaging.yml` have no `schedule`. `audit.yml` has one and runs on PRs as
-  well. Whether that may stay is open (ADR-0109).
+- A workflow that runs on PRs has no `schedule` (ADR-0109). `audit.yml` still has one, until #301
+  moves its weekly run.
 - Rust is the newest stable release (ADR-0206). Only the fuzz job uses nightly.
 - The builds, lints and tests of `native-ci.yml` use the committed lockfiles and fail if one is out
   of date (ADR-0197).

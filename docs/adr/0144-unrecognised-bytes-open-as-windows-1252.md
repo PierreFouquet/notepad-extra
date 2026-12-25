@@ -1,7 +1,7 @@
 # ADR-0144: Bytes that nothing recognises open as Windows-1252
 
-Status: proposed
-Date: 2026-07-13
+Status: accepted
+Date: 2026-12-25
 Issue: #59, #103
 Governs: crates/core/src/encoding.rs
 
@@ -18,13 +18,14 @@ on what happens then:
 
 ## Decision
 
-Not decided yet. Today it is Windows-1252. The other choice is UTF-8 with replacement characters, as
-#59 says.
+Such a file opens as Windows-1252, as #103 says.
+
+The other choice was UTF-8 with replacement characters, as #59 says. Every byte that is not valid
+UTF-8 would then be lost on saving.
 
 ## Consequences
 
 - In Windows-1252 every byte stands for some character. A binary file that is opened and saved
-  therefore keeps its bytes, except that mixed line endings become one kind. As UTF-8, every byte
-  that is not valid would be lost on saving.
+  therefore keeps its bytes, except that mixed line endings become one kind (ADR-0131).
 - A binary file shows as odd letters instead of replacement characters.
 - The status bar says Windows-1252 for a file that is not text at all.

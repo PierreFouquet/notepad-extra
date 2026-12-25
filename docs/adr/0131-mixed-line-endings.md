@@ -1,8 +1,8 @@
-# ADR-0131: A file with mixed line endings is saved with `\r\n` throughout
+# ADR-0131: A file with mixed line endings is saved with `\r\n` throughout, and the app says so
 
-Status: proposed
-Date: 2026-07-04
-Issue: #29
+Status: accepted
+Date: 2026-12-25
+Issue: #29, #298
 Governs: crates/core/src/text.rs
 
 ## Context
@@ -17,13 +17,15 @@ same. The status bar shows `CRLF` for such a file, and nothing says that a save 
 
 ## Decision
 
-Not decided yet. Today the whole file is saved with `\r\n`. The other choice is to write each ending
-back as it was, as #29 says.
+The whole file is saved with `\r\n`, and the app tells the user when a file has both kinds. Where it
+says so is worked out in the spec. Today it says nothing (#298).
+
+The other choice was to write each ending back as it was, as #29 says. The app would then have to
+remember the ending of each line, even while lines are added, removed and joined.
 
 ## Consequences
 
-- Today a small change to such a file changes many of its lines. In version control the whole file
-  can look rewritten.
-- Writing mixed endings back as they were means remembering the ending of each line, even while
-  lines are added, removed and joined.
-- A third way is to keep one ending but tell the user when a file has both.
+- A small change to such a file changes many of its lines. In version control the whole file can look
+  rewritten. The user knows it before saving, once #298 is done.
+- The core keeps one line ending for each file (ADR-0021).
+- Somebody who needs both kinds in one file cannot edit it with this app.

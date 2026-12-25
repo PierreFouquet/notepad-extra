@@ -40,7 +40,7 @@ How files are opened and saved. The app changes nothing in them that the user di
 - A file with at least one Windows line ending counts as `CRLF`, any other as `LF`. The status bar
   shows which.
 - Saving gives every line that ending (ADR-0021). A file that mixed the two is therefore written
-  entirely as `CRLF`. This may still change (ADR-0131).
+  entirely as `CRLF` (ADR-0131).
 - A new file gets `LF` and UTF-8 on every system.
 - A UTF-8 file with one kind of line ending that is opened and saved without an edit is the same,
   byte for byte.
@@ -64,6 +64,8 @@ How files are opened and saved. The app changes nothing in them that the user di
 - #199: on Linux, a file whose name is not valid UTF-8 is shown as `Untitled`.
 - #215: text pasted with Windows line endings gets one carriage return too many at each line
   when the file is saved as `CRLF`, and gives a file with mixed endings when it is saved as `LF`.
+- #298: nothing tells the user that a file has both kinds of line ending and that a save changes
+  one of them. It should (ADR-0131).
 - #240: when several files are opened together, a file that is read without a problem
   removes the message about one that could not be read.
 - #240: a message stays when another tab is selected, and does not name the file it is about.

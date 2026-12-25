@@ -11,8 +11,8 @@ file is stored. An error is shown there too.
 ### What it shows
 
 - On the left, from left to right: `Ln 4, Col 25`, `Sel 5`, `79 chars`, `11 words`, `6 lines`.
-- `Sel` shows only while something is selected (ADR-0059). The other values are always there. This
-  may still change (ADR-0216).
+- `Sel` shows only while something is selected (ADR-0059). The other values are always there
+  (ADR-0216).
 - On the right: the language, the line ending as `LF` or `CRLF`, the encoding, and `Reopen as…`.
 - Everything is about the active tab, and changes at once when the user types, moves the caret,
   selects, undoes, searches or goes to another tab.

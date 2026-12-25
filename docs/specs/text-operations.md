@@ -34,8 +34,7 @@ Fourteen ready-made changes to text, such as sorting lines or changing capitals,
 ### Lines
 
 - Sorting goes by the Unicode numbers of the characters, not by the rules of a language: `Z` comes before
-  `a`, and `é` after `z`. With `(ignore case)`, `a` and `A` are the same. This may still change
-  (ADR-0147).
+  `a`, and `é` after `z`. With `(ignore case)`, `a` and `A` are the same (ADR-0147).
 - `(ignore case)` only affects the order. The lines keep their capitals.
 - If the text ends with a line ending, it still does afterwards. That last line ending does not
   count as an empty line.
@@ -57,7 +56,6 @@ Fourteen ready-made changes to text, such as sorting lines or changing capitals,
 - `Tabs → Spaces` writes four spaces for each tab, wherever it is.
 - `Spaces → Tabs` writes a tab for every four spaces in a row, wherever they are. One to three
   spaces that are left over stay.
-- The width of four cannot be changed. This may still change (ADR-0148).
 
 ### Known problems
 
@@ -65,6 +63,7 @@ Fourteen ready-made changes to text, such as sorting lines or changing capitals,
   selection ends at the start of a line, an operation on lines changes that next line too.
 - #235: a file with the line endings of the classic Mac OS is one single line to these
   operations.
+- #300: the width of four cannot be changed. It should be a preference (ADR-0148).
 - #220: a word or line selected by double- or triple-click counts as nothing selected, so the whole
   document is changed.
 

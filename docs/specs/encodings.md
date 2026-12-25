@@ -12,15 +12,14 @@ keeps it when the file is saved, and never loses a letter by saving in one that 
 
 - The encoding is recognised in this order (ADR-0035): a mark at the start of the file (a BOM) for
   UTF-8, UTF-16 LE or UTF-16 BE; then valid UTF-8; then a guess from the bytes. When nothing fits
-  better, the guess is Windows-1252. This may still change (ADR-0144).
+  better, the guess is Windows-1252 (ADR-0144).
 - Every file opens, even a binary one (ADR-0034). Bytes that mean nothing in the encoding are shown
   as `�`.
 - An empty file is UTF-8.
 - The status bar shows the encoding of the active tab. Each tab has its own.
 - The list there offers `UTF-8`, `UTF-8 BOM`, `UTF-16 LE`, `UTF-16 BE`, `Windows-1252`,
   `ISO-8859-2`, `ISO-8859-15`, `Shift_JIS` and `GBK`. A file recognised as another encoding shows
-  that one's name. The list may still get longer (ADR-0143). A UTF-16 file without a BOM that was
-  reopened shows `UTF-16LE` or `UTF-16BE`.
+  that one's name. A UTF-16 file without a BOM that was reopened shows `UTF-16LE` or `UTF-16BE`.
 
 ### Saving in another encoding
 
@@ -54,6 +53,8 @@ keeps it when the file is saved, and never loses a letter by saving in one that 
   bring them back.
 - #214: a file with a BOM that has invalid bytes shows them as `�`, and saving it writes the `�` in
   their place and says nothing.
+- #299: a file in an encoding that is not in the list cannot be corrected if it was recognised
+  wrongly. The list is to get longer (ADR-0143).
 - #288: a save as `Shift_JIS` writes `¥` as `\`, `‾` as `~` and `−` as `－`, and says nothing.
 
 ## Out of scope

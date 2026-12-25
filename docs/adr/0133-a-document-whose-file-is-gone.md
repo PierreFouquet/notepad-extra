@@ -1,8 +1,8 @@
-# ADR-0133: A document whose file is gone does not count as unsaved
+# ADR-0133: A document whose file is gone counts as unsaved
 
-Status: proposed
-Date: 2026-07-19
-Issue: #51
+Status: accepted
+Date: 2026-12-25
+Issue: #51, #208
 Governs: crates/core/src/app.rs, crates/core/src/document.rs, crates/iced/src/main.rs
 
 ## Context
@@ -16,11 +16,14 @@ and the text is gone.
 
 ## Decision
 
-Not decided yet. Today such a document does not count as unsaved. The other choice is to count it as
-unsaved, as #51 says, and to ask before it closes.
+A document counts as unsaved for as long as its file is gone, as #51 says. The app asks before its tab
+is closed and before it quits. The code does not do this yet (#208).
 
 ## Consequences
 
-- Today the bar is the only warning, and it is only seen in the tab that is in front.
-- If the document counted as unsaved, you would be asked once more when closing its tab, even if you
-  deleted the file on purpose.
+- Text that is in no other place is not lost without a question.
+- If you deleted the file on purpose, you are asked once more when you close its tab.
+- The exact comparison with the saved text stays as it is (ADR-0019). A missing file is a second
+  reason to count as unsaved.
+- Until #208 is done, the bar with `Save As…` and `Keep in editor` is the only warning, and it is only
+  seen in the tab that is in front.

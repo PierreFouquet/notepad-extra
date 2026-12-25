@@ -1,7 +1,7 @@
 # ADR-0216: The word count is always shown and has no switch
 
-Status: proposed
-Date: 2026-07-19
+Status: accepted
+Date: 2026-12-25
 Issue: #55
 Governs: crates/core/src/status.rs, crates/iced/src/main.rs
 
@@ -12,9 +12,10 @@ choice remembered. The status bar already showed lines and characters all the ti
 
 ## Decision
 
-Not decided yet. Today the word count is always in the status bar, next to the other two. There is
-no switch for it, and no reason for that is recorded. The other choice is a switch that is
-remembered, as #55 says.
+The word count is always in the status bar, next to the other two, and has no switch.
+
+The other choice was a switch that is remembered, as #55 says. The count costs almost nothing now and
+takes little room, so a switch would only be one more thing to find and to look after.
 
 ## Consequences
 

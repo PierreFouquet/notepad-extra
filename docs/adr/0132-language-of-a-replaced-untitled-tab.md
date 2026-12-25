@@ -1,7 +1,7 @@
 # ADR-0132: A language chosen in an untouched Untitled tab is dropped when a file opens in it
 
-Status: proposed
-Date: 2026-07-07
+Status: accepted
+Date: 2026-12-25
 Issue: #32
 Governs: crates/core/src/app.rs
 
@@ -17,11 +17,15 @@ way: it makes the tab count as changed, so the tab stays and the file opens in a
 
 ## Decision
 
-Not decided yet. Today the choice is dropped. The other choice is to keep it, as #32 says: either
-for the file that opens there, or by giving that file a new tab.
+The choice is dropped, and the file gets its own language. The file is a new document, and the choice
+was made for the empty one.
+
+The other choice was to keep it, as #32 says: either for the file that opens there, or by giving that
+file a new tab.
 
 ## Consequences
 
-- Today, if you pick Python in the empty tab and then open `notes.txt`, you see plain text and have
-  to pick again.
-- Keeping the choice would show a file in a language that was picked before the file was known.
+- If you pick Python in the empty tab and then open `notes.txt`, you see plain text and have to pick
+  again.
+- No file opens in a language that was picked before anybody knew which file it would be.
+- In every other tab, a language chosen by hand stays (ADR-0065).

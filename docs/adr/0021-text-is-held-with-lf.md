@@ -22,6 +22,6 @@ A load turns every `\r\n` into `\n` and remembers which ending the file had. The
 - Only loading and saving know about line endings. The rest of the core sees `\n`.
 - A `\r` on its own, as in files from the classic Mac OS, is not converted. It stays in the text,
   and pasted text can bring a `\r` too. ADR-0027 says what follows from that.
-- A file that mixes both endings is the open question in ADR-0131.
+- What happens to a file that mixes both endings is in ADR-0131.
 - The line ending and the encoding are independent of each other. Changing the encoding leaves the
   line ending alone.

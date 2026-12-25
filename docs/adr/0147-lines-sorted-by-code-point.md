@@ -1,7 +1,7 @@
 # ADR-0147: Lines are sorted by the Unicode numbers of their characters
 
-Status: proposed
-Date: 2026-07-19
+Status: accepted
+Date: 2026-12-25
 Issue: #54
 Governs: crates/core/src/textops.rs
 
@@ -15,9 +15,11 @@ Sorting needs an order for characters. The issue and the code do not agree on it
 
 ## Decision
 
-Not decided yet. Today it is the order of the numbers. "Ignore case" compares the lines as if they
-were all in lower case. The other choice is an order that treats characters that belong together as
-one, as #54 says.
+Lines are sorted by the Unicode numbers of their characters. "Ignore case" compares the lines as if
+they were all in lower case.
+
+The other choice was an order that treats characters that belong together as one, as #54 says. The
+order of a language would be a third, but it needs large tables, and so a new dependency (ADR-0096).
 
 ## Consequences
 
@@ -25,5 +27,3 @@ one, as #54 says.
   either way.
 - `10` comes before `9`.
 - The result is the same on every computer, whatever its language.
-- Sorting the way a language does needs large tables, and so a new dependency.
-  `unicode-segmentation` splits text and has no order.

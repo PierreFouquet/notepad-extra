@@ -24,4 +24,5 @@ lasts as long as the tab.
   kept up to date.
 - The choice is not stored. The next time the file is opened, its language is recognised from its
   name again.
-- Opening a file in an untouched Untitled tab is a separate question (ADR-0132).
+- A file that opens in an untouched Untitled tab is the exception: a language chosen there is dropped
+  (ADR-0132).

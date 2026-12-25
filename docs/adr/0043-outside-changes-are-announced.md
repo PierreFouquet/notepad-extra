@@ -27,5 +27,5 @@ open and can be saved elsewhere.
   change is not announced again, and the next save overwrites it. For a deleted file this does not
   work yet (#278).
 - The decision is made in the core (ADR-0004), so every case is tested without touching a file.
-- ADR-0044 says how a change is recognised, and ADR-0130 what a save does. ADR-0133 asks whether a
+- ADR-0044 says how a change is recognised, and ADR-0130 what a save does. ADR-0133 says that a
   document whose file is gone counts as unsaved.

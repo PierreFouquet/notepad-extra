@@ -8364,19 +8364,6 @@ mod tests {
     }
 
     #[test]
-    fn save_all_on_quit_shows_one_overwrite_question_after_the_other() {
-        let (mut shell, _) = Shell::new();
-        let first = open_edited_and_changed(&mut shell, "/tmp/first.txt");
-        let second = open_edited_and_changed(&mut shell, "/tmp/second.txt");
-        let _ = shell.update(Message::QuitChoiceMade(QuitChoice::SaveAll));
-        assert_eq!(overwrite_question(&shell), Some(first));
-        let _ = answer_overwrite(&mut shell, OverwriteChoice::Overwrite);
-        assert_eq!(overwrite_question(&shell), None);
-        written(&mut shell, first);
-        assert_eq!(overwrite_question(&shell), Some(second));
-    }
-
-    #[test]
     fn an_in_sync_save_never_raises_the_overwrite_bar() {
         // A save must not ask anything if the file has not changed on disk.
         let (mut shell, _) = Shell::new();

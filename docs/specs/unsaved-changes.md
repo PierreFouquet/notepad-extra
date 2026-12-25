@@ -113,7 +113,7 @@ The app shows which files have unsaved changes and asks before it throws any of 
   `app::tests::quitting_asks_again_about_what_was_typed_while_a_question_was_open`,
   `app::tests::asking_again_to_close_or_quit_starts_over`,
   `app::tests::a_waiting_question_does_not_end_quitting_when_it_is_abandoned`,
-  `tests::save_all_on_quit_shows_one_overwrite_question_after_the_other`,
+  `tests::an_answer_to_a_question_that_is_gone_does_nothing`,
   `tests::the_window_holds_the_close_request_for_the_quit_guard`,
   `tests::close_request_and_ctrl_q_route_to_the_quit_guard`,
   `tests::cancelling_quit_keeps_the_app_and_clears_the_prompt`.

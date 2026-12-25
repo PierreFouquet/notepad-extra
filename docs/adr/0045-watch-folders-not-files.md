@@ -34,7 +34,7 @@ resolved, so files opened through different spellings of a folder share one watc
   file, the app checks after about two seconds all the same (#286). Waiting for each folder
   separately would not help an open file in the same folder as the log.
 - A check in a busy folder can fall into the middle of a save. The rest of that save sets off more
-  events, and they lead to another check. If it is the app's own save, the app says for that moment
-  that the file changed (#328).
+  events, and they lead to another check. If it is the app's own save, the app can say that the file
+  changed (#328).
 - If the busy file is open itself, each check reads all of it, because its time and size have changed
   (ADR-0044). That takes about 25 ms of processor time for 8 MB.

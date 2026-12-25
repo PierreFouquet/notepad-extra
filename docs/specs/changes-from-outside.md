@@ -13,8 +13,8 @@ decision to the user.
 - Every open file that has a place on the disk is watched for as long as its tab is open. The app
   watches the folders of the files (ADR-0045).
 - A change is noticed about a third of a second after the other program stops writing. If something
-  keeps writing in the folder of an open file, such as a log, any change is noticed after about two
-  seconds at the latest.
+  keeps writing in the folder of an open file, such as a log, the app does not wait for it to stop. It
+  then takes about two seconds.
 - Where the system refuses to watch a folder, or cannot watch at all, the app looks at the files
   every two seconds instead (ADR-0046).
 - A file counts as changed when its time or size differs and its content differs too (ADR-0044). A
@@ -66,12 +66,14 @@ decision to the user.
   folder, and `Save` asks again.
 - #232: the announcement stays when a file is moved away and back, or is put back with its old time
   and size.
-- #328: while something keeps writing in the folder, the app now and then announces its own save until
-  that save is done. A second `Save` in that moment asks whether to overwrite.
+- #328: while something keeps writing in the folder, the app now and then announces its own save, and
+  the next `Save` can ask whether to overwrite. On a slow drive the announcement can stay (#232).
 - #329: after `Keep mine` on a log that is still being written, the announcement comes back about two
   seconds later, each time.
 - #330: with tens of thousands of writes a second in a watched folder, a change can be noticed several
   seconds late.
+- #343: a change is lost if a tab is opened, closed or saved under a new name before the app has
+  noticed it. `Save` then overwrites it without asking.
 - #211: a change is noticed a moment late, and a `Save` in that moment overwrites it without asking.
 - #207: `Save` in the question about closing a tab, and `Save all` when quitting, overwrite
   a changed file without this question.

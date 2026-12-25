@@ -26,8 +26,8 @@
 
 use iced::widget::text::Wrapping;
 use iced::widget::{
-    Column, PickList, Row, Space, button, column, container, mouse_area, pick_list, row,
-    scrollable, stack, text, text_input,
+    Column, Row, Space, button, column, container, mouse_area, pick_list, row, scrollable, stack,
+    text, text_input,
 };
 use iced::{Element, Fill, Length, Point, Subscription, Task};
 use notepad_core as core;
@@ -57,6 +57,10 @@ use highlight::SyntectHighlighter;
 // The app's own look (#70, ADR-0053): the colours, and the styles of the buttons,
 // panels, inputs and dropdowns that `view` draws.
 mod theme;
+
+// How every dropdown is made (#219).
+mod dropdown;
+use dropdown::dropdown;
 
 // A leftover Wayland display that would keep the app from starting on X11 (#192).
 #[cfg(target_os = "linux")]
@@ -513,7 +517,7 @@ enum Message {
     /// covered comes back at once, not only with the next edit (ADR-0166).
     DismissError,
 
-    /// The mouse wheel was turned, over the editor or over a dropdown. This
+    /// The mouse wheel was turned, over the editor or over an open dropdown. This
     /// carries nothing and changes nothing. It is there so that [`Shell::update`] runs
     /// and the whole window is drawn again. An open dropdown sends no message of its
     /// own when it is scrolled, and with the software renderer old rows would stay on
@@ -3467,24 +3471,6 @@ fn option_button<'a>(
     button(text(label).font(font))
         .style(theme::toggle(t, active))
         .on_press(Message::ToggleOption(option))
-}
-
-/// A dropdown with the look of the app. Every `pick_list` goes through here, because
-/// with Ctrl held iced picks its next entry when the wheel is turned over it (#219). A
-/// layer on top takes the wheel, and lets everything else through.
-fn dropdown<'a>(
-    list: PickList<'a, String, &'a [String], impl std::borrow::Borrow<String> + 'a, Message>,
-    font: iced::Font,
-    t: theme::Tokens,
-) -> Element<'a, Message> {
-    stack![
-        list.style(theme::picker(t))
-            .menu_style(theme::picker_menu(t))
-            .font(font)
-            .text_size(14),
-        mouse_area(Space::new().width(Fill).height(Fill)).on_scroll(|_| Message::ScrollNudge),
-    ]
-    .into()
 }
 
 // ---- Language picker (#32) ------------------------------------------------
@@ -8256,7 +8242,7 @@ mod tests {
 #[cfg(test)]
 mod ui_tests {
     use super::*;
-    use iced_test::simulator;
+    use iced_test::{Simulator, simulator};
 
     // Each test has its own loop that gives the messages to `update`, and there is no
     // helper like `drain(&mut shell, ui)` for it. `ui` borrows `shell` through
@@ -8405,8 +8391,23 @@ mod ui_tests {
         }
     }
 
-    /// Only the wheel is kept from a closed dropdown (#219). A click still opens it, and
-    /// the open list still scrolls, with and without Ctrl.
+    /// A place on the dropdown behind `label`.
+    fn dropdown_at(ui: &mut Simulator<'_, Message>, label: &str) -> Point {
+        let label = ui.find(label).expect("the label").bounds();
+        Point::new(label.x + label.width + 40.0, label.center_y())
+    }
+
+    /// Move the pointer to `at` and click. A list picks what was last moved over.
+    fn click_at(ui: &mut Simulator<'_, Message>, at: Point) {
+        ui.point_at(at);
+        let _ = ui.simulate([iced::Event::Mouse(iced::mouse::Event::CursorMoved {
+            position: at,
+        })]);
+        let _ = ui.simulate(simulator::click());
+    }
+
+    /// The wheel is kept from a closed dropdown (#219), but the open list still scrolls,
+    /// with and without Ctrl.
     #[test]
     fn a_click_opens_a_dropdown_and_the_wheel_scrolls_its_list() {
         let (shell, _) = Shell::new();
@@ -8414,17 +8415,12 @@ mod ui_tests {
         // pointer.
         let picked_after = |events: Vec<iced::Event>| {
             let mut ui = simulator(shell.view());
-            let label = ui.find("Language:").expect("the label").bounds();
-            let dropdown = Point::new(label.x + label.width + 40.0, label.center_y());
+            let dropdown = dropdown_at(&mut ui, "Language:");
+            click_at(&mut ui, dropdown);
             let in_the_list = Point::new(dropdown.x, dropdown.y + 200.0);
-            ui.point_at(dropdown);
-            let _ = ui.simulate(simulator::click());
             ui.point_at(in_the_list);
             let _ = ui.simulate(events);
-            let _ = ui.simulate([iced::Event::Mouse(iced::mouse::Event::CursorMoved {
-                position: in_the_list,
-            })]);
-            let _ = ui.simulate(simulator::click());
+            click_at(&mut ui, in_the_list);
             match ui.into_messages().last() {
                 Some(Message::SetLanguage(name)) => name,
                 other => panic!("nothing was picked from the list: {other:?}"),
@@ -8436,6 +8432,49 @@ mod ui_tests {
         assert_ne!(scrolled, unscrolled, "the wheel scrolls the list");
         let with_ctrl = picked_after(vec![hold_ctrl(), wheel(-3.0)]);
         assert_eq!(with_ctrl, scrolled, "Ctrl makes no difference to it");
+    }
+
+    /// The button takes the click for itself, and the dropdown has to see it all the
+    /// same. In a `stack` it does not, and the list stays open.
+    #[test]
+    fn a_click_on_a_button_closes_an_open_dropdown() {
+        let (shell, _) = Shell::new();
+        let mut ui = simulator(shell.view());
+        let dropdown = dropdown_at(&mut ui, "Language:");
+        click_at(&mut ui, dropdown);
+        ui.click("Wrap").expect("the button");
+        // The list was here. Now this is the text.
+        click_at(&mut ui, Point::new(dropdown.x, dropdown.y + 200.0));
+        for message in ui.into_messages() {
+            assert!(!matches!(message, Message::SetLanguage(_)), "{message:?}");
+        }
+    }
+
+    /// One click closes the list that is open and opens the other one, whichever of the
+    /// two is further left.
+    #[test]
+    fn a_click_on_another_dropdown_opens_that_one() {
+        for (first, second) in [("Editor font:", "UI font:"), ("UI font:", "Editor font:")] {
+            let (shell, _) = Shell::new();
+            let mut ui = simulator(shell.view());
+            let first = dropdown_at(&mut ui, first);
+            let other = dropdown_at(&mut ui, second);
+            click_at(&mut ui, first);
+            click_at(&mut ui, other);
+            // Click where the first entry of each list is, if the list is open.
+            for dropdown in [other, first] {
+                click_at(&mut ui, Point::new(dropdown.x, dropdown.y + 28.0));
+            }
+            let picked: Vec<_> = ui
+                .into_messages()
+                .filter_map(|message| match message {
+                    Message::SetEditorFont(_) => Some("Editor font:"),
+                    Message::SetUiFont(_) => Some("UI font:"),
+                    _ => None,
+                })
+                .collect();
+            assert_eq!(picked, [second], "only that list was open");
+        }
     }
 
     #[test]
@@ -8733,7 +8772,7 @@ mod ui_tests {
         // be as wide as in a wide window, and must not reach into the padding of the
         // bar.
         use iced::{Rectangle, Size};
-        use iced_test::{Simulator, selector};
+        use iced_test::selector;
 
         const BAR_PADDING_X: f32 = 8.0;
         // Load the built-in font, which is the default for the interface. Then the

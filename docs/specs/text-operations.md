@@ -28,8 +28,8 @@ Fourteen ready-made changes to text, such as sorting lines or changing capitals,
 - All others change exactly the selected characters.
 - Afterwards the changed text is selected. If nothing was selected, nothing is selected afterwards
   and the caret stays where it was.
-- If nothing is left of the selected lines, as when `Remove Blank Lines` removes them all, nothing is
-  selected, and the next operation works on the whole text.
+- If nothing is left to select, as when `Remove Blank Lines` removes all selected lines or a line of
+  spaces is trimmed, nothing is selected, and the next operation works on the whole text.
 - Each operation is one step for Undo.
 - An operation that finds nothing to change does not add a step and does not make the tab unsaved.
 - The count in the find bar follows the changed text.
@@ -70,6 +70,8 @@ Fourteen ready-made changes to text, such as sorting lines or changing capitals,
 - #340: if the last line is selected without its line ending and an operation puts an empty line in
   its place, the next operation leaves that one out. So `Reverse Lines` twice does not bring the old
   order back.
+- #344: without a selection, an operation that changes something above and below the caret moves the
+  caret and the view to the last change.
 
 ## Out of scope
 

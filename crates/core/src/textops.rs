@@ -10,8 +10,8 @@
 //!
 //! The selection, or the whole document without one. An operation on lines
 //! ([`TextOp::is_line_op`]) grows the selection to whole lines first. If the
-//! selection ends at the start of a line, that line is not one of them (#227). The
-//! others change just what is selected (ADR-0029).
+//! selection ends at the start of a line, that line is not one of them (#227). All
+//! other operations change just what is selected (ADR-0029).
 //!
 //! ## Line endings
 //!

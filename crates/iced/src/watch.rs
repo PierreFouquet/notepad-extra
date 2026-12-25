@@ -21,8 +21,8 @@ use std::time::{Duration, Instant};
 /// off several events, and this makes one report of them (ADR-0045).
 pub const WATCH_DEBOUNCE: Duration = Duration::from_millis(300);
 
-/// About how long to wait for that quiet at most. If something keeps writing in a watched
-/// folder, what has changed by then is reported all the same (ADR-0045).
+/// The longest we wait for that quiet, more or less. If something keeps writing in a
+/// watched folder, what has changed by then is reported all the same (ADR-0045).
 pub const WATCH_DEBOUNCE_MAX: Duration = Duration::from_secs(2);
 
 /// How often we look for changes in the folders that the system's watcher does not cover

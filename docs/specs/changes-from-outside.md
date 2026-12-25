@@ -66,6 +66,12 @@ decision to the user.
   folder, and `Save` asks again.
 - #232: the announcement stays when a file is moved away and back, or is put back with its old time
   and size.
+- #328: while something keeps writing in the folder, the app now and then announces its own save until
+  that save is done. A second `Save` in that moment asks whether to overwrite.
+- #329: after `Keep mine` on a log that is still being written, the announcement comes back about two
+  seconds later, each time.
+- #330: with tens of thousands of writes a second in a watched folder, a change can be noticed several
+  seconds late.
 - #211: a change is noticed a moment late, and a `Save` in that moment overwrites it without asking.
 - #207: `Save` in the question about closing a tab, and `Save all` when quitting, overwrite
   a changed file without this question.

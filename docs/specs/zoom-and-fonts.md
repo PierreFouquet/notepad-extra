@@ -61,7 +61,8 @@ window use.
   `tests::zoom_messages_change_the_core_font_size_without_touching_the_buffer`,
   `tests::zoom_accelerators_cover_both_glyphs_of_each_key`.
 - The outline: `ui_tests::the_zoom_buttons_leave_their_outline_visible`.
-- No test: the outline looks whole on screen, also while a button is pointed at or pressed.
+- No test: the outline looks whole on screen and the buttons in it touch each other, also while one is
+  pointed at or pressed.
 - Choosing fonts: `app::tests::default_fonts_are_the_bundled_defaults`,
   `app::tests::set_editor_and_ui_fonts_change_independently_and_persist`,
   `tests::font_pickers_change_the_core_fonts_independently`,

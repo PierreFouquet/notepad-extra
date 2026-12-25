@@ -1401,11 +1401,11 @@ impl Shell {
     }
 
     /// The active `iced::Theme` for the whole app (#36/#70), a custom theme carrying
-    /// the [`tokens`](Self::tokens)' palette so the widgets the shell does *not*
-    /// hand-style (pick-list menus, the editor's internal gutter / active-line /
-    /// selection) still land in the right colours. iced reads this every frame, so a
-    /// theme toggle repaints the chrome; the editor's syntect highlight theme is
-    /// paired separately in [`Shell::view`] via the same `ThemeMode`.
+    /// the [`tokens`](Self::tokens)' palette so that what the shell does *not*
+    /// hand-style, such as the editor's bracket boxes, still lands in the right
+    /// colours. iced reads this every frame, so a theme toggle repaints the chrome;
+    /// the editor's syntect highlight theme is paired separately in [`Shell::view`]
+    /// via the same `ThemeMode`.
     ///
     /// A clone of a theme built once per mode ([`app_theme`], ADR-0162):
     /// `iced::Theme`'s custom variant is an `Arc`, so the per-frame cost is one
@@ -2825,8 +2825,8 @@ impl Shell {
             // Editor surface (#70): painted in the token palette so it matches the
             // chrome. Borderless, because a line along the editor's top edge would
             // separate it from the active tab, which is `app_bg` too (ADR-0054).
-            // Syntax highlighting still overrides `value` per span; the gutter and
-            // active-line tint come from the custom `iced::Theme`.
+            // Syntax highlighting still overrides `value` per span; the gutter and the
+            // active-line tint are mixed from `value`.
             .style(move |_theme, _status| text_editor::Style {
                 background: iced::Background::Color(t.app_bg),
                 border: iced::Border {

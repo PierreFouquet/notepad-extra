@@ -38,15 +38,13 @@ pub struct Preferences {
     /// an older build, before this key existed.
     #[serde(default = "default_show_line_numbers")]
     pub show_line_numbers: bool,
-    /// The bundled font family the editor buffer renders in (#61). A display name
-    /// like `"Cascadia Code"`; the shell resolves it against its bundled-font
-    /// registry, falling back to the default face if the name is unknown (so a
-    /// hand-edited or stale value can never leave the editor unrenderable).
-    /// Applied through [`State::apply_preferences`], which drops an empty value
+    /// The font family the editor buffer renders in (#61, ADR-0061): the name of the
+    /// bundled font or of one installed on the system. An unknown name is not an
+    /// error, the text is then drawn in another font. Applied through [`State::apply_preferences`], which drops an empty value
     /// back to the default. Additive, defaulted for older configs.
     #[serde(default = "default_editor_font")]
     pub editor_font: String,
-    /// The bundled font family the UI chrome renders in (#61). Independent of
+    /// The font family the UI chrome renders in (#61). Independent of
     /// `editor_font` — two separate pickers — and resolved / defaulted the same
     /// way. Additive, defaulted for older configs.
     #[serde(default = "default_ui_font")]

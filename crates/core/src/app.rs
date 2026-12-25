@@ -133,12 +133,11 @@ pub struct State {
     /// by every tab (#41). Read via [`State::show_line_numbers`], flipped by
     /// [`Message::ToggleLineNumbers`]. On by default. Persisted by #38.
     show_line_numbers: bool,
-    /// The bundled font family the editor buffer renders in (#61). A display name
-    /// the shell maps to a registered face; never empty (see [`State::set_editor_font`]).
+    /// The font family the editor buffer renders in (#61), by name; never empty (see [`State::set_editor_font`]).
     /// App-wide, shared by every tab. Read via [`State::editor_font`], changed by
     /// [`Message::SetEditorFont`]. Persisted by #38.
     editor_font: String,
-    /// The bundled font family the UI chrome renders in (#61). Independent of
+    /// The font family the UI chrome renders in (#61). Independent of
     /// `editor_font` (two separate pickers); never empty. Read via
     /// [`State::ui_font`], changed by [`Message::SetUiFont`]. Persisted by #38.
     ui_font: String,
@@ -232,15 +231,12 @@ impl State {
         self.show_line_numbers
     }
 
-    /// The editor buffer's font family (#61). The shell resolves this against its
-    /// bundled-font registry when it renders the `text_editor`. Never empty.
+    /// The editor buffer's font family (#61). It may not be installed. Never empty.
     pub fn editor_font(&self) -> &str {
         &self.editor_font
     }
 
-    /// The UI chrome's font family (#61). The shell resolves this against its
-    /// bundled-font registry when it renders the toolbar / status bar / etc.
-    /// Never empty.
+    /// The UI chrome's font family (#61). It may not be installed. Never empty.
     pub fn ui_font(&self) -> &str {
         &self.ui_font
     }
@@ -312,8 +308,7 @@ impl State {
     /// The choke point for the editor font family (#61). Trims surrounding
     /// whitespace and falls back to [`Self::DEFAULT_EDITOR_FONT`] for an empty
     /// name, so neither a picker glitch nor a hand-edited config can ever leave
-    /// the field blank. Resolving an *unknown* (non-empty) family to a usable
-    /// face is the shell registry's job, not the core's.
+    /// the field blank. An *unknown* (non-empty) family is kept.
     fn set_editor_font(&mut self, name: &str) {
         let name = name.trim();
         self.editor_font = if name.is_empty() {
@@ -3397,9 +3392,7 @@ mod tests {
 
     #[test]
     fn unknown_font_name_is_kept_verbatim_for_the_shell_to_resolve() {
-        // The core does not police family names against the bundled set — that is
-        // the shell registry's job (it falls back when rendering). A non-empty
-        // unknown name is stored as-is so the shell can decide.
+        // The core does not know which fonts are installed.
         let mut s = State::default();
         update(&mut s, Message::SetEditorFont("Nonexistent Face".into()));
         assert_eq!(s.editor_font(), "Nonexistent Face");

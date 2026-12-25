@@ -2738,22 +2738,7 @@ impl Shell {
                 },
                 highlight::to_format,
             )
-            // The editor itself is in the colours of the interface too (#70). It has no
-            // border, because a line along its top edge would separate it from the
-            // active tab, which is `app_bg` too (ADR-0054). Where the highlighter gives
-            // a colour, that is used instead of `value`. The line numbers and the tint
-            // of the current line are mixed from `value`.
-            .style(move |_theme, _status| text_editor::Style {
-                background: iced::Background::Color(t.app_bg),
-                border: iced::Border {
-                    color: iced::Color::TRANSPARENT,
-                    width: 0.0,
-                    radius: 0.0.into(),
-                },
-                placeholder: t.text_muted,
-                value: t.text,
-                selection: t.accent,
-            })
+            .style(theme::editor(t))
             .height(Fill);
 
         // A right-click on the editor opens a cut/copy/paste/select-all menu (#97 item

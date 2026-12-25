@@ -21,7 +21,6 @@ The app has a light and a dark look, and one button to change between them.
 ### Known problems
 
 - #237: selected text, and so the match of a search, is hard to read.
-- #239: the line numbers are too faint in the light theme.
 
 ## Out of scope
 
@@ -46,7 +45,7 @@ The app has a light and a dark look, and one button to change between them.
   `highlight::tests::theme_mode_changes_the_palette`.
 - No test: the wording of the button.
 - Text that can be read: `theme::tests::the_text_of_every_style_stands_out_from_its_background`, for
-  buttons, fields, dropdowns, cards, pills and the status bar.
+  the editor with its line numbers, buttons, fields, dropdowns, cards, pills and the status bar.
 - No test: every part of the window follows the theme.
 - No test: the names of tabs, the labels in the controls bar and the message for dropped files can be
   read.

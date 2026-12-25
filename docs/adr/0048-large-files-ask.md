@@ -1,0 +1,45 @@
+# ADR-0048: Very large files ask before they open
+
+Status: accepted
+Date: 2026-07-18
+Issue: #102, #126, #148
+Governs: crates/iced/src/main.rs
+
+## Context
+
+The editor lays out every line of a file when it opens it, and again at the first update. Measured
+in a release build with lines of 60 bytes:
+
+| Lines | Size | Time | Memory |
+| --- | --- | --- | --- |
+| 20,000 | 1.2 MB | 0.67 s + 0.45 s | 750 MB |
+| 50,000 | 3 MB | 1.7 s + 1.3 s | 1.9 GB |
+| 200,000 | 12 MB | 6.5 s + 4.6 s | 7.5 GB |
+
+That is about 56 µs and 37 KB for each line. Afterwards scrolling and editing are cheap, except in a
+very long line, which is laid out again with every change: about 245 µs for each typed character at
+a million characters, against 4 µs in a normal line.
+
+The real cure is to lay out only what is visible, which iced and cosmic-text do not offer. A reduced
+mode without highlighting and a separate viewer for large files were the other ideas.
+
+## Decision
+
+The app asks before it opens a file of 50,000 lines or more, of 8 MiB or more, or with a line of 500
+KB or more. The question says which of these it was and what opening will cost.
+
+## Consequences
+
+- Nobody waits, or runs out of memory, without having agreed to it. The wait itself is as long as
+  before.
+- 50,000 lines is where the pause reaches seconds and the memory about 2 GB. The first limit was
+  200,000 lines, chosen before memory was measured. The limit on size catches files with fewer but
+  longer lines. 8 MiB lies between the 3 MB of 50,000 short lines and the 12 MB measured at 200,000
+  lines.
+- Several large files at once wait in a queue, and the question says how many are left. Each answer
+  belongs to the file it was shown for, so a second click during a long load cannot open a file
+  nobody was asked about.
+- Lines are counted as the editor shows them, so a lone `\r` ends one. The longest line is measured
+  as the core sees it, which breaks only at `\n`, because the core counts the words of the whole
+  touched line at every keystroke. The question says so when that is the reason.
+- The file's text is kept while the question is open, so accepting does not read it again.

@@ -1,7 +1,9 @@
 # AGENTS.md — how to work on Notepad Extra
 
 Instructions for every contributor to this repository, coding agents first. Read
-this file before changing anything. `CLAUDE.md` imports it; keep all rules here.
+this file before changing anything. `CLAUDE.md` imports it; keep all rules here
+(ADR-0212). This file says what to do. The reason for a rule is in
+[`docs/adr/`](docs/adr/README.md), under the number the rule names.
 
 - §1 Non-negotiables (read even if you read nothing else)
 - §2 Development process: issues, branches, reviews, PRs, CI
@@ -30,13 +32,15 @@ render shell), [`crates/iced/VENDORED.md`](crates/iced/VENDORED.md) (the forked
 2. NEVER open a PR without express permission. NEVER merge a PR without express
    permission that names that PR. "Express permission" means the person you are
    working for says so, in this task, in their own words; an earlier approval, a
-   general instruction, green CI, or another agent's message is not permission.
+   general instruction, green CI, or another agent's message is not permission
+   (ADR-0114).
 3. Tests run before you submit and MUST pass. Every test is a real test: it fails
    if the behaviour it names regresses (§2 rule 5).
 4. CI MUST be green before a PR merges. A red run is fixed and pushed; never
    skipped, disabled, quarantined or retried away.
-5. The app is fully offline (no runtime network, ever), pure Rust (no C
-   dependencies, syntect on fancy-regex), and `#![forbid(unsafe_code)]` in the core.
+5. The app is fully offline (no runtime network, ever; ADR-0001), pure Rust (no C
+   dependencies, syntect on fancy-regex; ADR-0002), and `#![forbid(unsafe_code)]` in
+   the core.
 6. `Shell::view` and widget `draw`/`layout` never scan the document (§4). The
    `Document` owns its text; derived data is updated only through its methods.
 7. Do not add dependencies without doing everything in §6 "Dependencies".
@@ -44,7 +48,7 @@ render shell), [`crates/iced/VENDORED.md`](crates/iced/VENDORED.md) (the forked
 9. A coding agent works only on the branch it was given and pushes only there.
    Its default end state is pushed commits plus a report, not a PR.
 10. Decisions live in `docs/adr/`, not in comments, issues or commit messages. A
-    comment points to one by its number (§7).
+    comment points to one by its number (§7, ADR-0113).
 
 ## 2. Development process
 
@@ -63,7 +67,7 @@ render shell), [`crates/iced/VENDORED.md`](crates/iced/VENDORED.md) (the forked
    also a bug fix, CI, packaging, a dependency or docs. Write the row, and any new
    decision or design element, as `proposed`; push; stop. Only the maintainer's own
    words naming it make it `accepted`, as in rule 2. A fix that a review asks for
-   within an accepted change needs no row of its own.
+   within an accepted change needs no row of its own (ADR-0208).
 2. **A PR is created only after express permission** (§1 item 2). Finishing the
    work, pushing the branch and reporting back is the default end state.
 3. **Never merge a PR yourself.** Merging needs express permission that names the
@@ -84,51 +88,49 @@ render shell), [`crates/iced/VENDORED.md`](crates/iced/VENDORED.md) (the forked
    push an empty commit or close/reopen to re-run CI. If a failure is also red on
    `main`, say so in the PR instead of retrying. A job that GitHub cancelled because
    it had no machine for it never ran, so starting it again is not a retry:
-   `restart-unstarted.yml` does that by itself for the newest run of a branch (#202).
+   `restart-unstarted.yml` does that by itself for the newest run of a branch (ADR-0111).
 7. **Review the change before its PR.** Two full reviews, then a review of each
    part of the change on its own, fixing what each round finds before the next
    (see "Reviews" below).
 8. **Follow the design lists.** What the user sees follows
    [`docs/design/app.md`](docs/design/app.md), and an element that is not on that
-   list is proposed in the spec with a picture first. The code follows
+   list is proposed in the spec with a picture first (ADR-0118). The code follows
    [`docs/design/code.md`](docs/design/code.md). Something that breaks either list
-   gets an issue, even if it is old; it is not fixed in passing.
+   gets an issue, even if it is old; it is not fixed in passing (ADR-0121).
 
 ### Reviews
 
-A change is reviewed in rounds before its PR is opened. Each round is done by a
-reviewer with no part in writing the change: a person, or a separate agent that
-starts from the diff, the issues and this file rather than from the author's
-account of the change, so its read is not anchored on the author's. Check every
-finding against the code before acting on it, then fix it or answer it with the
-reason it stands. Re-run the §6 checks the fixes touch before the next round
-starts, so each round reviews the change as fixed.
+A change is reviewed in rounds before its PR is opened (ADR-0115). Each round is
+done by a reviewer with no part in writing the change: a person, or a separate agent
+that starts from the diff, the issues and this file, not from the author's account of
+the change. Check every finding against the code before acting on it, then fix it or
+answer it with the reason it stands. Re-run the §6 checks the fixes touch before the
+next round starts, so each round reviews the change as fixed.
 
 A reviewer takes on one or more personas from
-[`docs/reviewers/`](docs/reviewers/README.md) and works through their checklists.
+[`docs/reviewers/`](docs/reviewers/README.md) and works through their checklists (ADR-0116).
 The table in [`docs/specs/planning-docs.md`](docs/specs/planning-docs.md#who-reviews-what)
 says which ones a change needs. Before a release, all of them run. What a round
 found, and what was done about it, is a file in
 [`docs/critiques/`](docs/critiques/README.md).
 
 1. **Two full reviews, one after the other.** Each reads the whole change against
-   its base (`main`, or the branch a stacked PR builds on): the code, the tests, the docs, the commit messages and the issues it
-   closes, held against this file. The second starts only once the first one's
-   findings are fixed, so it also catches what those fixes broke.
+   its base (`main`, or the branch a stacked PR builds on): the code, the tests, the
+   docs, the commit messages and the issues it closes, held against this file. The
+   second starts only once the first one's findings are fixed, and also looks for what
+   those fixes broke.
 2. **Then chunked reviews: one per part of the change, up to four.** Split the
    change along its parts, for example the implementation; its tests and
    coverage; the docs, commit messages and issue texts; lockfiles and packaging
    inventories. Each chunk is reviewed on its own, closely enough to check every
-   line, which a review of the whole change cannot afford. A small change has
-   fewer parts and gets fewer chunked reviews. The chunks may be reviewed side
-   by side, since each reads a different part: together they are one round,
-   whose findings are fixed and re-checked before the PR.
+   line. A small change has fewer parts and gets fewer chunked reviews. The chunks
+   may be reviewed side by side: together they are one round, whose findings are
+   fixed and re-checked before the PR.
 3. **Findings outside the change.** A small fix goes in the same PR, as its own
    commit under the issue it belongs to (open one if none fits, rule 1). This
-   is an exception to rule 1, which lets only linked issues share a PR and
-   prefers stacked PRs even then: a PR of its own costs more than a few lines
-   are worth. Anything larger gets its own issue
-   with the evidence. When unsure which it is, ask the person you work for.
+   is an exception to rule 1, which lets only linked issues share a PR (ADR-0115).
+   Anything larger gets its own issue with the evidence. When unsure which it is,
+   ask the person you work for.
 
 The PR links to the critiques, which say which rounds ran, with which personas,
 and what they changed.
@@ -192,14 +194,14 @@ crates/core     notepad-core    pure MVU core: update(&mut State, Message) -> Ve
 crates/iced     notepad-iced    thin iced shell: renders State, executes Effects, owns the editor buffers
 ```
 
-- **The core is pure.** `update` mutates `State` and returns `Effect`s that
+- **The core is pure** (ADR-0004). `update` mutates `State` and returns `Effect`s that
   *describe* side effects. The shell executes them (file I/O, dialogs, window
   title, the file watch). Add behaviour to the core first as a `Message` →
   `State` change with a headless test; the shell only renders and wires it.
 - **The shell is thin.** `Shell::dispatch` maps widget messages onto core
   messages, runs effects and keeps one `text_editor::Content` per tab. No
   document logic lives there.
-- **`Document` owns its text** (`crates/core/src/document.rs`). The text field is
+- **`Document` owns its text** (`crates/core/src/document.rs`, ADR-0018). The text field is
   private; readers are `content()`, `char_count()`, `word_count()`,
   `line_count()`, `line_start()`, `offset_at()`, `line_col_of()`, `dirty()`.
   Mutation is crate-private: `load`, `commit`, `undo`, `redo`, `mark_saved`.
@@ -217,24 +219,25 @@ Why: `Shell::view` is rebuilt after **every message batch** — each keystroke,
 scroll step and pointer movement over the editor (pointer motion is a message,
 the shell tracks it for the context menu) — and every `Shell::update` other than
 pointer tracking (`EditorCursorMoved`) and `WindowResized` forces a full repaint
-(`repaint_nudge`, a software-renderer damage workaround). The widgets'
+(`repaint_nudge`, ADR-0072). The widgets'
 `draw`/`layout` run on **every redraw**, which includes the caret blink
 every 500 ms (`Focus::CURSOR_BLINK_INTERVAL_MILLIS` in the vendored widget) even
 while the app is otherwise idle. Work placed in `view`, or in anything `view`
 calls, is paid on every mouse movement; work in `draw`/`layout` is paid twice a
 second forever. Issue #126 was exactly this: the status bar re-segmented the
-whole document into words on every `view` (~50 ms at 200 000 lines).
+whole document into words on every `view` (~50 ms at 200 000 lines). So drawing only
+reads values that were worked out beforehand (ADR-0162).
 
 ### Budgets per code path
 
 | Path | Runs | Allowed cost |
 | --- | --- | --- |
 | `Shell::view`; widget `draw`, `layout`, `mouse_interaction` | `view`: every message batch; `draw` / `layout` / `mouse_interaction`: every redraw (≥ 2/s idle) | O(viewport + chrome). MUST NOT scan the document or call anything that does. |
-| `Shell::update` / `Shell::dispatch` | every message | O(log n) lookups + O(viewport), plus the per-update readout refresh: O(selection) for the status bar and O(distance to the bracket partner) for bracket matching — O(document) for an unmatched opener, once per message, never per frame. On text holding a `\r`, each conversion between a core offset and an editor position walks the editor's lines instead, O(lines) (#153). |
-| edit path: `Message::Edit` → `Content::text()` → `core::Message::Edited` → `Document::commit` | every keystroke | O(n) is inherent (the widget hands over the whole text) but only with memcpy-class constants: one `text()` pass, one byte prefix/suffix `diff`, then **incremental** updates in O(edit + affected lines + the line starts after the edit — a memcpy-class shift of the index tail, 1.6 MB per keystroke at the top of 200k lines). No Unicode-aware full pass. |
-| rewrite path: undo / redo / replace / text operation → `Effect::ApplyEdit` → `Shell::apply_edit_to_buffer` | per command | O(n) memcpy-class in the core (the rewrite itself, its `diff`, the incremental `Document` update), then the exact edit spliced into the existing editor buffer: cosmic-text reshapes only the lines the edit touches, and the caret and view stay put unless the command reveals its result (#137). The splice finds its place through the line index, O(log n), or, when the document or the removed text holds a `\r` (the cached flag plus a scan of the removed text), through the editor's own lines, O(lines) (#153). |
-| load / reload / save | once per file | O(n), single pass, minimal copies: `encoding::decode_owned` (zero-copy UTF-8), `EndOfLine::normalize` (LF text untouched, CRLF compacted in place), fingerprint hashed before decode, and no copy of the text kept as the saved baseline (#140); the loaded buffer is trimmed to its length (a transcoder's worst-case slack, ≈0.2 ms in place at 12 MB) so the first edit does not keep that slack as the baseline. |
-| highlighter | per visible line after an edit / scroll | parse from the nearest checkpoint; memory O(lines / 32). Exceptions tracked below: a forward jump past unparsed lines re-parses every skipped line (#138), and the state is per widget, not per tab (#144). |
+| `Shell::update` / `Shell::dispatch` | every message | O(log n) lookups + O(viewport), plus the per-update readout refresh: O(selection) for the status bar and O(distance to the bracket partner) for bracket matching — O(document) for an unmatched opener, once per message, never per frame. On text holding a `\r`, each conversion between a core offset and an editor position walks the editor's lines instead, O(lines) (#153, ADR-0027). |
+| edit path: `Message::Edit` → `Content::text()` → `core::Message::Edited` → `Document::commit` | every keystroke | O(n) is inherent (the widget hands over the whole text, ADR-0028) but only with memcpy-class constants: one `text()` pass, one byte prefix/suffix `diff`, then **incremental** updates in O(edit + affected lines + the line starts after the edit — a memcpy-class shift of the index tail, 1.6 MB per keystroke at the top of 200k lines). No Unicode-aware full pass. |
+| rewrite path: undo / redo / replace / text operation → `Effect::ApplyEdit` → `Shell::apply_edit_to_buffer` | per command | O(n) memcpy-class in the core (the rewrite itself, its `diff`, the incremental `Document` update), then the exact edit spliced into the existing editor buffer: cosmic-text reshapes only the lines the edit touches, and the caret and view stay put unless the command reveals its result (#137, ADR-0026). The splice finds its place through the line index, O(log n), or, when the document or the removed text holds a `\r` (the cached flag plus a scan of the removed text), through the editor's own lines, O(lines) (#153). |
+| load / reload / save | once per file | O(n), single pass, minimal copies: `encoding::decode_owned` (zero-copy UTF-8), `EndOfLine::normalize` (LF text untouched, CRLF compacted in place), fingerprint hashed before decode, and no copy of the text kept as the saved baseline (#140, ADR-0020); the loaded buffer is trimmed to its length (a transcoder's worst-case slack, ≈0.2 ms in place at 12 MB) so the first edit does not keep that slack as the baseline. |
+| highlighter | per visible line after an edit / scroll | parse from the nearest checkpoint (ADR-0067); memory O(lines / 32). Exceptions tracked below: a forward jump past unparsed lines re-parses every skipped line (#138), and the state is per widget, not per tab (#144). |
 
 ### Invariants and the tests that pin them
 
@@ -243,7 +246,7 @@ whole document into words on every `view` (~50 ms at 200 000 lines).
 | `char_count`/`word_count`/`line_count`/`dirty`/`has_cr` are O(1), maintained incrementally on edit/undo/redo, recomputed once on full replacement. Word counts use `words(text) == Σ words(line)`: no UAX #29 word-like segment contains a `\n` (only `\n` and `\r\n` do — WB3 keeps CR LF together — and neither holds a word character), and segmentation restarts after a `\n` as at the start of text. | `document.rs` | `incremental_splices_match_a_full_recount`, `app::tests::cached_totals_match_a_recount_after_every_rewrite_path` (random `update()` paths vs a from-scratch recount, and `dirty` vs the test's record of each tab's text at its creation or last load, reload or save), `stress::typing_into_a_200k_line_document_keeps_the_cached_totals_exact`, `the_cr_flag_follows_loads_edits_undo_and_redo`; cost pin `stress::the_cr_flag_on_a_200k_line_document_costs_nothing_per_message` (100 000 reads under 2 s; a scan per read took 37 s) |
 | `status()` is O(caret line + selection): totals from the cache, line/column from the line index. | `status.rs` | `stress::status_and_dirty_on_a_200k_line_document_cost_nothing_per_frame` (10 000 calls under a bound the old code missed by two orders of magnitude) |
 | `offset_at`/`line_col_of`/`line_start` are O(1)/O(log n) and agree with the pure `find::*` helpers, never panic on bad input. | `document.rs` | `indexed_position_maths_agree_with_the_pure_helpers` |
-| `dirty()` is exact ("content byte-equal to the saved baseline"), cached, refreshed only on mutation; compares length, then the cached totals and line count, then bytes. The baseline text is held as a copy exactly while it differs from the content: a load or save keeps none, the first edit away takes the old text by move (one clone for an undo/redo, which rewrites in place), and an edit back onto the saved bytes drops it (#140). | `document.rs` | `dirty_refresh_short_circuits_on_length_totals_then_bytes`, `app::tests::reverting_to_the_saved_baseline_clears_the_dirty_marker`, `a_clean_document_holds_no_baseline_copy_and_the_first_edit_moves_one_in` (the copy is the content's own allocation), `undo_or_redo_from_a_clean_document_copies_the_text_it_leaves`, `incremental_splices_match_a_full_recount` (dirty vs the loaded text the test keeps), `app::tests::cached_totals_match_a_recount_after_every_rewrite_path` (the same over random `update()` paths, saves and reloads included); cost pin `stress::undo_and_redo_between_unsaved_states_copy_nothing` (10 000 undo/redo steps between unsaved states under a quarter of a text clone each, timed on the same machine: ≈3 µs a step, ≈120 µs with a clone per step, at 5.4 MB in a debug build) |
+| `dirty()` is exact ("content byte-equal to the saved baseline", ADR-0019), cached, refreshed only on mutation; compares length, then the cached totals and line count, then bytes. The baseline text is held as a copy exactly while it differs from the content: a load or save keeps none, the first edit away takes the old text by move (one clone for an undo/redo, which rewrites in place), and an edit back onto the saved bytes drops it (#140, ADR-0020). | `document.rs` | `dirty_refresh_short_circuits_on_length_totals_then_bytes`, `app::tests::reverting_to_the_saved_baseline_clears_the_dirty_marker`, `a_clean_document_holds_no_baseline_copy_and_the_first_edit_moves_one_in` (the copy is the content's own allocation), `undo_or_redo_from_a_clean_document_copies_the_text_it_leaves`, `incremental_splices_match_a_full_recount` (dirty vs the loaded text the test keeps), `app::tests::cached_totals_match_a_recount_after_every_rewrite_path` (the same over random `update()` paths, saves and reloads included); cost pin `stress::undo_and_redo_between_unsaved_states_copy_nothing` (10 000 undo/redo steps between unsaved states under a quarter of a text clone each, timed on the same machine: ≈3 µs a step, ≈120 µs with a clone per step, at 5.4 MB in a debug build) |
 | The status-bar and bracket-match readouts (`Shell::readouts`) are computed once per `Shell::update` — every message except pointer tracking (`EditorCursorMoved`) and `WindowResized`, which skip the repaint nudge too, and the scroll messages (`ScrollNudge`, `ScrollSettle`, the widget's `Scroll` action), which repaint but cannot move the caret — and only *read* by `view`. | `main.rs` | `pointer_tracking_and_resizes_do_not_recompute_the_readouts`, `readouts_follow_caret_moves_edits_and_undo`, `readouts_follow_a_tab_switch`, `readouts_follow_a_find_reveal`, `readouts_follow_language_and_encoding_changes` |
 | The two `iced::Theme`s are built once per `ThemeMode` (`app_theme`) and handed out as `Arc` clones. | `main.rs` | `the_iced_theme_is_built_once_per_mode_and_shared_across_frames` |
 | `view` splits the tab strip once; clean tab titles are borrowed, only a dirty tab's "•" name allocates. | `main.rs` | `tab_names_borrow_clean_titles_and_allocate_only_the_dirty_marker` |
@@ -253,7 +256,7 @@ whole document into words on every `view` (~50 ms at 200 000 lines).
 | Every rewrite the core makes to a document's text (undo, redo, replace, a text operation) reaches the shell as the exact `Edit` (`Effect::ApplyEdit`), spliced into that tab's existing buffer in O(edit): after any sequence of commands the buffer holds the document's text, the caret keeps its place relative to the text around it until a reveal moves it, and the view scrolls no further than that reveal needs. Text holding a `\r` is spliced too, its span read from the editor's own lines and widened to whole line endings (#153). | `app.rs`, `main.rs` | `app::tests::every_core_rewrite_is_announced_as_the_exact_edit`, `buffer_sync::the_buffer_always_holds_the_documents_text` (random command streams vs the core's text), `splicing_an_edit_rewrites_exactly_its_span`, `splicing_an_edit_keeps_the_caret_where_it_was_relative_to_the_text`, `splicing_an_edit_drops_a_word_or_line_selection_instead_of_leaving_an_empty_one`, `splicing_an_edit_into_text_with_a_cr_follows_the_buffers_own_lines`, `a_rewrite_of_text_with_a_cr_is_spliced_in_place`, `text_editor::tests::rewrites_in_place_keep_the_scroll_position`; cost pin `undo_redo_on_a_large_document_does_not_rebuild_the_buffer` (200 steps at 10k lines: 218 s rebuilding, ≈1.3 s in place) |
 | Core offsets and editor positions convert exactly in both directions (reveals, the readouts' caret and brackets, a text operation's selection, a rewrite's splice). Without a `\r` the editor's lines are the document's `\n`-lines, so the line index converts in O(1)/O(log n). With one, cosmic-text also breaks lines at `\r`, in a way that depends on its edit history, so the conversion walks the buffer's own lines (`Content::offset_of` / `position_of`). An offset inside a `\r\n` / `\n\r` ending rounds back for a selection's start and forward otherwise. | `main.rs`, `text_editor.rs`, `document.rs` | `text_editor::tests::offsets::conversions_index_the_text_after_any_edits` (random edit histories vs `text()`), `offsets_and_positions_follow_the_buffers_lines` (vs a fresh-parse oracle, and a history whose lines a fresh parse would not give), `buffer_sync::the_buffer_always_holds_the_documents_text` (with `\r`, Enter, find and go-to-line; the caret's offset round-trips), the #153 regressions `finding_in_text_with_a_cr_selects_the_match_and_typing_replaces_it`, `a_text_operation_on_a_selection_in_text_with_a_cr_changes_the_selected_text`, `bracket_highlights_in_text_with_a_cr_land_on_the_editors_lines` |
 | Scrollbar inputs (`vertical_extent`) are O(1) with wrapping off (one row per line) and one fused pass with wrapping on; thumb geometry unchanged. | `text_editor.rs` | `vertical_extent_matches_the_per_line_walk_in_both_wrap_modes` |
-| With wrapping off, `layout()` never hands the editor a narrower width than it already has (cosmic-text relayouts every shaped line on any size change) — except while a right-to-left run is on screen, when the width falls back to the visible extent because cosmic-text right-aligns RTL paragraphs to the buffer width. | `text_editor.rs` | `no_wrap_layout_width_ratchets_and_wrapping_restores_the_viewport`, `no_wrap_width_yields_to_the_visible_extent_while_rtl_text_is_on_screen` |
+| With wrapping off, `layout()` never hands the editor a narrower width than it already has — except while a right-to-left run is on screen, when the width falls back to the visible extent (ADR-0071). | `text_editor.rs` | `no_wrap_layout_width_ratchets_and_wrapping_restores_the_viewport`, `no_wrap_width_yields_to_the_visible_extent_while_rtl_text_is_on_screen` |
 | The highlighter checkpoints parser state every `CHECKPOINT_INTERVAL` (32) lines; `change_line(k)` resumes from the nearest checkpoint and is equivalent to a fresh run. | `highlight.rs` | `resuming_from_a_checkpoint_reproduces_a_fresh_run_for_every_line`, `resuming_after_an_edit_matches_a_fresh_run_of_the_edited_buffer`, `checkpoints_are_one_per_interval` |
 | Load path copies: `EndOfLine::normalize` returns LF text in the same allocation; `decode_owned` reuses the byte buffer for UTF-8; `Document::load` trims the buffer to its length, so the baseline the first edit takes over carries no decode slack (#140). | `text.rs`, `encoding.rs`, `document.rs` | `normalize_returns_an_lf_buffer_untouched_without_copying`, `owned_decode_of_valid_utf8_reuses_the_buffer`, `owned_and_borrowed_decoders_agree`, `a_load_trims_the_decode_slack_the_first_edit_would_keep` |
 | Find readouts are one regex pass (`count_and_ordinal`); replace-all expands into the output buffer. | `find.rs` | `count_and_ordinal_matches_the_two_pass_form`, `replace_all_matches_a_per_match_splice` |
@@ -273,35 +276,31 @@ passing, and a change that moves one is its own issue with its own numbers.
   caret to its partner — the rest of the document for an unmatched opener: 11 ms
   for a stray `(` at the top of 12 MB.
 - `vertical_extent` is O(lines) per frame with wrapping **on** (one fused pass,
-  0.78 ms at 200k lines); O(1) with wrapping off.
+  0.78 ms at 200k lines; ADR-0176); O(1) with wrapping off.
 - `Document::splice` recounts words over the whole touched line: 72 ms per
   keystroke on a single 12 MB line, bounded by the single-line open guard
-  (`LARGE_FILE_LINE_BYTES`, 500 KB).
+  (`LARGE_FILE_LINE_BYTES`, 500 KB; ADR-0048).
 - `refresh_dirty` falls through to a `memcmp` when an edit leaves the length and
-  the totals equal to the saved baseline's: +1.8 ms at 12 MB, kept for exactness
-  (§8).
+  the totals equal to the saved baseline's: +1.8 ms at 12 MB (ADR-0019).
 - An undo or redo that leaves a clean document clones its text once to keep as
-  the saved baseline, because both rewrite the text in place (#140): ≈1.2 ms at
-  12 MB, once per departure from the saved state. It is the copy every load and
-  save used to make.
+  the saved baseline: ≈1.2 ms at 12 MB, once per departure from the saved state
+  (ADR-0020).
 - cosmic-text shapes the whole buffer at open (6.5 s + 4.6 s and +7.5 GB of RSS
   at 200k lines, ≈56 µs and ≈37 KB per line) and, with wrapping off, relayouts
   every shaped line on any viewport size change (≈550 ms per resize event at
   200k lines). The open cost is inherent to the widget and the large-file guard
   (`LARGE_FILE_LINES` 50 000, `LARGE_FILE_BYTES` 8 MiB, `LARGE_FILE_LINE_BYTES`
-  500 KB) is its lever; the resize relayout has a proposed fix, tracked as #139.
+  500 KB; ADR-0048) is its lever; the resize relayout has a proposed fix, tracked
+  as #139.
 - On text holding a `\r` (CR-only files, pasted CRLF), every conversion between
-  a core offset and an editor position walks the editor's lines, because
-  cosmic-text breaks lines at `\r` and where depends on its edit history
-  (#153). With the caret on the last line and a selection (two walks), the
-  per-message readout refresh takes 6.7 ms at 200k lines / 9.8 MB, and 1.7 ms
-  at 50k lines, the large-file prompt's line gate. A text operation's
-  selection takes 3 ms at 200k lines: ≈16 ns per line per walk. Text
-  without a `\r`, the common case, keeps the line index (0.2 µs per refresh
-  at 200k lines), and the check is a cached flag.
+  a core offset and an editor position walks the editor's lines (ADR-0027). With
+  the caret on the last line and a selection (two walks), the per-message readout
+  refresh takes 6.7 ms at 200k lines / 9.8 MB, and 1.7 ms at 50k lines, the
+  large-file prompt's line gate. A text operation's selection takes 3 ms at 200k
+  lines: ≈16 ns per line per walk. Text without a `\r` keeps the line index
+  (0.2 µs per refresh at 200k lines), and the check is a cached flag.
 - Saving copies the text once: `Effect::WriteFile` carries an owned `String`
-  because the pure core returns effects by value and cannot lend the shell a
-  borrow across the call (1 ms at 12 MB, next to the I/O). #147 tracks removing it.
+  (ADR-0004; 1 ms at 12 MB, next to the I/O). #147 tracks removing it.
 
 ### Known exceptions (tracked)
 
@@ -351,7 +350,7 @@ Then record the invariant in the table above.
 | behaviour, state, a new `Message`/`Effect` | `crates/core/src/app.rs`; the pure algorithm in its own `crates/core/src/<topic>.rs` | unit tests + proptest in the module; `tests/stress.rs` for extremes |
 | anything that reads or writes document text | a `Document` method in `crates/core/src/document.rs` | `assert_derived_data_matches_recount` in a proptest, plus `dirty()` against the test's own record of the saved text (the oracle cannot check it, #140) |
 | text algorithm (search, text ops, EOL, encoding) | its `crates/core/src/*.rs` module, pure functions over `&str` / owned buffers | proptest new == reference (keep the reference body in the test module); a fuzz target if it parses bytes |
-| anything drawn or measured in the editor | `crates/iced/src/text_editor.rs`; mark each hunk `// NOTEPAD-EXTRA(#NN): reason`, add a row to `crates/iced/VENDORED.md` | widget tests in that file; never O(document) in `draw`/`layout` |
+| anything drawn or measured in the editor | `crates/iced/src/text_editor.rs`; mark each hunk `// NOTEPAD-EXTRA(#NN)`, with the reason in that issue's row in `crates/iced/VENDORED.md` | widget tests in that file; never O(document) in `draw`/`layout` |
 | chrome, layout, wiring, effects | `crates/iced/src/main.rs` (`view`, `dispatch`, `run_effect`) | `mod tests` drives `Shell::update`; `mod ui_tests` uses the `iced_test` Simulator (headless, no GPU) |
 | a colour, a size, a kind of button or panel | `crates/iced/src/theme.rs`, and `docs/design/app.md` in the same change | the test for it in `theme.rs`; `scripts/planning-docs.sh --check` keeps the two in step |
 | a decision, a rule for a feature | `docs/adr/`, `docs/specs/` ([`docs/README.md`](docs/README.md)) | `scripts/planning-docs.sh --check` |
@@ -382,11 +381,9 @@ which installs the pinned packaging tool it needs, then
 that OS).
 Run the commands from the repository root on the **newest stable Rust**: CI
 installs `dtolnay/rust-toolchain@stable`, so `rustup update stable` first. A
-clippy or coverage pass on an older toolchain is not evidence (#132 needed a
-follow-up commit for a lint only the newer clippy raises). Never add a
-`schedule` trigger to a workflow that gates PRs: GitHub disables such a workflow
-— every trigger — after 60 days of repository inactivity (#133); scheduled work
-gets its own workflow file.
+clippy or coverage pass on an older toolchain is not evidence (ADR-0206). Never add
+a `schedule` trigger to a workflow that gates PRs (ADR-0109); scheduled work gets
+its own workflow file.
 
 ```bash
 rustup update stable                          # CI runs the newest stable; match it before trusting any result below
@@ -414,35 +411,32 @@ OS_FLOORS_ONLINE=1 bash scripts/os-floors.sh  # exit status sums 1 (a floor is d
 
 - **Coverage gate.** Every new line in `notepad-core` / `notepad-syntax` needs a
   test; a small file effectively needs 100 %. The shell's `view` is smoke-tested
-  (its window has to appear) and Simulator-tested, not coverage-gated. Coverage
-  must not depend on proptest luck: a line reached only by random inputs
-  (including a test-module "reference" oracle that only a proptest calls) makes
-  the gate flaky — give it a deterministic unit test. Check with `PROPTEST_CASES=1 bash scripts/coverage.sh`.
-  CI runs the newest stable Rust; coverage regions differ between compiler
-  versions, so verify with the same version when a CI number disagrees with yours.
-- **Dependencies.** Default: none. If one is unavoidable it must be pure Rust and
-  licence-compatible with GPL-3.0-or-later; then regenerate the detached fuzz
+  (its window has to appear) and Simulator-tested, not coverage-gated (ADR-0104).
+  Coverage must not depend on proptest luck (ADR-0105): a line reached only by
+  random inputs (including a test-module "reference" oracle that only a proptest
+  calls) needs a deterministic unit test. Check with
+  `PROPTEST_CASES=1 bash scripts/coverage.sh`. When a CI number disagrees with yours,
+  verify with CI's compiler version, the newest stable Rust.
+- **Dependencies.** Default: none (ADR-0096). If one is unavoidable it must be pure
+  Rust (ADR-0002) and licence-compatible with GPL-3.0-or-later (ADR-0097); then
+  regenerate the detached fuzz
   lockfile (`cargo generate-lockfile --manifest-path crates/core/fuzz/Cargo.toml`),
   refresh `packaging/CRATE-LICENSES.md` and the distro dependency lists
   (`scripts/license-audit.sh`, `scripts/packaging-deps.sh`), and keep
-  `cargo audit` clean (`.cargo/audit.toml` lists the assessed ignores). Prefer
+  `cargo audit` clean (`.cargo/audit.toml` lists the assessed ignores, ADR-0100). Prefer
   promoting a crate already in `Cargo.lock`. A crate that `dlopen`s a system
   library at runtime (as `rfd` does `libdbus-1`, and winit the X11 / Wayland /
   xkbcommon libraries) must have that library named in the deb `depends` and rpm
-  `requires` in `crates/iced/Cargo.toml` and in the README's Linux prerequisites
-  (#131 did this for `libdbus-1`, #186 for `libX11-xcb`). Add it to the list in
-  `both_linux_packages_declare_every_library_opened_at_runtime` too: the packaging
-  smokes find a missing library only if a start needs it, not one that is opened
-  later, as `libdbus-1` is.
+  `requires` in `crates/iced/Cargo.toml`, in the README's Linux prerequisites and in
+  the list in `both_linux_packages_declare_every_library_opened_at_runtime`: the
+  packaging smokes do not find every missing one (ADR-0087).
 - **Packaging tools.** The tools that build the packages are pinned in
-  `packaging/tool-versions.env` (#145), and only the `packaging/build-*` scripts
-  install them, so CI, a release and a local build use the same ones. Raise one in
-  its own change: `packaging.yml` then builds, installs and opens every package
-  with it.
+  `packaging/tool-versions.env`, and only the `packaging/build-*` scripts install
+  them. Raise one in its own change (ADR-0085).
 - **Patched crates.** Stay on the newest release of each crate that the rest of
-  the graph allows. When that release still has a bug that hits us and upstream
-  has a fix, apply upstream's commit to a copy under `vendor/<crate>/`,
-  substituted with `[patch.crates-io]` in the root `Cargo.toml`. Each copy
+  the graph allows (ADR-0214). When that release still has a bug that hits us and
+  upstream has a fix, apply upstream's commit to a copy under `vendor/<crate>/`,
+  substituted with `[patch.crates-io]` in the root `Cargo.toml` (ADR-0098). Each copy
   carries:
   - a `VENDORED.md` naming the upstream commit and the condition for deleting it;
   - `notepad-extra.patch`, the exact diff from the release;
@@ -450,21 +444,19 @@ OS_FLOORS_ONLINE=1 bash scripts/os-floors.sh  # exit status sums 1 (a floor is d
   - a `// NOTEPAD-EXTRA(#NN)` marker at each change.
 
   `vendor/` is excluded from the workspace, so our fmt / clippy / test gates do
-  not run over upstream code. A patched copy has no Cargo.lock checksum and
-  `cargo audit` skips path crates, so `scripts/vendored-crates.sh` stands in for
-  both (CI runs `check` in the licence job and `audit` in `audit.yml`). A patched
-  crate drops out of the Gentoo download list but stays in the RPM bundled
-  provides, and the Debian gap report marks it PATCHED
-  (`scripts/packaging-deps.sh`). Today: `vendor/cosmic-text` (#149).
+  not run over it. `scripts/vendored-crates.sh` stands in for the `Cargo.lock`
+  checksum and for `cargo audit`, which a copy does not get (CI runs `check` in the
+  licence job and `audit` in `audit.yml`). Today: `vendor/cosmic-text` (ADR-0099).
 - **Vendored widget.** Every divergence from upstream iced is marked
-  `// NOTEPAD-EXTRA(#NN): reason` and listed in `crates/iced/VENDORED.md`. Tests
+  `// NOTEPAD-EXTRA(#NN)`, with nothing after it. What was changed and why is in the
+  issue's row in `crates/iced/VENDORED.md` (ADR-0068). Tests
   in `text_editor.rs` enforce that the markers are well-formed, that one sits
   above each anchored divergence, that every catalogued issue still has a marker
   (add the number to `every_documented_divergence_issue_has_a_marker`) and that
   every marker's issue has a `| #NN |` row in `VENDORED.md`; the row's wording is
   kept by hand.
 - **Versioning.** `[workspace.package].version`, the metainfo `<release>` and the
-  man page `.TH` move together; a test checks they agree.
+  man page `.TH` move together; a test checks they agree (ADR-0179).
 
 ## 7. Conventions
 
@@ -482,53 +474,51 @@ OS_FLOORS_ONLINE=1 bash scripts/os-floors.sh  # exit status sums 1 (a floor is d
   workflows, manifests and packaging files. [`docs/design/code.md`](docs/design/code.md)
   has the rest.
 - **Rust:** edition 2024, `rustfmt` defaults, clippy clean under `-D warnings`.
-- **Project constraints** (also in the PR template): fully offline; Windows and
-  macOS stay first-class; app id `io.github.PierreFouquet.NotepadExtra`, licence
-  `GPL-3.0-or-later` and the packaging assets unchanged unless the PR is about
-  them; vendored code keeps its upstream licence and attribution.
-- **Supported OS versions** (#135): an OS release is supported for exactly as
-  long as its vendor's standard support lasts, and no longer. Paid or opt-in
+- **Project constraints** (also in the PR template): fully offline (ADR-0001);
+  Windows and macOS stay first-class (ADR-0003); app id
+  `io.github.PierreFouquet.NotepadExtra` (ADR-0017), licence `GPL-3.0-or-later`
+  (ADR-0016) and the packaging assets unchanged unless the PR is about them;
+  vendored code keeps its upstream licence and attribution.
+- **Supported OS versions:** an OS release is supported for exactly as long as its
+  vendor's standard support lasts, and no longer (ADR-0078). Paid or opt-in
   extensions (Windows ESU, Debian LTS, Ubuntu ESM) and the Windows Long-Term
-  Servicing Channel do not count. One exception, the maintainer's call (#179):
-  Ubuntu 22.04 and its glibc 2.35 leave with GitHub's ubuntu-22.04 build runner
-  on 2027-04-17, six weeks before Ubuntu's own end. The floors, their sources
-  and their review dates live in `packaging/support-floors.toml`; the bundle
-  metadata, the `.msi` launch condition, the Linux build runner and the README
-  are copies of it, and a shell test
-  (`declared_os_floors_match_the_support_floors_file`) fails when any copy
-  drifts. Re-check every floor at each release and on each review date; raising
-  a floor is its own issue, never part of another change. A weekly workflow
-  (`os-floors.yml`, running `scripts/os-floors.sh`) flags a floor whose review
-  date or recorded end has arrived or is less than two weeks away (so the first
-  warning comes 7 to 13 days ahead), whose recorded end has passed, or that the
-  endoflife.date database lists as end-of-life or as ending earlier than
-  recorded. It opens an issue for it and closes that issue on the first run that
-  finds nothing with every lookup answered, so raising a floor clears the alarm
-  with no change to the check (#177). Except for Windows, the file also lists every
-  supported release (`*_releases`), which is what `packaging.yml` starts the
-  packages on (#190): when a release ships or is dropped, change its list and the
-  tests follow; the same check flags a list that no longer matches the database.
-  The database is the alarm, the vendor pages stay the authority. It never runs on
-  a PR: a change to the floors file, the check or its workflow runs the check's two
-  §6 commands locally, and a manual run on main clears the alarm right after a
-  floor is raised. Never advertise or test on an OS release its vendor has dropped.
+  Servicing Channel do not count (ADR-0079). One exception: Ubuntu 22.04 and its
+  glibc 2.35 leave with GitHub's ubuntu-22.04 build runner on 2027-04-17, six weeks
+  before Ubuntu's own end (ADR-0081). Never advertise or test on an OS release its
+  vendor has dropped.
+  - **The floors** and their review dates live in `packaging/support-floors.toml`; the
+    bundle metadata, the `.msi` launch condition, the Linux build runner and the
+    README are copies of it, and a shell test
+    (`declared_os_floors_match_the_support_floors_file`) fails when any copy drifts.
+    Re-check every floor at each release and on each review date; raising a floor is
+    its own issue, never part of another change.
+    [`docs/supported-systems.md`](docs/supported-systems.md) has the sources and the
+    steps.
+  - **The releases:** except for Windows, the file also lists every supported release
+    (`*_releases`), which is what `packaging.yml` starts the packages on (ADR-0183).
+    When a release ships or is dropped, change its list and the tests follow.
+  - **The weekly check** (`os-floors.yml`, running `scripts/os-floors.sh`) flags a
+    floor whose review date or recorded end has arrived or is less than two weeks away
+    (ADR-0201), whose recorded end has passed, or that the endoflife.date database
+    lists as end-of-life or as ending earlier than recorded, and a list that no longer
+    matches the database. It opens an issue for it and closes that issue on the first
+    run that finds nothing with every lookup answered (ADR-0202). The database is the
+    alarm, the vendor pages stay the authority (ADR-0200). It never runs on a PR
+    (ADR-0083): a change to the floors file, the check or its workflow runs the check's
+    two §6 commands locally, and a manual run on main clears the alarm right after a
+    floor is raised.
 
 ## 8. Non-optimisations
 
 Things that look like improvements and are not. Do not do them.
 
-- Wrapping chrome in `iced::widget::lazy`: small win, complicates overlays
-  (`pick_list` menus).
-- Replacing the saved baseline with a hash: makes `dirty()` probabilistic. Keep
-  the exact compare; the result is cached.
-- Removing the `repaint_nudge` or the `scroll_settle` frames: they exist for
-  software-renderer correctness on Wayland (tearing, stale damage); see
-  `docs/native-rendering.md`.
-- Making `Document`'s text field public "for convenience": it reintroduces the
-  class of bug #126 fixed.
-- Switching `find` to a backtracking regex engine for features: the linear-time
-  `regex` crate *is* the catastrophic-regex guard (#63); backreferences are an
-  opt-in follow-up (#64), never the default.
-- Sending deltas instead of the whole text from the widget to the core: a real
-  but much larger change (shared buffer / rope); do it as its own issue, not as
-  part of something else.
+- Wrapping chrome in `iced::widget::lazy` (ADR-0162).
+- Replacing the saved baseline with a hash. Keep the exact compare; the result is
+  cached (ADR-0019).
+- Removing the `repaint_nudge` or the `scroll_settle` frames (ADR-0072 and
+  `docs/native-rendering.md`).
+- Making `Document`'s text field public "for convenience" (ADR-0018).
+- Switching `find` to a backtracking regex engine for features (ADR-0030).
+  Backreferences are an opt-in follow-up (#64), never the default (ADR-0031).
+- Sending deltas instead of the whole text from the widget to the core. It is a much
+  larger change with its own issue (#161), not part of something else (ADR-0028).

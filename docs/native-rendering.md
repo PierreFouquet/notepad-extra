@@ -9,21 +9,22 @@ debugging. See [docs/testing.md](testing.md) for how the logic is tested.
 
 ## Software renderer, no GPU
 
-The shell renders with **`tiny-skia`** (CPU) via `softbuffer`, not `wgpu` — a
-deliberate #26 choice so the app needs no GPU and installs on minimal systems.
+The shell renders with **`tiny-skia`** (CPU) via `softbuffer`, not `wgpu`
+(ADR-0006).
 `iced` is built `default-features = false` with just `tiny-skia`, `x11`,
 `wayland`, `thread-pool`, `advanced`. Consequences that surface constantly:
 
 - The compositor only repaints **damaged regions** (see [Damage traps](#damage-traps-iced-014--tiny-skia)).
 - iced's `image` feature is off, so the window icon is decoded from
-  `icons/icon.png` by the `png` crate into raw RGBA (`window_icon` in `main.rs`).
+  `icons/icon.png` by the `png` crate into raw RGBA (`window_icon` in `main.rs`,
+  ADR-0101).
   macOS ignores runtime window icons — its dock icon comes from the `.app`
   bundle at packaging time (#43).
 
 ## Why the widget is vendored, and the seam
 
-iced 0.14's stock `text_editor` draws no scrollbar and exposes no scroll offset,
-so word wrap (#34) forced us to copy it into the tree. The extension seam is the
+`src/text_editor.rs` is a changed copy of iced's widget (ADR-0068). The extension
+seam is the
 **`ScrollOffset` trait**, implemented for the concrete
 `iced_graphics::text::Editor`, which reaches into its cosmic-text `buffer()`:
 
@@ -37,25 +38,21 @@ so word wrap (#34) forced us to copy it into the tree. The extension seam is the
 
 Everything drawn by hand — scrollbars (#34), the gutter, active-line and bracket
 highlights (#41) — lives in that widget's `draw`. Dependencies (`iced_core`,
-`iced_graphics`) are **pinned** to the exact versions iced 0.14 resolves so cargo
-unifies the types and nothing extra is vendored for the source-built story (#17).
-The vendored copy keeps upstream's `#[cfg(feature = "highlighter"/"advanced")]`
-gates; both features are declared (empty) in `Cargo.toml` so `-D warnings` stays
-clean. Syntax highlighting (#32) deliberately leaves the `highlighter` feature
-**off**: enabling it pulls `iced_highlighter`, which builds syntect against
-**oniguruma** — a C dependency #25/#17 forbid. Instead the shell plugs its own
-`iced_core::text::Highlighter` into the widget's *unconditional* `highlight_with`
-(`crates/iced/src/highlight.rs`), backed by the shared **fancy-regex** syntect set
-in the `notepad-syntax` crate (pure Rust, no C dep, verified by
-`cargo tree | grep -i onig` staying empty). That crate also owns extension /
-whole-filename detection and the grouped picker catalogue, drawn from the
-**two-face** extended syntax set (~213 languages, so TOML/TypeScript/… resolve —
-syntect's own defaults do not).
+`iced_graphics`) are **pinned** to the exact versions iced 0.14 resolves, so cargo
+unifies the types. Two upstream methods the app does not use, `highlight` and
+`class`, stay in the copy behind private cfgs that nothing sets (ADR-0069).
+
+Syntax highlighting (#32) plugs the shell's own `iced_core::text::Highlighter`
+(`crates/iced/src/highlight.rs`) into the widget's *unconditional*
+`highlight_with`. Behind it is the syntect set of the `notepad-syntax` crate, which
+must stay free of oniguruma (ADR-0062; `cargo tree | grep -i onig` prints nothing).
+That crate also owns extension / whole-filename detection and the grouped picker
+catalogue (ADR-0151), drawn from the **two-face** syntax set (ADR-0063).
 
 ## Where decorations live (MVU split)
 
-Keep logic in the pure core and draw in the shell, mirroring the status bar
-(#37): the shell reads the widget's live caret (`Content::cursor()`, no renderer
+Logic is in the pure core and drawing in the shell (ADR-0004), as for the status
+bar (#37): the shell reads the widget's live caret (`Content::cursor()`, no renderer
 needed) and calls a pure core function.
 
 - **Bracket matching** — `notepad_core::brackets::match_at(text, caret)` returns
@@ -111,15 +108,13 @@ window resize) — it lags edits and scrolling.
    **programmatic** label change with no pointer over the widget (the language
    picker following a file's auto-detected syntax, #32) leaves the old glyphs'
    top halves on screen: "garbled" until you hover. You can't patch a stock
-   widget's `draw`, so the shell forces **one full redraw** on the frame the
-   language changes: `Shell::update` flips a `repaint_nudge` bit whenever the
-   active tab's `language()` changes, and `Shell::app_style` nudges the background
-   clear-colour by `1/255` when it's set — iced's `present` does a whole-surface
-   repaint when the clear-colour differs from the last frame's, clearing the
-   stale pixels. Reserve this hammer for rare, genuinely-programmatic changes;
-   normal edits already damage correctly. (The status bar's language cell dodges
-   the same bug only by luck — its neighbours repack when the shorter text
-   changes width, incidentally damaging the region.)
+   widget's `draw`, so the shell forces a full redraw. `Shell::update` flips a
+   `repaint_nudge` bit, and `Shell::app_style` then moves the background
+   clear-colour by `1/255`: iced's `present` repaints the whole surface when the
+   clear-colour differs from the last frame's. It does so on every message except
+   pointer tracking and resizes, because typing and scrolling left stale pixels on
+   Wayland as well (ADR-0072). A change that comes without a message, such as a
+   button lighting up under the pointer, still has only the damage rectangles.
 
 ## Scrolling internals
 
@@ -160,7 +155,8 @@ enabled/line-count/text-size, identical everywhere and unit-tested):
 `theme.palette() -> Option<Palette>` (via the `theme::Base` supertrait) — **not**
 `extended_palette()`, which is inherent to the concrete `iced::Theme`. Use
 `palette()` for semantic colours (`success`/`danger` for matched/unmatched
-brackets) with a fixed fallback, and `theme.style(&self.class, status)` for the
+brackets; the app's own theme sets `success` to its accent colour) with a fixed
+fallback, and `theme.style(&self.class, status)` for the
 widget's own `Style` (background, text `value`, `selection`). `faint(color, a)`
 derives translucent tints from the theme's text colour so they read in both light
 and dark.
@@ -168,14 +164,12 @@ and dark.
 ## Light / dark theme + syntect pairing (#36)
 
 The UI theme is one app-wide `ThemeMode { Light, Dark }` in the pure core
-(persisted via #38, default light). The shell maps it two ways each frame: to the
-`iced::Theme` chrome (`Shell::theme` → `Theme::Light`/`Dark`, wired with `.theme()`
-on the application builder) and to the editor's syntect highlight theme, which
-`notepad_syntax::highlight_theme(mode)` pairs — **InspiredGitHub** for light,
-**Monokai Extended** for dark — the app's default light/dark pairing (light by
-default, Monokai for dark). Monokai isn't in syntect's *own* default theme set, so
-the themes come from `two-face` (already vendored for the syntaxes), keeping the
-app offline and oniguruma-free.
+(persisted via #38, default light: ADR-0060). The shell maps it two ways each
+frame: to the `iced::Theme` chrome (`Shell::theme`, one of the two themes `app_theme`
+builds from the colours in `theme.rs`, wired with `.theme()` on the application
+builder; ADR-0053) and to the editor's syntect highlight theme, which
+`notepad_syntax::highlight_theme(mode)` picks: **InspiredGitHub** for light,
+**Monokai Extended** for dark (ADR-0153). Both come from `two-face` (ADR-0063).
 
 Switching re-highlights for free: the vendored `text_editor` compares the
 highlighter's `Settings` (which carry the `ThemeMode`) and calls `update()` when
@@ -184,21 +178,16 @@ repaint is free too — the new `iced::Theme` changes the clear colour, so the
 software compositor redraws the surface (no repaint-nudge needed here, unlike the
 `pick_list` trap above).
 
-The toolbar button's label names the theme you'll
-switch *to* (☾ Dark / ☀ Light), not the current state — a plain action button, not
-a lit on/off toggle (which read as if the word labelled the current mode). A
-🌙 emoji isn't in the bundled DejaVu Sans Mono, so ☾ stands in for it.
+The toolbar button names the theme it switches *to*, ☾ Dark or ☀ Light (ADR-0167).
+A 🌙 emoji isn't in the bundled DejaVu Sans Mono, so ☾ stands in for it.
 
 ## Dialogs are in-app panels, not native windows
 
-The `rfd` `xdg-portal` backend (chosen to stay off GTK build deps) has no
-portal *message* dialog — rfd would spawn `zenity` for one — and native
-modals aren't headless-testable. So the
-confirm-close bar (#31), About panel (#40), find/replace bar (#33) and drag-drop
-overlay (#42) are all ordinary in-app widgets pushed into the layout — keeping
-the app fully offline and its wiring testable. Only file open/save use a real
-native picker, and an app that cannot start or has crashed reports that in a native
-error dialog, since it has no window left to draw in (#187, `failure.rs`).
+The confirm-close bar (#31), About panel (#40), find/replace bar (#33) and drag-drop
+overlay (#42) are all ordinary in-app widgets pushed into the layout (ADR-0007). Only
+file open/save use a real native picker (ADR-0008), and an app that cannot start or
+has crashed reports that in a native error dialog, since it has no window left to
+draw in (#187, `failure.rs`, ADR-0075).
 
 ## A layout gotcha
 

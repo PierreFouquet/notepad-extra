@@ -1,0 +1,22 @@
+# ADR-0166: An error replaces the status row until it is dismissed or the user types
+
+Status: accepted
+Date: 2026-07-11
+Issue: #97
+Governs: crates/iced/src/main.rs
+
+## Context
+
+An error from reading or saving is shown in place of the status row. It used to stay until some
+later action succeeded, and hid the caret position and the counts all that time. #97 suggested a way
+to dismiss it, or clearing it at the next edit.
+
+## Decision
+
+Both. The error has a `×`, and the next real change to the text clears it. Moving the caret does
+not.
+
+## Consequences
+
+- The status row comes back quickly, and an error is not lost by moving around.
+- Someone who goes on typing without looking down can miss the error.

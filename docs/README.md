@@ -15,6 +15,8 @@ New here? Read [`AGENTS.md`](../AGENTS.md) first, then the spec of the area you 
 | [`research/`](research/README.md) | Surveys behind a decision |
 | [`testing.md`](testing.md) | How this project tests |
 | [`native-rendering.md`](native-rendering.md) | Drawing traps in the shell |
+| [`supported-systems.md`](supported-systems.md) | The oldest supported release of each system: sources, dates and what to do next |
+| [`advisories.md`](advisories.md) | Known problems in dependencies that the audit ignores, each with its reason |
 | [`../evals/`](../evals/README.md) | First-contact checks: can someone new do this using only what is on screen? |
 
 An issue says why a change is wanted and tracks its progress. If an issue and a spec disagree, the

@@ -18,5 +18,8 @@ its engine and its guarantee.
 ## Consequences
 
 - Somebody who never touches the option can never hang the app with a pattern.
-- The optional engine needs a limit on its own work, and tests that show the limit holds.
+- The optional engine needs a limit on its own work, and tests that show the limit holds. A search
+  that reaches the limit ends in an error, which the find bar shows.
+- `fancy-regex` is already part of the app, as the engine behind highlighting (ADR-0062), so it
+  would add no new crate.
 - Not built yet. #64 tracks it.

@@ -28,7 +28,7 @@ metadata` by [`scripts/license-audit.sh`](scripts/license-audit.sh) — see
 - **Local changes:** extended with a visible scrollbar (#34), a line-number
   gutter / active-line / bracket-match rendering (#41), syntect highlighting
   hooks (#32), and unfocused range-selection painting (#33). Every divergence
-  is tagged `// NOTEPAD-EXTRA(#NN): …`; provenance and the re-vendor policy are
+  is tagged `// NOTEPAD-EXTRA(#NN)`; provenance and the re-vendor policy are
   documented in [crates/iced/VENDORED.md](crates/iced/VENDORED.md).
 - **Combined-work licensing:** MIT is GPL-compatible, so the file participates
   in the `GPL-3.0-or-later` combined work; the MIT notice governs the vendored

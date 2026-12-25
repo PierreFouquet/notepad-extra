@@ -1,11 +1,12 @@
 # Testing the native rewrite
 
-Test infrastructure for the native (iced) rewrite, set up in **issue #27** as
-Phase 0's final piece. It exists so the epic's (#25) Definition of Done is
-*enforced*, not aspirational. Everything here targets the pure, UI-free
-`notepad-core` crate (#28 groundwork): because `update(State, Message) -> Effect`
-does no I/O and touches no window, every layer below runs with **no GPU and no
-display**.
+Test infrastructure for the native (iced) rewrite (#27). Features are built
+test-first, with the kinds of tests below: ADR-0103. What the tests guarantee is in
+[`specs/tests.md`](specs/tests.md); this file says how to write and run them.
+
+The layers in the table target the pure, UI-free crates `notepad-core` and
+`notepad-syntax`. Because `update(State, Message) -> Effect` does no I/O and touches no
+window (ADR-0004), they run with **no GPU and no display**.
 
 ## Layers
 
@@ -20,14 +21,12 @@ display**.
 CI wires all of these together in [`.github/workflows/native-ci.yml`](../.github/workflows/native-ci.yml).
 The RustSec advisory scan (`cargo audit`, #129) runs from its own
 [`.github/workflows/audit.yml`](../.github/workflows/audit.yml) on every PR *and*
-weekly — kept separate (#133) because GitHub disables a workflow that carries a
-`schedule` after 60 days of repository inactivity, and that must never take the
-PR gates down with it. The supported-OS floor check (`scripts/os-floors.sh`, #177)
-has its own [`.github/workflows/os-floors.yml`](../.github/workflows/os-floors.yml)
-for the same reason. It runs weekly only, never on a PR: a change to the floors,
-the script or the workflow runs the script's two commands locally (AGENTS.md
-§6). Its `--self-test` runs the whole check offline: the date checks on a
-fixture floors file at fixed dates, and the online half on recorded
+weekly (ADR-0196). The supported-OS floor check (`scripts/os-floors.sh`, #177) runs
+from its own [`.github/workflows/os-floors.yml`](../.github/workflows/os-floors.yml),
+weekly only (ADR-0083). Each has a workflow file of its own because of its `schedule`
+(ADR-0109). A change to the floors, the script or the workflow runs the script's two
+commands locally (AGENTS.md §6). Its `--self-test` runs the whole check offline: the
+date checks on a fixture floors file at fixed dates, and the online half on recorded
 endoflife.date answers (and a few made-up ones) served by a stand-in for curl.
 
 ## Property tests
@@ -49,13 +48,13 @@ endoflife.date answers (and a few made-up ones) served by a stand-in for curl.
 
 Hundreds of open operations, million-line pastes, and rapid tab churn — asserting
 the core stays panic-free and structurally sound, including the catastrophic-regex
-guard (`catastrophic_regex_pattern_stays_linear`: the linear-time `regex` engine is
-the guard, #63) and the #126 cost pins below.
+guard (`catastrophic_regex_pattern_stays_linear`: the search engine itself is the
+guard, ADR-0030) and the #126 cost pins below.
 
 It also pins the per-frame cost the status bar depends on (#126): ten thousand
 `status()` + `dirty()` calls on a 200k-line document must finish inside a loose
-wall-clock bound that the old recount-per-call code would miss by orders of
-magnitude, so a full recount cannot silently return to the redraw path.
+wall-clock bound (ADR-0158), so a full recount cannot silently return to the redraw
+path.
 
 ## Fuzzing
 
@@ -84,16 +83,12 @@ done
 - `encoding_decode` — `decode` and `decode_with` on arbitrary bytes never panic or
   error (#50, #59, #103).
 
-The core's few dependencies are all pure Rust; the fuzz crate is a **detached**
-workspace so it is never pulled into `cargo test`.
-
-Being detached, it carries its **own committed `Cargo.lock`** — the root one does
-not cover it. `cargo fuzz` accepts no `--locked` flag and forwards nothing to
-cargo, so CI asserts the lockfile separately, with
+The fuzz crate is a **detached** workspace (ADR-0106), so it is never pulled into
+`cargo test`. It carries its **own committed `Cargo.lock`**, which the root one does not
+cover. CI checks it with
 `cargo metadata --locked --manifest-path crates/core/fuzz/Cargo.toml` ahead of the
-build; without that the fuzz job would silently re-resolve its dependencies on
-every run. Because `notepad-core` and `notepad-syntax` are path dependencies here,
-changing *their* dependencies makes this lockfile stale too, and CI will fail
+build (ADR-0197). Because `notepad-core` and `notepad-syntax` are path dependencies
+here, changing *their* dependencies makes this lockfile stale too, and CI will fail
 until it is regenerated:
 
 ```sh
@@ -107,19 +102,17 @@ scripts/coverage.sh              # fails under the gate (default 99%)
 COVERAGE_GATE=100 scripts/coverage.sh --html   # write an HTML report
 ```
 
-Requires `cargo install cargo-llvm-cov`. The gate rises toward the ~100% DoD
-target as the core grows; pure logic with no I/O has little excuse to miss it.
+Requires `cargo install cargo-llvm-cov`. The gate holds for the core and the syntax crate
+together and for each of their files: ADR-0104.
 
-The gate must not depend on what the property tests happen to draw (#142). Run
-it once more with a single proptest case:
+The gate must also hold with a single proptest case (ADR-0105):
 
 ```sh
 PROPTEST_CASES=1 scripts/coverage.sh   # must pass too: no line may rely on a lucky draw
 ```
 
-CI runs this step too, with `PROPTEST_RNG_SEED=1` pinned so that its result
-reproduces locally and cannot flake. Without the variable the seed is random, so
-repeated local runs try other draws.
+CI runs this step too, with `PROPTEST_RNG_SEED=1`. Without that variable the seed is
+random, so repeated local runs try other draws.
 
 If that fails, or a file's margin shrinks, find the lines no deterministic test
 reaches. Run with no proptest cases at all and read the report:
@@ -140,8 +133,8 @@ holds helpers that only a proptest calls. Look at every line counted 0:
   that every branch comes up, as `the_random_message_stream_reaches_every_kind_of_message`
   does for `app.rs`.
 
-The script clears the previous run's profile data first, so a run never reports
-lines that only an earlier run reached.
+The script first removes what earlier runs left in the build folder (ADR-0199), so a
+run never reports lines that only an earlier run reached.
 
 ## Render shell (`crates/iced`)
 
@@ -152,7 +145,7 @@ tested **headlessly** (no window, no GPU) in `crates/iced` `mod tests`: driving
 buffer, e.g. typing marks the document dirty, switching tabs swaps the buffer, a
 failed read surfaces an error without touching the docs.
 
-`view` is exercised too, and still headlessly: `mod ui_tests` (#70) uses iced
+`view` is exercised too, and still headlessly: `mod ui_tests` (#70, ADR-0108) uses iced
 0.14's [`iced_test`] `Simulator`, which builds the **real widget tree** with the
 tiny-skia software renderer (no window, no GPU), finds widgets by their visible
 text, synthesises clicks / keystrokes, and returns the `Message`s they emit —
@@ -160,13 +153,13 @@ which the tests feed back through `Shell::update`. Each is written to fail if it
 widget is missing or mis-wired: clicking **New** opens a second tab, the in-tab
 `×` closes a clean tab, **Find** reveals the find bar, **About** opens the modal,
 and typing marks the document dirty. Selectors match on text, so these run
-unchanged on all three CI OSes, on both chips of each (#203), with no fonts and no
+unchanged on all three CI OSes, on both chips of each (ADR-0110), with no fonts and no
 GPU.
 
 The CI `shell` job additionally starts the built binary on Linux (software
 renderer) and waits for the editor's window, on X11 and on Wayland, with
 `packaging/smoke-linux.sh binary` — the complementary "the real window actually
-comes up" check that the headless Simulator, by design, does not make. It then ends
+comes up" check (ADR-0093) that the headless Simulator does not make. It then ends
 the Wayland compositor, which the app must report instead of vanishing (#187).
 
 [`iced_test`]: https://docs.rs/iced_test

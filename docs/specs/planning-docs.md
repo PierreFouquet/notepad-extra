@@ -1,7 +1,7 @@
 # Planning and decision docs
 
 Status: accepted
-Issue: #157, #206
+Issue: #157, #206, #303
 
 Notepad Extra gets the planning scaffolding that
 [Folio](https://github.com/tinpotnick/folio/tree/main/docs) uses: decisions, specs, reviewer
@@ -177,8 +177,9 @@ evals/                  first-contact checks, one per user-visible feature
 | Change | Specialists | Users |
 | --- | --- | --- |
 | Every change | Architect, Tester, Simplifier, Plain-language editor | none |
-| Files, saving, encodings | Performance, Security, Data guardian | Fussy user, Non-English writer, Log reader, Locked-down office user |
-| Editing, find, highlighting | Performance, Data guardian | Intermediate user, Advanced user, Fussy user, Prose writer, Non-English writer |
+| Every change to code | Performance | none |
+| Files, saving, encodings | Security, Data guardian | Fussy user, Non-English writer, Log reader, Locked-down office user |
+| Editing, find, highlighting | Data guardian | Intermediate user, Advanced user, Fussy user, Prose writer, Non-English writer |
 | Interface | Interface designer | Beginner, Intermediate user, Advanced user, Accessibility user, Platform regular, Small or old machine |
 | Preferences, starting, closing | Data guardian | Fussy user, Platform regular, Returning user |
 | Packages, supported systems | Release engineer, Distro maintainer, Security | Platform regular, Returning user, Locked-down office user |
@@ -239,3 +240,4 @@ Reviewers check that.
 | #157 | Add the scaffolding and the design lists, and move existing decisions into it | accepted |
 | #206 | Move decisions out of code comments, one commit per area | accepted |
 | #157 | All wording is simple, clear and sounds human | accepted |
+| #303 | Code is the simplest that does the job, and fast. The performance reviewer looks at every change to code | accepted |

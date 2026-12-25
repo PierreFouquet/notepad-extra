@@ -8754,17 +8754,33 @@ mod ui_tests {
     }
 
     #[test]
-    fn the_question_about_loading_again_warns_about_edits_made_while_it_is_open() {
+    fn the_question_about_another_tab_warns_about_its_edits_and_hides_no_announcement() {
+        // The app asks about note.txt, while other.txt is active and has changed too.
         let mut shell = shell_asking_to_reload();
+        let _ = shell.update(Message::FileRead {
+            file: FileToRead::opening("/tmp/other.txt"),
+            result: Ok(b"other".to_vec()),
+        });
+        let _ = shell.update(Message::DiskChangeObserved {
+            id: shell.core.active_doc().id,
+            meta: None,
+        });
         let warns = |shell: &Shell| {
             let prompt = large_open_prompt(&shell.confirm_large_open[0], true, 0);
             simulator(shell.view()).find(prompt.as_str()).is_ok()
         };
         assert!(!warns(&shell), "nothing would be lost yet");
+
+        let _ = shell.update(Message::TabSelected(0));
         let _ = shell.update(Message::Edit(text_editor::Action::Edit(
             text_editor::Edit::Insert('x'),
         )));
-        assert!(warns(&shell));
+        let _ = shell.update(Message::TabSelected(1));
+        assert!(warns(&shell), "the edit in note.txt would be lost");
+        assert!(
+            simulator(shell.view()).find("Keep in editor").is_ok(),
+            "the announcement for other.txt stays"
+        );
     }
 
     #[test]

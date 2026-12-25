@@ -97,7 +97,7 @@ that nobody sits in front of a frozen window and wonders why.
   `tests::only_lone_crs_that_make_the_long_line_change_the_phrasing`,
   `tests::the_prompt_says_how_many_more_large_files_are_waiting`,
   `tests::the_prompt_fits_a_file_that_is_already_open`,
-  `ui_tests::the_question_about_loading_again_warns_about_edits_made_while_it_is_open`.
+  `ui_tests::the_question_about_another_tab_warns_about_its_edits_and_hides_no_announcement`.
 - Answers: `tests::confirming_a_large_open_loads_the_stashed_buffer`,
   `tests::cancelling_a_large_open_loads_nothing`,
   `ui_tests::large_file_bar_open_anyway_button_loads_the_file`,

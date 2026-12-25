@@ -1,0 +1,138 @@
+# Find and replace
+
+Status: accepted
+Issue: #157, #33, #97, #126, #128, #153, #165
+
+Finding text in the active tab, replacing it, and going to a line by its number.
+
+## Contract
+
+### The find bar
+
+- `Find` opens the bar with the cursor in the `Find` field, and closes it again.
+- Ctrl+F opens it at `Find`, Ctrl+H at `Replace with`, and Ctrl+G at `Go to line:`. If the bar is
+  already open, they only move the cursor to that field.
+- `×` closes the bar. So does Escape, unless the About panel is open, which then closes first.
+- If text within one line is selected when the bar opens, it is filled into `Find`. A selection over
+  several lines is not.
+- Opening the bar does not move the caret.
+- The search text, the replacement and the options are the same for all tabs, and are kept until the
+  app ends, also while the bar is closed.
+
+### Finding
+
+- Typing in `Find` selects the first match in the text and scrolls to it.
+- `Next`, Enter in `Find`, and F3 go to the next match. `Prev` and Shift+F3 go to the previous one.
+- After the last match comes the first, and before the first the last.
+- F3 and Shift+F3 also work while the bar is closed, with the last search text.
+- The bar shows where you are: `3 / 10` when a match is selected, `10 matches` when none is,
+  `No matches`, or nothing when `Find` is empty (ADR-0033).
+- The count follows the text while it is edited, undone or changed by a text operation, and follows
+  the tab when another one is selected.
+- The selected match can be seen while the cursor is in the find bar.
+
+### Options
+
+- Without options, capital and small letters are the same, parts of words are found, and every
+  character stands for itself.
+- `Aa` tells capital and small letters apart.
+- `W` finds whole words only.
+- `.*` reads the search text as a regular expression. `^` and `$` stand for the start and the end of
+  a line.
+- Each option can be combined with the others, and a change searches again at once.
+- A regular expression that is not valid shows `⚠` and the reason in place of the count. Nothing is
+  found or replaced, and the text stays.
+- No regular expression can make the app hang: the time grows only with the length of the text
+  (ADR-0030). An expression that is too large, above 1 MiB in its prepared form, is an error
+  (ADR-0032).
+
+### Replacing
+
+- `Replace`, or Enter in `Replace with`, replaces the selected match and selects the next one.
+- `All` replaces every match in the tab. Text that the replacement brings in is not searched again.
+- Each `Replace`, and each `All`, is one step for Undo.
+- With `.*`, `$1` or `${name}` in the replacement stands for a group of the search text. Without it,
+  `$` is an ordinary character.
+- Without a match, nothing changes and the tab does not become unsaved. The same is true when the
+  replacement equals the match.
+
+### Going to a line
+
+- `Go`, or Enter in the field, puts the caret at the start of that line and scrolls to it. The first
+  line is 1.
+- A number below 1 goes to the first line, one beyond the end to the last.
+- Anything that is not a number is ignored.
+- The bar stays open.
+
+### Known problems
+
+- #155: in a file with the line endings of the classic Mac OS, the line numbers of `Go to line:` do
+  not agree with the lines on the screen.
+- No issue yet: a search does not start at the caret. When no match is selected, which is so after
+  the bar opens and after every edit, `Next` and `Replace` take the first match in the whole text.
+  With the third match selected in the text, Ctrl+H and `Replace` change the first one.
+- No issue yet: the message for an invalid regular expression covers several lines and shows `(?:`
+  and `)` around the search text, which the user did not type.
+- No issue yet: Ctrl+F while the bar is open does not take over newly selected text.
+
+## Out of scope
+
+- Finding in several files: #52.
+- References to earlier groups and looking around, such as `\1` and `(?=…)`: #64 (ADR-0031).
+- Marking all matches at once, searching only in the selection, and a list of earlier searches.
+
+## Acceptance
+
+- The bar: `tests::toggling_find_opens_and_closes_the_bar`,
+  `ui_tests::find_button_reveals_the_find_bar`, `tests::open_find_is_idempotent`,
+  `ui_tests::find_bar_inputs_carry_the_ids_the_accelerators_focus`,
+  `tests::escape_dismisses_about_then_find_then_is_inert`,
+  `tests::opening_find_prefills_from_a_single_line_selection`,
+  `tests::opening_find_ignores_a_multiline_selection`,
+  `app::tests::opening_the_bar_does_not_move_the_caret_on_a_residual_query`,
+  `app::tests::seeding_the_query_from_a_selection_counts_without_revealing`,
+  `app::tests::closing_the_bar_drops_the_highlight`.
+- Finding: `app::tests::incremental_find_reveals_first_match_and_counts`,
+  `tests::find_query_selects_the_match_in_the_editor`,
+  `app::tests::find_next_and_prev_cycle_with_wraparound`,
+  `app::tests::zero_width_matches_navigate_and_wrap`,
+  `app::tests::no_match_clears_current_and_navigation_is_empty`,
+  `app::tests::clearing_query_resets_the_readout`, `find::tests::empty_pattern_is_a_named_error`,
+  `app::tests::editing_refreshes_the_readout_while_the_bar_is_open`,
+  `app::tests::switching_tabs_repoints_find_at_the_new_document`,
+  `tests::f3_and_escape_fire_without_the_command_modifier`,
+  `tests::finding_in_text_with_a_cr_selects_the_match_and_typing_replaces_it`.
+- Options: `find::tests::case_insensitive_is_the_default`,
+  `find::tests::whole_word_only_matches_bounded_words`,
+  `find::tests::literal_mode_escapes_metacharacters`, `find::tests::regex_anchors_are_per_line`,
+  `app::tests::case_sensitivity_toggle_changes_match_count`,
+  `app::tests::whole_word_toggle_restricts_matches`,
+  `app::tests::regex_toggle_enables_pattern_matching`,
+  `tests::toggling_a_search_option_reaches_the_core`.
+- Errors and limits: `app::tests::invalid_regex_surfaces_error_without_panicking`,
+  `find::tests::huge_pattern_hits_the_size_limit_gracefully`,
+  `stress::catastrophic_regex_pattern_stays_linear`.
+- Replacing: `app::tests::replace_next_replaces_advances_and_dirties`,
+  `find::tests::replace_next_wraps_to_the_top`,
+  `app::tests::replacing_the_only_match_reveals_the_replacement`,
+  `app::tests::replace_all_replaces_everything_in_one_undo_step`,
+  `app::tests::regex_replace_all_expands_capture_groups`,
+  `find::tests::literal_replace_does_not_expand_dollar`,
+  `app::tests::replace_next_with_no_match_is_a_noop`,
+  `app::tests::replace_all_with_no_match_is_a_noop`,
+  `app::tests::identity_replacement_reveals_but_does_not_dirty`,
+  `tests::replace_one_rewrites_the_buffer_and_reselects`, `tests::replace_all_rewrites_every_match`,
+  `stress::replace_all_on_a_huge_document_is_bounded_and_undoable`.
+- Going to a line: `app::tests::go_to_line_reveals_a_clamped_caret_without_opening_the_bar`,
+  `find::tests::goto_line_clamps_both_ends`, `tests::go_to_line_moves_the_editor_cursor`,
+  `tests::non_numeric_go_to_input_is_ignored`.
+- No test: F3 with the bar closed searches for the last search text.
+- No test: the wording of the count, and the selected match being drawn while the cursor is in the
+  find bar.
+- First contact: `evals/find-and-replace.md`.
+
+## Changes
+
+| Issue | Change | Status |
+| --- | --- | --- |
+| #157 | Written down as it is today | accepted |

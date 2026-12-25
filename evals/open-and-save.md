@@ -1,0 +1,30 @@
+# Opening and saving files
+
+Spec: docs/specs/open-and-save.md
+
+## Start
+
+A folder with two small text files, `one.txt` and `two.txt`. The app is open, next to a window that
+shows the folder.
+
+## Steps
+
+1. Open `one.txt`.
+2. Bring `two.txt` into the app without a file dialog, straight from the folder.
+3. Add a line to `two.txt` and save it.
+4. Keep a copy of `two.txt` under the name `three.txt`.
+5. Write a few words in a new document and save it as `four.txt`.
+6. Try to bring the folder itself into the app.
+7. Look at the four files in another program.
+
+## Expected
+
+1. The text of the file is shown, and its name is on a tab and in the title of the window.
+2. While the file is held over the window, the app says that it can be dropped. Then it opens in a
+   tab of its own.
+3. The dot after the name goes away. No question is asked.
+4. The system's file dialog asks for the name. Afterwards the tab is named `three.txt`.
+5. The file dialog asks for a place, because the document has none. The tab then has the new name.
+6. No tab opens. A message says that it could not be read, and it can be closed.
+7. `one.txt` is as it was. `two.txt` and `three.txt` have the new line, and `four.txt` has the few
+   words.

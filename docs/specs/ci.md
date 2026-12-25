@@ -1,0 +1,91 @@
+# CI
+
+Status: accepted
+Issue: #157, #27, #45, #98, #129, #133, #142, #149, #177, #202, #203
+
+What GitHub checks by itself, and when. The [spec for tests](tests.md) says what the tests cover.
+
+## Contract
+
+### What runs when
+
+| Workflow | Runs on | Does |
+| --- | --- | --- |
+| `native-ci.yml` | every PR, every push to `main`, by hand | Tests and checks the code, the dependencies and the docs |
+| `packaging.yml` | every PR, every push to `main`, by hand | Builds each package, installs it and opens it |
+| `audit.yml` | every PR, every push to `main`, Mondays, by hand | Looks for known vulnerabilities in the dependencies (ADR-0196) |
+| `os-floors.yml` | Mondays, by hand | Looks for supported systems that need attention (ADR-0083) |
+| `release.yml` | a published release, by hand | Builds the packages and uploads them |
+| `restart-unstarted.yml` | the end of a run of the test, package or release workflow that did not pass | Restarts it if a job never had a machine (ADR-0111) |
+
+### Every workflow
+
+- `native-ci.yml` and `packaging.yml` have no `schedule` (ADR-0109).
+- Rust is the newest stable release (ADR-0206). Only the fuzz job uses nightly.
+- The builds, lints and tests of `native-ci.yml` use the committed lockfiles and fail if one is out
+  of date (ADR-0197).
+- A check may read the repository and nothing else. Writing needs a right that the job names
+  (ADR-0207).
+- Every job has a time limit.
+
+### The checks on every PR
+
+`native-ci.yml` and `audit.yml` fail when one of these does not hold:
+
+- The code is formatted, and clippy has nothing to say.
+- All tests pass on Linux, Windows and macOS, on both chips of each (ADR-0110).
+- On Linux the built app opens its window, on X11 and on Wayland (ADR-0093).
+- Coverage reaches its limits, also with a single random case (ADR-0104, ADR-0105).
+- Every fuzz target builds and runs for 15 seconds without a finding (ADR-0198).
+- No dependency of the Linux build is copyleft-only (ADR-0097, ADR-0203).
+- The licence list and the dependency lists for distributions match `Cargo.lock` (ADR-0205).
+- Each crate under `vendor/` is its release plus the recorded patch (ADR-0098).
+- No dependency has a known vulnerability, except the ones listed with a reason (ADR-0100). Crates
+  under `vendor/` are checked as the release they came from.
+- The self-test of the restart script passes, and `scripts/planning-docs.sh` finds no problem.
+
+### The weekly look at the supported systems
+
+- A review date or an end of support is reported from 13 days before it, and for as long as it
+  stands in the file (ADR-0201).
+- A supported system that endoflife.date calls ended, or ending earlier than we recorded, is
+  reported, and so is a tested release that has ended or a supported one that is not tested
+  (ADR-0200).
+- The findings are in one open issue, which the workflow opens, updates and closes (ADR-0202).
+- A run fails unless it found nothing and every lookup was answered.
+- The exit status tells findings, a broken check and a missing answer apart, also when they come
+  together.
+
+### Restarting
+
+- A run is restarted only if every job in it passed, was skipped or never had a machine, and at
+  least one never had one (ADR-0111).
+- A run is left alone if a job failed or ran too long, if a person or a newer push cancelled it, or
+  if a newer run has taken its place.
+- The workflow gives up on a run after 20 restarts, or when GitHub does not answer for ten minutes.
+
+## Out of scope
+
+- How the packages are built and tested, and how a release is published. The specs for packages and
+  releases say that.
+- Which systems are supported. The spec for supported systems says that.
+- When a PR may be opened or merged: AGENTS.md §2.
+- Opening PRs that update dependencies.
+
+## Acceptance
+
+- The checks on every PR: `.github/workflows/native-ci.yml`, `.github/workflows/audit.yml`.
+- Coverage: `scripts/coverage.sh`.
+- Licences and lists: `scripts/license-audit.sh --check`, `scripts/packaging-deps.sh --check`.
+- Patched crates: `scripts/vendored-crates.sh check`, `scripts/vendored-crates.sh audit`.
+- Supported systems: `scripts/os-floors.sh --self-test`. The file agrees with its copies:
+  `declared_os_floors_match_the_support_floors_file`.
+- Restarting: `scripts/restart-unstarted-jobs.sh --self-test`.
+- Docs: `scripts/planning-docs.sh --self-test`, `scripts/planning-docs.sh --check`.
+- What GitHub does with the triggers, the rights and the tracking issue has no test. A run shows it.
+
+## Changes
+
+| Issue | Change | Status |
+| --- | --- | --- |
+| #157 | Written down as it is today | accepted |

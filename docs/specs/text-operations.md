@@ -1,0 +1,105 @@
+# Text operations
+
+Status: accepted
+Issue: #157, #54, #137, #153, #165
+
+Fourteen ready-made changes to text, such as sorting lines or changing capitals, in the list
+`Text ops…`.
+
+## Contract
+
+### Using it
+
+- The list has four groups. Their headings do nothing when they are chosen.
+- Sort: `Sort Lines A→Z`, `Sort Lines Z→A`, `Sort Lines A→Z (ignore case)`,
+  `Sort Lines Z→A (ignore case)`.
+- Lines: `Reverse Lines`, `Remove Duplicate Lines`, `Remove Blank Lines`.
+- Case: `UPPERCASE`, `lowercase`, `Title Case`, `tOGGLE cASE`.
+- Whitespace: `Trim Trailing Whitespace`, `Tabs → Spaces`, `Spaces → Tabs`.
+- Choosing an entry runs it at once on the active tab.
+
+### What it changes
+
+- With a selection, an operation changes the selection. Without one, it changes the whole text
+  (ADR-0029).
+- The operations on lines, which are those under Sort and Lines and `Trim Trailing Whitespace`,
+  always work on whole lines. A line that is partly selected counts as selected.
+- All others change exactly the selected characters.
+- Afterwards the changed text is selected. If nothing was selected, nothing is selected afterwards
+  and the caret stays where it was.
+- Each operation is one step for Undo.
+- An operation that finds nothing to change does not add a step and does not make the tab unsaved.
+- The count in the find bar follows the changed text.
+
+### Lines
+
+- Sorting goes by the number of each character, not by the rules of a language: `Z` comes before
+  `a`, and `é` after `z`. With `(ignore case)`, `a` and `A` are the same.
+- `(ignore case)` only changes the order. The spelling of the lines stays.
+- If the text ends with a line ending, it still does afterwards, and no empty line moves to the top.
+- `Remove Duplicate Lines` keeps the first of each and leaves the order as it was. Lines are the
+  same only if every character is, also capitals and spaces.
+- `Remove Blank Lines` removes lines that are empty or hold only whitespace.
+
+### Case
+
+- `Title Case` writes the first letter of each word as a capital and the others small: `don't stop`
+  becomes `Don't Stop`.
+- `tOGGLE cASE` swaps capital and small letters.
+- All four work for the letters of every script that has capitals. The text can become longer: `ß`
+  becomes `SS`.
+
+### Whitespace
+
+- `Trim Trailing Whitespace` removes spaces and tabs at the end of each line.
+- `Tabs → Spaces` writes four spaces for each tab, wherever it is.
+- `Spaces → Tabs` writes a tab for every four spaces in a row, wherever they are. One to three
+  spaces that are left over stay.
+
+### Known problems
+
+- No issue yet: when whole lines are selected with the line ending of the last one, so that the
+  selection ends at the start of a line, an operation on lines changes that next line too.
+- No issue yet: a file with the line endings of the classic Mac OS is one single line to these
+  operations.
+
+## Out of scope
+
+- Sorting by the rules of a language, or by numbers.
+- Another width than four for tabs. There is no setting for it.
+- Lining up text at tab stops, and joining or splitting lines.
+
+## Acceptance
+
+- The list: `tests::every_textop_label_maps_and_headers_stay_inert`.
+- What it changes: `textops::tests::selection_scopes_the_op_and_line_ops_widen_to_whole_lines`,
+  `textops::tests::character_op_touches_exactly_the_selection`,
+  `app::tests::text_operation_rewrites_the_whole_document_and_marks_it_dirty`,
+  `app::tests::text_operation_on_a_selection_reveals_the_transformed_span`,
+  `app::tests::whole_document_text_operation_does_not_reveal_a_selection`,
+  `app::tests::text_operation_is_a_single_undo_step_that_restores_exactly`,
+  `app::tests::a_no_op_text_operation_records_nothing`,
+  `app::tests::a_text_operation_resets_the_stale_find_highlight`,
+  `tests::a_text_operation_on_a_selection_in_text_with_a_cr_changes_the_selected_text`,
+  `tests::splicing_an_edit_keeps_the_caret_where_it_was_relative_to_the_text`,
+  `textops::tests::reversed_and_out_of_range_selection_never_panics`,
+  `textops::tests::empty_document_is_left_empty`.
+- Lines: `textops::tests::sort_ascending_and_descending`,
+  `textops::tests::sort_preserves_a_single_trailing_newline_like_coreutils`,
+  `textops::tests::case_insensitive_sort_folds_case_but_keeps_original_casing`,
+  `textops::tests::reverse_lines`,
+  `textops::tests::remove_duplicate_lines_keeps_first_occurrence_and_order`,
+  `textops::tests::remove_blank_lines_drops_empty_and_whitespace_only`.
+- Case: `textops::tests::case_conversions`, `textops::tests::title_case_uses_word_boundaries`,
+  `textops::tests::toggle_case_handles_multi_char_mappings`.
+- Whitespace: `textops::tests::trim_trailing_whitespace_per_line`,
+  `textops::tests::tabs_and_spaces_round_trip_for_pure_indentation`,
+  `textops::tests::spaces_to_tabs_leaves_a_short_remainder_as_spaces`.
+- No test: `Tabs → Spaces` and `Spaces → Tabs` in the middle of a line.
+- First contact: `evals/text-operations.md`.
+
+## Changes
+
+| Issue | Change | Status |
+| --- | --- | --- |
+| #157 | Written down as it is today | accepted |

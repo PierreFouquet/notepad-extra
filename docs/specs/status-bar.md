@@ -1,0 +1,95 @@
+# Status bar
+
+Status: accepted
+Issue: #157, #37, #50, #55, #97, #126
+
+The line at the bottom of the window. It says where the caret is, how long the text is, and how the
+file is stored. An error is shown there too.
+
+## Contract
+
+### What it shows
+
+- On the left, from left to right: `Ln 4, Col 25`, `Sel 5`, `79 chars`, `11 words`, `6 lines`.
+- `Sel` shows only while something is selected (ADR-0059). The other values are always there.
+- On the right: the language, the line ending as `LF` or `CRLF`, the encoding, and `Reopen as…`.
+- Everything is about the active tab, and changes at once when the user types, moves the caret,
+  selects, undoes, searches or goes to another tab.
+- In a window too narrow for one row, the right part moves to a second row (ADR-0056).
+
+### How it counts
+
+- Lines and columns start at 1.
+- Columns, the selection and `chars` count characters, not bytes. `é` is one, and a tab is one. Some
+  symbols that look like one character, such as a flag, are made of several and count as several.
+- A line break counts as one character, also in a `CRLF` file (ADR-0021).
+- `Sel` is the same number whichever way the selection was made.
+- An empty document has `0 chars`, `0 words` and `1 lines`. Text that ends with a line break has an
+  empty last line, which is counted.
+- Words follow the Unicode rules (ADR-0022): `don't` is one word, `a,b,c` is three, punctuation on
+  its own is none, and in Chinese or Japanese each ideograph is one.
+- The counts are for the whole document, also while something is selected.
+
+### What can be used there
+
+- The encoding is a dropdown. Choosing another one converts the file at the next save and marks the
+  document as unsaved.
+- `Reopen as…` is a dropdown that reads the file again in another encoding. It does nothing in a tab
+  that was never saved.
+- The two are separate because one changes the file and the other only how it is read (ADR-0038).
+  The rules for both are in the spec for encodings.
+- The language and the line ending are only shown. The language is changed in the controls bar.
+
+### Errors
+
+- When something fails, such as opening or saving a file, `Error: …` takes the place of the whole
+  bar, with `×` at the end.
+- It stays until the user presses `×`, changes the text, or a later open, save or reload works.
+  Moving the caret does not remove it.
+- An error never changes a document.
+
+### Known problems
+
+- #155: in text with carriage returns that are not part of a `CRLF` ending, the line, the column and
+  the number of lines do not match what the editor shows.
+- No issue yet: after a word or line is selected by double- or triple-click, `Sel` does not appear.
+- No issue yet: turning the mouse wheel over the encoding while Ctrl is held picks the next
+  encoding, and marks the document as unsaved. Over `Reopen as…` it reads the file again as the
+  first or last encoding of the list.
+- No issue yet: one line reads `1 lines`, one word `1 words` and one character `1 chars`.
+
+## Out of scope
+
+- Hiding the counts, or choosing what the bar shows.
+- Counting the words or lines of the selection.
+- Changing the line ending.
+- The size of the file, its path, or whether it can be written.
+
+## Acceptance
+
+- Position and counts: `status::tests::empty_document_starts_at_line_one_column_one`,
+  `status::tests::caret_reports_one_based_line_and_column`,
+  `status::tests::column_counts_characters_not_bytes`,
+  `status::tests::selection_length_counts_characters_and_is_order_independent`,
+  `status::tests::document_length_and_line_count`, `status::tests::word_count_is_unicode_aware`,
+  `status::tests::trailing_newline_counts_a_final_empty_line`,
+  `tests::status_reports_the_caret_line_and_column`, `tests::status_reports_the_selection_length`.
+- Always up to date: `tests::readouts_follow_caret_moves_edits_and_undo`,
+  `tests::readouts_follow_a_tab_switch`, `tests::readouts_follow_a_find_reveal`,
+  `tests::readouts_follow_language_and_encoding_changes`, `tests::status_follows_go_to_line`.
+- Fast in a large document: `status_and_dirty_on_a_200k_line_document_cost_nothing_per_frame`.
+- Language, line ending and encoding: `status::tests::eol_encoding_and_language_pass_through`,
+  `tests::status_reflects_language_eol_and_encoding_after_load`,
+  `tests::opening_utf16_le_bom_bytes_decodes_and_status_names_the_encoding`,
+  `tests::set_encoding_on_an_untitled_tab_converts_and_marks_dirty`.
+- Errors: `tests::a_failed_read_surfaces_an_error_without_touching_docs`,
+  `tests::a_real_edit_clears_the_error_banner_but_a_cursor_move_does_not`,
+  `tests::dismissing_the_error_restores_the_status_row_without_touching_the_doc`.
+- No test: the wording of the bar, and the second row in a narrow window.
+- First contact: `evals/status-bar.md`.
+
+## Changes
+
+| Issue | Change | Status |
+| --- | --- | --- |
+| #157 | Written down as it is today | accepted |

@@ -1,0 +1,118 @@
+# Opening and saving files
+
+Status: accepted
+Issue: #157, #29, #31, #42, #51, #69, #92, #97, #102
+
+How a file gets into the app and back onto the disk, without a change the user did not make.
+
+## Contract
+
+### Opening
+
+- `Open`, or Ctrl+O, shows the system's own file picker (ADR-0008). It lists every kind of file, and
+  one file is chosen at a time.
+- Files dragged onto the window open when they are dropped, one tab each. While they are held over
+  the window, it says `Drop files to open`.
+- Files dropped together are read independently, so the order of their tabs can differ.
+- Files named on the command line open at the start; see [starting and
+  crashing](starting-and-crashing.md).
+- Every readable file opens, whatever is in it; see [encodings](encodings.md).
+- A very large file asks first; see [large files](large-files.md).
+- The language is chosen from the file name (ADR-0064).
+- A file that is missing, cannot be read or is a folder opens no tab.
+- Closing the file picker without a choice changes nothing.
+
+### Saving
+
+- `Save`, or Ctrl+S, writes the active tab to its file, also when nothing was changed.
+- An `Untitled` tab has no file, so `Save` shows the system's file picker first.
+- `Save As`, or Ctrl+Shift+S, always shows the file picker. Afterwards the tab belongs to the new
+  file: its name, and the language that goes with the name.
+- A language that was chosen by hand stays (ADR-0065).
+- Closing the file picker without a choice changes nothing, and the tab stays unsaved.
+- Folders in the chosen path that do not exist are created.
+- If the file was changed by another program, `Save` asks before it overwrites it; see [changes from
+  outside](changes-from-outside.md).
+- After a save the tab is no longer unsaved, and Undo still works.
+
+### Line endings
+
+- A file with at least one Windows line ending counts as `CRLF`, any other as `LF`. The status bar
+  shows which.
+- Saving gives every line that ending (ADR-0021). A file that mixed the two is therefore written
+  entirely as `CRLF`.
+- A new file gets `LF` and UTF-8 on every system.
+- A UTF-8 file with one kind of line ending that is opened and saved without an edit is the same,
+  byte for byte.
+- A lone carriage return, the line ending of the classic Mac OS, is kept where it is.
+
+### When it goes wrong
+
+- A failed read or save takes the place of the status bar, as `Error: ` and what went wrong, for
+  example `Error: Failed to read file: …` or `Error: Failed to save file: …`.
+- The message goes away with its `×`, with the next edit, or with the next file that is read or
+  saved without a problem. Moving the caret does not remove it.
+- When a save fails, the text stays in the tab and the tab stays unsaved.
+- When one of several files cannot be read, the others still open.
+
+### Known problems
+
+- #163: text that is typed while a save is still running is marked as saved, although it is not in
+  the file.
+- #199: on Linux, a file whose name is not valid UTF-8 is shown as `Untitled`.
+- No issue yet: text pasted with Windows line endings gets one carriage return too many at each line
+  when the file is saved as `CRLF`, and gives a file with mixed endings when it is saved as `LF`.
+- No issue yet: when several files are opened together, a file that is read without a problem
+  removes the message about one that could not be read.
+- No issue yet: a message stays when another tab is selected, and does not name the file it is about.
+  It also hides the status bar, so after a save was refused because of the encoding, the list that
+  changes the encoding cannot be reached until the message is closed.
+- No issue yet: a save writes into the existing file. If the disk is full or the app is ended in the
+  middle of it, the file can be left incomplete.
+
+## Out of scope
+
+- Changing the line ending of a file.
+- Choosing several files at once in the file picker, or limiting it to a kind of file.
+- A list of recent files, saving by itself, and opening the last session again (#81).
+- Printing (ADR-0015).
+- On macOS, opening a file by a double click in the Finder or by dropping it on the app's icon.
+
+## Acceptance
+
+- Opening: `app::tests::open_requested_only_asks_the_shell_for_a_path`,
+  `tests::cancelling_the_open_dialog_leaves_everything_untouched`,
+  `tests::on_window_event_maps_each_drag_phase`, `tests::the_drop_overlay_tracks_the_drag_phases`,
+  `tests::dropping_files_opens_a_tab_each`, `tests::rapid_repeated_drops_stay_well_behaved`.
+- What cannot be opened: `io::tests::read_missing_errors`,
+  `io::tests::read_a_directory_errors_not_panics`,
+  `tests::dropping_a_directory_is_skipped_not_opened`,
+  `tests::dropping_missing_or_binary_files_is_skipped`,
+  `tests::a_failed_read_surfaces_an_error_without_touching_docs`.
+- Saving: `app::tests::save_without_path_asks_for_one_then_writes`,
+  `app::tests::save_as_asks_for_a_path_for_the_active_tab_even_when_titled`,
+  `app::tests::file_saved_clears_dirty_and_updates_language`,
+  `app::tests::manual_override_survives_edits_and_save_as`,
+  `app::tests::an_in_sync_save_writes_directly_without_a_prompt`,
+  `io::tests::write_creates_nested_dirs`, `io::tests::write_overwrites`.
+- The same bytes: `app::tests::load_then_save_round_trips_bytes`,
+  `encoding::tests::valid_utf8_round_trips_byte_identically`,
+  `io::tests::crlf_bytes_preserved_exactly`.
+- Line endings: `text::tests::detect_prefers_crlf_when_present`,
+  `text::tests::crlf_round_trips_through_lf_and_join`, `text::tests::lf_join_is_identity`,
+  `app::tests::crlf_document_is_written_back_with_crlf`,
+  `tests::status_reflects_language_eol_and_encoding_after_load`.
+- Messages: `tests::a_real_edit_clears_the_error_banner_but_a_cursor_move_does_not`,
+  `tests::dismissing_the_error_restores_the_status_row_without_touching_the_doc`,
+  `io::tests::write_file_bytes_reports_an_error_when_the_write_itself_fails`.
+- Keys: `tests::command_char_accelerators_map_to_their_intents`,
+  `tests::shift_variants_select_the_secondary_intent`.
+- No test: a failed save leaves the tab unsaved and shows the message.
+- No test: the system's file pickers themselves.
+- First contact: `evals/open-and-save.md`.
+
+## Changes
+
+| Issue | Change | Status |
+| --- | --- | --- |
+| #157 | Written down as it is today | accepted |

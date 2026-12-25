@@ -1,0 +1,114 @@
+# Highlighting
+
+Status: accepted
+Issue: #157, #25, #32, #36, #97
+
+Code and other structured text is coloured by language. The app tells the language from the file
+name, and the user can choose another one.
+
+## Contract
+
+### Which language a file gets
+
+- The language comes from the file name alone. What is inside the file is never looked at
+  (ADR-0064).
+- The extension is tried first, in upper or lower case: `script.PY` is Python.
+- If the extension says nothing, the whole file name is tried: `Dockerfile`, `Makefile`,
+  `.gitignore`, `.bashrc`, `.zshrc` and `.profile` are all recognised.
+- A few extensions are treated as a close relative: `.jsonc`, `.json5` and `.ndjson` as JSON,
+  `.mjs`, `.cjs` and `.jsx` as JavaScript, `.mkd` as Markdown.
+- Everything else is `Plain Text`: `.txt`, an unknown extension, a name without an extension such as
+  `README`, and `bashrc` without its dot.
+- A new tab is `Plain Text` until it is saved under a name that says more.
+- Save As to another name tells the language again from the new name, unless the user chose one.
+
+### Choosing a language
+
+- The `Language:` dropdown shows the language of the active tab, whether it was detected or chosen.
+- Its first two entries are `Auto-detect` and `Plain Text`. The languages follow in groups: Popular,
+  Web · Markup, Scripting, Systems · Compiled, Data · Config, Other.
+- Popular holds Rust, Python, JavaScript, TypeScript, Java, C#, Go, C, C++, HTML, CSS, JSON and
+  Markdown.
+- Every language is in exactly one group, and each group is in alphabetical order. There are at
+  least 150 of them (ADR-0063).
+- The names of the groups are rows in the list too, such as `──  Popular  ──`. Choosing one does
+  nothing.
+- A chosen language counts for that tab only, and wins over the file name (ADR-0065).
+- It stays through editing, saving, Save As, reloading, and switching tabs. It is gone when the tab
+  is closed.
+- `Auto-detect` drops the choice, and the file name decides again.
+- `Plain Text` turns the colours off for that tab.
+- Choosing a language changes neither the text nor the unsaved mark.
+- Opening a file into the one untouched `Untitled` tab replaces that tab, and a language chosen
+  there goes with it.
+
+### Colours
+
+- Colours change as the user types. If an edit changes the meaning of what follows, such as the
+  start of a long comment, the lines after it change colour as well.
+- Every tab is coloured from its own first line, whatever the other tabs hold.
+- Only the colour differs between words. Nothing is drawn bold or italic.
+- `Plain Text` has one colour.
+- The light and the dark theme each have their own set of colours. Changing the theme changes them
+  at once.
+- Text that is not valid in its language is still shown and coloured as far as it goes. It is never
+  an error.
+
+### Known problems
+
+- #144: two tabs of the same language share their state, so an open comment in one can colour the
+  other.
+- #138: a jump over many lines that were not shown yet, such as to the end of a very long file,
+  waits for all of them. At 200,000 lines of Rust that is about 40 seconds.
+- #199: a file whose name is not valid UTF-8 gets no language.
+
+## Out of scope
+
+- Telling the language from the content, such as a `#!` line (ADR-0064).
+- Adding a language or a colour scheme of one's own (ADR-0066).
+- Remembering a chosen language after the tab is closed.
+- Showing whether the language was detected or chosen.
+- Folding, completion, error checking and other features that need to understand the code.
+
+## Acceptance
+
+- Telling the language, in the syntax crate: `tests::detects_common_languages_by_extension`,
+  `tests::detects_modern_languages_the_default_set_lacks`,
+  `tests::extension_aliases_fill_gaps_in_the_bundled_set`,
+  `tests::every_alias_target_exists_in_the_set`, `tests::detects_well_known_files_by_full_name`,
+  `tests::shell_dotfiles_detect_as_a_shell_not_plain_text`,
+  `tests::dotless_shell_config_names_are_intentionally_plain_text`,
+  `tests::unknown_and_extensionless_paths_are_plain_text`,
+  `tests::detect_never_panics_and_returns_known`.
+- The list: `tests::bundled_syntaxes_load`, `tests::catalog_covers_every_syntax_exactly_once`,
+  `tests::popular_group_leads_and_contains_rust`,
+  `tests::group_languages_are_sorted_case_insensitively`,
+  `tests::language_options_lead_with_auto_and_plain_text_and_include_headers`,
+  `tests::selecting_a_group_header_is_inert`, `tests::picker_shows_the_auto_detected_language`.
+- A choice by hand: `app::tests::set_language_overrides_detection_without_losing_it`,
+  `app::tests::set_language_none_reverts_to_auto_detect`,
+  `app::tests::plain_text_override_disables_highlighting`,
+  `app::tests::language_override_is_per_tab_and_restored_on_switch`,
+  `app::tests::manual_override_survives_edits_and_save_as`,
+  `app::tests::unknown_language_leaves_the_current_choice_untouched`,
+  `app::tests::file_saved_clears_dirty_and_updates_language`,
+  `tests::set_language_message_pins_then_reverts_and_status_follows`,
+  `tests::plain_text_selection_disables_highlighting_label`.
+- Colours: `highlight::tests::rust_keyword_is_coloured_distinctly`,
+  `highlight::tests::toml_highlights_with_multiple_colours`,
+  `highlight::tests::plain_text_is_single_coloured`,
+  `highlight::tests::unknown_syntax_falls_back_to_plain_text`,
+  `highlight::tests::theme_mode_changes_the_palette`,
+  `highlight::tests::resuming_after_an_edit_matches_a_fresh_run_of_the_edited_buffer`,
+  `highlight::tests::resuming_from_a_checkpoint_reproduces_a_fresh_run_for_every_line`,
+  `highlight::tests::malformed_input_does_not_panic`,
+  `highlight::tests::huge_input_highlights_without_panic`.
+- No test: a chosen language is lost when a file opens into the untouched `Untitled` tab.
+- No test: words are never bold or italic.
+- First contact: `evals/highlighting.md`.
+
+## Changes
+
+| Issue | Change | Status |
+| --- | --- | --- |
+| #157 | Written down as it is today | accepted |

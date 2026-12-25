@@ -1,0 +1,31 @@
+# Editor view
+
+Spec: docs/specs/editor-view.md
+
+## Start
+
+Make a text file `view.txt` with one very long paragraph, longer than a line on the screen, and
+below it at least 100 short lines. One of the short lines is `total = (1 + (2 * 3))`. Open it in the
+app.
+
+## Steps
+
+1. Read the long paragraph to its end without changing the text.
+2. Go to the last line of the file, and say which number it has.
+3. Hide the line numbers, and bring them back.
+4. In the line `total = (1 + (2 * 3))`, find out which bracket closes the first one, without
+   counting.
+5. Select one word with the mouse, copy it, and paste it at the end of the same line, using only the
+   mouse.
+6. Close the app, start it again and open the file again.
+
+## Expected
+
+1. Either the view can be moved to the right, or the paragraph can be made to continue on the next
+   row. It is clear how to do at least one of the two.
+2. A bar on the right shows how far down the view is. The number beside the last line is the same as
+   the number of lines in the status bar.
+3. The numbers go away, the text moves to the left, and both come back.
+4. With the caret beside the first bracket, that bracket and the last one are both marked.
+5. The word is there twice, and the document is marked as unsaved.
+6. Wrapping and line numbers are as they were left.

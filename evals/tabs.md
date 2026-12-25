@@ -1,0 +1,31 @@
+# Tabs
+
+Spec: docs/specs/tabs.md
+
+## Start
+
+Three small text files with different content, for example `red.txt`, `green.txt` and `blue.txt`.
+The app is open and shows nothing but an empty document.
+
+## Steps
+
+1. Open the three files, one after the other.
+2. Go to the first file, add a word in the middle of it, and leave the cursor there.
+3. Look at another file, then come back to the first.
+4. Start a new, empty document next to the others.
+5. Make the window so narrow that the names no longer fit, and go to a file whose name you cannot
+   see.
+6. Close one file that you did not change.
+7. Close everything that is open.
+
+## Expected
+
+1. Each file has its own tab with its name. The empty document from the start is gone.
+2. The name of the first file has a dot after it, which says that it is not saved.
+3. The text, the added word and the cursor are where they were.
+4. A tab named `Untitled` is at the right end, and it is empty.
+5. A button says how many more tabs there are. It opens a list with their names, and a choice in the
+   list shows that file.
+6. The tab is gone without a question, and the other files are still there.
+7. A question appears for the changed file before it closes. At the end an empty `Untitled` document
+   is left, and the window is still open.

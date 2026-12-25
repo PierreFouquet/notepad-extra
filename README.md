@@ -9,17 +9,17 @@ Linux, built as a native Rust GUI with [iced](https://iced.rs/). Inspired by Not
 - **Works fully offline** — no runtime network access of any kind; fonts are embedded as bytes and all syntax data is compiled in
 - Tabbed editing with unsaved-change indicators, and a guard against closing a tab or quitting the app with unsaved work
 - **Syntax highlighting for 200+ languages** — C/C++/C#, Java, JavaScript/TypeScript/JSX, Python, Go, Rust, Ruby, PHP, Swift, Kotlin, HTML/CSS/SCSS, Markdown, SQL, YAML/TOML, shell, PowerShell, Haskell, and many more, grouped in the language menu (powered by [syntect](https://github.com/trishume/syntect) with the pure-Rust fancy-regex backend — no native highlighting dependency)
-- Automatic language detection from the file extension
+- Automatic language detection from the file name
 - **Find / Replace / Go-to-line** (`Ctrl+F` / `Ctrl+H` / `Ctrl+G`, `F3` for next) with regex, case and whole-word options
 - **Multi-encoding** open/save — BOM/heuristic detection on open, per-tab encoding, a convert picker and a separate "Reopen as…", with lossy saves blocked
 - **Word wrap** toggle
 - **Zoom** the editor font (`Ctrl++` / `Ctrl+-` / `Ctrl+0`)
 - **Light / Dark theme** toggle (remembers your choice, along with wrap, zoom, fonts and the gutter)
 - Separate **editor and UI font pickers** — bundled DejaVu Sans Mono is always available; the rest come from your installed fonts
-- **Status bar**: line/column, selection length, document length & line count, EOL style, encoding
+- **Status bar**: line/column, selection length, characters, words, lines, language, EOL style, encoding
 - **About dialog** with version, license and links (opens in your own browser; the app never fetches anything itself)
 - Preserves a file's original line endings (LF / CRLF) on save
-- Open / Save / **Save As** with broad file-type filters, plus drag-and-drop and command-line file opening
+- Open / Save / **Save As**, plus drag-and-drop and command-line file opening
 - Line numbers, bracket matching, active-line highlight
 
 ### Adding a language
@@ -80,6 +80,7 @@ prints: `notepad-extra` for an installed package, `./notepad-extra-*.AppImage` f
 | Go to line | `Ctrl/Cmd + G` |
 | Zoom in / out / reset | `Ctrl/Cmd + +` / `-` / `0` |
 | Close find bar / About panel | `Esc` |
+| Quit | `Ctrl/Cmd + Q` |
 
 > Find, Replace and Go-to-line share one bar; each shortcut opens it with that
 > field focused, so you can type straight away.
@@ -148,7 +149,7 @@ Installers are built and attached automatically **when you publish a GitHub Rele
    `Cargo.lock`, and `cargo update -p notepad-core -p notepad-syntax --manifest-path crates/core/fuzz/Cargo.toml`
    the fuzz lockfile.
 2. Re-check the OS floors in [`packaging/support-floors.toml`](packaging/support-floors.toml)
-   against the vendor lifecycle pages it cites (see [Supported OS versions](#supported-os-versions));
+   as [`docs/supported-systems.md`](docs/supported-systems.md) describes;
    `OS_FLOORS_ONLINE=1 bash scripts/os-floors.sh` lists any floor that is due
    and any tested release that is out of date.
    If a floor has moved, raise it in its own issue first; a test keeps the bundle metadata,
@@ -200,9 +201,9 @@ Wayland (Cinnamon, GNOME, KDE Plasma, Sway). See
 [`.github/workflows/packaging.yml`](.github/workflows/packaging.yml).
 
 Windows Server is not gated (it is not a client SKU), and nothing blocks an install on Linux:
-the Linux floors are what the packages are built for and tested on. The floors, their sources
+the Linux floors are what the packages are built for and tested on. The floors
 and the review dates live in [`packaging/support-floors.toml`](packaging/support-floors.toml),
-the single source of truth; a test keeps the bundle metadata, the `.msi` launch condition, the
+and [`docs/supported-systems.md`](docs/supported-systems.md) has their sources and reasons. A test keeps the bundle metadata, the `.msi` launch condition, the
 build runner and this README in step with it. Raising a floor is its own issue. Every week,
 [`.github/workflows/os-floors.yml`](.github/workflows/os-floors.yml) checks each floor against
 its review date, its recorded end and the [endoflife.date](https://endoflife.date) database,

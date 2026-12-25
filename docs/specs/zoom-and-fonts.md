@@ -1,0 +1,78 @@
+# Zoom and fonts
+
+Status: accepted
+Issue: #157, #35, #61, #97
+
+The user sets how large the text in the editor is, and which fonts the editor and the rest of the
+window use.
+
+## Contract
+
+### Zoom
+
+- The toolbar shows `A−`, the current size such as `14 pt`, and `A+`. `A−` makes the text one step
+  smaller, `A+` one step larger, and the size in the middle goes back to 14.
+- Ctrl+`=` or Ctrl+`+`, Ctrl+`-` and Ctrl+`0` do the same (Cmd on a Mac), wherever the keyboard is.
+- The size runs from 6 to 96 in steps of 1 (ADR-0058). At either end, going further does nothing.
+- One size counts for every tab. It changes the text in the editor and the line numbers, not the
+  toolbar, the tabs or the status bar.
+- Zooming changes neither the text nor the unsaved mark, and cannot be undone with Undo.
+- The size is remembered.
+
+### Fonts
+
+- `Editor font:` sets the font of the text and its line numbers. `UI font:` sets the font of
+  everything else in the window. Each is independent of the other.
+- Both are `DejaVu Sans Mono` at first. It comes with the app and is always in the list (ADR-0061).
+- The rest of the list is the fonts installed on the system, each one once, sorted by name. Names
+  that start with a small letter come last.
+- Every installed font is offered, also those whose letters differ in width.
+- A choice applies at once, to every tab, and is remembered.
+- A font installed while the app runs appears after the next start.
+- If a remembered font is no longer installed, its name stays in the dropdown and the text is shown
+  in another font. It is used again as soon as it is back.
+
+### Known problems
+
+- No issue yet: the size says `pt`, but the number is used as pixels, so 14 is smaller than 14 pt in
+  a word processor.
+- No issue yet: turning the mouse wheel over a closed dropdown while Ctrl is held picks the next
+  entry. Someone who tries to zoom that way changes the font instead.
+
+## Out of scope
+
+- Zooming with Ctrl and the mouse wheel.
+- A size for one tab only, or for the toolbar, tabs and status bar.
+- Choosing bold, italic, line spacing, or ligatures.
+- Loading a font from a file that is not installed.
+
+## Acceptance
+
+- Zoom: `app::tests::fresh_state_opens_at_the_default_font_size`,
+  `app::tests::zoom_in_and_out_step_by_a_point_and_persist`,
+  `app::tests::zoom_reset_returns_to_the_default_from_either_side`,
+  `app::tests::zoom_out_clamps_at_the_minimum_never_zero_or_negative`,
+  `app::tests::zoom_in_clamps_at_the_maximum_and_cannot_overflow`,
+  `app::tests::zoom_stays_in_range_and_reset_is_exact`,
+  `tests::zoom_messages_change_the_core_font_size_without_touching_the_buffer`,
+  `tests::zoom_accelerators_cover_both_glyphs_of_each_key`.
+- Choosing fonts: `app::tests::default_fonts_are_the_bundled_defaults`,
+  `app::tests::set_editor_and_ui_fonts_change_independently_and_persist`,
+  `tests::font_pickers_change_the_core_fonts_independently`,
+  `app::tests::unknown_font_name_is_kept_verbatim_for_the_shell_to_resolve`,
+  `app::tests::empty_or_whitespace_font_name_falls_back_to_default`,
+  `app::tests::font_name_is_trimmed`.
+- The bundled font and the list: `fonts::tests::all_bundled_faces_are_real_fonts`,
+  `fonts::tests::available_families_always_contains_the_bundled_family`,
+  `fonts::tests::resolve_maps_a_name_to_that_family`,
+  `fonts::tests::resolve_trims_and_defaults_empty_to_the_bundled_family`.
+- Remembering: `tests::preferences_persist_across_a_simulated_restart`.
+- No test: which font is shown when the remembered one is missing.
+- No test: `UI font:` leaves the editor alone on screen, and the size leaves the toolbar alone.
+- First contact: `evals/zoom-and-fonts.md`.
+
+## Changes
+
+| Issue | Change | Status |
+| --- | --- | --- |
+| #157 | Written down as it is today | accepted |

@@ -1,0 +1,85 @@
+# Tests
+
+Status: accepted
+Issue: #157, #25, #27, #70, #80, #98, #126, #142, #203
+
+What the project tests, and what a passing run guarantees. How to write and run the tests is in
+[`docs/testing.md`](../testing.md), and what CI runs when is in [the spec for CI](ci.md).
+
+## Contract
+
+### Every test
+
+- A test fails when the behaviour it is named after breaks. No test is marked `#[ignore]`.
+- A bug fix comes with a test that fails before the fix and passes after it (ADR-0103).
+- `cargo test` needs no window, no graphics card and no network.
+- The tests run on Linux, Windows and macOS, on both chips of each (ADR-0110).
+
+### Kinds of tests
+
+A change has every kind that applies to it (ADR-0103):
+
+| Kind | What it checks | Where |
+| --- | --- | --- |
+| Unit | One behaviour, as a message sent to the core and the state and effects that follow | `mod tests` in each file of `crates/core/src` and `crates/syntax/src` |
+| Property | A rule that holds for any input, on random input | the same places |
+| Stress | Extreme use: millions of lines, thousands of tabs, hostile search patterns | `crates/core/tests/stress.rs` |
+| Edges and errors | Cancelled dialogs, missing files, input out of range, bytes that are no text | `mod tests` |
+| Fuzz | Nothing that parses or decodes crashes, whatever it is given (ADR-0106, ADR-0107) | `crates/core/fuzz/fuzz_targets` |
+| Shell | A message reaches the core, its effects are carried out, the editor holds the text | `mod tests` in `crates/iced/src/main.rs` |
+| Interface | The real buttons and fields exist and do what they say (ADR-0108) | `mod ui_tests` in `crates/iced/src/main.rs` |
+| Window | The editor's window appears, on X11 and on Wayland (ADR-0093) | `packaging/smoke-linux.sh binary` |
+
+- These have a fuzz target: streams of messages to the core, edits, search and replace, preferences,
+  brackets, encodings, and the helpers for line endings, file names and languages.
+- Code that was made faster is tested against the version it replaced (ADR-0137).
+- A fast path or a kept result has a test with a time limit that the slow version cannot meet
+  (ADR-0158).
+
+### Coverage
+
+- At least 99 % of the lines of `notepad-core` and `notepad-syntax` are run by their tests, over
+  both crates together and in every single file (ADR-0104).
+- That also holds when each property test gets a single random case (ADR-0105).
+- A file of these two crates that contains a function and is missing from the report fails the
+  check.
+- The numbers come from this run alone (ADR-0199).
+
+### Scripts
+
+- `scripts/os-floors.sh`, `scripts/restart-unstarted-jobs.sh`, `scripts/planning-docs.sh` and
+  `packaging/smoke-matrix.sh` have a `--self-test`. It runs offline and tries the script's decisions
+  on recorded or made-up input.
+
+## Out of scope
+
+- Comparing pictures of the interface (ADR-0108). Colours, spacing and cut-off labels are looked at
+  by a person, or in a first-contact check in `evals/`.
+- A coverage limit for the shell, the scripts and the packages.
+- Measuring speed. The tests notice when a slow way comes back, not when something gets a little
+  slower.
+- Installing and starting the packages on real systems. The spec for the packages covers it.
+
+## Acceptance
+
+- Coverage: `scripts/coverage.sh`, as it is and with `PROPTEST_CASES=1`.
+- Stress: `hundreds_of_open_operations_stay_bounded`, `million_line_paste_round_trips`,
+  `closing_thousands_of_dirty_tabs_via_discard_is_bounded`,
+  `catastrophic_regex_pattern_stays_linear`.
+- Time limits: `status_and_dirty_on_a_200k_line_document_cost_nothing_per_frame`,
+  `undo_and_redo_between_unsaved_states_copy_nothing`,
+  `undo_redo_on_a_large_document_does_not_rebuild_the_buffer`.
+- The random streams of messages contain every kind they are meant to:
+  `the_random_message_stream_reaches_every_kind_of_message`.
+- Against a fresh count, on random input: `incremental_splices_match_a_full_recount`,
+  `cached_totals_match_a_recount_after_every_rewrite_path`.
+- Interface: `clicking_new_opens_a_second_tab`, `find_button_reveals_the_find_bar`.
+- Window: `packaging/smoke-linux.sh binary target/debug/notepad-extra`.
+- Scripts: `scripts/os-floors.sh --self-test`, `scripts/restart-unstarted-jobs.sh --self-test`,
+  `scripts/planning-docs.sh --self-test`, `packaging/smoke-matrix.sh --self-test`.
+
+## Changes
+
+| Issue | Change | Status |
+| --- | --- | --- |
+| #157 | Written down as it is today | accepted |

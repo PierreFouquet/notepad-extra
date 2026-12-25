@@ -1,0 +1,25 @@
+# Toolbar and menus
+
+Spec: docs/specs/toolbar-and-menus.md
+
+## Start
+
+The app is open with an empty document, in a window about as wide as the screen.
+
+## Steps
+
+1. Without pressing anything, say what each button at the top does.
+2. Type three names, one on each line, and put them in alphabetical order without typing them again.
+3. Take that back.
+4. Turn on the search and turn it off again with the same button.
+5. Make the window about half as wide.
+6. Open one of the lists at the top, and close it again without choosing anything.
+
+## Expected
+
+1. Every button can be explained from its words. Write down each one that cannot.
+2. The names are in order, and the document is marked as unsaved.
+3. The names are in the order they were typed in.
+4. The button looks different while the search is on.
+5. All buttons and lists are still there, on more rows. None is cut off.
+6. The list closes, and nothing has changed.

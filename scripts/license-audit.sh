@@ -24,9 +24,9 @@
 # target in TARGET=<triple>. Crates that only Windows or macOS uses (windows-sys,
 # core-foundation, …) are left out: ADR-0234.
 #
-# cargo works offline here. With LICENSE_AUDIT_ONLINE=1 it may first fetch the registry
-# index and the crates that the Linux build uses. CI needs that, because it starts without
-# them, and so does a machine that has never built the app for that target.
+# cargo works offline here. With LICENSE_AUDIT_ONLINE=1, as in CI, it may first fetch the
+# registry index and the crates that it lacks. Building the app is not enough to have them
+# all, because the ones that only the tests use are listed too.
 #
 # Requires: cargo, jq.
 set -euo pipefail

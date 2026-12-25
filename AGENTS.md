@@ -422,7 +422,9 @@ OS_FLOORS_ONLINE=1 bash scripts/os-floors.sh  # exit status sums 1 (a floor is d
   regenerate the detached fuzz
   lockfile (`cargo generate-lockfile --manifest-path crates/core/fuzz/Cargo.toml`),
   refresh `packaging/CRATE-LICENSES.md` and the distro dependency lists
-  (`scripts/license-audit.sh`, `scripts/packaging-deps.sh`), and keep
+  (`LICENSE_AUDIT_ONLINE=1 scripts/license-audit.sh --write`,
+  `PACKAGING_DEPS_ONLINE=1 scripts/packaging-deps.sh`; without the variables cargo
+  stays offline and stops if it lacks a crate), and keep
   `cargo audit` clean (`.cargo/audit.toml` lists the assessed ignores, ADR-0100). Prefer
   promoting a crate already in `Cargo.lock`. A crate that `dlopen`s a system
   library at runtime (as `rfd` does `libdbus-1`, and winit the X11 / Wayland /

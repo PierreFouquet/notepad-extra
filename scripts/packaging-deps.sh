@@ -34,8 +34,8 @@
 # tree; see `vendor` below.
 #
 # cargo works offline here. With PACKAGING_DEPS_ONLINE=1, as in CI, it may first fetch the
-# registry index and the crates that the Linux build uses. A machine that has never built
-# the app for that target needs this too.
+# registry index and the crates that it lacks. Building the app is not enough to have them
+# all, because the ones that only the tests use are listed too.
 #
 # Requires: cargo, jq (+ curl for debian-gap).
 set -euo pipefail
@@ -189,6 +189,7 @@ EOF
   reports '{"error": 500}' 1 'error: sources.debian.org does not say'
   reports '{"type": "package"}' 101 '' no-such-target
   reports '' 101 '' no-such-target --check
+  reports '' 2 'usage:' no-such-target --help
   reports '' 1 'error: sources.debian.org does not say'
   rm -r "$dir"
   [ "$failures" -eq 0 ] || { echo "self-test: $failures failure(s)" >&2; exit 1; }
@@ -199,6 +200,8 @@ mkdir -p "$DEPS_DIR"
 case "${1:-all}" in
   vendor)      do_vendor "${2:-}"; exit ;;
   --self-test) self_test; exit ;;
+  all|gentoo|rpm|--check|debian-gap) ;;
+  *) echo "usage: $0 [all|gentoo|rpm|--check|vendor [DIR]|debian-gap|--self-test]" >&2; exit 2 ;;
 esac
 
 # If cargo fails, this ends the script before a file is compared or changed.
@@ -215,5 +218,4 @@ case "${1:-all}" in
           [ $rc -eq 0 ] && echo "packaging dependency lists are up to date"
           exit $rc ;;
   debian-gap) do_debian_gap ;;
-  *) echo "usage: $0 [all|gentoo|rpm|--check|vendor [DIR]|debian-gap|--self-test]" >&2; exit 2 ;;
 esac

@@ -19,7 +19,7 @@ THEME=crates/iced/src/theme.rs
 # Every file of the repository, also one that is not committed yet.
 files() {
   local f
-  git ls-files -co --exclude-standard | while IFS= read -r f; do
+  git ls-files -coz --exclude-standard | while IFS= read -r -d '' f; do
     [ ! -f "$f" ] || printf '%s\n' "$f"
   done
 }
@@ -98,7 +98,7 @@ check_adrs() {
 # Every ADR-NNNN and every link to a file in docs/adr, wherever it is. The tests in this script
 # name decisions that do not exist.
 check_pointers() {
-  local all adrs path title status rest hit where number
+  local all adrs path title status rest hit where number numbers links
   declare -A state=()
   mapfile -t adrs < <(entries docs/adr)
   while IFS="$US" read -r path title status rest; do
@@ -106,7 +106,11 @@ check_pointers() {
     state[${number%%-*}]=$status
   done < <(headers "${adrs[@]}")
   mapfile -t all < <(files | grep -vx scripts/planning-docs.sh)
+  # 1 means that nothing was found. Anything above is an error, and must not pass for "all is well".
+  numbers=$(grep -InoE -- 'ADR-[0-9]+' /dev/null "${all[@]}") || [ $? = 1 ] || echo "the search for ADR numbers failed"
+  links=$(grep -InoE -- 'adr/[0-9]{4}-[a-z0-9-]+\.md' /dev/null "${all[@]}") || [ $? = 1 ] || echo "the search for links failed"
   while IFS= read -r hit; do
+    [ -n "$hit" ] || continue
     number=${hit##*ADR-}
     where=${hit%:*}
     if [ -z "${state[$number]+x}" ]; then
@@ -114,10 +118,10 @@ check_pointers() {
     elif [[ $where != docs/* && ${state[$number]} =~ ^(rejected|superseded) ]]; then
       echo "$where: ADR-$number is ${state[$number]}"
     fi
-  done < <(grep -InoE 'ADR-[0-9]{4}' /dev/null "${all[@]}" || true)
+  done <<<"$numbers"
   while IFS= read -r hit; do
-    [ -f "docs/adr/${hit##*adr/}" ] || echo "${hit%:*}: docs/adr/${hit##*adr/} does not exist"
-  done < <(grep -InoE 'adr/[0-9]{4}-[a-z0-9-]+\.md' /dev/null "${all[@]}" || true)
+    [ -z "$hit" ] || [ -f "docs/adr/${hit##*adr/}" ] || echo "${hit%:*}: docs/adr/${hit##*adr/} does not exist"
+  done <<<"$links"
 }
 
 check_specs() {
@@ -163,16 +167,21 @@ check_personas() {
   comm -13 <(echo "$tables") <(echo "$reviewing") | sed '/^$/d; s|.*|'"$PLAN"': & reviews changes but is no persona|'
 }
 
+# What theme.rs has, and what the table of the design list has.
+same_names() {
+  comm -23 <(sort -u <<<"$1") <(sort -u <<<"$2") | sed '/^$/d; s|.*|'"$DESIGN"': & from '"$THEME"' is not on the list|'
+  comm -13 <(sort -u <<<"$1") <(sort -u <<<"$2") | sed '/^$/d; s|.*|'"$DESIGN"': & does not exist in '"$THEME"'|'
+}
+
+# Colours and styles separately, because `accent` and `danger` are both.
 check_design() {
-  local code list
-  code=$(awk '
+  same_names "$(awk '
     /^pub struct Tokens / { on = 1 }
     /^}/ { on = 0 }
-    on && /^ +pub [a-z_]+: Color,/ { sub(/:/, "", $2); print $2 }
-    /^pub fn / { sub(/[(<].*/, "", $3); print $3 }' "$THEME" | sort -u)
-  list=$({ cells "$DESIGN" '| Name | Used for |' 1; cells "$DESIGN" '| Element | Code | Use it for |' 2; } | ticked | sort -u)
-  comm -23 <(echo "$code") <(echo "$list") | sed '/^$/d; s|.*|'"$DESIGN"': & from '"$THEME"' is not on the list|'
-  comm -13 <(echo "$code") <(echo "$list") | sed '/^$/d; s|.*|'"$DESIGN"': & does not exist in '"$THEME"'|'
+    on && /^ +pub [a-z_]+: Color,/ { sub(/:/, "", $2); print $2 }' "$THEME")" \
+    "$(cells "$DESIGN" '| Name | Used for |' 1 | ticked)"
+  same_names "$(awk '/^pub fn / { sub(/[(<].*/, "", $3); print $3 }' "$THEME")" \
+    "$(cells "$DESIGN" '| Element | Code | Use it for |' 2 | ticked)"
 }
 
 # docs/adr or docs/specs: its index as it should be.
@@ -207,6 +216,7 @@ check_indexes() {
 }
 
 problems() {
+  find docs/adr docs/specs docs/reviewers -name '*.md' -empty | sed 's/$/: the file is empty/'
   check_adrs
   check_pointers
   check_specs
@@ -277,7 +287,7 @@ Status: an example, not a status
 E
   echo '# x' | tee docs/reviewers/data-guardian.md docs/reviewers/beginner.md docs/reviewers/README.md >/dev/null
   printf 'pub struct Tokens {\n    pub accent: Color,\n}\npub fn btn(t: Tokens) {}\npub fn accent(t: Tokens) {}\n' >"$THEME"
-  printf '| Name | Used for |\n| --- | --- |\n| `accent` | x |\n\n| Element | Code | Use it for |\n| --- | --- | --- |\n| Button | `btn` | x |\n' >"$DESIGN"
+  printf '| Name | Used for |\n| --- | --- |\n| `accent` | x |\n\n| Element | Code | Use it for |\n| --- | --- | --- |\n| Button | `btn` | x |\n| Main | `accent` | x |\n' >"$DESIGN"
   write
 }
 
@@ -306,6 +316,8 @@ self_test() {
   swap() { sed -i "s~$2~$3~" "$1"; }
   both() { "$1" "$2" "$3" "$4" && write; }
   copy_adr() { sed 's/number/other/' docs/adr/0002-number.md >docs/adr/0002-other.md && write; }
+  dashed() { : >./-x.rs && put src/a.rs '// ADR-0009'; }
+  unnumbered() { sed 's/ADR-0002/Two/' docs/adr/0002-number.md >docs/adr/two.md && write; }
   retire() { swap docs/adr/0001-number.md 'accepted' "$1" && write; }
 
   expect 'src/a.rs:6: ADR-0009 does not exist' put src/a.rs '// ADR-0009'
@@ -326,11 +338,22 @@ self_test() {
   expect 'the test a::tests::no_test, which' swap "$PLAN" 'a_test_of_it' 'no_test'
   expect 'names src/b.rs, which' swap "$PLAN" 'src/a.rs --all' 'src/b.rs --all'
   expect 'beginner.md: the persona has no file' rm docs/reviewers/beginner.md
-  expect 'nobody.md: the persona is in no table' touch docs/reviewers/nobody.md
+  expect 'nobody.md: the persona is in no table' put docs/reviewers/nobody.md '# x'
   expect 'beginner reviews no kind of change' swap "$PLAN" 'none | Beginner' 'none | none'
   expect 'nobody reviews changes but is no persona' swap "$PLAN" 'none | Beginner' 'Nobody | Beginner'
   expect 'btn2 from crates/iced/src/theme.rs is not on the list' put "$THEME" 'pub fn btn2(t: Tokens) {}'
-  expect 'danger does not exist in' swap "$DESIGN" '`accent`' '`accent`, `danger`'
+  expect 'danger does not exist in' swap "$DESIGN" '`btn`' '`btn`, `danger`'
+  expect 'warn from crates/iced/src/theme.rs is not on the list' swap "$THEME" 'pub accent: Color,' 'pub accent: Color,\n    pub warn: Color,'
+  expect 'accent from crates/iced/src/theme.rs is not on the list' swap "$DESIGN" '^| `accent`.*' ''
+  expect 'accent from crates/iced/src/theme.rs is not on the list' swap "$DESIGN" '^| Main.*' ''
+  expect 'src/ö.rs:1: ADR-0009 does not exist' put src/ö.rs '// ADR-0009'
+  expect '"q".rs:1: ADR-0009 does not exist' put '"q".rs' '// ADR-0009'
+  expect 'src/a.rs:6: ADR-0009 does not exist' dashed
+  expect 'the name does not start with' unnumbered
+  expect 'docs/adr/0003-x.md: the file is empty' touch docs/adr/0003-x.md
+  expect 'no Governs: line' swap docs/adr/0002-number.md '^Governs.*' ''
+  expect 'no title' both swap "$PLAN" '^# Plan' 'Plan'
+  expect 'no Issue' both swap "$PLAN" '^Issue: #1' 'Issue: 1'
   expect 'docs/adr/README.md: out of date' swap docs/adr/0002-number.md 'Number 0002' 'Another title'
   expect 'docs/specs/README.md: out of date' put docs/specs/README.md 'by hand'
   expect 'is missing' swap docs/adr/README.md '^<!--.*' ''

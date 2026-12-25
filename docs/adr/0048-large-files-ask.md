@@ -2,7 +2,7 @@
 
 Status: accepted
 Date: 2026-07-18
-Issue: #102, #126, #148
+Issue: #102, #126, #148, #210
 Governs: crates/iced/src/main.rs
 
 ## Context
@@ -42,4 +42,9 @@ KB or more. The question says which of these it was and what opening will cost.
 - Lines are counted as the editor shows them, so a lone `\r` ends one. The longest line is measured
   as the core sees it, which breaks only at `\n`, because the core counts the words of the whole
   touched line at every keystroke. The question says so when that is the reason.
-- The file's text is kept while the question is open, so accepting does not read it again.
+- The text is not kept while the question is open. A yes reads the file again, and the tab gets what
+  is in the file then. At 12 MB, reading, decoding and hashing it takes about 4 ms, against 11 s to
+  lay it out.
+- The file is read and loaded in one go, so its tab cannot be edited, saved or closed in between.
+  On a slow drive, the window does not react while the file is read either.
+- After a yes nobody is asked again, even if the file has grown since the question came up.

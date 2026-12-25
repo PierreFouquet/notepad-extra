@@ -3416,7 +3416,6 @@ impl Shell {
         // layout and does not float over the editor (ADR-0165).
         container(
             container(column![find_row, replace_row].spacing(6))
-                .id(keyboard::FIND_BAR)
                 .padding(10)
                 .style(theme::card(t)),
         )

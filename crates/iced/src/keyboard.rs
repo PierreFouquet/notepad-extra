@@ -4,20 +4,16 @@
 //! does not have it at the start. The widget here is around the whole window and gives it
 //! back. Why not a `focus` after each message: ADR-0226.
 
-use iced::advanced::widget::operation::{
-    Focusable,
-    focusable::{focus, unfocus},
-};
+use iced::advanced::widget::operation::{Focusable, focusable::focus};
 use iced::advanced::widget::{Id, Operation, Tree, tree};
-use iced::advanced::{Clipboard, Layout, Shell, Widget, layout, mouse, overlay, renderer};
+use iced::advanced::{Clipboard, Layout, Shell, Widget};
+use iced::advanced::{input_method, layout, mouse, overlay, renderer};
 use iced::keyboard::{self, Key, key::Named};
-use iced::{Element, Event, Length, Point, Rectangle, Renderer, Size, Theme, Vector, touch};
+use iced::{Element, Event, Length, Rectangle, Renderer, Size, Theme, Vector, touch};
 use notepad_core::TabId;
 
 /// The id of the text.
 pub const TEXT: Id = Id::new("text");
-/// The id of the find bar. A click in it leaves the keyboard where it is.
-pub const FIND_BAR: Id = Id::new("find-bar");
 
 /// What is on the screen, as far as the keyboard depends on it.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -26,9 +22,9 @@ pub struct Screen {
     pub document: TabId,
     /// The find bar is open.
     pub find_open: bool,
-    /// A menu is open. It takes the keyboard away from the text.
+    /// A menu is open. What is typed does not reach the text.
     pub menu_open: bool,
-    /// The About panel covers everything else, so nothing has the keyboard.
+    /// The About panel covers everything else. What is typed reaches nothing.
     pub covered: bool,
 }
 
@@ -55,57 +51,41 @@ struct State {
     seen: Option<Screen>,
 }
 
-/// Who has the keyboard, and whether `at` is on the find bar.
+/// Finds out who has the keyboard.
 #[derive(Default)]
-struct Look {
-    at: Option<Point>,
-    on_find_bar: bool,
-    holder: Option<Id>,
-}
+struct Look(Option<Id>);
 
 impl Operation for Look {
     fn traverse(&mut self, operate: &mut dyn FnMut(&mut dyn Operation)) {
         operate(self);
     }
 
-    fn container(&mut self, id: Option<&Id>, bounds: Rectangle) {
-        self.on_find_bar |= id == Some(&FIND_BAR) && self.at.is_some_and(|at| bounds.contains(at));
-    }
-
     fn focusable(&mut self, id: Option<&Id>, _bounds: Rectangle, state: &mut dyn Focusable) {
         if state.is_focused() {
-            self.holder = id.cloned();
+            self.0 = id.cloned();
         }
     }
 }
 
 impl<Message> Keyboard<'_, Message> {
-    /// If something else is on the screen since the last call, give the keyboard to whom
-    /// it belongs now. Returns whether the text can have it.
-    fn give_out(&mut self, tree: &mut Tree, layout: Layout<'_>, renderer: &Renderer) -> bool {
+    /// If something else is on the screen since the last call, give the keyboard to the
+    /// text if nobody has it, or if another document is shown.
+    fn give_out(&mut self, tree: &mut Tree, layout: Layout<'_>, renderer: &Renderer) {
         let state = tree.state.downcast_mut::<State>();
-        let mut screen = self.screen;
-        screen.menu_open |= state.list_open;
-        let free = !screen.menu_open && !screen.covered;
-        let last = state.seen.replace(screen);
-        if last == Some(screen) {
-            return free;
+        let last = state.seen.replace(self.screen);
+        if last == Some(self.screen) {
+            return;
         }
         let content = self.content.as_widget_mut();
         let inner = &mut tree.children[0];
-        if free {
-            let mut now = Look::default();
-            content.operate(inner, layout, renderer, &mut now);
-            let same_document = last.is_some_and(|last| last.document == screen.document);
-            // Not if the text has it already: that would make the caret blink in a window
-            // that is not in front.
-            if now.holder.is_none() || !same_document && now.holder != Some(TEXT) {
-                content.operate(inner, layout, renderer, &mut focus(TEXT));
-            }
-        } else {
-            content.operate(inner, layout, renderer, &mut unfocus());
+        let mut now = Look::default();
+        content.operate(inner, layout, renderer, &mut now);
+        let same_document = last.is_some_and(|last| last.document == self.screen.document);
+        // Not if the text has it already: that would make the caret blink in a window
+        // that is not in front.
+        if now.0.is_none() || !same_document && now.0 != Some(TEXT) {
+            content.operate(inner, layout, renderer, &mut focus(TEXT));
         }
-        free
     }
 }
 
@@ -121,26 +101,34 @@ impl<Message> Widget<Message, Theme, Renderer> for Keyboard<'_, Message> {
         shell: &mut Shell<'_, Message>,
         viewport: &Rectangle,
     ) {
-        // Only a click or Escape can take the keyboard away from the text. Every other
-        // event, and so every other key, goes straight through.
-        let may_take_it = self.give_out(tree, layout, renderer)
-            && matches!(
-                event,
-                Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left))
-                    | Event::Touch(touch::Event::FingerPressed { .. })
-                    | Event::Keyboard(keyboard::Event::KeyPressed {
-                        key: Key::Named(Named::Escape),
-                        ..
-                    })
-            );
+        self.give_out(tree, layout, renderer);
+        let menu_open = self.screen.menu_open || tree.state.downcast_ref::<State>().list_open;
+        // Of an input method only the finished word is typed. The rest goes through, or
+        // the unfinished one would stay on the screen.
+        let typed = matches!(
+            event,
+            Event::Keyboard(keyboard::Event::KeyPressed { .. })
+                | Event::InputMethod(input_method::Event::Commit(_))
+        );
+        // Only a click or Escape can take the keyboard away. Every other event, and so
+        // every other key, goes straight through if no menu is open.
+        let may_take_it = matches!(
+            event,
+            Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left))
+                | Event::Touch(touch::Event::FingerPressed { .. })
+                | Event::Keyboard(keyboard::Event::KeyPressed {
+                    key: Key::Named(Named::Escape),
+                    ..
+                })
+        );
         let content = self.content.as_widget_mut();
         let inner = &mut tree.children[0];
-        let mut before = Look {
-            at: cursor.position(),
-            ..Look::default()
-        };
-        if may_take_it {
+        let mut before = Look::default();
+        if may_take_it || typed && menu_open {
             content.operate(inner, layout, renderer, &mut before);
+        }
+        if typed && (self.screen.covered || menu_open && before.0 == Some(TEXT)) {
+            return;
         }
         content.update(
             inner, event, layout, cursor, renderer, clipboard, shell, viewport,
@@ -148,9 +136,9 @@ impl<Message> Widget<Message, Theme, Renderer> for Keyboard<'_, Message> {
         if may_take_it {
             let mut after = Look::default();
             content.operate(inner, layout, renderer, &mut after);
-            if after.holder.is_none() {
-                let to = before.holder.filter(|_| before.on_find_bar);
-                content.operate(inner, layout, renderer, &mut focus(to.unwrap_or(TEXT)));
+            if after.0.is_none() {
+                let mut give_back = focus(before.0.unwrap_or(TEXT));
+                content.operate(inner, layout, renderer, &mut give_back);
                 shell.request_redraw();
             }
         }
@@ -196,13 +184,9 @@ impl<Message> Widget<Message, Theme, Renderer> for Keyboard<'_, Message> {
     ) {
         // First, so that a `focus` from the shell comes after it and counts.
         self.give_out(tree, layout, renderer);
-        let content = self.content.as_widget_mut();
-        let inner = &mut tree.children[0];
-        content.operate(inner, layout, renderer, operation);
-        // Ctrl+F must not put the caret into a field behind the panel.
-        if self.screen.covered {
-            content.operate(inner, layout, renderer, &mut unfocus());
-        }
+        self.content
+            .as_widget_mut()
+            .operate(&mut tree.children[0], layout, renderer, operation);
     }
 
     fn mouse_interaction(
@@ -287,6 +271,8 @@ mod tests {
     const IN_THE_TEXT: Point = Point::new(400.0, 700.0);
     /// A place on the toolbar without a button.
     const BESIDE_THE_BUTTONS: Point = Point::new(900.0, 2.0);
+    /// The upper part of the scrollbar beside a long text, with the find bar open.
+    const ON_THE_SCROLLBAR: Point = Point::new(1277.0, 270.0);
 
     /// The app without its window. Unlike iced's `Simulator` it keeps what the widgets
     /// remember from one event to the next, and it moves the caret when the shell asks
@@ -575,20 +561,35 @@ mod tests {
     }
 
     #[test]
-    fn a_click_or_a_touch_beside_the_find_bar_gives_the_keyboard_to_the_text() {
+    fn a_field_of_the_find_bar_keeps_the_keyboard_until_a_click_in_the_text() {
         let mut app = App::start();
+        app.send(opened("/tmp/notes.txt", &"a cat\n".repeat(200)));
         app.shortcut("f");
+        app.types("cat");
         app.clicks("Wrap");
+        app.types("s");
+        app.clicks_at(ON_THE_SCROLLBAR);
         app.types("a");
-        app.shortcut("f");
+        // Open a list and close it again.
+        let dropdown = app.place_of("Language:") + Vector::new(80.0, 0.0);
+        app.clicks_at(dropdown);
+        app.clicks_at(dropdown);
+        app.types("n");
+        app.clicks("About");
+        app.clicks("Close");
+        app.types("d");
         app.cursor = Cursor::Available(BESIDE_THE_BUTTONS);
         app.event(Event::Touch(touch::Event::FingerPressed {
             id: touch::Finger(0),
             position: BESIDE_THE_BUTTONS,
         }));
-        app.types("b");
-        assert_eq!(app.text(), "ab");
-        assert_eq!(app.shell.core.find.query, "");
+        app.types("s");
+        assert_eq!(app.shell.core.find.query, "catsands");
+        assert!(!app.shell.core.active_doc().dirty());
+        app.clicks_at(IN_THE_TEXT);
+        app.types("x");
+        assert_eq!(app.shell.core.find.query, "catsands");
+        assert!(app.shell.core.active_doc().dirty());
     }
 
     #[test]

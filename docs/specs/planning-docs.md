@@ -240,4 +240,4 @@ Reviewers check that.
 | #157 | Add the scaffolding and the design lists, and move existing decisions into it | accepted |
 | #206 | Move decisions out of code comments, one commit per area | accepted |
 | #157 | All wording is simple, clear and sounds human | accepted |
-| #303 | Write the simplest code that does the whole job, and make it fast. The performance reviewer looks at every change to Rust code | accepted |
+| #303 | Write the simplest code that does the whole job, and make it fast. The performance reviewer looks at every change to Rust code or to a dependency | accepted |

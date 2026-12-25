@@ -23,10 +23,11 @@ needed. This holds everywhere, even where `AGENTS.md` §4 sets no budget.
 Where the two conflict, the budget comes first, and then the simplest way to meet it. A faster way
 that is harder to read has to show with numbers that it is worth it.
 
-The performance reviewer looks at every change to Rust code.
+The performance reviewer looks at every change to Rust code or to a dependency.
 
 ## Consequences
 
-- A simple solution is not good enough if it reads or copies the whole document where a part of it
-  would do. Costs that an ADR or `AGENTS.md` §4 already accepts stay accepted.
-- Every review of code takes a little longer, because one more persona takes part.
+- "It is simple" is no excuse for reading or copying the whole document where a part of it would do
+  and the code stays as easy to read.
+- Costs that an ADR or `AGENTS.md` §4 already accepts stay accepted.
+- Changes to the interface or to a dependency take a little longer to review than before.

@@ -157,3 +157,4 @@ The keys are in [Keyboard shortcuts](keyboard-shortcuts.md).
 | Issue | Change | Status |
 | --- | --- | --- |
 | #157 | Written down as it is today | accepted |
+| #221 | The text has the keyboard from the start, and gets it back after a click on a button, a dropdown or a tab, after opening a file, and after closing About or the find bar. A question that appears does not take it away | accepted |

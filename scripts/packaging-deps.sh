@@ -27,7 +27,7 @@
 #   scripts/packaging-deps.sh vendor [DIR] # NETWORK: build the vendor tree
 #   scripts/packaging-deps.sh debian-gap   # NETWORK: Debian availability report
 #
-# Platform: the offline lists are for one target, like the licence audit: ADR-0203. That
+# Platform: the offline lists are for one target, like the licence audit: ADR-0234. That
 # is this machine's, or the one in TARGET=. A packager who vendors *all* platforms, as
 # plain `cargo vendor` does, should regenerate the RPM list from the vendor tree; see
 # `vendor` below.

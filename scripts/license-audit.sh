@@ -21,7 +21,7 @@
 #
 # Platform: the list is for one target, this machine's or the one in TARGET=<triple>. On
 # Linux, crates that only Windows or macOS uses (windows-sys, core-foundation, …) are
-# left out: ADR-0203.
+# left out: ADR-0234.
 #
 # cargo works offline here. With LICENSE_AUDIT_ONLINE=1 it may fetch the registry index
 # first. CI needs that, because it starts without one.

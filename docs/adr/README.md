@@ -215,7 +215,7 @@ Code, scripts and rules point to a decision by its number, such as ADR-0030.
 | [0200](0200-endoflife-is-an-alarm.md) | endoflife.date raises the alarm; the vendor's page decides | accepted |
 | [0201](0201-floor-warning-ahead.md) | A floor is reported 7 to 13 days before its date | accepted |
 | [0202](0202-one-tracking-issue.md) | The floor check keeps one issue open while something is due | accepted |
-| [0203](0203-dependency-lists-cover-linux.md) | The licence and dependency lists cover the Linux build | accepted |
+| [0203](0203-dependency-lists-cover-linux.md) | The licence and dependency lists cover the Linux build | superseded by ADR-0234 |
 | [0204](0204-boost-licence-allowed.md) | The Boost licence is allowed for dependencies | accepted |
 | [0205](0205-distro-lists-generated.md) | The dependency lists for distributions are generated and committed | accepted |
 | [0206](0206-newest-stable-rust.md) | The project builds on the newest stable Rust and promises no older one | accepted |
@@ -232,3 +232,4 @@ Code, scripts and rules point to a decision by its number, such as ADR-0030.
 | [0217](0217-everything-is-called-notepad-extra.md) | The program and its download files are called notepad-extra | accepted |
 | [0218](0218-releases-are-built-with-a-fixed-rust-version.md) | Releases are built with a fixed Rust version | accepted |
 | [0219](0219-everything-we-write-is-simple-and-clear.md) | Everything we write is simple, clear and sounds human | accepted |
+| [0234](0234-dependency-lists-are-for-linux-on-x86-64.md) | The licence and dependency lists are for Linux on x86_64, wherever they are made | accepted |

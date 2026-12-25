@@ -20,7 +20,7 @@ Which code from others the project uses, under which conditions, and how that is
 ### Licences
 
 - The app is GPL-3.0-or-later (ADR-0016).
-- No crate in the Linux build is copyleft-only (ADR-0097, ADR-0203).
+- No crate in the Linux build is copyleft-only (ADR-0097, ADR-0234).
 - `packaging/CRATE-LICENSES.md` lists every one of those crates with its licence.
 - `THIRD-PARTY.md` lists code and fonts that are copied into this repository, with where they come
   from, their licence and what was changed.
@@ -50,7 +50,7 @@ Which code from others the project uses, under which conditions, and how that is
 
 - How the distributions package the crates for themselves.
 - The licence texts of the crates and the font inside our own packages (#204).
-- The licences of crates that only Windows or macOS uses. The check does not see them (ADR-0203).
+- The licences of crates that only Windows or macOS uses. The check does not see them (ADR-0234).
 
 ## Acceptance
 
@@ -68,3 +68,4 @@ Which code from others the project uses, under which conditions, and how that is
 | Issue | Change | Status |
 | --- | --- | --- |
 | #157 | Written down as it is today | accepted |
+| #272 | The licence and dependency checks compare the lists for Linux on x86_64 on every machine (ADR-0234), and the report for Debian says so when it cannot reach Debian | accepted |

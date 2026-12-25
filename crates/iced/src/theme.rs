@@ -458,7 +458,8 @@ mod tests {
     /// and in every state (`docs/design/app.md`). A new style with text, or a new fill
     /// behind text, needs a line here. Another value for a colour does not.
     ///
-    /// Not here yet: selected text (#237), and what `main.rs` colours itself (#255).
+    /// Not here: selected text (#237), and text that gets its colour in `main.rs`, such
+    /// as that of a [`tab_label`].
     #[test]
     fn the_text_of_every_style_stands_out_from_its_background() {
         let any = &iced::Theme::Light; // our styles do not look at it
@@ -477,7 +478,8 @@ mod tests {
                     panic!("{what}: this test only knows plain colours");
                 };
                 let contrast = behind
-                    .map(|below| text.relative_contrast(over(fill, below)))
+                    .map(|below| over(fill, below))
+                    .map(|drawn| over(text, drawn).relative_contrast(drawn))
                     .into_iter()
                     .fold(f32::INFINITY, f32::min);
                 if contrast < 4.5 {

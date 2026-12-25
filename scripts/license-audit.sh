@@ -73,10 +73,11 @@ EOF
   chmod +x "$dir"/*
   list="$(PATH="$dir:$PATH" TARGET='' bash scripts/license-audit.sh
     PATH="$dir:$PATH" TARGET=x86_64-pc-windows-msvc bash scripts/license-audit.sh)"
-  # Now cargo knows a crate for each of these licences.
+  # Now cargo knows a crate for each of these licences, and one without a licence for the
+  # empty line.
   cat >"$dir/cargo" <<'EOF'
 #!/usr/bin/env bash
-jq -Rn '{workspace_members: [], packages: [inputs | {id: ., name: "crate", version: "1.0.0", license: .}]}' <<'LICENCES'
+jq -Rn '{workspace_members: [], packages: [inputs | {id: ., name: "crate", version: "1.0.0", license: (if . == "" then null else . end)}]}' <<'LICENCES'
 MIT OR GPL-2.0-only
 GPL-2.0-only/MIT
 GPL-2.0-only / MIT
@@ -94,6 +95,7 @@ MIT WITH LLVM-exception
 MIT OR Zlib)
 MIT OR
 MIT or Zlib
+
 LICENCES
 EOF
   review="$(PATH="$dir:$PATH" bash scripts/license-audit.sh 2>&1 >/dev/null || echo "exit status $?")"
@@ -103,7 +105,7 @@ EOF
 | x86_64-pc-windows-msvc | 1.0.0 | MIT |
 EOF
   diff <(grep . <<<"$review") - <<'EOF' || { echo "self-test: not the licences that need a review (>: expected)" >&2; exit 1; }
-error: 9 crate(s) need a manual licence review:
+error: 10 crate(s) need a manual licence review:
   crate 1.0.0 — (MIT OR Apache-2.0) AND GPL-2.0-only
   crate 1.0.0 — (MIT OR Zlib
   crate 1.0.0 — GPL-2.0-only AND (MIT OR Apache-2.0)
@@ -113,6 +115,7 @@ error: 9 crate(s) need a manual licence review:
   crate 1.0.0 — MIT WITH LLVM-exception
   crate 1.0.0 — MIT or Zlib
   crate 1.0.0 — MIT/Apache-2.0 AND GPL-2.0-only
+  crate 1.0.0 — NONE
 exit status 1
 EOF
   echo "self-test: ok"

@@ -8657,8 +8657,8 @@ mod ui_tests {
         rgba.as_chunks().0.to_vec()
     }
 
-    /// The outline around the zoom buttons is there on all sides, and nothing sticks out
-    /// at its round corners, whichever button is pointed at or pressed (#253).
+    /// The outline around the zoom buttons is there on all sides. The buttons fill all of
+    /// the inside and nothing outside, whichever one is pointed at or pressed (#253).
     #[test]
     fn the_zoom_buttons_leave_their_outline_visible() {
         use iced::mouse::Button;
@@ -8683,8 +8683,8 @@ mod ui_tests {
         let (shell, _) = Shell::new();
         let mut ui = on_red(shell.zoom_group(shell.ui_font(), t));
 
-        // The same outline with one white fill instead of the buttons. What is black or
-        // red here has to stay so.
+        // The same outline with one white fill instead of the buttons. The two pictures
+        // must be black and red in the same places.
         let group = ui.find(selector::id("group")).expect("the group").bounds();
         let empty = Space::new().width(group.width).height(group.height);
         let filled = move |theme: &iced::Theme| container::Style {
@@ -8692,8 +8692,8 @@ mod ui_tests {
             ..theme::segment_group(t)(theme)
         };
         let expected = pixels(&mut on_red(container(empty).style(filled).into()));
-        let kept = [t.btn_border, RED].map(Color::into_rgba8);
-        for colour in kept {
+        let around = [t.btn_border, RED].map(Color::into_rgba8);
+        for colour in around {
             assert!(expected.contains(&colour), "{colour:?} is in the picture");
         }
 
@@ -8701,14 +8701,15 @@ mod ui_tests {
             let drawn = pixels(ui);
             assert!(drawn.contains(&fill.into_rgba8()), "{state}: has its fill");
             // Where two shapes touch, smooth edges mix their colours a little.
-            let covered = expected
+            let wrong = expected
                 .iter()
                 .zip(&drawn)
-                .filter(|(before, after)| {
-                    kept.contains(before) && (0..3).any(|c| before[c].abs_diff(after[c]) > 127)
+                .filter(|(a, b)| {
+                    (around.contains(a) || around.contains(b))
+                        && (0..3).any(|c| a[c].abs_diff(b[c]) > 127)
                 })
                 .count();
-            assert_eq!(covered, 0, "{state}: pixels that a button paints over");
+            assert_eq!(wrong, 0, "{state}: pixels covered or left open");
         };
         check(&mut ui, "at rest", t.btn_bg);
         for label in ["A\u{2212}", "14 pt", "A+"] {

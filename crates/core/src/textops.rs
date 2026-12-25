@@ -9,9 +9,9 @@
 //! ## What an operation applies to
 //!
 //! The selection, or the whole document without one. An operation on lines
-//! ([`TextOp::is_line_op`]) grows the selection to whole lines first. A line that
-//! the selection only touches at its start is not one of them (#227). The others
-//! change just what is selected (ADR-0029).
+//! ([`TextOp::is_line_op`]) grows the selection to whole lines first. If the
+//! selection ends at the start of a line, that line is not one of them (#227). The
+//! others change just what is selected (ADR-0029).
 //!
 //! ## Line endings
 //!
@@ -556,7 +556,7 @@ mod tests {
     }
 
     #[test]
-    fn a_line_op_leaves_out_a_line_the_selection_only_touches_at_its_start() {
+    fn a_line_op_leaves_out_a_line_the_selection_ends_at_the_start_of() {
         // Regression (#227): whole lines are selected with the `\n` of the last one, so
         // the selection ends at the start of the next line, and that line changed too.
         let cases = [

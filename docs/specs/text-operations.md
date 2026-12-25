@@ -23,11 +23,13 @@ Fourteen ready-made changes to text, such as sorting lines or changing capitals,
 - With a selection, an operation changes the selection. Without one, it changes the whole text
   (ADR-0029).
 - The operations on lines, which are those under Sort and Lines and `Trim Trailing Whitespace`,
-  always work on whole lines. A line that is partly selected counts as selected. A line that the
-  selection only touches at its start does not, for example the one below after Shift+Down.
+  always work on whole lines. A line that is partly selected counts as selected. If the selection
+  ends at the start of a line, as after Shift+Down, that line does not count.
 - All others change exactly the selected characters.
 - Afterwards the changed text is selected. If nothing was selected, nothing is selected afterwards
   and the caret stays where it was.
+- If nothing is left of the selected lines, as when `Remove Blank Lines` removes them all, nothing is
+  selected, and the next operation works on the whole text.
 - Each operation is one step for Undo.
 - An operation that finds nothing to change does not add a step and does not make the tab unsaved.
 - The count in the find bar follows the changed text.
@@ -63,6 +65,11 @@ Fourteen ready-made changes to text, such as sorting lines or changing capitals,
 - #235: a file with the line endings of the classic Mac OS is one single line to these
   operations.
 - #300: the width of four cannot be changed. It should be a preference (ADR-0148).
+- #339: if only blank lines are selected, and the last one without its line ending,
+  `Remove Blank Lines` leaves an empty line behind.
+- #340: if the last line is selected without its line ending and an operation puts an empty line in
+  its place, the next operation leaves that one out. So `Reverse Lines` twice does not bring the old
+  order back.
 
 ## Out of scope
 
@@ -73,7 +80,7 @@ Fourteen ready-made changes to text, such as sorting lines or changing capitals,
 
 - The list: `tests::every_textop_label_maps_and_headers_stay_inert`.
 - What it changes: `textops::tests::selection_scopes_the_op_and_line_ops_widen_to_whole_lines`,
-  `textops::tests::a_line_op_leaves_out_a_line_the_selection_only_touches_at_its_start`,
+  `textops::tests::a_line_op_leaves_out_a_line_the_selection_ends_at_the_start_of`,
   `textops::tests::line_ops_change_exactly_the_lines_with_a_selected_character`,
   `textops::tests::character_op_touches_exactly_the_selection`,
   `app::tests::text_operation_rewrites_the_whole_document_and_marks_it_dirty`,

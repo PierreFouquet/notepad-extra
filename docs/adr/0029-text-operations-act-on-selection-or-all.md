@@ -24,6 +24,6 @@ edges of lines, but half a line cannot be sorted.
 - With nothing selected, one click can change the whole file. One undo takes it back.
 - An empty selection counts as none, so the position of the caret never matters.
 - A line operation can change text next to the selection, on the same lines.
-- A line is touched only if something on it is selected, be it just its line ending. So with whole
-  lines selected, the line after them stays as it is.
+- A line is touched only if something on it is selected, be it just its line ending. With whole lines
+  selected, the selection ends at the start of the line after them, so that line stays as it is.
 - The core decides which part is meant. The shell only reports the selection.

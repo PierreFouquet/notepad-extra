@@ -21,8 +21,7 @@ pub fn digit_count(n: usize) -> u32 {
 /// `text_size` px, or `0.0` when it is switched off (#41): room for the widest line
 /// number, and [`GUTTER_PAD`] on each side.
 ///
-/// `layout`, `update`, `mouse_interaction` and `draw` must all take the width from
-/// here. If they disagree, clicks land in the wrong column.
+/// The widget must use this width everywhere, or clicks land in the wrong column.
 pub fn gutter_width(enabled: bool, line_count: usize, text_size: f32) -> f32 {
     if !enabled {
         return 0.0;

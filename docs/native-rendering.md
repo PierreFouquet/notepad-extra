@@ -90,8 +90,11 @@ drawing that is correct only after you resize the window has this problem.
 - The editor scrolls up and down by whole lines (`Action::Scroll`), so dragging the scrollbar has to be
   turned into a number of lines.
 - Scrolling sideways is ours. The renderer ignores the sideways position of cosmic-text, so the widget
-  keeps its own `horizontal_offset` and shifts both the drawing and the clicks by it. It follows the
-  caret only when the caret has moved, so that you can drag the scrollbar away from it (ADR-0175).
+  keeps its own `horizontal_offset`. It follows the caret only when the caret has moved, so that you can
+  drag the scrollbar away from it (ADR-0175).
+- Do not draw or place a click by `horizontal_offset` itself. After a long line has gone out of sight, it
+  is more than the lines on screen need, and the text is drawn further to the right than it says. Use
+  `text_origin` from `TextEditor::geometry` (#228).
 
 ## The strip with the line numbers
 
@@ -101,10 +104,10 @@ character:
 
 - `layout` leaves it out of the width in which lines wrap. Otherwise the ends of wrapped lines are out of
   sight on the right.
-- `update` and `Update::from_event` leave it out for clicks, for dragging and for the scrollbars.
-- `input_method` and `draw` leave it out for the caret and the text.
+- `TextEditor::geometry` leaves it out for everything else: drawing, clicks, dragging, the scrollbars and
+  the popup of an input method.
 
-All of them get the width from `geometry::gutter_width`.
+Both get the width from `TextEditor::gutter_width`.
 
 ## Colours inside the widget
 

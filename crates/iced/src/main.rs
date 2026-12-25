@@ -26,8 +26,8 @@
 
 use iced::widget::text::Wrapping;
 use iced::widget::{
-    Column, Row, Space, button, column, container, mouse_area, pick_list, row, scrollable, stack,
-    text, text_input,
+    Column, PickList, Row, Space, button, column, container, mouse_area, pick_list, row,
+    scrollable, stack, text, text_input,
 };
 use iced::{Element, Fill, Length, Point, Subscription, Task};
 use notepad_core as core;
@@ -513,7 +513,7 @@ enum Message {
     /// covered comes back at once, not only with the next edit (ADR-0166).
     DismissError,
 
-    /// The mouse wheel was turned, over the editor or over an open dropdown. This
+    /// The mouse wheel was turned, over the editor or over a dropdown. This
     /// carries nothing and changes nothing. It is there so that [`Shell::update`] runs
     /// and the whole window is drawn again. An open dropdown sends no message of its
     /// own when it is scrolled, and with the software renderer old rows would stay on
@@ -2627,13 +2627,12 @@ impl Shell {
                 // ever shown as chosen and the placeholder stays. The action changes
                 // the selection, or the whole document if nothing is selected.
                 picker_w,
-                pick_list(textop_options(), None::<String>, Message::SelectTextOp)
-                    .placeholder(TEXT_OPS_PLACEHOLDER)
-                    .style(theme::picker(t))
-                    .menu_style(theme::picker_menu(t))
-                    .font(ui)
-                    .text_size(14)
-                    .into(),
+                dropdown(
+                    pick_list(textop_options(), None::<String>, Message::SelectTextOp)
+                        .placeholder(TEXT_OPS_PLACEHOLDER),
+                    ui,
+                    t,
+                ),
             ),
         ];
         let view_items: Vec<(f32, Element<'_, Message>)> = vec![
@@ -2841,17 +2840,17 @@ impl Shell {
                 let right = row![
                     mode,
                     text(s.eol).font(ui),
-                    pick_list(encoding_options(), Some(&s.encoding), Message::SetEncoding)
-                        .style(theme::picker(t))
-                        .menu_style(theme::picker_menu(t))
-                        .font(ui)
-                        .text_size(14),
-                    pick_list(encoding_options(), None::<String>, Message::ReopenAs)
-                        .placeholder("Reopen as…")
-                        .style(theme::picker(t))
-                        .menu_style(theme::picker_menu(t))
-                        .font(ui)
-                        .text_size(14),
+                    dropdown(
+                        pick_list(encoding_options(), Some(&s.encoding), Message::SetEncoding),
+                        ui,
+                        t,
+                    ),
+                    dropdown(
+                        pick_list(encoding_options(), None::<String>, Message::ReopenAs)
+                            .placeholder("Reopen as…"),
+                        ui,
+                        t,
+                    ),
                 ]
                 .spacing(16)
                 .align_y(iced::Alignment::Center);
@@ -2894,47 +2893,47 @@ impl Shell {
         // estimates (#169, ADR-0056).
         let editor_font_unit = row![
             text("Editor font:").font(ui),
-            pick_list(
-                families,
-                Some(self.core.editor_font().to_string()),
-                Message::SetEditorFont,
-            )
-            .style(theme::picker(t))
-            .menu_style(theme::picker_menu(t))
-            .font(ui)
-            .text_size(14)
-            // A fixed width, so that a font with a long name does not make the picker
-            // wider and crowd the bar.
-            .width(Length::Fixed(200.0)),
+            dropdown(
+                pick_list(
+                    families,
+                    Some(self.core.editor_font().to_string()),
+                    Message::SetEditorFont,
+                )
+                // A fixed width, so that a font with a long name does not make the
+                // picker wider and crowd the bar.
+                .width(Length::Fixed(200.0)),
+                ui,
+                t,
+            ),
         ]
         .spacing(6)
         .align_y(iced::Alignment::Center);
         let ui_font_unit = row![
             text("UI font:").font(ui),
-            pick_list(
-                families,
-                Some(self.core.ui_font().to_string()),
-                Message::SetUiFont,
-            )
-            .style(theme::picker(t))
-            .menu_style(theme::picker_menu(t))
-            .font(ui)
-            .text_size(14)
-            .width(Length::Fixed(200.0)),
+            dropdown(
+                pick_list(
+                    families,
+                    Some(self.core.ui_font().to_string()),
+                    Message::SetUiFont,
+                )
+                .width(Length::Fixed(200.0)),
+                ui,
+                t,
+            ),
         ]
         .spacing(6)
         .align_y(iced::Alignment::Center);
         let language_unit = row![
             text("Language:").font(ui),
-            pick_list(
-                language_options(),
-                Some(language_selection),
-                Message::SetLanguage
-            )
-            .style(theme::picker(t))
-            .menu_style(theme::picker_menu(t))
-            .font(ui)
-            .text_size(14),
+            dropdown(
+                pick_list(
+                    language_options(),
+                    Some(language_selection),
+                    Message::SetLanguage,
+                ),
+                ui,
+                t,
+            ),
         ]
         .spacing(6)
         .align_y(iced::Alignment::Center);
@@ -3468,6 +3467,24 @@ fn option_button<'a>(
     button(text(label).font(font))
         .style(theme::toggle(t, active))
         .on_press(Message::ToggleOption(option))
+}
+
+/// A dropdown with the look of the app. Every `pick_list` goes through here, because
+/// with Ctrl held iced picks its next entry when the wheel is turned over it (#219). A
+/// layer on top takes the wheel, and lets everything else through.
+fn dropdown<'a>(
+    list: PickList<'a, String, &'a [String], impl std::borrow::Borrow<String> + 'a, Message>,
+    font: iced::Font,
+    t: theme::Tokens,
+) -> Element<'a, Message> {
+    stack![
+        list.style(theme::picker(t))
+            .menu_style(theme::picker_menu(t))
+            .font(font)
+            .text_size(14),
+        mouse_area(Space::new().width(Fill).height(Fill)).on_scroll(|_| Message::ScrollNudge),
+    ]
+    .into()
 }
 
 // ---- Language picker (#32) ------------------------------------------------
@@ -8346,6 +8363,79 @@ mod ui_tests {
             ui.find("Homepage").is_ok(),
             "the About modal should be visible once open"
         );
+    }
+
+    fn wheel(y: f32) -> iced::Event {
+        iced::Event::Mouse(iced::mouse::Event::WheelScrolled {
+            delta: iced::mouse::ScrollDelta::Lines { x: 0.0, y },
+        })
+    }
+
+    /// Ctrl, or Cmd on a Mac, is pressed and stays down.
+    fn hold_ctrl() -> iced::Event {
+        use iced::keyboard::{Event, Modifiers};
+        iced::Event::Keyboard(Event::ModifiersChanged(Modifiers::COMMAND))
+    }
+
+    /// With Ctrl held, iced's `pick_list` picks the next entry when the wheel is turned
+    /// over it (#219). This goes over the whole window, so it finds a dropdown wherever
+    /// it is, also one that is added later.
+    #[test]
+    fn ctrl_and_the_wheel_only_ever_scroll() {
+        let (mut shell, _) = Shell::new();
+        let _ = shell.update(Message::OpenFind(FindField::Find));
+
+        let mut ui = simulator(shell.view());
+        let _ = ui.simulate([hold_ctrl()]);
+        // The window is 1024×768, and every dropdown is wider and higher than one step.
+        for y in (0..768).step_by(10) {
+            for x in (0..1024).step_by(40) {
+                ui.point_at(Point::new(x as f32, y as f32));
+                let _ = ui.simulate([wheel(1.0), wheel(-1.0)]);
+            }
+        }
+        for message in ui.into_messages() {
+            assert!(
+                matches!(
+                    message,
+                    Message::ScrollNudge | Message::Edit(text_editor::Action::Scroll { .. })
+                ),
+                "the wheel sent {message:?}"
+            );
+        }
+    }
+
+    /// Only the wheel is kept from a closed dropdown (#219). A click still opens it, and
+    /// the open list still scrolls, with and without Ctrl.
+    #[test]
+    fn a_click_opens_a_dropdown_and_the_wheel_scrolls_its_list() {
+        let (shell, _) = Shell::new();
+        // Open the list of languages, send it `events`, and pick what is then under the
+        // pointer.
+        let picked_after = |events: Vec<iced::Event>| {
+            let mut ui = simulator(shell.view());
+            let label = ui.find("Language:").expect("the label").bounds();
+            let dropdown = Point::new(label.x + label.width + 40.0, label.center_y());
+            let in_the_list = Point::new(dropdown.x, dropdown.y + 200.0);
+            ui.point_at(dropdown);
+            let _ = ui.simulate(simulator::click());
+            ui.point_at(in_the_list);
+            let _ = ui.simulate(events);
+            let _ = ui.simulate([iced::Event::Mouse(iced::mouse::Event::CursorMoved {
+                position: in_the_list,
+            })]);
+            let _ = ui.simulate(simulator::click());
+            match ui.into_messages().last() {
+                Some(Message::SetLanguage(name)) => name,
+                other => panic!("nothing was picked from the list: {other:?}"),
+            }
+        };
+
+        let unscrolled = picked_after(vec![]);
+        let scrolled = picked_after(vec![wheel(-3.0)]);
+        assert_ne!(scrolled, unscrolled, "the wheel scrolls the list");
+        let with_ctrl = picked_after(vec![hold_ctrl(), wheel(-3.0)]);
+        assert_eq!(with_ctrl, scrolled, "Ctrl makes no difference to it");
     }
 
     #[test]

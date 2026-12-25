@@ -2758,49 +2758,34 @@ impl Shell {
         // A right-click on the editor opens a cut/copy/paste/select-all menu (#97 item
         // 3, ADR-0161). The editor widget ignores the right button, so the `mouse_area`
         // around it can catch the click.
-        //
-        // Here and below, what floats over something is a `stack`, and while there is
-        // nothing to float, a `column` takes its place. To iced both are the same, so
-        // what is under it keeps its state, such as the keyboard (ADR-0226). A `stack`
-        // with nothing on top would do too, but it asks what is under it for the shape
-        // of the pointer once more per frame. With wrapping on, the editor walks all
-        // its lines for that (#126).
-        let editor = mouse_area(editor).on_right_press(Message::ContextMenuOpened);
-        let editor: Element<'_, Message> = match self.context_menu {
-            // The menu is open: float it over a see-through layer that covers the
-            // editor. A click beside the menu lands on that layer and closes the menu.
-            // The layer keeps the click to itself, so the caret in the editor stays
-            // where it is. While the menu is open nobody needs to know where the
-            // pointer is, so there is no `on_move` here.
-            Some(anchor) => stack![
-                editor,
-                mouse_area(container(text("")).width(Fill).height(Fill))
-                    .on_press(Message::ContextMenuDismissed)
-                    .on_right_press(Message::ContextMenuDismissed),
-                self.context_menu_card(ui, anchor),
-            ]
-            .into(),
-            // The menu is closed: follow the pointer, so that the next right-click
-            // knows where to open it. `update` does not repaint for this.
-            None => column![editor.on_move(Message::EditorCursorMoved)].into(),
+        let mut editor = mouse_area(editor).on_right_press(Message::ContextMenuOpened);
+        // A menu lies on a see-through layer that covers the editor. A click beside the
+        // menu lands on that layer and closes the menu. The layer keeps the click to
+        // itself, so the caret in the editor stays where it is.
+        let beside = |closes: Message| -> Element<'_, Message> {
+            mouse_area(container(text("")).width(Fill).height(Fill))
+                .on_press(closes.clone())
+                .on_right_press(closes)
+                .into()
         };
+        let mut menus = Vec::new();
+        if let Some(anchor) = self.context_menu {
+            menus.push(beside(Message::ContextMenuDismissed));
+            menus.push(self.context_menu_card(ui, anchor));
+        } else {
+            // Follow the pointer, so that the next right-click knows where to open the
+            // menu. `update` does not repaint for this.
+            editor = editor.on_move(Message::EditorCursorMoved);
+        }
         // The tab overflow menu, while it is open (#70, ADR-0055). It floats over the
         // top right corner of the editor. The editor begins right under the tab strip,
         // unless a bar is open between them, so this corner is just below the
-        // `▾ N more` button and no offset has to be worked out. As with the context
-        // menu, a see-through layer behind the menu closes it on a click beside it.
-        let editor: Element<'_, Message> = if self.tabs_menu_open && !split.overflow.is_empty() {
-            stack![
-                editor,
-                mouse_area(container(text("")).width(Fill).height(Fill))
-                    .on_press(Message::ToggleTabsMenu)
-                    .on_right_press(Message::ToggleTabsMenu),
-                self.tabs_overflow_menu(ui, t, &split),
-            ]
-            .into()
-        } else {
-            column![editor].into()
-        };
+        // `▾ N more` button and no offset has to be worked out.
+        if self.tabs_menu_open && !split.overflow.is_empty() {
+            menus.push(beside(Message::ToggleTabsMenu));
+            menus.push(self.tabs_overflow_menu(ui, t, &split));
+        }
+        let editor = float(editor.into(), menus);
 
         let status: Element<'_, Message> = match &self.error {
             // A read or save error takes the place of the status bar, with a `×` to
@@ -3022,9 +3007,9 @@ impl Shell {
         // The About panel (#40), in the middle of the window. The layer behind it dims
         // the rest and closes the panel on a click beside it. The panel is not part of
         // the column, so it covers the editor instead of pushing it down.
-        let content: Element<'_, Message> = if self.core.about_open() {
-            stack![
-                content,
+        let mut in_front = Vec::new();
+        if self.core.about_open() {
+            in_front.push(
                 mouse_area(
                     container(Space::new())
                         .width(Fill)
@@ -3032,21 +3017,17 @@ impl Shell {
                         .style(theme::bar(t.overlay)),
                 )
                 .on_press(Message::CloseAbout)
-                .on_right_press(Message::CloseAbout),
-                self.about_panel(),
-            ]
-            .into()
-        } else {
-            column![content].into()
-        };
+                .on_right_press(Message::CloseAbout)
+                .into(),
+            );
+            in_front.push(self.about_panel());
+        }
 
         // While a file is dragged over the window, show the "drop to open" overlay on
         // top of everything (#42).
-        let content: Element<'_, Message> = if self.drag_hover {
-            stack![content, Self::drop_overlay(ui, t)].into()
-        } else {
-            column![content].into()
-        };
+        if self.drag_hover {
+            in_front.push(Self::drop_overlay(ui, t));
+        }
 
         let doc = self.core.active_doc();
         let screen = keyboard::Screen {
@@ -3054,7 +3035,7 @@ impl Shell {
             find_open: self.core.find.open,
             covered: self.core.about_open(),
         };
-        keyboard::keyboard(content, screen)
+        keyboard::keyboard(float(content.into(), in_front), screen)
     }
 
     /// The bar that asks "close with unsaved changes?" (#31, ADR-0007). Its buttons,
@@ -3556,6 +3537,20 @@ const CONTROLS_UNIT_IDS: [&str; 3] = [
     "controls-ui-font",
     "controls-language",
 ];
+
+/// Put `over` on top of `under`. `under` keeps its place in the tree of widgets, and with
+/// it its state, whether there is something on top or not (ADR-0226).
+///
+/// To iced a `column` is the same as a `stack`. With nothing on top it must be the
+/// `column`: a `stack` asks `under` for the shape of the pointer once more per frame, and
+/// with wrapping on, the editor walks all its lines for that (#126).
+fn float<'a>(under: Element<'a, Message>, over: Vec<Element<'a, Message>>) -> Element<'a, Message> {
+    if over.is_empty() {
+        column![under].into()
+    } else {
+        stack![under].extend(over).into()
+    }
+}
 
 /// Put the controls of the toolbar into as many rows as `available` makes necessary,
 /// each filled from the left (ADR-0056). Each item comes with an *estimate* of its

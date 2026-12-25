@@ -29,7 +29,7 @@ use iced::widget::{
     Column, Row, Space, button, column, container, mouse_area, pick_list, row, scrollable, stack,
     text, text_input,
 };
-use iced::{Element, Fill, Length, Point, Subscription, Task};
+use iced::{Element, Fill, Length, Point, Subscription, Task, border};
 use notepad_core as core;
 use notepad_core::{DiskMeta, DiskStatus, Effect, FindOption, TabId};
 use std::borrow::Cow;
@@ -2363,20 +2363,23 @@ impl Shell {
     /// side within one rounded border ([`theme::segment_group`]). The middle one shows
     /// the font size. A click on it sets the normal size again, like Ctrl+0 (#39).
     fn zoom_group(&self, ui: iced::Font, t: theme::Tokens) -> Element<'_, Message> {
-        let seg = |label: String, msg: Message| {
+        let seg = |label: String, msg: Message, corners: border::Radius| {
             button(text(label).font(ui))
-                .style(theme::segment(t))
+                .style(theme::segment(t, corners))
                 .padding([4, 9])
                 .on_press(msg)
         };
+        let size = format!("{} pt", self.core.font_size());
+        // The outline is 1 px wide and has corners of 6 px, so inside it they are 5 px.
         container(
             row![
-                seg("A\u{2212}".to_owned(), Message::ZoomOut),
-                seg(format!("{} pt", self.core.font_size()), Message::ZoomReset),
-                seg("A+".to_owned(), Message::ZoomIn),
+                seg("A\u{2212}".to_owned(), Message::ZoomOut, border::left(5)),
+                seg(size, Message::ZoomReset, 0.into()),
+                seg("A+".to_owned(), Message::ZoomIn, border::right(5)),
             ]
             .spacing(0),
         )
+        .padding(1)
         .style(theme::segment_group(t))
         .clip(true)
         .into()
@@ -8632,6 +8635,89 @@ mod ui_tests {
             shell.confirm_overwrite.is_none(),
             "Overwrite issued the write and cleared the bar"
         );
+    }
+
+    /// What `ui` shows as RGBA, with two pixels for each px in both directions.
+    fn pixels(ui: &mut iced_test::Simulator<'_, Message>) -> Vec<[u8; 4]> {
+        // iced hands out the pixels only as a PNG file.
+        let dir = tempfile::tempdir().expect("a folder for the picture");
+        ui.snapshot(&iced::Theme::Light)
+            .and_then(|picture| picture.matches_image(dir.path().join("picture")))
+            .expect("the picture");
+        let file = std::fs::read_dir(dir.path())
+            .and_then(|mut files| files.next().expect("one file"))
+            .and_then(|entry| std::fs::File::open(entry.path()))
+            .expect("the PNG file");
+        let mut reader = png::Decoder::new(std::io::BufReader::new(file))
+            .read_info()
+            .expect("a PNG");
+        let mut rgba = vec![0; reader.output_buffer_size().expect("a small picture")];
+        reader.next_frame(&mut rgba).expect("its pixels");
+        rgba.as_chunks().0.to_vec()
+    }
+
+    /// The outline around the zoom buttons is there on all sides, and nothing sticks out
+    /// at its round corners, whichever button is pointed at or pressed (#253).
+    #[test]
+    fn the_zoom_buttons_leave_their_outline_visible() {
+        use iced::mouse::Button;
+        use iced::mouse::Event::{ButtonPressed, ButtonReleased};
+        use iced::{Color, Event, Size};
+        use iced_test::{Simulator, selector};
+
+        // Colours that nobody can mix up, on a red background.
+        const RED: Color = Color::from_rgb(1.0, 0.0, 0.0);
+        let t = theme::Tokens {
+            btn_border: Color::BLACK,
+            btn_bg: Color::WHITE,
+            btn_hover: Color::from_rgb(0.0, 1.0, 0.0),
+            btn_active: Color::from_rgb(0.0, 0.0, 1.0),
+            ..theme::LIGHT
+        };
+        fn on_red(group: Element<'_, Message>) -> Simulator<'_, Message> {
+            let element = container(group).id("group").style(theme::bar(RED));
+            Simulator::with_size(iced::Settings::default(), Size::new(300.0, 50.0), element)
+        }
+
+        let (shell, _) = Shell::new();
+        let mut ui = on_red(shell.zoom_group(shell.ui_font(), t));
+
+        // The same outline with one white fill instead of the buttons. What is black or
+        // red here has to stay so.
+        let group = ui.find(selector::id("group")).expect("the group").bounds();
+        let empty = Space::new().width(group.width).height(group.height);
+        let filled = move |theme: &iced::Theme| container::Style {
+            background: Some(t.btn_bg.into()),
+            ..theme::segment_group(t)(theme)
+        };
+        let expected = pixels(&mut on_red(container(empty).style(filled).into()));
+        let kept = [t.btn_border, RED].map(Color::into_rgba8);
+        for colour in kept {
+            assert!(expected.contains(&colour), "{colour:?} is in the picture");
+        }
+
+        let check = |ui: &mut Simulator<'_, Message>, state: &str, fill: Color| {
+            let drawn = pixels(ui);
+            assert!(drawn.contains(&fill.into_rgba8()), "{state}: has its fill");
+            // Where two shapes touch, smooth edges mix their colours a little.
+            let covered = expected
+                .iter()
+                .zip(&drawn)
+                .filter(|(before, after)| {
+                    kept.contains(before) && (0..3).any(|c| before[c].abs_diff(after[c]) > 127)
+                })
+                .count();
+            assert_eq!(covered, 0, "{state}: pixels that a button paints over");
+        };
+        check(&mut ui, "at rest", t.btn_bg);
+        for label in ["A\u{2212}", "14 pt", "A+"] {
+            let button = ui.find(label).expect("a zoom button").bounds();
+            ui.point_at(button.center());
+            check(&mut ui, &format!("{label} pointed at"), t.btn_hover);
+            ui.simulate([Event::Mouse(ButtonPressed(Button::Left))]);
+            check(&mut ui, &format!("{label} pressed"), t.btn_active);
+            ui.simulate([Event::Mouse(ButtonReleased(Button::Left))]);
+        }
     }
 
     #[test]

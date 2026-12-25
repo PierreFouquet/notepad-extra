@@ -4,7 +4,7 @@
 //! from the same colours in `main.rs` covers the rest, such as the boxes around
 //! matching brackets in the editor.
 use iced::widget::{button, container, text_input};
-use iced::{Background, Border, Color, Shadow};
+use iced::{Background, Border, Color, Shadow, border};
 
 /// The colours of one theme. What each name is for: `docs/design/app.md`. It is
 /// `Copy`, so every `.style()` closure can take its own.
@@ -198,9 +198,13 @@ pub fn danger(t: Tokens) -> impl Fn(&iced::Theme, button::Status) -> button::Sty
     }
 }
 
-/// One of the joined zoom buttons (`A− │ A │ A+`). It has square corners and no
-/// outline, so that the three touch each other inside [`segment_group`].
-pub fn segment(t: Tokens) -> impl Fn(&iced::Theme, button::Status) -> button::Style {
+/// One of the joined zoom buttons (`A− │ A │ A+`). It has no outline, so that the three
+/// touch each other inside [`segment_group`]. `corners` must be round where the button
+/// lies in a corner of that outline, and square everywhere else.
+pub fn segment(
+    t: Tokens,
+    corners: border::Radius,
+) -> impl Fn(&iced::Theme, button::Status) -> button::Style {
     move |_, status| {
         let bg = match status {
             button::Status::Hovered => t.btn_hover,
@@ -211,15 +215,16 @@ pub fn segment(t: Tokens) -> impl Fn(&iced::Theme, button::Status) -> button::St
             border: Border {
                 color: Color::TRANSPARENT,
                 width: 0.0,
-                radius: 0.0.into(),
+                radius: corners,
             },
             ..button_base(bg, t.text, Color::TRANSPARENT)
         }
     }
 }
 
-/// The rounded outline around the joined zoom buttons. It has no fill of its own:
-/// the [`segment`]s cover it.
+/// The rounded outline around the joined zoom buttons. It has no fill of its own,
+/// because the [`segment`]s have one. They are drawn on top of it, so the container
+/// needs a padding of 1 px, the width of the outline.
 pub fn segment_group(t: Tokens) -> impl Fn(&iced::Theme) -> container::Style {
     move |_| container::Style {
         border: Border {

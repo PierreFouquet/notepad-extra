@@ -54,7 +54,7 @@ ALLOWED='{
 command -v jq >/dev/null || { echo "error: jq is required" >&2; exit 2; }
 
 self_test() {
-  local dir list
+  local dir list review
   dir="$(mktemp -d)"
   # A Mac, on which cargo knows one crate. Its name is the target that cargo is asked for.
   cat >"$dir/rustc" <<'EOF'
@@ -73,10 +73,47 @@ EOF
   chmod +x "$dir"/*
   list="$(PATH="$dir:$PATH" TARGET='' bash scripts/license-audit.sh
     PATH="$dir:$PATH" TARGET=x86_64-pc-windows-msvc bash scripts/license-audit.sh)"
+  # Now cargo knows a crate for each of these licences.
+  cat >"$dir/cargo" <<'EOF'
+#!/usr/bin/env bash
+jq -Rn '{workspace_members: [], packages: [inputs | {id: ., name: "crate", version: "1.0.0", license: .}]}' <<'LICENCES'
+MIT OR GPL-2.0-only
+GPL-2.0-only/MIT
+GPL-2.0-only / MIT
+MIT OR Zlib AND GPL-2.0-only
+GPL-2.0-only OR Apache-2.0 WITH LLVM-exception
+(MIT OR GPL-2.0-only) AND Zlib
+Zlib AND (GPL-2.0-only OR MIT)
+GPL-2.0-only OR ((GPL-2.0-only OR MIT) AND Zlib)
+(MIT OR Apache-2.0) AND GPL-2.0-only
+GPL-2.0-only AND (MIT OR Apache-2.0)
+GPL-2.0-only OR ((MIT OR Zlib) AND GPL-2.0-only)
+MIT/Apache-2.0 AND GPL-2.0-only
+MIT WITH LLVM-exception
+(MIT OR Zlib
+MIT OR Zlib)
+MIT OR
+MIT or Zlib
+LICENCES
+EOF
+  review="$(PATH="$dir:$PATH" bash scripts/license-audit.sh 2>&1 >/dev/null || echo "exit status $?")"
   rm -r "$dir"
   diff <(grep ' 1\.0\.0 ' <<<"$list") - <<'EOF' || { echo "self-test: the lists differ (>: expected)" >&2; exit 1; }
 | x86_64-unknown-linux-gnu | 1.0.0 | MIT |
 | x86_64-pc-windows-msvc | 1.0.0 | MIT |
+EOF
+  diff <(grep . <<<"$review") - <<'EOF' || { echo "self-test: not the licences that need a review (>: expected)" >&2; exit 1; }
+error: 9 crate(s) need a manual licence review:
+  crate 1.0.0 — (MIT OR Apache-2.0) AND GPL-2.0-only
+  crate 1.0.0 — (MIT OR Zlib
+  crate 1.0.0 — GPL-2.0-only AND (MIT OR Apache-2.0)
+  crate 1.0.0 — GPL-2.0-only OR ((MIT OR Zlib) AND GPL-2.0-only)
+  crate 1.0.0 — MIT OR
+  crate 1.0.0 — MIT OR Zlib)
+  crate 1.0.0 — MIT WITH LLVM-exception
+  crate 1.0.0 — MIT or Zlib
+  crate 1.0.0 — MIT/Apache-2.0 AND GPL-2.0-only
+exit status 1
 EOF
   echo "self-test: ok"
 }
@@ -92,17 +129,26 @@ meta="$(cargo metadata --format-version 1 --filter-platform "$TARGET")"
 # status<TAB>name<TAB>version<TAB>license, where the status is OK or REVIEW.
 JQ='
   def allowed: '"$ALLOWED"';
-  # an OR-group passes if every AND-ed token in it is allowed
-  def group_ok($g): ($g | split(" AND ") | map(gsub("^ +| +$";""))
-                       | all(. as $t | allowed[$t] != null));
-  def classify($lic):
-    (($lic // "") | gsub("[()]";" ") | gsub("  +";" ") | gsub("^ +| +$";"")
-       | [splits(" OR |/")] | map(gsub("^ +| +$";""))) as $groups
-    | if ($groups | any(group_ok(.))) then "OK" else "REVIEW" end;
+  # Whether we may use a crate under this SPDX expression. Each licence becomes 1 if it is
+  # allowed and 0 if not. Then the innermost brackets become one digit, again and again,
+  # until only the answer is left. An expression that cannot be read never ends as 1.
+  def digit(f): if f then "1" else "0" end;
+  def work_out:
+    sub("\\((?<e>[01]( (AND|OR) [01])*)\\)";
+        .e | digit(any(splits(" OR "); contains("0") | not))) as $shorter
+    | if $shorter == . then . else $shorter | work_out end;
+  def passes:
+    gsub("(?<l>[A-Za-z0-9.+-]+( WITH [A-Za-z0-9.+-]+)?)";
+         .l | if IN("AND", "OR", "WITH") then . else digit(allowed[.]) end)
+    # MIT/Apache-2.0 is the old way to write a choice. Next to an AND, it can mean two
+    # things, and the stricter one counts.
+    | gsub("(?<c>[01]( ?/ ?[01])+)"; .c | digit(contains("1")))
+    | "(\(.))" | work_out == "1";
   (.workspace_members) as $ws
   | .packages[]
   | select(.id as $id | ($ws | index($id)) | not)
-  | [classify(.license), .name, (.version), (.license // "NONE")]
+  | (.license // "NONE") as $license
+  | [($license | if passes then "OK" else "REVIEW" end), .name, .version, $license]
   | @tsv
 '
 

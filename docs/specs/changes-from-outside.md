@@ -136,3 +136,4 @@ decision to the user.
 | --- | --- | --- |
 | #157 | Written down as it is today | accepted |
 | #286 | A change is reported after about two seconds at the latest, even if something keeps writing in a watched folder | accepted |
+| #277 | A change to the file behind a symbolic link is reported even if that file is in another folder | accepted |

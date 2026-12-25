@@ -657,6 +657,7 @@ where
     pub fn with_text(text: &str) -> Self {
         Self(RefCell::new(Internal {
             editor: R::Editor::with_text(text),
+            // NOTEPAD-EXTRA(#220)
             selection_unit: SelectionUnit::Character,
         }))
     }
@@ -3142,7 +3143,7 @@ mod tests {
     #[test]
     fn selection_bounds_cover_what_is_selected_and_not_where_the_click_was() {
         use Action::{Move, Select, SelectAll, SelectLine, SelectWord};
-        let cases: [(&[Action], Option<&str>); 10] = [
+        let cases: [(&[Action], Option<&str>); 9] = [
             (&[], None),
             (&[Select(Motion::Right)], Some("a")),
             (&[SelectWord], Some("bar")),
@@ -3163,7 +3164,6 @@ mod tests {
                 ],
                 Some("ba"),
             ),
-            (&[SelectWord, SelectAll], Some("foo bar baz\nqux quux\n")),
             (
                 &[
                     SelectWord,

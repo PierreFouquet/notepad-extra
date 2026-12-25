@@ -1098,7 +1098,7 @@ impl Readouts {
     /// [`caret_and_selection`] gives what [`core::status()`] and
     /// [`core::brackets::match_at`] take, and [`editor_position`] turns the brackets
     /// back. With the document's line index that is O(1) and O(log n) (#126), but not
-    /// if the text holds a `\r` (#153).
+    /// if the text holds a `\r` (#153) or whole words are selected (#220).
     fn of(doc: &core::Document, editor: &text_editor::Content) -> Self {
         let (caret, selection) = caret_and_selection(doc, editor);
         let to_pos = |off: usize| editor_position(doc, editor, off, Round::Back);

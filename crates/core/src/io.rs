@@ -29,7 +29,7 @@ pub fn is_safe_external_url(url: &str) -> bool {
 
 /// Read `path` as UTF-8 text. Any other content is an error. This is for the
 /// preferences file. Documents are read with [`read_file_bytes`] and
-/// `encoding::decode_owned`, so that every encoding opens (#50, #59).
+/// `encoding::Decode`, so that every encoding opens (#50, #59).
 pub fn read_file(path: &Path) -> Result<String, String> {
     fs::read_to_string(path).map_err(|e| format!("Failed to read file: {e}"))
 }

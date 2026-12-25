@@ -27,6 +27,8 @@ The keys are in [Keyboard shortcuts](keyboard-shortcuts.md).
 - The handle gets shorter as the text gets longer, but never shorter than 24 pixels.
 - The mouse wheel moves the view by four rows for each step.
 - Moving the caret or typing brings the caret back into view.
+- The view is never further to the right than the longest line on screen needs. So when a long line goes
+  out of sight, shorter lines are shown from their start again.
 - Undo, redo, replacing and the text operations keep the view where it is, unless the place they
   changed is out of sight (ADR-0026).
 
@@ -61,6 +63,8 @@ The keys are in [Keyboard shortcuts](keyboard-shortcuts.md).
   window is in front.
 - A click in the text puts the caret there, and you can type. A click on a line number puts it at
   the left end of that row.
+- A click, a selection and the popup of an input method go by where the text is drawn, however far it is
+  scrolled.
 - Each tab keeps its own caret, selection and scroll position (ADR-0041).
 
 ### Right-click menu
@@ -75,7 +79,6 @@ The keys are in [Keyboard shortcuts](keyboard-shortcuts.md).
 
 ### Known problems
 
-- #228: after scrolling sideways, a click can put the caret into the wrong column.
 - #139: without wrapping, changing the window's size is slow in a very long document, about half a
   second for each step at 200,000 lines.
 - #155: in text with carriage returns that are not part of a `CRLF` ending, the line numbers count
@@ -138,6 +141,9 @@ The keys are in [Keyboard shortcuts](keyboard-shortcuts.md).
   `tests::active_bracket_highlights_the_pair_next_to_the_caret`,
   `tests::active_bracket_marks_an_unbalanced_bracket_with_no_partner`,
   `tests::active_bracket_is_none_when_the_caret_touches_no_bracket`.
+- Scrolled sideways:
+  `text_editor::tests::dragging_after_scrolling_sideways_selects_what_is_drawn_under_the_pointer`,
+  `text_editor::tests::the_input_method_opens_at_the_caret_after_scrolling_sideways`.
 - Caret and tabs: `tests::switching_tabs_restores_the_caret`,
   `tests::closing_the_active_tab_keeps_the_survivor_caret`.
 - Right-click menu: `tests::right_click_opens_the_menu_and_every_action_closes_it`,
@@ -145,10 +151,10 @@ The keys are in [Keyboard shortcuts](keyboard-shortcuts.md).
   `tests::context_select_all_selects_the_whole_buffer`,
   `tests::context_paste_inserts_the_clipboard_through_the_core_edit_path`,
   `tests::context_cut_deletes_the_selection_while_copy_leaves_it`.
-- No test: dragging a scrollbar, the wheel step, and when each scrollbar appears.
+- No test: dragging the scrollbar on the right, the wheel step, and when each scrollbar appears.
 - No test: how a wrapped line is broken, and the number and the band on it.
 - No test: drawing the current line, and hiding it during a selection.
-- No test: selecting with the mouse, and the blinking of the caret.
+- No test: selecting a word or a line with the mouse, and the blinking of the caret.
 - No test: a click elsewhere closes the right-click menu.
 - First contact: `evals/editor-view.md`.
 

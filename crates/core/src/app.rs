@@ -379,8 +379,10 @@ pub enum Message {
     Redo,
     /// The user wants to save the active document.
     SaveRequested,
-    /// The user wants to save the active document under a new name.
-    SaveAsRequested,
+    /// The user wants to save document `id` under a new name. It need not be the
+    /// active one, because a question about overwriting can be about another tab
+    /// ([`Effect::ConfirmOverwrite`]).
+    SaveAsRequested { id: TabId },
     /// The user has chosen a path for document `id` in the save dialog.
     SavePathChosen { id: TabId, path: PathBuf },
     /// The shell has written document `id` to `path`. `disk` is the file's
@@ -768,9 +770,10 @@ pub fn update(state: &mut State, message: Message) -> Vec<Effect> {
             }
         }
 
-        Message::SaveAsRequested => vec![Effect::PickSavePath {
-            id: state.active_doc().id,
-        }],
+        Message::SaveAsRequested { id } => match state.doc_mut(id) {
+            Some(_) => vec![Effect::PickSavePath { id }],
+            None => vec![],
+        },
 
         // No question about a changed file here: `disk_status` is about the *old*
         // file, and not about the path that was just chosen (ADR-0130).
@@ -3812,22 +3815,22 @@ mod tests {
     }
 
     #[test]
-    fn save_as_asks_for_a_path_for_the_active_tab_even_when_titled() {
-        // Save As always asks for a path, even if the tab has one, and always for
-        // the active tab. Here that is the tab in the middle, neither the first nor
-        // the newest.
+    fn save_as_asks_for_a_path_for_the_named_tab_even_when_titled() {
+        // Save As always asks for a path, even if the tab has one, and for the tab
+        // that the message names, which need not be the active one.
         let mut s = State::default();
         load(&mut s, "/t/a.txt", "abc");
         load(&mut s, "/t/b.txt", "def");
         load(&mut s, "/t/c.txt", "ghi");
-        update(&mut s, Message::TabSelected(1));
         let id = s.docs[1].id;
-        assert_ne!(id, s.docs[0].id);
-        assert_ne!(id, s.docs[2].id);
+        assert_ne!(id, s.active_doc().id);
         assert_eq!(
-            update(&mut s, Message::SaveAsRequested),
+            update(&mut s, Message::SaveAsRequested { id }),
             vec![Effect::PickSavePath { id }]
         );
+        // For a tab that has been closed there is nothing to save.
+        update(&mut s, Message::TabClosed(1));
+        assert!(update(&mut s, Message::SaveAsRequested { id }).is_empty());
     }
 
     #[test]
@@ -3969,7 +3972,7 @@ mod tests {
             Just(Message::NewTab),
             Just(Message::OpenRequested),
             Just(Message::SaveRequested),
-            Just(Message::SaveAsRequested),
+            (0u64..8).prop_map(|id| Message::SaveAsRequested { id }),
             any::<String>().prop_map(Message::Edited),
             Just(Message::Undo),
             Just(Message::Redo),

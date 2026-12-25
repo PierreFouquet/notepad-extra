@@ -1380,7 +1380,8 @@ impl Shell {
                 // Save As writes to another path, so a question about overwriting the
                 // old file no longer matters (#51).
                 self.confirm_overwrite = None;
-                self.apply_core(core::Message::SaveAsRequested, Resync::No)
+                let id = self.core.active_doc().id;
+                self.apply_core(core::Message::SaveAsRequested { id }, Resync::No)
             }
             // Undo and redo change the text in the core. It returns the exact edit
             // (`Effect::ApplyEdit`), and the shell makes the same edit in the buffer

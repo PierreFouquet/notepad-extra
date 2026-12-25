@@ -15,7 +15,9 @@ fn arb_message(u: &mut Unstructured) -> arbitrary::Result<Message> {
         0 => Message::NewTab,
         1 => Message::OpenRequested,
         2 => Message::SaveRequested,
-        3 => Message::SaveAsRequested,
+        3 => Message::SaveAsRequested {
+            id: TabId::arbitrary(u)?,
+        },
         4 => Message::Edited(String::arbitrary(u)?),
         5 => Message::Undo,
         6 => Message::Redo,

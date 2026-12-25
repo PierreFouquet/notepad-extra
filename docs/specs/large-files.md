@@ -31,7 +31,7 @@ that nobody sits in front of a frozen window and wonders why.
   - `“name” uses classic Mac OS (CR) line endings, which are edited as one very long line.` This one
     is also added to the first two with `and` when both are true.
 - The answers are `Open anyway` and `Cancel`.
-- For a file that is open already, it says `Loading it again` instead of `Opening it`, and the first
+- When an open file is read again, it says `Loading it again` instead of `Opening it`, and the first
   answer is `Load anyway`. If the tab has unsaved edits, it also says
   `Your unsaved edits will be lost.`, and that answer is red.
 - While the question is shown there is no tab for a new file, and an open one keeps its text. The
@@ -66,8 +66,9 @@ that nobody sits in front of a frozen window and wonders why.
 - #210: `Open anyway` and `Load anyway` take the text the file had when the question came up. If the
   file changed or was deleted in the meantime, nothing says so, and saving can overwrite the newer
   content.
-- #323: while an open file is being read again, before the question comes, a save can finish. The
-  question is then about the text from before the save and says nothing about a loss.
+- #323: while an open file is being read again, before the question comes, the tab can be saved to
+  the same file. The question is then about the text from before the save and says nothing about a
+  loss.
 - #138: a jump far down in a file with highlighting, for example with Ctrl+End, can take very long:
   about 40 seconds at 200,000 lines of Rust.
 - #139: without line wrapping, changing the size of the window is slow: about half a second for each

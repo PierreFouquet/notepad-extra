@@ -41,9 +41,10 @@ decision to the user.
   gone, and the caret is at the start. A language chosen by hand stays. The file is read in the
   encoding the tab has; it is not recognised again.
 - `Reload` works on the tab it was pressed in, even if another tab is selected before the file is
-  read.
-- If the file is very large, `Reload` asks first; see [large files](large-files.md). The question
-  takes the place of the announcement, which is shown again after `Cancel`.
+  read. If that tab is closed or saved under another name before that, nothing happens.
+- If the file is very large, `Reload` asks first; see [large files](large-files.md). While the
+  question is shown, the announcement is hidden, and it comes back after `Cancel`. If another large
+  file is asked about first, the announcement stays until it is this one's turn.
 - `Keep mine` and `Keep in editor` leave the text alone and remove the announcement. The same change
   is not announced again, and the next `Save` writes without asking. A later, different change is
   announced again.
@@ -69,8 +70,8 @@ decision to the user.
   folder, and `Save` asks again.
 - #210: while the question about loading a very large file again waits, nothing says that the file was
   deleted or changed once more, and `Load anyway` forgets it.
-- #323: text that is typed or saved while `Reload` or `Reopen as…` reads the file is replaced by the
-  older text from the disk, and nothing says so.
+- #323: text that is typed, or saved to the same file, while `Reload` or `Reopen as…` reads the file
+  is replaced by the older text from the disk, and nothing says so.
 - #232: the announcement stays when a file is moved away and back, or is put back with its old time
   and size.
 - #211: a change is noticed a moment late, and a `Save` in that moment overwrites it without asking.
@@ -114,7 +115,9 @@ decision to the user.
 - Answers: `app::tests::reload_from_disk_emits_a_reload_then_replaces_the_buffer`,
   `tests::a_reload_that_lands_after_a_tab_switch_rebuilds_the_reloaded_tabs_buffer`,
   `tests::a_reload_for_a_tab_closed_meanwhile_touches_no_buffer`,
+  `tests::a_file_that_arrives_after_its_tab_was_saved_under_another_name_is_ignored`,
   `ui_tests::cancelling_the_reload_of_a_large_file_keeps_the_text_and_the_announcement`,
+  `ui_tests::the_question_about_another_tab_warns_about_its_edits_and_hides_no_announcement`,
   `app::tests::keep_mine_adopts_the_disk_baseline_and_stops_re_prompting`,
   `ui_tests::disk_changed_bar_keep_mine_button_dismisses_it`,
   `ui_tests::disk_changed_bar_reload_button_is_wired`.

@@ -51,7 +51,9 @@ keeps it when the file is saved, and never loses a letter by saving in one that 
 ### Known problems
 
 - #212: `Reopen as…` in a tab with unsaved edits throws them away without asking, and Undo does not
-  bring them back.
+  bring them back. Only a very large file asks first, and says that they will be lost.
+- #323: text that is typed, or saved to the same file, while `Reopen as…` reads the file is replaced
+  by the text from the disk, and nothing says so.
 - #214: a file with a BOM that has invalid bytes shows them as `�`, and saving it writes the `�` in
   their place and says nothing.
 - #299: a file in an encoding that is not in the list cannot be corrected if it was recognised

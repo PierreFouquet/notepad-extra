@@ -34,9 +34,9 @@ window use.
 
 ### Known problems
 
-- No issue yet: the size says `pt`, but the number is used as pixels, so 14 is smaller than 14 pt in
+- #245: the size says `pt`, but the number is used as pixels, so 14 is smaller than 14 pt in
   a word processor.
-- No issue yet: turning the mouse wheel over a closed dropdown while Ctrl is held picks the next
+- #219: turning the mouse wheel over a closed dropdown while Ctrl is held picks the next
   entry. Someone who tries to zoom that way changes the font instead.
 
 ## Out of scope

@@ -46,11 +46,11 @@ The app shows which files have unsaved changes and asks before it throws any of 
 
 - #163: text that is typed while a save is still running is marked as saved, so closing does not ask
   about it.
-- No issue yet: `Save` in the question about a tab and `Save all` do not ask before they overwrite a
+- #207: `Save` in the question about a tab and `Save all` do not ask before they overwrite a
   file that another program has changed; see [changes from outside](changes-from-outside.md).
-- No issue yet: a tab whose file was deleted by another program is not unsaved, so it closes without
-  a question although its text exists nowhere else.
-- No issue yet: with several `Untitled` tabs, `Save all` asks for all places at once, and nothing
+- #208: a tab whose file was deleted by another program is not unsaved, so it closes without
+  a question although its text exists nowhere else. Whether it should ask is open (ADR-0133).
+- #233: with several `Untitled` tabs, `Save all` asks for all places at once, and nothing
   says which file picker belongs to which tab.
 
 ## Out of scope

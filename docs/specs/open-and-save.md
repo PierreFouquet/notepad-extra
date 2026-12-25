@@ -40,7 +40,7 @@ How a file gets into the app and back onto the disk, without a change the user d
 - A file with at least one Windows line ending counts as `CRLF`, any other as `LF`. The status bar
   shows which.
 - Saving gives every line that ending (ADR-0021). A file that mixed the two is therefore written
-  entirely as `CRLF`.
+  entirely as `CRLF`. That is how it is today. Whether it stays so is open (ADR-0131).
 - A new file gets `LF` and UTF-8 on every system.
 - A UTF-8 file with one kind of line ending that is opened and saved without an edit is the same,
   byte for byte.
@@ -60,14 +60,14 @@ How a file gets into the app and back onto the disk, without a change the user d
 - #163: text that is typed while a save is still running is marked as saved, although it is not in
   the file.
 - #199: on Linux, a file whose name is not valid UTF-8 is shown as `Untitled`.
-- No issue yet: text pasted with Windows line endings gets one carriage return too many at each line
+- #215: text pasted with Windows line endings gets one carriage return too many at each line
   when the file is saved as `CRLF`, and gives a file with mixed endings when it is saved as `LF`.
-- No issue yet: when several files are opened together, a file that is read without a problem
+- #240: when several files are opened together, a file that is read without a problem
   removes the message about one that could not be read.
-- No issue yet: a message stays when another tab is selected, and does not name the file it is about.
+- #240: a message stays when another tab is selected, and does not name the file it is about.
   It also hides the status bar, so after a save was refused because of the encoding, the list that
   changes the encoding cannot be reached until the message is closed.
-- No issue yet: a save writes into the existing file. If the disk is full or the app is ended in the
+- #216: a save writes into the existing file. If the disk is full or the app is ended in the
   middle of it, the file can be left incomplete.
 
 ## Out of scope

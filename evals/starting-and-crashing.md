@@ -6,7 +6,8 @@ Spec: docs/specs/starting-and-crashing.md
 
 The app is installed and not running. There are two small text files, `one.txt` and `two.txt`. A
 terminal is open in their folder; on Windows, PowerShell. The program is `notepad-extra` on Linux,
-and `notepad-extra.exe` in the folder where it was installed on Windows.
+`notepad-extra.exe` in the folder where it was installed on Windows, and
+`/Applications/Notepad Extra.app/Contents/MacOS/notepad-extra` on macOS.
 
 ## Steps
 

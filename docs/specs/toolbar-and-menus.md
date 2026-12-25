@@ -56,7 +56,7 @@ the fonts and the language. There is no menu bar.
 
 ### Known problems
 
-- No issue yet: turning the mouse wheel over a closed dropdown while Ctrl is held picks the next
+- #219: turning the mouse wheel over a closed dropdown while Ctrl is held picks the next
   entry. That changes a font, the language or the encoding, and over `Text ops…` it runs an action
   on the text.
 

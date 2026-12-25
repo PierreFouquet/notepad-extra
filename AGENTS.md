@@ -110,9 +110,9 @@ next round starts, so each round reviews the change as fixed.
 A reviewer takes on one or more personas from
 [`docs/reviewers/`](docs/reviewers/README.md) and works through their checklists (ADR-0116).
 The table in [`docs/specs/planning-docs.md`](docs/specs/planning-docs.md#who-reviews-what)
-says which ones a change needs. Before a release, all of them run. What a round
-found, and what was done about it, is a file in
-[`docs/critiques/`](docs/critiques/README.md).
+says which ones a change needs. Before a release, all of them run, except the plugin
+author and the translator until their feature has been started. What a round found,
+and what was done about it, is a file in [`docs/critiques/`](docs/critiques/README.md).
 
 1. **Two full reviews, one after the other.** Each reads the whole change against
    its base (`main`, or the branch a stacked PR builds on): the code, the tests, the
@@ -127,10 +127,11 @@ found, and what was done about it, is a file in
    may be reviewed side by side: together they are one round, whose findings are
    fixed and re-checked before the PR.
 3. **Findings outside the change.** A small fix goes in the same PR, as its own
-   commit under the issue it belongs to (open one if none fits, rule 1). This
-   is an exception to rule 1, which lets only linked issues share a PR (ADR-0115).
-   Anything larger gets its own issue with the evidence. When unsure which it is,
-   ask the person you work for.
+   commit under the issue it belongs to (open one if none fits, rule 1) and with
+   its own accepted spec row. This is an exception to rule 1, which lets only
+   linked issues share a PR (ADR-0115). Anything larger gets its own issue with the
+   evidence, and so does every breach of a design list, however small (rule 8).
+   When unsure which it is, ask the person you work for.
 
 The PR links to the critiques, which say which rounds ran, with which personas,
 and what they changed.
@@ -139,9 +140,11 @@ and what they changed.
 
 1. Update `main`: `git fetch origin && git checkout main && git pull --ff-only`.
    Branch from it: `git checkout -b <type>/<short-topic>` (types in §7).
-2. Do the work on that branch: small conventional commits with the tests §5 and §6
-   require.
-3. Push the branch: `git push -u origin <branch>`.
+2. Write the spec row, and any new decision or design element, as `proposed`. Push
+   the branch (`git push -u origin <branch>`), ask the maintainer to accept it, and
+   wait for the answer (rule 1).
+3. Do the work on that branch: small conventional commits with the tests §5 and §6
+   require. Push it.
 4. Review it in rounds ("Reviews" above) and push the fixes. A reviewer reading
    the branch on GitHub needs step 3 first; one working in your checkout can
    start before it.
@@ -158,10 +161,12 @@ source (GPL-3.0-or-later): a fork may diverge and keep its own changes; nothing
 here constrains what you do inside your own fork.
 
 1. Fork the repository, or sync your fork's `main` with upstream `main`.
-2. Do the work **on a branch in your fork**, not on its `main`, so the fork stays
-   syncable.
-3. Push the branch to your fork (your clone's `origin`; the main repository is
-   `upstream`).
+2. **On a branch in your fork**, not on its `main`, so the fork stays syncable, write
+   the spec row, and any new decision or design element, as `proposed`. Push the
+   branch to your fork (your clone's `origin`; the main repository is `upstream`).
+   Comment on the upstream issue with a link to the branch, and wait until the
+   maintainer accepts it there (rule 1).
+3. Do the work on that branch and push it.
 4. Review it in rounds ("Reviews" above) and push the fixes. A reviewer reading
    the branch on GitHub needs step 3 first; one working in your checkout can
    start before it.

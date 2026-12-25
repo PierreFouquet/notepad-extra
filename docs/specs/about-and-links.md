@@ -32,7 +32,7 @@ project's pages.
 
 ### Known problems
 
-- No issue yet: the app's shortcuts still act on the window behind the panel. Ctrl+N opens a tab
+- #226: the app's shortcuts still act on the window behind the panel. Ctrl+N opens a tab
   there.
 
 ## Out of scope

@@ -24,7 +24,8 @@ the author says about it.
 
 A small mistake found outside the change is corrected in the same pull request, as a commit of its
 own under its own issue and its own row in a spec (ADR-0208). A pull request of its own would cost
-more than a few lines are worth. A larger one becomes an issue.
+more than a few lines are worth. A larger one becomes an issue, and so does every breach of a design
+list (ADR-0121).
 
 ## Consequences
 

@@ -11,7 +11,8 @@ file is stored. An error is shown there too.
 ### What it shows
 
 - On the left, from left to right: `Ln 4, Col 25`, `Sel 5`, `79 chars`, `11 words`, `6 lines`.
-- `Sel` shows only while something is selected (ADR-0059). The other values are always there.
+- `Sel` shows only while something is selected (ADR-0059). The other values are always there today.
+  Whether they get a switch is open (ADR-0216).
 - On the right: the language, the line ending as `LF` or `CRLF`, the encoding, and `Reopen as…`.
 - Everything is about the active tab, and changes at once when the user types, moves the caret,
   selects, undoes, searches or goes to another tab.
@@ -52,11 +53,11 @@ file is stored. An error is shown there too.
 
 - #155: in text with carriage returns that are not part of a `CRLF` ending, the line, the column and
   the number of lines do not match what the editor shows.
-- No issue yet: after a word or line is selected by double- or triple-click, `Sel` does not appear.
-- No issue yet: turning the mouse wheel over the encoding while Ctrl is held picks the next
+- #220: after a word or line is selected by double- or triple-click, `Sel` does not appear.
+- #219: turning the mouse wheel over the encoding while Ctrl is held picks the next
   encoding, and marks the document as unsaved. Over `Reopen as…` it reads the file again as the
   first or last encoding of the list.
-- No issue yet: one line reads `1 lines`, one word `1 words` and one character `1 chars`.
+- #245: one line reads `1 lines`, one word `1 words` and one character `1 chars`.
 
 ## Out of scope
 

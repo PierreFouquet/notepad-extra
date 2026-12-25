@@ -52,9 +52,9 @@ the app has to end.
 ### Known problems
 
 - #183: collects the cases in which the installed app does not start on real desktops.
-- No issue yet: when one of several files on the command line cannot be read and a later one can,
+- #240: when one of several files on the command line cannot be read and a later one can,
   the message about the first is gone before the window appears.
-- No issue yet: after the start, typing goes nowhere until the text area was clicked.
+- #221: after the start, typing goes nowhere until the text area was clicked.
 
 ## Out of scope
 

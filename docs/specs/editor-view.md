@@ -78,16 +78,16 @@ The keys are in [Keyboard shortcuts](keyboard-shortcuts.md).
   second for each step at 200,000 lines.
 - #155: in text with carriage returns that are not part of a `CRLF` ending, the line numbers count
   more lines than the status bar does.
-- No issue yet: a word or line selected by double- or triple-click can be copied, cut and typed
+- #220: a word or line selected by double- or triple-click can be copied, cut and typed
   over, but counts as nothing selected for the status bar and for `Text ops…`, which then changes
   the whole document.
-- No issue yet: at the start, and after a click on a button, a dropdown or a tab, typing goes
+- #221: at the start, and after a click on a button, a dropdown or a tab, typing goes
   nowhere until the text is clicked. Escape has the same effect.
-- No issue yet: without wrapping and with line numbers on, the caret can go out of sight at the
+- #229: without wrapping and with line numbers on, the caret can go out of sight at the
   right edge, by the width of the line numbers.
-- No issue yet: without wrapping, a search result beyond the right edge is selected but not brought
+- #229: without wrapping, a search result beyond the right edge is selected but not brought
   into view.
-- No issue yet: near the right or bottom edge of the window, part of the right-click menu is cut
+- #230: near the right or bottom edge of the window, part of the right-click menu is cut
   off.
 
 ## Out of scope

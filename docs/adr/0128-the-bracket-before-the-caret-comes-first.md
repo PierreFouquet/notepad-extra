@@ -8,7 +8,7 @@ Governs: crates/core/src/brackets.rs
 ## Context
 
 The caret stands between two characters, and both can be brackets, as in `(|)`. Only one pair is
-marked at a time.
+marked at a time. Editors usually take the one before the caret, as Vim does with `%`.
 
 ## Decision
 

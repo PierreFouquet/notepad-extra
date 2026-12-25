@@ -24,8 +24,11 @@ language, and compiled-in modules only.
 
 ## Consequences
 
-- A script can call only the functions the app gives it. It cannot reach files or the network unless
-  such a function exists.
+- A script is meant to reach only what the app gives it a function for, so neither files nor the
+  network. Rhai does not promise that by itself: a script can `import` other scripts from the disk,
+  and the sizes of texts and lists have no limit. The engine has to be set up for it. The
+  [security review in #6](https://github.com/PierreFouquet/notepad-extra/issues/6#issuecomment-5008061859)
+  lists what that takes, and the spec for plugins has to settle it.
 - Rhai can limit how much work a script does, so a runaway script cannot freeze the app.
 - The same script file works on every system.
 - Authors have to learn Rhai, and scripts are slower than compiled code.

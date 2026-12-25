@@ -60,7 +60,7 @@ Finding text in the active tab, replacing it, and going to a line by its number.
 
 - `Go`, or Enter in the field, puts the caret at the start of that line and scrolls to it. The first
   line is 1.
-- A number below 1 goes to the first line, one beyond the end to the last.
+- 0 goes to the first line, a number beyond the end to the last.
 - Anything that is not a number is ignored.
 - The bar stays open.
 
@@ -68,12 +68,12 @@ Finding text in the active tab, replacing it, and going to a line by its number.
 
 - #155: in a file with the line endings of the classic Mac OS, the line numbers of `Go to line:` do
   not agree with the lines on the screen.
-- No issue yet: a search does not start at the caret. When no match is selected, which is so after
+- #231: a search does not start at the caret. When no match is selected, which is so after
   the bar opens and after every edit, `Next` and `Replace` take the first match in the whole text.
   With the third match selected in the text, Ctrl+H and `Replace` change the first one.
-- No issue yet: the message for an invalid regular expression covers several lines and shows `(?:`
+- #241: the message for an invalid regular expression covers several lines and shows `(?:`
   and `)` around the search text, which the user did not type.
-- No issue yet: Ctrl+F while the bar is open does not take over newly selected text.
+- #231: Ctrl+F while the bar is open does not take over newly selected text.
 
 ## Out of scope
 

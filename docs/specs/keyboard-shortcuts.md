@@ -35,7 +35,7 @@ These work wherever the keyboard is: in the text, in the find bar, or nowhere in
 - Find, Replace and Go to line open the same bar, each with its own field ready for typing. Pressing
   one again never closes the bar.
 - Text selected on one line is put into the search field when the bar opens.
-- F3 and Shift+F3 work only while the find bar is open.
+- F3 and Shift+F3 also work while the find bar is closed, with the last search text.
 - Quit asks about unsaved changes first, like closing the window.
 - Escape closes one thing at a time, About before the find bar. With neither open it only takes the
   keyboard away from the text.
@@ -73,12 +73,12 @@ These work wherever the keyboard is: in the text, in the find bar, or nowhere in
 
 ### Known problems
 
-- No issue yet: Tab types nothing in the text, so a tab can only be pasted.
-- No issue yet: with a keyboard layout that is not Latin, such as Russian, the shortcuts of the
+- #223: Tab types nothing in the text, so a tab can only be pasted.
+- #222: with a keyboard layout that is not Latin, such as Russian, the shortcuts of the
   first table do nothing. Copy, cut, paste and select all do work there.
-- No issue yet: combinations that mean nothing can type their character. Ctrl+1 types `1` and Alt+F
+- #222: combinations that mean nothing can type their character. Ctrl+1 types `1` and Alt+F
   types `f`.
-- No issue yet: Undo and Redo act on the document also while the user types in the find bar.
+- #224: Undo and Redo act on the document also while the user types in the find bar.
 
 ## Out of scope
 
@@ -105,11 +105,10 @@ These work wherever the keyboard is: in the text, in the find bar, or nowhere in
 - Find bar: `tests::open_find_is_idempotent`,
   `ui_tests::find_bar_inputs_carry_the_ids_the_accelerators_focus`,
   `ui_tests::each_find_field_has_its_own_id`,
-  `tests::opening_find_prefills_from_a_single_line_selection`,
-  `app::tests::find_messages_are_inert_while_the_bar_is_closed`.
+  `tests::opening_find_prefills_from_a_single_line_selection`.
 - Escape and Quit: `tests::escape_dismisses_about_then_find_then_is_inert`,
   `tests::close_request_and_ctrl_q_route_to_the_quit_guard`.
-- No test: the second table, apart from the presses these tests use along the way.
+- No test: F3 with the bar closed, and the second table, apart from the presses these tests use along the way.
 - No test: Enter in the three fields of the find bar.
 - No test: anything in the Mac column that differs from Cmd in place of Ctrl.
 - First contact: `evals/keyboard-shortcuts.md`.

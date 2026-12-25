@@ -24,7 +24,7 @@ controls bar uses the measured widths. The toolbar and the status bar use estima
 - The toolbar and the status bar push their second group to the right edge while everything fits on
   one row. Whether it fits has to be known before the layout, so they need the estimates.
 - An estimate that is too small lets a control be squeezed. That happened on the controls bar: the
-  language dropdown was taken for 240 px wide and is 406, so it was cut off even at the default
-  window width (#169). No fixed number can be right there, because the dropdown is as wide as its
+  language dropdown with its label was taken for 240 px wide and is 406, so it was cut off even at
+  the default window width (#169). No fixed number can be right there, because the dropdown is as wide as its
   longest language name and the font is the user's choice.
 - The remaining estimates are generous, so a row can wrap a little before it has to.

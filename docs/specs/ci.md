@@ -20,7 +20,8 @@ What GitHub checks by itself, and when. The [spec for tests](tests.md) says what
 
 ### Every workflow
 
-- `native-ci.yml` and `packaging.yml` have no `schedule` (ADR-0109).
+- `native-ci.yml` and `packaging.yml` have no `schedule`. `audit.yml` has one and runs on PRs as
+  well. Whether that may stay is open (ADR-0109).
 - Rust is the newest stable release (ADR-0206). Only the fuzz job uses nightly.
 - The builds, lints and tests of `native-ci.yml` use the committed lockfiles and fail if one is out
   of date (ADR-0197).

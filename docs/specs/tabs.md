@@ -56,7 +56,7 @@ belongs to its file, so switching away and back changes nothing.
   one can colour the text of the other.
 - #199: on Linux, a file whose name is not valid UTF-8 is shown as `Untitled`, and its language is
   not recognised.
-- No issue yet: after a click on `New`, typing goes nowhere until the text area was clicked.
+- #221: after a click on `New`, typing goes nowhere until the text area was clicked.
 
 ## Out of scope
 

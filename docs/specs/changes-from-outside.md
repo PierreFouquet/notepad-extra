@@ -56,15 +56,15 @@ decision to the user.
 
 ### Known problems
 
-- No issue yet: `Save` in the question about closing a tab, and `Save all` when quitting, overwrite
+- #207: `Save` in the question about closing a tab, and `Save all` when quitting, overwrite
   a changed file without this question.
-- No issue yet: the question about overwriting stays when another tab is selected or when its own
+- #218: the question about overwriting stays when another tab is selected or when its own
   tab is closed, and its `Save As…` then saves the tab that is active, not the one it names.
-- No issue yet: nothing marks a tab whose file changed until that tab is selected.
-- No issue yet: a tab whose file was deleted is not unsaved, so it closes without a question
-  although its text exists nowhere else.
-- No issue yet: if the same file is open in two tabs, only one of them is told about a change.
-- No issue yet: after another encoding was chosen but not saved, `Reload` reads the file in the new
+- #250: nothing marks a tab whose file changed until that tab is selected.
+- #208: a tab whose file was deleted is not unsaved, so it closes without a question
+  although its text exists nowhere else. Whether it should ask is open (ADR-0133).
+- #209: if the same file is open in two tabs, only one of them is told about a change.
+- #213: after another encoding was chosen but not saved, `Reload` reads the file in the new
   encoding and not in the one it is written in.
 
 ## Out of scope

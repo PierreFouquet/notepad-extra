@@ -5,7 +5,7 @@
 # Usage: scripts/planning-docs.sh [--check]     # lists every problem; exit 1 if there is one
 #        scripts/planning-docs.sh --write       # regenerate the indexes of docs/adr and docs/specs
 #        scripts/planning-docs.sh --self-test   # the check's own tests, offline
-# Requires: git, awk.
+# Requires: bash 4.4+, git, awk; for --self-test also GNU sed.
 set -euo pipefail
 shopt -s inherit_errexit nullglob
 export LC_ALL=C
@@ -123,7 +123,11 @@ check_pointers() {
 check_specs() {
   local list path title status date issue governs parts row name known
   mapfile -t list < <(entries docs/specs)
-  known=" $(files | grep '\.rs$' | tr '\n' '\0' | xargs -0r grep -hoE '\bfn +[a-z0-9_]+' | awk '{ print $2 }' | sort -u | tr '\n' ' ')"
+  # A test is the function after a #[test], with nothing but attributes and comments between.
+  known=" $(files | grep '\.rs$' | grep -v '^vendor/' | tr '\n' '\0' | xargs -0r awk '
+    /^ *#\[test\]/ { test = 1; next }
+    test && match($0, /fn +[a-z0-9_]+/) { split(substr($0, RSTART, RLENGTH), w, / +/); print w[2]; test = 0; next }
+    !/^ *(#\[|\/\/|$)/ { test = 0 }' | sort -u | tr '\n' ' ')"
   while IFS="$US" read -r path title status date issue governs parts; do
     [ -n "$title" ] || echo "$path: no title"
     [[ $status =~ ^(proposed|accepted)$ ]] || echo "$path: \"$status\" is not a status of a spec"
@@ -232,7 +236,7 @@ fixture() {
     printf '# ADR-%s: Number %s\n\nStatus: accepted\nDate: 2026-01-01\nIssue: #1, #2\nGoverns: src/a.rs, src\n\n## Context\n\n## Decision\n\n## Consequences\n' \
       "$n" "$n" >"docs/adr/$n-number.md"
   done
-  printf '// Why: ADR-%s.\nfn a_test_of_it() {}\n' 0001 >src/a.rs
+  printf '// Why: ADR-%s.\n#[test]\n// Why not.\nfn a_test_of_it() {}\nfn no_test() {}\n' 0001 >src/a.rs
   cat >"$PLAN" <<'E'
 # Plan
 
@@ -304,7 +308,7 @@ self_test() {
   copy_adr() { sed 's/number/other/' docs/adr/0002-number.md >docs/adr/0002-other.md && write; }
   retire() { swap docs/adr/0001-number.md 'accepted' "$1" && write; }
 
-  expect 'src/a.rs:3: ADR-0009 does not exist' put src/a.rs '// ADR-0009'
+  expect 'src/a.rs:6: ADR-0009 does not exist' put src/a.rs '// ADR-0009'
   expect 'docs/adr/0009-gone.md does not exist' put docs/design/app.md '[x](../adr/0009-gone.md)'
   expect 'ADR-0001 is superseded by ADR-0002' retire 'superseded by ADR-0002'
   expect 'ADR-0001 is rejected' retire rejected
@@ -319,6 +323,7 @@ self_test() {
   expect '"done" is not a status of a change' swap "$PLAN" 'It | accepted' 'It | done'
   expect 'no part "Out of scope"' swap "$PLAN" '## Out of scope' '## Scope'
   expect 'the test a::tests::gone_test, which' swap "$PLAN" 'a_test_of_it' 'gone_test'
+  expect 'the test a::tests::no_test, which' swap "$PLAN" 'a_test_of_it' 'no_test'
   expect 'names src/b.rs, which' swap "$PLAN" 'src/a.rs --all' 'src/b.rs --all'
   expect 'beginner.md: the persona has no file' rm docs/reviewers/beginner.md
   expect 'nobody.md: the persona is in no table' touch docs/reviewers/nobody.md

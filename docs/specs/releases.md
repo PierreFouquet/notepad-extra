@@ -12,7 +12,8 @@ How a version gets to its users. What the files are is in the [spec for packages
 - The version is raised in three places that have to agree: the root `Cargo.toml`, the AppStream
   data and the man page (ADR-0179). The two lockfiles follow.
 - Every floor is checked (ADR-0078). One that has moved is raised first, in its own change.
-- All reviewers in `docs/reviewers/` have gone over the app.
+- All reviewers in `docs/reviewers/` have gone over the app, except the plugin author and the
+  translator until their feature has been started (ADR-0116).
 - A release that drops a system raises the middle number of the version (ADR-0215).
 
 ### Publishing

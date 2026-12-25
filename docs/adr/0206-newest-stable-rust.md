@@ -25,3 +25,5 @@ states an oldest version that works.
   warning.
 - Updating a dependency never waits for an old compiler.
 - Fuzzing is the exception: it needs a nightly Rust.
+- Releases are built with the newest stable Rust as well, so building the same source later can give
+  another program. #110 asks for a fixed version for releases. That is open.

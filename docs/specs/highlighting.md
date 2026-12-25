@@ -40,13 +40,14 @@ name, and the user can choose another one.
 - `Plain Text` turns the colours off for that tab.
 - Choosing a language changes neither the text nor the unsaved mark.
 - Opening a file into the one untouched `Untitled` tab replaces that tab, and a language chosen
-  there goes with it.
+  there goes with it. That is how it is today. Whether it stays so is open (ADR-0132).
 
 ### Colours
 
 - Colours change as the user types. If an edit changes the meaning of what follows, such as the
   start of a long comment, the lines after it change colour as well.
-- Every tab is coloured from its own first line, whatever the other tabs hold.
+- Every tab is coloured from its own first line, whatever the other tabs hold (not yet, see #144
+  below).
 - Only the colour differs between words. Nothing is drawn bold or italic.
 - `Plain Text` has one colour.
 - The light and the dark theme each have their own set of colours. Changing the theme changes them

@@ -47,7 +47,7 @@ The full list, with the exact commands, is `AGENTS.md` §6; run it on the newest
 - [ ] `cargo fmt --all -- --check` is clean.
 - [ ] `cargo clippy --locked --workspace --all-targets -- -D warnings` is clean.
 - [ ] `cargo test --locked --workspace --all-targets` passes — or, for a small contained change, the affected crate(s), named here: …
-- [ ] Coverage gate holds: `bash scripts/coverage.sh` (core + syntax, aggregate & per-file ≥ 99 %), also with `PROPTEST_CASES=1`; `view`/render is smoke-tested only.
+- [ ] Coverage gate holds: `bash scripts/coverage.sh` (core + syntax, aggregate & per-file ≥ 99 %), and with `PROPTEST_CASES=1` too; `view`/render is smoke-tested only.
 - [ ] Fuzz crate still in step: `cargo metadata --locked --manifest-path crates/core/fuzz/Cargo.toml` and `cargo check --locked --manifest-path crates/core/fuzz/Cargo.toml` pass (lockfile regenerated if the core's dependencies changed).
 - [ ] Dependencies touched: `LICENSE_AUDIT_ONLINE=1 bash scripts/license-audit.sh --check`, `PACKAGING_DEPS_ONLINE=1 bash scripts/packaging-deps.sh --check` and `cargo audit` are clean (plus `bash scripts/vendored-crates.sh check` and `audit` if `vendor/` changed), and any runtime-loaded library is in the deb/rpm dependency lists — or N/A.
 - [ ] Shell touched: windowed smoke `bash packaging/smoke-linux.sh binary target/debug/notepad-extra` passes — or N/A.
@@ -67,6 +67,7 @@ The full list, with the exact commands, is `AGENTS.md` §6; run it on the newest
 
 - [ ] What the user sees follows `docs/design/app.md`. A new element was accepted with its spec, or N/A.
 - [ ] The code follows `docs/design/code.md`.
+- [ ] New and changed texts follow `docs/writing.md`.
 - [ ] Every decision this PR makes has an ADR, and none is explained only in a comment, or N/A.
 
 ## Project constraints
@@ -89,11 +90,8 @@ The full list, with the exact commands, is `AGENTS.md` §6; run it on the newest
 # Plugin submission
 
 <!--
-Plugin model (decided in #6 / epic #25):
-  • Official  = compiled Cargo-feature Rust modules that live in this repo.
-  • Unofficial = sandboxed drop-in Rhai scripts loaded at runtime (no recompile).
-Both talk to a shared host API and ship a `plugin.toml` capability manifest.
-Every shipped build enables `scripting` — full feature parity across all OS/distros.
+Plugins are not built yet (#6). The plan is in ADR-0010, ADR-0011 and ADR-0012: official plugins
+are Rust modules in this repository, all others are sandboxed Rhai scripts.
 -->
 
 ## Plugin

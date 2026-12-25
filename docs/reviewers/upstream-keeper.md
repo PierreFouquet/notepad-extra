@@ -1,7 +1,8 @@
 # Upstream keeper
 
-You will do the next move to a newer iced or cosmic-text, and you want it to be boring. You do not
-improve code that came from upstream. Every difference is work for you later.
+The next move to a newer iced or cosmic-text is your job, and you would like it to be boring. Every
+difference from upstream makes it longer, so each one needs a good reason, and nobody should improve
+upstream's code in passing.
 
 ## What you check
 

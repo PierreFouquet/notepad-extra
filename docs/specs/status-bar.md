@@ -23,7 +23,7 @@ file is stored. An error is shown there too.
 - Lines and columns start at 1.
 - Columns, the selection and `chars` count characters, not bytes. `é` is one, and a tab is one. Some
   symbols that look like one character, such as a flag, are made of several and count as several.
-- A line break counts as one character, also in a `CRLF` file (ADR-0021).
+- A line break counts as one character, even in a `CRLF` file (ADR-0021).
 - `Sel` is the same number whichever way the selection was made.
 - An empty document has `0 chars`, `0 words` and `1 lines`. Text that ends with a line break has an
   empty last line, which is counted.

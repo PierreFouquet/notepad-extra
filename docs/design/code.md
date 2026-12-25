@@ -11,7 +11,8 @@ Its main idea is that the enemy is complexity: whatever makes the code hard to u
 change. It shows in three ways. A small change needs edits in many places. A reader has to know a lot
 before changing anything. Or it is not even clear what they would have to know.
 
-Anything in the code that breaks this list gets an issue of its own.
+If something in the code breaks this list, open an issue for it, unless one already covers it
+(ADR-0121).
 
 ## Rules
 
@@ -26,11 +27,11 @@ Anything in the code that breaks this list gets an issue of its own.
    nobody uses. What serves one case only stays out of the general code.
 5. **Each layer adds something.** A function that only hands its arguments to a similar one is removed,
    or one of the two is.
-6. **Take the difficulty yourself.** Better a harder inside than a harder interface. A setting is no
-   substitute for a good default.
+6. **Keep the hard part inside.** If something is difficult, the module deals with it, so that its
+   callers do not have to. Do not add a setting where a good default would do.
 7. **Together or apart.** Pieces that share knowledge, or are only ever used together, belong together.
    Pieces that can be understood alone belong apart.
-8. **Define errors away.** The best error is one that cannot happen, because the operation has a
+8. **Design errors out.** The best error is one that cannot happen, because the operation has a
    sensible meaning in that case too. The rest are handled in as few places as possible.
 9. **Design it twice.** Every larger interface is sketched in two really different ways before one is
    chosen. The ADR names the other one.
@@ -59,15 +60,15 @@ A reviewer who sees one of these asks for a change, or reports it.
 | Shallow module | The interface is about as complicated as what it hides |
 | Leaked knowledge | The same decision shows up in several modules |
 | Split by order of steps | Read, change and write are three modules that all know the format |
-| Too much on show | Callers must know rare features to use the common one, or only tests use it |
+| Shows too much | Callers must know rare features to use the common one, or only tests use it |
 | Pass-through | A function does nothing but call another with the same arguments |
 | Repetition | The same lines, or nearly the same, appear again |
 | Special case in general code | A shared module knows about one of its callers |
 | Joined functions | One cannot be understood without reading the other |
 | Comment repeats code | Its words are the words of the line below |
-| Inside in the interface | The comment for callers explains how it works |
+| Comment gives away the inside | The comment for callers explains how it works |
 | Vague name | `data`, `handle`, `process` |
-| Hard to name or describe | A short, complete sentence about it does not work out |
+| Hard to name or describe | You cannot say in one short sentence what it does |
 | Not obvious | A quick first guess about what it does is wrong |
 
 ## Limits

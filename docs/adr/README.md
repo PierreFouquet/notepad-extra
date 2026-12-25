@@ -1,8 +1,8 @@
 # Decisions
 
-One file per decision: what was decided, why, and what follows from it. An accepted one is never
-rewritten. A new decision gets a new file, and the old one's status becomes
-`superseded by ADR-NNNN`.
+One file per decision: what was decided, why, and what follows from it. What an accepted one decides
+is never changed, though its wording may be. A new decision gets a new file, and the old one's
+status becomes `superseded by ADR-NNNN`.
 
 To add one, copy [`TEMPLATE.md`](TEMPLATE.md) to the next free number, fill it in with the status
 `proposed`, and run `scripts/planning-docs.sh --write`. Only the maintainer accepts it.

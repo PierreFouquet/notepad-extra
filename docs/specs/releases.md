@@ -27,7 +27,7 @@ How a version gets to its users. What the files are is in the [spec for packages
 - A failure on one system does not stop the others.
 - A manual run builds the same files and publishes nothing.
 - The text of the release gets a table that says which file is for which system, and what Windows
-  and macOS ask at the first start. It is added once, also when the run is repeated.
+  and macOS ask at the first start. It is added only once, even if the run is repeated.
 
 ### After a release
 

@@ -16,7 +16,8 @@ this file before changing anything. `CLAUDE.md` imports it; keep all rules here
 
 Companion documents, each authoritative for its area: [`README.md`](README.md)
 (build, run, release), [`docs/README.md`](docs/README.md) (specs, decisions,
-reviewers and where each belongs), [`docs/design/app.md`](docs/design/app.md) (how
+reviewers and where each belongs), [`docs/writing.md`](docs/writing.md) (how we
+write), [`docs/design/app.md`](docs/design/app.md) (how
 the app looks and behaves), [`docs/design/code.md`](docs/design/code.md) (how the
 code is designed), [`docs/testing.md`](docs/testing.md) (test standard),
 [`docs/native-rendering.md`](docs/native-rendering.md) (drawing traps in the
@@ -64,10 +65,10 @@ render shell), [`crates/iced/VENDORED.md`](crates/iced/VENDORED.md) (the forked
    [`docs/specs/`](docs/specs/README.md) says what, and wins if they disagree.
    Before any code, the change has a row in the `Changes` table of the spec it
    touches, and the maintainer has accepted that row. This holds for every change,
-   also a bug fix, CI, packaging, a dependency or docs. Write the row, and any new
-   decision or design element, as `proposed`; push; stop. Only the maintainer's own
-   words naming it make it `accepted`, as in rule 2. A fix that a review asks for
-   within an accepted change needs no row of its own (ADR-0208).
+   including bug fixes, CI, packaging, dependencies and docs. Write the row, and
+   any new decision or design element, as `proposed`; push; stop. Only the
+   maintainer's own words naming it make it `accepted`, as in rule 2. A fix that a
+   review asks for within an accepted change needs no row of its own (ADR-0208).
 2. **A PR is created only after express permission** (§1 item 2). Finishing the
    work, pushing the branch and reporting back is the default end state.
 3. **Never merge a PR yourself.** Merging needs express permission that names the
@@ -101,11 +102,12 @@ render shell), [`crates/iced/VENDORED.md`](crates/iced/VENDORED.md) (the forked
 ### Reviews
 
 A change is reviewed in rounds before its PR is opened (ADR-0115). Each round is
-done by a reviewer with no part in writing the change: a person, or a separate agent
-that starts from the diff, the issues and this file, not from the author's account of
-the change. Check every finding against the code before acting on it, then fix it or
-answer it with the reason it stands. Re-run the §6 checks the fixes touch before the
-next round starts, so each round reviews the change as fixed.
+done by a reviewer with no part in writing the change: a person, or a separate
+agent that starts from the diff, the issues and this file, not from the author's
+account of the change. Check every finding against the code before acting on it.
+Then fix it, or say why you are leaving it as it is. Re-run the §6 checks the
+fixes touch before the next round starts, so each round reviews the change as
+fixed.
 
 A reviewer takes on one or more personas from
 [`docs/reviewers/`](docs/reviewers/README.md) and works through their checklists (ADR-0116).
@@ -143,8 +145,10 @@ and what they changed.
 2. Write the spec row, and any new decision or design element, as `proposed`. Push
    the branch (`git push -u origin <branch>`), ask the maintainer to accept it, and
    wait for the answer (rule 1).
-3. Do the work on that branch: small conventional commits with the tests §5 and §6
-   require. Push it.
+3. Once the maintainer has said yes, change `proposed` to `accepted`, run
+   `scripts/planning-docs.sh --write`, and link to the answer in the commit
+   message. Then do the work on that branch: small conventional commits with the
+   tests §5 and §6 require. Push it.
 4. Review it in rounds ("Reviews" above) and push the fixes. A reviewer reading
    the branch on GitHub needs step 3 first; one working in your checkout can
    start before it.
@@ -160,13 +164,16 @@ This is the flow for contributing a change back to upstream. The project is open
 source (GPL-3.0-or-later): a fork may diverge and keep its own changes; nothing
 here constrains what you do inside your own fork.
 
-1. Fork the repository, or sync your fork's `main` with upstream `main`.
+1. Find the upstream issue for your change, or open one. Fork the repository, or
+   sync your fork's `main` with upstream `main`.
 2. **On a branch in your fork**, not on its `main`, so the fork stays syncable, write
    the spec row, and any new decision or design element, as `proposed`. Push the
    branch to your fork (your clone's `origin`; the main repository is `upstream`).
    Comment on the upstream issue with a link to the branch, and wait until the
    maintainer accepts it there (rule 1).
-3. Do the work on that branch and push it.
+3. Once the maintainer has said yes, change `proposed` to `accepted`, run
+   `scripts/planning-docs.sh --write`, and link to the answer in the commit
+   message. Then do the work on that branch and push it.
 4. Review it in rounds ("Reviews" above) and push the fixes. A reviewer reading
    the branch on GitHub needs step 3 first; one working in your checkout can
    start before it.
@@ -357,7 +364,8 @@ Then record the invariant in the table above.
 | text algorithm (search, text ops, EOL, encoding) | its `crates/core/src/*.rs` module, pure functions over `&str` / owned buffers | proptest new == reference (keep the reference body in the test module); a fuzz target if it parses bytes |
 | anything drawn or measured in the editor | `crates/iced/src/text_editor.rs`; mark each hunk `// NOTEPAD-EXTRA(#NN)`, with the reason in that issue's row in `crates/iced/VENDORED.md` | widget tests in that file; never O(document) in `draw`/`layout` |
 | chrome, layout, wiring, effects | `crates/iced/src/main.rs` (`view`, `dispatch`, `run_effect`) | `mod tests` drives `Shell::update`; `mod ui_tests` uses the `iced_test` Simulator (headless, no GPU) |
-| a colour, a size, a kind of button or panel | `crates/iced/src/theme.rs`, and `docs/design/app.md` in the same change | the test for it in `theme.rs`; `scripts/planning-docs.sh --check` keeps the two in step |
+| a colour, a kind of button or panel | `crates/iced/src/theme.rs`, and `docs/design/app.md` in the same change | the test for it in `theme.rs`; `scripts/planning-docs.sh --check` finds a name that only one of them has |
+| a text size or a gap | `crates/iced/src/main.rs`, and `docs/design/app.md` in the same change | no script compares them; the interface designer does |
 | a decision, a rule for a feature | `docs/adr/`, `docs/specs/` ([`docs/README.md`](docs/README.md)) | `scripts/planning-docs.sh --check` |
 | a feature the user can see | also a first-contact check in `evals/` | a user persona runs it ([`evals/README.md`](evals/README.md)) |
 | languages | `crates/syntax` (the syntect set is the single source of truth) | its tests |
@@ -468,11 +476,15 @@ OS_FLOORS_ONLINE=1 bash scripts/os-floors.sh  # exit status sums 1 (a floor is d
 
 - **Commits:** conventional style, one logical change each, referencing the issue:
   `perf(core): cache document totals on Document (#126)`, `fix(shell): …`,
-  `docs: …`, `ci: …`, `test(core): …`. The body says *why*. Trailers as the task
-  requires. No tool or model names.
+  `docs: …`, `ci: …`, `test(core): …`. The body says why the change is needed; a
+  choice between ways to do it goes into an ADR. Trailers as the task requires. No
+  tool or model names.
 - **Branches:** `<type>/<short-topic>` with type ∈ {`feat`, `fix`, `perf`,
   `refactor`, `docs`, `ci`, `packaging`, `test`}; a coding agent keeps the branch
   it was given.
+- **Wording:** everything we write is simple and clear, and sounds like a person
+  wrote it: the app's own texts, docs, comments, commit messages, issues and
+  reviews. [`docs/writing.md`](docs/writing.md) says how (ADR-0219).
 - **Comments** say what the caller can rely on, what the code cannot say itself, or
   what breaks if this exact line is changed. Why it is done this way and not another
   is a decision: it goes into [`docs/adr/`](docs/adr/README.md), and the comment

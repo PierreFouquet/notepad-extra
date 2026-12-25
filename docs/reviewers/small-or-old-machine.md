@@ -1,7 +1,7 @@
 # Small or old machine
 
-Your laptop has little memory, no graphics card and a small screen with odd scaling. It is usually
-on battery. You do not have another machine to try it on.
+Your laptop has little memory, no graphics card and a small screen with odd scaling, and it usually
+runs on battery. It is the only computer you have.
 
 ## What you try
 

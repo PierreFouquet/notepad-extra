@@ -152,10 +152,13 @@ Installers are built and attached automatically **when you publish a GitHub Rele
    as [`docs/supported-systems.md`](docs/supported-systems.md) describes;
    `OS_FLOORS_ONLINE=1 bash scripts/os-floors.sh` lists any floor that is due
    and any tested release that is out of date.
-   If a floor has moved, raise it in its own issue first; a test keeps the bundle metadata,
+   If a floor has moved, raise it in its own issue first, and give the release a new middle
+   number (ADR-0215); a test keeps the bundle metadata,
    the `.msi` launch condition and this README in step with that file.
-3. On GitHub, **Releases → Draft a new release**, create the tag (e.g. `v0.5.0`), and click **Publish**.
-4. CI builds every platform and uploads the bundles onto that release.
+3. Have the reviewers in [`docs/reviewers/`](docs/reviewers/README.md) go over the app: all of them,
+   except the plugin author and the translator until their feature has been started (ADR-0116).
+4. On GitHub, **Releases → Draft a new release**, create the tag (e.g. `v0.5.0`), and click **Publish**.
+5. CI builds every platform and uploads the bundles onto that release.
 
 > A manual `workflow_dispatch` run is also available; it saves the packages as run artifacts instead.
 >

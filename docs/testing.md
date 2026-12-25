@@ -1,8 +1,8 @@
-# Testing the native rewrite
+# How we test
 
-Test infrastructure for the native (iced) rewrite (#27). Features are built
-test-first, with the kinds of tests below: ADR-0103. What the tests guarantee is in
-[`specs/tests.md`](specs/tests.md); this file says how to write and run them.
+Features are built test-first, with the kinds of tests below: ADR-0103. What the
+tests guarantee is in [`specs/tests.md`](specs/tests.md); this file says how to
+write and run them.
 
 The layers in the table target the pure, UI-free crates `notepad-core` and
 `notepad-syntax`. Because `update(State, Message) -> Effect` does no I/O and touches no
@@ -18,16 +18,19 @@ window (ADR-0004), they run with **no GPU and no display**.
 | Fuzzing (`cargo-fuzz`) | `crates/core/fuzz/` | see below (nightly) |
 | Coverage gate | `scripts/coverage.sh` | `scripts/coverage.sh` |
 
-CI wires all of these together in [`.github/workflows/native-ci.yml`](../.github/workflows/native-ci.yml).
-The RustSec advisory scan (`cargo audit`, #129) runs from its own
+CI wires all of these together in
+[`.github/workflows/native-ci.yml`](../.github/workflows/native-ci.yml). The
+RustSec advisory scan (`cargo audit`, #129) runs from its own
 [`.github/workflows/audit.yml`](../.github/workflows/audit.yml) on every PR *and*
-weekly (ADR-0196). The supported-OS floor check (`scripts/os-floors.sh`, #177) runs
-from its own [`.github/workflows/os-floors.yml`](../.github/workflows/os-floors.yml),
-weekly only (ADR-0083). Each has a workflow file of its own because of its `schedule`
-(ADR-0109). A change to the floors, the script or the workflow runs the script's two
-commands locally (AGENTS.md §6). Its `--self-test` runs the whole check offline: the
-date checks on a fixture floors file at fixed dates, and the online half on recorded
-endoflife.date answers (and a few made-up ones) served by a stand-in for curl.
+weekly (ADR-0196). The supported-OS floor check (`scripts/os-floors.sh`, #177)
+runs from its own
+[`.github/workflows/os-floors.yml`](../.github/workflows/os-floors.yml), weekly
+only (ADR-0083). Each has a separate workflow file because of its `schedule`
+(ADR-0109). A change to the floors, the script or the workflow runs the script's
+two commands locally (AGENTS.md §6). Its `--self-test` runs the whole check
+offline: the date checks on a fixture floors file at fixed dates, and the online
+half on recorded endoflife.date answers (and a few made-up ones) served by a
+stand-in for curl.
 
 ## Property tests
 
@@ -46,10 +49,10 @@ endoflife.date answers (and a few made-up ones) served by a stand-in for curl.
 
 ## Adversarial / stress
 
-Hundreds of open operations, million-line pastes, and rapid tab churn — asserting
-the core stays panic-free and structurally sound, including the catastrophic-regex
-guard (`catastrophic_regex_pattern_stays_linear`: the search engine itself is the
-guard, ADR-0030) and the #126 cost pins below.
+Hundreds of files opened, a million lines pasted, tabs opened and closed quickly.
+The core must not panic, and its state must still be right. This includes the
+catastrophic-regex guard (`catastrophic_regex_pattern_stays_linear`: the search
+engine itself is the guard, ADR-0030) and the #126 cost pins below.
 
 It also pins the per-frame cost the status bar depends on (#126): ten thousand
 `status()` + `dirty()` calls on a 200k-line document must finish inside a loose

@@ -22,4 +22,5 @@ generated. This covers the app itself, the docs, comments, commit messages, issu
 
 - The plain-language editor reads every change with this in mind. No script can check it.
 - A text that is right but hard to read counts as a mistake and is rewritten.
-- Older texts that do not follow this yet are improved when somebody works on them.
+- The docs and the comments were gone over once for this. The texts in the app still have to be
+  (#245).

@@ -1,8 +1,9 @@
 # Performance
 
-You know that `view` runs after every key press and every movement of the mouse, and that `draw` and
-`layout` run twice a second even when nobody touches the app. You do not report a cost without a
-size and a number, and you do not ask for what AGENTS.md §8 calls a non-optimisation.
+`view` runs after every key press and every movement of the mouse, and `draw` and `layout` run twice
+a second even when nobody touches the app. Something that is fast once can still be too slow here.
+Give a number and the size of the file with every finding, and read AGENTS.md §8 first, so that you
+do not suggest what was already ruled out.
 
 ## What you check
 

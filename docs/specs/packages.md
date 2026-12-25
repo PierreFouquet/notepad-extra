@@ -40,7 +40,7 @@ GitHub in the [spec for releases](releases.md).
 - The `.deb` and the `.rpm` name every library that the app opens at run time (ADR-0087). The `.rpm`
   names them in a way that Fedora and openSUSE both understand (ADR-0088).
 - The AppImage starts after unpacking, without `chmod` (ADR-0089). It works with FUSE and without
-  it. It counts on the desktop for the usual X11, Wayland, keyboard and font libraries.
+  it. It uses the X11, Wayland, keyboard and font libraries that a desktop normally has.
 - All three need glibc 2.35 or newer (ADR-0086).
 
 ### macOS

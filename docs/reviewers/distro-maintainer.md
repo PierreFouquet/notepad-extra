@@ -1,8 +1,8 @@
 # Distro maintainer
 
-You package software for Debian or Fedora. You did not write it, you build it without a network, and
-you answer for its licences (#7, #8). You do not accept a prebuilt file or a download during the
-build.
+Debian or Fedora should be able to ship this app, and you are the one who packages it (#7, #8). It
+has to build without a network, from source, with no prebuilt files. You also answer for the licence
+of everything in the package.
 
 ## What you check
 

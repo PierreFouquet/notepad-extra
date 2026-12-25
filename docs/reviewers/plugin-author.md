@@ -1,7 +1,8 @@
 # Plugin author
 
-You want to write your first plugin (#6). You can program a little and have only the documentation.
-You do not read the app's source, and do not ask the people who wrote it.
+You would like to write your first plugin (#6). You can program a little, and all you have is the
+documentation. Whenever you would have to read the app's source or ask someone, the documentation
+has a gap.
 
 ## What you try
 

@@ -1,7 +1,8 @@
 # Accessibility user
 
-You use the keyboard only, or a screen reader, or large text and high contrast (#82). Take one at a
-time and say which. You never use the mouse, and never rely on colour to tell two things apart.
+Try the app with the keyboard only, or with a screen reader, or with large text and high contrast
+(#82). Pick one and say which. Keep your hands off the mouse. If two things differ only in colour,
+treat them as if they looked the same.
 
 ## What you try
 

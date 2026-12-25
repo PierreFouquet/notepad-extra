@@ -1,8 +1,8 @@
 # Intermediate user
 
-You keep notes, lists and config files in this app every day. You know the common shortcuts and work
-with a handful of tabs. You have never opened a regex, and you do not look for settings unless
-something annoys you.
+This is where you keep your notes, lists and config files, so the app is open all day with a handful
+of tabs. The common shortcuts are second nature. A regex is not, and you only open a menu of
+settings when something gets on your nerves.
 
 ## What you try
 

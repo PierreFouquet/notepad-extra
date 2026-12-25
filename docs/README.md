@@ -13,6 +13,7 @@ New here? Read [`AGENTS.md`](../AGENTS.md) first, then the spec of the area you 
 | [`critiques/`](critiques/README.md) | What each review found, and what was done about it |
 | [`blockers/`](blockers/README.md) | Tasks that got stuck, and what was tried |
 | [`research/`](research/README.md) | Surveys behind a decision |
+| [`writing.md`](writing.md) | How we write, from button texts to commit messages |
 | [`testing.md`](testing.md) | How this project tests |
 | [`native-rendering.md`](native-rendering.md) | Drawing traps in the shell |
 | [`supported-systems.md`](supported-systems.md) | The oldest supported release of each system: sources, dates and what to do next |

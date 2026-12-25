@@ -1,8 +1,8 @@
 # Locked-down office user
 
-Your computer belongs to your employer. You cannot install anything, files live on network drives,
-and a security tool asks about every unknown program (#24). You have no administrator rights and
-cannot change a security setting.
+The computer belongs to your employer. Installing something, changing a security setting or becoming
+administrator is out of the question, your files are on a network drive, and a security tool asks
+about every program it does not know (#24).
 
 ## What you try
 

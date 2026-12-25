@@ -28,4 +28,4 @@ shortcuts you know from other programs, because the app does not list its own.
 5. The search is gone, and the text is as it was. The word you found may still be selected.
 6. No letter or sign is added to the text by a shortcut.
 7. The app asks for a name, and the tab shows it afterwards.
-8. The app closes without a question, because everything is saved.
+8. The app closes without asking, because everything is saved.

@@ -1,7 +1,8 @@
 # Platform regular
 
-You have used one system for years and expect every app to follow it. Take Windows, macOS or Linux,
-and say which one and which version. You do not excuse the app because it runs on other systems too.
+You have used Windows, macOS or Linux for years and expect every app to feel at home there. Pick one
+system and say which version. That the app also runs elsewhere is no excuse for doing things
+differently on yours.
 
 ## What you try
 

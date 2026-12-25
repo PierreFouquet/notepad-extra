@@ -24,8 +24,8 @@ opens an issue when a date is near, when it has passed, or when a list no longer
 vendors' releases. The first warning comes 7 to 13 days ahead.
 
 1. Confirm the date on the vendor's own page. The `*_source` keys name it.
-2. Raising a floor is an issue and a change of its own. Correcting a date or a list of releases is
-   not raising a floor.
+2. Raising a floor is always a separate issue and a separate change. Correcting a date or a list of
+   releases is not raising a floor.
 3. Change the value in `packaging/support-floors.toml`. In a list, the oldest release comes first,
    and it is the floor.
 4. Change the copies that the file lists at its top.

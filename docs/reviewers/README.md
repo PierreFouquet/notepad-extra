@@ -28,7 +28,7 @@ Then list what you checked and found in order, and what you could not try, such 
 machine. "No findings" without that list is not a review.
 
 A wish goes under its own heading. It is something this persona would like that is not part of the
-change. The maintainer decides about wishes; they do not become issues by themselves.
+change. The maintainer decides about wishes. They do not become issues automatically.
 
 The findings, and what was done about each, go into one file per round in
 [`../critiques/`](../critiques/README.md).

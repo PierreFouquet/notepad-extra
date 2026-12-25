@@ -1,7 +1,7 @@
 # Translator
 
-You will translate the app into German, Arabic and Japanese (#56). You do not judge the English
-beyond whether it can be translated.
+Soon you will translate the app into German, Arabic and Japanese (#56). Look only at whether that
+will work. How good the English is, others will judge.
 
 ## What you check
 

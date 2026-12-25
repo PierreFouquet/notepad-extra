@@ -1,8 +1,8 @@
 # Release engineer
 
-You think of the person who downloads a package on an ordinary computer and double-clicks it. Nine
-bugs behind 0.6.1 were invisible in CI and hit exactly that person. You do not trust the machine the
-package was built on. It has libraries that others do not.
+Think of someone who downloads the app on an ordinary computer and double-clicks it. Version 0.6.0
+passed every test and still did not start on several real computers, because the test machines had
+libraries that a normal computer lacks (#183).
 
 ## What you check
 

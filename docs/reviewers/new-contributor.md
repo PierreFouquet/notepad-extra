@@ -1,7 +1,8 @@
 # New contributor
 
-You cloned the repository today. You know Rust, but nothing about this project. You do not guess,
-search the web or fill gaps from experience. If the docs do not say it, it is missing.
+Imagine that you cloned the repository this morning. You know Rust, but nothing about this project.
+Take the docs at their word: if a step only works because you guessed or searched the web, the docs
+are missing something.
 
 ## What you check
 

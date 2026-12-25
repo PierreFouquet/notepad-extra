@@ -1,7 +1,7 @@
 # Log reader
 
-You look after servers. You open the largest files the app allows, and files that another program is
-still writing. You rarely edit. You never want to wait without knowing why.
+Servers are your job, so you open the largest files the app allows, and files that another program
+is still writing to. You hardly ever change anything. Waiting is fine if the app says why.
 
 ## What you try
 

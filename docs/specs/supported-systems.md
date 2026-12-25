@@ -48,13 +48,13 @@ are in [`docs/supported-systems.md`](../supported-systems.md).
 - An installed app can be repaired and removed on any Windows.
 - Windows Server is not checked (ADR-0189).
 - macOS does not open the app below the floor.
-- On Linux nothing refuses.
+- On Linux nothing stops you from installing the app on an older system.
 
 ### How it changes
 
 - Every floor is checked on its review date and before each release. A weekly run reports what is
   due (ADR-0083).
-- Raising a floor has an issue of its own and is never part of another change.
+- Raising a floor is a separate issue and never part of another change.
 - The release that raises a floor gets a new middle number in its version (ADR-0215).
 - The app is not tested on, or offered for, a release that its vendor has dropped.
 

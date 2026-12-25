@@ -22,7 +22,7 @@ Close the other editor and start the app.
 2. Open `sample.txt` as well.
 3. Make the app colour `sample.txt` as Python.
 4. Go back to `sample.py` and then to `sample.txt` again.
-5. Let the app decide the language of `sample.txt` by itself again.
+5. Let the app decide the language of `sample.txt` again.
 6. In an empty new tab, type `<b>hello</b>` and have it coloured as HTML.
 7. Open two long files in the same language, each with a few hundred lines. Go to the end of the first
    one, change to the second one and scroll down.

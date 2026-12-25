@@ -7,7 +7,8 @@ New features follow this list. If something they need is on it, they use it as i
 question. If it is not, the feature's spec proposes it with a picture, and nothing is built until the
 maintainer accepts both. The new element is then added here, and the next feature reuses it.
 
-Anything in the app that breaks this list gets an issue of its own.
+If something in the app breaks this list, open an issue for it, unless one already covers it
+(ADR-0121).
 
 ## Principles
 
@@ -25,7 +26,7 @@ From top to bottom:
 | --- | --- |
 | Toolbar | File and edit actions on the left, view settings on the right |
 | Controls bar | Editor font, interface font, language |
-| Tabs | One per file. The active tab has the editor's colour, so the two read as one sheet |
+| Tabs | One per file. The active tab has the editor's colour, so the two look like one piece |
 | Question bars | Only while the app needs an answer |
 | Find bar | On the right, only while it is open |
 | Editor | All the space that is left |
@@ -46,10 +47,10 @@ own. Everything is checked in both themes.
 | `danger` | Only a button that can lose something, and closing a tab |
 | `app_bg`, `text`, `text_muted` | The editor's background; normal text; secondary text and placeholders |
 | `toolbar_bg`, `toolbar_border`, `divider` | Toolbar and controls bar; the line under them; the line between button groups |
-| `btn_bg`, `btn_border`, `btn_hover`, `btn_active` | Solid buttons and dropdowns: normal, outline, pointed at, pressed |
+| `btn_bg`, `btn_border`, `btn_hover`, `btn_active` | Solid buttons: normal, outline, pointed at, pressed. Dropdowns use the first two, and an `accent` outline while they are pointed at or open |
 | `tabs_bg`, `tab_fg`, `tab_active_bg`, `tab_active_fg`, `tab_border` | Tabs. `tab_active_bg` always equals `app_bg` |
 | `status_bg`, `status_fg`, `pill_bg` | Status bar; the background of a pill |
-| `popup_bg`, `popup_border` | Cards and dropdown menus |
+| `popup_bg`, `popup_border` | Cards and dropdown menus. `popup_border` is also the outline of a text field |
 | `input_bg` | Text fields |
 | `overlay` | The dimming behind a panel that covers the window |
 
@@ -109,6 +110,8 @@ Each is a function in `theme.rs`. Styles are written there and nowhere else.
   typing. It names the file and says what to do.
 
 ## Words
+
+[How we write](../writing.md) applies here too.
 
 - Sentence case: only the first word has a capital, plus names. `Save as`, `Select all`,
   `Remove duplicate lines`.

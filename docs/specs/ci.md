@@ -3,7 +3,8 @@
 Status: accepted
 Issue: #157, #27, #45, #98, #129, #133, #142, #149, #177, #202, #203
 
-What GitHub checks by itself, and when. The [spec for tests](tests.md) says what the tests cover.
+What GitHub checks automatically, and when. The [spec for tests](tests.md) says what the tests
+cover.
 
 ## Contract
 
@@ -33,10 +34,10 @@ What GitHub checks by itself, and when. The [spec for tests](tests.md) says what
 
 `native-ci.yml` and `audit.yml` fail when one of these does not hold:
 
-- The code is formatted, and clippy has nothing to say.
+- The code is formatted, and clippy gives no warnings.
 - All tests pass on Linux, Windows and macOS, on both chips of each (ADR-0110).
 - On Linux the built app opens its window, on X11 and on Wayland (ADR-0093).
-- Coverage reaches its limits, also with a single random case (ADR-0104, ADR-0105).
+- Coverage reaches its limits, even with a single random case (ADR-0104, ADR-0105).
 - Every fuzz target builds and runs for 15 seconds without a finding (ADR-0198).
 - No dependency of the Linux build is copyleft-only (ADR-0097, ADR-0203).
 - The licence list and the dependency lists for distributions match `Cargo.lock` (ADR-0205).
@@ -54,8 +55,8 @@ What GitHub checks by itself, and when. The [spec for tests](tests.md) says what
   (ADR-0200).
 - The findings are in one open issue, which the workflow opens, updates and closes (ADR-0202).
 - A run fails unless it found nothing and every lookup was answered.
-- The exit status tells findings, a broken check and a missing answer apart, also when they come
-  together.
+- The exit status shows whether something was found, whether the check itself is broken and whether
+  an answer is missing, even if more than one is true.
 
 ### Restarting
 

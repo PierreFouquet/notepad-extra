@@ -43,7 +43,7 @@ Which code from others the project uses, under which conditions, and how that is
 
 ### Tools that build packages
 
-- They have a fixed version in `packaging/tool-versions.env`, and a new one is a change of its own
+- They have a fixed version in `packaging/tool-versions.env`, and a new one is a separate change
   (ADR-0085).
 
 ## Out of scope

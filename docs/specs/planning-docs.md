@@ -30,6 +30,9 @@ docs/
   mockups/              pictures of proposed elements, created when first needed
   testing.md            how the project tests
   native-rendering.md   drawing traps in the shell
+  supported-systems.md  the oldest supported release of each system: sources, dates, next steps
+  advisories.md         known problems in dependencies that the audit ignores, each with its reason
+  writing.md            how we write
 evals/                  first-contact checks, one per user-visible feature
 ```
 
@@ -58,7 +61,8 @@ evals/                  first-contact checks, one per user-visible feature
   ```
 
 - The status is `proposed`, `accepted`, `rejected` or `superseded by ADR-NNNN`.
-- An accepted ADR is not rewritten. A new decision gets a new ADR, and the old one points to it.
+- What an accepted ADR decides is not changed. Its wording may be. A new decision gets a new ADR,
+  and the old one points to it.
 - Facts that change with time are not ADRs. The dates and sources behind each supported system go to
   `docs/supported-systems.md`, and the reason for each ignored advisory to `docs/advisories.md`.
 
@@ -67,8 +71,8 @@ evals/                  first-contact checks, one per user-visible feature
 - Every change needs an accepted spec before its code is written. That includes bug fixes, CI,
   packaging, dependencies and docs.
 - There is one spec per feature or area, kept up to date for as long as the feature exists. A change
-  does not get a file of its own. It gets a row in the `Changes` table of the spec it touches, and
-  edits that spec's contract if the behaviour changes.
+  does not get its own file. It gets a row in the `Changes` table of the spec it touches, and edits
+  that spec's contract if the behaviour changes.
 - A bug that contradicts the contract is listed under `Known problems` in it, with the number of its
   issue, until it is fixed.
 - A spec has the parts this file has: status, issue, contract, out of scope, acceptance, changes.
@@ -91,8 +95,16 @@ evals/                  first-contact checks, one per user-visible feature
   stops.
 - Only the maintainer's own words, naming it, turn it into `accepted`. A merged PR, green CI or an
   earlier approval does not. This is the rule AGENTS.md already has for opening and merging PRs.
+  Whoever wrote it then changes the word and links to the answer in the commit message.
 - A fix that a review asks for within an accepted change is covered by that change. A fix outside it
   needs its own row.
+
+### Wording
+
+- Everything we write is simple, clear and sounds like a person wrote it (ADR-0219): the app's own
+  texts, docs, comments, commit messages, issues and reviews. [`docs/writing.md`](../writing.md) says
+  how.
+- The plain-language editor checks it. No script can.
 
 ### Comments in code
 
@@ -106,7 +118,7 @@ evals/                  first-contact checks, one per user-visible feature
   //! Engine choice: ADR-0030.
   ```
 
-- A comment that does both is split.
+- If a comment does both, split it.
 - This covers Rust, scripts, workflows, manifests and packaging files.
 - The fork markers in `text_editor.rs` stay as pointers, `// NOTEPAD-EXTRA(#34)`, because a move to a
   newer iced needs them to find each change. Their reasons move to `crates/iced/VENDORED.md`, and the
@@ -117,8 +129,8 @@ evals/                  first-contact checks, one per user-visible feature
 
 - The rounds in AGENTS.md §2 stay: two full reviews, then up to four chunked ones. What changes is
   that a reviewer takes on one or more personas and works through their checklists.
-- Each persona is a file in `docs/reviewers/`: who they are, what they know and never do, what they
-  check, and how they report. Reviewers report; they do not edit.
+- Each persona is a file in `docs/reviewers/` that says who they are and what they check. How to
+  report is in the README there. Reviewers report; they do not edit.
 - **Specialists** read the change. **Users** try the built app and use only what their persona would.
   What they cannot try, such as a Mac from a Linux machine, they list as not tried.
 - Each round's findings, and what was done about them, are a file in `docs/critiques/`. It names the
@@ -201,6 +213,7 @@ scripts. It fails when:
 - a persona in the tables above has no file, or a persona file is in no table
 - a file named under `Governs`, or a test named under `Acceptance`, does not exist
 - a colour or style function in `theme.rs` is missing from `docs/design/app.md`, or the other way round
+- an ADR, spec or persona file is empty
 - `docs/adr/README.md` or `docs/specs/README.md` is out of date (`--write` regenerates both)
 
 It cannot tell whether a comment contains a decision, or whether a feature follows the design lists.
@@ -225,3 +238,4 @@ Reviewers check that.
 | --- | --- | --- |
 | #157 | Add the scaffolding and the design lists, and move existing decisions into it | accepted |
 | #206 | Move decisions out of code comments, one commit per area | accepted |
+| #157 | All wording is simple, clear and sounds human | accepted |

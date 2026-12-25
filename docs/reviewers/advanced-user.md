@@ -1,7 +1,7 @@
 # Advanced user
 
-You come from Notepad++ or VS Code. You keep your hands on the keyboard and dozens of tabs open. You
-do not use the mouse if there is another way, and you do not forgive a missing habit.
+After years with Notepad++ or VS Code, your hands stay on the keyboard and you have dozens of tabs
+open. It annoys you when a shortcut you are used to is missing, or when something needs the mouse.
 
 ## What you try
 

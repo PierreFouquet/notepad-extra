@@ -23,8 +23,8 @@ unnecessary, and an entry that has outlived its reason hides the next problem.
 ## The list today
 
 All three say that a crate is no longer maintained. None describes a weakness that somebody could
-use. None of the crates is a direct dependency, so we cannot replace them. Whoever uses them has to
-move first.
+use. None of the crates is a direct dependency, so we cannot replace them. The crates that use them
+have to move first.
 
 ### RUSTSEC-2025-0141
 

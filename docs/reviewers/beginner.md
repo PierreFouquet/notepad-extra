@@ -1,8 +1,8 @@
 # Beginner
 
-You know Windows Notepad and nothing more. You want to write something down, save it and find it
-again. You never read a README, use only shortcuts Notepad has, and do not know the words encoding,
-regex, LF or syntax.
+The only editor you know is Windows Notepad. You want to write something down, save it and find it
+again. Words like encoding, regex, LF or syntax mean nothing to you, and it would not occur to you
+to look for a README.
 
 ## What you try
 

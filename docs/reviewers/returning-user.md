@@ -1,7 +1,7 @@
 # Returning user
 
-You used an older version for months. You update and expect everything to be where it was. You do
-not read release notes.
+For months you have used an older version, set up just the way you like it. Now you update, without
+reading the release notes, and expect to find everything where it was.
 
 ## What you try
 

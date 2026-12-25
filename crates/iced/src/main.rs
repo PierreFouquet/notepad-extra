@@ -1178,6 +1178,9 @@ struct Shell {
     /// tabs that do not fit, and choosing one closes it. The core knows nothing of it,
     /// as with [`Shell::drag_hover`].
     tabs_menu_open: bool,
+    /// How many times a message has opened a document in the active tab
+    /// ([`Resync::Active`]). The text then gets the keyboard ([`keyboard::Screen`]).
+    opened: u32,
     /// What the status bar and the bracket highlight show for the active document
     /// (#126). [`Shell::update`] refreshes it after `dispatch`, and [`Shell::view`]
     /// only reads it: see [`Readouts`]. It always fits the caret, because nothing moves
@@ -1272,6 +1275,7 @@ impl Shell {
                 // the real width (#70).
                 window_width: 1024.0,
                 tabs_menu_open: false,
+                opened: 0,
                 readouts,
                 // The first document has no file, so there is nothing to watch yet.
                 watched: Arc::from(Vec::new()),
@@ -2066,6 +2070,9 @@ impl Shell {
     /// it.
     fn apply_core(&mut self, msg: core::Message, resync: Resync) -> Task<Message> {
         let effects = core::update(&mut self.core, msg);
+        if resync == Resync::Active {
+            self.opened += 1;
+        }
         self.sync_editor_cache(resync);
         self.refresh_watched();
         let tasks: Vec<Task<Message>> = effects.into_iter().map(|e| self.run_effect(e)).collect();
@@ -2785,6 +2792,7 @@ impl Shell {
             menus.push(beside(Message::ToggleTabsMenu));
             menus.push(self.tabs_overflow_menu(ui, t, &split));
         }
+        let menu_open = !menus.is_empty();
         let editor = float(editor.into(), menus);
 
         let status: Element<'_, Message> = match &self.error {
@@ -3029,10 +3037,10 @@ impl Shell {
             in_front.push(Self::drop_overlay(ui, t));
         }
 
-        let doc = self.core.active_doc();
         let screen = keyboard::Screen {
-            document: (doc.id, doc.path.is_some()),
+            document: (self.core.active_doc().id, self.opened),
             find_open: self.core.find.open,
+            menu_open,
             covered: self.core.about_open(),
         };
         keyboard::keyboard(float(content.into(), in_front), screen)

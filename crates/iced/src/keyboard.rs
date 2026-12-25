@@ -22,12 +22,14 @@ pub const FIND_BAR: Id = Id::new("find-bar");
 /// What is on the screen, as far as the keyboard depends on it.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub struct Screen {
-    /// The active tab, and whether it has a file. The tab alone does not tell, because a
-    /// file that is opened goes into the active tab if that one is empty.
-    pub document: (TabId, bool),
+    /// The active tab, and how many documents have been opened so far. The tab alone does
+    /// not tell, because a file can be opened into the empty tab that is there.
+    pub document: (TabId, u32),
     /// The find bar is open.
     pub find_open: bool,
-    /// Something covers the text, so nothing has the keyboard.
+    /// A menu is open. It takes the keyboard away from the text.
+    pub menu_open: bool,
+    /// The About panel covers everything else, so nothing has the keyboard.
     pub covered: bool,
 }
 
@@ -42,6 +44,16 @@ pub fn keyboard<'a, Message: 'a>(
 struct Keyboard<'a, Message> {
     content: Element<'a, Message>,
     screen: Screen,
+}
+
+/// What is remembered from one event to the next.
+#[derive(Default)]
+struct State {
+    /// The list of a dropdown is open. The shell does not know, but iced asks this widget
+    /// for the list before each update.
+    list_open: bool,
+    /// The screen when the keyboard was last given out.
+    seen: Option<Screen>,
 }
 
 /// Who has the keyboard, and whether `at` is on the find bar.
@@ -68,6 +80,36 @@ impl Operation for Look {
     }
 }
 
+impl<Message> Keyboard<'_, Message> {
+    /// If something else is on the screen since the last call, give the keyboard to whom
+    /// it belongs now. Returns whether the text can have it.
+    fn give_out(&mut self, tree: &mut Tree, layout: Layout<'_>, renderer: &Renderer) -> bool {
+        let state = tree.state.downcast_mut::<State>();
+        let mut screen = self.screen;
+        screen.menu_open |= state.list_open;
+        let free = !screen.menu_open && !screen.covered;
+        let last = state.seen.replace(screen);
+        if last == Some(screen) {
+            return free;
+        }
+        let content = self.content.as_widget_mut();
+        let inner = &mut tree.children[0];
+        if free {
+            let mut now = Look::default();
+            content.operate(inner, layout, renderer, &mut now);
+            let same_document = last.is_some_and(|last| last.document == screen.document);
+            // Not if the text has it already: that would make the caret blink in a window
+            // that is not in front.
+            if now.holder.is_none() || !same_document && now.holder != Some(TEXT) {
+                content.operate(inner, layout, renderer, &mut focus(TEXT));
+            }
+        } else {
+            content.operate(inner, layout, renderer, &mut unfocus());
+        }
+        free
+    }
+}
+
 impl<Message> Widget<Message, Theme, Renderer> for Keyboard<'_, Message> {
     fn update(
         &mut self,
@@ -80,28 +122,9 @@ impl<Message> Widget<Message, Theme, Renderer> for Keyboard<'_, Message> {
         shell: &mut Shell<'_, Message>,
         viewport: &Rectangle,
     ) {
-        let content = self.content.as_widget_mut();
-        let inner = &mut tree.children[0];
-        let covered = self.screen.covered;
-
-        // Something else is on the screen since the last event.
-        let seen = tree.state.downcast_mut::<Option<Screen>>();
-        let last = seen.replace(self.screen);
-        if last != Some(self.screen) {
-            if covered {
-                content.operate(inner, layout, renderer, &mut unfocus());
-            } else {
-                let mut now = Look::default();
-                content.operate(inner, layout, renderer, &mut now);
-                if now.holder.is_none() || last.map(|s| s.document) != Some(self.screen.document) {
-                    content.operate(inner, layout, renderer, &mut focus(TEXT));
-                }
-            }
-        }
-
-        // Only a click or Escape can take the keyboard away. Every other event, and so
-        // every other key, goes straight through.
-        let may_take_it = !covered
+        // Only a click or Escape can take the keyboard away from the text. Every other
+        // event, and so every other key, goes straight through.
+        let may_take_it = self.give_out(tree, layout, renderer)
             && matches!(
                 event,
                 Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left))
@@ -111,6 +134,8 @@ impl<Message> Widget<Message, Theme, Renderer> for Keyboard<'_, Message> {
                         ..
                     })
             );
+        let content = self.content.as_widget_mut();
+        let inner = &mut tree.children[0];
         let mut before = Look {
             at: cursor.position(),
             ..Look::default()
@@ -132,14 +157,12 @@ impl<Message> Widget<Message, Theme, Renderer> for Keyboard<'_, Message> {
         }
     }
 
-    // The rest is only passed on to the content.
-
     fn tag(&self) -> tree::Tag {
-        tree::Tag::of::<Option<Screen>>()
+        tree::Tag::of::<State>()
     }
 
     fn state(&self) -> tree::State {
-        tree::State::new(None::<Screen>)
+        tree::State::new(State::default())
     }
 
     fn children(&self) -> Vec<Tree> {
@@ -172,9 +195,15 @@ impl<Message> Widget<Message, Theme, Renderer> for Keyboard<'_, Message> {
         renderer: &Renderer,
         operation: &mut dyn Operation,
     ) {
-        self.content
-            .as_widget_mut()
-            .operate(&mut tree.children[0], layout, renderer, operation);
+        // First, so that a `focus` from the shell comes after it and counts.
+        self.give_out(tree, layout, renderer);
+        let content = self.content.as_widget_mut();
+        let inner = &mut tree.children[0];
+        content.operate(inner, layout, renderer, operation);
+        // Ctrl+F must not put the caret into a field behind the panel.
+        if self.screen.covered {
+            content.operate(inner, layout, renderer, &mut unfocus());
+        }
     }
 
     fn mouse_interaction(
@@ -223,27 +252,31 @@ impl<Message> Widget<Message, Theme, Renderer> for Keyboard<'_, Message> {
         viewport: &Rectangle,
         translation: Vector,
     ) -> Option<overlay::Element<'b, Message, Theme, Renderer>> {
-        self.content.as_widget_mut().overlay(
+        let list = self.content.as_widget_mut().overlay(
             &mut tree.children[0],
             layout,
             renderer,
             viewport,
             translation,
-        )
+        );
+        tree.state.downcast_mut::<State>().list_open = list.is_some();
+        list
     }
 }
 
 #[cfg(test)]
 mod tests {
     use crate::{FindField, Message, Shell, on_event};
-    use iced::advanced::clipboard;
     use iced::advanced::renderer::Headless;
+    use iced::advanced::{clipboard, input_method};
+    use iced::event::Status;
     use iced::keyboard::{Event as KeyEvent, Key, Modifiers, key::Named};
     use iced::mouse::Cursor;
-    use iced::window;
     use iced::{Event, Font, Pixels, Point, Settings, Size, Vector};
+    use iced::{touch, window};
     use iced_test::futures::futures::{FutureExt, StreamExt, executor::block_on};
-    use iced_test::runtime::{Action, UserInterface, task, user_interface::Cache};
+    use iced_test::runtime::user_interface::{Cache, State, UserInterface};
+    use iced_test::runtime::{Action, task};
     use iced_test::selector::{Bounded, Selector};
     use iced_test::{Simulator, simulator};
     use notepad_core::DiskMeta;
@@ -287,24 +320,29 @@ mod tests {
         /// after each message a new frame.
         fn event(&mut self, event: Event) {
             let mut messages = Vec::new();
+            let (_, status) = self.widgets(&event, &mut messages);
+            messages.extend(on_event(event, status, window::Id::unique()));
+            for message in messages {
+                self.send(message);
+            }
+        }
+
+        fn widgets(&mut self, event: &Event, messages: &mut Vec<Message>) -> (State, Status) {
             let mut ui = UserInterface::build(
                 self.shell.view(),
                 SIZE,
                 std::mem::take(&mut self.cache),
                 &mut self.renderer,
             );
-            let (_, statuses) = ui.update(
-                std::slice::from_ref(&event),
+            let (state, statuses) = ui.update(
+                std::slice::from_ref(event),
                 self.cursor,
                 &mut self.renderer,
                 &mut clipboard::Null,
-                &mut messages,
+                messages,
             );
             self.cache = ui.into_cache();
-            messages.extend(on_event(event, statuses[0], window::Id::unique()));
-            for message in messages {
-                self.send(message);
-            }
+            (state, statuses[0])
         }
 
         fn send(&mut self, message: Message) {
@@ -326,6 +364,15 @@ mod tests {
             self.event(Event::Window(
                 window::Event::RedrawRequested(Instant::now()),
             ));
+        }
+
+        /// When the widgets want to be drawn again, asked with a new frame.
+        fn next_redraw(&mut self) -> window::RedrawRequest {
+            let frame = Event::Window(window::Event::RedrawRequested(Instant::now()));
+            match self.widgets(&frame, &mut Vec::new()).0 {
+                State::Updated { redraw_request, .. } => redraw_request,
+                State::Outdated => panic!("a frame changes nothing on the screen"),
+            }
         }
 
         fn types(&mut self, text: &str) {
@@ -517,6 +564,143 @@ mod tests {
         app.clicks("Aa");
         app.types("abc");
         assert_eq!(app.text(), "abc");
+    }
+
+    #[test]
+    fn escape_with_nothing_to_close_leaves_the_keyboard_with_the_text() {
+        let mut app = App::start();
+        app.types("a");
+        app.presses(Named::Escape);
+        app.types("b");
+        assert_eq!(app.text(), "ab");
+    }
+
+    #[test]
+    fn a_click_or_a_touch_beside_the_find_bar_gives_the_keyboard_to_the_text() {
+        let mut app = App::start();
+        app.shortcut("f");
+        app.clicks("Wrap");
+        app.types("a");
+        app.shortcut("f");
+        app.cursor = Cursor::Available(BESIDE_THE_BUTTONS);
+        app.event(Event::Touch(touch::Event::FingerPressed {
+            id: touch::Finger(0),
+            position: BESIDE_THE_BUTTONS,
+        }));
+        app.types("b");
+        assert_eq!(app.text(), "ab");
+        assert_eq!(app.shell.core.find.query, "");
+    }
+
+    #[test]
+    fn the_first_save_of_a_document_leaves_the_keyboard_in_the_find_bar() {
+        let mut app = App::start();
+        app.types("a cat");
+        app.shortcut("f");
+        app.types("c");
+        app.send(Message::Saved {
+            id: app.shell.core.active_doc().id,
+            path: PathBuf::from("/tmp/notes.txt"),
+            result: Ok(DiskMeta {
+                modified: None,
+                len: 5,
+                hash: 5,
+            }),
+        });
+        app.types("at");
+        assert_eq!(app.shell.core.find.query, "cat");
+        assert_eq!(app.text(), "a cat");
+    }
+
+    #[test]
+    fn a_replacement_that_empties_the_text_leaves_the_keyboard_in_the_find_bar() {
+        let mut app = App::start();
+        app.types("cat");
+        app.shortcut("f");
+        app.types("cat");
+        app.shortcut("h");
+        app.presses(Named::Enter);
+        assert_eq!(app.text(), "", "the only word is gone");
+        app.types("dog");
+        assert_eq!(app.shell.core.find.replacement, "dog");
+    }
+
+    #[test]
+    fn the_find_bar_opened_right_after_a_new_tab_has_the_keyboard() {
+        let mut app = App::start();
+        // Both messages arrive before the widgets get another event.
+        let _ = app.shell.update(Message::NewTab);
+        app.send(Message::OpenFind(FindField::Find));
+        app.types("a");
+        assert_eq!(app.shell.core.find.query, "a");
+    }
+
+    #[test]
+    fn typing_does_not_reach_the_text_while_a_dropdown_is_open() {
+        let mut app = App::start();
+        app.types("abc");
+        app.send(Message::ContextSelectAll);
+        let dropdown = app.place_of("Language:") + Vector::new(80.0, 0.0);
+        app.clicks_at(dropdown);
+        app.types("x");
+        app.presses(Named::Enter);
+        app.event(Event::InputMethod(input_method::Event::Commit("x".into())));
+        assert_eq!(app.text(), "abc", "the list is open");
+        app.shortcut("f");
+        app.types("b");
+        assert_eq!(app.shell.core.find.query, "abcb", "a shortcut still works");
+        app.presses(Named::Escape);
+        app.clicks_at(dropdown);
+        app.types("d");
+        assert_eq!(
+            app.text(),
+            "d",
+            "the list is closed, the text still selected"
+        );
+    }
+
+    #[test]
+    fn typing_does_not_reach_the_text_while_a_menu_is_open() {
+        for (open, close) in [
+            (Message::ContextMenuOpened, Message::ContextMenuDismissed),
+            (Message::ToggleTabsMenu, Message::ToggleTabsMenu),
+        ] {
+            let mut app = App::start();
+            for i in 0..30 {
+                app.send(opened(&format!("/tmp/{i}.txt"), "abc"));
+            }
+            app.send(Message::ContextSelectAll);
+            app.send(open.clone());
+            app.types("x");
+            assert_eq!(app.text(), "abc", "{open:?}");
+            app.send(close);
+            app.types("d");
+            assert_eq!(app.text(), "d", "closed again after {open:?}");
+        }
+    }
+
+    #[test]
+    fn typing_does_not_reach_a_field_behind_the_about_panel() {
+        let mut app = App::start();
+        app.types("cat");
+        app.shortcut("f");
+        app.types("cat");
+        app.clicks("About");
+        app.shortcut("h");
+        app.types("dog");
+        app.presses(Named::Enter);
+        assert_eq!(app.shell.core.find.replacement, "");
+        assert_eq!(app.text(), "cat");
+    }
+
+    #[test]
+    fn the_caret_does_not_blink_after_opening_a_file_behind_another_window() {
+        let mut app = App::start();
+        app.event(Event::Window(window::Event::Unfocused));
+        app.send(opened("/tmp/notes.txt", "a"));
+        assert_eq!(app.next_redraw(), window::RedrawRequest::Wait);
+        app.event(Event::Window(window::Event::Focused));
+        assert_ne!(app.next_redraw(), window::RedrawRequest::Wait);
     }
 
     /// The editor widget itself remembers how far the text is scrolled sideways, what the

@@ -6,7 +6,8 @@ Issue: #157
 Notepad Extra gets the planning scaffolding that
 [Folio](https://github.com/tinpotnick/folio/tree/main/docs) uses: decisions, specs, reviewer
 checklists and first-contact checks as files in the repository. A decision then has one home, and a
-plan is agreed before the work starts.
+plan is agreed before the work starts. Two more lists say how the app and its code are designed, so
+that new features follow the same design.
 
 Today both are scattered. The choice of iced is in a comment on #26. The plugin design is in a
 comment on #6, whose own text still describes the Tauri app. The reason search cannot hang is a
@@ -28,7 +29,9 @@ docs/
   critiques/            what the review rounds found: 2026-12-28-157-full-1.md
   blockers/             tasks that got stuck, and what was tried
   research/             surveys behind a decision, such as the toolkit comparison in #26
-  design/, mockups/     created when first needed
+  design/app.md         how the app looks and behaves: principles, colours, elements, words
+  design/code.md        how the code is designed, after "A Philosophy of Software Design"
+  mockups/              pictures of proposed elements, created when first needed
   testing.md            as today
   native-rendering.md   as today
 evals/                  first-contact checks, one per user-visible feature
@@ -73,9 +76,22 @@ evals/                  first-contact checks, one per user-visible feature
 - A spec has the parts this file has: status, issue, contract, out of scope, acceptance, changes.
   `Acceptance` names the tests that prove the contract.
 
+### Design
+
+- [`docs/design/app.md`](../design/app.md) lists how the app looks and behaves.
+  [`docs/design/code.md`](../design/code.md) lists how its code is designed. Both are written already,
+  as `proposed`, and are accepted together with this spec.
+- Every new feature follows both. A spec that needs an element the first list does not have proposes
+  it with a picture. The maintainer accepts the element with the spec, and it joins the list.
+- A deliberate exception is an ADR.
+- Anything that breaks a list gets an issue, wherever it is found and however old it is. Breaches that
+  one change would fix share an issue. An existing issue that covers one is used instead of a new one.
+- A breach is not fixed in passing. Its fix is a change like any other: an issue, and a row in a spec.
+
 ### Acceptance
 
-- An agent writes a spec, a row or an ADR as `proposed`, pushes it, and stops.
+- An agent writes a spec, a row, an ADR or a change to a design list as `proposed`, pushes it, and
+  stops.
 - Only the maintainer's own words, naming it, turn it into `accepted`. A merged PR, green CI or an
   earlier approval does not. This is the rule AGENTS.md already has for opening and merging PRs.
 - A fix that a review asks for within an accepted change is covered by that change. A fix outside it
@@ -117,13 +133,13 @@ evals/                  first-contact checks, one per user-visible feature
 
 | Specialist | Asks |
 | --- | --- |
-| Architect | Is the core still pure and the shell thin? Does this contradict an ADR, or hide a new decision in a comment? |
+| Architect | Is the core still pure and the shell thin? Does the code follow `design/code.md`? Does this contradict an ADR, or hide a new decision in a comment? |
 | Tester | Would each test fail if the behaviour broke? Are extremes and error paths covered? |
 | Performance | Does anything scan the document on every frame or keystroke? Are the AGENTS.md §4 budgets kept? |
 | Security | Is every file, preference and link treated as hostile? Does the app stay offline? |
 | Data guardian | Can anything the user typed be lost: a save race, a full disk, a crash or quit halfway (#163)? |
 | Simplifier | Does this need to exist? Is there a smaller change, or code that can go? |
-| Interface designer | Does it look and behave like one product, in both themes and in a narrow window? |
+| Interface designer | Does it follow `design/app.md`, in both themes and in a narrow window? Is a new element hiding in it? |
 | Plain-language editor | Is every text clear to someone who was not there? Do spec, README and app agree? |
 | Release engineer | Does it still install and start for someone who downloads it, on every supported system? |
 | Distro maintainer | Would Debian or Fedora accept it: licences, vendored code, an offline build (#7, #8)? |
@@ -187,13 +203,15 @@ scripts. It fails when:
 - a status is not one of the allowed words
 - a persona in the tables above has no file, or a persona file is in no table
 - a file named under `Governs`, or a test named under `Acceptance`, does not exist
+- a colour or style function in `theme.rs` is missing from `docs/design/app.md`, or the other way round
 - `docs/adr/README.md` or `docs/specs/README.md` is out of date (`--write` regenerates both)
 
-It cannot tell whether a comment contains a decision. Reviewers check that.
+It cannot tell whether a comment contains a decision, or whether a feature follows the design lists.
+Reviewers check that.
 
 ## Out of scope
 
-- Any change to what the app does.
+- Any change to what the app does. Breaches of the design lists get issues here, not fixes.
 - Specs for features that do not exist yet, such as #81 or #52. Each gets its spec when its work
   starts.
 - Copying Folio's text. The structure is Folio's; the wording is written for this project.
@@ -212,6 +230,10 @@ indexes then hold the lists.
 4. The comment move, one commit per area: core and syntax, shell, editor widget, build and packaging,
    scripts and CI. This gets an issue of its own, opened once this spec is accepted.
 
+After the last commit, the whole app is checked against `design/app.md` and all code against
+`design/code.md`. Every breach gets an issue that names the rule, the place and the evidence. The
+result is a list of issues, not a commit.
+
 ### How we know no code changed
 
 - **Rust:** each file is compared before and after with its comments removed, and must be identical.
@@ -222,6 +244,8 @@ indexes then hold the lists.
 
 ### What accepting this spec also accepts
 
+- Both design lists.
+- Opening one issue per breach of them. How many is not known yet.
 - The ADRs and specs written in this move record what is already true, so they start as `accepted`.
 - Where the code, an issue and AGENTS.md disagree, nothing is picked silently. The file is written as
   `proposed`, and the maintainer gets a list of the disagreements.
@@ -235,10 +259,36 @@ indexes then hold the lists.
 | The app, each with a first-contact check | tabs; open and save; unsaved changes; changes from outside; encodings; undo and redo; find and replace; text operations; highlighting; editor view (wrapping, scrollbars, line numbers, brackets); zoom and fonts; themes; status bar; preferences; toolbar and menus; keyboard shortcuts; about and links; large files; starting and crashing |
 | The project | packages; supported systems; releases; CI; tests; dependencies and licences; this file |
 
+### Breaches found so far
+
+These turned up while the two lists were written, and each was checked in the code or the running app.
+The full check comes after the move.
+
+| List | Breach | Where |
+| --- | --- | --- |
+| App | Selected text is hard to read: 3.1 to 1 in the light theme and 2.9 to 1 in the dark one, and less for coloured code | the editor's `selection` colour |
+| App | White button text is too faint: 3.7 to 1 on red in both themes, 3.3 to 1 on blue in the dark theme and 2.8 to 1 while pointed at | `danger`, `accent` |
+| App | `#`, `Aa`, `W`, `.*` and `×` have no explanation anywhere | toolbar, find bar |
+| App | Cut, copy, paste and select all are only in the right-click menu and on shortcuts | editor |
+| App | Ctrl+W does not close a tab, and Ctrl+Tab does not change tabs | `command_shortcut` |
+| App | Escape does not close menus or cancel questions, and questions cannot be answered by keyboard (#82) | `Message::Escape` |
+| App | Two questions put the red answer first | `disk_change_bar`, `overwrite_confirm_bar` |
+| App | Labels are not in sentence case, or name one action in two ways: Save As and Save As…, Don't Save and Discard all | toolbar, text operations, questions |
+| App | Errors show the system's wording, such as "os error 2", and do not name the file | `crates/core/src/io.rs` |
+| App | At 1,240 px the toolbar moves two buttons to a second row although they fit | `view` |
+| App | The zoom buttons have no outline, because their cells paint over it | `segment_group` |
+| Code | One file holds the window, the large-file check, the position maths, the text operation labels and the preferences path: about 2,650 lines without comments and tests | `crates/iced/src/main.rs` |
+| Code | The width of text is guessed in three places with different numbers, and measured in a fourth | `view`, `tab_split` |
+| Code | Each text operation's label is written twice, and both lists must match | `textop_options`, `textop_from_label` |
+| Code | Finding a file's name and extension is written twice | `core/src/text.rs`, `syntax/src/lib.rs` |
+| Code | Six public functions are used only by tests and fuzz targets | `decode`, `decode_with`, `decode_strict`, `to_lf`, `find_all`, `ordinal_of` |
+| Code | The style of the drop message is written outside `theme.rs` | `drop_overlay` |
+
 ### Decisions found so far
 
-These 116 come from the issues, AGENTS.md and a word search of the comments. The move reads every
-comment, so there will be more. Titles are short on purpose; the reasons go into the files.
+These 121 come from the issues, AGENTS.md, what was agreed for #157, and a word search of the
+comments. The move reads every comment, so there will be more. Titles are short on purpose; the
+reasons go into the files.
 
 "Now in" names the main place, not every one.
 
@@ -428,6 +478,16 @@ comment, so there will be more. Titles are short on purpose; the reasons go into
 | 0115 | Every change is reviewed in rounds before its PR | #164 | `AGENTS.md` |
 | 0116 | Reviewers are fixed personas, chosen by what changed | #157 | the issue only |
 
+**Design rules**
+
+| ADR | Decision | Issue | Now in |
+| --- | --- | --- | --- |
+| 0117 | The interface is visible, in words and familiar | #157 | `docs/design/app.md` |
+| 0118 | A new kind of interface element is accepted by the maintainer first | #157 | `docs/design/app.md` |
+| 0119 | Labels are in sentence case | #157 | `docs/design/app.md` |
+| 0120 | Code follows A Philosophy of Software Design, but its reasons live in ADRs | #157 | `docs/design/code.md` |
+| 0121 | A breach of a design list gets an issue, not a fix in passing | #157 | this file |
+
 ## Acceptance
 
 - `scripts/planning-docs.sh --check` and its `--self-test` pass in CI.
@@ -435,9 +495,10 @@ comment, so there will be more. Titles are short on purpose; the reasons go into
   PR.
 - A reviewer who had no part in the move reads each area's comments and finds no decision left in
   them.
+- Every breach the full check found is in the PR with the number of its issue.
 
 ## Changes
 
 | Issue | Change | Status |
 | --- | --- | --- |
-| #157 | Add the scaffolding, and move existing decisions into it | proposed |
+| #157 | Add the scaffolding and the design lists, and move existing decisions into it | proposed |

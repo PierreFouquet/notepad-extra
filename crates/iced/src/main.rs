@@ -6238,10 +6238,12 @@ mod tests {
                         "after {}", shown
                     );
                     // What counts as selected is the text that the editor would copy
-                    // (#220). It copies every line ending as `\n`, so leave them out.
+                    // (#220). It copies every line ending as `\n`, so with a `\r` in
+                    // the text, compare without the line endings.
+                    let breaks: &[char] = if doc.has_cr() { &['\r', '\n'] } else { &[] };
                     let (_, selection) = caret_and_selection(doc, editor);
                     let selected = selection.map_or("", |(start, end)| &text[start..end]);
-                    let no_breaks = |s: &str| s.replace(['\r', '\n'], "");
+                    let no_breaks = |s: &str| s.replace(breaks, "");
                     prop_assert_eq!(
                         no_breaks(selected),
                         no_breaks(&editor.selection().unwrap_or_default()),

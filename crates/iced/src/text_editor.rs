@@ -631,6 +631,7 @@ where
     selection_unit: SelectionUnit,
 }
 
+// NOTEPAD-EXTRA(#220)
 /// What a selection is made of. The editor keeps to it until nothing is selected any
 /// more, so Shift and an arrow key after a double-click go on selecting whole words.
 #[derive(Clone, Copy)]
@@ -675,7 +676,7 @@ where
         internal.editor.perform(action);
 
         // NOTEPAD-EXTRA(#220)
-        // Without this, dragging after a double-click would count as selecting words.
+        // Without this, the next selection would still count as whole words or lines.
         if internal.editor.cursor().selection.is_none() {
             internal.selection_unit = SelectionUnit::Character;
         }

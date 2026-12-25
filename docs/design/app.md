@@ -93,7 +93,7 @@ Each is a function in `theme.rs`. Styles are written there and nowhere else.
 | Joined buttons | `segment`, `segment_group` | A few steps of one setting, such as zoom |
 | Dropdown | `picker`, `picker_menu` | Choosing one of many. Also a list of actions, if its label says so |
 | Text field | `input` | Typing. The outline turns `accent` while it is focused |
-| Editor | `editor` | The text of the active file with its line numbers, and nothing else |
+| Editor | `editor` | The text of the active file, with its line numbers |
 | Tab | `tab_top`, `tab_body`, `tab_label`, `tab_close` | An open file, and nothing else |
 | Card | `card` | Everything that floats or asks: find, questions, menus, About |
 | Bar | `bar`, `status_bar` | A full-width strip, or a thin dividing line |

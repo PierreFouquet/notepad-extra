@@ -1,10 +1,7 @@
 name: "native-ci"
 
-# Test infrastructure for the native (iced) rewrite crates — issue #27.
-# Scoped to the workspace's native crates under `crates/`.
-# Feature branches are covered by the `pull_request` trigger; the old
-# `feat/iced-migration` push entry was the Phase 0 integration branch, merged
-# and deleted via #60 (#98 hygiene).
+# The tests and checks of the workspace's crates under `crates/` (#27).
+# Feature branches are covered by the `pull_request` trigger.
 on:
   push:
     branches: [main]
@@ -30,8 +27,8 @@ jobs:
         with:
           components: rustfmt, clippy
       - uses: swatinem/rust-cache@v2
-      # `notepad-syntax` rides along here (#98): it was only ever *tested* (via
-      # the coverage job), so fmt/clippy regressions in it slipped every gate.
+      # `notepad-syntax` is checked here as well (#98): no other job runs fmt or
+      # clippy on it.
       - name: rustfmt
         run: cargo fmt --package notepad-core --package notepad-syntax -- --check
       - name: clippy (deny warnings)

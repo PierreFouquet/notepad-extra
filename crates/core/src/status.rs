@@ -10,7 +10,7 @@
 //! Every count is **character**-based, not byte-based: a multi-byte glyph is a
 //! single column and a single selected character (ADR-0126).
 //!
-//! The shell calls this on **every redraw**, so it must not scale with the
+//! The shell calls this after almost every message, so it must not scale with the
 //! document (#126): the three document-wide totals are the [`Document`]'s cached
 //! counts, and the caret line comes from its line index, leaving only the
 //! caret's own line (for the character column) and the selection to be walked.
@@ -40,8 +40,8 @@ pub struct StatusBar {
     /// Line-ending style label: `"LF"` or `"CRLF"`.
     pub eol: &'static str,
     /// Encoding label for the active document (e.g. `"UTF-8"`, `"Windows-1252"`),
-    /// from [`crate::FileEncoding::label`]. Owned because a rare auto-detected
-    /// encoding outside the picker table borrows its canonical name (#50).
+    /// from [`crate::FileEncoding::label`]. An auto-detected encoding that the
+    /// picker does not offer shows its canonical name (#50).
     pub encoding: String,
     /// Language label (e.g. `"Rust"`, `"Plain Text"`).
     pub language: &'static str,

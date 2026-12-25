@@ -465,9 +465,8 @@ impl Document {
     /// and if so drop the baseline copy, which would now duplicate the content
     /// (#140). Compares the lengths first, then the cached totals, and reads the
     /// bytes only when all of those agree — so the O(n) compare runs only when
-    /// the buffer could genuinely have returned to its saved state, and never
-    /// per frame (#126). Exact by construction: the final arm is the byte
-    /// equality itself.
+    /// the buffer could genuinely have returned to its saved state (#126). Exact by
+    /// construction: the final arm is the byte equality itself.
     fn refresh_dirty(&mut self) {
         let back_on_saved = self.saved.text.as_ref().is_some_and(|saved| {
             self.content.len() == saved.len()

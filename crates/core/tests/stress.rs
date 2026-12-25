@@ -88,7 +88,7 @@ fn million_line_paste_is_a_single_undo_step() {
 
 #[test]
 fn huge_single_line_edit_then_undo() {
-    // A multi-hundred-MB one-liner: edit inside it, then undo, panic-free. The
+    // A 5 MB one-liner: edit inside it, then undo, panic-free. The
     // in-place replacement is its own history step (not coalesced), so we get two.
     let mut s = State::default();
     let base: String = "a".repeat(5_000_000);

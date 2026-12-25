@@ -7,8 +7,8 @@
 //! our own [`notepad_core::io`] atomic write) fires several events in a rush —
 //! into one debounced batch per file, so a save never triggers a reload storm.
 //!
-//! Nothing here decides anything: it only reports *which* watched files changed.
-//! The core compares fingerprints and owns the reload/conflict state machine.
+//! It reports *which* watched files changed and takes their fingerprints. The core
+//! compares those and owns the reload/conflict state machine.
 
 use notepad_core::DiskMeta;
 use notify::{

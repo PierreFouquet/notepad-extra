@@ -17,8 +17,7 @@ pub enum EndOfLine {
 
 impl EndOfLine {
     /// Detect the line ending: `CRLF` if the content contains any `\r\n`,
-    /// otherwise `LF`. Mirrors `logic.js`'s `detectEol`. What this means for a
-    /// file with both: ADR-0131.
+    /// otherwise `LF`. What this means for a file with both: ADR-0131.
     ///
     /// `str::contains` with a two-byte needle is already a memchr-class scan
     /// (ADR-0123).
@@ -70,12 +69,9 @@ impl EndOfLine {
         Self::normalize(content.to_owned()).1
     }
 
-    /// Re-join canonical `\n` text with this ending. Mirrors `logic.js`'s
-    /// `eolJoin`, so a CRLF file saved back out keeps its CRLF bytes.
-    ///
-    /// Allocates even for `Lf`, where the result equals the input; callers that
-    /// only need to *read* the joined text (the save path encodes it straight to
-    /// bytes) should use [`EndOfLine::join_cow`] and skip that copy (#126).
+    /// Re-join canonical `\n` text with this ending, for writing it to a file.
+    /// Allocates even for `Lf`, where the result equals the input;
+    /// [`EndOfLine::join_cow`] skips that copy.
     pub fn join(self, text: &str) -> String {
         self.join_cow(text).into_owned()
     }

@@ -1,7 +1,7 @@
 //! Persisted user preferences (#38): the app-wide render settings that survive
-//! across runs — the editor zoom (#35) and word-wrap toggle (#34) today, with a
-//! version field so the light/dark theme (#36) and future settings can be added
-//! later without breaking an existing config.
+//! across runs — zoom (#35), word wrap (#34), line numbers (#41), theme (#36) and
+//! the two fonts (#61) — with a version field, so that settings can be added
+//! without breaking an existing config.
 //!
 //! The serialize/parse round-trip, the corrupt-config recovery, and the schema
 //! migration live here in the pure core (ADR-0049). The shell owns only *where*

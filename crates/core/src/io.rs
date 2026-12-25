@@ -1,7 +1,6 @@
 //! Filesystem + URL helpers. These are the *executors* the render shell calls
 //! when it performs an [`crate::Effect`];
-//! `update` itself never calls them. Return types are plain `Result<_, String>`
-//! (no `serde_json`) now that there is no JS bridge to cross.
+//! `update` itself never calls them.
 
 use std::fs;
 use std::io::Write;
@@ -32,7 +31,7 @@ pub fn is_safe_external_url(url: &str) -> bool {
 
 /// Read `path` as UTF-8 text. Non-UTF-8 input surfaces an error rather than
 /// panicking. Kept for the preferences file, which is always UTF-8 JSON;
-/// documents open through [`read_file_bytes`] + `encoding::decode` instead so
+/// documents open through [`read_file_bytes`] + `encoding::decode_owned` instead so
 /// any encoding — including binary — loads (#50/#59).
 pub fn read_file(path: &Path) -> Result<String, String> {
     fs::read_to_string(path).map_err(|e| format!("Failed to read file: {e}"))
@@ -41,7 +40,7 @@ pub fn read_file(path: &Path) -> Result<String, String> {
 /// Read `path` as raw bytes for the multi-encoding document loader (#50/#59).
 /// Unlike [`read_file`], this **never** errors on the file's *content*: any byte
 /// sequence — a legacy code page, UTF-16, or an outright binary — reads back and
-/// is handed to `encoding::decode`. Only genuine I/O failures (missing file, a
+/// is handed to `encoding::decode_owned`. Only genuine I/O failures (missing file, a
 /// directory, permission denied) surface an error, so a binary file *opens*
 /// (lossily) rather than being rejected (ADR-0034).
 pub fn read_file_bytes(path: &Path) -> Result<Vec<u8>, String> {

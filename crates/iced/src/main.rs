@@ -206,8 +206,8 @@ fn on_window_event(
 /// once the core says it is safe to exit — nothing was unsaved, the user discarded,
 /// or every save-before-quit landed. `window::latest` avoids threading a window id
 /// through the deferred save-all path, and `Task::<Option<_>>::and_then` runs the
-/// close only when a window exists (there always is one). iced 0.14 has no
-/// `iced::exit()`, so closing the last window *is* the process exit.
+/// close only when a window exists (there always is one). Closing the last window
+/// ends the process.
 fn request_exit() -> Task<Message> {
     EXIT_REQUESTED.store(true, Ordering::Relaxed);
     iced::window::latest().and_then(iced::window::close)
@@ -1514,11 +1514,9 @@ impl Shell {
             }
 
             // A picked or dropped file takes the same path: read it off-thread,
-            // then land the bytes as `FileRead`. `FileRead`'s error arm already
-            // skips a failed read (missing / directory / non-UTF-8) without
-            // opening a tab, which is exactly the drag-and-drop skip behaviour
-            // the #42 test focus asks for — so a dropped directory or binary is
-            // handled for free.
+            // then land the bytes as `FileRead`. Its error arm shows a failed read
+            // (missing file, directory) without opening a tab, which is what #42
+            // asks for a dropped directory. Binary files do open (ADR-0034).
             Message::OpenPicked(Some(path)) => Self::read_into_tab(path),
             Message::OpenPicked(None) => Task::none(),
             Message::FileDropped(path) => {
@@ -1548,8 +1546,8 @@ impl Shell {
                     // below consumes the buffer.
                     let disk = Some(watch::fingerprint(&path, &bytes));
                     // Auto-detect the encoding from the raw bytes (#50); a binary
-                    // or non-UTF-8 file decodes lossily rather than erroring (#59,
-                    // ADR-0144). By value, so the common case — valid UTF-8 —
+                    // or non-UTF-8 file opens rather than erroring (#59, ADR-0034).
+                    // By value, so the common case — valid UTF-8 —
                     // becomes the buffer `String` with no copy at all (#126).
                     let (content, encoding) = core::encoding::decode_owned(bytes);
                     // Large-file guard (#102, ADR-0048): stash the decoded buffer
@@ -2406,10 +2404,9 @@ impl Shell {
         &self.readouts.status
     }
 
-    /// The editor's live selection as a byte range `[start, end)`, or `None`
-    /// when nothing is selected. Mirrors [`Shell::status`]'s caret/anchor read
-    /// (no renderer needed, so it stays headless-testable) and is what a line/
-    /// text operation (#54) is scoped to — the core widens or clamps it.
+    /// The two ends of the editor's live selection as byte offsets, in the order
+    /// anchor and caret, or `None` when nothing is selected. A text operation (#54)
+    /// is scoped to it; the core sorts, widens or clamps it.
     fn selection_range(&self) -> Option<(usize, usize)> {
         let doc = self.core.active_doc();
         let editor = self.active_editor();
@@ -3079,7 +3076,7 @@ impl Shell {
         }
         // External-change bars (#51). The stale-save overwrite prompt (raised by a
         // Save onto a changed file) takes precedence over the standing disk-changed
-        // bar for the active tab, because both concern the same file.
+        // bar for the active tab. It can be about another tab (#218).
         if self.confirm_overwrite.is_some() {
             layout = layout.push(self.overwrite_confirm_bar());
         } else if self.core.active_doc().disk_status != DiskStatus::InSync {
@@ -3809,7 +3806,7 @@ fn app_theme(mode: core::ThemeMode) -> iced::Theme {
     .clone()
 }
 
-/// The display name shown in the window title and the About panel (#40).
+/// The display name in the About panel (#40) and of the two iced themes.
 const APP_NAME: &str = "Notepad Extra";
 /// The project license, shown in the About panel (matches the crate metadata and
 /// the packaging `metainfo.xml`).
@@ -3907,7 +3904,7 @@ fn load_preferences_from(path: &Path) -> core::Preferences {
 /// The preferences file path: `<per-user config
 /// dir>/notepad-extra/preferences.json`, or `None` when no config dir can be found
 /// (preferences then don't persist, rather than the app failing). Resolved from the
-/// environment (ADR-0169). `write_file` creates the intermediate dirs.
+/// environment (ADR-0169). `write_file_atomic` creates the intermediate dirs.
 fn config_path() -> Option<PathBuf> {
     let mut dir = config_dir()?;
     dir.push("notepad-extra");

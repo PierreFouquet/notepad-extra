@@ -1063,10 +1063,8 @@ pub fn update(state: &mut State, message: Message) -> Vec<Effect> {
         }
 
         // ---- Light / Dark theme (#36) ----
-        // Like the toggles above, this flips an app-wide render preference the
-        // shell reads (from `theme()`) — no buffer or title change — and is
-        // persisted on each toggle (#38). The shell maps the new mode to both the
-        // `iced::Theme` chrome and the paired syntect highlight theme.
+        // The shell maps the new mode to both the `iced::Theme` chrome and the
+        // paired syntect highlight theme.
         Message::ToggleTheme => {
             state.theme = match state.theme {
                 ThemeMode::Light => ThemeMode::Dark,
@@ -1076,10 +1074,7 @@ pub fn update(state: &mut State, message: Message) -> Vec<Effect> {
         }
 
         // ---- Font family selection (#61) ----
-        // Like the toggles above, picking a font only changes an app-wide render
-        // preference the shell reads (from `editor_font()` / `ui_font()`) — no
-        // buffer or title change — and is persisted on each change (#38). The
-        // setters normalise an empty name back to the default.
+        // The setters normalise an empty name back to the default.
         Message::SetEditorFont(name) => {
             state.set_editor_font(&name);
             vec![Effect::SavePreferences(state.preferences())]

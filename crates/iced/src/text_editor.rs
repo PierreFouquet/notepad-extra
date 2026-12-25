@@ -507,8 +507,8 @@ where
 
     /// The line-number gutter width for the current document at the current font
     /// size, or `0.0` when the gutter is off (#41). Every phase that maps between
-    /// cursor and screen coordinates calls this so they reserve an identical
-    /// strip. Borrows the editor read-only for its line count.
+    /// cursor and screen coordinates must reserve an identical strip. Borrows the
+    /// editor read-only for its line count.
     fn gutter(&self, renderer: &Renderer) -> f32 {
         let line_count = self.content.0.borrow().editor.line_count();
         let text_size = self.text_size.unwrap_or_else(|| renderer.default_size());

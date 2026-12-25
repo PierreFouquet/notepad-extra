@@ -385,7 +385,7 @@ pub fn input(t: Tokens) -> impl Fn(&iced::Theme, text_input::Status) -> text_inp
 }
 
 /// A pick-list (font / language / encoding dropdowns) styled as a ghost-ish
-/// button: button background, popup border, accent on hover / open.
+/// button: button background and border, accent on hover / open.
 pub fn picker(
     t: Tokens,
 ) -> impl Fn(&iced::Theme, iced::widget::pick_list::Status) -> iced::widget::pick_list::Style {

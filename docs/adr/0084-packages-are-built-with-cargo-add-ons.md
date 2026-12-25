@@ -23,9 +23,9 @@ Each package format has its own small tool, and its settings live in or next to 
 
 ## Consequences
 
-- Name, version, licence and description come from the manifest. The rest is written once per
-  format, so the same fact is in several places. Tests compare them.
-- Each tool has rules of its own, for example about which folder a path starts from. Comments at
-  each place say which.
+- The version comes from the manifest. The other facts, such as the name and the description, are
+  written once per format, so they are in several places. Tests compare them.
+- Each tool has its own rules, for example about which folder a path starts from. Comments at each
+  place say which.
 - These packages are for downloading from GitHub. Debian, Fedora and other distributions build their
   own from the source (#7, #8).

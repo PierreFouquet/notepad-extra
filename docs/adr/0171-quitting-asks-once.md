@@ -17,8 +17,7 @@ all or cancel. If nothing is unsaved, the app quits without asking.
 
 ## Consequences
 
-- Quitting takes one answer, also with dozens of tabs open.
-- Someone who wants to keep some changes and drop others has to cancel and close those tabs one by
-  one.
+- Quitting takes one answer, even with dozens of tabs open.
+- To keep some changes and drop others, you have to cancel and close those tabs one by one.
 - Save all can still ask for a file name for each Untitled tab. Cancelling one of them cancels
   quitting (ADR-0042).

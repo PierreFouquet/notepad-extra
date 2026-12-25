@@ -22,6 +22,7 @@ ADR-0078.
 
 ## Consequences
 
-- The floor and the machine move in one change, to Ubuntu 24.04 and glibc 2.39. Neither moves alone.
+- The floor and the machine move in one change, to Ubuntu 24.04 and glibc 2.39. One is never changed
+  without the other.
 - The README and AGENTS.md name the exception and its dates.
 - The next Ubuntu release follows ADR-0078 again.

@@ -8,19 +8,19 @@ Governs: .github/workflows/native-ci.yml, scripts/coverage.sh, crates/core/fuzz/
 ## Context
 
 Without `--locked`, cargo updates a `Cargo.lock` that no longer matches the manifests and carries
-on. A PR that forgot the lockfile passed CI, and the checks ran on dependencies that nobody had
-looked at.
+on. A PR that forgot the lockfile passed CI, and the checks ran on dependencies that had not been
+reviewed.
 
-`cargo fuzz` has no such option and passes none on to cargo. The fuzz crate is a workspace of its
-own (ADR-0106), so the main lockfile does not cover it.
+`cargo fuzz` has no such option and passes none on to cargo. The fuzz crate is a separate workspace
+(ADR-0106), so the main lockfile does not cover it.
 
 ## Decision
 
 Every cargo command in `native-ci.yml` that builds, checks or tests runs with `--locked`, and so do
 those in `scripts/coverage.sh`.
 
-The fuzz crate has a committed lockfile of its own. CI checks it with `cargo metadata --locked`
-before `cargo fuzz build`, which would update it silently.
+The fuzz crate has its own committed lockfile. CI checks it with `cargo metadata --locked` before
+`cargo fuzz build`, which would update it silently.
 
 ## Consequences
 

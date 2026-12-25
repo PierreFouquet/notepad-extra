@@ -20,10 +20,10 @@ has its own workflow file, because each has its own rules and secrets.
 
 ## Consequences
 
-- A failed installation test holds back all of them.
+- Once this is built, a failed installation test holds back all of them.
 - CI can publish directly only to the AUR, Snap and Flathub. For Debian, Fedora, Arch, openSUSE and
   Gentoo it can only offer a clean source package; their maintainers decide when it appears.
-- Somebody who wants to try a change before its release builds it from source.
+- To try a change before its release, you have to build it from source.
 - Not all of this is built yet. Today a release goes to GitHub only. Its files are built once more
   after the tests (ADR-0182), and no test holds them back. #110 and the issue of each place track
   the rest.

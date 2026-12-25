@@ -12,10 +12,11 @@ that versions older than the current release are no longer supported.
 
 ## Decision
 
-Only the newest release is supported. An older version receives no further fixes.
+Only the newest release is supported. Older ones get no more fixes.
 
 ## Consequences
 
-- A fix goes into the next release. Nothing is brought back to an older one.
+- A fix goes into the next release. It is not added to older ones.
 - The form for bug reports asks whether the reporter uses the latest release.
-- Somebody whose system no longer runs the newest release (ADR-0078) keeps an app without fixes.
+- If your system no longer runs the newest release (ADR-0078), you keep the last one that worked and
+  get no more fixes.

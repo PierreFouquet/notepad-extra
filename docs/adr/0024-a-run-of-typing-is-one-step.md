@@ -7,8 +7,8 @@ Governs: crates/core/src/history.rs
 
 ## Context
 
-The editor reports each typed letter as a change of its own. If each were an undo step, undoing a
-word would take one press per letter.
+The editor reports each typed letter as a separate change. If each were an undo step, undoing a word
+would take one press per letter.
 
 ## Decision
 

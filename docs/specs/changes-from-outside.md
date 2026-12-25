@@ -59,6 +59,8 @@ decision to the user.
 
 - #277: a file that is open through a link to another folder is not watched. A change is not
   announced, and `Save` overwrites it without a question.
+- #286: while a program keeps writing in the folder of one open file, changes to the other open files
+  are not announced either, and `Save` overwrites them without a question.
 - #278: after `Keep in editor` the announcement comes back with the next change to any file in that
   folder, and `Save` asks again.
 - #232: a file that is moved away and back is still announced as gone.

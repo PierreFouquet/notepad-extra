@@ -16,7 +16,7 @@ The workflows that build and test the packages ask for `windows-2025` and `windo
 
 ## Consequences
 
-- A newer machine comes with a change of its own, which the package tests then check.
-- Somebody has to notice when GitHub retires one.
+- A newer machine is a separate change, which the package tests then check.
+- We have to notice ourselves when GitHub retires one.
 - This covers Windows only. The Linux machine is named by version for another reason (ADR-0086), and
   the `.dmg` for Apple silicon is built on `macos-latest`.

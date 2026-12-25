@@ -17,13 +17,13 @@ same. The status bar shows `CRLF` for such a file, and nothing says that a save 
 
 ## Decision
 
-To be decided. Either what the code does today is what we want, and the title above is the decision.
-Or a file with mixed endings has to come back as it was, as #29 says, and the code is wrong.
+Not decided yet. Today the whole file is saved with `\r\n`. The other choice is to write each ending
+back as it was, as #29 says.
 
 ## Consequences
 
 - Today a small change to such a file changes many of its lines. In version control the whole file
   can look rewritten.
-- Writing mixed endings back as they were means remembering the ending of each line, also while
+- Writing mixed endings back as they were means remembering the ending of each line, even while
   lines are added, removed and joined.
 - A third way is to keep one ending but tell the user when a file has both.

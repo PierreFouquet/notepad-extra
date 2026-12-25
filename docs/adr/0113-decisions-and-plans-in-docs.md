@@ -9,8 +9,8 @@ Governs: docs, scripts/planning-docs.sh
 
 Decisions were scattered. The choice of iced stood in a comment on #26. The plugin design stood in a
 comment on #6, while the text of that issue still described the first version of the app. The reason
-search cannot hang stood in a comment in the code. Whoever wanted to know why something is as it is
-had to know where to look, and somebody new could undo a choice without noticing that it was one.
+search cannot hang stood in a comment in the code. To find out why something is the way it is, you
+had to know where to look. A newcomer could undo a choice without noticing that it was one.
 
 ## Decision
 

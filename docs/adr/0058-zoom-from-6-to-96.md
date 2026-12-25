@@ -18,6 +18,6 @@ The wider range stays: 6 to 96 pt, in steps of 1, with 14 as the default.
 
 ## Consequences
 
-- The limits apply wherever the size comes from, also from a preferences file edited by hand.
+- The limits apply wherever the size comes from, even from a preferences file edited by hand.
 - The build fails if one of the two limits is changed. Going back to 40 would otherwise pass every
   other check, because it is a sensible range too.

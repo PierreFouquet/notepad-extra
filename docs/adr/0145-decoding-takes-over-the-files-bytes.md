@@ -21,5 +21,5 @@ they are valid UTF-8, the same memory becomes the text. A BOM is removed in plac
 - Other encodings have to be converted, so they still need a second buffer.
 - The forms that only borrow the bytes remain. They copy once and then call the others. Tests and
   fuzz targets use them. The app itself uses the owned ones.
-- Whoever needs the raw bytes as well, for instance to recognise a change on disk (ADR-0044), has to
-  look at them before decoding.
+- Code that also needs the raw bytes, for instance to recognise a change on disk (ADR-0044), has to
+  use them before decoding.

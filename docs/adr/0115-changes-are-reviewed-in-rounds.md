@@ -8,8 +8,8 @@ Governs: AGENTS.md
 ## Context
 
 A single review finds part of the problems, and the fixes it leads to can bring new ones. A reviewer
-who has first read the author's explanation tends to see what the author saw. And nobody who reads a
-large change as a whole checks every line of it.
+who has first read the author's explanation tends to see what the author saw. And when a large
+change is read as a whole, not every line gets checked.
 
 ## Decision
 
@@ -22,10 +22,10 @@ Before its pull request, a change goes through these rounds. Findings are fixed 
 Every reviewer had no part in writing the change, and starts from the change itself, not from what
 the author says about it.
 
-A small mistake found outside the change is corrected in the same pull request, as a commit of its
-own under its own issue and its own row in a spec (ADR-0208). A pull request of its own would cost
-more than a few lines are worth. A larger one becomes an issue, and so does every breach of a design
-list (ADR-0121).
+A small mistake found outside the change is corrected in the same pull request, as a separate commit
+with its own issue and its own row in a spec (ADR-0208). A separate pull request would be too much
+work for a few lines. A larger one becomes an issue, and so does every breach of a design list
+(ADR-0121).
 
 ## Consequences
 

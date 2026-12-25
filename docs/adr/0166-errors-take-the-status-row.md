@@ -13,10 +13,11 @@ to dismiss it, or clearing it at the next edit.
 
 ## Decision
 
-Both. The error has a `×`, and it goes away when the user types, deletes or pastes in the text.
-Moving the caret does not clear it, and neither do Undo and the text operations.
+Both. The error has a `×`, and it goes away when the user types, deletes or pastes in the text. It
+also goes away when another file is opened or saved without a problem, which can hide an error too
+early (#240). Moving the caret does not clear it, and neither do Undo and the text operations.
 
 ## Consequences
 
 - The status row comes back quickly, and an error is not lost by moving around.
-- Someone who goes on typing without looking down can miss the error.
+- If you go on typing without looking down, you can miss the error.

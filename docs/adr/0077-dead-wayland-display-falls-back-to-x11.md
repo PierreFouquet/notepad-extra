@@ -29,4 +29,4 @@ choose X11.
 - It cannot go round in circles, because the second start no longer has the variable.
 - Without X11 there is nothing to fall back to, and the start fails with winit's own message
   (ADR-0075).
-- If winit one day tries X11 by itself, this can go.
+- If winit one day falls back to X11 itself, this can go.

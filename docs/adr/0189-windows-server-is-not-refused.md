@@ -7,9 +7,9 @@ Governs: crates/iced/wix/main.wxs
 
 ## Context
 
-The floors list the versions of Windows for PCs. Windows Server has versions, build numbers and
-support dates of its own, and it is on no list here. The same `.msi` can be installed there, and
-GitHub's x86-64 Windows machines, which test it, run Windows Server 2025.
+The floors list the versions of Windows for PCs. Windows Server has its own versions, build numbers
+and support dates, and it is on no list here. The same `.msi` can be installed there, and GitHub's
+x86-64 Windows machines, which test it, run Windows Server 2025.
 
 ## Decision
 
@@ -18,6 +18,6 @@ the build number.
 
 ## Consequences
 
-- An old Windows Server gets the app without a warning, although nobody tests it there.
+- An old Windows Server gets the app without a warning, although we do not test it there.
 - Windows Server 2025 can stand in for the x86-64 Windows 11 that GitHub does not offer
   (`docs/supported-systems.md`).

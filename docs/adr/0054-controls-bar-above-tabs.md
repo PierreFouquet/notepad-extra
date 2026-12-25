@@ -9,7 +9,7 @@ Governs: crates/iced/src/main.rs, crates/iced/src/theme.rs
 
 The new look wanted tabs as in Chrome: the active tab has the colour of the page below it, and the
 two read as one sheet. That works only if nothing lies between them. The dropdowns for the editor
-font, the interface font and the language needed a bar of their own as well.
+font, the interface font and the language needed a bar as well.
 
 ## Decision
 

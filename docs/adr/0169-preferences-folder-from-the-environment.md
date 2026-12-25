@@ -18,7 +18,7 @@ on macOS, and `$XDG_CONFIG_HOME` or else `$HOME/.config` on Linux.
 
 ## Consequences
 
-- One dependency less (ADR-0096).
+- It needs no extra dependency (ADR-0096).
 - The rules have to be right here. On Linux, for example, a relative `$XDG_CONFIG_HOME` has to be
   ignored.
 - If the variables are missing, there is no folder. The app then starts with the defaults and saves

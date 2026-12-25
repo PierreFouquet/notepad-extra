@@ -9,8 +9,8 @@ Governs: crates/core/src/document.rs
 
 Several values depend on a document's text: the counts in the status bar, the position of every
 line, and whether the text is unsaved. Until #126 the text was a public field, and all of these were
-worked out again on every redraw. Keeping them ready instead (ADR-0122) is only safe if no code can
-change the text and forget them.
+worked out again each time the interface was built. Keeping them ready instead (ADR-0122) is only
+safe if no code can change the text and forget them.
 
 ## Decision
 

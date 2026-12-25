@@ -20,7 +20,7 @@ None of them closes it.
 
 ## Consequences
 
-- Pressing a shortcut and typing always works, also from another field of the bar.
+- Pressing a shortcut and typing always works, even from another field of the bar.
 - The bar is closed with Escape, its button or the Find button.
 - The Find button puts the focus into the search field too when it opens the bar.
 - The focus finds a field by an id, and a wrong id fails silently. A test looks up each id in the

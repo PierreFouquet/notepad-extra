@@ -10,7 +10,7 @@ Governs: crates/iced/Cargo.toml, packaging
 The app lives in the crate `notepad-iced`, so cargo built a program of that name, while the menu
 entry and the manual page expected `notepad-extra`. The AppImage was the odd one out among the
 downloads: `Notepad_Extra-x86_64.AppImage`, a name that linuxdeploy takes from the menu entry. It
-had no version, so nobody could tell which one they had downloaded.
+had no version, so you could not tell which one you had downloaded.
 
 ## Decision
 

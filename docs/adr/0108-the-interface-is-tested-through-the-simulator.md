@@ -10,8 +10,8 @@ Governs: crates/iced/Cargo.toml, crates/iced/src/main.rs
 The redesign of the interface asked for tests like those that Playwright gives to web pages. iced
 offers a Simulator in the crate `iced_test`. It builds the app's real widgets without a window or a
 graphics card, finds them by their visible text and clicks them. It can also compare pictures of the
-window. Those come out differently on each system, because each draws text in its own way, so every
-system would need reference pictures of its own.
+window. Those come out differently on each system, because each draws text in its own way. We would
+need reference pictures for every one of them.
 
 ## Decision
 

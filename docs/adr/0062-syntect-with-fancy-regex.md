@@ -9,8 +9,8 @@ Governs: crates/iced/src/highlight.rs, crates/syntax/Cargo.toml, crates/iced/Car
 
 syntect knows the languages the old version had, and many more, and needs no network. It can match
 its patterns with one of two regex engines: oniguruma, a C library, or `fancy-regex`, which is pure
-Rust. iced has a highlighter of its own, `iced_highlighter`, and the choice of iced had counted on
-it. But it builds syntect with oniguruma, and the app has no C dependencies (ADR-0002).
+Rust. iced comes with a highlighter, `iced_highlighter`, and we had counted on it when choosing
+iced. But it builds syntect with oniguruma, and the app has no C dependencies (ADR-0002).
 
 ## Decision
 

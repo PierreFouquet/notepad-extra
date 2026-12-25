@@ -7,9 +7,8 @@ Governs: none
 
 ## Context
 
-Checking spelling and previewing Markdown both bring crates of their own, and spell check also
-brings dictionaries. #57 and #58 ask for them without making the app itself any bigger than a plain
-editor.
+Checking spelling and previewing Markdown both bring extra crates, and spell check also brings
+dictionaries. #57 and #58 ask for them without making the app itself any bigger than a plain editor.
 
 ## Decision
 

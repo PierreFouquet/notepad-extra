@@ -7,9 +7,9 @@ Governs: crates/iced/src/theme.rs
 
 ## Context
 
-The first version of the app was built with Tauri and had a look of its own. The move to iced lost
-it: the app used iced's stock light and dark themes and its default buttons. #70 asked for a modern
-look again, either by copying the first version or by trying out new ideas.
+The first version of the app was built with Tauri and had its own look. The move to iced lost it:
+the app used iced's stock light and dark themes and its default buttons. #70 asked for a modern look
+again, either by copying the first version or by trying out new ideas.
 
 ## Decision
 
@@ -24,4 +24,5 @@ style itself, such as the boxes around matching brackets in the editor.
 - A colour is changed in one place, `theme.rs`. `docs/design/app.md` says what each name is for.
 - In both themes `tab_active_bg` must stay equal to `app_bg`, because that joins the active tab to
   the editor below it (ADR-0054).
-- A widget nobody has styled still gets fitting colours, but not the exact look of the others.
+- A widget without a style of ours still gets matching colours, but it does not look exactly like
+  the others.

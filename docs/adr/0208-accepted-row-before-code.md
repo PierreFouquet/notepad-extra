@@ -18,7 +18,7 @@ maintainer has accepted that row in their own words. This holds for every change
 fixes, CI, packaging, dependencies and docs.
 
 Each feature or area has one spec, kept up to date for as long as the feature exists. A change does
-not get a file of its own.
+not get its own file.
 
 ## Consequences
 

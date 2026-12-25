@@ -31,7 +31,7 @@ too.
 - No open file goes unwatched because of a limit. In a polled folder a change is noticed up to about
   two seconds later than elsewhere.
 - Only refused folders are polled. Each round lists the folder and reads the details of its entries,
-  on a thread of its own, so polling everything would be waste.
+  in a separate thread, so polling every folder would be wasteful.
 - A refused folder stays polled until the set of watched folders changes, even if there is room
   again earlier. Moving it back sooner would need a timer. Each change of the set tries the system's
   watcher first again.

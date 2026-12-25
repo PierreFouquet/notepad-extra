@@ -8,9 +8,10 @@ Governs: crates/core/tests/stress.rs, AGENTS.md
 ## Context
 
 A change that makes the app slow again breaks no ordinary test: the results are the same, only
-later. #126 was such a case, a word count of the whole document on every frame. But a test that
-measures time can fail on a slow or busy CI machine although nothing is wrong. `criterion`, a crate
-for benchmarks, had been suggested in #25. It is not used.
+later. #126 was such a case, a word count of the whole document after every key press and every
+movement of the pointer. But a test that measures time can fail on a slow or busy CI machine
+although nothing is wrong. `criterion`, a crate for benchmarks, had been suggested in #25. It is not
+used.
 
 ## Decision
 

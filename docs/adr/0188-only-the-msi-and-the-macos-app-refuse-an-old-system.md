@@ -22,6 +22,6 @@ the floor as `LSMinimumSystemVersion`, and macOS refuses to open it on anything 
 
 - On Linux the floors are what the packages are built for and tested on. An older or unlisted
   distribution may work if its glibc is new enough.
-- Somebody who starts the portable `.exe` on an old Windows gets no explanation from us.
-- Repairing, changing and removing an installed app always works, also when the floor has moved past
-  that Windows. An upgrade is checked like a new install.
+- If you start the portable `.exe` on an old Windows, you get no explanation from us.
+- Repairing, changing and removing an installed app always works, even when that Windows is no
+  longer supported. An upgrade is checked like a new install.

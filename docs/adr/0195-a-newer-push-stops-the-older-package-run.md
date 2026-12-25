@@ -8,8 +8,8 @@ Governs: .github/workflows/packaging.yml
 ## Context
 
 A run of `packaging.yml` has about fifty jobs, and GitHub gives us only a few macOS machines at a
-time. When somebody pushes again to a pull request, the new run has to wait until the old one has
-used them, although nobody needs the old result any more.
+time. After another push to a pull request, the new run has to wait until the old one has finished
+with them, although the old result is no longer needed.
 
 ## Decision
 

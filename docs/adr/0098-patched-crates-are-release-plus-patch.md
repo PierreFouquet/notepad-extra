@@ -22,8 +22,8 @@ file.
 ## Consequences
 
 - CI downloads the release, checks its checksum, applies the patch and compares the result with the
-  copy. An edit that nobody recorded fails the build. `Cargo.lock` cannot do this for a copy,
-  because it keeps a checksum only for crates from crates.io.
+  copy. An edit that is missing from the record fails the build. `Cargo.lock` cannot do this for a
+  copy, because it keeps a checksum only for crates from crates.io.
 - `cargo audit` skips copies, so the same script checks them for known security problems as if they
   were the release.
 - Our formatting, lint and test checks do not run over the copy. It is not our code.

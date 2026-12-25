@@ -19,6 +19,6 @@ word count uses the same rules (ADR-0022).
 
 - `don't` becomes `Don't`, and `well-known` becomes `Well-Known`.
 - It works for every script the rules cover, not only for English.
-- Every word gets a capital, also small ones such as "of" and "the".
+- Every word gets a capital, even small ones such as "of" and "the".
 - The crate was in the build already, because iced and the editor use it, so it added nothing to
   package (ADR-0096).

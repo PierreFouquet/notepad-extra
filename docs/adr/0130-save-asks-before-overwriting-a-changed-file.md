@@ -3,7 +3,7 @@
 Status: accepted
 Date: 2026-07-19
 Issue: #51
-Governs: crates/core/src/app.rs
+Governs: crates/core/src/app.rs, crates/iced/src/main.rs
 
 ## Context
 
@@ -22,4 +22,5 @@ already asked about overwriting, and the report is about the old file and not th
 
 - The user can overwrite, save under another name, or cancel. Nothing is written until they answer.
 - The check needs no access to the disk, so it stays in the core and is tested there (ADR-0004).
-- A change is overwritten without a question if the save comes before the watch has reported it.
+- A change is overwritten without a question if the save comes before the watch has reported it
+  (#211). The same happens when the user chooses to save while closing a tab or quitting (#207).

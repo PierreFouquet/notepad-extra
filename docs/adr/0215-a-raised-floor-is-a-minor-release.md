@@ -17,6 +17,5 @@ goes up. The release became 0.6.0.
 
 ## Consequences
 
-- Somebody who sees that only the last number has changed knows that the app still runs on their
-  system.
+- If only the last number has changed, you know that the app still runs on your system.
 - Raising a floor in `packaging/support-floors.toml` decides the kind of the next release.

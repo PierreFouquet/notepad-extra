@@ -13,8 +13,8 @@ comparison of the two versions (#97) asked whether the difference should be made
 
 ## Decision
 
-No. `.bashrc` and the others are recognised as shell scripts. `bashrc` is no name such a file has on
-a disk, so it is treated like any other unknown name.
+No. `.bashrc` and the others are recognised as shell scripts. No real file is called `bashrc`, so it
+is treated like any other unknown name.
 
 ## Consequences
 

@@ -3,7 +3,7 @@
 Status: proposed
 Date: 2026-07-19
 Issue: #51
-Governs: crates/core/src/app.rs, crates/core/src/document.rs
+Governs: crates/core/src/app.rs, crates/core/src/document.rs, crates/iced/src/main.rs
 
 ## Context
 
@@ -16,11 +16,11 @@ and the text is gone.
 
 ## Decision
 
-To be decided. Either what the code does today is what we want, and the title above is the decision.
-Or such a document counts as unsaved, as #51 says, and the app asks before it closes.
+Not decided yet. Today such a document does not count as unsaved. The other choice is to count it as
+unsaved, as #51 says, and to ask before it closes.
 
 ## Consequences
 
 - Today the bar is the only warning, and it is only seen in the tab that is in front.
-- If the document counted as unsaved, someone who deleted a file on purpose would be asked once more
-  when closing its tab.
+- If the document counted as unsaved, you would be asked once more when closing its tab, even if you
+  deleted the file on purpose.

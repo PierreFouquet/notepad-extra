@@ -10,8 +10,8 @@ Governs: crates/iced/src/main.rs
 #39 asked for menus and shortcuts, with a native menu bar from the crate `muda` or one drawn by the
 app. `muda` can put a menu bar into a Linux window only if GTK made that window. iced's windows come
 from winit, so on Linux there would have been no menu bar at all. On Windows it would also have
-needed `unsafe` code. iced has no menu bar widget, so an own one would have to be built from buttons
-and floating lists.
+needed `unsafe` code. iced has no menu bar widget, so we would have to build one from buttons and
+floating lists.
 
 ## Decision
 
@@ -21,6 +21,7 @@ have a shortcut. Drawing a menu bar was planned at first and then dropped for th
 ## Consequences
 
 - No new dependency, no `unsafe` code, and the same interface on every system.
-- The app adds nothing to the menu bar at the top of a Mac's screen.
+- On a Mac, the library that opens the window adds a small standard menu with Hide and Quit. Its
+  Quit may skip the question about unsaved changes (#217).
 - The toolbar has to hold everything, so it is wide and wraps in a small window (ADR-0056).
 - If users miss a menu bar, #39 can be opened again. It would then be one drawn by the app.

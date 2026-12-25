@@ -17,12 +17,12 @@ stay green for months while the app is affected.
 ## Decision
 
 `cargo audit` checks the committed `Cargo.lock` against the RustSec database on every PR, on every
-push to `main` and every Monday.
+push to `main` and every Monday. Whether the weekly run may stay in the same workflow as the PR run
+is still open (ADR-0109).
 
 ## Consequences
 
 - A new advisory fails the next PR, whatever that PR is about.
-- An advisory we cannot fix from here needs an entry with a reason (ADR-0100). Without such entries
-  the check would always be red, and nobody looks at a check that is always red.
+- An advisory we cannot fix ourselves needs an entry with a reason (ADR-0100).
 - `cargo audit` skips crates that are not from crates.io. Our patched copies are therefore checked a
   second time, as the release they were made from (ADR-0098).

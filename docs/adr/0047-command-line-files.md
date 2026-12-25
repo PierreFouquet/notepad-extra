@@ -20,7 +20,7 @@ same way as a file that is dropped on the window.
 
 - The tabs are in the order of the arguments, and the last file is the active one.
 - The window appears only when all files have been read.
-- A file that cannot be read opens no tab, and the error is shown. A very large one asks first
-  (ADR-0048).
+- A file that cannot be read opens no tab, and the error is shown. The next file that can be read
+  removes it again (#240). A very large one asks first (ADR-0048).
 - Finder on macOS does not hand over files as arguments but as system events. The app does not
   handle those yet, so there it works only from a terminal, for example with `open --args`.

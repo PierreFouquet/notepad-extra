@@ -8,7 +8,7 @@ Governs: AGENTS.md
 ## Context
 
 Much of the work on this project is done by coding agents, and an agent can open and merge a pull
-request by itself. An earlier approval, a "looks good" or a green CI run can be mistaken for
+request without a person. An earlier approval, a "looks good" or a green CI run can be mistaken for
 permission to do so.
 
 ## Decision

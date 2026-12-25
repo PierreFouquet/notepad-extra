@@ -7,9 +7,10 @@ Governs: scripts/packaging-deps.sh, packaging/deps
 
 ## Context
 
-Each distribution that builds from source wants the crates in its own form, and the wishes conflict.
-Debian wants every crate as a package of its own. Fedora and openSUSE want them bundled, with a list
-of what is inside. Gentoo wants a list of what to download. No single file serves them all.
+Each distribution that builds from source wants the crates in a different form, and no one form
+suits them all. Debian wants every crate as a separate package. Fedora and openSUSE want them
+bundled, with a list of what is inside. Gentoo wants a list of what to download. No single file
+serves them all.
 
 Some of these follow from `Cargo.lock` alone. Others need the network: the sources of the crates,
 and the answer to which of them Debian already has.

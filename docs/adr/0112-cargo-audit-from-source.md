@@ -20,6 +20,7 @@ Version 2 of the action does have a recipe, so the question came up again when C
 
 ## Consequences
 
-- The security check depends on nobody else's install recipe, which is what broke it before.
+- The security check no longer depends on somebody else's install recipe, which is what broke it
+  before.
 - The first build takes longer. After that the build cache keeps the tool.
 - The newest cargo-audit is used, because no version is named.

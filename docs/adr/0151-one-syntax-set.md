@@ -13,8 +13,8 @@ for the editor. The table and the files had to be kept in step.
 ## Decision
 
 The syntax set of ADR-0063 is the only list of languages. Recognising a file, the language picker
-and the highlighter all read it. It lives in a crate of its own, `notepad-syntax`, which both the
-core and the shell use.
+and the highlighter all read it. It lives in a separate crate, `notepad-syntax`, which both the core
+and the shell use.
 
 ## Consequences
 

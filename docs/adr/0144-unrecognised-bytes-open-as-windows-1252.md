@@ -18,7 +18,8 @@ on what happens then:
 
 ## Decision
 
-Not settled by the maintainer. As built, it is Windows-1252.
+Not decided yet. Today it is Windows-1252. The other choice is UTF-8 with replacement characters, as
+#59 says.
 
 ## Consequences
 

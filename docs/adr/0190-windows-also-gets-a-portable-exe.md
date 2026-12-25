@@ -7,9 +7,9 @@ Governs: .github/workflows/release.yml, packaging/smoke-windows.ps1
 
 ## Context
 
-The build makes one program file, and the `.msi` is a wrapper around it. The file also runs by
-itself. When this was decided, the `.msi` for Windows on Arm was still allowed to fail (ADR-0193),
-and a release should have something for that chip in any case.
+The build makes one program file, and the `.msi` is a wrapper around it. The file also runs without
+being installed. When this was decided, the `.msi` for Windows on Arm was still allowed to fail
+(ADR-0193), and a release should have something for that chip in any case.
 
 ## Decision
 

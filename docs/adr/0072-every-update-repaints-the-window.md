@@ -15,12 +15,12 @@ outside iced.
 
 ## Decision
 
-Every message also changes the window's background colour by 1/255, back and forth. Nobody can see
+Every message also changes the window's background colour by 1/255, back and forth. You cannot see
 it, but iced then redraws the whole window. After a scroll, three more frames are redrawn like that,
 because the last step of a scroll would otherwise leave old content on screen.
 
 Two messages are exceptions. Moving the pointer over the editor changes nothing on screen and
-happens all the time, and resizing the window redraws everything by itself.
+happens all the time, and resizing the window redraws everything anyway.
 
 ## Consequences
 

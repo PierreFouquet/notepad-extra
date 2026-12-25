@@ -7,9 +7,9 @@ Governs: crates/core/src/app.rs
 
 ## Context
 
-Someone who quits with unsaved work can choose to save everything first. That can be many saves, and
-each can end without a file: a new document asks for a name and the user cancels, or the disk is
-full. The app then has to either quit without that document or stay.
+When the user quits with unsaved work, they can choose to save everything first. That can be many
+saves, and each can end without a file: a new document asks for a name and the user cancels, or the
+disk is full. The app then has to either quit without that document or stay.
 
 ## Decision
 
@@ -19,6 +19,6 @@ save does not succeed, it stays open.
 
 ## Consequences
 
-- Choosing to save everything never loses a document.
+- A document whose save fails or is cancelled is never lost.
 - Documents that were already written stay saved. Quitting again asks only about the rest.
-- After a cancelled save, neither a tab nor the app closes by itself when some later save succeeds.
+- After a cancelled save, a later save that succeeds does not suddenly close the tab or the app.

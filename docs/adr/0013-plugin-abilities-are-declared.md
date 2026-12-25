@@ -7,7 +7,7 @@ Governs: .github/pull_request_template.md
 
 ## Context
 
-A plugin is code from somebody else that runs while a user types. #6 asked that plugins cannot hide
+A plugin is code from a stranger that runs while you type. #6 asked that plugins cannot hide
 keyloggers or other harmful code. A user should be able to see what a plugin wants to do before it
 runs.
 

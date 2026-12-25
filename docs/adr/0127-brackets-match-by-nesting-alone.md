@@ -1,4 +1,4 @@
-# ADR-0127: Brackets are matched by nesting alone, also in strings and comments
+# ADR-0127: Brackets are matched by nesting alone, even in strings and comments
 
 Status: accepted
 Date: 2026-07-07

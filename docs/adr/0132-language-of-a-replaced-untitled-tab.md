@@ -13,16 +13,15 @@ user set by hand on an existing tab.
 
 The code drops it. It treats the opened file as a new document that only takes the empty tab's
 place, so the file's own language applies. An encoding chosen in the same tab is handled the other
-way: it makes the tab count as changed, so the tab is kept and the file gets one of its own.
+way: it makes the tab count as changed, so the tab stays and the file opens in a new one.
 
 ## Decision
 
-To be decided. Either what the code does today is what we want, and the title above is the decision.
-Or the choice has to be kept, as the words of #32 say, for the file that opens there or by giving
-the file a tab of its own.
+Not decided yet. Today the choice is dropped. The other choice is to keep it, as #32 says: either
+for the file that opens there, or by giving that file a new tab.
 
 ## Consequences
 
-- Today someone who picks Python in the empty tab and then opens `notes.txt` sees plain text and has
+- Today, if you pick Python in the empty tab and then open `notes.txt`, you see plain text and have
   to pick again.
 - Keeping the choice would show a file in a language that was picked before the file was known.

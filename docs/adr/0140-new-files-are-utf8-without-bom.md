@@ -12,8 +12,8 @@ UTF-8, because the app knew nothing else.
 
 ## Decision
 
-It stays that way. UTF-8 without a BOM is the default, and nothing changes for somebody who never
-touches the encoding.
+It stays that way. UTF-8 without a BOM is the default, and nothing changes for you if you never
+touch the encoding.
 
 ## Consequences
 

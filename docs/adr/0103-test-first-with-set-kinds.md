@@ -33,7 +33,7 @@ Coverage has a lower limit (ADR-0104), and the packages are installed and starte
 
 - Every test has to fail when the behaviour it is named after breaks. "It did not crash" is only
   enough where not crashing is the point.
-- The PR template lists the kinds. Whoever leaves one out says why.
+- The PR template lists the kinds. If one is left out, the PR says why.
 - The bug form asks for steps to reproduce because they become the test, and the feature form asks
   for the edge cases.
 - Even a small fix comes with a test.

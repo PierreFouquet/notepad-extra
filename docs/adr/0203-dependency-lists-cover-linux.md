@@ -21,5 +21,5 @@ Linux on x86_64. `TARGET=` chooses another.
 - The lists hold exactly what those packagers have to account for.
 - Generated on a Mac or on Windows they come out different, unless `TARGET=` names the Linux build.
 - The licence check of ADR-0097 does not see crates that only the Windows or the macOS build uses.
-- Plain `cargo vendor` fetches the crates of every system. Whoever ships that whole folder makes the
-  list of bundled crates from the folder.
+- Plain `cargo vendor` fetches the crates of every system. A distribution that ships that whole
+  folder makes its list of bundled crates from the folder.

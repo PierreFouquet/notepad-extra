@@ -16,9 +16,9 @@ where it comes from:
 
 ## Decision
 
-Not settled. As built, it is four, until there is a preference for it.
+Not decided yet. Today it is always four. The other choice is a preference, as #54 says.
 
 ## Consequences
 
-- Somebody who uses two or eight cannot convert correctly with the app.
+- People who use two or eight spaces cannot convert correctly.
 - A preference can be added without changing the functions.

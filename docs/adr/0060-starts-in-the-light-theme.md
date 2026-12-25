@@ -17,7 +17,7 @@ The app starts in the light theme until the user switches.
 
 ## Consequences
 
-- Someone whose system is set to dark still gets a light window the first time.
+- The first window is light even if the system is set to dark.
 - Following the system's setting is a separate piece of work, because it needs another dependency
   and different code on every system. #87 tracks it, and the light theme stays what it falls back
   to.

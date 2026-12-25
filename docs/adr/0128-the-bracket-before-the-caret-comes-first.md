@@ -17,5 +17,5 @@ The bracket before the caret is used. The one after it is used only if there is 
 ## Consequences
 
 - Right after typing a bracket, that bracket and its partner are marked, whatever follows it.
-- With the caret directly before a bracket that follows another one, the pair of the first is marked
-  and not that of the second.
+- With the caret directly before a bracket that follows another one, only the first one and its
+  partner are marked.

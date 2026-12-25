@@ -8,12 +8,13 @@ Governs: crates/iced
 ## Context
 
 Until version 0.4.0 the app was a web page inside a native window, built with Tauri and the editor
-CodeMirror 5. That kept it out of Debian and Fedora. CodeMirror was included in a shortened form
-that nobody can read or edit, which Debian does not count as source code, and its version 5 was no
-longer developed. The web view also brought in hundreds of crates and the system's web engine.
+CodeMirror 5. That kept it out of Debian and Fedora. CodeMirror was included minified, which means
+squeezed together by a tool so that people can no longer read or edit it. Debian does not count that
+as source code. Its version 5 was also no longer developed. The web view also brought in hundreds of
+crates and the system's web engine.
 
 Shipping CodeMirror in readable form (#16) and finding a way to package all the crates (#17) would
-have treated each problem on its own. Both had the same cause.
+have solved only one problem each. Both had the same cause.
 
 ## Decision
 

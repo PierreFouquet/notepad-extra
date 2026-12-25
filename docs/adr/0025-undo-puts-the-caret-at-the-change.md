@@ -19,7 +19,7 @@ not visible. They use the same effect that shows a search result.
 
 ## Consequences
 
-- The user always sees what an undo or redo did, also when it happened far from where they were
+- The user always sees what an undo or redo did, even when it happened far from where they were
   working.
 - The caret does not stay where it was before the undo.
 - The place comes from the core, so it is tested without a window.

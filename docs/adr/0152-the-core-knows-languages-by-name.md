@@ -8,8 +8,8 @@ Governs: crates/syntax/src/lib.rs, crates/core/Cargo.toml
 ## Context
 
 The core keeps the language of each document, and it finds it out when a file is loaded or saved.
-The languages come from syntect (ADR-0062), which has types of its own for them. The question was
-how much of that library the core should see.
+The languages come from syntect (ADR-0062), which has its own types for them. The question was how
+much of that library the core should see.
 
 ## Decision
 

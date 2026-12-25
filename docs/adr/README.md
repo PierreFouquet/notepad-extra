@@ -55,7 +55,7 @@ Code, scripts and rules point to a decision by its number, such as ADR-0030.
 | [0040](0040-title-is-the-file-name.md) | A tab and the window show the file name, not its path | accepted |
 | [0041](0041-one-editor-buffer-per-tab.md) | Each tab keeps its own editor buffer | accepted |
 | [0042](0042-a-cancelled-save-cancels-quitting.md) | A cancelled save cancels quitting | accepted |
-| [0043](0043-outside-changes-are-announced.md) | A change made outside the app is announced, never loaded by itself | accepted |
+| [0043](0043-outside-changes-are-announced.md) | A change made outside the app is announced, never just loaded | accepted |
 | [0044](0044-changes-by-time-size-then-hash.md) | A changed file is recognised by time and size, then by a hash | accepted |
 | [0045](0045-watch-folders-not-files.md) | Folders are watched, not single files | accepted |
 | [0046](0046-polling-stands-in-for-the-watcher.md) | Polling stands in where the system's file watcher cannot | accepted |
@@ -88,7 +88,7 @@ Code, scripts and rules point to a decision by its number, such as ADR-0030.
 | [0073](0073-no-console-on-windows.md) | A Windows release opens no console | accepted |
 | [0074](0074-windows-exe-carries-its-c-runtime.md) | The Windows exe carries its own C runtime | accepted |
 | [0075](0075-failures-are-shown-in-a-dialog.md) | A failed start or a crash is shown in a dialog | accepted |
-| [0076](0076-panics-unwind-in-releases.md) | Panics unwind, also in a release | accepted |
+| [0076](0076-panics-unwind-in-releases.md) | Panics unwind in release builds too | accepted |
 | [0077](0077-dead-wayland-display-falls-back-to-x11.md) | A dead Wayland display is ignored in favour of X11 | accepted |
 | [0078](0078-support-follows-the-vendor.md) | A system release is supported as long as its vendor's standard support | accepted |
 | [0079](0079-paid-extensions-and-ltsc-do-not-count.md) | Paid extensions, LTS add-ons and LTSC do not count | accepted |
@@ -118,7 +118,7 @@ Code, scripts and rules point to a decision by its number, such as ADR-0030.
 | [0103](0103-test-first-with-set-kinds.md) | Features are built test-first, with set kinds of tests | accepted |
 | [0104](0104-coverage-99-percent.md) | Coverage is at least 99 %, in total and per file | accepted |
 | [0105](0105-coverage-with-one-random-case.md) | Coverage must hold with a single random case | accepted |
-| [0106](0106-fuzz-crate-is-its-own-workspace.md) | The fuzz crate is a workspace of its own | accepted |
+| [0106](0106-fuzz-crate-is-its-own-workspace.md) | The fuzz crate is a separate workspace | accepted |
 | [0107](0107-core-does-not-depend-on-arbitrary.md) | The core does not depend on arbitrary | accepted |
 | [0108](0108-the-interface-is-tested-through-the-simulator.md) | The interface is tested through the Simulator, without pixel snapshots | accepted |
 | [0109](0109-no-schedule-on-pr-workflows.md) | A workflow that gates PRs has no schedule | proposed |
@@ -139,7 +139,7 @@ Code, scripts and rules point to a decision by its number, such as ADR-0030.
 | [0124](0124-undo-keeps-500-steps.md) | Undo keeps the last 500 steps | accepted |
 | [0125](0125-texts-are-compared-in-blocks.md) | The old and the new text are compared in blocks, not byte by byte | accepted |
 | [0126](0126-columns-count-characters.md) | Columns and selections are counted in characters, not bytes | accepted |
-| [0127](0127-brackets-match-by-nesting-alone.md) | Brackets are matched by nesting alone, also in strings and comments | accepted |
+| [0127](0127-brackets-match-by-nesting-alone.md) | Brackets are matched by nesting alone, even in strings and comments | accepted |
 | [0128](0128-the-bracket-before-the-caret-comes-first.md) | The bracket before the caret is matched first | accepted |
 | [0129](0129-opening-find-leaves-the-caret.md) | Opening the find bar does not move the caret | accepted |
 | [0130](0130-save-asks-before-overwriting-a-changed-file.md) | Save asks before it overwrites a file that was changed outside the app | accepted |
@@ -188,7 +188,7 @@ Code, scripts and rules point to a decision by its number, such as ADR-0030.
 | [0173](0173-highlighting-sets-only-colours.md) | Highlighting changes colours only, not the font | accepted |
 | [0174](0174-one-span-buffer-trimmed.md) | The highlighter reuses one list of spans and trims it after a huge line | accepted |
 | [0175](0175-sideways-scrolling-in-the-widget.md) | The widget scrolls sideways itself, over text laid out at its full width | accepted |
-| [0176](0176-scrollbar-height-is-not-cached.md) | With wrapping on, the scrollbar counts the rows anew each time | accepted |
+| [0176](0176-scrollbar-height-is-not-cached.md) | With wrapping on, the scrollbar counts the rows again each time | accepted |
 | [0177](0177-version-from-the-root-manifest.md) | The version the app shows comes from the root Cargo.toml, not from git | accepted |
 | [0178](0178-windows-resources-written-by-the-build.md) | The build writes the Windows exe's icon and version details itself | accepted |
 | [0179](0179-all-crates-share-one-version.md) | All crates share one version number | accepted |
@@ -231,3 +231,4 @@ Code, scripts and rules point to a decision by its number, such as ADR-0030.
 | [0216](0216-word-count-has-no-switch.md) | The word count is always shown and has no switch | proposed |
 | [0217](0217-everything-is-called-notepad-extra.md) | The program and its download files are called notepad-extra | accepted |
 | [0218](0218-releases-are-built-with-the-newest-stable-rust.md) | Releases are built with the newest stable Rust | proposed |
+| [0219](0219-everything-we-write-is-simple-and-clear.md) | Everything we write is simple, clear and sounds human | accepted |

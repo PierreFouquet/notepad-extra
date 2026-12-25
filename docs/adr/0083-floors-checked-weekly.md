@@ -13,12 +13,12 @@ found the reviews of Windows 11 23H2 and Fedora 43 weeks overdue, and the `.msi`
 a Windows that no longer got updates.
 
 The first version of a check also ran on every PR. There it showed a due date as a warning and
-failed only when the check itself was broken. The maintainer wants nothing from it on a PR.
+failed only when the check itself was broken. The maintainer does not want it on PRs at all.
 
 ## Decision
 
-`.github/workflows/os-floors.yml` runs every Monday, and by hand when somebody wants the answer
-sooner. It never runs on a PR. A run fails on anything but a clean result.
+`.github/workflows/os-floors.yml` runs every Monday, and can be started by hand if you want the
+answer sooner. It never runs on a PR. A run fails on anything but a clean result.
 
 Everything the check looks at comes from the floors file and from one public database (ADR-0200).
 

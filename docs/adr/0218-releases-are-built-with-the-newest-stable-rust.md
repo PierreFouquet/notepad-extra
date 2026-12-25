@@ -13,8 +13,8 @@ the newest stable Rust, as every other workflow does (ADR-0206).
 
 ## Decision
 
-To be decided. Either what the workflow does today is what we want, and the title above is the
-decision. Or a release names the version of Rust it is built with, as #110 says.
+Not decided yet. Today a release is built with whatever version is the newest. The other choice is
+to name one fixed version, as #110 says.
 
 ## Consequences
 

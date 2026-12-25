@@ -26,4 +26,4 @@ build downloads WiX itself (ADR-0085). A missing `.msi` fails the build.
   has it.
 - WiX 3.14.1 is the last of the 3.x line. A newer WiX needs another tool than cargo-wix, or a
   cargo-wix that has moved on.
-- Somebody on Arm who had installed the x86-64 `.msi` can install the new one over it.
+- If you had installed the x86-64 `.msi` on an Arm machine, you can install the new one over it.

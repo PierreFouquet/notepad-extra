@@ -8,8 +8,8 @@ Governs: docs/reviewers, docs/critiques
 ## Context
 
 The review rounds (ADR-0115) say how often a change is read and by whom, but not what to check.
-Whether a beginner finds the button, or whether Debian would accept a new dependency, was a question
-on nobody's list.
+Whether a beginner finds the button, or whether Debian would accept a new dependency, was on no
+list.
 
 ## Decision
 
@@ -20,7 +20,7 @@ Before a release all of them run, except the plugin author and the translator un
 has been started.
 
 Reviewers report and do not edit. Something a persona would like, but that is not a mistake, is a
-wish. The maintainer decides about wishes; they do not become issues by themselves.
+wish. The maintainer decides about wishes. They do not become issues automatically.
 
 ## Consequences
 

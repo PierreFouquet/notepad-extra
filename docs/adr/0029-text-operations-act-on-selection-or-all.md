@@ -8,7 +8,7 @@ Governs: crates/core/src/textops.rs
 ## Context
 
 Sorting, changing case, trimming and the other text operations need to know which part of the text
-they are for, also when nothing is selected. And a selection rarely starts and ends exactly at the
+they are for, even when nothing is selected. And a selection rarely starts and ends exactly at the
 edges of lines, but half a line cannot be sorted.
 
 ## Decision

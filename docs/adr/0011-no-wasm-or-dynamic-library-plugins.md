@@ -9,7 +9,7 @@ Governs: none
 
 WebAssembly was the first proposal for plugins: it isolates them well and works with many languages.
 It needs a runtime such as `wasmtime`, which is too large to get through Debian's rule that every
-crate is packaged on its own. The full plugin feature would then exist only in the AppImage and the
+crate is packaged separately. The full plugin feature would then exist only in the AppImage and the
 Flatpak, while the packages in the distributions would lack it.
 
 Dynamic libraries (`.so`, `.dll`, `.dylib`) are the traditional way. They run with all the rights of
@@ -23,5 +23,5 @@ Neither is used, for official plugins or for others.
 
 ## Consequences
 
-- A plugin that somebody else wrote is a Rhai script (ADR-0010).
+- A plugin written outside this project is a Rhai script (ADR-0010).
 - Plugins cannot be written in just any language.

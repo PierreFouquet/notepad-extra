@@ -7,7 +7,7 @@ Governs: crates/iced/src/main.rs
 
 ## Context
 
-A shortcut should work wherever the focus is, also right after the start, before anyone has clicked
+A shortcut should work wherever the focus is, even right after the start, before you have clicked
 into the editor. The editor widget can react to keys, but only while it has the focus. iced can also
 report every key press in the window to the app. That report does not take the key away from the
 focused widget, so the editor would still type the `=` of Ctrl and `=`.

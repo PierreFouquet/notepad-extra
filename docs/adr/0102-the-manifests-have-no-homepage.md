@@ -3,7 +3,7 @@
 Status: accepted
 Date: 2026-12-15
 Issue: #170
-Governs: Cargo.toml, crates/core/Cargo.toml, crates/iced/Cargo.toml, crates/syntax/Cargo.toml
+Governs: crates/core/Cargo.toml, crates/iced/Cargo.toml, crates/syntax/Cargo.toml
 
 ## Context
 
@@ -21,8 +21,8 @@ The crates have no `homepage`. Each one turns cargo's `redundant_homepage` warni
 ## Consequences
 
 - The packages show the same address as before.
-- A `homepage` that is added again and repeats `repository` stops the build. Only a real website of
-  its own would be a reason to add one.
+- A `homepage` that is added again and repeats `repository` stops the build. Only a real website for
+  the app would be a reason to add one.
 - The help link of the Windows installer is written in `crates/iced/wix/main.wxs`.
 - Versions of cargo that do not know this warning say that `lints.cargo` is unused, and build
   anyway.

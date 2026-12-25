@@ -8,7 +8,7 @@ Governs: AGENTS.md, CLAUDE.md
 ## Context
 
 People and several kinds of coding agent work on this repository, and some agents look for a file
-with a name of their own. A set of rules for each would have to be kept equal by hand.
+with their own name. A set of rules for each would have to be kept equal by hand.
 
 ## Decision
 

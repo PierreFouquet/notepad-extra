@@ -20,5 +20,5 @@ the right size where that is known.
 
 - Swapping the case became 2.5 times as fast, title case 1.3 times, measured on 1 MB of prose.
 - The code is a little longer than the straightforward form. ADR-0137 keeps the two equal.
-- One case resists: the small form of a Greek sigma depends on its place in the word. A word with
-  letters beyond ASCII still goes through the standard library as a whole.
+- There is one exception: how a small Greek sigma is written depends on where it stands in the word.
+  A word with letters beyond ASCII still goes through the standard library as a whole.

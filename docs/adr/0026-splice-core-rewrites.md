@@ -8,16 +8,16 @@ Governs: crates/iced/src/main.rs, crates/core/src/app.rs
 ## Context
 
 Undo, redo, replace and the text operations change the text in the core, while the editor widget
-holds a copy of its own. The shell used to build a new copy from the whole text each time. The
-widget then shaped every line again, about 1.1 seconds for one Ctrl+Z at 20,000 lines and about 11
-seconds at 200,000, and the view jumped to the top.
+holds its own copy. The shell used to build a new copy from the whole text each time. The widget
+then shaped every line again, about 1.1 seconds for one Ctrl+Z at 20,000 lines and about 11 seconds
+at 200,000, and the view jumped to the top.
 
 ## Decision
 
 The core tells the shell exactly what it changed, and the shell makes that one change in the
 editor's existing copy. Then it puts the caret and the selection back where they were in the
-surrounding text. The copy is built anew only when the whole text is replaced: when a file is
-loaded, reloaded or reopened.
+surrounding text. The copy is rebuilt only when the whole text is replaced: when a file is loaded,
+reloaded or reopened.
 
 ## Consequences
 

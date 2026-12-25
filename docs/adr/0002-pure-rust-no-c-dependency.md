@@ -3,13 +3,13 @@
 Status: accepted
 Date: 2026-07-03
 Issue: #25, #17
-Governs: Cargo.toml, crates/core/src/lib.rs
+Governs: Cargo.toml, crates/core/src/lib.rs, crates/iced/Cargo.toml, crates/syntax/Cargo.toml
 
 ## Context
 
 The app is meant to be in the official Debian and Fedora archives (#7, #8). Both build from source,
 without a network, and account for every part. They want opposite things: Debian packages each crate
-on its own, Fedora wants copies of all crates inside the source package. The first version was a web
+separately, Fedora wants copies of all crates inside the source package. The first version was a web
 page in a native window (ADR-0209), with hundreds of crates and the system's web engine, and neither
 archive could take it as it was.
 

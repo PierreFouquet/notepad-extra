@@ -23,7 +23,7 @@ macOS and Windows, each with both chips.
 ## Consequences
 
 - A fault in the code one chip uses shows up in a test before a user meets it.
-- Every PR needs six machines for this job. Apple-chip Macs are sometimes short; ADR-0111 deals with
-  that.
+- Every PR needs six machines for this job. GitHub sometimes has no Mac with an Apple chip free.
+  ADR-0111 says what happens then.
 - The tests need no screen and no graphics card, so they are the same everywhere. The started window
   is looked at only on Linux in this workflow; `packaging.yml` does it on the other systems.

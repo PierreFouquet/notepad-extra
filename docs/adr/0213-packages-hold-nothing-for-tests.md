@@ -7,8 +7,8 @@ Governs: crates/iced/Cargo.toml, packaging
 
 ## Context
 
-The tests need crates of their own, such as `proptest` and `iced_test`, and files of their own. The
-maintainer asked that none of it ends up in what users download, because it only wastes space.
+The tests need extra files and extra crates, such as `proptest` and `iced_test`. The maintainer
+asked that none of it ends up in what users download, because it only wastes space.
 
 ## Decision
 

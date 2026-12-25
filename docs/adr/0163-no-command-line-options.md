@@ -7,8 +7,8 @@ Governs: crates/iced/src/main.rs
 
 ## Context
 
-Every command-line argument was opened as a file (ADR-0047). But some systems add arguments of their
-own when they start a program. Finder on macOS passes `-psn_0_` and a number. The app took it for a
+Every command-line argument was opened as a file (ADR-0047). But some systems add extra arguments
+when they start a program. Finder on macOS passes `-psn_0_` and a number. The app took it for a
 missing file, and the first thing a new user saw was "Failed to read file (os error 2)".
 
 ## Decision

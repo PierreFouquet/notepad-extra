@@ -11,8 +11,8 @@ Our copy of iced's text editor (ADR-0068) holds two methods of iced that we do n
 which needs iced's own highlighter, and `class`, for a way of styling we do not use. iced puts both
 behind Cargo features. We first did the same, with two features that were always off.
 
-Cargo switches on every feature when somebody runs `cargo test --all-features`. The build then
-failed, because `iced_highlighter` is not one of our dependencies (ADR-0062).
+`cargo test --all-features` switches on every feature. The build then failed, because
+`iced_highlighter` is not one of our dependencies (ADR-0062).
 
 ## Decision
 
@@ -25,5 +25,5 @@ both.
 - `--all-features` builds and passes, because it can only switch on features.
 - The methods stay in the file, so it stays close to iced's and is easier to update.
 - Without the names in `check-cfg`, the compiler warns about unknown cfgs, and clippy in CI fails.
-- Whoever takes over a newer iced has to put the private cfgs back in place of iced's features.
+- After an update of iced, its features have to be replaced by the private cfgs again.
   `crates/iced/VENDORED.md` says so.

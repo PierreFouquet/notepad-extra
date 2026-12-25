@@ -8,7 +8,7 @@ Governs: Cargo.toml
 ## Context
 
 Highlighting runs on syntect with the fancy-regex engine (ADR-0062). Compiled without optimisation,
-that engine is about ten times slower. Opening a large file in a plain debug build felt sluggish.
+that engine is about ten times slower. That made opening a large file in a debug build slow.
 Optimising everything would slow down every rebuild and make debugging harder.
 
 ## Decision
@@ -18,7 +18,7 @@ Everything else, our own crates above all, keeps the default.
 
 ## Consequences
 
-- Highlighting in a debug build is about as fast as in a release. Any other timing from a debug
-  build says little.
+- Highlighting in a debug build is about as fast as in a release. Other timings from a debug build
+  still say little about a release.
 - The three crates take longer to compile, but only the first time.
 - Release builds are not affected (ADR-0094).

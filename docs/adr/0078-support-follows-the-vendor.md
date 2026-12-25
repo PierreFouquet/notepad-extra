@@ -21,7 +21,7 @@ counts as standard support, and ADR-0081 names the one exception.
 ## Consequences
 
 - The floors move on the vendors' dates and not on ours. Each has a date to look at it again.
-- Raising a floor is an issue and a change of its own.
+- Raising a floor is always a separate issue and a separate change.
 - No package is offered for, and no test runs on, a release its vendor has dropped.
 - The toolkit would run on much older systems: winit needs Windows 10, macOS 10.12 (11.0 on Apple
   silicon) and glibc 2.17. It never decides a floor.

@@ -20,7 +20,7 @@ for that.
 
 ## Consequences
 
-- Somebody who knows only Notepad can find their way without reading anything.
+- If you know Notepad, you can find your way without reading anything.
 - Words take more room than icons, so the bars have to wrap in a narrow window (ADR-0056).
 - A new idea that breaks a habit needs a reason, and that reason is an ADR.
 - Some symbols in the app have no explanation today, and some actions are only in the right-click

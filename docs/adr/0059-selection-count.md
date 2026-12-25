@@ -7,7 +7,7 @@ Governs: crates/iced/src/main.rs, crates/core/src/status.rs
 
 ## Context
 
-The status bar of the old version always showed `Sel n`, the length of all selections together, also
+The status bar of the old version always showed `Sel n`, the length of all selections together, even
 when it was 0. iced's editor has a single selection.
 
 ## Decision

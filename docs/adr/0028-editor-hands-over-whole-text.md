@@ -23,7 +23,7 @@ something else.
 - Every key press costs time that grows with the size of the file. It stays affordable because it is
   one copy and one comparison of bytes, and everything counted from the text is updated only around
   the change.
-- The document in memory is held twice.
+- The document is held in memory twice.
 - The two copies can disagree about what a line is when the text holds a `\r` (ADR-0027).
 - Changes that start in the core travel the other way as exact edits (ADR-0026).
 - #161 weighs the two larger designs, and #147 the extra copy made when saving.

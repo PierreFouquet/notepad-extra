@@ -1,4 +1,4 @@
-# ADR-0076: Panics unwind, also in a release
+# ADR-0076: Panics unwind in release builds too
 
 Status: accepted
 Date: 2026-07-11
@@ -19,6 +19,5 @@ up when the settings for release builds were chosen (ADR-0094).
 
 - The dialog that reports a crash or a failed start (ADR-0075) depends on it: it catches the panic.
   With `abort` the user would see nothing.
-- A panic inside a file dialog, which rfd runs on a thread of its own, does not take the app down on
-  the spot.
+- A panic inside a file dialog, which rfd runs in a separate thread, does not end the app at once.
 - `RUST_BACKTRACE` stays useful.

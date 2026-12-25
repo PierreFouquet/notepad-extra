@@ -30,7 +30,7 @@ out once for each `view`, not once for each part that needs them.
 - Moving the mouse and scrolling no longer read the document for these values. One step of the mouse
   wheel alone is up to five messages.
 - The stored values can become stale if something changes the caret or a document outside `update`.
-  Whoever adds such a path has to refresh them. Tests check both that they follow each kind of
-  change and that the excluded messages leave them alone.
+  A new path like that has to refresh them. Tests check both that they follow each kind of change
+  and that the excluded messages leave them alone.
 - An opening bracket without a partner still costs one pass over the rest of the document for each
   message, 11 ms for 12 MB.

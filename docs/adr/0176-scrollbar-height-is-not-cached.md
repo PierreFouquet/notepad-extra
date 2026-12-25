@@ -1,4 +1,4 @@
-# ADR-0176: With wrapping on, the scrollbar counts the rows anew each time
+# ADR-0176: With wrapping on, the scrollbar counts the rows again each time
 
 Status: accepted
 Date: 2026-10-10

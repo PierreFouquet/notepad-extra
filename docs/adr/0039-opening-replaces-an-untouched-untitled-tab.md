@@ -7,15 +7,14 @@ Governs: crates/core/src/app.rs, crates/core/src/document.rs
 
 ## Context
 
-The app always has at least one tab, so it starts with an empty one called Untitled. Whoever opens a
-file straight away does not want that empty tab left behind. The first version of the app already
+The app always has at least one tab, so it starts with an empty one called Untitled. If you open a
+file straight away, you do not want that empty tab left behind. The first version of the app already
 handled this, and the rewrite kept it.
 
 ## Decision
 
 If the only tab is an untouched Untitled, a file that is opened takes its place. Untouched means
-that it has no file, no text and no unsaved change. In every other case the file gets a tab of its
-own.
+that it has no file, no text and no unsaved change. In every other case the file gets a new tab.
 
 ## Consequences
 

@@ -19,8 +19,8 @@ ones.
 
 ## Consequences
 
-- Whoever adds or updates a crate has to check whether it opens a library at run time, and add it to
-  both lists, to the README's prerequisites and to the test.
+- When a crate is added or updated, check whether it opens a library at run time. If it does, add
+  the library to both lists, to the README's prerequisites and to the test.
 - `libX11-xcb` was missing for two releases. Most desktops have it for other reasons, and the
   package test had brought it along itself. That is why the display servers now run outside the
   tested container (ADR-0093).

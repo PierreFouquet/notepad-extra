@@ -27,5 +27,3 @@ the file is read and hashed, and only a different content is announced.
   the same hash would at worst hide a change; they could not damage a file.
 - Where the system gives no time for a file, only the size is compared first. A change that keeps
   the size is then not noticed.
-- If a file could not be measured when it was loaded, the first report is taken as its state and not
-  announced, because nothing proves that it changed.

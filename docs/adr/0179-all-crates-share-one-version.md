@@ -7,9 +7,9 @@ Governs: Cargo.toml, crates/core/Cargo.toml, crates/iced/Cargo.toml, crates/synt
 
 ## Context
 
-The app consists of three crates, and each could have a version of its own. Nobody uses them apart
-from the app, and every package shows one number. Version 0.4.0 had shown what happens when a number
-is kept in several places: some of them were forgotten.
+The app consists of three crates, and each could have its own version. They are only used in the
+app, and every package shows one number. Version 0.4.0 had shown what happens when a number is kept
+in several places: some of them were forgotten.
 
 ## Decision
 

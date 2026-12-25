@@ -12,9 +12,9 @@ started the build.
 
 ## Decision
 
-The packages are built when somebody publishes a release on GitHub, and each job uploads its files
-to that release. Starting the workflow by hand builds the same files and keeps them with the run,
-without touching a release.
+The packages are built when a release is published on GitHub, and each job uploads its files to that
+release. Starting the workflow by hand builds the same files and keeps them with the run, without
+touching a release.
 
 ## Consequences
 

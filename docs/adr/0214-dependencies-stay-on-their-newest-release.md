@@ -19,8 +19,8 @@ and a new major version gets its own issue.
 
 ## Consequences
 
-- For a new major version somebody reads the changelog and checks what reaches us. notify 9, for
-  example, limits how many folders it watches on macOS (#171).
+- Before a new major version, read its changelog and check what affects us. notify 9, for example,
+  limits how many folders it watches on macOS (#171).
 - Every refresh changes the lockfile of the fuzz crate and the generated lists in `packaging/` too.
-- iced is raised on purpose and not by the way, because a new release often breaks code (ADR-0005).
+- iced is only updated as a separate step, because a new release often breaks code (ADR-0005).
 - If the newest release has a bug that hits us, a patched copy is possible (ADR-0098).

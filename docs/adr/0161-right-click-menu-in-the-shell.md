@@ -7,8 +7,8 @@ Governs: crates/iced/src/main.rs
 
 ## Context
 
-The old version got a right-click menu from the web view for free. iced's editor has none and
-ignores the right button. Without one, nobody could cut, copy or paste with the mouse alone. #97
+In the old version, the web view brought a right-click menu with it. iced's editor has none and
+ignores the right button. Without one, you could not cut, copy or paste with the mouse alone. #97
 asked for at least a minimal menu drawn by the shell.
 
 ## Decision
@@ -18,11 +18,11 @@ at the pointer. The forked editor (ADR-0068) is not changed for it.
 
 ## Consequences
 
-- The fork has one difference less to carry over to a new iced.
+- There is one change fewer to carry over when iced is updated.
 - iced tells the shell where the pointer is only through a message for every movement over the
   editor. That message has to cost nothing, so it causes neither a repaint (ADR-0072) nor new
   readouts (ADR-0162).
 - Cut and Paste take the same way as typing, so they can be undone.
-- Close to the right or lower edge the card can reach past the editor. For a menu this small that
-  was accepted.
+- Close to the right or lower edge the card can reach past the editor. At the edge of the window,
+  part of it is then cut off (#230).
 - Opening the menu with a real mouse is not tested. What each entry does is.

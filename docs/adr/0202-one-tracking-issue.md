@@ -15,13 +15,14 @@ Monday.
 
 The weekly check opens one issue that lists everything it found, and keeps it up to date. The same
 findings again change only the link to the run. Other findings also add a comment, which notifies
-whoever follows the issue. The first run that finds nothing, with every lookup answered, closes it.
+everyone who follows the issue. The first run that finds nothing, with every lookup answered, closes
+it.
 
 Only runs on `main` touch the issue.
 
 ## Consequences
 
-- Nobody has to close the issue by hand. A run that never got to the check, or had no answer from
-  the database, leaves it open.
+- You do not have to close the issue by hand. A run that never got to the check, or had no answer
+  from the database, leaves it open.
 - A check that is broken and finds nothing opens no issue. Only the failed run shows it.
-- Raising a floor is a separate issue of its own.
+- Raising a floor is a separate issue.

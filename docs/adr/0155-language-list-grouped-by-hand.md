@@ -18,6 +18,7 @@ into a last group called Other. Plain Text and Auto-detect are in no group and s
 
 ## Consequences
 
-- Every language of the set is in the picker exactly once, also one that nobody has sorted yet.
+- Every language of the set is in the picker exactly once, even if it has not been put in a group
+  yet.
 - The list may name a language that the set does not have. It is left out without a message, so a
   spelling mistake shows only as a language under Other.

@@ -18,7 +18,7 @@ The shell keeps one buffer per open tab, under the tab's id, and shows the activ
 
 ## Consequences
 
-- Switching tabs changes no buffer. Caret, selection and view are as the user left them, also when
+- Switching tabs changes no buffer. Caret, selection and view are as the user left them, even when
   closing a tab brings another one forward.
 - The buffers have to match the open tabs. After each message that reaches the core the shell
   removes those of closed tabs and creates missing ones. When nothing was opened or closed it finds

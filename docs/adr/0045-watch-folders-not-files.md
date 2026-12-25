@@ -26,8 +26,9 @@ resolved, so files opened through different spellings of a folder share one watc
 
 - Saves through a temporary file, deletions, renames and writes to a link's target are all noticed.
 - A link whose target lies in another folder is not covered, because only the link's own folder is
-  watched.
+  watched (#277).
 - A change to an unrelated file in the folder causes a check too. It ends quickly, because the time
   and the size of the open file are still the same (ADR-0044).
-- One save sets off several events. They are collected until the folder has been quiet for 300 ms,
-  so the app checks once per save.
+- One save sets off several events. They are collected until all watched folders have been quiet for
+  300 ms, so the app checks once per save. While something keeps writing in one of them, such as a
+  log file, no change is reported at all (#286).

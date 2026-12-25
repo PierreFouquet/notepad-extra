@@ -17,6 +17,6 @@ the very first thing in the file.
 
 ## Consequences
 
-- There is no switch for it in the find bar. Whoever wants the start or end of the whole text writes
+- There is no switch for it in the find bar. To search for the start or end of the whole text, write
   `\A` or `\z`.
 - Only `\n` counts as the end of a line, and text is held that way (ADR-0021).

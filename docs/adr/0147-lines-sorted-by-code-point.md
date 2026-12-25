@@ -11,16 +11,18 @@ Sorting needs an order for characters. The issue and the code do not agree on it
 
 - #54 asks for "Unicode-correct" sorting, "grapheme-aware via `unicode-segmentation`".
 - The code compares lines by the numbers Unicode gives to their characters. It does not look at
-  characters that belong together, nor at the order a language uses. No reason is recorded.
+  which characters belong together, or at the order a language uses. No reason for that is recorded.
 
 ## Decision
 
-Not settled. As built, it is the order of the numbers. "Ignore case" compares the lines in small
-letters.
+Not decided yet. Today it is the order of the numbers. "Ignore case" compares the lines as if they
+were all in lower case. The other choice is an order that treats characters that belong together as
+one, as #54 says.
 
 ## Consequences
 
-- Capitals come before small letters unless case is ignored, and `Ä` comes after `z` either way.
+- Unless case is ignored, all capital letters come before all lower-case ones. `Ä` comes after `z`
+  either way.
 - `10` comes before `9`.
 - The result is the same on every computer, whatever its language.
 - Sorting the way a language does needs large tables, and so a new dependency.

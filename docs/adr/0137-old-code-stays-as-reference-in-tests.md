@@ -8,7 +8,7 @@ Governs: crates/core/src, crates/syntax/src/lib.rs
 ## Context
 
 The performance work of #126 replaced simple functions with faster ones that are harder to read. The
-result had to stay the same for every input, also for input nobody thought of. Examples written by
+result had to stay the same for every input, even one we had not thought of. Examples written by
 hand do not show that.
 
 ## Decision

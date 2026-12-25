@@ -17,7 +17,8 @@ saving and reopening is a list of our own. The issue and the code do not agree o
 
 ## Decision
 
-Not settled. As built, the list is short, and the detection may still name any encoding it knows.
+Not decided yet. Today the list is short, and the detection can still name any encoding it knows.
+The other choice is a longer list, as #103 says.
 
 ## Consequences
 

@@ -13,6 +13,8 @@ The app shows which files have unsaved changes and asks before it throws any of 
   another encoding was chosen for the next save.
 - The comparison is exact (ADR-0019): typing something and taking it away again, by hand or with
   Undo, makes the tab saved again. This also holds for a new, empty tab.
+- A save counts for what it writes. Text that is typed or undone while the file is still being
+  written, or another encoding chosen in that time, stays unsaved after the save.
 - Changing the language, the zoom or any other setting does not make a tab unsaved.
 - An unsaved tab has ` •` after its name, and the window title has `• ` in front of it.
 
@@ -25,6 +27,8 @@ The app shows which files have unsaved changes and asks before it throws any of 
   outside](changes-from-outside.md).
 - The tab stays open and unsaved if the file picker is closed without a choice, if the question about
   overwriting is cancelled, or if the save fails. A later save does not close it.
+- The text can still be edited in the meantime. If the tab is unsaved when the file is written, the
+  app asks again instead of closing it.
 - Closing the tab again before it is saved starts over: the question comes back, and the earlier
   answer no longer closes the tab.
 - `Don’t Save` closes the tab and throws the changes away.
@@ -64,8 +68,6 @@ The app shows which files have unsaved changes and asks before it throws any of 
   outside](changes-from-outside.md).
 - #234: `Save` in the questions about two tabs, one right after the other, leaves the first tab open.
 - #217: on a Mac, the system may end the app on Cmd+Q before the question can be asked.
-- #163: text that is typed while a save is still running is marked as saved, so closing does not ask
-  about it.
 - #208: a tab whose file was deleted by another program is not unsaved, so it closes without asking,
   although its text exists nowhere else. It should count as unsaved (ADR-0133).
 - #233: with several `Untitled` tabs, `Save all` asks for all places at once, and nothing
@@ -86,6 +88,16 @@ The app shows which files have unsaved changes and asks before it throws any of 
   `tests::reverting_a_saved_doc_to_its_baseline_clears_the_dirty_dot`,
   `app::tests::set_encoding_on_a_clean_titled_tab_converts_and_dirties`,
   `document::tests::mark_saved_adopts_the_text_and_encoding_as_the_baseline`.
+- Changes during a save: `app::tests::an_edit_during_a_save_stays_unsaved_until_it_is_undone`,
+  `app::tests::an_encoding_chosen_during_a_save_stays_unsaved`,
+  `app::tests::undo_during_a_save_is_compared_with_the_written_text`,
+  `app::tests::a_reload_during_a_save_is_compared_with_the_written_text`,
+  `app::tests::of_two_saves_at_once_the_one_that_ends_last_counts`,
+  `app::tests::a_save_that_fails_after_an_edit_leaves_the_older_file_as_the_saved_one`,
+  `app::tests::closing_asks_again_about_what_was_typed_during_its_save`,
+  `app::tests::quitting_asks_again_about_what_was_typed_during_the_last_save`,
+  `app::tests::closing_and_quitting_lose_nothing_that_was_typed_during_a_save`,
+  `tests::an_edit_during_a_write_keeps_the_dot_and_the_tab`.
 - The marker: `ui_tests::typing_in_the_editor_marks_the_document_dirty`,
   `tests::title_keeps_dirty_marker_and_app_name_across_updates`.
 - Closing a tab: `app::tests::closing_a_dirty_tab_asks_before_discarding`,

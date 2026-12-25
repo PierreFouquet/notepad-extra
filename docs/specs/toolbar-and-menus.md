@@ -83,7 +83,9 @@ the fonts and the language. There is no menu bar.
   `tests::picker_shows_the_auto_detected_language`, `tests::selecting_a_group_header_is_inert`,
   `ui_tests::the_controls_bar_wraps_a_picker_instead_of_squeezing_it_off_the_edge`.
 - Every dropdown: `ui_tests::ctrl_and_the_wheel_only_ever_scroll`,
-  `ui_tests::a_click_opens_a_dropdown_and_the_wheel_scrolls_its_list`.
+  `ui_tests::a_click_opens_a_dropdown_and_the_wheel_scrolls_its_list`,
+  `ui_tests::a_click_on_a_button_closes_an_open_dropdown`,
+  `ui_tests::a_click_on_another_dropdown_opens_that_one`.
 - The list of tabs: `tests::tab_overflow_splits_inline_vs_dropdown_and_keeps_active_visible`.
 - No test: the toolbar goes on in more rows in a narrow window.
 - No test: closing the list of tabs with a click elsewhere.

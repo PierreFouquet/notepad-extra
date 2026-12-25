@@ -232,3 +232,4 @@ Code, scripts and rules point to a decision by its number, such as ADR-0030.
 | [0217](0217-everything-is-called-notepad-extra.md) | The program and its download files are called notepad-extra | accepted |
 | [0218](0218-releases-are-built-with-a-fixed-rust-version.md) | Releases are built with a fixed Rust version | accepted |
 | [0219](0219-everything-we-write-is-simple-and-clear.md) | Everything we write is simple, clear and sounds human | accepted |
+| [0233](0233-own-colours-that-can-be-read.md) | The interface uses its own colours, chosen so that text can be read | proposed |

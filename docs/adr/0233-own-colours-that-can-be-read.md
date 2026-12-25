@@ -1,0 +1,48 @@
+# ADR-0233: The interface uses its own colours, chosen so that text can be read
+
+Status: proposed
+Date: 2026-12-25
+Issue: #238, #239, #237
+Governs: crates/iced/src/theme.rs
+
+## Context
+
+ADR-0053 took the colours one to one from the first version of the app. Some of them break the rule in
+`docs/design/app.md` that text has a contrast of at least 4.5 to 1. White text has 3.7 on the red of
+both themes and 3.3 on the blue of the dark one (#238). Line numbers (#239) and selected text (#237)
+are too faint as well.
+
+In the light theme a darker red is enough. In the dark theme there are two ways: darker colours with
+white text, or the same colours with dark text. The blue is also the strip on top of the active tab and
+the outline of a focused field. The lightest blue that is dark enough for white text, `#3a76ce`, makes
+both hard to see:
+
+| The blue against | Today | `#3a76ce` |
+| --- | --- | --- |
+| The editor, at the strip of the active tab | 4.5 | 3.3 |
+| The find bar, at the outline of its field | 3.8 | 2.8 |
+
+## Decision
+
+The app has its own palette of named colours, one set for light and one for dark. They began as the
+colours of the first version. A value changes where text would otherwise have less contrast than the
+design list asks for, and by no more than that needs.
+
+In the dark theme, the text on blue and on red is black. The blue and the red stay as they are.
+
+The rest of ADR-0053 still holds. The shell styles its bars, buttons, tabs, cards and menus from these
+names, and a custom `iced::Theme` made of the same colours covers what it does not style itself.
+
+## Consequences
+
+- A colour is changed in one place, `theme.rs`. `docs/design/app.md` says what each name is for.
+- A test in `theme.rs` works out the contrast for the styles there and fails if one is too faint. #239
+  and #237 add their colours to it.
+- In both themes `tab_active_bg` must stay equal to `app_bg`, because that joins the active tab to the
+  editor below it (ADR-0054).
+- Text on blue and on red is white in one theme and black in the other. So a style takes that colour by
+  its name, `accent_fg`.
+- Black on the red of the dark theme has 4.7 while the button is pointed at, close to the limit. White
+  there would need a darker red and a colour name of its own.
+- This is to replace ADR-0053. When it is accepted, the status of ADR-0053 becomes `superseded by
+  ADR-0233`, and `theme.rs`, `main.rs` and `docs/native-rendering.md` point here instead.

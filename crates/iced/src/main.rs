@@ -849,6 +849,30 @@ fn doc_offset(doc: &core::Document, editor: &text_editor::Content, position: Pos
     }
 }
 
+/// Where the caret is, and what is selected if anything is, as byte offsets in `doc`'s
+/// text, which `editor` holds. The selection goes from its start to its end. The caret
+/// can be in the middle of it, for example after a double-click (#220).
+fn caret_and_selection(
+    doc: &core::Document,
+    editor: &text_editor::Content,
+) -> (usize, Option<(usize, usize)>) {
+    let at = editor.cursor().position;
+    let caret = doc_offset(doc, editor, at);
+    // An end on the caret's own line is found from the caret. In text with a `\r`, each
+    // use of `doc_offset` walks the lines again (ADR-0027).
+    let offset = |end: Position| {
+        if end.line == at.line {
+            caret - at.column + end.column
+        } else {
+            doc_offset(doc, editor, end)
+        }
+    };
+    let selection = editor
+        .selection_bounds()
+        .map(|(start, end)| (offset(start), offset(end)));
+    (caret, selection)
+}
+
 /// Where an edit goes in a buffer that still holds the text from before it, for text
 /// with a `\r` (#153): the start, the end of the text to remove, and the text to
 /// insert. Both positions come from the buffer's own lines
@@ -1071,17 +1095,15 @@ struct Readouts {
 impl Readouts {
     /// Work out both for `doc` and its editor buffer. This needs no renderer, so tests
     /// can call it. The widget counts in lines and byte columns, the core in bytes.
-    /// [`doc_offset`] turns the caret into what [`core::status()`] and
+    /// [`caret_and_selection`] gives what [`core::status()`] and
     /// [`core::brackets::match_at`] take, and [`editor_position`] turns the brackets
     /// back. With the document's line index that is O(1) and O(log n) (#126), but not
     /// if the text holds a `\r` (#153).
     fn of(doc: &core::Document, editor: &text_editor::Content) -> Self {
-        let cursor = editor.cursor();
-        let caret = doc_offset(doc, editor, cursor.position);
-        let anchor = cursor.selection.map(|a| doc_offset(doc, editor, a));
+        let (caret, selection) = caret_and_selection(doc, editor);
         let to_pos = |off: usize| editor_position(doc, editor, off, Round::Back);
         Readouts {
-            status: core::status(doc, caret, anchor),
+            status: core::status(doc, caret, selection),
             bracket: core::brackets::match_at(doc.content(), caret).map(|m| BracketHighlight {
                 here: to_pos(m.here),
                 partner: m.partner.map(to_pos),
@@ -1910,13 +1932,11 @@ impl Shell {
             // none. Its `ApplyEdit` makes the same change in the buffer (#137), and a
             // real selection is selected again afterwards.
             Message::SelectTextOp(label) => match textop_from_label(&label) {
-                Some(op) => self.apply_core(
-                    core::Message::TextOperation {
-                        op,
-                        selection: self.selection_range(),
-                    },
-                    Resync::No,
-                ),
+                Some(op) => {
+                    let (_, selection) =
+                        caret_and_selection(self.core.active_doc(), self.active_editor());
+                    self.apply_core(core::Message::TextOperation { op, selection }, Resync::No)
+                }
                 None => Task::none(),
             },
 
@@ -2315,19 +2335,6 @@ impl Shell {
     /// so `view` may call it on every frame (#126).
     fn status(&self) -> &core::StatusBar {
         &self.readouts.status
-    }
-
-    /// The two ends of the selection in the editor as byte offsets, first the anchor
-    /// and then the caret, or `None` if nothing is selected. A text operation (#54)
-    /// works on this range. The core puts the ends in order, and widens the range or
-    /// cuts it off where needed.
-    fn selection_range(&self) -> Option<(usize, usize)> {
-        let doc = self.core.active_doc();
-        let editor = self.active_editor();
-        let cursor = editor.cursor();
-        let caret = doc_offset(doc, editor, cursor.position);
-        let anchor = cursor.selection.map(|a| doc_offset(doc, editor, a))?;
-        Some((anchor, caret))
     }
 
     /// The pair of brackets to highlight in the active document (#41). This too only
@@ -5494,6 +5501,22 @@ mod tests {
     }
 
     #[test]
+    fn opening_find_takes_over_a_double_clicked_word() {
+        // For a word, the caret and the other end of the selection are the same place
+        // (#220). The search text has to be the word all the same.
+        let (mut shell, _) = Shell::new();
+        let _ = shell.update(Message::Edit(paste("foo bar foo")));
+        shell.active_editor_mut().move_to(Cursor {
+            position: Position { line: 0, column: 5 },
+            selection: None,
+        });
+        let _ = shell.update(Message::Edit(text_editor::Action::SelectWord));
+        let _ = shell.update(Message::ToggleFind);
+        assert_eq!(shell.core.find.query, "bar");
+        assert_eq!(shell.core.find.count, 1);
+    }
+
+    #[test]
     fn opening_find_ignores_a_multiline_selection() {
         // Only a selection *within one line* becomes the search text (#97 item 1). With
         // a selection over several lines, the field stays empty.
@@ -5554,6 +5577,34 @@ mod tests {
                 .map(|t| t.chars().count()),
             Some(5)
         );
+    }
+
+    /// The two selections that come from a click (#220): a double-click selects a word, a
+    /// triple-click a line. The caret stays where the user clicked, in the middle.
+    const CLICK_SELECTIONS: [text_editor::Action; 2] = [
+        text_editor::Action::SelectWord,
+        text_editor::Action::SelectLine,
+    ];
+
+    #[test]
+    fn a_double_clicked_word_and_a_triple_clicked_line_count_in_the_status_bar() {
+        for (select, length) in CLICK_SELECTIONS.into_iter().zip([5, 12]) {
+            let (mut shell, _) = Shell::new();
+            let _ = shell.update(Message::Edit(paste("one\nzwölf wörter")));
+            shell.active_editor_mut().move_to(Cursor {
+                position: Position { line: 1, column: 1 },
+                selection: None,
+            });
+            let _ = shell.update(Message::Edit(select.clone()));
+            let s = shell.status();
+            assert_eq!(s.selection, length, "{select:?}");
+            assert_eq!((s.line, s.column), (2, 2), "{select:?} leaves the caret");
+            // Moving the caret ends the selection, and with it the number.
+            let _ = shell.update(Message::Edit(text_editor::Action::Move(
+                text_editor::Motion::Right,
+            )));
+            assert_eq!(shell.status().selection, 0, "after {select:?}");
+        }
     }
 
     #[test]
@@ -5863,6 +5914,59 @@ mod tests {
     }
 
     #[test]
+    fn a_text_operation_changes_only_the_word_or_line_that_was_clicked() {
+        // Regression (#220): the caret and the other end of such a selection are the same
+        // place, so it counted as empty, and the operation changed the whole text. In a
+        // file with `\r` as its line ending, the places come from the editor's own lines
+        // (#153).
+        let lf = "one two three\nfour five\nsix";
+        for text in [lf.to_string(), lf.replace('\n', "\r")] {
+            for (select, changed) in CLICK_SELECTIONS.into_iter().zip(["FIVE", "FOUR FIVE"]) {
+                let (mut shell, _) = Shell::new();
+                let _ = shell.update(Message::FileRead {
+                    path: PathBuf::from("/tmp/words.txt"),
+                    result: Ok(text.clone().into_bytes()),
+                });
+                shell.active_editor_mut().move_to(Cursor {
+                    position: Position { line: 1, column: 7 },
+                    selection: None,
+                });
+                let _ = shell.update(Message::Edit(select));
+                assert_eq!(shell.status().selection, changed.len(), "in {text:?}");
+                let _ = shell.update(Message::SelectTextOp("UPPERCASE".into()));
+                let want = text.replace(&changed.to_lowercase(), changed);
+                assert_eq!(shell.core.active_doc().content(), want);
+                assert_eq!(shell.active_editor().text(), want);
+                // The changed text is selected again.
+                assert_eq!(shell.active_editor().selection().as_deref(), Some(changed));
+                assert_eq!(shell.status().selection, changed.len());
+            }
+        }
+    }
+
+    #[test]
+    fn a_word_selection_made_longer_with_the_keyboard_counts_in_full() {
+        // Shift and an arrow key after a double-click move the caret on, and the editor
+        // goes on selecting whole words (#220). The start of the first word is on another
+        // line than the caret here.
+        let (mut shell, _) = Shell::new();
+        let _ = shell.update(Message::Edit(paste("one two\nseventh four")));
+        shell.active_editor_mut().move_to(Cursor {
+            position: Position { line: 0, column: 5 },
+            selection: None,
+        });
+        let _ = shell.update(Message::Edit(text_editor::Action::SelectWord));
+        let _ = shell.update(Message::Edit(text_editor::Action::Select(
+            text_editor::Motion::Down,
+        )));
+        let selected = shell.active_editor().selection().expect("a selection");
+        assert_eq!(selected, "two\nseventh");
+        assert_eq!(shell.status().selection, selected.len());
+        let _ = shell.update(Message::SelectTextOp("UPPERCASE".into()));
+        assert_eq!(shell.core.active_doc().content(), "one TWO\nSEVENTH four");
+    }
+
+    #[test]
     fn bracket_highlights_in_text_with_a_cr_land_on_the_editors_lines() {
         // Regression (#153): the brackets were placed by the core's line index, on line
         // 0 and past the end of "one".
@@ -5990,6 +6094,7 @@ mod tests {
         //! Invalidation pin for the edits made in the buffer in place (#137). After any
         //! sequence of typing, moving the caret, undo, redo, replacing and text
         //! operations, the editor buffer holds exactly the document's text.
+        //! The selection that the shell works out is the text that the editor copies (#220).
         use super::*;
         use proptest::prelude::*;
 
@@ -5998,6 +6103,9 @@ mod tests {
             Type(String),
             Move(text_editor::Motion),
             Select(text_editor::Motion),
+            SelectWord,
+            SelectLine,
+            SelectAll,
             Backspace,
             Delete,
             Enter,
@@ -6038,6 +6146,9 @@ mod tests {
                 text.prop_map(Op::Type),
                 motion().prop_map(Op::Move),
                 motion().prop_map(Op::Select),
+                Just(Op::SelectWord),
+                Just(Op::SelectLine),
+                Just(Op::SelectAll),
                 Just(Op::Backspace),
                 Just(Op::Delete),
                 Just(Op::Enter),
@@ -6064,6 +6175,9 @@ mod tests {
                 Op::Type(s) => vec![Message::Edit(paste(&s))],
                 Op::Move(m) => vec![Message::Edit(text_editor::Action::Move(m))],
                 Op::Select(m) => vec![Message::Edit(text_editor::Action::Select(m))],
+                Op::SelectWord => vec![Message::Edit(text_editor::Action::SelectWord)],
+                Op::SelectLine => vec![Message::Edit(text_editor::Action::SelectLine)],
+                Op::SelectAll => vec![Message::Edit(text_editor::Action::SelectAll)],
                 Op::Backspace => vec![Message::Edit(text_editor::Action::Edit(
                     text_editor::Edit::Backspace,
                 ))],
@@ -6121,6 +6235,16 @@ mod tests {
                     prop_assert_eq!(
                         editor_position(doc, editor, offset, Round::Forward),
                         caret,
+                        "after {}", shown
+                    );
+                    // What counts as selected is the text that the editor would copy
+                    // (#220). It copies every line ending as `\n`, so leave them out.
+                    let (_, selection) = caret_and_selection(doc, editor);
+                    let selected = selection.map_or("", |(start, end)| &text[start..end]);
+                    let no_breaks = |s: &str| s.replace(['\r', '\n'], "");
+                    prop_assert_eq!(
+                        no_breaks(selected),
+                        no_breaks(&editor.selection().unwrap_or_default()),
                         "after {}", shown
                     );
                 }
@@ -8369,6 +8493,28 @@ mod ui_tests {
             shell.core.active_doc().dirty(),
             "typing into the editor marks the document dirty"
         );
+    }
+
+    #[test]
+    fn a_text_operation_after_a_double_or_triple_click_changes_what_is_selected() {
+        // Real clicks (#220). Below the text, a click goes to the end of the last line.
+        for (clicks, want) in [(2, "first\nhello AGAIN"), (3, "first\nHELLO AGAIN")] {
+            let (mut shell, _) = Shell::new();
+            let _ = shell.update(Message::FileRead {
+                path: PathBuf::from("/tmp/hello.txt"),
+                result: Ok(b"first\nhello again".to_vec()),
+            });
+            let mut ui = simulator(shell.view());
+            ui.point_at(Point::new(400.0, 400.0)); // in the editor, as above
+            for _ in 0..clicks {
+                let _ = ui.simulate(simulator::click());
+            }
+            for message in ui.into_messages() {
+                let _ = shell.update(message);
+            }
+            let _ = shell.update(Message::SelectTextOp("UPPERCASE".into()));
+            assert_eq!(shell.core.active_doc().content(), want, "{clicks} clicks");
+        }
     }
 
     #[test]

@@ -8,14 +8,14 @@ Notepad++.
 
 - **Works offline.** The app never uses the network. The font and all language data are part of the
   program.
-- **Tabs**, with a dot for unsaved changes and a question before you close or quit with any.
+- **Tabs**, with a dot for unsaved changes. The app asks before you close a tab or quit without saving.
 - **Syntax highlighting for 200+ languages**, for example C, C++, C#, Java, JavaScript, TypeScript,
   Python, Go, Rust, Ruby, PHP, Swift, Kotlin, HTML, CSS, Markdown, SQL, YAML, TOML, shell and
   PowerShell. The app picks the language from the file name, and you can choose another one.
 - **Find, replace and go to line**, with options for case, whole words and regular expressions.
 - **Encodings:** detected when you open a file. You can convert a file, or reopen it if the guess was
   wrong. A save that would lose characters is refused.
-- **Line endings** (LF or CRLF) stay as they were in the file.
+- **Line endings** (LF or CRLF) stay as they were in the file. A file that mixes both is saved with CRLF.
 - **Status bar** with position, selection, characters, words, lines, language, line ending and
   encoding.
 - **Line numbers**, matching brackets and a highlighted current line.
@@ -137,7 +137,7 @@ runs. If you change how something is drawn, read
 ## Releases
 
 When you publish a release on GitHub,
-[`release.yml`](.github/workflows/release.yml) builds all installers and attaches them. Before that:
+[`release.yml`](.github/workflows/release.yml) builds all installers and attaches them. To make a release:
 
 1. Raise the version in three places: `Cargo.toml` (`[workspace.package]`), the `<release>` entry in
    [`packaging/linux/io.github.PierreFouquet.NotepadExtra.metainfo.xml`](packaging/linux/io.github.PierreFouquet.NotepadExtra.metainfo.xml),

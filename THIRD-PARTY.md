@@ -6,7 +6,8 @@ from and which licence it has. It is written for the people who check licences f
 (#7, #8, #17, #47).
 
 The other crates we use are not copied here. Cargo gets them when it builds the app, and
-[packaging/CRATE-LICENSES.md](packaging/CRATE-LICENSES.md) lists them with their licences.
+[packaging/CRATE-LICENSES.md](packaging/CRATE-LICENSES.md) lists the ones in the Linux build with their
+licences. Crates that only Windows or macOS needs are not on it (ADR-0203).
 [`scripts/license-audit.sh`](scripts/license-audit.sh) makes that list.
 
 ## Code
@@ -19,8 +20,8 @@ The other crates we use are not copied here. Cargo gets them when it builds the 
   as the licence asks, and the text is below.
 - **Our changes:** scrollbars (#34), line numbers, the band on the current line and matching brackets (#41),
   a selection that stays visible without focus (#33), and more. All of them are listed in
-  [crates/iced/VENDORED.md](crates/iced/VENDORED.md), with how to move to a newer iced. In the file they are
-  marked `// NOTEPAD-EXTRA(#NN)`.
+  [crates/iced/VENDORED.md](crates/iced/VENDORED.md), with how to move to a newer iced. In the file most of
+  them are marked `// NOTEPAD-EXTRA(#NN)`.
 - **With the GPL:** MIT code may be part of a GPL program. The parts by iced keep the MIT notice.
 
 ### `vendor/cosmic-text/`: cosmic-text 0.15.0 with a fix

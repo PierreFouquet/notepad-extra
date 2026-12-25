@@ -70,7 +70,7 @@ window. Tick the kinds of tests that fit this change, and say why the others do 
 
 ## Project constraints
 
-- [ ] **Offline:** the app still never uses the network, not for fonts, statistics or updates.
+- [ ] **Offline:** the app still never uses the network, not for fonts, statistics or updates, and it can still be built without one.
 - [ ] **All systems:** it works on Windows and macOS as well as on Linux, on both kinds of processors.
 - [ ] **Name and licence:** the app id `io.github.PierreFouquet.NotepadExtra`, `GPL-3.0-or-later` and the packaging files (`.desktop`, `metainfo.xml`, icons, man page) are unchanged, unless this PR is about them.
 - [ ] **Other people's code:** each change to it is marked and listed in its `VENDORED.md`, and its licence and authors are still named.
@@ -117,7 +117,7 @@ plugin that fails one is not merged.
 
 - [ ] **Offline.** It never uses the network: no HTTP, sockets, DNS, statistics or update checks.
 - [ ] **No spying on input.** It records no keystrokes and sees only the events that the app gives it.
-- [ ] **No secret copying of data.** It reads documents, the clipboard, environment variables, passwords or facts about the system only if its purpose needs that and `plugin.toml` says so.
+- [ ] **No secret copying of data.** It reads, keeps or passes on documents, the clipboard, environment variables, passwords or facts about the system only if its purpose needs that and `plugin.toml` says so.
 - [ ] **Files only where allowed.** `plugin.toml` names every path it reads or writes, and it touches no other.
 - [ ] **No way out of the sandbox.** A Rhai plugin starts no programs and loads no native code. A Rust plugin has no `unsafe` or FFI, unless it is explained below.
 - [ ] **Readable.** Nothing in it is minified, encoded or packed, so a person can review it.

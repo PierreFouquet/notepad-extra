@@ -16,19 +16,19 @@ display and no graphics card. Most tests are there.
 | Stress tests | `crates/core/tests/stress.rs` | `cargo test -p notepad-core --test stress` |
 | Fuzzing (`cargo-fuzz`) | `crates/core/fuzz/` | see below, needs nightly Rust |
 | The shell, without a window | `mod tests` and `mod ui_tests` in `crates/iced/src/main.rs` | `cargo test -p notepad-iced` |
-| The real window | `packaging/smoke-linux.sh binary` | after `cargo build`, on Linux |
+| The real window | `packaging/smoke-linux.sh` | on Linux, with the tools named in `AGENTS.md` §6: `cargo build -p notepad-iced`, then `packaging/smoke-linux.sh binary target/debug/notepad-extra` |
 | The packages | `packaging/smoke-*` (#44, #190) | see `AGENTS.md` §6 |
 | Coverage | `scripts/coverage.sh` | `scripts/coverage.sh` |
 
 [`native-ci.yml`](../.github/workflows/native-ci.yml) runs all of these on every PR except the
 packages, which [`packaging.yml`](../.github/workflows/packaging.yml) installs and opens.
 
-Two checks have a workflow of their own, because they also run every week (ADR-0109):
+Two checks have separate workflows, because they run on a schedule (ADR-0109):
 
 - [`audit.yml`](../.github/workflows/audit.yml) looks for known problems in our dependencies with
-  `cargo audit`, on every PR too (#129, ADR-0196).
-- [`os-floors.yml`](../.github/workflows/os-floors.yml) checks which systems are still supported, and
-  never runs on a PR (#177, ADR-0083). If you change the floors file, the script or the workflow, run
+  `cargo audit`, every week and on every PR (#129, ADR-0196).
+- [`os-floors.yml`](../.github/workflows/os-floors.yml) checks which systems are still supported, every
+  week and never on a PR (#177, ADR-0083). If you change the floors file, the script or the workflow, run
   the script's two commands from `AGENTS.md` §6 yourself. Its `--self-test` works offline, with made-up
   dates and recorded answers from endoflife.date.
 
@@ -37,7 +37,8 @@ Two checks have a workflow of their own, because they also run every week (ADR-0
 `proptest` makes up random input and checks that something holds for all of it. For example:
 
 - No series of messages can leave the app without a tab, or make a tab active that does not exist.
-- A file that is loaded and saved again has the same bytes as before.
+- A text with one kind of line ending, LF or CRLF, that is loaded and saved again has the same bytes as
+  before.
 - The number of characters, words and lines that a `Document` keeps, its line index and whether it has
   unsaved changes are the same as when they are worked out anew (#126). This is checked after every way
   a text can change, and with characters that are easy to get wrong: line breaks, apostrophes, Chinese,
@@ -62,8 +63,8 @@ The fuzz targets need nightly Rust and `cargo-fuzz`:
 ```sh
 rustup toolchain install nightly
 cargo install cargo-fuzz
-for target in $(cargo fuzz list --fuzz-dir crates/core/fuzz); do   # the same loop CI runs (#98)
-  cargo fuzz run --fuzz-dir crates/core/fuzz "$target" -- -max_total_time=15
+for target in $(cargo fuzz list --fuzz-dir crates/core/fuzz); do   # the same targets as in CI (#98)
+  cargo +nightly fuzz run --fuzz-dir crates/core/fuzz "$target" -- -max_total_time=15
 done
 ```
 
@@ -137,7 +138,7 @@ The shell draws the state and carries out the effects (ADR-0004). Its tests open
   opens a second tab, a click on **About** opens the panel. These tests run on all systems (ADR-0110).
 
 Neither of them notices when the real window does not open. So CI also starts the built app on Linux and
-waits for its window, on X11 and on Wayland, with `packaging/smoke-linux.sh binary` (ADR-0093). Then it
+waits for its window, on X11 and on Wayland, with `packaging/smoke-linux.sh` (ADR-0093). Then it
 ends the Wayland display, and the app has to say so instead of vanishing (#187).
 
 [`iced_test`]: https://docs.rs/iced_test

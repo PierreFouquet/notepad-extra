@@ -1,7 +1,8 @@
 # Tester
 
 A test proves nothing until you have seen what makes it fail. "It did not panic" says little about
-whether the result is right. And if a test is in the way, the code is what needs a second look.
+whether the result is right. If a test is in the way, look at the code again, and never weaken the
+test to make it pass.
 
 ## What you check
 

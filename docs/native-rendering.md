@@ -22,7 +22,7 @@ iced does not offer from the cosmic-text buffer inside the editor:
 | Method | Gives | Used for |
 | --- | --- | --- |
 | `vertical_extent` | the height of the whole text and how far it is scrolled, together | the vertical scrollbar |
-| `scroll_top`, `content_height` | one of the two | tests and places that need only one |
+| `scroll_top`, `content_height` | one of the two | tests |
 | `line_height` | the height of a row | dragging the vertical scrollbar |
 | `visible_line_tops` | each line on screen and where it starts | line numbers (#41) |
 | `glyph_bounds` | where a character is and how wide | the boxes around brackets (#41) |

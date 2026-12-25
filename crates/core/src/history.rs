@@ -13,7 +13,7 @@ use std::collections::VecDeque;
 /// the whole difference.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Edit {
-    /// Byte offset into the text (with `\n` only). Always a character boundary.
+    /// Byte offset into the text. Always a character boundary.
     pub at: usize,
     /// The old text at `at`.
     pub removed: String,
@@ -22,8 +22,8 @@ pub struct Edit {
 }
 
 impl Edit {
-    /// Make this change in `content`. Panics if `content` is not the text the edit
-    /// was made for.
+    /// Make this change in `content`, which must be the text the edit was made for.
+    /// In any other text it may change the wrong place without any sign, or panic.
     pub fn apply(&self, content: &mut String) {
         content.replace_range(self.at..self.at + self.removed.len(), &self.inserted);
     }
@@ -236,9 +236,9 @@ impl History {
     }
 
     /// The step that `edit` should join, or `None` if it becomes a new one. Both
-    /// must be typing without a line break, `edit` must be right behind the step,
-    /// and the step must not be the saved one. Otherwise the text would still count
-    /// as saved after the edit.
+    /// must be typing without a line break, and `edit` must be right behind the step.
+    /// The step must not be the saved one either, or the text would still count as
+    /// saved after the edit.
     fn coalescible_top(&mut self, edit: &Edit, typing: bool) -> Option<&mut Entry> {
         if !self.coalescible || !typing {
             return None;

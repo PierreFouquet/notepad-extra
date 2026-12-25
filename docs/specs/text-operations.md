@@ -33,7 +33,7 @@ Fourteen ready-made changes to text, such as sorting lines or changing capitals,
 
 ### Lines
 
-- Sorting goes by the number of each character, not by the rules of a language: `Z` comes before
+- Sorting goes by the Unicode numbers of the characters, not by the rules of a language: `Z` comes before
   `a`, and `é` after `z`. With `(ignore case)`, `a` and `A` are the same. This may still change
   (ADR-0147).
 - `(ignore case)` only affects the order. The lines keep their capitals.

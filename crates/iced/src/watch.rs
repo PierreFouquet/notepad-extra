@@ -4,9 +4,8 @@
 //! [`fingerprint`] says how to recognise their content. What then happens is decided in
 //! [`notepad_core`].
 //!
-//! One save sets off several events, because most programs write a temporary file first
-//! and then rename it, as our own [`notepad_core::io`] does. They are collected, so that
-//! the shell checks a file only once.
+//! One save sets off several events, because many programs write a temporary file first
+//! and then rename it. They are collected, so that the shell checks a file only once.
 
 use notepad_core::DiskMeta;
 use notify::{

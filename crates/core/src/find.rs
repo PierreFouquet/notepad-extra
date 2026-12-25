@@ -533,10 +533,10 @@ mod tests {
 
     #[test]
     fn count_and_ordinal_handles_zero_width_matches() {
-        // `a*` matches nothing at 0, "aa" at 1..3 and nothing at 4. At 3 it does
-        // not match, because the engine reports no empty match where the last match
-        // ended. That makes three matches with different starts, each with its own
-        // number.
+        // `a*` gives an empty match at 0, "aa" at 1..3 and an empty match at 4.
+        // There is none at 3, because the engine reports no empty match where the
+        // last match ended. That makes three matches with different starts, each
+        // with its own number.
         let m = Matcher::new("a*", opts(false, false, true)).unwrap();
         let text = "xaax";
         assert_eq!(
@@ -598,9 +598,9 @@ mod tests {
 
     #[test]
     fn empty_match_navigation_makes_progress() {
-        // `a*` matches "aa" and nothing at every other place. Going forwards must
-        // visit each place once and stop at the end, and not get stuck on an empty
-        // match.
+        // `a*` matches "aa", and gives an empty match at every other place. Going
+        // forwards must visit each place once and stop at the end, and not get
+        // stuck on an empty match.
         let m = Matcher::new("a*", opts(false, false, true)).unwrap();
         let text = "xaax";
         let mut cursor = 0;

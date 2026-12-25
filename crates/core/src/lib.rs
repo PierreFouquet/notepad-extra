@@ -1,5 +1,5 @@
-//! `notepad-core`: everything the editor does, without a window or files
-//! (#28, ADR-0004).
+//! `notepad-core`: everything the editor does, without a window (#28,
+//! ADR-0004).
 //!
 //! The app is one state machine:
 //!

@@ -159,7 +159,7 @@ Code, scripts and rules point to a decision by its number, such as ADR-0030.
 | [0144](0144-unrecognised-bytes-open-as-windows-1252.md) | Bytes that nothing recognises open as Windows-1252 | proposed |
 | [0145](0145-decoding-takes-over-the-files-bytes.md) | Decoding takes over the file's bytes instead of copying them | accepted |
 | [0146](0146-trailing-newline-ends-the-last-line.md) | For the line operations, a final line break ends the last line | accepted |
-| [0147](0147-lines-sorted-by-code-point.md) | Lines are sorted by the number of each character | proposed |
+| [0147](0147-lines-sorted-by-code-point.md) | Lines are sorted by the Unicode numbers of their characters | proposed |
 | [0148](0148-a-tab-is-four-spaces-when-converting.md) | A tab is four spaces when converting | proposed |
 | [0149](0149-spaces-become-tabs-everywhere.md) | Spaces become tabs everywhere, not only in the indentation | accepted |
 | [0150](0150-title-case-follows-unicode-words.md) | Title case finds words by the Unicode rules | accepted |

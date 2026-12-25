@@ -645,8 +645,8 @@ fn undo_and_redo_between_unsaved_states_copy_nothing() {
     // slower one counts (ADR-0158).
     let mut s = two_hundred_thousand_lines(); // the loaded text plus "x": unsaved
     let unsaved = s.active_doc().content().to_string();
-    // A newline never joins the step of the typing before it, so this is an undo
-    // separate step.
+    // A newline never joins the step of the typing before it, so this is a
+    // separate undo step.
     update(&mut s, Message::Edited(format!("{unsaved}\n")));
 
     let time_a_clone = |s: &State| {

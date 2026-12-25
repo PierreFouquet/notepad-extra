@@ -213,7 +213,7 @@ fn request_exit() -> Task<Message> {
 ///
 /// Shortcuts are carried out from here only (ADR-0160). This cannot keep the editor,
 /// when it has the focus, from also typing the character: Ctrl+= would type "=".
-/// [`editor_key_binding`] does that.
+/// [`editor_key_binding`] prevents that.
 fn on_key(key: iced::keyboard::Key, modifiers: iced::keyboard::Modifiers) -> Option<Message> {
     use iced::keyboard::Key;
     use iced::keyboard::key::Named;
@@ -1050,7 +1050,8 @@ fn large_open_prompt(pending: &PendingLargeOpen, waiting: usize) -> String {
 ///
 /// `view` runs after every batch of messages, even when only the pointer moved over the
 /// editor. So it must not work this out itself: [`core::brackets::match_at`] walks from
-/// the caret to the matching bracket, or to the end of the document if there is none.
+/// the caret to the matching bracket. If there is none, it walks to the end of the
+/// document, or to its start for a closing bracket.
 /// (The caret blinks every 500 ms. That redraws the widgets that are there, with their
 /// `draw` and `layout`, and does not run `view`.)
 ///
@@ -5048,8 +5049,8 @@ mod tests {
                 "{ending:?}: one line under the gate"
             );
         }
-        // A lone `\r` right before a `\r\n` ends a separate line: first "x", then an
-        // empty line.
+        // A lone `\r` right before a `\r\n` ends a line too: first "x", then an empty
+        // line.
         let pair = "x\r\r\n";
         assert_eq!(
             large_file_scan(&pair.repeat(LARGE_FILE_LINES / 2)),

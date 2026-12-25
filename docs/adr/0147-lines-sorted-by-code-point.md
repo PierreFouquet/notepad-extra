@@ -1,4 +1,4 @@
-# ADR-0147: Lines are sorted by the number of each character
+# ADR-0147: Lines are sorted by the Unicode numbers of their characters
 
 Status: proposed
 Date: 2026-07-19

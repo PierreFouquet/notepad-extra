@@ -453,8 +453,8 @@ pub enum Message {
     /// last line.
     GoToLine(usize),
 
-    // ---- Commands on lines and text (#54) ----
-    /// Run a command on lines or text in the active document, as one undo step.
+    // ---- Text operations (#54) ----
+    /// Run a text operation in the active document, as one undo step.
     /// `selection` is what is selected in the editor, as a range of bytes. The
     /// shell gets it from its widget, because the core has none. `None` or an empty
     /// range means the whole document.
@@ -603,7 +603,7 @@ pub enum Effect {
     /// caret moves there, as for go to line.
     RevealRange { start: usize, end: usize },
     /// The core has changed the text of document `id` (undo, redo, replace or a
-    /// command). The shell must make the same `edit` in that document's editor
+    /// text operation). The shell must make the same `edit` in that document's editor
     /// buffer (ADR-0026). `edit.at` is a byte offset in the text *before* the edit,
     /// which the buffer still holds. This always comes before an
     /// [`Effect::RevealRange`] of the same message, whose offsets are in the text
@@ -1256,8 +1256,9 @@ fn apply_edit(state: &mut State, new_content: String) -> Vec<Effect> {
 }
 
 /// [`apply_edit`] for a change that the core makes itself (a replacement or a
-/// command). The editor's buffer still holds the old text, so the effects start
-/// with an [`Effect::ApplyEdit`], and the shell makes the same edit there (#137).
+/// text operation). The editor's buffer still holds the old text, so the effects
+/// start with an [`Effect::ApplyEdit`], and the shell makes the same edit there
+/// (#137).
 /// Returns nothing if the text stays the same.
 fn apply_rewrite(state: &mut State, new_content: String) -> Vec<Effect> {
     let doc = &mut state.docs[state.active];
@@ -1338,7 +1339,7 @@ fn resync_find_after_doc_change(state: &mut State) {
     let _ = refresh_find(state, false);
 }
 
-/// The active text has changed (typing, undo, redo, a command). Remove the
+/// The active text has changed (typing, undo, redo, a text operation). Remove the
 /// highlight, which could now point past the end of the text, and count the matches
 /// again. They are only counted while the bar is open, so typing in a huge file
 /// costs nothing extra.
@@ -1444,10 +1445,10 @@ fn replace_all_matches(state: &mut State) -> Vec<Effect> {
     fx
 }
 
-/// Run a command on lines or text (#54) in the active document, as one undo step.
+/// Run a text operation (#54) in the active document, as one undo step.
 /// `selection` is what is selected in the editor, as a range of bytes; `None` or an
-/// empty range means the whole document. If the command changes nothing, there is
-/// no undo step and no effect. After a command on a selection, the changed text is
+/// empty range means the whole document. If the operation changes nothing, there is
+/// no undo step and no effect. After an operation on a selection, the changed text is
 /// selected again. After one on the whole document, the caret stays where the shell
 /// has it.
 fn text_operation(
@@ -2960,7 +2961,7 @@ mod tests {
         assert_eq!(s.active_doc().content(), "xy1 b xy2");
         assert_eq!(applied_edits(&fx), [(id, edit_at(6, "a", "xy"))]);
 
-        // A command on the whole document.
+        // A text operation on the whole document.
         let fx = update(
             &mut s,
             Message::TextOperation {
@@ -3086,7 +3087,7 @@ mod tests {
 
     #[test]
     fn a_text_operation_resets_the_stale_find_highlight() {
-        // A command changes the text as undo and redo do, so it must remove the
+        // A text operation changes the text as undo and redo do, so it must remove the
         // highlight and count again in the same way (#165).
         use crate::textops::TextOp;
         let op = |op| Message::TextOperation {
@@ -4080,7 +4081,7 @@ mod tests {
                 (0u64..8).prop_map(|id| Message::KeepMine { id }),
                 (0u64..8).prop_map(|id| Message::OverwriteConfirmed { id }),
             ],
-            // Commands on lines and text (#54), on a random selection (`textops`
+            // Text operations (#54), on a random selection (`textops`
             // moves its ends to character boundaries) or on the whole document, so
             // that they are tested like replace and undo (#137).
             (
@@ -4375,7 +4376,7 @@ mod tests {
         }
     }
 
-    // ---- Commands on lines and text (#54) ----
+    // ---- Text operations (#54) ----
 
     /// Run `op` on the whole active document, without a selection.
     fn text_op(state: &mut State, op: crate::textops::TextOp) -> Vec<Effect> {
@@ -4550,8 +4551,8 @@ mod tests {
 
     proptest! {
         /// What a document remembers about its text must be right after **every**
-        /// kind of change (#126): typing, undo, redo, replacements, commands, load,
-        /// reload, save, another encoding, new and selected tabs. The counts of
+        /// kind of change (#126): typing, undo, redo, replacements, text operations,
+        /// load, reload, save, another encoding, new and selected tabs. The counts of
         /// characters, words and lines and the line index must be what a full
         /// recount gives, and `status()` must report the same numbers. `dirty()`
         /// must agree with this test's own record of the saved text (#140). The

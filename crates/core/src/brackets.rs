@@ -8,9 +8,9 @@
 //! by nothing else, so brackets in strings and comments count too (ADR-0127).
 
 /// A bracket next to the caret and its partner, as byte offsets. `partner` is
-/// `None` if nothing closes the bracket or a bracket of another kind does, like the
-/// `]` in `([)]`. The shell highlights `here` in both cases, but in a different
-/// style.
+/// `None` if the bracket has none, or if the one in its place is of another kind,
+/// like the `]` in `([)]`. The shell highlights `here` in both cases, but in a
+/// different style.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct BracketMatch {
     /// The bracket next to the caret.

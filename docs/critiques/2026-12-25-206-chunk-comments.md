@@ -36,6 +36,20 @@ The older documents were then rewritten for the same reason: the README, `AGENTS
 guide, the drawing notes, `THIRD-PARTY.md` and the templates. Texts that are code, such as test names and
 error messages of tests, are left for #296.
 
+## The new wording
+
+Two fresh reviewers then compared old and new texts, one for the documents (`b2288d1`) and one for the
+comments. No warning and no pointer to a decision got lost, but the new words were not always right:
+
+| Severity | Finding | Response |
+| --- | --- | --- |
+| major | `AGENTS.md` §4 described comparing two texts byte by byte, the slow way a stress test is there to catch, and no longer clearly forbade counting all words on every keystroke | Corrected in `a4dbd47` |
+| major | The pull request template no longer asked that the app can be built without a network | Back in `a4dbd47` |
+| major | Three commands in the testing guide did not work as written, and had not before | Corrected in `a4dbd47` |
+| minor | Eight more places in the documents were not quite true or weaker than before | Corrected in `a4dbd47` |
+| minor | Seven comments were not quite true, such as what happens with a closing bracket that has no partner | Corrected with this file |
+| minor | The core called a text operation a "command", and everything else did not | One name everywhere again |
+
 ## Wishes
 
 For the maintainer to decide:

@@ -1,4 +1,4 @@
-//! The commands that change text (#54): sort, reverse and clean up lines, change
+//! The text operations (#54): sort, reverse and clean up lines, change
 //! upper and lower case, remove spaces at the ends of lines, and turn tabs into
 //! spaces and back.
 //!
@@ -6,18 +6,18 @@
 //! the new text and what it applies to (ADR-0004). The shell then puts the change
 //! into its editor (#137).
 //!
-//! ## What a command applies to
+//! ## What an operation applies to
 //!
-//! The selection, or the whole document without one. A command on lines
+//! The selection, or the whole document without one. An operation on lines
 //! ([`TextOp::is_line_op`]) grows the selection to whole lines first. The others
 //! change just what is selected (ADR-0029).
 //!
 //! ## Line endings
 //!
-//! The text in memory has `\n` only (see [`crate::text::EndOfLine`]), so the
-//! commands on lines do not have to know about `\r\n`. One `\n` at the very end
-//! belongs to the last line and does not start another one (ADR-0146). So sorting
-//! `"b\na\n"` gives `"a\nb\n"`.
+//! A load turns every `\r\n` into `\n` (see [`crate::text::EndOfLine`]), so the
+//! operations on lines split at `\n` only. A pasted `\r\n` keeps its `\r`
+//! (ADR-0021). One `\n` at the very end belongs to the last line and does not
+//! start another one (ADR-0146). So sorting `"b\na\n"` gives `"a\nb\n"`.
 
 use crate::find::floor_boundary;
 use unicode_segmentation::UnicodeSegmentation;
@@ -26,12 +26,12 @@ use unicode_segmentation::UnicodeSegmentation;
 /// (ADR-0148).
 pub const DEFAULT_TAB_WIDTH: usize = 4;
 
-/// One command that changes text.
+/// One text operation.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TextOp {
-    /// Sort the lines by the number of each character (ADR-0147). `descending`
-    /// sorts from last to first. `case_insensitive` ignores upper and lower case
-    /// when comparing; the lines keep theirs.
+    /// Sort the lines by the Unicode numbers of their characters (ADR-0147).
+    /// `descending` sorts from last to first. `case_insensitive` ignores upper and
+    /// lower case when comparing; the lines keep theirs.
     SortLines {
         descending: bool,
         case_insensitive: bool,
@@ -73,7 +73,7 @@ pub struct Applied {
 }
 
 impl TextOp {
-    /// Whether the command works on whole lines. For those, the selection grows to
+    /// Whether the operation works on whole lines. For those, the selection grows to
     /// whole lines.
     pub fn is_line_op(self) -> bool {
         matches!(
@@ -86,7 +86,7 @@ impl TextOp {
         )
     }
 
-    /// Change `text`, which is only the part the command applies to. Never panics.
+    /// Change `text`, which is only the part the operation applies to. Never panics.
     pub fn apply(self, text: &str) -> String {
         match self {
             TextOp::SortLines {
@@ -123,7 +123,7 @@ impl TextOp {
 /// bytes, or the whole document for `None` and for an empty range.
 ///
 /// Any range is allowed, also one that is reversed or too long, or that ends inside
-/// a character. For a command on lines it grows to whole lines first.
+/// a character. For an operation on lines it grows to whole lines first.
 pub fn apply_to(content: &str, op: TextOp, selection: Option<(usize, usize)>) -> Applied {
     let (start, end) = region(content, op, selection);
     let transformed = op.apply(&content[start..end]);
@@ -138,8 +138,8 @@ pub fn apply_to(content: &str, op: TextOp, selection: Option<(usize, usize)>) ->
     }
 }
 
-/// The bytes `[start, end)` a command changes: the selection, or the whole document
-/// without one. For a command on lines, all lines the selection touches.
+/// The bytes `[start, end)` an operation changes: the selection, or the whole document
+/// without one. For an operation on lines, all lines the selection touches.
 fn region(content: &str, op: TextOp, selection: Option<(usize, usize)>) -> (usize, usize) {
     let (a, b) = match selection {
         Some((x, y)) => {
@@ -191,9 +191,9 @@ where
     out
 }
 
-/// Sort `lines` by the number of each character (ADR-0147), on request without
-/// regard to upper and lower case, and on request from last to first. The lines
-/// themselves do not change.
+/// Sort `lines` by the Unicode numbers of their characters (ADR-0147), on request
+/// without regard to upper and lower case, and on request from last to first. The
+/// lines themselves do not change.
 fn sort_lines(lines: Vec<&str>, descending: bool, case_insensitive: bool) -> Vec<&str> {
     let mut lines = lines;
     if case_insensitive {
@@ -297,7 +297,7 @@ mod tests {
     use super::*;
     use proptest::prelude::*;
 
-    /// Run a command on all of `text`.
+    /// Run an operation on all of `text`.
     fn whole(op: TextOp, text: &str) -> String {
         apply_to(text, op, None).content
     }
@@ -517,7 +517,7 @@ mod tests {
     #[test]
     fn selection_scopes_the_op_and_line_ops_widen_to_whole_lines() {
         let text = "zebra\napple\nmango\n";
-        // Only the "pp" in "apple" is selected (bytes 6..8). A command on lines
+        // Only the "pp" in "apple" is selected (bytes 6..8). An operation on lines
         // takes the whole line, and sorting one line changes nothing. Without
         // growing, it would have sorted the two letters.
         let applied = apply_to(text, ASC, Some((6, 8)));
@@ -586,9 +586,9 @@ mod tests {
             }
         }
 
-        /// The case commands give the same as the simple versions for any text:
-        /// ASCII or not, with a sigma at the end of a word, `ß`, combining accents,
-        /// digits and punctuation.
+        /// The operations on upper and lower case give the same as the simple
+        /// versions for any text: ASCII or not, with a sigma at the end of a word,
+        /// `ß`, combining accents, digits and punctuation.
         #[test]
         fn case_ops_match_their_reference_forms(
             text in "[a-zA-Z0-9 .'\\-ΣσςΟΔΥΕßİiı日本é\u{301}\n]{0,40}",

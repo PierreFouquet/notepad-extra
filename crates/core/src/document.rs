@@ -327,7 +327,7 @@ impl Document {
     }
 
     /// Like [`Document::commit`], for a change the core makes itself: replace next,
-    /// replace all, and the text commands (#54). Returns the [`Edit`], which the
+    /// replace all, and the text operations (#54). Returns the [`Edit`], which the
     /// shell also makes in its editor (ADR-0026). A keystroke goes through
     /// `commit`, because the editor already has that text.
     pub(crate) fn commit_rewrite(&mut self, new_content: String) -> Option<Edit> {

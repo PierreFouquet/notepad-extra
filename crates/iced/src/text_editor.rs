@@ -61,13 +61,10 @@
 //!
 //! ---
 //!
-//! **VENDORED FORK.** This is a fork of iced 0.14's `text_editor` widget, carried
-//! in-tree because it adds capabilities the upstream widget does not expose: a
-//! visible scrollbar + scroll offset (#34), a line-number gutter / active-line /
-//! bracket-match (#41), and (later) syntect highlighting (#32). Every local
-//! change is tagged `// NOTEPAD-EXTRA(#NN): …` so `rg NOTEPAD-EXTRA` lists the
-//! full divergence set and re-basing onto a newer iced is mechanical. See
-//! `crates/iced/VENDORED.md` for provenance and the re-vendor policy.
+//! **VENDORED FORK.** This is a fork of iced 0.14's `text_editor` widget (ADR-0068).
+//! Local changes are marked `// NOTEPAD-EXTRA(#NN)` with the number of their issue.
+//! `crates/iced/VENDORED.md` says for each issue what was changed, where and why, and
+//! how to move the fork to a newer iced.
 use iced_core::alignment;
 use iced_core::clipboard::{self, Clipboard};
 use iced_core::input_method;
@@ -96,9 +93,7 @@ use std::ops;
 use std::ops::DerefMut;
 use std::sync::Arc;
 
-// NOTEPAD-EXTRA(#79): the renderer-free gutter/scrollbar maths lives in the pure,
-// coverage-gated `notepad_core::geometry`; this widget keeps only the `iced`-typed
-// assembly around it.
+// NOTEPAD-EXTRA(#79)
 use notepad_core::geometry;
 
 pub use text::editor::{Action, Cursor, Edit, Line, LineEnding, Motion, Position, Selection};
@@ -113,10 +108,8 @@ pub fn text_editor<Message>(content: &Content) -> TextEditor<'_, highlighter::Pl
 /// The editor's current vertical scroll offset, in pixels from the top of the
 /// content. The generic [`text::editor::Editor`] trait does not expose it, but
 /// the concrete software-renderer editor keeps it on its backing cosmic-text
-/// buffer. Reaching it is the whole reason this widget is vendored (#34): with
-/// it we can size and place a real scrollbar thumb, which iced's own
-/// `text_editor` never draws.
-// NOTEPAD-EXTRA(#34): the scroll offset the generic `Editor` trait doesn't expose.
+/// buffer. With it we can size and place a real scrollbar thumb (#34).
+// NOTEPAD-EXTRA(#34)
 pub trait ScrollOffset {
     /// Pixels scrolled past the top of the content (0.0 when at the top).
     /// Convenience over [`ScrollOffset::vertical_extent`]; a caller that also
@@ -129,7 +122,7 @@ pub trait ScrollOffset {
     fn content_height(&self) -> f32 {
         self.vertical_extent().content_height
     }
-    // NOTEPAD-EXTRA(#126): both vertical-scrollbar inputs from at most one buffer walk.
+    // NOTEPAD-EXTRA(#126)
     /// `scroll_top` and `content_height` together, computed from at most one
     /// pass over the buffer — O(1) when wrapping is off. Every per-frame and
     /// per-event consumer (`draw`, `update`, `mouse_interaction`) goes through
@@ -154,8 +147,8 @@ pub trait ScrollOffset {
     /// Whether any run currently laid out on screen is a right-to-left
     /// paragraph (#126). cosmic-text anchors such a run at the buffer *width*
     /// (its default `Align::Right` for RTL), so `layout` must not leave the
-    /// no-wrap width ratchet wider than the visible extent while one is shown.
-    /// O(visible runs).
+    /// no-wrap width ratchet wider than the visible extent while one is shown
+    /// (ADR-0071). O(visible runs).
     fn visible_runs_include_rtl(&self) -> bool;
 }
 
@@ -164,7 +157,7 @@ pub trait ScrollOffset {
 /// (#126). `scroll_top / content_height` is the thumb's position along its
 /// track; `viewport / content_height` its length.
 #[derive(Debug, Clone, Copy, PartialEq)]
-// NOTEPAD-EXTRA(#126): the fused scrollbar inputs returned by `vertical_extent`.
+// NOTEPAD-EXTRA(#126)
 pub struct VerticalExtent {
     /// Full height of the whole document in pixels, independent of scroll.
     pub content_height: f32,
@@ -172,7 +165,7 @@ pub struct VerticalExtent {
     pub scroll_top: f32,
 }
 
-// NOTEPAD-EXTRA(#34): read the concrete software-renderer editor's scroll state.
+// NOTEPAD-EXTRA(#34)
 impl ScrollOffset for iced_graphics::text::Editor {
     fn vertical_extent(&self) -> VerticalExtent {
         // cosmic-text stores the scroll as `{ line, vertical, horizontal }`
@@ -190,9 +183,7 @@ impl ScrollOffset for iced_graphics::text::Editor {
         // (#34). Count every buffer line's wrapped rows instead, so the two stay
         // proportional (a not-yet-shaped line counts as one row).
         //
-        // Cost (#126). These used to be two separate full walks of
-        // `buffer.lines`, run on every frame (the caret blink repaints twice a
-        // second) and on every event. Two cases now:
+        // Two cases (#126):
         //  * `Wrap::None` — cosmic-text lays every line out as exactly one row
         //    (`ShapeLine::layout_to_buffer` puts all spans on one visual line
         //    and pushes a single empty row for an empty line), so
@@ -201,13 +192,9 @@ impl ScrollOffset for iced_graphics::text::Editor {
         //    `layout()` sets from the widget's `wrapping` before any draw or
         //    event reaches here, so it cannot disagree with how the lines were
         //    actually laid out (`set_wrap` re-lays-out every shaped line at once).
-        //  * wrapping on — rows per line genuinely vary and cosmic-text keeps no
-        //    running total (no prefix sums, no total-height field; `layout_runs`
-        //    covers only the visible window), so one fused pass yields both
-        //    sums: `split_at(scroll.line)` gives the rows above, the remainder
-        //    completes the total. Half the previous traffic. A cached total is
-        //    deliberately not kept: edits reshape lines behind the `Editor`
-        //    trait with no invalidation hook we could observe.
+        //  * wrapping on — rows per line genuinely vary, so one fused pass yields
+        //    both sums: `split_at(scroll.line)` gives the rows above, the
+        //    remainder completes the total. Why no total is kept: ADR-0176.
         let buffer = self.buffer();
         let scroll = buffer.scroll();
         let line_height = buffer.metrics().line_height;
@@ -286,7 +273,7 @@ impl ScrollOffset for iced_graphics::text::Editor {
 /// `partner == None`
 /// marks an unbalanced bracket, which the widget draws in a distinct colour.
 #[derive(Debug, Clone, Copy, PartialEq)]
-// NOTEPAD-EXTRA(#41): bracket-match pair the shell asks the widget to highlight.
+// NOTEPAD-EXTRA(#41)
 pub struct BracketHighlight {
     /// The bracket adjacent to the caret.
     pub here: Position,
@@ -294,9 +281,7 @@ pub struct BracketHighlight {
     pub partner: Option<Position>,
 }
 
-// NOTEPAD-EXTRA(#79): gutter width, digit count and the inset clamp moved to
-// `notepad_core::geometry` (tested under the coverage gate). This widget keeps
-// only the `Rectangle` assembly around those numbers.
+// NOTEPAD-EXTRA(#79)
 /// Inset the left edge of `rect` by `gutter` pixels, clamping the width at 0 so a
 /// gutter wider than the widget can never make it negative (#41).
 fn inset_left(rect: Rectangle, gutter: f32) -> Rectangle {
@@ -367,15 +352,15 @@ where
     padding: Padding,
     wrapping: Wrapping,
     class: Theme::Class<'a>,
-    // Upstream iced's own boxed-closure field; the `-D warnings` clippy job
-    // (#34) flags it, so allow it here rather than diverge from the vendored API.
+    // Upstream iced's own boxed-closure field. Our `-D warnings` clippy job flags it;
+    // the type stays as upstream has it (ADR-0068).
     #[allow(clippy::type_complexity)]
     key_binding: Option<Box<dyn Fn(KeyPress) -> Option<Binding<Message>> + 'a>>,
     on_edit: Option<Box<dyn Fn(Action) -> Message + 'a>>,
     highlighter_settings: Highlighter::Settings,
     highlighter_format: fn(&Highlighter::Highlight, &Theme) -> highlighter::Format<Renderer::Font>,
     last_status: Option<Status>,
-    // NOTEPAD-EXTRA(#41): editor-niceties state — gutter, active line, bracket.
+    // NOTEPAD-EXTRA(#41)
     /// Whether to draw the line-number gutter (#41).
     line_numbers: bool,
     /// Whether to highlight the caret's line (#41).
@@ -501,7 +486,7 @@ where
         self
     }
 
-    // NOTEPAD-EXTRA(#41): builder setters + `gutter()` for the editor niceties.
+    // NOTEPAD-EXTRA(#41)
     /// Shows or hides the line-number gutter down the left edge (#41).
     pub fn line_numbers(mut self, show: bool) -> Self {
         self.line_numbers = show;
@@ -531,13 +516,9 @@ where
     }
 
     /// Highlights the [`TextEditor`] using the given syntax and theme.
-    // NOTEPAD-EXTRA(#25): upstream gates this on the `highlighter` Cargo feature.
-    // We highlight through our own syntect path (`SyntectHighlighter`) and never
-    // link `iced_highlighter`, so this upstream method stays compiled out. It
-    // hangs off a private cfg that is *never set* rather than a Cargo feature on
-    // purpose: a real feature is switched on by `cargo test --all-features`, which
-    // would then fail to compile against the absent `iced_highlighter` crate. The
-    // name is declared in `Cargo.toml`'s `check-cfg` so `-D warnings` stays clean.
+    // NOTEPAD-EXTRA(#25)
+    // This cfg must never be set, nor become a Cargo feature: `iced_highlighter` is
+    // not linked, so the method would not compile. Why: ADR-0069.
     #[cfg(notepad_extra_upstream_highlighter)]
     pub fn highlight(
         self,
@@ -610,10 +591,8 @@ where
     }
 
     /// Sets the style class of the [`TextEditor`].
-    // NOTEPAD-EXTRA(#25): upstream gates this on the `advanced` Cargo feature; we
-    // style through the `style` closure above and never call `class`. Kept
-    // compiled out via a never-set private cfg for the same reason as `highlight`
-    // above — see that note and `Cargo.toml`'s `check-cfg`.
+    // NOTEPAD-EXTRA(#25)
+    // Compiled out by a cfg that is never set. Why: ADR-0069.
     #[cfg(notepad_extra_upstream_advanced)]
     #[must_use]
     pub fn class(mut self, class: impl Into<Theme::Class<'a>>) -> Self {
@@ -703,12 +682,11 @@ where
     pub fn move_to(&mut self, cursor: Cursor) {
         let internal = self.0.get_mut();
 
-        // NOTEPAD-EXTRA(#137): a cursor with no selection is a bare caret.
-        // Upstream only moves the caret then, keeping any selection's anchor, so
-        // the old anchor and the new caret made a selection nobody asked for,
-        // and the next paste overwrote it. The editor has no call to drop a
-        // selection, but a horizontal move with one only collapses it (to its
-        // start, which the `move_to` below then overrides).
+        // NOTEPAD-EXTRA(#137)
+        // The editor's own `move_to` keeps an old selection's anchor, and the next
+        // paste would overwrite the text between it and the new caret. A horizontal
+        // move with a selection only collapses it (to its start, which the `move_to`
+        // below then overrides).
         if cursor.selection.is_none() && internal.editor.cursor().selection.is_some() {
             internal.editor.perform(Action::Move(Motion::Left));
         }
@@ -746,18 +724,12 @@ where
     }
 
     /// Returns the text of the [`Content`].
-    // NOTEPAD-EXTRA(#126): one editor borrow, exact pre-size, no per-line `String`.
+    // NOTEPAD-EXTRA(#126)
     pub fn text(&self) -> String {
         // The shell calls this on *every keystroke* (`Message::Edit` →
-        // `core::Message::Edited(text)`), so it must scale with the document
-        // gracefully. Upstream builds the text through `lines()` → `line()`, and
-        // `line()` has to hand back an *owned* copy of each line (the `RefCell`
-        // borrow cannot escape it), so a 200k-line buffer cost 200k temporary
-        // `String`s plus 200k `RefCell` borrows per keystroke. Instead: borrow
-        // the editor once, size the output exactly from the lines' byte lengths
-        // and their separators, then append each line's *borrowed* text (the
-        // concrete editor returns `Cow::Borrowed`) straight into it — two cheap
-        // passes over `line_count()` and a single allocation.
+        // `core::Message::Edited(text)`), so it must stay at one editor borrow and
+        // one allocation. `line()` hands back an *owned* copy of each line; the
+        // concrete editor's lines used here are `Cow::Borrowed`.
         //
         // The separator rule is upstream's, unchanged: a line is followed by its
         // own ending, except that a `None` ending *between* two lines is written
@@ -793,22 +765,16 @@ where
         contents
     }
 
-    // NOTEPAD-EXTRA(#153): byte offsets of `text()` and cursor positions,
-    // converted through the buffer's own lines.
+    // NOTEPAD-EXTRA(#153)
     /// The byte offset in [`Content::text`] of `position`. The column is
     /// clamped to its line's end, and a line past the last one gives the end of
     /// the text.
     ///
-    /// The shell needs this for text holding a `\r`, where the core's
-    /// `\n`-only line index and the editor's lines disagree. cosmic-text ends a
-    /// line at a lone `\r` and takes `\r\n` and `\n\r` as one ending each.
-    /// Worse, its lines depend on the edit history, not only on the text: it
-    /// splits inserted text on its own, so Enter at the start of the line after
-    /// a lone-`\r` line leaves `\r` and `\n` as two endings, where a fresh parse
-    /// of the same text finds one `\r\n`. No function of the text alone can
-    /// say where the buffer's lines start; only the buffer can. O(lines): one
-    /// walk adding up each line's bytes and the separator [`Content::text`]
-    /// writes after it, with no copy.
+    /// Exact also for text holding a `\r`, where the core's `\n`-only line index
+    /// and the editor's lines disagree. The buffer's lines depend on its edit
+    /// history, so no function of the text alone can give this (ADR-0027).
+    /// O(lines): one walk adding up each line's bytes and the separator
+    /// [`Content::text`] writes after it, with no copy.
     pub fn offset_of(&self, position: Position) -> usize {
         let internal = self.0.borrow();
         let editor = &internal.editor;
@@ -887,8 +853,9 @@ where
     }
 }
 
-// NOTEPAD-EXTRA(#153): one separator rule for `text()` and the offset
-// conversions, so the offsets always index the text the core holds.
+// NOTEPAD-EXTRA(#153)
+// `text()` and the offset conversions must share this rule, or the offsets no longer
+// index the text the core holds.
 /// The bytes [`Content::text`] writes after a line that is not the last: the
 /// line's own ending, or the default `\n` for an interior line with none. The
 /// rule is upstream's.
@@ -940,10 +907,9 @@ pub struct State<Highlighter: text::Highlighter> {
     last_click: Option<mouse::Click>,
     drag_click: Option<mouse::click::Kind>,
     partial_scroll: f32,
-    /// Widget-managed horizontal pan, in pixels (#34). iced's tiny-skia renderer
-    /// ignores cosmic-text's own `scroll.horizontal`, so we can't rely on the
-    /// editor to move sideways — we pan its render and input by this amount
-    /// ourselves. Stays 0 while wrapping is on (nothing overflows).
+    /// Widget-managed horizontal pan, in pixels (#34): the editor's render and input
+    /// are shifted by this amount. Stays 0 while wrapping is on (nothing overflows).
+    /// Why not cosmic-text's own `scroll.horizontal`: ADR-0175.
     horizontal_offset: f32,
     /// The scrollbar thumb currently being dragged, if any.
     thumb_drag: Option<ThumbDrag>,
@@ -970,7 +936,7 @@ enum ThumbDrag {
 /// Shared by `draw` (to render) and `update` (to hit-test the thumb) so the two
 /// never disagree about where the thumb is.
 #[derive(Clone, Copy)]
-// NOTEPAD-EXTRA(#34): scrollbar track/thumb geometry + the `*_bar` helpers below.
+// NOTEPAD-EXTRA(#34)
 struct BarGeometry {
     track: Rectangle,
     thumb: Rectangle,
@@ -987,7 +953,7 @@ fn horizontal_bar(text_bounds: Rectangle, content_width: f32, offset: f32) -> Ba
         width: text_bounds.width,
         height: thickness,
     };
-    // NOTEPAD-EXTRA(#79): thumb sizing/placement is the tested `geometry::scroll_thumb`.
+    // NOTEPAD-EXTRA(#79)
     let thumb = geometry::scroll_thumb(text_bounds.width, content_width, offset, track.width);
     BarGeometry {
         track,
@@ -1017,7 +983,7 @@ fn vertical_bar(
         width: thickness,
         height: text_bounds.height,
     };
-    // NOTEPAD-EXTRA(#79): thumb sizing/placement is the tested `geometry::scroll_thumb`.
+    // NOTEPAD-EXTRA(#79)
     let thumb =
         geometry::scroll_thumb(text_bounds.height, content_height, scroll_top, track.height);
     BarGeometry {
@@ -1152,41 +1118,19 @@ where
             Size::new((v.width - gutter).max(0.0), v.height)
         };
 
-        // Horizontal-overflow repaint fix (#34). iced's software compositor
-        // derives the editor's repaint region from the *bounds* it was handed
-        // (`editor.bounds`), not its content width. With wrapping off, long
-        // lines overflow and we pan the render sideways to scroll — but iced then
-        // only repaints `[left, left + bounds.width]`, leaving the revealed right
-        // strip stale (the smear). Handing the editor its true horizontal extent
-        // — the way a `Paragraph` reports one — marks the whole visible strip
-        // dirty.
+        // With wrapping off, the editor must be handed its true horizontal extent
+        // and not the viewport (#34): iced's software compositor derives the repaint
+        // region from the *bounds* it was handed (`editor.bounds`), so a narrower
+        // width leaves the strip that a pan reveals stale (the smear, ADR-0175).
         //
-        // NOTEPAD-EXTRA(#126): the no-wrap width is a ratchet, never handed back down.
-        // The first `update` used to pass the bare viewport and the second the
-        // content width, so the editor's bounds bounced between the two on every
-        // layout — and cosmic-text's `set_size` runs `relayout()` over *every
-        // shaped line* on any size change (opening shapes the whole buffer, so
-        // that is all of them): two O(document) relayouts per layout, measured at
-        // ~1 s per layout for 20k × 300-char lines in a debug build. Starting
-        // from the width the editor already has makes the steady state a no-op
-        // (`update` bails on equal bounds); only a wider line scrolling into view
-        // for the first time still costs one relayout. A width above the
-        // viewport is harmless: under `Wrap::None` cosmic-text ignores it for
-        // layout (it only feeds `scroll.horizontal`, which iced never reads), the
-        // renderer clips to the widget, the repaint region is intersected with
-        // the clip, and the bar/pan maths use the *visible* `min_bounds()` width,
-        // not these bounds. Switching wrapping on passes the viewport again, so
-        // wrapped layout always uses the real width.
-        //
-        // The one thing `Wrap::None` layout *does* read the width for is the
-        // alignment of right-to-left paragraphs: cosmic-text anchors an RTL line
-        // at `width` (its default `Align::Right` for RTL), so a ratchet wider than
-        // what is on screen would park a Hebrew or Arabic line at a stale x beyond
-        // the clip — and the pan clamp, which measures glyph widths, would offer no
-        // bar to reach it. So after the layout below, if any *visible* run is RTL
-        // and the ratchet exceeds the visible extent, the width is handed back
-        // down to that extent (the pre-#126 behaviour): one relayout, paid only
-        // while RTL text is on screen, never for a left-to-right document.
+        // NOTEPAD-EXTRA(#126)
+        // The no-wrap width is a ratchet: do not hand the viewport back here. On any
+        // size change cosmic-text's `set_size` runs `relayout()` over *every shaped
+        // line* of the document, while equal bounds make `update` a no-op. The one
+        // thing `Wrap::None` layout reads the width for is a right-to-left paragraph,
+        // which cosmic-text anchors at `width`: the last branch below hands the
+        // visible extent back, or such a line would sit beyond the clip with no bar
+        // to reach it. Why: ADR-0071.
         let bounds_width = if self.wrapping == Wrapping::None {
             viewport.width.max(internal.editor.bounds().width)
         } else {
@@ -1280,14 +1224,13 @@ where
                 }
             }
             Event::Window(window::Event::RedrawRequested(now)) => {
-                // Horizontal caret-follow (#34). We widen the editor's reported
-                // bounds to its content width (see `layout`) so iced repaints the
-                // full strip when we pan; the trade-off is cosmic-text no longer
-                // scrolls itself to chase the caret, so we do it. Read the caret's
-                // logical x and — only when it actually moves (vs. an idle blink
-                // or a scrollbar drag) — pan just enough to bring it back into
-                // view. Keying on caret movement is what lets a scrollbar drag
-                // away from the caret stick until the caret itself moves.
+                // Horizontal caret-follow (#34): with the bounds as wide as the
+                // content (see `layout`), cosmic-text does not chase the caret
+                // sideways itself (ADR-0175). Read the caret's logical x and — only
+                // when it actually moves (vs. an idle blink or a scrollbar drag) —
+                // pan just enough to bring it back into view. Keying on caret
+                // movement is what lets a scrollbar drag away from the caret stick
+                // until the caret itself moves.
                 let text_bounds_width = layout.bounds().shrink(self.padding).width;
                 let (caret_x, content_width) = {
                     let internal = self.content.0.borrow();
@@ -1335,13 +1278,11 @@ where
         // scroll lives in the editor (line-based `Action::Scroll`); horizontal
         // is our own pan offset — hence the two thumbs take different updates.
         //
-        // NOTEPAD-EXTRA(#126): bar geometry only for events that can touch a thumb.
-        // It needs `vertical_extent()` — a walk of every buffer line while
-        // wrapping is on — and this block used to compute it for *every* event
-        // (each key press, every pointer move, the twice-a-second caret-blink
-        // redraw). A release needs no geometry; a left press can only grab a
-        // thumb if the pointer is over the widget at all; a pointer move only
-        // matters mid-drag. The arms themselves are unchanged.
+        // NOTEPAD-EXTRA(#126)
+        // Bar geometry needs `vertical_extent()` — a walk of every buffer line while
+        // wrapping is on — so compute it only for events that can touch a thumb. A
+        // release needs no geometry; a left press can only grab a thumb if the
+        // pointer is over the widget at all; a pointer move only matters mid-drag.
         {
             let bounds = layout.bounds();
             if let Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left)) = event
@@ -1799,12 +1740,11 @@ where
             );
         }
 
-        // NOTEPAD-EXTRA(#33): a range selection (e.g. the current find match) is
-        // painted even when the editor is unfocused. Stock iced draws the
-        // selection only inside `if let Some(focus)`, so every find match vanished
-        // the instant focus moved to the find field — the find bar could never
-        // show what it had highlighted. The blinking caret still shows only while
-        // focused (and only when its blink phase is visible).
+        // NOTEPAD-EXTRA(#33)
+        // A range selection (e.g. the current find match) must be painted without
+        // focus too, or every find match vanishes the instant focus moves to the find
+        // field. The blinking caret shows only while focused (and only when its blink
+        // phase is visible).
         match internal.editor.selection() {
             Selection::Range(ranges) => {
                 for range in ranges
@@ -1850,12 +1790,10 @@ where
         }
 
         // --- Vertical scrollbar (#34) ---
-        // iced's stock `text_editor` draws none, which left long documents with
-        // no visible indication they scroll. Having vendored the widget we can:
         // `content_height` is the full (wrapped) document height and
         // `scroll_top` the live offset, so the thumb mirrors the real view.
-        // NOTEPAD-EXTRA(#126): one `vertical_extent()` per frame — O(1) with wrapping
-        // off, a single fused pass with it on — where two full walks used to run.
+        // NOTEPAD-EXTRA(#126)
+        // One `vertical_extent()` per frame: with wrapping on it walks every line.
         let VerticalExtent {
             content_height,
             scroll_top,
@@ -1888,9 +1826,8 @@ where
         }
 
         // --- Horizontal scrollbar (#34) ---
-        // iced's renderer never applies cosmic-text's `scroll.horizontal`, so
-        // sideways movement is ours to draw and drive: `content_width` (the
-        // widest visible line) sizes a bottom bar and `h_offset` places it, in
+        // Sideways movement is ours to draw and drive (ADR-0175): `content_width`
+        // (the widest visible line) sizes a bottom bar and `h_offset` places it, in
         // lockstep with the pan applied to the editor render above.
         if content_width > text_bounds.width + 1.0 {
             let bar = horizontal_bar(text_bounds, content_width, h_offset);
@@ -1999,9 +1936,9 @@ where
         if state.thumb_drag.is_some() {
             return mouse::Interaction::Grabbing;
         }
-        // NOTEPAD-EXTRA(#126): only a pointer over the widget can hover a thumb, so
-        // the bar geometry (a buffer walk while wrapping is on) is skipped for a
-        // pointer anywhere else, and both vertical inputs come from one call.
+        // NOTEPAD-EXTRA(#126)
+        // Only a pointer over the widget can hover a thumb, so skip the bar geometry
+        // (a buffer walk while wrapping is on) for a pointer anywhere else.
         let bounds = layout.bounds();
         if let Some(position) = cursor.position_over(bounds) {
             let (content_width, extent, gutter) = {
@@ -2481,18 +2418,20 @@ mod tests {
     //!
     //! Plus guards for the `// NOTEPAD-EXTRA(#NN)` divergence markers (#78): this
     //! is a *fork* of iced's widget, and those markers are how a re-vendor knows
-    //! what to re-apply. The tests below fail if a marker is malformed, if a known
-    //! divergence loses the marker above it, or if a whole issue's markers vanish
-    //! — so the fork can never quietly drift out of sync with its documentation.
+    //! what to re-apply (ADR-0068). The tests below fail if a marker is malformed, if
+    //! a known divergence loses the marker above it, if a whole issue's markers
+    //! vanish, or if a marker's issue has no row in VENDORED.md.
     use super::*;
 
-    /// The issue number in a `// NOTEPAD-EXTRA(#NN): <description>` marker line,
-    /// or `None` if the line is not a well-formed marker. Doubles as the format
-    /// check: a non-empty description after `): ` is required.
+    /// The issue number in a `// NOTEPAD-EXTRA(#NN)` marker line, or `None` if the
+    /// line is not a well-formed marker. Doubles as the format check: nothing may
+    /// follow the `)`, because the reason belongs in the issue's row in VENDORED.md.
     fn marker_issue(line: &str) -> Option<u32> {
-        let rest = line.trim_start().strip_prefix("// NOTEPAD-EXTRA(#")?;
-        let (digits, description) = rest.split_once("): ")?;
-        if description.trim().is_empty() {
+        let digits = line
+            .trim_start()
+            .strip_prefix("// NOTEPAD-EXTRA(#")?
+            .strip_suffix(')')?;
+        if !digits.bytes().all(|b| b.is_ascii_digit()) {
             return None;
         }
         digits.parse::<u32>().ok()
@@ -2503,12 +2442,22 @@ mod tests {
 
     #[test]
     fn every_marker_line_is_well_formed() {
+        assert_eq!(marker_issue("    // NOTEPAD-EXTRA(#34)"), Some(34));
+        for malformed in [
+            "// NOTEPAD-EXTRA(#34): a reason",
+            "// NOTEPAD-EXTRA(#34) a reason",
+            "// NOTEPAD-EXTRA(34)",
+            "// NOTEPAD-EXTRA(#)",
+            "// NOTEPAD-EXTRA(#+34)",
+        ] {
+            assert_eq!(marker_issue(malformed), None, "{malformed:?}");
+        }
         for (i, line) in SOURCE.lines().enumerate() {
-            if line.trim_start().starts_with("// NOTEPAD-EXTRA(") {
+            if line.trim_start().starts_with("// NOTEPAD-EXTRA") {
                 assert!(
                     marker_issue(line).is_some(),
                     "malformed NOTEPAD-EXTRA marker on line {}: {line:?}\n\
-                     expected `// NOTEPAD-EXTRA(#<issue>): <description>`",
+                     expected `// NOTEPAD-EXTRA(#<issue>)` and nothing after it",
                     i + 1,
                 );
             }
@@ -2666,10 +2615,9 @@ mod tests {
 
         // `text()` is what the shell hands the core on every keystroke (#126): it
         // must reproduce the whole edited buffer byte-for-byte, and do so in a
-        // single pass. The wall-clock bound is deliberately loose (the real cost
-        // is well under a millisecond here) — it is a coarse pin against a
-        // regression back to per-line allocation or anything super-linear, not a
-        // benchmark.
+        // single pass. The wall-clock bound is loose (ADR-0158): the real cost is
+        // well under a millisecond here, and the pin is against a regression back to
+        // per-line allocation or anything super-linear.
         let started = Instant::now();
         let round_trip = content.text();
         let elapsed = started.elapsed();
@@ -3248,8 +3196,8 @@ mod tests {
     /// class-B character (U+2029, U+0085, U+001C-U+001E). cosmic-text 0.15.0
     /// asserted that a line's paragraphs all share one direction, so every line
     /// here panicked the widget. The panic also poisoned iced's shared font
-    /// system. The patched `vendor/cosmic-text` (upstream 1e0074c) lays the whole
-    /// line out in its first paragraph's direction instead.
+    /// system. The patched `vendor/cosmic-text` (upstream 1e0074c, ADR-0099) lays the
+    /// whole line out in its first paragraph's direction instead.
     fn mixed_direction_lines() -> Vec<(&'static str, String, bool)> {
         vec![
             ("LTR PS RTL", format!("abc\u{2029}{HEB}"), false),

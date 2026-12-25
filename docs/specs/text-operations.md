@@ -106,3 +106,4 @@ Fourteen ready-made changes to text, such as sorting lines or changing capitals,
 | Issue | Change | Status |
 | --- | --- | --- |
 | #157 | Written down as it is today | accepted |
+| #227 | An operation on lines leaves out a line that the selection only touches at its start | accepted |

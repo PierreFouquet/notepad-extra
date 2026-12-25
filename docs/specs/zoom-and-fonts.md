@@ -78,3 +78,4 @@ window use.
 | Issue | Change | Status |
 | --- | --- | --- |
 | #157 | Written down as it is today | accepted |
+| #219 | Ctrl and the mouse wheel (Cmd on a Mac) zooms everywhere in the window | proposed |

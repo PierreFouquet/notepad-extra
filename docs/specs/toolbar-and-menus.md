@@ -95,3 +95,4 @@ the fonts and the language. There is no menu bar.
 | Issue | Change | Status |
 | --- | --- | --- |
 | #157 | Written down as it is today | accepted |
+| #219 | Ctrl and the mouse wheel (Cmd on a Mac) over a closed dropdown changes nothing | accepted |

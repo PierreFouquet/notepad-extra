@@ -10,6 +10,7 @@ use crate::find::{self, Match, Matcher, SearchError, SearchOptions};
 use crate::prefs::Preferences;
 use crate::text::EndOfLine;
 use notepad_syntax::ThemeMode;
+use std::collections::VecDeque;
 use std::path::PathBuf;
 use std::time::SystemTime;
 
@@ -145,12 +146,17 @@ pub struct State {
     /// [`Message::SaveAbandoned`] if that save is cancelled or fails. Otherwise the
     /// next ordinary save of that document would close its tab.
     pending_close: Option<TabId>,
-    /// The documents that still have to be saved before the app quits (#69). `None`
-    /// if the app is not quitting. Set by [`Message::QuitSaveAll`]. Each
-    /// [`Message::FileSaved`] takes one out, and after the last one the app quits.
-    /// A [`Message::SaveAbandoned`] for one of them clears the whole list, and the
-    /// app stays open (ADR-0042).
+    /// The documents that are being saved before the app quits (#69). `None` if the
+    /// app is not quitting. Set by [`Message::QuitSaveAll`]. Each
+    /// [`Message::FileSaved`] takes one out. After the last one, the next document
+    /// in `quit_waiting` gets its turn, and if there is none, the app quits. A
+    /// [`Message::SaveAbandoned`] for one of them calls quitting off, and the app
+    /// stays open (ADR-0042).
     pending_quit: Option<Vec<TabId>>,
+    /// The unsaved documents whose file another program has changed (#207). They are
+    /// saved one by one after those in `pending_quit`, so that there is one question
+    /// about overwriting at a time. Filled anew by each [`Message::QuitSaveAll`].
+    quit_waiting: VecDeque<TabId>,
     next_id: TabId,
 }
 
@@ -169,6 +175,7 @@ impl Default for State {
             theme: ThemeMode::default(),
             pending_close: None,
             pending_quit: None,
+            quit_waiting: VecDeque::new(),
             next_id: 1,
         };
         let id = state.alloc_id();
@@ -393,9 +400,9 @@ pub enum Message {
         path: PathBuf,
         disk: Option<DiskMeta>,
     },
-    /// The save of document `id` did not happen: the user cancelled the dialog, or
-    /// writing failed. If the tab was going to close or the app to quit after this
-    /// save, that is called off (#31, #69).
+    /// The save of document `id` did not happen: the user cancelled the dialog or the
+    /// question about overwriting, or writing failed. If the tab was going to close
+    /// or the app to quit after this save, that is called off (#31, #69).
     SaveAbandoned { id: TabId },
     /// Focus the tab at `index` (ignored if out of range).
     TabSelected(usize),
@@ -422,7 +429,8 @@ pub enum Message {
     QuitDiscardAll,
     /// The user chose to save every unsaved document before quitting (#69). Each
     /// one is written, or a path is asked for first if it has none
-    /// (`PickSavePath`). `pending_quit` lists them, and the [`Message::FileSaved`]
+    /// (`PickSavePath`). After that come the ones whose file has changed on disk,
+    /// with one [`Effect::ConfirmOverwrite`] at a time. The [`Message::FileSaved`]
     /// for the last one quits the app. If one save is cancelled or fails
     /// ([`Message::SaveAbandoned`]), the app stays open.
     QuitSaveAll,
@@ -627,8 +635,9 @@ pub enum Effect {
     /// A save would overwrite the file of document `id`, which has changed on disk
     /// since we loaded or saved it (ADR-0130). The shell must ask the user first.
     /// It answers with [`Message::OverwriteConfirmed`] to write it anyway,
-    /// [`Message::SaveAsRequested`] to save under another name, or nothing to
-    /// cancel. `title` is the document's name, for the question.
+    /// [`Message::SaveAsRequested`] to save under another name, or
+    /// [`Message::SaveAbandoned`] to cancel. `title` is the document's name, for the
+    /// question.
     ConfirmOverwrite { id: TabId, title: String },
     /// The app can exit now: nothing is unsaved, the user chose to discard the
     /// changes, or every save before quitting is done. The shell closes the window
@@ -753,22 +762,7 @@ pub fn update(state: &mut State, message: Message) -> Vec<Effect> {
             fx
         }
 
-        Message::SaveRequested => {
-            let doc = state.active_doc();
-            match &doc.path {
-                // The watch has reported a change to the file since we loaded or
-                // saved it. Ask before overwriting it (ADR-0130).
-                // `OverwriteConfirmed` then writes it in the same way.
-                Some(_) if doc.disk_status != DiskStatus::InSync => {
-                    vec![Effect::ConfirmOverwrite {
-                        id: doc.id,
-                        title: doc.title().to_string(),
-                    }]
-                }
-                Some(path) => vec![write_effect(doc, path.clone())],
-                None => vec![Effect::PickSavePath { id: doc.id }],
-            }
-        }
+        Message::SaveRequested => vec![save_effect(state.active_doc())],
 
         Message::SaveAsRequested { id } => match state.doc_mut(id) {
             Some(_) => vec![Effect::PickSavePath { id }],
@@ -806,17 +800,14 @@ pub fn update(state: &mut State, message: Message) -> Vec<Effect> {
                 }
                 resync_find_after_doc_change(state);
             }
-            // If quitting was waiting for this save (#69), take it off the list.
-            // After the last one, quit. No new title is needed then, because the
-            // window is about to close.
+            let mut fx = title_effect(state);
+            // If quitting was waiting for this save (#69), take it off the list and
+            // go on.
             if let Some(pending) = &mut state.pending_quit {
                 pending.retain(|&pid| pid != id);
-                if pending.is_empty() {
-                    state.pending_quit = None;
-                    return vec![Effect::Quit];
-                }
+                fx.extend(go_on_quitting(state));
             }
-            title_effect(state)
+            fx
         }
 
         Message::SaveAbandoned { id } => {
@@ -871,73 +862,40 @@ pub fn update(state: &mut State, message: Message) -> Vec<Effect> {
 
         Message::TabCloseSave(id) => {
             // Save this document, which may not be the active one. `pending_close`
-            // makes [`Message::FileSaved`] close its tab. An untitled one needs a
-            // path first.
-            let effect = state
-                .docs
-                .iter()
-                .find(|d| d.id == id)
-                .map(|doc| match &doc.path {
-                    Some(path) => Effect::WriteFile {
-                        id,
-                        path: path.clone(),
-                        content: doc.eol.join(doc.content()),
-                        encoding: doc.encoding,
-                    },
-                    None => Effect::PickSavePath { id },
-                });
-            match effect {
-                Some(fx) => {
-                    state.pending_close = Some(id);
-                    vec![fx]
-                }
-                None => vec![], // unknown id: nothing to save or close
-            }
+            // makes [`Message::FileSaved`] close its tab.
+            let Some(doc) = state.doc_mut(id) else {
+                return vec![]; // unknown id: nothing to save or close
+            };
+            let effect = save_effect(doc);
+            state.pending_close = Some(id);
+            vec![effect]
         }
 
         // ---- Quitting with unsaved changes (#69) ----
-        Message::QuitRequested => {
-            // Quit at once if nothing is unsaved. Otherwise let the shell ask, and
-            // change nothing until the user answers, as `TabClosed` does for one
-            // tab.
-            let dirty = state.docs.iter().filter(|d| d.dirty()).count();
-            if dirty == 0 {
-                vec![Effect::Quit]
-            } else {
-                vec![Effect::ConfirmQuit { dirty }]
-            }
-        }
+        Message::QuitRequested => quit_or_ask(state),
 
         Message::QuitDiscardAll => vec![Effect::Quit],
 
         Message::QuitSaveAll => {
-            // Save every unsaved document. The app quits after the last write (see
-            // `pending_quit` and `FileSaved`). As in `TabCloseSave`, a document
-            // with a path is written there, and an untitled one needs a path first.
-            // If nothing is unsaved any more when the answer comes, just quit.
+            // Save every unsaved document at once, except those with a question
+            // about overwriting. They wait, so that the user gets one at a time. If
+            // nothing is unsaved any more when the answer comes, just quit.
             let mut effects = Vec::new();
             let mut pending = Vec::new();
-            for doc in &state.docs {
-                if !doc.dirty() {
-                    continue;
+            let mut waiting = VecDeque::new();
+            for doc in state.docs.iter().filter(|d| d.dirty()) {
+                match save_effect(doc) {
+                    Effect::ConfirmOverwrite { .. } => waiting.push_back(doc.id),
+                    effect => {
+                        pending.push(doc.id);
+                        effects.push(effect);
+                    }
                 }
-                pending.push(doc.id);
-                effects.push(match &doc.path {
-                    Some(path) => Effect::WriteFile {
-                        id: doc.id,
-                        path: path.clone(),
-                        content: doc.eol.join(doc.content()),
-                        encoding: doc.encoding,
-                    },
-                    None => Effect::PickSavePath { id: doc.id },
-                });
             }
-            if pending.is_empty() {
-                vec![Effect::Quit]
-            } else {
-                state.pending_quit = Some(pending);
-                effects
-            }
+            state.pending_quit = Some(pending);
+            state.quit_waiting = waiting;
+            effects.extend(go_on_quitting(state));
+            effects
         }
 
         // ---- Find / Replace / Go-to-line (#33) ----
@@ -1217,8 +1175,51 @@ fn title_effect(state: &State) -> Vec<Effect> {
     }]
 }
 
-/// The [`Effect::WriteFile`] that saves `doc` to `path` with its current line
-/// endings and encoding. "Save" on closing a tab and on quitting builds its own.
+/// What has to happen to save `doc`: write it, ask for a path if it has none, or ask
+/// first if the watch has reported a change to its file (ADR-0130). "Save", closing a
+/// tab and quitting all start here, so none of them overwrites another program's
+/// version without a question.
+fn save_effect(doc: &Document) -> Effect {
+    match &doc.path {
+        None => Effect::PickSavePath { id: doc.id },
+        Some(_) if doc.disk_status != DiskStatus::InSync => Effect::ConfirmOverwrite {
+            id: doc.id,
+            title: doc.title().to_string(),
+        },
+        Some(path) => write_effect(doc, path.clone()),
+    }
+}
+
+/// The next step of quitting (#69), once nothing in `pending_quit` is being saved any
+/// more: save the next document that waits, or quit after the last one.
+fn go_on_quitting(state: &mut State) -> Vec<Effect> {
+    let Some([]) = state.pending_quit.as_deref() else {
+        return vec![]; // not quitting, or a save is still running
+    };
+    while let Some(id) = state.quit_waiting.pop_front() {
+        // Leave it out if its tab was closed or it was saved in the meantime.
+        if let Some(doc) = state.docs.iter().find(|d| d.id == id && d.dirty()) {
+            state.pending_quit = Some(vec![id]);
+            return vec![save_effect(doc)];
+        }
+    }
+    state.pending_quit = None;
+    // The user can go on typing while a question is open, so ask again if something
+    // is unsaved now.
+    quit_or_ask(state)
+}
+
+/// Quit if nothing is unsaved. Otherwise let the shell ask, and change nothing until
+/// the user answers, as `TabClosed` does for one tab.
+fn quit_or_ask(state: &State) -> Vec<Effect> {
+    match state.docs.iter().filter(|d| d.dirty()).count() {
+        0 => vec![Effect::Quit],
+        dirty => vec![Effect::ConfirmQuit { dirty }],
+    }
+}
+
+/// The [`Effect::WriteFile`] that saves `doc` to `path` with its current line endings
+/// and encoding.
 fn write_effect(doc: &Document, path: PathBuf) -> Effect {
     Effect::WriteFile {
         id: doc.id,
@@ -3772,6 +3773,242 @@ mod tests {
             matches!(fx.as_slice(), [Effect::WriteFile { id: w, .. }] if *w == id),
             "got {fx:?}"
         );
+    }
+
+    /// Open `path`, edit it, and let another program change the file, so that a save
+    /// would overwrite that program's version. Returns the id of the document.
+    fn edited_and_changed_on_disk(state: &mut State, path: &str) -> TabId {
+        load_with_meta(state, path, "old", meta(1, 3));
+        update(state, Message::Edited(format!("mine in {path}")));
+        let id = state.active_doc().id;
+        update(
+            state,
+            Message::DiskChanged {
+                id,
+                meta: Some(meta(2, 9)),
+            },
+        );
+        id
+    }
+
+    /// The `ConfirmOverwrite` for document `id`, whose file is `name`.
+    fn ask_to_overwrite(id: TabId, name: &str) -> Effect {
+        Effect::ConfirmOverwrite {
+            id,
+            title: name.into(),
+        }
+    }
+
+    /// The ids of the documents that the effects write, in order.
+    fn written(fx: &[Effect]) -> Vec<TabId> {
+        fx.iter()
+            .filter_map(|e| match e {
+                Effect::WriteFile { id, .. } => Some(*id),
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// The ids of the documents that the effects ask to overwrite, in order.
+    fn asked(fx: &[Effect]) -> Vec<TabId> {
+        fx.iter()
+            .filter_map(|e| match e {
+                Effect::ConfirmOverwrite { id, .. } => Some(*id),
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// The write of document `id` to `path` is done.
+    fn saved(state: &mut State, id: TabId, path: &str) -> Vec<Effect> {
+        update(
+            state,
+            Message::FileSaved {
+                id,
+                path: PathBuf::from(path),
+                disk: Some(meta(3, 3)),
+            },
+        )
+    }
+
+    #[test]
+    fn saving_before_close_asks_before_overwriting_a_changed_file() {
+        let mut s = State::default();
+        let id = edited_and_changed_on_disk(&mut s, "/t/a.txt");
+        update(&mut s, Message::TabClosed(0));
+        let fx = update(&mut s, Message::TabCloseSave(id));
+        assert_eq!(fx, vec![ask_to_overwrite(id, "a.txt")]);
+        // "Overwrite" writes the file, and then the tab closes.
+        let fx = update(&mut s, Message::OverwriteConfirmed { id });
+        assert_eq!(written(&fx), [id]);
+        assert_eq!(s.active_doc().id, id, "still open while it is written");
+        saved(&mut s, id, "/t/a.txt");
+        assert!(s.docs.iter().all(|d| d.id != id), "the tab has closed");
+    }
+
+    #[test]
+    fn cancelling_the_overwrite_during_close_keeps_the_tab() {
+        let mut s = State::default();
+        let id = edited_and_changed_on_disk(&mut s, "/t/a.txt");
+        update(&mut s, Message::TabCloseSave(id));
+        assert!(update(&mut s, Message::SaveAbandoned { id }).is_empty());
+        assert_eq!(s.active_doc().id, id);
+        assert!(s.active_doc().dirty());
+        // The change is still announced, and a later save does not close the tab.
+        assert_eq!(s.active_doc().disk_status, DiskStatus::Modified(meta(2, 9)));
+        saved(&mut s, id, "/t/a.txt");
+        assert_eq!(s.active_doc().id, id);
+    }
+
+    #[test]
+    fn saving_a_changed_file_elsewhere_during_close_closes_the_tab_once_it_is_written() {
+        let mut s = State::default();
+        let id = edited_and_changed_on_disk(&mut s, "/t/a.txt");
+        load(&mut s, "/t/active.txt", "another tab is the active one");
+        assert_eq!(asked(&update(&mut s, Message::TabCloseSave(id))), [id]);
+        // The question is about the first tab, so "Save As" is too.
+        let fx = update(&mut s, Message::SaveAsRequested { id });
+        assert_eq!(fx, vec![Effect::PickSavePath { id }]);
+        let path = PathBuf::from("/t/elsewhere.txt");
+        let fx = update(&mut s, Message::SavePathChosen { id, path });
+        assert_eq!(written(&fx), [id]);
+        assert_eq!(s.docs.len(), 2, "still open while it is written");
+        saved(&mut s, id, "/t/elsewhere.txt");
+        assert_eq!(s.docs.len(), 1);
+        assert_ne!(s.active_doc().id, id);
+    }
+
+    #[test]
+    fn save_all_on_quit_asks_about_one_changed_file_after_the_other() {
+        let mut s = State::default();
+        let a = edited_and_changed_on_disk(&mut s, "/t/a.txt");
+        load(&mut s, "/t/plain.txt", "old");
+        update(&mut s, Message::Edited("mine".into()));
+        let plain = s.active_doc().id;
+        let b = edited_and_changed_on_disk(&mut s, "/t/b.txt");
+
+        // The file that nobody else has changed is written at once.
+        let fx = update(&mut s, Message::QuitSaveAll);
+        assert_eq!(written(&fx), [plain]);
+        assert_eq!(fx.len(), 1);
+        let fx = saved(&mut s, plain, "/t/plain.txt");
+        assert_eq!((written(&fx), asked(&fx)), (vec![], vec![a]));
+
+        // The next question comes when the file before it is written.
+        let fx = update(&mut s, Message::OverwriteConfirmed { id: a });
+        assert_eq!((written(&fx), asked(&fx)), (vec![a], vec![]));
+        let fx = saved(&mut s, a, "/t/a.txt");
+        assert_eq!((written(&fx), asked(&fx)), (vec![], vec![b]));
+
+        // The second one is saved under another name, and that was the last save.
+        update(&mut s, Message::SaveAsRequested { id: b });
+        let path = PathBuf::from("/t/b2.txt");
+        let fx = update(&mut s, Message::SavePathChosen { id: b, path });
+        assert_eq!(written(&fx), [b]);
+        assert!(!has_quit(&fx));
+        assert!(has_quit(&saved(&mut s, b, "/t/b2.txt")));
+    }
+
+    #[test]
+    fn cancelling_an_overwrite_on_quit_keeps_the_app_open() {
+        let mut s = State::default();
+        let a = edited_and_changed_on_disk(&mut s, "/t/a.txt");
+        let b = edited_and_changed_on_disk(&mut s, "/t/b.txt");
+        assert_eq!(asked(&update(&mut s, Message::QuitSaveAll)), [a]);
+        assert!(update(&mut s, Message::SaveAbandoned { id: a }).is_empty());
+        assert_eq!(s.docs.len(), 2);
+        // Quitting is off. A later save quits nothing and asks about no other file.
+        let fx = saved(&mut s, a, "/t/a.txt");
+        assert!(!has_quit(&fx));
+        assert!(asked(&fx).is_empty());
+        assert!(s.docs.iter().any(|d| d.id == b && d.dirty()));
+    }
+
+    #[test]
+    fn quitting_leaves_out_a_waiting_file_that_was_closed_or_saved_in_the_meantime() {
+        // While the user is asked about `a`, the tab of `b` is closed and `c` is
+        // saved. Neither needs a question any more, but `d` does.
+        let mut s = State::default();
+        let ids = ["/t/a.txt", "/t/b.txt", "/t/c.txt", "/t/d.txt"]
+            .map(|path| edited_and_changed_on_disk(&mut s, path));
+        let [a, b, c, d] = ids;
+        assert_eq!(asked(&update(&mut s, Message::QuitSaveAll)), [a]);
+        update(&mut s, Message::TabCloseDiscard(b));
+        assert!(asked(&saved(&mut s, c, "/t/c.txt")).is_empty());
+        assert_eq!(asked(&saved(&mut s, a, "/t/a.txt")), [d]);
+    }
+
+    #[test]
+    fn quitting_asks_again_about_what_was_typed_while_a_question_was_open() {
+        let mut s = State::default();
+        let a = edited_and_changed_on_disk(&mut s, "/t/a.txt");
+        assert_eq!(asked(&update(&mut s, Message::QuitSaveAll)), [a]);
+        update(&mut s, Message::NewTab);
+        update(&mut s, Message::Edited("typed later".into()));
+        let fx = saved(&mut s, a, "/t/a.txt");
+        assert!(!has_quit(&fx), "the new text would be lost");
+        assert_eq!(confirm_quit(&fx), Some(1));
+    }
+
+    #[test]
+    fn a_waiting_question_does_not_end_quitting_when_it_is_abandoned() {
+        // The question about `b` was open before the user quit, and the one about `a`
+        // takes its place. That ends the earlier save of `b`, and not the one that
+        // quitting has not started yet.
+        let mut s = State::default();
+        let a = edited_and_changed_on_disk(&mut s, "/t/a.txt");
+        let b = edited_and_changed_on_disk(&mut s, "/t/b.txt");
+        assert_eq!(asked(&update(&mut s, Message::SaveRequested)), [b]);
+        assert_eq!(asked(&update(&mut s, Message::QuitSaveAll)), [a]);
+        update(&mut s, Message::SaveAbandoned { id: b });
+        assert_eq!(asked(&saved(&mut s, a, "/t/a.txt")), [b]);
+    }
+
+    proptest! {
+        /// Whatever the order of messages, a file that another program has changed is
+        /// written only after "Overwrite" or to a path that the user has just picked,
+        /// there is never more than one question about overwriting at a time, and the
+        /// app quits only when nothing is unsaved.
+        #[test]
+        fn a_changed_file_is_never_overwritten_without_an_answer(
+            steps in prop::collection::vec((0u8..9, 0usize..4), 0..60),
+        ) {
+            let mut s = State::default();
+            for path in ["/t/a.txt", "/t/b.txt", "/t/c.txt"] {
+                edited_and_changed_on_disk(&mut s, path);
+            }
+            update(&mut s, Message::NewTab);
+            for (serial, (kind, tab)) in steps.into_iter().enumerate() {
+                let index = tab.min(s.docs.len() - 1);
+                let id = s.docs[index].id;
+                let answered = matches!(kind, 0 | 1);
+                let message = match kind {
+                    0 => Message::OverwriteConfirmed { id },
+                    1 => Message::SavePathChosen { id, path: PathBuf::from("/t/new.txt") },
+                    2 => Message::Edited(format!("typed {serial}")),
+                    3 => Message::TabSelected(index),
+                    4 => Message::SaveRequested,
+                    5 => Message::TabCloseSave(id),
+                    6 => Message::QuitSaveAll,
+                    7 => Message::DiskChanged { id, meta: Some(meta(serial as u64, 5)) },
+                    _ => Message::FileSaved {
+                        id,
+                        path: PathBuf::from(format!("/t/{id}.txt")),
+                        disk: Some(meta(0, 3)),
+                    },
+                };
+                let changed: Vec<TabId> = s
+                    .docs
+                    .iter()
+                    .filter(|d| d.disk_status != DiskStatus::InSync)
+                    .map(|d| d.id)
+                    .collect();
+                let fx = update(&mut s, message);
+                prop_assert!(answered || written(&fx).iter().all(|id| !changed.contains(id)));
+                prop_assert!(asked(&fx).len() <= 1);
+                prop_assert!(!has_quit(&fx) || s.docs.iter().all(|d| !d.dirty()));
+            }
+        }
     }
 
     #[test]

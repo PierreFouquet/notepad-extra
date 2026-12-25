@@ -143,6 +143,30 @@ pub fn options() -> &'static [&'static str] {
     OPTIONS
 }
 
+/// How to turn the bytes of a file into text (ADR-0037).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Decode {
+    /// In the encoding that [`decode`] detects, as when a file is opened.
+    Detect,
+    /// In this encoding, and only if all bytes are valid in it ([`decode_strict`]).
+    Strict(FileEncoding),
+    /// In this encoding, with U+FFFD for what is not valid ([`decode_with`]).
+    Tolerant(FileEncoding),
+}
+
+impl Decode {
+    /// Decode `bytes` this way and return the text with the encoding it had. Only
+    /// [`Decode::Strict`] can fail. The bytes are taken over, so valid UTF-8 becomes
+    /// the text without a copy (ADR-0145).
+    pub fn decode(self, bytes: Vec<u8>) -> Result<(String, FileEncoding), String> {
+        match self {
+            Decode::Detect => Ok(decode_owned(bytes)),
+            Decode::Strict(encoding) => decode_strict_owned(bytes, encoding),
+            Decode::Tolerant(encoding) => Ok(decode_with_owned(bytes, encoding)),
+        }
+    }
+}
+
 /// Detect the encoding of `bytes` and decode them. Never fails and never panics: a
 /// binary file opens too (ADR-0034). The first of these that fits decides
 /// (ADR-0035):
@@ -577,6 +601,32 @@ mod tests {
             assert_eq!(enc.label(), *label);
         }
         assert_eq!(FileEncoding::from_label("nonsense"), None);
+    }
+
+    #[test]
+    fn each_way_to_decode_deals_with_bytes_that_do_not_fit() {
+        // `é` in Windows-1252, which is not valid UTF-8.
+        let bytes = || b"caf\xe9".to_vec();
+        let latin = Ok(("café".to_string(), fe("Windows-1252")));
+        assert_eq!(Decode::Detect.decode(bytes()), latin);
+        assert_eq!(Decode::Strict(fe("Windows-1252")).decode(bytes()), latin);
+        assert_eq!(
+            Decode::Tolerant(fe("UTF-8")).decode(bytes()),
+            Ok(("caf\u{FFFD}".to_string(), fe("UTF-8")))
+        );
+        assert!(Decode::Strict(fe("UTF-8")).decode(bytes()).is_err());
+
+        // Valid UTF-8 becomes the text without a copy (ADR-0145).
+        for how in [
+            Decode::Detect,
+            Decode::Strict(fe("UTF-8")),
+            Decode::Tolerant(fe("UTF-8")),
+        ] {
+            let bytes = b"plain".to_vec();
+            let address = bytes.as_ptr();
+            let (text, _) = how.decode(bytes).expect("valid");
+            assert_eq!(text.as_ptr(), address, "{how:?} copied the text");
+        }
     }
 
     #[test]

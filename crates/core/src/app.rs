@@ -5,7 +5,7 @@
 //! [`Message`]s. The same messages always give the same state, and nothing here
 //! needs a window, so tests can drive all of it (ADR-0004).
 
-use crate::encoding::FileEncoding;
+use crate::encoding::{Decode, FileEncoding};
 use crate::find::{self, Match, Matcher, SearchError, SearchOptions};
 use crate::prefs::Preferences;
 use crate::text::EndOfLine;
@@ -509,12 +509,11 @@ pub enum Message {
     SetEncoding(String),
 
     /// Read the active tab's file again and decode it with an encoding the user
-    /// chose, to correct a wrongly detected one. [`Effect::ReadFileAs`] decodes
-    /// *strictly* ([`crate::encoding::decode_strict`]): if the bytes are not valid
-    /// in that encoding, the text stays as it is, just as a save is refused when it
-    /// would lose characters. An unknown label
-    /// ([`crate::encoding::FileEncoding::from_label`]) is ignored, and so is a tab
-    /// without a path, because it has no file to read.
+    /// chose, to correct a wrongly detected one. It is decoded *strictly*
+    /// ([`Decode::Strict`]): if the bytes are not valid in that encoding, the text
+    /// stays as it is, just as a save is refused when it would lose characters. An
+    /// unknown label ([`crate::encoding::FileEncoding::from_label`]) is ignored, and
+    /// so is a tab without a path, because it has no file to read.
     ReopenAs(String),
 
     // ---- Files changed by another program (#51) ----
@@ -528,9 +527,9 @@ pub enum Message {
     /// * `None` means that the file was deleted or renamed: [`DiskStatus::Gone`].
     DiskChanged { id: TabId, meta: Option<DiskMeta> },
     /// The user wants to load the file of document `id` again after it changed on
-    /// disk, and to drop unsaved edits. [`Effect::ReloadFile`] reads it, and
-    /// [`Message::FileReloaded`] brings the text. Nothing happens for a tab without
-    /// a path.
+    /// disk, and to drop unsaved edits. [`Effect::ReadFile`] reads it, and
+    /// [`Message::FileReloaded`] brings the text. Until then the text and the
+    /// reported change stay. Nothing happens for a tab without a path.
     ReloadFromDisk { id: TabId },
     /// The user wants to keep the text of document `id` and not the changed file.
     /// The file's new fingerprint is remembered, so that the same change is not
@@ -553,34 +552,38 @@ pub enum Message {
     OpenUrl(String),
 }
 
+/// A file that the shell has to read.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FileToRead {
+    pub path: PathBuf,
+    /// The open document whose text is replaced with the file's
+    /// ([`Message::FileReloaded`]), or `None` to open the file as a new one
+    /// ([`Message::FileLoaded`]).
+    pub tab: Option<TabId>,
+    pub decode: Decode,
+}
+
+impl FileToRead {
+    /// The file at `path`, to be opened as a new document.
+    pub fn opening(path: impl Into<PathBuf>) -> Self {
+        FileToRead {
+            path: path.into(),
+            tab: None,
+            decode: Decode::Detect,
+        }
+    }
+}
+
 /// Something the shell has to do. `update` returns these and does no I/O itself
 /// (ADR-0004).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Effect {
     /// Show the system's dialog for opening a file.
     PickOpenPath,
-    /// Read this file and report it with [`Message::FileLoaded`]. The shell detects
-    /// the encoding from the bytes ([`crate::encoding::decode`]).
-    ReadFile(PathBuf),
-    /// Read the file of document `id` again, decode it *strictly* as `encoding`
-    /// ([`crate::encoding::decode_strict`]) and report it with
-    /// [`Message::FileReloaded`]. This is for [`Message::ReopenAs`]. If the bytes
-    /// are not valid in that encoding, the shell shows the error and the text stays
-    /// as it is.
-    ReadFileAs {
-        id: TabId,
-        path: PathBuf,
-        encoding: FileEncoding,
-    },
-    /// Read the file of document `id` again because it changed on disk (#51), for
-    /// [`Message::ReloadFromDisk`]. It is decoded as `encoding`, as tolerantly as
-    /// when a file is opened and *not* as strictly as in [`Effect::ReadFileAs`].
-    /// The shell reports it with [`Message::FileReloaded`] and a new [`DiskMeta`].
-    ReloadFile {
-        id: TabId,
-        path: PathBuf,
-        encoding: FileEncoding,
-    },
+    /// Read this file, decode it and report it with the message that
+    /// [`FileToRead::tab`] names. If that fails, the shell shows the error, and if the
+    /// user decides not to load a very large file (ADR-0048), nothing follows.
+    ReadFile(FileToRead),
     /// Show the system's save dialog for document `id`.
     PickSavePath { id: TabId },
     /// Encode `content` as `encoding` ([`crate::encoding::encode_for_save`]), write
@@ -1092,15 +1095,7 @@ pub fn update(state: &mut State, message: Message) -> Vec<Effect> {
             let Some(encoding) = FileEncoding::from_label(&label) else {
                 return vec![];
             };
-            let doc = &state.docs[state.active];
-            match &doc.path {
-                Some(path) => vec![Effect::ReadFileAs {
-                    id: doc.id,
-                    path: path.clone(),
-                    encoding,
-                }],
-                None => vec![],
-            }
+            read_again(state.active_doc(), Decode::Strict(encoding))
         }
 
         // ---- Files changed by another program (#51) ----
@@ -1144,18 +1139,10 @@ pub fn update(state: &mut State, message: Message) -> Vec<Effect> {
             vec![] // the bar is derived from `disk_status` in the shell's view
         }
 
-        // Load the file again and drop unsaved edits. The shell answers
-        // `ReloadFile` with `FileReloaded`, which replaces the text and clears the
-        // status. A tab without a path has no file to load.
+        // Load the file again and drop unsaved edits. The shell answers with
+        // `FileReloaded`, which replaces the text and clears the status.
         Message::ReloadFromDisk { id } => match state.doc_mut(id) {
-            Some(doc) => match &doc.path {
-                Some(path) => vec![Effect::ReloadFile {
-                    id,
-                    path: path.clone(),
-                    encoding: doc.encoding,
-                }],
-                None => vec![],
-            },
+            Some(doc) => read_again(doc, Decode::Tolerant(doc.encoding)),
             None => vec![],
         },
 
@@ -1212,6 +1199,19 @@ fn title_effect(state: &State) -> Vec<Effect> {
         title: doc.title().to_string(),
         dirty: doc.dirty(),
     }]
+}
+
+/// The [`Effect::ReadFile`] that reads the file of `doc` again, or nothing if it has
+/// no file.
+fn read_again(doc: &Document, decode: Decode) -> Vec<Effect> {
+    let Some(path) = doc.path.clone() else {
+        return vec![];
+    };
+    vec![Effect::ReadFile(FileToRead {
+        path,
+        tab: Some(doc.id),
+        decode,
+    })]
 }
 
 /// The [`Effect::WriteFile`] that saves `doc` to `path` with its current line
@@ -2007,11 +2007,11 @@ mod tests {
         let fx = update(&mut s, Message::ReopenAs("Windows-1252".into()));
         assert_eq!(
             fx,
-            vec![Effect::ReadFileAs {
-                id,
+            vec![Effect::ReadFile(FileToRead {
                 path: PathBuf::from("/t/mojibake.txt"),
-                encoding: enc("Windows-1252"),
-            }],
+                tab: Some(id),
+                decode: Decode::Strict(enc("Windows-1252")),
+            })],
             "a titled tab re-reads its bytes to re-decode"
         );
         assert_eq!(s.active_doc().encoding, FileEncoding::default());
@@ -3672,12 +3672,16 @@ mod tests {
         let fx = update(&mut s, Message::ReloadFromDisk { id });
         assert_eq!(
             fx,
-            vec![Effect::ReloadFile {
-                id,
+            vec![Effect::ReadFile(FileToRead {
                 path: PathBuf::from("/t/a.txt"),
-                encoding: FileEncoding::default(),
-            }]
+                tab: Some(id),
+                decode: Decode::Tolerant(FileEncoding::default()),
+            })]
         );
+        // Until the shell answers, which may take an answer of the user first
+        // (ADR-0048), the text and the reported change stay.
+        assert_eq!(s.active_doc().content(), "old");
+        assert_eq!(s.active_doc().disk_status, DiskStatus::Modified(meta(2, 3)));
         // The shell sends back the new text and the new fingerprint.
         update(
             &mut s,

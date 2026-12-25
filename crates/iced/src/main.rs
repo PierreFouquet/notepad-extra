@@ -1307,7 +1307,6 @@ impl Shell {
         }
         if moves_caret_or_text {
             self.refresh_readouts();
-            self.drop_questions_of_closed_tabs();
         }
         task
     }
@@ -2024,18 +2023,12 @@ impl Shell {
         }
     }
 
-    /// Drop the questions about loading a file again whose tab was closed (#236).
-    fn drop_questions_of_closed_tabs(&mut self) {
-        let docs = &self.core.docs;
-        self.confirm_large_open
-            .retain(|p| p.file.tab.is_none_or(|id| docs.iter().any(|d| d.id == id)));
-    }
-
     /// Bring the editor buffers in line with the core's documents (#94, ADR-0041), in
     /// three steps. The first two are skipped if there is already one buffer for each
     /// document (#126).
     ///
-    /// 1. **Remove** the buffers of closed tabs, so that they do not pile up.
+    /// 1. **Remove** the buffers of closed tabs, so that they do not pile up, and the
+    ///    questions whether to load their files again (#236).
     /// 2. **Create** a buffer for each tab that has none, from its document's text: a
     ///    new tab, an opened file, the first document. A tab that has a buffer keeps
     ///    it, with its caret and scroll position, even when it becomes the active one.
@@ -2061,9 +2054,11 @@ impl Shell {
                 .iter()
                 .all(|d| self.editors.contains_key(&d.id));
         if !in_step {
-            // 1. Remove the buffers of closed tabs.
+            // 1. Remove the buffers of closed tabs, and the questions about them.
             let live: HashSet<TabId> = self.core.docs.iter().map(|d| d.id).collect();
             self.editors.retain(|id, _| live.contains(id));
+            self.confirm_large_open
+                .retain(|p| p.file.tab.is_none_or(|id| live.contains(&id)));
 
             // 2. Create a buffer for each tab that has none.
             for doc in &self.core.docs {

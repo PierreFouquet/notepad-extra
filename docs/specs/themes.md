@@ -48,7 +48,8 @@ The app has a light and a dark look, and one button to change between them.
 - Text that can be read: `theme::tests::the_text_of_every_style_stands_out_from_its_background`, for
   buttons, fields, dropdowns, cards, pills and the status bar.
 - No test: every part of the window follows the theme.
-- No test: the names of tabs and the labels in the controls bar can be read.
+- No test: the names of tabs, the labels in the controls bar and the message for dropped files can be
+  read.
 - First contact: `evals/themes.md`.
 
 ## Changes

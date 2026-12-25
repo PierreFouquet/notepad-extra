@@ -21,7 +21,6 @@ The app has a light and a dark look, and one button to change between them.
 ### Known problems
 
 - #237: selected text, and so the match of a search, is hard to read.
-- #238: white text on red and on blue buttons is too faint.
 - #239: the line numbers are too faint in the light theme.
 
 ## Out of scope
@@ -46,7 +45,10 @@ The app has a light and a dark look, and one button to change between them.
   `tests::paired_highlight_themes_load_and_differ`, `tests::paired_themes_have_readable_contrast`,
   `highlight::tests::theme_mode_changes_the_palette`.
 - No test: the wording of the button.
-- No test: every part of the window follows the theme, and its text can be read in both.
+- Text that can be read: `theme::tests::the_text_of_every_style_stands_out_from_its_background`, for
+  buttons, fields, dropdowns, cards, pills and the status bar.
+- No test: every part of the window follows the theme.
+- No test: the names of tabs and the labels in the controls bar can be read.
 - First contact: `evals/themes.md`.
 
 ## Changes

@@ -75,7 +75,7 @@ pub const LIGHT: Tokens = Tokens {
     popup_bg: rgb(0xffffff),
     popup_border: rgb(0xd4d9df),
     input_bg: rgb(0xffffff),
-    danger: rgb(0xe5534b),
+    danger: rgb(0xc8261d),
     overlay: Color::from_rgba(0.07, 0.09, 0.15, 0.38),
 };
 
@@ -83,7 +83,7 @@ pub const LIGHT: Tokens = Tokens {
 pub const DARK: Tokens = Tokens {
     accent: rgb(0x4a90e2),
     accent_hover: rgb(0x5b9de8),
-    accent_fg: rgb(0xffffff),
+    accent_fg: rgb(0x000000),
     app_bg: rgb(0x272822),
     toolbar_bg: rgb(0x2f312a),
     toolbar_border: rgb(0x1c1d18),
@@ -194,7 +194,7 @@ pub fn danger(t: Tokens) -> impl Fn(&iced::Theme, button::Status) -> button::Sty
         } else {
             t.danger
         };
-        button_base(bg, Color::WHITE, t.danger)
+        button_base(bg, t.accent_fg, t.danger)
     }
 }
 
@@ -257,8 +257,7 @@ pub fn tab_label(fg: Color) -> impl Fn(&iced::Theme, button::Status) -> button::
 pub fn tab_close(t: Tokens) -> impl Fn(&iced::Theme, button::Status) -> button::Style {
     move |_, status| {
         let (bg, fg) = match status {
-            button::Status::Hovered => (t.danger, Color::WHITE),
-            button::Status::Pressed => (t.danger, Color::WHITE),
+            button::Status::Hovered | button::Status::Pressed => (t.danger, t.accent_fg),
             _ => (Color::TRANSPARENT, t.tab_fg),
         };
         button::Style {
@@ -443,5 +442,91 @@ mod tests {
                 "pick-list dropdown menus must have no soft shadow"
             );
         }
+    }
+
+    /// `top` as it looks when it is drawn over `below`.
+    fn over(top: Color, below: Color) -> Color {
+        let mix = |top_part: f32, below_part: f32| top.a * top_part + (1.0 - top.a) * below_part;
+        Color::from_rgb(
+            mix(top.r, below.r),
+            mix(top.g, below.g),
+            mix(top.b, below.b),
+        )
+    }
+
+    /// Text has a contrast of at least 4.5 to 1 with what is behind it, in both themes
+    /// and in every state (`docs/design/app.md`). A new style with text, or a new fill
+    /// behind text, needs a line here. Another value for a colour does not.
+    ///
+    /// Not here yet: selected text (#237), and what `main.rs` colours itself (#255).
+    #[test]
+    fn the_text_of_every_style_stands_out_from_its_background() {
+        let any = &iced::Theme::Light; // our styles do not look at it
+        let mut too_faint = Vec::new();
+        for (theme, t) in [("light", LIGHT), ("dark", DARK)] {
+            // What a fill can lie on. It matters if the fill lets some of it through.
+            let behind = [
+                t.toolbar_bg,
+                t.tabs_bg,
+                t.tab_active_bg,
+                t.popup_bg,
+                t.status_bg,
+            ];
+            let mut check = |what: &str, text: Color, fill: Background| {
+                let Background::Color(fill) = fill else {
+                    panic!("{what}: this test only knows plain colours");
+                };
+                let contrast = behind
+                    .map(|below| text.relative_contrast(over(fill, below)))
+                    .into_iter()
+                    .fold(f32::INFINITY, f32::min);
+                if contrast < 4.5 {
+                    too_faint.push(format!("{theme}, {what}: {contrast:.2}"));
+                }
+            };
+
+            for status in [
+                button::Status::Active,
+                button::Status::Hovered,
+                button::Status::Pressed,
+                button::Status::Disabled,
+            ] {
+                for (what, style) in [
+                    ("btn", btn(t)(any, status)),
+                    ("ghost", ghost(t)(any, status)),
+                    ("accent", accent(t)(any, status)),
+                    ("toggle, on", toggle(t, true)(any, status)),
+                    ("toggle, off", toggle(t, false)(any, status)),
+                    ("danger", danger(t)(any, status)),
+                    ("segment", segment(t, 0.0.into())(any, status)),
+                    ("tab_close", tab_close(t)(any, status)),
+                ] {
+                    let what = format!("{what}, {status:?}");
+                    check(&what, style.text_color, style.background.unwrap());
+                }
+            }
+            for (what, style) in [
+                ("card", card(t)(any)),
+                ("pill", pill(t)(any)),
+                ("status_bar", status_bar(t)(any)),
+            ] {
+                check(what, style.text_color.unwrap(), style.background.unwrap());
+            }
+            // The state of a text field or a dropdown changes only its outline.
+            let input = input(t)(any, text_input::Status::Active);
+            check("input", input.value, input.background);
+            check("input, empty", input.placeholder, input.background);
+            let picker = picker(t)(any, iced::widget::pick_list::Status::Active);
+            check("picker", picker.text_color, picker.background);
+            check("picker, empty", picker.placeholder_color, picker.background);
+            let menu = picker_menu(t)(any);
+            check("picker_menu", menu.text_color, menu.background);
+            check(
+                "picker_menu, selected",
+                menu.selected_text_color,
+                menu.selected_background,
+            );
+        }
+        assert!(too_faint.is_empty(), "too faint: {too_faint:#?}");
     }
 }

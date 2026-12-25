@@ -55,6 +55,8 @@ The app shows which files have unsaved changes and asks before it throws any of 
 
 - #305: a double click on `Overwrite` while quitting also answers the question about the next file,
   which appears between the two clicks.
+- #305, too: when the tab that is being closed is not the active one, a double click on `Overwrite`
+  can press `Reload` in the announcement for the active tab. Its unsaved text is then gone.
 - #234: `Save` in the questions about two tabs, one right after the other, leaves the first tab open.
 - #217: on a Mac, the system may end the app on Cmd+Q before the question can be asked.
 - #163: text that is typed while a save is still running is marked as saved, so closing does not ask

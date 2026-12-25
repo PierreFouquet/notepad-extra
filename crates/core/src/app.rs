@@ -210,6 +210,14 @@ impl State {
         self.font_size
     }
 
+    /// Whether a tab or the app is about to close and waits for an open document to be
+    /// saved first. A tab that was closed in the meantime does not count.
+    pub fn closing_waits_for_save(&self) -> bool {
+        let quitting = self.pending_quit.iter().flatten();
+        let mut waited_for = quitting.chain(&self.pending_close);
+        waited_for.any(|id| self.docs.iter().any(|d| d.id == *id))
+    }
+
     /// Whether word wrap is on (#34). The shell chooses how the editor wraps lines
     /// by it.
     pub fn word_wrap(&self) -> bool {
@@ -3963,6 +3971,24 @@ mod tests {
             Some(1)
         );
         assert!(!has_quit(&saved(&mut s, id, "/t/b.txt")));
+    }
+
+    #[test]
+    fn closing_waits_for_a_save_until_it_is_done_or_called_off() {
+        let mut s = State::default();
+        let a = edited_and_changed_on_disk(&mut s, "/t/a.txt");
+        edited_and_changed_on_disk(&mut s, "/t/b.txt");
+        assert!(!s.closing_waits_for_save());
+        for start in [Message::TabCloseSave(a), Message::QuitSaveAll] {
+            update(&mut s, start);
+            assert!(s.closing_waits_for_save());
+            update(&mut s, Message::SaveAbandoned { id: a });
+            assert!(!s.closing_waits_for_save());
+        }
+        update(&mut s, Message::QuitSaveAll);
+        // Without the tab there is no save left to wait for.
+        update(&mut s, Message::TabCloseDiscard(a));
+        assert!(!s.closing_waits_for_save());
     }
 
     #[test]

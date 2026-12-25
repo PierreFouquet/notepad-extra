@@ -3005,10 +3005,14 @@ impl Shell {
         }
         // The bars for files that changed on disk (#51). The question about a save over
         // a changed file takes the place of the bar for the active tab. It can be about
-        // another tab (#218).
+        // another tab (#218). The bar for the active tab is not shown while a tab or the
+        // app waits for a save to close: the second click of a double click on
+        // "Overwrite" would press its "Reload" (#207).
         if self.confirm_overwrite.is_some() {
             layout = layout.push(self.overwrite_confirm_bar());
-        } else if self.core.active_doc().disk_status != DiskStatus::InSync {
+        } else if self.core.active_doc().disk_status != DiskStatus::InSync
+            && !self.core.closing_waits_for_save()
+        {
             layout = layout.push(self.disk_change_bar());
         }
         if self.core.find.open {
@@ -8212,6 +8216,15 @@ mod tests {
         });
     }
 
+    /// The write of document `id` has failed.
+    fn write_failed(shell: &mut Shell, id: TabId) {
+        let _ = shell.update(Message::Saved {
+            id,
+            path: PathBuf::from("/tmp/written.txt"),
+            result: Err("disk full".into()),
+        });
+    }
+
     fn is_open(shell: &Shell, id: TabId) -> bool {
         shell.core.docs.iter().any(|d| d.id == id)
     }
@@ -8220,6 +8233,45 @@ mod tests {
     fn answer_overwrite(shell: &mut Shell, choice: OverwriteChoice) -> Task<Message> {
         let id = overwrite_question(shell).expect("an open question");
         shell.update(Message::OverwriteChoiceMade { id, choice })
+    }
+
+    fn offers_reload(shell: &Shell) -> bool {
+        iced_test::simulator(shell.view()).find("Reload").is_ok()
+    }
+
+    #[test]
+    fn reload_is_not_offered_while_quitting_waits_for_a_write() {
+        // The second click of a double click on Overwrite must not press Reload for
+        // the active tab and throw its text away (#207).
+        let (mut shell, _) = Shell::new();
+        let first = open_edited_and_changed(&mut shell, "/tmp/first.txt");
+        open_edited_and_changed(&mut shell, "/tmp/second.txt");
+        assert!(offers_reload(&shell));
+        let _ = shell.update(Message::QuitChoiceMade(QuitChoice::SaveAll));
+        let _ = answer_overwrite(&mut shell, OverwriteChoice::Overwrite);
+        assert!(!offers_reload(&shell));
+        // The app stays open if the write fails, and the bar is back.
+        write_failed(&mut shell, first);
+        assert!(offers_reload(&shell));
+    }
+
+    #[test]
+    fn reload_is_not_offered_while_another_tab_waits_for_its_write_to_close() {
+        let (mut shell, _) = Shell::new();
+        let id = open_edited_and_changed(&mut shell, "/tmp/first.txt");
+        open_edited_and_changed(&mut shell, "/tmp/second.txt");
+        let choice = CloseChoice::Save;
+        let _ = shell.update(Message::CloseChoiceMade { id, choice });
+        let _ = answer_overwrite(&mut shell, OverwriteChoice::Overwrite);
+        assert!(!offers_reload(&shell));
+        write_failed(&mut shell, id);
+        assert!(offers_reload(&shell));
+        // The same when the file picker is closed without a choice.
+        let _ = shell.update(Message::CloseChoiceMade { id, choice });
+        let _ = answer_overwrite(&mut shell, OverwriteChoice::SaveAs);
+        assert!(!offers_reload(&shell));
+        let _ = shell.update(Message::SavePicked { id, path: None });
+        assert!(offers_reload(&shell));
     }
 
     #[test]

@@ -25,7 +25,8 @@ decision to the user.
 ### Announcing
 
 - The announcement is shown under the tabs while the tab it belongs to is active. For another tab it
-  appears when that tab is selected.
+  appears when that tab is selected. While a tab or the app waits for a save before it closes, no
+  announcement is shown. It comes back when the save is done or called off.
 - A changed file, with nothing unsaved in the tab: `“name” changed on disk.` with `Reload` and
   `Keep mine`.
 - A changed file, with unsaved edits in the tab:
@@ -78,6 +79,8 @@ decision to the user.
   tab is closed. For a file that was deleted it also says that it changed.
 - #305: a double click on `Overwrite` while quitting also answers the question about the next file,
   which appears between the two clicks.
+- #305, too: when the tab that is being closed is not the active one, a double click on `Overwrite`
+  can press `Reload` in the announcement for the active tab. Its unsaved text is then gone.
 - #250: nothing marks a tab whose file changed until that tab is selected.
 - #208: a tab whose file was deleted is not unsaved, so it closes without asking, although its text
   exists nowhere else. It should count as unsaved (ADR-0133).
@@ -110,7 +113,10 @@ decision to the user.
   `app::tests::external_change_while_dirty_preserves_unsaved_edits`,
   `app::tests::a_deleted_file_is_marked_gone_and_keeps_the_buffer`.
 - The announcement: `tests::a_disk_change_arms_the_reload_bar_for_a_clean_tab`,
-  `tests::a_deleted_file_marks_the_tab_gone_and_keeps_the_text`.
+  `tests::a_deleted_file_marks_the_tab_gone_and_keeps_the_text`,
+  `tests::reload_is_not_offered_while_quitting_waits_for_a_write`,
+  `tests::reload_is_not_offered_while_another_tab_waits_for_its_write_to_close`,
+  `app::tests::closing_waits_for_a_save_until_it_is_done_or_called_off`.
 - Answers: `app::tests::reload_from_disk_emits_a_reload_then_replaces_the_buffer`,
   `tests::a_reload_that_lands_after_a_tab_switch_rebuilds_the_reloaded_tabs_buffer`,
   `tests::a_reload_for_a_tab_closed_meanwhile_touches_no_buffer`,

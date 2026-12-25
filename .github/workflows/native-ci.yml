@@ -148,6 +148,10 @@ jobs:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
       - uses: swatinem/rust-cache@v2
+      - name: self-tests of the two scripts below
+        run: |
+          bash scripts/license-audit.sh --self-test
+          bash scripts/packaging-deps.sh --self-test
       # Fails if a dependency comes only under a copyleft licence, or if
       # packaging/CRATE-LICENSES.md does not match Cargo.lock (see
       # scripts/license-audit.sh). Online, so that cargo can fetch the registry index.

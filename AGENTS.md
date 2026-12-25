@@ -396,6 +396,8 @@ cargo metadata --locked --format-version 1 --manifest-path crates/core/fuzz/Carg
 cargo check --locked --manifest-path crates/core/fuzz/Cargo.toml   # fuzz targets still compile against the core API (running them needs nightly + cargo-fuzz)
 LICENSE_AUDIT_ONLINE=1 bash scripts/license-audit.sh --check       # no copyleft-only dependency; packaging/CRATE-LICENSES.md matches Cargo.lock
 PACKAGING_DEPS_ONLINE=1 bash scripts/packaging-deps.sh --check     # packaging/deps/* match Cargo.lock
+bash scripts/license-audit.sh --self-test     # that script's own test, offline (needs jq)
+bash scripts/packaging-deps.sh --self-test    # the same for the dependency lists and the Debian report
 cargo audit                                   # RustSec advisories (needs cargo-audit); .cargo/audit.toml holds the assessed ignores
 bash scripts/vendored-crates.sh check         # each vendor/<crate> == its crates.io release (sha256-checked) + its notepad-extra.patch
 bash scripts/vendored-crates.sh audit         # cargo audit with vendored crates checked as the crates.io release they came from

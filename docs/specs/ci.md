@@ -44,7 +44,8 @@ cover.
 - Each crate under `vendor/` is its release plus the recorded patch (ADR-0098).
 - No dependency has a known vulnerability, except the ones listed with a reason (ADR-0100). Crates
   under `vendor/` are checked as the release they came from.
-- The self-test of the restart script passes, and `scripts/planning-docs.sh` finds no problem.
+- The self-tests of the restart script and of the two scripts that make those lists pass, and
+  `scripts/planning-docs.sh` finds no problem.
 
 ### The weekly look at the supported systems
 
@@ -78,7 +79,8 @@ cover.
 
 - The checks on every PR: `.github/workflows/native-ci.yml`, `.github/workflows/audit.yml`.
 - Coverage: `scripts/coverage.sh`.
-- Licences and lists: `scripts/license-audit.sh --check`, `scripts/packaging-deps.sh --check`.
+- Licences and lists: `scripts/license-audit.sh --check`, `scripts/packaging-deps.sh --check`, and
+  their `--self-test`.
 - Patched crates: `scripts/vendored-crates.sh check`, `scripts/vendored-crates.sh audit`.
 - Supported systems: `scripts/os-floors.sh --self-test`. The file agrees with its copies:
   `declared_os_floors_match_the_support_floors_file`.

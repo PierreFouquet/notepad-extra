@@ -82,6 +82,8 @@ These work wherever the cursor is: in the text, in the find bar, or nowhere at a
   first table do nothing. Copy, cut, paste and select all do work there.
 - #222: combinations that mean nothing can type their character. Ctrl+1 types `1` and Alt+F
   types `f`.
+- #311: after a double-click, Shift with an arrow key goes on by whole words, so nothing changes on
+  screen until the caret has left the word.
 - #224: Undo and Redo change the document even while the user types in the find bar.
 - #282: Ctrl+F does not select the old search text, so what is typed is added to it.
 - #284: Ctrl+Home does not scroll to the top when the caret is already there.

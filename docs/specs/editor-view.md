@@ -91,6 +91,8 @@ The keys are in [Keyboard shortcuts](keyboard-shortcuts.md).
 - #230: near the right or bottom edge of the window, part of the right-click menu is cut
   off.
 - #307: a double-click near the edge of a word selects the word next to it too.
+- #310: in a line that runs from right to left, the blue of a selection is drawn at the left edge and
+  not on the selected text.
 - #290: without wrapping, scrolling one tab sideways scrolls the others too.
 - #291: a click on the toolbar or the status bar does not close the right-click menu. A button that
   is clicked there does its work as usual.

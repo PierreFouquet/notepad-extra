@@ -142,8 +142,9 @@ pub struct State {
     theme: ThemeMode,
     /// The document whose tab closes as soon as its save is done (#31). Set by
     /// [`Message::TabCloseSave`], used by [`Message::FileSaved`], and cleared by
-    /// [`Message::SaveAbandoned`] if that save is cancelled or fails. Otherwise the
-    /// next ordinary save of that document would close its tab.
+    /// [`Message::SaveAbandoned`] if that save is cancelled or fails, and by
+    /// [`Message::TabClosed`] when it asks again. Otherwise the next ordinary save of
+    /// that document would close its tab.
     pending_close: Option<TabId>,
     /// The documents that are being saved before the app quits (#69). `None` if the
     /// app is not quitting. Set by [`Message::QuitSaveAll`]. Each
@@ -414,8 +415,9 @@ pub enum Message {
     /// The user wants to quit (the ✕ in the title bar, `Alt+F4`, `Ctrl+Q` or
     /// `Cmd+Q`, …). If nothing is unsaved, this returns [`Effect::Quit`] and the
     /// shell exits at once. Otherwise it returns [`Effect::ConfirmQuit`], and
-    /// nothing changes until the user answers with one of the two messages below.
-    /// If the user cancels, the shell sends nothing.
+    /// nothing changes until the user answers with one of the two messages below,
+    /// except that an earlier [`Message::QuitSaveAll`] no longer counts. If the user
+    /// cancels, the shell sends nothing.
     QuitRequested,
     /// The user chose to quit without saving (#69): [`Effect::Quit`] follows at
     /// once.
@@ -834,7 +836,8 @@ pub fn update(state: &mut State, message: Message) -> Vec<Effect> {
             };
             if doc.dirty() {
                 // There are unsaved changes, so let the shell ask first. Nothing
-                // changes yet (#31).
+                // changes yet (#31), but an earlier answer no longer counts.
+                state.pending_close.take_if(|pending| *pending == doc.id);
                 return vec![Effect::ConfirmClose {
                     id: doc.id,
                     title: doc.title().to_string(),
@@ -1197,13 +1200,13 @@ fn go_on_quitting(state: &mut State) -> Vec<Effect> {
     }
     // The user can go on typing while a question is open, so ask again if something
     // is unsaved now.
-    state.pending_quit = None;
     quit_or_ask(state)
 }
 
-/// Quit if nothing is unsaved. Otherwise let the shell ask, and change nothing until
-/// the user answers, as `TabClosed` does for one tab.
-fn quit_or_ask(state: &State) -> Vec<Effect> {
+/// Quit if nothing is unsaved. Otherwise let the shell ask. An earlier "Save all" no
+/// longer counts then, so that a save does not quit the app after the user cancels.
+fn quit_or_ask(state: &mut State) -> Vec<Effect> {
+    state.pending_quit = None;
     match state.docs.iter().filter(|d| d.dirty()).count() {
         0 => vec![Effect::Quit],
         dirty => vec![Effect::ConfirmQuit { dirty }],
@@ -3940,6 +3943,26 @@ mod tests {
         let fx = saved(&mut s, a, "/t/a.txt");
         assert!(!has_quit(&fx), "the new text would be lost");
         assert_eq!(confirm_quit(&fx), Some(1));
+    }
+
+    #[test]
+    fn asking_again_to_close_or_quit_starts_over() {
+        // The user has chosen to save and is asked about overwriting, but then wants
+        // to close or quit once more and cancels that. "Overwrite" now only saves.
+        let mut s = State::default();
+        let id = edited_and_changed_on_disk(&mut s, "/t/a.txt");
+        update(&mut s, Message::TabCloseSave(id));
+        assert!(confirm_close(&update(&mut s, Message::TabClosed(0))).is_some());
+        saved(&mut s, id, "/t/a.txt");
+        assert_eq!(s.active_doc().id, id, "the tab stays open");
+
+        let id = edited_and_changed_on_disk(&mut s, "/t/b.txt");
+        update(&mut s, Message::QuitSaveAll);
+        assert_eq!(
+            confirm_quit(&update(&mut s, Message::QuitRequested)),
+            Some(1)
+        );
+        assert!(!has_quit(&saved(&mut s, id, "/t/b.txt")));
     }
 
     #[test]

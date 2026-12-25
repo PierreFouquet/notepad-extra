@@ -22,9 +22,8 @@ pub const FIND_BAR: Id = Id::new("find-bar");
 /// What is on the screen, as far as the keyboard depends on it.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub struct Screen {
-    /// The active tab, and how many documents have been opened so far. The tab alone does
-    /// not tell, because a file can be opened into the empty tab that is there.
-    pub document: (TabId, u32),
+    /// The active tab.
+    pub document: TabId,
     /// The find bar is open.
     pub find_open: bool,
     /// A menu is open. It takes the keyboard away from the text.

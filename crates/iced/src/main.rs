@@ -776,15 +776,13 @@ struct LargeFileScan {
 }
 
 /// Which editor buffer [`Shell::apply_core`] rebuilds from the core's text after a
-/// message (#143). Usually none, because the text came from the editor. A few messages
-/// put another text into one document in the core. Then that document's buffer has to
-/// follow, and it need not be the one of the active tab.
+/// message (#143). Usually none, because the text came from the editor, or the document
+/// is new and gets a buffer anyway. A reload and a reopen put another text into a
+/// document in the core, and then its buffer has to follow.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Resync {
     /// Nothing to build: the text came from the editor, or did not change.
     No,
-    /// The active document: the message has just opened it or replaced its text.
-    Active,
     /// This document: a reload or reopen, whose file may only arrive after the user has
     /// switched to another tab.
     Doc(TabId),
@@ -1178,9 +1176,6 @@ struct Shell {
     /// tabs that do not fit, and choosing one closes it. The core knows nothing of it,
     /// as with [`Shell::drag_hover`].
     tabs_menu_open: bool,
-    /// How many times a message has opened a document in the active tab
-    /// ([`Resync::Active`]). The text then gets the keyboard ([`keyboard::Screen`]).
-    opened: u32,
     /// What the status bar and the bracket highlight show for the active document
     /// (#126). [`Shell::update`] refreshes it after `dispatch`, and [`Shell::view`]
     /// only reads it: see [`Readouts`]. It always fits the caret, because nothing moves
@@ -1275,7 +1270,6 @@ impl Shell {
                 // the real width (#70).
                 window_width: 1024.0,
                 tabs_menu_open: false,
-                opened: 0,
                 readouts,
                 // The first document has no file, so there is nothing to watch yet.
                 watched: Arc::from(Vec::new()),
@@ -1380,7 +1374,7 @@ impl Shell {
 
     fn dispatch(&mut self, message: Message) -> Task<Message> {
         match message {
-            Message::NewTab => self.apply_core(core::Message::NewTab, Resync::Active),
+            Message::NewTab => self.apply_core(core::Message::NewTab, Resync::No),
             Message::Open => self.apply_core(core::Message::OpenRequested, Resync::No),
             Message::Save => self.apply_core(core::Message::SaveRequested, Resync::No),
             Message::SaveAs => {
@@ -1513,7 +1507,7 @@ impl Shell {
                             encoding,
                             disk,
                         },
-                        Resync::Active,
+                        Resync::No,
                     )
                 }
                 Err(e) => {
@@ -1533,7 +1527,7 @@ impl Shell {
                         encoding: pending.encoding,
                         disk: pending.disk,
                     },
-                    Resync::Active,
+                    Resync::No,
                 ),
                 None => Task::none(),
             },
@@ -2070,9 +2064,6 @@ impl Shell {
     /// it.
     fn apply_core(&mut self, msg: core::Message, resync: Resync) -> Task<Message> {
         let effects = core::update(&mut self.core, msg);
-        if resync == Resync::Active {
-            self.opened += 1;
-        }
         self.sync_editor_cache(resync);
         self.refresh_watched();
         let tasks: Vec<Task<Message>> = effects.into_iter().map(|e| self.run_effect(e)).collect();
@@ -2100,9 +2091,8 @@ impl Shell {
     ///    new tab, an opened file, the first document. A tab that has a buffer keeps
     ///    it, with its caret and scroll position, even when it becomes the active one.
     /// 3. **Build again** the buffer that `resync` names, because the core has replaced
-    ///    that document's text (a new tab, a load, a reload or a reopen). Mostly this
-    ///    is the active tab. A reload or a reopen names its own document, because its
-    ///    file may arrive after the user has switched to another tab. If the active
+    ///    that document's text (a reload or a reopen). It names the document, because
+    ///    its file may arrive after the user has switched to another tab. If the active
     ///    buffer were built instead, the reloaded tab would keep its old text (#143).
     ///
     /// Undo, redo, replace and the text operations need no step 3. They reach the
@@ -2137,7 +2127,6 @@ impl Shell {
         //    still open. A reload may arrive after its tab was closed.
         let target = match resync {
             Resync::No => None,
-            Resync::Active => Some(self.core.active_doc().id),
             Resync::Doc(id) => Some(id),
         };
         if let Some(doc) = target.and_then(|id| self.core.docs.iter().find(|d| d.id == id)) {
@@ -3038,7 +3027,7 @@ impl Shell {
         }
 
         let screen = keyboard::Screen {
-            document: (self.core.active_doc().id, self.opened),
+            document: self.core.active_doc().id,
             find_open: self.core.find.open,
             menu_open,
             covered: self.core.about_open(),

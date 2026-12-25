@@ -15,7 +15,8 @@ belongs to its file, so switching away and back changes nothing.
 - An opened file gets a tab at the right end, and the app switches to it.
 - If the only tab is an untouched `Untitled` one, the opened file takes its place (ADR-0039).
   Untouched means: no file, no text and nothing unsaved. Text that was typed and deleted again
-  counts as untouched. A changed encoding does not.
+  counts as untouched. A changed encoding does not. If the dialog for saving the empty tab is still
+  open then, the name chosen there does nothing.
 - Several files opened together get one tab each.
 - Opening a file that is already open gives a second tab. The two tabs are separate: an edit in one
   does not show in the other.
@@ -75,6 +76,7 @@ belongs to its file, so switching away and back changes nothing.
 - Start, new and opened files: `app::tests::starts_with_one_blank_untitled_tab`,
   `tests::new_tab_adds_and_focuses_a_blank_buffer`, `ui_tests::clicking_new_opens_a_second_tab`,
   `app::tests::opening_into_pristine_blank_reuses_the_tab`,
+  `app::tests::a_save_of_the_blank_tab_does_not_reach_the_file_that_took_its_place`,
   `app::tests::opening_after_edit_adds_a_tab`,
   `app::tests::dropping_many_files_reuses_the_blank_once_then_appends`,
   `app::tests::a_blank_tab_whose_encoding_was_picked_is_not_pristine`.

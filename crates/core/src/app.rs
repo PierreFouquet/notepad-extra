@@ -664,25 +664,19 @@ pub fn update(state: &mut State, message: Message) -> Vec<Effect> {
             let (eol, normalized) = EndOfLine::normalize(content);
             let language = notepad_syntax::detect(path.to_str().unwrap_or(""));
 
-            let reuse = state.docs.len() == 1 && state.docs[0].is_pristine_blank();
-            if reuse {
-                // Use the untouched blank tab for the file (ADR-0039). A language
-                // picked on it is dropped, and the file gets its own (ADR-0132).
-                let doc = &mut state.docs[0];
-                doc.path = Some(path);
-                doc.detected_lang = language;
-                doc.manual_lang = None;
-                doc.load(normalized, eol, encoding, disk);
-                state.active = 0;
-            } else {
-                let id = state.alloc_id();
-                let mut doc = Document::blank(id);
-                doc.path = Some(path);
-                doc.detected_lang = language;
-                doc.load(normalized, eol, encoding, disk);
-                state.docs.push(doc);
-                state.active = state.docs.len() - 1;
+            if state.docs.len() == 1 && state.docs[0].is_pristine_blank() {
+                // The file takes the place of the untouched blank tab (ADR-0039), and a
+                // language picked there is dropped (ADR-0132). The file still gets an id
+                // of its own: a save dialog may be open for the blank tab.
+                state.docs.clear();
             }
+            let id = state.alloc_id();
+            let mut doc = Document::blank(id);
+            doc.path = Some(path);
+            doc.detected_lang = language;
+            doc.load(normalized, eol, encoding, disk);
+            state.docs.push(doc);
+            state.active = state.docs.len() - 1;
             resync_find_after_doc_change(state);
             title_effect(state)
         }
@@ -1530,6 +1524,29 @@ mod tests {
         assert_eq!(s.active_doc().title(), "hello.rs");
         assert_eq!(s.active_doc().language(), "Rust");
         assert!(!s.active_doc().dirty());
+    }
+
+    #[test]
+    fn a_save_of_the_blank_tab_does_not_reach_the_file_that_took_its_place() {
+        let mut s = State::default();
+        let blank = s.active_doc().id;
+        update(&mut s, Message::SaveRequested);
+        load(&mut s, "/tmp/a.txt", "a");
+        let path = PathBuf::from("/tmp/note.txt");
+        let chosen = Message::SavePathChosen {
+            id: blank,
+            path: path.clone(),
+        };
+        assert_eq!(update(&mut s, chosen), vec![], "nothing is written");
+        // The file may also come later, while the empty text is being written.
+        let saved = Message::FileSaved {
+            id: blank,
+            path,
+            disk: None,
+        };
+        update(&mut s, saved);
+        assert_eq!(s.docs.len(), 1);
+        assert_eq!(s.active_doc().title(), "a.txt");
     }
 
     #[test]

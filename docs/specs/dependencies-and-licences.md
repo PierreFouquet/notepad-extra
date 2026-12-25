@@ -26,8 +26,9 @@ Which code from others the project uses, under which conditions, and how that is
 - The app is GPL-3.0-or-later (ADR-0016).
 - No crate in the Linux build is copyleft-only (ADR-0097, ADR-0234).
 - `packaging/CRATE-LICENSES.md` lists every one of those crates with its licence.
-- The check reads AND, OR and brackets in the licence of a crate. If it cannot read a licence, it fails
-  until a person has looked at it (ADR-0097).
+- The check reads AND, OR and brackets in the licence of a crate, and also `/`, the old way to write
+  OR, which it reads the stricter way next to an AND. If a crate names no licence, or one that the
+  check cannot read, it fails until a person has looked at it (ADR-0097).
 - `THIRD-PARTY.md` lists code and fonts that are copied into this repository, with where they come
   from, their licence and what was changed.
 
@@ -81,4 +82,4 @@ Which code from others the project uses, under which conditions, and how that is
 | #157 | Written down as it is today | accepted |
 | #272 | The licence and dependency checks compare the lists for Linux on x86_64 on every machine (ADR-0234), and the report for Debian says so when it cannot reach Debian | accepted |
 | #271 | The licence check reads the brackets in a licence, and asks a person to look at one that it cannot read (ADR-0097) | accepted |
-| #271 | The licence check covers the crates of all three systems | proposed |
+| #271 | The licence check covers the crates of all three systems. This would change ADR-0097, ADR-0234 and the line about them under `Out of scope` | proposed |

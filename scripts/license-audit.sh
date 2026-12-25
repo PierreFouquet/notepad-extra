@@ -137,14 +137,15 @@ JQ='
   # until only the answer is left. An expression that cannot be read never ends as 1.
   def digit(f): if f then "1" else "0" end;
   def work_out:
+    # AND comes before OR, so a bracket is 1 if one of the parts between its ORs has no 0.
     sub("\\((?<e>[01]( (AND|OR) [01])*)\\)";
         .e | digit(any(splits(" OR "); contains("0") | not))) as $shorter
     | if $shorter == . then . else $shorter | work_out end;
   def passes:
     gsub("(?<l>[A-Za-z0-9.+-]+( WITH [A-Za-z0-9.+-]+)?)";
          .l | if IN("AND", "OR", "WITH") then . else digit(allowed[.]) end)
-    # MIT/Apache-2.0 is the old way to write a choice. Next to an AND, it can mean two
-    # things, and the stricter one counts.
+    # MIT/Apache-2.0 is the old way to write a choice. It comes before AND, which is the
+    # stricter way to read a mix of both.
     | gsub("(?<c>[01]( ?/ ?[01])+)"; .c | digit(contains("1")))
     | "(\(.))" | work_out == "1";
   (.workspace_members) as $ws

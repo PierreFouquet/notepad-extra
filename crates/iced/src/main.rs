@@ -431,8 +431,9 @@ enum Message {
     /// A file has been read, to open it or because a tab that has it open needs it again
     /// (reload, "Reopen as…"). The result is the raw bytes. They are passed by value, so
     /// that a UTF-8 file is not copied (#126). An error only means that the file could
-    /// not be read: it is missing, it is a folder, or access is denied. A file that is
-    /// binary or not UTF-8 is no error, it opens as well as it can (ADR-0034).
+    /// not be read: it is missing, it is a folder, or access is denied. What happens to
+    /// bytes that are not valid is up to [`FileToRead::decode`]: "Reopen as…" refuses
+    /// them (ADR-0037), and any other file is shown as well as it can be (ADR-0034).
     FileRead {
         file: FileToRead,
         result: Result<Vec<u8>, String>,
@@ -2068,8 +2069,7 @@ impl Shell {
             }
         }
 
-        // 3. Build the buffer again for the document whose text was replaced, if it is
-        //    still open. A reload may arrive after its tab was closed.
+        // 3. Build the buffer again for the document whose text was replaced.
         let target = match resync {
             Resync::No => None,
             Resync::Active => Some(self.core.active_doc().id),
@@ -2901,9 +2901,9 @@ impl Shell {
             layout = layout.push(self.large_open_confirm_bar());
         }
         // The bars for files that changed on disk (#51). The question about a save over
-        // a changed file takes the place of the bar for the active tab. It can be about
-        // another tab (#218). So does the question whether to load the active tab's file
-        // again although it is large, until it is answered (#236).
+        // a changed file takes the place of the bar for the active tab, and so does the
+        // question whether to load that tab's file again although it is large (#236).
+        // The first of them can be about another tab (#218).
         let doc = self.core.active_doc();
         let asks_to_reload = self
             .confirm_large_open
@@ -6156,8 +6156,8 @@ mod tests {
 
     #[test]
     fn a_reload_for_a_tab_closed_meanwhile_touches_no_buffer() {
-        // The tab was closed before its file arrived. The core ignores the file, and no
-        // buffer is built for it or in place of another.
+        // The tab was closed before its file arrived. The file is ignored, and no buffer
+        // is built for it or in place of another.
         let (mut shell, _) = Shell::new();
         let _ = shell.update(Message::FileRead {
             file: FileToRead::opening("/tmp/a.txt"),
@@ -8701,7 +8701,8 @@ mod ui_tests {
         );
     }
 
-    /// The same, after Reload was chosen and the file turned out to be large (#236).
+    /// [`shell_with_disk_change`] after Reload was chosen and the file turned out to be
+    /// large (#236).
     fn shell_asking_to_reload() -> Shell {
         let (mut shell, id) = shell_with_disk_change();
         let _ = shell.update(Message::FileRead {

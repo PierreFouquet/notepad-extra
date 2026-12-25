@@ -581,8 +581,9 @@ pub enum Effect {
     /// Show the system's dialog for opening a file.
     PickOpenPath,
     /// Read this file, decode it and report it with the message that
-    /// [`FileToRead::tab`] names. If that fails, the shell shows the error, and if the
-    /// user decides not to load a very large file (ADR-0048), nothing follows.
+    /// [`FileToRead::tab`] names. If that fails, the shell shows the error instead.
+    /// Nothing follows if the user decides not to load a very large file (ADR-0048), or
+    /// if the tab was closed or belongs to another file by then.
     ReadFile(FileToRead),
     /// Show the system's save dialog for document `id`.
     PickSavePath { id: TabId },

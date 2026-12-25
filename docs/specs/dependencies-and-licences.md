@@ -49,6 +49,11 @@ Which code from others the project uses, under which conditions, and how that is
 - They have a fixed version in `packaging/tool-versions.env`, and a new one is a separate change
   (ADR-0085).
 
+### Known problems
+
+- #308: on Windows, Git may give the committed lists other line endings. The checks of the licence
+  list and of the dependency lists then call them out of date.
+
 ## Out of scope
 
 - How the distributions package the crates for themselves.

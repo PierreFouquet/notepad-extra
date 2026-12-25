@@ -44,7 +44,7 @@ cover.
 - Each crate under `vendor/` is its release plus the recorded patch (ADR-0098).
 - No dependency has a known vulnerability, except the ones listed with a reason (ADR-0100). Crates
   under `vendor/` are checked as the release they came from.
-- The self-tests of the restart script and of the two scripts that make those lists pass, and
+- The self-tests of `restart-unstarted-jobs.sh`, `license-audit.sh` and `packaging-deps.sh` pass, and
   `scripts/planning-docs.sh` finds no problem.
 
 ### The weekly look at the supported systems

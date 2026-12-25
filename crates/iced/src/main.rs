@@ -1,27 +1,27 @@
-//! The thin iced render shell (#28).
+//! The app's window, called the shell (#28), built with iced.
 //!
-//! All application behaviour lives in [`notepad_core`]'s pure
-//! `update(State, Message) -> Vec<Effect>`. This shell does only two things:
+//! What the app does is decided in [`notepad_core`], by its pure
+//! `update(State, Message) -> Vec<Effect>` (ADR-0004). The shell only does two things:
 //!
-//! 1. **`view`** — render the current [`core::State`] as an iced widget tree.
-//! 2. **execute [`Effect`]s** — turn the core's returned effects into real side
-//!    effects (native dialogs via `rfd`, file I/O via [`core::io`], the window
-//!    title), feeding results back in as fresh core messages.
+//! 1. **`view`** draws the current [`core::State`] as a tree of iced widgets.
+//! 2. It carries out the [`Effect`]s that the core returns: native dialogs (`rfd`),
+//!    reading and writing files ([`core::io`]), the window title. What comes of them
+//!    goes back to the core as new messages.
 //!
-//! The editor's own text lives in a per-tab cache of [`text_editor::Content`]
-//! buffers, one per document, keyed by [`TabId`] (#94, ADR-0041). The active tab's
-//! buffer is the one on screen; switching tabs simply shows a different cached
-//! buffer, so each tab's caret and scroll position survive the switch. A buffer is
-//! rebuilt from `core` only when the core replaces that document's text (a load,
-//! reload or reopen) — see [`Shell::sync_editor_cache`]. A rewrite (undo, redo,
-//! replace, a text operation) is spliced into the existing buffer — see
-//! [`Shell::apply_edit_to_buffer`] (#137, ADR-0026). Because the shell never
-//! decides *what* happens (only *how* the effects run, ADR-0004),
-//! [`Shell::apply_core`] and friends run in the tests below without a window.
+//! Each tab has its own editor buffer, a [`text_editor::Content`] stored by
+//! [`TabId`] (#94, ADR-0041). The active tab's buffer is the one on screen. Switching
+//! tabs shows another buffer, so every tab keeps its caret and its scroll position. A
+//! buffer is only rebuilt when the core loads another text into the document (open,
+//! reload, reopen): see [`Shell::sync_editor_cache`]. Undo, redo, replace and the text
+//! operations change the buffer in place: see [`Shell::apply_edit_to_buffer`] (#137,
+//! ADR-0026).
+//!
+//! The shell never decides what happens, so [`Shell::apply_core`] and most of the rest
+//! can be tested below without a window.
 #![forbid(unsafe_code)]
-// Without this, Windows opens a terminal next to the editor, and closing that
-// terminal kills the app past the unsaved-changes guard (#185). Debug builds and
-// the tests keep the console (ADR-0073).
+// Without this, Windows opens a terminal next to the editor, and closing that terminal
+// ends the app without asking about unsaved changes (#185). Debug builds and the tests
+// keep the console (ADR-0073).
 #![cfg_attr(not(any(debug_assertions, test)), windows_subsystem = "windows")]
 
 use iced::widget::text::Wrapping;
@@ -39,26 +39,23 @@ use std::process::ExitCode;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, OnceLock};
 
-// Our copy of iced 0.14's `text_editor` (ADR-0068), extended with a visible
-// vertical scrollbar (#34) and more. The free `text_editor` fn and
-// `Cursor`/`Position` mirror iced's own.
+// Our copy of iced 0.14's `text_editor` (ADR-0068), with a visible vertical scrollbar
+// (#34) and more added. The `text_editor` function, `Cursor` and `Position` are the
+// same as in iced.
 mod text_editor;
 use text_editor::{BracketHighlight, Cursor, Position, text_editor};
 
-// Font bundling + family resolution (#61, ADR-0061): embeds the one guaranteed
-// family and resolves picker/pref family names (bundled or OS-installed) to
-// `iced::Font`.
+// Fonts (#61, ADR-0061): the one font family that is built into the app, and the way
+// from the name of a family, picked or saved, to an `iced::Font`.
 mod fonts;
 
-// Syntax highlighting (#32): a syntect `Highlighter` plugged into the editor via
-// the vendored widget's `highlight_with`, keyed by the active tab's effective
-// language. Why not iced's own: ADR-0062.
+// Syntax highlighting (#32): a syntect highlighter for the language of the active tab.
+// The editor widget takes it through `highlight_with`. Why not iced's own: ADR-0062.
 mod highlight;
 use highlight::SyntectHighlighter;
 
-// Custom chrome theme (#70, ADR-0053): the palette colour tokens plus the button /
-// container / input / pick-list style helpers the shell's `view` uses to paint
-// every widget.
+// The app's own look (#70, ADR-0053): the colours, and the styles of the buttons,
+// panels, inputs and dropdowns that `view` draws.
 mod theme;
 
 // A leftover Wayland display that would keep the app from starting on X11 (#192).
@@ -73,43 +70,41 @@ mod failure;
 #[path = "../windows_resource.rs"]
 mod windows_resource;
 
-// External-change watch (#51): the `notify` filesystem watcher bridged to a
-// debounced stream of `Message::DiskEvent`s. This module only reports which watched
-// files changed on disk; what that means is decided in `notepad_core` (ADR-0004).
+// Notices when another program changes an open file (#51). It watches the files with
+// `notify` and reports the changed ones as `Message::DiskEvent`. What a change means is
+// decided in `notepad_core` (ADR-0004).
 mod watch;
 
-/// The Linux Wayland app-id / X11 `WM_CLASS` (ADR-0017), matching the basename of
-/// `packaging/linux/io.github.PierreFouquet.NotepadExtra.desktop` and its
-/// `StartupWMClass` (#95). Wayland compositors resolve the dock/taskbar icon and
-/// window grouping by matching this against the `.desktop` file name (they ignore
-/// runtime window icons entirely, so the embedded `icons/icon.png` can't help
-/// there), and Flatpak (#91) requires it to equal the Flatpak app id. Without it,
-/// winit defaults the app-id to the binary name.
+/// The app's id on Linux: the Wayland app-id and the X11 `WM_CLASS` (ADR-0017). It has
+/// to be the name of `packaging/linux/io.github.PierreFouquet.NotepadExtra.desktop`
+/// without `.desktop`, and the same as the `StartupWMClass` in that file (#95). On
+/// Wayland the desktop finds the icon and groups the windows through this name. It
+/// ignores the icon that the program sets, so `icons/icon.png` does not help there.
+/// Flatpak (#91) wants it to be the Flatpak app id. Without it, winit uses the name of
+/// the binary.
 #[cfg(target_os = "linux")]
 const APPLICATION_ID: &str = "io.github.PierreFouquet.NotepadExtra";
 
-/// The window settings for the app. Kept a named helper rather than an inline
-/// literal so the close-guard invariant (`exit_on_close_request: false`, #69) is
-/// unit-testable — `main`'s builder chain itself can't be driven headlessly, and
-/// this is exactly the setting that, if lost, makes the OS ✕ silently discard
-/// unsaved tabs.
+/// The settings of the app's window. They have a function of their own so that a test
+/// can check `exit_on_close_request: false` (#69). Without that setting, closing the
+/// window would throw away unsaved tabs without asking. The builder chain in [`run`]
+/// cannot be tested without a window.
 fn window_settings() -> iced::window::Settings {
-    #[allow(unused_mut)] // mutated only in the Linux-gated block below
+    #[allow(unused_mut)] // only changed in the Linux block below
     let mut settings = iced::window::Settings {
         icon: window_icon(),
-        // Hold the OS window-close / quit so a dirty tab isn't discarded silently
-        // (#69): with this off, a close request arrives as `window::Event::CloseRequested`
-        // (mapped to `Message::QuitRequested`) instead of exiting, and the shell
-        // drives the actual close via `request_exit` once the core says it is safe.
-        // This must live *inside* the `Settings` passed to `.window(..)` — that
-        // builder replaces the whole struct, so a separate `.exit_on_close_request`
-        // call before it would be clobbered back to the default.
+        // Closing the window must not lose unsaved tabs (#69). With this off, a request
+        // to close arrives as `window::Event::CloseRequested`, which becomes
+        // `Message::QuitRequested`. The shell closes the window itself, with
+        // `request_exit`, once the core says it is safe. The setting has to be here,
+        // inside the `Settings` for `.window(..)`. That call replaces all settings, so
+        // an `.exit_on_close_request` before it would have no effect.
         exit_on_close_request: false,
         ..iced::window::Settings::default()
     };
-    // `platform_specific` is a different struct per target OS, so the app-id
-    // assignment only exists on Linux — macOS and Windows resolve the app
-    // identity from the bundle / executable instead (#95).
+    // `platform_specific` is a different struct on each system, and only the one for
+    // Linux has an app id. macOS and Windows take the app's identity from the bundle or
+    // the program file (#95).
     #[cfg(target_os = "linux")]
     {
         settings.platform_specific.application_id = APPLICATION_ID.to_string();
@@ -126,18 +121,15 @@ pub fn main() -> ExitCode {
 fn run() -> iced::Result {
     #[cfg(target_os = "linux")]
     display::leave_a_dead_wayland_display();
-    // Register the one bundled family (#61) so the app renders offline. Read the
-    // saved preferences once and use them for both the app-wide `default_font`
-    // first-paint baseline and the shell's initial state (#96) — `boot_with`
-    // takes the snapshot rather than re-reading the file. `view` then threads both
-    // the editor and UI fonts onto their widgets, so a picker change takes effect
-    // live within the session.
+    // Read the saved settings once (#96). They give the app its `default_font` and the
+    // shell its first state, so `boot_with` takes them instead of reading the file
+    // again. `view` sets the editor font and the UI font on each widget, so a font
+    // picked later shows at once.
     let prefs = load_preferences();
     let ui_default = fonts::resolve(&prefs.ui_font);
-    // `FILE…` arguments open one tab each at startup (#92): the `.desktop`
-    // entry's `Exec=notepad-extra %F` and the man page promise exactly this.
-    // Collected once here; `boot_with` does the opening so it stays headless-
-    // testable with synthetic argv.
+    // Each file named on the command line opens in its own tab (#92). The
+    // `.desktop` entry's `Exec=notepad-extra %F` and the man page promise that.
+    // `boot_with` opens them, so that a test can pass it any list.
     let files: Vec<PathBuf> = std::env::args_os().skip(1).map(PathBuf::from).collect();
     let mut app = iced::application(
         move || Shell::boot_with(prefs.clone(), files.clone()),
@@ -150,13 +142,15 @@ fn run() -> iced::Result {
     .theme(Shell::theme)
     .default_font(ui_default)
     .window(window_settings());
+    // The font that is built in, so that the app never depends on an installed one
+    // (#61).
     for face in fonts::BUNDLED_FONT_FACES {
         app = app.font(*face);
     }
     app.run()?;
     // When the Wayland compositor ends the connection, because it is gone or because it
-    // rejects something the app did, winit returns an error. iced drops that and returns
-    // as after a normal exit, so the window would vanish without a word (#187).
+    // rejects something the app did, winit returns an error. iced drops that error and
+    // returns as after a normal exit, so the window would vanish with no message (#187).
     #[cfg(target_os = "linux")]
     assert!(
         EXIT_REQUESTED.load(Ordering::Relaxed),
@@ -165,21 +159,20 @@ fn run() -> iced::Result {
     Ok(())
 }
 
-/// Whether the app has asked for its own end, through [`request_exit`].
+/// Whether the app itself has asked to close, through [`request_exit`].
 static EXIT_REQUESTED: AtomicBool = AtomicBool::new(false);
 
-/// Map raw window events to shell messages for the drag-and-drop subscription
-/// (#42) and the window-close guard (#69). We track the three drag phases the
-/// toolkit reports: a file *hovering* over the window (raise the drop overlay),
-/// the cursor *leaving* with the files (drop it), and a file *dropped* (open it).
-/// Files are delivered **one path per event** — so hovering or dropping several
-/// fires these once each. A `CloseRequested` (title-bar ✕, `Alt+F4`, …) becomes a
-/// [`Message::QuitRequested`]: because `main` sets `exit_on_close_request(false)`,
-/// that request no longer closes the window on its own — the guard decides. `status`
-/// and `window::Id` are irrelevant (a drag is never captured by a widget, and there
-/// is a single window, closed via `window::latest`), so they are ignored. Kept a
-/// free `fn` (not a closure) because `iced::event::listen_with` takes a plain
-/// function pointer, and pure so the mapping is unit-testable without a runtime.
+/// Turn a window event into a message: files dragged onto the window (#42), a request
+/// to close the window (#69), and a new size (#70). Any other event gives `None`.
+///
+/// A drag reports that files are over the window, that they left it again, or that they
+/// were dropped. Hovering and dropping are reported **once per file**, so several files
+/// send several messages.
+///
+/// A [`Message::QuitRequested`] does not close the window yet, because
+/// [`window_settings`] sets `exit_on_close_request` to `false`. The core first looks
+/// for unsaved changes. `_status` and `_id` do not matter: no widget takes a drag, and
+/// there is only one window.
 fn on_window_event(
     event: iced::Event,
     _status: iced::event::Status,
@@ -194,7 +187,7 @@ fn on_window_event(
             Some(Message::FileDropped(path))
         }
         iced::Event::Window(iced::window::Event::CloseRequested) => Some(Message::QuitRequested),
-        // Track the width so the tab strip can decide when tabs overflow (#70).
+        // The tab strip needs the width to know which tabs fit (#70).
         iced::Event::Window(iced::window::Event::Resized(size)) => {
             Some(Message::WindowResized(size.width))
         }
@@ -202,31 +195,25 @@ fn on_window_event(
     }
 }
 
-/// Close the sole application window, ending the iced `application` (#69). Called
-/// once the core says it is safe to exit — nothing was unsaved, the user discarded,
-/// or every save-before-quit landed. `window::latest` avoids threading a window id
-/// through the deferred save-all path, and `Task::<Option<_>>::and_then` runs the
-/// close only when a window exists (there always is one). Closing the last window
-/// ends the process.
+/// Close the app's only window, which ends the app (#69). Called once the core says it
+/// is safe: nothing was unsaved, the user chose to discard, or everything has been
+/// saved. `window::latest` finds the window, so nobody has to pass its id around.
 fn request_exit() -> Task<Message> {
     EXIT_REQUESTED.store(true, Ordering::Relaxed);
     iced::window::latest().and_then(iced::window::close)
 }
 
-/// Map a key press to a shell [`Message`] for the global keyboard-shortcut
-/// subscription (#39). Pure and unit-testable, like [`on_window_event`]. Handles
-/// both the named-key shortcuts and the Ctrl/Cmd character accelerators, whatever
-/// has the focus.
+/// Turn a key press into a [`Message`] for the keyboard shortcuts (#39), whatever has
+/// the focus.
 ///
-/// * **F3 / Shift+F3** — find next / previous.
-/// * **Escape** — dismiss the About panel or find bar (resolved against live state
-///   in [`Shell::dispatch`]).
-/// * the [`command_shortcut`] table — Ctrl/Cmd+N/O/S/Z/… .
+/// * **F3 / Shift+F3**: find the next / previous match.
+/// * **Escape**: close the About panel or the find bar. [`Shell::dispatch`] looks which
+///   is open.
+/// * Ctrl or Cmd with another key: see [`command_shortcut`].
 ///
-/// This is the single place a shortcut's message is published (ADR-0160). It can't
-/// stop the *focused* editor from also inserting the character an accelerator is
-/// built from (Ctrl+= would type "="), so [`editor_key_binding`] suppresses that
-/// insertion in the widget.
+/// Shortcuts are carried out from here only (ADR-0160). This cannot keep the editor,
+/// when it has the focus, from also typing the character: Ctrl+= would type "=".
+/// [`editor_key_binding`] does that.
 fn on_key(key: iced::keyboard::Key, modifiers: iced::keyboard::Modifiers) -> Option<Message> {
     use iced::keyboard::Key;
     use iced::keyboard::key::Named;
@@ -245,23 +232,21 @@ fn on_key(key: iced::keyboard::Key, modifiers: iced::keyboard::Modifiers) -> Opt
     command_shortcut(&key, modifiers)
 }
 
-/// The Ctrl/Cmd **character** accelerator table (#39), shared by the global
-/// [`on_key`] subscription (which publishes the message) and [`editor_key_binding`]
-/// (which suppresses the matching character insertion in the focused editor). The
-/// table covers the app's global shortcuts:
+/// The shortcuts made of Ctrl or Cmd and a character (#39). [`on_key`] carries them
+/// out. [`editor_key_binding`] looks at the same table to keep the editor from typing
+/// the character.
 ///
-/// * **Ctrl/Cmd+N / O / S** — new / open / save (**+Shift** on `S` = save as).
-/// * **Ctrl/Cmd+Z / Ctrl/Cmd+Shift+Z / Ctrl/Cmd+Y** — undo / redo.
-/// * **Ctrl/Cmd+F / H / G** — open the find bar and focus its find, replace or
-///   go-to-line field respectively (#128, ADR-0164).
-/// * **Ctrl/Cmd+ = / + / - / _ / 0** — zoom in / out / reset.
-/// * **Ctrl/Cmd+Q** — quit through the unsaved-changes guard (#69).
+/// * **Ctrl/Cmd+N / O / S**: new, open, save. **Shift** with `S` is save as.
+/// * **Ctrl/Cmd+Z / Ctrl/Cmd+Shift+Z / Ctrl/Cmd+Y**: undo, redo, redo.
+/// * **Ctrl/Cmd+F / H / G**: open the find bar with the caret in the find, replace or
+///   go-to-line field (#128, ADR-0164).
+/// * **Ctrl/Cmd+ = / + / - / _ / 0**: zoom in, in, out, out, back to normal.
+/// * **Ctrl/Cmd+Q**: quit, but ask about unsaved changes first (#69).
 ///
-/// The "command" key is Ctrl elsewhere and ⌘ on macOS ([`iced::keyboard::Modifiers::command`]),
-/// so one table serves every platform. We read the unmodified `key` plus the
-/// modifier bits (not the shifted `modified_key`) so the match is layout
-/// independent. Anything else — plain typing, or the editor's own Ctrl+C/V/X/A —
-/// maps to `None`.
+/// [`iced::keyboard::Modifiers::command`] is Cmd (⌘) on macOS and Ctrl elsewhere, so
+/// one table is enough. `key` is the key as it is without Shift, not iced's
+/// `modified_key`. Everything else gives `None`: ordinary typing, and the editor's own
+/// Ctrl+C/V/X/A.
 fn command_shortcut(
     key: &iced::keyboard::Key,
     modifiers: iced::keyboard::Modifiers,
@@ -294,35 +279,34 @@ fn command_shortcut(
         "=" | "+" => Some(Message::ZoomIn),
         "-" | "_" => Some(Message::ZoomOut),
         "0" => Some(Message::ZoomReset),
-        // Ctrl+Q / ⌘Q — quit through the unsaved-changes guard (#69). This is the
-        // explicit path for macOS, whose ⌘Q app-termination can bypass the window
-        // `CloseRequested` event; on Linux / Windows it is a keyboard alias for ✕.
+        // Quit, after asking about unsaved changes (#69). macOS needs this one: its ⌘Q
+        // can end the app without a `CloseRequested` event for the window. On Linux and
+        // Windows it does the same as ✕.
         "q" => Some(Message::QuitRequested),
         _ => None,
     }
 }
 
-/// The editor's key-binding closure (#39). Its sole job is to stop the *focused*
-/// editor from typing the character behind a Ctrl/Cmd accelerator, whose message
-/// [`on_key`] already publishes (ADR-0160). When the editor is focused and the key
-/// is one of our accelerators ([`command_shortcut`]), we return an empty
-/// `Binding::Sequence`, which the widget *consumes* (so nothing is inserted) while
-/// doing nothing itself. Every other key defers to the widget's stock
-/// [`text_editor::Binding::from_key_press`] (typing, motions, copy/paste, …).
+/// What a key press does in the editor (#39). We only change one thing: the editor must
+/// not type the character of a shortcut, because [`on_key`] already sends that
+/// shortcut's message (ADR-0160). For such a key ([`command_shortcut`]) this returns an
+/// empty `Binding::Sequence`, so the widget takes the key and does nothing with it. All
+/// other keys do what they always do in the widget: typing, moving, copy and paste
+/// ([`text_editor::Binding::from_key_press`]).
 fn editor_key_binding(key_press: text_editor::KeyPress) -> Option<text_editor::Binding<Message>> {
     if matches!(key_press.status, text_editor::Status::Focused { .. })
         && command_shortcut(&key_press.key, key_press.modifiers).is_some()
     {
-        // Consume the key without acting; `on_key` publishes the message globally.
+        // Take the key and do nothing. `on_key` sends the message.
         return Some(text_editor::Binding::Sequence(Vec::new()));
     }
     text_editor::Binding::from_key_press(key_press)
 }
 
-/// Route a raw runtime event to a shell message for the passive subscription:
-/// keyboard shortcuts go through [`on_key`] (#39), every other event through the
-/// drag-and-drop window mapper ([`on_window_event`], #42). The focused editor's
-/// stray character insertion is suppressed separately (see [`editor_key_binding`]).
+/// Turn an event into a message, if the shell has one for it. Key presses go to
+/// [`on_key`] (#39), the mouse wheel becomes [`Message::ScrollNudge`], and the rest
+/// goes to [`on_window_event`] (#42, #69, #70). This is a function and not a closure
+/// because `iced::event::listen_with` only takes a plain function.
 fn on_event(
     event: iced::Event,
     status: iced::event::Status,
@@ -332,76 +316,71 @@ fn on_event(
         iced::Event::Keyboard(iced::keyboard::Event::KeyPressed { key, modifiers, .. }) => {
             on_key(key.clone(), *modifiers)
         }
-        // A wheel scroll — over the editor or inside an open `pick_list` menu —
-        // produces no widget message, so without this the repaint nudge never
-        // fires for it and the frame takes iced's stale partial-damage path,
-        // leaving duplicated rows behind while scrolling a font / language
-        // dropdown on the software renderer. Turn every scroll into a message so
-        // `update` forces a full redraw (see [`Message::ScrollNudge`]).
+        // An open dropdown sends no message when it is scrolled, so `update` would not
+        // run and old rows would stay on screen (ADR-0072). Turn every wheel scroll
+        // into a message.
         iced::Event::Mouse(iced::mouse::Event::WheelScrolled { .. }) => Some(Message::ScrollNudge),
         _ => on_window_event(event, status, id),
     }
 }
 
-/// The external-change watch subscription worker (#51): bridge the `notify`
-/// filesystem watcher (via [`watch::spawn_watch`]) to a stream of debounced
-/// [`Message::DiskEvent`] batches. A plain `fn` with no captures, as
-/// `Subscription::run_with` requires — the watched set arrives through `files`,
-/// which also keys the subscription's identity.
-// `run_with` demands `fn(&D)`; `D` is the shell's shared `Arc<[PathBuf]>` (#126),
-// which hashes by content, so the key semantics are unchanged. Its `S` must be a
-// single type, so the returned stream is boxed rather than an `impl Stream` that
-// (under the 2024 capture rules) would borrow the `&D` lifetime.
+/// The worker behind the watch for changes by other programs (#51). It starts the
+/// watcher ([`watch::spawn_watch`]) and passes on each batch of changed files as a
+/// [`Message::DiskEvent`]. `files` is the list to watch, and iced also tells the
+/// subscriptions apart by it. `Subscription::run_with` only takes a plain function, so
+/// the list has to come in as an argument.
+// `run_with` wants a `fn(&D)`. Here `D` is the shell's shared `Arc<[PathBuf]>` (#126),
+// which hashes by its content, so the same files mean the same subscription. The stream
+// is boxed because `run_with` wants a single type for it, and an `impl Stream` would
+// borrow from `&D` (edition 2024).
 fn watch_worker(
     files: &Arc<[PathBuf]>,
 ) -> std::pin::Pin<Box<dyn iced::futures::Stream<Item = Message> + Send>> {
     use iced::futures::channel::mpsc::Sender;
     use iced::futures::{SinkExt, StreamExt};
-    // The watcher wants an owned list. This runs once per *change* of the
-    // watched set, not once per subscription poll, so the copy is fine.
+    // The watcher wants its own list. This runs only when the list of files
+    // changes, not each time iced asks for the subscriptions, so the copy is fine.
     let files = files.to_vec();
     Box::pin(iced::stream::channel(
         16,
         move |mut output: Sender<Message>| async move {
             let Some((mut batches, watchers)) = watch::spawn_watch(files) else {
-                // No watcher could start, neither the native one nor the poller
-                // that stands in for it (#175): idle forever rather than ending
-                // the stream (iced would treat an ended stream as done and not
-                // restart it until the watched set — the key — changes).
+                // No watcher could start, neither the native one nor the poller that
+                // stands in for it (#175). Wait forever instead of ending the stream.
+                // iced would take an ended stream as done, and would not start it again
+                // until the list of files changes.
                 std::future::pending::<()>().await;
                 return;
             };
             while let Some(paths) = batches.next().await {
                 if output.send(Message::DiskEvent(paths)).await.is_err() {
-                    break; // the application side went away
+                    break; // the app is gone
                 }
             }
-            // Keep the watchers (the native one if it started, and any poll
-            // fallback, #171 / #175) alive for the whole loop; drop them here
-            // (and on stream cancellation), stopping the watch and letting its
-            // debounce thread exit.
+            // The watchers have to live as long as the loop: the native one, if it
+            // started, and any poller (#171, #175). When they are dropped, here or
+            // because iced drops the stream, the watch ends and so does its debounce
+            // thread.
             drop(watchers);
         },
     ))
 }
 
-/// The window / taskbar icon, decoded from the embedded `icons/icon.png` (#66).
+/// The icon of the window and the taskbar (#66).
 ///
-/// The PNG travels *inside* the binary via `include_bytes!`, so the icon needs no
-/// external file at runtime. It is decoded to RGBA here and handed as raw pixels to
-/// `window::icon::from_rgba` (ADR-0101).
+/// `icons/icon.png` is built into the program, so no file is needed at run time.
+/// `window::icon::from_rgba` wants plain pixels, so the PNG is decoded here (ADR-0101).
 ///
-/// Returns `None` (icon-less, never a panic) if the asset can't be decoded or
-/// isn't 8-bit RGBA, so a bad icon can never take the window down.
+/// Returns `None` if the picture cannot be decoded or is not 8-bit RGBA. A bad icon
+/// must not keep the window from opening.
 ///
-/// Platform note: this sets the icon on **Linux** (WM / taskbar) and **Windows**
-/// (titlebar / taskbar). **macOS ignores runtime window icons** — its dock icon
-/// comes from the `.app` bundle's `.icns` at packaging time (#43).
+/// This works on **Windows** (title bar and taskbar) and on **Linux** (window manager
+/// and taskbar), except on Wayland: see `APPLICATION_ID`. **macOS ignores it**. There
+/// the dock icon is the `.icns` in the `.app` bundle (#43).
 fn window_icon() -> Option<iced::window::Icon> {
     static PNG: &[u8] = include_bytes!("../../../icons/icon.png");
 
-    // png 0.18's `Decoder` needs `BufRead + Seek`; a `Cursor` over the embedded
-    // bytes provides both.
+    // png 0.18's `Decoder` needs `BufRead + Seek`. A `Cursor` over the bytes has both.
     let mut reader = png::Decoder::new(std::io::Cursor::new(PNG))
         .read_info()
         .ok()?;
@@ -414,8 +393,8 @@ fn window_icon() -> Option<iced::window::Icon> {
     iced::window::icon::from_rgba(buf, info.width, info.height).ok()
 }
 
-/// Shell-level messages: direct user intents, editor actions, and the results of
-/// the asynchronous effects the core asked us to run.
+/// Everything that can happen in the shell: what the user does, what the editor widget
+/// reports, and the results of the effects that the core asked for.
 #[derive(Debug, Clone)]
 enum Message {
     NewTab,
@@ -431,55 +410,55 @@ enum Message {
         id: TabId,
         choice: CloseChoice,
     },
-    /// The OS window-close / app-quit was requested — title-bar ✕, `Alt+F4`,
-    /// `Ctrl+Q` / `Cmd+Q` (#69). Routed through the core's unsaved-changes guard,
-    /// which either exits at once or asks via the quit-all confirm bar.
+    /// Somebody asked to close the window or quit the app: ✕, `Alt+F4`, `Ctrl+Q` /
+    /// `Cmd+Q` (#69). If nothing is unsaved, the core lets the app close at once.
+    /// Otherwise a bar asks first.
     QuitRequested,
     /// The user answered the quit-with-unsaved prompt (#69).
     QuitChoiceMade(QuitChoice),
-    /// The `text_editor` widget produced an action (typing, cursor move, …).
+    /// The `text_editor` widget reported an action (typing, moving the caret, …).
     Edit(text_editor::Action),
-    /// The open dialog resolved (`None` = cancelled).
+    /// The open dialog was closed (`None` = cancelled).
     OpenPicked(Option<PathBuf>),
-    /// A file was dragged and dropped onto the window (#42). Read it and open it
-    /// in a tab, exactly as the open picker does — the toolkit fires this once
-    /// per dropped path, so many files simply produce many of these.
+    /// A file was dropped onto the window (#42). It opens in a tab, like a file picked
+    /// in the open dialog. This comes once per file, so dropping several sends several
+    /// of these.
     FileDropped(PathBuf),
-    /// A dragged file is hovering over the window (#42): raise the "drop to open"
-    /// overlay so the user knows a drop will land.
+    /// A dragged file is over the window (#42): show the "drop to open" overlay.
     FilesHovered,
-    /// The drag left the window without dropping (#42): lower the overlay.
+    /// The drag left the window without a drop (#42): hide the overlay.
     FilesHoveredLeft,
-    /// A chosen file finished loading from disk. The result is the raw bytes so
-    /// the encoding is auto-detected here ([`core::encoding::decode_owned`], #50,
-    /// which takes the buffer by value so a UTF-8 file is never copied, #126); a
-    /// read error still carries only the I/O failure (missing / directory /
-    /// permission) — a binary or non-UTF-8 file reads back fine and opens lossily.
+    /// A file that should be opened has been read. The result is the raw bytes, and the
+    /// encoding is detected from them ([`core::encoding::decode_owned`], #50). It takes
+    /// the bytes by value, so a UTF-8 file is not copied (#126). An error only means
+    /// that the file could not be read: it is missing, it is a folder, or access is
+    /// denied. A file that is binary or not UTF-8 is no error, it opens as well as it
+    /// can (ADR-0034).
     FileRead {
         path: PathBuf,
         result: Result<Vec<u8>, String>,
     },
-    /// The user chose to open a large file anyway, past the confirm bar (#102):
-    /// load the first buffer queued in [`Shell::confirm_large_open`] as usual.
-    /// The next queued file, if any, then takes the bar (#148). Carries the
-    /// [`PendingLargeOpen::id`] of the file the bar showed, so a click queued
-    /// behind a long load cannot land on the next file's prompt.
+    /// The user chose to open a large file anyway (#102). It is the first one waiting
+    /// in [`Shell::confirm_large_open`], and it loads like any other file. The next one
+    /// waiting then gets the bar (#148). The number is the [`PendingLargeOpen::id`] of
+    /// the file that the bar showed. So a second click, made while a long load blocks
+    /// the app, does not answer for the next file.
     LargeOpenConfirmed(u64),
-    /// The user declined to open a large file (#102): drop the first queued
-    /// buffer and leave the current tabs untouched. The next queued file, if
-    /// any, then takes the bar (#148). Carries the shown file's id, as above.
+    /// The user chose not to open a large file (#102): drop the first one waiting and
+    /// leave the tabs as they are. The next one waiting then gets the bar (#148). The
+    /// number is the id of the file that the bar showed, as above.
     LargeOpenCancelled(u64),
-    /// Document `id` was re-read for a *reopen* under a user-chosen encoding
-    /// ([`Message::ReopenAs`]). The raw bytes are *strictly* re-decoded here with
-    /// [`core::encoding::decode_strict_owned`]: if they are not valid in that
-    /// encoding the reopen is refused (banner set, buffer untouched, ADR-0037). A
-    /// read error is likewise surfaced in the banner.
+    /// The file of document `id` was read again to *reopen* it in an encoding the user
+    /// picked ([`Message::ReopenAs`]). Its bytes have to be valid in that encoding
+    /// ([`core::encoding::decode_strict_owned`]). If they are not, the buffer stays as
+    /// it is and the error banner says so (ADR-0037). The banner also shows a read
+    /// error.
     FileReloaded {
         id: TabId,
         encoding: core::FileEncoding,
         result: Result<Vec<u8>, String>,
     },
-    /// The "save as" dialog resolved for document `id` (`None` = cancelled).
+    /// The "save as" dialog for document `id` was closed (`None` = cancelled).
     SavePicked {
         id: TabId,
         path: Option<PathBuf>,
@@ -488,114 +467,108 @@ enum Message {
     Saved {
         id: TabId,
         path: PathBuf,
-        /// `Ok` carries the fingerprint of the bytes just written (#51), which
-        /// becomes the tab's new on-disk baseline; `Err` is the write failure.
+        /// `Ok` is the fingerprint of the bytes just written (#51). From now on the
+        /// file on disk is compared with it. `Err` says why the write failed.
         result: Result<DiskMeta, String>,
     },
 
     // ---- External-change watch (#51) ----
-    /// The filesystem watch ([`watch`]) reported that these watched paths changed
-    /// on disk — debounced and filtered to open files. Each is checked against its
-    /// tab's baseline; unchanged ones are dropped, real changes become a
-    /// [`core::Message::DiskChanged`].
+    /// The watcher ([`watch`]) reports that these open files may have changed on disk.
+    /// It waits a moment, so that a burst of changes gives one report. A file whose
+    /// time and size are still those its tab remembers is left alone. One that has
+    /// changed is read, and [`Message::DiskChangeObserved`] has the result.
     DiskEvent(Vec<PathBuf>),
-    /// The off-thread stat + hash of a changed file finished: `meta` is its fresh
-    /// fingerprint, or `None` if it is gone / unreadable. Fed straight to the core,
-    /// which decides whether it is our own write, a touch, or a real change.
+    /// A changed file has been read and hashed in the background. `meta` is its new
+    /// fingerprint, or `None` if it is gone or cannot be read. The core decides what
+    /// that means: our own write, only a new time, or a real change.
     DiskChangeObserved {
         id: TabId,
         meta: Option<DiskMeta>,
     },
-    /// Document `id` was re-read for a *reload from disk* after an external change
-    /// ([`Effect::ReloadFile`]). Unlike the strict [`Message::FileReloaded`]
-    /// reopen, the bytes are decoded *tolerantly* under the tab's encoding
-    /// ([`core::encoding::decode_with_owned`]), so a reload never fails on bytes
-    /// that don't fit (ADR-0037). A read error is surfaced in the banner.
+    /// The file of document `id` was read again because it changed on disk
+    /// ([`Effect::ReloadFile`]). Unlike a reopen ([`Message::FileReloaded`]) this
+    /// cannot fail because of the bytes. Those that do not fit the tab's encoding are
+    /// replaced ([`core::encoding::decode_with_owned`], ADR-0037). The error banner
+    /// shows a read error.
     DiskReloaded {
         id: TabId,
         encoding: core::FileEncoding,
         result: Result<Vec<u8>, String>,
     },
-    /// The disk-changed bar's "Reload" button (#51): reload the active tab from
-    /// disk, discarding unsaved edits.
+    /// "Reload" on the bar for a file that changed on disk (#51): load the active tab's
+    /// file again and lose its unsaved edits.
     ReloadChangedFile,
-    /// The disk-changed bar's "Keep mine" / "Keep in editor" button (#51): keep the
-    /// active tab's buffer and dismiss the bar, adopting the disk state as the new
-    /// baseline so the same change stops prompting.
+    /// "Keep mine" or "Keep in editor" on the same bar (#51): keep the active tab's
+    /// text and close the bar. The tab now remembers the file as it is on disk, so the
+    /// same change is not reported again.
     KeepMyChanges,
-    /// The stale-save bar's "Overwrite" button (#51): write over the newer disk
-    /// copy after all.
+    /// "Overwrite" on the bar for a save over a changed file (#51): write over the
+    /// newer file after all.
     OverwriteConfirmed,
-    /// The stale-save bar's "Cancel" button (#51): abandon the write, leaving both
-    /// the buffer and the disk file untouched.
+    /// "Cancel" on the same bar (#51): do not write. The text and the file both stay as
+    /// they are.
     OverwriteCancelled,
 
-    /// Dismiss the read/save error banner (#97 item 7), so the status row (Ln/Col,
-    /// …) it hid comes back without waiting for the next edit (ADR-0166).
+    /// Close the banner with a read or save error (#97 item 7). The status bar that it
+    /// covered comes back at once, not only with the next edit (ADR-0166).
     DismissError,
 
-    /// A mouse-wheel scroll happened somewhere — the editor, or an open
-    /// `pick_list` menu. Carries no data and changes no state: its only job is to
-    /// *be* a message, so [`Shell::update`] flips the repaint nudge and the frame
-    /// takes the full-surface redraw path. A scrolling overlay emits no message
-    /// of its own, so on the software renderer its partial-damage frames leave
-    /// stale, "bunched" duplicate rows behind — the font / language dropdown
-    /// symptom. See [`Shell::repaint_nudge`] for the underlying iced limitation.
+    /// The mouse wheel was turned, over the editor or over an open dropdown. This
+    /// carries nothing and changes nothing. It is there so that [`Shell::update`] runs
+    /// and the whole window is drawn again. An open dropdown sends no message of its
+    /// own when it is scrolled, and with the software renderer old rows would stay on
+    /// screen, some of them twice (ADR-0072).
     ScrollNudge,
-    /// A per-frame tick, live only for the few frames after a scroll (see
-    /// [`Shell::scroll_settle`]). Each one flips the repaint nudge so a guaranteed
-    /// full repaint lands right after the gesture — clearing the last scroll
-    /// step's stale frame — then the counter decays and the tick stops.
+    /// One frame has passed after a scroll. The few of these after each scroll
+    /// ([`Shell::scroll_settle`]) make sure that the whole window is drawn again, so
+    /// that nothing old is left from the last step.
     ScrollSettle,
 
-    /// The window was resized; remember the new width so the tab strip knows how
-    /// much room it has and can collapse overflowing tabs into the `▾` dropdown
-    /// (#70). Like [`Message::EditorCursorMoved`] it only records geometry and
-    /// paints nothing itself, so [`Shell::update`] skips the repaint nudge for it —
-    /// a resize already forces iced to relayout and repaint the frame.
+    /// The window has a new size. The tab strip needs the width to know which tabs fit
+    /// and which go into the `▾` menu (#70). iced draws the window again after a resize
+    /// anyway, so [`Shell::update`] does not force a repaint for this, as for
+    /// [`Message::EditorCursorMoved`].
     WindowResized(f32),
 
-    /// Show or hide the tab-overflow menu — the `▾ N more` control that lists the
-    /// tabs collapsed off the strip when they don't all fit (#70).
+    /// Open or close the menu behind `▾ N more`, which lists the tabs that do not fit
+    /// on the strip (#70).
     ToggleTabsMenu,
 
     // ---- Editor context menu (#97 item 3) ----
-    /// The pointer moved over the editor; remember where so the context menu can
-    /// open at the cursor. Published on every motion (the only way iced surfaces
-    /// the pointer position to the shell), so its handler is kept trivial and
-    /// [`Shell::update`] skips the repaint nudge for it — see there.
+    /// The pointer moved over the editor. The position is remembered, so that the
+    /// context menu can open there. iced has no other way to tell the shell where the
+    /// pointer is, so this comes with every movement. Handling it has to stay cheap,
+    /// and [`Shell::update`] does not force a repaint for it (see there).
     EditorCursorMoved(Point),
-    /// Right-click on the editor: show the cut/copy/paste/select-all menu
-    /// (ADR-0161) at the last tracked cursor position.
+    /// Right-click on the editor: open the cut/copy/paste/select-all menu (ADR-0161) at
+    /// the last known position of the pointer.
     ContextMenuOpened,
-    /// Dismiss the context menu — an action was chosen, or the user clicked away.
+    /// Close the context menu, because the user clicked somewhere else.
     ContextMenuDismissed,
-    /// Copy the current selection to the clipboard, then dismiss. A no-op (bar
-    /// the dismiss) when nothing is selected.
+    /// Copy the selection to the clipboard and close the menu. Without a selection,
+    /// only close it.
     ContextCopy,
-    /// Copy the selection to the clipboard and delete it (cut), then dismiss.
-    /// The delete rides the normal edit path, so it joins the undo history.
+    /// Cut: copy the selection to the clipboard, delete it and close the menu. The
+    /// deletion is an ordinary edit, so it can be undone.
     ContextCut,
-    /// Read the clipboard for a paste, then dismiss. The read is async, so it
-    /// hands off to [`Message::ContextPasteReady`].
+    /// Paste: start to read the clipboard and close the menu. The text comes with
+    /// [`Message::ContextPasteReady`].
     ContextPaste,
-    /// The clipboard read for a context-menu paste resolved (`None`/empty = do
-    /// nothing). Routes through the same `Edit(Paste …)` path Ctrl+V uses, so it
-    /// lands as one undoable edit.
+    /// The clipboard has been read for a paste from the menu. `None` or an empty text
+    /// does nothing. Otherwise it goes the same way as Ctrl+V, so it is one step to
+    /// undo.
     ContextPasteReady(Option<String>),
-    /// Select the whole buffer from the menu, then dismiss.
+    /// Select the whole text and close the menu.
     ContextSelectAll,
 
     // ---- Find / Replace / Go-to-line (#33) ----
     /// Show or hide the find / replace bar.
     ToggleFind,
-    /// Open the find / replace bar and focus one of its fields (#39, #128). The
-    /// Ctrl+F / Ctrl+H / Ctrl+G accelerators all route here, and the [`FindField`]
-    /// says which field takes the caret (ADR-0164).
+    /// Open the find and replace bar and put the caret in the field that [`FindField`]
+    /// names (#39, #128). Ctrl+F, Ctrl+H and Ctrl+G all send this (ADR-0164).
     ///
-    /// Opening is idempotent (a repeated Ctrl+F never toggles the bar shut), but
-    /// the *focus* applies every time, so Ctrl+H on an already-open bar still moves
-    /// the caret to the replacement field.
+    /// If the bar is open already, only the caret moves: Ctrl+H goes to the replacement
+    /// field, and a second Ctrl+F does not close the bar.
     OpenFind(FindField),
     /// Close the find / replace bar.
     CloseFind,
@@ -611,63 +584,62 @@ enum Message {
     ReplaceAll,
     /// Flip a search option (case / whole-word / regex).
     ToggleOption(FindOption),
-    /// The go-to-line input changed (shell-local until submitted).
+    /// The text of the go-to-line field changed. Only the shell knows it until it is
+    /// submitted.
     GoToInputChanged(String),
     /// Jump to the line typed in the go-to input.
     GoToSubmit,
 
     // ---- Editor zoom / font size (#35) ----
-    /// Enlarge / shrink / reset the editor font. Driven by the toolbar zoom group
-    /// and the Ctrl+ = / + / - / _ / 0 accelerators (#39).
+    /// Make the text in the editor larger, smaller or normal again. Sent by the zoom
+    /// buttons in the toolbar and by Ctrl with = / + / - / _ / 0 (#39).
     ZoomIn,
     ZoomOut,
     ZoomReset,
 
     // ---- Word wrap (#34) ----
-    /// Toggle soft word-wrap. Toolbar-driven, with no key accelerator (#39 binds
-    /// none for it).
+    /// Turn word wrap on or off. This is a button in the toolbar and has no shortcut.
     ToggleWordWrap,
 
     // ---- Line numbers (#41) ----
-    /// Toggle the line-number gutter. Toolbar-driven, no key accelerator (see
-    /// [`Message::ToggleWordWrap`]).
+    /// Show or hide the line numbers. Toolbar only, like [`Message::ToggleWordWrap`].
     ToggleLineNumbers,
 
     // ---- Light / Dark theme (#36) ----
-    /// Toggle the UI theme between light and dark. Toolbar-driven, no key
-    /// accelerator (see [`Message::ToggleWordWrap`]).
+    /// Switch between the light and the dark theme. Toolbar only, like
+    /// [`Message::ToggleWordWrap`].
     ToggleTheme,
 
     // ---- Font family selection (#61) ----
-    /// The editor-font picker chose a family (bundled or OS-installed).
+    /// The editor font picker chose a family, the built-in one or an installed one.
     SetEditorFont(String),
-    /// The UI-font picker chose a family. Applied live to the chrome (via the
-    /// font threaded through `view`) and persisted immediately.
+    /// The UI font picker chose a family. The interface shows it at once, because
+    /// `view` sets the font on each widget, and it is saved right away.
     SetUiFont(String),
 
     // ---- Language selection (#32) ----
-    /// The language picker chose an entry. The special [`AUTO_DETECT`] label maps
-    /// to the core's "clear override" (`None`); a group-header separator is inert
-    /// (mapped to no change); anything else pins that syntax on the active tab.
+    /// The language picker chose an entry. [`AUTO_DETECT_LABEL`] gives up the user's
+    /// own choice (`None` for the core). A group heading changes nothing. Anything else
+    /// sets the language of the active tab.
     SetLanguage(String),
 
     // ---- Line & text operations (#54) ----
-    /// The line/text-ops picker chose an entry. The label maps to a
-    /// [`core::TextOp`] via [`textop_from_label`]; a group-header separator (or
-    /// any unknown label) is inert. The op runs on the editor's live selection,
-    /// else the whole document, in one undo-able step.
+    /// The picker for line and text operations chose an entry. [`textop_from_label`]
+    /// turns it into a [`core::TextOp`]. A group heading or an unknown label does
+    /// nothing. The operation changes the selection, or the whole document if there is
+    /// none, and is one step to undo.
     SelectTextOp(String),
 
     // ---- Character encoding selection (#50/#59/#103) ----
-    /// The status-bar encoding picker chose a label — always a *convert*
-    /// ([`core::Message::SetEncoding`]): set the tab's save encoding, mark it
-    /// dirty, and re-encode on the next Save (a lossy save is blocked). It never
-    /// re-reads the file (ADR-0038). An unknown label is ignored by the core.
+    /// The encoding picker in the status bar chose a label. That always *converts*
+    /// ([`core::Message::SetEncoding`]): the tab counts as changed, and the next save
+    /// writes the new encoding, unless characters would be lost. The file is not read
+    /// again (ADR-0038). The core ignores a label it does not know.
     SetEncoding(String),
-    /// The "Reopen as…" picker chose a label — re-read the active tab's file and
-    /// *strictly* re-decode it under that encoding ([`core::Message::ReopenAs`]),
-    /// recovering from a wrong auto-detect. Emits [`Effect::ReadFileAs`] for a
-    /// titled tab; an untitled buffer or unknown label is ignored by the core.
+    /// The "Reopen as…" picker chose a label: read the active tab's file again in that
+    /// encoding, because the detected one was wrong. The bytes have to be valid in it
+    /// ([`core::Message::ReopenAs`], [`Effect::ReadFileAs`]). The core ignores this for
+    /// a tab without a file, and a label it does not know.
     ReopenAs(String),
 
     // ---- Preferences persistence (#38) ----
@@ -680,25 +652,24 @@ enum Message {
     ToggleAbout,
     /// Close the About panel.
     CloseAbout,
-    /// Open an About-panel link in the user's browser. The core vets the URL and
-    /// only then asks us to open it (see `core::Message::OpenUrl`).
+    /// Open a link from the About panel in the user's browser. The core checks the URL
+    /// first, and only then asks the shell to open it (see `core::Message::OpenUrl`).
     OpenLink(String),
     /// An external-link open finished. The result is ignored, also a failure
     /// (ADR-0170).
     LinkOpened,
 
     // ---- Keyboard shortcuts (#39) ----
-    /// The Escape key: contextually dismiss the top-most transient panel — the
-    /// About panel first, then the find bar. A no-op when neither is open. The
-    /// remaining accelerators reuse
-    /// the existing intents (New, Save, Undo, …); only Escape needs the current
-    /// state to decide what it means, so only it gets its own message.
+    /// The Escape key: close the About panel, or else the find bar, if one of them is
+    /// open. What Escape means depends on what is open, so it needs a message of its
+    /// own. The other shortcuts send the same messages as the buttons (New, Save, Undo,
+    /// …).
     Escape,
 }
 
-/// Which field of the find bar an "open find" targets (#128). `Ctrl+F` / `Ctrl+H` /
-/// `Ctrl+G` all reveal the *same* bar and differ only in which field ends up
-/// focused (ADR-0164).
+/// The field of the find bar that gets the caret when the bar is opened (#128).
+/// `Ctrl+F`, `Ctrl+H` and `Ctrl+G` open the same bar and differ only in this
+/// (ADR-0164).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum FindField {
     /// The search pattern field (`Ctrl+F`, and the toolbar's **Find** button).
@@ -710,9 +681,9 @@ enum FindField {
 }
 
 impl FindField {
-    /// This field's stable widget id. Used twice: to tag the `text_input` in
-    /// [`Shell::find_bar`], and to aim a focus operation at it from `dispatch`.
-    /// Both sides go through here so a renamed id can't desync them.
+    /// The widget id of this field. [`Shell::find_bar`] puts it on the `text_input`,
+    /// and `dispatch` sets the focus with it. Both take it from here, so they cannot
+    /// differ.
     fn id(self) -> iced::advanced::widget::Id {
         iced::advanced::widget::Id::new(match self {
             FindField::Find => "find-query",
@@ -733,8 +704,8 @@ enum CloseChoice {
     Cancel,
 }
 
-/// The user's answer to the quit-with-unsaved prompt (#69) — the whole-app
-/// analogue of [`CloseChoice`].
+/// The user's answer to the quit-with-unsaved prompt (#69). The same as
+/// [`CloseChoice`], but for all documents.
 #[derive(Debug, Clone, Copy)]
 enum QuitChoice {
     /// Save every dirty document, then quit.
@@ -745,84 +716,79 @@ enum QuitChoice {
     Cancel,
 }
 
-/// A document awaiting the user's answer to "close with unsaved changes?" (#31).
-/// Rendered as an in-app bar rather than a native dialog (ADR-0007).
+/// A document that waits for the user's answer to "close with unsaved changes?" (#31).
+/// The question is a bar in the window, not a native dialog (ADR-0007).
 #[derive(Debug, Clone)]
 struct PendingClose {
     id: TabId,
     title: String,
 }
 
-/// From this many lines on, opening a file first asks the user to confirm (#102,
-/// ADR-0048). The `text_editor` shapes *every line of the buffer* when the content
-/// is loaded and relayouts every shaped line again on the first `update`: about 56
-/// µs and 37 KB of memory per line. Scrolling and editing the shaped buffer stay
-/// cheap.
+/// A file with this many lines or more opens only after the user agrees (#102,
+/// ADR-0048). When a text is loaded, `text_editor` shapes *every line* of it, which
+/// means finding the place of each character, and the first `update` lays them all out
+/// again. That takes about 56 µs and 37 KB of memory per line. Scrolling and editing
+/// are cheap afterwards.
 const LARGE_FILE_LINES: usize = 50_000;
-/// From this many decoded bytes in total, opening also asks first (#102, #126). The
-/// shaping cost above grows with glyphs, not just lines, so this catches files with
-/// fewer but longer lines (ADR-0048).
+/// The same limit for the size of the decoded text (#102, #126). Shaping costs more the
+/// longer the lines are, so this catches files with fewer but longer lines (ADR-0048).
 const LARGE_FILE_BYTES: usize = 8 * 1024 * 1024;
-/// From this many bytes on a single line, opening also asks first (#102). A lone
-/// enormous line shapes *fast* to open (one shaped line), but then every later edit
-/// reshapes the whole line (ADR-0048). It also bounds the core's per-edit word
-/// recount over the touched line (`Document::splice`, #126), which is why the line
-/// is measured the way the core splits lines: at `\n` only, so lone `\r`s do not
-/// shorten it (#148).
+/// The same limit for a single line, in bytes (#102). One huge line opens *fast*, but
+/// then every edit shapes the whole line again (ADR-0048), and the core counts the
+/// words in it again (`Document::splice`, #126). The core only ends a line at `\n`, so
+/// the line is measured that way too, and a lone `\r` does not make it shorter (#148).
 const LARGE_FILE_LINE_BYTES: usize = 500_000;
 
-/// A freshly decoded buffer awaiting the user's "this file is large, open it
-/// anyway?" answer (#102). Holds the already-decoded content so accepting is a
-/// plain load with no second read. Rendered as an in-app bar (ADR-0007).
+/// A decoded file that waits for the user's answer to "this file is large, open it
+/// anyway?" (#102). It holds the text, so a yes loads it without reading the file
+/// again. The question is a bar in the window (ADR-0007).
 #[derive(Debug, Clone)]
 struct PendingLargeOpen {
-    /// Unique per queued file, so an answer names the file it was given for
-    /// (#148). The bar comes back in the same place with the same buttons for
-    /// the next file, so without it a second click queued during the first
-    /// file's multi-second load would answer for a file the user never saw.
+    /// A different number for each waiting file, so that an answer only counts for the
+    /// file it was given for (#148). The bar for the next file appears in the same
+    /// place with the same buttons. Without the id, a second click during the seconds
+    /// the first file takes to load would answer for a file the user never saw.
     id: u64,
     path: PathBuf,
     content: String,
     encoding: core::FileEncoding,
-    /// What the gate measured: the line count the prompt shows, and whether
-    /// lone `\r`s are what made the long line (#148).
+    /// What was measured: the number of lines for the prompt, and whether lone `\r`s
+    /// are what made the long line (#148).
     scan: LargeFileScan,
-    /// The file's fingerprint at read time (#51), threaded through so accepting the
-    /// large open records the same external-change baseline a normal open would.
+    /// The file's fingerprint from when it was read (#51). If the user says yes, the
+    /// tab remembers it, as with any other file.
     disk: Option<DiskMeta>,
 }
 
-/// What [`large_file_scan`] measured in a buffer that crossed a large-file gate.
+/// What [`large_file_scan`] measured in a text that is over one of the limits.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct LargeFileScan {
-    /// The lines the editor will show. A line ends at `\n`, at `\r\n` or at a
-    /// lone `\r`, because cosmic-text breaks buffer lines at a lone `\r` too.
-    /// That makes a classic Mac OS (CR-only) file count as its real number of
-    /// lines, not as one (#148).
+    /// The lines the editor will show. A line ends at `\n`, at `\r\n` or at a lone
+    /// `\r`, because cosmic-text ends a line there too. So a file from classic Mac OS
+    /// (CR only) counts with its real number of lines, not as one (#148).
     lines: usize,
-    /// The long-line gate tripped on a line that is long only to the core: the
-    /// core breaks lines at `\n` alone, so lone `\r`s join lines that the editor
-    /// shows as short ones (#148).
+    /// A line is over the limit, but only for the core. The core ends lines at `\n`
+    /// alone, so for it lone `\r`s join lines that are short in the editor (#148).
     cr_joined: bool,
 }
 
-/// Which editor buffer [`Shell::apply_core`] rebuilds from the core's text
-/// after a message (#143). Most messages leave the text where the editor put
-/// it; a few rewrite one document's text in the core, and that document's
-/// buffer, not "whichever tab is active", is the one to rebuild.
+/// Which editor buffer [`Shell::apply_core`] rebuilds from the core's text after a
+/// message (#143). Usually none, because the text came from the editor. A few messages
+/// put another text into one document in the core. Then that document's buffer has to
+/// follow, and it need not be the one of the active tab.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Resync {
-    /// Nothing to rebuild: the text came from the editor, or did not change.
+    /// Nothing to build: the text came from the editor, or did not change.
     No,
-    /// The active document, which the message itself rewrote or just opened.
+    /// The active document: the message has just opened it or replaced its text.
     Active,
-    /// This document: a reload or reopen, whose file read may finish after the
-    /// user has switched to another tab.
+    /// This document: a reload or reopen, whose file may only arrive after the user has
+    /// switched to another tab.
     Doc(TabId),
 }
 
-/// The (line, byte column) just past `text` when it starts at `start`, in the
-/// `\n`-line terms the core and the buffer share for text with no `\r`.
+/// The (line, byte column) just after `text`, if `text` begins at `start`. Only for
+/// text without a `\r`, where the core and the buffer have the same lines.
 fn end_of(start: Position, text: &str) -> Position {
     match text.rfind('\n') {
         None => Position {
@@ -836,23 +802,23 @@ fn end_of(start: Position, text: &str) -> Position {
     }
 }
 
-/// Which way [`editor_position`] moves an offset that falls inside a two-byte
-/// line ending (`\r\n`, `\n\r`), where no cursor can stand (#153).
+/// Where [`editor_position`] puts an offset between the two bytes of a line ending
+/// (`\r\n`, `\n\r`), where the caret cannot be (#153).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Round {
-    /// To the end of the line's text: a selection's start, so the selection
+    /// At the end of the line's text. This is for the start of a selection, which then
     /// still covers the offset.
     Back,
-    /// To the start of the next line: a selection's end, or a caret.
+    /// At the start of the next line. This is for the end of a selection, or a caret.
     Forward,
 }
 
-/// The editor position of byte `offset` of `doc`'s text, where `editor` is the
-/// buffer holding that text. Without a `\r`, the editor's lines are the document's
-/// `\n`-lines, and the line index converts in O(log n) (#126). With one, the
-/// position has to come from the buffer's own lines, in O(lines) (#153, ADR-0027).
-/// The line index would put the caret past a line's end, and the next keystroke
-/// panics inside cosmic-text.
+/// The position in `editor` of byte `offset` of `doc`'s text, which is the text
+/// `editor` holds. Without a `\r`, both have the same lines, and the line index finds
+/// the place in O(log n) (#126). With a `\r`, only the buffer knows its own lines, and
+/// going through them takes O(lines) (#153, ADR-0027). With the line index, the caret
+/// could land past the end of a line, and the next key press would panic inside
+/// cosmic-text.
 fn editor_position(
     doc: &core::Document,
     editor: &text_editor::Content,
@@ -873,9 +839,8 @@ fn editor_position(
     }
 }
 
-/// The byte offset in `doc`'s text of `position` in `editor`, the buffer
-/// holding that text: [`editor_position`]'s inverse, through the same two
-/// paths (#153).
+/// The byte offset in `doc`'s text of `position` in `editor`, which holds that text. It
+/// is the reverse of [`editor_position`] and has the same two ways (#153).
 fn doc_offset(doc: &core::Document, editor: &text_editor::Content, position: Position) -> usize {
     if doc.has_cr() {
         editor.offset_of(position)
@@ -884,17 +849,17 @@ fn doc_offset(doc: &core::Document, editor: &text_editor::Content, position: Pos
     }
 }
 
-/// Where an edit lies in a buffer still holding the text from before it, for
-/// text with a `\r` (#153): the edit's start, the end of the text it removes,
-/// and the text to insert there. Both positions come from the buffer's own
-/// lines ([`text_editor::Content::position_of`]), whose breaks at `\r` the
-/// core's line index does not know.
+/// Where an edit goes in a buffer that still holds the text from before it, for text
+/// with a `\r` (#153): the start, the end of the text to remove, and the text to
+/// insert. Both positions come from the buffer's own lines
+/// ([`text_editor::Content::position_of`]), because the core's line index does not know
+/// the breaks at `\r`.
 ///
-/// The core's byte diff can end an edit between the two bytes of a `\r\n` or
-/// `\n\r` ending, where no cursor can stand. The span then widens to the whole
-/// ending, and the ending's bytes that the edit keeps join the inserted text
-/// on that side. They are read from `text`, the core's text after the edit:
-/// nothing before `edit.at` or after the inserted text changed.
+/// The core compares bytes, so an edit can begin or end between the two bytes of a
+/// `\r\n` or `\n\r`, where the caret cannot be. Then the whole line ending is replaced,
+/// and the byte of it that should stay is inserted again. That byte is read from
+/// `text`, the core's text after the edit: before `edit.at` and after the inserted text
+/// nothing has changed.
 fn cr_edit_span(
     content: &text_editor::Content,
     text: &str,
@@ -922,16 +887,17 @@ fn cr_edit_span(
     (start, removed_end, inserted)
 }
 
-/// Replace the text from `start` to `removed_end` in the buffer with `inserted`,
-/// then put the user's caret and selection back where they were relative to the
-/// text around them (#137, ADR-0026). The core's [`Effect::RevealRange`] that
-/// follows undo, redo and replace-next then moves the caret on purpose; replace-all
-/// and whole-document text operations send none. The editor scrolls only to keep a
-/// moved caret in view, so a caret that was on screen keeps the view still too.
+/// Replace the text from `start` to `removed_end` in the buffer with `inserted`. Then
+/// put the caret and the selection back where they were in the text around it (#137,
+/// ADR-0026). After undo, redo and replacing one match, the core's
+/// [`Effect::RevealRange`] then moves the caret on purpose. Replacing all matches and
+/// text operations on the whole document send none. The view only scrolls to keep a
+/// caret in sight that has moved, so if the caret was on screen, the view stays where
+/// it is.
 ///
-/// Both positions are in the buffer's coordinates before the edit. `start` is the
-/// same after it, since nothing before it changes, and the end of the inserted text
-/// is where the editor leaves the caret.
+/// Both positions are those from before the edit. `start` is the same afterwards, since
+/// nothing before it changes, and the editor leaves the caret at the end of the
+/// inserted text.
 fn splice_buffer(
     content: &mut text_editor::Content,
     start: Position,
@@ -952,7 +918,7 @@ fn splice_buffer(
     let key = |p: Position| (p.line, p.column);
     let shift = |p: Position| {
         if key(p) <= key(start) {
-            p // at or before the edit, including exactly at its start
+            p // before the edit, or right at its start
         } else if key(p) < key(removed_end) {
             inserted_end // the caret was inside the replaced text
         } else if p.line == removed_end.line {
@@ -967,10 +933,10 @@ fn splice_buffer(
             }
         }
     };
-    // A selection whose anchor lands on the caret is dropped, not restored as
-    // an empty one. A double- or triple-click selection reports its click
-    // point as both ends, and an empty selection makes the next Backspace
-    // delete nothing.
+    // If a selection would now begin at the caret, drop it instead of keeping an empty
+    // one. With an empty selection the next Backspace deletes nothing. A selection from
+    // a double or triple click also ends up here, because it reports the clicked place
+    // as both ends.
     let position = shift(before.position);
     content.move_to(Cursor {
         position,
@@ -981,28 +947,27 @@ fn splice_buffer(
     });
 }
 
-/// A document whose Save is waiting on the stale-save overwrite prompt (#51,
-/// ADR-0130): the file changed on disk since we loaded/saved it, so the core raised
-/// [`Effect::ConfirmOverwrite`] instead of writing. Rendered as an in-app bar, like
-/// [`PendingClose`].
+/// A document whose save waits for an answer (#51, ADR-0130). The file has changed on
+/// disk since we loaded or saved it, so the core sent [`Effect::ConfirmOverwrite`]
+/// instead of writing. The question is a bar in the window, like [`PendingClose`].
 #[derive(Debug, Clone)]
 struct PendingOverwrite {
     id: TabId,
     title: String,
 }
 
-/// Measure a freshly decoded buffer against the large-file thresholds (#102) in a
-/// single pass. Returns `Some` when opening should confirm first — the line count
-/// reaches [`LARGE_FILE_LINES`], the total size [`LARGE_FILE_BYTES`] or the longest
-/// single line [`LARGE_FILE_LINE_BYTES`] — otherwise `None` to open straight away.
-/// The line count is always measured, even when the size alone decides, because the
-/// prompt shows it.
+/// Measure a decoded text against the limits for large files (#102), in one pass.
+/// Returns `Some` if the user should be asked first: at [`LARGE_FILE_LINES`] lines, at
+/// [`LARGE_FILE_BYTES`] bytes, or with a line of [`LARGE_FILE_LINE_BYTES`] bytes.
+/// Otherwise `None`, and the file opens at once. The lines are counted even if the size
+/// alone decides, because the prompt shows the number.
 ///
-/// The two line gates split lines differently (#148, ADR-0048). The line gate
-/// counts the lines the editor shows: [`str::lines`] breaks at `\n` and `\r\n`, and
-/// a lone `\r` is split out below. The long-line gate measures the core's lines,
-/// which break at `\n` only. The buffer is not normalised yet; `str::lines` already
-/// drops the `\r` of a `\r\n`, so the lengths match the core's normalised text.
+/// What a line is differs between the limits (#148, ADR-0048). The number of lines is
+/// that of the editor: [`str::lines`] ends a line at `\n` and `\r\n`, and the split
+/// below adds the lone `\r`. The longest line is that of the core, which ends lines
+/// only at `\n`. The line endings of this text are not unified yet, but `str::lines`
+/// already leaves out the `\r` of a `\r\n`, so the lengths are those that the core will
+/// see.
 fn large_file_scan(content: &str) -> Option<LargeFileScan> {
     let mut lines = 0usize;
     let mut longest = 0usize;
@@ -1015,14 +980,14 @@ fn large_file_scan(content: &str) -> Option<LargeFileScan> {
                 longest_shown = longest_shown.max(shown.len());
             }
         }
-        // A final lone `\r` ends the last line, the way a final `\n` does,
-        // rather than starting an empty one: drop the empty piece `split` left.
+        // A lone `\r` at the very end finishes the last line, as a `\n` would. It does
+        // not start another one, so take back the empty piece that `split` gave.
         if content.ends_with('\r') {
             lines -= 1;
         }
     } else {
-        // LF text, the common case: one split, so the second per-line search
-        // above is skipped (one memchr over the buffer decides).
+        // Text without a `\r`, the usual case. One look at the whole text tells, and
+        // then each line does not have to be searched again.
         for line in content.lines() {
             lines += 1;
             longest = longest.max(line.len());
@@ -1038,23 +1003,22 @@ fn large_file_scan(content: &str) -> Option<LargeFileScan> {
     )
 }
 
-/// The sentence the large-file bar shows (#102, ADR-0048): which threshold the file
-/// crossed, in the user's terms, and what accepting costs. A many-line file reports
-/// its line count and size, a file that tripped on size alone its size, and a lone
-/// enormous line — which trips on byte length, not line count, so "1 lines" would
-/// mislead — is described as such. When lone `\r` line endings are what make the
-/// core see one enormous line, the prompt says so whichever gate tripped (#148).
-/// `waiting` counts the gated files queued behind this one.
+/// What the bar for a large file says (#102, ADR-0048): which limit the file is over,
+/// in words the user knows, and what opening it costs. With many lines it gives the
+/// lines and the size, and if only the size is over the limit, the size. One huge line
+/// is called that, because "1 lines" would mislead. If the core sees a huge line only
+/// because the line endings are lone `\r`s, the text says so, whichever limit the file
+/// is over (#148). `waiting` is the number of large files that come after this one.
 fn large_open_prompt(pending: &PendingLargeOpen, waiting: usize) -> String {
     let name = pending.path.file_name().map_or_else(
         || pending.path.display().to_string(),
         |n| n.to_string_lossy().into_owned(),
     );
     let bytes = pending.content.len();
-    // Binary units, labelled as such: the size gate is `LARGE_FILE_BYTES` in MiB.
+    // In MiB, like the limit `LARGE_FILE_BYTES`.
     let size = format!("{:.1} MiB", bytes as f64 / (1024.0 * 1024.0));
     let scan = pending.scan;
-    // On screen a CR-joined line is many short ones; the cost is the core's.
+    // On screen this is many short lines. Only the core has one long one.
     const CR: &str =
         "uses classic Mac OS (CR) line endings, which are edited as one very long line";
     let scale = if scan.lines >= LARGE_FILE_LINES {
@@ -1081,21 +1045,19 @@ fn large_open_prompt(pending: &PendingLargeOpen, waiting: usize) -> String {
     )
 }
 
-/// The caret-dependent readouts [`Shell::view`] shows, computed **once per state
-/// change** and only *read* per frame (#126, ADR-0162).
+/// What [`Shell::view`] shows that depends on the caret. It is worked out **once after
+/// a message**, and `view` only reads it (#126, ADR-0162).
 ///
-/// `view` is rebuilt after every message batch, and pointer movement over the
-/// editor is a message too, so it must not derive them:
-/// [`core::brackets::match_at`] walks the text from the caret to its partner — the
-/// rest of the document for an unmatched opener. (The 500 ms caret blink is a
-/// redraw of the existing widget tree: it re-runs the widgets' `draw`/`layout`, not
-/// `view`.)
+/// `view` runs after every batch of messages, even when only the pointer moved over the
+/// editor. So it must not work this out itself: [`core::brackets::match_at`] walks from
+/// the caret to the matching bracket, or to the end of the document if there is none.
+/// (The caret blinks every 500 ms. That redraws the widgets that are there, with their
+/// `draw` and `layout`, and does not run `view`.)
 ///
-/// Both inputs change only inside [`Shell::dispatch`]: the caret moves only through
-/// `Content::perform` / `move_to` there (an `Edit` action, a reveal, a go-to-line,
-/// a context-menu action), and the document, active tab, language and encoding only
-/// through `apply_core`. So [`Shell::update`] refreshes this after every message
-/// that can move either, and skips those that cannot (see there).
+/// The caret only moves in [`Shell::dispatch`], through `Content::perform` or
+/// `move_to`. The document, the active tab, the language and the encoding only change
+/// through `apply_core`. So [`Shell::update`] works this out again after every message
+/// that can change any of them, and not after the others (see there).
 #[derive(Debug, Clone, PartialEq)]
 struct Readouts {
     /// What the status bar shows for the active document (#37/#55).
@@ -1106,13 +1068,12 @@ struct Readouts {
 }
 
 impl Readouts {
-    /// Derive both readouts from `doc` and its editor buffer. Headless-testable:
-    /// `text_editor::Content::cursor()` needs no renderer. The widget speaks in
-    /// `(line, byte-column)`; [`doc_offset`] turns that into the byte offsets
-    /// the core's [`core::status`] and [`core::brackets::match_at`] expect, and
-    /// [`editor_position`] maps the matched brackets back. Both go through the
-    /// document's line index, O(1) and O(log n) (#126), unless the text holds a
-    /// `\r` (#153). The one caret conversion is shared by both readouts.
+    /// Work out both for `doc` and its editor buffer. This needs no renderer, so tests
+    /// can call it. The widget counts in lines and byte columns, the core in bytes.
+    /// [`doc_offset`] turns the caret into what [`core::status()`] and
+    /// [`core::brackets::match_at`] take, and [`editor_position`] turns the brackets
+    /// back. With the document's line index that is O(1) and O(log n) (#126), but not
+    /// if the text holds a `\r` (#153).
     fn of(doc: &core::Document, editor: &text_editor::Content) -> Self {
         let cursor = editor.cursor();
         let caret = doc_offset(doc, editor, cursor.position);
@@ -1128,158 +1089,140 @@ impl Readouts {
     }
 }
 
-/// One frame's tab-strip layout (#70): each tab's display name and the split of tab
-/// indices into those shown inline and those collapsed behind `▾ N more`. Computed
-/// once per [`Shell::view`] and handed to both [`Shell::tab_strip`] and
-/// [`Shell::tabs_overflow_menu`] (ADR-0162). A clean tab's name borrows the
-/// document's title; only a dirty tab, whose name carries the "•" marker,
-/// allocates.
+/// The tabs of one frame (#70): the name of each, which ones are on the strip and which
+/// behind `▾ N more`. Worked out once per [`Shell::view`], for [`Shell::tab_strip`] and
+/// for [`Shell::tabs_overflow_menu`] (ADR-0162). A tab without unsaved changes borrows
+/// the document's title. Only a tab with changes needs its own string, for its
+/// "•".
 struct TabSplit<'a> {
-    /// Each tab's display name, by tab index.
+    /// The name of each tab, by tab index.
     names: Vec<Cow<'a, str>>,
-    /// The tabs shown inline on the strip, in order.
+    /// The tabs on the strip, in order.
     visible: Vec<usize>,
-    /// The tabs collapsed into the overflow menu, in order.
+    /// The tabs in the overflow menu, in order.
     overflow: Vec<usize>,
 }
 
-/// The whole shell: the pure core plus the per-tab editor buffers, window title,
-/// the last error surfaced in the status bar, and the go-to-line input's text.
+/// The whole shell: the core's state, and what only the window needs to know, such as
+/// the editor buffers, the last error and which bars and menus are open.
 struct Shell {
     core: core::State,
-    /// Per-tab editor buffers, keyed by [`TabId`] (#94, ADR-0041). Each tab keeps
-    /// its own [`text_editor::Content`], which holds its caret and scroll offset.
-    /// [`Shell::sync_editor_cache`] keeps the map's keys in lockstep with
-    /// `core.docs`, so the active tab's buffer is always present — which is what
-    /// lets [`Shell::active_editor`] unwrap the lookup.
+    /// The editor buffer of each tab, by [`TabId`] (#94, ADR-0041). It also holds that
+    /// tab's caret and scroll position. [`Shell::sync_editor_cache`] keeps exactly one
+    /// for each document in `core.docs`. So there is always one for the active tab,
+    /// which [`Shell::active_editor`] relies on.
     editors: HashMap<TabId, text_editor::Content>,
     title: String,
     error: Option<String>,
-    /// Go-to-line field text; parsed to a line number only on submit. The rest
-    /// of the find state lives in the pure core.
+    /// The text of the go-to-line field. It becomes a number only when it is submitted.
+    /// Everything else about finding is in the core.
     goto_input: String,
-    /// The tab whose close is awaiting confirmation, if any (#31); drives the
-    /// in-app confirm bar in [`Shell::view`].
+    /// The tab that waits for an answer before it closes, if any (#31). [`Shell::view`]
+    /// shows the bar for it.
     confirm_close: Option<PendingClose>,
-    /// The dirty-document count while a *quit* awaits confirmation, if any (#69);
-    /// drives the quit-all confirm bar in [`Shell::view`]. `Some(n)` means the
-    /// core raised [`Effect::ConfirmQuit`] for `n` unsaved documents; `None` means
-    /// no quit is pending. The whole-app analogue of `confirm_close`.
+    /// How many documents are unsaved while *quitting* waits for an answer (#69), or
+    /// `None` if nobody wants to quit. The number comes from the core's
+    /// [`Effect::ConfirmQuit`], and [`Shell::view`] shows the bar for it.
     confirm_quit: Option<usize>,
-    /// Large files awaiting the user's "open it anyway?" answer (#102), oldest
-    /// first; the front one drives the in-app large-file confirm bar in
-    /// [`Shell::view`]. Each holds its already-decoded buffer so accepting loads it
-    /// without re-reading disk. Several can be gated at once, by a multi-file drop
-    /// or command-line paths (#148, ADR-0048). Answering pops the front, and the
-    /// next file takes the bar.
+    /// Large files that wait for the user's answer (#102), the oldest first.
+    /// [`Shell::view`] shows the bar for the first one. Each holds its decoded text, so
+    /// opening it does not read the file again. There can be several, from one drop or
+    /// from the command line (#148, ADR-0048). An answer takes the first one out, and
+    /// the next one gets the bar.
     confirm_large_open: VecDeque<PendingLargeOpen>,
-    /// The id the next gated file gets in [`Shell::confirm_large_open`] (#148).
+    /// The id for the next file in [`Shell::confirm_large_open`] (#148).
     next_large_open_id: u64,
-    /// A Save awaiting the stale-save overwrite prompt (#51), if any; drives the
-    /// in-app overwrite bar in [`Shell::view`]. `Some` means the file changed on
-    /// disk and the core raised [`Effect::ConfirmOverwrite`] instead of writing.
+    /// The save that waits for an answer because the file has changed on disk, if any
+    /// (#51). The core sent [`Effect::ConfirmOverwrite`] instead of writing, and
+    /// [`Shell::view`] shows the bar for it.
     confirm_overwrite: Option<PendingOverwrite>,
-    /// Whether a file drag is currently hovering over the window (#42); drives the
-    /// "drop to open" overlay in [`Shell::view`].
+    /// Whether a dragged file is over the window (#42). [`Shell::view`] then shows the
+    /// "drop to open" overlay.
     drag_hover: bool,
-    /// Where the editor's right-click context menu is showing, if at all (#97 item
-    /// 3, ADR-0161) — `Some(anchor)` while up, `None` while hidden. The anchor is
-    /// editor-relative (the offset `on_move` reports), so [`Shell::view`] can place
-    /// the card without knowing the editor's on-screen origin.
+    /// Where the editor's context menu is open, or `None` if it is closed (#97 item 3,
+    /// ADR-0161). The place is counted from the editor's top left corner, as `on_move`
+    /// reports it, so [`Shell::view`] does not need to know where the editor is in the
+    /// window.
     context_menu: Option<Point>,
-    /// The last pointer position over the editor (editor-relative), tracked so a
-    /// right-click can open the menu where the cursor is. iced only surfaces the
-    /// pointer via `mouse_area::on_move`, which fires on every motion — so
-    /// [`Shell::update`] must not repaint for it (ADR-0072).
+    /// Where the pointer was last seen over the editor, counted from the editor's top
+    /// left corner. A right-click opens the menu there. iced only reports the pointer
+    /// through `mouse_area::on_move`, with every movement, so [`Shell::update`] must
+    /// not repaint for it (ADR-0072).
     cursor_in_editor: Point,
-    /// Whether a preferences write is currently in flight (#96). At most one runs
-    /// at a time (ADR-0052); a change arriving while one is in flight is held in
+    /// Whether the settings are being written right now (#96). Only one write runs at a
+    /// time (ADR-0052). A change that comes meanwhile waits in
     /// [`Shell::pending_prefs`].
     prefs_writing: bool,
-    /// The latest preferences snapshot waiting to be written, if a write is already
-    /// in flight (#96). Only the *newest* is kept (ADR-0052).
+    /// The settings to write when the running write is done, if they changed meanwhile
+    /// (#96). Only the *newest* are kept (ADR-0052).
     pending_prefs: Option<core::Preferences>,
-    /// A one-bit flag flipped by every [`Shell::update`] except the two messages
-    /// named there, read by [`Shell::app_style`] to force a full-window repaint on
-    /// that frame (ADR-0072). Nudging the background colour by 1/255 makes iced's
-    /// `present` see a changed clear-colour and take the full-surface redraw path.
-    /// Without it, the `tiny-skia`/`softbuffer` compositor diffs each frame's
-    /// layers against a buffer-age-indexed history to compute a minimal damage
-    /// rectangle, which goes stale under fast, continuous updates on Wayland and
-    /// leaves old pixels on screen: tearing while typing, and garbled halves of a
-    /// `pick_list` label that the app changed.
+    /// Flipped by [`Shell::update`], and read by [`Shell::app_style`] to change the
+    /// background colour by 1/255. Without it, parts of the window can show old
+    /// content. It looks useless and is not: ADR-0072.
     repaint_nudge: bool,
-    /// Frames still owed a forced full repaint after a scroll (ADR-0072). The nudge
-    /// above only fires on an `update`, so the *last* wheel step of a gesture, with
-    /// no message behind it, can leave a stale frame on screen until the next
-    /// unrelated event. While this is non-zero, [`Shell::subscription`] drives a
-    /// `window::frames` tick that emits [`Message::ScrollSettle`], so a couple of
-    /// guaranteed full repaints land right after the gesture; it then decays to 0
-    /// and the per-frame subscription drops, keeping the app idle-quiet.
+    /// How many more frames redraw the whole window after a scroll (ADR-0072). Without
+    /// them, the last step of the mouse wheel can leave old content on screen until
+    /// something else happens. While this is not 0, [`Shell::subscription`] sends a
+    /// [`Message::ScrollSettle`] with each frame, which counts it down. At 0 the app is
+    /// idle again.
     scroll_settle: u8,
-    /// The current window width in logical pixels (#70), tracked from
-    /// `window::Event::Resized`. The tab strip reads it to decide when the tabs
-    /// overflow their strip and collapse the extras into a `▾` dropdown — `view`
-    /// has no other way to learn the available width, and because the chrome bars
-    /// span the whole window, the window width *is* the strip width. Seeded to the
-    /// default window width until the first resize event lands.
+    /// The width of the window in logical pixels (#70), from `window::Event::Resized`.
+    /// The tab strip is as wide as the window, and `view` has no other way to learn how
+    /// many tabs fit on it. Until the first such event, this is iced's default width.
     window_width: f32,
-    /// Whether the tab-overflow menu is open (#70) — the `▾ N more` control on the
-    /// tab strip lists the tabs that don't fit; this drives its card in `view`.
-    /// Shell-only chrome, like [`Shell::drag_hover`]; selecting a tab closes it.
+    /// Whether the menu behind `▾ N more` on the tab strip is open (#70). It lists the
+    /// tabs that do not fit, and choosing one closes it. The core knows nothing of it,
+    /// as with [`Shell::drag_hover`].
     tabs_menu_open: bool,
-    /// The status-bar and bracket-highlight readouts for the active document,
-    /// refreshed once per state change by [`Shell::update`] and only *read* by
-    /// [`Shell::view`] (#126) — see [`Readouts`] for why `view` must not derive
-    /// them itself. Always in step with the active editor's caret: nothing moves
-    /// that caret outside `dispatch`, and `update` refreshes after `dispatch`.
+    /// What the status bar and the bracket highlight show for the active document
+    /// (#126). [`Shell::update`] refreshes it after `dispatch`, and [`Shell::view`]
+    /// only reads it: see [`Readouts`]. It always fits the caret, because nothing moves
+    /// the caret outside `dispatch`.
     readouts: Readouts,
-    /// The sorted, de-duplicated set of files the external-change watch covers
-    /// (#51) — every titled tab's path. This *is* the identity key of
-    /// [`Shell::watch_subscription`]: when it changes (a tab opened, closed, or
-    /// saved-as), iced rebuilds the watcher over the new set, so the watch always
-    /// tracks exactly the open files and no watch outlives its tab. Refreshed by
-    /// [`Shell::apply_core`] only when the set actually changes, so the
-    /// subscription poll iced makes after every update costs an `Arc` clone
-    /// (ADR-0162).
+    /// The files of all tabs that have one, sorted and without duplicates. These are
+    /// the files that are watched for changes (#51). iced tells one
+    /// [`Shell::watch_subscription`] from another by this list. When the list changes,
+    /// because a tab was opened, closed or saved under another name, iced starts a new
+    /// watcher. So exactly the open files are watched. [`Shell::apply_core`] only
+    /// replaces the list when it really has changed. iced asks for the subscription
+    /// after every update, and that costs one `Arc` clone (ADR-0162).
     watched: Arc<[PathBuf]>,
 }
 
 impl Shell {
-    /// The real startup path used by `main`: build the default shell, then apply
-    /// the preferences already loaded from disk (#38). `main` reads the file once
-    /// — for the first-paint UI font *and* here — and passes the snapshot in, so
-    /// startup no longer reads the config twice (#96). `files` are the `FILE`
-    /// arguments from the command line (#92). Kept separate from [`Shell::new`]
-    /// so the headless tests get a deterministic default shell that never reads
-    /// the user's real config.
+    /// How the app starts: the default shell, then the saved settings (#38), then the
+    /// `FILE` arguments from the command line (#92). [`run`] has already read the
+    /// settings, because the first font depends on them, so they come in as an argument
+    /// (#96). Tests that do not need this use [`Shell::new`], which is the same every
+    /// time and never sees the user's real settings.
     fn boot_with(prefs: core::Preferences, files: Vec<PathBuf>) -> (Self, Task<Message>) {
         let (mut shell, task) = Self::new();
-        // Font size / word-wrap are read live from the core by `view`, so simply
-        // applying the loaded prefs is enough — no editor rebuild needed.
+        // `view` reads the font size, the word wrap and the rest from the core each
+        // time, so no editor buffer has to be built again.
         shell.core.apply_preferences(&prefs);
         let open = shell.open_startup_files(files);
-        // The startup files landed through `dispatch`, not `update`, so refresh
-        // the readouts that `update` would have (#126): the first frame must show
-        // the focused file's status, not the blank tab's.
+        // The files were opened through `dispatch` and not `update`, so do here what
+        // `update` would have done (#126). The first frame has to show the status of
+        // the active file, not that of the blank tab.
         shell.refresh_readouts();
         (shell, Task::batch([task, open]))
     }
 
-    /// Open the files passed on the command line, one tab each (#92) — the
-    /// `Exec=notepad-extra %F` desktop entry and the man page's `FILE…` promise.
-    /// Each path lands through the same [`Message::FileRead`] arm a dropped file
-    /// uses (#42), so an unreadable path (missing, directory, permission) is
-    /// skipped without opening a tab, with the error surfaced in the status bar. A
-    /// launcher-injected token — an empty argument, or a `-…` switch — is filtered
-    /// out first ([`arg_names_a_file`]). The reads are *synchronous* and dispatched
-    /// in argv order: a `Task` per file would land in whatever order the reads
-    /// complete (ADR-0047).
+    /// Open the files from the command line, one tab each (#92). The `.desktop` entry's
+    /// `Exec=notepad-extra %F` and the man page's `FILE…` promise it. Each file goes
+    /// through [`Message::FileRead`], like one that is dropped (#42). So a path that
+    /// cannot be read (missing, a folder, no permission) opens no tab, and the status
+    /// bar shows the error. An empty argument, or one that begins with `-`, is left out
+    /// ([`arg_names_a_file`]).
+    ///
+    /// The files are read *one after the other*, in the order given. With a `Task` for
+    /// each, the tabs would be in the order in which the reads happen to finish
+    /// (ADR-0047).
     fn open_startup_files(&mut self, paths: Vec<PathBuf>) -> Task<Message> {
         let tasks: Vec<Task<Message>> = paths
             .into_iter()
-            // Drop launcher-injected non-file tokens before reading, so an
-            // ordinary launch never raises a spurious error (see the fn's docs).
+            // Leave out what a launcher adds, before reading, so that an ordinary start
+            // shows no error.
             .filter(|path| arg_names_a_file(path))
             .map(|path| {
                 let result = core::io::read_file_bytes(&path);
@@ -1291,16 +1234,16 @@ impl Shell {
 
     fn new() -> (Self, Task<Message>) {
         let core = core::State::default();
-        // Seed the cache with the initial document's buffer so `active_editor`
-        // has a value to return before the first `apply_core` runs (#94).
+        // Store the buffer of the first document here, because `active_editor` needs
+        // one even before the first `apply_core` (#94).
         let mut editors = HashMap::new();
         editors.insert(
             core.active_doc().id,
             text_editor::Content::with_text(core.active_doc().content()),
         );
         let title = window_title(&core);
-        // Seed the readouts for the blank document so the first frame — drawn
-        // before any `update` — already has values to show (#126).
+        // The first frame is drawn before any `update`, so the readouts have to be
+        // there already (#126).
         let readouts = Readouts::of(core.active_doc(), &editors[&core.active_doc().id]);
         (
             Shell {
@@ -1321,12 +1264,12 @@ impl Shell {
                 pending_prefs: None,
                 repaint_nudge: false,
                 scroll_settle: 0,
-                // iced's default window is 1024×768; the first `Resized` event
-                // corrects this to the real width almost immediately (#70).
+                // iced's default window is 1024×768. The first `Resized` event brings
+                // the real width (#70).
                 window_width: 1024.0,
                 tabs_menu_open: false,
                 readouts,
-                // The initial document is untitled: nothing to watch yet.
+                // The first document has no file, so there is nothing to watch yet.
                 watched: Arc::from(Vec::new()),
             },
             Task::none(),
@@ -1337,30 +1280,29 @@ impl Shell {
         self.title.clone()
     }
 
-    /// The iced entry point. Dispatches the message, then flips
-    /// [`Shell::repaint_nudge`] so the next frame forces a full repaint (ADR-0072)
-    /// and refreshes the cached [`Readouts`] that frame will show (#126, ADR-0162).
+    /// Where every message from iced comes in. After [`Shell::dispatch`] has handled
+    /// it, [`Shell::repaint_nudge`] is flipped, so that the next frame redraws the
+    /// whole window (ADR-0072), and the [`Readouts`] for that frame are refreshed
+    /// (#126, ADR-0162).
     ///
-    /// The exceptions are [`Message::EditorCursorMoved`], which only records the
-    /// pointer position for the context-menu anchor (#97 item 3) and paints
-    /// nothing, and [`Message::WindowResized`], which records geometry the resize
-    /// itself already repaints. The first arrives on *every* pointer motion over
-    /// the editor. Neither can move the caret or touch a document, so neither can
-    /// stale the readouts, and both skip the nudge and the refresh. The scroll
-    /// messages ([`Message::ScrollNudge`], [`Message::ScrollSettle`] and the
-    /// widget's `Scroll` action) exist to repaint, so they keep the nudge, but they
-    /// cannot move the caret either, so they skip the refresh. Every other message
-    /// is a potential state change and does both.
+    /// Two messages get neither. [`Message::EditorCursorMoved`] comes with *every*
+    /// movement of the pointer over the editor and only notes where it is (#97 item 3).
+    /// [`Message::WindowResized`] only notes the width, and iced redraws the window
+    /// after a resize anyway. Neither can move the caret or change a document.
+    ///
+    /// The scroll messages ([`Message::ScrollNudge`], [`Message::ScrollSettle`] and the
+    /// widget's `Scroll` action) cannot do that either, so they do not refresh the
+    /// readouts. But they are there to redraw the window, so they do flip the nudge.
+    /// Any other message may have changed something and does both.
     fn update(&mut self, message: Message) -> Task<Message> {
         let changes_state = !matches!(
             message,
             Message::EditorCursorMoved(_) | Message::WindowResized(_)
         );
-        // Scrolling needs the nudge (that is what `ScrollNudge` and the
-        // `ScrollSettle` frames exist for) but moves no caret and touches no
-        // document, so the readouts stay valid. One wheel tick is a `Scroll`
-        // action, a nudge and three settle frames, so refreshing on each would run
-        // the bracket scan up to five times per tick (#126).
+        // Scrolling has to redraw the window, but it moves no caret and changes no
+        // document, so the readouts are still right. One step of the wheel is a
+        // `Scroll` action, a `ScrollNudge` and three `ScrollSettle` frames. Refreshing
+        // for each of them would look for the matching bracket up to five times (#126).
         let moves_caret_or_text = changes_state
             && !matches!(
                 message,
@@ -1378,18 +1320,16 @@ impl Shell {
         task
     }
 
-    /// The active chrome colour tokens (#70), selected by the core's light/dark
-    /// [`core::ThemeMode`]. The single source of truth for every hand-styled
-    /// widget in [`Shell::view`]; [`Shell::theme`] derives the coarse `iced::Theme`
-    /// from the same choice for the widgets we don't hand-style.
+    /// The colours of the interface (#70) for the current [`core::ThemeMode`].
+    /// Everything in [`Shell::view`] that we style ourselves takes them from here.
+    /// [`Shell::theme`] has the same colours for the rest.
     fn tokens(&self) -> theme::Tokens {
         tokens_for(self.core.theme())
     }
 
-    /// The application background style. Painted from the token `app_bg` (#70) so
-    /// the window backdrop matches the custom chrome; when [`Shell::repaint_nudge`]
-    /// is set it nudges the clear colour imperceptibly to force iced's software
-    /// compositor into a full redraw (see the field's docs).
+    /// The background of the window, in the colour `app_bg` like the interface on it
+    /// (#70). When [`Shell::repaint_nudge`] is set, it is 1/255 off. Nobody can see
+    /// that, but it makes iced redraw the whole window (ADR-0072).
     fn app_style(&self, theme: &iced::Theme) -> iced::theme::Style {
         use iced::theme::Base;
         let mut style = theme.base();
@@ -1400,33 +1340,29 @@ impl Shell {
         style
     }
 
-    /// The active `iced::Theme` for the whole app (#36/#70), a custom theme carrying
-    /// the [`tokens`](Self::tokens)' palette so that what the shell does *not*
-    /// hand-style, such as the editor's bracket boxes, still lands in the right
-    /// colours. iced reads this every frame, so a theme toggle repaints the chrome;
-    /// the editor's syntect highlight theme is paired separately in [`Shell::view`]
-    /// via the same `ThemeMode`.
+    /// The `iced::Theme` of the whole app (#36, #70). It holds the same colours as
+    /// [`tokens`](Self::tokens), for what the shell does *not* style itself, such as
+    /// the boxes around brackets in the editor. iced asks for it on every frame, so a
+    /// change of theme shows at once. The colours of the highlighted code are chosen in
+    /// [`Shell::view`], by the same `ThemeMode`.
     ///
-    /// A clone of a theme built once per mode ([`app_theme`], ADR-0162):
-    /// `iced::Theme`'s custom variant is an `Arc`, so the per-frame cost is one
-    /// reference-count bump.
+    /// Each theme is built once ([`app_theme`], ADR-0162). A custom `iced::Theme` is an
+    /// `Arc`, so handing out a clone costs next to nothing.
     fn theme(&self) -> iced::Theme {
         app_theme(self.core.theme())
     }
 
-    /// The active tab's editor buffer. Its key is present by invariant:
-    /// [`Shell::sync_editor_cache`] inserts a buffer for every document in
-    /// `core.docs` on every `apply_core`, and the active document is always one
-    /// of them — so the lookup can't miss (#94).
+    /// The active tab's editor buffer. There is always one (#94): with every
+    /// `apply_core`, [`Shell::sync_editor_cache`] adds one for each document in
+    /// `core.docs` that lacks it, and the active document is one of them.
     fn active_editor(&self) -> &text_editor::Content {
         self.editors
             .get(&self.core.active_doc().id)
             .expect("active tab has an editor buffer")
     }
 
-    /// The active tab's editor buffer, mutably. Present by the same invariant as
-    /// [`Shell::active_editor`]. `id` is copied out first so the immutable read
-    /// of `core` doesn't overlap the mutable borrow of `editors`.
+    /// The same buffer as [`Shell::active_editor`], to be changed. The `id` is copied
+    /// first, so that `core` is no longer borrowed when `editors` is.
     fn active_editor_mut(&mut self) -> &mut text_editor::Content {
         let id = self.core.active_doc().id;
         self.editors
@@ -1440,33 +1376,29 @@ impl Shell {
             Message::Open => self.apply_core(core::Message::OpenRequested, Resync::No),
             Message::Save => self.apply_core(core::Message::SaveRequested, Resync::No),
             Message::SaveAs => {
-                // A Save-As writes to a freshly-picked path, so any pending
-                // stale-save overwrite prompt for the old file is moot (#51).
+                // Save As writes to another path, so a question about overwriting the
+                // old file no longer matters (#51).
                 self.confirm_overwrite = None;
                 self.apply_core(core::Message::SaveAsRequested, Resync::No)
             }
-            // Undo/redo rewrite the text in the core, which hands back the exact
-            // edit (`Effect::ApplyEdit`) for the shell to apply to the buffer in
-            // place (#137). Reached from the toolbar and the Ctrl+Z /
-            // Ctrl+Shift+Z / Ctrl+Y accelerators (#39).
+            // Undo and redo change the text in the core. It returns the exact edit
+            // (`Effect::ApplyEdit`), and the shell makes the same edit in the buffer
+            // (#137). The toolbar sends these, and Ctrl+Z / Ctrl+Shift+Z / Ctrl+Y
+            // (#39).
             Message::Undo => self.apply_core(core::Message::Undo, Resync::No),
             Message::Redo => self.apply_core(core::Message::Redo, Resync::No),
-            // `Resync::No`: the per-tab cache already holds this tab's buffer, so
-            // selecting it shows that tab's own caret and scroll instead of
-            // rebuilding at the top — the crux of #94. (A first-ever selection of
-            // a tab that has no cached buffer is covered by `sync_editor_cache`'s
-            // lazy create.)
+            // `Resync::No`: this tab's buffer is kept, so its caret and its scroll
+            // position are still there (#94).
             Message::TabSelected(i) => {
-                // Selecting a tab (including from the overflow menu) dismisses that
-                // menu — the chosen tab is now active and kept inline (#70).
+                // The tab may have been chosen in the overflow menu, so close that. The
+                // tab is now the active one and so has a place on the strip (#70).
                 self.tabs_menu_open = false;
                 self.apply_core(core::Message::TabSelected(i), Resync::No)
             }
-            // `Resync::No`: closing a clean tab (or a save-then-close) makes another
-            // tab active, which keeps its own cached buffer, caret and scroll (see
-            // `sync_editor_cache`); a *dirty* tab only yields a `ConfirmClose`, so
-            // the editor must be left untouched (no caret jump) until the user
-            // answers.
+            // `Resync::No`: when a tab closes, another one becomes active and keeps its
+            // own buffer, caret and scroll position (see `sync_editor_cache`). A tab
+            // with unsaved changes does not close yet, there is only a question
+            // (`ConfirmClose`). Until the user answers, the caret must not move.
             Message::TabClosed(i) => self.apply_core(core::Message::TabClosed(i), Resync::No),
             Message::CloseChoiceMade { id, choice } => {
                 self.confirm_close = None;
@@ -1481,9 +1413,9 @@ impl Shell {
                 }
             }
 
-            // Quit / window-close guard (#69). The request routes through the core,
-            // which either exits at once (nothing dirty) or raises `ConfirmQuit` for
-            // the shell to show the quit-all bar; the answer maps back to the core.
+            // Quitting (#69). If nothing is unsaved, the core lets the app close at
+            // once. Otherwise it sends `ConfirmQuit`, the shell shows the quit bar, and
+            // the answer goes back to the core.
             Message::QuitRequested => self.apply_core(core::Message::QuitRequested, Resync::No),
             Message::QuitChoiceMade(choice) => {
                 self.confirm_quit = None;
@@ -1497,37 +1429,37 @@ impl Shell {
             }
 
             Message::Edit(action) => {
-                // Cursor moves / selection must not touch the core; only real
-                // edits change the buffer and (maybe) the dirty flag.
+                // Moving the caret or selecting must not reach the core. Only a real
+                // edit changes the text, and perhaps the dirty flag.
                 let is_edit = action.is_edit();
                 self.active_editor_mut().perform(action);
                 if is_edit {
-                    // A real edit clears any stale read/save error, so the status
-                    // row (Ln/Col, …) returns (#97 item 7, ADR-0166).
+                    // A real edit closes the error banner, and the status bar (Ln/Col,
+                    // …) is back (#97 item 7, ADR-0166).
                     self.error = None;
                     let text = self.active_editor().text();
-                    // The editor owns the text now — don't clobber it by resyncing.
+                    // This text comes from the editor, so its buffer must not be built
+                    // again.
                     self.apply_core(core::Message::Edited(text), Resync::No)
                 } else {
                     Task::none()
                 }
             }
 
-            // A picked or dropped file takes the same path: read it off-thread,
-            // then land the bytes as `FileRead`. Its error arm shows a failed read
-            // (missing file, directory) without opening a tab, which is what #42
-            // asks for a dropped directory. Binary files do open (ADR-0034).
+            // A file that was picked and one that was dropped go the same way: read in
+            // the background, then `FileRead`. If the read fails, because the file is
+            // missing or is a folder, that shows the error and opens no tab. #42 wants
+            // that for a dropped folder. Binary files do open (ADR-0034).
             Message::OpenPicked(Some(path)) => Self::read_into_tab(path),
             Message::OpenPicked(None) => Task::none(),
             Message::FileDropped(path) => {
-                // The drop lands the files, so the hover is over — lower the
-                // overlay. (A multi-file drop fires one `FileDropped` each; each
-                // simply re-clears the already-cleared flag.)
+                // The files have been dropped, so hide the overlay. With several files
+                // this comes once for each, which does no harm.
                 self.drag_hover = false;
                 Self::read_into_tab(path)
             }
-            // Drag hover phases (#42): raise the overlay while a file is over the
-            // window, lower it if the drag leaves without dropping.
+            // A drag (#42): show the overlay while a file is over the window, and hide
+            // it if the drag leaves without a drop.
             Message::FilesHovered => {
                 self.drag_hover = true;
                 Task::none()
@@ -1540,19 +1472,19 @@ impl Shell {
             Message::FileRead { path, result } => match result {
                 Ok(bytes) => {
                     self.error = None;
-                    // Fingerprint the file now, while we hold its bytes, so the
-                    // external-change watch has a baseline from the moment the tab
-                    // opens (#51) — no second read. This goes first: the decode
-                    // below consumes the buffer.
+                    // Take the fingerprint now, while the bytes are here. So the tab
+                    // knows from the start what to compare a change on disk with (#51),
+                    // and the file is read only once. This has to come first, because
+                    // the decoding below uses up the bytes.
                     let disk = Some(watch::fingerprint(&path, &bytes));
-                    // Auto-detect the encoding from the raw bytes (#50); a binary
-                    // or non-UTF-8 file opens rather than erroring (#59, ADR-0034).
-                    // By value, so the common case — valid UTF-8 —
-                    // becomes the buffer `String` with no copy at all (#126).
+                    // Detect the encoding from the bytes (#50). A file that is binary
+                    // or not UTF-8 opens too (#59, ADR-0034). The bytes are handed
+                    // over, so valid UTF-8, the usual case, becomes the text without
+                    // being copied (#126).
                     let (content, encoding) = core::encoding::decode_owned(bytes);
-                    // Large-file guard (#102, ADR-0048): stash the decoded buffer
-                    // and ask before loading; `LargeOpenConfirmed` finishes the
-                    // load. Queued behind any file already waiting (#148).
+                    // A large file (#102, ADR-0048): put the decoded text aside and ask
+                    // first. `LargeOpenConfirmed` then loads it. It waits behind those
+                    // already there (#148).
                     if let Some(scan) = large_file_scan(&content) {
                         let id = self.next_large_open_id;
                         self.next_large_open_id += 1;
@@ -1582,10 +1514,9 @@ impl Shell {
                 }
             },
 
-            // The user accepted the large-file confirm bar (#102): load the
-            // buffer stashed at read time, exactly as the non-large path would.
-            // Only the front of the queue, and only if the answer was given for
-            // it; the next waiting file keeps its turn.
+            // The user wants the large file (#102): load the text that was put aside,
+            // like that of any other file. This is the first one waiting, and only if
+            // the answer was meant for it. The others keep their turn.
             Message::LargeOpenConfirmed(id) => match self.take_large_open(id) {
                 Some(pending) => self.apply_core(
                     core::Message::FileLoaded {
@@ -1599,25 +1530,24 @@ impl Shell {
                 None => Task::none(),
             },
 
-            // The user declined (#102): drop the front buffer, open nothing.
-            // Any other waiting file is still offered (#148).
+            // The user does not want the large file (#102): drop it and open nothing.
+            // The user is still asked about the others that wait (#148).
             Message::LargeOpenCancelled(id) => {
                 self.take_large_open(id);
                 Task::none()
             }
 
-            // A reopen (#50): the tab's bytes were re-read; *strictly* re-decode
-            // them under the picked encoding. If the bytes aren't valid in it the
-            // reopen is refused (banner set, buffer untouched, ADR-0037); otherwise
-            // replace that tab's buffer.
+            // A reopen (#50): the tab's file has been read again. If its bytes are
+            // valid in the chosen encoding, they replace the tab's text. If not, the
+            // error banner says so and the buffer stays as it is (ADR-0037).
             Message::FileReloaded {
                 id,
                 encoding,
                 result,
             } => match result {
-                // Fingerprint the file for the external-change baseline (#51)
-                // *before* the strict re-decode, which takes the bytes by value so
-                // a valid UTF-8 reopen is the buffer itself, uncopied (#126).
+                // The fingerprint (#51) comes *before* the decoding, which takes the
+                // bytes over so that a valid UTF-8 file becomes the text without being
+                // copied (#126).
                 Ok(bytes) => {
                     let disk = self.disk_fingerprint(id, &bytes);
                     match core::encoding::decode_strict_owned(bytes, encoding) {
@@ -1645,10 +1575,9 @@ impl Shell {
                 }
             },
 
-            // A reload from disk after an external change (#51): decode the bytes
-            // *tolerantly* under the tab's encoding, so a reload never fails the
-            // way a strict reopen can (ADR-0037), and fingerprint the fresh file as
-            // the new baseline.
+            // The file changed on disk and is loaded again (#51). Bytes that do not fit
+            // the tab's encoding are replaced, so this cannot fail the way a reopen can
+            // (ADR-0037). The next change is then compared with the new fingerprint.
             Message::DiskReloaded {
                 id,
                 encoding,
@@ -1656,8 +1585,8 @@ impl Shell {
             } => match result {
                 Ok(bytes) => {
                     self.error = None;
-                    // Fingerprint first (#51): the decode consumes the buffer so a
-                    // UTF-8 reload is never copied (#126).
+                    // The fingerprint first (#51), because the decoding takes the bytes
+                    // over, so that UTF-8 is not copied (#126).
                     let disk = self.disk_fingerprint(id, &bytes);
                     let (content, encoding) = core::encoding::decode_with_owned(bytes, encoding);
                     self.apply_core(
@@ -1680,16 +1609,17 @@ impl Shell {
                 id,
                 path: Some(path),
             } => self.apply_core(core::Message::SavePathChosen { id, path }, Resync::No),
-            // A cancelled save picker: tell the core so any "save before closing"
-            // is dropped rather than left to fire on a later, unrelated save (#31).
+            // The save dialog was cancelled. The core has to know, so that it forgets a
+            // "save before closing". Otherwise a later, unrelated save would close the
+            // tab (#31).
             Message::SavePicked { id, path: None } => {
                 self.apply_core(core::Message::SaveAbandoned { id }, Resync::No)
             }
 
             Message::Saved { id, path, result } => match result {
-                // The write's own task fingerprinted the bytes it wrote (#51), so
-                // this becomes the new baseline and our own save is never mistaken
-                // for an external change (ADR-0044).
+                // The write has taken the fingerprint of the bytes it wrote (#51). The
+                // tab remembers it, so our own save is never taken for a change by
+                // another program (ADR-0044).
                 Ok(disk) => {
                     self.error = None;
                     self.apply_core(
@@ -1703,18 +1633,19 @@ impl Shell {
                 }
                 Err(e) => {
                     self.error = Some(e);
-                    // The write failed: likewise drop any pending close (#31).
+                    // The write failed. Here too the core has to forget a close that
+                    // waits for it (#31).
                     self.apply_core(core::Message::SaveAbandoned { id }, Resync::No)
                 }
             },
 
             // ---- External-change watch (#51) ----
-            // The watch reported changes to these open files. For each, do the
-            // cheap stat gate against the tab's baseline; a real change (or a gone
-            // file) turns into a `core::Message::DiskChanged`.
+            // The watcher reports these open files. First compare their time and size
+            // with what the tab remembers, which is cheap. If they differ, or if the
+            // file is gone, the core gets a `core::Message::DiskChanged`.
             Message::DiskEvent(paths) => {
-                // Resolve the affected tabs first, copying out id + baseline so we
-                // no longer borrow `self.core` when we call `apply_core` below.
+                // Find the tabs first and copy what is needed from them. `self.core`
+                // must not be borrowed any more when `apply_core` is called below.
                 let targets: Vec<(TabId, Option<DiskMeta>, PathBuf)> = paths
                     .into_iter()
                     .filter_map(|path| {
@@ -1728,7 +1659,8 @@ impl Shell {
                 let mut tasks = Vec::new();
                 for (id, baseline, path) in targets {
                     match std::fs::metadata(&path) {
-                        // Gone / unreadable — report it at once (no bytes to hash).
+                        // Gone, or not readable. There is nothing to hash, so report it
+                        // at once.
                         Err(_) => {
                             tasks.push(self.apply_core(
                                 core::Message::DiskChanged { id, meta: None },
@@ -1738,13 +1670,14 @@ impl Shell {
                         Ok(md) => {
                             let len = md.len();
                             let modified = md.modified().ok();
-                            // Cheap gate (ADR-0044): an unchanged mtime+len is no
-                            // content change to report — skip the (possibly large)
-                            // re-read.
+                            // Same time and same size: nothing has happened (ADR-0044),
+                            // and the file, which may be large, does not have to be
+                            // read.
                             if baseline.is_some_and(|b| b.len == len && b.modified == modified) {
                                 continue;
                             }
-                            // Changed (or no baseline): hash off-thread, then report.
+                            // Changed, or nothing to compare with: hash it in the
+                            // background, then report.
                             let p = path.clone();
                             tasks.push(Task::perform(
                                 async move {
@@ -1764,18 +1697,19 @@ impl Shell {
             Message::DiskChangeObserved { id, meta } => {
                 self.apply_core(core::Message::DiskChanged { id, meta }, Resync::No)
             }
-            // The disk-changed bar's "Reload" (discard my edits, take the disk copy).
+            // "Reload" on the disk-changed bar: lose the edits and take the file from
+            // disk.
             Message::ReloadChangedFile => {
                 let id = self.core.active_doc().id;
                 self.apply_core(core::Message::ReloadFromDisk { id }, Resync::No)
             }
-            // The disk-changed bar's "Keep mine" / "Keep in editor" (dismiss, adopt
-            // the disk state as baseline, keep the buffer).
+            // "Keep mine" or "Keep in editor" on the same bar: keep the text, close the
+            // bar and remember the file as it is on disk now.
             Message::KeepMyChanges => {
                 let id = self.core.active_doc().id;
                 self.apply_core(core::Message::KeepMine { id }, Resync::No)
             }
-            // The stale-save bar's "Overwrite" — proceed with the held-back write.
+            // "Overwrite" on the stale-save bar: do the write that was held back.
             Message::OverwriteConfirmed => match self.confirm_overwrite.take() {
                 Some(pending) => self.apply_core(
                     core::Message::OverwriteConfirmed { id: pending.id },
@@ -1783,61 +1717,57 @@ impl Shell {
                 ),
                 None => Task::none(),
             },
-            // The stale-save bar's "Cancel" — abandon the write, touch nothing.
+            // "Cancel" on the same bar: do not write, and change nothing.
             Message::OverwriteCancelled => {
                 self.confirm_overwrite = None;
                 Task::none()
             }
 
-            // Clear the error banner on demand (#97 item 7). No core round-trip:
-            // the error slot is shell-only chrome, so dropping it just re-reveals
-            // the status row on the next frame.
+            // Close the error banner (#97 item 7). Only the shell knows about the
+            // error, so the core is not asked. The next frame shows the status bar
+            // again.
             Message::DismissError => {
                 self.error = None;
                 Task::none()
             }
 
-            // Rendering-only: `update` flips the repaint nudge for this frame, and
-            // arming the settle counter keeps a couple more full repaints coming
-            // right after the gesture so the last scroll step can't strand a stale
-            // frame (see `scroll_settle`). No state to touch beyond that.
+            // `update` makes this frame redraw the whole window. The counter does the
+            // same for the next three, so that the last step of a scroll leaves nothing
+            // old on screen (see `scroll_settle`).
             Message::ScrollNudge => {
                 self.scroll_settle = 3;
                 Task::none()
             }
-            // A settle-window frame tick: `update` already flipped the nudge for a
-            // full repaint; here we just count the window down toward idle.
+            // One of the frames after a scroll. `update` has already made it redraw the
+            // whole window, so all that is left is to count down.
             Message::ScrollSettle => {
                 self.scroll_settle = self.scroll_settle.saturating_sub(1);
                 Task::none()
             }
 
-            // Record the window width for the tab strip's overflow decision (#70).
-            // Pure geometry, no core round-trip and no repaint nudge (see the
-            // variant docs) — the resize itself already repaints.
+            // The tab strip needs the width to know which tabs fit (#70). Nothing else
+            // to do, because iced redraws the window after a resize anyway.
             Message::WindowResized(width) => {
                 self.window_width = width;
                 Task::none()
             }
 
-            // Show / hide the tab-overflow menu (#70). Pure shell chrome, like the
-            // About / find toggles — no core round-trip.
+            // Open or close the tab overflow menu (#70). Only the shell knows about it.
             Message::ToggleTabsMenu => {
                 self.tabs_menu_open = !self.tabs_menu_open;
                 Task::none()
             }
 
             // ---- Editor context menu (#97 item 3, ADR-0161) ----
-            // Track the pointer so a right-click can open the menu where the cursor
-            // is. This runs on every pointer motion, so it must stay trivial, and
-            // `update` does not repaint for it (see there).
+            // Remember where the pointer is, so that a right-click can open the menu
+            // there. This comes with every movement of the pointer, so it has to stay
+            // cheap, and `update` does not repaint for it (see there).
             Message::EditorCursorMoved(pos) => {
                 self.cursor_in_editor = pos;
                 Task::none()
             }
-            // Right-click raises the menu at the tracked cursor; a later action
-            // or an outside click (the dismiss backdrop) lowers it. Both are
-            // shell-only chrome.
+            // A right-click opens the menu where the pointer is. Choosing an action or
+            // clicking somewhere else closes it. Only the shell knows about the menu.
             Message::ContextMenuOpened => {
                 self.context_menu = Some(self.cursor_in_editor);
                 Task::none()
@@ -1846,8 +1776,8 @@ impl Shell {
                 self.context_menu = None;
                 Task::none()
             }
-            // Copy the selection to the clipboard (a runtime `Task`, no Cargo
-            // dep). Nothing selected → nothing to copy; just close the menu.
+            // Copy the selection to the clipboard. If nothing is selected, only close
+            // the menu.
             Message::ContextCopy => {
                 self.context_menu = None;
                 match self.active_editor().selection() {
@@ -1855,9 +1785,9 @@ impl Shell {
                     _ => Task::none(),
                 }
             }
-            // Cut = copy, then delete the selection. The delete rides the normal
-            // `Edit` path (below), so it clears any error banner and joins the
-            // undo history exactly like a typed deletion. No selection → no-op.
+            // Cut: copy the selection, then delete it as an ordinary edit. So this
+            // closes an error banner and can be undone, like deleting with the
+            // keyboard. If nothing is selected, only close the menu.
             Message::ContextCut => {
                 self.context_menu = None;
                 match self.active_editor().selection() {
@@ -1871,31 +1801,29 @@ impl Shell {
                     _ => Task::none(),
                 }
             }
-            // Paste reads the clipboard off-thread; the bytes come back as
+            // Paste: read the clipboard in the background. The text comes with
             // `ContextPasteReady`.
             Message::ContextPaste => {
                 self.context_menu = None;
                 iced::clipboard::read().map(Message::ContextPasteReady)
             }
-            // Route the pasted text through the same `Edit(Paste …)` an editor
-            // Ctrl+V produces, so it lands as one undoable edit via the core.
-            // An empty / unavailable clipboard is simply nothing to paste.
+            // Send the text the same way as Ctrl+V, so that it is one step to undo. If
+            // the clipboard is empty or cannot be read, there is nothing to paste.
             Message::ContextPasteReady(Some(text)) if !text.is_empty() => {
                 self.dispatch(Message::Edit(text_editor::Action::Edit(
                     text_editor::Edit::Paste(std::sync::Arc::new(text)),
                 )))
             }
             Message::ContextPasteReady(_) => Task::none(),
-            // Select All is a pure selection move (not an edit), so it reuses the
-            // widget's own `SelectAll` through the shared `Edit` path.
+            // Select All only selects, it is no edit. The widget has an action for it.
             Message::ContextSelectAll => {
                 self.context_menu = None;
                 self.dispatch(Message::Edit(text_editor::Action::SelectAll))
             }
 
             // ---- Find / Replace / Go-to-line (#33) ----
-            // The toolbar button toggles rather than opens, but the *opening* half
-            // focuses the query field just as Ctrl+F does (#128, ADR-0164).
+            // The toolbar button opens the bar or closes it. When it opens the bar, the
+            // caret goes into the find field, as with Ctrl+F (#128, ADR-0164).
             Message::ToggleFind => {
                 if self.core.find.open {
                     self.apply_core(core::Message::FindClosed, Resync::No)
@@ -1906,9 +1834,9 @@ impl Shell {
                     ])
                 }
             }
-            // Idempotent open (#39, ADR-0164): only ask the core to open if it
-            // isn't already. The focus (#128) is unconditional, and is chained
-            // *after* the open so the widget exists to receive it.
+            // Open the bar if it is not open yet (#39, ADR-0164), and set the focus in
+            // any case (#128). The focus comes *after* the opening, because the field
+            // has to be there first.
             Message::OpenFind(field) => {
                 let open = if self.core.find.open {
                     Task::none()
@@ -1926,8 +1854,9 @@ impl Shell {
             }
             Message::FindNext => self.apply_core(core::Message::FindNext, Resync::No),
             Message::FindPrev => self.apply_core(core::Message::FindPrev, Resync::No),
-            // Replaces rewrite the text in the core; its `ApplyEdit` updates the
-            // buffer in place before its `RevealRange` selects the result (#137).
+            // The core replaces the text. Its `ApplyEdit` makes the same change in the
+            // buffer (#137). After a single replace, its `RevealRange` then selects the
+            // next match, or the new text if there is none.
             Message::ReplaceOne => self.apply_core(core::Message::ReplaceNext, Resync::No),
             Message::ReplaceAll => self.apply_core(core::Message::ReplaceAll, Resync::No),
             Message::ToggleOption(option) => {
@@ -1939,23 +1868,22 @@ impl Shell {
             }
             Message::GoToSubmit => match self.goto_input.trim().parse::<usize>() {
                 Ok(line) => self.apply_core(core::Message::GoToLine(line), Resync::No),
-                Err(_) => Task::none(), // ignore non-numeric input, never panic
+                Err(_) => Task::none(), // not a number: do nothing
             },
 
-            // Zoom changes only the app-wide font size the view reads; it never
-            // rewrites the buffer, so `Resync::No` leaves the editor untouched.
+            // Zooming only changes the font size that `view` reads. The text stays the
+            // same, so `Resync::No`.
             Message::ZoomIn => self.apply_core(core::Message::ZoomIn, Resync::No),
             Message::ZoomOut => self.apply_core(core::Message::ZoomOut, Resync::No),
             Message::ZoomReset => self.apply_core(core::Message::ZoomReset, Resync::No),
             Message::ToggleWordWrap => self.apply_core(core::Message::ToggleWordWrap, Resync::No),
-            // The gutter is a view-only preference the editor reads from
-            // `show_line_numbers()`; it never rewrites the buffer, so `Resync::No`.
+            // Line numbers are only a setting that `view` reads. The text stays the
+            // same, so `Resync::No`.
             Message::ToggleLineNumbers => {
                 self.apply_core(core::Message::ToggleLineNumbers, Resync::No)
             }
-            // Theme is a view-only preference read from `theme()`; it never
-            // rewrites the buffer, so `Resync::No`. The editor re-highlights
-            // because its highlighter `Settings.theme` changes (#36).
+            // The same goes for the theme. The editor colours the text again because
+            // the `theme` in the highlighter's `Settings` has changed (#36).
             Message::ToggleTheme => self.apply_core(core::Message::ToggleTheme, Resync::No),
             Message::SetEditorFont(family) => {
                 self.apply_core(core::Message::SetEditorFont(family), Resync::No)
@@ -1964,9 +1892,9 @@ impl Shell {
                 self.apply_core(core::Message::SetUiFont(family), Resync::No)
             }
 
-            // Language selection (#32). Map the picker label to a core choice:
-            // "Auto-detect" clears the override, a group-header separator is inert,
-            // any other label pins that syntax. Per-tab, no content resync.
+            // The language picker (#32). "Auto-detect" gives up the user's own choice,
+            // a group heading does nothing, and any other label sets that language. It
+            // applies to this tab only, and the text stays the same.
             Message::SetLanguage(label) => {
                 if is_group_header(&label) {
                     Task::none()
@@ -1976,11 +1904,10 @@ impl Shell {
                 }
             }
 
-            // Line & text operations (#54): map the picked label to a `TextOp`
-            // (a header / unknown label is inert), read the editor's live
-            // selection, and dispatch. The core's `ApplyEdit` rewrites the buffer
-            // in place (#137) and re-selects the transformed span for a real
-            // selection.
+            // Line and text operations (#54). A group heading or an unknown label does
+            // nothing. The core changes the selection, or the whole text if there is
+            // none. Its `ApplyEdit` makes the same change in the buffer (#137), and a
+            // real selection is selected again afterwards.
             Message::SelectTextOp(label) => match textop_from_label(&label) {
                 Some(op) => self.apply_core(
                     core::Message::TextOperation {
@@ -1992,21 +1919,20 @@ impl Shell {
                 None => Task::none(),
             },
 
-            // Encoding selection (#50/#59/#103): always a *convert* (ADR-0038) —
-            // set the tab's save encoding, mark it dirty, and re-encode on the next
-            // Save (a lossy save is blocked). The core ignores an unknown label.
+            // The encoding picker (#50, #59, #103) always *converts* (ADR-0038): the
+            // tab counts as changed, and the next save writes the new encoding, unless
+            // characters would be lost. The core ignores a label it does not know.
             Message::SetEncoding(label) => {
                 self.apply_core(core::Message::SetEncoding(label), Resync::No)
             }
-            // "Reopen as…" (#50, ADR-0038): re-read the file's bytes and strictly
-            // re-decode them under the chosen encoding, recovering from a wrong
-            // auto-detect. The core emits `ReadFileAs` for a titled tab and ignores
-            // an untitled one.
+            // "Reopen as…" (#50, ADR-0038): read the file again in the chosen encoding,
+            // because the detected one was wrong. Its bytes have to be valid in it. The
+            // core sends `ReadFileAs` for a tab with a file and does nothing for one
+            // without.
             Message::ReopenAs(label) => self.apply_core(core::Message::ReopenAs(label), Resync::No),
 
-            // The preferences write landed (#38), or failed (ADR-0051). Clear the
-            // in-flight flag and, if changes arrived while it ran, write the latest
-            // coalesced snapshot now (#96, ADR-0052).
+            // The settings have been written (#38), or could not be (ADR-0051). If they
+            // changed meanwhile, write the newest ones now (#96, ADR-0052).
             Message::PreferencesSaved => {
                 self.prefs_writing = false;
                 match self.pending_prefs.take() {
@@ -2025,16 +1951,16 @@ impl Shell {
                 self.apply_core(msg, Resync::No)
             }
             Message::CloseAbout => self.apply_core(core::Message::AboutClosed, Resync::No),
-            // The core decides whether the URL is safe to open; an unsafe one
-            // yields no effect, so nothing reaches the OS handler.
+            // The core decides whether the URL is safe to open. If not, it returns no
+            // effect, so the system never gets to see it.
             Message::OpenLink(url) => self.apply_core(core::Message::OpenUrl(url), Resync::No),
-            // The external open finished; its result is ignored (see the doc on
-            // `Message::LinkOpened`).
+            // The link has been opened, or could not be. Either way there is nothing to
+            // do (see `Message::LinkOpened`).
             Message::LinkOpened => Task::none(),
 
-            // Escape (#39): dismiss the top-most transient panel, About first then
-            // the find bar; a no-op otherwise. The
-            // vendored editor separately unfocuses on Escape, which is harmless.
+            // Escape (#39) closes the About panel, or else the find bar, if one of them
+            // is open. The editor also gives up the focus on Escape, which does no
+            // harm.
             Message::Escape => {
                 if self.core.about_open() {
                     self.apply_core(core::Message::AboutClosed, Resync::No)
@@ -2047,12 +1973,12 @@ impl Shell {
         }
     }
 
-    /// Read `path` off-thread and land the bytes as [`Message::FileRead`]. The
-    /// single reader shared by the open picker (`Effect::ReadFile`) and drag-and-
-    /// drop (`Message::FileDropped`, #42): both a chosen and a dropped file open
-    /// the very same way, and `FileRead`'s error arm skips a failed read (missing
-    /// / directory / permission) without opening a tab. Reads raw bytes so the
-    /// encoding is detected on arrival (#50); content is never a read error.
+    /// Read `path` in the background and send its bytes as [`Message::FileRead`]. A
+    /// file from the open dialog ([`Message::OpenPicked`]) and a dropped one
+    /// ([`Message::FileDropped`], #42) both come this way. If the file cannot be read
+    /// (missing, a folder, no permission), `FileRead` shows the error and opens no tab.
+    /// What is in the file is never an error here: its encoding is detected when the
+    /// bytes arrive (#50).
     fn read_into_tab(path: PathBuf) -> Task<Message> {
         let for_msg = path.clone();
         Task::perform(
@@ -2064,31 +1990,30 @@ impl Shell {
         )
     }
 
-    /// Passive subscriptions: global keyboard shortcuts (#39) and drag-and-drop
-    /// file opening (#42), surfaced as raw runtime events and mapped to shell
-    /// messages by [`on_event`] (which fans out to [`on_key`] / [`on_window_event`]),
-    /// plus the external-change filesystem watch (#51).
+    /// What the shell listens to all the time. All events of the window and the
+    /// keyboard, for the shortcuts (#39) and for dropped files (#42), become messages
+    /// in [`on_event`]. The watch reports open files that change on disk (#51).
     fn subscription(&self) -> Subscription<Message> {
         let mut subs = vec![
             iced::event::listen_with(on_event),
             self.watch_subscription(),
         ];
-        // While settling after a scroll, tick every frame so each one forces a
-        // full repaint (see `scroll_settle`); once the counter hits 0 this
-        // subscription drops and the app goes back to redrawing only on demand.
+        // For a few frames after a scroll, send a message with each frame, so that it
+        // redraws the whole window (see `scroll_settle`). When the counter is at 0,
+        // this subscription goes away and the app only redraws when something happens.
         if self.scroll_settle > 0 {
             subs.push(iced::window::frames().map(|_| Message::ScrollSettle));
         }
         Subscription::batch(subs)
     }
 
-    /// A filesystem watch over every titled tab's file (#51). Keyed by the sorted
-    /// set of watched files, so opening, closing, saving-as or renaming a tab
-    /// re-keys the subscription and iced tears down the old watcher and builds a
-    /// new one — which is what keeps watch handles from leaking across tab churn.
-    /// An empty set (only untitled tabs) runs no watcher at all. The key is the
-    /// cached [`Shell::watched`] `Arc`: it hashes by content, and polling it costs
-    /// one reference-count bump (ADR-0162).
+    /// The watch over the files of all tabs that have one (#51). iced tells
+    /// subscriptions apart by their data, which is the sorted list of files here. When
+    /// a tab is opened, closed or saved under another name, the list is another one.
+    /// Then iced ends the old watcher and starts a new one, so no old watches are left
+    /// behind. If no tab has a file, nothing runs. The list is the stored
+    /// [`Shell::watched`], so asking for the subscription costs one `Arc` clone
+    /// (ADR-0162).
     fn watch_subscription(&self) -> Subscription<Message> {
         if self.watched.is_empty() {
             Subscription::none()
@@ -2097,12 +2022,10 @@ impl Shell {
         }
     }
 
-    /// Bring [`Shell::watched`] up to date with the documents' paths (#51/#126):
-    /// collect every titled tab's path *by reference*, sort and de-duplicate, and
-    /// only when that differs from the current set allocate a new shared slice.
-    /// So the steady state — any message that opens, closes or renames no tab —
-    /// costs a handful of path compares and a small scratch `Vec` of references,
-    /// and the subscription key stays the very same `Arc`.
+    /// Bring [`Shell::watched`] in line with the files of the tabs (#51, #126). The
+    /// paths are collected *by reference* and compared with the list. Only if they
+    /// differ is a new list made. So a message that opens, closes or renames no tab
+    /// costs a few comparisons, and the subscription keeps the very same `Arc`.
     fn refresh_watched(&mut self) {
         let mut paths: Vec<&Path> = self
             .core
@@ -2122,8 +2045,8 @@ impl Shell {
         }
     }
 
-    /// Fingerprint document `id`'s file from `bytes` already in hand (#51). `None`
-    /// if the tab has no path — nothing on disk to baseline against.
+    /// The fingerprint of document `id`'s file, from the `bytes` that were just read
+    /// (#51). `None` if the tab has no file.
     fn disk_fingerprint(&self, id: TabId, bytes: &[u8]) -> Option<DiskMeta> {
         self.core
             .docs
@@ -2133,11 +2056,11 @@ impl Shell {
             .map(|path| watch::fingerprint(path, bytes))
     }
 
-    /// Feed one message through the pure core, run every [`Effect`] it returns,
-    /// and rebuild an editor buffer from the core when the message rewrote that
-    /// document's text underneath it. `resync` names which buffer (see
-    /// [`Resync`]): [`Resync::No`] for `Edited`, whose text *came from* the
-    /// editor and must not be overwritten.
+    /// Give a message to the core and carry out every [`Effect`] it returns. `resync`
+    /// says which editor buffer to build again because the message replaced its
+    /// document's text in the core (see [`Resync`]). For `Edited` it has to be
+    /// [`Resync::No`]: that text *came from* the editor and must not be written over
+    /// it.
     fn apply_core(&mut self, msg: core::Message, resync: Resync) -> Task<Message> {
         let effects = core::update(&mut self.core, msg);
         self.sync_editor_cache(resync);
@@ -2146,10 +2069,10 @@ impl Shell {
         Task::batch(tasks)
     }
 
-    /// Pop the front of the large-file queue if `id` names it (#148, ADR-0048). The
-    /// bar only ever shows the front, so an answer for any other id is stale: a
-    /// click made before the bar moved on to the next file, typically while the
-    /// previous file's load froze the UI. It is dropped.
+    /// Take the first waiting large file, if `id` is its id (#148, ADR-0048). The bar
+    /// only ever shows the first one, so an answer with another id is an old one: a
+    /// click from before the bar moved on, most likely while the file before it was
+    /// loading and the app did not react. It is ignored.
     fn take_large_open(&mut self, id: u64) -> Option<PendingLargeOpen> {
         if self.confirm_large_open.front()?.id == id {
             self.confirm_large_open.pop_front()
@@ -2158,32 +2081,29 @@ impl Shell {
         }
     }
 
-    /// Reconcile the per-tab editor cache with the core's documents after an update
-    /// (#94, ADR-0041), in three passes — the first two skipped when the cache's
-    /// keys already mirror the documents exactly (#126):
+    /// Bring the editor buffers in line with the core's documents (#94, ADR-0041), in
+    /// three steps. The first two are skipped if there is already one buffer for each
+    /// document (#126).
     ///
-    /// 1. **Prune** buffers whose tab has closed, so the map can't grow without
-    ///    bound as tabs open and close.
-    /// 2. **Create** a buffer for any tab that lacks one — a `NewTab`, an opened
-    ///    file, the initial document — seeded from that document's text. A tab that
-    ///    already owns a buffer keeps it, caret and scroll intact, also when it
-    ///    becomes the active one.
-    /// 3. **Rebuild** the one buffer `resync` names, the document whose text the
-    ///    core replaced out from under the editor (a new tab, a load, a reload or a
-    ///    reopen). Undo, redo, replace and the text operations are not rebuilt:
-    ///    they reach the buffer as an exact edit ([`Shell::apply_edit_to_buffer`],
-    ///    #137). That is the active tab's buffer for most messages, but a reload or
-    ///    reopen names its own document: its file read can finish after the user
-    ///    has switched tabs, and rebuilding the active buffer instead left the
-    ///    reloaded tab showing stale text (#143). `Edited` passes [`Resync::No`]:
-    ///    its text *came from* the editor.
+    /// 1. **Remove** the buffers of closed tabs, so that they do not pile up.
+    /// 2. **Create** a buffer for each tab that has none, from its document's text: a
+    ///    new tab, an opened file, the first document. A tab that has a buffer keeps
+    ///    it, with its caret and scroll position, even when it becomes the active one.
+    /// 3. **Build again** the buffer that `resync` names, because the core has replaced
+    ///    that document's text (a new tab, a load, a reload or a reopen). Mostly this
+    ///    is the active tab. A reload or a reopen names its own document, because its
+    ///    file may arrive after the user has switched to another tab. If the active
+    ///    buffer were built instead, the reloaded tab would keep its old text (#143).
+    ///
+    /// Undo, redo, replace and the text operations need no step 3. They reach the
+    /// buffer as an exact edit ([`Shell::apply_edit_to_buffer`], #137). Neither does
+    /// `Edited`, whose text *came from* the editor.
     fn sync_editor_cache(&mut self, resync: Resync) {
-        // Fast path (#126): the cache already holds exactly the live documents —
-        // the same count, and every document's id present (ids are unique, so
-        // that is a bijection) — which is every update but a tab open or close.
-        // Then passes 1 and 2 have nothing to do and the `HashSet` pass 1 needs
-        // is never built; this runs on *every* message that reaches the core,
-        // including each keystroke.
+        // The usual case (#126): as many buffers as documents, and every document has
+        // one. The ids are unique, so nothing is missing and nothing is left over. That
+        // is so for every message that opens or closes no tab. This runs for *every*
+        // message to the core, even for each key press, so it must not build the
+        // `HashSet` that step 1 needs.
         let in_step = self.editors.len() == self.core.docs.len()
             && self
                 .core
@@ -2191,11 +2111,11 @@ impl Shell {
                 .iter()
                 .all(|d| self.editors.contains_key(&d.id));
         if !in_step {
-            // 1. Prune buffers for tabs that no longer exist.
+            // 1. Remove the buffers of closed tabs.
             let live: HashSet<TabId> = self.core.docs.iter().map(|d| d.id).collect();
             self.editors.retain(|id, _| live.contains(id));
 
-            // 2. Lazily create a buffer for any tab that lacks one.
+            // 2. Create a buffer for each tab that has none.
             for doc in &self.core.docs {
                 self.editors
                     .entry(doc.id)
@@ -2203,8 +2123,8 @@ impl Shell {
             }
         }
 
-        // 3. Rebuild the buffer of the document the core rewrote, if it is
-        //    still open (a reload for a tab closed meanwhile rewrites nothing).
+        // 3. Build the buffer again for the document whose text was replaced, if it is
+        //    still open. A reload may arrive after its tab was closed.
         let target = match resync {
             Resync::No => None,
             Resync::Active => Some(self.core.active_doc().id),
@@ -2216,16 +2136,15 @@ impl Shell {
         }
     }
 
-    /// Apply a rewrite the core made to document `id` (undo, redo, replace, a text
-    /// operation) to that tab's editor buffer in place (#137, ADR-0026).
+    /// Make the edit that the core has made to document `id` (undo, redo, replace, a
+    /// text operation) in that tab's editor buffer too (#137, ADR-0026).
     ///
-    /// The buffer still holds the text from before the edit. If that text has no
-    /// `\r`, its lines are the core's `\n`-lines, so the line index finds the
-    /// edit's start in O(log n) and the removed text itself gives the end. That
-    /// holds exactly when neither the document now nor the removed text holds a
-    /// `\r`: the cached flag plus a scan of the removed text, O(edit). Otherwise
-    /// both ends come from the buffer's own lines ([`cr_edit_span`], #153,
-    /// ADR-0027).
+    /// The buffer still holds the text from before the edit. If that text has no `\r`,
+    /// its lines are those of the core's text. Then the line index finds the start of
+    /// the edit in O(log n), and the removed text itself tells where the end is. The
+    /// old text has no `\r` if neither the document now nor the removed text has one.
+    /// That costs a look at a flag and at the removed text, O(edit). With a `\r`, both
+    /// ends come from the buffer's own lines ([`cr_edit_span`], #153, ADR-0027).
     fn apply_edit_to_buffer(&mut self, id: TabId, edit: core::Edit) {
         let Some(doc) = self.core.docs.iter().find(|d| d.id == id) else {
             return;
@@ -2243,10 +2162,9 @@ impl Shell {
         splice_buffer(content, start, removed_end, inserted);
     }
 
-    /// Open the find bar, seeding the query from a single-line selection (#97 item
-    /// 1): a selection with no newline prefills the field, while a multi-line or
-    /// empty selection opens it as-is. Either way opening never moves the caret
-    /// (item 2, ADR-0129).
+    /// Open the find bar. If text within one line is selected, it becomes the search
+    /// text (#97 item 1). A selection over several lines, or none, leaves the field as
+    /// it is. Opening the bar never moves the caret in the editor (item 2, ADR-0129).
     fn open_find(&mut self) -> Task<Message> {
         let msg = match self
             .active_editor()
@@ -2259,14 +2177,12 @@ impl Shell {
         self.apply_core(msg, Resync::No)
     }
 
-    /// Queue a preferences snapshot for persistence, serialising and coalescing
-    /// concurrent writes (#96, ADR-0052). At most one write is ever in flight: if
-    /// one is already running, the snapshot is stashed in [`Shell::pending_prefs`]
-    /// (replacing any earlier stash) and written once the current one lands — see
-    /// [`Message::PreferencesSaved`].
+    /// Write the settings to disk, never more than one write at a time (#96, ADR-0052).
+    /// If one is running, `prefs` waits in [`Shell::pending_prefs`], in place of what
+    /// waited there before, and is written next (see [`Message::PreferencesSaved`]).
     fn queue_prefs_write(&mut self, prefs: core::Preferences) -> Task<Message> {
         if self.prefs_writing {
-            self.pending_prefs = Some(prefs); // coalesce: keep only the latest
+            self.pending_prefs = Some(prefs); // only the newest is kept
             Task::none()
         } else {
             self.prefs_writing = true;
@@ -2274,7 +2190,7 @@ impl Shell {
         }
     }
 
-    /// Turn one core [`Effect`] into a real side effect.
+    /// Carry out one [`Effect`] from the core.
     fn run_effect(&mut self, effect: Effect) -> Task<Message> {
         match effect {
             Effect::SetTitle { title, dirty } => {
@@ -2283,9 +2199,9 @@ impl Shell {
             }
             Effect::PickOpenPath => Task::perform(pick_open(), Message::OpenPicked),
             Effect::ReadFile(path) => Self::read_into_tab(path),
-            // A reopen (#50): re-read the tab's bytes off-thread and strictly
-            // re-decode them under the chosen encoding on arrival
-            // (`Message::FileReloaded`).
+            // A reopen (#50): read the tab's file again in the background.
+            // `Message::FileReloaded` then decodes it, if its bytes are valid in the
+            // chosen encoding.
             Effect::ReadFileAs { id, path, encoding } => Task::perform(
                 async move { core::io::read_file_bytes(&path) },
                 move |result| Message::FileReloaded {
@@ -2294,8 +2210,9 @@ impl Shell {
                     result,
                 },
             ),
-            // Reload a file changed on disk (#51): re-read its bytes off-thread;
-            // `Message::DiskReloaded` decodes them tolerantly and replaces the tab.
+            // The file changed on disk (#51): read it again in the background.
+            // `Message::DiskReloaded` then decodes it, whatever its bytes are, and
+            // replaces the tab's text.
             Effect::ReloadFile { id, path, encoding } => Task::perform(
                 async move { core::io::read_file_bytes(&path) },
                 move |result| Message::DiskReloaded {
@@ -2315,19 +2232,17 @@ impl Shell {
             } => {
                 let for_msg = path.clone();
                 Task::perform(
-                    // Encode for the target encoding first (#50): an
-                    // unrepresentable character makes `encode_for_save` return
-                    // `Err`, which flows to the `Message::Saved` error arm and
-                    // blocks the write, leaving the file untouched (#103,
-                    // ADR-0036). On success the encoded bytes are written verbatim,
-                    // so the BOM and code page land exactly as chosen.
+                    // Encode first (#50). If the encoding does not have one of the
+                    // characters, `encode_for_save` returns an error, which arrives
+                    // with `Message::Saved`. Nothing is written then, and the file
+                    // stays as it is (#103, ADR-0036). Otherwise exactly these bytes
+                    // are written, with the BOM and the code page that were chosen.
                     async move {
                         let bytes = core::encoding::encode_for_save(&content, encoding)?;
                         core::io::write_file_bytes(&path, &bytes)?;
-                        // Fingerprint what we just wrote (#51): this is the new
-                        // on-disk baseline, so the watch event our own write
-                        // triggers reads as a no-op rather than a false change
-                        // (ADR-0044).
+                        // The fingerprint of what was just written (#51). The watcher
+                        // will also report our own write, and with this the app sees
+                        // that nothing new is there (ADR-0044).
                         Ok(watch::fingerprint(&path, &bytes))
                     },
                     move |result| Message::Saved {
@@ -2341,12 +2256,12 @@ impl Shell {
                 self.apply_edit_to_buffer(id, edit);
                 Task::none()
             }
-            // Turn a byte range into an editor selection (or a bare caret when
-            // empty, e.g. go-to-line). The core hands us offsets on the same
-            // canonical text the editor holds; `editor_position` converts them
-            // to the (line, byte-column) the widget's cursor speaks, through
-            // the document's line index without rescanning the text (#126), or
-            // through the buffer's own lines when the text holds a `\r` (#153).
+            // Select a range of bytes in the editor, or only move the caret if the
+            // range is empty, as for go-to-line. The core counts in the same text that
+            // the editor holds. `editor_position` turns the offsets into the widget's
+            // lines and columns. It uses the line index and does not read the text
+            // (#126), but if the text holds a `\r`, it goes through the buffer's own
+            // lines (#153).
             Effect::RevealRange { start, end } => {
                 let doc = self.core.active_doc();
                 let editor = self.active_editor();
@@ -2358,36 +2273,34 @@ impl Shell {
                 self.active_editor_mut().move_to(cursor);
                 Task::none()
             }
-            // Surface the close-with-unsaved prompt as an in-app bar (see
-            // [`PendingClose`]); the buttons feed back a [`Message::CloseChoiceMade`].
+            // Ask about unsaved changes with a bar in the window (see
+            // [`PendingClose`]). Its buttons send a [`Message::CloseChoiceMade`].
             Effect::ConfirmClose { id, title } => {
                 self.confirm_close = Some(PendingClose { id, title });
                 Task::none()
             }
-            // Surface the quit-with-unsaved prompt as the in-app quit-all bar (#69,
-            // ADR-0171); the buttons feed back a [`Message::QuitChoiceMade`].
+            // Ask before quitting with a bar in the window (#69, ADR-0171). Its buttons
+            // send a [`Message::QuitChoiceMade`].
             Effect::ConfirmQuit { dirty } => {
                 self.confirm_quit = Some(dirty);
                 Task::none()
             }
-            // Surface the stale-save prompt as the in-app overwrite bar (#51,
+            // Ask before writing over a changed file, with a bar in the window (#51,
             // ADR-0130).
             Effect::ConfirmOverwrite { id, title } => {
                 self.confirm_overwrite = Some(PendingOverwrite { id, title });
                 Task::none()
             }
-            // The core says it is safe to exit (#69): close the sole window, which
-            // ends the iced `application`. `window::latest` avoids threading a
-            // window id through the deferred save-all-then-quit path, and there is
-            // no `iced::exit()` in iced 0.14.
+            // The core says it is safe to exit (#69). Closing the only window ends the
+            // app.
             Effect::Quit => request_exit(),
-            // Persist preferences to the config file off the UI thread (#38),
-            // coalescing concurrent writes so a burst never persists a stale
-            // snapshot (#96) — see [`Shell::queue_prefs_write`].
+            // Write the settings to their file in the background (#38). In a burst of
+            // changes only the newest are written next, so that old ones never win
+            // (#96): see [`Shell::queue_prefs_write`].
             Effect::SavePreferences(prefs) => self.queue_prefs_write(prefs),
-            // Hand an About-panel link to the OS's browser off the UI thread (#40,
-            // ADR-0009). The core already vetted the URL; `open_external` re-checks
-            // and spawns the handler detached. The result is dropped (ADR-0170).
+            // Open a link from the About panel in the system's browser, in the
+            // background (#40, ADR-0009). The core has checked the URL, and
+            // `open_external` checks it again. The result is ignored (ADR-0170).
             Effect::OpenUrl(url) => {
                 Task::perform(async move { core::io::open_external(&url) }, |_| {
                     Message::LinkOpened
@@ -2396,17 +2309,17 @@ impl Shell {
         }
     }
 
-    /// The status-bar readout for the active document (#37/#55): the value
-    /// [`Shell::update`] cached after the last state change, derived from the
-    /// pure core plus the editor widget's caret/selection by [`Readouts::of`].
-    /// A field read, so `view` may call it on every frame (#126).
+    /// What the status bar shows for the active document (#37, #55). [`Shell::update`]
+    /// has worked it out after the last message ([`Readouts::of`]). This only reads it,
+    /// so `view` may call it on every frame (#126).
     fn status(&self) -> &core::StatusBar {
         &self.readouts.status
     }
 
-    /// The two ends of the editor's live selection as byte offsets, in the order
-    /// anchor and caret, or `None` when nothing is selected. A text operation (#54)
-    /// is scoped to it; the core sorts, widens or clamps it.
+    /// The two ends of the selection in the editor as byte offsets, first the anchor
+    /// and then the caret, or `None` if nothing is selected. A text operation (#54)
+    /// works on this range. The core puts the ends in order, and widens the range or
+    /// cuts it off where needed.
     fn selection_range(&self) -> Option<(usize, usize)> {
         let doc = self.core.active_doc();
         let editor = self.active_editor();
@@ -2416,43 +2329,38 @@ impl Shell {
         Some((anchor, caret))
     }
 
-    /// The bracket pair to highlight for the active document (#41): cached
-    /// alongside the status, see [`Shell::status`] and [`Readouts`]. A field read
-    /// (#126).
+    /// The pair of brackets to highlight in the active document (#41). This too only
+    /// reads what has been worked out before, like [`Shell::status`] (#126).
     fn active_bracket(&self) -> Option<BracketHighlight> {
         self.readouts.bracket
     }
 
-    /// Recompute [`Shell::readouts`] from the active document and its editor
-    /// buffer (#126). Called by [`Shell::update`] after every message that can
-    /// move the caret or change the document, and by [`Shell::boot_with`], whose
-    /// startup files land through `dispatch` directly.
+    /// Work out [`Shell::readouts`] again for the active document and its buffer
+    /// (#126). [`Shell::update`] calls this after every message that can move the caret
+    /// or change the document. [`Shell::boot_with`] calls it too, because the files it
+    /// opens go straight to `dispatch`.
     fn refresh_readouts(&mut self) {
         self.readouts = Readouts::of(self.core.active_doc(), self.active_editor());
     }
 
-    /// The UI-chrome font as an [`iced::Font`] (#61), resolved from the persisted
-    /// `ui_font` preference. Threaded onto every chrome widget in `view` and the
-    /// sub-panels so the UI-font picker applies live (there is no runtime-mutable
-    /// app-wide default font in iced).
+    /// The font of the interface (#61), from the setting `ui_font`. `view` and its
+    /// parts put it on every widget, so that a newly picked font shows at once. iced
+    /// cannot change its default font while the app runs.
     fn ui_font(&self) -> iced::Font {
         fonts::resolve(self.core.ui_font())
     }
 
-    /// The label the language picker shows selected (#32): the active tab's
-    /// effective language, so auto-detection is reflected (a `.toml` reads "TOML")
-    /// and a manual override reads as itself. Always an entry in
-    /// [`language_options`], so the `pick_list` renders it as the current choice.
+    /// What the language picker shows as chosen (#32): the language the active tab
+    /// uses, whether it was detected or chosen by the user. So for a `.toml` file it
+    /// says "TOML". It is always one of the [`language_options`], so the `pick_list`
+    /// can show it.
     fn language_picker_selection(&self) -> String {
         self.core.active_doc().language().to_string()
     }
 
-    /// The segmented zoom control (`A− │ A │ A+`, #35) as one Chrome-style group:
-    /// three square-cornered [`theme::segment`] cells butting together inside a
-    /// single rounded, clipped [`theme::segment_group`] border. The middle cell
-    /// shows the current point size and resets it (Ctrl+0, #39) when clicked —
-    /// same messages the three toolbar buttons carried before, so behaviour is
-    /// unchanged and only the grouping is new.
+    /// The zoom control (`A− │ A │ A+`, #35): three [`theme::segment`] buttons side by
+    /// side within one rounded border ([`theme::segment_group`]). The middle one shows
+    /// the font size. A click on it sets the normal size again, like Ctrl+0 (#39).
     fn zoom_group(&self, ui: iced::Font, t: theme::Tokens) -> Element<'_, Message> {
         let seg = |label: String, msg: Message| {
             button(text(label).font(ui))
@@ -2473,19 +2381,20 @@ impl Shell {
         .into()
     }
 
-    /// One tab (#70): the 2px accent strip stacked over the body that carries the
-    /// select button and the `×` close. Each tab is one visual unit — two buttons
-    /// styled to read as a single tab (iced won't let a `button` nest an
-    /// interactive child). The active tab is filled with `tab_active_bg`, which
-    /// equals `app_bg`, so it folds into the editor rendered directly below
-    /// (ADR-0054); the strip on top is the Chrome cue. Pinned to `Shrink` width:
-    /// `column!`/`push` widen a column to *enclose* its children, so the `Fill`
-    /// accent strip would otherwise promote the whole tab to `Fill` — making every
-    /// tab stretch to an equal share of the window (and squeezing the `×` off
-    /// narrow tabs). Back at `Shrink`, tabs size to `label + ×` and pack left,
-    /// while the strip still spans each tab's width via the flex cross-axis pass.
-    /// `name` comes from the frame's [`TabSplit`]: a borrowed title for a clean
-    /// tab, so the label costs no allocation (#126).
+    /// One tab (#70): a button to choose it, a `×` to close it, and a line of 2px along
+    /// the top, which has the accent colour on the active tab. The two buttons only
+    /// look like one, because iced does not allow a button inside a button. The active
+    /// tab has the colour `tab_active_bg`, which equals `app_bg`, so it joins the
+    /// editor right below it (ADR-0054).
+    ///
+    /// The width has to be set to `Shrink`. A column takes over `Fill` from its
+    /// children, and the line along the top is `Fill`. Without `Shrink` every tab would
+    /// get an equal share of the window, and in narrow tabs there would be no room for
+    /// the `×`. With it, a tab is as wide as its name and the `×`, and the line still
+    /// goes across the whole tab.
+    ///
+    /// `name` comes from the frame's [`TabSplit`]. For a tab without unsaved changes it
+    /// is the borrowed title, so no new string is needed (#126).
     fn tab_widget<'a>(
         i: usize,
         name: Cow<'a, str>,
@@ -2515,21 +2424,21 @@ impl Shell {
         column![strip, body].width(Length::Shrink).into()
     }
 
-    /// Each tab's display name plus the split into inline and overflow index lists,
-    /// as one [`TabSplit`] (#70). `view` can't measure text, so the widths are
-    /// estimated from iced's default ~16px chrome text (ADR-0055); the constants
-    /// cover the body padding, both buttons' own padding, the `×`, and the row
-    /// spacing. They have to be generous: with too small ones a tab clips before
-    /// the overflow control appears. Computed once per frame by [`Shell::view`] and
-    /// shared with [`Shell::tab_strip`] and [`Shell::tabs_overflow_menu`] so both
-    /// agree on which tabs are collapsed.
+    /// The name of each tab, and which tabs are on the strip and which in the overflow
+    /// menu (#70). `view` cannot measure text, so the widths are estimated for iced's
+    /// default text size of about 16px (ADR-0055). The constants cover the padding of
+    /// the tab and of its two buttons, the `×` and the gaps. They have to be generous.
+    /// If they are too small, a tab is cut off before the overflow button appears.
+    /// [`Shell::view`] calls this once per frame and gives the result to
+    /// [`Shell::tab_strip`] and [`Shell::tabs_overflow_menu`], so that both agree.
     fn tab_split(&self) -> TabSplit<'_> {
         let names: Vec<Cow<'_, str>> = self
             .core
             .docs
             .iter()
             .map(|doc| {
-                // `dirty()` is an O(1) flag read (#126); only the marker allocates.
+                // `dirty()` only reads a flag (#126). Only the marker needs a new
+                // string.
                 if doc.dirty() {
                     Cow::Owned(format!("{} \u{2022}", doc.title()))
                 } else {
@@ -2539,7 +2448,7 @@ impl Shell {
             .collect();
         const GLYPH_W: f32 = 9.0;
         const TAB_CHROME_W: f32 = 70.0;
-        // Reserved for the `▾ N more` control at the right end of the strip.
+        // Room for the `▾ N more` button at the right end of the strip.
         const OVERFLOW_W: f32 = 130.0;
         let widths: Vec<f32> = names
             .iter()
@@ -2554,11 +2463,11 @@ impl Shell {
         }
     }
 
-    /// The Chrome-style tab strip (#70): content-sized tabs packed from the left,
-    /// with any that overflow the strip width collapsed behind a `▾ N more` button
-    /// that toggles [`Shell::tabs_overflow_menu`] (ADR-0055). The active tab is
-    /// always kept inline. The bar spans the full width in `tabs_bg`, which the
-    /// active tab (`app_bg`) sits proud of.
+    /// The tab strip (#70): the tabs from the left, each as wide as its name needs.
+    /// Those that do not fit are in [`Shell::tabs_overflow_menu`], which a `▾ N more`
+    /// button opens (ADR-0055). The active tab is always on the strip. The strip is as
+    /// wide as the window and has the colour `tabs_bg`, so the active tab (`app_bg`)
+    /// stands out.
     fn tab_strip<'a>(
         &'a self,
         ui: iced::Font,
@@ -2568,8 +2477,8 @@ impl Shell {
         let active = self.core.active;
         let mut tabs = row![].spacing(0);
         for &i in &split.visible {
-            // Cloning a borrowed (clean) name is a pointer copy; only a dirty
-            // tab's marked name is a real `String` clone (#126).
+            // Cloning a borrowed name only copies a pointer. Only the name of a tab
+            // with unsaved changes is a real `String` clone (#126).
             tabs = tabs.push(Self::tab_widget(
                 i,
                 split.names[i].clone(),
@@ -2579,7 +2488,8 @@ impl Shell {
             ));
         }
         if !split.overflow.is_empty() {
-            // Accent "on" look while the menu is open, matching the toolbar toggles.
+            // In the accent colour while the menu is open, like the toggles in the
+            // toolbar.
             tabs = tabs.push(
                 button(text(format!("\u{25be} {} more", split.overflow.len())).font(ui))
                     .style(theme::toggle(t, self.tabs_menu_open))
@@ -2593,12 +2503,12 @@ impl Shell {
             .into()
     }
 
-    /// The tab-overflow menu (#70, ADR-0055): a card listing every tab collapsed
-    /// off the strip — each a select button plus its `×` close. Floated over the
-    /// editor's top-right (see `view`), so it drops from under the `▾ N more`
-    /// button. It sizes to a fixed width and clips over-long names. Returns an
-    /// empty element when nothing has overflowed, so a stale open flag (e.g. after
-    /// the window was widened) renders nothing.
+    /// The menu with the tabs that do not fit on the strip (#70, ADR-0055), each with a
+    /// button to choose it and a `×` to close it. `view` floats this card over the top
+    /// right corner of the editor, so that it hangs below the `▾ N more` button. The
+    /// card has a fixed width and cuts off longer names. If all tabs fit, this returns
+    /// an empty element: after the window was made wider, the menu can still count as
+    /// open.
     fn tabs_overflow_menu<'a>(
         &'a self,
         ui: iced::Font,
@@ -2624,9 +2534,8 @@ impl Shell {
                 .align_y(iced::Alignment::Center),
             );
         }
-        // Cap the card height and scroll the list inside it, so a long overflow
-        // list can't push the editor off-screen. `ROW_H` is a per-row height
-        // estimate; the cap is what actually bounds the card.
+        // Limit the height of the card and let a longer list scroll inside it. `ROW_H`
+        // is an estimate of the height of a row, and `MAX_H` is the limit.
         const ROW_H: f32 = 34.0;
         const MAX_H: f32 = 360.0;
         let list_h = (split.overflow.len() as f32 * ROW_H).min(MAX_H);
@@ -2635,10 +2544,10 @@ impl Shell {
             .width(Length::Fixed(260.0))
             .clip(true)
             .style(theme::card(t));
-        // Fill the editor area and pin the card to the top-right, a few px in from
-        // the corner, so it floats from under the `▾ N more` button. The fill area
-        // is transparent and non-interactive, so off-card clicks fall through to
-        // the dismiss backdrop below it in the stack.
+        // Fill the whole area of the editor and put the card in its top right corner, a
+        // few pixels in, so that it hangs below the `▾ N more` button. The area around
+        // the card is see-through and takes no clicks. So a click beside the card
+        // reaches the layer behind it, which closes the menu.
         container(card)
             .width(Fill)
             .height(Fill)
@@ -2654,47 +2563,47 @@ impl Shell {
     }
 
     fn view(&self) -> Element<'_, Message> {
-        // The UI-chrome font (#61), resolved from the persisted preference and
-        // applied to every chrome widget below so the UI-font picker takes effect
-        // *live* (iced has no app-wide runtime default font — each widget must
-        // carry it). `Font` is `Copy`, so `ui` is threaded by value.
+        // The font of the interface (#61), from the saved setting. Every widget below
+        // gets it, so that a newly picked font shows *at once*. iced has no default
+        // font that could be changed while the app runs. `Font` is `Copy`, so `ui` is
+        // passed around by value.
         let ui = self.ui_font();
-        // Every chrome colour comes from the active theme's tokens (#70); `Tokens`
-        // is `Copy`, so `t` threads into each `.style()` closure by value.
+        // Every colour of the interface comes from the tokens of the current theme
+        // (#70). `Tokens` is `Copy`, so each `.style()` closure can have its own.
         let t = self.tokens();
-        // Theme toggle (#36): the label names the theme you'll switch *to*
-        // (ADR-0167). The moon/sun glyphs are both in the bundled DejaVu Sans Mono;
-        // a 🌙 emoji is not, so ☾ stands in for it.
+        // The theme button (#36) names the theme it switches *to* (ADR-0167). Both
+        // symbols, moon and sun, are in the built-in DejaVu Sans Mono. The 🌙 emoji is
+        // not, so the moon is ☾.
         let theme_label = if self.core.theme() == core::ThemeMode::Dark {
-            "\u{2600} Light" // ☀ — click to switch to light
+            "\u{2600} Light" // ☀, a click switches to light
         } else {
-            "\u{263E} Dark" // ☾ — click to switch to dark
+            "\u{263E} Dark" // ☾, a click switches to dark
         };
-        // Solid file-action buttons (New/Open/Save) vs. ghost utility buttons.
-        // The toggles below swap to the accent "on" look (`theme::accent`) while
-        // their feature is active.
+        // New, Open and Save are filled buttons, most others are plain ones (ghost).
+        // The toggles below have the accent colour while they are on.
         let tb = |label: &'static str| button(text(label).font(ui)).style(theme::btn(t));
         let gh = |label: &'static str| button(text(label).font(ui)).style(theme::ghost(t));
-        // A thin vertical divider between toolbar groups.
+        // A thin vertical line between groups of buttons.
         let sep = || {
             container(Space::new())
                 .width(Length::Fixed(1.0))
                 .height(Length::Fixed(20.0))
                 .style(theme::bar(t.divider))
         };
-        // The toolbar is two logical groups: the file/edit actions and the view
-        // toggles. Each control is paired with an estimated width (the tab strip's
-        // `GLYPH_W`-per-glyph style) so the bar can decide its layout: on a wide
-        // window a single row with the view group pushed right; on a narrow one,
-        // every control greedily wraps onto extra rows (ADR-0056).
+        // The toolbar has two groups: file and edit actions, and the view toggles. Each
+        // control comes with an estimate of its width, `GLYPH_W` for each character, as
+        // on the tab strip. If the window is wide enough, both groups are in one row,
+        // with the view group at the right end. If not, the controls go on in further
+        // rows (ADR-0056).
         const GLYPH_W: f32 = 9.5;
         const BTN_CHROME: f32 = 28.0;
         const SEP_W: f32 = 13.0;
         const ZOOM_W: f32 = 168.0; // the three-button "A− 16 pt A+" group
-        const PICKER_CHROME: f32 = 46.0; // pick_list padding + the dropdown caret
+        const PICKER_CHROME: f32 = 46.0; // pick_list padding + the arrow
         const SPACING: f32 = 6.0;
         let bw = |chars: usize| chars as f32 * GLYPH_W + BTN_CHROME;
-        // The pick_list sizes to its widest option, not the placeholder.
+        // A pick_list is as wide as its widest option, even while it shows the
+        // placeholder.
         let picker_w = textop_widest_label() as f32 * GLYPH_W + PICKER_CHROME;
         let edit_items: Vec<(f32, Element<'_, Message>)> = vec![
             (bw(3), tb("New").on_press(Message::NewTab).into()),
@@ -2705,7 +2614,7 @@ impl Shell {
             (bw(4), tb("Undo").on_press(Message::Undo).into()),
             (bw(4), tb("Redo").on_press(Message::Redo).into()),
             (
-                // Find toggle (#33): accent "on" while the find bar is open.
+                // Find (#33), in the accent colour while the find bar is open.
                 bw(4),
                 button(text("Find").font(ui))
                     .style(theme::toggle(t, self.core.find.open))
@@ -2713,9 +2622,9 @@ impl Shell {
                     .into(),
             ),
             (
-                // Line & text operations (#54): a placeholder-only picker (every
-                // entry is an action) that runs the chosen op on the editor's
-                // selection, else the whole document.
+                // Line and text operations (#54). Every entry is an action, so none is
+                // ever shown as chosen and the placeholder stays. The action changes
+                // the selection, or the whole document if nothing is selected.
                 picker_w,
                 pick_list(textop_options(), None::<String>, Message::SelectTextOp)
                     .placeholder(TEXT_OPS_PLACEHOLDER)
@@ -2727,10 +2636,10 @@ impl Shell {
             ),
         ];
         let view_items: Vec<(f32, Element<'_, Message>)> = vec![
-            // Zoom group (#35): shrink / reset-to-size / enlarge, as one control.
+            // Zoom (#35): smaller, back to the normal size, larger, as one control.
             (ZOOM_W, self.zoom_group(ui, t)),
             (
-                // Word wrap toggle (#34): accent "on" while wrapping.
+                // Word wrap (#34), in the accent colour while it is on.
                 bw(4),
                 button(text("Wrap").font(ui))
                     .style(theme::toggle(t, self.core.word_wrap()))
@@ -2738,7 +2647,7 @@ impl Shell {
                     .into(),
             ),
             (
-                // Line-number gutter toggle (#41): accent "on" while the gutter shows.
+                // Line numbers (#41), in the accent colour while they show.
                 bw(1),
                 button(text("#").font(ui))
                     .style(theme::toggle(t, self.core.show_line_numbers()))
@@ -2746,12 +2655,12 @@ impl Shell {
                     .into(),
             ),
             (
-                // Theme toggle (#36): label names the theme you'll switch *to*.
+                // The theme button (#36), named after the theme it switches *to*.
                 bw(theme_label.chars().count()),
                 gh(theme_label).on_press(Message::ToggleTheme).into(),
             ),
             (
-                // About panel toggle (#40): accent "on" while the panel shows.
+                // The About panel (#40), in the accent colour while it is open.
                 bw(5),
                 button(text("About").font(ui))
                     .style(theme::toggle(t, self.core.about_open()))
@@ -2759,12 +2668,13 @@ impl Shell {
                     .into(),
             ),
         ];
-        // Total on-one-line width of a group, including its inter-item spacing.
+        // The width of a group in one row, with the gaps between its items.
         let group_w = |items: &[(f32, Element<'_, Message>)]| -> f32 {
             items.iter().map(|(w, _)| *w).sum::<f32>()
                 + SPACING * items.len().saturating_sub(1) as f32
         };
-        // Fits on one line? Leave a little slack so it wraps just before it clips.
+        // Do both fit in one row? With a little to spare, so that the bar wraps just
+        // before something would be cut off.
         let one_row = group_w(&edit_items) + SPACING + group_w(&view_items) + 20.0
             <= self.window_width.max(1.0);
         let toolbar_rows: Element<'_, Message> = if one_row {
@@ -2786,16 +2696,16 @@ impl Shell {
             .style(theme::bar(t.toolbar_bg))
             .width(Fill);
 
-        // The tab names and the inline/overflow split, once per frame (ADR-0162):
-        // shared by the strip, the overflow menu and its open check below.
+        // The names of the tabs and which of them fit, worked out once per frame
+        // (ADR-0162) for the strip, for the overflow menu and for the check below
+        // whether to show that menu.
         let split = self.tab_split();
         let tabs = self.tab_strip(ui, t, &split);
 
         let editor = text_editor(self.active_editor())
             .on_action(Message::Edit)
-            // Keyboard shortcuts (#39): the character accelerators (Ctrl+S, Ctrl+=,
-            // …) are handled here so the widget consumes the key rather than typing
-            // its character; F3/Escape stay global (see `on_key`).
+            // Keeps the editor from typing the character of a shortcut. `on_key`
+            // carries the shortcut out (ADR-0160).
             .key_binding(editor_key_binding)
             .font(fonts::resolve(self.core.editor_font()))
             .size(f32::from(self.core.font_size()))
@@ -2804,29 +2714,30 @@ impl Shell {
             } else {
                 Wrapping::None
             })
-            // Editor niceties (#41): the gutter follows the persisted toggle,
-            // active-line and bracket matching are always on.
+            // Line numbers follow the setting (#41). The current line and matching
+            // brackets are always highlighted.
             .line_numbers(self.core.show_line_numbers())
             .active_line(true)
             .bracket_match(self.active_bracket())
-            // Syntax highlighting (#32, ADR-0062): our syntect highlighter, keyed
-            // by the active tab's effective language. A "Plain Text" language
-            // resolves to the plain-text syntax, so this one path also covers "no
-            // highlighting" without changing the widget's type.
+            // Syntax highlighting (#32, ADR-0062), in the language of the active tab.
+            // "Plain Text" has a syntax too, one without colours. So text without
+            // highlighting goes the same way, and the type of the widget does not
+            // change.
             .highlight_with::<SyntectHighlighter>(
                 highlight::Settings {
                     syntax: self.core.active_doc().language(),
-                    // Pair the editor's syntect theme with the UI theme (#36,
-                    // ADR-0153): light UI → GitHub-light, dark UI → Monokai.
+                    // The colours of the code go with the theme of the interface (#36,
+                    // ADR-0153): GitHub-light in the light one, Monokai in the dark
+                    // one.
                     theme: self.core.theme(),
                 },
                 highlight::to_format,
             )
-            // Editor surface (#70): painted in the token palette so it matches the
-            // chrome. Borderless, because a line along the editor's top edge would
-            // separate it from the active tab, which is `app_bg` too (ADR-0054).
-            // Syntax highlighting still overrides `value` per span; the gutter and the
-            // active-line tint are mixed from `value`.
+            // The editor itself is in the colours of the interface too (#70). It has no
+            // border, because a line along its top edge would separate it from the
+            // active tab, which is `app_bg` too (ADR-0054). Where the highlighter gives
+            // a colour, that is used instead of `value`. The line numbers and the tint
+            // of the current line are mixed from `value`.
             .style(move |_theme, _status| text_editor::Style {
                 background: iced::Background::Color(t.app_bg),
                 border: iced::Border {
@@ -2840,16 +2751,16 @@ impl Shell {
             })
             .height(Fill);
 
-        // Right-click the editor for a cut/copy/paste/select-all menu (#97 item 3,
-        // ADR-0161). The editor widget ignores the right button, so wrapping it
-        // lets the shell catch the press and open the menu at the cursor.
+        // A right-click on the editor opens a cut/copy/paste/select-all menu (#97 item
+        // 3, ADR-0161). The editor widget ignores the right button, so the `mouse_area`
+        // around it can catch the click.
         let editor = mouse_area(editor).on_right_press(Message::ContextMenuOpened);
         let editor: Element<'_, Message> = match self.context_menu {
-            // Menu up: float it at its anchor over a full-area transparent
-            // backdrop. Any click off the menu hits the backdrop and dismisses,
-            // and because that `mouse_area` captures the press, the editor caret
-            // stays put. No cursor tracking is needed while it's open, so drop
-            // `on_move` here.
+            // The menu is open: float it over a see-through layer that covers the
+            // editor. A click beside the menu lands on that layer and closes the menu.
+            // The layer keeps the click to itself, so the caret in the editor stays
+            // where it is. While the menu is open nobody needs to know where the
+            // pointer is, so there is no `on_move` here.
             Some(anchor) => stack![
                 editor,
                 mouse_area(container(text("")).width(Fill).height(Fill))
@@ -2858,15 +2769,15 @@ impl Shell {
                 self.context_menu_card(ui, anchor),
             ]
             .into(),
-            // Menu down: track the pointer so the next right-click knows where
-            // the cursor is (`update` skips the repaint nudge for this).
+            // The menu is closed: follow the pointer, so that the next right-click
+            // knows where to open it. `update` does not repaint for this.
             None => editor.on_move(Message::EditorCursorMoved).into(),
         };
-        // Float the tab-overflow menu over the editor's top-right while open (#70,
-        // ADR-0055). The editor's top edge sits directly under the tab strip, so
-        // its top-right corner is right below the `▾ N more` button — floating here
-        // needs no absolute offset. A full-area transparent backdrop dismisses on
-        // any off-menu click (toggling the flag back off), like the context menu.
+        // The tab overflow menu, while it is open (#70, ADR-0055). It floats over the
+        // top right corner of the editor. The editor begins right under the tab strip,
+        // unless a bar is open between them, so this corner is just below the
+        // `▾ N more` button and no offset has to be worked out. As with the context
+        // menu, a see-through layer behind the menu closes it on a click beside it.
         let editor: Element<'_, Message> = if self.tabs_menu_open && !split.overflow.is_empty() {
             stack![
                 editor,
@@ -2881,8 +2792,9 @@ impl Shell {
         };
 
         let status: Element<'_, Message> = match &self.error {
-            // A read/save error takes the status row, with a `×` to dismiss it (#97
-            // item 7, ADR-0166). Editing clears it too (see the `Edit` handler).
+            // A read or save error takes the place of the status bar, with a `×` to
+            // close it (#97 item 7, ADR-0166). An edit closes it too (see
+            // `Message::Edit` in `dispatch`).
             Some(e) => row![
                 text(format!("Error: {e}")).font(ui),
                 Space::new().width(Fill),
@@ -2895,12 +2807,12 @@ impl Shell {
             .into(),
             None => {
                 let s = self.status();
-                // Left group: caret position first, then a selection count only
-                // when there is one, then document size.
+                // On the left: where the caret is, how much is selected, and how large
+                // the document is.
                 //
-                // "Sel n" shows only for a non-empty selection (#97 item 8,
-                // ADR-0059). `core::status` guarantees `selection == 0` for an
-                // empty one, which is exactly what this `> 0` gate relies on.
+                // "Sel n" is only shown when something is selected (#97 item 8,
+                // ADR-0059). For an empty selection `core::status` gives 0, and the
+                // check below relies on that.
                 let mut cells: Vec<String> = vec![format!("Ln {}, Col {}", s.line, s.column)];
                 if s.selection > 0 {
                     cells.push(format!("Sel {}", s.selection));
@@ -2914,14 +2826,14 @@ impl Shell {
                 for c in cells {
                     left = left.push(text(c).font(ui));
                 }
-                // Right group: the language as a Mode pill, the EOL, then the two
-                // encoding controls (#50, ADR-0038). The first shows the active
-                // document's encoding and *converts* to whatever the user picks
-                // (re-encode on the next Save, lossy saves blocked); its label is
-                // the selection even for an exotic auto-detected encoding outside
-                // the list, so the readout never goes blank. The second is a
-                // "Reopen as…" action that re-reads the file and strictly
-                // re-decodes it; it holds no selection.
+                // On the right: the language, the line endings, and two dropdowns for
+                // the encoding (#50, ADR-0038). The first one shows the document's
+                // encoding. Choosing another *converts*: the next save writes that one,
+                // unless characters would be lost. The detected encoding may be a rare
+                // one that is not in the list, but it is shown all the same, so this is
+                // never empty. The second one, "Reopen as…", reads the file again in
+                // the chosen encoding, if its bytes are valid in it. It never shows a
+                // choice.
                 let mode = container(text(s.language).font(ui).size(11))
                     .padding([1, 9])
                     .style(theme::pill(t));
@@ -2942,11 +2854,10 @@ impl Shell {
                 ]
                 .spacing(16)
                 .align_y(iced::Alignment::Center);
-                // Estimate both groups' widths to decide the layout: on a wide bar
-                // they share one row with the right group pushed to the far edge;
-                // when the window is too narrow, the right group (the encoding /
-                // "Reopen as…" pickers) wraps onto its own line (ADR-0056). The
-                // status bar has ~24px of its own padding.
+                // Estimate how wide both groups are. If they fit, they share one row,
+                // with the right group at the far end. If the window is too narrow, the
+                // right group with its dropdowns gets its own line (ADR-0056). The
+                // 24 is about the padding of the status bar itself.
                 let est_left = left_chars as f32 * 7.0 + 16.0 * left_cells.saturating_sub(1) as f32;
                 let est_right =
                     s.language.chars().count() as f32 * 6.0 + 20.0 + 34.0 + 130.0 + 150.0 + 48.0;
@@ -2965,24 +2876,21 @@ impl Shell {
             }
         };
 
-        // Font pickers (#61): the editor-buffer font and the UI-chrome font, each
-        // a dropdown over the bundled family plus every OS-installed family. Both
-        // apply live — the editor font on the editor widget, the UI font on every
-        // chrome widget (including these pickers themselves).
+        // The font pickers (#61), one for the editor and one for the interface. Each
+        // lists the built-in family and all installed ones. A choice shows at once, and
+        // the UI font also changes these pickers.
         let families = fonts::available_families();
-        // Language picker (#32): show the *effective* language as the selection —
-        // the auto-detected syntax when the tab is on auto, or the manual override
-        // — so opening a `.toml` makes the picker read "TOML". "Auto-detect" stays
-        // in the list to clear an override. Every value `language()` can return is
-        // present in `language_options()`, so the selection always resolves.
+        // The language picker (#32) shows the language *in use*, whether it was
+        // detected or chosen by the user. So for a `.toml` file it says "TOML".
+        // "Auto-detect" is in the list to give up a choice. `language()` only returns
+        // languages that are in `language_options()`, so the picker always has
+        // something to show.
         let language_selection = self.language_picker_selection();
-        // Secondary controls bar (#70): the editor-font, UI-font and language
-        // pickers live on their own `toolbar_bg` bar placed *above* the tab strip
-        // (ADR-0054). Each picker is styled to match the chrome (`theme::picker`)
-        // and opens a matching menu (`theme::picker_menu`). Each "label + picker"
-        // is one wrappable unit so a label never separates from its dropdown.
-        // Unlike the toolbar, the bar wraps on the units' laid-out widths
-        // (`Row::wrap`), not on estimates (#169, ADR-0056).
+        // The controls bar (#70) holds the pickers for the editor font, the UI font and
+        // the language. It lies *above* the tab strip (ADR-0054). A label and its
+        // picker are one unit, so they never end up in different rows. Unlike the
+        // toolbar, this bar wraps by the real widths of the units (`Row::wrap`), not by
+        // estimates (#169, ADR-0056).
         let editor_font_unit = row![
             text("Editor font:").font(ui),
             pick_list(
@@ -2994,9 +2902,8 @@ impl Shell {
             .menu_style(theme::picker_menu(t))
             .font(ui)
             .text_size(14)
-            // Bound the width so a long system-font name can't balloon the
-            // picker and crowd the bar; the selected name still shows and
-            // the dropdown lists the full set.
+            // A fixed width, so that a font with a long name does not make the picker
+            // wider and crowd the bar.
             .width(Length::Fixed(200.0)),
         ]
         .spacing(6)
@@ -3047,21 +2954,17 @@ impl Shell {
         .style(theme::bar(t.toolbar_bg))
         .width(Fill);
 
-        // Docked chrome (#70, ADR-0054): no outer padding and no inter-row spacing,
-        // so the toolbar and controls bars span edge-to-edge and stack flush, and
-        // the tab strip sits directly on top of the editor.
-        //
-        // The root column must still fill the window on both axes. Left at its
-        // default `Shrink`, iced's flex layout hands the editor a wrap width equal
-        // to the widest non-fill sibling (the toolbar) instead of the window width,
-        // so `Wrapping::Word` never has a real boundary to wrap against and long
-        // lines overflow with no way to scroll (#34).
-        // A 1px separator under the chrome, dividing the toolbar / controls block
-        // from the tab strip below (#70).
+        // A line of 1px between the bars above and the tab strip below (#70).
         let chrome_sep = container(Space::new())
             .width(Fill)
             .height(Length::Fixed(1.0))
             .style(theme::bar(t.toolbar_border));
+        // No padding and no gaps, so the bars reach from edge to edge and the tab strip
+        // lies directly on the editor (#70, ADR-0054).
+        //
+        // The column must fill the window in both directions. Otherwise iced gives the
+        // editor the width of the toolbar to wrap in instead of that of the window.
+        // Long lines then run out of the window and cannot be reached (#34).
         let mut layout = column![toolbar, controls, chrome_sep, tabs]
             .width(Fill)
             .height(Fill);
@@ -3074,9 +2977,9 @@ impl Shell {
         if !self.confirm_large_open.is_empty() {
             layout = layout.push(self.large_open_confirm_bar());
         }
-        // External-change bars (#51). The stale-save overwrite prompt (raised by a
-        // Save onto a changed file) takes precedence over the standing disk-changed
-        // bar for the active tab. It can be about another tab (#218).
+        // The bars for files that changed on disk (#51). The question about a save over
+        // a changed file takes the place of the bar for the active tab. It can be about
+        // another tab (#218).
         if self.confirm_overwrite.is_some() {
             layout = layout.push(self.overwrite_confirm_bar());
         } else if self.core.active_doc().disk_status != DiskStatus::InSync {
@@ -3092,9 +2995,9 @@ impl Shell {
                 .style(theme::status_bar(t)),
         );
 
-        // About modal (#40): centered over the whole window behind a dimming
-        // backdrop that dismisses on an off-card click. Floated (not pushed into
-        // the column) so it overlays the editor instead of displacing it.
+        // The About panel (#40), in the middle of the window. The layer behind it dims
+        // the rest and closes the panel on a click beside it. The panel is not part of
+        // the column, so it covers the editor instead of pushing it down.
         let content: Element<'_, Message> = if self.core.about_open() {
             stack![
                 content,
@@ -3113,8 +3016,8 @@ impl Shell {
             content.into()
         };
 
-        // While a file drags over the window, float the "drop to open" overlay on
-        // top of everything (#42); otherwise the plain layout.
+        // While a file is dragged over the window, show the "drop to open" overlay on
+        // top of everything (#42).
         if self.drag_hover {
             stack![content, Self::drop_overlay(ui, t)].into()
         } else {
@@ -3122,13 +3025,12 @@ impl Shell {
         }
     }
 
-    /// The in-app "close with unsaved changes?" bar, shown while a close awaits the
-    /// user's answer (#31, ADR-0007). Save / Don't Save / Cancel map to
-    /// [`CloseChoice`]s carrying the document's stable id, so the right tab closes
-    /// even if the tab order shifted while the bar was up.
+    /// The bar that asks "close with unsaved changes?" (#31, ADR-0007). Its buttons,
+    /// Save, Don't Save and Cancel, send a [`CloseChoice`] with the id of the document.
+    /// So the right tab closes, even if the tabs have moved meanwhile.
     fn confirm_bar(&self) -> Element<'_, Message> {
         let Some(pending) = &self.confirm_close else {
-            return row![].into(); // never rendered unless set; empty as a guard
+            return row![].into(); // `view` only calls this while the question is open
         };
         let id = pending.id;
         let ui = self.ui_font();
@@ -3164,13 +3066,12 @@ impl Shell {
         .into()
     }
 
-    /// The in-app "quit with unsaved changes?" bar, shown while a quit awaits the
-    /// user's answer (#69, ADR-0171) — the whole-app analogue of
-    /// [`Shell::confirm_bar`]. Save all / Discard all / Cancel map to
-    /// [`QuitChoice`]s.
+    /// The bar that asks before quitting with unsaved changes (#69, ADR-0171). It is
+    /// like [`Shell::confirm_bar`], but for all documents. Its buttons, Save all,
+    /// Discard all and Cancel, send a [`QuitChoice`].
     fn quit_confirm_bar(&self) -> Element<'_, Message> {
         let Some(dirty) = self.confirm_quit else {
-            return row![].into(); // never rendered unless set; empty as a guard
+            return row![].into(); // `view` only calls this while the question is open
         };
         let ui = self.ui_font();
         let t = self.tokens();
@@ -3197,20 +3098,19 @@ impl Shell {
         .into()
     }
 
-    /// The in-app "this file is large — open anyway?" bar, shown while a big file
-    /// awaits the user's answer (#102, ADR-0048).
+    /// The bar that asks "this file is large, open it anyway?" (#102, ADR-0048).
     fn large_open_confirm_bar(&self) -> Element<'_, Message> {
         let Some(pending) = self.confirm_large_open.front() else {
-            return row![].into(); // never rendered unless set; empty as a guard
+            return row![].into(); // `view` only calls this while a file waits
         };
         let ui = self.ui_font();
         let t = self.tokens();
         let prompt = large_open_prompt(pending, self.confirm_large_open.len() - 1);
         container(
             row![
-                // The sentence names the threshold and the cost, so it is longer
-                // than the other bars' prompts: let it take the remaining width
-                // and wrap, rather than pushing the buttons off the window.
+                // This text is longer than in the other bars, because it names the
+                // limit and the cost. It gets the rest of the width and wraps, so that
+                // it does not push the buttons out of the window.
                 text(prompt).font(ui).width(Fill),
                 button(text("Open anyway").font(ui))
                     .style(theme::accent(t))
@@ -3227,18 +3127,19 @@ impl Shell {
         .into()
     }
 
-    /// The in-app "this file changed on disk" bar (#51, ADR-0043), derived from the
-    /// *active* tab's [`DiskStatus`]. Three shapes: a clean buffer offers Reload /
-    /// Keep mine; a dirty buffer (a real conflict) makes Reload the destructive
-    /// choice and adds Save As; a deleted/renamed file keeps the buffer and offers
-    /// Save As / Keep. Never lets a disk change silently discard edits.
+    /// The bar for a file that changed on disk (#51, ADR-0043), from the [`DiskStatus`]
+    /// of the *active* tab. There are three cases. Without unsaved edits, it offers
+    /// Reload and Keep mine. With unsaved edits, Reload would lose them, so it is the
+    /// red button, and there is Save As too. If the file was deleted or moved, the text
+    /// stays in the editor, and the bar offers Save As and Keep in editor. A change on
+    /// disk never throws away edits without asking.
     fn disk_change_bar(&self) -> Element<'_, Message> {
         let doc = self.core.active_doc();
         let ui = self.ui_font();
         let t = self.tokens();
         let name = doc.title();
         let inner = match doc.disk_status {
-            // Not rendered unless changed; empty as a guard (view gates on this).
+            // `view` only calls this after a change.
             DiskStatus::InSync => return row![].into(),
             DiskStatus::Gone => row![
                 text(format!(
@@ -3252,8 +3153,8 @@ impl Shell {
                     .style(theme::ghost(t))
                     .on_press(Message::KeepMyChanges),
             ],
-            // A real conflict: the buffer has unsaved edits, so Reload is the
-            // destructive choice (danger) and Save As is offered as the way out.
+            // The file and the text have both changed. Reload loses the edits, so it is
+            // the red button, and Save As is there to keep both.
             DiskStatus::Modified(_) if doc.dirty() => row![
                 text(format!(
                     "\u{201c}{name}\u{201d} changed on disk, and you have unsaved edits."
@@ -3269,7 +3170,7 @@ impl Shell {
                     .style(theme::ghost(t))
                     .on_press(Message::SaveAs),
             ],
-            // Clean buffer: reloading loses nothing, so Reload is the safe accent.
+            // No unsaved edits: Reload loses nothing, so it is the main button.
             DiskStatus::Modified(_) => row![
                 text(format!("\u{201c}{name}\u{201d} changed on disk.")).font(ui),
                 button(text("Reload").font(ui))
@@ -3286,12 +3187,12 @@ impl Shell {
             .into()
     }
 
-    /// The in-app stale-save overwrite bar (#51, ADR-0130): the file changed on
-    /// disk since we loaded/saved it and the user hit Save. Overwrite writes
-    /// anyway; Save As writes elsewhere; Cancel abandons the write.
+    /// The bar that asks before a save writes over a file that has changed on disk
+    /// since we loaded or saved it (#51, ADR-0130). Overwrite writes anyway, Save As
+    /// writes to another file, and Cancel does not write.
     fn overwrite_confirm_bar(&self) -> Element<'_, Message> {
         let Some(pending) = &self.confirm_overwrite else {
-            return row![].into(); // never rendered unless set; empty as a guard
+            return row![].into(); // `view` only calls this while the question is open
         };
         let ui = self.ui_font();
         let t = self.tokens();
@@ -3320,11 +3221,9 @@ impl Shell {
         .into()
     }
 
-    /// The drag-and-drop hint overlay (#42), shown while a file is hovering over
-    /// the window. A translucent full-window backdrop dims the editor and centres
-    /// a "Drop files to open" card, so the user sees a drop will land. Purely
-    /// visual — it captures no input and
-    /// disappears the instant the drag drops or leaves.
+    /// The overlay that shows while a file is dragged over the window (#42). It dims
+    /// the window and says "Drop files to open" in the middle. It takes no input, and
+    /// it is gone as soon as the files are dropped or leave the window.
     fn drop_overlay<'a>(font: iced::Font, t: theme::Tokens) -> Element<'a, Message> {
         let card = container(text("Drop files to open").font(font).size(22))
             .padding([16, 28])
@@ -3345,12 +3244,11 @@ impl Shell {
             .into()
     }
 
-    /// The editor's right-click context menu (#97 item 3, ADR-0161): a
-    /// cut/copy/paste/select-all card floated at `anchor` (the editor-relative
-    /// cursor position where the right-click landed). Each button performs its
-    /// action and dismisses the menu. The card is offset from the stack's top-left
-    /// with padding rather than absolute coordinates, since a `stack` simply lays
-    /// each layer at its own origin.
+    /// The right-click menu of the editor (#97 item 3, ADR-0161): a card with cut,
+    /// copy, paste and select all. `anchor` is where the click was, counted from the
+    /// editor's top left corner. Each button does its action and closes the menu. A
+    /// `stack` puts all layers in the same top left corner, so padding moves the card
+    /// to its place.
     fn context_menu_card(&self, ui: iced::Font, anchor: Point) -> Element<'_, Message> {
         let t = self.tokens();
         let item = |label: &'static str, msg: Message| {
@@ -3371,9 +3269,9 @@ impl Shell {
         .padding(4)
         .width(Length::Fixed(160.0))
         .style(theme::card(t));
-        // Push the card to the cursor with left/top padding. `on_move` reports a
-        // position within the editor bounds, so the offset is non-negative; a
-        // right-click very near an edge can run the card past it.
+        // Move the card to the pointer with padding at the top and on the left.
+        // `on_move` reports a place inside the editor, so neither is negative. After a
+        // click close to the right or the bottom edge, the card can reach beyond it.
         container(card)
             .padding(iced::Padding {
                 top: anchor.y,
@@ -3384,15 +3282,14 @@ impl Shell {
             .into()
     }
 
-    /// The About panel (#40), shown while `core.about_open()`. Renders the app
-    /// name, version, license, and the project links. The version is
-    /// `NOTEPAD_EXTRA_VERSION`, resolved from the workspace `[workspace.package]`
-    /// version at build time (see `build.rs`), so it needs no network.
-    /// The links dispatch [`Message::OpenLink`]; the core vets each URL and only
-    /// then asks the shell to hand it to the OS browser via
-    /// [`core::io::open_external`] — the app never makes a network request itself.
+    /// The About panel (#40): the name and version of the app, its licence and the
+    /// links of the project. The version is `NOTEPAD_EXTRA_VERSION`, which `build.rs`
+    /// takes from `[workspace.package]`, so it needs no network. A link sends
+    /// [`Message::OpenLink`]. The core checks the URL, and only then asks the shell to
+    /// give it to the system's browser ([`core::io::open_external`]). The app itself
+    /// never uses the network.
     ///
-    /// Rendered as an in-app panel rather than a native dialog (ADR-0007).
+    /// This is a panel in the window, not a native dialog (ADR-0007).
     fn about_panel(&self) -> Element<'_, Message> {
         let ui = self.ui_font();
         let t = self.tokens();
@@ -3421,14 +3318,13 @@ impl Shell {
         )
         .padding(16)
         .style(theme::card(t));
-        // Centre the card in the window; `view` floats this over a dimming backdrop
-        // that dismisses on an off-card click (#40), so it reads as a modal dialog.
+        // In the middle of the window. `view` puts a layer behind it that dims the rest
+        // and closes the panel on a click beside it (#40).
         container(card).center(Fill).into()
     }
 
-    /// The find / replace / go-to bar, shown only while `find.open`. All state
-    /// (query, replacement, options, match readout) lives in the pure core; this
-    /// only renders it and maps widget events back to shell messages.
+    /// The bar for find, replace and go to line, shown while `find.open`. Everything it
+    /// shows comes from the core, except the text of the go-to-line field.
     fn find_bar(&self) -> Element<'_, Message> {
         let find = &self.core.find;
         let ui = self.ui_font();
@@ -3506,9 +3402,8 @@ impl Shell {
         .spacing(6)
         .align_y(iced::Alignment::Center);
 
-        // Show the find bar on the right (#70): wrap the card in a full-width
-        // container that right-aligns it, a few px in from the edge. Pushed into
-        // the layout rather than floated (ADR-0165).
+        // The bar is on the right, a few pixels from the edge (#70). It is part of the
+        // layout and does not float over the editor (ADR-0165).
         container(
             container(column![find_row, replace_row].spacing(6))
                 .padding(10)
@@ -3521,13 +3416,12 @@ impl Shell {
     }
 }
 
-/// Split tab indices into `(inline, overflow)` for the tab strip (#70, ADR-0055).
-/// When the tabs all fit in `avail`, every one is inline and nothing overflows.
-/// Otherwise it greedily fills the strip from the left within `avail - reserve`
-/// (the `reserve` leaves room for the `▾` dropdown), then guarantees the `active`
-/// tab is inline — if `active` spilled into the overflow, the last inline tab is
-/// dropped to make room for it. A pure fn (widths in, index lists out), so it is
-/// tested without a renderer or a real window.
+/// Decide which tabs go on the strip and which into the overflow menu (#70, ADR-0055).
+/// Returns their indices as `(strip, menu)`. If all tabs fit into `avail`, all are on
+/// the strip. If not, the strip is filled from the left up to `avail - reserve`, where
+/// `reserve` is the room for the `▾` button. The `active` tab always gets a place, if
+/// need be that of the last one that fitted. Only numbers go in and come out, so tests
+/// need no window.
 fn split_tabs_for_width(
     widths: &[f32],
     avail: f32,
@@ -3550,8 +3444,8 @@ fn split_tabs_for_width(
             break;
         }
     }
-    // Keep the active tab on screen: if it fell past the inline budget, evict the
-    // last inline tab and show the active one in its place.
+    // The active tab has to be visible. If it did not fit, it takes the place of the
+    // last one that did.
     if !visible.contains(&active) {
         visible.pop();
         visible.push(active);
@@ -3561,9 +3455,8 @@ fn split_tabs_for_width(
     (visible, overflow)
 }
 
-/// A search-option toggle button, showing the accent "on" look while the option
-/// is on and the ghost look otherwise (#70). Takes the UI font (#61) and the
-/// theme tokens so it matches the rest of the chrome.
+/// The button for a search option (#70), in the accent colour while the option is on
+/// and plain while it is off.
 fn option_button<'a>(
     label: &'a str,
     active: bool,
@@ -3578,24 +3471,24 @@ fn option_button<'a>(
 
 // ---- Language picker (#32) ------------------------------------------------
 
-/// The picker entry that clears a manual override and reverts to extension
-/// auto-detection. Distinct from every syntax name so it round-trips cleanly.
+/// The picker entry that gives up the user's own choice, so that the language is
+/// detected from the file name again. No syntax has this name.
 const AUTO_DETECT_LABEL: &str = "Auto-detect";
 
-/// Render a catalogue group name as an inert separator row in the flat picker
-/// (ADR-0168).
+/// The name of a group as a heading in the flat list of a picker. Choosing it does
+/// nothing (ADR-0168).
 fn group_header(name: &str) -> String {
     format!("──  {name}  ──")
 }
 
-/// Whether a picker label is a group-header separator (selecting it does nothing).
-/// Uses the same lead-in `group_header` writes, which no syntax name starts with.
+/// Whether a picker label is a group heading, which does nothing when it is chosen.
+/// Headings begin with the `──` from [`group_header`], and no syntax name does.
 fn is_group_header(label: &str) -> bool {
     label.starts_with("──")
 }
 
-/// The flat language-picker entries, built once: "Auto-detect", "Plain Text", then
-/// each catalogue group as an inert header followed by its languages.
+/// The entries of the language picker, built once: "Auto-detect", "Plain Text", then
+/// each group of the catalogue as a heading with its languages below it.
 fn language_options() -> &'static [String] {
     static OPTS: OnceLock<Vec<String>> = OnceLock::new();
     OPTS.get_or_init(|| {
@@ -3611,9 +3504,8 @@ fn language_options() -> &'static [String] {
     })
 }
 
-/// The encoding-picker entries (#50), built once from the core's canonical list
-/// so the shell and core never drift. `pick_list` wants owned `String`s, and the
-/// status bar's selection is the active document's label, also a `String`.
+/// The entries of the two encoding pickers (#50), built once from the core's list, so
+/// that the two lists cannot differ. `pick_list` wants its own `String`s.
 fn encoding_options() -> &'static [String] {
     static OPTS: OnceLock<Vec<String>> = OnceLock::new();
     OPTS.get_or_init(|| {
@@ -3624,19 +3516,18 @@ fn encoding_options() -> &'static [String] {
     })
 }
 
-/// Widget ids of the controls bar's three "label + picker" units, in bar order
-/// (#169), so the Simulator tests can find where each unit was laid out.
+/// The widget ids of the three "label + picker" units on the controls bar, in their
+/// order (#169). Tests use them to find where each unit is.
 const CONTROLS_UNIT_IDS: [&str; 3] = [
     "controls-editor-font",
     "controls-ui-font",
     "controls-language",
 ];
 
-/// Greedily pack width-tagged chrome items into as many left-aligned rows as the
-/// `available` width needs (ADR-0056). Each item carries an *estimated* width —
-/// padded a little by the caller, the same `GLYPH_W` style the tab strip uses — so
-/// a wrap lands just before a real clip would. Everything fitting yields a single
-/// row.
+/// Put the controls of the toolbar into as many rows as `available` makes necessary,
+/// each filled from the left (ADR-0056). Each item comes with an *estimate* of its
+/// width, a little on the wide side, so that a row ends just before something would be
+/// cut off. If everything fits, there is one row.
 fn wrap_items<'a>(
     items: Vec<(f32, Element<'a, Message>)>,
     available: f32,
@@ -3674,15 +3565,13 @@ fn wrap_items<'a>(
 
 // ---- Line & text operations picker (#54) ----
 
-/// The placeholder shown on the line/text-ops picker: it holds no persistent
-/// selection (every entry is an action), so it reads as a menu, not a setting.
-/// Kept short — the picker sizes to this text, and the toolbar is width-tight.
+/// The placeholder of the picker for line and text operations. Every entry is an action
+/// and none stays chosen, so the picker looks like a menu and not like a setting.
 const TEXT_OPS_PLACEHOLDER: &str = "Text ops…";
 
-/// The flat line/text-ops picker entries: inert group headers (rendered like the
-/// language picker's, via [`group_header`]) interleaved with the action labels
-/// [`textop_from_label`] recognises. Built once; `pick_list` wants owned
-/// `String`s.
+/// The entries of that picker: group headings, as in the language picker
+/// ([`group_header`]), and the labels that [`textop_from_label`] knows. Built once,
+/// because `pick_list` wants its own `String`s.
 fn textop_options() -> &'static [String] {
     static OPTS: OnceLock<Vec<String>> = OnceLock::new();
     OPTS.get_or_init(|| {
@@ -3712,9 +3601,8 @@ fn textop_options() -> &'static [String] {
     })
 }
 
-/// The widest [`textop_options`] label, in characters — what sizes the text-ops
-/// `pick_list`, which grows to its widest option rather than its placeholder.
-/// Counted once (ADR-0162).
+/// The length of the longest [`textop_options`] label, in characters. The `pick_list`
+/// is as wide as that label. Counted once (ADR-0162).
 fn textop_widest_label() -> usize {
     static WIDEST: OnceLock<usize> = OnceLock::new();
     *WIDEST.get_or_init(|| {
@@ -3726,9 +3614,9 @@ fn textop_widest_label() -> usize {
     })
 }
 
-/// Map a line/text-ops picker label to its [`core::TextOp`]. Returns `None` for
-/// a group-header separator or any unrecognised label, so an inert row does
-/// nothing. Kept next to [`textop_options`] so the two never drift.
+/// The [`core::TextOp`] for a label of that picker. A group heading or an unknown label
+/// gives `None` and so does nothing. A new label has to be added here and in
+/// [`textop_options`].
 fn textop_from_label(label: &str) -> Option<core::TextOp> {
     use core::TextOp::*;
     let width = core::textops::DEFAULT_TAB_WIDTH;
@@ -3763,10 +3651,8 @@ fn textop_from_label(label: &str) -> Option<core::TextOp> {
     })
 }
 
-/// The chrome colour tokens for `mode` (#70): the one mapping from the core's
-/// light/dark [`core::ThemeMode`] to a [`theme::Tokens`] set, shared by
-/// [`Shell::tokens`] and [`app_theme`] so the hand-styled chrome and the coarse
-/// `iced::Theme` can never disagree about which palette is active.
+/// The colours of the interface for `mode` (#70). [`Shell::tokens`] and [`app_theme`]
+/// both take them from here, so they cannot disagree about which theme is on.
 fn tokens_for(mode: core::ThemeMode) -> theme::Tokens {
     match mode {
         core::ThemeMode::Light => theme::LIGHT,
@@ -3774,12 +3660,10 @@ fn tokens_for(mode: core::ThemeMode) -> theme::Tokens {
     }
 }
 
-/// The app's custom `iced::Theme` for `mode` (#36/#70), built **once** per mode and
-/// shared from then on (#126, ADR-0162): callers receive an `Arc` clone.
-///
-/// `iced::Theme::custom` runs `palette::Extended::generate` — dozens of colour
-/// mixes covering every widget state — and iced asks the application for its theme
-/// on every frame.
+/// The `iced::Theme` for `mode` (#36, #70), built **once** per mode. Callers get a
+/// clone of its `Arc` (#126, ADR-0162). iced asks the app for its theme on every frame,
+/// and `iced::Theme::custom` mixes dozens of colours, for every state of every widget
+/// (`palette::Extended::generate`).
 fn app_theme(mode: core::ThemeMode) -> iced::Theme {
     static LIGHT: OnceLock<iced::Theme> = OnceLock::new();
     static DARK: OnceLock<iced::Theme> = OnceLock::new();
@@ -3796,8 +3680,8 @@ fn app_theme(mode: core::ThemeMode) -> iced::Theme {
                 text: t.text,
                 primary: t.accent,
                 success: t.accent,
-                // `Tokens` carries no distinct warning colour; the danger red
-                // doubles for it (nothing in the chrome uses `warning`).
+                // We have no colour of our own for a warning, so this is the red for
+                // danger. Nothing in the interface uses `warning`.
                 warning: t.danger,
                 danger: t.danger,
             },
@@ -3808,29 +3692,28 @@ fn app_theme(mode: core::ThemeMode) -> iced::Theme {
 
 /// The display name in the About panel (#40) and of the two iced themes.
 const APP_NAME: &str = "Notepad Extra";
-/// The project license, shown in the About panel (matches the crate metadata and
-/// the packaging `metainfo.xml`).
+/// The licence of the project, shown in the About panel. The crate metadata and the
+/// packaging `metainfo.xml` name the same one.
 const LICENSE: &str = "GPL-3.0-or-later";
 /// The project homepage, opened from the About panel (#40).
 const HOMEPAGE_URL: &str = "https://github.com/PierreFouquet/notepad-extra";
 /// The project issue tracker, opened from the About panel (#40).
 const ISSUES_URL: &str = "https://github.com/PierreFouquet/notepad-extra/issues";
-/// The full licence text (the repo's `LICENSE` file), opened from the About
-/// panel (#40).
+/// The full text of the licence (the `LICENSE` file of the repository), opened from the
+/// About panel (#40).
 const LICENSE_URL: &str = "https://github.com/PierreFouquet/notepad-extra/blob/main/LICENSE";
 
-/// Format the window title from a document `title` (basename or `Untitled`) and
-/// its `dirty` flag: a leading "• " when dirty, then the app name appended. The
-/// single source of the title format — used for the initial value
-/// ([`window_title`]) and for every runtime [`Effect::SetTitle`], so the dirty
-/// marker and app-name suffix survive past the first update (#93).
+/// The window title for a document: "• " if it is `dirty`, then its `title` (the file
+/// name or `Untitled`), then the name of the app. The first title ([`window_title`])
+/// and every later one ([`Effect::SetTitle`]) are made here, so that none lacks the
+/// marker or the app's name (#93).
 fn format_title(title: &str, dirty: bool) -> String {
     let dot = if dirty { "\u{2022} " } else { "" };
     format!("{dot}{title} — Notepad Extra")
 }
 
-/// The initial window title, formatted from the active document. Runtime updates
-/// arrive via [`Effect::SetTitle`]; both go through [`format_title`].
+/// The first window title, for the active document. Later ones come with
+/// [`Effect::SetTitle`].
 fn window_title(core: &core::State) -> String {
     let doc = core.active_doc();
     format_title(doc.title(), doc.dirty())
@@ -3850,13 +3733,14 @@ async fn pick_save() -> Option<PathBuf> {
         .map(|h| h.path().to_path_buf())
 }
 
-/// Build the async task that persists one preferences snapshot to the config file
-/// off the UI thread (#38), via an atomic temp-file + rename so a torn write can't
-/// reset every setting to defaults (#96, ADR-0052). With no config dir resolvable
-/// there is nothing to persist, but the task still reports
-/// [`Message::PreferencesSaved`] so the in-flight flag clears and any coalesced
-/// snapshot isn't stranded. A failed write is ignored (ADR-0051). Called only by
-/// [`Shell::queue_prefs_write`], so only one runs at a time.
+/// Write the settings to their file in the background (#38). They go to a temporary
+/// file first, which then takes the place of the real one. So a crash cannot leave half
+/// a file, which would reset all settings (#96, ADR-0052).
+///
+/// [`Message::PreferencesSaved`] always has to come, even if there is no folder
+/// for settings or the write has failed (ADR-0051). Without it, no other write would
+/// ever start. Only [`Shell::queue_prefs_write`] calls this, so only one write runs at
+/// a time.
 fn prefs_write_task(prefs: core::Preferences) -> Task<Message> {
     match config_path() {
         Some(path) => {
@@ -3870,19 +3754,18 @@ fn prefs_write_task(prefs: core::Preferences) -> Task<Message> {
     }
 }
 
-/// Whether a command-line argument names a file the app should try to open, as
-/// opposed to a token the launcher injected that must be ignored (ADR-0163): a `-…`
-/// argument, such as the `-psn_0_NNNNN` macOS hands a Finder-launched `.app`, and
-/// an empty one. A real file whose name begins with `-` stays openable via a
-/// `./-name` path.
+/// Whether a command-line argument is a file to open. Launchers add arguments that are
+/// not (ADR-0163): an empty one, or one that begins with `-`, such as the
+/// `-psn_0_NNNNN` that macOS gives to an `.app` started from the Finder. A file whose
+/// name really begins with `-` can be opened as `./-name`.
 fn arg_names_a_file(arg: &Path) -> bool {
     let arg = arg.as_os_str().to_string_lossy();
     !arg.is_empty() && !arg.starts_with('-')
 }
 
-/// Load the persisted preferences (#38), recovering to defaults on *any* failure
-/// — no config dir, a missing / unreadable file, or corrupt JSON. Never errors,
-/// so a bad config can never stop the app from starting.
+/// Read the saved settings (#38), or use the defaults on *any* failure: no folder for
+/// settings, no file, a file that cannot be read, or broken JSON. So bad settings can
+/// never keep the app from starting.
 fn load_preferences() -> core::Preferences {
     match config_path() {
         Some(path) => load_preferences_from(&path),
@@ -3890,10 +3773,10 @@ fn load_preferences() -> core::Preferences {
     }
 }
 
-/// Load preferences from a specific file, recovering to defaults if it can't be
-/// read (missing / unreadable) — corrupt *contents* are handled inside
-/// [`core::Preferences::from_json`]. Split out from [`load_preferences`] so the
-/// save→reload round-trip is testable against a temp file, never the real config.
+/// The settings in the file at `path`, or the defaults if it cannot be read. Broken
+/// *contents* are dealt with in [`core::Preferences::from_json`]. This is separate from
+/// [`load_preferences`] so that a test can save and load a temporary file and never
+/// touches the real settings.
 fn load_preferences_from(path: &Path) -> core::Preferences {
     match core::io::read_file(path) {
         Ok(text) => core::Preferences::from_json(&text),
@@ -3901,10 +3784,10 @@ fn load_preferences_from(path: &Path) -> core::Preferences {
     }
 }
 
-/// The preferences file path: `<per-user config
-/// dir>/notepad-extra/preferences.json`, or `None` when no config dir can be found
-/// (preferences then don't persist, rather than the app failing). Resolved from the
-/// environment (ADR-0169). `write_file_atomic` creates the intermediate dirs.
+/// The file with the settings: `notepad-extra/preferences.json` in the user's folder
+/// for settings, which is found through the environment (ADR-0169). `None` if there is
+/// no such folder. Then the app works, but the settings are not saved.
+/// `write_file_atomic` creates missing folders.
 fn config_path() -> Option<PathBuf> {
     let mut dir = config_dir()?;
     dir.push("notepad-extra");
@@ -3912,12 +3795,12 @@ fn config_path() -> Option<PathBuf> {
     Some(dir)
 }
 
-/// The OS per-user configuration directory.
+/// The system's folder for the settings of the user.
 ///
 /// * **Windows:** `%APPDATA%`.
 /// * **macOS:** `$HOME/Library/Application Support`.
-/// * **Linux/other:** `$XDG_CONFIG_HOME` (only if absolute, per the XDG spec),
-///   else `$HOME/.config`.
+/// * **Linux and others:** `$XDG_CONFIG_HOME` if it is an absolute path, as the XDG
+///   spec demands, else `$HOME/.config`.
 #[cfg(target_os = "windows")]
 fn config_dir() -> Option<PathBuf> {
     std::env::var_os("APPDATA")
@@ -3942,8 +3825,8 @@ fn config_dir() -> Option<PathBuf> {
     home_dir().map(|h| h.join(".config"))
 }
 
-/// The user's home directory from `$HOME`, or `None` if unset/empty. (Used only
-/// off Windows, where `%APPDATA%` is the config root instead.)
+/// The user's home folder from `$HOME`, or `None` if it is unset or empty. Windows does
+/// not need this, because it has `%APPDATA%`.
 #[cfg(not(target_os = "windows"))]
 fn home_dir() -> Option<PathBuf> {
     std::env::var_os("HOME")
@@ -3953,9 +3836,8 @@ fn home_dir() -> Option<PathBuf> {
 
 #[cfg(test)]
 mod tests {
-    //! Headless smoke tests: the shell's wiring to the pure core, exercised with
-    //! **no window and no GPU**. `view` needs a renderer so it is not driven
-    //! here; `update`/`apply_core` are, which is where all the shell logic lives.
+    //! Tests of the shell without a window or a GPU: they send messages and check the
+    //! state.
     use super::*;
 
     fn paste(s: &str) -> text_editor::Action {
@@ -3964,8 +3846,8 @@ mod tests {
 
     #[test]
     fn window_icon_decodes_from_the_embedded_png() {
-        // The bundled `icons/icon.png` must decode to a real RGBA icon (#66),
-        // so the window never falls back to the generic cog.
+        // The built-in `icons/icon.png` has to decode to an RGBA icon (#66). Otherwise
+        // the window would show the system's generic one.
         let icon = window_icon();
         assert!(icon.is_some(), "embedded icon.png should decode to an Icon");
     }
@@ -3975,14 +3857,15 @@ mod tests {
         let (shell, _) = Shell::new();
         assert_eq!(shell.core.docs.len(), 1);
         assert_eq!(shell.core.active_doc().title(), "Untitled");
-        // Boot title is fully formatted: name + app name, no dirty marker (#93).
+        // The first title is complete: the name and the app's name, and no marker
+        // (#93).
         assert_eq!(shell.title, "Untitled — Notepad Extra");
         assert_eq!(shell.active_editor().text().trim_end(), "");
     }
 
     #[test]
     fn boot_with_no_files_keeps_the_single_untitled_tab() {
-        // #92: an argv-less launch is the pre-existing startup, unchanged.
+        // Without files on the command line, there is just the blank tab (#92).
         let (shell, _) = Shell::boot_with(core::Preferences::default(), Vec::new());
         assert_eq!(shell.core.docs.len(), 1);
         assert_eq!(shell.core.active_doc().title(), "Untitled");
@@ -3990,8 +3873,9 @@ mod tests {
 
     #[test]
     fn boot_opens_cli_files_one_tab_each_and_focuses_the_last() {
-        // #92: `notepad-extra a.txt b.rs` opens both, in argv order, with the
-        // last one focused — the `.desktop` `%F` / man-page `FILE…` promise.
+        // `notepad-extra a.txt b.rs` opens both files, in this order, and the last one
+        // is active (#92). The `%F` in the `.desktop` entry and the `FILE…` in the man
+        // page promise that.
         let dir = tempfile::tempdir().unwrap();
         let a = dir.path().join("a.txt");
         let b = dir.path().join("b.rs");
@@ -3999,14 +3883,13 @@ mod tests {
         std::fs::write(&b, "fn beta() {}").unwrap();
 
         let (shell, _) = Shell::boot_with(core::Preferences::default(), vec![a.clone(), b.clone()]);
-        // The pristine blank boot tab is recycled by the first load, so two
-        // files mean exactly two tabs.
+        // The first file goes into the blank tab, so two files mean exactly two tabs.
         assert_eq!(shell.core.docs.len(), 2);
         assert_eq!(shell.core.docs[0].path.as_deref(), Some(a.as_path()));
         assert_eq!(shell.core.docs[1].path.as_deref(), Some(b.as_path()));
         assert_eq!(shell.core.active_doc().path.as_deref(), Some(b.as_path()));
         assert_eq!(shell.core.active_doc().content(), "fn beta() {}");
-        // The editor buffer shows the focused file, and nothing is dirty.
+        // The editor shows the active file, and nothing counts as changed.
         assert_eq!(shell.active_editor().text().trim_end(), "fn beta() {}");
         assert!(shell.core.docs.iter().all(|d| !d.dirty()));
         assert!(shell.title.contains("b.rs"), "title: {}", shell.title);
@@ -4014,8 +3897,8 @@ mod tests {
 
     #[test]
     fn boot_skips_unreadable_cli_paths_and_surfaces_the_error() {
-        // #92: bad paths (missing file, directory) open no tab — same skip
-        // behaviour as a bad drag-and-drop (#42) — while good ones still open.
+        // A path that cannot be read (a missing file, a folder) opens no tab, as with
+        // drag and drop (#42). The good files still open (#92).
         let dir = tempfile::tempdir().unwrap();
         let good = dir.path().join("good.md");
         std::fs::write(&good, "# ok").unwrap();
@@ -4039,9 +3922,8 @@ mod tests {
 
     #[test]
     fn boot_with_only_bad_paths_still_starts_usable() {
-        // #92 adversarial: nothing readable on the command line must never
-        // panic or strand the app — it starts as the plain untitled editor
-        // with the error banner up.
+        // If nothing on the command line can be read, the app must not panic or be left
+        // without a tab (#92). It starts with the blank tab and shows the error.
         let (shell, _) = Shell::boot_with(
             core::Preferences::default(),
             vec![PathBuf::from("/definitely/not/here.txt")],
@@ -4053,14 +3935,14 @@ mod tests {
 
     #[test]
     fn arg_names_a_file_skips_launcher_tokens() {
-        // Real paths are openable — including a `-`-named file passed explicitly
-        // as `./-name`, and a Windows path.
+        // Real paths can be opened. So can a file whose name begins with `-`, if it is
+        // written as `./-name`, and a Windows path.
         assert!(arg_names_a_file(Path::new("/home/u/notes.txt")));
         assert!(arg_names_a_file(Path::new("relative.md")));
         assert!(arg_names_a_file(Path::new("./-dash-but-explicit.txt")));
         assert!(arg_names_a_file(Path::new(r"C:\Users\u\notes.txt")));
-        // Launcher artifacts are not: the macOS Finder process-serial argument,
-        // a bare switch, and an empty token.
+        // What launchers add cannot: the process number that the macOS Finder passes, a
+        // bare switch, and an empty argument.
         assert!(!arg_names_a_file(Path::new("-psn_0_123456")));
         assert!(!arg_names_a_file(Path::new("-x")));
         assert!(!arg_names_a_file(Path::new("")));
@@ -4068,10 +3950,10 @@ mod tests {
 
     #[test]
     fn boot_ignores_launcher_injected_args() {
-        // Regression for the "Failed to read file … (os error 2)" banner on a
-        // first launch: a Finder-style `-psn_…` (or any switch / empty) token
-        // must not read as a missing file. The app starts as the plain untitled
-        // editor with no error banner, exactly like a no-argument launch.
+        // Regression: on the first start the banner said "Failed to read file … (os
+        // error 2)", because `-psn_…` from the Finder was taken for a missing file. Any
+        // switch and any empty argument has to be ignored, so the app starts just as it
+        // does without arguments.
         let (shell, _) = Shell::boot_with(
             core::Preferences::default(),
             vec![PathBuf::from("-psn_0_98765"), PathBuf::from("")],
@@ -4087,11 +3969,12 @@ mod tests {
 
     #[test]
     fn title_keeps_dirty_marker_and_app_name_across_updates() {
-        // #93: the `•` and the "— Notepad Extra" suffix must survive past the
-        // first runtime SetTitle, not just the boot value.
+        // The `•` and the "— Notepad Extra" have to be there after a `SetTitle` too,
+        // not only in the first title (#93).
         let (mut shell, _) = Shell::new();
 
-        // Editing crosses clean→dirty: the marker appears, the app name stays.
+        // An edit makes the document dirty: the marker appears, and the app's name
+        // stays.
         let _ = shell.update(Message::Edit(paste("code")));
         assert!(
             shell.title.starts_with("\u{2022} "),
@@ -4104,8 +3987,8 @@ mod tests {
             shell.title
         );
 
-        // Saving clears dirty: the marker drops, the app name (and now the file
-        // name) remain.
+        // A save takes the marker away. The app's name stays, and now the file name is
+        // there too.
         let id = shell.core.active_doc().id;
         let _ = shell.update(Message::Saved {
             id,
@@ -4118,8 +4001,9 @@ mod tests {
         });
         assert_eq!(shell.title, "new.py — Notepad Extra");
 
-        // Editing again re-adds the marker; undoing back to the saved state drops
-        // it — the title tracks `dirty()` both ways.
+        // Another edit brings the marker back, and undoing it takes the marker away
+        // again, because that is the saved text. So the title follows `dirty()` both
+        // ways.
         let _ = shell.update(Message::Edit(paste("!")));
         assert!(shell.title.starts_with("\u{2022} "));
         let _ = shell.update(Message::Undo);
@@ -4137,7 +4021,8 @@ mod tests {
             "dot appears: {}",
             shell.title
         );
-        // Select everything and delete it: back to the empty saved baseline.
+        // Select everything and delete it: the text is empty again, as it was at the
+        // start.
         let _ = shell.update(Message::Edit(text_editor::Action::SelectAll));
         let _ = shell.update(Message::Edit(text_editor::Action::Edit(
             text_editor::Edit::Backspace,
@@ -4189,10 +4074,10 @@ mod tests {
 
     #[test]
     fn concurrent_pref_writes_coalesce_to_the_latest_snapshot() {
-        // #96: while one prefs write is in flight, further changes don't spawn
-        // racing writes — only the newest snapshot is held, then written when the
-        // current one lands (ADR-0052). The returned Tasks are never polled here
-        // (no runtime), so no real config file is touched.
+        // While the settings are being written, more changes must not start more
+        // writes. Only the newest are kept, and they are written when the running write
+        // is done (#96, ADR-0052). Nothing runs the `Task`s here, so no real settings
+        // file is touched.
         let (mut shell, _) = Shell::new();
         let a = core::Preferences {
             font_size: 14,
@@ -4207,24 +4092,24 @@ mod tests {
             ..Default::default()
         };
 
-        // First change: nothing in flight → start writing it.
+        // The first change: nothing is being written, so this one is.
         let _ = shell.run_effect(Effect::SavePreferences(a));
         assert!(shell.prefs_writing);
         assert!(shell.pending_prefs.is_none());
 
-        // Two more while it's in flight: they don't start writes; only the *latest*
-        // is kept pending.
+        // Two more while that runs. They start no write, and only the *latest* is kept.
         let _ = shell.run_effect(Effect::SavePreferences(b));
         let _ = shell.run_effect(Effect::SavePreferences(c.clone()));
         assert_eq!(shell.pending_prefs.as_ref(), Some(&c));
 
-        // The in-flight write lands: the pending (latest) snapshot starts writing,
-        // and the queue empties.
+        // The write is done. Now the one that was kept is written, and nothing waits
+        // any more.
         let _ = shell.update(Message::PreferencesSaved);
         assert!(shell.prefs_writing);
         assert!(shell.pending_prefs.is_none());
 
-        // That final write lands with nothing queued: back to idle.
+        // That write is done as well, and nothing waits, so nothing is written any
+        // more.
         let _ = shell.update(Message::PreferencesSaved);
         assert!(!shell.prefs_writing);
         assert!(shell.pending_prefs.is_none());
@@ -4243,11 +4128,12 @@ mod tests {
 
     #[test]
     fn tab_overflow_splits_inline_vs_dropdown_and_keeps_active_visible() {
-        // Five equal 100px tabs in 250px of strip, reserving 40px for the `▾`
-        // dropdown → a 210px inline budget, so exactly two tabs fit.
+        // Five tabs of 100px each in a strip of 250px. The `▾` button takes 40px, which
+        // leaves 210px, so two tabs fit.
         let widths = [100.0_f32; 5];
 
-        // Active is already inline: the first two show, the last three collapse.
+        // The active tab is one of those that fit: two are on the strip, three in the
+        // menu.
         let (visible, overflow) = split_tabs_for_width(&widths, 250.0, 40.0, 0);
         assert_eq!(visible, vec![0, 1], "two 100px tabs fit the 210px budget");
         assert_eq!(
@@ -4256,15 +4142,14 @@ mod tests {
             "the rest collapse into the dropdown"
         );
 
-        // Active spilled past the budget: it must be pulled inline, evicting the
-        // last inline tab (1) to make room — otherwise the active tab would be
-        // invisible, the bug this guards against.
+        // The active tab does not fit. It has to take the place of the last one that
+        // did (1). Otherwise nobody could see which tab is active.
         let (visible, overflow) = split_tabs_for_width(&widths, 250.0, 40.0, 4);
         assert!(visible.contains(&4), "the active tab is always kept inline");
         assert_eq!(visible, vec![0, 4]);
         assert_eq!(overflow, vec![1, 2, 3]);
 
-        // Everything fits: all inline, nothing in the dropdown.
+        // All tabs fit: all are on the strip and none in the menu.
         let (visible, overflow) = split_tabs_for_width(&widths, 10_000.0, 40.0, 3);
         assert_eq!(visible, vec![0, 1, 2, 3, 4]);
         assert!(overflow.is_empty(), "no dropdown when the tabs all fit");
@@ -4272,9 +4157,9 @@ mod tests {
 
     #[test]
     fn tab_names_borrow_clean_titles_and_allocate_only_the_dirty_marker() {
-        // `tab_split` runs once per frame (#126): a clean tab's name must be the
-        // document's own title, borrowed, and only a dirty tab's "•"-marked name
-        // may allocate — pinned through the `Cow` variants.
+        // `tab_split` runs once per frame (#126). The name of a tab without unsaved
+        // changes has to be the document's own title, borrowed. Only a name with the
+        // "•" may be a new string. The `Cow` variant tells which it is.
         let (mut shell, _) = Shell::new();
         open_file(&mut shell, "/tmp/clean.txt", "clean");
         let _ = shell.update(Message::NewTab);
@@ -4291,15 +4176,17 @@ mod tests {
             "a dirty tab owns its marked name: {:?}",
             split.names[1]
         );
-        // Both fit the default width: all inline, nothing collapsed.
+        // Both fit into the default width: both are on the strip and none is in the
+        // menu.
         assert_eq!(split.visible, vec![0, 1]);
         assert!(split.overflow.is_empty());
     }
 
     #[test]
     fn the_widest_textop_label_matches_the_options() {
-        // The toolbar sizes the text-ops picker from this once-counted width
-        // (#126); it must be the real maximum over the picker's own options.
+        // The toolbar works out the width of the text-ops picker from this number,
+        // which is only counted once (#126). It has to be the length of the picker's
+        // longest option.
         let expected = textop_options()
             .iter()
             .map(|s| s.chars().count())
@@ -4345,11 +4232,11 @@ mod tests {
 
     #[test]
     fn a_file_mixing_a_paragraph_separator_with_rtl_text_opens_and_renders() {
-        // #149: one line holding left-to-right text, U+2029 PARAGRAPH SEPARATOR,
-        // then Hebrew used to panic cosmic-text inside `Shell::update`, when the
-        // tab's editor buffer was built. The same sequence in a file *name*
-        // panicked the tab strip at the first `view`. Both now open and render,
-        // and the editor holds exactly the core's text.
+        // A line with left-to-right text, U+2029 PARAGRAPH SEPARATOR and then Hebrew
+        // used to panic cosmic-text inside `Shell::update`, when the tab's editor
+        // buffer was built. The same characters in a file *name* made the tab strip
+        // panic at the first `view`. Both have to open and draw now, and the editor has
+        // to hold exactly the core's text (#149).
         let (mut shell, _) = Shell::new();
         let text = "abc\u{2029}\u{5e9}\u{5dc}\u{5d5}\u{5dd}\nnext line\n";
         let _ = shell.update(Message::FileRead {
@@ -4375,9 +4262,9 @@ mod tests {
 
     #[test]
     fn a_real_edit_clears_the_error_banner_but_a_cursor_move_does_not() {
-        // The error banner hides the status row; the next *real* edit clears it
-        // so Ln/Col etc. come back, while a mere cursor move leaves it up
-        // (#97 item 7).
+        // The error banner covers the status bar. The next *real* edit closes it, so
+        // that Ln/Col and the rest are back. Only moving the caret leaves it open (#97
+        // item 7).
         let (mut shell, _) = Shell::new();
         let _ = shell.update(Message::FileRead {
             path: PathBuf::from("/tmp/nope"),
@@ -4385,7 +4272,7 @@ mod tests {
         });
         assert_eq!(shell.error.as_deref(), Some("boom"));
 
-        // A cursor move is not an edit: the banner must stay put.
+        // Moving the caret is no edit, so the banner has to stay.
         let _ = shell.update(Message::Edit(text_editor::Action::Move(
             text_editor::Motion::Right,
         )));
@@ -4395,15 +4282,14 @@ mod tests {
             "a non-edit action must not clear the banner"
         );
 
-        // A real edit means the user has moved on: the banner clears.
+        // After a real edit the banner has to be gone.
         let _ = shell.update(Message::Edit(paste("typed")));
         assert!(shell.error.is_none(), "an edit clears the banner");
     }
 
     #[test]
     fn dismissing_the_error_restores_the_status_row_without_touching_the_doc() {
-        // The `×` clears the banner on demand (#97 item 7) — no later operation
-        // needed — and leaves the buffer untouched.
+        // The `×` closes the banner at once (#97 item 7), and leaves the text alone.
         let (mut shell, _) = Shell::new();
         let _ = shell.update(Message::Edit(paste("keep me")));
         let _ = shell.update(Message::FileRead {
@@ -4418,16 +4304,15 @@ mod tests {
     }
 
     // ---- Editor context menu (#97 item 3) ----
-    // Opening the menu with a real mouse is not tested (ADR-0161), but its message
-    // handlers — the buffer edits and the shown/hidden flag — are plain state
-    // transitions, so they get assertions here. The clipboard reads/writes are
-    // runtime `Task`s (built, never run in these tests), so nothing touches a real
-    // clipboard.
+    // Opening the menu with a real mouse is not tested (ADR-0161). What its messages do
+    // is tested here: the edits in the buffer, and whether the menu is open. Reading
+    // and writing the clipboard are `Task`s, which never run in these tests, so no real
+    // clipboard is touched.
 
     #[test]
     fn right_click_opens_the_menu_and_every_action_closes_it() {
-        // Right-click raises the menu; each action — and the dismiss backdrop —
-        // lowers it again. Both are shell-only chrome (no core round-trip).
+        // A right-click opens the menu. Every action closes it, and so does a click
+        // somewhere else.
         let (mut shell, _) = Shell::new();
         assert!(shell.context_menu.is_none(), "the menu starts hidden");
         for action in [
@@ -4446,16 +4331,15 @@ mod tests {
 
     #[test]
     fn right_click_opens_the_menu_at_the_tracked_cursor() {
-        // The menu anchors where the pointer is: the last `EditorCursorMoved`
-        // position becomes the open anchor, so the card floats at the cursor
-        // rather than a fixed corner (#97 item 3).
+        // The menu opens where the pointer is. That is the position from the last
+        // `EditorCursorMoved`, not a fixed corner (#97 item 3).
         let (mut shell, _) = Shell::new();
         let _ = shell.update(Message::EditorCursorMoved(Point::new(42.0, 17.0)));
         let _ = shell.update(Message::ContextMenuOpened);
         assert_eq!(shell.context_menu, Some(Point::new(42.0, 17.0)));
 
-        // Tracking while the menu is hidden keeps moving the future anchor; once
-        // reopened it follows the newer position.
+        // While the menu is closed, the position goes on following the pointer. So the
+        // next time the menu opens at the newer place.
         let _ = shell.update(Message::ContextMenuDismissed);
         let _ = shell.update(Message::EditorCursorMoved(Point::new(5.0, 90.0)));
         let _ = shell.update(Message::ContextMenuOpened);
@@ -4464,8 +4348,8 @@ mod tests {
 
     #[test]
     fn context_select_all_selects_the_whole_buffer() {
-        // The menu's Select All reuses the widget's own `SelectAll`, so the
-        // whole buffer ends up selected.
+        // Select All in the menu uses the widget's own `SelectAll`, so the whole text
+        // has to be selected afterwards.
         let (mut shell, _) = Shell::new();
         let _ = shell.update(Message::Edit(paste("pick me")));
         let _ = shell.update(Message::ContextMenuOpened);
@@ -4478,16 +4362,15 @@ mod tests {
 
     #[test]
     fn context_paste_inserts_the_clipboard_through_the_core_edit_path() {
-        // A resolved paste lands as one ordinary edit: it inserts at the caret
-        // *and* reaches the core buffer (the `Edited` path), so it joins the undo
-        // history like any typed text. An empty / unavailable clipboard is a
-        // no-op.
+        // The text from the clipboard goes in as one ordinary edit: at the caret, *and*
+        // it reaches the core as `Edited`, so it can be undone like text that was
+        // typed. A clipboard that is empty or cannot be read changes nothing.
         let (mut shell, _) = Shell::new();
         let _ = shell.update(Message::Edit(paste("start ")));
         let _ = shell.update(Message::ContextPasteReady(Some("END".to_string())));
         assert_eq!(shell.active_editor().text().trim_end(), "start END");
-        // It went *through the core*, not just the widget, so the core's buffer
-        // matches — which is what keeps paste undoable.
+        // The core has the same text as the widget. Without that, the paste could not
+        // be undone.
         assert_eq!(shell.core.active_doc().content().trim_end(), "start END");
 
         let before = shell.active_editor().text();
@@ -4502,14 +4385,14 @@ mod tests {
 
     #[test]
     fn context_cut_deletes_the_selection_while_copy_leaves_it() {
-        // Cut deletes the selected text (the copy half is a clipboard `Task` we
-        // can't observe here); Copy leaves the buffer untouched. Crucially, with
-        // nothing selected Cut is a no-op — it must never delete the character at
-        // the caret.
+        // Cut deletes the selected text. (It also copies it, but the clipboard is a
+        // `Task` that cannot be checked here.) Copy leaves the text alone. If nothing
+        // is selected, Cut must do nothing. Above all it must not delete the character
+        // at the caret.
         let (mut shell, _) = Shell::new();
         let _ = shell.update(Message::Edit(paste("keepcut")));
 
-        // No selection: Cut must not touch the buffer.
+        // Nothing selected: Cut must not change the text.
         let _ = shell.update(Message::ContextCut);
         assert_eq!(
             shell.active_editor().text().trim_end(),
@@ -4517,7 +4400,7 @@ mod tests {
             "cut with no selection is a no-op"
         );
 
-        // A selection + Copy leaves the buffer as-is.
+        // With a selection, Copy leaves the text as it is.
         let _ = shell.update(Message::Edit(text_editor::Action::SelectAll));
         let _ = shell.update(Message::ContextCopy);
         assert_eq!(
@@ -4526,7 +4409,7 @@ mod tests {
             "copy leaves the buffer"
         );
 
-        // A selection + Cut removes it.
+        // With a selection, Cut removes it.
         let _ = shell.update(Message::Edit(text_editor::Action::SelectAll));
         let _ = shell.update(Message::ContextCut);
         assert_eq!(
@@ -4553,11 +4436,11 @@ mod tests {
 
     #[test]
     fn the_editor_cache_reconciles_whenever_its_keys_drift_from_the_docs() {
-        // `sync_editor_cache` runs on every core round-trip (#126) and skips its
-        // prune/create passes while the cache already mirrors `core.docs`. The
-        // skip must be exact, so this stages each way the keys can drift and
-        // checks the slow path still runs. Nothing in production drifts the
-        // cache (the core is the only source of document ids), hence the staging.
+        // `sync_editor_cache` runs with every message to the core (#126). It skips its
+        // first two steps when there is already one buffer for each document, and only
+        // then. This test breaks that in each possible way and checks that the steps
+        // run again. The app itself never breaks it, because document ids only come
+        // from the core.
         let (mut shell, _) = Shell::new();
         let first = shell.core.active_doc().id;
         let _ = shell.update(Message::NewTab);
@@ -4569,15 +4452,15 @@ mod tests {
         };
         assert_eq!(ids(&shell), vec![first, second]);
 
-        // An orphan (a buffer for no document) is pruned on the next round-trip.
-        // `CloseFind` is a core no-op here, but it is a full `apply_core` pass.
+        // A buffer without a document is removed with the next message. `CloseFind`
+        // changes nothing in the core here, but it goes through all of `apply_core`.
         shell
             .editors
             .insert(u64::MAX, text_editor::Content::with_text("ghost"));
         let _ = shell.update(Message::CloseFind);
         assert_eq!(ids(&shell), vec![first, second], "an orphan is pruned");
 
-        // A missing buffer is recreated from the document's text.
+        // A missing buffer is made again from the document's text.
         shell.editors.remove(&first);
         let _ = shell.update(Message::CloseFind);
         assert_eq!(
@@ -4586,8 +4469,8 @@ mod tests {
             "a missing one is recreated"
         );
 
-        // Same count, wrong key — an orphan standing in for a missing buffer. A
-        // length-only gate would wrongly take the fast path here.
+        // As many buffers as documents, but one belongs to no document and one is
+        // missing. Comparing only the numbers would not notice that.
         let stray = shell.editors.remove(&first).expect("recreated above");
         shell.editors.insert(u64::MAX, stray);
         let _ = shell.update(Message::CloseFind);
@@ -4605,19 +4488,19 @@ mod tests {
 
     #[test]
     fn switching_tabs_restores_the_caret() {
-        // #94's headline: a tab switch restores that tab's own caret — and, held in
-        // the same buffer, its scroll offset — rather than resetting to the top.
+        // Switching back to a tab restores its caret, and with it its scroll position,
+        // which is in the same buffer. It does not go back to the top (#94).
         let (mut shell, _) = Shell::new();
-        // Park tab 0's caret at an interior spot: the end of a 3-line paste.
+        // Leave the caret of tab 0 at the end of three pasted lines.
         let _ = shell.update(Message::Edit(paste("one\ntwo\nthree")));
         let parked = shell.active_editor().cursor();
         assert_eq!((parked.position.line, parked.position.column), (2, 5));
 
-        // Detour through a second tab, typing there so its caret differs.
+        // Go to a second tab and type there, so that its caret is somewhere else.
         let _ = shell.update(Message::NewTab);
         let _ = shell.update(Message::Edit(paste("elsewhere")));
 
-        // Back to tab 0: its caret is exactly where we left it, not (0, 0).
+        // Back in tab 0, the caret is exactly where it was, and not at (0, 0).
         let _ = shell.update(Message::TabSelected(0));
         let restored = shell.active_editor().cursor();
         assert_eq!(
@@ -4663,18 +4546,17 @@ mod tests {
 
     #[test]
     fn undo_then_redo_reveals_the_edit_site_not_the_top() {
-        // #94: undo/redo rewrite the text out from under the editor. The shell
-        // splices the edit into the buffer in place (#137), and the core's
-        // `RevealRange` then lands the caret on the edit, so the user sees what
-        // changed; verified here end-to-end.
+        // Undo and redo change the text in the core. The shell makes the same edit in
+        // the buffer (#137), and then the core's `RevealRange` moves the caret to it,
+        // so that the user sees what has changed (#94). This tests all of it together.
         let (mut shell, _) = Shell::new();
-        // Two separate steps: the first insert carries a newline, which closes the
-        // typing run, so "edit" is its own undo step rather than coalesced in.
+        // Two steps to undo. The first text ends in a line break, which also ends the
+        // step, so "edit" becomes a separate step.
         let _ = shell.update(Message::Edit(paste("top\n")));
         let _ = shell.update(Message::Edit(paste("edit")));
 
-        // Undo drops "edit"; the caret reveals where it happened (start of line 2),
-        // never the document top.
+        // Undo removes "edit". The caret goes to the place where it was, the start of
+        // line 2, and never to the top of the document.
         let _ = shell.update(Message::Undo);
         assert_eq!(shell.active_editor().text().trim_end(), "top");
         let undo = shell.active_editor().cursor();
@@ -4684,7 +4566,7 @@ mod tests {
             "undo reveals the edit site, not (0, 0)"
         );
 
-        // Redo restores it; the caret lands at the end of the restored span.
+        // Redo brings it back, and the caret goes to the end of it.
         let _ = shell.update(Message::Redo);
         assert_eq!(shell.active_editor().text().trim_end(), "top\nedit");
         let redo = shell.active_editor().cursor();
@@ -4705,7 +4587,7 @@ mod tests {
         assert_eq!(shell.core.docs.len(), 1);
     }
 
-    // ---- Close-with-unsaved guard wiring (#31) ----
+    // ---- Closing with unsaved changes (#31) ----
 
     #[test]
     fn closing_a_dirty_tab_asks_before_removing_it() {
@@ -4713,7 +4595,7 @@ mod tests {
         let _ = shell.update(Message::Edit(paste("unsaved")));
         assert!(shell.core.active_doc().dirty());
         let _ = shell.update(Message::TabClosed(0));
-        // Nothing removed; the in-app confirm bar is armed instead.
+        // The tab is still there, and the bar asks first.
         assert_eq!(shell.core.docs.len(), 1);
         assert!(shell.confirm_close.is_some());
     }
@@ -4733,21 +4615,22 @@ mod tests {
 
     #[test]
     fn closing_the_active_tab_keeps_the_survivor_caret() {
-        // Closing the focused tab falls back to a surviving tab; that tab's editor
-        // buffer must be exactly as it was left — caret and scroll intact — not
-        // rebuilt at the top (#94).
+        // When the active tab is closed, another one becomes active. Its buffer has to
+        // be exactly as it was left, with the same caret and scroll position. It must
+        // not be built again, which would put the caret at the top (#94).
         let (mut shell, _) = Shell::new();
         let _ = shell.update(Message::Edit(paste("keep\nthis\ncaret")));
         let parked = shell.active_editor().cursor();
         assert_eq!((parked.position.line, parked.position.column), (2, 5));
 
-        // A fresh blank tab takes focus, then we close it — pristine, so no prompt.
+        // A new blank tab becomes active and is closed again. It is untouched, so
+        // nothing asks.
         let _ = shell.update(Message::NewTab);
         let _ = shell.update(Message::TabClosed(1));
         assert_eq!(shell.core.active, 0, "focus falls back to the survivor");
         assert!(shell.confirm_close.is_none());
 
-        // The survivor's caret is untouched.
+        // The caret of the other tab has not moved.
         let restored = shell.active_editor().cursor();
         assert_eq!((restored.position.line, restored.position.column), (2, 5));
         assert_eq!(shell.active_editor().text().trim_end(), "keep\nthis\ncaret");
@@ -4788,7 +4671,7 @@ mod tests {
         });
         assert_eq!(shell.core.docs.len(), 1);
         assert!(shell.confirm_close.is_none());
-        // The editor resynced onto the surviving document.
+        // The editor now shows the document that is left.
         assert_eq!(shell.active_editor().text().trim_end(), "keep");
     }
 
@@ -4809,7 +4692,7 @@ mod tests {
             id,
             choice: CloseChoice::Save,
         });
-        // Still open until the async write reports back.
+        // The tab stays open until the write has finished.
         assert_eq!(shell.core.docs.len(), 2);
         let _ = shell.update(Message::Saved {
             id,
@@ -4821,7 +4704,7 @@ mod tests {
             }),
         });
         assert_eq!(shell.core.docs.len(), 1);
-        // The editor resynced onto the surviving second tab.
+        // The editor now shows the second tab, the one that is left.
         assert_eq!(shell.active_editor().text().trim_end(), "second");
     }
 
@@ -4837,7 +4720,7 @@ mod tests {
         }); // → save picker
         let _ = shell.update(Message::SavePicked { id, path: None }); // user cancels
         assert_eq!(shell.core.docs.len(), 1); // still open
-        // A later successful save of the same tab must NOT surprise-close it.
+        // A later save of the same tab must not close it by surprise.
         let _ = shell.update(Message::Saved {
             id,
             path: PathBuf::from("/tmp/x.txt"),
@@ -4850,19 +4733,19 @@ mod tests {
         assert_eq!(shell.core.docs.len(), 1);
     }
 
-    // ---- Large-file open guard wiring (#102) ----
-    // These assert the confirm-first wiring (ADR-0048). They must never let a huge
-    // buffer reach the editor — shaping ~200k lines in a debug build is ~65 s (see
-    // #102), 50k lines a quarter of that — so the *load* path is exercised through
-    // a small stashed buffer, while the *trip* path uses a big string that is only
-    // counted, never shaped.
+    // ---- Opening large files (#102) ----
+    // These test that the app asks first (ADR-0048). They must never let a huge text
+    // reach the editor: shaping about 200,000 lines takes about 65 s in a debug build
+    // (#102), and 50,000 lines a quarter of that. So loading is tested with a small
+    // text that waits, and asking with a big one that is only counted, never shaped.
 
-    /// A buffer of `lines` lines, each `line_bytes` bytes including its `\n`.
+    /// A text of `lines` lines, each `line_bytes` bytes long including its `\n`.
     fn lines_of(lines: usize, line_bytes: usize) -> String {
         format!("{}\n", "a".repeat(line_bytes - 1)).repeat(lines)
     }
 
-    /// The scan of a gated buffer of `lines` lines with no CR-joined long line.
+    /// What the scan returns for a text of `lines` lines, if no line is long only
+    /// because of `\r`.
     fn scan(lines: usize) -> LargeFileScan {
         LargeFileScan {
             lines,
@@ -4874,14 +4757,15 @@ mod tests {
     fn opening_a_many_line_file_asks_before_loading() {
         let (mut shell, _) = Shell::new();
         let big = "x\n".repeat(LARGE_FILE_LINES);
-        // Short lines, so this is the *line* gate alone: 100 KB is far under the
-        // size gate and no line comes near the long-line gate.
+        // The lines are short, so only the limit for the *number of lines* is reached:
+        // 100 KB is far below the limit for the size, and no line is near the one for a
+        // single line.
         assert!(big.len() < LARGE_FILE_BYTES);
         let _ = shell.update(Message::FileRead {
             path: PathBuf::from("/tmp/huge.log"),
             result: Ok(big.into_bytes()),
         });
-        // The buffer is stashed for confirmation; nothing is loaded or shaped.
+        // The text waits for the answer. Nothing is loaded or shaped.
         let pending = shell
             .confirm_large_open
             .front()
@@ -4894,14 +4778,14 @@ mod tests {
         );
         assert_eq!(shell.core.docs.len(), 1);
         assert_eq!(shell.active_editor().text().trim_end(), "");
-        let _ = shell.view(); // the large-file bar builds (many-line phrasing)
+        let _ = shell.view(); // the bar can be built, here with many lines
     }
 
     #[test]
     fn opening_a_many_megabyte_file_asks_before_loading() {
-        // Lines well under the line gate and each far under the long-line gate,
-        // but 10 MiB in total: the *size* gate alone trips (#126 — shaping cost
-        // follows glyphs, and 200k × 60 B measured 7.5 GB of resident memory).
+        // Fewer lines than the limit and none of them long, but 10 MB in total, so only
+        // the limit for the *size* is reached. More text costs more to shape: 200,000
+        // lines of 60 bytes took 7.5 GB of memory (#126).
         let (mut shell, _) = Shell::new();
         let wide = lines_of(40_000, 256);
         assert!(wide.len() >= LARGE_FILE_BYTES && wide.len() < 2 * LARGE_FILE_BYTES);
@@ -4925,14 +4809,14 @@ mod tests {
         );
         assert_eq!(shell.core.docs.len(), 1);
         assert_eq!(shell.active_editor().text().trim_end(), "");
-        let _ = shell.view(); // the large-file bar builds (size phrasing)
+        let _ = shell.view(); // the bar can be built, here with the size
     }
 
     #[test]
     fn opening_one_enormous_line_asks_before_loading() {
-        // A lone long line is fast to *open* but slow to *edit*, so it is gated on
-        // its byte length even though the line count is only 1 (#102) — and
-        // 500 KB is under the size gate, so this is the long-line gate alone.
+        // A single long line is fast to *open* but slow to *edit*. So its length has a
+        // separate limit, although this is only 1 line (#102). 500 KB are below the
+        // limit for the size, so only this one is reached.
         let (mut shell, _) = Shell::new();
         let long = "a".repeat(LARGE_FILE_LINE_BYTES);
         assert!(long.len() < LARGE_FILE_BYTES);
@@ -4951,16 +4835,16 @@ mod tests {
              and, for the largest files, use several GB of memory."
         );
         assert_eq!(shell.active_editor().text().trim_end(), "");
-        let _ = shell.view(); // the large-file bar builds (long-line phrasing)
+        let _ = shell.view(); // the bar can be built, here with a long line
     }
 
     #[test]
     fn a_file_just_under_every_threshold_is_not_gated() {
-        // One line, one byte and one long-line byte short of the three gates at
-        // once — then each gate pushed over on its own, so a gate that is dropped
-        // or compared with the wrong inequality shows up as the case that stops
-        // tripping. (Measured through the gate function: actually shaping 50k
-        // lines in a debug build would take tens of seconds.)
+        // First a text that is below all three limits: one line too few, almost the
+        // full size, and no long line. Then each limit is reached on its own. So if one
+        // is missing or compares the wrong way, its case fails. (This only calls the
+        // scan. Really shaping 50,000 lines in a debug build would take tens of
+        // seconds.)
         let under_lines = LARGE_FILE_LINES - 1;
         let line_bytes = (LARGE_FILE_BYTES - 1) / under_lines; // 167 → 8.35 MB total
         let under = lines_of(under_lines, line_bytes);
@@ -4968,7 +4852,7 @@ mod tests {
         assert_eq!(under.lines().count(), under_lines);
         assert_eq!(large_file_scan(&under), None, "just under all three: opens");
 
-        // + one line → the line gate.
+        // One line more reaches the limit for the lines.
         let one_more_line = format!("{under}z\n");
         assert!(one_more_line.len() < LARGE_FILE_BYTES);
         assert_eq!(
@@ -4976,8 +4860,8 @@ mod tests {
             Some(scan(LARGE_FILE_LINES))
         );
 
-        // + the missing bytes on the last line (still a short line, same line
-        // count) → the size gate.
+        // The missing bytes on the last line, which is still short, and as many lines
+        // as before. This reaches the limit for the size.
         let pad = LARGE_FILE_BYTES - under.len();
         assert!(pad + line_bytes < LARGE_FILE_LINE_BYTES);
         let heavier = format!("{}{}\n", &under[..under.len() - 1], "b".repeat(pad));
@@ -4985,8 +4869,9 @@ mod tests {
         assert_eq!(heavier.lines().count(), under_lines);
         assert_eq!(large_file_scan(&heavier), Some(scan(under_lines)));
 
-        // The last 3 000 short lines swapped for one line at the long-line gate:
-        // fewer lines and fewer bytes than `under`, so only that gate can trip.
+        // One line as long as the limit for a single line, in place of the last 3,000
+        // short ones. That is fewer lines and fewer bytes than `under`, so only this
+        // limit can be reached.
         let stretched = format!(
             "{}{}\n",
             &under[..under.len() - 3_000 * line_bytes],
@@ -5016,8 +4901,8 @@ mod tests {
 
     #[test]
     fn confirming_a_large_open_loads_the_stashed_buffer() {
-        // Drive only the confirm handler: the pending holds a *small* buffer so
-        // the load actually shapes it, standing in for the huge real one.
+        // This only tests the answer. The text that waits is a *small* one, because it
+        // is really loaded and shaped here. It stands for a huge one.
         let (mut shell, _) = Shell::new();
         shell.confirm_large_open.push_back(PendingLargeOpen {
             id: 0,
@@ -5060,8 +4945,8 @@ mod tests {
         );
     }
 
-    /// A gated `FileRead` for `path`: `big` is counted, never shaped, unless the
-    /// test confirms it.
+    /// Reads a file at `path` that is over a limit, with the text `big`. The text is
+    /// only counted and never shaped, unless the test then opens the file.
     fn read_gated(shell: &mut Shell, path: &str, big: String) {
         let _ = shell.update(Message::FileRead {
             path: PathBuf::from(path),
@@ -5069,7 +4954,8 @@ mod tests {
         });
     }
 
-    /// The id of the file the large-file bar shows: what its buttons answer for.
+    /// The id of the file that the large-file bar shows, which is the one its buttons
+    /// answer for.
     fn front_id(shell: &Shell) -> u64 {
         shell
             .confirm_large_open
@@ -5078,7 +4964,7 @@ mod tests {
             .id
     }
 
-    /// The paths waiting behind the large-file bar, front first.
+    /// The files that wait for an answer, in their order.
     fn queued(shell: &Shell) -> Vec<&Path> {
         shell
             .confirm_large_open
@@ -5089,9 +4975,9 @@ mod tests {
 
     #[test]
     fn a_second_gated_file_waits_behind_the_first_instead_of_replacing_it() {
-        // Two gated files arriving together (a multi-file drop, or several
-        // command-line paths): the second used to overwrite the first's slot, so
-        // the first was neither opened nor mentioned (#148).
+        // Two large files that come together, from one drop or from the command line.
+        // The second one must not take the place of the first, because then the first
+        // would neither open nor be mentioned (#148).
         let (mut shell, _) = Shell::new();
         read_gated(&mut shell, "/tmp/many.log", "x\n".repeat(LARGE_FILE_LINES));
         read_gated(
@@ -5104,13 +4990,13 @@ mod tests {
             [Path::new("/tmp/many.log"), Path::new("/tmp/wide.txt")]
         );
 
-        // Cancelling the first drops only the first; the second takes the bar.
+        // Cancel drops only the first file. The second one gets the bar.
         let _ = shell.update(Message::LargeOpenCancelled(front_id(&shell)));
         assert_eq!(queued(&shell), [Path::new("/tmp/wide.txt")]);
         assert_eq!(shell.core.docs.len(), 1, "nothing was opened");
-        let _ = shell.view(); // the bar now builds for the second file
+        let _ = shell.view(); // the bar can be built for the second file
 
-        // Accepting it loads the second file. The first was never loaded.
+        // Now the second file is opened. The first was never loaded.
         let _ = shell.update(Message::LargeOpenConfirmed(front_id(&shell)));
         assert!(shell.confirm_large_open.is_empty());
         assert_eq!(shell.core.active_doc().title(), "wide.txt");
@@ -5140,10 +5026,10 @@ mod tests {
 
     #[test]
     fn line_endings_count_the_lines_the_editor_shows() {
-        // cosmic-text breaks buffer lines at `\n`, `\r\n` and a lone `\r` alike,
-        // so all three shapes of the same text cost the same to shape and count
-        // the same (#148). Each case sits exactly on the line gate, so a count
-        // that is off by one either way flips the result.
+        // cosmic-text ends a line at `\n`, at `\r\n` and also at a lone `\r`. So the
+        // same text costs the same to shape with each of them, and has to give the same
+        // number of lines (#148). Each case is right at the limit, so a count that is
+        // off by one gives another result.
         for ending in ["\n", "\r\n", "\r"] {
             let line = format!("x{ending}");
             assert_eq!(
@@ -5162,7 +5048,7 @@ mod tests {
                 "{ending:?}: one line under the gate"
             );
         }
-        // A lone `\r` right before a `\r\n` ends a line of its own: "x", then an
+        // A lone `\r` right before a `\r\n` ends a separate line: first "x", then an
         // empty line.
         let pair = "x\r\r\n";
         assert_eq!(
@@ -5177,9 +5063,9 @@ mod tests {
 
     #[test]
     fn a_cr_only_file_reports_its_real_line_count() {
-        // A classic Mac OS file: 600 KB of 12-byte lines ended by lone `\r`s.
-        // `str::lines` saw one 600 KB line, so the prompt said "has a very long
-        // line"; it is 50 000 short lines on screen (#148).
+        // A file from classic Mac OS: 600 KB in lines of 12 bytes that end in a lone
+        // `\r`. For `str::lines` that is one line of 600 KB, but the editor shows
+        // 50,000 short ones. So the prompt must not say "has a very long line" (#148).
         let (mut shell, _) = Shell::new();
         let mac = "abcdefghijk\r".repeat(LARGE_FILE_LINES);
         assert_eq!(mac.len(), 600_000);
@@ -5196,11 +5082,12 @@ mod tests {
 
     #[test]
     fn a_cr_joined_long_line_stays_gated_and_says_why() {
-        // Fewer lines than the line gate and under the size gate, but still a
-        // single 540 KB line to the core, which breaks lines at `\n` only: every
-        // keystroke would recount words over all of it (`Document::splice`). So
-        // the long-line gate still trips, and the prompt names the cause rather
-        // than "a very long line" the user cannot see (#148).
+        // There are fewer lines than the limit, and the size is below its limit too.
+        // But the core ends a line only at `\n`, so for it this is one line of 540 KB,
+        // and every key press would count the words in all of it again
+        // (`Document::splice`). So the limit for a long line still has to be reached.
+        // The prompt names the cause, and not "a very long line" that the user cannot
+        // see (#148).
         let (mut shell, _) = Shell::new();
         let mac = "abcdefghijk\r".repeat(45_000);
         read_gated(&mut shell, "/tmp/mac.txt", mac);
@@ -5213,15 +5100,15 @@ mod tests {
              as one very long line. Opening it may take a while and, for the largest files, \
              use several GB of memory."
         );
-        let _ = shell.view(); // the bar builds with the CR phrasing
+        let _ = shell.view(); // the bar can be built, here with the CR text
     }
 
     #[test]
     fn an_answer_for_a_file_the_bar_no_longer_shows_is_ignored() {
-        // Answers carry the id of the file the bar showed (#148). A click queued
-        // during the first file's load arrives after the bar has moved on to
-        // the second file, in the same place with the same buttons, and must
-        // not answer for it.
+        // An answer carries the id of the file that the bar showed (#148). A click made
+        // while the first file loads arrives when the bar already shows the second one,
+        // in the same place and with the same buttons. It must not answer for the
+        // second file.
         let (mut shell, _) = Shell::new();
         let long = "a".repeat(LARGE_FILE_LINE_BYTES);
         read_gated(&mut shell, "/tmp/first.txt", long.clone());
@@ -5230,7 +5117,7 @@ mod tests {
         let _ = shell.update(Message::LargeOpenConfirmed(first));
         assert_eq!(shell.core.active_doc().title(), "first.txt");
 
-        // The same click again, and a stale Cancel: both name the first file.
+        // The same click again, and then a late Cancel. Both name the first file.
         let _ = shell.update(Message::LargeOpenConfirmed(first));
         let _ = shell.update(Message::LargeOpenCancelled(first));
         assert_eq!(queued(&shell), [Path::new("/tmp/second.txt")]);
@@ -5242,8 +5129,8 @@ mod tests {
 
     #[test]
     fn the_prompt_says_how_many_more_large_files_are_waiting() {
-        // The bar comes back for each queued file; saying so up front makes that
-        // expected rather than a surprise (#148).
+        // The bar comes back for each waiting file. The first one says so, so that this
+        // surprises nobody (#148).
         let pending = PendingLargeOpen {
             id: 0,
             path: PathBuf::from("/tmp/huge.log"),
@@ -5267,9 +5154,10 @@ mod tests {
 
     #[test]
     fn a_cr_joined_file_over_the_size_gate_still_warns_about_the_long_line() {
-        // 42 000 lines of 200 bytes ended by lone `\r`s: under the line gate,
-        // over the size gate, and one 8 MB line to the core. The size phrasing
-        // leads, and the CR cause, the worst per-keystroke case, still shows.
+        // 42,000 lines of 200 bytes that end in a lone `\r`: below the limit for the
+        // lines, over the one for the size, and a single line of 8 MB for the core. The
+        // prompt begins with the size, but it also has to name the line endings,
+        // because they are what makes every key press slow.
         let (mut shell, _) = Shell::new();
         read_gated(
             &mut shell,
@@ -5289,7 +5177,8 @@ mod tests {
     #[test]
     fn only_lone_crs_that_make_the_long_line_change_the_phrasing() {
         let half = "c".repeat(LARGE_FILE_LINE_BYTES / 2);
-        // Two short on-screen lines joined by a lone `\r` into one long core line.
+        // Two lines that are short on screen, but one long line for the core, because
+        // of the lone `\r`.
         assert_eq!(
             large_file_scan(&format!("{half}\r{half}")),
             Some(LargeFileScan {
@@ -5297,22 +5186,22 @@ mod tests {
                 cr_joined: true,
             })
         );
-        // A line that is long on screen too stays "a very long line", even when
-        // lone `\r`s appear elsewhere in the file.
+        // A line that is long on screen as well stays "a very long line", even if there
+        // are lone `\r`s elsewhere in the file.
         let long = "c".repeat(LARGE_FILE_LINE_BYTES);
         assert_eq!(large_file_scan(&format!("a\rb\n{long}")), Some(scan(3)));
         assert_eq!(large_file_scan(&format!("a\r{long}")), Some(scan(2)));
     }
 
-    // ---- Quit / window-close guard wiring (#69) ----
+    // ---- Quitting and closing the window (#69) ----
 
     #[test]
     fn the_window_holds_the_close_request_for_the_quit_guard() {
-        // Regression guard (#69): the OS close request must NOT auto-exit — the
-        // shell has to intercept it as `QuitRequested` so unsaved tabs can prompt.
-        // If this flips back to `true` (e.g. a stray `.exit_on_close_request` call
-        // clobbered by `.window(..)`, the original bug), closing the window with a
-        // dirty tab silently discards it and no `CloseRequested` ever reaches us.
+        // A request to close the window must not end the app by itself (#69). The shell
+        // has to get it as `QuitRequested`, so that it can ask about unsaved tabs. If
+        // this setting is `true`, for example because `.window(..)` replaces a separate
+        // `.exit_on_close_request` call, closing the window throws the unsaved tabs
+        // away, and no `CloseRequested` ever reaches us.
         assert!(
             !window_settings().exit_on_close_request,
             "the window must hold its close request for the unsaved-changes guard"
@@ -5322,9 +5211,10 @@ mod tests {
     #[cfg(target_os = "linux")]
     #[test]
     fn window_settings_carry_the_desktop_entry_app_id() {
-        // #95: the Wayland app_id / X11 WM_CLASS must equal the `.desktop` file's
-        // basename (and its StartupWMClass) or compositors can't resolve the
-        // launcher icon / grouping — and Flatpak (#91) requires the exact match.
+        // The Wayland app id and the X11 `WM_CLASS` have to equal the name of the
+        // `.desktop` file and its `StartupWMClass` (#95). Otherwise the desktop finds
+        // neither the icon nor the other windows of the app. Flatpak (#91) wants
+        // exactly this name too.
         assert_eq!(
             window_settings().platform_specific.application_id,
             "io.github.PierreFouquet.NotepadExtra"
@@ -5333,8 +5223,8 @@ mod tests {
 
     #[test]
     fn close_request_and_ctrl_q_route_to_the_quit_guard() {
-        // The window ✕ / Alt+F4 close request and the Ctrl/⌘+Q accelerator both
-        // enter the unsaved-changes guard rather than exiting outright (#69).
+        // Closing the window (✕, Alt+F4) and Ctrl/⌘+Q both go through the check for
+        // unsaved changes. They never end the app directly (#69).
         let id = iced::window::Id::unique();
         let status = iced::event::Status::Ignored;
         let close = iced::Event::Window(iced::window::Event::CloseRequested);
@@ -5342,7 +5232,7 @@ mod tests {
             on_window_event(close, status, id),
             Some(Message::QuitRequested)
         ));
-        // Ctrl/⌘+Q, regardless of the key's reported case…
+        // Ctrl/⌘+Q, whether the key arrives as "q" or as "Q".
         assert!(matches!(
             on_key(ch("q"), cmd()),
             Some(Message::QuitRequested)
@@ -5351,7 +5241,7 @@ mod tests {
             on_key(ch("Q"), cmd()),
             Some(Message::QuitRequested)
         ));
-        // …but a bare "q" with no command modifier is just typing.
+        // A plain "q" is just typing.
         assert!(on_key(ch("q"), Modifiers::empty()).is_none());
     }
 
@@ -5361,18 +5251,18 @@ mod tests {
         let _ = shell.update(Message::Edit(paste("unsaved")));
         assert!(shell.core.active_doc().dirty());
         let _ = shell.update(Message::QuitRequested);
-        // Nothing exits; the quit-all bar is armed with the unsaved count instead.
+        // The app stays open. The quit bar shows, with the number of unsaved documents.
         assert_eq!(shell.confirm_quit, Some(1));
         assert_eq!(shell.core.docs.len(), 1);
-        let _ = shell.view(); // the quit bar builds
+        let _ = shell.view(); // the quit bar can be built
     }
 
     #[test]
     fn quitting_clean_exits_without_a_prompt() {
-        // A pristine window quits straight away — no bar, exactly as before the
-        // guard existed. (The core emits `Quit`; `run_effect` issues the window
-        // close, which can't be observed headlessly, so we assert the *absence* of
-        // a prompt — the branch that distinguishes clean from dirty.)
+        // Without unsaved changes, the app quits at once and shows no bar. The core
+        // returns `Quit`, and `run_effect` closes the window. A test without a window
+        // cannot see that, so this checks that nothing *asks*, which is the difference
+        // between a clean tab and a changed one.
         let (mut shell, _) = Shell::new();
         assert!(!shell.core.active_doc().dirty());
         let _ = shell.update(Message::QuitRequested);
@@ -5408,9 +5298,9 @@ mod tests {
 
     #[test]
     fn discarding_all_on_quit_dismisses_the_prompt() {
-        // Discard-all clears the bar and hands the core a `QuitDiscardAll`, which
-        // emits `Quit` → the window close (unobservable headlessly). We assert the
-        // prompt is gone and the path runs without panicking.
+        // Discard all closes the bar and sends the core a `QuitDiscardAll`. It returns
+        // `Quit`, which closes the window. A test without a window cannot see that, so
+        // this checks that the bar is gone and that nothing panics on the way.
         let (mut shell, _) = Shell::new();
         let _ = shell.update(Message::Edit(paste("throwaway")));
         let _ = shell.update(Message::QuitRequested);
@@ -5421,9 +5311,9 @@ mod tests {
 
     #[test]
     fn saving_all_on_quit_writes_each_dirty_doc() {
-        // Save-all clears the bar and kicks off the writes; when a write lands (fed
-        // as the runtime would), the doc is marked saved — proof the save-all path
-        // wrote it. The final `Quit` (window close) is exercised by the core tests.
+        // Save all closes the bar and starts the writes. When a write is done, which
+        // the test has to report itself, the document counts as saved. The core's tests
+        // cover the `Quit` at the end.
         let (mut shell, _) = Shell::new();
         let _ = shell.update(Message::FileRead {
             path: PathBuf::from("/tmp/doc.txt"),
@@ -5437,7 +5327,8 @@ mod tests {
         let _ = shell.update(Message::QuitChoiceMade(QuitChoice::SaveAll));
         assert!(shell.confirm_quit.is_none());
 
-        // The async write can't run headless; land its result as the runtime would.
+        // No write runs in this test, so report its result here, as the app would get
+        // it.
         let _ = shell.update(Message::Saved {
             id,
             path: PathBuf::from("/tmp/doc.txt"),
@@ -5455,8 +5346,8 @@ mod tests {
 
     #[test]
     fn cancelling_a_save_picker_during_quit_keeps_the_app() {
-        // Save-all on an untitled doc opens the Save-As picker; cancelling it aborts
-        // the whole quit and leaves the app open with the tab intact (#69).
+        // For an Untitled document, Save all opens the Save As dialog. Cancelling that
+        // cancels quitting too, and the tab is still there (#69).
         let (mut shell, _) = Shell::new();
         let _ = shell.update(Message::Edit(paste("scratch"))); // untitled, dirty
         let id = shell.core.active_doc().id;
@@ -5465,7 +5356,7 @@ mod tests {
         let _ = shell.update(Message::SavePicked { id, path: None }); // user cancels
         assert_eq!(shell.core.docs.len(), 1, "still open");
         assert!(shell.core.active_doc().dirty(), "the changes are kept");
-        // A later successful save of the same tab must NOT surprise-exit the app.
+        // A later save of the same tab must not end the app by surprise.
         let _ = shell.update(Message::Saved {
             id,
             path: PathBuf::from("/tmp/x.txt"),
@@ -5480,16 +5371,16 @@ mod tests {
 
     #[test]
     fn the_quit_effect_issues_an_exit_without_panicking() {
-        // The `Quit` effect maps to the window-close task; exercise it directly so
-        // the exit plumbing (`request_exit`) is covered even though the returned
-        // task can't be driven headlessly.
+        // The `Quit` effect returns the task that closes the window. That task cannot
+        // run without a window, but this at least runs the code that makes it
+        // (`request_exit`).
         let (mut shell, _) = Shell::new();
         let _ = shell.run_effect(Effect::Quit);
         // Without this, `run` would take the end for a lost connection (#187).
         assert!(EXIT_REQUESTED.load(Ordering::Relaxed));
     }
 
-    // ---- Find / Replace / Go-to-line wiring (#33) ----
+    // ---- Find / Replace / Go-to-line (#33) ----
 
     #[test]
     fn toggling_find_opens_and_closes_the_bar() {
@@ -5508,9 +5399,9 @@ mod tests {
         let _ = shell.update(Message::ToggleFind);
         let _ = shell.update(Message::FindQueryChanged("foo".into()));
         assert_eq!(shell.core.find.count, 2);
-        // The RevealRange effect actually selected the first match in the widget.
+        // The `RevealRange` effect has selected the first match in the widget.
         assert_eq!(shell.active_editor().selection().as_deref(), Some("foo"));
-        // Find Next moves the selection to the second occurrence.
+        // Find Next selects the second one.
         let _ = shell.update(Message::FindNext);
         assert_eq!(shell.active_editor().selection().as_deref(), Some("foo"));
         assert_eq!(shell.core.find.current.map(|m| m.start), Some(8));
@@ -5546,7 +5437,7 @@ mod tests {
         let _ = shell.update(Message::ReplaceOne);
         assert_eq!(shell.core.active_doc().content(), "X ab ab");
         assert_eq!(shell.active_editor().text().trim_end(), "X ab ab");
-        // The editor resynced and the selection landed on the next match.
+        // The editor has the new text, and the next match is selected.
         assert_eq!(shell.active_editor().selection().as_deref(), Some("ab"));
     }
 
@@ -5575,11 +5466,10 @@ mod tests {
 
     #[test]
     fn opening_find_prefills_from_a_single_line_selection() {
-        // #97 item 1: opening the bar seeds the field from a single-line
-        // selection — and searches the whole buffer, not just the selected
-        // occurrence. Build a partial "foo" selection with *no* prior query, so
-        // the seeded field can only have come from the selection (not a residual
-        // query left over from an earlier search).
+        // When the find bar opens, text selected within one line becomes the search
+        // text (#97 item 1). The search then covers the whole document, not just the
+        // selection. Nothing has been searched for before, so the "foo" in the field
+        // can only come from the selection.
         let (mut shell, _) = Shell::new();
         let _ = shell.update(Message::Edit(paste("foo bar foo")));
         let _ = shell.update(Message::Edit(text_editor::Action::Move(
@@ -5594,18 +5484,18 @@ mod tests {
         assert!(shell.core.find.query.is_empty(), "no query before opening");
         let _ = shell.update(Message::ToggleFind);
         assert!(shell.core.find.open);
-        // The field was seeded purely from the selection...
+        // The text in the field comes from the selection...
         assert_eq!(shell.core.find.query, "foo");
-        // ...and it counts every occurrence, not just the selected one.
+        // ...and every occurrence counts, not just the selected one.
         assert_eq!(shell.core.find.count, 2);
-        // The seed filled the field but selected no new match (item 2).
+        // Opening the bar has selected no other match (item 2).
         assert!(shell.core.find.current.is_none());
     }
 
     #[test]
     fn opening_find_ignores_a_multiline_selection() {
-        // #97 item 1 prefills only from a *single-line* selection; a multi-line
-        // selection opens the bar with an empty field.
+        // Only a selection *within one line* becomes the search text (#97 item 1). With
+        // a selection over several lines, the field stays empty.
         let (mut shell, _) = Shell::new();
         let _ = shell.update(Message::Edit(paste("one\ntwo")));
         let _ = shell.update(Message::Edit(text_editor::Action::SelectAll));
@@ -5621,7 +5511,7 @@ mod tests {
         );
     }
 
-    // ---- Status bar wiring (#37) ----
+    // ---- Status bar (#37) ----
 
     #[test]
     fn status_reports_the_caret_line_and_column() {
@@ -5648,13 +5538,13 @@ mod tests {
     fn status_reports_the_selection_length() {
         let (mut shell, _) = Shell::new();
         let _ = shell.update(Message::Edit(paste("hello")));
-        // With nothing selected the count is 0, so the view hides the "Sel" cell
-        // (its `if s.selection > 0` gate, #97 item 8, ADR-0059).
+        // Nothing is selected, so the number is 0, and `view` leaves out "Sel" (its
+        // `if s.selection > 0`, #97 item 8, ADR-0059).
         assert_eq!(shell.status().selection, 0);
         let _ = shell.update(Message::Edit(text_editor::Action::SelectAll));
         let s = shell.status();
         assert_eq!(s.selection, 5);
-        // Cross-check against the widget's own selected text.
+        // The widget's own selected text has to agree.
         assert_eq!(
             shell
                 .active_editor()
@@ -5678,7 +5568,7 @@ mod tests {
         assert_eq!(s.encoding, "UTF-8");
     }
 
-    // ---- Character encoding open / reopen / convert wiring (#50/#59/#103) ----
+    // ---- Opening, reopening and converting encodings (#50, #59, #103) ----
 
     #[test]
     fn opening_utf16_le_bom_bytes_decodes_and_status_names_the_encoding() {
@@ -5697,8 +5587,9 @@ mod tests {
     #[test]
     fn opening_non_utf8_bytes_opens_lossily_without_error() {
         let (mut shell, _) = Shell::new();
-        // 0x92 (a Windows-1252 curly apostrophe) is not valid lone UTF-8, so the
-        // file must still open rather than erroring or showing a hex dump (#59).
+        // 0x92 is a curly apostrophe in Windows-1252, but on its own it is not valid
+        // UTF-8. The file still has to open, without an error and not as a hex dump
+        // (#59).
         let bytes = vec![b'i', b't', 0x92, b's'];
         let _ = shell.update(Message::FileRead {
             path: PathBuf::from("/tmp/win.txt"),
@@ -5719,8 +5610,8 @@ mod tests {
             result: Ok("plain".as_bytes().to_vec()),
         });
         let id = shell.core.active_doc().id;
-        // A reopen forcing Windows-1252: 0x97 is its em dash. The `FileReloaded`
-        // arm force-decodes the re-read bytes and replaces the buffer.
+        // A reopen as Windows-1252, where 0x97 is the long dash. `FileReloaded` decodes
+        // the bytes in that encoding and replaces the text.
         let _ = shell.update(Message::FileReloaded {
             id,
             encoding: core::FileEncoding::from_label("Windows-1252").unwrap(),
@@ -5730,10 +5621,10 @@ mod tests {
         assert_eq!(shell.status().encoding, "Windows-1252");
     }
 
-    // ---- Core rewrites applied to the buffer in place (#137) ----
+    // ---- Edits by the core, made in the buffer in place (#137) ----
 
-    /// A buffer holding `text` with the caret at `caret` and, if given, the
-    /// selection anchored at `anchor`.
+    /// A buffer that holds `text`, with the caret at `caret` and, if there is an
+    /// `anchor`, a selection that starts there.
     fn buffer_at(
         text: &str,
         caret: (usize, usize),
@@ -5766,8 +5657,8 @@ mod tests {
 
     #[test]
     fn splicing_an_edit_rewrites_exactly_its_span() {
-        // Replace across lines, delete across lines, insert lines: the buffer
-        // ends up holding exactly what the core's text does.
+        // Replace over several lines, delete over several lines, insert lines:
+        // afterwards the buffer holds exactly the core's text.
         let cases = [
             ("abc\ndef\nghi", core_edit(1, "bc\nd", "X")),
             ("abc\ndef\nghi", core_edit(2, "c\ndef\ng", "")),
@@ -5790,11 +5681,11 @@ mod tests {
 
     #[test]
     fn splicing_an_edit_keeps_the_caret_where_it_was_relative_to_the_text() {
-        // An edit elsewhere must not move the user's caret or selection
-        // through the text: replace-all and whole-document text operations
-        // send no reveal, so this is where their caret (and view) ends up.
+        // An edit somewhere else must leave the user's caret and selection at the same
+        // place in the text. Replace-all and text operations on the whole document send
+        // no reveal, so this is where the caret, and with it the view, ends up.
         let text = "abc\ndef\nghi";
-        // "bc\nd" at (0, 1) becomes "XY": "aXYef\nghi".
+        // "bc\nd" at (0, 1) becomes "XY", which gives "aXYef\nghi".
         let check = |caret, anchor, want: ((usize, usize), Option<(usize, usize)>)| {
             let mut content = buffer_at(text, caret, anchor);
             let at = |line, column| Position { line, column };
@@ -5805,28 +5696,27 @@ mod tests {
                 "caret {caret:?} anchor {anchor:?}"
             );
         };
-        // Before the edit: untouched.
+        // Before the edit: nothing moves.
         check((0, 0), None, ((0, 0), None));
-        check((0, 1), None, ((0, 1), None)); // exactly at its start
-        // Inside the replaced text: lands at the end of the inserted text.
+        check((0, 1), None, ((0, 1), None)); // right at its start
+        // Inside the replaced text: goes to the end of the inserted text.
         check((0, 2), None, ((0, 3), None));
         check((1, 0), None, ((0, 3), None));
-        // At or after its end on the same line: shifted by the line change.
-        check((1, 1), None, ((0, 3), None)); // exactly at its end
+        // At its end or after it on the same line: moves along with the text.
+        check((1, 1), None, ((0, 3), None)); // right at its end
         check((1, 3), None, ((0, 5), None));
         // On a later line: only the line number moves.
         check((2, 2), None, ((1, 2), None));
-        // A selection maps both ends.
+        // A selection: both ends move like that.
         check((2, 3), Some((0, 0)), ((1, 3), Some((0, 0))));
     }
 
     #[test]
     fn splicing_an_edit_drops_a_word_or_line_selection_instead_of_leaving_an_empty_one() {
-        // A double- or triple-click selection reports its click point as both
-        // the caret and the anchor. Restored as is, it became an empty
-        // selection, and the next Backspace deleted nothing. A replace-all or a
-        // whole-document text operation sends no reveal, so this is the state
-        // the user is left in.
+        // A selection from a double or triple click reports the clicked place as both
+        // the caret and the anchor. Put back like that, it would be an empty selection,
+        // and the next Backspace would delete nothing. Replace-all and text operations
+        // on the whole document send no reveal, so the user would be left with it.
         for select in [
             text_editor::Action::SelectWord,
             text_editor::Action::SelectLine,
@@ -5844,20 +5734,20 @@ mod tests {
 
     #[test]
     fn splicing_an_edit_into_text_with_a_cr_follows_the_buffers_own_lines() {
-        // #153: the editor breaks lines at a lone `\r` and takes `\r\n` and
-        // `\n\r` as one ending each, so the edit's span comes from the buffer's
-        // own lines. The core's diff can end an edit inside a two-byte ending,
-        // where no cursor stands; the span widens to the whole ending.
+        // The editor ends a line at a lone `\r`, and takes `\r\n` and `\n\r` as one
+        // line ending each. So the place of the edit has to come from the buffer's own
+        // lines. The core can end an edit in the middle of such a pair, where the caret
+        // cannot be. Then the whole line ending is replaced (#153).
         let cases = [
             // Lone CRs (a CR-only file): the edit is on the editor's line 2.
             ("one\rtwo\rthree", core_edit(8, "three", "3")),
-            // Removes the `\n` of a `\r\n`: starts inside the ending.
+            // Removes the `\n` of a `\r\n`, so it begins inside the line ending.
             ("one\r\ntwo", core_edit(4, "\n", " ")),
-            // Removes the `\r` of a `\r\n`: ends inside the ending.
+            // Removes the `\r` of a `\r\n`, so it ends inside the line ending.
             ("one\r\ntwo", core_edit(3, "\r", "")),
             // Inserts between the two bytes of a `\n\r`.
             ("a\n\rb", core_edit(2, "", "X")),
-            // Starts inside one `\r\n` and ends inside the next.
+            // Begins inside one `\r\n` and ends inside the next.
             ("a\r\n\r\nb", core_edit(2, "\n\r", "")),
             (
                 "mixed\r\nendings\nhere\rand\n\rthere",
@@ -5874,10 +5764,10 @@ mod tests {
             assert_eq!(content.text(), expected, "{edit:?} on {text:?}");
         }
 
-        // The buffer's lines depend on its history, not only on its text.
-        // Enter at the start of "b" leaves `\r` and `\n` as two endings, so
-        // offset 2 starts a line here, where a fresh parse of "a\r\nb" finds it
-        // inside one `\r\n` ending.
+        // The buffer's lines depend on how the text was typed, and not only on the
+        // text. Enter at the start of "b" leaves `\r` and `\n` as two line endings. So
+        // offset 2 begins a line here. If the buffer were built from "a\r\nb", offset 2
+        // would be inside one `\r\n`.
         let mut content = buffer_at("a\rb", (1, 0), None);
         content.perform(text_editor::Action::Edit(text_editor::Edit::Enter));
         assert_eq!(content.text(), "a\r\nb");
@@ -5897,13 +5787,13 @@ mod tests {
 
     #[test]
     fn a_rewrite_of_text_with_a_cr_is_spliced_in_place() {
-        // #153 lets #137's in-place edit cover text with a `\r` too: replace-all
-        // sends no reveal, so the caret keeps its place in the text, where a
-        // rebuild of the buffer put it back at the top.
+        // The edit in place (#137) works for text with a `\r` too (#153). Replace-all
+        // sends no reveal, so the caret keeps its place in the text. A buffer that is
+        // built again would have it at the top.
         for (text, query, replacement, replaced, caret_after) in [
             ("one\rtwo\nthree", "three", "3", "one\rtwo\n3", (2, 1)),
             ("one\r\ntwo", "\n", " ", "one\r two", (1, 4)),
-            // The document is CR-free after this one; the buffer still splices.
+            // This leaves no `\r` in the document. The edit is still made in place.
             ("one\r\ntwo", "\r", "", "one\ntwo", (1, 3)),
         ] {
             let (mut shell, _) = Shell::new();
@@ -5927,8 +5817,9 @@ mod tests {
         }
     }
 
-    /// A shell holding a CR-only file, the shape a classic Mac OS file keeps on
-    /// load (#153): the core sees one line, the editor three.
+    /// A shell with a file that has only `\r` as line endings, as on classic Mac OS
+    /// (#153). Loading does not change them, so the core sees one line and the editor
+    /// three.
     fn shell_with_cr_file() -> Shell {
         let (mut shell, _) = Shell::new();
         let _ = shell.update(Message::FileRead {
@@ -5941,9 +5832,9 @@ mod tests {
 
     #[test]
     fn finding_in_text_with_a_cr_selects_the_match_and_typing_replaces_it() {
-        // #153: the reveal put the selection at (0, 8)..(0, 13) by the core's
-        // `\n`-only lines, past the end of the editor's line "one", and the next
-        // keystroke panicked inside cosmic-text.
+        // Regression (#153): by the core's lines, which only end at `\n`, the selection
+        // went to (0, 8)..(0, 13). That is past the end of the editor's line "one", and
+        // the next key press panicked inside cosmic-text.
         let mut shell = shell_with_cr_file();
         let _ = shell.update(Message::FindQueryChanged("three".into()));
         let _ = shell.update(Message::FindNext);
@@ -5957,8 +5848,8 @@ mod tests {
 
     #[test]
     fn a_text_operation_on_a_selection_in_text_with_a_cr_changes_the_selected_text() {
-        // #153: the selection's (1, 0)..(1, 3) went through the core's line
-        // index, which has no line 1 here, and UPPERCASE rewrote "one" instead.
+        // Regression (#153): the selection (1, 0)..(1, 3) went through the core's line
+        // index, which has no line 1 here, and UPPERCASE changed "one" instead.
         let mut shell = shell_with_cr_file();
         let at = |line, column| Position { line, column };
         shell.active_editor_mut().move_to(Cursor {
@@ -5972,8 +5863,8 @@ mod tests {
 
     #[test]
     fn bracket_highlights_in_text_with_a_cr_land_on_the_editors_lines() {
-        // #153: the matched brackets were mapped back through the core's line
-        // index, onto line 0 past the end of "one".
+        // Regression (#153): the brackets were placed by the core's line index, on line
+        // 0 and past the end of "one".
         let (mut shell, _) = Shell::new();
         let _ = shell.update(Message::Edit(paste("one\r(a)")));
         shell.active_editor_mut().move_to(Cursor {
@@ -5997,9 +5888,9 @@ mod tests {
 
     #[test]
     fn a_caret_revealed_inside_a_two_byte_ending_lands_on_the_next_line() {
-        // Go to line 2 of "a\n\rb": the core's line 2 starts between the `\n`
-        // and the `\r` of one `\n\r` ending, where no cursor stands. A caret
-        // rounds forward, onto the line the offset begins (#153).
+        // Go to line 2 of "a\n\rb". For the core, line 2 begins between the `\n` and
+        // the `\r` of one `\n\r`, where the caret cannot be. A caret goes forward, to
+        // the line that begins there (#153).
         let (mut shell, _) = Shell::new();
         let _ = shell.update(Message::Edit(paste("a\n\rb")));
         assert_eq!(shell.active_editor().line_count(), 2);
@@ -6013,9 +5904,9 @@ mod tests {
 
     #[test]
     fn a_selection_revealed_across_a_two_byte_ending_covers_the_whole_ending() {
-        // Finding the `\n` of a `\r\n` reveals offsets 4..5, which start inside
-        // the ending. The selection's start rounds back, so it covers the
-        // match: the whole ending (#153).
+        // Finding the `\n` of a `\r\n` reveals offsets 4..5, which begin inside the
+        // line ending. The start of a selection goes back, so the selection covers the
+        // match by taking the whole line ending (#153).
         let (mut shell, _) = Shell::new();
         let _ = shell.update(Message::Edit(paste("one\r\ntwo")));
         let _ = shell.update(Message::FindQueryChanged("\n".into()));
@@ -6025,11 +5916,11 @@ mod tests {
 
     #[test]
     fn a_redo_after_a_reveal_inserts_without_eating_the_revealed_selection() {
-        // Found by `buffer_sync` (#137). Replace-next reveals the replacement
-        // as a selection. The redo after it is a pure insertion, spliced in by
-        // moving a bare caret to the edit and pasting, but the editor's
-        // `move_to` kept the selection's anchor, so the paste replaced the
-        // selected "\n" too: the buffer said " " while the core said "\n ".
+        // Found by `buffer_sync` (#137). Replacing one match selects the new text. The
+        // redo after it only inserts something: a caret without a selection goes to the
+        // place, and the text is pasted. But `move_to` in the editor kept the anchor of
+        // the old selection, so the paste also replaced the selected "\n". The buffer
+        // then said " " and the core "\n ".
         let (mut shell, _) = Shell::new();
         let _ = shell.update(Message::Edit(paste("\n")));
         let _ = shell.update(Message::Edit(paste(" ")));
@@ -6044,9 +5935,9 @@ mod tests {
 
     #[test]
     fn go_to_line_over_a_selection_leaves_a_bare_caret() {
-        // A caret-only reveal (#137): the old anchor used to survive, so
-        // go-to-line turned the selection into one running to the new line,
-        // and the next keystroke replaced all of it.
+        // Go to line sets only a caret (#137). The old anchor must not stay behind.
+        // Otherwise the selection would run on to the new line, and the next key press
+        // would replace all of it.
         let (mut shell, _) = Shell::new();
         let _ = shell.update(Message::Edit(paste("abc\ndef\nghi")));
         let _ = shell.update(Message::Edit(text_editor::Action::Move(
@@ -6066,11 +5957,11 @@ mod tests {
 
     #[test]
     fn undo_redo_on_a_large_document_does_not_rebuild_the_buffer() {
-        // Cost pin (#137). Rebuilding the buffer made cosmic-text reshape every
-        // line on each undo: about 1.1 s per Ctrl+Z at 20k lines in a release
-        // build, and about 1.1 s per step at 10k lines in this debug one, where
-        // the 200 steps below took 218 s rebuilding and take about 1.3 s
-        // spliced in place. The bound sits an order of magnitude from both.
+        // Cost pin (#137). When the buffer is built again, cosmic-text shapes every
+        // line for each undo. That took about 1.1 s per Ctrl+Z, for 20,000 lines in a
+        // release build and for 10,000 lines in this debug one. The 200 steps below
+        // took 218 s that way and take about 1.3 s in place. The bound is about ten
+        // times away from both.
         let text: String = (0..10_000).map(|i| format!("line number {i}\n")).collect();
         let (mut shell, _) = Shell::new();
         let _ = shell.update(Message::FileRead {
@@ -6095,8 +5986,8 @@ mod tests {
     }
 
     mod buffer_sync {
-        //! Invalidation pin for the in-place buffer edits (#137): after any
-        //! sequence of typing, caret moves, undo / redo, replaces and text
+        //! Invalidation pin for the edits made in the buffer in place (#137). After any
+        //! sequence of typing, moving the caret, undo, redo, replacing and text
         //! operations, the editor buffer holds exactly the document's text.
         use super::*;
         use proptest::prelude::*;
@@ -6135,11 +6026,11 @@ mod tests {
         }
 
         fn op() -> impl Strategy<Value = Op> {
-            // Mostly ASCII, newlines, carriage returns and tabs, and some
-            // multi-byte and right-to-left characters. The `\r`s make every
-            // ending shape the editor knows (`\n`, `\r`, `\r\n`, `\n\r`), and
-            // Enter and pastes beside them build buffers whose lines a fresh
-            // parse of their text would not give (#153).
+            // Mostly ASCII, line breaks, `\r`s and tabs, and some characters that are
+            // longer than a byte or run from right to left. The `\r`s give every line
+            // ending that the editor knows (`\n`, `\r`, `\r\n`, `\n\r`). With Enter and
+            // pastes next to them, the buffer gets lines that it would not have if it
+            // were built from its text (#153).
             let text = "[ab \n\r\t]{0,6}|[aé ש\n\r]{0,4}";
             let query = "[ab]{1,2}|\n|\r|\r\n";
             prop_oneof![
@@ -6217,9 +6108,9 @@ mod tests {
                     let editor = shell.active_editor();
                     let text = editor.text();
                     prop_assert_eq!(&text, doc.content(), "after {}", shown);
-                    // The caret converts to an offset of the core's text that
-                    // splits the caret's line where the caret does, and back
-                    // to the same position (#153).
+                    // The caret has to give an offset in the core's text that splits
+                    // its line just where the caret does, and that offset has to give
+                    // the same position again (#153).
                     let caret = editor.cursor().position;
                     let offset = doc_offset(doc, editor, caret);
                     let line = editor.line(caret.line).expect("the caret's line");
@@ -6236,7 +6127,8 @@ mod tests {
         }
     }
 
-    /// A reload or reopen result for tab `id`, as both async paths deliver it.
+    /// The result of a reload or a reopen for tab `id`, as the reading in the
+    /// background delivers it.
     fn reload_result(id: TabId, bytes: &str, disk: bool) -> Message {
         let encoding = core::FileEncoding::default();
         let result = Ok(bytes.as_bytes().to_vec());
@@ -6257,12 +6149,11 @@ mod tests {
 
     #[test]
     fn a_reload_that_lands_after_a_tab_switch_rebuilds_the_reloaded_tabs_buffer() {
-        // #143: the read behind Reload-after-external-change (#51) or
-        // Reopen-with-encoding (#50) can finish after the user switched tabs.
-        // The core rewrote the reloaded tab A, but the shell rebuilt the active
-        // tab B's buffer: B's caret jumped to the top, A kept its old text, and
-        // the first keystroke in A sent that old text to the core, silently
-        // undoing the reload.
+        // The file for a reload (#51) or a reopen (#50) can arrive after the user has
+        // switched tabs (#143). Then the buffer of the reloaded tab A has to be built
+        // again, not that of the active tab B. Otherwise B's caret would jump to the
+        // top and A would keep its old text. The first key press in A would then send
+        // that old text to the core and undo the reload without telling anyone.
         for disk in [true, false] {
             let (mut shell, _) = Shell::new();
             let _ = shell.update(Message::FileRead {
@@ -6299,8 +6190,8 @@ mod tests {
 
     #[test]
     fn a_reload_for_a_tab_closed_meanwhile_touches_no_buffer() {
-        // The reloaded tab was closed before its read finished: the core
-        // ignores the result, and no buffer is rebuilt in its place.
+        // The tab was closed before its file arrived. The core ignores the file, and no
+        // buffer is built for it or in place of another.
         let (mut shell, _) = Shell::new();
         let _ = shell.update(Message::FileRead {
             path: PathBuf::from("/tmp/a.txt"),
@@ -6333,10 +6224,9 @@ mod tests {
             result: Ok("plain".as_bytes().to_vec()),
         });
         let id = shell.core.active_doc().id;
-        // A reopen forcing UTF-16 LE on an odd number of bytes: those bytes are
-        // not validly decodable, so `decode_strict` refuses and the reopen is
-        // blocked — the banner names it and the buffer is left untouched, the same
-        // way a lossy save is blocked.
+        // A reopen as UTF-16 LE with an odd number of bytes, which cannot be valid.
+        // `decode_strict_owned` refuses them, so the banner says so and the buffer
+        // stays as it is. A save that would lose characters is stopped in the same way.
         let _ = shell.update(Message::FileReloaded {
             id,
             encoding: core::FileEncoding::from_label("UTF-16 LE").unwrap(),
@@ -6361,8 +6251,8 @@ mod tests {
     #[test]
     fn set_encoding_on_an_untitled_tab_converts_and_marks_dirty() {
         let (mut shell, _) = Shell::new();
-        // The lone blank tab has no path, so picking an encoding *converts*: it
-        // records the save encoding and marks the tab dirty for the next Save.
+        // The blank tab has no file. Choosing an encoding *converts* it all the same:
+        // the encoding is noted for the next save, and the tab counts as changed.
         let _ = shell.update(Message::SetEncoding("UTF-16 LE".to_string()));
         assert_eq!(shell.status().encoding, "UTF-16 LE");
         assert!(
@@ -6397,9 +6287,10 @@ mod tests {
             "Python",
             "status follows the override"
         );
-        let _ = shell.view(); // the highlighted view still builds
+        let _ = shell.view(); // the view with highlighting can still be built
 
-        // "Auto-detect" clears the override, back to the detected language.
+        // "Auto-detect" gives up the user's own choice, and the detected language is
+        // back.
         let _ = shell.update(Message::SetLanguage(AUTO_DETECT_LABEL.to_string()));
         assert_eq!(shell.core.active_doc().language(), "Rust");
         assert_eq!(shell.core.active_doc().manual_lang, None);
@@ -6408,10 +6299,11 @@ mod tests {
     #[test]
     fn picker_shows_the_auto_detected_language() {
         let (mut shell, _) = Shell::new();
-        // A fresh untitled buffer is unclassified → the picker reads "Plain Text".
+        // A new Untitled tab has no known language, so the picker says "Plain Text".
         assert_eq!(shell.language_picker_selection(), "Plain Text");
 
-        // Opening a file auto-detects it: the picker follows without any manual pick.
+        // For a file that is opened, the picker shows the detected language without any
+        // choice by the user.
         let _ = shell.update(Message::FileRead {
             path: PathBuf::from("/tmp/Cargo.toml"),
             result: Ok("[package]\nname = \"x\"\n".as_bytes().to_vec()),
@@ -6422,7 +6314,8 @@ mod tests {
             "TOML",
             "the picker reflects the auto-detected language"
         );
-        // A manual override shows itself, and the selection is always a real option.
+        // A language that the user chose is shown too. It is always one of the picker's
+        // options.
         let _ = shell.update(Message::SetLanguage("Python".to_string()));
         assert_eq!(shell.language_picker_selection(), "Python");
         assert!(
@@ -6435,12 +6328,12 @@ mod tests {
 
     #[test]
     fn updates_flip_the_repaint_nudge_except_cursor_tracking() {
-        // Every `update` call flips the nudge, which forces a full redraw of that
-        // frame (ADR-0072, see `Shell::repaint_nudge` / `app_style`).
+        // Every message flips the nudge, which makes that frame redraw the whole
+        // window. The exceptions are pointer movements and resizing (ADR-0072).
         let (mut shell, _) = Shell::new();
         let base = shell.repaint_nudge;
 
-        // Auto-detect on open changes the language → nudge flips.
+        // Opening a file flips it.
         let _ = shell.update(Message::FileRead {
             path: PathBuf::from("/tmp/x.rs"),
             result: Ok("fn main() {}\n".as_bytes().to_vec()),
@@ -6451,8 +6344,7 @@ mod tests {
         );
         let after_open = shell.repaint_nudge;
 
-        // Even a message that doesn't change the language flips it — every
-        // painting update forces a full redraw now, not just language changes.
+        // So does a message that has nothing to do with the file or its language.
         let _ = shell.update(Message::ToggleWordWrap);
         assert_ne!(
             shell.repaint_nudge, after_open,
@@ -6460,11 +6352,10 @@ mod tests {
         );
         let after_toggle = shell.repaint_nudge;
 
-        // The exception: cursor tracking for the context-menu anchor (#97 item 3)
-        // paints nothing and arrives on every pointer motion, so it must NOT flip
-        // the nudge (ADR-0072). The same exclusion governs the readout cache
-        // (ADR-0162): pointer motion cannot move the caret, so it must not refresh
-        // the readouts either — shown by moving the caret behind the cache first.
+        // A movement of the pointer changes nothing on screen and comes all the time,
+        // so it must *not* flip the nudge (#97 item 3, ADR-0072). It cannot move the
+        // caret either, so it must not refresh the readouts (ADR-0162). To show that,
+        // the caret is moved first without the readouts knowing.
         let cached = shell.status().clone();
         shell.active_editor_mut().move_to(Cursor {
             position: Position { line: 0, column: 3 },
@@ -6481,8 +6372,8 @@ mod tests {
             "cursor tracking must not refresh the readouts"
         );
 
-        // A manual pick changes it again → flips (from the unchanged state), and
-        // being a state change it refreshes the readouts from the live caret.
+        // Choosing a language flips the nudge again, and refreshes the readouts with
+        // the caret as it is now.
         let _ = shell.update(Message::SetLanguage("Python".to_string()));
         assert_ne!(shell.repaint_nudge, after_toggle);
         assert_eq!(
@@ -6491,8 +6382,8 @@ mod tests {
             "a painting update refreshes the readouts"
         );
 
-        // The nudged background differs from the plain one, so `present` sees a
-        // changed clear-colour and repaints the whole surface.
+        // The nudged background is a different colour, so `present` in iced sees a
+        // change and redraws the whole window.
         let plain = Shell {
             repaint_nudge: false,
             ..Shell::new().0
@@ -6548,8 +6439,8 @@ mod tests {
 
     #[test]
     fn every_textop_label_maps_and_headers_stay_inert() {
-        // The picker and the label→op map must never drift: every non-header
-        // entry resolves to a `TextOp`, and every header resolves to `None`.
+        // The picker and `textop_from_label` must agree: every entry that is not a
+        // heading gives a `TextOp`, and every heading gives `None`.
         for label in textop_options() {
             if is_group_header(label) {
                 assert!(
@@ -6563,9 +6454,9 @@ mod tests {
                 );
             }
         }
-        // An unknown label is inert rather than a panic.
+        // An unknown label does nothing and does not panic.
         assert!(textop_from_label("not a real op").is_none());
-        // A representative label resolves to the expected op.
+        // One label as an example, with the operation that belongs to it.
         assert_eq!(
             textop_from_label("Sort Lines A→Z"),
             Some(core::TextOp::SortLines {
@@ -6577,8 +6468,9 @@ mod tests {
 
     #[test]
     fn zoom_messages_change_the_core_font_size_without_touching_the_buffer() {
-        // The shell wires the zoom buttons straight through to the core (#35) and
-        // must not resync/clear the editor: typed text survives a zoom.
+        // Zooming only changes the font size in the core (#35). The editor buffer must
+        // not be built again or emptied, so text that was typed is still there
+        // afterwards.
         let (mut shell, _) = Shell::new();
         let _ = shell.update(Message::Edit(paste("keep me")));
         let base = shell.core.font_size();
@@ -6588,15 +6480,15 @@ mod tests {
         let _ = shell.update(Message::ZoomReset);
         assert_eq!(shell.core.font_size(), core::State::DEFAULT_FONT_SIZE);
 
-        // Zooming left the live buffer and its dirty flag alone.
+        // The text and the dirty flag are as before.
         assert_eq!(shell.active_editor().text().trim_end(), "keep me");
         assert!(shell.core.active_doc().dirty());
     }
 
     #[test]
     fn wrap_toggle_flips_core_state_without_touching_the_buffer() {
-        // The Wrap button routes straight through to the core (#34) and, like
-        // zoom, must not resync/clear the editor: typed text survives a toggle.
+        // The Wrap button only changes the setting in the core (#34). As with zooming,
+        // the text that was typed has to stay.
         let (mut shell, _) = Shell::new();
         let _ = shell.update(Message::Edit(paste("keep me")));
         assert!(!shell.core.word_wrap(), "starts off");
@@ -6606,8 +6498,8 @@ mod tests {
         let _ = shell.update(Message::ToggleWordWrap);
         assert!(!shell.core.word_wrap());
 
-        // Toggling left the live buffer and its dirty flag alone, and the view
-        // still renders in either wrap state.
+        // The text and the dirty flag are as before, and the view can be built with and
+        // without word wrap.
         assert_eq!(shell.active_editor().text().trim_end(), "keep me");
         assert!(shell.core.active_doc().dirty());
         let _ = shell.view();
@@ -6615,22 +6507,22 @@ mod tests {
         let _ = shell.view();
     }
 
-    // ---- Editor niceties (#41) ----
+    // ---- Line numbers and brackets (#41) ----
 
     #[test]
     fn line_numbers_toggle_flips_core_state_and_the_view_still_builds() {
-        // The "#" button routes straight through to the core, like Wrap, and must
-        // not resync/clear the editor. The gutter is on by default.
+        // The "#" button only changes the setting in the core, like Wrap, and the text
+        // has to stay. At the start the line numbers show.
         let (mut shell, _) = Shell::new();
         let _ = shell.update(Message::Edit(paste("keep me")));
         assert!(shell.core.show_line_numbers(), "starts on");
 
         let _ = shell.update(Message::ToggleLineNumbers);
         assert!(!shell.core.show_line_numbers());
-        let _ = shell.view(); // the gutter-off view builds
+        let _ = shell.view(); // the view without line numbers can be built
         let _ = shell.update(Message::ToggleLineNumbers);
         assert!(shell.core.show_line_numbers());
-        let _ = shell.view(); // the gutter-on view builds
+        let _ = shell.view(); // the view with line numbers can be built
 
         assert_eq!(shell.active_editor().text().trim_end(), "keep me");
         assert!(shell.core.active_doc().dirty());
@@ -6640,11 +6532,10 @@ mod tests {
 
     #[test]
     fn theme_toggle_flips_core_and_maps_to_iced_theme() {
-        // The Dark button routes straight through to the core, like Wrap, and must
-        // not resync/clear the editor. Light by default; each toggle flips it, and
-        // the shell's custom `iced::Theme` follows (#70): `theme()` rebuilds the
-        // palette from the *matching* token set, so light must carry the `LIGHT`
-        // tokens and dark the `DARK` ones. The view builds in either theme.
+        // The theme button only changes the setting in the core, like Wrap, and the
+        // text has to stay. The app starts light, and each click switches. `theme()`
+        // returns the theme that belongs to the mode (#70), so light has to carry the
+        // `LIGHT` tokens and dark the `DARK` ones. The view can be built in both.
         let (mut shell, _) = Shell::new();
         let _ = shell.update(Message::Edit(paste("keep me")));
 
@@ -6661,7 +6552,7 @@ mod tests {
             theme::LIGHT.accent,
             "light primary is LIGHT.accent"
         );
-        let _ = shell.view(); // the light view builds
+        let _ = shell.view(); // the light view can be built
 
         let _ = shell.update(Message::ToggleTheme);
         assert_eq!(shell.core.theme(), core::ThemeMode::Dark);
@@ -6677,24 +6568,24 @@ mod tests {
             theme::DARK.accent,
             "dark primary is DARK.accent"
         );
-        // The mapping actually depends on the mode — a stuck or swapped `tokens()`
-        // (light and dark yielding the same palette) fails right here.
+        // The two really differ. If `tokens()` always gave the same colours, this would
+        // fail.
         assert_ne!(dark.background, light.background, "dark and light differ");
-        let _ = shell.view(); // the dark view builds
+        let _ = shell.view(); // the dark view can be built
 
         let _ = shell.update(Message::ToggleTheme);
         assert_eq!(shell.core.theme(), core::ThemeMode::Light);
         assert_eq!(shell.theme().palette().background, theme::LIGHT.app_bg);
 
-        // The toggle left the live buffer and its dirty flag untouched.
+        // The text and the dirty flag are as before.
         assert_eq!(shell.active_editor().text().trim_end(), "keep me");
         assert!(shell.core.active_doc().dirty());
     }
 
     #[test]
     fn the_iced_theme_is_built_once_per_mode_and_shared_across_frames() {
-        // iced asks for the theme on every frame (#126): each mode must come back
-        // as a clone of one shared `Arc`, not a freshly generated palette per call.
+        // iced asks for the theme on every frame (#126). So each mode has to give
+        // clones of one shared `Arc` and not mix all the colours again for each call.
         let same = |a: &iced::Theme, b: &iced::Theme| match (a, b) {
             (iced::Theme::Custom(a), iced::Theme::Custom(b)) => Arc::ptr_eq(a, b),
             _ => panic!("the app theme is always the custom variant"),
@@ -6726,7 +6617,8 @@ mod tests {
     fn active_bracket_highlights_the_pair_next_to_the_caret() {
         let (mut shell, _) = Shell::new();
         let _ = shell.update(Message::Edit(paste("(x)")));
-        // Paste leaves the caret just after ')', so ')' (col 2) matches '(' (col 0).
+        // After the paste the caret is right behind the ')', so the ')' (column 2)
+        // belongs to the '(' (column 0).
         let b = shell.active_bracket().expect("a bracket next to the caret");
         assert_eq!(b.here, Position { line: 0, column: 2 });
         assert_eq!(b.partner, Some(Position { line: 0, column: 0 }));
@@ -6743,7 +6635,8 @@ mod tests {
     fn active_bracket_marks_an_unbalanced_bracket_with_no_partner() {
         let (mut shell, _) = Shell::new();
         let _ = shell.update(Message::Edit(paste("(")));
-        // The caret after the lone '(': it is highlighted, but has no partner.
+        // The caret is behind a lone '('. The bracket is highlighted but has no
+        // partner.
         let b = shell
             .active_bracket()
             .expect("the lone bracket is highlighted");
@@ -6751,25 +6644,25 @@ mod tests {
         assert_eq!(b.partner, None);
     }
 
-    // ---- Per-update readout cache (#126) ----
+    // ---- Readouts, worked out once per update (#126) ----
     //
-    // `view` reads the status bar and the bracket highlight from a cache that
-    // `update` refreshes, instead of deriving them on every frame. These tests
-    // pin both halves: the cache follows every kind of state change, and the two
-    // messages excluded from the refresh really do leave it alone. The latter is
-    // observed by moving the caret *behind the shell's back* — something no
-    // production path does (every caret move arrives as a message through
-    // `update`) — so a readout still showing the old caret is provably cached.
+    // `view` only reads the status bar and the bracket highlight. `update` works them
+    // out. These tests check two things: that the readouts follow every kind of change,
+    // and that the messages which cannot change them leave them alone. For the second,
+    // a test moves the caret *without a message*, which the app itself never does. If
+    // the readouts still show the old caret afterwards, nothing has worked them out
+    // again.
 
     #[test]
     fn pointer_tracking_and_resizes_do_not_recompute_the_readouts() {
         let (mut shell, _) = Shell::new();
         let _ = shell.update(Message::Edit(paste("ab(x)\nmore")));
-        // The caret sits at the end of line 2, where no bracket is adjacent.
+        // The caret is at the end of line 2, with no bracket next to it.
         assert_eq!((shell.status().line, shell.status().column), (2, 5));
         assert!(shell.active_bracket().is_none());
-        // Park the *live* caret right after the ')' on line 1 — where the status
-        // would read (1, 6) and a pair is adjacent — without telling the cache.
+        // Move the *real* caret right behind the ')' on line 1, without a message.
+        // There the status bar would say (1, 6), and the caret would be next to a pair
+        // of brackets.
         shell.active_editor_mut().move_to(Cursor {
             position: Position { line: 0, column: 5 },
             selection: None,
@@ -6792,10 +6685,10 @@ mod tests {
             "a resize must not recompute the readouts either"
         );
         assert!(shell.active_bracket().is_none());
-        // Scrolling repaints but moves no caret: a wheel tick's `Scroll` action,
-        // the nudge it sends and the settle frames that follow all leave the
-        // cache alone (#126) — they would otherwise run the bracket scan up to
-        // five times per tick.
+        // Scrolling redraws the window but moves no caret. One step of the wheel sends
+        // the `Scroll` action, a `ScrollNudge` and the `ScrollSettle` frames. None of
+        // them may work out the readouts again. Otherwise each step would look for the
+        // matching bracket up to five times (#126).
         for message in [
             Message::Edit(text_editor::Action::Scroll { lines: 1 }),
             Message::ScrollNudge,
@@ -6813,8 +6706,8 @@ mod tests {
             );
         }
 
-        // Any other message is a potential state change and refreshes the cache
-        // from the live caret.
+        // Any other message may have changed something, so it works out the readouts
+        // again, with the caret where it is now.
         let _ = shell.update(Message::DismissError);
         assert_eq!(
             (shell.status().line, shell.status().column),
@@ -6835,8 +6728,8 @@ mod tests {
         let after_paste = shell.status().clone();
         assert_eq!((after_paste.line, after_paste.column), (2, 4));
 
-        // A caret-only action — not an edit, so the core never hears of it —
-        // still refreshes the position.
+        // Moving the caret is no edit, so the core does not hear of it. The position
+        // still has to follow.
         let _ = shell.update(Message::Edit(text_editor::Action::Move(
             text_editor::Motion::DocumentStart,
         )));
@@ -6851,7 +6744,7 @@ mod tests {
             "a cursor move leaves the totals alone"
         );
 
-        // An edit refreshes the totals, the caret and the bracket readout.
+        // An edit changes the totals, the caret and the bracket.
         let _ = shell.update(Message::Edit(paste("(")));
         assert_eq!(
             shell.status().chars,
@@ -6863,8 +6756,8 @@ mod tests {
         assert_eq!(b.here, Position { line: 0, column: 0 });
         assert_eq!(b.partner, None, "an unbalanced opener has no partner");
 
-        // Undo rewrites the text and the shell splices it into the buffer: the
-        // total goes back and the bracket readout clears.
+        // Undo changes the text, and the shell makes the same edit in the buffer. The
+        // total is as before, and there is no bracket any more.
         let _ = shell.update(Message::Undo);
         assert_eq!(
             shell.status().chars,
@@ -6905,8 +6798,8 @@ mod tests {
         let _ = shell.update(Message::Edit(paste("one\ntwo\nthree")));
         let _ = shell.update(Message::ToggleFind);
         assert_eq!(shell.status().selection, 0);
-        // Incremental find selects the first match through `Effect::RevealRange`,
-        // which moves the editor caret inside `dispatch`.
+        // Typing a search text selects the first match through `Effect::RevealRange`,
+        // which moves the caret inside `dispatch`.
         let _ = shell.update(Message::FindQueryChanged("two".into()));
         let s = shell.status();
         assert_eq!(
@@ -6948,15 +6841,14 @@ mod tests {
 
     #[test]
     fn preferences_persist_across_a_simulated_restart() {
-        // The heart of #38: settings changed in one session must come back in the
-        // next. This drives the *real* save + load path through an actual file —
-        // only the config *location* is swapped for a temp dir so the test never
-        // touches the user's real config.
+        // Settings changed in one session have to be there in the next (#38). This
+        // saves and loads a real file. Only its *place* is another one, a temporary
+        // folder, so that the user's real settings are never touched.
         let dir = tempfile::tempdir().expect("tempdir");
         let path = dir.path().join("notepad-extra").join("preferences.json");
 
-        // --- Session 1: the user changes zoom and word-wrap. Persist them exactly
-        // as the `Effect::SavePreferences` handler does (same JSON, same writer).
+        // Session 1: the user changes the zoom, the word wrap and the fonts. They are
+        // saved as `Effect::SavePreferences` does it, with the same JSON.
         let (mut session1, _) = Shell::new();
         let _ = session1.update(Message::ToggleWordWrap);
         let _ = session1.update(Message::ZoomIn);
@@ -6972,8 +6864,8 @@ mod tests {
         core::io::write_file(&path, &session1.core.preferences().to_json())
             .expect("persist preferences");
 
-        // --- Session 2 ("restart"): a brand-new shell loads that file, exactly as
-        // `boot` does, and must come up with the persisted settings — not defaults.
+        // Session 2, after the "restart": a new shell loads that file as `boot_with`
+        // does, and has to have the saved settings, not the defaults.
         let (mut session2, _) = Shell::new();
         session2
             .core
@@ -6990,8 +6882,8 @@ mod tests {
 
     #[test]
     fn font_pickers_change_the_core_fonts_independently() {
-        // The two pickers drive independent core prefs; picking one leaves the
-        // other untouched (both start at the bundled default).
+        // Each picker changes its own setting and leaves the other alone. Both start
+        // with the built-in font.
         let (mut shell, _) = Shell::new();
         assert_eq!(shell.core.editor_font(), fonts::BUNDLED_FAMILY);
         assert_eq!(shell.core.ui_font(), fonts::BUNDLED_FAMILY);
@@ -7011,8 +6903,8 @@ mod tests {
 
     #[test]
     fn a_missing_config_loads_defaults_like_first_run() {
-        // "Restarting" with no config file yet (or after it was deleted) must
-        // recover to the out-of-the-box defaults, never fail.
+        // Without a settings file, because there is none yet or it was deleted, the app
+        // has to start with the defaults and must not fail.
         let dir = tempfile::tempdir().expect("tempdir");
         let missing = dir.path().join("does-not-exist.json");
 
@@ -7026,8 +6918,8 @@ mod tests {
 
     #[test]
     fn a_corrupt_config_loads_defaults_without_panicking() {
-        // A truncated / garbage file on disk must not crash startup: load
-        // recovers to defaults (the corrupt-recovery guarantee, end to end).
+        // A broken settings file, for example one that was cut off, must not keep the
+        // app from starting. It starts with the defaults.
         let dir = tempfile::tempdir().expect("tempdir");
         let path = dir.path().join("preferences.json");
         core::io::write_file(&path, "{ this is not valid json").expect("write junk");
@@ -7038,12 +6930,12 @@ mod tests {
         assert!(!shell.core.word_wrap());
     }
 
-    // ---- File open / save wiring gap-fill (#29) ----
+    // ---- Opening and saving files (#29) ----
 
     #[test]
     fn cancelling_the_open_dialog_leaves_everything_untouched() {
-        // A cancelled open picker (`OpenPicked(None)`) must be a clean no-op: no
-        // new tab, no error, the live buffer preserved.
+        // Cancelling the open dialog (`OpenPicked(None)`) must change nothing: no new
+        // tab, no error, and the text is still there.
         let (mut shell, _) = Shell::new();
         let _ = shell.update(Message::Edit(paste("in progress")));
         let _ = shell.update(Message::Open); // would show the picker
@@ -7059,23 +6951,23 @@ mod tests {
     use iced::keyboard::key::Named;
     use iced::keyboard::{Key, Modifiers};
 
-    /// A character key, as the runtime delivers it (unmodified logical key).
+    /// A key for a character, as the app gets it from iced: the key without Shift.
     fn ch(c: &str) -> Key {
         Key::Character(c.into())
     }
 
-    /// The cross-platform "command" modifier (Ctrl elsewhere, ⌘ on macOS) so the
-    /// tests exercise the same `command()` path the app sees on every platform.
+    /// The "command" modifier: ⌘ on macOS and Ctrl elsewhere. With it, the tests check
+    /// what the app does on each system.
     fn cmd() -> Modifiers {
         Modifiers::COMMAND
     }
 
-    /// A focused-editor [`text_editor::KeyPress`] for `key` + `modifiers`, the way
-    /// the widget hands one to [`editor_key_binding`]. `focused` toggles the
-    /// status the closure gates on.
+    /// A [`text_editor::KeyPress`] with `key` and `modifiers`, as the widget gives it
+    /// to [`editor_key_binding`]. `focused` says whether the editor has the focus,
+    /// which that function looks at.
     fn key_press(key: Key, modifiers: Modifiers, focused: bool) -> text_editor::KeyPress {
-        // Real typed characters carry their `text`; the widget's default binding
-        // reads it to produce an `Insert`, so mirror that for character keys.
+        // When a character is really typed, `text` holds it, and the widget makes its
+        // `Insert` from that. So fill it in here too.
         let text = match &key {
             Key::Character(c) => Some(c.clone()),
             _ => None,
@@ -7098,17 +6990,16 @@ mod tests {
 
     #[test]
     fn command_char_accelerators_map_to_their_intents() {
-        // The core of #39: each Ctrl/Cmd letter maps to the matching editing
-        // intent. `on_key`
-        // publishes them from the global subscription (working from any focus).
+        // Each letter with Ctrl/Cmd gives the message that belongs to it (#39).
+        // `on_key` sends it, whatever has the focus.
         assert!(matches!(on_key(ch("n"), cmd()), Some(Message::NewTab)));
         assert!(matches!(on_key(ch("o"), cmd()), Some(Message::Open)));
         assert!(matches!(on_key(ch("s"), cmd()), Some(Message::Save)));
         assert!(matches!(on_key(ch("z"), cmd()), Some(Message::Undo)));
         assert!(matches!(on_key(ch("y"), cmd()), Some(Message::Redo)));
-        // Find / Replace / Go-to all open the one shared bar, but each aims at its
-        // own field (#128) — asserting the *field* too, so a regression that
-        // collapsed all three back onto one target would fail here.
+        // Find, Replace and Go to line open the same bar, but each puts the caret in
+        // its own field (#128). So check the *field* as well. Otherwise nobody would
+        // notice if all three went to the same one.
         for (c, want) in [
             ("f", FindField::Find),
             ("h", FindField::Replace),
@@ -7125,7 +7016,8 @@ mod tests {
 
     #[test]
     fn shift_variants_select_the_secondary_intent() {
-        // Shift promotes Save→Save As and Undo→Redo, and F3→Find Prev.
+        // With Shift, Save becomes Save As, Undo becomes Redo, and F3 finds the
+        // previous match.
         assert!(matches!(
             on_key(ch("s"), cmd() | Modifiers::SHIFT),
             Some(Message::SaveAs)
@@ -7142,8 +7034,8 @@ mod tests {
 
     #[test]
     fn zoom_accelerators_cover_both_glyphs_of_each_key() {
-        // Ctrl+= and Ctrl++ both zoom in; Ctrl+- and Ctrl+_ both zoom out; Ctrl+0
-        // resets. Each key's two glyphs are handled together.
+        // Ctrl+= and Ctrl++ both zoom in, Ctrl+- and Ctrl+_ both zoom out, and Ctrl+0
+        // goes back to the normal size. Each pair of characters is usually on one key.
         for c in ["=", "+"] {
             assert!(matches!(on_key(ch(c), cmd()), Some(Message::ZoomIn)));
         }
@@ -7155,7 +7047,7 @@ mod tests {
 
     #[test]
     fn f3_and_escape_fire_without_the_command_modifier() {
-        // The two named-key shortcuts fire on their own, no command modifier.
+        // These two shortcuts need no Ctrl or Cmd.
         assert!(matches!(
             on_key(Key::Named(Named::F3), Modifiers::empty()),
             Some(Message::FindNext)
@@ -7168,8 +7060,8 @@ mod tests {
 
     #[test]
     fn accelerators_ignore_the_letter_case_of_the_key() {
-        // Some layouts deliver the shifted (upper-case) character; the mapping
-        // lower-cases it, so Ctrl+Shift+S still resolves to Save As, not nothing.
+        // Some keyboard layouts send the capital letter. The table is asked with the
+        // small one, so Ctrl+Shift+S is still Save As.
         assert!(matches!(
             on_key(ch("S"), cmd() | Modifiers::SHIFT),
             Some(Message::SaveAs)
@@ -7179,20 +7071,20 @@ mod tests {
 
     #[test]
     fn plain_keys_and_unbound_accelerators_are_left_alone() {
-        // Plain typing (no command modifier) is never intercepted, so the editor
-        // still receives it.
+        // Plain typing, without Ctrl or Cmd, is never a shortcut, so the editor still
+        // gets it.
         assert!(on_key(ch("n"), Modifiers::empty()).is_none());
         assert!(on_key(ch("a"), Modifiers::empty()).is_none());
-        // The editor's own Ctrl+C/V/X/A bindings and any other unbound accelerator
-        // map to nothing here, so the widget's default binding keeps them. (Ctrl+Q
-        // is deliberately *not* in this set — it is the quit accelerator, #69.)
+        // The editor's own Ctrl+C/V/X/A, and Ctrl with any key that is no shortcut,
+        // give nothing here, so the widget deals with them. (Ctrl+Q is not in this
+        // list, because it is the shortcut for quitting, #69.)
         for c in ["c", "v", "x", "a", "1"] {
             assert!(
                 on_key(ch(c), cmd()).is_none(),
                 "Ctrl+{c} is not a shell accelerator"
             );
         }
-        // A non-character, non-shortcut named key is ignored too.
+        // A named key that is no shortcut gives nothing either.
         assert!(on_key(Key::Named(Named::Enter), Modifiers::empty()).is_none());
     }
 
@@ -7200,10 +7092,9 @@ mod tests {
     fn editor_key_binding_suppresses_accelerator_insertion_only_while_focused() {
         use text_editor::Binding;
 
-        // The insertion-bug fix (#39): a focused editor turns an accelerator key
-        // (Ctrl+=, Ctrl+S, …) into an empty `Sequence`, which the widget *consumes*
-        // (so nothing is typed) while doing nothing itself. `on_key` publishes the
-        // message (ADR-0160).
+        // For the key of a shortcut (Ctrl+=, Ctrl+S, …), an editor with the focus gives
+        // an empty `Sequence`. The widget *takes* the key, so nothing is typed (#39),
+        // and does nothing with it. `on_key` sends the message (ADR-0160).
         for c in ["=", "s", "n", "0"] {
             match editor_key_binding(key_press(ch(c), cmd(), true)) {
                 Some(Binding::Sequence(seq)) => assert!(
@@ -7216,22 +7107,21 @@ mod tests {
             }
         }
 
-        // Unfocused, the closure never suppresses — it defers to the default
-        // binding (which is None for an unfocused editor), leaving the key for
-        // whichever widget *is* focused.
+        // Without the focus it takes no key. It returns what the widget does by
+        // default, and that is nothing without the focus. So the key is left for the
+        // widget that *does* have the focus.
         assert!(!matches!(
             editor_key_binding(key_press(ch("="), cmd(), false)),
             Some(Binding::Sequence(_))
         ));
 
-        // A plain focused keystroke is left to the default binding (an Insert),
-        // never suppressed.
+        // Plain typing goes to the default, an `Insert`, and is never held back.
         assert!(matches!(
             editor_key_binding(key_press(ch("a"), Modifiers::empty(), true)),
             Some(Binding::Insert('a'))
         ));
 
-        // The editor's own Ctrl+C is deferred to the default (Copy), not ours.
+        // Ctrl+C is the editor's own: the default, `Copy`, applies.
         assert!(matches!(
             editor_key_binding(key_press(ch("c"), cmd(), true)),
             Some(Binding::Copy)
@@ -7243,7 +7133,7 @@ mod tests {
         let id = iced::window::Id::unique();
         let status = iced::event::Status::Ignored;
 
-        // A key press is mapped through the shortcut table (Ctrl+S → Save).
+        // A key press goes through the table of shortcuts (Ctrl+S is Save).
         let key = iced::Event::Keyboard(iced::keyboard::Event::KeyPressed {
             key: ch("s"),
             modified_key: ch("s"),
@@ -7257,14 +7147,15 @@ mod tests {
         });
         assert!(matches!(on_event(key, status, id), Some(Message::Save)));
 
-        // A non-keyboard event still reaches the window mapper (drag-and-drop).
+        // An event that is not from the keyboard still reaches `on_window_event`, here
+        // a dropped file.
         let dropped = iced::Event::Window(iced::window::Event::FileDropped("/tmp/x.txt".into()));
         assert!(matches!(
             on_event(dropped, status, id),
             Some(Message::FileDropped(_))
         ));
 
-        // A key *release* is not a shortcut trigger and maps to nothing.
+        // Letting go of a key is no shortcut and gives nothing.
         let released = iced::Event::Keyboard(iced::keyboard::Event::KeyReleased {
             key: ch("s"),
             modified_key: ch("s"),
@@ -7279,16 +7170,16 @@ mod tests {
 
     #[test]
     fn open_find_is_idempotent() {
-        // Ctrl+F opens the bar; pressing it again must not toggle it shut (unlike
-        // the toolbar's ToggleFind), so repeated accelerators keep it open.
+        // Ctrl+F opens the bar. Pressing it again must not close it, unlike the button
+        // in the toolbar (`ToggleFind`).
         let (mut shell, _) = Shell::new();
         assert!(!shell.core.find.open);
         let _ = shell.update(Message::OpenFind(FindField::Find));
         assert!(shell.core.find.open);
         let _ = shell.update(Message::OpenFind(FindField::Find));
         assert!(shell.core.find.open, "a second open keeps the bar up");
-        // A different field's accelerator on an already-open bar likewise leaves
-        // it open (it only re-aims the focus).
+        // The shortcut for another field does not close an open bar either. It only
+        // moves the caret.
         let _ = shell.update(Message::OpenFind(FindField::Replace));
         assert!(shell.core.find.open, "Ctrl+H keeps the open bar up");
     }
@@ -7297,11 +7188,11 @@ mod tests {
     fn escape_dismisses_about_then_find_then_is_inert() {
         let (mut shell, _) = Shell::new();
 
-        // Nothing open: Escape is a harmless no-op.
+        // Nothing is open: Escape does nothing.
         let _ = shell.update(Message::Escape);
         assert!(!shell.core.about_open() && !shell.core.find.open);
 
-        // With both open, Escape closes About first (About takes priority)…
+        // Both are open: Escape closes the About panel first...
         let _ = shell.update(Message::OpenFind(FindField::Find));
         let _ = shell.update(Message::ToggleAbout);
         assert!(shell.core.about_open() && shell.core.find.open);
@@ -7309,21 +7200,20 @@ mod tests {
         assert!(!shell.core.about_open(), "About closes first");
         assert!(shell.core.find.open, "the find bar is still up");
 
-        // …then a second Escape closes the find bar.
+        // ...and pressing it again closes the find bar.
         let _ = shell.update(Message::Escape);
         assert!(!shell.core.find.open, "the find bar closes next");
     }
 
-    // ---- Drag-and-drop file open wiring (#42) ----
+    // ---- Dropping files onto the window (#42) ----
 
-    /// Land a dropped `path` exactly as the runtime does: `Message::FileDropped`
-    /// calls `read_into_tab`, which reads off-thread and re-enters as `FileRead`.
-    /// The async read can't run under the headless test, so we perform the same
-    /// real `read_file_bytes` here and feed its result straight into the shell —
-    /// the faithful, synchronous equivalent of a completed drop.
+    /// Drops the file at `path` onto the shell. In the app, `Message::FileDropped`
+    /// calls `read_into_tab`, which reads the file in the background and sends a
+    /// `FileRead`. Nothing runs in the background here, so this reads the file with the
+    /// same `read_file_bytes` and sends the `FileRead` itself.
     fn drop_file(shell: &mut Shell, path: &Path) {
-        // Prove the drop message itself is accepted and routed without panicking
-        // (it returns the read task we can't drive here), then land the bytes.
+        // The drop message itself has to work without a panic. The task it returns
+        // cannot run here, so send the bytes by hand.
         let _ = shell.update(Message::FileDropped(path.to_path_buf()));
         let result = core::io::read_file_bytes(path);
         let _ = shell.update(Message::FileRead {
@@ -7334,9 +7224,9 @@ mod tests {
 
     #[test]
     fn on_window_event_maps_each_drag_phase() {
-        // The subscription mapper turns each drag phase into its message — hover
-        // raises the overlay, leave lowers it, drop opens the file — and ignores
-        // unrelated window events.
+        // Each part of a drag gives its own message: a file is over the window, the
+        // drag has left it, a file was dropped. Window events that do not matter give
+        // nothing.
         let id = iced::window::Id::unique();
         let status = iced::event::Status::Ignored;
 
@@ -7355,17 +7245,16 @@ mod tests {
             on_window_event(dropped, status, id),
             Some(Message::FileDropped(p)) if p == Path::new("/tmp/x.txt")
         ));
-        // An unrelated window event maps to nothing.
+        // A window event that does not matter gives nothing.
         let other = iced::Event::Window(iced::window::Event::Unfocused);
         assert!(on_window_event(other, status, id).is_none());
     }
 
     #[test]
     fn a_wheel_scroll_forces_a_full_repaint() {
-        // A scroll carries no widget message, so the subscription turns it into a
-        // ScrollNudge purely so `update` flips the repaint nudge — otherwise the
-        // software renderer's partial-damage path leaves duplicated, "bunched"
-        // rows behind when scrolling a font / language dropdown.
+        // An open dropdown sends no message when it is scrolled. The subscription sends
+        // `ScrollNudge` instead, so that `update` redraws the whole window. Otherwise
+        // old rows would stay on screen, some of them twice (ADR-0072).
         let id = iced::window::Id::unique();
         let status = iced::event::Status::Ignored;
         let scroll = iced::Event::Mouse(iced::mouse::Event::WheelScrolled {
@@ -7376,16 +7265,16 @@ mod tests {
             Some(Message::ScrollNudge)
         ));
 
-        // Handling it flips the nudge, so the next frame takes the full redraw.
+        // `update` flips the nudge for it, so the next frame redraws the whole window.
         let (mut shell, _) = Shell::new();
         let before = shell.repaint_nudge;
         let _ = shell.update(Message::ScrollNudge);
         assert_ne!(shell.repaint_nudge, before);
-        // It also arms the settle window so a few more full repaints follow the
-        // gesture (while armed, `subscription` drives a per-frame `ScrollSettle`).
+        // A few more frames after the scroll do the same: while the counter is not 0,
+        // `subscription` sends a `ScrollSettle` with each frame.
         assert!(shell.scroll_settle > 0, "scroll arms the settle window");
-        // Each settle tick flips the nudge (another full repaint) and counts down;
-        // draining it returns the app to redraw-on-demand.
+        // Each of them flips the nudge again and counts down. At 0 the app only redraws
+        // when something happens.
         let mut guard = 0;
         while shell.scroll_settle > 0 {
             let prev = shell.repaint_nudge;
@@ -7401,9 +7290,9 @@ mod tests {
 
     #[test]
     fn the_drop_overlay_tracks_the_drag_phases() {
-        // The overlay (#42) is up only while a file hovers: a hover raises it, a
-        // leave lowers it, and an actual drop lowers it too (the drop consumes the
-        // hover). The view renders in both states without panicking.
+        // The overlay (#42) only shows while a file is over the window. It is gone when
+        // the drag leaves the window or the file is dropped. The view can be built with
+        // it and without it.
         let (mut shell, _) = Shell::new();
         assert!(!shell.drag_hover, "no overlay at rest");
 
@@ -7414,7 +7303,7 @@ mod tests {
         let _ = shell.update(Message::FilesHoveredLeft);
         assert!(!shell.drag_hover, "leaving lowers it");
 
-        // A drag that ends in a drop also lowers the overlay.
+        // A drop also hides the overlay.
         let _ = shell.update(Message::FilesHovered);
         assert!(shell.drag_hover);
         let _ = shell.update(Message::FileDropped(PathBuf::from("/tmp/nope.txt")));
@@ -7423,9 +7312,8 @@ mod tests {
 
     #[test]
     fn dropping_files_opens_a_tab_each() {
-        // The core of #42: several files dropped onto a fresh window open in
-        // their own tabs (the first reusing the pristine blank), each carrying
-        // its own content, with the last one focused.
+        // Several files dropped onto a new window open in a tab each (#42), with their
+        // own text. The first one takes the blank tab, and the last one is active.
         let dir = tempfile::tempdir().expect("tempdir");
         let files = [
             ("a.rs", "fn a() {}\n"),
@@ -7446,9 +7334,8 @@ mod tests {
 
     #[test]
     fn dropping_a_directory_is_skipped_not_opened() {
-        // Dropping a folder must be quietly skipped (surfaced as a status error),
-        // never opened as a document and never a panic — the read fails and the
-        // `FileRead` error arm opens nothing.
+        // A folder that is dropped cannot be read. That must show an error, open no tab
+        // and never panic.
         let dir = tempfile::tempdir().expect("tempdir");
         let (mut shell, _) = Shell::new();
         drop_file(&mut shell, dir.path());
@@ -7459,12 +7346,12 @@ mod tests {
 
     #[test]
     fn dropping_missing_or_binary_files_is_skipped() {
-        // A path that no longer exists and a non-UTF-8 (binary) file are both
-        // bad-read cases: skipped without opening a tab, never a panic (#42).
+        // A path that does not exist opens no tab and shows an error (#42). A binary
+        // file does open (ADR-0034). It takes the blank tab, so there is still one tab.
         let dir = tempfile::tempdir().expect("tempdir");
         let (mut shell, _) = Shell::new();
 
-        drop_file(&mut shell, &dir.path().join("gone.txt")); // never existed
+        drop_file(&mut shell, &dir.path().join("gone.txt")); // does not exist
         assert_eq!(shell.core.docs.len(), 1);
         assert!(shell.error.is_some());
 
@@ -7476,8 +7363,8 @@ mod tests {
 
     #[test]
     fn rapid_repeated_drops_stay_well_behaved() {
-        // Many files dropped back to back (the #42 stress case) must all open
-        // without a panic or a lost tab.
+        // Many files dropped one after the other (#42) must all open, without a panic
+        // and without losing a tab.
         let dir = tempfile::tempdir().expect("tempdir");
         let (mut shell, _) = Shell::new();
         for i in 0..40 {
@@ -7489,7 +7376,7 @@ mod tests {
         assert!(shell.error.is_none());
     }
 
-    // ---- About dialog + external links wiring (#40) ----
+    // ---- The About panel and its links (#40) ----
 
     #[test]
     fn about_button_toggles_the_panel() {
@@ -7499,7 +7386,7 @@ mod tests {
         assert!(shell.core.about_open());
         let _ = shell.update(Message::ToggleAbout);
         assert!(!shell.core.about_open());
-        // Explicit close also clears it, and the panel renders while open.
+        // Close works too, and the view can be built with the panel open.
         let _ = shell.update(Message::ToggleAbout);
         let _ = shell.view();
         let _ = shell.update(Message::CloseAbout);
@@ -7508,14 +7395,13 @@ mod tests {
 
     #[test]
     fn opening_a_link_is_harmless_to_the_document() {
-        // Whatever the link, dispatching it must never disturb the buffer or its
-        // tabs (the core vets the URL; the shell only forwards it). We drive both
-        // a safe and an unsafe URL to exercise the routing without launching a
-        // real browser in the test.
+        // A link must never change the text or the tabs, whatever its URL is. The core
+        // checks the URL and the shell only passes it on. This tries the links of the
+        // app and one that is not safe. No browser starts in a test.
         let (mut shell, _) = Shell::new();
         let _ = shell.update(Message::Edit(paste("body")));
         for url in [HOMEPAGE_URL, LICENSE_URL, ISSUES_URL] {
-            // Every About link is a safe https URL the core will accept.
+            // Every link in the About panel is an https URL that the core accepts.
             assert!(core::io::is_safe_external_url(url), "safe link: {url}");
             let _ = shell.update(Message::OpenLink(url.to_string()));
         }
@@ -7528,9 +7414,9 @@ mod tests {
 
     #[test]
     fn about_version_is_resolved_from_the_workspace_version() {
-        // The About panel's version is baked in at build time from the workspace
-        // `[workspace.package]` version (see `build.rs`). Whatever resolved it, the
-        // value must be a clean, offline, dotted version string.
+        // `build.rs` puts the version of `[workspace.package]` into the app when it is
+        // built, so the About panel needs no network. It has to be a plain version
+        // number with dots.
         let version = env!("NOTEPAD_EXTRA_VERSION");
         assert!(!version.is_empty(), "a version is always resolved");
         assert!(
@@ -7543,11 +7429,10 @@ mod tests {
         );
     }
 
-    /// Guard against release-metadata drift (#99): the shipped man page and
-    /// AppStream metainfo must both carry the current crate version — the workspace
-    /// `[workspace.package]` version (`version.workspace = true`), the single source
-    /// of truth. Bumping `Cargo.toml` but not these files (exactly how the 0.4.0
-    /// metadata went stale) fails here.
+    /// The man page and the AppStream metainfo have to name the version of the crate,
+    /// which comes from `[workspace.package]` (#99). So this fails if somebody raises
+    /// the version in `Cargo.toml` but not in those files. That is how the metadata of
+    /// 0.4.0 came to be out of date.
     #[test]
     fn shipped_metadata_matches_the_crate_version() {
         let version = env!("CARGO_PKG_VERSION");
@@ -7572,14 +7457,16 @@ mod tests {
         );
     }
 
-    /// The libraries winit, softbuffer and rfd open at runtime are invisible to the
-    /// tools that derive a package's dependencies, so both packages name them by
-    /// hand (ADR-0087), and one that is missing means an app that installs and
-    /// never starts (#186). Each row is one library: what opens it, its Debian
-    /// package and its soname, by which the rpm asks for it (ADR-0088). The
-    /// packaging smokes prove that the list has what a start needs; this keeps the
-    /// two packages in step without building either, and is the only check on
-    /// libdbus-1, which is opened for the first file dialog and not before.
+    /// winit, softbuffer and rfd open some libraries only while the app runs. The tools
+    /// that work out what a package depends on cannot see those, so both packages name
+    /// them by hand (ADR-0087). If one is missing, the app can be installed but never
+    /// starts (#186).
+    ///
+    /// Each row is one library: what opens it, its Debian package, and its soname, by
+    /// which the rpm asks for it (ADR-0088). The packaging smoke tests show that the
+    /// list has everything a start needs. This test makes sure that both packages have
+    /// the whole list, without building them. For libdbus-1 it is the only check,
+    /// because that library is opened only for the first file dialog.
     #[test]
     fn both_linux_packages_declare_every_library_opened_at_runtime() {
         const OPENED_AT_RUNTIME: &[(&str, &str, &str)] = &[
@@ -7613,9 +7500,9 @@ mod tests {
             .map(|(name, _version)| name.trim_matches('"'))
             .collect();
 
-        // Besides the libraries: what cargo-deb derives by itself, and the font
-        // configuration, which the app reads as files. Anything else is a leftover, or a
-        // name that only some of the distributions know.
+        // Besides the libraries there are only `$auto`, for what cargo-deb finds by
+        // itself, and the font configuration, whose files the app reads. Anything else
+        // is left over, or is a name that only some of the distributions know.
         let packages = OPENED_AT_RUNTIME.iter().map(|(_, debian, _)| *debian);
         let expected = packages.chain(["$auto", "libfontconfig1"]).collect();
         assert_eq!(deb, expected, "the deb's `depends`");
@@ -7627,9 +7514,10 @@ mod tests {
         assert_eq!(rpm, expected, "the rpm's `requires`");
     }
 
-    /// Every package introduces the app with the same words (#194). `cargo deb` and
-    /// `cargo generate-rpm` show the crate's description as the package's summary, which
-    /// was once a note about this crate's place in the code.
+    /// Every package describes the app in the same words (#194). `cargo deb` and
+    /// `cargo generate-rpm` use the description of the crate as the summary of the
+    /// package, so it has to be about the app and not about this crate's place in the
+    /// code.
     #[test]
     fn every_package_describes_the_app_in_the_same_words() {
         let manifest = include_str!("../Cargo.toml");
@@ -7639,7 +7527,7 @@ mod tests {
             "../../../packaging/linux/io.github.PierreFouquet.NotepadExtra.metainfo.xml"
         );
         let installer = include_str!("../wix/main.wxs");
-        // The .deb and the .rpm show this one itself.
+        // The .deb and the .rpm use the description itself.
         let summary = env!("CARGO_PKG_DESCRIPTION");
         for (what, text, expected) in [
             ("menu entry", desktop_entry, format!("Comment={summary}")),
@@ -7659,7 +7547,7 @@ mod tests {
                 "Description=\"Notepad Extra — small, fast, fully offline text and code editor\""
                     .to_string(),
             ),
-            // That dash is garbled by a wrong encoding.
+            // A wrong encoding would garble that dash.
             (
                 "Windows installer",
                 installer,
@@ -7672,7 +7560,7 @@ mod tests {
             );
         }
 
-        // "200+ languages" stays true, and the same everywhere.
+        // "200+ languages" has to be true, and the same everywhere.
         let text = manifest.split("\nextended-description = ").nth(1).unwrap();
         let claimed: usize = text
             .split('+')
@@ -7703,8 +7591,8 @@ mod tests {
         }
     }
 
-    /// Whoever gets a package also gets the licence, which the GPL asks for (#198). The
-    /// portable .exe is one bare file; its About panel links to the text.
+    /// The GPL wants whoever gets a package to get the licence too (#198). The portable
+    /// .exe is a single file, so there the About panel links to the text.
     #[test]
     fn every_package_carries_the_licence() {
         let manifest = include_str!("../Cargo.toml");
@@ -7736,8 +7624,8 @@ mod tests {
     }
 
     /// The scripts install the packaging tools in the versions that
-    /// `packaging/tool-versions.env` names (#145, ADR-0085), and nothing else in
-    /// the packaging scripts or the workflows installs one of these tools.
+    /// `packaging/tool-versions.env` names (#145, ADR-0085). Nothing in the packaging
+    /// scripts or the workflows installs one of them in another way.
     #[test]
     fn the_packaging_tools_are_installed_at_their_pinned_versions() {
         const TOOLS: [&str; 4] = [
@@ -7756,8 +7644,9 @@ mod tests {
                 if !matches!(extension, Some("sh" | "ps1" | "yml")) {
                     continue;
                 }
-                // The commands themselves say `cargo deb`, so a line of code with a tool's
-                // name installs it.
+                // The commands themselves say `cargo deb` and so on, without the
+                // hyphen. So a line of code with the name of a tool is one that
+                // installs it.
                 let script = std::fs::read_to_string(&file).unwrap();
                 for line in script.lines().map(str::trim) {
                     let Some(tool) = TOOLS.iter().find(|tool| line.contains(**tool)) else {
@@ -7780,7 +7669,8 @@ mod tests {
                         .lines()
                         .find_map(|line| line.strip_prefix(&format!("{variable}=")))
                         .unwrap_or_else(|| panic!("tool-versions.env lacks {variable}"));
-                    // With an operator such as ^ in front, cargo would choose.
+                    // With an operator in front, such as ^, cargo would choose the
+                    // version.
                     let numbers: Vec<_> = pin.split('.').map(str::parse::<u32>).collect();
                     assert!(
                         numbers.len() == 3 && numbers.iter().all(Result::is_ok),
@@ -7793,9 +7683,9 @@ mod tests {
         assert_eq!(installed, TOOLS);
     }
 
-    /// The released exe must start on a Windows without the Visual C++
-    /// Redistributable (#184, ADR-0074). The setting lives in `.cargo/config.toml`,
-    /// which a `RUSTFLAGS` variable or a moved file silently disables.
+    /// The released exe must start on a Windows without the Visual C++ Redistributable
+    /// (#184, ADR-0074). The setting for that is in `.cargo/config.toml`. A `RUSTFLAGS`
+    /// variable, or moving the file, turns it off without any message.
     #[cfg(all(windows, target_env = "msvc"))]
     #[test]
     fn the_windows_exe_carries_its_own_c_runtime() {
@@ -7806,21 +7696,21 @@ mod tests {
         );
     }
 
-    /// Guard against supported-OS floor drift (#135, ADR-0078). Each floor is
-    /// declared once, in `packaging/support-floors.toml`, and copied by hand into
-    /// the places that enforce or state it: the macOS bundle metadata
-    /// (`LSMinimumSystemVersion`), the `.msi` launch condition, the Linux build
-    /// runner, the README and the release-notes download table. Editing any one of
-    /// them without the others fails here.
+    /// The oldest supported version of each system, its floor, is written down once, in
+    /// `packaging/support-floors.toml`, and copied by hand to the places that need it
+    /// (#135, ADR-0078). Those are the bundle metadata for macOS
+    /// (`LSMinimumSystemVersion`), the launch condition of the `.msi`, the Linux build
+    /// runner, the README and the download table in the release notes. This fails when
+    /// one of them differs from the file.
     ///
-    /// The floors file is read with a tiny flat parser (only `key = "string"` lines
-    /// and comments), which rejects anything else (ADR-0082).
+    /// The file is read with a very small parser. It accepts only `key = "string"`
+    /// lines and comments (ADR-0082).
     #[test]
     fn declared_os_floors_match_the_support_floors_file() {
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("..")
             .join("..");
-        // Git checks text out with CRLF endings on Windows, and one check below spans
+        // Git gives text files CRLF line endings on Windows, and one check below spans
         // two lines.
         let read = |rel: &str| {
             std::fs::read_to_string(root.join(rel))
@@ -7858,8 +7748,9 @@ mod tests {
                 .unwrap_or_else(|| panic!("support-floors.toml lacks `{key}`"))
         };
 
-        // Every floor carries the date its vendor drops it, a review date (ISO:
-        // YYYY-MM-DD, or YYYY-MM where the vendor has announced no day) and a source.
+        // Each floor has the date on which its vendor ends support, a date to review
+        // it, and a source. Dates are written YYYY-MM-DD, or YYYY-MM if the vendor has
+        // not named a day.
         let is_iso_date = |s: &str| {
             let digits = |part: &str, len: usize| {
                 part.len() == len && part.bytes().all(|b| b.is_ascii_digit())
@@ -7891,8 +7782,9 @@ mod tests {
         }
         assert!(is_iso_date(floor("linux_glibc_next_review")));
 
-        // The lists packaging.yml starts the packages on (#190) hold every supported
-        // release, oldest first, so a raised floor has to leave its list as well.
+        // packaging.yml starts the packages on the releases in these lists (#190). They
+        // hold every supported release, the oldest first. So when a floor is raised,
+        // the old release has to leave the list too.
         for (releases, oldest) in [
             (
                 "macos_releases",
@@ -7925,9 +7817,9 @@ mod tests {
             );
         }
 
-        // macOS: the `.app`'s LSMinimumSystemVersion is cargo-bundle's
-        // `minimum_system_version`, read from the `[package.metadata.bundle.osx]`
-        // table of this crate's manifest (and only from that table).
+        // macOS: the `.app` gets its LSMinimumSystemVersion from cargo-bundle's
+        // `minimum_system_version`. That is in the `[package.metadata.bundle.osx]`
+        // table of this crate's manifest, and only that table counts.
         let macos = floor("macos_min_version");
         let cargo_toml = read("crates/iced/Cargo.toml");
         let osx_table = cargo_toml
@@ -7946,9 +7838,9 @@ mod tests {
              macos_min_version in packaging/support-floors.toml"
         );
 
-        // Windows: the `.msi` launch condition carries the build number in exactly
-        // one place, as a numeric comparison against the WINDOWSBUILD property, and
-        // its refusal message names the floor release.
+        // Windows: the launch condition of the `.msi` names the build number in one
+        // place only, where it compares it, as a number, with the WINDOWSBUILD
+        // property. Its message names the Windows version.
         let build = floor("windows_min_build");
         let windows = format!("Windows {}", floor("windows_min_version"));
         let wxs = read("crates/iced/wix/main.wxs");
@@ -7963,9 +7855,9 @@ mod tests {
             "the .msi refusal message in wix/main.wxs must name the floor {windows:?}"
         );
 
-        // Linux: the packages are linked on the runner whose glibc is the floor, so
-        // the runner and the floor move together: both workflows must build on the
-        // floor's Ubuntu release and name its glibc.
+        // Linux: the glibc of the build runner is the oldest one that the packages work
+        // with, so the two change together. Both workflows have to build on the oldest
+        // supported Ubuntu and name its glibc.
         let ubuntu = floor("ubuntu_min");
         let glibc = floor("linux_min_glibc");
         for (workflow, runners) in [
@@ -7989,7 +7881,7 @@ mod tests {
                 );
             }
         }
-        // release.yml says which distro floors that glibc covers.
+        // release.yml says on which distributions that glibc is enough.
         let release = read(".github/workflows/release.yml");
         let distros = release
             .split_once("any supported distro (")
@@ -8007,12 +7899,12 @@ mod tests {
             "release.yml's distro list must match packaging/support-floors.toml"
         );
 
-        // Docs: the README states every floor, and the download table appended to
-        // each release's notes states the three that users pick a file by.
+        // Docs: the README names every floor. The download table at the end of the
+        // release notes names the three that people need to choose a file.
         let macos_major = macos.split('.').next().unwrap_or(macos);
         let macos_named = format!("macOS {macos_major} ({})", floor("macos_min_name"));
         let readme = read("README.md");
-        // The README's table of released files says which systems each one covers.
+        // The README's table of released files says which systems each file is for.
         for row in [
             format!(
                 "Debian {}+ / Ubuntu {ubuntu}+ (deb), Fedora {}+ / openSUSE Leap {}+ (rpm), \
@@ -8029,8 +7921,8 @@ mod tests {
                 "README.md's table of released files does not say {row:?}"
             );
         }
-        // Its Supported OS table gives each floor, its end and its review date as the file
-        // records them; a YYYY-MM date reads "Sep 2027" there.
+        // Its Supported OS table gives each floor with its end and its review date, as
+        // they are in the file. A YYYY-MM date is written "Sep 2027" there.
         let as_written = |date: &str| match date.split('-').collect::<Vec<_>>().as_slice() {
             [year, month] => {
                 const MONTHS: [&str; 12] = [
@@ -8098,7 +7990,7 @@ mod tests {
                 .map(str::trim)
                 .collect();
             assert_eq!(cells.len(), 6, "README.md's {platform} row has four cells");
-            // What follows a floor there says how it is enforced.
+            // The text after a floor says how it is enforced.
             assert!(
                 cells[2].starts_with(&minimum) && (minimum.ends_with(' ') || cells[2] == minimum),
                 "README.md's {platform} row gives {:?} where packaging/support-floors.toml has \
@@ -8126,9 +8018,8 @@ mod tests {
 
     #[test]
     fn config_path_lands_in_a_per_user_notepad_extra_dir() {
-        // Whatever the platform, the file resolves (in CI there is always a HOME /
-        // APPDATA) to `.../notepad-extra/preferences.json` — a stable, local,
-        // per-user location. Fully offline: no network, just a filesystem path.
+        // On every system the settings are in `.../notepad-extra/preferences.json`, in
+        // a folder of the user. (In CI there is always a HOME or an APPDATA.)
         let path = config_path().expect("a config path in the test environment");
         assert_eq!(path.file_name().unwrap(), "preferences.json");
         assert_eq!(path.parent().unwrap().file_name().unwrap(), "notepad-extra");
@@ -8136,8 +8027,8 @@ mod tests {
 
     // ---- External-change watch (#51) ----
 
-    /// Open a titled tab from bytes, exactly as the runtime's `FileRead` arm does,
-    /// so the tab carries an on-disk fingerprint baseline the watch compares to.
+    /// Opens a file with this content in a tab, with the `FileRead` that the app would
+    /// send. The tab then has a fingerprint to compare a change on disk with.
     fn open_file(shell: &mut Shell, path: &str, content: &str) -> TabId {
         let _ = shell.update(Message::FileRead {
             path: PathBuf::from(path),
@@ -8146,8 +8037,8 @@ mod tests {
         shell.core.active_doc().id
     }
 
-    /// A fingerprint standing in for the async stat+hash result of a real external
-    /// change — deliberately unlike anything [`open_file`] records.
+    /// A fingerprint for a file that another program has changed. It is different from
+    /// any that [`open_file`] leaves.
     fn changed_meta() -> DiskMeta {
         DiskMeta {
             modified: None,
@@ -8161,7 +8052,7 @@ mod tests {
         let (mut shell, _) = Shell::new();
         let id = open_file(&mut shell, "/tmp/note.txt", "hello");
         assert_eq!(shell.core.active_doc().disk_status, DiskStatus::InSync);
-        // The async stat+hash lands as `DiskChangeObserved`.
+        // The file has been read and hashed, and this is the result.
         let _ = shell.update(Message::DiskChangeObserved {
             id,
             meta: Some(changed_meta()),
@@ -8170,7 +8061,7 @@ mod tests {
             shell.core.active_doc().disk_status,
             DiskStatus::Modified(_)
         ));
-        let _ = shell.view(); // the disk-changed bar builds without panicking
+        let _ = shell.view(); // the disk-changed bar can be built
     }
 
     #[test]
@@ -8184,7 +8075,7 @@ mod tests {
             "hello",
             "the buffer is kept in memory when the source file is gone"
         );
-        let _ = shell.view(); // the "source gone" bar builds
+        let _ = shell.view(); // the bar for a deleted file can be built
     }
 
     #[test]
@@ -8203,7 +8094,7 @@ mod tests {
     fn our_own_save_is_not_mistaken_for_an_external_change() {
         let (mut shell, _) = Shell::new();
         let id = open_file(&mut shell, "/tmp/note.txt", "hello");
-        // The write lands with a fresh fingerprint (as the WriteFile task reports)…
+        // The write is done and reports its new fingerprint...
         let saved = DiskMeta {
             modified: None,
             len: 5,
@@ -8214,8 +8105,8 @@ mod tests {
             path: PathBuf::from("/tmp/note.txt"),
             result: Ok(saved),
         });
-        // …then the watch event our own write triggered arrives with that same
-        // fingerprint: it must fold to a no-op, not raise a bar.
+        // ...and then the watcher reports our own write, with that same fingerprint.
+        // That must change nothing and show no bar.
         let _ = shell.update(Message::DiskChangeObserved {
             id,
             meta: Some(saved),
@@ -8227,21 +8118,21 @@ mod tests {
     fn saving_over_a_changed_file_raises_then_cancels_the_overwrite_bar() {
         let (mut shell, _) = Shell::new();
         let id = open_file(&mut shell, "/tmp/note.txt", "hello");
-        // Local edits, then the file changes on disk underneath us.
+        // The user has unsaved edits, and then the file changes on disk.
         let _ = shell.update(Message::Edit(paste(" world")));
         assert!(shell.core.active_doc().dirty());
         let _ = shell.update(Message::DiskChangeObserved {
             id,
             meta: Some(changed_meta()),
         });
-        // Ctrl+S now warns instead of clobbering the newer disk copy.
+        // Ctrl+S now asks before it writes over the newer file.
         let _ = shell.update(Message::Save);
         assert!(
             shell.confirm_overwrite.is_some(),
             "a stale save arms the overwrite bar rather than writing"
         );
         let _ = shell.view();
-        // Cancelling abandons the write, leaving both buffer and disk untouched.
+        // Cancel does not write. The text and the file stay as they are.
         let _ = shell.update(Message::OverwriteCancelled);
         assert!(shell.confirm_overwrite.is_none());
         assert!(
@@ -8270,7 +8161,7 @@ mod tests {
 
     #[test]
     fn an_in_sync_save_never_raises_the_overwrite_bar() {
-        // Regression guard on the untouched save path.
+        // A save must not ask anything if the file has not changed on disk.
         let (mut shell, _) = Shell::new();
         open_file(&mut shell, "/tmp/note.txt", "hello");
         let _ = shell.update(Message::Edit(paste("!")));
@@ -8284,12 +8175,12 @@ mod tests {
     #[test]
     fn the_watch_set_tracks_open_titled_tabs() {
         let (mut shell, _) = Shell::new();
-        // A fresh untitled tab has nothing to watch — no watcher runs.
+        // The first tab has no file, so there is nothing to watch and no watcher runs.
         assert!(shell.watched.is_empty());
         open_file(&mut shell, "/tmp/a.txt", "a");
         assert_eq!(&shell.watched[..], [PathBuf::from("/tmp/a.txt")]);
-        // A second file grows the watched set (the subscription key), so iced
-        // rebuilds the watcher over both — no watch outlives its tab.
+        // With a second file the list is longer. iced tells the subscriptions apart by
+        // this list, so it starts a new watcher for both files.
         let _ = shell.update(Message::FileRead {
             path: PathBuf::from("/tmp/b.txt"),
             result: Ok(b"b".to_vec()),
@@ -8302,9 +8193,9 @@ mod tests {
 
     #[test]
     fn the_watched_set_is_shared_until_a_tab_changes_it() {
-        // iced polls `subscription()` after every update (#126): the watch key
-        // must be the very same `Arc` while the open files don't change, and a
-        // new one — with the new contents — as soon as they do.
+        // iced asks for `subscription()` after every update (#126). While the open
+        // files stay the same, the list has to be the very same `Arc`. As soon as they
+        // change, there has to be a new one with the new files.
         let (mut shell, _) = Shell::new();
         open_file(&mut shell, "/tmp/a.txt", "a");
         let before = Arc::clone(&shell.watched);
@@ -8326,38 +8217,33 @@ mod tests {
             &shell.watched[..],
             [PathBuf::from("/tmp/a.txt"), PathBuf::from("/tmp/b.txt")]
         );
-        // Closing `b.txt` (tab 2, clean, so no prompt) shrinks the set again;
-        // `a.txt` stays, edited and open.
+        // Closing `b.txt` (tab 2, which has no unsaved changes, so nothing asks) makes
+        // the list shorter again. `a.txt` is still open, with its edits.
         let _ = shell.update(Message::TabClosed(2));
         assert_eq!(shell.core.docs.len(), 2, "the clean tab closed");
         assert_eq!(&shell.watched[..], [PathBuf::from("/tmp/a.txt")]);
     }
 }
 
-/// Headless widget-tree interaction tests (#70, ADR-0108). iced 0.14's
-/// [`Simulator`](iced_test::Simulator) builds the real `view` with the tiny-skia
-/// software renderer (no window, no GPU), finds widgets by their visible text,
-/// synthesises clicks / keystrokes, and returns the [`Message`]s they emit, which
-/// each test feeds back through [`Shell::update`] — exercising `view` end-to-end.
-/// Selectors match on widget *text*, so these run unchanged on Linux / macOS /
-/// Windows in CI (no fonts, no baselines).
+/// Tests that click and type in the real `view` (#70, ADR-0108). iced's
+/// [`Simulator`](iced_test::Simulator) builds it with the software renderer, without a
+/// window or a GPU. It finds widgets by the text on them, clicks and types, and returns
+/// the [`Message`]s that come out. Each test gives those to [`Shell::update`]. Because
+/// the widgets are found by their *text*, the tests run unchanged on Linux, macOS and
+/// Windows (no reference images).
 ///
-/// Every test is written to **fail if the widget it names is broken**: a selector
-/// that no longer resolves errors the `click`/`find` (the `expect`s below), and a
-/// control wired to the wrong message — or to none — produces no state change, so
-/// the follow-up assertion fails. This is the same "a test must fail when the
-/// feature it names is broken" discipline the rest of the suite follows.
+/// Every test has to **fail if the widget it names is broken**. If the widget is not
+/// there, `click` or `find` returns an error, and the `expect` below panics. If it
+/// sends the wrong message or none, nothing changes, and the check after it fails.
 #[cfg(test)]
 mod ui_tests {
     use super::*;
     use iced_test::simulator;
 
-    // NB: each test inlines the "drain the produced messages back through
-    // `update`" loop rather than calling a `drain(&mut shell, ui)` helper. `ui`
-    // borrows `shell` (via `shell.view()`), so passing `&mut shell` *and* the
-    // still-borrowing `ui` into one call would alias; `ui.into_messages()`
-    // consumes the simulator first, ending that borrow, and only then is `shell`
-    // free to be mutated.
+    // Each test has its own loop that gives the messages to `update`, and there is no
+    // helper like `drain(&mut shell, ui)` for it. `ui` borrows `shell` through
+    // `shell.view()`, so one call could not take both. `ui.into_messages()` uses up the
+    // simulator. That ends the borrow, and then `shell` can be changed.
 
     #[test]
     fn clicking_new_opens_a_second_tab() {
@@ -8380,7 +8266,7 @@ mod ui_tests {
         assert_eq!(shell.core.docs.len(), 2);
 
         let mut ui = simulator(shell.view());
-        // The first `×` in the tree is the first tab's unified close button.
+        // The first `×` in the view is the one that closes the first tab.
         ui.click("\u{00d7}").expect("an in-tab close glyph");
         for message in ui.into_messages() {
             let _ = shell.update(message);
@@ -8401,7 +8287,7 @@ mod ui_tests {
         }
         assert!(shell.core.find.open, "Find opened the bar");
 
-        // Rebuild the tree: the find/replace bar's controls are now present.
+        // Build the view again. Now the find and replace bar is there.
         let mut ui = simulator(shell.view());
         assert!(
             ui.find("Replace").is_ok(),
@@ -8409,12 +8295,10 @@ mod ui_tests {
         );
     }
 
-    /// The find bar's three inputs must carry the exact ids the Ctrl+F / Ctrl+H /
-    /// Ctrl+G focus tasks aim at (#128). `Message::OpenFind` focuses by id, so a
-    /// renamed or dropped `.id(...)` would silently leave the accelerator opening
-    /// a bar with the caret still in the editor — the very bug this fixes, and one
-    /// that produces no error anywhere. Resolving each id against the real widget
-    /// tree pins both halves of the wiring together.
+    /// The three inputs of the find bar must have the ids that Ctrl+F, Ctrl+H and
+    /// Ctrl+G set the focus with (#128). If an `.id(...)` is renamed or missing, there
+    /// is no error anywhere. The shortcut opens the bar, and the caret just stays in
+    /// the editor. So look for each id in the real view.
     #[test]
     fn find_bar_inputs_carry_the_ids_the_accelerators_focus() {
         let (mut shell, _) = Shell::new();
@@ -8430,9 +8314,8 @@ mod ui_tests {
         }
     }
 
-    /// The three fields must be *distinct* targets. A copy-paste slip that gave
-    /// two fields the same id would still pass the lookup above (both resolve),
-    /// while collapsing Ctrl+H or Ctrl+G onto the wrong box.
+    /// The three fields must have *different* ids. If two had the same one, the test
+    /// above would still find both, but Ctrl+H or Ctrl+G would go to the wrong field.
     #[test]
     fn each_find_field_has_its_own_id() {
         let ids = [
@@ -8456,7 +8339,7 @@ mod ui_tests {
         }
         assert!(shell.core.about_open(), "About opened the panel");
 
-        // Rebuild the tree: the modal's link buttons are now present.
+        // Build the view again. Now the buttons with the links are there.
         let mut ui = simulator(shell.view());
         assert!(
             ui.find("Homepage").is_ok(),
@@ -8470,10 +8353,10 @@ mod ui_tests {
         assert!(!shell.core.active_doc().dirty(), "starts clean");
 
         let mut ui = simulator(shell.view());
-        // Focus the editor with a left click in its area — the toolbar / tabs sit
-        // above (~110px) and the status bar below (~740px) in the 1024×768 default,
-        // so (400, 400) lands in the editor. Its `mouse_area` wrapper sets no
-        // `on_press`, so the left click passes through and focuses the editor.
+        // Click into the editor to give it the focus. In the default window of 1024×768
+        // the bars above it end at about 110px, and the status bar begins at about
+        // 740px, so (400, 400) is in the editor. The `mouse_area` around it has no
+        // `on_press`, so the click goes through to the editor.
         ui.point_at(Point::new(400.0, 400.0));
         let _ = ui.simulate(simulator::click());
         let _ = ui.typewrite("hello");
@@ -8489,9 +8372,9 @@ mod ui_tests {
 
     #[test]
     fn typing_a_paragraph_separator_then_hebrew_lays_out() {
-        // #149, through the real key handler: U+2029 passes the editor's
-        // control-character filter, so it can be typed. Followed by a
-        // right-to-left letter, it used to panic cosmic-text at the next layout.
+        // The same as #149, but typed through the real key handler: U+2029 is not a
+        // control character for the editor's filter, so it can be typed. With a
+        // right-to-left letter after it, cosmic-text used to panic at the next layout.
         let (mut shell, _) = Shell::new();
         let mut ui = simulator(shell.view());
         ui.point_at(Point::new(400.0, 400.0)); // focus the editor, as above
@@ -8502,21 +8385,20 @@ mod ui_tests {
         }
         assert_eq!(shell.core.active_doc().content(), "abc\u{2029}\u{5e9}");
         assert_eq!(shell.active_editor().text(), "abc\u{2029}\u{5e9}");
-        let _ui = simulator(shell.view()); // lays the typed line out
+        let _ui = simulator(shell.view()); // lays out the typed line
     }
 
-    // ---- Large-file open guard, through the real widget tree (#102) ----
-    // These drive the confirm bar the same way a user would: a real oversized
-    // file trips it, then a real click on the rendered button resolves it. They
-    // fail if the guard regresses — if the threshold stops arming the bar the
-    // `find`/`click` selectors error, and if a button loses its message the
-    // follow-up state assertion fails.
+    // ---- Opening large files, with real clicks (#102) ----
+    // These use the bar as a user would: a file that is really too large makes it
+    // appear, and a real click on one of its buttons answers. If the bar does not
+    // appear any more, `find` and `click` fail. If a button sends no message any more,
+    // the check after it fails.
 
     #[test]
     fn large_file_bar_cancel_button_loads_nothing() {
-        // A file right at the line gate (50k lines) arms the bar; the buffer is
-        // never shaped because the user cancels, so this stays fast while still
-        // exercising the real threshold trip and the real Cancel button.
+        // A file with exactly as many lines as the limit (50,000) makes the bar appear.
+        // The user cancels, so the text is never shaped and the test stays fast,
+        // although the limit and the Cancel button are the real ones.
         let (mut shell, _) = Shell::new();
         let big = "x\n".repeat(LARGE_FILE_LINES);
         let _ = shell.update(Message::FileRead {
@@ -8529,7 +8411,7 @@ mod ui_tests {
         );
 
         let mut ui = simulator(shell.view());
-        // Both buttons must actually be present in the rendered tree.
+        // Both buttons have to be there.
         assert!(
             ui.find("Open anyway").is_ok(),
             "the confirm bar offers an Open anyway button"
@@ -8553,10 +8435,9 @@ mod ui_tests {
 
     #[test]
     fn large_file_bar_open_anyway_button_loads_the_file() {
-        // A lone enormous line also trips the guard (on byte length, not line
-        // count) and — unlike 50k separate lines — shapes cheaply once loaded,
-        // so the real Open-anyway click can drive the whole accept-and-load path
-        // without the many seconds a 50k-line debug shape would cost.
+        // A single huge line is over a limit too, the one for its length. Unlike 50,000
+        // lines, it is shaped quickly. So a real click on Open anyway can load the file
+        // here, which would take many seconds with 50,000 lines in a debug build.
         let (mut shell, _) = Shell::new();
         let long = "a".repeat(LARGE_FILE_LINE_BYTES);
         let _ = shell.update(Message::FileRead {
@@ -8588,8 +8469,8 @@ mod ui_tests {
 
     #[test]
     fn large_file_bar_shows_the_file_its_buttons_answer_for() {
-        // The buttons answer for the front of the queue, so the bar must name
-        // that file, with the count of the others behind it (#148).
+        // The buttons answer for the first file that waits. So the bar has to name that
+        // one, and say how many others there are (#148).
         let (mut shell, _) = Shell::new();
         for (path, big) in [
             ("/tmp/huge.log", "x\n".repeat(LARGE_FILE_LINES)),
@@ -8612,8 +8493,9 @@ mod ui_tests {
 
     #[test]
     fn large_file_bar_offers_the_next_queued_file_after_cancel() {
-        // Two gated files at once (#148): clicking Cancel on the first must
-        // bring the bar back for the second, and its Open anyway must load it.
+        // Two large files at once (#148). After a click on Cancel for the first, the
+        // bar has to come back for the second, and its Open anyway has to load that
+        // one.
         let (mut shell, _) = Shell::new();
         for (path, big) in [
             ("/tmp/huge.log", "x\n".repeat(LARGE_FILE_LINES)),
@@ -8644,8 +8526,8 @@ mod ui_tests {
 
     // ---- External-change watch (#51) ----
 
-    /// Open a titled tab from bytes, then mark it changed on disk, so `view`
-    /// renders the disk-changed bar with real, clickable buttons.
+    /// A shell with a tab whose file has changed on disk, so that `view` shows the
+    /// disk-changed bar with real buttons.
     fn shell_with_disk_change() -> (Shell, TabId) {
         let (mut shell, _) = Shell::new();
         let _ = shell.update(Message::FileRead {
@@ -8673,7 +8555,7 @@ mod ui_tests {
         ));
 
         let mut ui = simulator(shell.view());
-        // The bar must actually be present with both choices.
+        // The bar has to be there, with both choices.
         assert!(
             ui.find("Reload").is_ok(),
             "the disk-changed bar offers Reload"
@@ -8691,9 +8573,9 @@ mod ui_tests {
 
     #[test]
     fn disk_changed_bar_reload_button_is_wired() {
-        // The clean-buffer bar's Reload issues a reload of the active tab. The
-        // actual re-read is async (off-thread), so we assert the button is present
-        // and produces the reload message rather than the reloaded content.
+        // Without unsaved edits, Reload loads the active tab's file again. The file is
+        // read in the background, which does not happen in a test. So this checks that
+        // the button is there and sends the reload message, and not what is loaded.
         let (shell, _) = shell_with_disk_change();
         let mut ui = simulator(shell.view());
         ui.click("Reload").expect("the Reload button");
@@ -8710,7 +8592,7 @@ mod ui_tests {
     fn overwrite_bar_cancel_button_abandons_the_write() {
         let (mut shell, _) = Shell::new();
         let id = shell.core.active_doc().id;
-        // Arm the overwrite bar directly (as `Effect::ConfirmOverwrite` would).
+        // Make the bar appear as `Effect::ConfirmOverwrite` would.
         shell.confirm_overwrite = Some(PendingOverwrite {
             id,
             title: "note.txt".into(),
@@ -8753,19 +8635,19 @@ mod ui_tests {
 
     #[test]
     fn the_controls_bar_wraps_a_picker_instead_of_squeezing_it_off_the_edge() {
-        // #169: the controls bar used to wrap on width estimates that were too
-        // small (ADR-0056), so on windows 542–626 px and 858–1038 px wide its last
-        // unit was squeezed: 391 of the Language unit's 406 px at the default 1024
-        // px. At every width the widest unit fits in, each unit must keep the width
-        // it has on a wide window and end inside the bar's padding.
+        // The controls bar used to wrap by estimated widths, which were too small
+        // (ADR-0056). In windows 542 to 626 px and 858 to 1038 px wide, its last unit
+        // was squeezed: at the default 1024 px, the Language unit got 391 of its 406 px
+        // (#169). In every window that has room for the widest unit, each unit has to
+        // be as wide as in a wide window, and must not reach into the padding of the
+        // bar.
         use iced::{Rectangle, Size};
         use iced_test::{Simulator, selector};
 
         const BAR_PADDING_X: f32 = 8.0;
-        // Load the bundled family, which the default preferences pick for the
-        // UI. The fonts load into iced's process-wide font system, so loading
-        // them for the first Simulator is enough, and the widths do not depend
-        // on the fonts the machine happens to have.
+        // Load the built-in font, which is the default for the interface. Then the
+        // widths do not depend on the fonts of the machine. iced has one font system
+        // for the whole process, so loading them for the first Simulator is enough.
         let with_fonts = iced::Settings {
             fonts: fonts::BUNDLED_FONT_FACES
                 .iter()
@@ -8794,8 +8676,8 @@ mod ui_tests {
         );
         let widest = natural.iter().map(|unit| unit.width).fold(0.0, f32::max);
         let narrowest_fit = (widest + 2.0 * BAR_PADDING_X).ceil() as u32;
-        // A 4 px step: the narrowest band the estimates squeezed a unit on,
-        // 612–626 px (the UI-font unit), is 15 px wide.
+        // In steps of 4 px. The narrowest range of widths in which a unit was squeezed,
+        // 612 to 626 px (the UI font unit), is 15 px wide.
         for width in (narrowest_fit..=1400).step_by(4) {
             let width = width as f32;
             let units = units_at(&mut shell, iced::Settings::default(), width);

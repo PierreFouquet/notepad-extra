@@ -27,15 +27,15 @@
 #   scripts/packaging-deps.sh vendor [DIR] # NETWORK: build the vendor tree
 #   scripts/packaging-deps.sh debian-gap   # NETWORK: Debian availability report
 #
-# Platform: the offline lists are for one target, like the licence audit: ADR-0234. That
-# is this machine's, or the one in TARGET=. A packager who vendors *all* platforms, as
-# plain `cargo vendor` does, should regenerate the RPM list from the vendor tree; see
-# `vendor` below.
+# Platform: like the licence audit, the lists are for Linux on x86_64, whatever machine
+# this runs on, or for the target in TARGET=: ADR-0234. A packager who vendors *all*
+# platforms, as plain `cargo vendor` does, should regenerate the RPM list from the vendor
+# tree; see `vendor` below.
 #
 # cargo works offline here. With PACKAGING_DEPS_ONLINE=1, as in CI, it may fetch the
 # registry index first.
 #
-# Requires: cargo, jq (+ curl for debian-gap).
+# Requires: bash 4.4+, cargo, jq (+ curl for debian-gap).
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
@@ -45,7 +45,7 @@ cd "$(dirname "$0")/.."
 # locale it compares byte by byte.
 export LC_ALL=C
 
-TARGET="${TARGET:-$(rustc -vV | sed -n 's/^host: //p')}"
+TARGET="${TARGET:-x86_64-unknown-linux-gnu}"
 DEPS_DIR="packaging/deps"
 GENTOO_OUT="$DEPS_DIR/gentoo-crates.txt"
 RPM_OUT="$DEPS_DIR/rpm-bundled-provides.txt"

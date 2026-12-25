@@ -26,6 +26,7 @@
 #   scripts/packaging-deps.sh --check      # for CI: fail if either is out of date
 #   scripts/packaging-deps.sh vendor [DIR] # NETWORK: build the vendor tree
 #   scripts/packaging-deps.sh debian-gap   # NETWORK: Debian availability report
+#   scripts/packaging-deps.sh --self-test  # the script's own test, offline
 #
 # Platform: like the licence audit, the lists are for Linux on x86_64, whatever machine
 # this runs on, or for the target in TARGET=: ADR-0234. A packager who vendors *all*
@@ -101,6 +102,17 @@ do_vendor() {
   echo "Run scripts/license-audit.sh over the same graph for the licence manifest." >&2
 }
 
+# Prints whether Debian has the source package $1: "present" or "missing". Fails if Debian
+# does not say. It answers 200 for a package it lacks too, so the status is no help.
+in_debian() {
+  case "$(curl -sS "https://sources.debian.org/api/src/$1/" | jq -r '.type // .error' 2>/dev/null)" in
+    package) echo present ;;
+    404) echo missing ;;
+    *) echo "error: could not reach Debian: sources.debian.org says nothing about $1. The report is not complete." >&2
+       return 1 ;;
+  esac
+}
+
 do_debian_gap() {
   command -v curl >/dev/null || { echo "error: curl is required for debian-gap" >&2; exit 2; }
   echo "NETWORK: checking each crate against Debian (sources.debian.org) …" >&2
@@ -114,16 +126,14 @@ do_debian_gap() {
   local present=0 missing=0 patched=0
   while IFS=$'\t' read -r name version vendored; do
     # Debian source names lowercase the crate and map '_' -> '-'.
-    local deb; deb="rust-$(printf '%s' "$name" | tr 'A-Z_' 'a-z-')"
+    local deb state
+    deb="rust-$(printf '%s' "$name" | tr 'A-Z_' 'a-z-')"
+    state="$(in_debian "$deb")" || exit 1
     if [ "$vendored" = 1 ]; then
-      local state=missing
-      curl -fsS "https://sources.debian.org/api/src/$deb/" >/dev/null 2>&1 && state=present
       printf 'PATCHED  %s %s (%s %s; needs vendor/%s/notepad-extra.patch)\n' \
         "$name" "$version" "$deb" "$state" "$name"
       patched=$((patched+1))
-      continue
-    fi
-    if curl -fsS "https://sources.debian.org/api/src/$deb/" >/dev/null 2>&1; then
+    elif [ "$state" = present ]; then
       printf 'PRESENT  %s %s (%s)\n' "$name" "$version" "$deb"; present=$((present+1))
     else
       printf 'MISSING  %s %s (%s)\n' "$name" "$version" "$deb"; missing=$((missing+1))
@@ -137,6 +147,43 @@ check_one() {  # $1 = file, $2 = renderer fn
     echo "error: $1 is stale — run scripts/packaging-deps.sh" >&2
     return 1
   fi
+}
+
+self_test() {
+  local dir failures=0
+  dir="$(mktemp -d)"
+  # A Mac, on which cargo knows one crate. Its name is the target that cargo is asked for.
+  cat >"$dir/rustc" <<'EOF'
+#!/usr/bin/env bash
+echo 'host: aarch64-apple-darwin'
+EOF
+  cat >"$dir/cargo" <<'EOF'
+#!/usr/bin/env bash
+printf '{"workspace_members": [], "packages": [{"id": "1", "name": "%s", "version": "1.0.0", "source": "registry+https://github.com/rust-lang/crates.io-index"}]}' "${!#}"
+EOF
+  # Debian's answer, or no network if there is none.
+  cat >"$dir/curl" <<'EOF'
+#!/usr/bin/env bash
+[ -n "$ANSWER" ] && echo "$ANSWER"
+EOF
+  chmod +x "$dir"/*
+  # reports <Debian's answer> <exit status> <words of the report> [target]
+  reports() {
+    local report status=0
+    report="$(PATH="$dir:$PATH" ANSWER="$1" TARGET="${4:-}" bash scripts/packaging-deps.sh debian-gap 2>&1)" || status=$?
+    if [ "$status" != "$2" ] || [[ "$report" != *"$3"* ]]; then
+      printf 'self-test: FAIL: with the answer "%s": exit status %s, and not "%s":\n%s\n' "$1" "$status" "$3" "$report" >&2
+      failures=$((failures + 1))
+    fi
+  }
+  reports '{"type": "package"}' 0 'PRESENT  x86_64-unknown-linux-gnu 1.0.0'
+  reports '{"type": "package"}' 0 'PRESENT  x86_64-pc-windows-msvc 1.0.0' x86_64-pc-windows-msvc
+  reports '{"error": 404}' 0 'MISSING  x86_64-unknown-linux-gnu 1.0.0'
+  reports '<html>Bad gateway</html>' 1 'error: could not reach Debian'
+  reports '' 1 'error: could not reach Debian'
+  rm -r "$dir"
+  [ "$failures" -eq 0 ] || { echo "self-test: $failures failure(s)" >&2; exit 1; }
+  echo "self-test: ok"
 }
 
 mkdir -p "$DEPS_DIR"
@@ -153,5 +200,6 @@ case "${1:-all}" in
           exit $rc ;;
   vendor)      do_vendor "${2:-}" ;;
   debian-gap)  do_debian_gap ;;
-  *) echo "usage: $0 [all|gentoo|rpm|--check|vendor [DIR]|debian-gap]" >&2; exit 2 ;;
+  --self-test) self_test ;;
+  *) echo "usage: $0 [all|gentoo|rpm|--check|vendor [DIR]|debian-gap|--self-test]" >&2; exit 2 ;;
 esac

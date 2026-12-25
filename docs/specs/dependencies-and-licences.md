@@ -15,6 +15,8 @@ Which code from others the project uses, under which conditions, and how that is
 - When `Cargo.lock` changes, these change with it: the lockfile of the fuzz crate,
   `packaging/CRATE-LICENSES.md` and the lists in `packaging/deps/`. Those are for Linux on x86_64,
   whatever machine makes or checks them (ADR-0234).
+- The report on what Debian lacks (ADR-0205) calls a crate missing only if Debian says so. If Debian
+  cannot be reached, it says that and fails.
 - A library that a crate opens at run time is named in the `.deb`, in the `.rpm` and in the README
   (ADR-0087).
 
@@ -56,7 +58,7 @@ Which code from others the project uses, under which conditions, and how that is
 ## Acceptance
 
 - Licences: `scripts/license-audit.sh --check`, `scripts/license-audit.sh --self-test`.
-- Lists for distributions: `scripts/packaging-deps.sh --check`.
+- Lists for distributions: `scripts/packaging-deps.sh --check`, `scripts/packaging-deps.sh --self-test`.
 - Patched crates: `scripts/vendored-crates.sh check`, `scripts/vendored-crates.sh audit`.
 - Security: `.github/workflows/audit.yml`.
 - Libraries opened at run time: `both_linux_packages_declare_every_library_opened_at_runtime`.

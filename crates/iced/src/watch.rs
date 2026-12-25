@@ -279,7 +279,7 @@ mod tests {
         let path = dir.path().join("watched.txt");
         std::fs::write(&path, b"initial").expect("seed the file");
 
-        // The watch starts after the file was written, so it sees only the change below.
+        // On macOS the watch may still see this first write too (#327).
         let (mut rx, _watcher) = spawn_watch(vec![path.clone()]).expect("a watcher");
 
         std::fs::OpenOptions::new()
@@ -600,8 +600,8 @@ mod tests {
     }
 
     /// Whether the channel closes when the watchers are dropped, with `W` as the system's
-    /// watcher. After that it cannot report anything. Until then it may still report what
-    /// happened before the drop: macOS tells of a write a little later (#324).
+    /// watcher. After that it cannot report anything. Until then a report may still come,
+    /// for example of a write from before the drop: macOS tells of it a little later (#324).
     fn dropping_the_watchers_closes_the_channel<W: Watcher>() -> bool {
         let dir = tempfile::tempdir().expect("tempdir");
         let path = dir.path().join("watched.txt");
@@ -621,7 +621,7 @@ mod tests {
         }
     }
 
-    /// After the system's own watcher is dropped, no change is reported any more.
+    /// Dropping the system's own watcher ends the watch.
     #[test]
     fn dropping_the_watcher_stops_events() {
         assert!(

@@ -1476,6 +1476,7 @@ fn text_operation(
 mod tests {
     use super::*;
     use proptest::prelude::*;
+    use std::collections::BTreeSet;
 
     fn load(state: &mut State, path: &str, content: &str) -> Vec<Effect> {
         update(
@@ -3985,6 +3986,17 @@ mod tests {
                 path: PathBuf::from(format!("/t/{n}.txt")),
                 disk: None,
             }),
+            ("[a-z]{1,6}", 0u64..8).prop_map(|(n, id)| Message::SavePathChosen {
+                id,
+                path: PathBuf::from(format!("/t/{n}.txt")),
+            }),
+            // Quitting (#69): ask, discard all, save all. The stream goes on after an
+            // `Effect::Quit`, because the core never ends the app itself.
+            prop_oneof![
+                Just(Message::QuitRequested),
+                Just(Message::QuitDiscardAll),
+                Just(Message::QuitSaveAll),
+            ],
             ("[a-z]{1,6}", any::<String>()).prop_map(|(n, c)| Message::FileLoaded {
                 path: PathBuf::from(format!("/t/{n}.txt")),
                 content: c,
@@ -4016,9 +4028,13 @@ mod tests {
             Just(Message::ZoomIn),
             Just(Message::ZoomOut),
             Just(Message::ZoomReset),
-            // Word wrap (#34). Nothing else in the core may depend on whether it is
-            // on.
-            Just(Message::ToggleWordWrap),
+            // Word wrap (#34), line numbers (#41) and the theme (#36). Nothing else in
+            // the core may depend on them.
+            prop_oneof![
+                Just(Message::ToggleWordWrap),
+                Just(Message::ToggleLineNumbers),
+                Just(Message::ToggleTheme),
+            ],
             // Fonts (#61): known names, the empty name, which must become the
             // default, and any other text, which must be kept.
             prop_oneof![
@@ -4106,7 +4122,93 @@ mod tests {
                 proptest::option::of((0usize..64, 0usize..64)),
             )
                 .prop_map(|(op, selection)| Message::TextOperation { op, selection }),
+            // The About panel (#40), with a link that may be opened and with any other
+            // text, which must be dropped.
+            prop_oneof![
+                Just(Message::AboutOpened),
+                Just(Message::AboutClosed),
+                Just(Message::OpenUrl("https://example.com".to_string())),
+                any::<String>().prop_map(Message::OpenUrl),
+            ],
         ]
+    }
+
+    /// Makes `KINDS` and `kind` from one list. The `match` has no `_` arm, so a new kind
+    /// of message does not compile until it is in the list, and then the two tests below
+    /// ask for it.
+    macro_rules! kinds_of_message {
+        ($($name:ident,)*) => {
+            /// The names of all kinds of messages.
+            const KINDS: &[&str] = &[$(stringify!($name)),*];
+
+            fn kind(message: &Message) -> &'static str {
+                match message {
+                    $(Message::$name { .. } => stringify!($name),)*
+                }
+            }
+        };
+    }
+
+    // In the order of `Message`.
+    kinds_of_message! {
+        NewTab,
+        OpenRequested,
+        FileLoaded,
+        FileReloaded,
+        Edited,
+        Undo,
+        Redo,
+        SaveRequested,
+        SaveAsRequested,
+        SavePathChosen,
+        FileSaved,
+        SaveAbandoned,
+        TabSelected,
+        TabClosed,
+        TabCloseDiscard,
+        TabCloseSave,
+        QuitRequested,
+        QuitDiscardAll,
+        QuitSaveAll,
+        FindOpened,
+        FindOpenedWith,
+        FindClosed,
+        FindQueryChanged,
+        ReplaceTextChanged,
+        FindOptionToggled,
+        FindNext,
+        FindPrev,
+        ReplaceNext,
+        ReplaceAll,
+        GoToLine,
+        TextOperation,
+        ZoomIn,
+        ZoomOut,
+        ZoomReset,
+        ToggleWordWrap,
+        ToggleLineNumbers,
+        ToggleTheme,
+        SetEditorFont,
+        SetUiFont,
+        SetLanguage,
+        SetEncoding,
+        ReopenAs,
+        DiskChanged,
+        ReloadFromDisk,
+        KeepMine,
+        OverwriteConfirmed,
+        AboutOpened,
+        AboutClosed,
+        OpenUrl,
+    }
+
+    /// The kinds of messages that are not among `names`.
+    fn missing_kinds(names: &BTreeSet<&str>) -> Vec<&'static str> {
+        KINDS
+            .iter()
+            .copied()
+            .filter(|name| !names.contains(name))
+            .collect()
     }
 
     #[test]
@@ -4119,72 +4221,35 @@ mod tests {
         // needs (ADR-0105).
         use proptest::strategy::ValueTree;
         use proptest::test_runner::TestRunner;
-        use std::collections::BTreeSet;
-
-        fn kind(m: &Message) -> String {
-            match m {
-                Message::DiskChanged { meta: None, .. } => "DiskChanged(gone)".into(),
-                Message::DiskChanged { meta: Some(_), .. } => "DiskChanged(fresh)".into(),
-                other => format!("{other:?}")
-                    .split(|c: char| !c.is_alphanumeric())
-                    .next()
-                    .unwrap_or_default()
-                    .to_string(),
-            }
-        }
 
         let strategy = arb_message();
         let mut runner = TestRunner::deterministic();
-        let drawn: BTreeSet<String> = (0..5_000)
-            .map(|_| kind(&strategy.new_tree(&mut runner).unwrap().current()))
+        let drawn: Vec<Message> = (0..5_000)
+            .map(|_| strategy.new_tree(&mut runner).unwrap().current())
             .collect();
-        let expected: BTreeSet<String> = [
-            "NewTab",
-            "OpenRequested",
-            "SaveRequested",
-            "SaveAsRequested",
-            "Edited",
-            "Undo",
-            "Redo",
-            "TabSelected",
-            "TabClosed",
-            "TabCloseDiscard",
-            "TabCloseSave",
-            "SaveAbandoned",
-            "FileSaved",
-            "FileLoaded",
-            "FindOpened",
-            "FindClosed",
-            "FindNext",
-            "FindPrev",
-            "ReplaceNext",
-            "ReplaceAll",
-            "FindQueryChanged",
-            "FindOpenedWith",
-            "ReplaceTextChanged",
-            "FindOptionToggled",
-            "GoToLine",
-            "ZoomIn",
-            "ZoomOut",
-            "ZoomReset",
-            "ToggleWordWrap",
-            "SetEditorFont",
-            "SetUiFont",
-            "SetLanguage",
-            "SetEncoding",
-            "ReopenAs",
-            "FileReloaded",
-            "DiskChanged(gone)",
-            "DiskChanged(fresh)",
-            "ReloadFromDisk",
-            "KeepMine",
-            "OverwriteConfirmed",
-            "TextOperation",
-        ]
-        .into_iter()
-        .map(String::from)
-        .collect();
-        assert_eq!(drawn, expected);
+        assert_eq!(missing_kinds(&drawn.iter().map(kind).collect()), [""; 0]);
+        // The watch reports two different things: a file is gone, or it has changed.
+        let gone: BTreeSet<bool> = drawn
+            .iter()
+            .filter_map(|message| match message {
+                Message::DiskChanged { meta, .. } => Some(meta.is_none()),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(gone.len(), 2);
+    }
+
+    #[test]
+    fn the_fuzz_target_makes_every_kind_of_message() {
+        // The fuzz crate is only built on its own (ADR-0106) and makes its messages by
+        // hand (ADR-0107), so this looks for their names in its source.
+        let source = include_str!("../fuzz/fuzz_targets/update_sequence.rs");
+        let made = source
+            .split("Ok(Message::")
+            .skip(1)
+            .filter_map(|rest| rest.split(|c: char| !c.is_alphanumeric()).next())
+            .collect();
+        assert_eq!(missing_kinds(&made), [""; 0]);
     }
 
     proptest! {

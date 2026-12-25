@@ -16,6 +16,8 @@ Finding text in the active tab, replacing it, and going to a line by its number.
 - If text within one line is selected when the bar opens, it is filled into `Find`. A selection over
   several lines is not.
 - Opening the bar does not move the caret.
+- The cursor stays in its field after a click on a button of the bar. A click anywhere else, closing the
+  bar, and another tab give the keyboard back to the text.
 - The search text, the replacement and the options are the same for all tabs, and are kept until the
   app ends, even while the bar is closed.
 
@@ -98,6 +100,10 @@ Finding text in the active tab, replacing it, and going to a line by its number.
   `app::tests::opening_the_bar_does_not_move_the_caret_on_a_residual_query`,
   `app::tests::seeding_the_query_from_a_selection_counts_without_revealing`,
   `app::tests::closing_the_bar_drops_the_highlight`.
+- Who gets what is typed: `keyboard::tests::a_field_of_the_find_bar_keeps_the_keyboard`,
+  `keyboard::tests::a_click_on_the_find_bar_leaves_the_keyboard_with_the_text`,
+  `keyboard::tests::another_document_takes_the_keyboard_from_the_find_bar`,
+  `keyboard::tests::typing_goes_into_the_text_once_the_find_bar_is_closed`.
 - Finding: `app::tests::incremental_find_reveals_first_match_and_counts`,
   `tests::find_query_selects_the_match_in_the_editor`,
   `app::tests::find_next_and_prev_cycle_with_wraparound`,

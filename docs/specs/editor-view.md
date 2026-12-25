@@ -59,7 +59,11 @@ The keys are in [Keyboard shortcuts](keyboard-shortcuts.md).
 - It stays visible while the search field is in use.
 - The caret blinks, half a second on and half a second off, while the cursor is in the text and the
   window is in front.
-- A click in the text puts the caret there, and you can type. A click on a line number puts it at
+- What you type goes into the text, and no click is needed for that: not at the start, not after a
+  click on a button, a dropdown or a tab, not after opening a file, and not while a question is shown.
+  Only the fields of the find bar take the keyboard; see [Find and replace](find-and-replace.md).
+  While the About panel is open, typing changes nothing.
+- A click in the text puts the caret there. A click on a line number puts it at
   the left end of that row.
 - Each tab keeps its own caret, selection and scroll position (ADR-0041).
 
@@ -83,8 +87,6 @@ The keys are in [Keyboard shortcuts](keyboard-shortcuts.md).
 - #220: a word or line selected by double- or triple-click can be copied, cut and typed
   over, but counts as nothing selected for the status bar and for `Text ops…`, which then changes
   the whole document.
-- #221: at the start, and after a click on a button, a dropdown or a tab, nothing you type appears
-  until you click into the text. Escape has the same effect.
 - #229: without wrapping and with line numbers on, the caret can go out of sight at the
   right edge, by the width of the line numbers.
 - #229: without wrapping, a search result beyond the right edge is selected, but the view does not
@@ -140,6 +142,12 @@ The keys are in [Keyboard shortcuts](keyboard-shortcuts.md).
   `tests::active_bracket_is_none_when_the_caret_touches_no_bracket`.
 - Caret and tabs: `tests::switching_tabs_restores_the_caret`,
   `tests::closing_the_active_tab_keeps_the_survivor_caret`.
+- Typing goes into the text: `keyboard::tests::typing_goes_into_the_text_from_the_start`,
+  `keyboard::tests::typing_goes_into_the_text_after_a_click_anywhere_else`,
+  `keyboard::tests::typing_goes_into_another_document_as_soon_as_it_is_on_screen`,
+  `keyboard::tests::typing_goes_into_the_text_once_the_about_panel_is_closed`,
+  `keyboard::tests::typing_goes_into_the_text_once_the_find_bar_is_closed`,
+  `keyboard::tests::what_comes_and_goes_around_the_text_does_not_reset_the_editor`.
 - Right-click menu: `tests::right_click_opens_the_menu_and_every_action_closes_it`,
   `tests::right_click_opens_the_menu_at_the_tracked_cursor`,
   `tests::context_select_all_selects_the_whole_buffer`,

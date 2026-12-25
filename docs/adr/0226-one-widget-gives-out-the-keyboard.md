@@ -3,36 +3,39 @@
 Status: proposed
 Date: 2026-12-25
 Issue: #221
-Governs: crates/iced/src/main.rs
+Governs: crates/iced/src/keyboard.rs, crates/iced/src/main.rs
 
 ## Context
 
-In iced, a text field or the editor has the keyboard only after a click into it or after the app asks
-for it. It loses it with every click beside it and with Escape. So the text was without the keyboard
-most of the time, and what people typed was lost.
+In iced, the editor or a text field has the keyboard only after a click into it, or after the app has
+asked for it. It loses it with every click beside it and with Escape. So what people typed was lost at
+the start, after every click on a button, and after closing a panel.
 
-The app could ask for it after each message that should give it to the text. That is a dozen places,
-the next button is easily forgotten, and a click on an empty spot sends no message at all. Or the
-shell could note what has the keyboard and tell the widgets. But iced's text field does not say when
-it is clicked, so the note would sometimes be wrong.
+The app could ask for the keyboard in each message that should give it to the text. That is a dozen
+places, and the next one is easily forgotten. It is not enough either: a click on an empty spot sends
+no message, and after a click on a button of the find bar nobody knows any more which field had the
+keyboard.
 
 ## Decision
 
-A widget around the whole window looks at each event. If nothing has the keyboard, it gives it to
-the text. After a click on a button of the find bar, it gives it back to the field that had it. While
-the About panel, a menu or the list of a dropdown is open, nothing has it.
+A widget around the whole window gives out the keyboard. Only a click or Escape can take it away. If
+nothing has it after one of these, the text gets it. After a click on a button of the find bar, the
+field that had it gets it back.
 
-The shell tells the widget when something covers the text. It also asks for the keyboard when
-another document comes to the front, because then the text gets it even from a field of the find bar.
+`Shell::view` tells this widget which document is shown, whether the find bar is open, and whether
+something covers the text. When one of these changes, the widget looks again. Another document always
+gets the keyboard, even from a field of the find bar. While the About panel covers the text, nothing
+has it.
 
-Everything that comes and goes, such as a question or the find bar, has a fixed place in the tree of
-widgets, also while it is not shown. iced finds the state of a widget by its place. If the place
-moved, the text or a search field would forget that it has the keyboard.
+Everything that comes and goes, such as a question, the find bar, a menu or a panel, has a fixed place
+in the tree of widgets, even while it is not shown. iced finds the state of a widget by its place. If
+the place moves, the editor forgets that it has the keyboard, how far the text is scrolled sideways,
+and what the highlighter has worked out.
 
 ## Consequences
 
-- A new button, question or shortcut needs nothing for this. A new menu over the text has to be named
-  in `Shell::view`.
-- What has the keyboard is known in one place, before any other widget sees the key.
-- Each event goes through the widgets on screen up to three times more. The text itself is not looked
-  at.
+- A new button, shortcut or question needs nothing for this. A new panel that covers the text has to be
+  named in `Shell::view`.
+- What has the keyboard is known in one place, before any other widget sees a key.
+- A click, Escape, and a change of what is shown each cost up to three walks through the widgets on
+  screen. An ordinary key costs none.

@@ -60,7 +60,6 @@ belongs to its file, so switching away and back changes nothing.
   one can colour the text of the other.
 - #199: on Linux, a file whose name is not valid UTF-8 is shown as `Untitled`, and its language is
   not recognised.
-- #221: after a click on `New`, nothing you type appears until you click into the text.
 - #290: without wrapping, scrolling one tab sideways scrolls the others too.
 - #291: a click on the toolbar or the status bar does not close the menu of `▾ N more`. A button
   that is clicked there does its work as usual.

@@ -37,8 +37,7 @@ These work wherever the cursor is: in the text, in the find bar, or nowhere at a
 - Text selected on one line is put into the search field when the bar opens.
 - F3 and Shift+F3 also work while the find bar is closed, with the last search text.
 - Quit asks about unsaved changes first, like closing the window.
-- Escape closes one thing at a time, About before the find bar. With neither open, you have to click
-  into the text again before you can type (#221).
+- Escape closes one thing at a time, About before the find bar. With neither open, it does nothing.
 
 ### In the text
 

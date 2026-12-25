@@ -73,8 +73,7 @@ EOF
   chmod +x "$dir"/*
   list="$(PATH="$dir:$PATH" TARGET='' bash scripts/license-audit.sh
     PATH="$dir:$PATH" TARGET=x86_64-pc-windows-msvc bash scripts/license-audit.sh)"
-  # Now cargo knows a crate for each of these licences, and one without a licence for the
-  # empty line.
+  # Now cargo knows a crate for each of these lines. The empty line is one without a licence.
   cat >"$dir/cargo" <<'EOF'
 #!/usr/bin/env bash
 jq -Rn '{workspace_members: [], packages: [inputs | {id: ., name: "crate", version: "1.0.0", license: (if . == "" then null else . end)}]}' <<'LICENCES'
@@ -93,7 +92,8 @@ MIT/Apache-2.0 AND GPL-2.0-only
 MIT WITH LLVM-exception
 (MIT OR Zlib
 MIT OR Zlib)
-MIT OR
+MIT OR OR WITH Zlib
+MIT OR Zlib WITH OR
 MIT or Zlib
 
 LICENCES
@@ -105,12 +105,13 @@ EOF
 | x86_64-pc-windows-msvc | 1.0.0 | MIT |
 EOF
   diff <(grep . <<<"$review") - <<'EOF' || { echo "self-test: not the licences that need a review (>: expected)" >&2; exit 1; }
-error: 10 crate(s) need a manual licence review:
+error: 11 crate(s) need a manual licence review:
   crate 1.0.0 — (MIT OR Apache-2.0) AND GPL-2.0-only
   crate 1.0.0 — (MIT OR Zlib
   crate 1.0.0 — GPL-2.0-only AND (MIT OR Apache-2.0)
   crate 1.0.0 — GPL-2.0-only OR ((MIT OR Zlib) AND GPL-2.0-only)
-  crate 1.0.0 — MIT OR
+  crate 1.0.0 — MIT OR OR WITH Zlib
+  crate 1.0.0 — MIT OR Zlib WITH OR
   crate 1.0.0 — MIT OR Zlib)
   crate 1.0.0 — MIT WITH LLVM-exception
   crate 1.0.0 — MIT or Zlib
@@ -143,9 +144,8 @@ JQ='
     | if $shorter == . then . else $shorter | work_out end;
   def passes:
     gsub("(?<l>[A-Za-z0-9.+-]+( WITH [A-Za-z0-9.+-]+)?)";
-         .l | if IN("AND", "OR", "WITH") then . else digit(allowed[.]) end)
-    # MIT/Apache-2.0 is the old way to write a choice. It comes before AND, which is the
-    # stricter way to read a mix of both.
+         .l | if IN(split(" ")[0, 2]; "AND", "OR", "WITH") then . else digit(allowed[.]) end)
+    # The old way to write a choice, MIT/Zlib. Before AND, because that is stricter.
     | gsub("(?<c>[01]( ?/ ?[01])+)"; .c | digit(contains("1")))
     | "(\(.))" | work_out == "1";
   (.workspace_members) as $ws

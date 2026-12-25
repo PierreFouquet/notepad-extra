@@ -78,3 +78,4 @@ window use.
 | Issue | Change | Status |
 | --- | --- | --- |
 | #157 | Written down as it is today | accepted |
+| #253 | `A−`, the size and `A+` look like one group: a thin outline with round corners goes around all three | accepted |

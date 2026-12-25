@@ -613,7 +613,6 @@ where
 
         let internal = self.content.0.borrow_mut();
 
-        let text_size = self.text_size.unwrap_or_else(|| renderer.default_size());
         // NOTEPAD-EXTRA(#228)
         let translation = text_origin - Point::ORIGIN;
 
@@ -622,7 +621,9 @@ where
             Selection::Range(ranges) => ranges.first().cloned().unwrap_or_default().position(),
         };
 
-        let line_height = self.line_height.to_absolute(text_size);
+        let line_height = self
+            .line_height
+            .to_absolute(self.text_size.unwrap_or_else(|| renderer.default_size()));
 
         let position = cursor + translation;
 
@@ -1341,13 +1342,10 @@ where
                                 let Some(bar) = horizontal_bar else {
                                     return;
                                 };
+                                let along = position.x - grab - bar.track.x;
                                 let travel = bar.track.width - bar.thumb.width;
-                                let ratio = if travel > 0.0 {
-                                    ((position.x - grab - bar.track.x) / travel).clamp(0.0, 1.0)
-                                } else {
-                                    0.0
-                                };
-                                state.horizontal_offset = ratio * bar.max_offset;
+                                state.horizontal_offset =
+                                    geometry::scroll_offset(along, travel, bar.max_offset);
                                 shell.request_redraw();
                                 return;
                             }
@@ -1355,15 +1353,12 @@ where
                                 let Some(bar) = vertical_bar else {
                                     return;
                                 };
+                                let along = position.y - grab - bar.track.y;
                                 let travel = bar.track.height - bar.thumb.height;
-                                let ratio = if travel > 0.0 {
-                                    ((position.y - grab - bar.track.y) / travel).clamp(0.0, 1.0)
-                                } else {
-                                    0.0
-                                };
+                                let desired =
+                                    geometry::scroll_offset(along, travel, bar.max_offset);
                                 // The editor scrolls by whole lines, so turn the wanted
                                 // position into a number of lines from here.
-                                let desired = ratio * bar.max_offset;
                                 let delta_lines =
                                     ((desired - extent.scroll_top) / line_height).round() as i32;
                                 if delta_lines != 0 {
@@ -1380,6 +1375,7 @@ where
             }
         }
 
+        // NOTEPAD-EXTRA(#228)
         if let Some(update) = Update::from_event(
             event,
             state,
@@ -1547,6 +1543,7 @@ where
         if is_redraw {
             self.last_status = Some(status);
 
+            // NOTEPAD-EXTRA(#228)
             shell.request_input_method(&self.input_method(state, renderer, text_origin));
         } else if self
             .last_status

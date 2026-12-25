@@ -74,6 +74,13 @@ pub fn scroll_thumb(
     }
 }
 
+/// How far to scroll when the thumb is dragged to `offset_along_track`: the reverse of
+/// [`scroll_thumb`]. `travel` is how far the thumb can move, which is the length of the
+/// track without its own. Dragged past an end of the track, it counts as at that end.
+pub fn scroll_offset(offset_along_track: f32, travel: f32, max_scroll: f32) -> f32 {
+    (offset_along_track / travel.max(1.0)).clamp(0.0, 1.0) * max_scroll
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -174,6 +181,25 @@ mod tests {
         let bot = scroll_thumb(100.0, 400.0, top.max_scroll, track);
         assert!(mid.offset_along_track > top.offset_along_track);
         assert!(bot.offset_along_track > mid.offset_along_track);
+    }
+
+    #[test]
+    fn dragging_the_thumb_scrolls_to_where_scroll_thumb_would_put_it() {
+        // The same bar as in `thumb_geometry_is_exact`.
+        for offset in [0.0, 150.0, 300.0] {
+            let t = scroll_thumb(100.0, 400.0, offset, 300.0);
+            let travel = 300.0 - t.length;
+            assert_eq!(
+                scroll_offset(t.offset_along_track, travel, t.max_scroll),
+                offset
+            );
+        }
+        // Dragged past either end of the track.
+        assert_eq!(scroll_offset(-10.0, 225.0, 300.0), 0.0);
+        assert_eq!(scroll_offset(500.0, 225.0, 300.0), 300.0);
+        // The track has no room for the thumb to move.
+        assert_eq!(scroll_offset(0.0, 0.0, 300.0), 0.0);
+        assert_eq!(scroll_offset(0.0, -4.0, 300.0), 0.0);
     }
 
     proptest! {

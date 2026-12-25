@@ -56,6 +56,7 @@ decision to the user.
   `Cancel`.
 - `Overwrite` writes the text of the tab the question names.
 - `Cancel` writes nothing, and the announcement is shown again.
+- The question goes away if the file is loaded again instead.
 - Saving under a new name asks nothing more.
 
 ### Known problems
@@ -120,6 +121,7 @@ decision to the user.
 - Saving over a change: `app::tests::stale_save_guard_prompts_before_overwriting_a_changed_file`,
   `app::tests::save_as_to_a_new_path_ignores_a_stale_status`,
   `tests::saving_over_a_changed_file_raises_then_cancels_the_overwrite_bar`,
+  `tests::loading_a_tab_again_withdraws_the_question_about_overwriting_its_file`,
   `ui_tests::overwrite_bar_cancel_button_abandons_the_write`,
   `app::tests::answers_to_a_disk_prompt_for_a_closed_tab_touch_nothing`.
 - No test: the wording of the announcements and of the question.

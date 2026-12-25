@@ -1928,15 +1928,19 @@ impl Shell {
                 },
                 Resync::Active,
             ),
-            Some(id) => self.apply_core(
-                core::Message::FileReloaded {
-                    id,
-                    content,
-                    encoding,
-                    disk,
-                },
-                Resync::Doc(id),
-            ),
+            Some(id) => {
+                // The tab has the text of the file now, so nothing is overwritten.
+                self.confirm_overwrite.take_if(|p| p.id == id);
+                self.apply_core(
+                    core::Message::FileReloaded {
+                        id,
+                        content,
+                        encoding,
+                        disk,
+                    },
+                    Resync::Doc(id),
+                )
+            }
         }
     }
 
@@ -6257,6 +6261,24 @@ mod tests {
             assert!(shell.confirm_large_open.is_empty());
             assert_eq!(shell.core.active_doc().content(), "mine");
         }
+    }
+
+    #[test]
+    fn loading_a_tab_again_withdraws_the_question_about_overwriting_its_file() {
+        // Both questions can wait for the same tab: Reload, and then Ctrl+S. After the
+        // file is loaded there is nothing left to overwrite.
+        let (mut shell, id) = asking_to_load_again(true);
+        let other = open_file(&mut shell, "/tmp/other.txt", "other");
+        let _ = shell.update(Message::TabSelected(0));
+        let meta = Some(changed_meta());
+        let _ = shell.update(Message::DiskChangeObserved { id, meta });
+        let _ = shell.update(Message::Save);
+        assert_eq!(shell.confirm_overwrite.as_ref().map(|p| p.id), Some(id));
+
+        let _ = shell.update(reload_result("/tmp/other.txt", other, "newer", true));
+        assert!(shell.confirm_overwrite.is_some(), "that was another tab");
+        let _ = shell.update(Message::LargeOpenConfirmed(front_id(&shell)));
+        assert!(shell.confirm_overwrite.is_none());
     }
 
     #[test]

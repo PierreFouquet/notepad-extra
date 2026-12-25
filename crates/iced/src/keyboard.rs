@@ -1,0 +1,562 @@
+//! Gives the keyboard to the text, unless the caret is in a field of the find bar (#221).
+//!
+//! In iced the text loses the keyboard with every click beside it and with Escape, and it
+//! does not have it at the start. The widget here is around the whole window and gives it
+//! back. Why not a `focus` after each message: ADR-0226.
+
+use iced::advanced::widget::operation::{
+    Focusable,
+    focusable::{focus, unfocus},
+};
+use iced::advanced::widget::{Id, Operation, Tree, tree};
+use iced::advanced::{Clipboard, Layout, Shell, Widget, layout, mouse, overlay, renderer};
+use iced::keyboard::{self, Key, key::Named};
+use iced::{Element, Event, Length, Point, Rectangle, Renderer, Size, Theme, Vector, touch};
+use notepad_core::TabId;
+
+/// The id of the text.
+pub const TEXT: Id = Id::new("text");
+/// The id of the find bar. A click in it leaves the keyboard where it is.
+pub const FIND_BAR: Id = Id::new("find-bar");
+
+/// What is on the screen, as far as the keyboard depends on it.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct Screen {
+    /// The active tab, and whether it has a file. The tab alone does not tell, because a
+    /// file that is opened goes into the active tab if that one is empty.
+    pub document: (TabId, bool),
+    /// The find bar is open.
+    pub find_open: bool,
+    /// Something covers the text, so nothing has the keyboard.
+    pub covered: bool,
+}
+
+/// Put the widget that gives out the keyboard around `content`, the whole window.
+pub fn keyboard<'a, Message: 'a>(
+    content: Element<'a, Message>,
+    screen: Screen,
+) -> Element<'a, Message> {
+    Element::new(Keyboard { content, screen })
+}
+
+struct Keyboard<'a, Message> {
+    content: Element<'a, Message>,
+    screen: Screen,
+}
+
+/// Who has the keyboard, and whether `at` is on the find bar.
+#[derive(Default)]
+struct Look {
+    at: Option<Point>,
+    on_find_bar: bool,
+    holder: Option<Id>,
+}
+
+impl Operation for Look {
+    fn traverse(&mut self, operate: &mut dyn FnMut(&mut dyn Operation)) {
+        operate(self);
+    }
+
+    fn container(&mut self, id: Option<&Id>, bounds: Rectangle) {
+        self.on_find_bar |= id == Some(&FIND_BAR) && self.at.is_some_and(|at| bounds.contains(at));
+    }
+
+    fn focusable(&mut self, id: Option<&Id>, _bounds: Rectangle, state: &mut dyn Focusable) {
+        if state.is_focused() {
+            self.holder = id.cloned();
+        }
+    }
+}
+
+impl<Message> Widget<Message, Theme, Renderer> for Keyboard<'_, Message> {
+    fn update(
+        &mut self,
+        tree: &mut Tree,
+        event: &Event,
+        layout: Layout<'_>,
+        cursor: mouse::Cursor,
+        renderer: &Renderer,
+        clipboard: &mut dyn Clipboard,
+        shell: &mut Shell<'_, Message>,
+        viewport: &Rectangle,
+    ) {
+        let content = self.content.as_widget_mut();
+        let inner = &mut tree.children[0];
+        let covered = self.screen.covered;
+
+        // Something else is on the screen since the last event.
+        let seen = tree.state.downcast_mut::<Option<Screen>>();
+        let last = seen.replace(self.screen);
+        if last != Some(self.screen) {
+            if covered {
+                content.operate(inner, layout, renderer, &mut unfocus());
+            } else {
+                let mut now = Look::default();
+                content.operate(inner, layout, renderer, &mut now);
+                if now.holder.is_none() || last.map(|s| s.document) != Some(self.screen.document) {
+                    content.operate(inner, layout, renderer, &mut focus(TEXT));
+                }
+            }
+        }
+
+        // Only a click or Escape can take the keyboard away. Every other event, and so
+        // every other key, goes straight through.
+        let may_take_it = !covered
+            && matches!(
+                event,
+                Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left))
+                    | Event::Touch(touch::Event::FingerPressed { .. })
+                    | Event::Keyboard(keyboard::Event::KeyPressed {
+                        key: Key::Named(Named::Escape),
+                        ..
+                    })
+            );
+        let mut before = Look {
+            at: cursor.position(),
+            ..Look::default()
+        };
+        if may_take_it {
+            content.operate(inner, layout, renderer, &mut before);
+        }
+        content.update(
+            inner, event, layout, cursor, renderer, clipboard, shell, viewport,
+        );
+        if may_take_it {
+            let mut after = Look::default();
+            content.operate(inner, layout, renderer, &mut after);
+            if after.holder.is_none() {
+                let to = before.holder.filter(|_| before.on_find_bar);
+                content.operate(inner, layout, renderer, &mut focus(to.unwrap_or(TEXT)));
+                shell.request_redraw();
+            }
+        }
+    }
+
+    // The rest is only passed on to the content.
+
+    fn tag(&self) -> tree::Tag {
+        tree::Tag::of::<Option<Screen>>()
+    }
+
+    fn state(&self) -> tree::State {
+        tree::State::new(None::<Screen>)
+    }
+
+    fn children(&self) -> Vec<Tree> {
+        vec![Tree::new(&self.content)]
+    }
+
+    fn diff(&self, tree: &mut Tree) {
+        tree.diff_children(std::slice::from_ref(&self.content));
+    }
+
+    fn size(&self) -> Size<Length> {
+        self.content.as_widget().size()
+    }
+
+    fn layout(
+        &mut self,
+        tree: &mut Tree,
+        renderer: &Renderer,
+        limits: &layout::Limits,
+    ) -> layout::Node {
+        self.content
+            .as_widget_mut()
+            .layout(&mut tree.children[0], renderer, limits)
+    }
+
+    fn operate(
+        &mut self,
+        tree: &mut Tree,
+        layout: Layout<'_>,
+        renderer: &Renderer,
+        operation: &mut dyn Operation,
+    ) {
+        self.content
+            .as_widget_mut()
+            .operate(&mut tree.children[0], layout, renderer, operation);
+    }
+
+    fn mouse_interaction(
+        &self,
+        tree: &Tree,
+        layout: Layout<'_>,
+        cursor: mouse::Cursor,
+        viewport: &Rectangle,
+        renderer: &Renderer,
+    ) -> mouse::Interaction {
+        self.content.as_widget().mouse_interaction(
+            &tree.children[0],
+            layout,
+            cursor,
+            viewport,
+            renderer,
+        )
+    }
+
+    fn draw(
+        &self,
+        tree: &Tree,
+        renderer: &mut Renderer,
+        theme: &Theme,
+        style: &renderer::Style,
+        layout: Layout<'_>,
+        cursor: mouse::Cursor,
+        viewport: &Rectangle,
+    ) {
+        self.content.as_widget().draw(
+            &tree.children[0],
+            renderer,
+            theme,
+            style,
+            layout,
+            cursor,
+            viewport,
+        );
+    }
+
+    fn overlay<'b>(
+        &'b mut self,
+        tree: &'b mut Tree,
+        layout: Layout<'b>,
+        renderer: &Renderer,
+        viewport: &Rectangle,
+        translation: Vector,
+    ) -> Option<overlay::Element<'b, Message, Theme, Renderer>> {
+        self.content.as_widget_mut().overlay(
+            &mut tree.children[0],
+            layout,
+            renderer,
+            viewport,
+            translation,
+        )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::{FindField, Message, Shell, on_event};
+    use iced::advanced::clipboard;
+    use iced::advanced::renderer::Headless;
+    use iced::keyboard::{Event as KeyEvent, Key, Modifiers, key::Named};
+    use iced::mouse::Cursor;
+    use iced::window;
+    use iced::{Event, Font, Pixels, Point, Settings, Size, Vector};
+    use iced_test::futures::futures::{FutureExt, StreamExt, executor::block_on};
+    use iced_test::runtime::{Action, UserInterface, task, user_interface::Cache};
+    use iced_test::selector::{Bounded, Selector};
+    use iced_test::{Simulator, simulator};
+    use notepad_core::DiskMeta;
+    use std::path::PathBuf;
+    use std::time::Instant;
+
+    const SIZE: Size = Size::new(1280.0, 800.0);
+    /// A place in the text that no bar, menu or panel in these tests covers.
+    const IN_THE_TEXT: Point = Point::new(400.0, 700.0);
+    /// A place on the toolbar without a button.
+    const BESIDE_THE_BUTTONS: Point = Point::new(900.0, 2.0);
+
+    /// The app without its window. Unlike iced's `Simulator` it keeps what the widgets
+    /// remember from one event to the next, and it moves the caret when the shell asks
+    /// for that.
+    struct App {
+        shell: Shell,
+        cache: Cache,
+        renderer: iced::Renderer,
+        cursor: Cursor,
+    }
+
+    impl App {
+        fn start() -> Self {
+            let renderer = block_on(<iced::Renderer as Headless>::new(
+                Font::MONOSPACE,
+                Pixels(16.0),
+                None,
+            ));
+            let mut app = App {
+                shell: Shell::new().0,
+                cache: Cache::default(),
+                renderer: renderer.expect("the software renderer"),
+                cursor: Cursor::Unavailable,
+            };
+            app.send(Message::WindowResized(SIZE.width));
+            app
+        }
+
+        /// One round of iced's own loop: an event, the messages that come of it, and
+        /// after each message a new frame.
+        fn event(&mut self, event: Event) {
+            let mut messages = Vec::new();
+            let mut ui = UserInterface::build(
+                self.shell.view(),
+                SIZE,
+                std::mem::take(&mut self.cache),
+                &mut self.renderer,
+            );
+            let (_, statuses) = ui.update(
+                std::slice::from_ref(&event),
+                self.cursor,
+                &mut self.renderer,
+                &mut clipboard::Null,
+                &mut messages,
+            );
+            self.cache = ui.into_cache();
+            messages.extend(on_event(event, statuses[0], window::Id::unique()));
+            for message in messages {
+                self.send(message);
+            }
+        }
+
+        fn send(&mut self, message: Message) {
+            let actions = task::into_stream(self.shell.update(message));
+            let mut ui = UserInterface::build(
+                self.shell.view(),
+                SIZE,
+                std::mem::take(&mut self.cache),
+                &mut self.renderer,
+            );
+            if let Some(mut actions) = actions {
+                while let Some(Some(action)) = actions.next().now_or_never() {
+                    if let Action::Widget(mut operation) = action {
+                        ui.operate(&self.renderer, operation.as_mut());
+                    }
+                }
+            }
+            self.cache = ui.into_cache();
+            self.event(Event::Window(
+                window::Event::RedrawRequested(Instant::now()),
+            ));
+        }
+
+        fn types(&mut self, text: &str) {
+            simulator::typewrite(text).for_each(|event| self.event(event));
+        }
+
+        fn presses(&mut self, key: Named) {
+            simulator::tap_key(key, None).for_each(|event| self.event(event));
+        }
+
+        /// Ctrl, or Cmd on macOS, together with `key`.
+        fn shortcut(&mut self, key: &str) {
+            let mut event = simulator::press_key(Key::Character(key.into()), None);
+            if let Event::Keyboard(KeyEvent::KeyPressed { modifiers, .. }) = &mut event {
+                *modifiers = Modifiers::COMMAND;
+            }
+            self.event(event);
+        }
+
+        fn clicks_at(&mut self, place: Point) {
+            self.cursor = Cursor::Available(place);
+            simulator::click().for_each(|event| self.event(event));
+        }
+
+        /// Click on the widget with this text or id.
+        fn clicks<S>(&mut self, on: S)
+        where
+            S: Selector + Send,
+            S::Output: Bounded + Clone + Send + Sync + 'static,
+        {
+            let place = self.place_of(on);
+            self.clicks_at(place);
+        }
+
+        fn place_of<S>(&self, on: S) -> Point
+        where
+            S: Selector + Send,
+            S::Output: Bounded + Clone + Send + Sync + 'static,
+        {
+            Simulator::with_size(Settings::default(), SIZE, self.shell.view())
+                .find(on)
+                .expect("it is on the screen")
+                .bounds()
+                .center()
+        }
+
+        fn text(&self) -> &str {
+            self.shell.core.active_doc().content()
+        }
+    }
+    /// Open a file, as after a choice in the file dialog.
+    fn opened(path: &str, text: &str) -> Message {
+        Message::FileRead {
+            path: PathBuf::from(path),
+            result: Ok(text.as_bytes().to_vec()),
+        }
+    }
+
+    /// Another program has written to the file of the active tab, so a question appears.
+    fn changed_on_disk(app: &App) -> Message {
+        Message::DiskChangeObserved {
+            id: app.shell.core.active_doc().id,
+            meta: Some(DiskMeta {
+                modified: None,
+                len: 9,
+                hash: 9,
+            }),
+        }
+    }
+
+    #[test]
+    fn typing_goes_into_the_text_from_the_start() {
+        let mut app = App::start();
+        app.types("abc");
+        assert_eq!(app.text(), "abc");
+    }
+
+    #[test]
+    fn typing_goes_into_the_text_after_a_click_anywhere_else() {
+        let mut app = App::start();
+        app.clicks_at(IN_THE_TEXT);
+        app.types("a");
+        app.clicks("Wrap");
+        app.types("b");
+        app.clicks_at(BESIDE_THE_BUTTONS);
+        app.types("c");
+        // Open a list and close it again.
+        let dropdown = app.place_of("Language:") + Vector::new(80.0, 0.0);
+        app.clicks_at(dropdown);
+        app.clicks_at(dropdown);
+        app.types("d");
+        assert_eq!(app.text(), "abcd");
+    }
+
+    #[test]
+    fn typing_goes_into_another_document_as_soon_as_it_is_on_screen() {
+        let mut app = App::start();
+        app.clicks("New");
+        app.types("new");
+        assert_eq!(app.text(), "new");
+        app.send(opened("/tmp/notes.txt", ""));
+        app.types("open");
+        app.send(Message::TabSelected(0));
+        app.clicks("notes.txt •");
+        app.types("ed");
+        assert_eq!(app.text(), "opened");
+        app.send(Message::TabSelected(0));
+        // The first `×` closes the first tab, and then the tab beside it is active.
+        app.clicks("\u{00d7}");
+        app.types("er");
+        assert_eq!(app.text(), "newer");
+    }
+
+    #[test]
+    fn another_document_takes_the_keyboard_from_the_find_bar() {
+        let mut app = App::start();
+        app.shortcut("f");
+        app.types("find");
+        // The file goes into the empty tab that is there from the start.
+        app.send(opened("/tmp/notes.txt", ""));
+        app.types("file");
+        assert_eq!(app.text(), "file");
+        app.shortcut("f");
+        app.shortcut("n");
+        app.types("new");
+        assert_eq!(app.text(), "new");
+        assert_eq!(app.shell.core.find.query, "find");
+    }
+
+    #[test]
+    fn typing_goes_into_the_text_once_the_about_panel_is_closed() {
+        let mut app = App::start();
+        app.types("a");
+        app.clicks("About");
+        app.types("hidden");
+        assert_eq!(app.text(), "a", "the panel covers the text");
+        app.presses(Named::Escape);
+        app.types("b");
+        app.clicks("About");
+        app.clicks("Close");
+        app.types("c");
+        assert_eq!(app.text(), "abc");
+    }
+
+    #[test]
+    fn typing_goes_into_the_text_once_the_find_bar_is_closed() {
+        let mut app = App::start();
+        app.shortcut("f");
+        app.presses(Named::Escape);
+        app.types("a");
+        app.shortcut("f");
+        app.send(Message::CloseFind);
+        app.types("b");
+        app.shortcut("f");
+        app.clicks("Find");
+        app.types("c");
+        assert_eq!(app.text(), "abc");
+    }
+
+    #[test]
+    fn a_field_of_the_find_bar_keeps_the_keyboard() {
+        let mut app = App::start();
+        app.send(opened("/tmp/notes.txt", "a cat, a car"));
+        app.shortcut("f");
+        app.types("c");
+        app.clicks("Next");
+        app.types("a");
+        app.clicks("Aa");
+        app.types("r");
+        app.clicks(FindField::Replace.id());
+        app.types("b");
+        app.send(changed_on_disk(&app));
+        app.types("us");
+        app.shortcut("g");
+        app.types("1");
+        app.presses(Named::Enter);
+        app.types("2");
+        assert_eq!(app.shell.core.find.query, "car");
+        assert_eq!(app.shell.core.find.replacement, "bus");
+        assert_eq!(app.shell.goto_input, "12");
+        assert_eq!(app.text(), "a cat, a car");
+    }
+
+    #[test]
+    fn a_click_on_the_find_bar_leaves_the_keyboard_with_the_text() {
+        let mut app = App::start();
+        app.shortcut("f");
+        app.clicks_at(IN_THE_TEXT);
+        app.clicks("Aa");
+        app.types("abc");
+        assert_eq!(app.text(), "abc");
+    }
+
+    /// The editor widget itself remembers how far the text is scrolled sideways, what the
+    /// highlighter has seen, and whether it has the keyboard. A click at the same place
+    /// lands in the same column only if it still knows.
+    #[test]
+    fn what_comes_and_goes_around_the_text_does_not_reset_the_editor() {
+        let mut app = App::start();
+        for i in 0..30 {
+            app.send(opened(&format!("/tmp/{i}.txt"), "a"));
+        }
+        let text = ("long ".repeat(200) + "\n").repeat(60);
+        app.send(opened("/tmp/notes.txt", &text));
+        app.clicks_at(IN_THE_TEXT);
+        app.presses(Named::End);
+        app.clicks_at(IN_THE_TEXT);
+        let column = app.shell.status().column;
+        assert!(column > 200, "scrolled to the end of the line");
+
+        let question = changed_on_disk(&app);
+        for (what, message) in [
+            ("a question", question),
+            ("no question", Message::KeepMyChanges),
+            ("the find bar", Message::ToggleFind),
+            ("no find bar", Message::ToggleFind),
+            ("the right-click menu", Message::ContextMenuOpened),
+            ("no right-click menu", Message::ContextMenuDismissed),
+            ("the list of tabs", Message::ToggleTabsMenu),
+            ("no list of tabs", Message::ToggleTabsMenu),
+            ("the About panel", Message::ToggleAbout),
+            ("no About panel", Message::CloseAbout),
+            ("a dragged file", Message::FilesHovered),
+            ("no dragged file", Message::FilesHoveredLeft),
+        ] {
+            app.send(message);
+            // What covers the text would take the click, so look only once it is gone.
+            if what.starts_with("no ") || what == "a question" || what == "the find bar" {
+                app.clicks_at(IN_THE_TEXT);
+                assert_eq!(app.shell.status().column, column, "{what}");
+            }
+        }
+    }
+}

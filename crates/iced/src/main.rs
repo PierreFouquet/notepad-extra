@@ -65,6 +65,9 @@ mod display;
 // A failed start or a crash, shown to the user in a native dialog (#187).
 mod failure;
 
+// Gives the keyboard to the text or to a field of the find bar (#221).
+mod keyboard;
+
 // What build.rs embeds in the Windows exe (#193), included here for its tests.
 #[cfg(test)]
 #[path = "../windows_resource.rs"]
@@ -1960,8 +1963,7 @@ impl Shell {
             Message::LinkOpened => Task::none(),
 
             // Escape (#39) closes the About panel, or else the find bar, if one of them
-            // is open. The editor also gives up the focus on Escape, which does no
-            // harm.
+            // is open.
             Message::Escape => {
                 if self.core.about_open() {
                     self.apply_core(core::Message::AboutClosed, Resync::No)
@@ -2704,6 +2706,7 @@ impl Shell {
         let tabs = self.tab_strip(ui, t, &split);
 
         let editor = text_editor(self.active_editor())
+            .id(keyboard::TEXT)
             .on_action(Message::Edit)
             // Keeps the editor from typing the character of a shortcut. `on_key`
             // carries the shortcut out (ADR-0160).
@@ -2755,6 +2758,13 @@ impl Shell {
         // A right-click on the editor opens a cut/copy/paste/select-all menu (#97 item
         // 3, ADR-0161). The editor widget ignores the right button, so the `mouse_area`
         // around it can catch the click.
+        //
+        // Here and below, what floats over something is a `stack`, and while there is
+        // nothing to float, a `column` takes its place. To iced both are the same, so
+        // what is under it keeps its state, such as the keyboard (ADR-0226). A `stack`
+        // with nothing on top would do too, but it asks what is under it for the shape
+        // of the pointer once more per frame. With wrapping on, the editor walks all
+        // its lines for that (#126).
         let editor = mouse_area(editor).on_right_press(Message::ContextMenuOpened);
         let editor: Element<'_, Message> = match self.context_menu {
             // The menu is open: float it over a see-through layer that covers the
@@ -2772,7 +2782,7 @@ impl Shell {
             .into(),
             // The menu is closed: follow the pointer, so that the next right-click
             // knows where to open it. `update` does not repaint for this.
-            None => editor.on_move(Message::EditorCursorMoved).into(),
+            None => column![editor.on_move(Message::EditorCursorMoved)].into(),
         };
         // The tab overflow menu, while it is open (#70, ADR-0055). It floats over the
         // top right corner of the editor. The editor begins right under the tab strip,
@@ -2789,7 +2799,7 @@ impl Shell {
             ]
             .into()
         } else {
-            editor
+            column![editor].into()
         };
 
         let status: Element<'_, Message> = match &self.error {
@@ -2966,35 +2976,48 @@ impl Shell {
         // The column must fill the window in both directions. Otherwise iced gives the
         // editor the width of the toolbar to wrap in instead of that of the window.
         // Long lines then run out of the window and cannot be reached (#34).
-        let mut layout = column![toolbar, controls, chrome_sep, tabs]
-            .width(Fill)
-            .height(Fill);
+        //
+        // The questions and the find bar have a place in it even while they are not
+        // shown. Otherwise what comes after them would move, and iced would forget its
+        // state (ADR-0226).
+        let mut questions = column![].width(Fill);
         if self.confirm_close.is_some() {
-            layout = layout.push(self.confirm_bar());
+            questions = questions.push(self.confirm_bar());
         }
         if self.confirm_quit.is_some() {
-            layout = layout.push(self.quit_confirm_bar());
+            questions = questions.push(self.quit_confirm_bar());
         }
         if !self.confirm_large_open.is_empty() {
-            layout = layout.push(self.large_open_confirm_bar());
+            questions = questions.push(self.large_open_confirm_bar());
         }
         // The bars for files that changed on disk (#51). The question about a save over
         // a changed file takes the place of the bar for the active tab. It can be about
         // another tab (#218).
         if self.confirm_overwrite.is_some() {
-            layout = layout.push(self.overwrite_confirm_bar());
+            questions = questions.push(self.overwrite_confirm_bar());
         } else if self.core.active_doc().disk_status != DiskStatus::InSync {
-            layout = layout.push(self.disk_change_bar());
+            questions = questions.push(self.disk_change_bar());
         }
-        if self.core.find.open {
-            layout = layout.push(self.find_bar());
-        }
-        let content = layout.push(editor).push(
+        let find_bar = if self.core.find.open {
+            self.find_bar()
+        } else {
+            Space::new().into()
+        };
+        let content = column![
+            toolbar,
+            controls,
+            chrome_sep,
+            tabs,
+            questions,
+            find_bar,
+            editor,
             container(status)
                 .width(Fill)
                 .padding([4, 12])
                 .style(theme::status_bar(t)),
-        );
+        ]
+        .width(Fill)
+        .height(Fill);
 
         // The About panel (#40), in the middle of the window. The layer behind it dims
         // the rest and closes the panel on a click beside it. The panel is not part of
@@ -3014,16 +3037,24 @@ impl Shell {
             ]
             .into()
         } else {
-            content.into()
+            column![content].into()
         };
 
         // While a file is dragged over the window, show the "drop to open" overlay on
         // top of everything (#42).
-        if self.drag_hover {
+        let content: Element<'_, Message> = if self.drag_hover {
             stack![content, Self::drop_overlay(ui, t)].into()
         } else {
-            content
-        }
+            column![content].into()
+        };
+
+        let doc = self.core.active_doc();
+        let screen = keyboard::Screen {
+            document: (doc.id, doc.path.is_some()),
+            find_open: self.core.find.open,
+            covered: self.core.about_open(),
+        };
+        keyboard::keyboard(content, screen)
     }
 
     /// The bar that asks "close with unsaved changes?" (#31, ADR-0007). Its buttons,
@@ -3407,6 +3438,7 @@ impl Shell {
         // layout and does not float over the editor (ADR-0165).
         container(
             container(column![find_row, replace_row].spacing(6))
+                .id(keyboard::FIND_BAR)
                 .padding(10)
                 .style(theme::card(t)),
         )

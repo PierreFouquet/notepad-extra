@@ -58,3 +58,4 @@ The app has a light and a dark look, and one button to change between them.
 | --- | --- | --- |
 | #157 | Written down as it is today | accepted |
 | #238 | The text on red and on blue buttons has a contrast of at least 4.5 to 1, in both themes and in every state | accepted |
+| #239 | The line numbers have a contrast of at least 4.5 to 1, in both themes | accepted |

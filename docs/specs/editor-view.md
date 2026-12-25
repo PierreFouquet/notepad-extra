@@ -61,10 +61,10 @@ The keys are in [Keyboard shortcuts](keyboard-shortcuts.md).
   window is in front.
 - What you type goes into the text, and no click is needed for that: not at the start, not after a
   click on a button, a dropdown or a tab, not after opening a file, and not while a question is shown.
-  Only the fields of the find bar take the keyboard, and they keep it after a click on a button of that
-  bar; see [Find and replace](find-and-replace.md).
+  Only the fields of the find bar take the keyboard, and they keep it until you click in the text; see
+  [Find and replace](find-and-replace.md).
 - While the right-click menu, the list of tabs, the list of a dropdown or the About panel is open, typing
-  does not reach the text. Afterwards it does again.
+  does not reach the text.
 - A click in the text puts the caret there. A click on a line number puts it at
   the left end of that row.
 - Each tab keeps its own caret, selection and scroll position (ADR-0041).

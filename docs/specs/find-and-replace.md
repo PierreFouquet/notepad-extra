@@ -16,9 +16,9 @@ Finding text in the active tab, replacing it, and going to a line by its number.
 - If text within one line is selected when the bar opens, it is filled into `Find`. A selection over
   several lines is not.
 - Opening the bar does not move the caret.
-- After a click on a button of the bar, typing still goes into the field that had the cursor, and the
-  cursor is at the end of it. A click anywhere else, closing the bar, a menu, a dropdown or the About
-  panel, and another document give the keyboard to the text.
+- After a click on a button, a dropdown or the scrollbar, typing still goes into the field that had the
+  cursor, and the cursor is at the end of it. So the next letter does not replace the selected match. A
+  click in the text, closing the bar and another document give the keyboard to the text.
 - The search text, the replacement and the options are the same for all tabs, and are kept until the
   app ends, even while the bar is closed.
 
@@ -103,7 +103,7 @@ Finding text in the active tab, replacing it, and going to a line by its number.
   `app::tests::closing_the_bar_drops_the_highlight`.
 - Who gets what is typed: `keyboard::tests::a_field_of_the_find_bar_keeps_the_keyboard`,
   `keyboard::tests::a_click_on_the_find_bar_leaves_the_keyboard_with_the_text`,
-  `keyboard::tests::a_click_or_a_touch_beside_the_find_bar_gives_the_keyboard_to_the_text`,
+  `keyboard::tests::a_field_of_the_find_bar_keeps_the_keyboard_until_a_click_in_the_text`,
   `keyboard::tests::another_document_takes_the_keyboard_from_the_find_bar`,
   `keyboard::tests::the_first_save_of_a_document_leaves_the_keyboard_in_the_find_bar`,
   `keyboard::tests::a_replacement_that_empties_the_text_leaves_the_keyboard_in_the_find_bar`,

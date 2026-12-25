@@ -44,6 +44,7 @@ keeps it when the file is saved, and never loses a letter by saving in one that 
   `Error: Cannot reopen as UTF-8: 1 byte sequence(s) not valid UTF-8`.
 - `Windows-1252`, `ISO-8859-2` and `ISO-8859-15` have a meaning for every byte, so they are never
   refused.
+- If the file is very large, it asks first; see [large files](large-files.md).
 - Afterwards the tab is not unsaved, and its undo history is empty.
 - In an `Untitled` tab it does nothing.
 
@@ -87,6 +88,8 @@ keeps it when the file is saved, and never loses a letter by saving in one that 
   `app::tests::reopen_as_on_an_untitled_buffer_is_a_no_op`,
   `tests::reloading_bytes_redecodes_the_active_tab_under_the_chosen_encoding`,
   `tests::reloading_bytes_invalid_in_the_chosen_encoding_is_blocked`,
+  `tests::reading_an_open_file_again_asks_first_if_it_is_large`,
+  `encoding::tests::each_way_to_decode_deals_with_bytes_that_do_not_fit`,
   `encoding::tests::decode_strict_accepts_valid_bytes_and_strips_bom`,
   `encoding::tests::decode_strict_blocks_invalid_utf8`,
   `encoding::tests::decode_strict_blocks_odd_length_utf16`,

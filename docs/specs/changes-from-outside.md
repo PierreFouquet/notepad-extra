@@ -42,6 +42,8 @@ decision to the user.
   encoding the tab has; it is not recognised again.
 - `Reload` works on the tab it was pressed in, even if another tab is selected before the file is
   read.
+- If the file is very large, `Reload` asks first; see [large files](large-files.md). The question
+  takes the place of the announcement, which is shown again after `Cancel`.
 - `Keep mine` and `Keep in editor` leave the text alone and remove the announcement. The same change
   is not announced again, and the next `Save` writes without asking. A later, different change is
   announced again.
@@ -107,6 +109,7 @@ decision to the user.
 - Answers: `app::tests::reload_from_disk_emits_a_reload_then_replaces_the_buffer`,
   `tests::a_reload_that_lands_after_a_tab_switch_rebuilds_the_reloaded_tabs_buffer`,
   `tests::a_reload_for_a_tab_closed_meanwhile_touches_no_buffer`,
+  `ui_tests::cancelling_the_reload_of_a_large_file_keeps_the_text_and_the_announcement`,
   `app::tests::keep_mine_adopts_the_disk_baseline_and_stops_re_prompting`,
   `ui_tests::disk_changed_bar_keep_mine_button_dismisses_it`,
   `ui_tests::disk_changed_bar_reload_button_is_wired`.

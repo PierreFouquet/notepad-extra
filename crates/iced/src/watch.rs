@@ -349,40 +349,6 @@ mod tests {
         );
     }
 
-    /// After the watcher is dropped, no change is reported any more.
-    #[test]
-    fn dropping_the_watcher_stops_events() {
-        use std::io::Write;
-        let dir = tempfile::tempdir().expect("tempdir");
-        let path = dir.path().join("watched.txt");
-        std::fs::write(&path, b"initial").expect("seed the file");
-
-        let (mut rx, watcher) = spawn_watch(vec![path.clone()]).expect("a watcher");
-        drop(watcher); // stop watching
-
-        // Give it a moment to stop, and then change the file.
-        std::thread::sleep(Duration::from_millis(100));
-        std::fs::OpenOptions::new()
-            .append(true)
-            .open(&path)
-            .and_then(|mut f| f.write_all(b" more"))
-            .expect("append after dropping the watcher");
-
-        // The channel closes as soon as the thread behind it has ended.
-        use iced::futures::channel::mpsc::TryRecvError;
-        let deadline = std::time::Instant::now() + Duration::from_secs(2);
-        while std::time::Instant::now() < deadline {
-            match rx.try_recv() {
-                Ok(paths) => assert!(
-                    !paths.contains(&path),
-                    "no events should arrive after the watcher is dropped"
-                ),
-                Err(TryRecvError::Closed) => break, // as it should
-                Err(TryRecvError::Empty) => std::thread::sleep(Duration::from_millis(50)),
-            }
-        }
-    }
-
     /// Stands in for a system's watcher that has reached its limit and refuses every
     /// folder. On macOS that happens when the app watches a twelfth as many folders as it
     /// may have files open (#171, ADR-0046).
@@ -633,8 +599,9 @@ mod tests {
         );
     }
 
-    /// Whether the channel closes when the watchers are dropped, if `W` stands in for the
-    /// system's watcher.
+    /// Whether the channel closes when the watchers are dropped, with `W` as the system's
+    /// watcher. After that it cannot report anything. Until then it may still report what
+    /// happened before the drop: macOS tells of a write a little later (#324).
     fn dropping_the_watchers_closes_the_channel<W: Watcher>() -> bool {
         let dir = tempfile::tempdir().expect("tempdir");
         let path = dir.path().join("watched.txt");
@@ -652,6 +619,15 @@ mod tests {
                 _ => std::thread::sleep(Duration::from_millis(50)),
             }
         }
+    }
+
+    /// After the system's own watcher is dropped, no change is reported any more.
+    #[test]
+    fn dropping_the_watcher_stops_events() {
+        assert!(
+            dropping_the_watchers_closes_the_channel::<RecommendedWatcher>(),
+            "the batch channel should close once the watcher is dropped"
+        );
     }
 
     /// Dropping the watchers ends the polling too, whether of the folders that the

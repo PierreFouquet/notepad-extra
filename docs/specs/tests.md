@@ -83,3 +83,4 @@ A change has every kind that applies to it (ADR-0103):
 | Issue | Change | Status |
 | --- | --- | --- |
 | #157 | Written down as it is today | accepted |
+| #324 | The test that the file watch stops waits until the channel is closed, so a late event from before the drop does not fail it | proposed |

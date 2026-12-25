@@ -1,9 +1,8 @@
 //! Custom theme for the native shell (#70). Single source of truth for every
 //! chrome colour: a palette of design tokens defining the app's light and dark
-//! looks. The shell hand-styles its chrome from [`Tokens`];
-//! the custom [`iced::Theme`] built alongside (see `main.rs`) only exists so the
-//! widgets we *don't* hand-style (pick-list menus, the editor's internal
-//! gutter / active-line / selection) still land in the right palette.
+//! looks (ADR-0053). The shell hand-styles its chrome from [`Tokens`]; the custom
+//! [`iced::Theme`] built alongside (see `main.rs`) covers what it does not style
+//! itself, such as the editor's bracket-match boxes.
 use iced::widget::{button, container, text_input};
 use iced::{Background, Border, Color, Shadow};
 
@@ -79,9 +78,9 @@ pub const LIGHT: Tokens = Tokens {
     overlay: Color::from_rgba(0.07, 0.09, 0.15, 0.38),
 };
 
-/// Dark-theme tokens — the app's dark palette. The Monokai-ish
-/// `app_bg` `#272822` is deliberately **equal** to `tab_active_bg`, which is what
-/// lets the active tab visually fold into the editor below it (#70).
+/// Dark-theme tokens — the app's dark palette. The Monokai-ish `app_bg` `#272822`
+/// must stay **equal** to `tab_active_bg`, which is what lets the active tab visually
+/// fold into the editor below it (ADR-0054).
 pub const DARK: Tokens = Tokens {
     accent: rgb(0x4a90e2),
     accent_hover: rgb(0x5b9de8),
@@ -323,14 +322,8 @@ pub fn tab_body(active: bool, t: Tokens) -> impl Fn(&iced::Theme) -> container::
 /// tab-overflow menu): the popup background with a crisp 1px popup border and
 /// rounded corners — the shared surface for every floating panel.
 ///
-/// Deliberately **no** soft drop shadow. On the tiny-skia software renderer a
-/// panel that contains hover buttons repaints just the hovered button, without
-/// recomposing an overlapping *blurred* shadow, so stale shadow pixels smear over
-/// the panel as the pointer moves across its controls (find / About / the menus).
-/// Hover changes emit no `Message`, so the [`repaint_nudge`](crate) full-redraw
-/// workaround never fires for them. The border carries the elevation instead —
-/// crisp edges repaint cleanly. See the `card`-shadow note in `main.rs`'s
-/// `repaint_nudge` docs for the underlying limitation.
+/// It must have **no** soft drop shadow: the software renderer smears one over the
+/// panel as the pointer moves across its controls (ADR-0057).
 pub fn card(t: Tokens) -> impl Fn(&iced::Theme) -> container::Style {
     move |_| container::Style {
         text_color: Some(t.text),
@@ -420,11 +413,7 @@ pub fn picker(
 /// popup background / border, accent-tinted selection — so the menu matches the
 /// [`card`] surfaces rather than iced's default palette.
 ///
-/// Like [`card`], it casts **no** soft drop shadow. On the tiny-skia software
-/// renderer a blurred shadow smears: hovering a row repaints just that row without
-/// recomposing the overlapping blur, so stale shadow pixels accumulate and grow as
-/// the pointer moves across the menu. The 1px border carries the elevation instead
-/// — crisp edges repaint cleanly.
+/// Like [`card`], it must cast **no** soft drop shadow (ADR-0057).
 pub fn picker_menu(t: Tokens) -> impl Fn(&iced::Theme) -> iced::widget::overlay::menu::Style {
     move |_| iced::widget::overlay::menu::Style {
         background: Background::Color(t.popup_bg),
@@ -444,10 +433,7 @@ pub fn picker_menu(t: Tokens) -> impl Fn(&iced::Theme) -> iced::widget::overlay:
 mod tests {
     use super::*;
 
-    /// A blurred drop shadow smears on the tiny-skia software renderer: hovering a
-    /// control repaints it without recomposing the overlapping blur, so stale
-    /// shadow pixels accumulate and grow as the pointer moves (the trap [`card`]
-    /// documents). Every floating surface must stay shadow-free — the elevated
+    /// Every floating surface must stay shadow-free (ADR-0057) — the elevated
     /// cards (find / About / confirm bars / context + overflow menus) and the
     /// pick-list dropdown menus (both font pickers, language, encoding, "Reopen
     /// as…"). This fails if any regains a soft (blurred) shadow.

@@ -1,10 +1,7 @@
 //! Start on X11 when the Wayland display the environment names is gone (#192).
 //!
 //! winit takes Wayland whenever `WAYLAND_DISPLAY` is set, and if no compositor
-//! answers there it fails without trying X11. The variable can outlive its
-//! compositor: a user's systemd and D-Bus sessions keep the environment of an
-//! earlier login, and hand it to whatever they start. In an X11 desktop the app then
-//! ended before it had a window, where GTK and Qt programs fall back to X11.
+//! answers there it fails without trying X11. Why: ADR-0077.
 
 use std::ffi::OsString;
 use std::io::Write as _;
@@ -17,9 +14,7 @@ use std::process::Command;
 /// variable names a display that is gone and X11 is there to use. Otherwise, and if
 /// the replacement fails, return and let the start take its course.
 ///
-/// Starting again is the way to drop the variable because changing the environment
-/// of a running process is `unsafe`, and iced does not pass on winit's own setting to
-/// choose X11. The copy cannot loop: it no longer has the variable.
+/// The copy cannot loop: it no longer has the variable. Why a new start: ADR-0077.
 ///
 /// A failed replacement leaves SIGPIPE with its default action, so with a stderr nobody
 /// reads any more the message below ends the app, without a dialog.

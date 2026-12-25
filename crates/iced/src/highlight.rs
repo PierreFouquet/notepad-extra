@@ -1,23 +1,22 @@
 //! Syntax highlighting for the editor widget (#32).
 //!
-//! iced ships `iced_highlighter`, but it pulls syntect built with **oniguruma**
-//! (a C dependency the epic forbids), so we implement the
-//! [`iced_core::text::Highlighter`] trait ourselves on top of
+//! Implements the [`iced_core::text::Highlighter`] trait on top of
 //! [`notepad_syntax`]'s **fancy-regex** `SyntaxSet` / `ThemeSet`. The vendored
-//! `text_editor` plugs this in through `highlight_with::<_>()` — never iced's
-//! gated `highlighter` feature — so oniguruma never enters the crate tree.
+//! `text_editor` plugs this in through `highlight_with::<_>()`. iced's own gated
+//! `highlighter` feature must stay off: it would bring oniguruma, a C dependency,
+//! into the crate tree. Why: ADR-0062.
 //!
 //! The highlighter is fed **one line at a time** and keeps *sparse checkpoints*
 //! of the parser + highlighter state: a snapshot of the state *entering* every
-//! `CHECKPOINT_INTERVAL`th line (#126). Re-highlighting after an edit resumes
+//! `CHECKPOINT_INTERVAL`th line (ADR-0067). Re-highlighting after an edit resumes
 //! from the nearest checkpoint at or before the changed line and re-parses from
 //! there — the incremental model iced's editor expects (see the trait's
 //! `change_line` / `current_line`, and the protocol note on
 //! [`SyntectHighlighter`]'s `change_line`).
 //!
-//! Only colour is applied for #32 (bold/italic token styling is a later nicety).
-//! The theme follows the app's light/dark toggle (#36): the syntect theme is
-//! chosen by [`notepad_syntax::highlight_theme`] from the active [`ThemeMode`].
+//! Only colour is applied (ADR-0173). The theme follows the app's light/dark
+//! toggle (#36): the syntect theme is chosen by [`notepad_syntax::highlight_theme`]
+//! from the active [`ThemeMode`].
 
 use std::ops::Range;
 
@@ -35,12 +34,11 @@ use syntect::parsing::{ParseState, ScopeStack, SyntaxSet};
 /// (#36). `PartialEq` lets the widget rebuild the highlighter only when one of
 /// these actually changes — so toggling the theme re-highlights the buffer.
 ///
-/// The syntax is a `&'static str`, not a `String` (#126): every name the core
-/// can hand us borrows the process-wide syntax set (`Document::language` is
-/// `&'static str`), and the shell builds one `Settings` per frame for the editor
-/// widget, which then compares and clones it on every layout. Borrowing makes
-/// that a pointer copy instead of a heap allocation per frame, and lets the
-/// type be `Copy`.
+/// The syntax must stay a borrowed `&'static str` (#126): the shell builds one
+/// `Settings` per frame for the editor widget, which then compares and clones it
+/// on every layout, so an owned `String` would be a heap allocation per frame.
+/// Every name the core can hand us borrows the process-wide syntax set
+/// (`Document::language` is `&'static str`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Settings {
     pub syntax: &'static str,
@@ -53,9 +51,8 @@ pub struct Settings {
 pub struct Highlight(Style);
 
 /// The `to_format` strategy handed to `highlight_with`: map a syntect style to an
-/// iced text [`Format`]. Colour only for #32 — the font is left as the editor's
-/// own (so the user's font choice and weight are preserved). A plain `fn` (no
-/// captures) as the widget requires.
+/// iced text [`Format`]. Colour only: the font is left as the editor's own
+/// (ADR-0173). A plain `fn` (no captures) as the widget requires.
 pub fn to_format(highlight: &Highlight, _theme: &iced::Theme) -> Format<Font> {
     Format {
         color: Some(convert_color(highlight.0.foreground)),
@@ -69,26 +66,14 @@ fn convert_color(c: syntect::highlighting::Color) -> Color {
 
 /// Lines between two state checkpoints (#126).
 ///
-/// A snapshot is a deep clone of syntect's `ParseState` + `HighlightState` — a
-/// context stack, a scope stack and per-scope style caches, each a heap `Vec`
-/// — measured at ~1.5 KB retained per line on a Rust buffer (152 bytes inline
-/// plus the vectors). One snapshot *per line*, as before #126, put a 100k-line
-/// file at ~146 MB, made every `change_line` drop tens of thousands of them
-/// (~90 ms for an edit near the top) and every `highlight_line` clone one.
-/// Checkpointing every 32nd line divides the memory by 32 (a 200k-line file
-/// keeps ~6k snapshots — a few MB) while bounding the price of an edit at
-/// re-highlighting at most 31 extra lines: well under one viewport (≈50–60 rows
-/// at 1080p), so an edit never more than roughly doubles the per-frame
-/// highlight work iced already does. 64 would halve the memory again for twice
-/// that worst case; the memory is already small at 32, so the cheaper edit wins.
+/// A snapshot is a deep clone of syntect's `ParseState` + `HighlightState`, ~1.5 KB
+/// each on a Rust buffer, and an edit re-highlights up to `CHECKPOINT_INTERVAL - 1`
+/// extra lines. Why 32: ADR-0067.
 const CHECKPOINT_INTERVAL: usize = 32;
 
 /// Capacity (in spans) above which the reusable span buffer is handed back after
 /// an ordinary line, and the capacity it is trimmed to (#126). A span is a byte
-/// range plus a style, ~32 bytes; 4096 of them is 128 KB — the worst an ordinary
-/// source line could plausibly need, and nothing beside a pathological line ever
-/// reaches it. Trimming to 1024 rather than to the line's own length keeps the
-/// next few lines from growing the buffer again one doubling at a time.
+/// range plus a style, ~32 bytes. Why these sizes: ADR-0174.
 const SPANS_SHRINK_ABOVE: usize = 4096;
 const SPANS_KEEP: usize = 1024;
 
@@ -116,10 +101,8 @@ pub struct SyntectHighlighter {
     /// line is reached.
     state: LineState,
     current_line: usize,
-    /// The spans of the most recently highlighted line, handed out by reference
-    /// (#126). Reusing one buffer across lines means a warm highlighter
-    /// allocates nothing for its own output per line (syntect's `parse_line`
-    /// still returns its own `Vec` of scope ops — that one is syntect's API).
+    /// The spans of the most recently highlighted line, handed out by reference.
+    /// One buffer serves every line (ADR-0174).
     spans: Vec<(Range<usize>, Highlight)>,
 }
 
@@ -212,12 +195,8 @@ impl highlighter::Highlighter for SyntectHighlighter {
             RangedHighlightIterator::new(&mut self.state.highlight, &ops, line, &self.inner)
                 .map(|(style, _text, range)| (range, Highlight(style))),
         );
-        // A reused buffer keeps the capacity of the *longest* line it ever saw:
-        // one multi-megabyte line yields tens of thousands of spans (~32 B
-        // each), and without this the tens of MB stayed pinned for the life of
-        // the highlighter while every later line used a few hundred bytes of it
-        // (#126). Give it back once an ordinary line follows; the hysteresis
-        // between the two sizes keeps a typical buffer from ever reallocating.
+        // A reused buffer keeps the capacity of the *longest* line it ever saw.
+        // Give it back once an ordinary line follows (ADR-0174).
         if self.spans.capacity() > SPANS_SHRINK_ABOVE && self.spans.len() <= SPANS_KEEP {
             self.spans.shrink_to(SPANS_KEEP);
         }

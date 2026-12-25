@@ -1,16 +1,13 @@
 //! Font bundling + family resolution (#61).
 //!
-//! Notepad Extra must render **fully offline** (epic #25). To guarantee that with
-//! the smallest footprint, exactly **one** family — DejaVu Sans Mono — is embedded
-//! into the binary as bytes ([`BUNDLED_FONT_FACES`], registered at startup via the
-//! iced application builder's `.font(..)`). It is the default for both the editor
-//! and the UI, so a fresh install with *zero* system fonts still renders.
+//! Exactly **one** family — DejaVu Sans Mono — is embedded into the binary as bytes
+//! ([`BUNDLED_FONT_FACES`], registered at startup via the iced application builder's
+//! `.font(..)`). It is the default for both the editor and the UI, so a fresh
+//! install with *zero* system fonts still renders. Why: ADR-0061.
 //!
 //! Every *other* choice in the two font pickers comes from the machine's own
-//! installed fonts: iced's global font database already loads the OS fonts (see
-//! [`available_families`]), so the user can select any of them. Those are
-//! best-effort — not bundled, not redistributed, not guaranteed — while the
-//! bundled family remains the offline safety net. See `fonts/ATTRIBUTION.md`.
+//! installed fonts, which iced's global font database already loads (see
+//! [`available_families`]). Those are best-effort. See `fonts/ATTRIBUTION.md`.
 
 use std::collections::{BTreeSet, HashMap};
 use std::sync::{Mutex, OnceLock};

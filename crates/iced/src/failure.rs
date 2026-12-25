@@ -1,9 +1,4 @@
-//! Make a failed start, or a crash, visible (#187).
-//!
-//! iced and winit panic when the app cannot open a display, load a system library
-//! or create its window, and a panic message goes to stderr. An app started from a
-//! menu, an icon or an installer has no terminal, and a Windows release has no
-//! console at all (#185), so the user would only see that nothing happens.
+//! Make a failed start, or a crash, visible (#187). Why: ADR-0075.
 //!
 //! [`run`] is the one place that catches such an end: `main` hands it the whole
 //! app, and it turns an error return or a panic into a native error dialog plus a
@@ -21,8 +16,8 @@ use std::sync::Once;
 #[cfg(not(any(windows, target_os = "macos")))]
 use std::time::{Duration, Instant};
 
-/// The exit code Rust itself gives a process whose main thread panicked. Kept, so
-/// a script or a packaging smoke sees the same code as before the panic was caught.
+/// The exit code Rust itself gives a process whose main thread panicked, for a
+/// script or a packaging smoke to see although the panic was caught (ADR-0075).
 const PANIC_EXIT_CODE: u8 = 101;
 
 thread_local! {
@@ -93,7 +88,7 @@ fn excerpt(text: &str) -> String {
 }
 
 /// The body of the error dialog: what happened, why, and where to report it. The
-/// address is only text, since the app itself never uses the network.
+/// address is only text (ADR-0001).
 fn dialog_text(reason: &str) -> String {
     format!(
         "Notepad Extra has to close because of an error:\n\n{reason}\n\n\
@@ -116,10 +111,7 @@ pub fn show_dialog(reason: &str) {
 /// until it is dismissed. On X11 the editor's window stays on the screen, frozen, for as
 /// long as that.
 ///
-/// Linux has no error dialog of its own to call. `rfd` starts `zenity` and gives up
-/// without it, but a KDE desktop has `kdialog` instead, so the programs are started
-/// from here. With none of them the message stays on stderr, which desktops started
-/// by systemd keep in the user's journal.
+/// With none of them the message stays on stderr. Why not through `rfd`: ADR-0172.
 #[cfg(not(any(windows, target_os = "macos")))]
 pub fn show_dialog(reason: &str) {
     run_first_working(
@@ -128,9 +120,8 @@ pub fn show_dialog(reason: &str) {
     );
 }
 
-/// The programs that can show `text`, best first: the dialogs of the GTK desktops
-/// (GNOME, Cinnamon, Xfce, MATE) and of KDE, then a notification, which nearly every
-/// desktop can show but which holds less text and is easier to miss.
+/// The programs that can show `text`, best first (ADR-0172): the dialogs of the GTK
+/// desktops (GNOME, Cinnamon, Xfce, MATE) and of KDE, then a notification.
 #[cfg(not(any(windows, target_os = "macos")))]
 fn dialog_commands(text: &str) -> [Command; 3] {
     let command = |program: &str, args: &[&str]| {

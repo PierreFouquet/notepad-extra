@@ -38,27 +38,11 @@ pub const POLL_INTERVAL: Duration = Duration::from_secs(2);
 ///
 /// The platform's native watcher takes every directory it can. A directory it
 /// refuses because a watch limit is reached (`ErrorKind::MaxFilesWatch`) is polled
-/// instead (#171), so it still reports changes, a little later. notify 9 caps the
-/// FSEvents stream roots of a whole macOS process at a twelfth of the soft
-/// `RLIMIT_NOFILE`: 21 roots under the usual soft limit of 256, each watched
-/// directory being one root. The cap counts every live watcher, and when the
-/// watched set changes, iced may start the new subscription before it drops the
-/// old one, so the old watcher's roots can count against the new one's. On Linux,
-/// inotify's per-user watch limit (`max_user_watches`) reports the same error kind.
-///
-/// A refused directory stays polled for as long as this `Watchers` lives: nothing
-/// retries it natively once the old watcher frees its roots, as that would need a
-/// timer. So after a change of the watched set near the cap, some directories
-/// report changes up to [`POLL_INTERVAL`] later than the rest until the set
-/// changes again, but none goes unwatched.
-///
-/// When the native watcher cannot be created at all, the poller takes every
-/// directory (#175). On Linux this happens once the user's inotify instances
-/// reach `fs.inotify.max_user_instances` (128 by default, a limit shared with
-/// every program the user runs): notify's inotify backend opens its instance
-/// (`inotify_init1`) when it is created, and that fails with EMFILE. Every
-/// change of the watched set builds a new `Watchers`, which tries the native
-/// watcher again.
+/// instead (#171), for as long as this `Watchers` lives, and reports changes up to
+/// [`POLL_INTERVAL`] later than the rest. When the native watcher cannot be created
+/// at all, the poller takes every directory (#175). Every change of the watched set
+/// builds a new `Watchers`, which tries the native watcher again. When this happens,
+/// and why: ADR-0046.
 pub struct Watchers<W = RecommendedWatcher> {
     _native: Option<W>,
     _poll: Option<PollWatcher>,
@@ -87,11 +71,8 @@ pub fn hash_bytes(bytes: &[u8]) -> u64 {
 
 /// Given the directories an event burst touched, return the watched files that
 /// live in them — our *own* stored paths, so the shell always matches and re-stats
-/// them. Matching by directory (not by exact event path) is what makes the watch
-/// robust: an atomic rename writes a temp file, and a symlinked open file (e.g.
-/// `CLAUDE.md -> AGENTS.md`) is written under its *target's* name — both land in
-/// the watched directory under a name that isn't the one we opened, yet both must
-/// still trigger a re-check of the file we hold open.
+/// them. The event paths themselves may carry another name, such as an atomic
+/// save's temp file or a symlink's target. Why by directory: ADR-0045.
 fn files_in_touched_dirs(
     dirs_hit: &HashSet<PathBuf>,
     by_dir: &HashMap<PathBuf, Vec<PathBuf>>,
@@ -193,12 +174,12 @@ fn poll_dirs(dirs: &[PathBuf], raw_tx: Sender<Vec<PathBuf>>) -> Option<PollWatch
 /// only if no watcher could start: neither the native one nor the poller that
 /// stands in for it (#175).
 ///
-/// Each file's **parent directory** is watched (non-recursive), not the file node,
-/// and events are mapped back to open files by directory (see
-/// [`files_in_touched_dirs`]) — so atomic rename-replaces, deletes, and writes to
-/// a symlink's target are all caught, and the shell then re-stats the file it
-/// actually holds open. Access-only events (open/read/close-without-write) are
-/// ignored so the shell's own fingerprint reads don't feed back as fresh changes.
+/// Each file's **parent directory** is watched (non-recursive), and events are
+/// mapped back to open files by directory (see [`files_in_touched_dirs`], ADR-0045),
+/// so atomic rename-replaces, deletes, and writes to a symlink's target are all
+/// caught, and the shell then re-stats the file it actually holds open. Access-only
+/// events (open/read/close-without-write) are ignored so the shell's own fingerprint
+/// reads don't feed back as fresh changes.
 pub fn spawn_watch(
     files: Vec<PathBuf>,
 ) -> Option<(

@@ -64,16 +64,16 @@ crate_rows() {
   local vendored=false
   [ -n "${PACKAGING_DEPS_ONLINE:-}" ] || local -x CARGO_NET_OFFLINE=true
   [ "${1:-}" = --with-vendored ] && vendored=true
+  # jq for Windows ends its lines with CR and LF.
   cargo metadata --format-version 1 --filter-platform "$TARGET" \
     | jq -r --argjson vendored "$vendored" '
         (.workspace_members) as $ws
         | .packages[]
         | select(.id as $id | ($ws | index($id)) | not)
         | select(((.source // "") | test("registry.*crates.io"))
-                 or ($vendored and .source == null
-                     and (.manifest_path | test("/vendor/[^/]+/Cargo\\.toml$"))))
+                 or ($vendored and .source == null))
         | "\(.name)\t\(.version)\t\(if .source == null then 1 else 0 end)"' \
-    | sort -u
+    | tr -d '\r' | sort -u
 }
 
 gen_header() {  # $1 = human description
@@ -106,7 +106,7 @@ do_vendor() {
 # Prints whether Debian has the source package $1: "present" or "missing". Fails if Debian
 # does not say. It answers 200 for a package it lacks too, so the status is no help.
 in_debian() {
-  case "$(curl -sS "https://sources.debian.org/api/src/$1/" | jq -r '.type // .error' 2>/dev/null)" in
+  case "$(curl -sS "https://sources.debian.org/api/src/$1/" | jq -r '.type // .error' 2>/dev/null | tr -d '\r')" in
     package) echo present ;;
     404) echo missing ;;
     *) echo "error: could not reach Debian: sources.debian.org says nothing about $1. The report is not complete." >&2
@@ -153,19 +153,26 @@ check_one() {  # $1 = file, $2 = renderer fn
 self_test() {
   local dir failures=0
   dir="$(mktemp -d)"
-  # A Mac, on which cargo knows one crate. Its name is the target that cargo is asked for.
+  # A Mac, on which cargo knows two crates: one with the name of the target that cargo is
+  # asked for, and a copy under vendor/.
   cat >"$dir/rustc" <<'EOF'
 #!/usr/bin/env bash
 echo 'host: aarch64-apple-darwin'
 EOF
   cat >"$dir/cargo" <<'EOF'
 #!/usr/bin/env bash
-printf '{"workspace_members": [], "packages": [{"id": "1", "name": "%s", "version": "1.0.0", "source": "registry+https://github.com/rust-lang/crates.io-index"}]}' "${!#}"
+printf '{"workspace_members": [], "packages": [{"id": "1", "name": "%s", "version": "1.0.0", "source": "registry+https://github.com/rust-lang/crates.io-index"},
+  {"id": "2", "name": "copy", "version": "2.0.0", "source": null}]}' "${!#}"
 EOF
   # Debian's answer, or no network if there is none.
   cat >"$dir/curl" <<'EOF'
 #!/usr/bin/env bash
 [ -n "$ANSWER" ] && echo "$ANSWER"
+EOF
+  # jq for Windows ends its lines with CR and LF.
+  cat >"$dir/jq" <<EOF
+#!/usr/bin/env bash
+"$(command -v jq)" "\$@" | awk '{ printf "%s\r\n", \$0 }'
 EOF
   chmod +x "$dir"/*
   # reports <Debian's answer> <exit status> <words of the report> [target]
@@ -179,6 +186,7 @@ EOF
   }
   reports '{"type": "package"}' 0 'PRESENT  x86_64-unknown-linux-gnu 1.0.0'
   reports '{"type": "package"}' 0 'PRESENT  x86_64-pc-windows-msvc 1.0.0' x86_64-pc-windows-msvc
+  reports '{"type": "package"}' 0 'PATCHED  copy 2.0.0 (rust-copy present'
   reports '{"error": 404}' 0 'MISSING  x86_64-unknown-linux-gnu 1.0.0'
   reports '<html>Bad gateway</html>' 1 'error: could not reach Debian'
   reports '' 1 'error: could not reach Debian'

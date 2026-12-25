@@ -65,7 +65,12 @@ EOF
 #!/usr/bin/env bash
 printf '{"workspace_members": [], "packages": [{"id": "1", "name": "%s", "version": "1.0.0", "license": "MIT"}]}' "${!#}"
 EOF
-  chmod +x "$dir/rustc" "$dir/cargo"
+  # jq for Windows ends its lines with CR and LF.
+  cat >"$dir/jq" <<EOF
+#!/usr/bin/env bash
+"$(command -v jq)" "\$@" | awk '{ printf "%s\r\n", \$0 }'
+EOF
+  chmod +x "$dir"/*
   list="$(PATH="$dir:$PATH" TARGET='' bash scripts/license-audit.sh
     PATH="$dir:$PATH" TARGET=x86_64-pc-windows-msvc bash scripts/license-audit.sh)"
   rm -r "$dir"
@@ -101,7 +106,8 @@ JQ='
   | @tsv
 '
 
-rows="$(jq -r "$JQ" <<<"$meta" | sort -t$'\t' -k2,2)"
+# jq for Windows ends its lines with CR and LF.
+rows="$(jq -r "$JQ" <<<"$meta" | tr -d '\r' | sort -t$'\t' -k2,2)"
 
 review="$(awk -F'\t' '$1=="REVIEW"' <<<"$rows" || true)"
 total="$(wc -l <<<"$rows" | tr -d ' ')"

@@ -138,3 +138,4 @@ decision to the user.
 | --- | --- | --- |
 | #157 | Written down as it is today | accepted |
 | #236 | `Reload` asks first if the file is very large | accepted |
+| #210 | `Load anyway` reads the file again, so a change made while the question waited is not lost | accepted |

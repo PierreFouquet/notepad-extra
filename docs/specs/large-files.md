@@ -124,3 +124,4 @@ that nobody sits in front of a frozen window and wonders why.
 | --- | --- | --- |
 | #157 | Written down as it is today | accepted |
 | #236 | Open, `Reload` and `Reopen as…` read a file in one way, so the question comes before all three | accepted |
+| #210 | Only the path is kept while the question waits, and a yes reads the file as it is then | accepted |

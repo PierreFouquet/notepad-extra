@@ -7,7 +7,7 @@
 
 use notepad_core::find::{self, goto_line_offset};
 use notepad_core::{
-    Effect, FileEncoding, Matcher, Message, SearchOptions, State, brackets, status, update,
+    Decode, Effect, FileEncoding, Matcher, Message, SearchOptions, State, brackets, status, update,
 };
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
@@ -742,6 +742,32 @@ fn typing_at_the_top_of_a_200k_line_document_lands_single_char_edits() {
         "the letters joined the first word"
     );
     assert_eq!(doc.content().len(), 5_400_001 + 200);
+}
+
+// ---- The encoding after Reload (#386) ----
+
+#[test]
+fn a_reload_that_keeps_the_encoding_does_not_guess_it() {
+    // A guess that is thrown away would not change any result, but it takes 20 to 50
+    // times as long as reading the text (1 MB, debug build). The limit is a part of the
+    // time for the guess on the same machine (ADR-0247).
+    let encoding = FileEncoding::from_label("Windows-1252").unwrap();
+    let bytes = b"Die Pr\xfcfung l\xe4uft.\n".repeat(50_000);
+    let time = |decode: Decode| {
+        let bytes = bytes.clone();
+        let started = Instant::now();
+        let (_, read_as) = decode.decode(bytes).unwrap();
+        assert_eq!(read_as, encoding);
+        started.elapsed()
+    };
+    let guessed = time(Decode::Detect);
+    // The fastest of three, so that a short pause of the machine does not count.
+    let kept = [(); 3].map(|()| time(Decode::Keep(encoding)));
+    let kept = kept.into_iter().min().unwrap();
+    assert!(
+        kept < guessed / 4,
+        "keeping the encoding took {kept:?}, guessing it {guessed:?}: `Reload` guesses again (#386)"
+    );
 }
 
 // ---- Bracket matching (#41) ----

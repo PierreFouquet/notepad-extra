@@ -16,7 +16,8 @@ that nobody sits in front of a frozen window and wonders why.
   - a single line of 500,000 bytes or more.
 - A Windows line ending, a Unix one and that of the classic Mac OS each end one line. An empty line
   at the very end is not counted here, although the editor and the status bar do count it.
-- It asks in the same way for a file that was picked, dropped or named on the command line.
+- It asks in the same way for a file that was picked, dropped or named on the command line, and for
+  an open file that is read again with `Reload` or `Reopen as…`.
 - A file below all three limits opens without asking.
 
 ### What it says
@@ -29,22 +30,37 @@ that nobody sits in front of a frozen window and wonders why.
   - `“name” has a very long line.`
   - `“name” uses classic Mac OS (CR) line endings, which are edited as one very long line.` This one
     is also added to the first two with `and` when both are true.
-- The answers are `Open anyway` and `Cancel`.
-- While the question is shown there is no tab for the file, and the rest of the app can be used.
+- The answers are `Open anyway` and `Cancel`. They are beside the text if there is room, and below it
+  if not.
+- When an open file is read again, it says `Loading it again` instead of `Opening it`, and the first
+  answer is `Load anyway`. If the tab has unsaved edits, it also says
+  `Your unsaved edits will be lost.`, and that answer is red.
+- While the question is shown there is no tab for a new file, and an open one keeps its text. The
+  rest of the app can be used.
 
 ### Answering
 
 - `Open anyway` opens the file like any other.
-- `Cancel` opens nothing and changes nothing.
+- `Load anyway` replaces the text of the tab that asked for it, even if another tab is selected.
+- Both read the file when they are pressed (ADR-0048). If it changed while the question waited, the
+  tab gets the new text. A change after it has loaded is noticed as usual. The question keeps the
+  numbers it came with, and the app does not ask again if the file has grown.
+- If the file was deleted by then or cannot be read, the error is shown and no tab opens. An open
+  tab keeps its text. The same goes for `Reopen as…` if the file now has bytes that are not valid in
+  the chosen encoding.
+- `Cancel` opens nothing and changes nothing. After `Reload`, the app says again that the file
+  changed.
 - Several large files wait in a row. The question says `1 more large file is waiting.` or
   `N more large files are waiting.`, and the next one is asked about after each answer.
 - An answer counts only for the file that was shown when it was given. A second, late click does not
   answer for the next file.
+- The question about an open file goes away if its tab is closed or saved, or if its file is read
+  once more.
 
 ### What to expect
 
-- While a file is being prepared for the screen, the window does not react. Measured, with lines of
-  about 60 bytes:
+- While a file is being prepared for the screen, the window does not react. After a yes, that starts
+  with reading it. Measured, with lines of about 60 bytes:
 
 | Lines | Size | Time | Memory |
 | --- | --- | --- | --- |
@@ -54,8 +70,15 @@ that nobody sits in front of a frozen window and wonders why.
 
 ### Known problems
 
-- #210: `Open anyway` opens the text the file had when the question came up. If the file changed in
-  the meantime, saving can overwrite the newer content.
+- #366: a very large text from a command or a pipe, as with `notepad-extra <(some command)`, cannot
+  be opened. It can be read only once, and the app has done that before it asks. A yes shows an
+  error.
+- #305: a second click on `Open anyway` or `Load anyway` while the first file loads also answers for
+  the next one.
+- #343: if another program changes the file while `Open anyway` is loading it, nothing says so, and
+  the next save overwrites that change.
+- #323: `Load anyway` while the tab is still being saved to the same file can read a file that is
+  only half written. The tab then counts as saved, and the next save writes that half.
 - #138: a jump far down in a file with highlighting, for example with Ctrl+End, can take very long:
   about 40 seconds at 200,000 lines of Rust.
 - #139: without line wrapping, changing the size of the window is slow: about half a second for each
@@ -72,7 +95,7 @@ that nobody sits in front of a frozen window and wonders why.
 ## Out of scope
 
 - Opening only a part of a file, or opening it without highlighting.
-- Asking when a file is read again with `Reload` or `Reopen as…` (#236), or when a large text is pasted.
+- Asking when a large text is pasted.
 - Changing the limits.
 
 ## Acceptance
@@ -82,22 +105,35 @@ that nobody sits in front of a frozen window and wonders why.
   `tests::opening_one_enormous_line_asks_before_loading`,
   `tests::a_file_just_under_every_threshold_is_not_gated`,
   `tests::an_ordinary_file_opens_without_asking`,
-  `tests::line_endings_count_the_lines_the_editor_shows`.
+  `tests::line_endings_count_the_lines_the_editor_shows`,
+  `tests::reading_an_open_file_again_asks_first_if_it_is_large`.
 - What it says: `tests::a_cr_only_file_reports_its_real_line_count`,
   `tests::a_cr_joined_long_line_stays_gated_and_says_why`,
   `tests::a_cr_joined_file_over_the_size_gate_still_warns_about_the_long_line`,
   `tests::only_lone_crs_that_make_the_long_line_change_the_phrasing`,
-  `tests::the_prompt_says_how_many_more_large_files_are_waiting`.
-- Answers: `tests::confirming_a_large_open_loads_the_stashed_buffer`,
+  `tests::the_prompt_says_how_many_more_large_files_are_waiting`,
+  `tests::the_prompt_fits_a_file_that_is_already_open`,
+  `ui_tests::the_question_about_another_tab_warns_about_its_edits_and_hides_no_announcement`.
+- Answers: `tests::confirming_a_large_open_loads_the_file_as_it_is_then`,
+  `tests::a_yes_to_a_file_that_cannot_be_loaded_any_more_changes_no_text`,
+  `tests::a_yes_never_reads_what_is_no_normal_file`,
   `tests::cancelling_a_large_open_loads_nothing`,
   `ui_tests::large_file_bar_open_anyway_button_loads_the_file`,
-  `ui_tests::large_file_bar_cancel_button_loads_nothing`.
+  `ui_tests::large_file_bar_cancel_button_loads_nothing`,
+  `ui_tests::load_anyway_button_reloads_a_large_file`,
+  `ui_tests::load_anyway_for_a_deleted_file_shows_the_error_and_the_announcement`,
+  `tests::reading_an_open_file_again_asks_first_if_it_is_large`,
+  `ui_tests::cancelling_the_reload_of_a_large_file_keeps_the_text_and_the_announcement`,
+  `tests::saving_a_tab_withdraws_the_question_about_loading_it_again`,
+  `tests::a_file_that_arrives_after_its_tab_was_saved_under_another_name_is_ignored`,
+  `tests::a_question_about_loading_again_goes_when_its_tab_has_no_use_for_it`.
 - Several files: `tests::a_second_gated_file_waits_behind_the_first_instead_of_replacing_it`,
   `tests::opening_one_gated_file_still_offers_the_next`,
   `tests::an_answer_for_a_file_the_bar_no_longer_shows_is_ignored`,
   `ui_tests::large_file_bar_shows_the_file_its_buttons_answer_for`,
   `ui_tests::large_file_bar_offers_the_next_queued_file_after_cancel`.
 - No test: a large file on the command line asks when the window opens.
+- No test: `Load anyway` is red when edits would be lost.
 - No test: the measured times and the memory for opening.
 - First contact: `evals/large-files.md`.
 
@@ -106,3 +142,5 @@ that nobody sits in front of a frozen window and wonders why.
 | Issue | Change | Status |
 | --- | --- | --- |
 | #157 | Written down as it is today | accepted |
+| #236 | Open, `Reload` and `Reopen as…` read a file in one way, so the question comes before all three | accepted |
+| #210 | Only the path is kept while the question waits, and a yes reads the file as it is then | accepted |

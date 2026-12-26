@@ -53,10 +53,10 @@ pub struct Document {
     /// which uses [`Document::detected_lang`]. Loading and saving leave it alone,
     /// so it lasts as long as the tab (ADR-0065).
     pub manual_lang: Option<&'static str>,
-    /// The encoding of the file (#50, #59, #103): detected when it is opened,
-    /// changed in the status bar ([`crate::Message::SetEncoding`]), and used when
-    /// it is saved. The text in memory is always UTF-8. The line ending
-    /// ([`Document::eol`]) is separate.
+    /// The encoding of the next save (#50, #59, #103). It is the one the file has,
+    /// until another is picked in the status bar ([`crate::Message::SetEncoding`]).
+    /// The text in memory is always UTF-8. The line ending ([`Document::eol`]) is
+    /// separate.
     pub encoding: FileEncoding,
     /// The undo and redo steps. Private, because a step that is taken from here must
     /// also be made in the text. [`Document::undo`] and [`Document::redo`] do both.
@@ -120,8 +120,9 @@ struct Baseline {
     totals: Totals,
     /// The number of lines of the saved text, for the same quick check.
     lines: usize,
-    /// The encoding at the last load or save. Choosing another one makes an
-    /// unchanged document unsaved, so that the next save converts the file.
+    /// The encoding at the last load or save, which the file has. Choosing another
+    /// one makes an unchanged document unsaved, so that the next save converts the
+    /// file.
     encoding: FileEncoding,
 }
 
@@ -229,6 +230,12 @@ impl Document {
     /// #140).
     pub fn dirty(&self) -> bool {
         self.saved.text.is_some() || self.encoding != self.saved.encoding
+    }
+
+    /// The encoding that the file had when it was last loaded or saved. Another one may
+    /// be chosen for the next save ([`Document::encoding`]).
+    pub(crate) fn file_encoding(&self) -> FileEncoding {
+        self.saved.encoding
     }
 
     /// The language in use: the one chosen by hand, or else the one found from the
@@ -805,7 +812,7 @@ mod tests {
         // edit keeps that memory as the saved text (#140). So the load must give
         // back what is not needed.
         let cp1252 = FileEncoding::from_label("Windows-1252").unwrap();
-        let (text, encoding) = crate::encoding::decode_with_owned(b"caf\xe9".to_vec(), cp1252);
+        let (text, encoding) = crate::encoding::decode_strict(b"caf\xe9", cp1252).unwrap();
         assert!(
             text.capacity() > text.len(),
             "the decode leaves slack to trim"

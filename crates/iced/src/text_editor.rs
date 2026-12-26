@@ -2973,7 +2973,7 @@ mod tests {
         let text: String = (0..2_000).map(|i| format!("line {i}\n")).collect();
         let (mut shell, _) = Shell::new();
         let _ = shell.update(Message::FileRead {
-            path: std::path::PathBuf::from("/tmp/scroll.txt"),
+            file: notepad_core::FileToRead::opening("/tmp/scroll.txt"),
             result: Ok(text.into_bytes()),
         });
         let id = shell.core.active_doc().id;

@@ -313,7 +313,7 @@ mod tests {
     use iced_test::runtime::{Action, task};
     use iced_test::selector::{Bounded, Selector};
     use iced_test::{Simulator, simulator};
-    use notepad_core::{DiskMeta, FileEncoding};
+    use notepad_core::{DiskMeta, FileToRead};
     use std::path::PathBuf;
     use std::time::Instant;
 
@@ -520,7 +520,7 @@ mod tests {
     /// Open a file, as after a choice in the file dialog.
     fn opened(path: &str, text: &str) -> Message {
         Message::FileRead {
-            path: PathBuf::from(path),
+            file: FileToRead::opening(path),
             result: Ok(text.as_bytes().to_vec()),
         }
     }
@@ -1112,9 +1112,11 @@ mod tests {
             }),
             // The numbers of the steps start anew, so this one has that of the replacement.
             ("a reload and a text operation", |app| {
-                app.send(Message::DiskReloaded {
-                    id: app.shell.core.active_doc().id,
-                    encoding: FileEncoding::default(),
+                app.send(Message::FileRead {
+                    file: FileToRead {
+                        tab: Some(app.shell.core.active_doc().id),
+                        ..FileToRead::opening("/tmp/notes.txt")
+                    },
                     result: Ok(b"a fox".to_vec()),
                 });
                 assert_eq!(app.text(), "a fox");

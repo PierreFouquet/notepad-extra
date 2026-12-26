@@ -17,6 +17,8 @@ The app is open with an empty document, in a window about 1280 pixels wide.
 7. Hold Ctrl (Cmd on a Mac), and turn the mouse wheel over each of the lists, at the top and at the
    bottom, without opening it.
 8. Click in the text with the right button of the mouse. Then change your mind and click `New` once.
+9. Select one of the names and open `Text ops…`. Then change your mind and click once in the text,
+   beside the list.
 
 ## Expected
 
@@ -29,3 +31,4 @@ The app is open with an empty document, in a window about 1280 pixels wide.
 6. The list closes, and nothing has changed.
 7. Nothing happens. The text is as it was, and each list shows what it showed before.
 8. The menu closes, and there is no new tab. Write down whether that was a surprise.
+9. The list closes, and the name is still selected.

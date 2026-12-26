@@ -48,14 +48,13 @@ the fonts and the language. There is no menu bar.
 - A long list scrolls. This holds for the tabs and for every dropdown.
 - Over a closed dropdown the mouse wheel does nothing, even while Ctrl (Cmd on a Mac) is held.
 - A right-click in the text opens a menu for cutting, copying, pasting and selecting all.
-- A click anywhere outside the right-click menu or the list of tabs closes it, with the left or the
-  right button of the mouse. That click does nothing else, wherever it lands: no button is pressed, no
-  tab is chosen, no dropdown opens, and the caret and the selection stay as they are.
-- While one of the two is open, nothing beside it reacts to the pointer: no button lights up, and the
+- A click anywhere outside an open dropdown, the right-click menu or the list of tabs closes it, with
+  the left or the right button of the mouse. That click does nothing else, wherever it lands: no button
+  is pressed, no tab is chosen, no dropdown opens, and the caret and the selection stay as they are.
+- While one of the three is open, nothing beside it reacts to the pointer: no button lights up, and the
   wheel does not scroll the text.
-- A question or an error that appears closes them too, so one click is enough to answer it. Dragging a
-  file over the window or resizing the window also closes them.
-- Clicking outside an open dropdown closes it.
+- A question or an error that appears closes the right-click menu and the list of tabs too, so one click
+  is enough to answer it. Dragging a file over the window or resizing the window also closes them.
 
 ### Narrow windows
 
@@ -64,9 +63,6 @@ the fonts and the language. There is no menu bar.
 
 ### Known problems
 
-- #292: the click that closes a dropdown also reaches what is under it, in the text and on every
-  button to the left of the dropdown. A click in the text drops the selection. A right-click there
-  opens the menu and leaves the dropdown open, and its entries can still be chosen beside the menu.
 - #354: when an open dropdown is scrolled, the entry at the upper edge of its list is drawn over the
   dropdown itself.
 
@@ -92,8 +88,9 @@ the fonts and the language. There is no menu bar.
   `ui_tests::the_controls_bar_wraps_a_picker_instead_of_squeezing_it_off_the_edge`.
 - Every dropdown: `ui_tests::ctrl_and_the_wheel_only_ever_scroll`,
   `ui_tests::a_click_opens_a_dropdown_and_the_wheel_scrolls_its_list`,
-  `ui_tests::a_click_on_a_button_closes_an_open_dropdown`,
-  `ui_tests::a_click_on_another_dropdown_opens_that_one`.
+  `ui_tests::a_click_beside_an_open_dropdown_only_closes_it`,
+  `ui_tests::the_wheel_does_not_scroll_the_text_beside_an_open_dropdown`,
+  `ui_tests::a_right_click_on_a_dropdown_or_its_list_does_nothing`.
 - The list of tabs: `tests::tab_overflow_splits_inline_vs_dropdown_and_keeps_active_visible`.
 - The right-click menu and the list of tabs: `ui_tests::a_click_beside_an_open_menu_only_closes_it`,
   `ui_tests::a_click_on_an_entry_of_an_open_menu_chooses_it`,
@@ -101,7 +98,7 @@ the fonts and the language. There is no menu bar.
   `ui_tests::a_question_an_error_a_drag_or_a_resize_closes_an_open_menu`,
   `ui_tests::a_field_keeps_the_keyboard_when_a_menu_opens_and_closes`.
 - No test: the toolbar goes on in more rows in a narrow window.
-- No test: which buttons look pressed, and that none lights up beside an open menu.
+- No test: which buttons look pressed, and that none lights up beside an open menu or dropdown.
 - First contact: `evals/toolbar-and-menus.md`.
 
 ## Changes

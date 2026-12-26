@@ -115,6 +115,7 @@ keeps it when the file is saved, and never loses a letter by saving in one that 
   `tests::a_refused_reopen_leaves_the_overwrite_question`,
   `tests::a_finished_save_takes_back_the_question_of_a_second_save`,
   `tests::a_finished_save_as_takes_back_the_question_about_the_old_file`,
+  `tests::a_close_or_quit_goes_on_when_a_finished_save_takes_back_its_question`,
   `ui_tests::a_narrow_window_shows_every_answer_of_the_overwrite_question`,
   `ui_tests::a_long_error_leaves_room_for_its_close_button`,
   `tests::a_reload_can_find_bytes_that_the_tab_could_not_have_before`.

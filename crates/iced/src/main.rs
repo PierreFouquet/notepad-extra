@@ -8620,6 +8620,47 @@ mod tests {
     }
 
     #[test]
+    fn a_close_or_quit_goes_on_when_a_finished_save_takes_back_its_question() {
+        // The user closes the tab or quits while the first save is still writing, and is
+        // asked about overwriting. Without newer text the tab closes when the write is
+        // done. With newer text the app asks about that.
+        for quit in [false, true] {
+            for newer in [false, true] {
+                let (mut shell, _) = Shell::new();
+                let id = open_unreadable(&mut shell, "/tmp/old.txt");
+                let _ = shell.update(Message::Edit(paste("first ")));
+                let content = shell.core.active_doc().content().to_string();
+                let _ = shell.update(Message::Save);
+                let _ = answer_overwrite(&mut shell, OverwriteChoice::Overwrite);
+                if newer {
+                    let _ = shell.update(Message::Edit(paste("second ")));
+                }
+                let _ = shell.update(if quit {
+                    Message::QuitChoiceMade(QuitChoice::SaveAll)
+                } else {
+                    let choice = CloseChoice::Save;
+                    Message::CloseChoiceMade { id, choice }
+                });
+                assert_eq!(overwrite_question(&shell), Some(id));
+                let task = shell.update(Message::Saved {
+                    id,
+                    path: PathBuf::from("/tmp/old.txt"),
+                    content,
+                    encoding: shell.core.active_doc().encoding,
+                    result: Ok(changed_meta()),
+                });
+                let step = format!("quit = {quit}, newer = {newer}");
+                assert_eq!(overwrite_question(&shell), None, "{step}");
+                assert_eq!(shell.confirm_quit.is_some(), quit && newer, "{step}");
+                assert_eq!(shell.confirm_close.is_some(), !quit && newer, "{step}");
+                assert_eq!(is_open(&shell, id), quit || newer, "{step}");
+                // Quitting closes the window, which is a task.
+                assert_eq!(task.units() > 0, quit && !newer, "{step}");
+            }
+        }
+    }
+
+    #[test]
     fn a_reload_can_find_bytes_that_the_tab_could_not_have_before() {
         // Another program has saved the file in another encoding (#386).
         let (mut shell, _) = Shell::new();

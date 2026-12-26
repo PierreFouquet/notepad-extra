@@ -9,7 +9,7 @@ Governs: scripts/license-audit.sh, scripts/packaging-deps.sh, packaging/CRATE-LI
 
 The licence list and the lists of dependencies are made for the people who package the app for
 Debian, Fedora, openSUSE and Gentoo. They held the same crates, those that building and testing the
-app uses on Linux (ADR-0246). That suited not all of them.
+app uses on Linux (ADR-0246). That did not suit all of them.
 
 The list of bundled crates for an RPM says what is inside the program, so that a security problem in
 a crate can be traced to the packages that have it. A crate that only our tests use is not inside.
@@ -17,13 +17,19 @@ a crate can be traced to the packages that have it. A crate that only our tests 
 Gentoo's list says what to download. cargo looks up every crate in `Cargo.lock` before it builds, and
 stops if one is missing, also one for Windows or one that only the tests use.
 
+The lists must not depend on the machine that makes them, or the checks would fail on every machine
+but CI's. The licence check must not be limited to the systems that we build for: nothing would notice
+a system missing from such a list, and before ADR-0246 nobody had checked the crates that only the
+Windows and macOS builds use.
+
 ## Decision
 
 This replaces ADR-0246.
 
 - The licence list and the report for Debian hold the crates that building and testing the app uses
   on `x86_64-unknown-linux-gnu`.
-- The RPM list holds the normal and build dependencies of the app on that system.
+- The RPM list holds the normal and build dependencies of the app on that system. Build dependencies
+  count, because what they write can end up inside the program.
 - The Gentoo list holds every crate from crates.io in `Cargo.lock`, whatever system it is for.
 - All of them come out the same whatever machine makes or checks them. `TARGET=` chooses another
   system for the three that have one.

@@ -90,6 +90,8 @@ that nobody sits in front of a frozen window and wonders why.
 - #139: without line wrapping, changing the size of the window is slow: about half a second for each
   step at 200,000 lines.
 - #162: the time and memory that opening needs are being looked into.
+- #486: a line of characters that no font has freezes the app far below these limits, if each of them
+  is a word of its own, such as rare Chinese characters: 40 KB take 43 seconds with 678 fonts.
 - #391: the question says that a file with classic Mac OS line endings is `edited as one very long
   line`. The status bar, `Go to line:` and the text operations count its lines like those of any other
   file.
@@ -136,7 +138,8 @@ that nobody sits in front of a frozen window and wonders why.
   `ui_tests::large_file_bar_offers_the_next_queued_file_after_cancel`.
 - Editing: `text_editor::tests::many_lines_go_in_and_out_at_once`,
   `text_editor::tests::the_word_before_many_flags_is_found_quickly`.
-- Characters that no font has: `text_editor::tests::a_long_line_that_no_font_has_opens_quickly`.
+- Characters that no font has: `text_editor::tests::a_long_line_that_no_font_has_opens_quickly`,
+  `text_editor::tests::characters_from_another_font_stay_in_their_place`.
 - No test: a large file on the command line asks when the window opens.
 - No test: `Load anyway` is red when edits would be lost.
 - No test: the measured times and the memory for opening.
@@ -151,4 +154,4 @@ that nobody sits in front of a frozen window and wonders why.
 | #210 | Only the path is kept while the question waits, and a yes reads the file as it is then | accepted |
 | #469 | Pasting, deleting, changing and undoing many lines takes a fraction of a second: 50,000 pasted lines go in at once and not one by one | accepted |
 | #321 | A double-click or Ctrl+Left in a long line of flag emoji no longer freezes the app | accepted |
-| #294 | A long line of characters that no font has, such as a block of zero bytes, no longer freezes the app | accepted |
+| #294 | A long run of characters that no font has, such as a block of zero bytes, no longer freezes the app | accepted |

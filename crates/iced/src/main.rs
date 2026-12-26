@@ -505,8 +505,9 @@ enum Message {
     /// text and close the bar. The tab now remembers the file as it is on disk, so the
     /// same change is not reported again.
     KeepMyChanges,
-    /// The user answered the bar for a save over a changed file (#51). `id` is the
-    /// document that the bar names, which need not be the active one.
+    /// The user answered the bar for a save over a file that has changed or has bytes
+    /// that could not be read (#51, #214). `id` is the document that the bar names,
+    /// which need not be the active one.
     OverwriteChoiceMade {
         id: TabId,
         choice: OverwriteChoice,
@@ -719,10 +720,11 @@ enum QuitChoice {
     Cancel,
 }
 
-/// The user's answer to the question before a save over a changed file (#51).
+/// The user's answer to the question before a save over a file that has changed or has
+/// bytes that could not be read (#51, #214).
 #[derive(Debug, Clone, Copy)]
 enum OverwriteChoice {
-    /// Write over the newer file after all.
+    /// Write over the file after all.
     Overwrite,
     /// Save under another name, so that both versions are kept.
     SaveAs,
@@ -1393,8 +1395,9 @@ impl Shell {
             Message::Open => self.apply_core(core::Message::OpenRequested, Resync::No),
             Message::Save => self.apply_core(core::Message::SaveRequested, Resync::No),
             Message::SaveAs => {
-                // Save As writes to another path, so a question about overwriting this
-                // tab's old file no longer matters (#51). One about another tab stays.
+                // The file picker takes the place of a question about overwriting this
+                // tab's file (#51). If the user picks the same file, the core asks again
+                // if it has to (#214). A question about another tab stays.
                 let id = self.core.active_doc().id;
                 self.confirm_overwrite.take_if(|pending| pending.id == id);
                 self.apply_core(core::Message::SaveAsRequested { id }, Resync::No)
@@ -2127,8 +2130,8 @@ impl Shell {
     }
 
     /// Close the question about overwriting the file of document `id`, if it is open,
-    /// because the file has been read again and the question is no longer true (#214).
-    /// That counts as cancelled, so nothing waits any longer for this save.
+    /// because the file has been read again and the question was about the file as it was
+    /// before (#214). That counts as cancelled, so nothing waits any longer for this save.
     fn withdraw_overwrite_question(&mut self, id: TabId) -> Task<Message> {
         match self.confirm_overwrite.take_if(|pending| pending.id == id) {
             Some(_) => self.apply_core(core::Message::SaveAbandoned { id }, Resync::No),

@@ -396,9 +396,9 @@ pub enum Message {
     /// active one, because a question about overwriting can be about another tab
     /// ([`Effect::ConfirmOverwrite`]).
     SaveAsRequested { id: TabId },
-    /// The user has chosen a path for document `id` in the save dialog. If it is the
-    /// document's own file, the shell gives the path that the document has, so that the
-    /// two are equal.
+    /// The user has chosen a path for document `id` in the save dialog. If the document
+    /// is [`Document::lossy`] and this is its own file, the shell gives the path that the
+    /// document has, so that the two are equal. For other documents it does not look.
     SavePathChosen { id: TabId, path: PathBuf },
     /// The shell has written document `id` to `path`. `disk` is the file's
     /// fingerprint right after that (#51). It is remembered, so that the watch does
@@ -562,7 +562,8 @@ pub enum Message {
     /// The user wants to keep the text of document `id` and not the changed file.
     /// The file's new fingerprint is remembered, so that the same change is not
     /// reported again, and the status is cleared. The text stays, and it is still
-    /// unsaved if it was before. The next save overwrites the file.
+    /// unsaved if it was before. The next save overwrites the file without asking,
+    /// unless some of its bytes could not be read (ADR-0224).
     KeepMine { id: TabId },
     /// The user agreed to overwrite the file of document `id` (see
     /// [`Effect::ConfirmOverwrite`]). The [`Effect::WriteFile`] that was held back

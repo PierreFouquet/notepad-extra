@@ -97,7 +97,13 @@ mod tests {
 
     fn doc_with(content: &str, eol: EndOfLine, language: &'static str) -> Document {
         let mut d = Document::blank(1);
-        d.load(content.to_string(), eol, FileEncoding::default(), None);
+        d.load(
+            content.to_string(),
+            eol,
+            FileEncoding::default(),
+            false,
+            None,
+        );
         d.detected_lang = language;
         d
     }

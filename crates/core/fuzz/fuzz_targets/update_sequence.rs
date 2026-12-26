@@ -27,6 +27,7 @@ fn arb_message(u: &mut Unstructured) -> arbitrary::Result<Message> {
             path: PathBuf::from(String::arbitrary(u)?),
             content: String::arbitrary(u)?,
             encoding: FileEncoding::default(),
+            lossy: bool::arbitrary(u)?,
             disk: None,
         },
         10 => Message::SavePathChosen {

@@ -359,13 +359,15 @@ pub enum Message {
     /// The user wants to open a file. The shell shows the dialog.
     OpenRequested,
     /// The shell has read a file that the user chose or dropped. It has detected
-    /// `encoding` from the bytes ([`crate::encoding::decode`]). `disk` is the
-    /// file's fingerprint at that moment, and what the watch reports later is
-    /// compared with it (#51). `None` if the shell could not get one.
+    /// `encoding` from the bytes ([`crate::encoding::decode`]). `lossy` says whether
+    /// some of them are not valid in it, so that `content` has U+FFFD in their place
+    /// (#214). `disk` is the file's fingerprint at that moment, and what the watch
+    /// reports later is compared with it (#51). `None` if the shell could not get one.
     FileLoaded {
         path: PathBuf,
         content: String,
         encoding: FileEncoding,
+        lossy: bool,
         disk: Option<DiskMeta>,
     },
     /// The shell has read the file of the open document `id` again, either with an
@@ -373,11 +375,13 @@ pub enum Message {
     /// disk ([`Message::ReloadFromDisk`]). As after a load, the text and its
     /// encoding are replaced, the line endings are detected again, the undo history
     /// is empty, the tab is clean, and a reported change on disk is cleared. The
-    /// path and the language stay. `disk` is the new fingerprint (#51).
+    /// path and the language stay. `lossy` is as for [`Message::FileLoaded`], and
+    /// `disk` is the new fingerprint (#51).
     FileReloaded {
         id: TabId,
         content: String,
         encoding: FileEncoding,
+        lossy: bool,
         disk: Option<DiskMeta>,
     },
     /// The editor's text for the active document changed.
@@ -439,7 +443,7 @@ pub enum Message {
     QuitDiscardAll,
     /// The user chose to save every unsaved document before quitting (#69). Each
     /// one is written, or a path is asked for first if it has none
-    /// (`PickSavePath`). After that come the ones whose file has changed on disk,
+    /// (`PickSavePath`). After that come the ones that a save has to ask about first,
     /// with one [`Effect::ConfirmOverwrite`] at a time. The [`Message::FileSaved`]
     /// for the last one quits the app, or asks again with [`Effect::ConfirmQuit`] if
     /// something is unsaved by then. If one save is cancelled or fails
@@ -558,7 +562,7 @@ pub enum Message {
     /// reported again, and the status is cleared. The text stays, and it is still
     /// unsaved if it was before. The next save overwrites the file.
     KeepMine { id: TabId },
-    /// The user agreed to overwrite the changed file of document `id` (see
+    /// The user agreed to overwrite the file of document `id` (see
     /// [`Effect::ConfirmOverwrite`]). The [`Effect::WriteFile`] that was held back
     /// follows now.
     OverwriteConfirmed { id: TabId },
@@ -647,12 +651,15 @@ pub enum Effect {
     /// [`Message::QuitSaveAll`], [`Message::QuitDiscardAll`], or nothing to cancel.
     ConfirmQuit { dirty: usize },
     /// A save would overwrite the file of document `id`, which has changed on disk
-    /// since we loaded or saved it (ADR-0130). The shell must ask the user first.
+    /// since we loaded or saved it (ADR-0130), or has bytes that could not be read
+    /// ([`Document::lossy`], ADR-0224), or both. The shell must ask the user first.
     /// It answers with [`Message::OverwriteConfirmed`] to write it anyway,
     /// [`Message::SaveAsRequested`] to save under another name, or
     /// [`Message::SaveAbandoned`] to cancel. `title` is the document's name, for the
     /// question.
     ConfirmOverwrite { id: TabId, title: String },
+    /// Show this message where errors from reading and saving are shown (ADR-0166).
+    ShowError(String),
     /// The app can exit now: nothing is unsaved, the user chose to discard the
     /// changes, or every save before quitting is done. The shell closes the window
     /// (#69). The core never ends the program itself.
@@ -684,6 +691,7 @@ pub fn update(state: &mut State, message: Message) -> Vec<Effect> {
             path,
             content,
             encoding,
+            lossy,
             disk,
         } => {
             let (eol, normalized) = EndOfLine::normalize(content);
@@ -697,25 +705,28 @@ pub fn update(state: &mut State, message: Message) -> Vec<Effect> {
                 doc.path = Some(path);
                 doc.detected_lang = language;
                 doc.manual_lang = None;
-                doc.load(normalized, eol, encoding, disk);
+                doc.load(normalized, eol, encoding, lossy, disk);
                 state.active = 0;
             } else {
                 let id = state.alloc_id();
                 let mut doc = Document::blank(id);
                 doc.path = Some(path);
                 doc.detected_lang = language;
-                doc.load(normalized, eol, encoding, disk);
+                doc.load(normalized, eol, encoding, lossy, disk);
                 state.docs.push(doc);
                 state.active = state.docs.len() - 1;
             }
             resync_find_after_doc_change(state);
-            title_effect(state)
+            let mut fx = title_effect(state);
+            fx.extend(lossy_effect(state.active_doc()));
+            fx
         }
 
         Message::FileReloaded {
             id,
             content,
             encoding,
+            lossy,
             disk,
         } => {
             // The same file is read again, so do what a load does: replace the
@@ -723,11 +734,15 @@ pub fn update(state: &mut State, message: Message) -> Vec<Effect> {
             // remember the new fingerprint and clear a reported change on disk.
             // Only the path and the language stay (ADR-0065).
             let (eol, normalized) = EndOfLine::normalize(content);
+            let mut error = None;
             if let Some(doc) = state.doc_mut(id) {
-                doc.load(normalized, eol, encoding, disk);
+                doc.load(normalized, eol, encoding, lossy, disk);
+                error = lossy_effect(doc);
             }
             resync_find_after_doc_change(state);
-            title_effect(state)
+            let mut fx = title_effect(state);
+            fx.extend(error);
+            fx
         }
 
         Message::Edited(content) => {
@@ -894,7 +909,7 @@ pub fn update(state: &mut State, message: Message) -> Vec<Effect> {
             let mut effects = Vec::new();
             let mut pending = Vec::new();
             for doc in &mut state.docs {
-                if doc.dirty() && !changed_on_disk(doc) {
+                if doc.dirty() && !needs_an_answer(doc) {
                     pending.push(doc.id);
                     effects.push(save_effect(doc));
                 }
@@ -1141,7 +1156,7 @@ pub fn update(state: &mut State, message: Message) -> Vec<Effect> {
             vec![]
         }
 
-        // The user agreed to overwrite the changed file (#51), so write it now.
+        // The user agreed to overwrite the file (#51, #214), so write it now.
         // `FileSaved` then remembers the new fingerprint and clears the status.
         Message::OverwriteConfirmed { id } => match state.doc_mut(id) {
             Some(doc) => match &doc.path {
@@ -1181,13 +1196,25 @@ fn title_effect(state: &State) -> Vec<Effect> {
     }]
 }
 
+/// The error for a file that was just read into `doc`, if some of its bytes could not
+/// be read (#214, ADR-0224).
+fn lossy_effect(doc: &Document) -> Option<Effect> {
+    doc.lossy().then(|| {
+        Effect::ShowError(format!(
+            "Parts of \u{201c}{}\u{201d} could not be read as {} and show as \u{FFFD}. \
+             If that is the wrong encoding, close this and use \u{201c}Reopen as\u{2026}\u{201d}.",
+            doc.title(),
+            doc.encoding.label()
+        ))
+    })
+}
+
 /// What has to happen to save `doc`: write it, ask for a path if it has none, or ask
-/// first if the watch has reported a change to its file (ADR-0130). "Save", closing a
-/// tab and quitting all start here, so none of them overwrites another program's
-/// version without a question.
+/// first if the save would lose something that is in the file. "Save", closing a tab
+/// and quitting all start here, so none of them does that without a question.
 fn save_effect(doc: &mut Document) -> Effect {
     match doc.path.clone() {
-        _ if changed_on_disk(doc) => Effect::ConfirmOverwrite {
+        _ if needs_an_answer(doc) => Effect::ConfirmOverwrite {
             id: doc.id,
             title: doc.title().to_string(),
         },
@@ -1196,15 +1223,16 @@ fn save_effect(doc: &mut Document) -> Effect {
     }
 }
 
-/// Whether `doc` has a file that is no longer as we know it, so that a save has to ask
-/// before it overwrites it.
-fn changed_on_disk(doc: &Document) -> bool {
-    doc.path.is_some() && doc.disk_status != DiskStatus::InSync
+/// Whether a save has to ask before it overwrites the file of `doc`: the watch has
+/// reported a change to it (ADR-0130), or it has bytes that could not be read
+/// (ADR-0224).
+fn needs_an_answer(doc: &Document) -> bool {
+    doc.path.is_some() && (doc.disk_status != DiskStatus::InSync || doc.lossy())
 }
 
 /// The next step of quitting (#69), once nothing in `pending_quit` is being saved any
-/// more: ask about the next unsaved document whose file has changed on disk, or quit
-/// if there is none.
+/// more: ask about the next unsaved document that cannot be saved without an answer, or
+/// quit if there is none.
 fn go_on_quitting(state: &mut State) -> Vec<Effect> {
     let Some([]) = state.pending_quit.as_deref() else {
         return vec![]; // not quitting, or a save is still running
@@ -1212,7 +1240,7 @@ fn go_on_quitting(state: &mut State) -> Vec<Effect> {
     if let Some(doc) = state
         .docs
         .iter_mut()
-        .find(|d| d.dirty() && changed_on_disk(d))
+        .find(|d| d.dirty() && needs_an_answer(d))
     {
         state.pending_quit = Some(vec![doc.id]);
         return vec![save_effect(doc)];
@@ -1520,6 +1548,7 @@ mod tests {
                 path: PathBuf::from(path),
                 content: content.to_string(),
                 encoding: FileEncoding::default(),
+                lossy: false,
                 disk: None,
             },
         )
@@ -1850,6 +1879,7 @@ mod tests {
                 id,
                 content: "old".into(),
                 encoding: FileEncoding::default(),
+                lossy: false,
                 disk: None,
             },
         );
@@ -2136,6 +2166,7 @@ mod tests {
                 path: PathBuf::from("/t/legacy.txt"),
                 content: "café".to_string(),
                 encoding: enc("Windows-1252"),
+                lossy: false,
                 disk: None,
             },
         );
@@ -2250,6 +2281,7 @@ mod tests {
                 id,
                 content: "x\r\ny\r\nz".to_string(), // now CRLF
                 encoding: enc("Windows-1252"),
+                lossy: false,
                 disk: None,
             },
         );
@@ -3645,6 +3677,7 @@ mod tests {
                 path: PathBuf::from(path),
                 content: content.to_string(),
                 encoding: FileEncoding::default(),
+                lossy: false,
                 disk: Some(disk),
             },
         );
@@ -3811,6 +3844,7 @@ mod tests {
                 id,
                 content: "new from disk".into(),
                 encoding: FileEncoding::default(),
+                lossy: false,
                 disk: Some(meta(2, 3)),
             },
         );
@@ -4113,6 +4147,155 @@ mod tests {
         assert!(!s.closing_waits_for_save());
     }
 
+    /// Open `path`, a file with a byte that could not be read. Returns the effects.
+    fn load_lossy(state: &mut State, path: &str) -> Vec<Effect> {
+        update(
+            state,
+            Message::FileLoaded {
+                path: PathBuf::from(path),
+                content: "a\u{FFFD}b".into(),
+                encoding: enc("UTF-8 BOM"),
+                lossy: true,
+                disk: Some(meta(1, 6)),
+            },
+        )
+    }
+
+    /// The file of document `id` was read again.
+    fn read_again(state: &mut State, id: TabId, lossy: bool) -> Vec<Effect> {
+        update(
+            state,
+            Message::FileReloaded {
+                id,
+                content: "read again".into(),
+                encoding: enc("Shift_JIS"),
+                lossy,
+                disk: Some(meta(1, 6)),
+            },
+        )
+    }
+
+    /// The messages that the effects show as errors.
+    fn errors(fx: &[Effect]) -> Vec<&str> {
+        fx.iter()
+            .filter_map(|e| match e {
+                Effect::ShowError(message) => Some(message.as_str()),
+                _ => None,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_file_with_unreadable_bytes_says_so_when_it_is_read() {
+        let mut s = State::default();
+        let fx = load_lossy(&mut s, "/t/old.txt");
+        assert_eq!(
+            errors(&fx),
+            [
+                "Parts of \u{201c}old.txt\u{201d} could not be read as UTF-8 BOM and show as \u{FFFD}. \
+                 If that is the wrong encoding, close this and use \u{201c}Reopen as\u{2026}\u{201d}."
+            ]
+        );
+        // The message names the file that was read, also if another tab is active.
+        let id = s.active_doc().id;
+        assert!(errors(&load(&mut s, "/t/fine.txt", "fine")).is_empty());
+        let fx = read_again(&mut s, id, true);
+        assert_eq!(errors(&fx).len(), 1);
+        assert!(
+            errors(&fx)[0]
+                .starts_with("Parts of \u{201c}old.txt\u{201d} could not be read as Shift_JIS ")
+        );
+        assert!(errors(&read_again(&mut s, id, false)).is_empty());
+    }
+
+    #[test]
+    fn saving_over_unreadable_bytes_asks_first_and_only_once() {
+        // Regression (#214): the save wrote U+FFFD in their place, even if nothing had
+        // been edited.
+        let mut s = State::default();
+        load_lossy(&mut s, "/t/old.txt");
+        let id = s.active_doc().id;
+        let question = vec![ask_to_overwrite(id, "old.txt")];
+        assert_eq!(update(&mut s, Message::SaveRequested), question);
+        // Cancelled, so the next save asks again.
+        update(&mut s, Message::SaveAbandoned { id });
+        assert_eq!(update(&mut s, Message::SaveRequested), question);
+        let fx = update(&mut s, Message::OverwriteConfirmed { id });
+        assert_eq!(written(&fx), [id]);
+        // The write failed, so the bytes are still there.
+        update(&mut s, Message::SaveAbandoned { id });
+        assert_eq!(update(&mut s, Message::SaveRequested), question);
+        update(&mut s, Message::OverwriteConfirmed { id });
+        saved(&mut s, id, "/t/old.txt");
+        // Now the file holds what the tab holds.
+        assert_eq!(written(&update(&mut s, Message::SaveRequested)), [id]);
+    }
+
+    #[test]
+    fn closing_and_quitting_ask_before_they_save_over_unreadable_bytes() {
+        let mut s = State::default();
+        load(&mut s, "/t/fine.txt", "");
+        update(&mut s, Message::Edited("edited".into()));
+        let fine = s.active_doc().id;
+        let [a, b] = ["/t/a.txt", "/t/b.txt"].map(|path| {
+            load_lossy(&mut s, path);
+            update(&mut s, Message::Edited("edited".into()));
+            s.active_doc().id
+        });
+        assert_eq!(asked(&update(&mut s, Message::TabCloseSave(a))), [a]);
+        update(&mut s, Message::SaveAbandoned { id: a });
+        // Quitting writes the others and then asks about one after the other.
+        let fx = update(&mut s, Message::QuitSaveAll);
+        assert_eq!((written(&fx), asked(&fx)), (vec![fine], vec![]));
+        assert_eq!(asked(&saved(&mut s, fine, "/t/fine.txt")), [a]);
+        assert_eq!(asked(&saved(&mut s, a, "/t/a.txt")), [b]);
+        assert!(has_quit(&saved(&mut s, b, "/t/b.txt")));
+    }
+
+    #[test]
+    fn only_a_save_or_reading_the_file_again_ends_the_asking() {
+        // The bytes are in the file, so nothing that happens to the text saves them.
+        let mut s = State::default();
+        load_lossy(&mut s, "/t/old.txt");
+        let id = s.active_doc().id;
+        let messages = [
+            Message::Edited("no such character left".into()),
+            Message::Undo,
+            Message::SetEncoding("UTF-8".into()),
+            Message::DiskChanged {
+                id,
+                meta: Some(meta(2, 9)),
+            },
+            Message::KeepMine { id },
+        ];
+        for message in messages {
+            let step = format!("{message:?}");
+            update(&mut s, message);
+            assert_eq!(
+                asked(&update(&mut s, Message::SaveRequested)),
+                [id],
+                "{step}"
+            );
+        }
+        read_again(&mut s, id, true);
+        assert_eq!(asked(&update(&mut s, Message::SaveRequested)), [id]);
+        read_again(&mut s, id, false);
+        assert_eq!(written(&update(&mut s, Message::SaveRequested)), [id]);
+    }
+
+    #[test]
+    fn save_as_does_not_ask_about_unreadable_bytes() {
+        // They stay in the old file, and the tab belongs to the new one (ADR-0130).
+        let mut s = State::default();
+        load_lossy(&mut s, "/t/old.txt");
+        let id = s.active_doc().id;
+        let path = PathBuf::from("/t/new.txt");
+        let fx = update(&mut s, Message::SavePathChosen { id, path });
+        assert_eq!(written(&fx), [id]);
+        saved(&mut s, id, "/t/new.txt");
+        assert_eq!(written(&update(&mut s, Message::SaveRequested)), [id]);
+    }
+
     #[test]
     fn a_waiting_question_does_not_end_quitting_when_it_is_abandoned() {
         // The question about `b` was open before the user quit, and the one about `a`
@@ -4128,15 +4311,18 @@ mod tests {
     }
 
     proptest! {
-        /// Whatever the order of messages, a file that another program has changed is
-        /// written only after "Overwrite" or to a path that the user has just picked,
-        /// there is never more than one question about overwriting at a time, and the
-        /// app quits only when nothing is unsaved.
+        /// Whatever the order of messages, a file that another program has changed, or
+        /// that has bytes that could not be read (#214), is written only after
+        /// "Overwrite" or to a path that the user has just picked, there is never more
+        /// than one question about overwriting at a time, and the app quits only when
+        /// nothing is unsaved. The test keeps a list of the unreadable files itself and
+        /// does not ask `lossy()`.
         #[test]
         fn a_changed_file_is_never_overwritten_without_an_answer(
-            steps in prop::collection::vec((0u8..12, 0usize..4), 0..60),
+            steps in prop::collection::vec((0u8..15, 0usize..4), 0..60),
         ) {
             let mut s = State::default();
+            let mut unreadable = std::collections::HashSet::new();
             for path in ["/t/a.txt", "/t/b.txt", "/t/c.txt"] {
                 edited_and_changed_on_disk(&mut s, path);
             }
@@ -4157,6 +4343,14 @@ mod tests {
                     8 => Message::TabCloseDiscard(id),
                     9 => Message::DiskChanged { id, meta: None },
                     10 => Message::DiskChanged { id, meta: Some(meta(serial as u64, 5)) },
+                    11 => Message::KeepMine { id },
+                    12 | 13 => Message::FileReloaded {
+                        id,
+                        content: format!("read {serial}"),
+                        encoding: FileEncoding::default(),
+                        lossy: kind == 12,
+                        disk: Some(meta(serial as u64, 5)),
+                    },
                     _ => Message::FileSaved {
                         id,
                         path: PathBuf::from(format!("/t/{id}.txt")),
@@ -4165,14 +4359,17 @@ mod tests {
                         encoding: FileEncoding::default(),
                     },
                 };
-                let changed: Vec<TabId> = s
-                    .docs
-                    .iter()
-                    .filter(|d| d.disk_status != DiskStatus::InSync)
-                    .map(|d| d.id)
-                    .collect();
+                let mut has_to_ask = unreadable.clone();
+                has_to_ask.extend(
+                    s.docs.iter().filter(|d| d.disk_status != DiskStatus::InSync).map(|d| d.id),
+                );
+                match kind {
+                    12 => drop(unreadable.insert(id)),
+                    13.. => drop(unreadable.remove(&id)),
+                    _ => {}
+                }
                 let fx = update(&mut s, message);
-                prop_assert!(answered || written(&fx).iter().all(|id| !changed.contains(id)));
+                prop_assert!(answered || written(&fx).iter().all(|id| !has_to_ask.contains(id)));
                 prop_assert!(asked(&fx).len() <= 1);
                 prop_assert!(!has_quit(&fx) || s.docs.iter().all(|d| !d.dirty()));
             }
@@ -4452,11 +4649,14 @@ mod tests {
                 content: c,
                 encoding: FileEncoding::default(),
             }),
-            ("[a-z]{1,6}", any::<String>()).prop_map(|(n, c)| Message::FileLoaded {
-                path: PathBuf::from(format!("/t/{n}.txt")),
-                content: c,
-                encoding: FileEncoding::default(),
-                disk: None,
+            ("[a-z]{1,6}", any::<String>(), any::<bool>()).prop_map(|(n, c, lossy)| {
+                Message::FileLoaded {
+                    path: PathBuf::from(format!("/t/{n}.txt")),
+                    content: c,
+                    encoding: FileEncoding::default(),
+                    lossy,
+                    disk: None,
+                }
             }),
             // Find, replace and go to line (#33). The query has regex characters,
             // so that invalid patterns and ones that look very slow come up too.
@@ -4522,11 +4722,14 @@ mod tests {
                 Just(Message::ReopenAs("UTF-16 LE".to_string())),
                 any::<String>().prop_map(Message::ReopenAs),
             ],
-            ("[a-z]{1,6}", 0u64..8).prop_map(|(c, id)| Message::FileReloaded {
-                id,
-                content: c,
-                encoding: FileEncoding::default(),
-                disk: None,
+            ("[a-z]{1,6}", 0u64..8, any::<bool>()).prop_map(|(c, id, lossy)| {
+                Message::FileReloaded {
+                    id,
+                    content: c,
+                    encoding: FileEncoding::default(),
+                    lossy,
+                    disk: None,
+                }
             }),
             // Files changed by another program (#51): reports of the watch, that a
             // file is gone or has a new fingerprint, and the answers reload, keep
@@ -5090,6 +5293,7 @@ mod tests {
                             id,
                             content,
                             encoding: FileEncoding::default(),
+                            lossy: false,
                             disk: None,
                         });
                         rebaseline(&s, &mut saved);

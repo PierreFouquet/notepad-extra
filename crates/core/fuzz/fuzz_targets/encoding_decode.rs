@@ -8,14 +8,16 @@
 //! * the text they return can always be saved as UTF-8 again;
 //! * if the list of encodings has the label of the reported encoding, `from_label`
 //!   gives that same encoding back, so `label` and `from_label` agree;
-//! * `decode_with` works with every encoding in the list.
+//! * `decode_with` works with every encoding in the list;
+//! * both say that bytes were replaced exactly when "Reopen as…" would refuse them (#214).
 
 use libfuzzer_sys::fuzz_target;
 use notepad_core::encoding::{self, FileEncoding};
 
 fuzz_target!(|bytes: &[u8]| {
     // Opening: the encoding is detected.
-    let (text, enc) = encoding::decode(bytes);
+    let (text, enc, lossy) = encoding::decode(bytes);
+    assert_eq!(lossy, encoding::decode_strict(bytes, enc).is_err());
 
     // Any decoded text can be written as UTF-8, so this save is never refused for
     // losing characters (#103).
@@ -36,7 +38,7 @@ fuzz_target!(|bytes: &[u8]| {
     // without a panic, and that text can be saved as UTF-8 too.
     for &opt in encoding::options() {
         let want = FileEncoding::from_label(opt).expect("options() label must parse");
-        let (forced, _got) = encoding::decode_with(bytes, want);
+        let (forced, _got, lossy) = encoding::decode_with(bytes, want);
         assert!(
             encoding::encode_for_save(&forced, FileEncoding::default()).is_ok(),
             "force-decoded text ({opt}) failed to re-encode as UTF-8",
@@ -44,7 +46,9 @@ fuzz_target!(|bytes: &[u8]| {
 
         // Reopening in another encoding (#50): either text or an error, never a
         // panic. The text can be saved as UTF-8 too.
-        if let Ok((strict, _)) = encoding::decode_strict(bytes, want) {
+        let strict = encoding::decode_strict(bytes, want);
+        assert_eq!(lossy, strict.is_err());
+        if let Ok((strict, _)) = strict {
             assert!(
                 encoding::encode_for_save(&strict, FileEncoding::default()).is_ok(),
                 "strict-decoded text ({opt}) failed to re-encode as UTF-8",

@@ -766,6 +766,8 @@ struct PendingLargeOpen {
     path: PathBuf,
     content: String,
     encoding: core::FileEncoding,
+    /// Whether some bytes could not be read (#214).
+    lossy: bool,
     /// What was measured: the number of lines for the prompt, and whether lone `\r`s
     /// are what made the long line (#148).
     scan: LargeFileScan,
@@ -961,9 +963,10 @@ fn splice_buffer(
     });
 }
 
-/// A document whose save waits for an answer (#51, ADR-0130). The file has changed on
-/// disk since we loaded or saved it, so the core sent [`Effect::ConfirmOverwrite`]
-/// instead of writing. The question is a bar in the window, like [`PendingClose`].
+/// A document whose save waits for an answer. The file has changed on disk since we
+/// loaded or saved it (#51, ADR-0130), or some of its bytes could not be read (#214,
+/// ADR-0224), so the core sent [`Effect::ConfirmOverwrite`] instead of writing. The
+/// question is a bar in the window, like [`PendingClose`].
 #[derive(Debug, Clone)]
 struct PendingOverwrite {
     id: TabId,
@@ -1147,8 +1150,7 @@ struct Shell {
     confirm_large_open: VecDeque<PendingLargeOpen>,
     /// The id for the next file in [`Shell::confirm_large_open`] (#148).
     next_large_open_id: u64,
-    /// The save that waits for an answer because the file has changed on disk, if any
-    /// (#51). The core sent [`Effect::ConfirmOverwrite`] instead of writing, and
+    /// The save that waits for an answer, if any (see [`PendingOverwrite`]).
     /// [`Shell::view`] shows the bar for it.
     confirm_overwrite: Option<PendingOverwrite>,
     /// Whether a dragged file is over the window (#42). [`Shell::view`] then shows the
@@ -1497,7 +1499,7 @@ impl Shell {
                     // or not UTF-8 opens too (#59, ADR-0034). The bytes are handed
                     // over, so valid UTF-8, the usual case, becomes the text without
                     // being copied (#126).
-                    let (content, encoding) = core::encoding::decode_owned(bytes);
+                    let (content, encoding, lossy) = core::encoding::decode_owned(bytes);
                     // A large file (#102, ADR-0048): put the decoded text aside and ask
                     // first. `LargeOpenConfirmed` then loads it. It waits behind those
                     // already there (#148).
@@ -1509,6 +1511,7 @@ impl Shell {
                             path,
                             content,
                             encoding,
+                            lossy,
                             scan,
                             disk,
                         });
@@ -1519,6 +1522,7 @@ impl Shell {
                             path,
                             content,
                             encoding,
+                            lossy,
                             disk,
                         },
                         Resync::Active,
@@ -1539,6 +1543,7 @@ impl Shell {
                         path: pending.path,
                         content: pending.content,
                         encoding: pending.encoding,
+                        lossy: pending.lossy,
                         disk: pending.disk,
                     },
                     Resync::Active,
@@ -1569,15 +1574,19 @@ impl Shell {
                     match core::encoding::decode_strict_owned(bytes, encoding) {
                         Ok((content, encoding)) => {
                             self.error = None;
-                            self.apply_core(
-                                core::Message::FileReloaded {
-                                    id,
-                                    content,
-                                    encoding,
-                                    disk,
-                                },
-                                Resync::Doc(id),
-                            )
+                            Task::batch([
+                                self.withdraw_overwrite_question(id),
+                                self.apply_core(
+                                    core::Message::FileReloaded {
+                                        id,
+                                        content,
+                                        encoding,
+                                        lossy: false,
+                                        disk,
+                                    },
+                                    Resync::Doc(id),
+                                ),
+                            ])
                         }
                         Err(e) => {
                             self.error = Some(e);
@@ -1604,16 +1613,21 @@ impl Shell {
                     // The fingerprint first (#51), because the decoding takes the bytes
                     // over, so that UTF-8 is not copied (#126).
                     let disk = self.disk_fingerprint(id, &bytes);
-                    let (content, encoding) = core::encoding::decode_with_owned(bytes, encoding);
-                    self.apply_core(
-                        core::Message::FileReloaded {
-                            id,
-                            content,
-                            encoding,
-                            disk,
-                        },
-                        Resync::Doc(id),
-                    )
+                    let (content, encoding, lossy) =
+                        core::encoding::decode_with_owned(bytes, encoding);
+                    Task::batch([
+                        self.withdraw_overwrite_question(id),
+                        self.apply_core(
+                            core::Message::FileReloaded {
+                                id,
+                                content,
+                                encoding,
+                                lossy,
+                                disk,
+                            },
+                            Resync::Doc(id),
+                        ),
+                    ])
                 }
                 Err(e) => {
                     self.error = Some(e);
@@ -2096,6 +2110,16 @@ impl Shell {
         Task::batch(tasks)
     }
 
+    /// Close the question about overwriting the file of document `id`, if it is open,
+    /// because the file has been read again and the question is no longer true (#214).
+    /// That counts as cancelled, so nothing waits any longer for this save.
+    fn withdraw_overwrite_question(&mut self, id: TabId) -> Task<Message> {
+        match self.confirm_overwrite.take_if(|pending| pending.id == id) {
+            Some(_) => self.apply_core(core::Message::SaveAbandoned { id }, Resync::No),
+            None => Task::none(),
+        }
+    }
+
     /// Take the first waiting large file, if `id` is its id (#148, ADR-0048). The bar
     /// only ever shows the first one, so an answer with another id is an old one: a
     /// click from before the bar moved on, most likely while the file before it was
@@ -2279,6 +2303,10 @@ impl Shell {
                 self.active_editor_mut().move_to(cursor);
                 Task::none()
             }
+            Effect::ShowError(message) => {
+                self.error = Some(message);
+                Task::none()
+            }
             // Ask about unsaved changes with a bar in the window (see
             // [`PendingClose`]). Its buttons send a [`Message::CloseChoiceMade`].
             Effect::ConfirmClose { id, title } => {
@@ -2291,8 +2319,8 @@ impl Shell {
                 self.confirm_quit = Some(dirty);
                 Task::none()
             }
-            // Ask before writing over a changed file, with a bar in the window (#51,
-            // ADR-0130).
+            // Ask before writing over a file, with a bar in the window (see
+            // [`PendingOverwrite`]).
             Effect::ConfirmOverwrite { id, title } => {
                 // There is one bar. A question about another document gives way, and
                 // that counts as cancelled. Otherwise a tab or the app that waited for
@@ -2812,8 +2840,7 @@ impl Shell {
             // close it (#97 item 7, ADR-0166). An edit closes it too (see
             // `Message::Edit` in `dispatch`).
             Some(e) => row![
-                text(format!("Error: {e}")).font(ui),
-                Space::new().width(Fill),
+                text(format!("Error: {e}")).font(ui).width(Fill),
                 button(text("\u{00d7}").font(ui))
                     .style(theme::ghost(t))
                     .on_press(Message::DismissError),
@@ -2994,7 +3021,7 @@ impl Shell {
             layout = layout.push(self.large_open_confirm_bar());
         }
         // The bars for files that changed on disk (#51). The question about a save over
-        // a changed file takes the place of the bar for the active tab. It can be about
+        // a file takes the place of the bar for the active tab. It can be about
         // another tab (#218). The bar for the active tab is not shown while a tab or the
         // app waits for a save to close: the second click of a double click on
         // "Overwrite" would press its "Reload" (#207).
@@ -3207,20 +3234,29 @@ impl Shell {
             .into()
     }
 
-    /// The bar that asks before a save writes over a file that has changed on disk
-    /// since we loaded or saved it (#51, ADR-0130). Overwrite writes anyway, Save As
-    /// writes to another file, and Cancel does not write.
+    /// The bar that asks before a save writes over a file (see [`PendingOverwrite`]) and
+    /// says why. Overwrite writes anyway, Save As writes to another file, and Cancel does
+    /// not write.
     fn overwrite_confirm_bar(&self) -> Element<'_, Message> {
         let Some(pending) = &self.confirm_overwrite else {
             return row![].into(); // `view` only calls this while the question is open
         };
         let ui = self.ui_font();
         let t = self.tokens();
-        let prompt = format!(
-            "\u{201c}{}\u{201d} changed on disk since you opened it. Overwrite it?",
-            pending.title
-        );
         let id = pending.id;
+        // Read when the bar is drawn, because the file can also change while it is open.
+        let doc = self.core.docs.iter().find(|doc| doc.id == id);
+        let name = format!("\u{201c}{}\u{201d}", pending.title);
+        let prompt = match doc {
+            Some(doc) if doc.lossy() && doc.disk_status == DiskStatus::InSync => {
+                format!("Parts of {name} could not be read. Overwrite it and lose them?")
+            }
+            Some(doc) if doc.lossy() => format!(
+                "{name} changed on disk since you opened it, and parts of it could not be \
+                 read. Overwrite it?"
+            ),
+            _ => format!("{name} changed on disk since you opened it. Overwrite it?"),
+        };
         let answer = move |choice| Message::OverwriteChoiceMade { id, choice };
         container(
             row![
@@ -3236,7 +3272,8 @@ impl Shell {
                     .on_press(answer(OverwriteChoice::Cancel)),
             ]
             .spacing(8)
-            .align_y(iced::Alignment::Center),
+            .align_y(iced::Alignment::Center)
+            .wrap(),
         )
         .padding(10)
         .style(theme::card(t))
@@ -4979,6 +5016,7 @@ mod tests {
             path: PathBuf::from("/tmp/huge.log"),
             content: "loaded at last".to_string(),
             encoding: core::FileEncoding::default(),
+            lossy: false,
             scan: scan(LARGE_FILE_LINES),
             disk: None,
         });
@@ -4992,6 +5030,23 @@ mod tests {
     }
 
     #[test]
+    fn a_large_file_with_unreadable_bytes_says_so_once_it_is_open() {
+        let (mut shell, _) = Shell::new();
+        // One line over the limit is quicker to shape than many lines.
+        let bytes = [b"\xEF\xBB\xBF\xFF", &[b'a'; LARGE_FILE_LINE_BYTES][..]].concat();
+        let _ = shell.update(Message::FileRead {
+            path: PathBuf::from("/tmp/huge.log"),
+            result: Ok(bytes),
+        });
+        assert_eq!(shell.confirm_large_open.len(), 1);
+        assert!(shell.error.is_none(), "nothing is open yet");
+        shell.confirm_large_open[0].content.truncate(10);
+        let _ = shell.update(Message::LargeOpenConfirmed(front_id(&shell)));
+        assert!(shell.error.is_some());
+        assert!(shell.core.active_doc().lossy());
+    }
+
+    #[test]
     fn cancelling_a_large_open_loads_nothing() {
         let (mut shell, _) = Shell::new();
         shell.confirm_large_open.push_back(PendingLargeOpen {
@@ -4999,6 +5054,7 @@ mod tests {
             path: PathBuf::from("/tmp/huge.log"),
             content: "never loaded".to_string(),
             encoding: core::FileEncoding::default(),
+            lossy: false,
             scan: scan(LARGE_FILE_LINES),
             disk: None,
         });
@@ -5206,6 +5262,7 @@ mod tests {
             path: PathBuf::from("/tmp/huge.log"),
             content: String::new(),
             encoding: core::FileEncoding::default(),
+            lossy: false,
             scan: scan(LARGE_FILE_LINES),
             disk: None,
         };
@@ -8396,6 +8453,125 @@ mod tests {
         let _ = shell.update(Message::Save);
         let task = shell.update(Message::SaveAs);
         assert_eq!(task.units(), 1, "the file picker opens");
+        assert_eq!(overwrite_question(&shell), None);
+    }
+
+    /// Opens a file with a BOM and a byte that is not valid UTF-8 (#214).
+    fn open_unreadable(shell: &mut Shell, path: &str) -> TabId {
+        let _ = shell.update(Message::FileRead {
+            path: PathBuf::from(path),
+            result: Ok(b"\xEF\xBB\xBFa\xFFb\n".to_vec()),
+        });
+        shell.core.active_doc().id
+    }
+
+    /// Whether the window shows exactly this text somewhere.
+    fn shows(shell: &Shell, text: &str) -> bool {
+        iced_test::simulator(shell.view()).find(text).is_ok()
+    }
+
+    #[test]
+    fn a_file_with_unreadable_bytes_says_so_and_asks_before_a_save() {
+        let (mut shell, _) = Shell::new();
+        let id = open_unreadable(&mut shell, "/tmp/old.txt");
+        assert!(shows(
+            &shell,
+            "Error: Parts of \u{201c}old.txt\u{201d} could not be read as UTF-8 BOM and show as \
+             \u{FFFD}. If that is the wrong encoding, close this and use \u{201c}Reopen \
+             as\u{2026}\u{201d}."
+        ));
+        let _ = shell.update(Message::Save);
+        assert!(shows(
+            &shell,
+            "Parts of \u{201c}old.txt\u{201d} could not be read. Overwrite it and lose them?"
+        ));
+        let task = answer_overwrite(&mut shell, OverwriteChoice::Cancel);
+        assert_eq!(task.units(), 0, "nothing is written");
+        let _ = shell.update(Message::Save);
+        assert_eq!(overwrite_question(&shell), Some(id));
+        let task = answer_overwrite(&mut shell, OverwriteChoice::Overwrite);
+        assert_eq!(task.units(), 1, "the file is written");
+        written(&mut shell, id);
+        assert_eq!(shell.update(Message::Save).units(), 1, "and again");
+        assert_eq!(overwrite_question(&shell), None);
+    }
+
+    #[test]
+    fn one_question_names_both_reasons_not_to_overwrite_a_file() {
+        let (mut shell, _) = Shell::new();
+        let id = open_unreadable(&mut shell, "/tmp/old.txt");
+        let _ = shell.update(Message::DiskChangeObserved {
+            id,
+            meta: Some(changed_meta()),
+        });
+        // The message about the bytes does not take the place of this one.
+        assert!(shell.error.is_some());
+        assert!(shows(&shell, "\u{201c}old.txt\u{201d} changed on disk."));
+        let _ = shell.update(Message::Save);
+        assert!(shows(
+            &shell,
+            "\u{201c}old.txt\u{201d} changed on disk since you opened it, and parts of it could \
+             not be read. Overwrite it?"
+        ));
+        let task = answer_overwrite(&mut shell, OverwriteChoice::Overwrite);
+        assert_eq!(task.units(), 1, "one answer is enough");
+        // Only the change on disk is left when all bytes could be read.
+        let _ = shell.update(reload_result(id, "ab", true));
+        let _ = shell.update(Message::DiskChangeObserved {
+            id,
+            meta: Some(changed_meta()),
+        });
+        let _ = shell.update(Message::Save);
+        assert!(shows(
+            &shell,
+            "\u{201c}old.txt\u{201d} changed on disk since you opened it. Overwrite it?"
+        ));
+    }
+
+    #[test]
+    fn reading_a_file_again_takes_back_the_question_about_overwriting_it() {
+        for disk in [true, false] {
+            let (mut shell, _) = Shell::new();
+            let id = open_unreadable(&mut shell, "/tmp/old.txt");
+            let _ = shell.update(Message::Edit(paste("!")));
+            let choice = CloseChoice::Save;
+            let _ = shell.update(Message::CloseChoiceMade { id, choice });
+            assert_eq!(overwrite_question(&shell), Some(id));
+            // Another file that is read does not matter.
+            open_file(&mut shell, "/tmp/other.txt", "other");
+            assert_eq!(overwrite_question(&shell), Some(id));
+            let _ = shell.update(reload_result(id, "all of it", disk));
+            assert_eq!(overwrite_question(&shell), None, "disk = {disk}");
+            // The tab no longer waits for a save to close.
+            written(&mut shell, id);
+            assert!(is_open(&shell, id), "disk = {disk}");
+        }
+    }
+
+    #[test]
+    fn a_reload_can_find_bytes_that_the_tab_could_not_have_before() {
+        // Another program has saved the file in another encoding (#386).
+        let (mut shell, _) = Shell::new();
+        let id = open_file(&mut shell, "/tmp/note.txt", "caf\u{e9}");
+        assert!(shell.error.is_none());
+        let _ = shell.update(Message::DiskReloaded {
+            id,
+            encoding: core::FileEncoding::default(),
+            result: Ok(b"caf\xE9".to_vec()),
+        });
+        assert_eq!(shell.core.active_doc().content(), "caf\u{FFFD}");
+        assert!(shell.error.is_some());
+        let _ = shell.update(Message::Save);
+        assert_eq!(overwrite_question(&shell), Some(id));
+        // "Reopen as…" with the right encoding ends it.
+        let _ = shell.update(Message::FileReloaded {
+            id,
+            encoding: core::FileEncoding::from_label("Windows-1252").unwrap(),
+            result: Ok(b"caf\xE9".to_vec()),
+        });
+        assert_eq!(shell.core.active_doc().content(), "caf\u{e9}");
+        assert!(shell.error.is_none());
+        assert_eq!(shell.update(Message::Save).units(), 1);
         assert_eq!(overwrite_question(&shell), None);
     }
 

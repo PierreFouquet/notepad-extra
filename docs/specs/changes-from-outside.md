@@ -87,7 +87,11 @@ decision to the user.
 - #414: if the folder of an open file is deleted and made again, changes to the file are no longer
   noticed. `Save` then overwrites them without asking.
 - #424: if a drive no longer answers, the window can stand still when a file from it is opened or loaded
-  again, or when such a file was only touched or is gone.
+  again, or when such a file was only touched or is gone. If any file is then opened or closed, changes
+  to files on other drives are not noticed either until the drive answers, and `Save` overwrites them
+  without asking.
+- #209: if a file that is open already is opened a second time and changes while it is being loaded, the
+  new tab is not told, and its `Save` overwrites the change without asking.
 - #431: if the file cannot be read, or the app cannot find out whether it is there, `Keep in editor`
   holds only until the next change in its folder, or until any file is opened, closed or saved under a
   new name.

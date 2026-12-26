@@ -70,8 +70,9 @@ pub struct Applied {
     /// The whole document with the change in it.
     pub content: String,
     /// The bytes that the changed part takes up now, without the ending of its last line
-    /// if that was not selected before. They go from the end to the start if the old
-    /// selection did. Without a selection, both are where the caret goes.
+    /// if that was not selected before and the line is not empty. They go from the end to
+    /// the start if the old selection did. Without a selection, both are where the caret
+    /// goes.
     pub selection: (usize, usize),
 }
 
@@ -160,8 +161,12 @@ pub fn apply_to(content: &str, op: TextOp, selection: (usize, usize)) -> Applied
     new_content.push_str(&transformed);
     let mut new_end = new_content.len();
     if selected_end < end {
-        // The last line ending was not selected, so it is not selected afterwards.
-        new_end -= last_ending_len(&transformed);
+        // The last line ending was not selected, so it is not selected afterwards. But on
+        // an empty line, nothing else can be, and the next operation would leave it out.
+        let rest = transformed.len() - last_ending_len(&transformed);
+        if !transformed[..rest].ends_with(['\n', '\r']) {
+            new_end = start + rest;
+        }
     }
     new_content.push_str(&content[end..]);
     let backwards = selection.0 > selection.1;
@@ -754,8 +759,24 @@ mod tests {
     fn a_line_ending_that_was_not_selected_is_not_selected_afterwards() {
         let reverse = |text, end| apply_to(text, TextOp::ReverseLines, (0, end));
         assert_eq!(reverse("a\rb\r\nc", 3).selection, (0, 3));
-        // This gives `b\r\n\r`, which ends with a `\r` and not with a `\n\r`.
-        assert_eq!(reverse("\r\nb\rc", 3).selection, (0, 3));
+    }
+
+    #[test]
+    fn an_empty_last_line_is_still_selected_for_the_next_operation() {
+        // Regression (#340): it was left out, so the second time changed nothing.
+        for (text, selection, once) in [
+            ("\nb\nc", (0, 2), "b\n\nc"),
+            ("\r\nb\rc", (0, 3), "b\r\n\rc"),
+            ("\n\nb\nc", (0, 3), "b\n\n\nc"),
+        ] {
+            let first = apply_to(text, TextOp::ReverseLines, selection);
+            assert_eq!(first.content, once);
+            let second = apply_to(once, TextOp::ReverseLines, first.selection);
+            assert_eq!(second.content, text);
+        }
+        // If the empty line is all there is, nothing is selected.
+        let trimmed = apply_to("  \nb", TextOp::TrimTrailingWhitespace, (0, 2));
+        assert_eq!(trimmed.selection, (0, 0));
     }
 
     #[test]
@@ -936,11 +957,29 @@ mod tests {
             let (start, end) = reference::lines_of(&text, lo, hi);
             let applied = apply_to(&text, TextOp::ReverseLines, (lo, hi));
             let lines = whole(TextOp::ReverseLines, &text[start..end]);
-            prop_assert_eq!(applied.selection, (start, start + lines.len()));
+            // The ending of an empty last line is selected, unless there is none (#340).
+            let more = lines.ends_with('\n') && !text[..end].ends_with('\n') && end < text.len();
+            let new_end = start + lines.len() + usize::from(more);
+            prop_assert_eq!(applied.selection, (start, new_end));
             prop_assert_eq!(
                 applied.content,
                 [&text[..start], lines.as_str(), &text[end..]].concat()
             );
+        }
+
+        /// Two times `Reverse Lines` brings the text back (#340). The `c` is there so that
+        /// the selection never goes to the end of the text.
+        #[test]
+        fn reversing_selected_lines_twice_brings_them_back(
+            text in "[ab\n]{1,20}\nc",
+            a in 0usize..20,
+            len in 1usize..20,
+        ) {
+            let lo = a.min(text.len() - 3);
+            let hi = (lo + len).min(text.len() - 2);
+            let once = apply_to(&text, TextOp::ReverseLines, (lo, hi));
+            let twice = apply_to(&once.content, TextOp::ReverseLines, once.selection);
+            prop_assert_eq!(twice.content, text);
         }
 
         /// `Remove Blank Lines` on a selection gives what splitting at `\n`, leaving out

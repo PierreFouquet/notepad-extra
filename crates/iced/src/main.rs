@@ -6048,24 +6048,29 @@ mod tests {
         // Regression (#227): Shift+Down twice selects two lines and ends at the start of
         // the third, which was sorted too. The second operation has to work on the same
         // two lines.
-        let (mut shell, _) = Shell::new();
-        let _ = shell.update(Message::Edit(paste("z\nb\na")));
-        shell.active_editor_mut().move_to(Cursor {
-            position: Position { line: 0, column: 0 },
-            selection: None,
-        });
-        for _ in 0..2 {
-            let _ = shell.update(Message::Edit(text_editor::Action::Select(
-                text_editor::Motion::Down,
-            )));
-        }
-        for (label, first, second) in [("Sort Lines A→Z", "b", "z"), ("Reverse Lines", "z", "b")]
-        {
-            let _ = shell.update(Message::SelectTextOp(label.into()));
-            let lines = format!("{first}\n{second}\n");
-            assert_eq!(shell.core.active_doc().content(), format!("{lines}a"));
-            assert_eq!(shell.active_editor().text(), format!("{lines}a"));
-            assert_eq!(shell.active_editor().selection(), Some(lines));
+        for ending in ["\n", "\r"] {
+            // With `\r`, the operations saw one line only (#235).
+            let (mut shell, _) = Shell::new();
+            let text = format!("z{ending}b{ending}a");
+            let _ = shell.update(Message::Edit(paste(&text)));
+            shell.active_editor_mut().move_to(Cursor {
+                position: Position { line: 0, column: 0 },
+                selection: None,
+            });
+            for _ in 0..2 {
+                let _ = shell.update(Message::Edit(text_editor::Action::Select(
+                    text_editor::Motion::Down,
+                )));
+            }
+            for (label, first, second) in
+                [("Sort Lines A→Z", "b", "z"), ("Reverse Lines", "z", "b")]
+            {
+                let _ = shell.update(Message::SelectTextOp(label.into()));
+                let changed = format!("{first}{ending}{second}{ending}a");
+                assert_eq!(shell.core.active_doc().content(), changed);
+                assert_eq!(shell.active_editor().text(), changed);
+                assert_eq!(caret_of(shell.active_editor()), ((2, 0), Some((0, 0))));
+            }
         }
     }
 

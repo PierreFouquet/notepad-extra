@@ -166,4 +166,4 @@ open.
 | #225 | The same goes for the fields of the find bar, so zooming there no longer types the sign | accepted |
 | #224 | With the caret in a field of the find bar, the shortcuts for Undo and Redo change that field and never the document. One step is the same there as in the text | accepted |
 | #224 | What can be undone in a field of the find bar starts anew each time the bar opens | proposed |
-| #224 | A letter typed right after Ctrl+Z, while the app is busy, is no longer taken back instead of the change | proposed |
+| #224 | Every shortcut acts on what was typed before it, even while the app is busy. Until now, a letter typed right after Ctrl+Z could be taken back in place of the change before it | proposed |

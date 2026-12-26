@@ -7,11 +7,11 @@ Governs: crates/iced/src/keyboard.rs, crates/iced/src/main.rs
 
 ## Context
 
-Every shortcut is carried out in one place, whoever has the keyboard (ADR-0160). So far that place got
-the key presses from a report that iced sends to the app. The report does not say who has the keyboard,
-so Ctrl+Z in the search field changed the document. It also comes later than what the widgets send. A
-letter typed right after Ctrl+Z could overtake it when the app was busy, and the undo took back the
-letter.
+One listener for the whole window carries out every shortcut, whoever has the keyboard (ADR-0160). It
+hears of the key presses in a report that iced sends to the app. The report does not say who has the
+keyboard, so Ctrl+Z in the search field changed the document. It also comes later than what the widgets
+send. A letter typed right after Ctrl+Z could overtake it when the app was busy, and the undo took back
+the letter.
 
 Two other ways were built and not taken. We tried each five times: paste 20,000 lines by mistake, press
 Ctrl+Z and then another key, 0.2 seconds apart, without waiting for the app.
@@ -31,6 +31,9 @@ the widgets inside it, in the order in which the keys were pressed, and it can l
 keyboard. It asks the one table what the key means there and sends that message. The app takes no keys
 from iced's report any more.
 
+This replaces the first sentence of the decision in ADR-0160, which gives the shortcuts to a listener.
+There is still one place for them and one table.
+
 With the caret in a field of the find bar, Undo and Redo are for that field. Each field keeps its steps
 in the same `History` as a document. So one step is what it is in the text (ADR-0024), and there are at
 most 500 (ADR-0124). The shell keeps them and not the core, because the text of the line field is in the
@@ -45,6 +48,8 @@ shell too.
   fit the field must not end the app.
 - A new text field that should have its own Undo has to be in `FindField`. Otherwise Ctrl+Z changes the
   document while the caret is in it.
+- While the app is busy, what is typed after a shortcut still goes to where the caret was before it
+  (#432).
 - If an open list or menu of iced kept key presses for itself, no shortcut would work while it is open.
   None does today, and a test presses one with a list open.
 - Each key press with Ctrl, Cmd or Alt costs one walk through the widgets on screen. Typing costs none.

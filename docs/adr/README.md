@@ -172,7 +172,7 @@ Code, scripts and rules point to a decision by its number, such as ADR-0030.
 | [0157](0157-preferences-are-json.md) | Preferences are stored as JSON | accepted |
 | [0158](0158-speed-is-held-by-timed-tests.md) | Speed is held by ordinary tests with a wide time limit | accepted |
 | [0159](0159-no-menu-bar.md) | There is no menu bar | accepted |
-| [0160](0160-one-listener-for-shortcuts.md) | Shortcuts are carried out in one place for the whole window | accepted |
+| [0160](0160-one-listener-for-shortcuts.md) | Shortcuts come from one listener for the whole window | accepted |
 | [0161](0161-right-click-menu-in-the-shell.md) | The right-click menu is drawn by the shell, not by the editor | accepted |
 | [0162](0162-drawing-only-reads.md) | Drawing only reads values that were worked out beforehand | accepted |
 | [0163](0163-no-command-line-options.md) | The app has no command-line options and ignores what looks like one | accepted |

@@ -1,4 +1,4 @@
-# ADR-0160: Shortcuts are carried out in one place for the whole window
+# ADR-0160: Shortcuts come from one listener for the whole window
 
 Status: accepted
 Date: 2026-07-08
@@ -14,9 +14,9 @@ focused widget, so the editor would still type the `=` of Ctrl and `=`.
 
 ## Decision
 
-One place for the whole window turns key presses into actions. Which one: ADR-0237. The shortcuts
-with Ctrl or Cmd are in one table. The editor looks at that table for one reason only: to swallow
-such a key without acting on it.
+One listener for the whole window turns key presses into actions. The shortcuts with Ctrl or Cmd are
+in one table. The editor looks at that table for one reason only: to swallow such a key without
+acting on it.
 
 ## Consequences
 

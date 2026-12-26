@@ -7711,12 +7711,10 @@ mod tests {
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("..")
             .join("..");
-        // Git gives text files CRLF line endings on Windows, and one check below spans
-        // two lines.
+        // One check below spans two lines, so it also fails if Git for Windows writes the
+        // files with CRLF (`.gitattributes`, #308).
         let read = |rel: &str| {
-            std::fs::read_to_string(root.join(rel))
-                .unwrap_or_else(|e| panic!("read {rel}: {e}"))
-                .replace("\r\n", "\n")
+            std::fs::read_to_string(root.join(rel)).unwrap_or_else(|e| panic!("read {rel}: {e}"))
         };
 
         let floors_file = read("packaging/support-floors.toml");

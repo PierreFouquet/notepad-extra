@@ -11295,6 +11295,9 @@ mod tests {
             let (mut shell, _) = Shell::new();
             open_file(&mut shell, path.to_str().expect("a UTF-8 path"), "hello");
             let messages = watch_in_sync(&mut shell);
+            // The clock for the time of a folder can stand still for up to 16 ms. A folder made
+            // again before it goes on can look like the old one.
+            std::thread::sleep(std::time::Duration::from_millis(50));
             std::fs::remove_dir_all(&folder).expect("delete the folder");
             if seen {
                 let gone = |now| matches!(now, DiskStatus::Gone { .. });

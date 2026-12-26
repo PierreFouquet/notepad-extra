@@ -17,8 +17,8 @@ Finding text in the active tab, replacing it, and going to a line by its number.
 - `×` closes the bar. So does Escape, unless the About panel is open, which then closes first.
 - If text within one line is selected when the bar opens, it is filled into `Find`. A selection over
   several lines is not. The same happens when the bar is open and Ctrl+F is pressed in the text, unless
-  what is selected there is the match that the search has found. Ctrl+Z in the field brings the old
-  search text back.
+  the selection there is still the one that the search made. What you select yourself is taken over,
+  also if it is the same text as the match. Ctrl+Z in the field brings the old search text back.
 - Opening the bar does not move the caret.
 - After a click on a button, a dropdown or the scrollbar, typing still goes into the field that had the
   cursor, and the cursor is at the end of it. So the next letter does not replace the selected match. A
@@ -61,7 +61,8 @@ Finding text in the active tab, replacing it, and going to a line by its number.
 
 - `Replace`, or Enter in `Replace with`, replaces the selected match and selects the next one. If no
   match is selected, it replaces the one at the caret, or else the next one, and with text selected the
-  first that starts in or after it. After Undo that is the one that has just come back.
+  first that starts in or after it. Of two matches that touch at the caret, it takes the one before.
+  So after Undo it mostly takes the one that has just come back.
 - `All` replaces every match in the tab. Text that the replacement brings in is not searched again.
 - `All` leaves the caret and the selection where they are in the text. But if only a match, or a part
   of one, was selected, nothing is selected afterwards, and the caret is behind what took its place.

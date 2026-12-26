@@ -7227,6 +7227,32 @@ mod tests {
         )
     }
 
+    /// #389. Of several shortcuts for the same thing, one is enough.
+    #[test]
+    fn the_man_page_names_every_shortcut() {
+        let man = include_str!("../../../packaging/linux/notepad-extra.1");
+        let names = |shortcut: &str| {
+            man.split_whitespace()
+                .any(|word| word.trim_matches('"') == shortcut)
+        };
+        let mut found = std::collections::BTreeMap::<String, bool>::new();
+        for (held, prefix) in [(cmd(), "Ctrl+"), (cmd() | Modifiers::SHIFT, "Ctrl+Shift+")] {
+            for key in ' '..='~' {
+                let key = key.to_ascii_uppercase().to_string();
+                if let Some(message) = on_key(ch(&key), held) {
+                    *found.entry(format!("{message:?}")).or_default() |=
+                        names(&format!("{prefix}{key}"));
+                }
+            }
+        }
+        assert!(found.contains_key("QuitRequested"));
+        let missing: Vec<_> = found.iter().filter(|(_, named)| !**named).collect();
+        assert!(missing.is_empty(), "{missing:?}");
+        for shortcut in ["F3", "Shift+F3", "Esc", "Tab", "Shift+Tab"] {
+            assert!(names(shortcut), "{shortcut}");
+        }
+    }
+
     #[test]
     fn a_letter_that_is_not_latin_counts_as_the_place_of_its_key() {
         // Each row: the key on an English keyboard, and what it types there, on a

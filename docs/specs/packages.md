@@ -95,6 +95,7 @@ GitHub in the [spec for releases](releases.md).
 - Libraries: `both_linux_packages_declare_every_library_opened_at_runtime`.
 - Words, licence and version: `every_package_describes_the_app_in_the_same_words`,
   `every_package_carries_the_licence`, `shipped_metadata_matches_the_crate_version`.
+- The man page: `tests::the_man_page_names_every_shortcut`.
 - Tools: `the_packaging_tools_are_installed_at_their_pinned_versions`.
 - C runtime on Windows: `the_windows_exe_carries_its_own_c_runtime`.
 - Name and icon of the window: `window_settings_carry_the_desktop_entry_app_id`,

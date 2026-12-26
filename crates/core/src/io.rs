@@ -598,6 +598,19 @@ mod tests {
             });
         }
 
+        /// `/proc/self/fd` still leads to the old file when a new one has taken its place. So a
+        /// save that also wrote into the file it was given would show here.
+        #[test]
+        fn a_save_that_swaps_leaves_the_old_file_alone() {
+            let dir = tempdir().expect("tempdir");
+            let path = dir.path().join("a.txt");
+            let old = seed(&path);
+            let given = format!("/proc/self/fd/{}", old.as_raw_fd());
+            write_file_bytes(Path::new(&given), b"new").expect("save");
+            assert_eq!(fs::read(&path).expect("read"), b"new");
+            assert_eq!(fs::read(given).expect("read"), b"old");
+        }
+
         /// `/proc/self/fd` leads to a file that is deleted, and names the path at which there
         /// is another one by now. So each time a save looks, it finds the one and opens the
         /// other.

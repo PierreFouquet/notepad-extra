@@ -124,3 +124,5 @@ open.
 | Issue | Change | Status |
 | --- | --- | --- |
 | #157 | Written down as it is today | accepted |
+| #222 | The shortcuts also work on a keyboard whose letters are not Latin, and a key pressed together with Ctrl, Cmd or, outside a Mac, Alt never types its character, whether or not it is a shortcut | accepted |
+| #225 | The same goes for the fields of the find bar, so zooming there no longer types the sign | accepted |

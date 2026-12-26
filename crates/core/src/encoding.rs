@@ -196,6 +196,9 @@ pub fn decode(bytes: &[u8]) -> (String, FileEncoding) {
 /// `had` is the encoding that the file had before, if that is known. It comes before the
 /// guess, and before UTF-8 if all bytes are ASCII ([`Decode::Keep`]).
 fn decode_owned(mut bytes: Vec<u8>, had: Option<FileEncoding>) -> (String, FileEncoding) {
+    if bytes.is_empty() {
+        return (String::new(), had.unwrap_or_default());
+    }
     if let Some((enc, bom_len)) = Encoding::for_bom(&bytes) {
         let detected = FileEncoding { enc, bom: true };
         if enc == UTF_8 {
@@ -481,6 +484,9 @@ mod tests {
 
         /// [`Decode::Keep`], word for word as in ADR-0247.
         pub fn keep(bytes: &[u8], had: FileEncoding) -> (String, FileEncoding) {
+            if bytes.is_empty() {
+                return (String::new(), had);
+            }
             let recognised = decode(bytes);
             let bom = had.bom || recognised.1.bom;
             let utf_8 = recognised.1.enc == UTF_8 && !bytes.is_ascii();
@@ -565,7 +571,11 @@ mod tests {
 
         // A file that had an encoding, which it keeps or not.
         let cp1252 = fe("Windows-1252");
-        for (bytes, encoding) in [(&latin1, cp1252), (&"é".into(), fe("UTF-8"))] {
+        for (bytes, encoding) in [
+            (&latin1, cp1252),
+            (&vec![], cp1252),
+            (&"é".into(), fe("UTF-8")),
+        ] {
             let kept = reference::keep(bytes, cp1252);
             assert_eq!(kept.1, encoding);
             assert_eq!(kept, decode_owned(bytes.clone(), Some(cp1252)));

@@ -22,7 +22,8 @@ although the tab had it right before.
 This replaces ADR-0225. `Reload` keeps the encoding that the file had when it was last loaded or saved,
 unless the bytes show a different one:
 
-- The file starts with a BOM, or it had one and has none now.
+- The file starts with a BOM, or it had one and has none now. An empty file shows nothing, so it
+  keeps its encoding and its BOM.
 - It is UTF-8 and has a letter that is not ASCII, such as `é` or `日`.
 - Some of its bytes are not valid in the encoding it had. If that is not UTF-8, half a letter at the end
   does not count. It is shown as one `�`. For UTF-8, ADR-0248 has the rule.
@@ -38,8 +39,8 @@ Like ADR-0225, this narrows ADR-0139, which says that only the user changes the 
 - A file that was converted to UTF-8 is read right, whoever did it. One that was converted from UTF-8 is
   recognised as when it is opened, so a short text can still be guessed wrong (#450). Otherwise short
   texts are not guessed again.
-- A file that is empty for a moment, or holds only ASCII, keeps its encoding. If it had a BOM, it becomes
-  UTF-8 without one.
+- A file that is empty for a moment keeps its encoding, and what is typed then is saved in it. One that holds
+  only ASCII keeps it too, unless it has lost its BOM. Then it becomes UTF-8.
 - `Reload` no longer has to guess the encoding of most files that are not UTF-8. For 12 MB in
   Windows-1252 that takes 0.02 seconds instead of about one second.
 - Some files are read in a wrong encoding, because the bytes do not show it. "Reopen as…" corrects that

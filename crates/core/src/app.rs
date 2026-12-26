@@ -3792,7 +3792,6 @@ mod tests {
             // The BOM is gone. These four bytes are also valid in UTF-16.
             ("UTF-8 BOM", "UTF-8", "abcd"),
             ("UTF-16 LE", "UTF-8", "abcd"),
-            ("UTF-16 LE", "UTF-8", ""),
             ("UTF-16 BE", "Windows-1252", "café crème"),
         ] {
             let mut s = opened(b"");
@@ -3839,6 +3838,12 @@ mod tests {
                     assert_eq!(got, (text.to_string(), label));
                 }
             }
+        }
+
+        // An empty file keeps its BOM too.
+        for label in ["UTF-8 BOM", "UTF-16 LE", "UTF-16 BE"] {
+            let mut s = opened(&bytes_in(label, "é"));
+            assert_eq!(reload(&mut s, b""), (String::new(), label));
         }
 
         let bare = |text| bytes_in("UTF-16 LE", text)[2..].to_vec();

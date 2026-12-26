@@ -19,7 +19,7 @@ keeps it when the file is saved, and never loses a letter by saving in one that 
 - If a byte that is not valid UTF-8 is anywhere else, the encoding is guessed too (#462).
 - Every file opens, even a binary one (ADR-0034). Bytes that mean nothing in the encoding are shown
   as `�`.
-- An empty file is UTF-8.
+- An empty file is UTF-8 when it is opened.
 - The status bar shows the encoding of the active tab. Each tab has its own.
 - The list there offers `UTF-8`, `UTF-8 BOM`, `UTF-16 LE`, `UTF-16 BE`, `Windows-1252`,
   `ISO-8859-2`, `ISO-8859-15`, `Shift_JIS` and `GBK`. A file recognised as another encoding shows

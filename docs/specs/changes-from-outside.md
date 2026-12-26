@@ -40,9 +40,9 @@ decision to the user.
 - `Reload` replaces the text with the file from the disk. Unsaved edits and the undo history are
   gone, and the caret is at the start. A language chosen by hand stays.
 - `Reload` keeps the [encoding](encodings.md) of the file, whoever chose it, unless the bytes show a
-  different one (ADR-0247). Then it is recognised again, as when a file is opened. The bytes show it
-  if the file
-  - starts with a mark (a BOM), or had one and has none now, as when it is empty;
+  different one (ADR-0247). Then it is recognised again, as when a file is opened. An empty file shows
+  nothing, so it keeps its encoding and its BOM. The bytes show a different one if the file
+  - starts with a mark (a BOM), or had one and has none now;
   - is UTF-8 and has a letter that is not ASCII, such as `é` or `日`. Its last letter may be cut off
     after that, as in a log that is still being written (ADR-0248);
   - has bytes that are not valid in the encoding it had. If that is not UTF-8, half a letter at the end does

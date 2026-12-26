@@ -21,14 +21,22 @@ The keys are in [Keyboard shortcuts](keyboard-shortcuts.md).
 ### Scrolling
 
 - The scrollbar on the right appears only when the text is taller than the view, the one at the
-  bottom only when a line now on screen is wider than the view.
+  bottom only when a line now on screen is wider than the view, or fills it so that there is no room for
+  the caret behind it.
 - Dragging the handle of a scrollbar moves the view and leaves the caret where it is. The pointer
   becomes a hand over the handle.
 - The handle gets shorter as the text gets longer, but never shorter than 24 pixels.
 - The mouse wheel moves the view by four rows for each step.
-- Moving the caret or typing brings the caret back into view.
-- The view is never further to the right than the longest line on screen needs. So when a long line goes
-  out of sight and the lines still on screen all fit, they are shown from their start again.
+- Moving the caret with a key or typing brings the caret back into view, sideways too.
+- What a command selects, such as a search result, comes into view in the same way. Without wrapping, a
+  selection within one line is shown from end to end. If it is wider than the window, its end is shown,
+  and as much of the rest as fits.
+- A click with the left button or a drag in the text does not move it sideways.
+- With wrapping on, the text moves sideways only for the caret in a word wider than the window. When the
+  caret goes to a row that fits, all rows are shown from their start again.
+- The view is never further to the right than the longest line on screen and the caret behind it need.
+  So when a long line goes out of sight and the lines still on screen all fit, they are shown from their
+  start again.
 - Undo, redo, replacing and the text operations keep the view where it is, unless the place they
   changed is out of sight (ADR-0026).
 
@@ -88,24 +96,27 @@ The keys are in [Keyboard shortcuts](keyboard-shortcuts.md).
   the whole document.
 - #221: at the start, and after a click on a button, a dropdown or a tab, nothing you type appears
   until you click into the text. Escape has the same effect.
-- #229: without wrapping and with line numbers on, the caret can go out of sight at the
-  right edge, by the width of the line numbers.
-- #229: without wrapping and with line numbers on, a click moves the text when the view is all the way
-  to the right, and a double-click there selects nothing.
-- #229: without wrapping, a search result beyond the right edge is selected, but the view does not
-  move to it.
 - #230: near the right or bottom edge of the window, part of the right-click menu is cut
   off.
 - #310: in a line that runs from right to left, the blue of a selection and the caret are drawn at the
-  left edge and not at the text.
+  left edge and not at the text. Without wrapping, the view follows the caret there, so the text can be
+  out of sight.
 - #290: without wrapping, scrolling one tab sideways scrolls the others too.
 - #291: a click on the toolbar or the status bar does not close the right-click menu. A button that
   is clicked there does its work as usual.
 - #283: line numbers can be drawn over the status bar and the tabs.
-- #284: Ctrl+Home does not scroll to the top when the caret is already there.
+- #284: Ctrl+Home does not scroll to the top when the caret is already there. `Next` does not scroll
+  back to a match that is still selected, if it is the only one.
 - #285: the scrollbar at the bottom covers the last row of the text.
 - #318: after scrolling sideways, a click on a line number puts the caret at the first column still on
   screen and not at the start of the line.
+- #365: Delete does not bring the caret back into view after you have scrolled away from it.
+- #395: after scrolling sideways, a right-click in the text moves it sideways.
+- #381: the app crashes when the caret is at the start of a line in Hebrew or Arabic that begins with a
+  number of two or more digits. With wrapping on, it also does so at the start of a line with one space
+  or tab before a word wider than the window.
+- #382: with wrapping on, the caret is out of sight behind a space at the end of a full row, and hardly
+  visible behind a letter that ends right at the edge.
 
 ## Out of scope
 
@@ -131,6 +142,11 @@ The keys are in [Keyboard shortcuts](keyboard-shortcuts.md).
   `geometry::tests::thumb_geometry_is_exact`,
   `geometry::tests::dragging_the_thumb_scrolls_to_where_scroll_thumb_would_put_it`,
   `text_editor::tests::vertical_extent_matches_the_per_line_walk_in_both_wrap_modes`.
+- The view follows the caret: `text_editor::tests::a_caret_that_has_moved_comes_into_view_sideways`,
+  `text_editor::tests::the_caret_behind_a_line_that_just_fits_is_in_view`,
+  `text_editor::tests::a_new_selection_comes_into_view_sideways`,
+  `text_editor::tests::with_wrapping_on_only_a_word_wider_than_the_window_moves_the_text`,
+  `text_editor::tests::the_mouse_does_not_move_the_text_sideways`.
 - The view stays put: `text_editor::tests::rewrites_in_place_keep_the_scroll_position`,
   `tests::undo_then_redo_reveals_the_edit_site_not_the_top`.
 - Line numbers: `app::tests::line_numbers_are_on_by_default`,
@@ -173,3 +189,5 @@ The keys are in [Keyboard shortcuts](keyboard-shortcuts.md).
 | --- | --- | --- |
 | #157 | Written down as it is today | accepted |
 | #228 | After scrolling sideways, clicks, dragging to select and the popup of an input method go by where the text is drawn. Where the parts of the editor are is worked out in one place | accepted |
+| #229 | Without wrapping, the caret and a selection made by a command, such as a search result, come into view sideways too, also with line numbers on. A click or a drag in the text no longer moves it sideways | accepted |
+| #229 | With wrapping on, the text moves sideways only for the caret in a word wider than the window, and all rows are shown from their start again when the caret goes to a row that fits | accepted |

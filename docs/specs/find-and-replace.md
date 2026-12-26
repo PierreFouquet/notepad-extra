@@ -74,6 +74,7 @@ Finding text in the active tab, replacing it, and going to a line by its number.
 - #241: the message for an invalid regular expression covers several lines and shows `(?:`
   and `)` around the search text, which the user did not type.
 - #231: Ctrl+F while the bar is open does not take over newly selected text.
+- #284: `Next` does not scroll back to a match that is still selected, if it is the only one.
 - #289: a `Replace` or an `All` that only adds text right behind the last typing, or behind the last
   replacement, joins that step. One Undo then takes back both.
 - #281: after `All`, everything from the first to the last changed place is selected.

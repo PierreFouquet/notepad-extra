@@ -245,10 +245,10 @@ fn poll_dirs(dirs: &[PathBuf], raw_tx: Sender<Event>) -> Option<PollWatcher> {
 /// counts as a file of the folder it leads to.
 ///
 /// The receiver ends when a file is in another place: its folder is missing, is there again or
-/// was made anew, or a link leads somewhere else. It also ends when a file that was missing at
-/// the start is there, although nothing was reported (#414). What happened last is then not reported, so
-/// the caller has to start a new watch and check all files. Another file can have the same
-/// time and size, so it has to read them.
+/// was made anew, or a link leads somewhere else. It also ends when a file is there that was
+/// missing at the start, although nothing was reported (#414). What happened last is then not
+/// reported, so the caller has to start a new watch and check all files. Another file can have
+/// the same time and size, so it has to read them.
 ///
 /// The caller must keep the [`Watchers`] for as long as it wants to hear of changes. The
 /// result is `None` only if neither the system's watcher nor polling could start (#175).

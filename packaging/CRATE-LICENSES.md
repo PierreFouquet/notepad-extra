@@ -79,7 +79,7 @@ shipped under their permissive branch.
 | calloop | 0.14.5 | MIT |
 | calloop-wayland-source | 0.3.0 | MIT |
 | calloop-wayland-source | 0.4.2 | MIT |
-| cc | 1.14.0 | MIT OR Apache-2.0 |
+| cc | 1.16.0 | MIT OR Apache-2.0 |
 | cfg-if | 1.0.5 | MIT OR Apache-2.0 |
 | cfg_aliases | 0.2.2 | MIT |
 | chacha20 | 0.10.2 | MIT OR Apache-2.0 |
@@ -148,9 +148,9 @@ shipped under their permissive branch.
 | inotify | 0.11.5 | ISC |
 | inotify-sys | 0.1.8 | ISC |
 | itoa | 1.0.19 | MIT OR Apache-2.0 |
-| jobserver | 0.1.35 | MIT OR Apache-2.0 |
+| jobserver | 0.1.36 | MIT OR Apache-2.0 |
 | kurbo | 0.10.4 | MIT OR Apache-2.0 |
-| libc | 0.2.191 | MIT OR Apache-2.0 |
+| libc | 0.2.192 | MIT OR Apache-2.0 |
 | libloading | 0.8.9 | ISC |
 | libm | 0.2.16 | MIT |
 | lilt | 0.8.2 | MIT |
@@ -166,7 +166,7 @@ shipped under their permissive branch.
 | mio | 1.2.6 | MIT |
 | multiversion_no_op | 1.0.0 | Apache-2.0 OR MIT |
 | nom | 8.0.0 | MIT |
-| notify | 9.0.0 | CC0-1.0 |
+| notify | 9.0.1 | CC0-1.0 |
 | notify-types | 2.3.1 | MIT OR Apache-2.0 |
 | num-conv | 0.2.2 | MIT OR Apache-2.0 |
 | num-traits | 0.2.19 | MIT OR Apache-2.0 |
@@ -175,13 +175,13 @@ shipped under their permissive branch.
 | percent-encoding | 2.3.2 | MIT OR Apache-2.0 |
 | pin-project-lite | 0.2.19 | Apache-2.0 OR MIT |
 | pkg-config | 0.3.34 | MIT OR Apache-2.0 |
-| plist | 1.10.5 | MIT |
+| plist | 1.11.0 | MIT |
 | png | 0.18.1 | MIT OR Apache-2.0 |
 | polling | 3.12.0 | Apache-2.0 OR MIT |
 | pollster | 1.0.3 | MIT OR Apache-2.0 |
 | powerfmt | 0.2.1 | MIT OR Apache-2.0 |
 | proc-macro-crate | 3.5.0 | MIT OR Apache-2.0 |
-| proc-macro2 | 1.0.107 | MIT OR Apache-2.0 |
+| proc-macro2 | 1.0.111 | MIT OR Apache-2.0 |
 | proptest | 1.12.0 | MIT OR Apache-2.0 |
 | quick-error | 1.2.3 | MIT/Apache-2.0 |
 | quick-xml | 0.41.0 | MIT |
@@ -190,7 +190,7 @@ shipped under their permissive branch.
 | rand | 0.10.5 | MIT OR Apache-2.0 |
 | rand_core | 0.10.1 | MIT OR Apache-2.0 |
 | rand_xorshift | 0.5.0 | MIT OR Apache-2.0 |
-| rangemap | 1.9.0 | MIT/Apache-2.0 |
+| rangemap | 1.10.0 | MIT/Apache-2.0 |
 | raw-window-handle | 0.6.2 | MIT OR Apache-2.0 OR Zlib |
 | read-fonts | 0.35.0 | MIT OR Apache-2.0 |
 | read-fonts | 0.47.0 | MIT OR Apache-2.0 |
@@ -200,9 +200,9 @@ shipped under their permissive branch.
 | rfd | 0.18.0 | MIT |
 | roxmltree | 0.21.3 | MIT OR Apache-2.0 |
 | rustc-hash | 1.1.0 | Apache-2.0/MIT |
-| rustc-hash | 2.1.4 | Apache-2.0 OR MIT |
+| rustc-hash | 2.1.5 | Apache-2.0 OR MIT |
 | rustix | 0.38.44 | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT |
-| rustix | 1.1.6 | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT |
+| rustix | 1.1.7 | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT |
 | rustversion | 1.0.23 | MIT OR Apache-2.0 |
 | rusty-fork | 0.3.1 | MIT/Apache-2.0 |
 | same-file | 1.0.6 | Unlicense/MIT |
@@ -222,7 +222,7 @@ shipped under their permissive branch.
 | skrifa | 0.50.0 | MIT OR Apache-2.0 |
 | slab | 0.4.12 | MIT |
 | slotmap | 1.1.1 | Zlib |
-| smallvec | 1.16.6 | MIT OR Apache-2.0 |
+| smallvec | 1.16.7 | MIT OR Apache-2.0 |
 | smithay-client-toolkit | 0.19.2 | MIT |
 | smithay-client-toolkit | 0.20.0 | MIT |
 | smithay-clipboard | 0.7.3 | MIT |
@@ -238,9 +238,9 @@ shipped under their permissive branch.
 | sys-locale | 0.3.2 | MIT OR Apache-2.0 |
 | tempfile | 3.27.0 | MIT OR Apache-2.0 |
 | thiserror | 1.0.69 | MIT OR Apache-2.0 |
-| thiserror | 2.0.21 | MIT OR Apache-2.0 |
+| thiserror | 2.0.24 | MIT OR Apache-2.0 |
 | thiserror-impl | 1.0.69 | MIT OR Apache-2.0 |
-| thiserror-impl | 2.0.21 | MIT OR Apache-2.0 |
+| thiserror-impl | 2.0.24 | MIT OR Apache-2.0 |
 | time | 0.3.55 | MIT OR Apache-2.0 |
 | time-core | 0.1.9 | MIT OR Apache-2.0 |
 | time-macros | 0.2.32 | MIT OR Apache-2.0 |
@@ -249,7 +249,7 @@ shipped under their permissive branch.
 | tiny-xlib | 0.2.5 | MIT OR Apache-2.0 OR Zlib |
 | tinyvec | 1.13.3 | Zlib OR Apache-2.0 OR MIT |
 | toml_datetime | 1.1.3+spec-1.1.0 | MIT OR Apache-2.0 |
-| toml_edit | 0.25.21+spec-1.1.0 | MIT OR Apache-2.0 |
+| toml_edit | 0.25.22+spec-1.1.0 | MIT OR Apache-2.0 |
 | toml_parser | 1.1.7+spec-1.1.0 | MIT OR Apache-2.0 |
 | tracing | 0.1.45 | MIT |
 | tracing-attributes | 0.1.32 | MIT |
@@ -297,5 +297,5 @@ shipped under their permissive branch.
 | zerocopy-derive | 0.8.66 | BSD-2-Clause OR Apache-2.0 OR MIT |
 | zerofrom | 0.1.8 | Unicode-3.0 |
 | zerofrom-derive | 0.1.8 | Unicode-3.0 |
-| zlib-rs | 0.6.9 | Zlib |
+| zlib-rs | 0.6.10 | Zlib |
 | zmij | 1.0.23 | MIT |

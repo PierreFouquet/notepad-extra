@@ -137,6 +137,8 @@ How files are opened and saved. The app changes nothing in them that the user di
 - Keys: `tests::command_char_accelerators_map_to_their_intents`,
   `tests::shift_variants_select_the_secondary_intent`.
 - No test: a failed save leaves the tab unsaved and shows the message.
+- No test: a save through a link of another user in `/tmp`, which needs a second user and a setting of
+  the system.
 - No test: a save to a file on which something is mounted, one to a disk with no room for even an
   empty file, and one to a Windows share, an NTFS disk or a FUSE file system.
 - No test: the system's file pickers themselves.

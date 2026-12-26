@@ -54,9 +54,11 @@ pub fn read_file_bytes(path: &Path) -> Result<Vec<u8>, String> {
 pub fn write_file_bytes(path: &Path, bytes: &[u8]) -> Result<(), String> {
     create_parent(path)?;
     let write = || {
-        // This fails if there is no file yet. Then there is nothing to keep whole.
-        if let Ok(old) = path.canonicalize()
-            && let Some((temp, file)) = replacement_for(&old)?
+        // `metadata` fails if there is no file yet, and then there is nothing to keep whole.
+        // It also fails for a link that the system refuses to follow, such as one that
+        // another user has put into `/tmp`. `canonicalize` would only read that link.
+        if let (Ok(metadata), Ok(old)) = (path.metadata(), path.canonicalize())
+            && let Some((temp, file)) = replacement_for(&old, &metadata)?
         {
             write_to_disk(file, bytes)?;
             // This fails if something is mounted on the file itself, as in a container.
@@ -98,11 +100,10 @@ fn save_failed(e: io::Error) -> String {
 /// `None` if the text has to be written into the old file itself (ADR-0236). An error
 /// means that it cannot be saved at all.
 #[cfg(target_os = "linux")]
-fn replacement_for(path: &Path) -> io::Result<Option<(TempFile, File)>> {
+fn replacement_for(path: &Path, old: &fs::Metadata) -> io::Result<Option<(TempFile, File)>> {
     use std::io::ErrorKind::{QuotaExceeded, StorageFull};
     use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
 
-    let old = path.metadata()?;
     // A device or a pipe, or a file with a second name (a hard link).
     if !old.is_file() || old.nlink() > 1 {
         return Ok(None);
@@ -119,8 +120,10 @@ fn replacement_for(path: &Path) -> io::Result<Option<(TempFile, File)>> {
         // Mostly because there is no right to write in the folder.
         Err(_) => return Ok(None),
     };
-    let new = file.metadata()?;
-    let same = (new.uid(), new.gid()) == (old.uid(), old.gid())
+    let (new, opened) = (file.metadata()?, old_file.metadata()?);
+    // If a link was changed meanwhile, the opened file is not the one that `old` is about.
+    let same = (opened.dev(), opened.ino()) == (old.dev(), old.ino())
+        && (new.uid(), new.gid()) == (old.uid(), old.gid())
         && file.set_permissions(old.permissions()).is_ok()
         && attributes(&file).is_some_and(|new| Some(new) == attributes(&old_file));
     Ok(same.then_some((temp, file)))
@@ -154,7 +157,7 @@ fn attributes(file: &File) -> Option<BTreeMap<Vec<u8>, Vec<u8>>> {
 /// Always `None`. On Windows and macOS a new file would lose access rights or tags, and
 /// the standard library does not show them (ADR-0236).
 #[cfg(not(target_os = "linux"))]
-fn replacement_for(_path: &Path) -> io::Result<Option<(TempFile, File)>> {
+fn replacement_for(_path: &Path, _old: &fs::Metadata) -> io::Result<Option<(TempFile, File)>> {
     Ok(None)
 }
 

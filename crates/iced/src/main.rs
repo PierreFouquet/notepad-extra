@@ -873,7 +873,7 @@ fn doc_offset(doc: &core::Document, editor: &text_editor::Content, position: Pos
 
 /// Where the caret is, and what is selected if anything is, as byte offsets in `doc`'s
 /// text, which `editor` holds. The selection goes from its start to its end. The caret
-/// can be in the middle of it, for example after a double-click (#220).
+/// can be in the middle of it, for example after a triple-click (#220).
 fn caret_and_selection(
     doc: &core::Document,
     editor: &text_editor::Content,
@@ -1096,7 +1096,7 @@ impl Readouts {
     /// [`caret_and_selection`] gives what [`core::status()`] and
     /// [`core::brackets::match_at`] take, and [`editor_position`] turns the brackets
     /// back. With the document's line index that is O(1) and O(log n) (#126), but not
-    /// if the text holds a `\r` (#153) or whole words are selected (#220).
+    /// if the text holds a `\r` (#153).
     ///
     /// If the text holds a `\r`, only the editor knows its lines, so their numbers come
     /// from there (ADR-0223).
@@ -6439,7 +6439,7 @@ mod tests {
     }
 
     /// The two selections that come from a click (#220): a double-click selects a word, a
-    /// triple-click a line. The caret stays where the user clicked, in the middle.
+    /// triple-click a line.
     const CLICK_SELECTIONS: [text_editor::Action; 2] = [
         text_editor::Action::SelectWord,
         text_editor::Action::SelectLine,
@@ -6923,9 +6923,8 @@ mod tests {
 
     #[test]
     fn a_word_selection_made_longer_with_the_keyboard_counts_in_full() {
-        // Shift and an arrow key after a double-click move the caret on, and the editor
-        // goes on selecting whole words (#220). The start of the first word is on another
-        // line than the caret here.
+        // Shift and an arrow key after a double-click go on from the end of the word (#311).
+        // The start of the selection is on another line than the caret here.
         let (mut shell, _) = Shell::new();
         let _ = shell.update(Message::Edit(paste("one two\nseventh four")));
         shell.active_editor_mut().move_to(Cursor {

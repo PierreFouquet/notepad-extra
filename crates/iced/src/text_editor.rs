@@ -895,23 +895,10 @@ where
     /// Set by [`Content::show_caret`] until the next frame.
     show_caret: bool,
     // NOTEPAD-EXTRA(#220)
-    /// What the editor selects at present, if anything is selected. The editor knows it
-    /// too, but does not say.
-    selection_unit: SelectionUnit,
-}
-
-// NOTEPAD-EXTRA(#220)
-/// What a selection is made of. The editor keeps to it until nothing is selected any
-/// more, so Shift and an arrow key after a triple-click go on selecting whole lines.
-#[derive(Clone, Copy)]
-enum SelectionUnit {
-    /// Just the text between the caret and the other end.
-    Character,
-    /// Every word that this text touches, after [`Action::SelectWord`] where no word is.
-    /// Where one is, [`Content::perform`] selects its characters (#307).
-    Word,
-    /// Every line that this text touches, after [`Action::SelectLine`].
-    Line,
+    /// Whether the editor selects whole lines, as after [`Action::SelectLine`]. It goes on
+    /// like that until nothing is selected any more, also with Shift and an arrow key. The
+    /// editor knows it too, but does not say.
+    selects_lines: bool,
 }
 
 impl<R> Content<R>
@@ -930,7 +917,7 @@ where
             // NOTEPAD-EXTRA(#284)
             show_caret: false,
             // NOTEPAD-EXTRA(#220)
-            selection_unit: SelectionUnit::Character,
+            selects_lines: false,
         }))
     }
 
@@ -951,10 +938,10 @@ where
                 return;
             }
             // NOTEPAD-EXTRA(#307)
-            // At the edge of a word, the editor would also select the word next to it.
-            if matches!(action, Action::SelectWord)
-                && let Some((start, end)) = word_at(&text, column)
-            {
+            // At the edge of a word, the editor would also select the word next to it, and
+            // Shift with an arrow key would go on by whole words.
+            if matches!(action, Action::SelectWord) {
+                let (start, end) = word_at(&text, column);
                 let place = |column| Position { line, column };
                 self.move_to(Cursor {
                     position: place(end),
@@ -965,18 +952,17 @@ where
         }
         // NOTEPAD-EXTRA(#220)
         match action {
-            Action::SelectWord => internal.selection_unit = SelectionUnit::Word,
-            Action::SelectLine => internal.selection_unit = SelectionUnit::Line,
-            Action::SelectAll => internal.selection_unit = SelectionUnit::Character,
+            Action::SelectLine => internal.selects_lines = true,
+            Action::SelectAll => internal.selects_lines = false,
             _ => {}
         }
 
         internal.editor.perform(action);
 
         // NOTEPAD-EXTRA(#220)
-        // Without this, the next selection would still count as whole words or lines.
+        // Without this, the next selection would still count as whole lines.
         if internal.editor.cursor().selection.is_none() {
-            internal.selection_unit = SelectionUnit::Character;
+            internal.selects_lines = false;
         }
     }
 
@@ -995,7 +981,7 @@ where
 
         internal.editor.move_to(cursor);
         // NOTEPAD-EXTRA(#220)
-        internal.selection_unit = SelectionUnit::Character;
+        internal.selects_lines = false;
     }
 
     // NOTEPAD-EXTRA(#284)
@@ -1151,11 +1137,8 @@ where
     /// Where the selected text starts and ends, or `None` if nothing is selected.
     ///
     /// [`Content::cursor`] does not tell. After a triple-click it gives the clicked place
-    /// as both ends, although a whole line is selected. So it does after a double-click
-    /// where no word is.
-    ///
-    /// It does not read the selected text, only its first and last line if whole words
-    /// are selected.
+    /// as both ends, although a whole line is selected. This does not read the selected
+    /// text.
     pub fn selection_bounds(&self) -> Option<(Position, Position)> {
         let internal = self.0.borrow();
         let editor = &internal.editor;
@@ -1166,18 +1149,9 @@ where
         } else {
             (other, caret)
         };
-        match internal.selection_unit {
-            SelectionUnit::Character => {}
-            SelectionUnit::Word => {
-                (start.column, end.column) = word_bounds(
-                    (&editor.line(start.line)?.text, start.column),
-                    (&editor.line(end.line)?.text, end.column),
-                );
-            }
-            SelectionUnit::Line => {
-                start.column = 0;
-                end.column = editor.line(end.line)?.text.len();
-            }
+        if internal.selects_lines {
+            start.column = 0;
+            end.column = editor.line(end.line)?.text.len();
         }
         (start != end).then_some((start, end))
     }
@@ -1204,28 +1178,6 @@ fn separator(ending: LineEnding) -> &'static str {
     } else {
         ending.as_str()
     }
-}
-
-// NOTEPAD-EXTRA(#220)
-/// The columns where a selection of whole words starts and ends that touches the text
-/// from `start` to `end`, each given as its line and a byte column in it.
-///
-/// This asks cosmic-text, with a small editor that holds just these two lines. So the
-/// answer is always what the real editor copies and draws.
-fn word_bounds(start: (&str, usize), end: (&str, usize)) -> (usize, usize) {
-    use iced_graphics::text::cosmic_text::{self as ct, Edit as _};
-
-    let line = |text: &str| {
-        let attributes = ct::AttrsList::new(&ct::Attrs::new());
-        ct::BufferLine::new(text, ct::LineEnding::None, attributes, ct::Shaping::Basic)
-    };
-    let mut buffer = ct::Buffer::new_empty(ct::Metrics::new(1.0, 1.0));
-    buffer.lines = vec![line(start.0), line(end.0)];
-    let mut editor = ct::Editor::new(buffer);
-    editor.set_selection(ct::Selection::Word(ct::Cursor::new(0, start.1)));
-    editor.set_cursor(ct::Cursor::new(1, end.1));
-    let bounds = editor.selection_bounds();
-    bounds.map_or((start.1, end.1), |(start, end)| (start.index, end.index))
 }
 
 impl<Renderer> Clone for Content<Renderer>
@@ -2886,14 +2838,10 @@ mod tests {
                 "    pub fn position_of(&self, offset: usize) -> (Position, usize) {",
             ),
             (153, "fn separator(ending: LineEnding) -> &'static str {"),
-            (220, "    selection_unit: SelectionUnit,"),
+            (220, "    selects_lines: bool,"),
             (
                 220,
                 "    pub fn selection_bounds(&self) -> Option<(Position, Position)> {",
-            ),
-            (
-                220,
-                "fn word_bounds(start: (&str, usize), end: (&str, usize)) -> (usize, usize) {",
             ),
             (
                 381,
@@ -3663,7 +3611,8 @@ mod tests {
     // --- Selecting a word or a line with the mouse (#307, #322) ---
 
     /// A double-click selects the word under the pointer and no other, also at the edge of
-    /// the word. Shift and an arrow key then go on from its end by letters (#307).
+    /// the word (#307). Shift and an arrow key then go on from its end by letters, and with
+    /// Ctrl by words (#311).
     #[test]
     fn a_double_click_selects_only_the_word_it_touches() {
         for column in [10, 12, 15] {
@@ -3671,18 +3620,25 @@ mod tests {
             put_caret(&mut content, 0, column);
             content.perform(Action::SelectWord);
             assert_eq!(content.selection().as_deref(), Some("brown"), "at {column}");
-            content.perform(Action::Select(Motion::Right));
-            assert_eq!(
-                content.selection().as_deref(),
-                Some("brown "),
-                "at {column}"
-            );
+            for (motion, selected) in [
+                (Motion::Right, "brown "),
+                (Motion::Left, "brown"),
+                (Motion::Left, "brow"),
+                (Motion::WordRight, "brown"),
+                (Motion::WordRight, "brown fox"),
+            ] {
+                content.perform(Action::Select(motion));
+                let now = content.selection();
+                assert_eq!(now.as_deref(), Some(selected), "at {column}, {motion:?}");
+            }
         }
-        // No word is there. The editor decides for itself, as before.
-        let mut content = Content::<iced::Renderer>::with_text(" ++ ");
-        put_caret(&mut content, 0, 2);
+        // Where no word is, it is the text up to the words beside it, also by letters.
+        let mut content = Content::<iced::Renderer>::with_text("one ++ two");
+        put_caret(&mut content, 0, 5);
         content.perform(Action::SelectWord);
-        assert_eq!(content.selection().as_deref(), Some(" ++ "));
+        assert_eq!(content.selection().as_deref(), Some("one ++ two"));
+        content.perform(Action::Select(Motion::Left));
+        assert_eq!(content.selection().as_deref(), Some("one ++ tw"));
     }
 
     /// A double or triple click on an empty line selects nothing. With an empty selection,
@@ -4947,8 +4903,8 @@ mod tests {
             (&[Select(Motion::Right)], Some("a")),
             (&[SelectWord], Some("bar")),
             (&[SelectLine], Some("foo bar baz")),
-            // Shift and an arrow key go on by single characters after a double-click on a
-            // word (#307), and by whole lines after a triple-click.
+            // Shift and an arrow key go on by single characters after a double-click (#311),
+            // and by whole lines after a triple-click.
             (&[SelectWord, Select(Motion::Right)], Some("bar ")),
             (
                 &[SelectLine, Select(Motion::Down)],
@@ -4997,19 +4953,9 @@ mod tests {
             );
         }
 
-        // Where no word is, a double-click selects up to the next words, and Shift and an
-        // arrow key go on by whole words.
-        let mut content = Content::<iced::Renderer>::with_text("+++ foo bar");
-        content.perform(SelectWord);
-        assert_eq!(content.selection().as_deref(), Some("+++ foo"));
-        assert_eq!(content.selection_bounds(), Some((at(0, 0), at(0, 7))));
-        for _ in 0..9 {
-            content.perform(Select(Motion::Right));
-        }
-        assert_eq!(content.selection().as_deref(), Some("+++ foo bar"));
-        assert_eq!(content.selection_bounds(), Some((at(0, 0), at(0, 11))));
-
         // A selection that is set by its two ends has exactly these.
+        let mut content = Content::<iced::Renderer>::with_text("foo bar");
+        content.perform(SelectLine);
         content.move_to(Cursor {
             position: at(0, 1),
             selection: Some(at(0, 5)),

@@ -68,7 +68,8 @@ open. While the About panel is open, only Escape works; see [About and links](ab
 | Delete after the caret | Delete | Delete, or Ctrl+D |
 | New line | Enter | Enter |
 
-- Shift with any key that moves the caret selects the text it moves over.
+- Shift with any key that moves the caret selects the text it moves over. After a double-click, it goes
+  on from the end of the word.
 - With text selected, an arrow key goes to that end of the selection and selects nothing more.
   Backspace and Delete remove the selection, and typing or pasting replaces it.
 - Copying and cutting do nothing when nothing is selected.
@@ -107,8 +108,6 @@ open. While the About panel is open, only Escape works; see [About and links](ab
   text from before, so the undo has no effect. Right after the click on `About`, letters and shortcuts
   still go to the window behind the panel, and right after a click that closes it they are lost.
 - #223: Tab types nothing in the text, so a tab can only be pasted.
-- #311: after a double-click, Shift with an arrow key goes on by whole words, so the selection stays
-  as it is until the caret reaches the end of the word.
 - #358: on Windows, copied text has no Windows line endings, so an older program may show it all on
   one line.
 - #282: Ctrl+F does not select the old search text, so what is typed is added to it.

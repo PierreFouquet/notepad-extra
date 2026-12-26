@@ -25,6 +25,9 @@ It uses the question that already exists for a file that another program has cha
 
 - Nobody loses these bytes without a question. The user can overwrite the file, save under another
   name, or cancel.
+- `Save As…` asks too if the user picks the same file, because that is a save over it. The system's
+  file picker asks only whether to replace the file. Under another name, nothing is lost, and nothing
+  asks.
 - After the save, the file holds the same as the tab, so the next one does not ask.
 - The core remembers it next to the saved text, because both change at the same moments: when a file
   is read and when it is written.

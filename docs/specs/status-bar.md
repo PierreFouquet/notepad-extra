@@ -20,7 +20,8 @@ file is stored. An error is shown there too.
 
 ### How it counts
 
-- Lines and columns start at 1.
+- Lines and columns start at 1. The lines are always those of the numbers beside the text, also where
+  a line ends in a single carriage return, as in files from the classic Mac OS (ADR-0223).
 - Columns, the selection and `chars` count characters, not bytes. `é` is one, and a tab is one. Some
   symbols that look like one character, such as a flag, are made of several and count as several.
 - A line break counts as one character, even in a `CRLF` file (ADR-0021).
@@ -51,12 +52,6 @@ file is stored. An error is shown there too.
 
 ### Known problems
 
-- #155: in text with carriage returns that are not part of a `CRLF` ending, the line, the column and
-  the number of lines do not match what the editor shows.
-- #220: after a word or line is selected by double- or triple-click, `Sel` does not appear.
-- #219: turning the mouse wheel over the encoding while Ctrl is held picks the next
-  encoding, and marks the document as unsaved. Over `Reopen as…` it reads the file again as the
-  first or last encoding of the list.
 - #245: one line reads `1 lines`, one word `1 words` and one character `1 chars`.
 - #244: in a narrow window, parts of the bar are cut off.
 
@@ -75,7 +70,13 @@ file is stored. An error is shown there too.
   `status::tests::selection_length_counts_characters_and_is_order_independent`,
   `status::tests::document_length_and_line_count`, `status::tests::word_count_is_unicode_aware`,
   `status::tests::trailing_newline_counts_a_final_empty_line`,
-  `tests::status_reports_the_caret_line_and_column`, `tests::status_reports_the_selection_length`.
+  `status::tests::a_selection_around_the_caret_counts_in_full`,
+  `tests::status_reports_the_caret_line_and_column`, `tests::status_reports_the_selection_length`,
+  `tests::a_double_clicked_word_and_a_triple_clicked_line_count_in_the_status_bar`.
+- The lines beside the text:
+  `tests::the_status_bar_and_go_to_line_count_the_editors_lines_in_text_with_a_cr`,
+  `tests::line_numbers_follow_the_editor_where_the_text_alone_does_not_tell`,
+  `tests::buffer_sync::the_buffer_always_holds_the_documents_text`.
 - Always up to date: `tests::readouts_follow_caret_moves_edits_and_undo`,
   `tests::readouts_follow_a_tab_switch`, `tests::readouts_follow_a_find_reveal`,
   `tests::readouts_follow_language_and_encoding_changes`, `tests::status_follows_go_to_line`.
@@ -95,3 +96,4 @@ file is stored. An error is shown there too.
 | Issue | Change | Status |
 | --- | --- | --- |
 | #157 | Written down as it is today | accepted |
+| #155 | In text with single carriage returns, the status bar and `Go to line:` count the lines that the editor shows | accepted |

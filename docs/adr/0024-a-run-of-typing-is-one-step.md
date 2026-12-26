@@ -21,5 +21,7 @@ redo or a save ends the run, and so does typing in another place. What comes nex
   split it.
 - Text without a line break that is pasted right behind typing joins the run too, because it looks
   the same to the core.
+- A replacement and a text operation are not typing, even if all they do is add text right behind it.
+  Each is a step of its own, and what is typed behind it starts a new one (#289).
 - Typing after a save never joins the step that was saved. Undo therefore stops exactly at the saved
   text, and the tab shows as saved again there.

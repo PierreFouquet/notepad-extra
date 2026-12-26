@@ -1,6 +1,6 @@
 # ADR-0035: Encoding is detected by BOM, then UTF-8, then a guess
 
-Status: accepted
+Status: superseded by ADR-0248
 Date: 2026-07-13
 Issue: #59, #103
 Governs: crates/core/src/encoding.rs

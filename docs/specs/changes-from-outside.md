@@ -27,7 +27,8 @@ decision to the user.
   file that was only touched, or written again with the same content, is not announced. On Linux, some
   system files such as `/proc/meminfo` have a new content each time they are read. So they are
   announced as soon as they are opened.
-- A save made by the app itself is not announced.
+- A save made by the app itself is not announced in the tab that was saved. If another tab has the
+  same file, the save is a change from outside for that one (ADR-0221).
 - A file that is open through a symbolic link is announced when the file behind the link changes, even
   if that is in another folder. The same goes for a file whose path leads through a link to a folder.
   If the link is pointed somewhere else, the file it now leads to counts (ADR-0045).
@@ -37,6 +38,11 @@ decision to the user.
 
 - The announcement is shown under the tabs while the tab it belongs to is active. For another tab it
   appears when that tab is selected.
+- It is not shown while the tab itself is being saved, while the app asks about overwriting a file, or
+  while a tab or the app waits for a save before it closes. It comes back afterwards, but not for what
+  the tab has saved itself.
+- While a tab is being saved, the app does not look at its file. It does so once the save has ended or
+  failed.
 - A changed file, with nothing unsaved in the tab: `“name” changed on disk.` with `Reload` and
   `Keep mine`.
 - A changed file, with unsaved edits in the tab:
@@ -45,17 +51,39 @@ decision to the user.
   `“name” was deleted or moved on disk. Your text is kept here.` with `Save As…` and
   `Keep in editor`.
 - If the file gets its old content back, the announcement goes away.
+- If several tabs have the file, each of them shows the announcement and is answered on its own.
 
 ### Answering
 
 - `Reload`, `Keep mine` and `Keep in editor` are for the file that the announcement names, even if
-  another tab becomes active before the app has acted on them or has read the file.
+  another tab becomes active before the app has acted on them or has read the file. If the tab with that
+  file is closed or saved under another name before that, nothing happens.
 - `Reload` replaces the text with the file from the disk. Unsaved edits and the undo history are
-  gone, and the caret is at the start. A language chosen by hand stays. The file is read in the
-  encoding the tab has; it is not recognised again.
+  gone, and the caret is at the start. A language chosen by hand stays.
+- `Reload` keeps the [encoding](encodings.md) of the file, whoever chose it, unless the bytes show a
+  different one (ADR-0247). Then it is recognised again, as when a file is opened. An empty file shows
+  nothing, so it keeps its encoding and its BOM. The bytes show a different one if the file
+  - starts with a mark (a BOM), or had one and has none now;
+  - is UTF-8 and has a letter that is not ASCII, such as `é` or `日`. Its last letter may be cut off
+    after that, as in a log that is still being written (ADR-0248);
+  - has bytes that are not valid in the encoding it had. If that is not UTF-8, half a letter at the end does
+    not count. It is shown as one `�`.
+- If the file has bytes that could not be read, also if it is only half a letter at the end, a message says
+  so, and the next save asks first; see [encodings](encodings.md).
+- Sometimes the bytes do not show it, for example if another program turns the file from one old encoding
+  (any but UTF-8 and UTF-16) into another. Then the letters are wrong, and nothing says so. `Reopen as…`
+  corrects that if the list has the right encoding (#299). ADR-0247 names all the cases.
+- One damaged byte is enough for the encoding to be guessed, mostly as `Windows-1252`. The letters are wrong
+  then, and `Reopen as…` refuses the right encoding until the byte is right again (ADR-0037, ADR-0247).
+- An encoding that was picked in the list but not saved is gone after `Reload`, like the unsaved
+  edits.
+- If the file is very large, `Reload` asks first; see [large files](large-files.md). While the
+  question is shown, the announcement is hidden. It comes back after `Cancel`, or if the file cannot
+  be loaded after a yes. If another large file is asked about first, the announcement stays until it
+  is this one's turn.
 - `Keep mine` and `Keep in editor` leave the text alone and remove the announcement. The same change
-  is not announced again, and the next `Save` writes without asking. A later, different change is
-  announced again.
+  is not announced again, and the next `Save` writes without asking, unless parts of the file could
+  not be read; see [encodings](encodings.md). A later, different change is announced again.
 - `Keep in editor` holds until the file is there again, whatever else happens in its folder. If the
   file then cannot be read, or has a content the tab does not know, that is announced. If it is
   deleted again, that is announced too.
@@ -65,18 +93,29 @@ decision to the user.
 
 - `Save`, while a change is announced, asks first:
   `“name” changed on disk since you opened it. Overwrite it?` with `Overwrite`, `Save As…` and
-  `Cancel`.
-- `Overwrite` writes the text of the tab the question names.
+  `Cancel`. `Save` in the question about closing a tab and `Save all` when quitting ask the same.
+- If parts of the file could not be read, the question says that as well; see
+  [encodings](encodings.md).
+- The question goes away when the file is read again, and then it counts as cancelled. It also goes
+  away when a save of the file that was still running is done, and then closing or quitting goes on.
+  What was typed since that save began stays unsaved.
+- Each answer is about the tab the question names, even if another one is active. `Overwrite` writes
+  its text, and `Save As…` shows the file picker for it.
 - `Cancel` writes nothing, and the announcement is shown again.
+- The question goes away if the file is loaded again instead.
+- A tab that was going to close, or the app if it was going to quit, does so once the file is
+  written, under its own name or a new one. `Cancel`, or closing the file picker without a choice,
+  calls that off.
+- There is one question about overwriting at a time. When quitting, the files are asked about one
+  after the other. If the user saves another changed file while the question is shown, the question
+  about that file takes its place, and the first one counts as cancelled.
 - Saving under a new name asks nothing more.
 
 ### Known problems
 
-- #328: while something keeps writing in the folder, or if another file is opened or closed during the
-  save, the app now and then announces its own save, and the next `Save` can ask whether to overwrite.
-  The announcement goes away when the save is done, or on a slow drive with the next change in the
-  folder. If the file was gone and the save makes it again, the app can say for a moment that it was
-  deleted.
+- #323: text that is typed while `Reload` reads the file, or saved to the same file while `Reload`
+  or `Reopen as…` reads it, is replaced by the older text from the disk, and nothing says so.
+- #328: if a file was gone and a save makes it again, the app can say for a moment that it was deleted.
 - #329: after `Keep mine` on a log that is still being written, the announcement comes back about two
   seconds later, each time.
 - #384: a change that keeps the size of the file is never noticed if it happens while the app is
@@ -88,27 +127,32 @@ decision to the user.
   again, or when such a file was only touched or is gone. If any file is then opened or closed, or if
   the folder of one is deleted or made again, changes to files on other drives are not noticed either
   until the drive answers, and `Save` overwrites them without asking.
-- #209: if a file that is open already is opened a second time and changes while it is being loaded, the
-  new tab is not told, and its `Save` overwrites the change without asking.
 - #431: if the file cannot be read, or the app cannot find out whether it is there, `Keep in editor`
   holds only until the next change in its folder, or until any file is opened, closed or saved under a
   new name.
 - #447: `Save As…` in the announcement saves the tab that is active when the app acts on it. That
   can be another one than the announcement names.
 - #211: a change is noticed a moment late, and a `Save` in that moment overwrites it without asking.
-- #207: `Save` in the question about closing a tab, and `Save all` when quitting, overwrite
-  a changed file without this question.
+- #465: if two tabs have one file through hard links in two folders, what one of them saves is
+  not announced in the other, and `Save` there overwrites it without asking.
 - #218: the question about overwriting stays when another tab is selected or when its own
-  tab is closed, and its `Save As…` then saves the tab that is active, not the one it names.
-  It also stays when the file gets its old content back.
+  tab is closed. For a file that was deleted it also says that it changed. It also stays when the file
+  gets its old content back. If parts of the file could not be read, the app asks about overwriting it
+  even after `Keep in editor`.
+- #305: a double click on `Overwrite` while quitting also answers the question about the next file,
+  which appears between the two clicks.
+- #305, too: when the tab that is being closed is not the active one, a double click on `Overwrite`
+  can press `Reload` in the announcement for the active tab. Its unsaved text is then gone.
+- #319: an Arabic or Hebrew file name turns the whole question around.
+- #314: if two open files have the same name, the question about overwriting does not say which one
+  it is about.
 - #250: nothing marks a tab whose file changed until that tab is selected.
 - #208: a tab whose file was deleted is not unsaved, so it closes without asking, although its text
   exists nowhere else. It should count as unsaved (ADR-0133).
-- #213: after another encoding was chosen but not saved, `Reload` reads the file in the new
-  encoding and not in the one it is written in.
-- #287: if the other program saved the file in a different encoding, `Reload` shows `�` for the
-  letters it cannot read, and the next save writes them into the file.
-- #244: in a narrow window, `Save As…` and `Cancel` can be cut off.
+- #404: a text that was kept with `Keep mine` does not count as unsaved, so its tab closes without asking.
+- #462: if one byte that does not fit gets into a UTF-8 file, `Reload` shows wrong letters, and
+  `Reopen as…` refuses `UTF-8`.
+- #244: in a narrow window, `Save As…` in the announcement can be cut off.
 
 ## Out of scope
 
@@ -149,14 +193,15 @@ decision to the user.
   `watch::tests::a_file_without_links_has_one_folder`,
   `watch::tests::a_link_in_the_root_folder_does_not_count`,
   `watch::tests::links_in_a_circle_come_to_an_end`.
-- The same file in two tabs: `tests::both_tabs_of_a_file_are_told_about_a_change`.
 - A slow drive does not stop the window when a change is reported:
   `tests::a_report_does_not_make_the_window_wait_for_the_drive`,
   `tests::a_report_does_not_make_the_window_wait_for_a_changed_file`.
 - What is not announced: `app::tests::our_own_write_is_not_seen_as_an_external_change`,
   `app::tests::a_touch_with_no_content_change_does_not_prompt`,
   `tests::a_file_is_not_read_again_until_it_changes_again`,
+  `tests::a_check_reports_the_size_of_the_text_it_has_read`,
   `tests::our_own_save_is_not_mistaken_for_an_external_change`,
+  `tests::a_check_after_our_own_save_finds_nothing_new`,
   `tests::a_new_watch_does_not_announce_our_own_save`,
   `tests::a_new_watch_does_not_repeat_what_was_answered`,
   `tests::a_new_watch_announces_nothing_for_a_pipe_or_a_system_file_that_stays_the_same`.
@@ -165,17 +210,29 @@ decision to the user.
   `app::tests::external_change_while_dirty_preserves_unsaved_edits`,
   `app::tests::a_deleted_file_is_marked_gone_and_keeps_the_buffer`.
 - The announcement: `tests::a_disk_change_arms_the_reload_bar_for_a_clean_tab`,
-  `tests::a_deleted_file_marks_the_tab_gone_and_keeps_the_text`.
+  `tests::a_deleted_file_marks_the_tab_gone_and_keeps_the_text`,
+  `tests::reload_is_not_offered_while_quitting_waits_for_a_write`,
+  `tests::reload_is_not_offered_while_another_tab_waits_for_its_write_to_close`,
+  `tests::reload_is_not_offered_while_the_tab_is_being_saved`,
+  `tests::the_file_is_looked_at_after_a_save_and_not_during_it`,
+  `tests::what_another_program_writes_during_a_save_is_announced_after_it`,
+  `tests::a_check_that_ends_after_a_save_does_not_announce_it`,
+  `app::tests::closing_waits_for_a_save_until_it_is_done_or_called_off`.
+- Two tabs with one file: `tests::every_tab_with_the_file_is_told_about_a_change`,
+  `app::tests::what_one_tab_saves_has_changed_on_disk_for_another_with_the_same_file`.
 - The announcement goes away: `tests::a_file_moved_away_and_back_is_no_longer_announced`,
   `tests::an_announcement_goes_away_only_when_the_file_has_its_old_content_back`,
   `tests::a_change_during_a_reload_stays_announced`,
   `tests::a_slow_check_does_not_take_back_a_newer_announcement`,
   `tests::an_announcement_stays_if_the_file_is_gone_before_the_check_ends`,
-  `tests::our_own_save_is_not_announced_beyond_the_next_check`,
   `tests::a_save_after_the_look_ends_the_message_that_the_file_is_gone`.
 - Answers: `app::tests::reload_from_disk_emits_a_reload_then_replaces_the_buffer`,
   `tests::a_reload_that_lands_after_a_tab_switch_rebuilds_the_reloaded_tabs_buffer`,
   `tests::a_reload_for_a_tab_closed_meanwhile_touches_no_buffer`,
+  `tests::a_file_that_arrives_after_its_tab_was_saved_under_another_name_is_ignored`,
+  `ui_tests::cancelling_the_reload_of_a_large_file_keeps_the_text_and_the_announcement`,
+  `ui_tests::the_question_about_another_tab_warns_about_its_edits_and_hides_no_announcement`,
+  `ui_tests::load_anyway_for_a_deleted_file_shows_the_error_and_the_announcement`,
   `app::tests::keep_mine_adopts_the_disk_baseline_and_stops_re_prompting`,
   `app::tests::keep_in_editor_remembers_that_the_file_is_gone`,
   `tests::keep_in_editor_ends_when_the_file_is_there_again`,
@@ -189,12 +246,40 @@ decision to the user.
   `tests::reload_is_for_the_file_that_the_bar_names`,
   `tests::keep_mine_is_for_the_file_that_the_bar_names`,
   `app::tests::answers_to_a_disk_prompt_for_a_closed_tab_touch_nothing`.
+- The encoding after `Reload`: `app::tests::a_reload_recognises_the_encoding_again_if_the_bytes_show_a_different_one`,
+  `app::tests::a_reload_does_not_use_an_encoding_that_was_not_saved`,
+  `app::tests::a_reload_keeps_the_encoding_if_the_bytes_show_no_other`,
+  `app::tests::a_reload_cannot_see_every_new_encoding`,
+  `app::tests::one_byte_that_does_not_fit_makes_a_reload_guess`,
+  `app::tests::a_growing_log_ends_up_right_wherever_it_was_cut_off`,
+  `app::tests::a_growing_log_in_an_old_encoding_keeps_it_wherever_it_was_cut_off`,
+  `encoding::tests::owned_and_borrowed_decoders_agree`,
+  `stress::a_reload_that_keeps_the_encoding_does_not_guess_it`,
+  `tests::a_file_saved_in_another_encoding_by_another_program_survives_reload_and_save`,
+  `tests::a_reload_after_an_encoding_was_chosen_but_not_saved_shows_the_file`,
+  `tests::a_reload_keeps_the_encoding_the_file_was_reopened_in`.
 - Saving over a change: `app::tests::stale_save_guard_prompts_before_overwriting_a_changed_file`,
   `app::tests::save_as_to_a_new_path_ignores_a_stale_status`,
   `tests::saving_over_a_changed_file_raises_then_cancels_the_overwrite_bar`,
+  `tests::loading_a_tab_again_withdraws_the_question_about_overwriting_its_file`,
   `ui_tests::overwrite_bar_cancel_button_abandons_the_write`,
+  `ui_tests::overwrite_bar_save_as_button_is_about_the_file_it_names`,
+  `tests::save_as_in_the_overwrite_question_is_about_the_file_it_names`,
+  `tests::save_as_in_the_toolbar_takes_the_place_of_the_question_about_its_tab`,
+  `tests::a_question_about_another_file_cancels_the_overwrite_question_it_replaces`,
+  `tests::an_answer_to_a_question_that_is_gone_does_nothing`,
+  `app::tests::a_changed_file_is_never_overwritten_without_an_answer`,
   `app::tests::answers_to_a_disk_prompt_for_a_closed_tab_touch_nothing`.
-- No test: the wording of the announcements and of the question.
+- A question that goes away:
+  `tests::reading_a_file_again_takes_back_the_question_about_overwriting_it`,
+  `tests::reading_another_file_again_leaves_the_overwrite_question`,
+  `tests::a_refused_reopen_leaves_the_overwrite_question`,
+  `tests::a_finished_save_takes_back_the_question_of_a_second_save`,
+  `tests::a_finished_save_as_takes_back_the_question_about_the_old_file`,
+  `tests::a_close_or_quit_goes_on_when_a_finished_save_takes_back_its_question`.
+- Saving over a change when closing or quitting: see [unsaved changes](unsaved-changes.md).
+- The question: `tests::one_question_names_both_reasons_not_to_overwrite_a_file`.
+- No test: the wording of most announcements.
 - No test: `Overwrite` writes the file (#267).
 - No test: the look at all open files comes after the new watch has started, and not before. Otherwise a
   change between the two would be missed.
@@ -211,6 +296,14 @@ decision to the user.
 | Issue | Change | Status |
 | --- | --- | --- |
 | #157 | Written down as it is today | accepted |
+| #236 | `Reload` asks first if the file is very large | accepted |
+| #210 | `Load anyway` reads the file again, so a change made while the question waited is not lost | accepted |
+| #213 | `Reload` does not read the file in an encoding that was only chosen for the next save | accepted |
+| #287 | `Reload` recognises the encoding again, as when a file is opened, unless the user chose it by hand | accepted |
+| #386 | `Reload` keeps the encoding of the file, whoever chose it, unless the bytes show a different one. This replaces the row of #287 (ADR-0247) | accepted |
+| #386 | `Reload` also keeps the encoding if a file in `Shift_JIS`, `GBK` or another old one, or in UTF-16 without a BOM, ends in the middle of a letter, as a log can. That letter is shown as one `�`. A damaged byte elsewhere in the file still makes `Reload` guess. The price: a `GBK` or `Shift_JIS` file that is turned into `Windows-1252` and ends in a letter like `é`, without a line break, shows `caf�` until `Reopen as…` corrects it, and its save is refused | accepted |
+| #387 | A UTF-8 file that ends in the middle of a letter is still UTF-8 after `Reload`, with one `�` at the end, if an earlier letter is not ASCII (ADR-0248) | accepted |
+| #386 | An empty file keeps its encoding and its BOM when it is reloaded | accepted |
 | #286 | A change is reported after about two seconds at the latest, even if something keeps writing in a watched folder | accepted |
 | #277 | A change to the file behind a symbolic link is reported even if that file is in another folder | accepted |
 | #232 | The announcement also goes away when the file comes back with its old time and size | accepted |
@@ -222,3 +315,8 @@ decision to the user.
 | #402 | If the system loses file events, the app looks at all open files, so that no change by another program goes unnoticed | accepted |
 | #330 | While a program writes into a watched folder without a pause, the app does not ask the disk about the folder for every write, so that a change is still announced within about two seconds | accepted |
 | #309 | While a change is announced, the file is not read again only because it keeps growing | accepted |
+| #207 | `Save` in the question about closing a tab, and `Save all` when quitting, ask before they overwrite a file that another program has changed. `Save all` asks about one file after the other. Every answer, `Save As…` too, is about the file that the question names (ADR-0007) | accepted |
+| #209 | If two tabs have the same file, both are told about changes. What one of them saves is a change from outside for the other (ADR-0221) | accepted |
+| #334 | While a tab is being saved, it does not say that its file has changed, and does not offer `Reload`. If another program has changed the file during the save, the tab says so when the save is done | accepted |
+| #214 | If parts of a file could not be read, the app asks before the first save over it. This also holds for closing and quitting (ADR-0224); see [encodings](encodings.md) | accepted |
+| #214 | An open question about overwriting a file goes away by itself when the file is read again or an earlier save of it is done. This holds for a file that changed on disk and for one with parts that could not be read. Reading it again also calls off a close or a quit that waited for the answer | accepted |

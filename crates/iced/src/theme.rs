@@ -1,10 +1,11 @@
 //! The app's colours and styles (#70). Every colour of the interface is defined
-//! here, once for the light theme and once for the dark one (ADR-0053). The shell
+//! here, once for the light theme and once for the dark one (ADR-0233). The shell
 //! styles its buttons, bars and cards from [`Tokens`]. The [`iced::Theme`] built
 //! from the same colours in `main.rs` covers the rest, such as the boxes around
 //! matching brackets in the editor.
+use crate::text_editor;
 use iced::widget::{button, container, text_input};
-use iced::{Background, Border, Color, Shadow};
+use iced::{Background, Border, Color, Shadow, border};
 
 /// The colours of one theme. What each name is for: `docs/design/app.md`. It is
 /// `Copy`, so every `.style()` closure can take its own.
@@ -19,6 +20,7 @@ pub struct Tokens {
     pub divider: Color,
     pub text: Color,
     pub text_muted: Color,
+    pub selection: Color,
     pub btn_bg: Color,
     pub btn_border: Color,
     pub btn_hover: Color,
@@ -26,7 +28,7 @@ pub struct Tokens {
     pub tabs_bg: Color,
     pub tab_fg: Color,
     /// Always equal to `app_bg`, in both themes, so that the active tab joins the
-    /// editor below it (ADR-0053, ADR-0054).
+    /// editor below it (ADR-0233, ADR-0054).
     pub tab_active_bg: Color,
     pub tab_active_fg: Color,
     pub tab_border: Color,
@@ -60,6 +62,7 @@ pub const LIGHT: Tokens = Tokens {
     divider: rgb(0xe2e6eb),
     text: rgb(0x1f2328),
     text_muted: rgb(0x626a73),
+    selection: rgb(0xb8e7ff),
     btn_bg: rgb(0xffffff),
     btn_border: rgb(0xd4d9df),
     btn_hover: rgb(0xeef1f5),
@@ -75,7 +78,7 @@ pub const LIGHT: Tokens = Tokens {
     popup_bg: rgb(0xffffff),
     popup_border: rgb(0xd4d9df),
     input_bg: rgb(0xffffff),
-    danger: rgb(0xe5534b),
+    danger: rgb(0xc8261d),
     overlay: Color::from_rgba(0.07, 0.09, 0.15, 0.38),
 };
 
@@ -83,13 +86,15 @@ pub const LIGHT: Tokens = Tokens {
 pub const DARK: Tokens = Tokens {
     accent: rgb(0x4a90e2),
     accent_hover: rgb(0x5b9de8),
-    accent_fg: rgb(0xffffff),
+    accent_fg: rgb(0x000000),
     app_bg: rgb(0x272822),
     toolbar_bg: rgb(0x2f312a),
     toolbar_border: rgb(0x1c1d18),
     divider: rgb(0x3d3f36),
     text: rgb(0xf2f2ea),
     text_muted: rgb(0xa6a89b),
+    // Must be darker than `app_bg`, or faint code is too hard to read on it (ADR-0233).
+    selection: rgb(0x000058),
     btn_bg: rgb(0x3a3c33),
     btn_border: rgb(0x4a4c40),
     btn_hover: rgb(0x45473c),
@@ -194,13 +199,17 @@ pub fn danger(t: Tokens) -> impl Fn(&iced::Theme, button::Status) -> button::Sty
         } else {
             t.danger
         };
-        button_base(bg, Color::WHITE, t.danger)
+        button_base(bg, t.accent_fg, t.danger)
     }
 }
 
-/// One of the joined zoom buttons (`A− │ A │ A+`). It has square corners and no
-/// outline, so that the three touch each other inside [`segment_group`].
-pub fn segment(t: Tokens) -> impl Fn(&iced::Theme, button::Status) -> button::Style {
+/// One of the joined zoom buttons (`A− │ A │ A+`). It has no outline, so that the three
+/// touch each other inside [`segment_group`]. `corners` must be [`SEGMENT_CORNER`] where
+/// the button lies in a corner of that outline, and 0 everywhere else.
+pub fn segment(
+    t: Tokens,
+    corners: border::Radius,
+) -> impl Fn(&iced::Theme, button::Status) -> button::Style {
     move |_, status| {
         let bg = match status {
             button::Status::Hovered => t.btn_hover,
@@ -211,15 +220,20 @@ pub fn segment(t: Tokens) -> impl Fn(&iced::Theme, button::Status) -> button::St
             border: Border {
                 color: Color::TRANSPARENT,
                 width: 0.0,
-                radius: 0.0.into(),
+                radius: corners,
             },
             ..button_base(bg, t.text, Color::TRANSPARENT)
         }
     }
 }
 
-/// The rounded outline around the joined zoom buttons. It has no fill of its own:
-/// the [`segment`]s cover it.
+/// How round a [`segment`] is in a corner of [`segment_group`]: the 6 px of the outline
+/// less its width of 1 px.
+pub const SEGMENT_CORNER: f32 = 5.0;
+
+/// The rounded outline around the joined zoom buttons. It has no fill of its own,
+/// because the [`segment`]s have one. They are drawn on top of it, so the container
+/// needs a padding of 1 px, the width of the outline.
 pub fn segment_group(t: Tokens) -> impl Fn(&iced::Theme) -> container::Style {
     move |_| container::Style {
         border: Border {
@@ -248,8 +262,7 @@ pub fn tab_label(fg: Color) -> impl Fn(&iced::Theme, button::Status) -> button::
 pub fn tab_close(t: Tokens) -> impl Fn(&iced::Theme, button::Status) -> button::Style {
     move |_, status| {
         let (bg, fg) = match status {
-            button::Status::Hovered => (t.danger, Color::WHITE),
-            button::Status::Pressed => (t.danger, Color::WHITE),
+            button::Status::Hovered | button::Status::Pressed => (t.danger, t.accent_fg),
             _ => (Color::TRANSPARENT, t.tab_fg),
         };
         button::Style {
@@ -351,6 +364,22 @@ pub fn status_bar(t: Tokens) -> impl Fn(&iced::Theme) -> container::Style {
 
 // ---- Inputs & pickers -----------------------------------------------------
 
+/// The editor. Where the highlighter gives a colour, that is used instead of `value`.
+/// The tint of the current line is mixed from `value`.
+///
+/// It must not have a border: a line along its top edge would separate it from the
+/// active tab, which is `app_bg` too (ADR-0054).
+pub fn editor(t: Tokens) -> impl Fn(&iced::Theme, text_editor::Status) -> text_editor::Style {
+    move |_, _status| text_editor::Style {
+        background: Background::Color(t.app_bg),
+        border: Border::default(),
+        placeholder: t.text_muted,
+        value: t.text,
+        selection: t.selection,
+        line_number: t.text_muted,
+    }
+}
+
 /// A text field. Its outline turns to the accent colour while it has the focus.
 pub fn input(t: Tokens) -> impl Fn(&iced::Theme, text_input::Status) -> text_input::Style {
     move |_, status| {
@@ -365,7 +394,7 @@ pub fn input(t: Tokens) -> impl Fn(&iced::Theme, text_input::Status) -> text_inp
             icon: t.text_muted,
             placeholder: t.text_muted,
             value: t.text,
-            selection: t.accent,
+            selection: t.selection,
         }
     }
 }
@@ -417,6 +446,7 @@ pub fn picker_menu(t: Tokens) -> impl Fn(&iced::Theme) -> iced::widget::overlay:
 #[cfg(test)]
 mod tests {
     use super::*;
+    use notepad_syntax::ThemeMode;
 
     /// Cards and dropdown menus, which are everything that floats, must not get a
     /// blurred shadow (ADR-0057).
@@ -433,6 +463,138 @@ mod tests {
                 0.0,
                 "pick-list dropdown menus must have no soft shadow"
             );
+        }
+    }
+
+    /// `top` as it looks when it is drawn over `below`.
+    fn over(top: Color, below: Color) -> Color {
+        let mix = |top_part: f32, below_part: f32| top.a * top_part + (1.0 - top.a) * below_part;
+        Color::from_rgb(
+            mix(top.r, below.r),
+            mix(top.g, below.g),
+            mix(top.b, below.b),
+        )
+    }
+
+    /// Text has a contrast of at least 4.5 to 1 with what is behind it, in both themes
+    /// and in every state (`docs/design/app.md`). A new style with text, or a new fill
+    /// behind text, needs a line here. Another value for a colour does not.
+    ///
+    /// Not here: text that gets its colour in `main.rs`, such as that of a [`tab_label`].
+    #[test]
+    fn the_text_of_every_style_stands_out_from_its_background() {
+        let any = &iced::Theme::Light; // our styles do not look at it
+        let mut too_faint = Vec::new();
+        for (theme, t) in [("light", LIGHT), ("dark", DARK)] {
+            // What a fill can lie on. It matters if the fill lets some of it through. Each
+            // style is tried on all of them, also where the app does not use it today.
+            let areas = [
+                ("toolbar_bg", t.toolbar_bg),
+                ("tabs_bg", t.tabs_bg),
+                ("tab_active_bg", t.tab_active_bg),
+                ("popup_bg", t.popup_bg),
+                ("status_bg", t.status_bg),
+            ];
+            let mut check = |what: &str, text: Color, fill: Background| {
+                let Background::Color(fill) = fill else {
+                    panic!("{what}: this test only knows plain colours");
+                };
+                for (area, below) in areas {
+                    let drawn = over(fill, below);
+                    let contrast = over(text, drawn).relative_contrast(drawn);
+                    if contrast < 4.5 {
+                        too_faint.push(format!("{theme}, {what}, on {area}: {contrast:.2}"));
+                    }
+                }
+            };
+
+            for status in [
+                button::Status::Active,
+                button::Status::Hovered,
+                button::Status::Pressed,
+                button::Status::Disabled,
+            ] {
+                for (what, style) in [
+                    ("btn", btn(t)(any, status)),
+                    ("ghost", ghost(t)(any, status)),
+                    ("accent", accent(t)(any, status)),
+                    ("toggle, on", toggle(t, true)(any, status)),
+                    ("toggle, off", toggle(t, false)(any, status)),
+                    ("danger", danger(t)(any, status)),
+                    ("segment", segment(t, 0.0.into())(any, status)),
+                    ("tab_close", tab_close(t)(any, status)),
+                ] {
+                    let what = format!("{what}, {status:?}");
+                    check(&what, style.text_color, style.background.unwrap());
+                }
+            }
+            for (what, style) in [
+                ("card", card(t)(any)),
+                ("pill", pill(t)(any)),
+                ("status_bar", status_bar(t)(any)),
+            ] {
+                check(what, style.text_color.unwrap(), style.background.unwrap());
+            }
+            // The editor looks the same in every state.
+            let editor = editor(t)(any, text_editor::Status::Active);
+            check("editor", editor.value, editor.background);
+            check("line numbers", editor.line_number, editor.background);
+            check("editor, selected", editor.value, editor.selection.into());
+            // The state of a text field or a dropdown changes only its outline.
+            let input = input(t)(any, text_input::Status::Active);
+            check("input", input.value, input.background);
+            check("input, empty", input.placeholder, input.background);
+            check("input, selected", input.value, input.selection.into());
+            let picker = picker(t)(any, iced::widget::pick_list::Status::Active);
+            check("picker", picker.text_color, picker.background);
+            check("picker, empty", picker.placeholder_color, picker.background);
+            let menu = picker_menu(t)(any);
+            check("picker_menu", menu.text_color, menu.background);
+            check(
+                "picker_menu, selected",
+                menu.selected_text_color,
+                menu.selected_background,
+            );
+        }
+        assert!(
+            too_faint.is_empty(),
+            "less than 4.5 to 1 (docs/design/app.md): {too_faint:#?}"
+        );
+    }
+
+    /// A selection stands out from the editor, and highlighted code has a contrast of at
+    /// least 3 to 1 on it (`docs/design/app.md`). A colour that has less than `enough` on
+    /// the editor itself is left out, because it is too faint for that (`Known problems` in
+    /// `docs/specs/themes.md`).
+    ///
+    /// The light selection takes about a quarter of the contrast away, so a colour needs
+    /// 3.96 on the editor to keep 3. On the dark one every solid colour gains contrast, so
+    /// the limit there is 3 itself. That a selection needs 1.2 is our own limit, a little
+    /// below what the two have today.
+    #[test]
+    fn a_selection_can_be_seen_and_code_on_it_can_be_read() {
+        for (mode, t, enough) in [
+            (ThemeMode::Light, LIGHT, 3.96),
+            (ThemeMode::Dark, DARK, 3.0),
+        ] {
+            let editor = editor(t)(&iced::Theme::Light, text_editor::Status::Active);
+            let selection = over(editor.selection, t.app_bg);
+            assert!(
+                selection.relative_contrast(t.app_bg) > 1.2,
+                "{mode:?}: the selection is too hard to see"
+            );
+            for item in &notepad_syntax::highlight_theme(mode).scopes {
+                let Some(c) = item.style.foreground else {
+                    continue;
+                };
+                let text = Color::from_rgba8(c.r, c.g, c.b, f32::from(c.a) / 255.0);
+                let on = |fill| over(text, fill).relative_contrast(fill);
+                assert!(
+                    on(t.app_bg) < enough || on(selection) >= 3.0,
+                    "{mode:?}: {c:?} has only {:.2} to 1 while it is selected",
+                    on(selection)
+                );
+            }
         }
     }
 }

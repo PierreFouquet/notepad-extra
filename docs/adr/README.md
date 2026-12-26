@@ -38,7 +38,7 @@ Code, scripts and rules point to a decision by its number, such as ADR-0030.
 | [0023](0023-undo-stores-the-changed-span.md) | Undo stores the changed span, not snapshots | accepted |
 | [0024](0024-a-run-of-typing-is-one-step.md) | A run of typing is one undo step, and a new line ends it | accepted |
 | [0025](0025-undo-puts-the-caret-at-the-change.md) | Undo puts the caret at the change | accepted |
-| [0026](0026-splice-core-rewrites.md) | Core rewrites are spliced into the editor's existing buffer | accepted |
+| [0026](0026-splice-core-rewrites.md) | Core rewrites are spliced into the editor's existing buffer | superseded by ADR-0252 |
 | [0027](0027-text-with-cr-uses-the-editors-lines.md) | Text holding a `\r` is measured by the editor's own lines | accepted |
 | [0028](0028-editor-hands-over-whole-text.md) | The editor hands the core its whole text, not deltas | accepted |
 | [0029](0029-text-operations-act-on-selection-or-all.md) | Text operations act on the selection, or on everything without one | accepted |
@@ -47,7 +47,7 @@ Code, scripts and rules point to a decision by its number, such as ADR-0030.
 | [0032](0032-cap-on-compiled-search-pattern.md) | The size of a compiled search pattern is capped | accepted |
 | [0033](0033-empty-search-finds-nothing.md) | An empty search finds nothing and is not an error | accepted |
 | [0034](0034-every-file-opens.md) | Every file opens, binary ones too; there is no hex view | accepted |
-| [0035](0035-encoding-detected-by-bom-utf8-guess.md) | Encoding is detected by BOM, then UTF-8, then a guess | accepted |
+| [0035](0035-encoding-detected-by-bom-utf8-guess.md) | Encoding is detected by BOM, then UTF-8, then a guess | superseded by ADR-0248 |
 | [0036](0036-lossy-save-is-refused.md) | A save that would lose characters is refused | accepted |
 | [0037](0037-reopen-refused-if-bytes-do-not-fit.md) | Reopening in another encoding is refused if the bytes do not fit | accepted |
 | [0038](0038-two-encoding-controls.md) | Changing the encoding and reopening are separate controls | accepted |
@@ -65,7 +65,7 @@ Code, scripts and rules point to a decision by its number, such as ADR-0030.
 | [0050](0050-damaged-preferences-use-defaults.md) | Damaged or older preferences load with defaults | accepted |
 | [0051](0051-an-unsaved-preference-never-interrupts.md) | A preference that cannot be saved never interrupts editing | accepted |
 | [0052](0052-preferences-written-one-at-a-time.md) | Preferences are written one at a time, and atomically | accepted |
-| [0053](0053-own-colours-from-the-first-version.md) | The interface uses its own colours, taken from the first version | accepted |
+| [0053](0053-own-colours-from-the-first-version.md) | The interface uses its own colours, taken from the first version | superseded by ADR-0233 |
 | [0054](0054-controls-bar-above-tabs.md) | The controls bar sits above the tabs, so a tab joins its editor | accepted |
 | [0055](0055-tab-overflow-menu.md) | Tabs that do not fit go into a menu | accepted |
 | [0056](0056-bars-wrap.md) | Bars wrap onto more rows in a narrow window | accepted |
@@ -233,6 +233,23 @@ Code, scripts and rules point to a decision by its number, such as ADR-0030.
 | [0218](0218-releases-are-built-with-a-fixed-rust-version.md) | Releases are built with a fixed Rust version | accepted |
 | [0219](0219-everything-we-write-is-simple-and-clear.md) | Everything we write is simple, clear and sounds human | accepted |
 | [0220](0220-simple-and-fast.md) | Write the simplest code that does the whole job, and make it fast | accepted |
-| [0234](0234-dependency-lists-are-for-linux-on-x86-64.md) | The licence and dependency lists are for Linux on x86_64, wherever they are made | accepted |
+| [0221](0221-one-tab-per-file.md) | Opening a file that is already open goes to its tab | accepted |
+| [0223](0223-a-single-cr-ends-a-line.md) | A single `\r` ends a line everywhere | accepted |
+| [0224](0224-ask-before-saving-over-unreadable-bytes.md) | The app asks before it saves over bytes it could not read | accepted |
+| [0225](0225-a-chosen-encoding-survives-reload.md) | A chosen encoding survives Reload, a recognised one is recognised again | superseded by ADR-0247 |
+| [0226](0226-one-widget-gives-out-the-keyboard.md) | One widget around the window gives out the keyboard | accepted |
+| [0227](0227-keys-with-ctrl-or-alt-lose-their-character.md) | A key pressed with Ctrl or Alt loses its character before a widget sees it | accepted |
+| [0233](0233-own-colours-that-can-be-read.md) | The interface uses its own colours, chosen so that text can be read | accepted |
+| [0234](0234-dependency-lists-are-for-linux-on-x86-64.md) | The licence and dependency lists are for Linux on x86_64, wherever they are made | superseded by ADR-0246 |
+| [0235](0235-the-core-asks-linux-for-access-lists-and-tags.md) | The core uses the rustix crate to notice access lists and tags on Linux | accepted |
+| [0236](0236-a-save-swaps-in-a-new-file.md) | A save writes a new file and swaps it in, unless that loses something | accepted |
+| [0237](0237-shortcuts-come-from-the-widget-around-the-window.md) | The widget around the window carries out the shortcuts | accepted |
 | [0240](0240-the-image-and-the-install-are-tried-three-times.md) | In a package test, the image and the install are tried three times | accepted |
+| [0241](0241-a-save-swaps-on-a-drive-type-once-it-was-tried.md) | A save swaps in a new file on every type of drive, once it was tried there | accepted |
+| [0243](0243-codes-that-the-library-only-reads.md) | A save finds the codes that the library only reads | accepted |
 | [0244](0244-a-newer-push-stops-the-older-runs.md) | A newer push to a PR stops its older runs | accepted |
+| [0246](0246-licences-of-every-crate-are-checked.md) | The licences of all crates are checked, but the lists are for Linux on x86_64 | accepted |
+| [0247](0247-reload-keeps-the-encoding.md) | Reload keeps the encoding unless the bytes show a different one | accepted |
+| [0248](0248-a-cut-off-letter-is-still-utf-8.md) | Encoding is detected by BOM, then UTF-8, even if cut off, then a guess | accepted |
+| [0249](0249-a-waiting-save-keeps-its-own-text.md) | A waiting save writes the text as it was when the user saved, and no save is cut off | accepted |
+| [0252](0252-the-core-says-where-the-caret-goes.md) | A change by the core is made in the editor's copy, and the core says where the caret goes | accepted |

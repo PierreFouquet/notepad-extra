@@ -7,7 +7,7 @@
 
 use notepad_core::find::{self, goto_line_offset};
 use notepad_core::{
-    Effect, FileEncoding, Matcher, Message, SearchOptions, State, brackets, status, update,
+    Decode, Effect, FileEncoding, Matcher, Message, SearchOptions, State, brackets, status, update,
 };
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
@@ -17,6 +17,26 @@ fn regex_opts() -> SearchOptions {
     SearchOptions {
         regex: true,
         ..SearchOptions::default()
+    }
+}
+
+/// The message that the file of an [`Effect::WriteFile`] is written.
+fn write_done(effect: Effect) -> Message {
+    match effect {
+        Effect::WriteFile {
+            id,
+            path,
+            content,
+            encoding,
+            ..
+        } => Message::FileSaved {
+            id,
+            path,
+            disk: None,
+            content,
+            encoding,
+        },
+        other => panic!("expected WriteFile, got {other:?}"),
     }
 }
 
@@ -30,6 +50,7 @@ fn hundreds_of_open_operations_stay_bounded() {
                 path: PathBuf::from(format!("/tmp/file{i}.txt")),
                 content: format!("contents of file {i}\n"),
                 encoding: FileEncoding::default(),
+                lossy: false,
                 disk: None,
             },
         );
@@ -158,6 +179,7 @@ fn rapid_tab_switch_storm_stays_consistent() {
                 path: PathBuf::from(format!("/tmp/tab{i}.txt")),
                 content: format!("content {i}\n"),
                 encoding: FileEncoding::default(),
+                lossy: false,
                 disk: None,
             },
         );
@@ -238,13 +260,13 @@ fn save_all_quit_across_many_tabs_exits_exactly_once() {
                 path: PathBuf::from(format!("/tmp/q{i}.txt")),
                 content: format!("base {i}\n"),
                 encoding: FileEncoding::default(),
+                lossy: false,
                 disk: None,
             },
         );
         update(&mut s, Message::Edited(format!("edit {i}"))); // the active tab is unsaved now
     }
     assert_eq!(s.docs.len(), n);
-    let ids: Vec<_> = s.docs.iter().map(|d| d.id).collect();
 
     // One write for each unsaved tab, and no `Quit` yet.
     let fx = update(&mut s, Message::QuitSaveAll);
@@ -253,29 +275,17 @@ fn save_all_quit_across_many_tabs_exits_exactly_once() {
     assert!(!fx.iter().any(|e| matches!(e, Effect::Quit)));
 
     // All writes but the last are done. The app must not quit during that.
-    for &id in &ids[..n - 1] {
-        let step = update(
-            &mut s,
-            Message::FileSaved {
-                id,
-                path: PathBuf::from("/tmp/q.txt"),
-                disk: None,
-            },
-        );
+    let mut done: Vec<_> = fx.into_iter().map(write_done).collect();
+    let last = done.pop().unwrap();
+    for message in done {
+        let step = update(&mut s, message);
         assert!(
             !step.iter().any(|e| matches!(e, Effect::Quit)),
             "must not exit while saves are still outstanding"
         );
     }
     // The last write empties the list, and there is one `Quit`.
-    let last = update(
-        &mut s,
-        Message::FileSaved {
-            id: *ids.last().unwrap(),
-            path: PathBuf::from("/tmp/q.txt"),
-            disk: None,
-        },
-    );
+    let last = update(&mut s, last);
     assert_eq!(
         last.iter().filter(|e| matches!(e, Effect::Quit)).count(),
         1,
@@ -297,6 +307,7 @@ fn many_large_tabs_are_retained_then_freed() {
                 path: PathBuf::from(format!("/tmp/big{i}.txt")),
                 content: big.clone(),
                 encoding: FileEncoding::default(),
+                lossy: false,
                 disk: None,
             },
         );
@@ -339,7 +350,7 @@ fn replace_all_on_a_huge_document_is_bounded_and_undoable() {
     update(&mut s, Message::FindQueryChanged("foo".into()));
     assert_eq!(s.find.count, 500_000);
     update(&mut s, Message::ReplaceTextChanged("qux".into()));
-    update(&mut s, Message::ReplaceAll);
+    update(&mut s, Message::ReplaceAll { selection: (0, 0) });
     assert_eq!(s.find.count, 0);
     assert!(s.active_doc().content().starts_with("qux bar\n"));
     // The whole replace-all is one undo step.
@@ -415,6 +426,7 @@ fn status_on_a_huge_single_line_stays_correct() {
             path: PathBuf::from("/tmp/big.txt"),
             content: huge.clone(),
             encoding: FileEncoding::default(),
+            lossy: false,
             disk: None,
         },
     );
@@ -427,7 +439,7 @@ fn status_on_a_huge_single_line_stays_correct() {
     assert_eq!(st.lines, 1);
     assert_eq!(st.selection, 0);
     // With the whole line selected, all million characters are counted.
-    assert_eq!(status(doc, end, Some(0)).selection, 1_000_000);
+    assert_eq!(status(doc, end, Some((0, end))).selection, 1_000_000);
 }
 
 #[test]
@@ -442,6 +454,7 @@ fn status_on_a_million_line_document_stays_correct() {
             path: PathBuf::from("/tmp/lines.txt"),
             content,
             encoding: FileEncoding::default(),
+            lossy: false,
             disk: None,
         },
     );
@@ -512,6 +525,7 @@ fn two_hundred_thousand_lines() -> State {
             path: PathBuf::from("/tmp/big.txt"),
             content: content.clone(),
             encoding: FileEncoding::default(),
+            lossy: false,
             disk: None,
         },
     );
@@ -742,6 +756,32 @@ fn typing_at_the_top_of_a_200k_line_document_lands_single_char_edits() {
         "the letters joined the first word"
     );
     assert_eq!(doc.content().len(), 5_400_001 + 200);
+}
+
+// ---- The encoding after Reload (#386) ----
+
+#[test]
+fn a_reload_that_keeps_the_encoding_does_not_guess_it() {
+    // A guess that is thrown away would not change any result, but it takes 20 to 50
+    // times as long as reading the text (1 MB, debug build). The limit is a part of the
+    // time for the guess on the same machine (ADR-0247).
+    let encoding = FileEncoding::from_label("Windows-1252").unwrap();
+    let bytes = b"Die Pr\xfcfung l\xe4uft.\n".repeat(50_000);
+    let time = |decode: Decode| {
+        let bytes = bytes.clone();
+        let started = Instant::now();
+        let (_, read_as, _) = decode.decode(bytes).unwrap();
+        assert_eq!(read_as, encoding);
+        started.elapsed()
+    };
+    let guessed = time(Decode::Detect);
+    // The fastest of three, so that a short pause of the machine does not count.
+    let kept = [(); 3].map(|()| time(Decode::Keep(encoding)));
+    let kept = kept.into_iter().min().unwrap();
+    assert!(
+        kept < guessed / 4,
+        "keeping the encoding took {kept:?}, guessing it {guessed:?}: `Reload` guesses again (#386)"
+    );
 }
 
 // ---- Bracket matching (#41) ----

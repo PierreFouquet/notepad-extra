@@ -11,12 +11,14 @@ Finding text in the active tab, replacing it, and going to a line by its number.
 
 - `Find` opens the bar with the cursor in the `Find` field, and closes it again.
 - Ctrl+F opens it at `Find`, Ctrl+H at `Replace with`, and Ctrl+G at `Go to line:`. If the bar is
-  already open, they only move the cursor to that field.
+  already open, they move the cursor to that field.
 - The text that is already in that field is selected, so that typing replaces it. The `Find` button does
   the same when it opens the bar.
 - `×` closes the bar. So does Escape, unless the About panel is open, which then closes first.
 - If text within one line is selected when the bar opens, it is filled into `Find`. A selection over
-  several lines is not.
+  several lines is not. The same happens when the bar is open and one of the three shortcuts is pressed
+  in the text, unless what is selected there is the match that the search has found. Ctrl+Z in the field
+  brings the old search text back.
 - Opening the bar does not move the caret.
 - After a click on a button, a dropdown or the scrollbar, typing still goes into the field that had the
   cursor, and the cursor is at the end of it. So the next letter does not replace the selected match. A
@@ -29,6 +31,7 @@ Finding text in the active tab, replacing it, and going to a line by its number.
 
 - Typing in `Find` selects the first match in the text and scrolls to it.
 - `Next`, Enter in `Find`, and F3 go to the next match. `Prev` and Shift+F3 go to the previous one.
+  Both start at the caret, or at the end of the selection for `Next` and at its start for `Prev`.
 - After the last match comes the first, and before the first the last.
 - F3 and Shift+F3 also work while the bar is closed, with the last search text.
 - The bar shows where you are: `3 / 10` when a match is selected, `10 matches` when none is,
@@ -54,7 +57,9 @@ Finding text in the active tab, replacing it, and going to a line by its number.
 
 ### Replacing
 
-- `Replace`, or Enter in `Replace with`, replaces the selected match and selects the next one.
+- `Replace`, or Enter in `Replace with`, replaces the selected match and selects the next one. If no
+  match is selected, it replaces the one at the caret, or else the next one. After Undo that is the one
+  that has just come back.
 - `All` replaces every match in the tab. Text that the replacement brings in is not searched again.
 - `All` leaves the caret and the selection where they are in the text. But if only a match, or a part
   of one, was selected, nothing is selected afterwards, and the caret is behind what took its place.
@@ -84,12 +89,8 @@ Finding text in the active tab, replacing it, and going to a line by its number.
 
 ### Known problems
 
-- #231: a search does not start at the caret. When no match is selected, which is so after
-  the bar opens and after every edit, `Next` and `Replace` take the first match in the whole text.
-  With the third match selected in the text, Ctrl+H and `Replace` change the first one.
 - #241: the message for an invalid regular expression covers several lines and shows `(?:`
   and `)` around the search text, which the user did not type.
-- #231: Ctrl+F while the bar is open does not take over newly selected text.
 - #284: `Next` does not scroll back to a match that is still selected, if it is the only one.
 - #244: in a narrow window, `Go` and `×` are cut off.
 - #245: one match reads `1 matches`.
@@ -112,6 +113,7 @@ Finding text in the active tab, replacing it, and going to a line by its number.
   `tests::opening_find_prefills_from_a_single_line_selection`,
   `tests::opening_find_takes_over_a_double_clicked_word`,
   `tests::opening_find_ignores_a_multiline_selection`,
+  `keyboard::tests::ctrl_f_takes_over_newly_selected_text_while_the_bar_is_open`,
   `app::tests::opening_the_bar_does_not_move_the_caret_on_a_residual_query`,
   `app::tests::seeding_the_query_from_a_selection_counts_without_revealing`,
   `app::tests::closing_the_bar_drops_the_highlight`.
@@ -124,7 +126,10 @@ Finding text in the active tab, replacing it, and going to a line by its number.
 - Finding: `app::tests::incremental_find_reveals_first_match_and_counts`,
   `tests::find_query_selects_the_match_in_the_editor`,
   `app::tests::find_next_and_prev_cycle_with_wraparound`,
+  `app::tests::a_search_starts_at_the_selection_or_the_caret`,
+  `keyboard::tests::next_and_replace_start_at_the_caret`,
   `app::tests::zero_width_matches_navigate_and_wrap`,
+  `tests::next_and_prev_get_past_a_match_inside_a_two_byte_ending`,
   `app::tests::no_match_clears_current_and_navigation_is_empty`,
   `app::tests::clearing_query_resets_the_readout`, `find::tests::empty_pattern_is_a_named_error`,
   `app::tests::editing_refreshes_the_readout_while_the_bar_is_open`,

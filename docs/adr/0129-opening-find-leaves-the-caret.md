@@ -21,5 +21,5 @@ switching one of the options.
 
 - The bar can be opened and closed without losing your place.
 - The number of matches is there at once, but no match is marked yet.
-- The first Find Next after opening the bar selects the first match in the document, not the next
-  one after the caret.
+- The first Find Next after opening the bar goes on from the caret, because the caret has not moved
+  (#231). Until then it went to the first match in the document.

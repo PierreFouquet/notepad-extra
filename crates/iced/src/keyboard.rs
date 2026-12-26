@@ -830,6 +830,12 @@ mod tests {
         app.holds(Modifiers::COMMAND, number_pad_4);
         app.types("d");
         assert_eq!(app.text(), "abcd", "the caret has not moved");
+        app.holds(
+            Modifiers::COMMAND,
+            simulator::press_key(Named::ArrowLeft, None),
+        );
+        app.types("e");
+        assert_eq!(app.text(), "eabcd", "the arrow has moved it");
         app.shortcut("a");
         let delete = simulator::press_key(Named::Delete, Some("\u{7f}".into()));
         app.holds(Modifiers::COMMAND, delete);

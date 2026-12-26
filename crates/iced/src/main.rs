@@ -1464,7 +1464,18 @@ impl Shell {
             // is read here and not in the background (ADR-0048).
             Message::LargeOpenConfirmed(id) => match self.take_large_open(id) {
                 Some(p) => {
-                    let result = core::io::read_file_bytes(&p.file.path);
+                    let path = &p.file.path;
+                    // A pipe gives its text only once, and reading it again can hang the
+                    // window.
+                    let result = if std::fs::metadata(path).is_ok_and(|m| !m.is_file()) {
+                        Err(format!(
+                            "\u{201c}{}\u{201d} cannot be read a second time. Save its text to \
+                             a file and open that.",
+                            path.display()
+                        ))
+                    } else {
+                        core::io::read_file_bytes(path)
+                    };
                     self.load_file(p.file, result, true)
                 }
                 None => Task::none(),
@@ -4885,6 +4896,21 @@ mod tests {
         assert!(shell.error.is_some(), "the refusal is shown");
         assert_eq!(shell.core.docs[0].content(), "small");
         assert_eq!(shell.editors[&id].text(), "small");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_yes_never_reads_what_is_no_normal_file() {
+        // A pipe gives its text only once, and reading it again can hang the window
+        // (#210). `/dev/null` is no normal file either, but reading it ends at once. So
+        // this fails without the check, where a pipe would hang the test.
+        let (mut shell, _) = Shell::new();
+        read_gated(&mut shell, "/dev/null", "a".repeat(LARGE_FILE_LINE_BYTES));
+        let _ = shell.update(Message::LargeOpenConfirmed(front_id(&shell)));
+        assert!(shell.confirm_large_open.is_empty());
+        assert!(shell.error.is_some(), "the error is shown");
+        assert_eq!(shell.core.docs.len(), 1);
+        assert_eq!(shell.core.active_doc().title(), "Untitled");
     }
 
     #[test]

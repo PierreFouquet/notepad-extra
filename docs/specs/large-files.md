@@ -69,6 +69,9 @@ that nobody sits in front of a frozen window and wonders why.
 
 ### Known problems
 
+- #366: a very large text from a command or a pipe, as with `notepad-extra <(some command)`, cannot
+  be opened. It can be read only once, and the app has done that before it asks. A yes shows an
+  error.
 - #343: if another program changes the file while `Open anyway` is loading it, nothing says so, and
   the next save overwrites that change.
 - #323: `Load anyway` while the tab is still being saved to the same file can read a file that is
@@ -105,6 +108,7 @@ that nobody sits in front of a frozen window and wonders why.
   `ui_tests::the_question_about_another_tab_warns_about_its_edits_and_hides_no_announcement`.
 - Answers: `tests::confirming_a_large_open_loads_the_file_as_it_is_then`,
   `tests::a_yes_to_a_file_that_cannot_be_loaded_any_more_changes_no_text`,
+  `tests::a_yes_never_reads_what_is_no_normal_file`,
   `tests::cancelling_a_large_open_loads_nothing`,
   `ui_tests::large_file_bar_open_anyway_button_loads_the_file`,
   `ui_tests::large_file_bar_cancel_button_loads_nothing`,

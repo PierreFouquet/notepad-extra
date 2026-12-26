@@ -49,4 +49,6 @@ KB or more. The question says which of these it was and what opening will cost.
   the yes and the load, and nothing would show that the yes was heard. The price is that the window
   does not react while a slow drive delivers the file. If a network drive is lost while the question
   waits, a yes hangs the window until the system gives up, and no other tab can be saved until then.
+- After a yes, only a normal file is read. The output of a command can be read only once, and reading
+  a pipe again can hang the window for good, so the app shows an error instead (#366).
 - After a yes nobody is asked again, even if the file has grown since the question came up.

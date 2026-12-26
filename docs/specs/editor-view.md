@@ -230,3 +230,4 @@ The keys are in [Keyboard shortcuts](keyboard-shortcuts.md).
 | #285 | The scrollbar at the bottom no longer covers the last row of the text. It lies in the empty edge below the text, like the one on the right in the edge beside it | accepted |
 | #318 | After scrolling sideways, a click on a line number puts the caret at the start of the row, and the view goes there | accepted |
 | #322 | A double or triple click on an empty line selects nothing, so a paste after it works and Copy keeps what is in the clipboard | accepted |
+| #307 | A double-click at the edge of a word selects only that word. The caret goes to its end, as it does after dragging over the word | accepted |

@@ -197,8 +197,8 @@ impl History {
         }
     }
 
-    /// The current text was saved. Undoing back to this step later counts as saved
-    /// again.
+    /// The current text is being saved. Undoing back to this step later counts as
+    /// saved again.
     pub fn mark_saved(&mut self) {
         self.clean = match self.undo.back() {
             Some(e) => Clean::At(e.id),
@@ -841,6 +841,25 @@ mod tests {
         type_into(&mut h, &mut c, "ab"); // delete 'c'
         type_into(&mut h, &mut c, "abd"); // typing again starts a new step
         assert_eq!(h.undo_depth(), 3);
+        // Also when what is deleted comes right behind what was typed.
+        type_into(&mut h, &mut c, "Xabd");
+        type_into(&mut h, &mut c, "Xbd");
+        assert_eq!(h.undo_depth(), 5);
+    }
+
+    #[test]
+    fn typing_after_an_undo_or_a_redo_is_a_new_step() {
+        let mut h = History::new();
+        let mut c = String::new();
+        type_into(&mut h, &mut c, "\n");
+        type_into(&mut h, &mut c, "\na");
+        undo(&mut h, &mut c);
+        type_into(&mut h, &mut c, "\nb");
+        assert_eq!(h.undo_depth(), 2, "the \"b\" joined the line break");
+        undo(&mut h, &mut c);
+        redo(&mut h, &mut c);
+        type_into(&mut h, &mut c, "\nbc");
+        assert_eq!(h.undo_depth(), 3, "the \"c\" joined the \"b\"");
     }
 
     #[test]

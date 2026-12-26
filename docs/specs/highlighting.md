@@ -92,6 +92,7 @@ name, and the user can choose another one.
   `app::tests::plain_text_override_disables_highlighting`,
   `app::tests::language_override_is_per_tab_and_restored_on_switch`,
   `app::tests::manual_override_survives_edits_and_save_as`,
+  `app::tests::file_reloaded_replaces_the_buffer_and_redetects_eol`,
   `app::tests::unknown_language_leaves_the_current_choice_untouched`,
   `app::tests::file_saved_clears_dirty_and_updates_language`,
   `tests::set_language_message_pins_then_reverts_and_status_follows`,

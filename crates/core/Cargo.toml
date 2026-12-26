@@ -35,6 +35,10 @@ chardetng = "1"
 # (ADR-0022) and for Title Case (ADR-0150).
 unicode-segmentation = "1"
 
+# Saving on Linux (#216): shows the access list and the tags of a file (ADR-0235).
+[target.'cfg(target_os = "linux")'.dependencies]
+rustix = { version = "1", default-features = false, features = ["std", "fs"] }
+
 [dev-dependencies]
 proptest = "1"
 tempfile = "3.6"

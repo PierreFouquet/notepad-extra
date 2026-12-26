@@ -17,9 +17,18 @@ belongs to its file, so switching away and back changes nothing.
   Untouched means: no file, no text and nothing unsaved. Text that was typed and deleted again
   counts as untouched. A changed encoding does not. If the file picker for saving the empty tab is
   still open then, the name chosen there does nothing.
-- Several files opened together get one tab each.
-- Opening a file that is already open gives a second tab. The two tabs are separate: an edit in one
-  does not show in the other.
+- Several files opened together get one tab for each file.
+- Opening a file that is already open goes to its tab (ADR-0221), whether the file is picked, dropped
+  or named twice on the command line. The text, unsaved edits and undo steps stay. If another program
+  has changed the file, the tab says so; see [changes from outside](changes-from-outside.md).
+- The app also finds the tab if the file is opened by another path: through a link to it or to its
+  folder, with `..`, or with other capital letters on Windows and macOS. The tab keeps its name.
+- All this holds for one window. Starting the app again opens a second one, which knows nothing of the
+  first.
+- Two tabs can still have one file: after `Save As` onto a file that is open in another tab, if the
+  file has hard links, or if it is opened by another path after another program has changed it. An
+  edit in one of the two does not show in the other. Both are told when the app notices that the file
+  has changed.
 - A tab shows the file name without its folder (ADR-0040), or `Untitled`.
 - An unsaved tab shows ` •` after the name. The window title is the name of the active file, then
   ` — Notepad Extra`, with `• ` in front while that file is unsaved.
@@ -36,8 +45,8 @@ belongs to its file, so switching away and back changes nothing.
 ### Closing
 
 - Every tab has a `×`. It closes that tab, active or not.
-- A tab without unsaved changes closes at once. One with unsaved changes asks first; see [unsaved
-  changes](unsaved-changes.md).
+- A tab without unsaved changes closes at once, or as soon as its file is written. One with unsaved
+  changes asks first; see [unsaved changes](unsaved-changes.md).
 - When the active tab closes, the tab on its right becomes active, or the last tab if there is none.
 - When another tab closes, the active tab stays the same.
 - When the last tab closes, an empty `Untitled` tab takes its place. The window stays open.
@@ -57,6 +66,10 @@ belongs to its file, so switching away and back changes nothing.
 
 ### Known problems
 
+- #409: if a file is opened again while its tab waits for a save to close, the app goes to the tab,
+  which then closes. The text is saved.
+- #404: after `Keep mine`, opening the file again goes to its tab, which shows the kept text. Nothing
+  says that the file on the disk has a different text.
 - #244: in a narrow window the `×` of the active tab can be cut off.
 - #252: in the menu of `▾ N more`, the scroll bar covers the `×` of the entries.
 - #144: two tabs with the same language share the state of the highlighting, so an open comment in
@@ -82,6 +95,14 @@ belongs to its file, so switching away and back changes nothing.
   `app::tests::opening_after_edit_adds_a_tab`,
   `app::tests::dropping_many_files_reuses_the_blank_once_then_appends`,
   `app::tests::a_blank_tab_whose_encoding_was_picked_is_not_pristine`.
+- A file that is already open: `app::tests::a_file_that_is_open_is_not_opened_again`,
+  `app::tests::active_index_and_nonempty_invariants_hold`,
+  `tests::opening_a_file_that_is_open_goes_to_its_tab`,
+  `tests::opening_a_file_that_is_open_checks_it_on_the_disk`,
+  `tests::a_file_that_is_open_by_another_path_is_found_too`,
+  `tests::a_large_file_that_is_opened_twice_gets_one_tab`,
+  `tests::a_file_that_is_open_but_can_no_longer_be_read_goes_to_its_tab_too`,
+  `tests::boot_opens_a_file_that_is_named_twice_once`.
 - Names: `document::tests::title_is_the_basename_or_untitled`,
   `app::tests::title_is_the_basename_not_the_full_path`,
   `tests::tab_names_borrow_clean_titles_and_allocate_only_the_dirty_marker`,
@@ -93,7 +114,6 @@ belongs to its file, so switching away and back changes nothing.
 - Closing: `ui_tests::clicking_the_in_tab_close_glyph_closes_a_clean_tab`,
   `app::tests::closing_a_clean_tab_needs_no_confirmation`,
   `app::tests::closing_last_tab_leaves_a_fresh_blank`,
-  `app::tests::closing_a_tab_before_active_keeps_focus_stable`,
   `app::tests::closing_a_tab_before_a_middle_active_shifts_focus_left`,
   `tests::closing_the_active_tab_keeps_the_survivor_caret`.
 - Tabs that do not fit: `tests::tab_overflow_splits_inline_vs_dropdown_and_keeps_active_visible`,
@@ -104,7 +124,8 @@ belongs to its file, so switching away and back changes nothing.
   `ui_tests::a_question_an_error_a_drag_or_a_resize_closes_an_open_menu`.
 - Many tabs: `stress::hundreds_of_open_operations_stay_bounded`.
 - No test: the tab on the right becomes active when the active tab in the middle closes.
-- No test: the same file opened twice gives two tabs.
+- No test: the system is asked for real paths only if a file has the same time and size as that of a
+  tab. Other capital letters are tested only on a disk that does not tell them apart.
 - First contact: `evals/tabs.md`.
 
 ## Changes
@@ -113,3 +134,4 @@ belongs to its file, so switching away and back changes nothing.
 | --- | --- | --- |
 | #157 | Written down as it is today | accepted |
 | #350 | A name chosen for the empty tab no longer reaches a file that has taken its place | accepted |
+| #209 | Opening a file that is already open goes to its tab. If two tabs still end up with one file, both are told about changes (ADR-0221) | accepted |

@@ -233,17 +233,23 @@ Code, scripts and rules point to a decision by its number, such as ADR-0030.
 | [0218](0218-releases-are-built-with-a-fixed-rust-version.md) | Releases are built with a fixed Rust version | accepted |
 | [0219](0219-everything-we-write-is-simple-and-clear.md) | Everything we write is simple, clear and sounds human | accepted |
 | [0220](0220-simple-and-fast.md) | Write the simplest code that does the whole job, and make it fast | accepted |
+| [0221](0221-one-tab-per-file.md) | Opening a file that is already open goes to its tab | accepted |
 | [0223](0223-a-single-cr-ends-a-line.md) | A single `\r` ends a line everywhere | accepted |
+| [0224](0224-ask-before-saving-over-unreadable-bytes.md) | The app asks before it saves over bytes it could not read | accepted |
 | [0225](0225-a-chosen-encoding-survives-reload.md) | A chosen encoding survives Reload, a recognised one is recognised again | superseded by ADR-0247 |
 | [0226](0226-one-widget-gives-out-the-keyboard.md) | One widget around the window gives out the keyboard | accepted |
 | [0227](0227-keys-with-ctrl-or-alt-lose-their-character.md) | A key pressed with Ctrl or Alt loses its character before a widget sees it | accepted |
 | [0233](0233-own-colours-that-can-be-read.md) | The interface uses its own colours, chosen so that text can be read | accepted |
 | [0234](0234-dependency-lists-are-for-linux-on-x86-64.md) | The licence and dependency lists are for Linux on x86_64, wherever they are made | superseded by ADR-0246 |
+| [0235](0235-the-core-asks-linux-for-access-lists-and-tags.md) | The core uses the rustix crate to notice access lists and tags on Linux | accepted |
+| [0236](0236-a-save-swaps-in-a-new-file.md) | A save writes a new file and swaps it in, unless that loses something | accepted |
 | [0237](0237-shortcuts-come-from-the-widget-around-the-window.md) | The widget around the window carries out the shortcuts | accepted |
 | [0240](0240-the-image-and-the-install-are-tried-three-times.md) | In a package test, the image and the install are tried three times | accepted |
+| [0241](0241-a-save-swaps-on-a-drive-type-once-it-was-tried.md) | A save swaps in a new file on every type of drive, once it was tried there | accepted |
 | [0243](0243-codes-that-the-library-only-reads.md) | A save finds the codes that the library only reads | accepted |
 | [0244](0244-a-newer-push-stops-the-older-runs.md) | A newer push to a PR stops its older runs | accepted |
 | [0246](0246-licences-of-every-crate-are-checked.md) | The licences of all crates are checked, but the lists are for Linux on x86_64 | accepted |
 | [0247](0247-reload-keeps-the-encoding.md) | Reload keeps the encoding unless the bytes show a different one | accepted |
 | [0248](0248-a-cut-off-letter-is-still-utf-8.md) | Encoding is detected by BOM, then UTF-8, even if cut off, then a guess | accepted |
+| [0249](0249-a-waiting-save-keeps-its-own-text.md) | A waiting save writes the text as it was when the user saved, and no save is cut off | accepted |
 | [0252](0252-the-core-says-where-the-caret-goes.md) | A change by the core is made in the editor's copy, and the core says where the caret goes | accepted |

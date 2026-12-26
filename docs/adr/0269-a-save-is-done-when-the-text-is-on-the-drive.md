@@ -19,7 +19,10 @@ way is to stay fast and to miss such an error.
 A save is done only when the system says that the text is on the drive. This holds on every system, and
 also for a save that writes into the old file. An error that comes before that is an error of the save.
 
-If the system refuses to wait, because it cannot do that for this file or drive, the save counts as done.
+If the system refuses to wait, because it cannot do that for this file, the save counts as done, for example
+with a pipe. A whole drive can refuse too. Then the app counts every save there as done, although it could
+not make sure that the text is on the drive. Otherwise it would show an error for every save there, also for
+those that worked.
 
 ## Consequences
 
@@ -27,7 +30,12 @@ If the system refuses to wait, because it cannot do that for this file or drive,
 - A save takes longer, in the background. On a laptop with an SSD, one that writes into the old file took
   about 2 ms instead of 0.4 ms for 100 KB, and 37 ms instead of 26 ms for 12 MB. A hard disk or a memory
   stick takes longer: one that writes 20 MB a second needs 0.6 s for 12 MB.
-- Linux refuses to wait for pipes and `/proc`, and Windows for some network drives.
+- The app closes only when every save has ended (ADR-0249). So whoever saves to a slow drive and closes the
+  app at once waits for the drive too, and nothing says why the window stays (#452).
+- Linux refuses to wait for pipes and `/proc`.
+- On Windows, some network drives refuse. If one of them is full, a save can still look as if it had worked.
+  There is no second way to wait on Windows. The file could be opened so that each write goes straight to the
+  drive (`FILE_FLAG_WRITE_THROUGH`), but nobody has tried whether such a drive then says that it is full.
 - On a Mac, a full Windows share or WebDAV drive can still pass for a save that worked (#502). Rust's
   standard library only knows the strictest way to wait there (`F_FULLFSYNC`). Windows shares refuse it
   unless their server supports it, and so do WebDAV drives and the shared folders of virtual machines. They

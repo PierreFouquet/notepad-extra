@@ -57,8 +57,8 @@ How files are opened and saved. The app changes nothing in them that the user di
   (ADR-0241, #407).
 - A save is done only when the text is on the drive, so a network drive that is full gives an error too. Its
   file can be cut off then, but the text is still in the tab, which stays unsaved. The system cannot wait
-  for everything, for example not for a pipe. There, a save is done once the system has taken the text
-  (ADR-0269).
+  for everything, for example not for a pipe or for some network drives. There, a save is done once the
+  system has taken the text, and the app cannot make sure that it is on the drive (ADR-0269).
 - After a save the tab is no longer unsaved, and Undo still works. What was changed while the file
   was being written is unsaved then; see [unsaved changes](unsaved-changes.md).
 - Only one save of a file runs at a time, also if two tabs have the file by the same path. A save that
@@ -122,6 +122,8 @@ How files are opened and saved. The app changes nothing in them that the user di
   provides instead of the system (FUSE), such as sshfs (ADR-0241).
 - #502: on a Mac, a save to a Windows share or a WebDAV drive that is full can still look as if it had
   worked. The tab counts as saved, but the file on the drive is cut off (ADR-0269).
+- #490: on Windows, the same can still happen on a network drive that refuses to wait. There is no second way
+  to wait there (ADR-0269).
 - #465: if two tabs have one file under different names, for example through a hard link, neither knows
   that the other is saving it; see [unsaved changes](unsaved-changes.md).
 - #424: if a file is on a drive that hangs, the window can stand still; see [changes from
@@ -249,4 +251,4 @@ How files are opened and saved. The app changes nothing in them that the user di
 | #216 | On Linux, a full disk or a crash during a save leaves the old file whole. The save writes a new file beside it and then swaps it in, with the same permissions, and links stay. Where that would lose something, it writes into the file as before (ADR-0236) | accepted |
 | #216 | On Linux, a save also keeps an access list, a tag or a security label that was given to the file itself. The core notices them through the `rustix` crate. If a new file would not get the same, a save writes into the old one as before (ADR-0235) | accepted |
 | #216 | A save is to swap on every type of drive, each one once it was tried there. On Linux, this change starts with ext2, ext3, ext4, btrfs, xfs, tmpfs and overlayfs. On the others a save still writes into the file, and a full disk or a crash can cut it off: Windows shares, NTFS disks, USB sticks with FAT, NFS, f2fs, ZFS and drives that a program provides (FUSE). They follow with #407 and #437 (ADR-0241) | accepted |
-| #490 | A save always waits until the text is on the drive, also where it writes into the old file, and on every system. So a full network drive no longer passes for a save that worked: the message shows, and the text stays in the tab as unsaved. What cannot be waited for, such as a pipe, is not an error (ADR-0236) (on macOS not yet on a full Windows share or WebDAV drive, #502) | accepted |
+| #490 | A save always waits until the text is on the drive, also where it writes into the old file, and on every system. So a full network drive no longer passes for a save that worked: the message shows, and the text stays in the tab as unsaved. What cannot be waited for, such as a pipe, is not an error (ADR-0269). On macOS not yet on a full Windows share or WebDAV drive (#502), and on Windows not on a full network drive that refuses to wait | accepted |

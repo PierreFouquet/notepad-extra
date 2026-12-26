@@ -2270,22 +2270,23 @@ mod tests {
     #[test]
     fn saving_a_titled_dirty_tab_before_close_writes_then_closes() {
         let mut s = State::default();
-        load(&mut s, "/t/close.txt", "orig"); // doc 0: titled, clean (reused blank)
+        load(&mut s, "/t/close.txt", "orig\r\n"); // doc 0: titled, clean (reused blank)
         update(&mut s, Message::NewTab); // doc 1: blank, active
         update(&mut s, Message::TabSelected(0)); // focus doc 0
-        update(&mut s, Message::Edited("edited".into())); // doc 0 dirty, has a path
+        update(&mut s, Message::Edited("edited\n".into())); // doc 0 dirty, has a path
+        update(&mut s, Message::SetEncoding("Windows-1252".into()));
         let id = s.active_doc().id;
         update(&mut s, Message::TabClosed(0)); // asks
         let fx = update(&mut s, Message::TabCloseSave(id));
-        // The document has a path, so it is written there. Its tab stays open until
-        // that is done.
+        // The document has a path, so it is written there, with its own line endings and
+        // encoding. Its tab stays open until that is done.
         assert_eq!(
             fx,
             vec![Effect::WriteFile {
                 id,
                 path: PathBuf::from("/t/close.txt"),
-                content: "edited".into(),
-                encoding: FileEncoding::default(),
+                content: "edited\r\n".into(),
+                encoding: enc("Windows-1252"),
             }]
         );
         assert_eq!(s.docs.len(), 2);
@@ -2461,16 +2462,18 @@ mod tests {
     #[test]
     fn save_all_on_quit_writes_every_titled_doc_then_exits() {
         let mut s = State::default();
-        load(&mut s, "/t/a.txt", "a"); // doc 0: titled (reused blank)
-        update(&mut s, Message::Edited("aa".into())); // doc 0 dirty
+        load(&mut s, "/t/a.txt", "a\r\n"); // doc 0: titled (reused blank)
+        update(&mut s, Message::Edited("aa\n".into())); // doc 0 dirty
+        update(&mut s, Message::SetEncoding("Windows-1252".into()));
         let id0 = s.active_doc().id;
         load(&mut s, "/t/b.txt", "b"); // doc 1: titled, now active (doc 0 is dirty, not reused)
         update(&mut s, Message::Edited("bb".into())); // doc 1 dirty
         let id1 = s.active_doc().id;
         assert_eq!(s.docs.len(), 2);
 
-        // "Save all" writes every unsaved document, in the order of the tabs, and
-        // `pending_quit` lists them. The app has not quit yet.
+        // "Save all" writes every unsaved document, in the order of the tabs and each
+        // with its own line endings and encoding, and `pending_quit` lists them. The app
+        // has not quit yet.
         let fx = update(&mut s, Message::QuitSaveAll);
         assert_eq!(
             fx,
@@ -2478,8 +2481,8 @@ mod tests {
                 Effect::WriteFile {
                     id: id0,
                     path: PathBuf::from("/t/a.txt"),
-                    content: "aa".into(),
-                    encoding: FileEncoding::default(),
+                    content: "aa\r\n".into(),
+                    encoding: enc("Windows-1252"),
                 },
                 Effect::WriteFile {
                     id: id1,
@@ -2738,6 +2741,10 @@ mod tests {
         assert!(update(&mut s, Message::ReplaceNext).is_empty());
         assert!(update(&mut s, Message::ReplaceAll).is_empty());
         assert!(s.find.error.is_some());
+        // The error goes away with the bad pattern.
+        update(&mut s, Message::FindQueryChanged("(closed|l)".into()));
+        assert_eq!(s.find.error, None);
+        assert_eq!(s.find.count, 2);
     }
 
     #[test]
@@ -2749,8 +2756,13 @@ mod tests {
         let fx = update(&mut s, Message::FindQueryChanged(String::new()));
         assert_eq!(s.find.count, 0);
         assert_eq!(s.find.current, None);
-        assert!(s.find.error.is_none());
         assert!(reveal(&fx).is_none());
+        // An error is part of it.
+        update(&mut s, Message::FindOptionToggled(FindOption::Regex));
+        update(&mut s, Message::FindQueryChanged("(".into()));
+        assert!(s.find.error.is_some());
+        update(&mut s, Message::FindQueryChanged(String::new()));
+        assert_eq!(s.find.error, None);
     }
 
     #[test]
@@ -2796,8 +2808,14 @@ mod tests {
         let fx = update(&mut s, Message::ReplaceNext);
         assert_eq!(s.active_doc().content(), "X ab ab");
         assert!(s.active_doc().dirty());
+        assert_eq!(s.find.count, 2);
         assert_eq!(s.find.current, Some(Match { start: 2, end: 4 }));
         assert_eq!(reveal(&fx), Some((2, 4)));
+        // It goes on behind the replacement, also when that matches too.
+        update(&mut s, Message::ReplaceTextChanged("cab".into()));
+        update(&mut s, Message::ReplaceNext);
+        update(&mut s, Message::ReplaceNext);
+        assert_eq!(s.active_doc().content(), "X cab cab");
     }
 
     #[test]
@@ -2870,10 +2888,11 @@ mod tests {
         let mut s = State::default();
         update(&mut s, Message::Edited("ab ab ab".into()));
         find_for(&mut s, "ab");
-        update(&mut s, Message::ReplaceTextChanged("X".into()));
+        update(&mut s, Message::ReplaceTextChanged("Xab".into()));
         update(&mut s, Message::ReplaceAll);
-        assert_eq!(s.active_doc().content(), "X X X");
-        assert_eq!(s.find.count, 0);
+        assert_eq!(s.active_doc().content(), "Xab Xab Xab");
+        assert_eq!(s.find.count, 3);
+        assert_eq!(s.find.current, None);
         assert!(s.active_doc().dirty());
         // One undo brings the whole original text back.
         update(&mut s, Message::Undo);
@@ -3161,10 +3180,11 @@ mod tests {
         let mut s = State::default();
         load(&mut s, "/t/a.txt", "match match"); // reuses the blank tab → doc 0
         update(&mut s, Message::NewTab); // doc 1, empty, now active
-        update(&mut s, Message::Edited("no hits here".into()));
+        update(&mut s, Message::Edited("a match here".into()));
         update(&mut s, Message::FindOpened);
         update(&mut s, Message::FindQueryChanged("match".into()));
-        assert_eq!(s.find.count, 0); // active doc 1 has none
+        assert_eq!(s.find.count, 1); // in the active doc 1
+        assert!(s.find.current.is_some());
         update(&mut s, Message::TabSelected(0)); // back to doc 0
         assert_eq!(s.find.count, 2);
         assert!(s.find.current.is_none(), "highlight resets on tab switch");
@@ -3666,7 +3686,16 @@ mod tests {
     #[test]
     fn reload_from_disk_emits_a_reload_then_replaces_the_buffer() {
         let mut s = State::default();
-        load_with_meta(&mut s, "/t/a.txt", "old", meta(1, 3));
+        let encoding = enc("Windows-1252");
+        update(
+            &mut s,
+            Message::FileLoaded {
+                path: PathBuf::from("/t/a.txt"),
+                content: "old".into(),
+                encoding,
+                disk: Some(meta(1, 3)),
+            },
+        );
         let id = s.active_doc().id;
         update(
             &mut s,
@@ -3675,14 +3704,15 @@ mod tests {
                 meta: Some(meta(2, 3)),
             },
         );
-        // The user clicks Reload: the core asks the shell to re-read the file.
+        // The user clicks Reload: the core asks the shell to re-read the file, in the same
+        // encoding.
         let fx = update(&mut s, Message::ReloadFromDisk { id });
         assert_eq!(
             fx,
             vec![Effect::ReloadFile {
                 id,
                 path: PathBuf::from("/t/a.txt"),
-                encoding: FileEncoding::default(),
+                encoding,
             }]
         );
         // The shell sends back the new text and the new fingerprint.
@@ -3691,7 +3721,7 @@ mod tests {
             Message::FileReloaded {
                 id,
                 content: "new from disk".into(),
-                encoding: FileEncoding::default(),
+                encoding,
                 disk: Some(meta(2, 3)),
             },
         );

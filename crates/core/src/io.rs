@@ -415,9 +415,13 @@ mod tests {
     #[test]
     fn open_external_refuses_unsafe_urls_without_spawning() {
         // An unsafe URL gives an error, and no program is started.
-        assert!(open_external("javascript:alert(1)").is_err());
-        assert!(open_external("http://example.com").is_err());
-        assert!(open_external("").is_err());
+        // Without `xdg-open` there would be an error too, but another one.
+        for url in ["javascript:alert(1)", "http://example.com", ""] {
+            assert_eq!(
+                open_external(url),
+                Err(format!("Refusing to open unsafe URL: {url}"))
+            );
+        }
     }
 
     #[test]
@@ -461,13 +465,21 @@ mod tests {
 
     #[test]
     fn spawn_detached_launches_a_harmless_command() {
-        // Really start a command, one that does nothing. This returns without
+        // Really start a command, one that makes a folder. This returns without
         // waiting for it.
+        let dir = tempdir().expect("tempdir");
+        let made = dir.path().join("made");
+        let path = made.to_str().unwrap().to_string();
         #[cfg(windows)]
-        let (program, args) = ("cmd", vec!["/C".to_string(), "exit".to_string()]);
+        let (program, args) = ("cmd", vec!["/C".to_string(), "mkdir".to_string(), path]);
         #[cfg(not(windows))]
-        let (program, args) = ("true", Vec::<String>::new());
-        assert!(spawn_detached(program, &args).is_ok());
+        let (program, args) = ("mkdir", vec![path]);
+        assert_eq!(spawn_detached(program, &args), Ok(()));
+        let started = std::time::Instant::now();
+        while !made.is_dir() {
+            assert!(started.elapsed().as_secs() < 30, "there is no folder");
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
     }
 
     #[test]

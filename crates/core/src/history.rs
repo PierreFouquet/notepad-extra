@@ -724,6 +724,10 @@ mod tests {
         type_into(&mut h, &mut c, "ab"); // delete 'c'
         type_into(&mut h, &mut c, "abd"); // typing again starts a new step
         assert_eq!(h.undo_depth(), 3);
+        // Also when what is deleted comes right behind what was typed.
+        type_into(&mut h, &mut c, "Xabd");
+        type_into(&mut h, &mut c, "Xbd");
+        assert_eq!(h.undo_depth(), 5);
     }
 
     #[test]

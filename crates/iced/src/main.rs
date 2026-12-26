@@ -4083,6 +4083,12 @@ mod tests {
         let _ = shell.update(Message::Undo);
         assert!(!shell.core.active_doc().dirty());
         assert_eq!(shell.title, "new.py — Notepad Extra");
+
+        // It always names the active tab.
+        let _ = shell.update(Message::NewTab);
+        assert_eq!(shell.title, "Untitled — Notepad Extra");
+        let _ = shell.update(Message::TabSelected(0));
+        assert_eq!(shell.title, "new.py — Notepad Extra");
     }
 
     #[test]

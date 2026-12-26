@@ -100,3 +100,4 @@ the fonts and the language. There is no menu bar.
 | --- | --- | --- |
 | #157 | Written down as it is today | accepted |
 | #219 | Ctrl and the mouse wheel (Cmd on a Mac) over a closed dropdown changes nothing | accepted |
+| #291 | A click anywhere outside the right-click menu or the list of tabs closes it, also on a button, a tab or a bar. That click does nothing else | accepted |

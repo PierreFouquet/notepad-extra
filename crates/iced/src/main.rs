@@ -208,7 +208,8 @@ fn request_exit() -> Task<Message> {
 
 /// Turn a key press into a [`Message`] for the keyboard shortcuts (#39), whatever has
 /// the focus. `at` is the widget that has it, which matters only for Undo and Redo: in a
-/// field of the find bar they are for that field (#224).
+/// field of the find bar they are for that field (#224). For a key without Ctrl, Cmd or
+/// Alt it can be `None` although something has the focus, because nobody has looked.
 ///
 /// * **F3 / Shift+F3**: find the next / previous match.
 /// * **Escape**: close the About panel or the find bar. [`Shell::dispatch`] looks which
@@ -569,8 +570,8 @@ enum Message {
     FindQueryChanged(String),
     /// The replacement input changed.
     ReplaceQueryChanged(String),
-    /// Undo or redo the last step in one field of the bar, and leave the document alone
-    /// (#224).
+    /// Undo or redo the last step in one field of the bar (#224), or in the document if
+    /// the bar is closed by then.
     UndoIn(FindField),
     RedoIn(FindField),
     /// Select the next / previous match.

@@ -30,7 +30,7 @@ Which keys these are depends on the system:
 - On a Mac: with Ctrl or with Cmd. Option types characters there.
 
 This replaces the last sentence of the decision in ADR-0160: the editor no longer looks at the table.
-The rest of it stands. There is still one place for the shortcuts and one table.
+The rest of it stands. There is still one listener and one table.
 
 ## Consequences
 

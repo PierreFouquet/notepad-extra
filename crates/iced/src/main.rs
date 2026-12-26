@@ -1241,7 +1241,7 @@ impl Shell {
             .filter(|path| arg_names_a_file(path))
             .map(|path| {
                 // A drop and the picker give the full path, and a tab is found by it
-                // (ADR-0221).
+                // before the file is read (ADR-0221).
                 let path = std::path::absolute(&path).unwrap_or(path);
                 let result = core::io::read_file_bytes(&path);
                 self.dispatch(Message::FileRead { path, result })
@@ -1493,16 +1493,14 @@ impl Shell {
             Message::FileRead { path, result } => match result {
                 Ok(bytes) => {
                     self.error = None;
-                    // It may have got a tab while it was being read, for example because
-                    // it was dropped twice. That tab keeps its buffer and its caret.
-                    if self.core.tab_of(&path).is_some() {
-                        return self.apply_core(core::Message::OpenPathChosen(path), Resync::No);
-                    }
                     // Take the fingerprint now, while the bytes are here. So the tab
                     // knows from the start what to compare a change on disk with (#51),
                     // and the file is read only once. This has to come first, because
                     // the decoding below uses up the bytes.
                     let disk = Some(watch::fingerprint(&path, &bytes));
+                    if let Some(open) = self.open_path_of(&path, disk.as_ref()) {
+                        return self.apply_core(core::Message::OpenPathChosen(open), Resync::No);
+                    }
                     // Detect the encoding from the bytes (#50). A file that is binary
                     // or not UTF-8 opens too (#59, ADR-0034). The bytes are handed
                     // over, so valid UTF-8, the usual case, becomes the text without
@@ -2022,6 +2020,19 @@ impl Shell {
         }
         let open = self.apply_core(core::Message::OpenPathChosen(path), Resync::No);
         Task::batch([open, check])
+    }
+
+    /// The path of the tab that has the file at `path`, which has just been read and has
+    /// the fingerprint `disk`. The tab may have opened it by another path, for example
+    /// through a link. Only a tab with this fingerprint can have the file, so the disk is
+    /// asked for the real paths only if there is one (ADR-0221).
+    fn open_path_of(&self, path: &Path, disk: Option<&DiskMeta>) -> Option<PathBuf> {
+        let docs = self.core.docs.iter().filter(|d| d.disk_meta() == disk);
+        let mut same = docs.filter_map(|d| d.path.as_ref()).peekable();
+        same.peek()?;
+        let file = path.canonicalize().ok()?;
+        same.find(|open| open.canonicalize().is_ok_and(|open| open == file))
+            .cloned()
     }
 
     /// Read `path` in the background and send its bytes as [`Message::FileRead`]. A
@@ -7480,6 +7491,62 @@ mod tests {
         assert_eq!(shell.active_editor().cursor(), caret, "the caret stays");
         let _ = shell.update(Message::Undo);
         assert_eq!(shell.core.active_doc().content(), "old");
+    }
+
+    #[test]
+    fn a_file_that_is_open_by_another_path_is_found_too() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let path = dir.path().join("a.txt");
+        std::fs::write(&path, "old").expect("seed the file");
+        std::fs::create_dir(dir.path().join("sub")).expect("a folder");
+        let mut others = vec!["sub/../a.txt"];
+        if cfg!(any(windows, target_os = "macos")) {
+            others.push("A.TXT");
+        }
+        #[cfg(unix)]
+        for (target, link) in [("a.txt", "link.txt"), (".", "folder")] {
+            std::os::unix::fs::symlink(target, dir.path().join(link)).expect("a link");
+        }
+        if cfg!(unix) {
+            others.extend(["link.txt", "folder/a.txt"]);
+        }
+        let (mut shell, _) = Shell::new();
+        drop_file(&mut shell, &path);
+        let _ = shell.update(Message::Edit(paste("new, ")));
+        let caret = shell.active_editor().cursor();
+        let _ = shell.update(Message::NewTab);
+        for other in others {
+            let _ = shell.update(Message::TabSelected(1));
+            drop_file(&mut shell, &dir.path().join(other));
+            assert_eq!(
+                (shell.core.docs.len(), shell.core.active),
+                (2, 0),
+                "{other}"
+            );
+            let doc = shell.core.active_doc();
+            assert_eq!(
+                (doc.content(), doc.path.as_ref()),
+                ("new, old", Some(&path))
+            );
+            assert_eq!(shell.active_editor().cursor(), caret, "the caret stays");
+        }
+
+        // Another file with the same text and the same time is not this one.
+        let copy = dir.path().join("copy.txt");
+        std::fs::write(&copy, "old").expect("write the copy");
+        let time = std::fs::metadata(&path).and_then(|m| m.modified());
+        std::fs::File::options()
+            .write(true)
+            .open(&copy)
+            .and_then(|file| file.set_modified(time?))
+            .expect("give it the time of the first");
+        drop_file(&mut shell, &copy);
+        assert_eq!(shell.core.docs.len(), 3);
+        assert_eq!(
+            shell.core.docs[0].disk_meta(),
+            shell.core.active_doc().disk_meta()
+        );
+        assert_eq!(shell.core.active_doc().path, Some(copy));
     }
 
     #[test]

@@ -187,3 +187,4 @@ Finding text in the active tab, replacing it, and going to a line by its number.
 | #224 | "Right after" lasts until a field, the text or the tab changes, or the bar is opened anew. After several replacements in a row, each Ctrl+Z takes back one, and Redo brings them back. One Ctrl+Z more goes on with what was typed in the field, and from then on Redo there is for the field | accepted |
 | #281 | After `All`, a match that was selected is no longer selected, and nothing else is selected in its place | accepted |
 | #331 | `All` keeps a selection that was made with a double-click or a triple-click | accepted |
+| #282 | When Ctrl+F, Ctrl+H, Ctrl+G or the `Find` button moves the cursor into a field, the text there is selected, so that typing replaces it | accepted |

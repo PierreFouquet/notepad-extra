@@ -87,7 +87,7 @@ GitHub in the [spec for releases](releases.md).
   `packaging/smoke-macos.sh`.
 - Open from the menu of a desktop: `packaging/smoke-desktop.sh`.
 - Every supported release has its jobs: `packaging/smoke-matrix.sh --self-test`.
-- Downloads of an image: `packaging/pull-image.sh --self-test`.
+- Downloads of an image, and the installs: `packaging/try-again.sh --self-test`.
 - No test: `packaging.yml` runs that self-test, downloads the image that the test uses, with the same
   engine, and no condition in it switches a download off.
 - Libraries: `both_linux_packages_declare_every_library_opened_at_runtime`.
@@ -107,3 +107,4 @@ GitHub in the [spec for releases](releases.md).
 | --- | --- | --- |
 | #157 | Written down as it is today | accepted |
 | #361 | The download of a system's image is tried up to three times, like the install. A check that still fails only because of a server may be started once more (ADR-0240) | accepted |
+| #428 | The download of an image and the two installs are tried again by one script, and its self-test covers all three | accepted |

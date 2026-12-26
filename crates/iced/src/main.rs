@@ -2017,9 +2017,9 @@ impl Shell {
     }
 
     /// Take the first waiting large file, if `id` is its id (#148, ADR-0048). The bar
-    /// only ever shows the first one, so an answer with another id is an old one: a
-    /// click from before the bar moved on, most likely while the file before it was
-    /// loading and the app did not react. It is ignored.
+    /// only ever shows the first one, so an answer with another id is an old one, such
+    /// as the second of two clicks that arrived together. It is ignored. A click that
+    /// waited while a file loaded has the new id (#305).
     fn take_large_open(&mut self, id: u64) -> Option<PendingLargeOpen> {
         if self.confirm_large_open.front()?.id == id {
             self.confirm_large_open.pop_front()
@@ -5095,10 +5095,9 @@ mod tests {
 
     #[test]
     fn an_answer_for_a_file_the_bar_no_longer_shows_is_ignored() {
-        // An answer carries the id of the file that the bar showed (#148). A click made
-        // while the first file loads arrives when the bar already shows the second one,
-        // in the same place and with the same buttons. It must not answer for the
-        // second file.
+        // An answer carries the id of the file that the bar showed (#148). Two clicks
+        // that arrive together both name the first file. The second one must not answer
+        // for the second file, which has the bar by then.
         let dir = tempfile::tempdir().expect("tempdir");
         let (mut shell, _) = Shell::new();
         ask_about_long_line(&mut shell, dir.path(), "first.txt");

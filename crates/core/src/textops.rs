@@ -15,12 +15,13 @@
 //!
 //! ## Line endings
 //!
-//! A line ends at `\n`, at `\r` and at `\r\n`. The operations on lines move the texts
-//! of the lines, and the endings stay where they are (ADR-0223). One ending at the
-//! very end belongs to the last line and does not start another one (ADR-0146). So
-//! sorting `"b\ra\n"` gives `"a\rb\n"`.
+//! A line ends at `\n`, `\r`, `\r\n` or `\n\r`, as in the editor. When lines change
+//! places, the endings stay where they are. A line that is removed takes its own ending
+//! with it (ADR-0223). An ending at the very end belongs to the last line and does not
+//! start another one (ADR-0146). So sorting `"b\ra\n"` gives `"a\rb\n"`.
 
-use crate::find::floor_boundary;
+use crate::find::{floor_boundary, line_count};
+use std::collections::HashSet;
 use unicode_segmentation::UnicodeSegmentation;
 
 /// How many spaces make a tab when the shell converts one into the other. It is to
@@ -93,27 +94,29 @@ impl TextOp {
             TextOp::SortLines {
                 descending,
                 case_insensitive,
-            } => map_lines(text, |lines| {
+            } => reorder_lines(text, |lines| {
                 sort_lines(lines, descending, case_insensitive)
             }),
-            TextOp::ReverseLines => map_lines(text, |mut lines| {
+            TextOp::ReverseLines => reorder_lines(text, |mut lines| {
                 lines.reverse();
                 lines
             }),
-            TextOp::RemoveDuplicateLines => map_lines(text, remove_duplicate_lines),
-            TextOp::RemoveBlankLines => map_lines(text, |lines| {
-                lines.into_iter().filter(|l| !l.trim().is_empty()).collect()
-            }),
+            TextOp::RemoveDuplicateLines => {
+                // With room for all lines from the start, the set does not have to grow
+                // (#126). Only lines that end in a single `\r` are not counted.
+                let mut seen = HashSet::with_capacity(line_count(text));
+                filter_map_lines(text, |line| seen.insert(line).then_some(line))
+            }
+            TextOp::RemoveBlankLines => {
+                filter_map_lines(text, |line| (!line.trim().is_empty()).then_some(line))
+            }
             TextOp::Uppercase => text.to_uppercase(),
             TextOp::Lowercase => text.to_lowercase(),
             TextOp::TitleCase => title_case(text),
             TextOp::ToggleCase => toggle_case(text),
-            TextOp::TrimTrailingWhitespace => map_lines(text, |lines| {
-                lines
-                    .into_iter()
-                    .map(|l| l.trim_end_matches([' ', '\t']))
-                    .collect()
-            }),
+            TextOp::TrimTrailingWhitespace => {
+                filter_map_lines(text, |line| Some(line.trim_end_matches([' ', '\t'])))
+            }
             TextOp::TabsToSpaces { width } => text.replace('\t', &" ".repeat(width)),
             TextOp::SpacesToTabs { width } => spaces_to_tabs(text, width),
         }
@@ -181,44 +184,67 @@ fn region(content: &str, op: TextOp, selection: Option<(usize, usize)>) -> (usiz
     }
 }
 
-/// Split `text` into lines, change them with `f`, and join them again with the endings
-/// that were there. One ending at the very end is kept aside (ADR-0146), so `f` never
-/// sees the empty line after it. `f` may leave lines out, but not make them longer.
-fn map_lines<'a, F>(text: &'a str, f: F) -> String
+/// The lines of `text`, each with the ending behind it. They are the lines that the
+/// editor shows for a file with this text (ADR-0223). After an ending at the very end
+/// no line comes (ADR-0146), so only the last ending can be empty.
+fn lines(text: &str) -> impl Iterator<Item = (&str, &str)> {
+    // Searching for one character is far faster than for one of two.
+    let has_cr = text.contains('\r');
+    let mut rest = Some(text);
+    std::iter::from_fn(move || {
+        let text = rest?;
+        let found = if has_cr {
+            text.find(['\n', '\r'])
+        } else {
+            text.find('\n')
+        };
+        let (line, after) = text.split_at(found.unwrap_or(text.len()));
+        let two = after.starts_with("\r\n") || after.starts_with("\n\r");
+        let (ending, after) = after.split_at(if two { 2 } else { after.len().min(1) });
+        rest = Some(after).filter(|after| !after.is_empty());
+        Some((line, ending))
+    })
+}
+
+/// Put the lines of `text` into the order that `f` gives them. The endings stay where
+/// they are (ADR-0223).
+fn reorder_lines<'a, F>(text: &'a str, f: F) -> String
 where
     F: FnOnce(Vec<&'a str>) -> Vec<&'a str>,
 {
-    let body = text.strip_suffix('\n').unwrap_or(text);
-    let body = body.strip_suffix('\r').unwrap_or(body);
-    let (lines, endings) = split_lines(body);
-    // The new text is never longer than the old one, so it never has to grow (ADR-0136).
-    let mut out = String::with_capacity(text.len());
-    for (i, line) in f(lines).into_iter().enumerate() {
-        if i > 0 {
-            out.push_str(endings.get(i - 1).unwrap_or(&"\n"));
-        }
+    let (texts, endings): (Vec<_>, Vec<_>) = lines(text).unzip();
+    let ordered = f(texts);
+    let mut out = String::with_capacity(text.len()); // ADR-0136
+    for (line, ending) in ordered.into_iter().zip(endings) {
         out.push_str(line);
+        out.push_str(ending);
     }
-    out.push_str(&text[body.len()..]);
     out
 }
 
-/// The lines of `text` and the endings between them. If there is no `\r`, every ending
-/// is `\n`, and none is returned.
-fn split_lines(text: &str) -> (Vec<&str>, Vec<&str>) {
-    if !text.contains('\r') {
-        return (text.split('\n').collect(), Vec::new());
+/// Put what `f` returns in place of each line, or take the line away with its ending
+/// for `None`. An ending at the very end stays, and none is added there (ADR-0146). `f`
+/// must not make a line longer.
+fn filter_map_lines<'a, F>(text: &'a str, mut f: F) -> String
+where
+    F: FnMut(&'a str) -> Option<&'a str>,
+{
+    let mut out = String::with_capacity(text.len()); // ADR-0136
+    let (mut end_of_line, mut last_ending) = (0, "");
+    for (line, ending) in lines(text) {
+        if let Some(line) = f(line) {
+            out.push_str(line);
+            end_of_line = out.len();
+            out.push_str(ending);
+        }
+        last_ending = ending;
     }
-    let (mut lines, mut endings) = (Vec::new(), Vec::new());
-    let mut rest = text;
-    while let Some(at) = rest.find(['\n', '\r']) {
-        let len = if rest[at..].starts_with("\r\n") { 2 } else { 1 };
-        lines.push(&rest[..at]);
-        endings.push(&rest[at..at + len]);
-        rest = &rest[at + len..];
+    if last_ending.is_empty() {
+        out.truncate(end_of_line);
+    } else if out.is_empty() {
+        out.push_str(last_ending);
     }
-    lines.push(rest);
-    (lines, endings)
+    out
 }
 
 /// Sort `lines` by the Unicode numbers of their characters (ADR-0147), on request
@@ -242,14 +268,6 @@ fn sort_lines(lines: Vec<&str>, descending: bool, case_insensitive: bool) -> Vec
         }
         lines
     }
-}
-
-/// Remove every line that is the same as an earlier one. The others keep their
-/// order.
-fn remove_duplicate_lines(lines: Vec<&str>) -> Vec<&str> {
-    // With room for all lines from the start, the set never has to grow (#126).
-    let mut seen = std::collections::HashSet::with_capacity(lines.len());
-    lines.into_iter().filter(|l| seen.insert(*l)).collect()
 }
 
 /// Start every word with a capital and write the rest in lower case. Spaces and
@@ -420,11 +438,11 @@ mod tests {
     }
 
     #[test]
-    fn map_lines_output_is_sized_exactly() {
+    fn reorder_lines_output_is_sized_exactly() {
         // The new text gets its final size at once and never has to grow, with or
         // without a `\n` at the end.
         for text in ["b\na\nc", "b\na\nc\n", "", "\n", "single"] {
-            let out = map_lines(text, |mut lines| {
+            let out = reorder_lines(text, |mut lines| {
                 lines.reverse();
                 lines
             });
@@ -666,7 +684,7 @@ mod tests {
         fn dedupe_is_idempotent_subset(text in "[a-c\n]{0,40}") {
             let once = whole(TextOp::RemoveDuplicateLines, &text);
             prop_assert_eq!(whole(TextOp::RemoveDuplicateLines, &once), once.clone());
-            // Take off one `\n` at the end first, as `map_lines` does, or it counts
+            // Take off one `\n` at the end first, as the operations do, or it counts
             // as an empty line. After that, no line may be the same as an earlier
             // one.
             let body = once.strip_suffix('\n').unwrap_or(&once);
@@ -690,14 +708,34 @@ mod tests {
             }
         }
 
-        /// Joining lines gives the same as `join` with a `\n` at the end.
+        /// In a text without a `\r`, an operation on lines gives what splitting at `\n`
+        /// and joining with it gives.
         #[test]
-        fn map_lines_matches_join(text in "[a-c\n]{0,40}") {
-            fn sorted(mut lines: Vec<&str>) -> Vec<&str> {
-                lines.sort_unstable();
-                lines
+        fn line_ops_match_split_and_join(text in "[ab \t\n]{0,40}") {
+            type Lines = for<'a> fn(Vec<&'a str>) -> Vec<&'a str>;
+            let ops: [(TextOp, Lines); 5] = [
+                (ASC, |mut lines| {
+                    lines.sort_unstable();
+                    lines
+                }),
+                (TextOp::ReverseLines, |mut lines| {
+                    lines.reverse();
+                    lines
+                }),
+                (TextOp::RemoveDuplicateLines, |lines| {
+                    let mut seen = HashSet::new();
+                    lines.into_iter().filter(|line| seen.insert(*line)).collect()
+                }),
+                (TextOp::RemoveBlankLines, |lines| {
+                    lines.into_iter().filter(|line| !line.trim().is_empty()).collect()
+                }),
+                (TextOp::TrimTrailingWhitespace, |lines| {
+                    lines.into_iter().map(|line| line.trim_end_matches([' ', '\t'])).collect()
+                }),
+            ];
+            for (op, f) in ops {
+                prop_assert_eq!(op.apply(&text), reference::map_lines(&text, f), "{:?}", op);
             }
-            prop_assert_eq!(map_lines(&text, sorted), reference::map_lines(&text, sorted));
         }
 
         /// An operation on lines changes the lines with a selected character and no

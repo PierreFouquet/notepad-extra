@@ -4454,8 +4454,8 @@ mod tests {
     #[test]
     fn a_text_operation_ends_a_line_at_a_single_cr() {
         // Regression (#235): only `\n` ended a line here, so a file from the classic
-        // Mac OS was one line. The endings stay where they are, whichever text comes
-        // to stand before them (ADR-0223).
+        // Mac OS was one line. When lines change places, the endings stay where they
+        // are. A line that is removed takes its own ending with it (ADR-0223).
         use crate::textops::TextOp;
         let sort_desc_ci = TextOp::SortLines {
             descending: true,
@@ -4464,6 +4464,7 @@ mod tests {
         let mac = "b \ra\r\rb \rC";
         // The last line ends with a `\n`, which is not one more line (ADR-0146).
         let mixed = "b \na\r\r\nb \rC\n";
+        let device = "up\n\rok\n\ron\n\rok\n\r";
         for (text, op, want) in [
             (mac, SORT_ASC, "\rC\ra\rb \rb "),
             (mac, sort_desc_ci, "C\rb \rb \ra\r"),
@@ -4476,15 +4477,49 @@ mod tests {
             (mixed, sort_desc_ci, "C\nb \rb \r\na\r\n"),
             (mixed, TextOp::ReverseLines, "C\nb \r\r\na\rb \n"),
             (mixed, TextOp::RemoveDuplicateLines, "b \na\r\r\nC\n"),
-            (mixed, TextOp::RemoveBlankLines, "b \na\rb \r\nC\n"),
+            (mixed, TextOp::RemoveBlankLines, "b \na\rb \rC\n"),
             (mixed, TextOp::TrimTrailingWhitespace, "b\na\r\r\nb\rC\n"),
+            // The last line goes. The one before it keeps its own ending, or has none if
+            // the text had none (ADR-0146).
+            ("a\r \n", TextOp::RemoveBlankLines, "a\r"),
+            ("a\rb\na", TextOp::RemoveDuplicateLines, "a\rb"),
+            // Some devices end their lines with `\n\r`. That is one ending.
+            (device, SORT_ASC, "ok\n\rok\n\ron\n\rup\n\r"),
+            (device, TextOp::RemoveDuplicateLines, "up\n\rok\n\ron\n\r"),
+            (device, TextOp::RemoveBlankLines, device),
         ] {
             let mut s = State::default();
             update(&mut s, Message::Edited(text.into()));
             text_op(&mut s, op);
             assert_eq!(s.active_doc().content(), want, "{op:?} on {text:?}");
-            update(&mut s, Message::Undo);
-            assert_eq!(s.active_doc().content(), text);
+            if want != text {
+                update(&mut s, Message::Undo);
+                assert_eq!(s.active_doc().content(), text);
+            }
+        }
+    }
+
+    #[test]
+    fn removing_lines_leaves_the_endings_of_the_others_alone() {
+        // A log in which a progress display wrote over its own line with `\r`. The first
+        // version of #235 took away the last ending for each removed line, so `done`
+        // stood behind a `\r`: `grep` did not find it, and a terminal wrote over it.
+        use crate::textops::TextOp;
+        let log = "Reading\n\n\nGet:1\n10%\r40%\r100%\ndone\n\nSetting up\nerror\n";
+        for (op, want) in [
+            (
+                TextOp::RemoveBlankLines,
+                "Reading\nGet:1\n10%\r40%\r100%\ndone\nSetting up\nerror\n",
+            ),
+            (
+                TextOp::RemoveDuplicateLines,
+                "Reading\n\nGet:1\n10%\r40%\r100%\ndone\nSetting up\nerror\n",
+            ),
+        ] {
+            let mut s = State::default();
+            update(&mut s, Message::Edited(log.into()));
+            text_op(&mut s, op);
+            assert_eq!(s.active_doc().content(), want, "{op:?}");
         }
     }
 

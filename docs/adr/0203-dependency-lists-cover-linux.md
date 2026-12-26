@@ -1,6 +1,6 @@
 # ADR-0203: The licence and dependency lists cover the Linux build
 
-Status: accepted
+Status: superseded by ADR-0234
 Date: 2026-07-18
 Issue: #17
 Governs: scripts/license-audit.sh, scripts/packaging-deps.sh, packaging/CRATE-LICENSES.md, packaging/deps

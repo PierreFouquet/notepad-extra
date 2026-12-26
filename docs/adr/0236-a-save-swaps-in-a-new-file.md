@@ -53,8 +53,7 @@ if the swap fails for any other reason than the ones above, the save fails and t
 - The date on which the file was created and the flags that `chattr` sets are lost, and so are the
   `trusted.*` attributes, which Linux shows only to root.
 - On Linux, the standard library does not show access lists, tags and security labels either.
-  ADR-0235 says how a save notices them. Without it, a save removes them from the file, and on a
-  drive that Windows uses as well it also removes the access rights and the hidden attribute.
+  ADR-0235 says how a save notices them.
 - A save waits for the disk, in the background. On a virtual machine it took 0.3 ms longer for 100 KB
   and 5 to 10 ms longer for 12 MB, but its disk does not wait for a real one. A hard disk takes longer.
 - Preferences are written in the same way (ADR-0052), but always, on every system.

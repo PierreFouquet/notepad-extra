@@ -100,6 +100,10 @@ The keys are in [Keyboard shortcuts](keyboard-shortcuts.md).
 - #283: line numbers can be drawn over the status bar and the tabs.
 - #284: Ctrl+Home does not scroll to the top when the caret is already there.
 - #285: the scrollbar at the bottom covers the last row of the text.
+- #461: with wrapping, the handle of the scrollbar can jump and get longer after a change to many
+  lines, until you have scrolled past them.
+- #466: after a text operation on lines that were selected from the bottom to the top, the view goes
+  to the end of the selection.
 
 ## Out of scope
 

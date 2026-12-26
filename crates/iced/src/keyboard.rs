@@ -750,6 +750,75 @@ mod tests {
         assert_eq!(app.text(), "a cat");
     }
 
+    /// Click into the text and select `columns` of its first line.
+    fn select(app: &mut App, columns: std::ops::Range<usize>) {
+        app.clicks_at(IN_THE_TEXT);
+        let at = |column| crate::text_editor::Position { line: 0, column };
+        app.shell
+            .active_editor_mut()
+            .move_to(crate::text_editor::Cursor {
+                position: at(columns.end),
+                selection: Some(at(columns.start)),
+            });
+    }
+
+    #[test]
+    fn next_and_replace_start_at_the_caret() {
+        // Regression (#231): each of them took the first match in the text.
+        let mut app = App::start();
+        app.types("foo foo foo foo foo");
+        select(&mut app, 8..11);
+        app.shortcut("h");
+        app.types("X");
+        app.clicks("Replace");
+        assert_eq!(app.text(), "foo foo X foo foo");
+        select(&mut app, 8..9);
+        app.types("Y");
+        app.presses(Named::F3);
+        app.clicks("Replace");
+        assert_eq!(app.text(), "foo foo Y X foo", "after an edit");
+        app.shortcut("h");
+        app.shortcut("z");
+        app.presses(Named::Enter);
+        assert_eq!(app.text(), "foo foo Y X foo", "after Undo");
+    }
+
+    #[test]
+    fn ctrl_f_takes_over_newly_selected_text_while_the_bar_is_open() {
+        // Regression (#231): the old search text stayed.
+        let mut app = App::start();
+        app.types("cat dog cat dog");
+        app.shortcut("f");
+        app.types("cat");
+        select(&mut app, 12..15);
+        app.shortcut("f");
+        assert_eq!(app.shell.core.find.query, "dog");
+        assert_eq!(app.shell.core.find.current, None);
+        assert_eq!(app.shell.status().selection, 3, "the caret stays");
+        app.presses(Named::F3);
+        assert_eq!(app.shell.core.find.ordinal, 1, "from the last to the first");
+        app.shortcut("z");
+        assert_eq!(app.shell.core.find.query, "cat", "Undo in the field");
+
+        // From a field, the keys only move the caret there.
+        app.types("fox");
+        select(&mut app, 0..3);
+        app.shortcut("g");
+        assert_eq!(app.shell.core.find.query, "cat");
+        app.shortcut("f");
+        app.types("fox");
+        app.shortcut("f");
+        assert_eq!(app.shell.core.find.query, "fox");
+
+        // What a regular expression has found does not take its place.
+        app.types("d.g");
+        app.clicks(".*");
+        app.clicks_at(IN_THE_TEXT);
+        app.presses(Named::F3);
+        app.shortcut("f");
+        assert_eq!(app.shell.core.find.query, "d.g");
+    }
+
     #[test]
     fn typing_does_not_reach_the_text_while_a_dropdown_is_open() {
         let mut app = App::start();

@@ -73,9 +73,21 @@ const MESSAGES: &[Make] = &[
             FindOption::Regex,
         ])?))
     },
-    |_| Ok(Message::FindNext),
-    |_| Ok(Message::FindPrev),
-    |_| Ok(Message::ReplaceNext),
+    |u| {
+        Ok(Message::FindNext {
+            selection: (u.int_in_range(0..=8)?, u.int_in_range(0..=8)?),
+        })
+    },
+    |u| {
+        Ok(Message::FindPrev {
+            selection: (u.int_in_range(0..=8)?, u.int_in_range(0..=8)?),
+        })
+    },
+    |u| {
+        Ok(Message::ReplaceNext {
+            selection: (u.int_in_range(0..=8)?, u.int_in_range(0..=8)?),
+        })
+    },
     |u| {
         Ok(Message::ReplaceAll {
             selection: (u.int_in_range(0..=8)?, u.int_in_range(0..=8)?),

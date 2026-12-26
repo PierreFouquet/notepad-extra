@@ -354,7 +354,7 @@ fn search_a_million_line_document() {
     update(&mut s, Message::FindOpened);
     update(&mut s, Message::FindQueryChanged("needle".into()));
     assert_eq!(s.find.count, 1_000_000);
-    update(&mut s, Message::FindNext);
+    update(&mut s, Message::FindNext { selection: (0, 6) });
     let hit = s.find.current.expect("a match");
     assert!(hit.end <= s.active_doc().content().len());
 }
@@ -379,9 +379,11 @@ fn thousands_of_find_next_calls_stay_in_bounds() {
     update(&mut s, Message::Edited("x.x.x.x.x".into()));
     update(&mut s, Message::FindOpened);
     update(&mut s, Message::FindQueryChanged("x".into()));
+    let mut selection = (0, 0);
     for _ in 0..10_000 {
-        update(&mut s, Message::FindNext);
+        update(&mut s, Message::FindNext { selection });
         let hit = s.find.current.expect("always on a match");
+        selection = (hit.start, hit.end);
         assert!(hit.end <= s.active_doc().content().len());
     }
 }

@@ -252,6 +252,7 @@ fn on_key(
     Some(match (message, field) {
         (Message::Undo, Some(field)) => Message::UndoIn(field),
         (Message::Redo, Some(field)) => Message::RedoIn(field),
+        (Message::OpenFind(to), Some(_)) => Message::GoToField(to),
         (message, _) => message,
     })
 }
@@ -564,13 +565,13 @@ enum Message {
     // ---- Find / Replace / Go-to-line (#33) ----
     /// Show or hide the find / replace bar.
     ToggleFind,
-    /// Open the find and replace bar, put the caret in the field that [`FindField`] names
-    /// (#39, #128) and select its text. Ctrl+F, Ctrl+H and Ctrl+G all send this
-    /// (ADR-0164).
-    ///
-    /// If the bar is open already, only the caret moves: Ctrl+H goes to the replacement
-    /// field, and a second Ctrl+F does not close the bar.
+    /// Open the find and replace bar, and then [`Message::GoToField`] (#39, #128).
+    /// Ctrl+F, Ctrl+H and Ctrl+G all send this (ADR-0164). If the bar is open already, a
+    /// second Ctrl+F does not close it, but takes over newly selected text (#231).
     OpenFind(FindField),
+    /// Put the caret in this field of the open bar and select what is in it. The same keys
+    /// send this if the caret is in a field already.
+    GoToField(FindField),
     /// Close the find / replace bar.
     CloseFind,
     /// The search pattern input changed.
@@ -1819,18 +1820,25 @@ impl Shell {
             }
             // Open the bar if it is not open yet (#39, ADR-0164), and set the focus in
             // any case (#128). The focus comes *after* the opening, because the field
-            // has to be there first. The text in it is selected, so typing replaces it.
+            // has to be there first.
             Message::OpenFind(field) => {
-                let open = if self.core.find.open {
-                    Task::none()
-                } else {
+                let open = if !self.core.find.open {
                     self.open_find()
+                } else if let Some(text) = self.selected_in_a_line()
+                    // The text of a match must not replace a regular expression.
+                    && self.selected_match().is_none()
+                {
+                    self.record_typed(FindField::Find, &text);
+                    self.apply_core(core::Message::FindOpenedWith(text), Resync::No)
+                } else {
+                    Task::none()
                 };
-                // The focus puts the caret at the end, so it comes before the selection.
-                let focus = iced::widget::operation::focus(field.id());
-                let select = iced::widget::operation::select_all(field.id());
-                Task::batch([open, focus.chain(select)])
+                Task::batch([open, self.dispatch(Message::GoToField(field))])
             }
+            // The text in the field is selected, so typing replaces it. The focus puts the
+            // caret at the end, so it comes before the selection.
+            Message::GoToField(field) => iced::widget::operation::focus(field.id())
+                .chain(iced::widget::operation::select_all(field.id())),
             Message::CloseFind => self.apply_core(core::Message::FindClosed, Resync::No),
             Message::FindQueryChanged(q) => self.typed_into(FindField::Find, q),
             Message::ReplaceQueryChanged(r) => self.typed_into(FindField::Replace, r),
@@ -1845,30 +1853,24 @@ impl Shell {
             }
             Message::UndoIn(field) => self.step_in(field, core::History::undo),
             Message::RedoIn(field) => self.step_in(field, core::History::redo),
-            Message::FindNext => self.apply_core(core::Message::FindNext, Resync::No),
-            Message::FindPrev => self.apply_core(core::Message::FindPrev, Resync::No),
+            Message::FindNext => {
+                let selection = self.search_from();
+                self.apply_core(core::Message::FindNext { selection }, Resync::No)
+            }
+            Message::FindPrev => {
+                let selection = self.search_from();
+                self.apply_core(core::Message::FindPrev { selection }, Resync::No)
+            }
             // The core replaces the text. Its `ApplyEdit` makes the same change in the
             // buffer (#137). After a single replace, its `RevealRange` then selects the
             // next match, or the new text if there is none. After replacing all, it
             // selects what was selected before (#281).
-            Message::ReplaceOne => self.replace(core::Message::ReplaceNext),
+            Message::ReplaceOne => {
+                let selection = self.search_from();
+                self.replace(core::Message::ReplaceNext { selection })
+            }
             Message::ReplaceAll => {
-                let editor = self.active_editor();
-                let (caret, selection) = caret_and_selection(self.core.active_doc(), editor);
-                let (start, end) = selection.unwrap_or((caret, caret));
-                // The caret can be in the middle of selected words or lines (#220), so ask
-                // the editor at which end it is. After a double or triple click both ends
-                // are the clicked place, and the caret goes to the end (#331).
-                let Cursor {
-                    position: at,
-                    selection: anchor,
-                } = editor.cursor();
-                let backwards = anchor.is_some_and(|a| (at.line, at.column) < (a.line, a.column));
-                let selection = if backwards {
-                    (end, start)
-                } else {
-                    (start, end)
-                };
+                let selection = self.selection();
                 self.replace(core::Message::ReplaceAll { selection })
             }
             Message::ToggleOption(option) => {
@@ -2252,6 +2254,60 @@ impl Shell {
         splice_buffer(content, start, removed_end, inserted);
     }
 
+    /// What is selected in the active document, as byte offsets with the caret second. If
+    /// nothing is selected, both are the caret.
+    fn selection(&self) -> (usize, usize) {
+        let editor = self.active_editor();
+        let (caret, selection) = caret_and_selection(self.core.active_doc(), editor);
+        let (start, end) = selection.unwrap_or((caret, caret));
+        // The caret can be in the middle of selected words or lines (#220), so ask the
+        // editor at which end it is. After a double or triple click both ends are the
+        // clicked place, and the caret goes to the end (#331).
+        let Cursor {
+            position: at,
+            selection: anchor,
+        } = editor.cursor();
+        let backwards = anchor.is_some_and(|a| (at.line, at.column) < (a.line, a.column));
+        if backwards {
+            (end, start)
+        } else {
+            (start, end)
+        }
+    }
+
+    /// The current match, if it is still what is selected in the editor.
+    fn selected_match(&self) -> Option<core::find::Match> {
+        let current = self.core.find.current?;
+        (self.cursor_at(current.start, current.end) == self.active_editor().cursor())
+            .then_some(current)
+    }
+
+    /// Where a search starts (#231). A match that is still selected is given exactly, also
+    /// if it begins or ends inside a `\r\n`, where the caret cannot be.
+    fn search_from(&self) -> (usize, usize) {
+        self.selected_match()
+            .map_or_else(|| self.selection(), |m| (m.start, m.end))
+    }
+
+    /// The caret of the editor at byte `end`, with everything from `start` selected.
+    fn cursor_at(&self, start: usize, end: usize) -> Cursor {
+        let doc = self.core.active_doc();
+        let editor = self.active_editor();
+        let round = |back| if back { Round::Back } else { Round::Forward };
+        Cursor {
+            position: editor_position(doc, editor, end, round(end < start)),
+            selection: (start != end)
+                .then(|| editor_position(doc, editor, start, round(start < end))),
+        }
+    }
+
+    /// The text that is selected in the editor, if it is within one line.
+    fn selected_in_a_line(&self) -> Option<String> {
+        self.active_editor()
+            .selection()
+            .filter(|sel| !sel.is_empty() && !sel.contains('\n'))
+    }
+
     /// Open the find bar. If text within one line is selected, it becomes the search
     /// text (#97 item 1). A selection over several lines, or none, leaves the field as
     /// it is. Opening the bar never moves the caret in the editor (item 2, ADR-0129).
@@ -2259,11 +2315,7 @@ impl Shell {
     fn open_find(&mut self) -> Task<Message> {
         self.field_history = Default::default();
         self.replaced = None;
-        let msg = match self
-            .active_editor()
-            .selection()
-            .filter(|sel| !sel.is_empty() && !sel.contains('\n'))
-        {
+        let msg = match self.selected_in_a_line() {
             Some(sel) => core::Message::FindOpenedWith(sel),
             None => core::Message::FindOpened,
         };
@@ -2297,10 +2349,16 @@ impl Shell {
     /// The user has changed a field of the find bar to `text`. This can be undone there
     /// (#224).
     fn typed_into(&mut self, field: FindField, text: String) -> Task<Message> {
-        if let Some(edit) = core::diff(self.field_text(field), &text) {
-            self.field_history[field as usize].record(edit);
-        }
+        self.record_typed(field, &text);
         self.set_field(field, text)
+    }
+
+    /// Make the change of a field to `text` a step that can be undone there.
+    fn record_typed(&mut self, field: FindField, text: &str) {
+        if let Some(edit) = core::diff(self.field_text(field), text) {
+            self.field_history[field as usize].record(edit);
+            self.replaced = None;
+        }
     }
 
     /// Replace one match or all, as `message` says, and add the step to
@@ -2419,14 +2477,7 @@ impl Shell {
             // (#126), but if the text holds a `\r`, it goes through the buffer's own
             // lines (#153).
             Effect::RevealRange { start, end } => {
-                let doc = self.core.active_doc();
-                let editor = self.active_editor();
-                let round = |back| if back { Round::Back } else { Round::Forward };
-                let cursor = Cursor {
-                    position: editor_position(doc, editor, end, round(end < start)),
-                    selection: (start != end)
-                        .then(|| editor_position(doc, editor, start, round(start < end))),
-                };
+                let cursor = self.cursor_at(start, end);
                 self.active_editor_mut().move_to(cursor);
                 Task::none()
             }
@@ -5639,6 +5690,26 @@ mod tests {
         let _ = shell.update(Message::FindNext);
         assert_eq!(shell.active_editor().selection().as_deref(), Some("foo"));
         assert_eq!(shell.core.find.current.map(|m| m.start), Some(8));
+    }
+
+    /// The caret cannot be inside a `\r\n`, so by the selection alone `Prev` found the same
+    /// match there again and again (#231).
+    #[test]
+    fn next_and_prev_get_past_a_match_inside_a_two_byte_ending() {
+        let (mut shell, _) = Shell::new();
+        let _ = shell.update(Message::Edit(paste_exactly("a\r\nb")));
+        let _ = shell.update(Message::ToggleOption(core::FindOption::Regex));
+        let _ = shell.update(Message::FindQueryChanged("x*".into()));
+        for (step, want) in [
+            (Message::FindNext, [4, 0, 1, 2, 3]),
+            (Message::FindPrev, [2, 1, 0, 4, 3]),
+        ] {
+            let starts = [(); 5].map(|()| {
+                let _ = shell.update(step.clone());
+                shell.core.find.current.expect("a match").start
+            });
+            assert_eq!(starts, want, "{step:?}");
+        }
     }
 
     #[test]

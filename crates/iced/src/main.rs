@@ -8550,16 +8550,12 @@ mod tests {
     #[test]
     fn reading_a_file_again_takes_back_the_question_about_overwriting_it() {
         for disk in [true, false] {
-            for unreadable in [true, false] {
-                let step = format!("disk = {disk}, unreadable = {unreadable}");
+            for open in [open_unreadable, open_edited_and_changed] {
                 let (mut shell, _) = Shell::new();
-                let id = if unreadable {
-                    let id = open_unreadable(&mut shell, "/tmp/old.txt");
-                    let _ = shell.update(Message::Edit(paste("!")));
-                    id
-                } else {
-                    open_edited_and_changed(&mut shell, "/tmp/old.txt")
-                };
+                let id = open(&mut shell, "/tmp/old.txt");
+                let lossy = shell.core.active_doc().lossy();
+                let step = format!("disk = {disk}, lossy = {lossy}");
+                let _ = shell.update(Message::Edit(paste("!")));
                 let choice = CloseChoice::Save;
                 let _ = shell.update(Message::CloseChoiceMade { id, choice });
                 assert_eq!(overwrite_question(&shell), Some(id), "{step}");
@@ -8616,19 +8612,22 @@ mod tests {
     fn a_finished_save_takes_back_the_question_of_a_second_save() {
         // The second Ctrl+S comes while the first save is still writing. The question
         // must not stay and say that another program has changed the file.
-        let (mut shell, _) = Shell::new();
-        let id = open_unreadable(&mut shell, "/tmp/old.txt");
-        let other = open_file(&mut shell, "/tmp/other.txt", "other");
-        let _ = shell.update(Message::TabSelected(0));
-        let _ = shell.update(Message::Save);
-        let _ = answer_overwrite(&mut shell, OverwriteChoice::Overwrite);
-        let _ = shell.update(Message::Save);
-        assert_eq!(overwrite_question(&shell), Some(id));
-        // The save of another file has nothing to do with it.
-        written(&mut shell, other);
-        assert_eq!(overwrite_question(&shell), Some(id));
-        written(&mut shell, id);
-        assert_eq!(overwrite_question(&shell), None);
+        for open in [open_unreadable, open_edited_and_changed] {
+            let (mut shell, _) = Shell::new();
+            let id = open(&mut shell, "/tmp/old.txt");
+            let lossy = shell.core.active_doc().lossy();
+            let other = open_file(&mut shell, "/tmp/other.txt", "other");
+            let _ = shell.update(Message::TabSelected(0));
+            let _ = shell.update(Message::Save);
+            let _ = answer_overwrite(&mut shell, OverwriteChoice::Overwrite);
+            let _ = shell.update(Message::Save);
+            assert_eq!(overwrite_question(&shell), Some(id), "lossy = {lossy}");
+            // The save of another file has nothing to do with it.
+            written(&mut shell, other);
+            assert_eq!(overwrite_question(&shell), Some(id), "lossy = {lossy}");
+            written(&mut shell, id);
+            assert_eq!(overwrite_question(&shell), None, "lossy = {lossy}");
+        }
     }
 
     #[test]

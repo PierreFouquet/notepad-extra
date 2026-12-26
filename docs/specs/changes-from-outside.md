@@ -62,7 +62,7 @@ decision to the user.
 
 - #355: if a link is pointed at a file in a third folder while it is open, changes to that file are not
   announced, and `Save` overwrites them without asking. If it is not the opened link that changes, but
-  a folder or another link on the way to the file, the app does not even notice that.
+  a folder or another link on the way to the file, the app may not even notice that.
 - #278: after `Keep in editor` the announcement comes back with the next change to any file in that
   folder, and `Save` asks again.
 - #232: the announcement stays when a file is moved away and back, or is put back with its old time

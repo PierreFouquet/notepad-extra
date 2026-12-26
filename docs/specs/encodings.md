@@ -153,6 +153,6 @@ keeps it when the file is saved, and never loses a letter by saving in one that 
 | --- | --- | --- |
 | #157 | Written down as it is today | accepted |
 | #214 | The app remembers that a file held bytes it could not read, says so, and asks before the first save, because saving would write `�` into the file. It uses the existing question card (ADR-0224). `Reopen as…` no longer counts a `�` that is really in the file as unreadable | accepted |
-| #214 | If another program has changed the file as well, there is one question, and it names both reasons | proposed |
-| #214 | The app goes on asking until the file is saved, or read again without such bytes. Undo, `Keep mine` and removing every `�` do not end it | proposed |
+| #214 | If another program has changed the file as well, there is one question, and it names both reasons | accepted |
+| #214 | The app goes on asking until the file is saved, or read again without such bytes. Undo, `Keep mine` and removing every `�` do not end it | accepted |
 | #214 | `Save As` onto the same file asks too before bytes that could not be read are lost (ADR-0224) | accepted |

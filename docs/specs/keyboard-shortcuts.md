@@ -32,7 +32,14 @@ open.
 | Close About, or else the find bar | Escape | Escape |
 
 - Caps Lock makes no difference. Shift matters only for S, Z and F3.
-- A shortcut in this table never types its letter into the text.
+- On a keyboard whose letters are not Latin, a key counts as the letter or digit that an English
+  keyboard has in its place. On a Russian one, Ctrl and the key for F open the find bar. Copy, cut,
+  paste and select all follow the same rule. A sign always counts as itself. So Ctrl+Q does nothing
+  where the Q key types a sign, as on a Greek or a Hebrew keyboard, and zooming needs a key that types
+  the sign.
+- A key pressed together with Ctrl, Cmd or Alt never types its character, neither in the text nor in
+  the find bar, whether or not it is a shortcut (ADR-0227). There are two exceptions: Option on a Mac,
+  and Ctrl and Alt together on Windows, which are AltGr there. They type, and are no shortcut.
 - Find, Replace and Go to line open the same bar, each with its own field ready for typing. Pressing
   one again never closes the bar.
 - Text selected on one line is put into the search field when the bar opens.
@@ -76,12 +83,7 @@ open.
 
 - #279: on a Mac, Ctrl+A, Ctrl+E, Ctrl+B, Ctrl+F and Ctrl+D do nothing in the text.
 - #217: on a Mac, the system may take Cmd+Q and Cmd+H before the app sees them.
-- #225: zooming with Ctrl+= or Ctrl+- while the cursor is in the find bar also types the sign.
 - #223: Tab types nothing in the text, so a tab can only be pasted.
-- #222: with a keyboard layout that is not Latin, such as Russian, the shortcuts of the
-  first table do nothing. Copy, cut, paste and select all do work there.
-- #222: combinations that mean nothing can type their character. Ctrl+1 types `1` and Alt+F
-  types `f`.
 - #224: Undo and Redo change the document even while the user types in the find bar.
 - #282: Ctrl+F does not select the old search text, so what is typed is added to it.
 - #284: Ctrl+Home does not scroll to the top when the caret is already there.
@@ -106,8 +108,14 @@ open.
   `tests::accelerators_ignore_the_letter_case_of_the_key`,
   `tests::plain_keys_and_unbound_accelerators_are_left_alone`,
   `tests::on_event_routes_key_presses_and_falls_back_to_window_events`.
-- No letter is typed:
-  `tests::editor_key_binding_suppresses_accelerator_insertion_only_while_focused`.
+- Other keyboards: `tests::a_letter_that_is_not_latin_counts_as_the_place_of_its_key`,
+  `tests::a_latin_letter_or_a_sign_counts_wherever_its_key_is`,
+  `keyboard::tests::select_all_copy_and_paste_work_with_a_russian_keyboard`.
+- Nothing is typed: `keyboard::tests::a_key_with_ctrl_cmd_or_alt_types_nothing_in_the_text`,
+  `keyboard::tests::a_shortcut_types_nothing_into_a_field_of_the_find_bar`,
+  `keyboard::tests::a_key_that_is_no_character_keeps_its_meaning_with_ctrl_or_cmd`,
+  `keyboard::tests::which_keys_type_depends_on_the_system`,
+  `tests::ctrl_and_alt_together_are_no_shortcut_on_windows`.
 - Find bar: `tests::open_find_is_idempotent`,
   `ui_tests::find_bar_inputs_carry_the_ids_the_accelerators_focus`,
   `ui_tests::each_find_field_has_its_own_id`,

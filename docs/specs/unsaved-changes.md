@@ -35,7 +35,8 @@ The app shows which files have unsaved changes and asks before it throws any of 
   answer no longer closes the tab.
 - `Don’t Save` closes the tab and throws the changes away.
 - `Cancel` leaves everything as it was.
-- The question is about the tab it names, even if another tab was selected in the meantime.
+- The question is about the tab it names, even if another tab was selected in the meantime. So is the
+  answer. If the app already asks about another tab when the answer arrives, that question stays open.
 - The text can still be edited while the question is shown. Closing another unsaved tab replaces the
   question.
 
@@ -128,6 +129,7 @@ The app shows which files have unsaved changes and asks before it throws any of 
   `tests::saving_the_file_that_is_being_asked_about_does_not_call_off_its_close`,
   `app::tests::closing_another_unsaved_tab_does_not_call_off_the_first_close`,
   `app::tests::each_tab_closed_with_save_waits_for_its_own_file`,
+  `tests::an_answer_about_one_tab_leaves_the_question_about_another_open`,
   `tests::cancelling_the_save_picker_during_close_does_not_close_later`,
   `tests::saving_via_the_shell_closes_the_tab_after_the_write_lands`.
 - Quitting: `app::tests::quit_exits_iff_nothing_is_dirty`,

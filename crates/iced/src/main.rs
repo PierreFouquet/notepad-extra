@@ -1417,7 +1417,8 @@ impl Shell {
             // (`ConfirmClose`). Until the user answers, the caret must not move.
             Message::TabClosed(i) => self.apply_core(core::Message::TabClosed(i), Resync::No),
             Message::CloseChoiceMade { id, choice } => {
-                self.confirm_close = None;
+                // The bar may be about another tab by now. That question stays.
+                self.confirm_close.take_if(|pending| pending.id == id);
                 match choice {
                     CloseChoice::Save => {
                         self.apply_core(core::Message::TabCloseSave(id), Resync::No)
@@ -4613,6 +4614,26 @@ mod tests {
         assert_eq!(shell.active_editor().text().trim_end(), "two three one");
         assert_eq!(shell.title, "\u{2022} note.txt — Notepad Extra");
         assert_eq!(shell.confirm_close.as_ref().map(|c| c.id), Some(id));
+    }
+
+    #[test]
+    fn an_answer_about_one_tab_leaves_the_question_about_another_open() {
+        // iced may handle a finished write before a click on the bar as it was drawn
+        // before that write. The write can bring up the question about its own tab.
+        let (mut shell, _) = Shell::new();
+        let [first, second] = ["/tmp/first.txt", "/tmp/second.txt"].map(|path| {
+            let id = open_file(&mut shell, path, "one");
+            let _ = shell.update(Message::Edit(paste("two ")));
+            id
+        });
+        let _ = shell.update(Message::TabClosed(0));
+        let _ = shell.update(Message::TabClosed(1));
+        let _ = shell.update(Message::CloseChoiceMade {
+            id: first,
+            choice: CloseChoice::Discard,
+        });
+        assert!(!is_open(&shell, first));
+        assert_eq!(shell.confirm_close.as_ref().map(|c| c.id), Some(second));
     }
 
     #[test]

@@ -132,9 +132,10 @@ decision to the user.
   also so for the folder of the file itself. `Save` makes the old folder again and writes a second copy
   there.
 - #424: if a drive no longer answers, the window can stand still when a file from it is opened or loaded
-  again, or when such a file was only touched or is gone. If any file is then opened or closed, or if
-  the folder of one is deleted or made again, changes to files on other drives are not noticed either
-  until the drive answers, and `Save` overwrites them without asking.
+  again, or when such a file was only touched or is gone. Once the app knows that such a file has changed,
+  opening any file can do the same. If any file is then opened or closed, or if the folder of one is
+  deleted or made again, changes to files on other drives are not noticed either until the drive answers,
+  and `Save` overwrites them without asking.
 - #384: on a drive that only knows the time to the second or to two seconds, such as FAT, a change is
   never noticed if it keeps the size of the file and comes within that time after the version that the
   app has read or saved. `Save` then overwrites it without asking.

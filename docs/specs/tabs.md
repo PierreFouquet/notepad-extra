@@ -123,7 +123,8 @@ belongs to its file, so switching away and back changes nothing.
 - Many tabs: `stress::hundreds_of_open_operations_stay_bounded`.
 - No test: the tab on the right becomes active when the active tab in the middle closes.
 - No test: the system is asked for real paths only if a file has the same time and size as that of a
-  tab. Other capital letters are tested only on a disk that does not tell them apart.
+  tab, or if the file of a tab is known to have changed. Other capital letters are tested only on a disk
+  that does not tell them apart.
 - First contact: `evals/tabs.md`.
 
 ## Changes

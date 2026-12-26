@@ -20,6 +20,8 @@ that nobody sits in front of a frozen window and wonders why.
   an open file that is read again with `Reload` or `Reopen as…`. If a file is opened that is already
   open, the app goes to its tab and does not ask; see [tabs](tabs.md).
 - A file below all three limits opens without asking.
+- A file whose question is still waiting is not asked about again, even if it is opened by another
+  path, such as a link.
 
 ### What it says
 
@@ -74,8 +76,6 @@ that nobody sits in front of a frozen window and wonders why.
 - #366: a very large text from a command or a pipe, as with `notepad-extra <(some command)`, cannot
   be opened. It can be read only once, and the app has done that before it asks. A yes shows an
   error.
-- #410: a large file that is opened again before its question is answered is asked about twice. The
-  second `Open anyway` only goes to its tab.
 - #305: a second click on `Open anyway` or `Load anyway` while the first file loads also answers for
   the next one.
 - #323: `Load anyway` while the tab is still being saved to the same file can read a file that is
@@ -131,6 +131,8 @@ that nobody sits in front of a frozen window and wonders why.
 - Several files: `tests::a_second_gated_file_waits_behind_the_first_instead_of_replacing_it`,
   `tests::opening_one_gated_file_still_offers_the_next`,
   `tests::an_answer_for_a_file_the_bar_no_longer_shows_is_ignored`,
+  `tests::a_large_file_that_is_opened_again_before_the_answer_is_asked_about_once`,
+  `tests::a_question_about_loading_again_does_not_stand_for_opening_the_file`,
   `ui_tests::large_file_bar_shows_the_file_its_buttons_answer_for`,
   `ui_tests::large_file_bar_offers_the_next_queued_file_after_cancel`.
 - No test: a large file on the command line asks when the window opens.

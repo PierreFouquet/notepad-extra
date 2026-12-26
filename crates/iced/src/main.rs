@@ -2089,6 +2089,16 @@ impl Shell {
             .cloned()
     }
 
+    /// Whether a question about opening the file at `path` is waiting already (#410), by
+    /// this path or by another one (ADR-0221).
+    fn waits_to_open(&self, path: &Path) -> bool {
+        let real = |path: &Path| path.canonicalize().ok();
+        let mut waiting = self.confirm_load.iter().filter(|p| p.file.tab.is_none());
+        waiting.any(|p| {
+            p.file.path == path || real(&p.file.path).is_some_and(|open| Some(open) == real(path))
+        })
+    }
+
     /// Read a file in the background and send its bytes as [`Message::FileRead`]. A file
     /// from the open dialog, a dropped one (#42) and one that a tab needs again all come
     /// this way.
@@ -2158,6 +2168,9 @@ impl Shell {
             // that there are unsaved edits.
             let reopened = matches!(file.decode, core::Decode::Strict(_));
             if scan.is_some() || (reopened && self.loses_edits(&file)) {
+                if file.tab.is_none() && self.waits_to_open(&file.path) {
+                    return Task::none();
+                }
                 let place = scan.map_or(0, |_| self.confirm_load.len());
                 let pending = PendingLoad {
                     id: self.next_load_id,
@@ -8943,9 +8956,10 @@ mod tests {
 
     #[test]
     fn a_large_file_that_is_opened_twice_gets_one_tab() {
-        // The app asks once for each time (#410). What was read before the question says
-        // nothing about the file as it is after the answer. Taking it for that hid a
-        // change by another program, and the next save overwrote it (#209).
+        // A file can still be asked about twice, for example if a link is pointed at
+        // another file that waits. What was read before a question says nothing about the
+        // file as it is after the answer. Taking it for that hid a change by another
+        // program, and the next save overwrote it (#209).
         let dir = tempfile::tempdir().expect("tempdir");
         let path = dir.path().join("a.txt");
         std::fs::write(&path, "old").expect("seed the file");
@@ -8981,6 +8995,56 @@ mod tests {
         let doc = shell.core.active_doc();
         assert_eq!(doc.content(), "mine, old");
         assert_eq!(doc.disk_status, DiskStatus::InSync, "no change since then");
+    }
+
+    #[test]
+    fn a_large_file_that_is_opened_again_before_the_answer_is_asked_about_once() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        std::fs::create_dir(dir.path().join("sub")).expect("a folder");
+        let (mut shell, _) = Shell::new();
+        let wide = ask_about_long_line(&mut shell, dir.path(), "wide.txt");
+
+        let mut others = vec!["wide.txt", "wide.txt", "./wide.txt", "sub/../wide.txt"];
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink("wide.txt", dir.path().join("link.txt")).expect("a link");
+            others.push("link.txt");
+        }
+        for other in others {
+            drop_file(&mut shell, &dir.path().join(other));
+            assert_eq!(queued(&shell), [&wide], "{other}");
+        }
+
+        // Another large file has its own question, and is asked about once too.
+        let second = ask_about_long_line(&mut shell, dir.path(), "second.txt");
+        drop_file(&mut shell, &second);
+        drop_file(&mut shell, &wide);
+        assert_eq!(queued(&shell), [&wide, &second]);
+
+        // After a "Cancel", opening the file asks again.
+        let _ = shell.update(Message::LoadCancelled(front_id(&shell)));
+        drop_file(&mut shell, &wide);
+        assert_eq!(queued(&shell), [&second, &wide]);
+    }
+
+    #[test]
+    fn a_question_about_loading_again_does_not_stand_for_opening_the_file() {
+        // By another path a changed file is not found in its tab (ADR-0221). The
+        // question to load that tab again opens nothing, so opening asks its own.
+        let dir = tempfile::tempdir().expect("tempdir");
+        std::fs::create_dir(dir.path().join("sub")).expect("a folder");
+        let path = dir.path().join("a.txt");
+        std::fs::write(&path, "old").expect("seed the file");
+        let (mut shell, _) = Shell::new();
+        drop_file(&mut shell, &path);
+        std::fs::write(&path, "a".repeat(LARGE_FILE_LINE_BYTES)).expect("change the file");
+        let id = shell.core.active_doc().id;
+        update_and_finish(&mut shell, Message::ReloadChangedFile(id));
+        assert_eq!(queued(&shell), [&path]);
+
+        let other = dir.path().join("sub/../a.txt");
+        drop_file(&mut shell, &other);
+        assert_eq!(queued(&shell), [&path, &other]);
     }
 
     #[test]

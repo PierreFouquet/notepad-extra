@@ -758,6 +758,11 @@ mod tests {
                 "\u{1f44d}\u{1f3fd}|c\nab",
             ),
             (ASC, "z|b\ne\u{301}t", "e\u{301}|t\nzb"),
+            (
+                TextOp::ReverseLines,
+                "\u{1f44d}\u{1f3fd}|c\nab",
+                "a|b\n\u{1f44d}\u{1f3fd}c",
+            ),
             // The line is shorter now, so the caret goes to its end.
             (TextOp::ReverseLines, "a\r\nbc|d\re\nf", "f\r\ne|\rbcd\na"),
             // The text beside the caret has moved up, but the caret has not.

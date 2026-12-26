@@ -20,5 +20,6 @@ on `arbitrary`.
 
 - The core keeps its short list of dependencies, and the shipped app carries nothing for the sake of
   fuzzing.
-- A new message has to be added to `update_sequence.rs` by hand. If that is forgotten, it is never
-  fuzzed, and nothing reports it.
+- A new message has to be added to `update_sequence.rs` by hand. The fuzz crate does not notice if
+  that is forgotten, so a test in the core looks for every kind of message in its source:
+  `the_fuzz_target_makes_every_kind_of_message`.

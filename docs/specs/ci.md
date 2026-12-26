@@ -39,12 +39,13 @@ cover.
 - On Linux the built app opens its window, on X11 and on Wayland (ADR-0093).
 - Coverage reaches its limits, even with a single random case (ADR-0104, ADR-0105).
 - Every fuzz target builds and runs for 15 seconds without a finding (ADR-0198).
-- No dependency of the Linux build is copyleft-only (ADR-0097, ADR-0203).
+- No dependency of the Linux build is copyleft-only (ADR-0097, ADR-0234).
 - The licence list and the dependency lists for distributions match `Cargo.lock` (ADR-0205).
 - Each crate under `vendor/` is its release plus the recorded patch (ADR-0098).
 - No dependency has a known vulnerability, except the ones listed with a reason (ADR-0100). Crates
   under `vendor/` are checked as the release they came from.
-- The self-test of the restart script passes, and `scripts/planning-docs.sh` finds no problem.
+- The self-tests of `restart-unstarted-jobs.sh`, `license-audit.sh` and `packaging-deps.sh` pass, and
+  `scripts/planning-docs.sh` finds no problem.
 
 ### The weekly look at the supported systems
 
@@ -65,6 +66,8 @@ cover.
 - A run is left alone if a job failed or ran too long, if a person or a newer push cancelled it, or
   if a newer run has taken its place.
 - The workflow gives up on a run after 20 restarts, or when GitHub does not answer for ten minutes.
+- If a package check still fails only because a server outside failed, no workflow starts it again.
+  AGENTS.md §2 rule 6 says when it may be started again by hand (ADR-0240).
 
 ## Out of scope
 
@@ -78,11 +81,13 @@ cover.
 
 - The checks on every PR: `.github/workflows/native-ci.yml`, `.github/workflows/audit.yml`.
 - Coverage: `scripts/coverage.sh`.
-- Licences and lists: `scripts/license-audit.sh --check`, `scripts/packaging-deps.sh --check`.
+- Licences and lists: `scripts/license-audit.sh --check`, `scripts/packaging-deps.sh --check`, and
+  their `--self-test`.
 - Patched crates: `scripts/vendored-crates.sh check`, `scripts/vendored-crates.sh audit`.
 - Supported systems: `scripts/os-floors.sh --self-test`. The file agrees with its copies:
   `declared_os_floors_match_the_support_floors_file`.
 - Restarting: `scripts/restart-unstarted-jobs.sh --self-test`.
+- No test: a package check is started again only when AGENTS.md allows it. If one was, the PR says so.
 - Docs: `scripts/planning-docs.sh --self-test`, `scripts/planning-docs.sh --check`.
 - What GitHub does with the triggers, the rights and the tracking issue has no test. A run shows it.
 

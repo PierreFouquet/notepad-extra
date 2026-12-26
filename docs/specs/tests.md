@@ -76,6 +76,8 @@ A change has every kind that applies to it (ADR-0103):
 - Every kind of message is among the random ones that the contract names:
   `the_random_message_stream_reaches_every_kind_of_message`,
   `the_fuzz_target_makes_every_kind_of_message`.
+- No test: the fuzz target for messages gives up an input whose text grows too long. The fuzzer has
+  not found one by itself.
 - Against a fresh count, on random input: `incremental_splices_match_a_full_recount`,
   `cached_totals_match_a_recount_after_every_rewrite_path`.
 - Interface: `clicking_new_opens_a_second_tab`, `find_button_reveals_the_find_bar`.

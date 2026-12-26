@@ -1,6 +1,6 @@
 # ADR-0227: A key pressed with Ctrl or Alt loses its character before a widget sees it
 
-Status: proposed
+Status: accepted
 Date: 2026-12-26
 Issue: #222, #225
 Governs: crates/iced/src/keyboard.rs, crates/iced/src/main.rs

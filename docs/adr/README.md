@@ -233,4 +233,4 @@ Code, scripts and rules point to a decision by its number, such as ADR-0030.
 | [0218](0218-releases-are-built-with-a-fixed-rust-version.md) | Releases are built with a fixed Rust version | accepted |
 | [0219](0219-everything-we-write-is-simple-and-clear.md) | Everything we write is simple, clear and sounds human | accepted |
 | [0226](0226-one-widget-gives-out-the-keyboard.md) | One widget around the window gives out the keyboard | accepted |
-| [0227](0227-keys-with-ctrl-or-alt-lose-their-character.md) | A key pressed with Ctrl or Alt loses its character before a widget sees it | proposed |
+| [0227](0227-keys-with-ctrl-or-alt-lose-their-character.md) | A key pressed with Ctrl or Alt loses its character before a widget sees it | accepted |

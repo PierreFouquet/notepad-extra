@@ -16,7 +16,7 @@ focused widget, so the editor would still type the `=` of Ctrl and `=`.
 
 One listener for the whole window turns key presses into actions. The shortcuts with Ctrl or Cmd are
 in one table. The editor looks at that table for one reason only: to swallow such a key without
-acting on it.
+acting on it. (The last sentence is replaced by ADR-0227.)
 
 ## Consequences
 

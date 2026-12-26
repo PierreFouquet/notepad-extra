@@ -497,12 +497,8 @@ enum Message {
         result: Result<Vec<u8>, String>,
     },
     /// "Reload" on the bar for a file that changed on disk (#51): load the file of
-    /// document `id` again and lose its unsaved edits. `warned` says whether the bar had
-    /// told the user that there are any.
-    ReloadChangedFile {
-        id: TabId,
-        warned: bool,
-    },
+    /// this document again and lose its unsaved edits.
+    ReloadChangedFile(TabId),
     /// "Keep mine" or "Keep in editor" on the same bar (#51): keep the text of this
     /// document and close the bar. The tab now remembers the file as it is on disk, so
     /// the same change is not reported again.
@@ -1734,12 +1730,8 @@ impl Shell {
                 self.apply_core(core::Message::DiskChanged { id, meta }, Resync::No)
             }
             // "Reload" on the disk-changed bar: lose the edits and take the file from
-            // disk. If the bar has not named them yet, keep them. The next frame names
-            // them, and the user can answer again.
-            Message::ReloadChangedFile { id, warned } => {
-                if !warned && self.core.docs.iter().any(|d| d.id == id && d.dirty()) {
-                    return Task::none();
-                }
+            // disk.
+            Message::ReloadChangedFile(id) => {
                 self.apply_core(core::Message::ReloadFromDisk { id }, Resync::No)
             }
             // "Keep mine" or "Keep in editor" on the same bar: keep the text, close the
@@ -3201,7 +3193,7 @@ impl Shell {
                 .font(ui),
                 button(text("Reload").font(ui))
                     .style(theme::danger(t))
-                    .on_press(Message::ReloadChangedFile { id, warned: true }),
+                    .on_press(Message::ReloadChangedFile(id)),
                 button(text("Keep mine").font(ui))
                     .style(theme::accent(t))
                     .on_press(Message::KeepMyChanges(id)),
@@ -3214,7 +3206,7 @@ impl Shell {
                 text(format!("\u{201c}{name}\u{201d} changed on disk.")).font(ui),
                 button(text("Reload").font(ui))
                     .style(theme::accent(t))
-                    .on_press(Message::ReloadChangedFile { id, warned: false }),
+                    .on_press(Message::ReloadChangedFile(id)),
                 button(text("Keep mine").font(ui))
                     .style(theme::ghost(t))
                     .on_press(Message::KeepMyChanges(id)),
@@ -8161,8 +8153,7 @@ mod tests {
     #[test]
     fn reload_is_for_the_file_that_the_bar_names() {
         // Regression (#393): the active tab lost its unsaved text.
-        let second =
-            answer_after_a_tab_switch(|id| Message::ReloadChangedFile { id, warned: true });
+        let second = answer_after_a_tab_switch(Message::ReloadChangedFile);
         assert_eq!(second.content(), "second.txt, changed");
         assert!(!second.disk_status.is_announced());
     }
@@ -8173,30 +8164,6 @@ mod tests {
         let second = answer_after_a_tab_switch(Message::KeepMyChanges);
         assert_eq!(second.content(), "mine, old");
         assert!(!second.disk_status.is_announced());
-    }
-
-    #[test]
-    fn reload_waits_until_the_bar_has_named_the_unsaved_edits() {
-        // The user types and presses Reload while the app is busy, so the bar does not say
-        // yet that there is something to lose (#393).
-        let (mut shell, path, _dir) = open_a_real_file();
-        let id = shell.core.active_doc().id;
-        std::fs::write(&path, "changed").expect("change the file");
-        check_file(&mut shell, &path);
-        let _ = shell.update(Message::Edit(paste("mine, ")));
-        // Edits in another tab do not count.
-        let _ = shell.update(Message::NewTab);
-        let _ = shell.update(Message::Edit(paste("other")));
-
-        let mut text_after_reload = |warned| {
-            let results = finish(shell.update(Message::ReloadChangedFile { id, warned }));
-            deliver(&mut shell, results);
-            shell.core.docs[0].content().to_string()
-        };
-        assert_eq!(text_after_reload(false), "mine, hello");
-        assert_eq!(text_after_reload(true), "changed");
-        std::fs::write(&path, "changed again").expect("change the file");
-        assert_eq!(text_after_reload(false), "changed again");
     }
 
     #[test]
@@ -8599,7 +8566,7 @@ mod tests {
         check_file(&mut shell, &path);
 
         let id = shell.core.active_doc().id;
-        let reload = Message::ReloadChangedFile { id, warned: false };
+        let reload = Message::ReloadChangedFile(id);
         let reloaded = finish(shell.update(reload));
         write_with_time(&path, "count 3", time(1120));
         let checked = start_check(&mut shell, &path);
@@ -9065,10 +9032,9 @@ mod ui_tests {
 
     #[test]
     fn disk_changed_bar_buttons_answer_for_the_file_that_the_bar_names() {
-        // Each button of the three bars. Reload also says whether its bar has named unsaved
-        // edits (#393).
+        // Each button of the three bars (#393).
         let (mut shell, id) = shell_with_disk_change();
-        let reload = |warned| Message::ReloadChangedFile { id, warned };
+        let reload = || Message::ReloadChangedFile(id);
         let keep = || Message::KeepMyChanges(id);
         let answers_to = |shell: &Shell, buttons: Vec<(&str, Message)>| {
             for (label, answer) in buttons {
@@ -9078,17 +9044,11 @@ mod ui_tests {
                 assert_eq!(format!("{messages:?}"), format!("{:?}", [answer]));
             }
         };
-        answers_to(
-            &shell,
-            vec![("Reload", reload(false)), ("Keep mine", keep())],
-        );
+        answers_to(&shell, vec![("Reload", reload()), ("Keep mine", keep())]);
 
         let typed = text_editor::Edit::Insert('!');
         let _ = shell.update(Message::Edit(text_editor::Action::Edit(typed)));
-        answers_to(
-            &shell,
-            vec![("Reload", reload(true)), ("Keep mine", keep())],
-        );
+        answers_to(&shell, vec![("Reload", reload()), ("Keep mine", keep())]);
 
         let _ = shell.update(Message::DiskChangeObserved { id, meta: None });
         answers_to(&shell, vec![("Keep in editor", keep())]);

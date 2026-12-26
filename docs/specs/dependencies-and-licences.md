@@ -16,6 +16,8 @@ Which code from others the project uses, under which conditions, and how that is
   `packaging/CRATE-LICENSES.md` and the lists in `packaging/deps/`.
 - The licence list and the lists in `packaging/deps/` are for Linux on x86_64, whatever machine makes
   or checks them (ADR-0265).
+- `rpm-bundled-provides.txt` names only the crates that the release build uses: the normal and
+  build dependencies of `notepad-iced`.
 - Git writes every text file with LF line endings, on Windows too (`.gitattributes`), so the checks
   compare the same bytes everywhere.
 - The report on what Debian lacks (ADR-0205) calls a crate missing only if Debian says so. Without

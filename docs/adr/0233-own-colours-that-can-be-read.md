@@ -1,6 +1,6 @@
 # ADR-0233: The interface uses its own colours, chosen so that text can be read
 
-Status: proposed
+Status: accepted
 Date: 2026-12-25
 Issue: #238, #239, #237
 Governs: crates/iced/src/theme.rs
@@ -22,6 +22,10 @@ white text, `#3a76ce`, makes both harder to see:
 | The editor, at the strip of the active tab | 4.5 | 3.3 |
 | The find bar, at the outline of its field | 3.8 | 2.8 |
 
+For the selection there are two ways in the dark theme as well: a blue lighter than the editor, which is
+more usual, or a darker one. A lighter blue takes contrast from highlighted code. With one that can still
+be seen, `#0d357e`, selected comments have 2.3 to 1, and the design list asks for 3.
+
 ## Decision
 
 The app has its own palette of named colours, one set for light and one for dark. They began as the
@@ -30,7 +34,7 @@ for, it takes another colour from the list, a value changes, or a new name is ad
 (ADR-0118).
 
 In the dark theme, the text on `accent`, `accent_hover` and `danger` is black, and these three stay as
-they are.
+they are. The selection there is a blue darker than the editor, `#000058`.
 
 The rest of ADR-0053 still holds. The shell styles its bars, buttons, tabs, cards and menus from these
 names, and a custom `iced::Theme` made of the same colours covers what it does not style itself.
@@ -46,5 +50,8 @@ names, and a custom `iced::Theme` made of the same colours covers what it does n
   that colour by its name, `accent_fg`.
 - Black on `danger` has 4.7 in the dark theme while the button is pointed at, close to the limit. White
   there would need a darker red and a colour name of its own.
-- This is to replace ADR-0053. When it is accepted, the status of ADR-0053 becomes `superseded by
-  ADR-0233`, and `theme.rs`, `main.rs` and `docs/native-rendering.md` point here instead.
+- Highlighted code is easier to read on the dark selection than without it: comments have 3.8 to 1 there.
+  A night light, which takes the blue out of the screen, does not hide that selection. But the
+  selection is a little harder to see than a lighter blue would be on a screen with glare, for people who
+  cannot see blue, and in text fields.
+- This replaces ADR-0053.

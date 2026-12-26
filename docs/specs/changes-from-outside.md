@@ -22,7 +22,10 @@ decision to the user.
 - If so much happens at once that the system loses file events, the app looks at all open files.
 - Where the system refuses to watch a folder, or cannot watch at all, the app looks at the files
   every two seconds instead (ADR-0046).
-- The window does not wait while the app looks at the files, even if a drive answers slowly.
+- The window does not wait while the app looks at the files, even if a drive answers slowly. Nor do
+  other files wait that are opened, saved or looked at meanwhile.
+- A log that grows all the time costs little. Once its change is announced, it is not read again for each
+  new line.
 - A file counts as changed when its time or size differs and its content differs too (ADR-0044). A
   file that was only touched, or written again with the same content, is not announced. On Linux, some
   system files such as `/proc/meminfo` have a new content each time they are read. So they are
@@ -197,9 +200,14 @@ decision to the user.
 - A slow drive does not stop the window when a change is reported:
   `tests::a_report_does_not_make_the_window_wait_for_the_drive`,
   `tests::a_report_does_not_make_the_window_wait_for_a_changed_file`.
+- A slow drive does not hold up other files:
+  `tests::a_file_that_cannot_be_read_yet_does_not_hold_up_the_others`,
+  `tests::a_file_that_is_being_read_is_looked_at_again_only_after_that`,
+  `tests::a_read_that_never_ends_is_no_obstacle_for_the_next_file_of_the_tab`.
 - What is not announced: `app::tests::our_own_write_is_not_seen_as_an_external_change`,
   `app::tests::a_touch_with_no_content_change_does_not_prompt`,
   `tests::a_file_is_not_read_again_until_it_changes_again`,
+  `tests::a_growing_file_is_read_once_and_not_for_each_new_line`,
   `tests::a_check_reports_the_size_of_the_text_it_has_read`,
   `tests::our_own_save_is_not_mistaken_for_an_external_change`,
   `tests::a_check_after_our_own_save_finds_nothing_new`,

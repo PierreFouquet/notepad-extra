@@ -62,5 +62,5 @@ resolved, so files opened through different spellings of a folder share one watc
 - A check in a busy folder can fall into the middle of a save. The rest of that save sets off more
   events, and they lead to another check. A file that the app itself is saving is only looked at when
   that save has ended (#334).
-- If the busy file is open itself, each check reads all of it, because its time and size have changed
-  (ADR-0044, #309). That takes about 25 ms of processor time for 8 MB.
+- If the busy file is open itself, it is read once and its change is announced. After that, a check
+  only looks at its time and size for as long as it grows (ADR-0044, #309).

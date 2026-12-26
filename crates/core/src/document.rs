@@ -27,6 +27,7 @@ use crate::find;
 use crate::history::{Edit, History};
 use crate::text::{self, EndOfLine};
 use std::path::PathBuf;
+use std::time::SystemTime;
 use unicode_segmentation::UnicodeSegmentation;
 
 /// One open document.
@@ -260,16 +261,29 @@ impl Document {
         self.manual_lang.unwrap_or(self.detected_lang)
     }
 
-    /// The file as the app last saw it (#51): the changed version after a change by another
-    /// program, and otherwise the one of the last load or save. `None` if the file is gone
-    /// or was never seen. When the file may have changed, the shell first compares its time
-    /// and size with this, and reads the file only if they differ (ADR-0044).
+    /// The file as the app last read or wrote it (#51): the changed version after a change by
+    /// another program, and otherwise the one of the last load or save. `None` if the file is
+    /// gone or was never seen.
     pub fn disk_meta(&self) -> Option<&DiskMeta> {
         match &self.disk_status {
             DiskStatus::InSync => self.disk.as_ref(),
             DiskStatus::Modified(file) | DiskStatus::Kept(file) => Some(file),
             DiskStatus::Gone { .. } => None,
         }
+    }
+
+    /// Whether nothing new can be in the file, so that it does not have to be read, if it has
+    /// this time and size now (ADR-0044). They are the ones that the app knows, or the file is
+    /// known to have changed and its size shows that it does not have its old content back
+    /// (#309).
+    pub fn nothing_new(&self, modified: Option<SystemTime>, len: u64) -> bool {
+        let is = |known: &DiskMeta| known.modified == modified && known.len == len;
+        let has_changed = matches!(
+            self.disk_status,
+            DiskStatus::Modified(_) | DiskStatus::Kept(_)
+        );
+        self.disk_meta().is_some_and(is)
+            || (has_changed && self.disk.is_some_and(|loaded| loaded.len != len))
     }
 
     /// Whether the file still has the content of the last load or save, if `fresh` is what

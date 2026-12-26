@@ -551,6 +551,7 @@ mod tests {
         let doc = app.shell.core.active_doc();
         Message::DiskChangeObserved {
             id: doc.id,
+            path: doc.path.clone().expect("a file"),
             base: doc.disk_meta().copied(),
             meta: Some(DiskMeta {
                 modified: None,

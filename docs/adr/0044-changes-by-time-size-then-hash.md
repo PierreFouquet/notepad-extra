@@ -28,6 +28,12 @@ the file is read and hashed, and only a different content is announced.
   again. So a file that gets its old time and size back is read too, and the announcement goes away if its
   content is the old one (#232). If the announced version had that same time and size, this is not noticed,
   and the app asks once too often.
+- While the file is known to have changed, it is read only if its size is that of the loaded version.
+  Otherwise it cannot have its old content back, and nothing else would be news. So a log that grows all
+  the time is read once, and not again for each new line (#309).
+- A file is read for one check at a time, on a thread of its own. If it is reported again meanwhile, it is
+  looked at once more afterwards. So the reads do not pile up on a slow drive, and other files can be
+  checked and saved while they last (#309).
 - A file can change again while it is read. So an announcement goes away only if the file still has the
   time from before the read and the size of what was read. Otherwise the newer change has a check of its
   own, and until that is done the app goes on asking (#232). For the same reason, a file that the app

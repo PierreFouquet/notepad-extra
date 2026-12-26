@@ -67,3 +67,4 @@ project's pages.
 | Issue | Change | Status |
 | --- | --- | --- |
 | #157 | Written down as it is today | accepted |
+| #226 | While the panel is open, the shortcuts do nothing. Only Escape still works, and closes it | accepted |

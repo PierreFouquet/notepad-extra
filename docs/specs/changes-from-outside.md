@@ -47,6 +47,9 @@ decision to the user.
 - `Keep mine` and `Keep in editor` leave the text alone and remove the announcement. The same change
   is not announced again, and the next `Save` writes without asking. A later, different change is
   announced again.
+- `Keep in editor` holds until the file is there again, whatever else happens in its folder. If the
+  file then cannot be read, or has a content the tab does not know, that is announced. If it is
+  deleted again, that is announced too.
 - `Save As…` shows the file picker, so that both versions are kept.
 
 ### Saving over a change
@@ -63,8 +66,6 @@ decision to the user.
 - #355: if a link is pointed at a file in a third folder while it is open, changes to that file are not
   announced, and `Save` overwrites them without asking. If it is not the opened link that changes, but
   a folder or another link on the way to the file, the app may not even notice that.
-- #278: after `Keep in editor` the announcement comes back with the next change to any file in that
-  folder, and `Save` asks again.
 - #328: while something keeps writing in the folder, the app now and then announces its own save, and
   the next `Save` can ask whether to overwrite. The announcement goes away when the save is done, or
   on a slow drive with the next change in the folder.
@@ -78,6 +79,10 @@ decision to the user.
   opening or loading the file. `Save` then overwrites it without asking.
 - #385: if the folder of an open file is renamed, the app does not notice. `Save` makes the old folder
   again and writes a second copy there.
+- #414: if the folder of an open file is deleted and made again, changes to the file are no longer
+  noticed. `Save` then overwrites them without asking.
+- #431: if the file cannot be read, or the app cannot find out whether it is there, `Keep in editor`
+  holds only until the next change in its folder.
 - #211: a change is noticed a moment late, and a `Save` in that moment overwrites it without asking.
 - #207: `Save` in the question about closing a tab, and `Save all` when quitting, overwrite
   a changed file without this question.
@@ -125,12 +130,20 @@ decision to the user.
   `tests::an_announcement_goes_away_only_when_the_file_has_its_old_content_back`,
   `tests::a_change_during_a_reload_stays_announced`,
   `tests::a_slow_check_does_not_take_back_a_newer_announcement`,
+  `tests::an_announcement_stays_if_the_file_is_gone_before_the_check_ends`,
   `tests::our_own_save_is_not_announced_beyond_the_next_check`.
 - Answers: `app::tests::reload_from_disk_emits_a_reload_then_replaces_the_buffer`,
   `tests::a_reload_that_lands_after_a_tab_switch_rebuilds_the_reloaded_tabs_buffer`,
   `tests::a_reload_for_a_tab_closed_meanwhile_touches_no_buffer`,
   `app::tests::keep_mine_adopts_the_disk_baseline_and_stops_re_prompting`,
+  `app::tests::keep_in_editor_remembers_that_the_file_is_gone`,
+  `tests::keep_in_editor_ends_when_the_file_is_there_again`,
+  `tests::a_slow_check_does_not_bring_a_deleted_file_back`,
+  `tests::a_file_that_is_back_but_cannot_be_read_is_announced`,
+  `tests::a_file_that_cannot_be_looked_at_is_announced`,
+  `tests::a_file_that_is_back_is_announced_although_it_goes_on_changing`,
   `ui_tests::disk_changed_bar_keep_mine_button_dismisses_it`,
+  `ui_tests::deleted_file_bar_keep_in_editor_button_dismisses_it`,
   `ui_tests::disk_changed_bar_reload_button_is_wired`.
 - Saving over a change: `app::tests::stale_save_guard_prompts_before_overwriting_a_changed_file`,
   `app::tests::save_as_to_a_new_path_ignores_a_stale_status`,
@@ -149,3 +162,4 @@ decision to the user.
 | #286 | A change is reported after about two seconds at the latest, even if something keeps writing in a watched folder | accepted |
 | #277 | A change to the file behind a symbolic link is reported even if that file is in another folder | accepted |
 | #232 | The announcement also goes away when the file comes back with its old time and size | accepted |
+| #278 | `Keep in editor` is remembered until the file is there again. Until then the announcement does not come back, and `Save` does not ask | accepted |

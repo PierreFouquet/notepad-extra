@@ -34,6 +34,7 @@ use notepad_core as core;
 use notepad_core::{DiskMeta, DiskStatus, Effect, FindOption, TabId};
 use std::borrow::Cow;
 use std::collections::{HashMap, HashSet, VecDeque};
+use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -1643,24 +1644,34 @@ impl Shell {
             // ---- External-change watch (#51) ----
             // The watcher reports these open files. First compare their time and size
             // with what the tab remembers, which is cheap. If they differ, or if the
-            // file is gone, the core gets a `core::Message::DiskChanged`.
+            // file is gone and the tab does not know that yet, the core gets a
+            // `core::Message::DiskChanged`.
             Message::DiskEvent(paths) => {
                 // Find the tabs first and copy what is needed from them. `self.core`
                 // must not be borrowed any more when `apply_core` is called below.
-                let targets: Vec<(TabId, Option<DiskMeta>, PathBuf)> = paths
+                let targets: Vec<(TabId, bool, Option<DiskMeta>, PathBuf)> = paths
                     .into_iter()
                     .filter_map(|path| {
                         self.core
                             .docs
                             .iter()
                             .find(|d| d.path.as_deref() == Some(path.as_path()))
-                            .map(|d| (d.id, d.disk_meta().copied(), path))
+                            .map(|d| {
+                                let known_gone = matches!(d.disk_status, DiskStatus::Gone { .. });
+                                (d.id, known_gone, d.disk_meta().copied(), path)
+                            })
                     })
                     .collect();
                 let mut tasks = Vec::new();
-                for (id, baseline, path) in targets {
+                for (id, known_gone, baseline, path) in targets {
+                    // Only one look, because on a drive that no longer answers it can take
+                    // a minute (#424).
                     match std::fs::metadata(&path) {
-                        // Gone, or not readable. There is nothing to hash, so report it
+                        // Still not there, and the tab knows that already. Nothing has
+                        // happened, so an answer to it holds (#278).
+                        Err(e) if known_gone && e.kind() == ErrorKind::NotFound => {}
+                        // Gone, or the app cannot tell. Then the file may be there, and a
+                        // save would overwrite it. There is nothing to hash, so report it
                         // at once.
                         Err(_) => {
                             tasks.push(self.apply_core(
@@ -1696,16 +1707,23 @@ impl Shell {
                 Task::batch(tasks)
             }
             Message::DiskChangeObserved { id, meta } => {
-                // The file is as the tab knows it, so an announcement would go now. But if
-                // it has changed again since the check began, this result is out of date. The
-                // newer change has a check of its own, which may already be done (ADR-0044).
-                if let Some(read) = meta
-                    && let Some(doc) = self.core.docs.iter().find(|d| d.id == id)
-                    && doc.file_is_unchanged(&read)
+                // The file can have changed again since the check began. That newer change has
+                // a check of its own, which may already be done. So this result is dropped if
+                // it says that the file is as the tab knows it when it no longer is (ADR-0044),
+                // or if the file is still missing and the tab knows that already (#278). As
+                // above, only one look at the file.
+                if let Some(doc) = self.core.docs.iter().find(|d| d.id == id)
                     && let Some(path) = &doc.path
-                    && !std::fs::metadata(path).is_ok_and(|now| {
-                        now.len() == read.len && now.modified().ok() == read.modified
-                    })
+                    && match meta.filter(|read| doc.file_is_unchanged(read)) {
+                        Some(read) => !std::fs::metadata(path).is_ok_and(|now| {
+                            now.len() == read.len && now.modified().ok() == read.modified
+                        }),
+                        None => {
+                            matches!(doc.disk_status, DiskStatus::Gone { .. })
+                                && std::fs::metadata(path)
+                                    .is_err_and(|e| e.kind() == ErrorKind::NotFound)
+                        }
+                    }
                 {
                     return Task::none();
                 }
@@ -2996,7 +3014,7 @@ impl Shell {
         // another tab (#218).
         if self.confirm_overwrite.is_some() {
             layout = layout.push(self.overwrite_confirm_bar());
-        } else if self.core.active_doc().disk_status != DiskStatus::InSync {
+        } else if self.core.active_doc().disk_status.is_announced() {
             layout = layout.push(self.disk_change_bar());
         }
         if self.core.find.open {
@@ -3153,9 +3171,9 @@ impl Shell {
         let t = self.tokens();
         let name = doc.title();
         let inner = match doc.disk_status {
-            // `view` only calls this after a change.
-            DiskStatus::InSync => return row![].into(),
-            DiskStatus::Gone => row![
+            // `view` only calls this while something is announced.
+            DiskStatus::InSync | DiskStatus::Gone { answered: true } => return row![].into(),
+            DiskStatus::Gone { answered: false } => row![
                 text(format!(
                     "\u{201c}{name}\u{201d} was deleted or moved on disk. Your text is kept here."
                 ))
@@ -8083,7 +8101,8 @@ mod tests {
         let (mut shell, _) = Shell::new();
         let id = open_file(&mut shell, "/tmp/note.txt", "hello");
         let _ = shell.update(Message::DiskChangeObserved { id, meta: None });
-        assert_eq!(shell.core.active_doc().disk_status, DiskStatus::Gone);
+        let gone = DiskStatus::Gone { answered: false };
+        assert_eq!(shell.core.active_doc().disk_status, gone);
         assert_eq!(
             shell.active_editor().text().trim_end(),
             "hello",
@@ -8244,7 +8263,8 @@ mod tests {
 
         std::fs::rename(&path, &elsewhere).expect("move it away");
         check_file(&mut shell, &path);
-        assert_eq!(shell.core.active_doc().disk_status, DiskStatus::Gone);
+        let gone = DiskStatus::Gone { answered: false };
+        assert_eq!(shell.core.active_doc().disk_status, gone);
 
         std::fs::rename(&elsewhere, &path).expect("move it back");
         check_file(&mut shell, &path);
@@ -8253,6 +8273,34 @@ mod tests {
         let _ = shell.update(Message::Edit(paste("!")));
         let _ = shell.update(Message::Save);
         assert!(shell.confirm_overwrite.is_none(), "the save asks nothing");
+    }
+
+    #[test]
+    fn keep_in_editor_ends_when_the_file_is_there_again() {
+        // The file gets its old time and size back (#278), so only its content shows
+        // whether there is something to announce. If it is then deleted again, that is new.
+        let old_time = std::time::SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(1000);
+        for (content, different) in [("hello", false), ("jello", true)] {
+            let dir = tempfile::tempdir().expect("tempdir");
+            let path = dir.path().join("a.txt");
+            write_with_time(&path, "hello", old_time);
+            let (mut shell, _) = Shell::new();
+            open_file(&mut shell, path.to_str().expect("a UTF-8 path"), "hello");
+            let announced_by_check = |shell: &mut Shell| {
+                check_file(shell, &path);
+                shell.core.active_doc().disk_status.is_announced()
+            };
+
+            std::fs::remove_file(&path).expect("delete the file");
+            assert!(announced_by_check(&mut shell));
+            let _ = shell.update(Message::KeepMyChanges);
+            assert!(!announced_by_check(&mut shell), "still gone");
+
+            write_with_time(&path, content, old_time);
+            assert_eq!(announced_by_check(&mut shell), different, "{content}");
+            std::fs::remove_file(&path).expect("delete it again");
+            assert!(announced_by_check(&mut shell), "gone again after {content}");
+        }
     }
 
     #[test]
@@ -8341,6 +8389,105 @@ mod tests {
                 );
             }
         }
+    }
+
+    /// A tab with a file that holds `hello`. The file is deleted with the `TempDir`.
+    fn open_a_real_file() -> (Shell, PathBuf, tempfile::TempDir) {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let path = dir.path().join("a.txt");
+        std::fs::write(&path, "hello").expect("seed the file");
+        let (mut shell, _) = Shell::new();
+        open_file(&mut shell, path.to_str().expect("a UTF-8 path"), "hello");
+        (shell, path, dir)
+    }
+
+    #[test]
+    fn a_slow_check_does_not_bring_a_deleted_file_back() {
+        // The file is changed and then deleted while the app still reads it. When the result
+        // is there at last, the tab knows that the file is gone, and the user may have
+        // answered that long ago (#278).
+        for answered in [false, true] {
+            let (mut shell, path, _dir) = open_a_real_file();
+            std::fs::write(&path, "changed").expect("change the file");
+            let slow = start_check(&mut shell, &path);
+            std::fs::remove_file(&path).expect("delete the file");
+            check_file(&mut shell, &path);
+            if answered {
+                let _ = shell.update(Message::KeepMyChanges);
+            }
+            deliver(&mut shell, slow);
+            let gone = DiskStatus::Gone { answered };
+            assert_eq!(shell.core.active_doc().disk_status, gone);
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_file_that_cannot_be_looked_at_is_announced() {
+        // The app cannot tell whether the file is there again, as on a drive that no longer
+        // answers. A link to itself stands in for that: looking at it fails, even for root.
+        let (mut shell, path, _dir) = open_a_real_file();
+        std::fs::remove_file(&path).expect("delete the file");
+        check_file(&mut shell, &path);
+        std::os::unix::fs::symlink(&path, &path).expect("a link to itself");
+
+        let id = shell.core.active_doc().id;
+        for (what, report) in [
+            ("an event", Message::DiskEvent(vec![path])),
+            (
+                "a failed check",
+                Message::DiskChangeObserved { id, meta: None },
+            ),
+        ] {
+            let _ = shell.update(Message::KeepMyChanges);
+            let _ = shell.update(report);
+            assert!(
+                shell.core.active_doc().disk_status.is_announced(),
+                "{what} is not announced"
+            );
+        }
+    }
+
+    #[test]
+    fn a_file_that_is_back_but_cannot_be_read_is_announced() {
+        // A save would overwrite it (#278). A folder of that name stands in for such a file:
+        // it is there, and reading it fails, even for root.
+        let (mut shell, path, _dir) = open_a_real_file();
+        std::fs::remove_file(&path).expect("delete the file");
+        check_file(&mut shell, &path);
+        let _ = shell.update(Message::KeepMyChanges);
+
+        std::fs::create_dir(&path).expect("something that cannot be read");
+        check_file(&mut shell, &path);
+        assert!(shell.core.active_doc().disk_status.is_announced());
+    }
+
+    #[test]
+    fn a_file_that_is_back_is_announced_although_it_goes_on_changing() {
+        // Each result is out of date when it arrives, as with a new log on a slow drive.
+        let (mut shell, path, _dir) = open_a_real_file();
+        std::fs::remove_file(&path).expect("delete the file");
+        check_file(&mut shell, &path);
+        let _ = shell.update(Message::KeepMyChanges);
+
+        std::fs::write(&path, "line 1\n").expect("a new file");
+        let slow = start_check(&mut shell, &path);
+        std::fs::write(&path, "line 1\nline 2\n").expect("one more line");
+        deliver(&mut shell, slow);
+        assert!(shell.core.active_doc().disk_status.is_announced());
+    }
+
+    #[test]
+    fn an_announcement_stays_if_the_file_is_gone_before_the_check_ends() {
+        // The file has its old content back and is then deleted while the app reads it.
+        let (mut shell, path, _dir) = open_a_real_file();
+        std::fs::write(&path, "changed").expect("change the file");
+        check_file(&mut shell, &path);
+        std::fs::write(&path, "hello").expect("change it back");
+        let slow = start_check(&mut shell, &path);
+        std::fs::remove_file(&path).expect("delete the file");
+        deliver(&mut shell, slow);
+        assert!(shell.core.active_doc().disk_status.is_announced());
     }
 
     #[test]
@@ -8809,6 +8956,33 @@ mod ui_tests {
             DiskStatus::InSync,
             "Keep mine dismissed the bar"
         );
+    }
+
+    #[test]
+    fn deleted_file_bar_keep_in_editor_button_dismisses_it() {
+        // Regression (#278): the bar came back with the next change in the folder.
+        // The file must really not be there, so it is one in an empty folder.
+        let dir = tempfile::tempdir().expect("tempdir");
+        let (mut shell, _) = Shell::new();
+        let _ = shell.update(Message::FileRead {
+            path: dir.path().join("a.txt"),
+            result: Ok(b"hello".to_vec()),
+        });
+        let id = shell.core.active_doc().id;
+        let gone = || Message::DiskChangeObserved { id, meta: None };
+        let _ = shell.update(gone());
+
+        let mut ui = simulator(shell.view());
+        ui.click("Keep in editor")
+            .expect("the Keep in editor button");
+        for message in ui.into_messages() {
+            let _ = shell.update(message);
+        }
+        let _ = shell.update(gone());
+        assert!(simulator(shell.view()).find("Keep in editor").is_err());
+
+        let _ = shell.update(Message::Save);
+        assert!(shell.confirm_overwrite.is_none(), "the save asks nothing");
     }
 
     #[test]

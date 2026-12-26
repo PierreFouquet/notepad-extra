@@ -39,6 +39,8 @@ while ($true) { Get-Date >> busy.log; Start-Sleep -Milliseconds 100 }
 10. On every system again: stop the line if it still runs, go back to `notes.txt` and take over its new
     text. Rename the file outside the app, and wait until the app says so. Then give the file its old
     name back, wait a few seconds, add a word in the app and save.
+11. Delete the file outside the app. When the app says so, choose to keep the text in the editor. Make a
+    new file with any other name in the same folder, and wait a few seconds. Then save in the app.
 
 ## Expected
 
@@ -55,3 +57,5 @@ while ($true) { Get-Date >> busy.log; Start-Sleep -Milliseconds 100 }
 9. Within a few seconds the app says that `link.txt` changed on disk.
 10. When the file has its old name back, the message that it was deleted or moved goes away. The save
     asks nothing.
+11. The message goes away and stays away. The save asks nothing, and the file is there again with the
+    text from the app.

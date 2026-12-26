@@ -240,7 +240,7 @@ impl Document {
         match &self.disk_status {
             DiskStatus::InSync => self.disk.as_ref(),
             DiskStatus::Modified(announced) => Some(announced),
-            DiskStatus::Gone => None,
+            DiskStatus::Gone { .. } => None,
         }
     }
 

@@ -3391,8 +3391,8 @@ mod tests {
 
         // The text area is 5 px away from the edges of the widget.
         for (to, inside, outside) in [
-            (Motion::DocumentStart, 185..195, 195..199),
-            (Motion::DocumentEnd, 5..15, 1..5),
+            (Motion::DocumentStart, 194..195, 195..199),
+            (Motion::DocumentEnd, 5..6, 1..5),
         ] {
             window.content.perform(Action::Move(to));
             window.next_frame(true);

@@ -8551,6 +8551,43 @@ mod tests {
     }
 
     #[test]
+    fn reading_another_file_again_leaves_the_overwrite_question() {
+        let (mut shell, _) = Shell::new();
+        let other = open_file(&mut shell, "/tmp/other.txt", "other");
+        let id = open_unreadable(&mut shell, "/tmp/old.txt");
+        let _ = shell.update(Message::Save);
+        for disk in [true, false] {
+            let _ = shell.update(reload_result(other, "other again", disk));
+            assert_eq!(overwrite_question(&shell), Some(id), "disk = {disk}");
+        }
+    }
+
+    #[test]
+    fn a_refused_reopen_leaves_the_overwrite_question() {
+        let (mut shell, _) = Shell::new();
+        let id = open_unreadable(&mut shell, "/tmp/old.txt");
+        let _ = shell.update(Message::Save);
+        let _ = shell.update(Message::FileReloaded {
+            id,
+            encoding: core::FileEncoding::default(),
+            result: Ok(b"a\xFFb".to_vec()),
+        });
+        assert_eq!(overwrite_question(&shell), Some(id));
+    }
+
+    #[test]
+    fn the_overwrite_question_says_what_is_true_of_its_own_file_and_not_of_the_active_tab() {
+        let (mut shell, _) = Shell::new();
+        open_unreadable(&mut shell, "/tmp/old.txt");
+        let _ = shell.update(Message::Save);
+        open_file(&mut shell, "/tmp/active.txt", "another tab");
+        assert!(shows(
+            &shell,
+            "Parts of \u{201c}old.txt\u{201d} could not be read. Overwrite it and lose them?"
+        ));
+    }
+
+    #[test]
     fn a_finished_save_takes_back_the_question_of_a_second_save() {
         // The second Ctrl+S comes while the first save is still writing. The question
         // must not stay and say that another program has changed the file.
@@ -9107,6 +9144,64 @@ mod ui_tests {
         );
     }
 
+    /// Settings that load the built-in font, which is the default for the interface.
+    /// Then the widths do not depend on the fonts of the machine. iced has one font
+    /// system for the whole process, so loading them for the first Simulator is enough.
+    fn with_built_in_fonts() -> iced::Settings {
+        iced::Settings {
+            fonts: fonts::BUNDLED_FONT_FACES
+                .iter()
+                .map(|face| Cow::Borrowed(*face))
+                .collect(),
+            ..iced::Settings::default()
+        }
+    }
+
+    #[test]
+    fn a_narrow_window_shows_every_answer_of_the_overwrite_question() {
+        // The answers used to be squeezed or pushed over the edge (#214).
+        let (mut shell, _) = Shell::new();
+        let id = shell.core.active_doc().id;
+        shell.confirm_overwrite = Some(PendingOverwrite {
+            id,
+            title: "a file with quite a long name, as they often are.txt".into(),
+        });
+        let bounds = |width: f32, answer: &str| {
+            let size = iced::Size::new(width, 700.0);
+            let mut ui = iced_test::Simulator::with_size(with_built_in_fonts(), size, shell.view());
+            ui.find(answer).expect("the answer").bounds()
+        };
+        for answer in ["Overwrite", "Save As\u{2026}", "Cancel"] {
+            let natural = bounds(4000.0, answer).width;
+            let narrow = bounds(600.0, answer);
+            assert!(
+                (narrow.width - natural).abs() < 0.5 && narrow.x + narrow.width < 600.0,
+                "{answer} needs {natural} px and is at {narrow:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_long_error_leaves_room_for_its_close_button() {
+        // The text used to take the place of the `×` (#214).
+        let (mut shell, _) = Shell::new();
+        // Short words fill each line nearly to its end.
+        let error = "a ".repeat(200);
+        shell.error = Some(error.clone());
+        let size = iced::Size::new(600.0, 700.0);
+        let mut ui = iced_test::Simulator::with_size(with_built_in_fonts(), size, shell.view());
+        let shown = format!("Error: {error}");
+        let text = ui.find(shown.as_str()).expect("the error").bounds();
+        // The middle of the `×`: 12 px of padding, and half of the button.
+        ui.point_at(iced::Point::new(600.0 - 12.0 - 15.0, text.center_y()));
+        let _ = ui.simulate(iced_test::simulator::click());
+        let messages: Vec<Message> = ui.into_messages().collect();
+        assert!(
+            matches!(messages[..], [Message::DismissError]),
+            "a click on the `×` closes the error, got {messages:?}"
+        );
+    }
+
     #[test]
     fn the_controls_bar_wraps_a_picker_instead_of_squeezing_it_off_the_edge() {
         // The controls bar used to wrap by estimated widths, which were too small
@@ -9119,16 +9214,6 @@ mod ui_tests {
         use iced_test::{Simulator, selector};
 
         const BAR_PADDING_X: f32 = 8.0;
-        // Load the built-in font, which is the default for the interface. Then the
-        // widths do not depend on the fonts of the machine. iced has one font system
-        // for the whole process, so loading them for the first Simulator is enough.
-        let with_fonts = iced::Settings {
-            fonts: fonts::BUNDLED_FONT_FACES
-                .iter()
-                .map(|face| Cow::Borrowed(*face))
-                .collect(),
-            ..iced::Settings::default()
-        };
         let units_at = |shell: &mut Shell, settings: iced::Settings, width: f32| {
             let _ = shell.update(Message::WindowResized(width));
             let mut ui = Simulator::with_size(settings, Size::new(width, 768.0), shell.view());
@@ -9143,7 +9228,7 @@ mod ui_tests {
         };
 
         let (mut shell, _) = Shell::new();
-        let natural = units_at(&mut shell, with_fonts, 4000.0);
+        let natural = units_at(&mut shell, with_built_in_fonts(), 4000.0);
         assert!(
             natural.windows(2).all(|pair| pair[0].y == pair[1].y),
             "a wide window holds the whole bar on one row: {natural:?}"

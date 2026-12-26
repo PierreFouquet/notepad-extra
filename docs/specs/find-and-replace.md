@@ -190,3 +190,5 @@ Finding text in the active tab, replacing it, and going to a line by its number.
 | #281 | After `All`, a match that was selected is no longer selected, and nothing else is selected in its place | accepted |
 | #331 | `All` keeps a selection that was made with a double-click or a triple-click | accepted |
 | #282 | When Ctrl+F, Ctrl+H, Ctrl+G or the `Find` button moves the cursor into a field, the text there is selected, so that typing replaces it | accepted |
+| #231 | `Next`, `Prev` and `Replace` start at the caret or at what is selected, and not at the top of the text | accepted |
+| #231 | Ctrl+F, Ctrl+H and Ctrl+G take over newly selected text also while the bar is open | accepted |

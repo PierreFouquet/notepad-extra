@@ -1754,17 +1754,11 @@ impl Shell {
                 // tab knows that the file is gone and that is so again (ADR-0044). Only one look
                 // at the file, because on a drive that no longer answers it can take a minute
                 // (#424).
-                let is_out_of_date = meta.is_ok_and(|read| {
-                    let unchanged = doc.file_is_unchanged(&read);
-                    let gone = match doc.disk_status {
-                        DiskStatus::Gone { look, .. } => look.err(),
-                        _ => None,
-                    };
-                    (unchanged || gone.is_some())
-                        && match watch::look_of(std::fs::metadata(&path)) {
-                            Ok(now) => unchanged && now != (read.modified, read.len),
-                            Err(e) => unchanged || gone == Some(e),
-                        }
+                let now = || watch::look_of(std::fs::metadata(&path));
+                let is_out_of_date = meta.is_ok_and(|read| match doc.disk_status {
+                    _ if doc.file_is_unchanged(&read) => now() != Ok((read.modified, read.len)),
+                    DiskStatus::Gone { look, .. } => look.is_err() && now() == look,
+                    _ => false,
                 });
                 let told = if is_out_of_date {
                     Task::none()
@@ -11072,6 +11066,27 @@ mod tests {
         // The clock for the time of a folder can stand still for up to 16 ms.
         std::thread::sleep(std::time::Duration::from_millis(50));
         std::fs::write(path.join("b.txt"), "b").expect("change its time");
+        check_file(&mut shell, &path);
+        assert!(shell.core.active_doc().disk_status.is_announced());
+    }
+
+    #[test]
+    fn a_file_that_can_be_read_again_is_announced() {
+        // After "Keep in editor" for a file that cannot be read, another program allows the app
+        // to read it. That changes neither its time nor its size.
+        let (mut shell, path, _dir) = open_a_real_file();
+        std::fs::write(&path, "changed").expect("change the file");
+        let doc = shell.core.active_doc();
+        let refused = Message::DiskChangeObserved {
+            id: doc.id,
+            path: path.clone(),
+            base: doc.disk_meta().copied(),
+            meta: Err(watch::look_of(std::fs::metadata(&path))),
+        };
+        let _ = shell.update(refused);
+        let _ = shell.update(Message::KeepMyChanges(shell.core.active_doc().id));
+        assert!(!shell.core.active_doc().disk_status.is_announced());
+
         check_file(&mut shell, &path);
         assert!(shell.core.active_doc().disk_status.is_announced());
     }

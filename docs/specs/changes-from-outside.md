@@ -267,6 +267,7 @@ decision to the user.
   `tests::another_file_that_cannot_be_read_either_is_announced_again`,
   `tests::a_file_that_cannot_be_looked_at_is_announced`,
   `tests::a_file_that_is_back_is_announced_although_it_goes_on_changing`,
+  `tests::a_file_that_can_be_read_again_is_announced`,
   `ui_tests::disk_changed_bar_keep_mine_button_dismisses_it`,
   `ui_tests::deleted_file_bar_keep_in_editor_button_dismisses_it`,
   `ui_tests::disk_changed_bar_reload_button_loads_the_file_again`,

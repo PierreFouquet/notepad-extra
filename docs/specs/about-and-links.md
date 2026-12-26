@@ -16,7 +16,7 @@ project's pages.
 - The version is that of the installed release.
 - Its buttons are `Homepage`, `License`, `Report an issue` and `Close`.
 - `Close`, Escape, or a click outside the panel closes it.
-- While it is open, clicks do not reach the rest of the window, and typing does not change the text.
+- While it is open, clicks and typing do not reach the rest of the window.
 - If the find bar is open as well, the first Escape closes the panel and the second one the find
   bar.
 - Opening and closing it changes nothing in the documents or in the preferences.
@@ -33,7 +33,7 @@ project's pages.
 ### Known problems
 
 - #226: the app's shortcuts still act on the window behind the panel. Ctrl+N opens a tab
-  there.
+  there, and Ctrl+Z changes the text.
 - #293: a click on the text or the empty space of the panel closes it too.
 
 ## Out of scope
@@ -49,6 +49,8 @@ project's pages.
   `app::tests::about_panel_does_not_disturb_the_buffer`, `tests::about_button_toggles_the_panel`,
   `ui_tests::clicking_about_opens_the_centred_modal`,
   `tests::escape_dismisses_about_then_find_then_is_inert`.
+- Typing while it is open: `keyboard::tests::typing_does_not_reach_a_field_behind_the_about_panel`,
+  `keyboard::tests::typing_goes_into_the_text_once_the_about_panel_is_closed`.
 - The version: `tests::about_version_is_resolved_from_the_workspace_version`,
   `tests::shipped_metadata_matches_the_crate_version`.
 - The links: `app::tests::open_url_emits_an_effect_only_for_a_safe_https_link`,

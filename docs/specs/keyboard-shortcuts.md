@@ -10,7 +10,8 @@ except where the tables say otherwise.
 
 ### Everywhere in the window
 
-These work wherever the cursor is: in the text, in the find bar, or nowhere at all.
+These work wherever the cursor is, in the text or in the find bar, and also while a menu or a list is
+open.
 
 | Action | Windows and Linux | Mac |
 | --- | --- | --- |

@@ -61,10 +61,10 @@ The keys are in [Keyboard shortcuts](keyboard-shortcuts.md).
   window is in front.
 - What you type goes into the text, and no click is needed for that: not at the start, not after a
   click on a button, a dropdown or a tab, not after opening a file, and not while a question is shown.
-  Only the fields of the find bar take the keyboard, and they keep it until you click in the text; see
+  The exception is a field of the find bar while the cursor is in it; see
   [Find and replace](find-and-replace.md).
-- While the right-click menu, the list of tabs, the list of a dropdown or the About panel is open, typing
-  does not reach the text.
+- While the right-click menu, the list of tabs or the list of a dropdown is open, typing does not reach
+  the text. The same goes for the About panel; see [About and links](about-and-links.md).
 - A click in the text puts the caret there. A click on a line number puts it at
   the left end of that row.
 - Each tab keeps its own caret, selection and scroll position (ADR-0041).
@@ -72,7 +72,7 @@ The keys are in [Keyboard shortcuts](keyboard-shortcuts.md).
 ### Right-click menu
 
 - A right-click in the text opens a menu at the pointer: `Cut`, `Copy`, `Paste`, `Select All`. The
-  caret and the selection stay as they are.
+  caret and the selection stay as they are, and the text does not scroll.
 - `Cut` and `Copy` do nothing when nothing is selected. `Paste` does nothing when the clipboard
   holds no text.
 - Cutting and pasting can be undone in one step each. A paste without a line break belongs to the same
@@ -82,7 +82,6 @@ The keys are in [Keyboard shortcuts](keyboard-shortcuts.md).
 ### Known problems
 
 - #228: after scrolling sideways, a click can put the caret into the wrong column.
-- #226: while the About panel is open, shortcuts such as Ctrl+Z still change the text.
 - #139: without wrapping, changing the window's size is slow in a very long document, about half a
   second for each step at 200,000 lines.
 - #155: in text with carriage returns that are not part of a `CRLF` ending, the line numbers count
@@ -97,6 +96,8 @@ The keys are in [Keyboard shortcuts](keyboard-shortcuts.md).
 - #230: near the right or bottom edge of the window, part of the right-click menu is cut
   off.
 - #290: without wrapping, scrolling one tab sideways scrolls the others too.
+- #312: the right-click menu and the list of tabs stay open while you type, and what you type is lost.
+- #351: on a touch screen, a tap into the text may not put the caret there.
 - #291: a click on the toolbar or the status bar does not close the right-click menu. A button that
   is clicked there does its work as usual.
 - #283: line numbers can be drawn over the status bar and the tabs.
@@ -155,8 +156,7 @@ The keys are in [Keyboard shortcuts](keyboard-shortcuts.md).
   `keyboard::tests::what_comes_and_goes_around_the_text_does_not_reset_the_editor`.
 - Typing behind something that is open:
   `keyboard::tests::typing_does_not_reach_the_text_while_a_dropdown_is_open`,
-  `keyboard::tests::typing_does_not_reach_the_text_while_a_menu_is_open`,
-  `keyboard::tests::typing_does_not_reach_a_field_behind_the_about_panel`.
+  `keyboard::tests::typing_does_not_reach_the_text_while_a_menu_is_open`.
 - Right-click menu: `tests::right_click_opens_the_menu_and_every_action_closes_it`,
   `tests::right_click_opens_the_menu_at_the_tracked_cursor`,
   `tests::context_select_all_selects_the_whole_buffer`,

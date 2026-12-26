@@ -77,8 +77,7 @@ pub struct Document {
     /// them (#126).
     line_starts: Vec<usize>,
     /// The text as it was last loaded or saved, kept only while `content` differs
-    /// from it, with its counts and its encoding. This decides whether the tab
-    /// shows the "•".
+    /// from it, and its encoding. This decides whether the tab shows the "•".
     saved: Baseline,
 }
 
@@ -114,12 +113,6 @@ struct Baseline {
     /// the edit brings a whole new text, cloned once when undo or redo changes the
     /// text in place. An edit back to the saved text removes it again.
     text: Option<String>,
-    /// The counts and the number of lines of the saved text, which are those of
-    /// `content` while `text` is `None`. Different counts mean different texts, and
-    /// then nothing has to be read. `None` if the text was edited while it was being
-    /// saved, because counting the written text would take far longer than comparing
-    /// it.
-    counts: Option<(Totals, usize)>,
     /// The encoding at the last load or save. Choosing another one makes an
     /// unchanged document unsaved, so that the next save converts the file.
     encoding: FileEncoding,
@@ -143,7 +136,6 @@ impl Document {
             line_starts: vec![0],
             saved: Baseline {
                 text: None,
-                counts: Some((Totals::default(), 1)),
                 encoding: FileEncoding::default(),
             },
         }
@@ -287,7 +279,6 @@ impl Document {
         self.line_starts = line_starts(&text);
         self.saved = Baseline {
             text: None, // the same as the content (#140)
-            counts: Some((self.totals, self.line_starts.len())),
             encoding,
         };
         self.content = text;
@@ -308,12 +299,11 @@ impl Document {
 
     /// The file now holds `text` in this `encoding`, so they are the saved ones. The
     /// "•" goes if the document has not changed since [`Document::text_to_save`]. If
-    /// it has, `text` is moved here to compare with (#163). Nothing is counted, and
-    /// the copy of the older text is dropped (ADR-0020).
+    /// it has, `text` is moved here to compare with (#163). The copy of the older text
+    /// is dropped (ADR-0020).
     pub(crate) fn mark_saved(&mut self, text: String, encoding: FileEncoding) {
         self.saved = Baseline {
             text: Some(text),
-            counts: None,
             encoding,
         };
         self.refresh_dirty();
@@ -433,19 +423,10 @@ impl Document {
     }
 
     /// Check whether the text is the saved one, after either of them has changed, and
-    /// drop the copy of the saved text if so (#140). The lengths are compared first,
-    /// then the counts, and the bytes only if all of those are equal (#126).
+    /// drop the copy of the saved text if so (#140). The bytes are read only if both
+    /// have the same length (#126).
     fn refresh_dirty(&mut self) {
-        let counts = (self.totals, self.line_starts.len());
-        let back_on_saved = self.saved.text.as_ref().is_some_and(|saved| {
-            self.content.len() == saved.len()
-                && self.saved.counts.is_none_or(|saved| saved == counts)
-                && self.content == *saved
-        });
-        if back_on_saved {
-            self.saved.text = None;
-            self.saved.counts = Some(counts);
-        }
+        self.saved.text.take_if(|saved| *saved == self.content);
     }
 
     /// Count everything from scratch and check that the kept values agree. The
@@ -471,12 +452,6 @@ impl Document {
             "line index drifted"
         );
         assert_eq!(self.line_count(), find::line_count(&self.content));
-        let saved = self.saved.text.as_deref().unwrap_or(&self.content);
-        if let Some(counts) = self.saved.counts {
-            assert_eq!(counts, (Totals::of(saved), find::line_count(saved)));
-        } else {
-            assert!(self.saved.text.is_some(), "a clean document has no counts");
-        }
         assert_ne!(
             self.saved.text.as_deref(),
             Some(self.content.as_str()),
@@ -805,10 +780,7 @@ mod tests {
         assert_eq!(d.saved.text.as_deref(), Some("ab"));
         assert_eq!(d.saved.text.as_ref().map(|s| s.as_ptr()), Some(memory));
         d.assert_derived_data_matches_recount();
-        // The counts of the written text are not known, so the bytes decide.
-        assert!(d.commit("--".into()));
-        assert!(d.dirty());
-        // An edit back to it drops the copy, and the counts are known again.
+        // An edit back to it drops the copy.
         assert!(d.commit("ab".into()));
         assert_eq!(d.saved.text, None);
         assert!(!d.dirty());
@@ -869,25 +841,14 @@ mod tests {
     }
 
     #[test]
-    fn dirty_refresh_short_circuits_on_length_totals_then_bytes() {
+    fn only_the_very_same_text_counts_as_saved() {
         let mut d = doc("ab");
-        // Another length: no need to read any bytes.
-        d.commit("abc".into());
-        assert!(d.dirty());
-        // "ab" and "ac" have the same length and the same counts. Only comparing
-        // the bytes can tell them apart.
-        d.commit("ac".into());
-        assert_eq!((d.char_count(), d.word_count(), d.line_count()), (2, 1, 1));
-        assert!(d.dirty());
-        // The same length but fewer words ("--" has none).
-        d.commit("--".into());
-        assert_eq!(d.word_count(), 0);
-        assert!(d.dirty());
-        // The same length, characters and words, but more lines ("a\n").
-        d.commit("a\n".into());
-        assert_eq!((d.char_count(), d.word_count(), d.line_count()), (2, 1, 2));
-        assert!(d.dirty());
-        // Back to the saved text: clean again.
+        // Another length, then the same length with the same counts, with fewer words
+        // and with more lines.
+        for other in ["abc", "ac", "--", "a\n"] {
+            d.commit(other.into());
+            assert!(d.dirty(), "{other:?} is not the saved text");
+        }
         d.commit("ab".into());
         assert!(!d.dirty());
         d.assert_derived_data_matches_recount();

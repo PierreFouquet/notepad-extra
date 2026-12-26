@@ -83,6 +83,8 @@ keeps it when the file is saved, and never loses a letter by saving in one that 
   wrong encoding, mostly Windows-1252, where every `ü` becomes `Ã¼`. `Reopen as…` refuses to read it as UTF-8.
 - #299: a file in an encoding that is not in the list cannot be corrected if it was recognised
   wrongly. The list is to get longer (ADR-0143).
+- #425: some characters in Japanese and Chinese files can be read but not written, such as an emoji in a
+  file that is recognised as `GBK`. A file with one of them can only be saved in another encoding.
 
 ## Out of scope
 
@@ -112,6 +114,7 @@ keeps it when the file is saved, and never loses a letter by saving in one that 
   `encoding::tests::lossy_count_is_accurate`, `encoding::tests::unicode_targets_never_reject`,
   `encoding::tests::a_save_that_would_change_a_character_is_refused`,
   `encoding::tests::a_save_reads_back_as_the_same_text_or_is_refused`,
+  `encoding::tests::a_save_whose_bytes_look_like_a_bom_is_not_refused`,
   `encoding::tests::an_encoding_with_one_byte_for_each_character_changes_none`.
 - Reading again: `app::tests::reopen_as_on_a_titled_tab_re_reads_the_bytes`,
   `app::tests::reopen_as_on_an_untitled_buffer_is_a_no_op`,
@@ -134,6 +137,8 @@ keeps it when the file is saved, and never loses a letter by saving in one that 
 - `Reload`: the tests are in the spec for changes from outside.
 - No test: a file recognised as an encoding outside the list shows that one's name.
 - No test: a refused save leaves the file on the disk as it was, through the whole app.
+- No test: a save in an encoding with one byte for each character does not decode the bytes again. That
+  only saves time, about 10 ms at 12 MB.
 - No test: choosing another encoding leaves the line endings as they are (#267).
 - No test: `Load anyway` is red.
 - First contact: `evals/encodings.md`.

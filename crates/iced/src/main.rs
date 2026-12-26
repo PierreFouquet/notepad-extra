@@ -1692,7 +1692,9 @@ impl Shell {
                         let (path, look) = looks.get_key_value(doc.path.as_ref()?)?;
                         let base = doc.disk_meta().copied();
                         let changed = (doc.id, base, path.clone(), *look);
-                        (!doc.nothing_new(*look)).then_some(changed)
+                        // A check that is still running may have read another version (#232).
+                        let is_read = self.checks.contains_key(&(doc.id, path.clone()));
+                        (is_read || !doc.nothing_new(*look)).then_some(changed)
                     })
                     .collect();
                 let checks = changed
@@ -10881,6 +10883,23 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn a_slow_check_does_not_announce_a_change_that_is_gone_again() {
+        // While the app reads the changed file, the old one is moved back, with its old time
+        // and size. That is nothing new for the tab, but the result of the read is out of date.
+        let (mut shell, path, dir) = open_a_real_file();
+        let old = dir.path().join("old.txt");
+        std::fs::rename(&path, &old).expect("move the file away");
+        std::fs::write(&path, "changed").expect("write another one");
+        let slow = start_check(&mut shell, &path);
+        std::fs::rename(&old, &path).expect("move the file back");
+        check_file(&mut shell, &path);
+        for result in slow {
+            update_and_finish(&mut shell, result);
+        }
+        assert_eq!(shell.core.active_doc().disk_status, DiskStatus::InSync);
     }
 
     /// A tab with a file that holds `hello`. The file is deleted with the `TempDir`.

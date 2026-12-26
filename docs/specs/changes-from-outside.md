@@ -233,6 +233,7 @@ decision to the user.
   `tests::an_announcement_goes_away_only_when_the_file_has_its_old_content_back`,
   `tests::a_change_during_a_reload_stays_announced`,
   `tests::a_slow_check_does_not_take_back_a_newer_announcement`,
+  `tests::a_slow_check_does_not_announce_a_change_that_is_gone_again`,
   `tests::an_announcement_stays_if_the_file_is_gone_before_the_check_ends`,
   `tests::a_save_after_the_look_ends_the_message_that_the_file_is_gone`.
 - Answers: `app::tests::reload_from_disk_emits_a_reload_then_replaces_the_buffer`,

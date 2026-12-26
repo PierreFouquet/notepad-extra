@@ -74,7 +74,8 @@ own. Everything is checked in both themes.
 - All text except the editor's uses the interface font the user picked.
 - Gaps are 2, 4, 6, 8 or 16 px: 6 between controls in a bar, 8 between the parts of a question, 16
   between readouts.
-- Corners are 6 px on controls and 10 px on cards. Tabs and the cells of a joined group are square.
+- Corners are 6 px on controls and 10 px on cards. Tabs are square, and so are the cells of a joined
+  group where they touch each other.
 - Bars, cards and menus have no soft shadow, because the software renderer smears it. A thin border
   sets them apart.
 

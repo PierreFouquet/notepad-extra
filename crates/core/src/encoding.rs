@@ -394,7 +394,7 @@ fn count_unmappable(text: &str, enc: &'static Encoding) -> usize {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use encoding_rs::*;
+    use encoding_rs::EUC_JP;
     use proptest::prelude::*;
 
     fn fe(label: &str) -> FileEncoding {
@@ -832,8 +832,12 @@ mod tests {
         for (enc, text) in [
             (SHIFT_JIS, "¥‾−"),
             (EUC_JP, "¥‾−"),
-            // Private ones that older programs used for `︐` and `龴`.
-            (GBK, "\u{E78D}\u{E81E}"),
+            // All 18 private ones that older programs used for others, such as `︐`.
+            (
+                GBK,
+                "\u{E78D}\u{E78E}\u{E78F}\u{E790}\u{E791}\u{E792}\u{E793}\u{E794}\u{E795}\
+                 \u{E796}\u{E81E}\u{E826}\u{E82B}\u{E82C}\u{E832}\u{E843}\u{E854}\u{E864}",
+            ),
         ] {
             for c in text.chars() {
                 assert_eq!(
@@ -859,43 +863,24 @@ mod tests {
     }
 
     #[test]
+    fn a_save_whose_bytes_look_like_a_bom_is_not_refused() {
+        // In GBK these three characters have the bytes of `是` in UTF-8 with a BOM.
+        assert_eq!(
+            encode_for_save("锘挎槸", fe("GBK")),
+            Ok(b"\xEF\xBB\xBF\xE6\x98\xAF".to_vec())
+        );
+    }
+
+    #[test]
     fn an_encoding_with_one_byte_for_each_character_changes_none() {
-        // `encode_exactly` relies on this and does not decode those bytes again. These
-        // are all such encodings of `encoding_rs`, also those that are not in the list
-        // yet (#299). They have no characters after U+FFFF.
+        // `encode_exactly` relies on this and does not decode those bytes again. They
+        // stand for characters up to U+FFFF only.
         let mut buf = [0u8; 4];
-        for enc in [
-            IBM866,
-            ISO_8859_2,
-            ISO_8859_3,
-            ISO_8859_4,
-            ISO_8859_5,
-            ISO_8859_6,
-            ISO_8859_7,
-            ISO_8859_8,
-            ISO_8859_8_I,
-            ISO_8859_10,
-            ISO_8859_13,
-            ISO_8859_14,
-            ISO_8859_15,
-            ISO_8859_16,
-            KOI8_R,
-            KOI8_U,
-            MACINTOSH,
-            WINDOWS_874,
-            WINDOWS_1250,
-            WINDOWS_1251,
-            WINDOWS_1252,
-            WINDOWS_1253,
-            WINDOWS_1254,
-            WINDOWS_1255,
-            WINDOWS_1256,
-            WINDOWS_1257,
-            WINDOWS_1258,
-            X_MAC_CYRILLIC,
-            X_USER_DEFINED,
-        ] {
-            assert!(enc.is_single_byte(), "{}", enc.name());
+        for enc in ENCODINGS
+            .iter()
+            .map(|e| e.enc)
+            .filter(|e| e.is_single_byte())
+        {
             for c in '\0'..='\u{FFFF}' {
                 let one = &*c.encode_utf8(&mut buf);
                 if let Some(bytes) = encode_exactly(one, enc) {

@@ -36,6 +36,9 @@ while ($true) { Get-Date >> busy.log; Start-Sleep -Milliseconds 100 }
 9. Only on Linux or macOS, because Windows does not let everyone make links: stop the line, and run
    `mkdir other; echo one > other/real.txt; ln -s other/real.txt link.txt` in the same folder. Open
    `link.txt` in the app, and change and save `other/real.txt` in the other program.
+10. On every system again: stop the line if it still runs, go back to `notes.txt` and take over its new
+    text. Rename the file outside the app, and wait until the app says so. Then give the file its old
+    name back, wait a few seconds, add a word in the app and save.
 
 ## Expected
 
@@ -50,3 +53,5 @@ while ($true) { Get-Date >> busy.log; Start-Sleep -Milliseconds 100 }
    somewhere else.
 8. Within a few seconds the app says that the file changed on disk, although the line still runs.
 9. Within a few seconds the app says that `link.txt` changed on disk.
+10. When the file has its old name back, the message that it was deleted or moved goes away. The save
+    asks nothing.

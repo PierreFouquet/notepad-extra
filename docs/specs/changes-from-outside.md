@@ -217,3 +217,4 @@ decision to the user.
 | #343 | Whenever a file is opened, closed or saved under a new name, the app looks once at all open files, so that a change is announced even if it happened right before that or while the file was being loaded | accepted |
 | #414 | If the folder of an open file is deleted and made again, the app notices that, and changes to the file are announced again | accepted |
 | #355 | If a link on the way to an open file is pointed somewhere else, the app notices that, and changes to the file it now leads to are announced | accepted |
+| #402 | If the system loses file events, the app looks at all open files, so that no change by another program goes unnoticed | accepted |

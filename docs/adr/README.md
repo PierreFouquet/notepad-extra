@@ -237,4 +237,4 @@ Code, scripts and rules point to a decision by its number, such as ADR-0030.
 | [0234](0234-dependency-lists-are-for-linux-on-x86-64.md) | The licence and dependency lists are for Linux on x86_64, wherever they are made | accepted |
 | [0240](0240-the-image-and-the-install-are-tried-three-times.md) | In a package test, the image and the install are tried three times | accepted |
 | [0244](0244-a-newer-push-stops-the-older-runs.md) | A newer push to a PR stops its older runs | accepted |
-| [0249](0249-a-waiting-save-keeps-its-own-text.md) | A waiting save writes the text of its own moment, and no save is cut off | proposed |
+| [0249](0249-a-waiting-save-keeps-its-own-text.md) | A waiting save writes the text as it was when the user saved, and no save is cut off | proposed |

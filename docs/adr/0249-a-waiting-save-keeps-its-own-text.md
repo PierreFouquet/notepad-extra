@@ -1,4 +1,4 @@
-# ADR-0249: A waiting save writes the text of its own moment, and no save is cut off
+# ADR-0249: A waiting save writes the text as it was when the user saved, and no save is cut off
 
 Status: proposed
 Date: 2026-12-26
@@ -9,11 +9,12 @@ Governs: crates/core/src/app.rs
 
 Only one save of a file runs at a time (#353), so a save can have to wait for the one before it. Its
 turn may come seconds later, and until then the user can type, undo, load the file again, or send the
-tab to another file. So it has to be clear which text the waiting save writes: the one the tab had when
-the user pressed `Save`, or the one it has when the turn comes. The settings take the newest state
-(ADR-0052).
+tab to another file. The accepted row of #353 says that "only the newest text is written". That can mean
+two things: the text that the tab had when the user pressed `Save`, or the one it has when the turn
+comes. The settings take the newest state (ADR-0052), because nobody presses `Save` for them.
 
-The user can also close the tab or the app while a save is running or waiting.
+The user can also close the tab or the app while a save is running or waiting. The app can then close at
+once, as it did before, or wait until the save is done.
 
 ## Decision
 
@@ -29,12 +30,15 @@ The app closes only when every save has ended, those that wait too. It never cut
 - The file gets what the user saved, and nothing that was typed afterwards and never saved.
 - Nothing has to be asked or worked out when the turn comes. The save goes on even if the tab has been
   closed, loaded again or saved under another name.
-- With the newest text, no copy would be needed. But a half-typed sentence could get into the file, and
-  after `Reload`, `Save As` or `Don’t Save` the text to be saved would be gone. We built it that way
-  first. Every such case needed a rule of its own, and one of them closed the app and lost a text.
-- Each tab and file has at most one waiting save, and so at most one more copy of the text. While a file
-  of 12 MB is being written and another save of it waits, there are up to five copies, about 60 MB: the
-  tab's, the one saved before, two for the running save, and the waiting one.
-- Settings are different. Nobody presses `Save` for them, so only the newest state matters.
-- If a drive never answers, the app does not close by itself. #452 is about saying so and offering a way
-  out. If leaving without the save becomes possible there, it needs a new decision.
+- The other way, the text at the time of the turn, would need no copy. But a half-typed sentence could
+  get into the file, and after `Reload`, `Save As` or `Don’t Save` the text to be saved would be gone.
+  We built it that way first. Every such case needed a rule of its own, and one of them closed the app
+  and lost a text.
+- As a rule a tab has at most one waiting save for each file, and so one more copy of the text. While a
+  file of 12 MB is being written and another save of it waits, there are up to five copies, about 60 MB:
+  the tab's, the one saved before, two for the running save, and the waiting one.
+- No save leaves a file empty or cut off because the app was closed. When the app still closed at once
+  after `Discard all`, that could happen.
+- The price: if a drive never answers during a save, the app can no longer be closed from inside, not
+  even with `Discard all`. It has to be ended from outside. #452 is about saying what the app waits for,
+  and offering a way out. Leaving without the save would need a new decision.

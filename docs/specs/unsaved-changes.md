@@ -53,7 +53,7 @@ The app shows which files have unsaved changes and asks before it throws any of 
 - Closing the window, Alt+F4 and Ctrl+Q (Cmd+Q on a Mac) all quit in the same way.
 - With nothing unsaved, the app closes at once. If a file is still being written, it closes when that
   is done, and stays open if the save fails. It never cuts a save off, not even for a tab that is
-  already closed.
+  already closed (ADR-0249).
 - Otherwise it asks `1 unsaved document.` or `N unsaved documents.` with the answers `Save all`,
   `Discard all` and `Cancel`. Only unsaved tabs are counted.
 - `Save all` saves every unsaved tab, asks for a place for each `Untitled` one, and closes the app
@@ -90,7 +90,7 @@ The app shows which files have unsaved changes and asks before it throws any of 
 - #211, #277, #286: a change by another program is sometimes noticed late or not at all. Saving on
   closing or quitting then overwrites it without asking; see [changes from
   outside](changes-from-outside.md).
-- #211, too: if two tabs have the same file by different paths, which happens with hard links or after
+- #465: if two tabs have the same file by different paths, which happens with hard links or after
   `Save As` onto a link to an open file, one does not know that the other is being saved. `Save all`
   always loses one of the two texts. If the two writes overlap, the file ends up with a mix of both.
 - #240: if one of several saves fails, the message about it goes away as soon as another file is

@@ -44,8 +44,8 @@ belongs to its file, so switching away and back changes nothing.
 ### Closing
 
 - Every tab has a `×`. It closes that tab, active or not.
-- A tab without unsaved changes closes at once. One with unsaved changes asks first; see [unsaved
-  changes](unsaved-changes.md).
+- A tab without unsaved changes closes at once, or as soon as its file is written. One with unsaved
+  changes asks first; see [unsaved changes](unsaved-changes.md).
 - When the active tab closes, the tab on its right becomes active, or the last tab if there is none.
 - When another tab closes, the active tab stays the same.
 - When the last tab closes, an empty `Untitled` tab takes its place. The window stays open.

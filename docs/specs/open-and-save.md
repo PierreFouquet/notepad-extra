@@ -38,17 +38,16 @@ How files are opened and saved. The app changes nothing in them that the user di
   was being written is unsaved then; see [unsaved changes](unsaved-changes.md).
 - Only one save of a file runs at a time, also if two tabs have the file by the same path. A save that
   comes while the file is being written waits. If several wait in one tab, only the last one is done,
-  with the text as it was at that `Save` (ADR-0249). If that text is just being written, nothing more is
-  done.
+  with the text as it was at that `Save` (ADR-0249). If nothing was changed since the save that is just
+  running, nothing more is done.
 - What was saved gets to the file even if the tab is closed with `Don’t Save`, loaded again or saved
   under another name in the meantime.
-- If two tabs have the file, the second one asks before it overwrites what the first one has saved or
-  is just saving (ADR-0221).
+- If two tabs have the file by the same path, the second one asks before it overwrites what the first
+  one has saved or is just saving (ADR-0221).
 - `Save As` does not wait for a save to the old file. The tab belongs to the new file, whichever of
   the two ends last.
-- A drive that is slow or hangs holds up only the saves of its own files. Meanwhile the user can go on
-  working, and all other saves go on. The window can still stand still if the app has to look at another
-  file on that drive, or at the same file for a second tab (#424).
+- While a drive is slow or hangs, the user can go on working, and files on other drives are saved as
+  usual.
 
 ### Line endings
 
@@ -90,9 +89,12 @@ How files are opened and saved. The app changes nothing in them that the user di
   changes the encoding cannot be reached until the message is closed.
 - #216: a save writes into the existing file. If the disk is full or the app is ended in the
   middle of it, the file can be left incomplete.
-- #424: while a drive hangs, the window stands still as soon as the app looks at a file on it that is
-  not just being saved in that tab. That happens when a file in the same folder changes, or when a file
-  from that drive is opened.
+- #465: if two tabs have one file under different names, for example through a hard link, neither knows
+  that the other is saving it; see [unsaved changes](unsaved-changes.md).
+- #424: if a file is on a drive that hangs, the window can stand still; see [changes from
+  outside](changes-from-outside.md).
+- #396: if as many files are being read from a slow drive as the computer has processors, the
+  keyboard shortcuts do nothing until one of them is read.
 - #452: nothing says that a tab or the app waits for a save before it closes.
 - #295: `Save As` offers neither the name of the file nor its folder.
 
@@ -161,4 +163,4 @@ How files are opened and saved. The app changes nothing in them that the user di
 | #157 | Written down as it is today | accepted |
 | #163 | A save marks as saved only what it has written. What is changed while the file is being written, the text or the encoding, is unsaved when the save is done. If the tab was to close after the save, the app then asks again, as it already does when quitting | accepted |
 | #353 | Only one save of a file runs at a time. A save that comes while the file is being written waits, and then only the newest text is written, or nothing if nothing has changed since. After `Save As` the tab belongs to the new file, whichever save ends last. While a save is running, a tab that was changed since it started counts as unsaved, and quitting waits for the save | accepted |
-| #353 | A save that waits writes the text as it was when the user saved, not what was typed later, and keeps a copy of it until then. The app closes only when every save has ended, and never cuts one off (ADR-0249) | proposed |
+| #353 | The newest text in the row above is the one that was saved last: a save that waits writes the text as it was when the user saved, not what was typed later, and keeps a copy of it until then. The app closes only when every save has ended, and never cuts one off (ADR-0249) | proposed |

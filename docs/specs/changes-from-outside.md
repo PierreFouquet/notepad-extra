@@ -81,11 +81,12 @@ decision to the user.
 - #232: the announcement stays when a file is moved away and back, or is put back with its old time
   and size.
 - #211: a change is noticed a moment late, and a `Save` in that moment overwrites it without asking.
-- #211, too: if two tabs have one file through hard links in two folders, what one of them saves is
+- #465: if two tabs have one file through hard links in two folders, what one of them saves is
   not announced in the other, and `Save` there overwrites it without asking.
-- #424: if an open file is on a network drive that no longer answers, the window stands still when that
-  file is opened again, or a copy of it with the same time, or when something changes in its folder. It
-  goes on when the system gives up on the drive.
+- #424: if an open file is on a network drive that no longer answers, the window stands still when
+  that file is opened again, or a copy of it with the same time, when something changes in its
+  folder while the tab is not being saved, or when a save to it has failed. It goes on when the
+  system gives up on the drive.
 - #218: the question about overwriting stays when another tab is selected or when its own
   tab is closed. For a file that was deleted it also says that it changed.
 - #305: a double click on `Overwrite` while quitting also answers the question about the next file,

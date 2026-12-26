@@ -313,8 +313,8 @@ avoided. None is a bug to fix in passing. A change to one of them is a separate 
   app starts to ask before opening. The selection of a text operation takes 3 ms at 200,000 lines. Without
   a `\r` it is 0.2 µs, and whether there is one is remembered.
 - Saving copies the text once, because `Effect::WriteFile` holds its own `String` (ADR-0004): 1 ms at 12 MB,
-  little beside the writing itself. #147 is about removing it. A save that waits for another one of its
-  file keeps its copy until its turn (ADR-0249).
+  little beside the writing itself. #147 is about removing it. A save that waits for an earlier
+  one to the same file keeps its copy until its turn (ADR-0249).
 
 ### Known exceptions (tracked)
 

@@ -8184,6 +8184,30 @@ mod tests {
         assert_eq!(shell.core.active_doc().disk_status, DiskStatus::InSync);
     }
 
+    /// A save can put a new file in the place of the old one (ADR-0236). The tab has to
+    /// remember the new one, also if the file was opened through a link.
+    #[cfg(unix)]
+    #[test]
+    fn a_check_after_our_own_save_finds_nothing_new() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let file = dir.path().join("a.txt");
+        let link = dir.path().join("link.txt");
+        std::fs::write(&file, "old").expect("seed the file");
+        std::os::unix::fs::symlink(&file, &link).expect("link to the file");
+        for path in [file, link] {
+            let (mut shell, _) = Shell::new();
+            let id = open_file(&mut shell, path.to_str().expect("a UTF-8 path"), "old");
+            let encoding = shell.core.active_doc().encoding;
+            let text = "new".to_string();
+            let saved = write_document(id, path.clone(), text, core::EndOfLine::Lf, encoding);
+            let _ = shell.update(saved);
+            // The watcher reports the save. There is nothing to read or to announce.
+            let check = shell.update(Message::DiskEvent(vec![path]));
+            assert_eq!(check.units(), 0);
+            assert_eq!(shell.core.active_doc().disk_status, DiskStatus::InSync);
+        }
+    }
+
     #[test]
     fn saving_over_a_changed_file_raises_then_cancels_the_overwrite_bar() {
         let (mut shell, _) = Shell::new();

@@ -26,7 +26,8 @@ Fourteen ready-made changes to text, such as sorting lines or changing capitals,
   always work on whole lines. A line that is partly selected counts as selected. If the selection
   ends at the start of a line, as after Shift+Down, that line does not count.
 - All others change exactly the selected characters.
-- Afterwards the changed text is selected.
+- Afterwards the changed text is selected, and the caret is at the same end of it as before. After a
+  double-click or a triple-click, it goes to the end.
 - If nothing was selected, nothing is selected afterwards. The caret stays in the line with the same
   number, at the same place in that line (ADR-0252). If the line is shorter now, the caret is at its
   end. If there are fewer lines now, the caret is in the last one.
@@ -109,6 +110,9 @@ Fourteen ready-made changes to text, such as sorting lines or changing capitals,
   `tests::a_word_selection_made_longer_with_the_keyboard_counts_in_full`,
   `textops::tests::reversed_and_out_of_range_selection_never_panics`,
   `textops::tests::empty_document_is_left_empty`.
+- The caret at its end of the selection:
+  `textops::tests::a_selection_made_backwards_is_given_back_backwards`,
+  `text_editor::tests::rewrites_in_place_keep_the_scroll_position`.
 - The caret without a selection:
   `tests::a_text_operation_leaves_the_caret_in_the_line_with_the_same_number`,
   `textops::tests::without_a_selection_the_caret_keeps_its_line_number_and_place`,

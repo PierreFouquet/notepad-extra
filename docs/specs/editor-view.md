@@ -142,8 +142,6 @@ The keys are in [Keyboard shortcuts](keyboard-shortcuts.md).
   screen that is a lot of work for an app that nobody is using.
 - #461: with wrapping, the handle of the scrollbar can jump and get longer after a change to many
   lines, until you have scrolled past them.
-- #466: after a text operation on lines that were selected from the bottom to the top, the view goes
-  to the end of the selection.
 
 ## Out of scope
 

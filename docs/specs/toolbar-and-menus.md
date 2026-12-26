@@ -53,8 +53,8 @@ the fonts and the language. There is no menu bar.
   tab is chosen, no dropdown opens, and the caret and the selection stay as they are.
 - While one of the two is open, nothing beside it reacts to the pointer: no button lights up, and the
   wheel does not scroll the text.
-- A question or an error that appears closes them too, so one click is enough to answer it. So do a
-  file that is dragged over the window and a new size of the window.
+- A question or an error that appears closes them too, so one click is enough to answer it. Dragging a
+  file over the window or resizing the window also closes them.
 - Clicking outside an open dropdown closes it.
 
 ### Narrow windows
@@ -111,4 +111,4 @@ the fonts and the language. There is no menu bar.
 | #157 | Written down as it is today | accepted |
 | #219 | Ctrl and the mouse wheel (Cmd on a Mac) over a closed dropdown changes nothing | accepted |
 | #291 | A click anywhere outside the right-click menu or the list of tabs closes it, also on a button, a tab or a bar. That click does nothing else | accepted |
-| #291 | While one of the two is open, nothing beside it reacts to the pointer: no button lights up, and the wheel does not scroll the text. A question, an error, a file that is dragged over the window and a new size of the window close it | proposed |
+| #291 | While the right-click menu or the list of tabs is open, nothing beside it reacts to the pointer: no button lights up, and the wheel does not scroll the text. The menu also closes when a question or an error appears, when a file is dragged over the window, and when the window is resized | proposed |

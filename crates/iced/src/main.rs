@@ -480,6 +480,7 @@ enum Message {
     /// It waits a moment, so that a burst of changes gives one report. A file whose
     /// time and size are still those its tab remembers is left alone. One that has
     /// changed is read, and [`Message::DiskChangeObserved`] has the result.
+    /// [`Shell::open`] sends it too. A path without a tab does nothing.
     DiskEvent(Vec<PathBuf>),
     /// A changed file has been read and hashed in the background. `meta` is its new
     /// fingerprint, or `None` if it is gone or cannot be read. The core decides what
@@ -1722,7 +1723,7 @@ impl Shell {
                                 async move {
                                     std::fs::read(&p).ok().map(|bytes| DiskMeta {
                                         modified,
-                                        len,
+                                        len: bytes.len() as u64,
                                         hash: watch::hash_bytes(&bytes),
                                     })
                                 },
@@ -2022,12 +2023,15 @@ impl Shell {
         self.error = None;
         let check = self.dispatch(Message::DiskEvent(vec![path.clone()]));
         let open = self.apply_core(core::Message::OpenPathChosen(path), Resync::No);
-        Task::batch([open, check])
+        // With `Task::batch` the file would be read on the window's thread, and a slow
+        // drive would freeze the window. iced polls a batch again at once if one of its
+        // tasks has nothing to do, and here one of the two never has anything to do.
+        check.chain(open)
     }
 
     /// The path of the tab that has the file at `path`. The tab may have opened it by
-    /// another path, for example through a link. The disk is asked for the real paths only
-    /// if the file has the time and size that a tab knows of its own (ADR-0221).
+    /// another path, for example through a link. The disk is asked for the real path only
+    /// of a tab that remembers the same time and size for its own file (ADR-0221).
     fn open_path_of(&self, path: &Path) -> Option<PathBuf> {
         if self.core.tab_of(path).is_some() {
             return Some(path.to_path_buf());
@@ -7556,6 +7560,55 @@ mod tests {
         let doc = shell.core.active_doc();
         assert_eq!(doc.disk_meta(), shell.core.docs[0].disk_meta());
         assert_eq!(doc.path, Some(copy));
+    }
+
+    #[test]
+    fn opening_a_file_does_not_hold_up_the_window() {
+        // iced polls a new task once on the window's thread. Another thread goes on with it
+        // only if it is not done by then. So the first poll must not read the file (#209).
+        use iced_test::futures::futures::StreamExt;
+        use iced_test::futures::futures::task::{Context, noop_waker_ref};
+        use iced_test::runtime::task::into_stream;
+        let dir = tempfile::tempdir().expect("tempdir");
+        let path = dir.path().join("a.txt");
+        std::fs::write(&path, "old").expect("seed the file");
+        let (mut shell, _) = Shell::new();
+        let starts_reading = |shell: &mut Shell, message| {
+            let mut work = into_stream(shell.update(message)).expect("a file to read");
+            let first = work.poll_next_unpin(&mut Context::from_waker(noop_waker_ref()));
+            assert!(first.is_pending(), "read on the window's thread: {first:?}");
+        };
+        starts_reading(&mut shell, Message::FileDropped(path.clone()));
+        starts_reading(&mut shell, Message::OpenPicked(Some(path.clone())));
+        // Now it is open and has changed, so it is read to compare it.
+        drop_file(&mut shell, &path);
+        std::fs::write(&path, "changed").expect("change the file");
+        starts_reading(&mut shell, Message::FileDropped(path));
+    }
+
+    #[test]
+    fn a_check_reports_the_size_of_the_text_it_has_read() {
+        // The size the system gives can be wrong by then, or always, as for the files in
+        // `/proc`. The tab then said that its file changed, although it had not (#209).
+        use iced_test::futures::futures::executor::block_on_stream;
+        use iced_test::runtime::{Action, task::into_stream};
+        let dir = tempfile::tempdir().expect("tempdir");
+        let path = dir.path().join("a.txt");
+        std::fs::write(&path, "old").expect("seed the file");
+        let (mut shell, _) = Shell::new();
+        drop_file(&mut shell, &path);
+        std::fs::write(&path, "for a moment").expect("change the file");
+        let check = into_stream(shell.update(Message::FileDropped(path.clone())));
+        std::fs::write(&path, "old").expect("change it back");
+        let results: Vec<_> = block_on_stream(check.expect("a file to read")).collect();
+        assert_eq!(results.len(), 1, "the file is read once: {results:?}");
+        for result in results {
+            if let Action::Output(message) = result {
+                let _ = shell.update(message);
+            }
+        }
+        let status = shell.core.active_doc().disk_status;
+        assert_eq!(status, DiskStatus::InSync, "it holds the same text");
     }
 
     #[test]

@@ -2977,6 +2977,23 @@ mod tests {
         assert!(elapsed < Duration::from_secs(5), "it took {elapsed:?}");
     }
 
+    /// Where the word before the caret starts is looked for from the start of the line (#321).
+    /// From its end, a double-click or Ctrl+Left in this line takes seconds and not 0.02 s.
+    #[test]
+    fn the_word_before_many_flags_is_found_quickly() {
+        let text = format!("one two {}", "\u{1F1EC}\u{1F1E7}".repeat(6_000));
+        let mut content = Content::<iced::Renderer>::with_text(&text);
+        content.perform(Action::Move(Motion::End));
+        let started = Instant::now();
+        content.perform(Action::SelectWord);
+        assert!(content.selection().as_deref() == Some(&text[4..]));
+        content.perform(Action::Move(Motion::End));
+        content.perform(Action::Move(Motion::WordLeft));
+        assert_eq!(content.cursor().position.column, 4);
+        let elapsed = started.elapsed();
+        assert!(elapsed < Duration::from_secs(1), "it took {elapsed:?}");
+    }
+
     /// Replacing, undoing and redoing something on screen does not move the view
     /// (#137). If the shell rebuilt the editor's text instead of changing it in place,
     /// the view would jump to the top.

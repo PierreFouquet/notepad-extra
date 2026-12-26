@@ -57,6 +57,23 @@ index e1edbd2..8a4eece 100644
 -
 -[profile.test]
 -opt-level = 1
+diff --git a/src/buffer.rs b/src/buffer.rs
+index 369f861..565de15 100644
+--- a/src/buffer.rs
++++ b/src/buffer.rs
+@@ -1250,9 +1250,10 @@ impl Buffer {
+                     cursor.index = line
+                         .text()
+                         .unicode_word_indices()
+-                        .rev()
++                        // NOTEPAD-EXTRA(#321): forwards, `.rev()` takes far too long over flags
+                         .map(|(i, _)| i)
+-                        .find(|&i| i < cursor.index)
++                        .take_while(|&i| i < cursor.index)
++                        .last()
+                         .unwrap_or(0);
+                 } else if cursor.line > 0 {
+                     cursor.line -= 1;
 diff --git a/src/edit/editor.rs b/src/edit/editor.rs
 index 69d4230..1baded2 100644
 --- a/src/edit/editor.rs
@@ -120,6 +137,23 @@ index 69d4230..1baded2 100644
 +                .splice(insert_line..insert_line, new_lines.into_iter().rev());
  
              assert_eq!(remaining_split_len, 0);
+ 
+diff --git a/src/edit/mod.rs b/src/edit/mod.rs
+index daad378..6770f9f 100644
+--- a/src/edit/mod.rs
++++ b/src/edit/mod.rs
+@@ -259,9 +259,10 @@ pub trait Edit<'buffer> {
+                         start.index = line
+                             .text()
+                             .unicode_word_indices()
+-                            .rev()
++                            // NOTEPAD-EXTRA(#321): forwards, `.rev()` takes far too long over flags
+                             .map(|(i, _)| i)
+-                            .find(|&i| i < start.index)
++                            .take_while(|&i| i < start.index)
++                            .last()
+                             .unwrap_or(0);
+                     }
  
 diff --git a/src/shape.rs b/src/shape.rs
 index ff654b1..5ba758c 100644

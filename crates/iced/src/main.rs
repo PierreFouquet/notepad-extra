@@ -8022,7 +8022,7 @@ mod tests {
             core::State::DEFAULT_FONT_SIZE,
             "zoom actually moved"
         );
-        core::io::write_file(&path, &session1.core.preferences().to_json())
+        core::io::write_file_atomic(&path, &session1.core.preferences().to_json())
             .expect("persist preferences");
 
         // Session 2, after the "restart": a new shell loads that file as `boot_with`
@@ -8083,7 +8083,7 @@ mod tests {
         // app from starting. It starts with the defaults.
         let dir = tempfile::tempdir().expect("tempdir");
         let path = dir.path().join("preferences.json");
-        core::io::write_file(&path, "{ this is not valid json").expect("write junk");
+        std::fs::write(&path, "{ this is not valid json").expect("write junk");
 
         let (mut shell, _) = Shell::new();
         shell.core.apply_preferences(&load_preferences_from(&path));
@@ -8532,7 +8532,7 @@ mod tests {
         let (mut shell, _) = Shell::new();
         for (name, body) in files {
             let path = dir.path().join(name);
-            core::io::write_file(&path, body).expect("seed file");
+            std::fs::write(&path, body).expect("seed file");
             drop_file(&mut shell, &path);
         }
         assert_eq!(shell.core.docs.len(), files.len());
@@ -8821,7 +8821,7 @@ mod tests {
         let (mut shell, _) = Shell::new();
         for i in 0..40 {
             let path = dir.path().join(format!("f{i}.txt"));
-            core::io::write_file(&path, &format!("line {i}\n")).expect("seed");
+            std::fs::write(&path, format!("line {i}\n")).expect("seed");
             drop_file(&mut shell, &path);
         }
         assert_eq!(shell.core.docs.len(), 40);
@@ -9731,6 +9731,34 @@ mod tests {
         // That must change nothing and show no bar.
         checked(&mut shell, id, Some(written));
         assert_eq!(shell.core.active_doc().disk_status, DiskStatus::InSync);
+    }
+
+    /// A save can put a new file in the place of the old one (ADR-0236). The tab has to
+    /// remember the new one, also if the file was opened through a link.
+    #[cfg(unix)]
+    #[test]
+    fn a_check_after_our_own_save_finds_nothing_new() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let file = dir.path().join("a.txt");
+        let link = dir.path().join("link.txt");
+        std::fs::write(&file, "old").expect("seed the file");
+        std::os::unix::fs::symlink(&file, &link).expect("link to the file");
+        for path in [file, link] {
+            let (mut shell, _) = Shell::new();
+            let id = open_file(&mut shell, path.to_str().expect("a UTF-8 path"), "old");
+            let encoding = shell.core.active_doc().encoding;
+            let text = "new".to_string();
+            let _ = shell.update(Message::SavePicked {
+                id,
+                path: Some(path.clone()),
+            });
+            let saved = write_document(id, path.clone(), text, core::EndOfLine::Lf, encoding);
+            let _ = shell.update(saved);
+            // The watcher reports the save. There is nothing to read or to announce.
+            let check = shell.update(Message::DiskEvent(watch::look_at(vec![path])));
+            assert_eq!(check.units(), 0);
+            assert_eq!(shell.core.active_doc().disk_status, DiskStatus::InSync);
+        }
     }
 
     #[test]

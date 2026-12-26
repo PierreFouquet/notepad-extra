@@ -240,8 +240,11 @@ Code, scripts and rules point to a decision by its number, such as ADR-0030.
 | [0227](0227-keys-with-ctrl-or-alt-lose-their-character.md) | A key pressed with Ctrl or Alt loses its character before a widget sees it | accepted |
 | [0233](0233-own-colours-that-can-be-read.md) | The interface uses its own colours, chosen so that text can be read | accepted |
 | [0234](0234-dependency-lists-are-for-linux-on-x86-64.md) | The licence and dependency lists are for Linux on x86_64, wherever they are made | superseded by ADR-0246 |
+| [0235](0235-the-core-asks-linux-for-access-lists-and-tags.md) | The core uses the rustix crate to notice access lists and tags on Linux | accepted |
+| [0236](0236-a-save-swaps-in-a-new-file.md) | A save writes a new file and swaps it in, unless that loses something | accepted |
 | [0237](0237-shortcuts-come-from-the-widget-around-the-window.md) | The widget around the window carries out the shortcuts | accepted |
 | [0240](0240-the-image-and-the-install-are-tried-three-times.md) | In a package test, the image and the install are tried three times | accepted |
+| [0241](0241-a-save-swaps-on-a-drive-type-once-it-was-tried.md) | A save swaps in a new file on every type of drive, once it was tried there | accepted |
 | [0243](0243-codes-that-the-library-only-reads.md) | A save finds the codes that the library only reads | accepted |
 | [0244](0244-a-newer-push-stops-the-older-runs.md) | A newer push to a PR stops its older runs | accepted |
 | [0246](0246-licences-of-every-crate-are-checked.md) | The licences of all crates are checked, but the lists are for Linux on x86_64 | accepted |

@@ -179,6 +179,7 @@ decision to the user.
   `tests::a_file_is_not_read_again_until_it_changes_again`,
   `tests::a_check_reports_the_size_of_the_text_it_has_read`,
   `tests::our_own_save_is_not_mistaken_for_an_external_change`,
+  `tests::a_check_after_our_own_save_finds_nothing_new`,
   `tests::a_new_watch_does_not_announce_our_own_save`,
   `tests::a_new_watch_does_not_repeat_what_was_answered`,
   `tests::a_new_watch_announces_nothing_for_a_pipe_or_a_system_file_that_stays_the_same`.

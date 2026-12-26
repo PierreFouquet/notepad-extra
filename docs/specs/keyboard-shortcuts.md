@@ -69,7 +69,7 @@ open. While the About panel is open, only Escape works; see [About and links](ab
 | Delete after the caret | Delete | Delete, or Ctrl+D |
 | New line | Enter | Enter |
 | Tab character, or indent the selected lines | Tab | Tab |
-| Take one level away from the selected lines | Shift+Tab | Shift+Tab |
+| Take one level away from the selected lines, or from the line of the caret | Shift+Tab | Shift+Tab |
 
 - Shift with any key that moves the caret selects the text it moves over.
 - With text selected, an arrow key goes to that end of the selection and selects nothing more.
@@ -90,11 +90,12 @@ open. While the About panel is open, only Escape works; see [About and links](ab
 - Shift+Tab takes one level away from the start of each selected line: a tab, or up to four spaces. If
   a tab comes right after fewer than four spaces, they are one level together. A line that starts with
   neither stays as it is.
-- If the selection ends right at the start of a line, neither key changes that line.
-- Afterwards the same lines are selected from start to end, so the key can be pressed again. Each press
-  is one step for Undo, and one that changes nothing is none.
+- If the selection of several lines ends right at the start of a line, neither key changes that line.
+- Afterwards the same lines are selected from start to end, so the key can be pressed again.
+- If nothing is selected, or only something within one line, Shift+Tab does the same to the line with the
+  caret, wherever the caret is in it. The caret and the selection stay beside the same text (ADR-0261).
+- Each press is one step for Undo, and one that changes nothing is none.
 - A line is what the editor shows as one, also in a file with the line endings of the classic Mac OS.
-- Shift+Tab does nothing if the selection is within one line, or if there is none.
 - Tab does nothing in a field of the find bar, while a menu or a list is open, or together with Ctrl,
   Alt, Cmd or the Windows key.
 
@@ -208,4 +209,5 @@ open. While the About panel is open, only Escape works; see [About and links](ab
 | #224 | What can be undone in a field of the find bar starts anew each time the bar opens | accepted |
 | #224 | Every shortcut acts on what was typed before it, even while the app is busy. Until now, a letter typed right after Ctrl+Z could be taken back in place of the change before it | accepted |
 | #223 | Tab types a tab character; with several lines selected Tab indents them and Shift+Tab takes one level away, as in Notepad++ | accepted |
+| #223 | Shift+Tab with nothing selected, or with a selection within one line, takes one level away from the caret's line | accepted |
 | #432 | What is typed right after a shortcut or a click goes to where the cursor is after it, even while the app is busy | accepted |

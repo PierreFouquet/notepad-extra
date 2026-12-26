@@ -53,7 +53,7 @@ What a user can notice:
 
 For whoever changes the app:
 
-- A new button, shortcut, question or dropdown needs nothing for this. A new menu goes into `menus` in
+- A new button, shortcut, question or dropdown needs nothing for this. A new menu goes into `menu` in
   `Shell::view`. A new panel that covers the text has to be named in `keyboard::Screen`.
 - A new text field needs an id. Without one the widget thinks that nothing has the keyboard, and right
   after the click into the field, whoever had it before gets it back.

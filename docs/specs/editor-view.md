@@ -135,7 +135,6 @@ The keys are in [Keyboard shortcuts](keyboard-shortcuts.md).
   visible behind a letter that ends right at the edge.
 - #383: with wrapping on, the end of a Hebrew or Arabic word that is wider than the window is out of
   sight at the left edge, and the view cannot go there.
-- #395: after scrolling sideways, a right-click in the text moves it sideways.
 - #411: the text of a row that is only partly visible can be drawn over the status bar or the tabs, mostly
   with wrapping on.
 - #420: with every blink of the caret, the scrollbar and the status bar are drawn again too. On a large

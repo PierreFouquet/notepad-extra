@@ -63,6 +63,7 @@ The keys are in [Keyboard shortcuts](keyboard-shortcuts.md).
 - A bracket with no partner, or closed by the wrong kind as in `(]`, is marked in another colour, on
   its own.
 - Brackets inside strings and comments count like any other.
+- No bracket is marked while something is selected.
 
 ### Selection and caret
 
@@ -118,8 +119,6 @@ The keys are in [Keyboard shortcuts](keyboard-shortcuts.md).
 - #285: the scrollbar at the bottom covers the last row of the text.
 - #318: after scrolling sideways, a click on a line number puts the caret at the first column still on
   screen and not at the start of the line.
-- #363: in the light theme, a marked bracket right beside a selection looks selected too, because its
-  mark has nearly the same colour.
 - #365: Delete does not bring the caret back into view after you have scrolled away from it.
 - #374: a selected empty line does not look selected, and neither does a selected line break at the end of
   a line.
@@ -180,7 +179,8 @@ The keys are in [Keyboard shortcuts](keyboard-shortcuts.md).
   `brackets::tests::wrong_kind_closer_is_treated_as_unmatched`,
   `tests::active_bracket_highlights_the_pair_next_to_the_caret`,
   `tests::active_bracket_marks_an_unbalanced_bracket_with_no_partner`,
-  `tests::active_bracket_is_none_when_the_caret_touches_no_bracket`.
+  `tests::active_bracket_is_none_when_the_caret_touches_no_bracket`,
+  `tests::active_bracket_is_none_while_something_is_selected`.
 - Scrolled sideways:
   `text_editor::tests::dragging_after_scrolling_sideways_selects_what_is_drawn_under_the_pointer`,
   `text_editor::tests::the_input_method_opens_at_the_caret_after_scrolling_sideways`,

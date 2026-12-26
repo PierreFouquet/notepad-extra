@@ -42,7 +42,8 @@ line on the screen, then `12. שלום עולם`, then `last`.
 2. A bar on the right shows how far down the view is. The number beside the last line is the same as
    the number of lines in the status bar.
 3. The numbers go away, the text moves to the left, and both come back.
-4. With the caret beside the first bracket, that bracket and the last one are both marked.
+4. With the caret beside the first bracket, that bracket and the last one are both marked. While
+   something is selected, no bracket is marked.
 5. The word is there a second time, right behind the end of the line, and the document is marked as
    unsaved.
 6. Wrapping and line numbers are as you left them.

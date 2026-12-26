@@ -295,6 +295,7 @@ avoided. None is a bug to fix in passing. A change to one of them is a separate 
   text without regard to case, with 200,000 matches. Closed, it costs nothing.
 - Matching brackets are looked for once per message (`Shell::readouts`), from the caret to the other
   bracket. If there is none, that is the rest of the document: 11 ms for a single `(` at the top of 12 MB.
+  While something is selected, they are not looked for (#363).
 - With wrapping **on**, `vertical_extent` goes through all lines once per frame: 0.78 ms at 200,000 lines
   (ADR-0176). With wrapping off it is O(1).
 - `Document::splice` counts the words of the whole touched line again: 72 ms per keystroke in a single line

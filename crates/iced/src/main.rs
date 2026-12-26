@@ -1064,7 +1064,7 @@ struct Readouts {
     /// What the status bar shows for the active document (#37/#55).
     status: core::StatusBar,
     /// The bracket pair next to the caret (#41), in the widget's coordinates, or
-    /// `None` when the caret touches no bracket.
+    /// `None` when the caret touches no bracket or something is selected (#363).
     bracket: Option<BracketHighlight>,
 }
 
@@ -1080,9 +1080,13 @@ impl Readouts {
         let caret = doc_offset(doc, editor, cursor.position);
         let anchor = cursor.selection.map(|a| doc_offset(doc, editor, a));
         let to_pos = |off: usize| editor_position(doc, editor, off, Round::Back);
+        let bracket = match anchor {
+            None => core::brackets::match_at(doc.content(), caret),
+            Some(_) => None,
+        };
         Readouts {
             status: core::status(doc, caret, anchor),
-            bracket: core::brackets::match_at(doc.content(), caret).map(|m| BracketHighlight {
+            bracket: bracket.map(|m| BracketHighlight {
                 here: to_pos(m.here),
                 partner: m.partner.map(to_pos),
             }),
@@ -6619,6 +6623,22 @@ mod tests {
         let (mut shell, _) = Shell::new();
         let _ = shell.update(Message::Edit(paste("abc")));
         assert!(shell.active_bracket().is_none());
+    }
+
+    /// While something is selected, no bracket is marked, because the mark would look like
+    /// part of the selection (#363).
+    #[test]
+    fn active_bracket_is_none_while_something_is_selected() {
+        let (mut shell, _) = Shell::new();
+        let _ = shell.update(Message::Edit(paste("(x)")));
+        let _ = shell.update(Message::Edit(text_editor::Action::Select(
+            text_editor::Motion::Left,
+        )));
+        assert!(shell.active_bracket().is_none(), "the `)` is selected");
+        let _ = shell.update(Message::Edit(text_editor::Action::Move(
+            text_editor::Motion::Right,
+        )));
+        assert!(shell.active_bracket().is_some(), "nothing is selected");
     }
 
     #[test]

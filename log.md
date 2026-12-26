@@ -1,0 +1,10 @@
+- 17:37 UTC #469: cause confirmed, not fixed upstream (main f9a7e68). drain/splice in the vendored editor.rs, 12 lines + test: 50,000 lines paste 12.8 s -> 0.08 s, undo 25.5 s -> 0.09 s. 469.md, 469.patch, NEEDS A DECISION (own patch in vendor/, ADR-0098; same question as #321)
+- 17:38 UTC #294: PAUSED, not finished. Cause found by reading; upstream commit 2b4c6be should cure it and fits ADR-0098, but it was not built or measured.
+- 17:38 UTC #321: PAUSED, not finished. Cause confirmed, Ctrl+Left is slow too; the fix of about two lines was not built and needs the same decision as #469.
+- 17:38 UTC #436: PAUSED, not finished. Confirmed; laying out only the visible lines on opening looks promising and needs #469 first, but it was not built.
+- 17:38 UTC #138: PAUSED, not finished. Measured; no solution built. What a jump may show needs a decision.
+- 17:38 UTC #144: PAUSED, not finished. Seen again; one highlighter for each tab was not built (see 138.md).
+- 17:38 UTC #290: PAUSED, not finished. Seen again; moving the sideways position into Content was not built.
+- 17:38 UTC #325: PAUSED, not finished. The cost did not show after opening and Ctrl+A; the case that should show it was not measured.
+- 17:38 UTC #139: PAUSED, not finished. Measured at 20,000 lines; depends on #436.
+- 17:38 UTC #420: PAUSED, not finished. Not started.

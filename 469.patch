@@ -1,0 +1,172 @@
+diff --git a/crates/iced/src/text_editor.rs b/crates/iced/src/text_editor.rs
+index 1712f11..3f117db 100644
+--- a/crates/iced/src/text_editor.rs
++++ b/crates/iced/src/text_editor.rs
+@@ -2964,6 +2964,28 @@ mod tests {
+         );
+     }
+ 
++    /// Lines that are pasted before others, or deleted, are all moved at once and not one by
++    /// one (#469). One by one, this takes 25 s in a release build and not 0.1 s.
++    #[test]
++    fn many_lines_go_in_and_out_at_once() {
++        let half = "let value = 0;\n".repeat(25_000);
++        let paste = || Action::Edit(Edit::Paste(Arc::new(half.clone())));
++        let mut content = Content::<iced::Renderer>::with_text("last");
++        let started = Instant::now();
++        content.perform(Action::Move(Motion::DocumentStart));
++        content.perform(paste());
++        content.perform(Action::Move(Motion::DocumentStart));
++        content.perform(paste());
++        assert_eq!(content.line_count(), 50_001);
++        assert!(content.text() == format!("{half}{half}last"));
++
++        content.perform(Action::SelectAll);
++        content.perform(Action::Edit(Edit::Delete));
++        assert_eq!(content.text(), "");
++        let elapsed = started.elapsed();
++        assert!(elapsed < Duration::from_secs(5), "it took {elapsed:?}");
++    }
++
+     /// Replacing, undoing and redoing something on screen does not move the view
+     /// (#137). If the shell rebuilt the editor's text instead of changing it in place,
+     /// the view would jump to the top.
+diff --git a/vendor/cosmic-text/notepad-extra.patch b/vendor/cosmic-text/notepad-extra.patch
+index a2dfead..731ddd8 100644
+--- a/vendor/cosmic-text/notepad-extra.patch
++++ b/vendor/cosmic-text/notepad-extra.patch
+@@ -57,6 +57,70 @@ index e1edbd2..8a4eece 100644
+ -
+ -[profile.test]
+ -opt-level = 1
++diff --git a/src/edit/editor.rs b/src/edit/editor.rs
++index 69d4230..1baded2 100644
++--- a/src/edit/editor.rs
+++++ b/src/edit/editor.rs
++@@ -297,21 +297,15 @@ impl<'buffer> Edit<'buffer> for Editor<'buffer> {
++                 // Get part of line after selection
++                 let after = buffer.lines[end.line].split_off(end.index);
++ 
++-                // Remove end line
++-                let removed = buffer.lines.remove(end.line);
++-                change_lines.insert(0, removed);
+++                // NOTEPAD-EXTRA(#469)
+++                // Remove the interior lines and the end line
+++                change_lines.extend(buffer.lines.drain(start.line + 1..=end.line));
++ 
++                 Some(after)
++             } else {
++                 None
++             };
++ 
++-            // Delete interior lines (in reverse for safety)
++-            for line_i in (start.line + 1..end.line).rev() {
++-                let removed = buffer.lines.remove(line_i);
++-                change_lines.insert(0, removed);
++-            }
++-
++             // Delete the selection from the first line
++             {
++                 let line = &mut buffer.lines[start.line];
++@@ -441,6 +435,9 @@ impl<'buffer> Edit<'buffer> for Editor<'buffer> {
++                     Shaping::Advanced,
++                 ));
++             }
+++            // NOTEPAD-EXTRA(#469)
+++            // Collected from the last to the first, then put in with one splice
+++            let mut new_lines = Vec::with_capacity(lines_iter.len());
++             // Add last line
++             if let Some((range, ending)) = lines_iter.next_back() {
++                 let data_line = &data[range];
++@@ -452,8 +449,7 @@ impl<'buffer> Edit<'buffer> for Editor<'buffer> {
++                     Shaping::Advanced,
++                 );
++                 tmp.append(&after);
++-                buffer.lines.insert(insert_line, tmp);
++-                cursor.line += 1;
+++                new_lines.push(tmp);
++             } else {
++                 line.append(&after);
++             }
++@@ -467,9 +463,12 @@ impl<'buffer> Edit<'buffer> for Editor<'buffer> {
++                     final_attrs.split_off(remaining_split_len),
++                     Shaping::Advanced,
++                 );
++-                buffer.lines.insert(insert_line, tmp);
++-                cursor.line += 1;
+++                new_lines.push(tmp);
++             }
+++            cursor.line += new_lines.len();
+++            buffer
+++                .lines
+++                .splice(insert_line..insert_line, new_lines.into_iter().rev());
++ 
++             assert_eq!(remaining_split_len, 0);
++ 
+ diff --git a/src/shape.rs b/src/shape.rs
+ index ff654b1..5ba758c 100644
+ --- a/src/shape.rs
+diff --git a/vendor/cosmic-text/src/edit/editor.rs b/vendor/cosmic-text/src/edit/editor.rs
+index 69d4230..1baded2 100644
+--- a/vendor/cosmic-text/src/edit/editor.rs
++++ b/vendor/cosmic-text/src/edit/editor.rs
+@@ -297,21 +297,15 @@ impl<'buffer> Edit<'buffer> for Editor<'buffer> {
+                 // Get part of line after selection
+                 let after = buffer.lines[end.line].split_off(end.index);
+ 
+-                // Remove end line
+-                let removed = buffer.lines.remove(end.line);
+-                change_lines.insert(0, removed);
++                // NOTEPAD-EXTRA(#469)
++                // Remove the interior lines and the end line
++                change_lines.extend(buffer.lines.drain(start.line + 1..=end.line));
+ 
+                 Some(after)
+             } else {
+                 None
+             };
+ 
+-            // Delete interior lines (in reverse for safety)
+-            for line_i in (start.line + 1..end.line).rev() {
+-                let removed = buffer.lines.remove(line_i);
+-                change_lines.insert(0, removed);
+-            }
+-
+             // Delete the selection from the first line
+             {
+                 let line = &mut buffer.lines[start.line];
+@@ -441,6 +435,9 @@ impl<'buffer> Edit<'buffer> for Editor<'buffer> {
+                     Shaping::Advanced,
+                 ));
+             }
++            // NOTEPAD-EXTRA(#469)
++            // Collected from the last to the first, then put in with one splice
++            let mut new_lines = Vec::with_capacity(lines_iter.len());
+             // Add last line
+             if let Some((range, ending)) = lines_iter.next_back() {
+                 let data_line = &data[range];
+@@ -452,8 +449,7 @@ impl<'buffer> Edit<'buffer> for Editor<'buffer> {
+                     Shaping::Advanced,
+                 );
+                 tmp.append(&after);
+-                buffer.lines.insert(insert_line, tmp);
+-                cursor.line += 1;
++                new_lines.push(tmp);
+             } else {
+                 line.append(&after);
+             }
+@@ -467,9 +463,12 @@ impl<'buffer> Edit<'buffer> for Editor<'buffer> {
+                     final_attrs.split_off(remaining_split_len),
+                     Shaping::Advanced,
+                 );
+-                buffer.lines.insert(insert_line, tmp);
+-                cursor.line += 1;
++                new_lines.push(tmp);
+             }
++            cursor.line += new_lines.len();
++            buffer
++                .lines
++                .splice(insert_line..insert_line, new_lines.into_iter().rev());
+ 
+             assert_eq!(remaining_split_len, 0);
+ 

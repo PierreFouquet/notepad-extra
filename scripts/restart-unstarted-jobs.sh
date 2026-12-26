@@ -189,6 +189,18 @@ self_test() {
     check "a newer run of a fork's branch" 1 "$other"
 
   rm -r "$dir"
+  # GitHub works out the condition of the job, so only its text can be held against what
+  # it has to say (#446).
+  diff - <(sed -n '/^    if:/,/^    runs-on:/p' \
+    "$(dirname "${BASH_SOURCE[0]}")/../.github/workflows/restart-unstarted.yml") <<'EOF_IF' ||
+    if: >-
+      github.event.workflow_run.conclusion != 'success' &&
+      github.event.workflow_run.triggering_actor.login != 'github-actions[bot]' &&
+      (!github.event.workflow_run.pull_requests[0] ||
+      github.event.workflow_run.pull_requests[0].head.sha == github.event.workflow_run.head_sha)
+    runs-on: ubuntu-latest
+EOF_IF
+    { echo "self-test: FAIL: the condition of the job differs (<: expected)" >&2; failures=$((failures + 1)); }
   [ "$failures" -eq 0 ] || { echo "self-test: $failures failure(s)" >&2; exit 1; }
   echo "self-test: ok"
 }

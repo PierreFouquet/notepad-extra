@@ -13,10 +13,12 @@ on. Use the shortcuts you know from other programs, because the app does not lis
 2. Take back the last change, and then do it again.
 3. Go to the start of the document and select its first word.
 4. Search for a word that is there more than once, and go to the next place.
-5. Close the search, and type a letter.
-6. Make the text larger, and bring it back to its normal size.
+5. Make the text larger, and bring it back to its normal size.
+6. Close the search, and type a letter.
 7. Save the document under a name.
-8. Open a new tab, and close the app.
+8. Switch your keyboard to Russian, or to another language with letters of its own. Type a word,
+   select it, search for it, close the search, and save.
+9. Switch your keyboard back. Open a new tab, and close the app.
 
 ## Expected
 
@@ -25,8 +27,9 @@ on. Use the shortcuts you know from other programs, because the app does not lis
 2. One copy goes away and comes back.
 3. The caret jumps to the start, and only the first word is selected.
 4. The search opens ready for typing, and the found word is selected in the text.
-5. The search is gone, and the letter is in the text. If the word you found was still selected, the
+5. No letter or sign is added to the text or to the search by a shortcut.
+6. The search is gone, and the letter is in the text. If the word you found was still selected, the
    letter takes its place.
-6. No letter or sign is added to the text by a shortcut.
 7. The app asks for a name, and the tab shows it afterwards.
-8. The app closes without asking, because everything is saved.
+8. The same shortcuts work, on the same keys as before.
+9. The app closes without asking, because everything is saved.

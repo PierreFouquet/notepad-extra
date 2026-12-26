@@ -40,6 +40,8 @@ window use.
   entry. Someone who tries to zoom that way changes the font instead.
 - #280: the list offers `Iced-Icons`, which has no letters. As the interface font it makes nearly
   every label disappear.
+- #367: Ctrl+`0` and Ctrl+`=` do nothing on some keyboards, see
+  [Keyboard shortcuts](keyboard-shortcuts.md).
 
 ## Out of scope
 

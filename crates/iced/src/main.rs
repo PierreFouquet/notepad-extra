@@ -214,10 +214,14 @@ fn request_exit() -> Task<Message> {
 ///   is open.
 /// * Ctrl or Cmd with another key: see [`command_shortcut`].
 ///
-/// Shortcuts are carried out from here only (ADR-0160). This cannot keep the editor,
-/// when it has the focus, from also typing the character: Ctrl+= would type "=".
-/// [`editor_key_binding`] prevents that.
-fn on_key(key: iced::keyboard::Key, modifiers: iced::keyboard::Modifiers) -> Option<Message> {
+/// Shortcuts are carried out from here only (ADR-0160). This cannot keep the widget that
+/// has the focus from also typing the character: Ctrl+= would type "=".
+/// [`keyboard::keyboard`] prevents that (ADR-0227).
+fn on_key(
+    key: &iced::keyboard::Key,
+    physical_key: iced::keyboard::key::Physical,
+    modifiers: iced::keyboard::Modifiers,
+) -> Option<Message> {
     use iced::keyboard::Key;
     use iced::keyboard::key::Named;
 
@@ -232,12 +236,11 @@ fn on_key(key: iced::keyboard::Key, modifiers: iced::keyboard::Modifiers) -> Opt
         Key::Named(Named::Escape) => return Some(Message::Escape),
         _ => {}
     }
-    command_shortcut(&key, modifiers)
+    command_shortcut(key, physical_key, modifiers)
 }
 
 /// The shortcuts made of Ctrl or Cmd and a character (#39). [`on_key`] carries them
-/// out. [`editor_key_binding`] looks at the same table to keep the editor from typing
-/// the character.
+/// out.
 ///
 /// * **Ctrl/Cmd+N / O / S**: new, open, save. **Shift** with `S` is save as.
 /// * **Ctrl/Cmd+Z / Ctrl/Cmd+Shift+Z / Ctrl/Cmd+Y**: undo, redo, redo.
@@ -248,62 +251,43 @@ fn on_key(key: iced::keyboard::Key, modifiers: iced::keyboard::Modifiers) -> Opt
 ///
 /// [`iced::keyboard::Modifiers::command`] is Cmd (⌘) on macOS and Ctrl elsewhere, so
 /// one table is enough. `key` is the key as it is without Shift, not iced's
-/// `modified_key`. Everything else gives `None`: ordinary typing, and the editor's own
-/// Ctrl+C/V/X/A.
+/// `modified_key`. If it types a letter that is not Latin, `physical_key` counts, the
+/// place of the key on an English keyboard (#222). Everything else gives `None`:
+/// ordinary typing, and the editor's own Ctrl+C/V/X/A.
 fn command_shortcut(
     key: &iced::keyboard::Key,
+    physical_key: iced::keyboard::key::Physical,
     modifiers: iced::keyboard::Modifiers,
 ) -> Option<Message> {
-    use iced::keyboard::Key;
-
-    if !modifiers.command() {
+    if !modifiers.command() || keyboard::types(modifiers, std::env::consts::OS) {
         return None;
     }
-    let Key::Character(c) = key.as_ref() else {
-        return None;
-    };
-    match c.to_ascii_lowercase().as_str() {
-        "n" => Some(Message::NewTab),
-        "o" => Some(Message::Open),
-        "s" => Some(if modifiers.shift() {
+    match key.to_latin(physical_key)?.to_ascii_lowercase() {
+        'n' => Some(Message::NewTab),
+        'o' => Some(Message::Open),
+        's' => Some(if modifiers.shift() {
             Message::SaveAs
         } else {
             Message::Save
         }),
-        "z" => Some(if modifiers.shift() {
+        'z' => Some(if modifiers.shift() {
             Message::Redo
         } else {
             Message::Undo
         }),
-        "y" => Some(Message::Redo),
-        "f" => Some(Message::OpenFind(FindField::Find)),
-        "h" => Some(Message::OpenFind(FindField::Replace)),
-        "g" => Some(Message::OpenFind(FindField::GoTo)),
-        "=" | "+" => Some(Message::ZoomIn),
-        "-" | "_" => Some(Message::ZoomOut),
-        "0" => Some(Message::ZoomReset),
+        'y' => Some(Message::Redo),
+        'f' => Some(Message::OpenFind(FindField::Find)),
+        'h' => Some(Message::OpenFind(FindField::Replace)),
+        'g' => Some(Message::OpenFind(FindField::GoTo)),
+        '=' | '+' => Some(Message::ZoomIn),
+        '-' | '_' => Some(Message::ZoomOut),
+        '0' => Some(Message::ZoomReset),
         // Quit, after asking about unsaved changes (#69). macOS needs this one: its ⌘Q
         // can end the app without a `CloseRequested` event for the window. On Linux and
         // Windows it does the same as ✕.
-        "q" => Some(Message::QuitRequested),
+        'q' => Some(Message::QuitRequested),
         _ => None,
     }
-}
-
-/// What a key press does in the editor (#39). We only change one thing: the editor must
-/// not type the character of a shortcut, because [`on_key`] already sends that
-/// shortcut's message (ADR-0160). For such a key ([`command_shortcut`]) this returns an
-/// empty `Binding::Sequence`, so the widget takes the key and does nothing with it. All
-/// other keys do what they always do in the widget: typing, moving, copy and paste
-/// ([`text_editor::Binding::from_key_press`]).
-fn editor_key_binding(key_press: text_editor::KeyPress) -> Option<text_editor::Binding<Message>> {
-    if matches!(key_press.status, text_editor::Status::Focused { .. })
-        && command_shortcut(&key_press.key, key_press.modifiers).is_some()
-    {
-        // Take the key and do nothing. `on_key` sends the message.
-        return Some(text_editor::Binding::Sequence(Vec::new()));
-    }
-    text_editor::Binding::from_key_press(key_press)
 }
 
 /// Turn an event into a message, if the shell has one for it. Key presses go to
@@ -316,9 +300,12 @@ fn on_event(
     id: iced::window::Id,
 ) -> Option<Message> {
     match &event {
-        iced::Event::Keyboard(iced::keyboard::Event::KeyPressed { key, modifiers, .. }) => {
-            on_key(key.clone(), *modifiers)
-        }
+        iced::Event::Keyboard(iced::keyboard::Event::KeyPressed {
+            key,
+            physical_key,
+            modifiers,
+            ..
+        }) => on_key(key, *physical_key, *modifiers),
         // An open dropdown sends no message when it is scrolled, so `update` would not
         // run and old rows would stay on screen (ADR-0072). Turn every wheel scroll
         // into a message.
@@ -2698,9 +2685,6 @@ impl Shell {
         let editor = text_editor(self.active_editor())
             .id(keyboard::TEXT)
             .on_action(Message::Edit)
-            // Keeps the editor from typing the character of a shortcut. `on_key`
-            // carries the shortcut out (ADR-0160).
-            .key_binding(editor_key_binding)
             .font(fonts::resolve(self.core.editor_font()))
             .size(f32::from(self.core.font_size()))
             .wrapping(if self.core.word_wrap() {
@@ -6967,7 +6951,7 @@ mod tests {
 
     // ---- Keyboard shortcuts (#39) ----
 
-    use iced::keyboard::key::Named;
+    use iced::keyboard::key::{Code, Named, NativeCode, Physical};
     use iced::keyboard::{Key, Modifiers};
 
     /// A key for a character, as the app gets it from iced: the key without Shift.
@@ -6981,30 +6965,10 @@ mod tests {
         Modifiers::COMMAND
     }
 
-    /// A [`text_editor::KeyPress`] with `key` and `modifiers`, as the widget gives it
-    /// to [`editor_key_binding`]. `focused` says whether the editor has the focus,
-    /// which that function looks at.
-    fn key_press(key: Key, modifiers: Modifiers, focused: bool) -> text_editor::KeyPress {
-        // When a character is really typed, `text` holds it, and the widget makes its
-        // `Insert` from that. So fill it in here too.
-        let text = match &key {
-            Key::Character(c) => Some(c.clone()),
-            _ => None,
-        };
-        text_editor::KeyPress {
-            key: key.clone(),
-            modified_key: key,
-            physical_key: iced::keyboard::key::Physical::Unidentified(
-                iced::keyboard::key::NativeCode::Unidentified,
-            ),
-            modifiers,
-            text,
-            status: if focused {
-                text_editor::Status::Focused { is_hovered: false }
-            } else {
-                text_editor::Status::Active
-            },
-        }
+    /// [`super::on_key`] for a key whose place on the keyboard does not matter.
+    fn on_key(key: Key, modifiers: Modifiers) -> Option<Message> {
+        let nowhere = Physical::Unidentified(NativeCode::Unidentified);
+        super::on_key(&key, nowhere, modifiers)
     }
 
     #[test]
@@ -7107,44 +7071,63 @@ mod tests {
         assert!(on_key(Key::Named(Named::Enter), Modifiers::empty()).is_none());
     }
 
+    /// What Ctrl or Cmd does together with the key at `place` if that key types `c`.
+    fn command_at(place: Code, c: &str) -> String {
+        format!("{:?}", super::on_key(&ch(c), Physical::Code(place), cmd()))
+    }
+
     #[test]
-    fn editor_key_binding_suppresses_accelerator_insertion_only_while_focused() {
-        use text_editor::Binding;
-
-        // For the key of a shortcut (Ctrl+=, Ctrl+S, …), an editor with the focus gives
-        // an empty `Sequence`. The widget *takes* the key, so nothing is typed (#39),
-        // and does nothing with it. `on_key` sends the message (ADR-0160).
-        for c in ["=", "s", "n", "0"] {
-            match editor_key_binding(key_press(ch(c), cmd(), true)) {
-                Some(Binding::Sequence(seq)) => assert!(
-                    seq.is_empty(),
-                    "Ctrl+{c} must be a no-op consume, not run sub-bindings"
-                ),
-                other => {
-                    panic!("Ctrl+{c} should be suppressed by an empty Sequence, got {other:?}")
-                }
-            }
+    fn a_letter_that_is_not_latin_counts_as_the_place_of_its_key() {
+        // Each row: the key on an English keyboard, and what it types there, on a
+        // Russian and on a Greek keyboard.
+        for (place, english, russian, greek) in [
+            (Code::KeyN, "n", "т", "ν"),
+            (Code::KeyO, "o", "щ", "ο"),
+            (Code::KeyS, "s", "ы", "σ"),
+            (Code::KeyZ, "z", "я", "ζ"),
+            (Code::KeyY, "y", "н", "υ"),
+            (Code::KeyF, "f", "а", "φ"),
+            (Code::KeyH, "h", "р", "η"),
+            (Code::KeyG, "g", "п", "γ"),
+        ] {
+            let wanted = command_at(place, english);
+            assert_ne!(wanted, "None");
+            assert_eq!(command_at(place, russian), wanted, "Russian {russian}");
+            assert_eq!(command_at(place, greek), wanted, "Greek {greek}");
         }
+        assert_eq!(command_at(Code::KeyQ, "й"), "Some(QuitRequested)");
+        // A Greek keyboard has a `;` there, and that counts as itself.
+        assert_eq!(command_at(Code::KeyQ, ";"), "None");
+        // A Thai keyboard has a letter in the place of the 0.
+        assert_eq!(command_at(Code::Digit0, "จ"), "Some(ZoomReset)");
+        let place = Physical::Code(Code::KeyS);
+        let save_as = super::on_key(&ch("ы"), place, cmd() | Modifiers::SHIFT);
+        assert!(matches!(save_as, Some(Message::SaveAs)));
+    }
 
-        // Without the focus it takes no key. It returns what the widget does by
-        // default, and that is nothing without the focus. So the key is left for the
-        // widget that *does* have the focus.
-        assert!(!matches!(
-            editor_key_binding(key_press(ch("="), cmd(), false)),
-            Some(Binding::Sequence(_))
-        ));
+    #[test]
+    fn a_latin_letter_or_a_sign_counts_wherever_its_key_is() {
+        for (keyboard, place, c, wanted) in [
+            ("French", Code::KeyW, "z", "Some(Undo)"),
+            ("French", Code::KeyZ, "w", "None"),
+            ("French", Code::KeyA, "q", "Some(QuitRequested)"),
+            ("French", Code::KeyQ, "a", "None"),
+            ("French", Code::Digit6, "-", "Some(ZoomOut)"),
+            ("Dvorak", Code::KeyY, "f", "Some(OpenFind(Find))"),
+            ("Dvorak", Code::KeyF, "u", "None"),
+            ("Dvorak", Code::KeyQ, "'", "None"),
+            ("Turkish", Code::Equal, "-", "Some(ZoomOut)"),
+            ("Turkish", Code::KeyI, "ı", "None"),
+        ] {
+            assert_eq!(command_at(place, c), wanted, "{keyboard} {c}");
+        }
+    }
 
-        // Plain typing goes to the default, an `Insert`, and is never held back.
-        assert!(matches!(
-            editor_key_binding(key_press(ch("a"), Modifiers::empty(), true)),
-            Some(Binding::Insert('a'))
-        ));
-
-        // Ctrl+C is the editor's own: the default, `Copy`, applies.
-        assert!(matches!(
-            editor_key_binding(key_press(ch("c"), cmd(), true)),
-            Some(Binding::Copy)
-        ));
+    #[test]
+    fn ctrl_and_alt_together_are_no_shortcut_on_windows() {
+        // They are AltGr there, and with Q a German keyboard types `@`.
+        let quit = on_key(ch("q"), cmd() | Modifiers::ALT);
+        assert_eq!(quit.is_none(), cfg!(target_os = "windows"));
     }
 
     #[test]

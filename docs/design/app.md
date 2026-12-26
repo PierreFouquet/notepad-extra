@@ -46,6 +46,7 @@ own. Everything is checked in both themes.
 | `accent`, `accent_hover`, `accent_fg` | What is switched on, active or focused, and the main button of a question; the text on it |
 | `danger` | Only a button that can lose something, and closing a tab. The text on it is `accent_fg` too |
 | `app_bg`, `text`, `text_muted` | The editor's background; normal text; secondary text, such as the line numbers, and placeholders |
+| `selection` | The background of selected text, in the editor and in text fields. A match of the search is selected text too |
 | `toolbar_bg`, `toolbar_border`, `divider` | Toolbar and controls bar; the line under them; the line between button groups |
 | `btn_bg`, `btn_border`, `btn_hover`, `btn_active` | Solid buttons: normal, outline, pointed at, pressed. Dropdowns use the first two, and an `accent` outline while they are pointed at or open |
 | `tabs_bg`, `tab_fg`, `tab_active_bg`, `tab_active_fg`, `tab_border` | Tabs. `tab_active_bg` always equals `app_bg` |

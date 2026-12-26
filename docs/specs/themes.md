@@ -14,13 +14,17 @@ The app has a light and a dark look, and one button to change between them.
   bar and About.
 - The colours of highlighted code change with it. Each theme has its own set, made for its
   background. All text can be read in both.
+- Selected text, and so the match of a search, has a blue background: a pale one in the light theme, a
+  dark one in the dark theme. It is easy to see, and the text on it is easy to read.
 - It changes nothing in a document: not the text, the unsaved mark, the caret or what Undo does.
 - The theme is remembered and used at the next start.
 - A preferences file from before there were themes starts in the light one.
 
 ### Known problems
 
-- #237: selected text, and so the match of a search, is hard to read.
+- Some colours of highlighted code are still hard to read while they are selected, with less than 3 to 1.
+  Comments are the most common, with 2.2 in the light theme and 2.3 in the dark one. They are faint
+  without a selection too, with 2.9 and 3.0. The test for selected code lists all of these colours.
 
 ## Out of scope
 
@@ -45,8 +49,11 @@ The app has a light and a dark look, and one button to change between them.
   `highlight::tests::theme_mode_changes_the_palette`.
 - No test: the wording of the button.
 - Text that can be read: `theme::tests::the_text_of_every_style_stands_out_from_its_background`, for
-  the editor with its line numbers, buttons, fields, dropdowns, cards, pills and the status bar.
+  the editor with its line numbers, buttons, fields, dropdowns, cards, pills and the status bar, and for
+  selected text in the editor and in fields. For selected code:
+  `theme::tests::selected_code_stands_out_except_in_the_faintest_colours`.
 - No test: every part of the window follows the theme.
+- No test: a selection is easy to see.
 - No test: the names of tabs, the labels in the controls bar and the message for dropped files can be
   read.
 - First contact: `evals/themes.md`.

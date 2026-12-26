@@ -20,6 +20,7 @@ pub struct Tokens {
     pub divider: Color,
     pub text: Color,
     pub text_muted: Color,
+    pub selection: Color,
     pub btn_bg: Color,
     pub btn_border: Color,
     pub btn_hover: Color,
@@ -61,6 +62,7 @@ pub const LIGHT: Tokens = Tokens {
     divider: rgb(0xe2e6eb),
     text: rgb(0x1f2328),
     text_muted: rgb(0x626a73),
+    selection: rgb(0xb8e7ff),
     btn_bg: rgb(0xffffff),
     btn_border: rgb(0xd4d9df),
     btn_hover: rgb(0xeef1f5),
@@ -91,6 +93,7 @@ pub const DARK: Tokens = Tokens {
     divider: rgb(0x3d3f36),
     text: rgb(0xf2f2ea),
     text_muted: rgb(0xa6a89b),
+    selection: rgb(0x0d357e),
     btn_bg: rgb(0x3a3c33),
     btn_border: rgb(0x4a4c40),
     btn_hover: rgb(0x45473c),
@@ -371,7 +374,7 @@ pub fn editor(t: Tokens) -> impl Fn(&iced::Theme, text_editor::Status) -> text_e
         border: Border::default(),
         placeholder: t.text_muted,
         value: t.text,
-        selection: t.accent,
+        selection: t.selection,
         line_number: t.text_muted,
     }
 }
@@ -390,7 +393,7 @@ pub fn input(t: Tokens) -> impl Fn(&iced::Theme, text_input::Status) -> text_inp
             icon: t.text_muted,
             placeholder: t.text_muted,
             value: t.text,
-            selection: t.accent,
+            selection: t.selection,
         }
     }
 }
@@ -442,6 +445,8 @@ pub fn picker_menu(t: Tokens) -> impl Fn(&iced::Theme) -> iced::widget::overlay:
 #[cfg(test)]
 mod tests {
     use super::*;
+    use notepad_syntax::ThemeMode;
+    use std::collections::BTreeSet;
 
     /// Cards and dropdown menus, which are everything that floats, must not get a
     /// blurred shadow (ADR-0057).
@@ -475,8 +480,7 @@ mod tests {
     /// and in every state (`docs/design/app.md`). A new style with text, or a new fill
     /// behind text, needs a line here. Another value for a colour does not.
     ///
-    /// Not here: selected text (#237), and text that gets its colour in `main.rs`, such as
-    /// that of a [`tab_label`].
+    /// Not here: text that gets its colour in `main.rs`, such as that of a [`tab_label`].
     #[test]
     fn the_text_of_every_style_stands_out_from_its_background() {
         let any = &iced::Theme::Light; // our styles do not look at it
@@ -535,10 +539,12 @@ mod tests {
             let editor = editor(t)(any, text_editor::Status::Active);
             check("editor", editor.value, editor.background);
             check("line numbers", editor.line_number, editor.background);
+            check("editor, selected", editor.value, editor.selection.into());
             // The state of a text field or a dropdown changes only its outline.
             let input = input(t)(any, text_input::Status::Active);
             check("input", input.value, input.background);
             check("input, empty", input.placeholder, input.background);
+            check("input, selected", input.value, input.selection.into());
             let picker = picker(t)(any, iced::widget::pick_list::Status::Active);
             check("picker", picker.text_color, picker.background);
             check("picker, empty", picker.placeholder_color, picker.background);
@@ -554,5 +560,69 @@ mod tests {
             too_faint.is_empty(),
             "less than 4.5 to 1 (docs/design/app.md): {too_faint:#?}"
         );
+    }
+
+    /// Highlighted code has a contrast of at least 3 to 1 while it is selected
+    /// (`docs/design/app.md`), except in the colours listed here as `0xRRGGBBAA`. They are
+    /// so close to the editor's own background that a selection which leaves them enough
+    /// would be too hard to see (`Known problems` in `docs/specs/themes.md`). The list must
+    /// be exact, so a colour that has enough again leaves it. Next to each colour is what its
+    /// theme has it for.
+    #[test]
+    fn selected_code_stands_out_except_in_the_faintest_colours() {
+        let too_faint_colours: [(ThemeMode, Tokens, &[u32]); 2] = [
+            (
+                ThemeMode::Light,
+                LIGHT,
+                &[
+                    0x55a532ff, // the `+` of an added line in a diff
+                    0x62a35cff, // functions that belong to the language
+                    0x63a35cff, // HTML tags
+                    0x969896ff, // comments
+                    0xb3b3b3ff, // lines across the page in Markdown
+                    0xed6a43ff, // colours in CSS, lists in Markdown
+                ],
+            ),
+            (
+                ThemeMode::Dark,
+                DARK,
+                &[
+                    0x565656ff, // files that Git ignores
+                    0x636050ff, // the marks around a block of code in Markdown
+                    0x75715eff, // comments
+                    0x777777ff, // bullets in Markdown
+                    0x7c7865ff, // comments in HTML, shell scripts and makefiles
+                    0xb42a1dff, // tables in Markdown
+                    0xcc4273ff, // struck-through text
+                    0xd3201fff, // packages that are left out
+                    0xdc322fff, // escaped characters in Perl
+                    0xdd2020ff, // errors
+                    0xe42e70ff, // variables in Perl, italic text in Markdown
+                    0xec3533ff, // code inside a sentence in Markdown
+                    0xf92672dd, // `import` in Python, `function` in PHP
+                    0xffffff33, // lines across the page in Markdown
+                ],
+            ),
+        ];
+        for (mode, t, listed) in too_faint_colours {
+            let selection = editor(t)(&iced::Theme::Light, text_editor::Status::Active).selection;
+            let code = notepad_syntax::highlight_theme(mode);
+            let too_faint: BTreeSet<u32> = code
+                .scopes
+                .iter()
+                .map(|item| item.style.foreground)
+                .chain([code.settings.foreground])
+                .flatten()
+                .filter(|c| {
+                    let text = Color::from_rgba8(c.r, c.g, c.b, f32::from(c.a) / 255.0);
+                    over(text, selection).relative_contrast(selection) < 3.0
+                })
+                .map(|c| u32::from_be_bytes([c.r, c.g, c.b, c.a]))
+                .collect();
+            assert!(
+                too_faint.iter().eq(listed),
+                "{mode:?}: less than 3 to 1 have {too_faint:08x?}, but listed are {listed:08x?}"
+            );
+        }
     }
 }

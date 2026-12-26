@@ -475,11 +475,11 @@ mod tests {
         #[cfg(not(windows))]
         let (program, args) = ("mkdir", vec![path]);
         assert_eq!(spawn_detached(program, &args), Ok(()));
-        let started = std::time::Instant::now();
-        while !made.is_dir() {
-            assert!(started.elapsed().as_secs() < 30, "there is no folder");
+        let appeared = (0..3000).any(|_| {
             std::thread::sleep(std::time::Duration::from_millis(10));
-        }
+            made.is_dir()
+        });
+        assert!(appeared, "the command did not run: there is no folder");
     }
 
     #[test]

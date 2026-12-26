@@ -111,6 +111,7 @@ Finding text in the active tab, replacing it, and going to a line by its number.
   `ui_tests::find_button_reveals_the_find_bar`, `tests::open_find_is_idempotent`,
   `ui_tests::find_bar_inputs_carry_the_ids_the_accelerators_focus`,
   `keyboard::tests::a_shortcut_selects_the_text_that_is_in_its_field`,
+  `keyboard::tests::a_find_shortcut_right_after_escape_opens_the_bar_again`,
   `tests::escape_dismisses_about_then_find_then_is_inert`,
   `tests::opening_find_prefills_from_a_single_line_selection`,
   `tests::opening_find_takes_over_a_double_clicked_word`,

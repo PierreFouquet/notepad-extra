@@ -1097,6 +1097,24 @@ mod tests {
         assert_eq!(app.text(), "y");
     }
 
+    /// The same with Escape and a shortcut of the find bar: it opens the bar again.
+    #[test]
+    fn a_find_shortcut_right_after_escape_opens_the_bar_again() {
+        let escape = simulator::press_key(Named::Escape, None);
+        for (key, field) in [
+            ("f", FindField::Find),
+            ("h", FindField::Replace),
+            ("g", FindField::GoTo),
+        ] {
+            let mut app = App::start();
+            app.shortcut("f");
+            app.events(&[escape.clone(), with(Modifiers::COMMAND, character(key))]);
+            assert!(app.shell.core.find.open, "Ctrl+{key}");
+            app.types("dog");
+            assert_eq!(app.shell.field_text(field), "dog", "Ctrl+{key}");
+        }
+    }
+
     /// The same with Escape: it closes the find bar, so Undo and Redo are for the text.
     #[test]
     fn undo_and_redo_right_after_escape_are_for_the_text() {

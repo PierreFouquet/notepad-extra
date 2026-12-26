@@ -1912,6 +1912,10 @@ impl Shell {
             }
             // The text in the field is selected, so typing replaces it. The focus puts the
             // caret at the end, so it comes before the selection.
+            // Escape has closed the bar before this key while the app was busy (#432).
+            Message::GoToField(field) if !self.core.find.open => {
+                self.dispatch(Message::OpenFind(field))
+            }
             Message::GoToField(field) => iced::widget::operation::focus(field.id())
                 .chain(iced::widget::operation::select_all(field.id())),
             Message::CloseFind => self.apply_core(core::Message::FindClosed, Resync::No),

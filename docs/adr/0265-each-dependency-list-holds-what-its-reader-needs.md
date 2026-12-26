@@ -36,8 +36,9 @@ This replaces ADR-0246.
   If that ever stops an update that we need, naming the targets is the way out.
 - The licence script needs the crates of every system. Even on Linux, it needs the network the first
   time, because cargo has only downloaded what it needed for building.
-- On the other processors that the distributions build for, the app uses the same crates or up to
-  three fewer, so nothing is missing there.
+- On the other processors that the distributions build for, the app uses the same crates as on
+  x86_64 or a few fewer, with one exception: on ppc64le and s390x it also has `errno`, which the RPM
+  list lacks. `TARGET=` makes the list for them.
 - The checks compare the same lists on a Mac or an Arm machine as in CI. There,
   `scripts/packaging-deps.sh` needs the network the first time, because cargo has only downloaded the
   crates of that system.

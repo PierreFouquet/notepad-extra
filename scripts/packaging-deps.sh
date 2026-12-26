@@ -36,7 +36,8 @@
 #   debian-gap  every crate that building and testing the app uses
 #
 # The last two are for Linux on x86_64, whatever machine this runs on, or for the target
-# in TARGET=. A packager who vendors *all* platforms, as plain `cargo vendor` does, should
+# in TARGET=, which matters for the RPM list on ppc64le and s390x: there the program has
+# `errno` too. A packager who vendors *all* platforms, as plain `cargo vendor` does, should
 # regenerate the RPM list from the vendor tree; see `vendor` below.
 #
 # cargo works offline here. With PACKAGING_DEPS_ONLINE=1, as in CI, it may first fetch the

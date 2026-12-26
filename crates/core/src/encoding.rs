@@ -220,7 +220,7 @@ pub(crate) fn decode_owned(bytes: Vec<u8>) -> (String, FileEncoding) {
 }
 
 /// Always decode `bytes` as `want`, with U+FFFD for what is not valid. This is
-/// for reloading a file that another program changed; "Reopen as…" uses
+/// for reloading a file whose encoding the user chose; "Reopen as…" uses
 /// [`decode_strict`]. A BOM of that encoding is not part of the text, and `bom` in
 /// the result says whether there was one. Everything else is decoded.
 ///

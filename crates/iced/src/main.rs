@@ -1939,6 +1939,7 @@ impl Shell {
                     core::Message::FileReloaded {
                         id,
                         content,
+                        decode: file.decode,
                         encoding,
                         disk: Some(disk),
                     },
@@ -6141,14 +6142,13 @@ mod tests {
     /// The result of a reload (if `disk`) or a reopen for tab `id`, whose file is at
     /// `path`, as the reading in the background delivers it.
     fn reload_result(path: &str, id: TabId, bytes: &str, disk: bool) -> Message {
-        let encoding = core::FileEncoding::default();
         let file = FileToRead {
             path: PathBuf::from(path),
             tab: Some(id),
             decode: if disk {
-                core::Decode::Tolerant(encoding)
+                core::Decode::Detect
             } else {
-                core::Decode::Strict(encoding)
+                core::Decode::Strict(core::FileEncoding::default())
             },
         };
         let result = Ok(bytes.as_bytes().to_vec());
@@ -8212,6 +8212,87 @@ mod tests {
         }
     }
 
+    /// Do the work that `task` has in the background, such as reading a file, and return
+    /// the messages about its results.
+    fn finish(task: Task<Message>) -> Vec<Message> {
+        use iced_test::futures::futures::executor::block_on_stream;
+        use iced_test::runtime::{Action, task::into_stream};
+        into_stream(task)
+            .into_iter()
+            .flat_map(block_on_stream)
+            .filter_map(|action| match action {
+                Action::Output(message) => Some(message),
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// Send `message` and wait for the file it reads or writes.
+    fn update_and_finish(shell: &mut Shell, message: Message) {
+        let task = shell.update(message);
+        for result in finish(task) {
+            let _ = shell.update(result);
+        }
+    }
+
+    #[test]
+    fn a_file_saved_in_another_encoding_by_another_program_survives_reload_and_save() {
+        // Regression (#287): `Reload` showed U+FFFD for the `é`, and the next save wrote
+        // that into the file. A file with a very long line is read by `Load anyway`.
+        let dir = tempfile::tempdir().expect("tempdir");
+        let path = dir.path().join("cafe.txt");
+        for tail in [String::new(), "a".repeat(LARGE_FILE_LINE_BYTES)] {
+            std::fs::write(&path, "café").expect("write the file");
+            let (mut shell, _) = Shell::new();
+            drop_file(&mut shell, &path);
+            let latin = [b"caf\xe9 cr\xe8me", tail.as_bytes()].concat();
+            std::fs::write(&path, &latin).expect("change the file");
+            update_and_finish(&mut shell, Message::ReloadChangedFile);
+            if !tail.is_empty() {
+                let _ = shell.update(Message::LargeOpenConfirmed(front_id(&shell)));
+            }
+            assert!(shell.core.active_doc().content() == format!("café crème{tail}"));
+            assert_eq!(shell.status().encoding, "Windows-1252");
+
+            let _ = shell.update(Message::Edit(paste("!")));
+            update_and_finish(&mut shell, Message::Save);
+            let saved = std::fs::read(&path).expect("read the file");
+            assert!(saved == [b"!", latin.as_slice()].concat());
+        }
+    }
+
+    #[test]
+    fn a_reload_after_an_encoding_was_chosen_but_not_saved_shows_the_file() {
+        // Regression (#213): the UTF-8 file was read as UTF-16.
+        let dir = tempfile::tempdir().expect("tempdir");
+        let path = dir.path().join("abc.txt");
+        std::fs::write(&path, "abc").expect("write the file");
+        let (mut shell, _) = Shell::new();
+        drop_file(&mut shell, &path);
+        let _ = shell.update(Message::SetEncoding("UTF-16 LE".to_string()));
+        std::fs::write(&path, "abcd").expect("change the file");
+        update_and_finish(&mut shell, Message::ReloadChangedFile);
+        let doc = shell.core.active_doc();
+        assert_eq!((doc.content(), doc.dirty()), ("abcd", false));
+        assert_eq!(shell.status().encoding, "UTF-8");
+    }
+
+    #[test]
+    fn a_reload_keeps_the_encoding_the_file_was_reopened_in() {
+        // Letters of ASCII look like UTF-8, so recognising the encoding again would lose
+        // the choice.
+        let dir = tempfile::tempdir().expect("tempdir");
+        let path = dir.path().join("plain.txt");
+        std::fs::write(&path, "plain").expect("write the file");
+        let (mut shell, _) = Shell::new();
+        drop_file(&mut shell, &path);
+        update_and_finish(&mut shell, Message::ReopenAs("ISO-8859-2".to_string()));
+        std::fs::write(&path, "changed").expect("change the file");
+        update_and_finish(&mut shell, Message::ReloadChangedFile);
+        assert_eq!(shell.core.active_doc().content(), "changed");
+        assert_eq!(shell.status().encoding, "ISO-8859-2");
+    }
+
     #[test]
     fn a_disk_change_arms_the_reload_bar_for_a_clean_tab() {
         let (mut shell, _) = Shell::new();
@@ -8767,7 +8848,6 @@ mod ui_tests {
         let _ = shell.update(Message::FileRead {
             file: FileToRead {
                 tab: Some(id),
-                decode: core::Decode::Tolerant(core::FileEncoding::default()),
                 ..FileToRead::opening(path)
             },
             result: Ok("a".repeat(LARGE_FILE_LINE_BYTES).into_bytes()),

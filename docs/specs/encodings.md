@@ -47,6 +47,8 @@ keeps it when the file is saved, and never loses a letter by saving in one that 
 - If the file is very large, it asks first; see [large files](large-files.md).
 - Afterwards the tab is not unsaved, and its undo history is empty.
 - In an `Untitled` tab it does nothing.
+- `Reload`, after another program changed the file, recognises the encoding again unless the user
+  chose it; see [changes from outside](changes-from-outside.md).
 
 ### Known problems
 
@@ -55,7 +57,8 @@ keeps it when the file is saved, and never loses a letter by saving in one that 
 - #323: text that is typed, or saved to the same file, while `Reopen as…` reads the file is replaced
   by the text from the disk, and nothing says so.
 - #214: a file with a BOM that has invalid bytes shows them as `�`, and saving it writes the `�` in
-  their place and says nothing.
+  their place and says nothing. The same goes for a file that `Reload` read in an encoding the user
+  chose, if its bytes are not valid in it.
 - #299: a file in an encoding that is not in the list cannot be corrected if it was recognised
   wrongly. The list is to get longer (ADR-0143).
 - #288: a save as `Shift_JIS` writes `¥` as `\`, `‾` as `~` and `−` as `－`, and says nothing.
@@ -97,6 +100,7 @@ keeps it when the file is saved, and never loses a letter by saving in one that 
   `encoding::tests::decode_strict_blocks_odd_length_utf16`,
   `encoding::tests::decode_strict_never_blocks_a_total_single_byte_code_page` (only for
   Windows-1252), `encoding::tests::utf16_reopened_without_a_bom_saves_without_adding_one`.
+- `Reload`: the tests are in the spec for changes from outside.
 - No test: a file recognised as an encoding outside the list shows that one's name.
 - No test: a refused save leaves the file on the disk as it was, through the whole app.
 - No test: choosing another encoding leaves the line endings as they are (#267).

@@ -797,29 +797,42 @@ mod tests {
     /// #226
     #[test]
     fn no_shortcut_does_anything_behind_the_about_panel() {
+        const COMMAND: Modifiers = Modifiers::COMMAND;
+        let held = [
+            Modifiers::NONE,
+            Modifiers::SHIFT,
+            Modifiers::CTRL,
+            Modifiers::ALT,
+            Modifiers::LOGO,
+            COMMAND | Modifiers::SHIFT,
+            COMMAND | Modifiers::ALT,
+        ];
+        let named = [
+            Named::F1,
+            Named::F2,
+            Named::F3,
+            Named::F5,
+            Named::Enter,
+            Named::Tab,
+            Named::Insert,
+            Named::Delete,
+            Named::PageDown,
+        ];
+        let presses: Vec<_> = (' '..='~')
+            .map(|c| character(&c.to_string()))
+            .chain(named.map(|key| simulator::press_key(key, None)))
+            .flat_map(|press| held.map(|held| with(held, press.clone())))
+            .collect();
         let mut app = App::start();
         app.types("cat");
-        let f3 = simulator::press_key(Named::F3, None);
-        let shift = Modifiers::COMMAND | Modifiers::SHIFT;
-        let mut presses = vec![
-            f3.clone(),
-            with(Modifiers::SHIFT, f3),
-            with(shift, character("s")),
-            with(shift, character("z")),
-            simulator::press_key(Named::PageDown, None),
-        ];
-        for key in "noszyfhg=-0qav".chars() {
-            presses.push(with(Modifiers::COMMAND, character(&key.to_string())));
-        }
+        // Without the panel the same presses do something, so they do arrive.
         for covered in [false, true] {
             if covered {
                 app.clicks("About");
             }
-            for press in &presses {
-                let mut messages = Vec::new();
-                app.widgets(std::slice::from_ref(press), &mut messages);
-                assert_eq!(messages.is_empty(), covered, "{press:?}: {messages:?}");
-            }
+            let mut messages = Vec::new();
+            app.widgets(&presses, &mut messages);
+            assert_eq!(messages.is_empty(), covered, "{messages:?}");
         }
     }
 
@@ -837,13 +850,17 @@ mod tests {
     }
 
     #[test]
-    fn a_question_about_quitting_behind_the_about_panel_can_be_answered() {
+    fn a_question_about_quitting_behind_the_about_panel_takes_a_second_click() {
         let mut app = App::start();
         app.types("cat");
         app.clicks("About");
         app.event(Event::Window(window::Event::CloseRequested));
-        assert!(app.shell.confirm_quit.is_some());
-        app.presses(Named::Escape);
+        app.clicks("Cancel");
+        assert!(!app.shell.core.about_open());
+        assert!(
+            app.shell.confirm_quit.is_some(),
+            "the click was for the panel"
+        );
         app.clicks("Cancel");
         assert!(app.shell.confirm_quit.is_none());
     }

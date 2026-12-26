@@ -65,6 +65,9 @@ mod display;
 // A failed start or a crash, shown to the user in a native dialog (#187).
 mod failure;
 
+// Gives the keyboard to the text or to a field of the find bar (#221).
+mod keyboard;
+
 // What build.rs embeds in the Windows exe (#193), included here for its tests.
 #[cfg(test)]
 #[path = "../windows_resource.rs"]
@@ -773,15 +776,13 @@ struct LargeFileScan {
 }
 
 /// Which editor buffer [`Shell::apply_core`] rebuilds from the core's text after a
-/// message (#143). Usually none, because the text came from the editor. A few messages
-/// put another text into one document in the core. Then that document's buffer has to
-/// follow, and it need not be the one of the active tab.
+/// message (#143). Usually none, because the text came from the editor, or the document
+/// is new and gets a buffer anyway. A reload and a reopen put another text into a
+/// document in the core, and then its buffer has to follow.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Resync {
     /// Nothing to build: the text came from the editor, or did not change.
     No,
-    /// The active document: the message has just opened it or replaced its text.
-    Active,
     /// This document: a reload or reopen, whose file may only arrive after the user has
     /// switched to another tab.
     Doc(TabId),
@@ -1373,7 +1374,7 @@ impl Shell {
 
     fn dispatch(&mut self, message: Message) -> Task<Message> {
         match message {
-            Message::NewTab => self.apply_core(core::Message::NewTab, Resync::Active),
+            Message::NewTab => self.apply_core(core::Message::NewTab, Resync::No),
             Message::Open => self.apply_core(core::Message::OpenRequested, Resync::No),
             Message::Save => self.apply_core(core::Message::SaveRequested, Resync::No),
             Message::SaveAs => {
@@ -1506,7 +1507,7 @@ impl Shell {
                             encoding,
                             disk,
                         },
-                        Resync::Active,
+                        Resync::No,
                     )
                 }
                 Err(e) => {
@@ -1526,7 +1527,7 @@ impl Shell {
                         encoding: pending.encoding,
                         disk: pending.disk,
                     },
-                    Resync::Active,
+                    Resync::No,
                 ),
                 None => Task::none(),
             },
@@ -1960,8 +1961,7 @@ impl Shell {
             Message::LinkOpened => Task::none(),
 
             // Escape (#39) closes the About panel, or else the find bar, if one of them
-            // is open. The editor also gives up the focus on Escape, which does no
-            // harm.
+            // is open.
             Message::Escape => {
                 if self.core.about_open() {
                     self.apply_core(core::Message::AboutClosed, Resync::No)
@@ -2083,23 +2083,27 @@ impl Shell {
     }
 
     /// Bring the editor buffers in line with the core's documents (#94, ADR-0041), in
-    /// three steps. The first two are skipped if there is already one buffer for each
-    /// document (#126).
+    /// two steps. Both are skipped if there is already one buffer for each document
+    /// (#126).
     ///
     /// 1. **Remove** the buffers of closed tabs, so that they do not pile up.
     /// 2. **Create** a buffer for each tab that has none, from its document's text: a
     ///    new tab, an opened file, the first document. A tab that has a buffer keeps
     ///    it, with its caret and scroll position, even when it becomes the active one.
-    /// 3. **Build again** the buffer that `resync` names, because the core has replaced
-    ///    that document's text (a new tab, a load, a reload or a reopen). Mostly this
-    ///    is the active tab. A reload or a reopen names its own document, because its
-    ///    file may arrive after the user has switched to another tab. If the active
-    ///    buffer were built instead, the reloaded tab would keep its old text (#143).
     ///
-    /// Undo, redo, replace and the text operations need no step 3. They reach the
-    /// buffer as an exact edit ([`Shell::apply_edit_to_buffer`], #137). Neither does
-    /// `Edited`, whose text *came from* the editor.
+    /// If the core has replaced the text of a document (a reload or a reopen), `resync`
+    /// names it. Its buffer is dropped first, so step 2 builds it again. It need not be
+    /// the active one, because its file may arrive after the user has switched to
+    /// another tab (#143).
+    ///
+    /// Undo, redo, replace and the text operations need no new buffer. They reach it as
+    /// an exact edit ([`Shell::apply_edit_to_buffer`], #137). Neither does `Edited`,
+    /// whose text *came from* the editor.
     fn sync_editor_cache(&mut self, resync: Resync) {
+        if let Resync::Doc(id) = resync {
+            self.editors.remove(&id);
+        }
+
         // The usual case (#126): as many buffers as documents, and every document has
         // one. The ids are unique, so nothing is missing and nothing is left over. That
         // is so for every message that opens or closes no tab. This runs for *every*
@@ -2122,18 +2126,6 @@ impl Shell {
                     .entry(doc.id)
                     .or_insert_with(|| text_editor::Content::with_text(doc.content()));
             }
-        }
-
-        // 3. Build the buffer again for the document whose text was replaced, if it is
-        //    still open. A reload may arrive after its tab was closed.
-        let target = match resync {
-            Resync::No => None,
-            Resync::Active => Some(self.core.active_doc().id),
-            Resync::Doc(id) => Some(id),
-        };
-        if let Some(doc) = target.and_then(|id| self.core.docs.iter().find(|d| d.id == id)) {
-            self.editors
-                .insert(doc.id, text_editor::Content::with_text(doc.content()));
         }
     }
 
@@ -2704,6 +2696,7 @@ impl Shell {
         let tabs = self.tab_strip(ui, t, &split);
 
         let editor = text_editor(self.active_editor())
+            .id(keyboard::TEXT)
             .on_action(Message::Edit)
             // Keeps the editor from typing the character of a shortcut. `on_key`
             // carries the shortcut out (ADR-0160).
@@ -2754,43 +2747,37 @@ impl Shell {
 
         // A right-click on the editor opens a cut/copy/paste/select-all menu (#97 item
         // 3, ADR-0161). The editor widget ignores the right button, so the `mouse_area`
-        // around it can catch the click.
-        let editor = mouse_area(editor).on_right_press(Message::ContextMenuOpened);
-        let editor: Element<'_, Message> = match self.context_menu {
-            // The menu is open: float it over a see-through layer that covers the
-            // editor. A click beside the menu lands on that layer and closes the menu.
-            // The layer keeps the click to itself, so the caret in the editor stays
-            // where it is. While the menu is open nobody needs to know where the
-            // pointer is, so there is no `on_move` here.
-            Some(anchor) => stack![
-                editor,
-                mouse_area(container(text("")).width(Fill).height(Fill))
-                    .on_press(Message::ContextMenuDismissed)
-                    .on_right_press(Message::ContextMenuDismissed),
-                self.context_menu_card(ui, anchor),
-            ]
-            .into(),
-            // The menu is closed: follow the pointer, so that the next right-click
-            // knows where to open it. `update` does not repaint for this.
-            None => editor.on_move(Message::EditorCursorMoved).into(),
+        // around it can catch the click. The menu opens where the pointer is, so follow it,
+        // also while a menu is open. iced reports each place only once, so the next
+        // right-click could otherwise open the menu at an old one. `update` does not
+        // repaint for this.
+        let editor = mouse_area(editor)
+            .on_right_press(Message::ContextMenuOpened)
+            .on_move(Message::EditorCursorMoved);
+        // A menu lies on a see-through layer that covers the editor. A click beside the
+        // menu lands on that layer and closes the menu. The layer keeps the click to
+        // itself, so the caret in the editor stays where it is.
+        let beside = |closes: Message| -> Element<'_, Message> {
+            mouse_area(container(text("")).width(Fill).height(Fill))
+                .on_press(closes.clone())
+                .on_right_press(closes)
+                .into()
         };
+        let mut menus = Vec::new();
+        if let Some(anchor) = self.context_menu {
+            menus.push(beside(Message::ContextMenuDismissed));
+            menus.push(self.context_menu_card(ui, anchor));
+        }
         // The tab overflow menu, while it is open (#70, ADR-0055). It floats over the
         // top right corner of the editor. The editor begins right under the tab strip,
         // unless a bar is open between them, so this corner is just below the
-        // `▾ N more` button and no offset has to be worked out. As with the context
-        // menu, a see-through layer behind the menu closes it on a click beside it.
-        let editor: Element<'_, Message> = if self.tabs_menu_open && !split.overflow.is_empty() {
-            stack![
-                editor,
-                mouse_area(container(text("")).width(Fill).height(Fill))
-                    .on_press(Message::ToggleTabsMenu)
-                    .on_right_press(Message::ToggleTabsMenu),
-                self.tabs_overflow_menu(ui, t, &split),
-            ]
-            .into()
-        } else {
-            editor
-        };
+        // `▾ N more` button and no offset has to be worked out.
+        if self.tabs_menu_open && !split.overflow.is_empty() {
+            menus.push(beside(Message::ToggleTabsMenu));
+            menus.push(self.tabs_overflow_menu(ui, t, &split));
+        }
+        let menu_open = !menus.is_empty();
+        let editor = float(editor.into(), menus);
 
         let status: Element<'_, Message> = match &self.error {
             // A read or save error takes the place of the status bar, with a `×` to
@@ -2966,42 +2953,55 @@ impl Shell {
         // The column must fill the window in both directions. Otherwise iced gives the
         // editor the width of the toolbar to wrap in instead of that of the window.
         // Long lines then run out of the window and cannot be reached (#34).
-        let mut layout = column![toolbar, controls, chrome_sep, tabs]
-            .width(Fill)
-            .height(Fill);
+        //
+        // The questions and the find bar have a place in it even while they are not
+        // shown. Otherwise what comes after them would move, and iced would forget its
+        // state (ADR-0226).
+        let mut questions = column![].width(Fill);
         if self.confirm_close.is_some() {
-            layout = layout.push(self.confirm_bar());
+            questions = questions.push(self.confirm_bar());
         }
         if self.confirm_quit.is_some() {
-            layout = layout.push(self.quit_confirm_bar());
+            questions = questions.push(self.quit_confirm_bar());
         }
         if !self.confirm_large_open.is_empty() {
-            layout = layout.push(self.large_open_confirm_bar());
+            questions = questions.push(self.large_open_confirm_bar());
         }
         // The bars for files that changed on disk (#51). The question about a save over
         // a changed file takes the place of the bar for the active tab. It can be about
         // another tab (#218).
         if self.confirm_overwrite.is_some() {
-            layout = layout.push(self.overwrite_confirm_bar());
+            questions = questions.push(self.overwrite_confirm_bar());
         } else if self.core.active_doc().disk_status != DiskStatus::InSync {
-            layout = layout.push(self.disk_change_bar());
+            questions = questions.push(self.disk_change_bar());
         }
-        if self.core.find.open {
-            layout = layout.push(self.find_bar());
-        }
-        let content = layout.push(editor).push(
+        let find_bar = if self.core.find.open {
+            self.find_bar()
+        } else {
+            Space::new().into()
+        };
+        let content = column![
+            toolbar,
+            controls,
+            chrome_sep,
+            tabs,
+            questions,
+            find_bar,
+            editor,
             container(status)
                 .width(Fill)
                 .padding([4, 12])
                 .style(theme::status_bar(t)),
-        );
+        ]
+        .width(Fill)
+        .height(Fill);
 
         // The About panel (#40), in the middle of the window. The layer behind it dims
         // the rest and closes the panel on a click beside it. The panel is not part of
         // the column, so it covers the editor instead of pushing it down.
-        let content: Element<'_, Message> = if self.core.about_open() {
-            stack![
-                content,
+        let mut in_front = Vec::new();
+        if self.core.about_open() {
+            in_front.push(
                 mouse_area(
                     container(Space::new())
                         .width(Fill)
@@ -3009,21 +3009,25 @@ impl Shell {
                         .style(theme::bar(t.overlay)),
                 )
                 .on_press(Message::CloseAbout)
-                .on_right_press(Message::CloseAbout),
-                self.about_panel(),
-            ]
-            .into()
-        } else {
-            content.into()
-        };
+                .on_right_press(Message::CloseAbout)
+                .into(),
+            );
+            in_front.push(self.about_panel());
+        }
 
         // While a file is dragged over the window, show the "drop to open" overlay on
         // top of everything (#42).
         if self.drag_hover {
-            stack![content, Self::drop_overlay(ui, t)].into()
-        } else {
-            content
+            in_front.push(Self::drop_overlay(ui, t));
         }
+
+        let screen = keyboard::Screen {
+            document: self.core.active_doc().id,
+            find_open: self.core.find.open,
+            menu_open,
+            covered: self.core.about_open(),
+        };
+        keyboard::keyboard(float(content.into(), in_front), screen)
     }
 
     /// The bar that asks "close with unsaved changes?" (#31, ADR-0007). Its buttons,
@@ -3524,6 +3528,20 @@ const CONTROLS_UNIT_IDS: [&str; 3] = [
     "controls-ui-font",
     "controls-language",
 ];
+
+/// Put `over` on top of `under`. `under` keeps its place in the tree of widgets, and with
+/// it its state, whether there is something on top or not (ADR-0226).
+///
+/// To iced a `column` is the same as a `stack`. With nothing on top it must be the
+/// `column`: a `stack` asks `under` for the shape of the pointer once more per frame, and
+/// with wrapping on, the editor walks all its lines for that (#126).
+fn float<'a>(under: Element<'a, Message>, over: Vec<Element<'a, Message>>) -> Element<'a, Message> {
+    if over.is_empty() {
+        column![under].into()
+    } else {
+        stack![under].extend(over).into()
+    }
+}
 
 /// Put the controls of the toolbar into as many rows as `available` makes necessary,
 /// each filled from the left (ADR-0056). Each item comes with an *estimate* of its

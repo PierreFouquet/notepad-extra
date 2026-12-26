@@ -2099,7 +2099,7 @@ mod tests {
         let mut s = State::default();
         load(&mut s, "/t/crlf.txt", "a\r\nb\r\n");
         assert_eq!(s.active_doc().eol, EndOfLine::Crlf);
-        update(&mut s, Message::Edited("a\r\nb\r\nc".into())); // dirty, still CRLF source
+        update(&mut s, Message::Edited("a\nb\nc".into())); // dirty, still CRLF source
         update(&mut s, Message::SetEncoding("Windows-1252".into()));
         assert_eq!(s.active_doc().eol, EndOfLine::Crlf, "EOL is unchanged");
         let save = update(&mut s, Message::SaveRequested);
@@ -2107,7 +2107,7 @@ mod tests {
             Some(Effect::WriteFile {
                 content, encoding, ..
             }) => {
-                assert!(content.contains("\r\n"), "CRLF is restored on save");
+                assert_eq!(content, "a\r\nb\r\nc", "CRLF is restored on save");
                 assert_eq!(*encoding, enc("Windows-1252"));
             }
             other => panic!("expected WriteFile, got {other:?}"),

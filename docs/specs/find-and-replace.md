@@ -144,3 +144,5 @@ Finding text in the active tab, replacing it, and going to a line by its number.
 | Issue | Change | Status |
 | --- | --- | --- |
 | #157 | Written down as it is today | accepted |
+| #281 | After `All`, a match that was selected is no longer selected, and nothing else is selected in its place | accepted |
+| #331 | `All` keeps a selection that was made with a double-click or a triple-click | accepted |

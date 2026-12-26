@@ -41,6 +41,8 @@ decision to the user.
 
 - `Reload`, `Keep mine` and `Keep in editor` are for the file that the announcement names, even if
   another tab has become active by the time the app acts on them.
+- If `Reload` is pressed right after something was typed, and the announcement does not say yet that
+  there are unsaved edits, nothing is loaded. The announcement then says so and can be answered again.
 - `Reload` replaces the text with the file from the disk. Unsaved edits and the undo history are
   gone, and the caret is at the start. A language chosen by hand stays. The file is read in the
   encoding the tab has; it is not recognised again.
@@ -149,6 +151,7 @@ decision to the user.
   `ui_tests::disk_changed_bar_buttons_answer_for_the_file_that_the_bar_names`,
   `tests::reload_is_for_the_file_that_the_bar_names`,
   `tests::keep_mine_is_for_the_file_that_the_bar_names`,
+  `tests::reload_waits_until_the_bar_has_named_the_unsaved_edits`,
   `app::tests::answers_to_a_disk_prompt_for_a_closed_tab_touch_nothing`.
 - Saving over a change: `app::tests::stale_save_guard_prompts_before_overwriting_a_changed_file`,
   `app::tests::save_as_to_a_new_path_ignores_a_stale_status`,

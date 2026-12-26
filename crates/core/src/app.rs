@@ -4348,8 +4348,11 @@ mod tests {
         ) {
             let mut s = State::default();
             let mut unreadable = std::collections::HashSet::new();
-            for path in ["/t/a.txt", "/t/b.txt", "/t/c.txt"] {
-                edited_and_changed_on_disk(&mut s, path);
+            edited_and_changed_on_disk(&mut s, "/t/a.txt");
+            for path in ["/t/b.txt", "/t/c.txt"] {
+                load_lossy(&mut s, path);
+                update(&mut s, Message::Edited("edited".into()));
+                unreadable.insert(s.active_doc().id);
             }
             update(&mut s, Message::NewTab);
             for (serial, (kind, tab)) in steps.into_iter().enumerate() {

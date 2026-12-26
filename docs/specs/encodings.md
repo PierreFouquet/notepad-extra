@@ -105,6 +105,8 @@ keeps it when the file is saved, and never loses a letter by saving in one that 
   `app::tests::only_a_save_or_reading_the_file_again_ends_the_asking`,
   `app::tests::save_as_asks_about_unreadable_bytes_only_for_the_same_file`,
   `tests::save_as_onto_the_same_file_by_another_path_asks_too`,
+  `tests::save_as_compares_only_with_the_file_of_its_own_tab`,
+  `tests::save_as_gives_a_file_that_could_be_read_the_name_that_was_picked`,
   `app::tests::a_changed_file_is_never_overwritten_without_an_answer`,
   `tests::a_file_with_unreadable_bytes_says_so_and_asks_before_a_save`,
   `tests::a_large_file_with_unreadable_bytes_says_so_once_it_is_open`,

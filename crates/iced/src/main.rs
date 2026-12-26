@@ -8545,20 +8545,28 @@ mod tests {
     #[test]
     fn reading_a_file_again_takes_back_the_question_about_overwriting_it() {
         for disk in [true, false] {
-            let (mut shell, _) = Shell::new();
-            let id = open_unreadable(&mut shell, "/tmp/old.txt");
-            let _ = shell.update(Message::Edit(paste("!")));
-            let choice = CloseChoice::Save;
-            let _ = shell.update(Message::CloseChoiceMade { id, choice });
-            assert_eq!(overwrite_question(&shell), Some(id));
-            // Another file that is read does not matter.
-            open_file(&mut shell, "/tmp/other.txt", "other");
-            assert_eq!(overwrite_question(&shell), Some(id));
-            let _ = shell.update(reload_result(id, "all of it", disk));
-            assert_eq!(overwrite_question(&shell), None, "disk = {disk}");
-            // The tab no longer waits for a save to close.
-            written(&mut shell, id);
-            assert!(is_open(&shell, id), "disk = {disk}");
+            for unreadable in [true, false] {
+                let step = format!("disk = {disk}, unreadable = {unreadable}");
+                let (mut shell, _) = Shell::new();
+                let id = if unreadable {
+                    let id = open_unreadable(&mut shell, "/tmp/old.txt");
+                    let _ = shell.update(Message::Edit(paste("!")));
+                    id
+                } else {
+                    open_edited_and_changed(&mut shell, "/tmp/old.txt")
+                };
+                let choice = CloseChoice::Save;
+                let _ = shell.update(Message::CloseChoiceMade { id, choice });
+                assert_eq!(overwrite_question(&shell), Some(id), "{step}");
+                // Another file that is read does not matter.
+                open_file(&mut shell, "/tmp/other.txt", "other");
+                assert_eq!(overwrite_question(&shell), Some(id), "{step}");
+                let _ = shell.update(reload_result(id, "all of it", disk));
+                assert_eq!(overwrite_question(&shell), None, "{step}");
+                // The tab no longer waits for a save to close.
+                written(&mut shell, id);
+                assert!(is_open(&shell, id), "{step}");
+            }
         }
     }
 
@@ -8710,6 +8718,48 @@ mod tests {
         let task = shell.update(Message::SavePicked { id, path: picked });
         assert_eq!(task.units(), 1, "the new file is written");
         assert_eq!(overwrite_question(&shell), None);
+    }
+
+    #[test]
+    fn save_as_compares_only_with_the_file_of_its_own_tab() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        std::fs::create_dir(dir.path().join("sub")).expect("a folder");
+        let (mut shell, _) = Shell::new();
+        let [a, b] = ["a.txt", "b.txt"].map(|name| {
+            let path = dir.path().join(name);
+            std::fs::write(&path, b"\xEF\xBB\xBFa\xFFb").expect("seed the file");
+            open_unreadable(&mut shell, path.to_str().expect("UTF-8"))
+        });
+        // Neither of them is active, as when their tab waits to close or the app to quit.
+        open_file(&mut shell, "/tmp/active.txt", "another tab");
+        for (id, name) in [(a, "a.txt"), (b, "b.txt")] {
+            let path = Some(dir.path().join("sub/..").join(name));
+            let _ = shell.update(Message::SavePicked { id, path });
+            assert_eq!(overwrite_question(&shell), Some(id), "{name}");
+            let _ = answer_overwrite(&mut shell, OverwriteChoice::Cancel);
+        }
+    }
+
+    #[test]
+    fn save_as_gives_a_file_that_could_be_read_the_name_that_was_picked() {
+        use iced_test::futures::futures::{StreamExt, executor::block_on};
+        let dir = tempfile::tempdir().expect("tempdir");
+        std::fs::create_dir(dir.path().join("sub")).expect("a folder");
+        let own = dir.path().join("note.txt");
+        std::fs::write(&own, "text").expect("seed the file");
+        let (mut shell, _) = Shell::new();
+        let id = open_file(&mut shell, own.to_str().expect("UTF-8"), "text");
+        let picked = dir.path().join("sub/../note.txt");
+        let task = shell.update(Message::SavePicked {
+            id,
+            path: Some(picked.clone()),
+        });
+        let mut stream = iced_test::runtime::task::into_stream(task).expect("a write");
+        let Some(iced_test::runtime::Action::Output(done)) = block_on(stream.next()) else {
+            panic!("the write reports back");
+        };
+        let _ = shell.update(done);
+        assert_eq!(shell.core.active_doc().path, Some(picked));
     }
 
     #[test]

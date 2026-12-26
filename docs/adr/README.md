@@ -254,3 +254,4 @@ Code, scripts and rules point to a decision by its number, such as ADR-0030.
 | [0249](0249-a-waiting-save-keeps-its-own-text.md) | A waiting save writes the text as it was when the user saved, and no save is cut off | accepted |
 | [0252](0252-the-core-says-where-the-caret-goes.md) | A change by the core is made in the editor's copy, and the core says where the caret goes | accepted |
 | [0265](0265-each-dependency-list-holds-what-its-reader-needs.md) | Each dependency list holds the crates that its reader needs | accepted |
+| [0269](0269-a-save-is-done-when-the-text-is-on-the-drive.md) | A save is done when the text is on the drive | accepted |

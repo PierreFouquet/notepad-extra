@@ -57,8 +57,8 @@ How files are opened and saved. The app changes nothing in them that the user di
   (ADR-0241, #407).
 - A save is done only when the text is on the drive, so a network drive that is full gives an error too. Its
   file can be cut off then, but the text is still in the tab, which stays unsaved. The system cannot wait
-  for everything, for example not for a pipe, and on macOS not for most Windows shares and WebDAV drives.
-  There, a save is done once the system has taken the text (ADR-0236).
+  for everything, for example not for a pipe. There, a save is done once the system has taken the text
+  (ADR-0269).
 - After a save the tab is no longer unsaved, and Undo still works. What was changed while the file
   was being written is unsaved then; see [unsaved changes](unsaved-changes.md).
 - Only one save of a file runs at a time, also if two tabs have the file by the same path. A save that

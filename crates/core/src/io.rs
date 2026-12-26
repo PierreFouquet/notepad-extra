@@ -51,8 +51,8 @@ pub fn read_file_bytes(path: &Path) -> Result<Vec<u8>, String> {
 /// On Linux, a new file takes the place of the one at `path`, so a full disk or a crash
 /// leaves the old text whole. Where that would lose something, and on other systems, the
 /// `bytes` are written into the old file (ADR-0236). A link stays, and the file behind it
-/// is saved. Either way, `Ok` means that the `bytes` are on the drive, unless the system
-/// cannot wait for it, as for a pipe.
+/// is saved. Either way, `Ok` means that the `bytes` are on the drive, except where the
+/// system cannot wait for that, as with a pipe (ADR-0269).
 pub fn write_file_bytes(path: &Path, bytes: &[u8]) -> Result<(), String> {
     create_parent(path)?;
     let write = || {
@@ -233,7 +233,7 @@ fn write_to_disk(mut file: File, bytes: &[u8]) -> io::Result<()> {
 }
 
 /// Whether `error`, from `sync_all`, only says that the system cannot wait for this file
-/// (ADR-0236). Any other error means that the text may not be on the disk.
+/// (ADR-0269). Any other error means that the text may not be on the disk.
 fn cannot_wait(error: &io::Error) -> bool {
     use io::ErrorKind::{InvalidInput, Unsupported};
     // Rust has no kind for the answers of some network drives: ERROR_INVALID_FUNCTION and

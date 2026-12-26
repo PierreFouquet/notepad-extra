@@ -2,7 +2,7 @@
 
 Status: accepted
 Date: 2026-12-26
-Issue: #216, #490
+Issue: #216
 Governs: crates/core/src/io.rs
 
 ## Context
@@ -59,17 +59,8 @@ fails, and the file stays as it is.
   standard library nor `rustix` can tell a save about them.
 - The date on which the file was created and the flags that `chattr` sets are lost, and so are the
   `trusted.*` attributes, which Linux shows only to root.
-- Every save waits for the drive, in the background, also one that writes into the old file (#490).
-  Otherwise nobody would hear that a network drive is full, because the server says so only when the text
-  is on its way. The save then fails, and the tab stays unsaved, but the file is cut off all the same.
-- Waiting takes time. On a laptop with an SSD, a save into the old file took about 2 ms instead of 0.4 ms
-  for 100 KB, and 37 ms instead of 26 ms for 12 MB. A hard disk or a memory stick takes longer: one that
-  writes 20 MB a second needs 0.6 s for 12 MB.
-- Not everything can be waited for. If the system refuses to, the save counts as done. Linux refuses for
-  pipes and `/proc`, and Windows on some network drives. On macOS, Rust's standard library only knows the
-  strictest way to wait (`F_FULLFSYNC`). Windows shares refuse it unless their server supports it, and so do
-  WebDAV drives and the shared folders of virtual machines. An ordinary `fsync` works there, but the
-  standard library does not offer it. So on such a drive, a save on macOS can still miss that it is full.
-  This is from the source code of macOS and from what others report about both systems, and was not tried.
+- A save waits for the disk, in the background. On a virtual machine it took 0.3 ms longer for 100 KB
+  and 5 to 10 ms longer for 12 MB, but a virtual disk can say that it is done before the real one is. A
+  hard disk takes longer. Since #490, a save that writes into the old file waits too (ADR-0269).
 - Preferences are written in the same way (ADR-0052), but always, on every system. They get the usual
   permissions of a new file, and if `preferences.json` is a link, the link is replaced (#423).

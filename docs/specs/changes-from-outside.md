@@ -257,6 +257,8 @@ decision to the user.
   `app::tests::keep_in_editor_holds_for_a_file_that_cannot_be_read_until_it_looks_different`,
   `tests::keep_in_editor_ends_when_the_file_is_there_again`,
   `tests::a_slow_check_does_not_bring_a_deleted_file_back`,
+  `tests::a_file_that_is_back_only_while_it_is_read_stays_gone`,
+  `tests::a_file_that_is_back_is_announced_although_the_drive_fails_after_that`,
   `tests::a_file_that_is_back_but_cannot_be_read_is_announced`,
   `tests::a_file_that_cannot_be_looked_at_is_announced`,
   `tests::a_file_that_is_back_is_announced_although_it_goes_on_changing`,

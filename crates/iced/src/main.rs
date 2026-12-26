@@ -1750,12 +1750,21 @@ impl Shell {
                 }
                 // The file can have changed again since the check began. That newer change has
                 // a check of its own, which may already be done. So this result is dropped if
-                // it says that the file is as the tab knows it when it no longer is (ADR-0044).
-                // Only one look at the file, because on a drive that no longer answers it can
-                // take a minute (#424).
+                // it says that the file is as the tab knows it when it no longer is, or if the
+                // tab knows that the file is gone and that is so again (ADR-0044). Only one look
+                // at the file, because on a drive that no longer answers it can take a minute
+                // (#424).
                 let is_out_of_date = meta.is_ok_and(|read| {
-                    doc.file_is_unchanged(&read)
-                        && watch::look_of(std::fs::metadata(&path)) != Ok((read.modified, read.len))
+                    let unchanged = doc.file_is_unchanged(&read);
+                    let gone = match doc.disk_status {
+                        DiskStatus::Gone { look, .. } => look.err(),
+                        _ => None,
+                    };
+                    (unchanged || gone.is_some())
+                        && match watch::look_of(std::fs::metadata(&path)) {
+                            Ok(now) => unchanged && now != (read.modified, read.len),
+                            Err(e) => unchanged || gone == Some(e),
+                        }
                 });
                 let told = if is_out_of_date {
                     Task::none()
@@ -10954,6 +10963,48 @@ mod tests {
             };
             assert_eq!(shell.core.active_doc().disk_status, gone);
         }
+    }
+
+    #[test]
+    fn a_file_that_is_back_only_while_it_is_read_stays_gone() {
+        // The file is gone, comes back with another text and is deleted again, and only then
+        // the app has read it. The message changed to "changed on disk", for good, and the
+        // answer was lost.
+        for answered in [false, true] {
+            let (mut shell, path, _dir) = open_a_real_file();
+            std::fs::remove_file(&path).expect("delete the file");
+            check_file(&mut shell, &path);
+            if answered {
+                let _ = shell.update(Message::KeepMyChanges(shell.core.active_doc().id));
+            }
+            std::fs::write(&path, "changed").expect("another file");
+            let slow = start_check(&mut shell, &path);
+            std::fs::remove_file(&path).expect("delete it again");
+            check_file(&mut shell, &path);
+            deliver(&mut shell, slow);
+            let gone = DiskStatus::Gone {
+                answered,
+                look: GONE,
+            };
+            assert_eq!(shell.core.active_doc().disk_status, gone);
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_file_that_is_back_is_announced_although_the_drive_fails_after_that() {
+        // The user has answered that the file is gone, so without the message a save would
+        // write over the new one. A link to itself stands in for a drive that fails.
+        let (mut shell, path, _dir) = open_a_real_file();
+        std::fs::remove_file(&path).expect("delete the file");
+        check_file(&mut shell, &path);
+        let _ = shell.update(Message::KeepMyChanges(shell.core.active_doc().id));
+        std::fs::write(&path, "changed").expect("another file");
+        let slow = start_check(&mut shell, &path);
+        std::fs::remove_file(&path).expect("make room for the link");
+        std::os::unix::fs::symlink(&path, &path).expect("a link to itself");
+        deliver(&mut shell, slow);
+        assert!(shell.core.active_doc().disk_status.is_announced());
     }
 
     /// The file is deleted, and the user answers "Keep in editor". Then `path` leads to

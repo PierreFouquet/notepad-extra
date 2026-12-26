@@ -502,12 +502,12 @@ enum Message {
     /// text and close the bar. The tab now remembers the file as it is on disk, so the
     /// same change is not reported again.
     KeepMyChanges,
-    /// "Overwrite" on the bar for a save over a changed file (#51): write over the
-    /// newer file after all.
-    OverwriteConfirmed,
-    /// "Cancel" on the same bar (#51): do not write. The text and the file both stay as
-    /// they are.
-    OverwriteCancelled,
+    /// The user answered the bar for a save over a changed file (#51). `id` is the
+    /// document that the bar names, which need not be the active one.
+    OverwriteChoiceMade {
+        id: TabId,
+        choice: OverwriteChoice,
+    },
 
     /// Close the banner with a read or save error (#97 item 7). The status bar that it
     /// covered comes back at once, not only with the next edit (ADR-0166).
@@ -713,6 +713,17 @@ enum QuitChoice {
     /// Discard every unsaved change and quit.
     DiscardAll,
     /// Keep the app open.
+    Cancel,
+}
+
+/// The user's answer to the question before a save over a changed file (#51).
+#[derive(Debug, Clone, Copy)]
+enum OverwriteChoice {
+    /// Write over the newer file after all.
+    Overwrite,
+    /// Save under another name, so that both versions are kept.
+    SaveAs,
+    /// Do not save. The text and the file both stay as they are.
     Cancel,
 }
 
@@ -1377,10 +1388,11 @@ impl Shell {
             Message::Open => self.apply_core(core::Message::OpenRequested, Resync::No),
             Message::Save => self.apply_core(core::Message::SaveRequested, Resync::No),
             Message::SaveAs => {
-                // Save As writes to another path, so a question about overwriting the
-                // old file no longer matters (#51).
-                self.confirm_overwrite = None;
-                self.apply_core(core::Message::SaveAsRequested, Resync::No)
+                // Save As writes to another path, so a question about overwriting this
+                // tab's old file no longer matters (#51). One about another tab stays.
+                let id = self.core.active_doc().id;
+                self.confirm_overwrite.take_if(|pending| pending.id == id);
+                self.apply_core(core::Message::SaveAsRequested { id }, Resync::No)
             }
             // Undo and redo change the text in the core. It returns the exact edit
             // (`Effect::ApplyEdit`), and the shell makes the same edit in the buffer
@@ -1710,18 +1722,21 @@ impl Shell {
                 let id = self.core.active_doc().id;
                 self.apply_core(core::Message::KeepMine { id }, Resync::No)
             }
-            // "Overwrite" on the stale-save bar: do the write that was held back.
-            Message::OverwriteConfirmed => match self.confirm_overwrite.take() {
-                Some(pending) => self.apply_core(
-                    core::Message::OverwriteConfirmed { id: pending.id },
-                    Resync::No,
-                ),
-                None => Task::none(),
-            },
-            // "Cancel" on the same bar: do not write, and change nothing.
-            Message::OverwriteCancelled => {
-                self.confirm_overwrite = None;
-                Task::none()
+            // The stale-save bar. A cancel has to reach the core, as from the save
+            // dialog, so that a close or a quit that waited for this save is called off
+            // (#207). A click may come after the bar has moved on to another file, and
+            // then it counts for nothing (ADR-0007).
+            Message::OverwriteChoiceMade { id, choice } => {
+                let asked = self.confirm_overwrite.take_if(|pending| pending.id == id);
+                if asked.is_none() {
+                    return Task::none();
+                }
+                let answer = match choice {
+                    OverwriteChoice::Overwrite => core::Message::OverwriteConfirmed { id },
+                    OverwriteChoice::SaveAs => core::Message::SaveAsRequested { id },
+                    OverwriteChoice::Cancel => core::Message::SaveAbandoned { id },
+                };
+                self.apply_core(answer, Resync::No)
             }
 
             // Close the error banner (#97 item 7). Only the shell knows about the
@@ -2289,8 +2304,18 @@ impl Shell {
             // Ask before writing over a changed file, with a bar in the window (#51,
             // ADR-0130).
             Effect::ConfirmOverwrite { id, title } => {
-                self.confirm_overwrite = Some(PendingOverwrite { id, title });
-                Task::none()
+                // There is one bar. A question about another document gives way, and
+                // that counts as cancelled. Otherwise a tab or the app that waited for
+                // it would close with some later save.
+                match self
+                    .confirm_overwrite
+                    .replace(PendingOverwrite { id, title })
+                {
+                    Some(old) if old.id != id => {
+                        self.apply_core(core::Message::SaveAbandoned { id: old.id }, Resync::No)
+                    }
+                    _ => Task::none(),
+                }
             }
             // The core says it is safe to exit (#69). Closing the only window ends the
             // app.
@@ -2980,10 +3005,14 @@ impl Shell {
         }
         // The bars for files that changed on disk (#51). The question about a save over
         // a changed file takes the place of the bar for the active tab. It can be about
-        // another tab (#218).
+        // another tab (#218). The bar for the active tab is not shown while a tab or the
+        // app waits for a save to close: the second click of a double click on
+        // "Overwrite" would press its "Reload" (#207).
         if self.confirm_overwrite.is_some() {
             layout = layout.push(self.overwrite_confirm_bar());
-        } else if self.core.active_doc().disk_status != DiskStatus::InSync {
+        } else if self.core.active_doc().disk_status != DiskStatus::InSync
+            && !self.core.closing_waits_for_save()
+        {
             layout = layout.push(self.disk_change_bar());
         }
         if self.core.find.open {
@@ -3201,18 +3230,20 @@ impl Shell {
             "\u{201c}{}\u{201d} changed on disk since you opened it. Overwrite it?",
             pending.title
         );
+        let id = pending.id;
+        let answer = move |choice| Message::OverwriteChoiceMade { id, choice };
         container(
             row![
                 text(prompt).font(ui),
                 button(text("Overwrite").font(ui))
                     .style(theme::danger(t))
-                    .on_press(Message::OverwriteConfirmed),
+                    .on_press(answer(OverwriteChoice::Overwrite)),
                 button(text("Save As\u{2026}").font(ui))
                     .style(theme::accent(t))
-                    .on_press(Message::SaveAs),
+                    .on_press(answer(OverwriteChoice::SaveAs)),
                 button(text("Cancel").font(ui))
                     .style(theme::ghost(t))
-                    .on_press(Message::OverwriteCancelled),
+                    .on_press(answer(OverwriteChoice::Cancel)),
             ]
             .spacing(8)
             .align_y(iced::Alignment::Center),
@@ -8134,7 +8165,7 @@ mod tests {
         );
         let _ = shell.view();
         // Cancel does not write. The text and the file stay as they are.
-        let _ = shell.update(Message::OverwriteCancelled);
+        let _ = answer_overwrite(&mut shell, OverwriteChoice::Cancel);
         assert!(shell.confirm_overwrite.is_none());
         assert!(
             shell.core.active_doc().dirty(),
@@ -8153,11 +8184,183 @@ mod tests {
         });
         let _ = shell.update(Message::Save);
         assert!(shell.confirm_overwrite.is_some());
-        let _ = shell.update(Message::OverwriteConfirmed);
+        let _ = answer_overwrite(&mut shell, OverwriteChoice::Overwrite);
         assert!(
             shell.confirm_overwrite.is_none(),
             "confirming clears the bar and issues the write"
         );
+    }
+
+    /// Opens a file with an unsaved edit in it, which another program has then changed.
+    fn open_edited_and_changed(shell: &mut Shell, path: &str) -> TabId {
+        let id = open_file(shell, path, "hello");
+        let _ = shell.update(Message::Edit(paste("!")));
+        let _ = shell.update(Message::DiskChangeObserved {
+            id,
+            meta: Some(changed_meta()),
+        });
+        id
+    }
+
+    /// The document that the overwrite bar is about, if it is shown.
+    fn overwrite_question(shell: &Shell) -> Option<TabId> {
+        shell.confirm_overwrite.as_ref().map(|pending| pending.id)
+    }
+
+    /// The write of document `id` is done.
+    fn written(shell: &mut Shell, id: TabId) {
+        let _ = shell.update(Message::Saved {
+            id,
+            path: PathBuf::from("/tmp/written.txt"),
+            result: Ok(changed_meta()),
+        });
+    }
+
+    /// The write of document `id` has failed.
+    fn write_failed(shell: &mut Shell, id: TabId) {
+        let _ = shell.update(Message::Saved {
+            id,
+            path: PathBuf::from("/tmp/written.txt"),
+            result: Err("disk full".into()),
+        });
+    }
+
+    fn is_open(shell: &Shell, id: TabId) -> bool {
+        shell.core.docs.iter().any(|d| d.id == id)
+    }
+
+    /// Answers the overwrite question that is open now.
+    fn answer_overwrite(shell: &mut Shell, choice: OverwriteChoice) -> Task<Message> {
+        let id = overwrite_question(shell).expect("an open question");
+        shell.update(Message::OverwriteChoiceMade { id, choice })
+    }
+
+    fn offers_reload(shell: &Shell) -> bool {
+        iced_test::simulator(shell.view()).find("Reload").is_ok()
+    }
+
+    #[test]
+    fn reload_is_not_offered_while_quitting_waits_for_a_write() {
+        // The second click of a double click on Overwrite must not press Reload for
+        // the active tab and throw its text away (#207).
+        let (mut shell, _) = Shell::new();
+        let first = open_edited_and_changed(&mut shell, "/tmp/first.txt");
+        open_edited_and_changed(&mut shell, "/tmp/second.txt");
+        assert!(offers_reload(&shell));
+        let _ = shell.update(Message::QuitChoiceMade(QuitChoice::SaveAll));
+        let _ = answer_overwrite(&mut shell, OverwriteChoice::Overwrite);
+        assert!(!offers_reload(&shell));
+        // The app stays open if the write fails, and the bar is back.
+        write_failed(&mut shell, first);
+        assert!(offers_reload(&shell));
+    }
+
+    #[test]
+    fn reload_is_not_offered_while_another_tab_waits_for_its_write_to_close() {
+        let (mut shell, _) = Shell::new();
+        let id = open_edited_and_changed(&mut shell, "/tmp/first.txt");
+        open_edited_and_changed(&mut shell, "/tmp/second.txt");
+        let choice = CloseChoice::Save;
+        let _ = shell.update(Message::CloseChoiceMade { id, choice });
+        let _ = answer_overwrite(&mut shell, OverwriteChoice::Overwrite);
+        assert!(!offers_reload(&shell));
+        write_failed(&mut shell, id);
+        assert!(offers_reload(&shell));
+        // The same when the file picker is closed without a choice.
+        let _ = shell.update(Message::CloseChoiceMade { id, choice });
+        let _ = answer_overwrite(&mut shell, OverwriteChoice::SaveAs);
+        assert!(!offers_reload(&shell));
+        let _ = shell.update(Message::SavePicked { id, path: None });
+        assert!(offers_reload(&shell));
+    }
+
+    #[test]
+    fn an_answer_to_a_question_that_is_gone_does_nothing() {
+        // iced may handle a finished write before a click on the bar as it was drawn
+        // before that write. The bar is then about the next file.
+        let (mut shell, _) = Shell::new();
+        let first = open_edited_and_changed(&mut shell, "/tmp/first.txt");
+        let second = open_edited_and_changed(&mut shell, "/tmp/second.txt");
+        let _ = shell.update(Message::QuitChoiceMade(QuitChoice::SaveAll));
+        let _ = answer_overwrite(&mut shell, OverwriteChoice::Overwrite);
+        written(&mut shell, first);
+        assert_eq!(overwrite_question(&shell), Some(second));
+        let task = shell.update(Message::OverwriteChoiceMade {
+            id: first,
+            choice: OverwriteChoice::Overwrite,
+        });
+        assert_eq!(task.units(), 0, "nothing is written");
+        assert_eq!(overwrite_question(&shell), Some(second));
+    }
+
+    #[test]
+    fn saving_the_file_that_is_being_asked_about_does_not_call_off_its_close() {
+        let (mut shell, _) = Shell::new();
+        let id = open_edited_and_changed(&mut shell, "/tmp/note.txt");
+        let choice = CloseChoice::Save;
+        let _ = shell.update(Message::CloseChoiceMade { id, choice });
+        let _ = shell.update(Message::Save);
+        let _ = answer_overwrite(&mut shell, OverwriteChoice::Overwrite);
+        written(&mut shell, id);
+        assert!(!is_open(&shell, id));
+    }
+
+    #[test]
+    fn cancelling_the_overwrite_question_calls_off_the_close_that_waits_for_it() {
+        let (mut shell, _) = Shell::new();
+        let id = open_edited_and_changed(&mut shell, "/tmp/note.txt");
+        let choice = CloseChoice::Save;
+        let _ = shell.update(Message::CloseChoiceMade { id, choice });
+        assert_eq!(overwrite_question(&shell), Some(id));
+        let _ = answer_overwrite(&mut shell, OverwriteChoice::Cancel);
+        // A later save is an ordinary one again and closes nothing.
+        written(&mut shell, id);
+        assert!(is_open(&shell, id));
+    }
+
+    #[test]
+    fn a_question_about_another_file_cancels_the_overwrite_question_it_replaces() {
+        let (mut shell, _) = Shell::new();
+        let first = open_edited_and_changed(&mut shell, "/tmp/first.txt");
+        let second = open_edited_and_changed(&mut shell, "/tmp/second.txt");
+        let _ = shell.update(Message::CloseChoiceMade {
+            id: first,
+            choice: CloseChoice::Save,
+        });
+        let _ = shell.update(Message::Save);
+        assert_eq!(overwrite_question(&shell), Some(second));
+        written(&mut shell, first);
+        assert!(is_open(&shell, first), "its close was called off");
+    }
+
+    #[test]
+    fn save_as_in_the_overwrite_question_is_about_the_file_it_names() {
+        let (mut shell, _) = Shell::new();
+        let id = open_edited_and_changed(&mut shell, "/tmp/note.txt");
+        let _ = shell.update(Message::Save);
+        open_file(&mut shell, "/tmp/active.txt", "another tab");
+        // Save As in the toolbar is about the active tab, so the question stays.
+        let _ = shell.update(Message::SaveAs);
+        assert_eq!(overwrite_question(&shell), Some(id));
+        // The one in the question asks for a place for the tab it names. Once that tab
+        // is closed there is nothing to ask for, although another tab is active.
+        let _ = shell.update(Message::CloseChoiceMade {
+            id,
+            choice: CloseChoice::Discard,
+        });
+        let task = answer_overwrite(&mut shell, OverwriteChoice::SaveAs);
+        assert_eq!(task.units(), 0, "no file picker for the active tab");
+        assert_eq!(overwrite_question(&shell), None);
+    }
+
+    #[test]
+    fn save_as_in_the_toolbar_takes_the_place_of_the_question_about_its_tab() {
+        let (mut shell, _) = Shell::new();
+        open_edited_and_changed(&mut shell, "/tmp/note.txt");
+        let _ = shell.update(Message::Save);
+        let task = shell.update(Message::SaveAs);
+        assert_eq!(task.units(), 1, "the file picker opens");
+        assert_eq!(overwrite_question(&shell), None);
     }
 
     #[test]
@@ -8611,6 +8814,30 @@ mod ui_tests {
         assert!(
             shell.confirm_overwrite.is_none(),
             "Cancel abandoned the write and cleared the bar"
+        );
+    }
+
+    #[test]
+    fn overwrite_bar_save_as_button_is_about_the_file_it_names() {
+        let (mut shell, _) = Shell::new();
+        let id = shell.core.active_doc().id;
+        shell.confirm_overwrite = Some(PendingOverwrite {
+            id,
+            title: "note.txt".into(),
+        });
+
+        let mut ui = simulator(shell.view());
+        ui.click("Save As\u{2026}").expect("the Save As… button");
+        let messages: Vec<Message> = ui.into_messages().collect();
+        assert!(
+            matches!(
+                messages[..],
+                [Message::OverwriteChoiceMade {
+                    id: named,
+                    choice: OverwriteChoice::SaveAs,
+                }] if named == id
+            ),
+            "not the message for the active tab, got {messages:?}"
         );
     }
 

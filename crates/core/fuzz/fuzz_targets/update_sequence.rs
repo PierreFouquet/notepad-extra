@@ -23,7 +23,7 @@ const MESSAGES: &[Make] = &[
     |_| Ok(Message::NewTab),
     |_| Ok(Message::OpenRequested),
     |_| Ok(Message::SaveRequested),
-    |_| Ok(Message::SaveAsRequested),
+    |u| Ok(Message::SaveAsRequested { id: arb_id(u)? }),
     |u| Ok(Message::Edited(String::arbitrary(u)?)),
     |_| Ok(Message::Undo),
     |_| Ok(Message::Redo),

@@ -26,6 +26,8 @@ decision to the user.
 
 - The announcement is shown under the tabs while the tab it belongs to is active. For another tab it
   appears when that tab is selected.
+- It is not shown while the app asks about overwriting a file, or while a tab or the app waits for a
+  save before it closes. It comes back afterwards.
 - A changed file, with nothing unsaved in the tab: `“name” changed on disk.` with `Reload` and
   `Keep mine`.
 - A changed file, with unsaved edits in the tab:
@@ -51,9 +53,16 @@ decision to the user.
 
 - `Save`, while a change is announced, asks first:
   `“name” changed on disk since you opened it. Overwrite it?` with `Overwrite`, `Save As…` and
-  `Cancel`.
-- `Overwrite` writes the text of the tab the question names.
+  `Cancel`. `Save` in the question about closing a tab and `Save all` when quitting ask the same.
+- Each answer is about the tab the question names, even if another one is active. `Overwrite` writes
+  its text, and `Save As…` shows the file picker for it.
 - `Cancel` writes nothing, and the announcement is shown again.
+- A tab that was going to close, or the app if it was going to quit, does so once the file is
+  written, under its own name or a new one. `Cancel`, or closing the file picker without a choice,
+  calls that off.
+- There is one question about overwriting at a time. When quitting, the files are asked about one
+  after the other. If the user saves another changed file while the question is shown, the question
+  about that file takes its place, and the first one counts as cancelled.
 - Saving under a new name asks nothing more.
 
 ### Known problems
@@ -67,10 +76,18 @@ decision to the user.
 - #232: the announcement stays when a file is moved away and back, or is put back with its old time
   and size.
 - #211: a change is noticed a moment late, and a `Save` in that moment overwrites it without asking.
-- #207: `Save` in the question about closing a tab, and `Save all` when quitting, overwrite
-  a changed file without this question.
 - #218: the question about overwriting stays when another tab is selected or when its own
-  tab is closed, and its `Save As…` then saves the tab that is active, not the one it names.
+  tab is closed. For a file that was deleted it also says that it changed.
+- #305: a double click on `Overwrite` while quitting also answers the question about the next file,
+  which appears between the two clicks.
+- #305, too: when the tab that is being closed is not the active one, a double click on `Overwrite`
+  can press `Reload` in the announcement for the active tab. Its unsaved text is then gone.
+- #334: after an ordinary `Save`, `Reload` is offered until the file is written. Pressing it can put
+  the other program's text into the tab as if it were saved, and the next `Save` then overwrites the
+  user's own.
+- #319: an Arabic or Hebrew file name turns the whole question around.
+- #314: if two open files have the same name, the question about overwriting does not say which one
+  it is about.
 - #250: nothing marks a tab whose file changed until that tab is selected.
 - #208: a tab whose file was deleted is not unsaved, so it closes without asking, although its text
   exists nowhere else. It should count as unsaved (ADR-0133).
@@ -103,7 +120,10 @@ decision to the user.
   `app::tests::external_change_while_dirty_preserves_unsaved_edits`,
   `app::tests::a_deleted_file_is_marked_gone_and_keeps_the_buffer`.
 - The announcement: `tests::a_disk_change_arms_the_reload_bar_for_a_clean_tab`,
-  `tests::a_deleted_file_marks_the_tab_gone_and_keeps_the_text`.
+  `tests::a_deleted_file_marks_the_tab_gone_and_keeps_the_text`,
+  `tests::reload_is_not_offered_while_quitting_waits_for_a_write`,
+  `tests::reload_is_not_offered_while_another_tab_waits_for_its_write_to_close`,
+  `app::tests::closing_waits_for_a_save_until_it_is_done_or_called_off`.
 - Answers: `app::tests::reload_from_disk_emits_a_reload_then_replaces_the_buffer`,
   `tests::a_reload_that_lands_after_a_tab_switch_rebuilds_the_reloaded_tabs_buffer`,
   `tests::a_reload_for_a_tab_closed_meanwhile_touches_no_buffer`,
@@ -114,7 +134,14 @@ decision to the user.
   `app::tests::save_as_to_a_new_path_ignores_a_stale_status`,
   `tests::saving_over_a_changed_file_raises_then_cancels_the_overwrite_bar`,
   `ui_tests::overwrite_bar_cancel_button_abandons_the_write`,
+  `ui_tests::overwrite_bar_save_as_button_is_about_the_file_it_names`,
+  `tests::save_as_in_the_overwrite_question_is_about_the_file_it_names`,
+  `tests::save_as_in_the_toolbar_takes_the_place_of_the_question_about_its_tab`,
+  `tests::a_question_about_another_file_cancels_the_overwrite_question_it_replaces`,
+  `tests::an_answer_to_a_question_that_is_gone_does_nothing`,
+  `app::tests::a_changed_file_is_never_overwritten_without_an_answer`,
   `app::tests::answers_to_a_disk_prompt_for_a_closed_tab_touch_nothing`.
+- Saving over a change when closing or quitting: see [unsaved changes](unsaved-changes.md).
 - No test: the wording of the announcements and of the question.
 - No test: the announcement goes away when the file gets its old content back.
 - No test: `Overwrite` writes the file (#267).
@@ -125,3 +152,4 @@ decision to the user.
 | Issue | Change | Status |
 | --- | --- | --- |
 | #157 | Written down as it is today | accepted |
+| #207 | `Save` in the question about closing a tab, and `Save all` when quitting, ask before they overwrite a file that another program has changed. `Save all` asks about one file after the other. Every answer, `Save As…` too, is about the file that the question names (ADR-0007) | accepted |

@@ -93,7 +93,7 @@ How files are opened and saved. The app changes nothing in them that the user di
   `tests::dropping_a_directory_is_skipped_not_opened`,
   `tests::a_failed_read_surfaces_an_error_without_touching_docs`.
 - Saving: `app::tests::save_without_path_asks_for_one_then_writes`,
-  `app::tests::save_as_asks_for_a_path_for_the_active_tab_even_when_titled`,
+  `app::tests::save_as_asks_for_a_path_for_the_named_tab_even_when_titled`,
   `app::tests::file_saved_clears_dirty_and_updates_language`,
   `app::tests::manual_override_survives_edits_and_save_as`,
   `app::tests::an_in_sync_save_writes_directly_without_a_prompt`,

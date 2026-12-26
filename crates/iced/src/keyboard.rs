@@ -288,7 +288,7 @@ mod tests {
     use iced::event::Status;
     use iced::keyboard::key::{Code, Named, Physical};
     use iced::keyboard::{Event as KeyEvent, Key, Modifiers};
-    use iced::mouse::Cursor;
+    use iced::mouse::{Button, Cursor, Event::ButtonPressed, Event::CursorMoved};
     use iced::{Event, Font, Pixels, Point, Settings, Size, Vector};
     use iced::{touch, window};
     use iced_test::futures::futures::{FutureExt, StreamExt, executor::block_on};
@@ -726,6 +726,25 @@ mod tests {
             app.types("d");
             assert_eq!(app.text(), "d", "closed again after {open:?}");
         }
+    }
+
+    /// The pointer often stays where it is after the click that closes the menu.
+    #[test]
+    fn a_right_click_right_after_closing_the_menu_opens_it_at_the_pointer() {
+        let right_click = Event::Mouse(ButtonPressed(Button::Right));
+        let up = Vector::new(0.0, -40.0);
+        let position = IN_THE_TEXT + up;
+
+        let mut app = App::start();
+        app.cursor = Cursor::Available(IN_THE_TEXT);
+        app.event(right_click.clone());
+        let first = app.shell.context_menu.expect("the menu is open");
+        app.cursor = Cursor::Available(position);
+        app.event(Event::Mouse(CursorMoved { position }));
+        app.clicks_at(position);
+        assert_eq!(app.shell.context_menu, None);
+        app.event(right_click);
+        assert_eq!(app.shell.context_menu, Some(first + up));
     }
 
     #[test]

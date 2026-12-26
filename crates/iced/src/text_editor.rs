@@ -2334,8 +2334,9 @@ where
                         content: label,
                         // NOTEPAD-EXTRA(#427)
                         // iced breaks a text that is wider than this, whatever `wrapping`
-                        // says, and the end would be out of sight.
-                        bounds: Size::new(f32::INFINITY, line_h),
+                        // says, and the end would be out of sight. It must not be infinite,
+                        // or iced would draw every number again with each blink of the caret.
+                        bounds: Size::new(2.0 * est_w, line_h),
                         size: text_size,
                         line_height: self.line_height,
                         font,
@@ -4306,7 +4307,8 @@ mod tests {
     // --- The line numbers stay inside the editor (#283) ---
 
     /// A line number has room for digits of any width. With less, iced breaks it, and the last
-    /// digit is out of sight (#427).
+    /// digit is out of sight. But the room has an end. Without one, iced multiplies infinity
+    /// by 0, and a text with such bounds counts as changed in every frame (#427).
     #[test]
     fn a_line_number_has_room_for_wide_digits() {
         let mut window = Window::new(&"x\n".repeat(12_000));
@@ -4326,6 +4328,7 @@ mod tests {
                 // Hardly any font has a digit wider than the text is high.
                 let wide = content.len() as f32 * 72.0;
                 assert!(bounds.width >= wide, "{content} has {} px", bounds.width);
+                assert_eq!(text, &text.clone(), "it counts as changed");
             }
         }
         assert!(numbers > 0, "no line number is drawn");

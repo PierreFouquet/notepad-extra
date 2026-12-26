@@ -1755,8 +1755,8 @@ impl Shell {
             Message::ReloadChangedFile(id) => {
                 self.apply_core(core::Message::ReloadFromDisk { id }, Resync::No)
             }
-            // "Keep mine" or "Keep in editor" on the same bar: keep the text, close the
-            // bar and remember the file as it is on disk now.
+            // "Keep mine" or "Keep in editor" on the same bar: keep the text and close the
+            // bar.
             Message::KeepMyChanges(id) => {
                 self.apply_core(core::Message::KeepMine { id }, Resync::No)
             }
@@ -3416,7 +3416,9 @@ impl Shell {
         let name = doc.title();
         let inner = match doc.disk_status {
             // `view` only calls this while something is announced.
-            DiskStatus::InSync | DiskStatus::Gone { answered: true } => return row![].into(),
+            DiskStatus::InSync | DiskStatus::Kept(_) | DiskStatus::Gone { answered: true } => {
+                return row![].into();
+            }
             DiskStatus::Gone { answered: false } => row![
                 text(format!(
                     "\u{201c}{name}\u{201d} was deleted or moved on disk. Your text is kept here."
@@ -3477,7 +3479,7 @@ impl Shell {
         let doc = self.core.docs.iter().find(|doc| doc.id == id);
         let name = format!("\u{201c}{}\u{201d}", pending.title);
         let prompt = match doc {
-            Some(doc) if doc.lossy() && !doc.disk_status.is_announced() => {
+            Some(doc) if doc.lossy() && !doc.disk_status.save_asks() => {
                 format!("Parts of {name} could not be read. Overwrite it and lose them?")
             }
             Some(doc) if doc.lossy() => format!(

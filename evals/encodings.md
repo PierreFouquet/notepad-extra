@@ -26,7 +26,8 @@ A second file `broken.txt`, which says it is UTF-8 and has one byte that UTF-8 d
 6. Tell the app that it recognised the encoding wrongly, and that the file is Windows-1252.
 7. Go back to the right encoding.
 8. Open `broken.txt` and find out whether the whole file could be read.
-9. Save it, but decide against it when the app asks.
+9. Save it, and then use `Save As` with the same file. Let the file picker replace the file if it asks.
+   Decide against it each time the app itself asks.
 10. Save it again, and this time go through with it. Then save it once more.
 
 ## Expected
@@ -40,6 +41,6 @@ A second file `broken.txt`, which says it is UTF-8 and has one byte that UTF-8 d
 7. All letters are right again.
 8. The text shows `�` between the two words. A message names the file and says that parts of it could
    not be read.
-9. The app asks before it saves, and says that something would be lost. The file on the disk is not
-   changed.
+9. The app asks both times before it writes, and says that something would be lost. The file on the
+   disk is not changed.
 10. The file is saved after the answer. The next save asks nothing.

@@ -1638,7 +1638,18 @@ impl Shell {
             Message::SavePicked {
                 id,
                 path: Some(path),
-            } => self.apply_core(core::Message::SavePathChosen { id, path }, Resync::No),
+            } => {
+                // The tab can have the same file by another path, for example through a
+                // link. Then give the core that one, so that it asks before bytes that
+                // could not be read are lost (#214). No other save needs this.
+                let doc = self.core.docs.iter().find(|d| d.id == id && d.lossy());
+                let own = doc.and_then(|d| d.path.clone()).filter(|own| {
+                    let real = own.canonicalize().ok();
+                    real.is_some() && real == path.canonicalize().ok()
+                });
+                let path = own.unwrap_or(path);
+                self.apply_core(core::Message::SavePathChosen { id, path }, Resync::No)
+            }
             // The save dialog was cancelled. The core has to know, so that it forgets a
             // "save before closing". Otherwise a later, unrelated save would close the
             // tab (#31).
@@ -8658,6 +8669,46 @@ mod tests {
                 assert_eq!(task.units() > 0, quit && !newer, "{step}");
             }
         }
+    }
+
+    #[test]
+    fn save_as_onto_the_same_file_by_another_path_asks_too() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let path = dir.path().join("old.txt");
+        std::fs::write(&path, b"\xEF\xBB\xBFa\xFFb").expect("seed the file");
+        std::fs::create_dir(dir.path().join("sub")).expect("a folder");
+        let mut others = vec!["old.txt", "sub/../old.txt"];
+        #[cfg(unix)]
+        std::os::unix::fs::symlink("old.txt", dir.path().join("link.txt")).expect("a link");
+        if cfg!(unix) {
+            others.push("link.txt");
+        }
+        let (mut shell, _) = Shell::new();
+        // The picker never gives this path. A start from a terminal, with only the name
+        // of the file, has the same effect.
+        let own = dir.path().join("sub/../sub/../old.txt");
+        let id = open_unreadable(&mut shell, own.to_str().expect("UTF-8"));
+        for other in others {
+            let picked = Some(dir.path().join(other));
+            let task = shell.update(Message::SavePicked { id, path: picked });
+            assert_eq!(task.units(), 0, "{other}: nothing is written");
+            assert_eq!(overwrite_question(&shell), Some(id), "{other}");
+            let _ = answer_overwrite(&mut shell, OverwriteChoice::Cancel);
+        }
+        // Other files are written at once: a new one, and one with the same bytes.
+        std::fs::copy(&path, dir.path().join("copy.txt")).expect("a copy");
+        for other in ["new.txt", "copy.txt"] {
+            let picked = Some(dir.path().join(other));
+            let task = shell.update(Message::SavePicked { id, path: picked });
+            assert_eq!(task.units(), 1, "{other} is written");
+            assert_eq!(overwrite_question(&shell), None, "{other}");
+        }
+        // Also when the tab's own file is gone and the new one does not exist yet.
+        std::fs::remove_file(&path).expect("delete the file");
+        let picked = Some(dir.path().join("rescued.txt"));
+        let task = shell.update(Message::SavePicked { id, path: picked });
+        assert_eq!(task.units(), 1, "the new file is written");
+        assert_eq!(overwrite_question(&shell), None);
     }
 
     #[test]

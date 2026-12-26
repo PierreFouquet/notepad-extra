@@ -40,9 +40,9 @@ keeps it when the file is saved, and never loses a letter by saving in one that 
 - A question that is open goes away when the file is read again, and then it counts as cancelled. It
   also goes away when a save that was still running is done. What was typed in the meantime stays
   unsaved.
-- `Save As…` does not ask. Under another name, the bytes stay in the old file. If the user picks the
-  same file, they are lost: the system's file picker asks whether to replace the file, but not about
-  this.
+- `Save As…` under another name does not ask, because the bytes stay in the old file. If the user picks
+  the same file, the app asks as for `Save`, also when the file was picked by another path, for example
+  through a link. Only a hard link, a second name of the same file, is not recognised.
 - A `�` that is really in the file is an ordinary character. Nothing asks because of it.
 
 ### Saving in another encoding
@@ -104,7 +104,8 @@ keeps it when the file is saved, and never loses a letter by saving in one that 
   `app::tests::saving_over_unreadable_bytes_asks_first_and_only_once`,
   `app::tests::closing_and_quitting_ask_before_they_save_over_unreadable_bytes`,
   `app::tests::only_a_save_or_reading_the_file_again_ends_the_asking`,
-  `app::tests::save_as_does_not_ask_about_unreadable_bytes`,
+  `app::tests::save_as_asks_about_unreadable_bytes_only_for_the_same_file`,
+  `tests::save_as_onto_the_same_file_by_another_path_asks_too`,
   `app::tests::a_changed_file_is_never_overwritten_without_an_answer`,
   `tests::a_file_with_unreadable_bytes_says_so_and_asks_before_a_save`,
   `tests::a_large_file_with_unreadable_bytes_says_so_once_it_is_open`,

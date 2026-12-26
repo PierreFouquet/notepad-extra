@@ -396,7 +396,9 @@ pub enum Message {
     /// active one, because a question about overwriting can be about another tab
     /// ([`Effect::ConfirmOverwrite`]).
     SaveAsRequested { id: TabId },
-    /// The user has chosen a path for document `id` in the save dialog.
+    /// The user has chosen a path for document `id` in the save dialog. If it is the
+    /// document's own file, the shell gives the path that the document has, so that the
+    /// two are equal.
     SavePathChosen { id: TabId, path: PathBuf },
     /// The shell has written document `id` to `path`. `disk` is the file's
     /// fingerprint right after that (#51). It is remembered, so that the watch does
@@ -799,8 +801,11 @@ pub fn update(state: &mut State, message: Message) -> Vec<Effect> {
         },
 
         // No question about a changed file here: `disk_status` is about the *old*
-        // file, and not about the path that was just chosen (ADR-0130).
+        // file, and not about the path that was just chosen (ADR-0130). But if that is
+        // the same file, bytes that could not be read are lost as with "Save"
+        // (ADR-0224).
         Message::SavePathChosen { id, path } => match state.doc_mut(id) {
+            Some(doc) if doc.lossy() && doc.path.as_ref() == Some(&path) => vec![save_effect(doc)],
             Some(doc) => vec![write_effect(doc, path)],
             None => vec![],
         },
@@ -1766,7 +1771,10 @@ mod tests {
     /// Document `id` is saved to `path`, and nothing is edited in the meantime.
     fn saved(state: &mut State, id: TabId, path: &str) -> Vec<Effect> {
         let path = PathBuf::from(path);
-        let save = update(state, Message::SavePathChosen { id, path });
+        let mut save = update(state, Message::SavePathChosen { id, path });
+        if asked(&save) == [id] {
+            save = update(state, Message::OverwriteConfirmed { id });
+        }
         update(state, write_done(&save))
     }
 
@@ -4280,8 +4288,9 @@ mod tests {
     }
 
     #[test]
-    fn save_as_does_not_ask_about_unreadable_bytes() {
-        // They stay in the old file, and the tab belongs to the new one (ADR-0130).
+    fn save_as_asks_about_unreadable_bytes_only_for_the_same_file() {
+        // Under another name they stay in the old file, and the tab belongs to the new
+        // one.
         let mut s = State::default();
         load_lossy(&mut s, "/t/old.txt");
         let id = s.active_doc().id;
@@ -4290,6 +4299,23 @@ mod tests {
         assert_eq!(written(&fx), [id]);
         saved(&mut s, id, "/t/new.txt");
         assert_eq!(written(&update(&mut s, Message::SaveRequested)), [id]);
+        // The same file is a save over it. The tab that was to close waits for the
+        // answer.
+        load_lossy(&mut s, "/t/old.txt");
+        update(&mut s, Message::Edited("edited".into()));
+        let id = s.active_doc().id;
+        assert_eq!(asked(&update(&mut s, Message::TabCloseSave(id))), [id]);
+        let path = PathBuf::from("/t/old.txt");
+        let fx = update(&mut s, Message::SavePathChosen { id, path });
+        assert_eq!(fx, [ask_to_overwrite(id, "old.txt")]);
+        saved(&mut s, id, "/t/old.txt");
+        assert!(s.docs.iter().all(|d| d.id != id), "the tab has closed");
+        // A file that could be read is written, also if another program has changed it
+        // (ADR-0130).
+        let id = edited_and_changed_on_disk(&mut s, "/t/fine.txt");
+        let path = PathBuf::from("/t/fine.txt");
+        let fx = update(&mut s, Message::SavePathChosen { id, path });
+        assert_eq!(written(&fx), [id]);
     }
 
     #[test]
@@ -4309,13 +4335,14 @@ mod tests {
     proptest! {
         /// Whatever the order of messages, a file that another program has changed, or
         /// that has bytes that could not be read (#214), is written only after
-        /// "Overwrite" or to a path that the user has just picked, there is never more
-        /// than one question about overwriting at a time, and the app quits only when
-        /// nothing is unsaved. The test keeps a list of the unreadable files itself and
-        /// does not ask `lossy()`.
+        /// "Overwrite" or to a path that the user has just picked. If that is the file
+        /// with the unreadable bytes itself, the app asks all the same. There is never
+        /// more than one question about overwriting at a time, and the app quits only
+        /// when nothing is unsaved. The test keeps a list of the unreadable files itself
+        /// and does not ask `lossy()`.
         #[test]
         fn a_changed_file_is_never_overwritten_without_an_answer(
-            steps in prop::collection::vec((0u8..15, 0usize..4), 0..60),
+            steps in prop::collection::vec((0u8..16, 0usize..4), 0..60),
         ) {
             let mut s = State::default();
             let mut unreadable = std::collections::HashSet::new();
@@ -4326,7 +4353,8 @@ mod tests {
             for (serial, (kind, tab)) in steps.into_iter().enumerate() {
                 let index = tab.min(s.docs.len() - 1);
                 let id = s.docs[index].id;
-                let answered = matches!(kind, 0 | 1);
+                let own = s.docs[index].path.clone();
+                let answered = matches!(kind, 0 | 1) || (kind == 14 && own.is_none());
                 let message = match kind {
                     0 => Message::OverwriteConfirmed { id },
                     1 => Message::SavePathChosen { id, path: PathBuf::from("/t/new.txt") },
@@ -4347,6 +4375,10 @@ mod tests {
                         lossy: kind == 12,
                         disk: Some(meta(serial as u64, 5)),
                     },
+                    14 => Message::SavePathChosen {
+                        id,
+                        path: own.unwrap_or("/t/new.txt".into()),
+                    },
                     _ => Message::FileSaved {
                         id,
                         path: PathBuf::from(format!("/t/{id}.txt")),
@@ -4356,12 +4388,13 @@ mod tests {
                     },
                 };
                 let mut has_to_ask = unreadable.clone();
-                has_to_ask.extend(
-                    s.docs.iter().filter(|d| d.disk_status != DiskStatus::InSync).map(|d| d.id),
-                );
+                if kind != 14 {
+                    let changed = s.docs.iter().filter(|d| d.disk_status != DiskStatus::InSync);
+                    has_to_ask.extend(changed.map(|d| d.id));
+                }
                 match kind {
                     12 => drop(unreadable.insert(id)),
-                    13.. => drop(unreadable.remove(&id)),
+                    13 | 15 => drop(unreadable.remove(&id)),
                     _ => {}
                 }
                 let fx = update(&mut s, message);

@@ -153,3 +153,5 @@ keeps it when the file is saved, and never loses a letter by saving in one that 
 | #287 | `Reload` recognises the encoding again, as when a file is opened, unless the user chose it by hand | accepted |
 | #212 | `Reopen as…` asks first if the tab has unsaved changes, like closing the tab does | accepted |
 | #288 | A save is also refused if the encoding would put another character in the place of one it does not have, as `Shift_JIS` does with `¥`, `‾` and `−` | accepted |
+| #425 | Whatever a file in `GBK`, `Shift_JIS`, `EUC-JP` or `Big5` can be read with can also be saved in it | accepted |
+| #425 | Which code is written if there is a choice, that a text with more than GBK has is written as GB 18030 and still called `GBK`, and that a `�` is still refused, as ADR-0243 says | proposed |

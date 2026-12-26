@@ -233,3 +233,4 @@ Code, scripts and rules point to a decision by its number, such as ADR-0030.
 | [0218](0218-releases-are-built-with-a-fixed-rust-version.md) | Releases are built with a fixed Rust version | accepted |
 | [0219](0219-everything-we-write-is-simple-and-clear.md) | Everything we write is simple, clear and sounds human | accepted |
 | [0225](0225-a-chosen-encoding-survives-reload.md) | A chosen encoding survives Reload, a recognised one is recognised again | proposed |
+| [0243](0243-codes-that-the-library-only-reads.md) | A save finds the codes that the library only reads | proposed |

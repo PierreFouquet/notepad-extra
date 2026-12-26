@@ -31,8 +31,7 @@ on:
   pull_request:
   workflow_dispatch:
 
-# A newer push to a pull request replaces the run of the older one. Every other run is
-# left alone (ADR-0195).
+# A newer push to a pull request stops this older run: ADR-0244.
 concurrency:
   group: packaging-${{ github.event.pull_request.number || github.run_id }}
   cancel-in-progress: true

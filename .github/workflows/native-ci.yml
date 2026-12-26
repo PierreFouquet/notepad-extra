@@ -10,6 +10,11 @@ on:
   # No `schedule` here: GitHub would switch this whole workflow off, PR runs included,
   # after 60 days without activity in the repository. ADR-0109.
 
+# A newer push to a pull request stops this older run: ADR-0244.
+concurrency:
+  group: native-ci-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 

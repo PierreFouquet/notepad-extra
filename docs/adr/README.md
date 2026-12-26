@@ -207,7 +207,7 @@ Code, scripts and rules point to a decision by its number, such as ADR-0030.
 | [0192](0192-publishing-a-github-release-builds-its-packages.md) | Publishing a GitHub release builds its packages | accepted |
 | [0193](0193-both-windows-chips-get-an-msi.md) | Windows on Arm gets its own .msi, built with WiX 3 | accepted |
 | [0194](0194-open-files-are-watched-with-notify.md) | Open files are watched with the notify crate | accepted |
-| [0195](0195-a-newer-push-stops-the-older-package-run.md) | A newer push to a PR stops its older package run | accepted |
+| [0195](0195-a-newer-push-stops-the-older-package-run.md) | A newer push to a PR stops its older package run | superseded by ADR-0244 |
 | [0196](0196-advisories-on-prs-and-weekly.md) | Dependencies are checked for known vulnerabilities on every PR and every week | accepted |
 | [0197](0197-ci-never-changes-a-lockfile.md) | CI tests with the committed lockfiles and never changes one | accepted |
 | [0198](0198-every-fuzz-target-runs.md) | CI runs every fuzz target, from cargo's own list | accepted |
@@ -232,3 +232,4 @@ Code, scripts and rules point to a decision by its number, such as ADR-0030.
 | [0217](0217-everything-is-called-notepad-extra.md) | The program and its download files are called notepad-extra | accepted |
 | [0218](0218-releases-are-built-with-a-fixed-rust-version.md) | Releases are built with a fixed Rust version | accepted |
 | [0219](0219-everything-we-write-is-simple-and-clear.md) | Everything we write is simple, clear and sounds human | accepted |
+| [0244](0244-a-newer-push-stops-the-older-runs.md) | A newer push to a PR stops its older runs | accepted |

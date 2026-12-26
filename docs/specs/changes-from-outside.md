@@ -331,6 +331,7 @@ decision to the user.
 | #309 | A file is read for one check at a time, so that one on a slow drive does not hold up other files | accepted |
 | #329 | After `Keep mine`, no further change to the file is announced until the text is saved or the file is loaded again. `Save` still asks before it overwrites the file (ADR-0250) | accepted |
 | #404 | After `Keep mine`, the tab counts as unsaved until it is saved (ADR-0250) | accepted |
+| #431 | `Keep in editor` also holds for a file that is there but cannot be read, until its time or its size changes, and for one that the app cannot look at | accepted |
 | #207 | `Save` in the question about closing a tab, and `Save all` when quitting, ask before they overwrite a file that another program has changed. `Save all` asks about one file after the other. Every answer, `Save As…` too, is about the file that the question names (ADR-0007) | accepted |
 | #209 | If two tabs have the same file, both are told about changes. What one of them saves is a change from outside for the other (ADR-0221) | accepted |
 | #334 | While a tab is being saved, it does not say that its file has changed, and does not offer `Reload`. If another program has changed the file during the save, the tab says so when the save is done | accepted |

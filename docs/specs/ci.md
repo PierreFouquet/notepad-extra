@@ -66,6 +66,8 @@ cover.
 - A run is left alone if a job failed or ran too long, if a person or a newer push cancelled it, or
   if a newer run has taken its place.
 - The workflow gives up on a run after 20 restarts, or when GitHub does not answer for ten minutes.
+- A package check that failed only because of a server outside is not restarted by a workflow. Whoever
+  looks after the PR may start it again, once for a run (ADR-0240, AGENTS.md §2 rule 6).
 
 ## Out of scope
 
@@ -85,6 +87,7 @@ cover.
   `declared_os_floors_match_the_support_floors_file`.
 - Restarting: `scripts/restart-unstarted-jobs.sh --self-test`.
 - Downloads of an image: `packaging/pull-image.sh --self-test`.
+- No test: a package check is started again only when AGENTS.md allows it. The PR says when it was.
 - Docs: `scripts/planning-docs.sh --self-test`, `scripts/planning-docs.sh --check`.
 - What GitHub does with the triggers, the rights and the tracking issue has no test. A run shows it.
 

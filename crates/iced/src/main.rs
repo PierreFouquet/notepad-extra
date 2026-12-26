@@ -2187,7 +2187,7 @@ impl Shell {
             Task::none()
         } else {
             self.prefs_writing = true;
-            prefs_write_task(prefs)
+            prefs_write_task(config_path(), prefs)
         }
     }
 
@@ -3734,26 +3734,22 @@ async fn pick_save() -> Option<PathBuf> {
         .map(|h| h.path().to_path_buf())
 }
 
-/// Write the settings to their file in the background (#38).
+/// Write the settings to the file at `path` in the background (#38). They go to a
+/// temporary file first, which then takes the place of the real one. So a crash cannot
+/// leave half a file, which would reset all settings (#96, ADR-0052).
 ///
 /// [`Message::PreferencesSaved`] always has to come, even if there is no folder
 /// for settings or the write has failed (ADR-0051). Without it, no other write would
 /// ever start. Only [`Shell::queue_prefs_write`] calls this, so only one write runs at
 /// a time.
-fn prefs_write_task(prefs: core::Preferences) -> Task<Message> {
-    match config_path() {
-        Some(path) => Task::perform(async move { save_preferences_to(&path, &prefs) }, |_| {
-            Message::PreferencesSaved
-        }),
+fn prefs_write_task(path: Option<PathBuf>, prefs: core::Preferences) -> Task<Message> {
+    match path {
+        Some(path) => Task::perform(
+            async move { core::io::write_file_atomic(&path, &prefs.to_json()) },
+            |_| Message::PreferencesSaved,
+        ),
         None => Task::perform(async {}, |_| Message::PreferencesSaved),
     }
-}
-
-/// Save the settings in the file at `path`, for [`load_preferences_from`]. They go to a
-/// temporary file first, which then takes the place of the real one. So a crash cannot
-/// leave half a file, which would reset all settings (#96, ADR-0052).
-fn save_preferences_to(path: &Path, prefs: &core::Preferences) -> Result<(), String> {
-    core::io::write_file_atomic(path, &prefs.to_json())
 }
 
 /// Whether a command-line argument is a file to open. Launchers add arguments that are
@@ -3841,6 +3837,21 @@ mod tests {
     //! Tests of the shell without a window or a GPU: they send messages and check the
     //! state.
     use super::*;
+
+    /// Do the work that `task` has in the background, such as writing a file, and return
+    /// the messages about its results.
+    fn finish(task: Task<Message>) -> Vec<Message> {
+        use iced_test::futures::futures::executor::block_on_stream;
+        use iced_test::runtime::{Action, task::into_stream};
+        into_stream(task)
+            .into_iter()
+            .flat_map(block_on_stream)
+            .filter_map(|action| match action {
+                Action::Output(message) => Some(message),
+                _ => None,
+            })
+            .collect()
+    }
 
     /// Hands `message` to the shell and does everything that follows from it, as iced
     /// would: tasks are run, and what they send back goes to the shell too. Returns
@@ -6851,7 +6862,11 @@ mod tests {
 
         // The settings of an even older session. This file gets a second name, to see
         // at the end that it was replaced and not written over (ADR-0052).
-        save_preferences_to(&path, &core::Preferences::default()).expect("first save");
+        let save = |path, prefs| {
+            let messages = finish(prefs_write_task(path, prefs));
+            assert!(matches!(messages[..], [Message::PreferencesSaved]));
+        };
+        save(Some(path.clone()), core::Preferences::default());
         let old = dir.path().join("old.json");
         std::fs::hard_link(&path, &old).expect("second name");
 
@@ -6868,7 +6883,10 @@ mod tests {
             core::State::DEFAULT_FONT_SIZE,
             "zoom actually moved"
         );
-        save_preferences_to(&path, &session1.core.preferences()).expect("persist preferences");
+        save(Some(path.clone()), session1.core.preferences());
+        // A save that fails has to end as well, or no other would ever start (ADR-0051).
+        save(None, core::Preferences::default());
+        save(Some(old.join("below-a-file")), core::Preferences::default());
 
         // Session 2, after the "restart", has to have the saved settings, not the
         // defaults.

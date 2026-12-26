@@ -2,7 +2,7 @@
 
 Status: accepted
 Date: 2026-12-26
-Issue: #386, #287
+Issue: #386, #287, #213
 Governs: crates/core/src/encoding.rs, crates/core/src/app.rs
 
 ## Context
@@ -27,14 +27,17 @@ unless the bytes show a different one:
 - Some of its bytes are not valid in the encoding it had.
 
 Then the encoding is recognised again, as when a file is opened. It does not matter who chose the old
-one, so the tab does not remember that.
+one, so the tab does not remember that. An encoding that was only picked in the list and not saved does
+not count, because the file does not have it (#213).
 
 Like ADR-0225, this narrows ADR-0139, which says that only the user changes the encoding.
 
 ## Consequences
 
-- A file that was converted to UTF-8 or from UTF-8 is read right, whoever did it. A file that holds only
-  ASCII for a moment keeps its encoding, and short texts are not guessed again.
+- A file that was converted to UTF-8 or from UTF-8 is read right, whoever did it. Short texts are not
+  guessed again.
+- A file that is empty for a moment, or holds only ASCII, keeps its encoding. If it had a BOM, it becomes
+  UTF-8 without one.
 - `Reload` no longer has to guess the encoding of most files that are not UTF-8. For 12 MB in
   Windows-1252 that takes 0.02 seconds instead of about one second.
 - Some files are read in a wrong encoding, because the bytes do not show it. "Reopen as…" corrects that
@@ -44,9 +47,13 @@ Like ADR-0225, this narrows ADR-0139, which says that only the user changes the 
   - UTF-16 without a BOM. A file that has lost its BOM looks like UTF-8 or Windows-1252 with a zero byte
     beside each letter. And a file that never had one, but was reopened as UTF-16, shows Chinese letters
     if it holds only ASCII now.
-  - A file in `Shift_JIS` or `GBK` with one damaged byte, or one that is read while its last letter is
-    only half written. It is mostly taken for Windows-1252, and it stays that when the bytes are right
-    again.
   - A few very short texts in `GBK` that are also valid UTF-8, such as the single letter `一`.
+- One byte that does not fit is enough for the encoding to be guessed, and the guess is mostly
+  Windows-1252. "Reopen as…" does not help then, because it refuses the right encoding (ADR-0037):
+  - A UTF-8 file with a damaged byte, such as a log into which an older program wrote one line. Every `ü`
+    is shown as `Ã¼`. If the byte is put right, `Reload` finds UTF-8 again.
+  - A file in `Shift_JIS` or `GBK` with a damaged byte, or read while its last letter is only half
+    written. When the bytes are right again, it stays Windows-1252, and "Reopen as…" corrects it.
+  - UTF-16 without a BOM, if the file ends in the middle of a letter. It stays wrong in the same way.
 - An encoding that was guessed wrong when the file was opened is kept too, as for some Japanese texts
   (#450). With ADR-0225 the next `Reload` could correct it, once the text had grown.

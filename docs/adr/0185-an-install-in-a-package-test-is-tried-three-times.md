@@ -1,6 +1,6 @@
 # ADR-0185: An install in a package test is tried three times
 
-Status: accepted
+Status: superseded by ADR-0240
 Date: 2026-12-24
 Issue: #200
 Governs: packaging/smoke-linux.sh, packaging/smoke-desktop.sh

@@ -567,12 +567,16 @@ mod tests {
     /// the editor itself is left out, because it is too faint for that (`Known problems` in
     /// `docs/specs/themes.md`).
     ///
-    /// The light selection takes about a quarter of the contrast away, so a colour needs 3.9
-    /// on the editor to keep 3. The dark one takes none away. That a selection needs 1.2 is
-    /// our own limit, a little below what the two have today.
+    /// The light selection takes about a quarter of the contrast away, so a colour needs
+    /// 3.96 on the editor to keep 3. On the dark one every solid colour gains contrast, so
+    /// the limit there is 3 itself. That a selection needs 1.2 is our own limit, a little
+    /// below what the two have today.
     #[test]
     fn a_selection_can_be_seen_and_code_on_it_can_be_read() {
-        for (mode, t, enough) in [(ThemeMode::Light, LIGHT, 3.9), (ThemeMode::Dark, DARK, 3.0)] {
+        for (mode, t, enough) in [
+            (ThemeMode::Light, LIGHT, 3.96),
+            (ThemeMode::Dark, DARK, 3.0),
+        ] {
             let editor = editor(t)(&iced::Theme::Light, text_editor::Status::Active);
             let selection = over(editor.selection, t.app_bg);
             assert!(

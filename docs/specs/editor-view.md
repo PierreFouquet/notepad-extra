@@ -27,8 +27,8 @@ The keys are in [Keyboard shortcuts](keyboard-shortcuts.md).
 - The handle gets shorter as the text gets longer, but never shorter than 24 pixels.
 - The mouse wheel moves the view by four rows for each step.
 - Moving the caret or typing brings the caret back into view.
-- Undo, redo, replacing and the text operations keep the view where it is, unless the place they
-  changed is out of sight (ADR-0026).
+- Undo and redo show the place they changed, and `Replace` shows the next match. `All` and the text
+  operations keep the view where it is, as long as the caret is on screen (ADR-0252).
 
 ### Line numbers
 

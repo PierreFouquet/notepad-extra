@@ -38,7 +38,7 @@ Code, scripts and rules point to a decision by its number, such as ADR-0030.
 | [0023](0023-undo-stores-the-changed-span.md) | Undo stores the changed span, not snapshots | accepted |
 | [0024](0024-a-run-of-typing-is-one-step.md) | A run of typing is one undo step, and a new line ends it | accepted |
 | [0025](0025-undo-puts-the-caret-at-the-change.md) | Undo puts the caret at the change | accepted |
-| [0026](0026-splice-core-rewrites.md) | Core rewrites are spliced into the editor's existing buffer | accepted |
+| [0026](0026-splice-core-rewrites.md) | Core rewrites are spliced into the editor's existing buffer | superseded by ADR-0252 |
 | [0027](0027-text-with-cr-uses-the-editors-lines.md) | Text holding a `\r` is measured by the editor's own lines | accepted |
 | [0028](0028-editor-hands-over-whole-text.md) | The editor hands the core its whole text, not deltas | accepted |
 | [0029](0029-text-operations-act-on-selection-or-all.md) | Text operations act on the selection, or on everything without one | accepted |
@@ -237,3 +237,4 @@ Code, scripts and rules point to a decision by its number, such as ADR-0030.
 | [0234](0234-dependency-lists-are-for-linux-on-x86-64.md) | The licence and dependency lists are for Linux on x86_64, wherever they are made | accepted |
 | [0240](0240-the-image-and-the-install-are-tried-three-times.md) | In a package test, the image and the install are tried three times | accepted |
 | [0244](0244-a-newer-push-stops-the-older-runs.md) | A newer push to a PR stops its older runs | accepted |
+| [0252](0252-the-core-says-where-the-caret-goes.md) | A change by the core is made in the editor's copy, and the core says where the caret goes | proposed |

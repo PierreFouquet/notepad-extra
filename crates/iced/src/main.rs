@@ -14,7 +14,7 @@
 //! buffer is only rebuilt when the core loads another text into the document (open,
 //! reload, reopen): see [`Shell::sync_editor_cache`]. Undo, redo, replace and the text
 //! operations change the buffer in place: see [`Shell::apply_edit_to_buffer`] (#137,
-//! ADR-0026).
+//! ADR-0252).
 //!
 //! The shell never decides what happens, so [`Shell::apply_core`] and most of the rest
 //! can be tested below without a window.
@@ -912,7 +912,7 @@ fn cr_edit_span(
 }
 
 /// Replace the text from `start` to `removed_end` in the buffer with `inserted`
-/// (ADR-0026). Both positions are those from before the edit. The caret is then at the
+/// (ADR-0252). Both positions are those from before the edit. The caret is then at the
 /// end of `inserted`, until the core's [`Effect::RevealRange`] says where it goes.
 fn splice_buffer(
     content: &mut text_editor::Content,
@@ -2172,7 +2172,7 @@ impl Shell {
     }
 
     /// Make the edit that the core has made to document `id` (undo, redo, replace, a
-    /// text operation) in that tab's editor buffer too (#137, ADR-0026).
+    /// text operation) in that tab's editor buffer too (#137, ADR-0252).
     ///
     /// The buffer still holds the text from before the edit. If that text has no `\r`,
     /// its lines are those of the core's text. Then the line index finds the start of

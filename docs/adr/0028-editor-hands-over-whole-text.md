@@ -25,5 +25,5 @@ something else.
   the change.
 - The document is held in memory twice.
 - The two copies can disagree about what a line is when the text holds a `\r` (ADR-0027).
-- Changes that start in the core travel the other way as exact edits (ADR-0026).
+- Changes that start in the core travel the other way as exact edits (ADR-0252).
 - #161 weighs the two larger designs, and #147 the extra copy made when saving.

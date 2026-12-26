@@ -609,7 +609,7 @@ pub enum Effect {
     RevealRange { start: usize, end: usize },
     /// The core has changed the text of document `id` (undo, redo, replace or a
     /// text operation). The shell must make the same `edit` in that document's editor
-    /// buffer (ADR-0026). `edit.at` is a byte offset in the text *before* the edit,
+    /// buffer (ADR-0252). `edit.at` is a byte offset in the text *before* the edit,
     /// which the buffer still holds. This always comes before an
     /// [`Effect::RevealRange`] of the same message, whose offsets are in the text
     /// *after* the edit.

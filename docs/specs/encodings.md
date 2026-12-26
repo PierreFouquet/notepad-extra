@@ -103,7 +103,8 @@ keeps it when the file is saved, and never loses a letter by saving in one that 
   even if they could read the file before, and the app does not say so. `嘅`, the Cantonese word for "of",
   is one of them, and so are `№` and the names `鄧` and `煜`. The app itself reads the file as before.
 - #299: a file in an encoding that is not in the list cannot be corrected if it was recognised
-  wrongly. The list is to get longer (ADR-0143).
+  wrongly. The list is to get longer (ADR-0143). `ISO-2022-JP` is read with a half-width `ｱ` that it cannot
+  save, so it needs a look before it goes in.
 
 ## Out of scope
 

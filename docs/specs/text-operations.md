@@ -67,7 +67,7 @@ Fourteen ready-made changes to text, such as sorting lines or changing capitals,
 ### Known problems
 
 - #300: the width of four cannot be changed. It should be a preference (ADR-0148).
-- #339: if only blank lines are selected, and the last one without its line ending,
+- #339: if a text has no final line ending and only the blank lines at its end are selected,
   `Remove Blank Lines` leaves an empty line behind.
 - #340: if the last line is selected without its line ending and an operation puts an empty line in
   its place, the next operation leaves that one out. So `Reverse Lines` twice does not bring the old
@@ -113,6 +113,8 @@ Fourteen ready-made changes to text, such as sorting lines or changing capitals,
 - Lines that end in a carriage return: `app::tests::a_text_operation_ends_a_line_at_a_single_cr`,
   `app::tests::a_text_operation_on_a_selection_ends_a_line_at_a_single_cr`,
   `app::tests::removing_lines_leaves_the_endings_of_the_others_alone`,
+  `app::tests::a_line_removed_from_a_selection_takes_its_ending_with_it`,
+  `textops::tests::a_line_ending_that_was_not_selected_is_not_selected_afterwards`,
   `textops::tests::a_cr_file_is_treated_like_an_lf_file`,
   `tests::a_line_operation_sees_the_lines_the_editor_shows`,
   `tests::buffer_sync::the_buffer_always_holds_the_documents_text`.

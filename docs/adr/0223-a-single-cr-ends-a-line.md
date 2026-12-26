@@ -33,7 +33,8 @@ notice them:
 
 - **The endings stay in place.** After sorting a log with progress lines, `done` can stand behind a
   `\r`: `done\n30%\r20%\r` becomes `20%\n30%\rdone\r`. If each line took its ending along, a last line
-  without one would need a new one.
+  without one would need a new one. Removing a blank line before `done` can do it too, because the
+  blank line takes its `\n` with it: `50%\r   \ndone\n` becomes `50%\rdone\n`.
 - **An empty line next to a `\r` can be missed.** If Enter is pressed right before or right after a
   `\r`, the editor shows an empty line there. But the text now holds `\n\r` or `\r\n`, which is one
   ending. So the operations do not see that line, and it is gone when the file is opened again.
@@ -42,9 +43,10 @@ notice them:
 
 - The numbers in the status bar, in `Go to line` and beside the text are always the same.
 - In a text with both kinds, sorting, reversing or removing duplicates can put an empty line between a
-  `\r` and a `\n`. The two are then one ending, and the empty line is gone when the file is opened
-  again. If they are `\r\n`, an `LF` file also counts as `CRLF` from then on, and the next save
-  changes every line ending. This can happen without an operation too, but far less often (#357).
+  `\r` and a `\n`, and trimming can make a line there empty. The two are then one ending, and the empty
+  line is gone when the file is opened again. If they are `\r\n`, an `LF` file also counts as `CRLF`
+  from then on, and the next save changes every line ending. This can happen without an operation too,
+  but far less often (#357).
 - Two places still end lines at `\n` only: `^` and `$` in a search with a regular expression (#379),
   and the question before a large file is opened, which calls a file with only `\r` one very long line
   (#391).

@@ -223,7 +223,8 @@ crates/iced     notepad-iced    thin iced shell: renders State, executes Effects
 - **Pure helpers stay pure.** `find::offset_at`, `find::line_col_of`,
   `find::line_count`, `find::goto_line_offset` are text-only functions kept for
   tests, fuzz targets and the `Document`'s own from-scratch recount and index
-  sizing at load; production code converts positions through `Document`.
+  sizing at load. `Remove Duplicate Lines` also reserves its set with `line_count`.
+  Production code converts positions through `Document`.
 - **Offline, pure Rust, no unsafe in the core** (§1 item 5).
 
 ## 4. Performance model

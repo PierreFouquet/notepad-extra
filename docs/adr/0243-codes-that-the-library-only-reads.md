@@ -26,8 +26,8 @@ it has one for nearly every character. A file in it is recognised as `GBK`. The 
 - If GBK lacks a character of the text, the whole text is written in GB 18030, with `A2 E3` for `€`.
 - The status bar still says `GBK`.
 - A `�` is still refused, although GB 18030 has a code for it. It may stand for bytes that could not be
-  read, and the save would destroy them without a word. Once the app asks before that (#214), this
-  exception can go.
+  read, for example after `Reload` when the file was damaged, and the save would destroy them without a
+  word. Once the app asks before that (#214), this exception can go.
 
 ## Consequences
 

@@ -227,10 +227,35 @@ fn new_file_beside(path: &Path, options: &mut OpenOptions) -> io::Result<(TempFi
 /// before them, and nobody would hear that a network drive is full.
 fn write_to_disk(mut file: File, bytes: &[u8]) -> io::Result<()> {
     file.write_all(bytes)?;
-    match file.sync_all() {
-        Err(e) if cannot_wait(&e) => Ok(()),
-        waited => waited,
+    waited(file.sync_all(), || ordinary_wait(&file))
+}
+
+/// Whether the text is on the disk, if `strict` is what `sync_all` said. The `ordinary` wait
+/// is asked for only if the system refused the strict one, because after a real error it could
+/// succeed although the text is lost (ADR-0270).
+fn waited(strict: io::Result<()>, ordinary: impl FnOnce() -> io::Result<()>) -> io::Result<()> {
+    match strict {
+        Err(e) if cannot_wait(&e) => match ordinary() {
+            // Not `cannot_wait`, which lets EINVAL pass too. Here that can mean that a server
+            // did not take the text.
+            Err(e) if e.kind() == io::ErrorKind::Unsupported => Ok(()),
+            answer => answer,
+        },
+        answer => answer,
     }
+}
+
+/// The ordinary wait of macOS. Network drives that refuse `sync_all`, which is stricter there,
+/// know this one and say if they are full (ADR-0270).
+#[cfg(target_os = "macos")]
+fn ordinary_wait(file: &File) -> io::Result<()> {
+    Ok(rustix::fs::fsync(file)?)
+}
+
+/// Always `Ok`. Only macOS has a second way to wait.
+#[cfg(not(target_os = "macos"))]
+fn ordinary_wait(_file: &File) -> io::Result<()> {
+    Ok(())
 }
 
 /// Whether `error`, from `sync_all`, only says that the system cannot wait for this file. Any
@@ -476,6 +501,39 @@ mod tests {
                 assert_eq!(cannot_wait(&error), expected, "{error}");
             }
         }
+    }
+
+    /// The two waits are only answers here, so this runs on every system. A drive on which
+    /// macOS gives them needs a server.
+    #[test]
+    fn the_ordinary_wait_decides_only_if_the_strict_one_is_refused() {
+        use io::ErrorKind::{InvalidInput, StorageFull, Unsupported};
+        let cases = [
+            // The strict wait, the ordinary one, and what the save says.
+            (Err(InvalidInput), Ok(()), Ok(())),
+            (Err(Unsupported), Err(StorageFull), Err(StorageFull)),
+            (Err(Unsupported), Err(InvalidInput), Err(InvalidInput)),
+            (Err(Unsupported), Err(Unsupported), Ok(())),
+            (Err(StorageFull), Ok(()), Err(StorageFull)),
+            (Ok(()), Err(StorageFull), Ok(())),
+        ];
+        for (strict, ordinary, expected) in cases {
+            let answer = |wait: Result<(), io::ErrorKind>| wait.map_err(io::Error::from);
+            let said = waited(answer(strict), || answer(ordinary)).map_err(|e| e.kind());
+            assert_eq!(said, expected, "{strict:?}, then {ordinary:?}");
+        }
+    }
+
+    /// macOS knows the ordinary wait for files, but not for pipes. For a pipe, `sync_all` would
+    /// give another error.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn the_ordinary_wait_asks_the_system() {
+        let wait = |file| ordinary_wait(&file).map_err(|e| e.kind());
+        assert_eq!(wait(tempfile::tempfile().expect("a file")), Ok(()));
+        let (_reader, writer) = io::pipe().expect("a pipe");
+        let pipe = File::from(std::os::fd::OwnedFd::from(writer));
+        assert_eq!(wait(pipe), Err(io::ErrorKind::Unsupported));
     }
 
     /// How a save keeps what belongs to the old file (#216, ADR-0236). A new file takes

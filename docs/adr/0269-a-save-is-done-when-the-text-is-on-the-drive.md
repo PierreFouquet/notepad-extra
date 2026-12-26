@@ -2,7 +2,7 @@
 
 Status: accepted
 Date: 2026-12-26
-Issue: #490, #502, #510
+Issue: #490, #510
 Governs: crates/core/src/io.rs
 
 ## Context
@@ -37,10 +37,8 @@ those that worked.
   There is no second way to wait on Windows. The file could be opened so that each write goes straight to the
   drive (`FILE_FLAG_WRITE_THROUGH`), but nobody has tried whether such a drive then says that it is full
   (#510).
-- On a Mac, a full Windows share or WebDAV drive can still pass for a save that worked (#502). Rust's
-  standard library only knows the strictest way to wait there (`F_FULLFSYNC`). Windows shares refuse it
-  unless their server supports it, and so do WebDAV drives and the shared folders of virtual machines. They
-  do not refuse the ordinary wait (`fsync`), but the standard library does not offer it on a Mac.
+- On a Mac, most Windows shares, WebDAV drives and shared folders of virtual machines refuse the only way to
+  wait that Rust's standard library knows there. A save then asks them in a second way (ADR-0270).
 - A drive that a program provides (FUSE) may not know how to wait. Linux then says that all is well. If the
   program reports an error only when the file is closed, the save misses it, because Rust does not pass it on.
 - A few things that are not files end in an error now, although they have taken the text: on a Mac

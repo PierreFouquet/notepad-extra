@@ -120,10 +120,9 @@ How files are opened and saved. The app changes nothing in them that the user di
 - #407: on Linux, the same can happen on every type of drive where a swap was not tried yet (#437), for
   example on Windows shares, NTFS disks, USB sticks with FAT or exFAT, NFS and drives that a program
   provides instead of the system (FUSE), such as sshfs (ADR-0241).
-- #502: on a Mac, a save to a Windows share or a WebDAV drive that is full can still look as if it had
-  worked. The tab counts as saved, but the file on the drive is cut off (ADR-0269).
-- #510: on Windows, the same can still happen on a network drive that refuses to wait. There is no second way
-  to wait there (ADR-0269).
+- #510: on Windows, a save to a network drive that is full can still look as if it had worked, if the drive
+  refuses to wait. The tab counts as saved, but the file on the drive is cut off. There is no second way to
+  wait there (ADR-0269).
 - #465: if two tabs have one file under different names, for example through a hard link, neither knows
   that the other is saving it; see [unsaved changes](unsaved-changes.md).
 - #424: if a file is on a drive that hangs, the window can stand still; see [changes from
@@ -183,8 +182,10 @@ How files are opened and saved. The app changes nothing in them that the user di
 - Waiting for the drive: `io::tests::replacing::a_save_that_does_not_swap_waits_for_the_disk`,
   `io::tests::replacing::an_error_that_comes_while_waiting_is_an_error_of_the_save`,
   `io::tests::replacing::a_save_to_a_full_drive_fails`,
-  `io::tests::a_save_fails_unless_the_system_only_cannot_wait`, and for what cannot be waited for also the
-  tests above with `/proc` and a pipe.
+  `io::tests::a_save_fails_unless_the_system_only_cannot_wait`,
+  `io::tests::the_ordinary_wait_decides_only_if_the_strict_one_is_refused`, on macOS
+  `io::tests::the_ordinary_wait_asks_the_system`, and for what cannot be waited for also the tests above with
+  `/proc` and a pipe.
 - One save at a time: `app::tests::a_second_save_waits_and_then_only_the_newest_text_is_written`,
   `app::tests::a_save_is_not_taken_for_an_older_one_with_another_text`,
   `app::tests::what_was_saved_to_the_old_file_gets_there_after_save_as`,
@@ -228,7 +229,8 @@ How files are opened and saved. The app changes nothing in them that the user di
   cannot put anything there.
 - No test: a save to a disk with no room for even an empty file, and one to a real drive that is full
   and on which a save does not swap (#407). The second was tried by hand with the app, on NFS and on a
-  Windows share in a virtual machine (#490).
+  Windows share in a virtual machine (#490), but never on a Mac. For a Mac, the tests check only when the
+  second way to wait is asked for, and that the system answers it (#502).
 - No test: that a save swaps on each of the file systems in ADR-0241. If the usual folder for tests is
   on another one, the tests use `/dev/shm`.
 - Only if the program with the tests is on a disk and not in memory, and waiting is not switched off, as some
@@ -251,5 +253,5 @@ How files are opened and saved. The app changes nothing in them that the user di
 | #216 | On Linux, a full disk or a crash during a save leaves the old file whole. The save writes a new file beside it and then swaps it in, with the same permissions, and links stay. Where that would lose something, it writes into the file as before (ADR-0236) | accepted |
 | #216 | On Linux, a save also keeps an access list, a tag or a security label that was given to the file itself. The core notices them through the `rustix` crate. If a new file would not get the same, a save writes into the old one as before (ADR-0235) | accepted |
 | #216 | A save is to swap on every type of drive, each one once it was tried there. On Linux, this change starts with ext2, ext3, ext4, btrfs, xfs, tmpfs and overlayfs. On the others a save still writes into the file, and a full disk or a crash can cut it off: Windows shares, NTFS disks, USB sticks with FAT, NFS, f2fs, ZFS and drives that a program provides (FUSE). They follow with #407 and #437 (ADR-0241) | accepted |
-| #490 | A save always waits until the text is on the drive, also where it writes into the old file, and on every system. So a full network drive no longer passes for a save that worked: the message shows, and the text stays in the tab as unsaved. What cannot be waited for, such as a pipe, is not an error (ADR-0269). On macOS not yet on a full Windows share or WebDAV drive (#502), and on Windows not on a full network drive that refuses to wait | accepted |
+| #490 | A save always waits until the text is on the drive, also where it writes into the old file, and on every system. So a full network drive no longer passes for a save that worked: the message shows, and the text stays in the tab as unsaved. What cannot be waited for, such as a pipe, is not an error (ADR-0269). Full Windows shares and WebDAV drives on a Mac follow with #502. On Windows, a full network drive that refuses to wait still passes for a save that worked (#510) | accepted |
 | #502 | On a Mac, a save to a Windows share or a WebDAV drive that is full fails too, and the text stays in the tab as unsaved. These drives refuse the strictest way to wait, so the save then asks for the ordinary one. This takes the `rustix` crate, which is new in the Mac version. A drive that refuses both still counts a save as done (ADR-0270) | accepted |

@@ -11195,6 +11195,14 @@ mod tests {
         }
         let status = shell.core.active_doc().disk_status;
         assert!(status.is_announced(), "the old file has no say in that");
+
+        // If the tab gets the old file again, that is looked at like any other.
+        let to = Some(path.clone());
+        update_and_finish(&mut shell, Message::SavePicked { id, path: to });
+        assert_eq!(shell.core.active_doc().disk_status, DiskStatus::InSync);
+        std::fs::write(&path, "changed again").expect("change the old file");
+        check_file(&mut shell, &path);
+        assert!(shell.core.active_doc().disk_status.is_announced());
     }
 
     #[cfg(unix)]
@@ -11753,6 +11761,20 @@ mod tests {
                 watch_until(&mut shell, &messages, change, |now| now.is_announced()),
                 "a change to the new file behind {open} is announced"
             );
+            // Only the first look of a watch reads files whose time and size are the same.
+            let second = std::time::Duration::from_secs(1);
+            let as_usual = (0..20).any(|_| {
+                change();
+                let report = messages.recv_timeout(second);
+                matches!(
+                    report,
+                    Ok(Message::DiskEvent {
+                        may_be_others: false,
+                        ..
+                    })
+                )
+            });
+            assert!(as_usual, "each report reads all files");
         }
     }
 
@@ -11887,6 +11909,13 @@ mod tests {
             });
             assert!(!shell.core.active_doc().content().is_empty());
             start_watch(&mut shell);
+            // A watch that had to start again reads the files (#355), but not a pipe.
+            let again = Message::DiskEvent {
+                looks: watch::look_at(vec![path.clone().into()]),
+                may_be_others: true,
+            };
+            let results = finish(shell.update(again));
+            deliver(&mut shell, results);
             assert!(
                 !shell.core.active_doc().disk_status.is_announced(),
                 "{path}"

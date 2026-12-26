@@ -65,21 +65,25 @@ decision to the user.
   a folder or another link on the way to the file, the app may not even notice that.
 - #278: after `Keep in editor` the announcement comes back with the next change to any file in that
   folder, and `Save` asks again.
-- #232: the announcement stays when a file is moved away and back, or is put back with its old time
-  and size.
 - #328: while something keeps writing in the folder, the app now and then announces its own save, and
-  the next `Save` can ask whether to overwrite. On a slow drive the announcement can stay (#232).
+  the next `Save` can ask whether to overwrite. The announcement goes away when the save is done, or
+  on a slow drive with the next change in the folder.
 - #329: after `Keep mine` on a log that is still being written, the announcement comes back about two
   seconds later, each time.
 - #330: with tens of thousands of writes a second in a watched folder, a change can be noticed several
   seconds late.
 - #343: a change is lost if a tab is opened, closed or saved under a new name before the app has
   noticed it. `Save` then overwrites it without asking.
+- #384: a change that keeps the size of the file is never noticed if it happens while the app is
+  opening or loading the file. `Save` then overwrites it without asking.
+- #385: if the folder of an open file is renamed, the app does not notice. `Save` makes the old folder
+  again and writes a second copy there.
 - #211: a change is noticed a moment late, and a `Save` in that moment overwrites it without asking.
 - #207: `Save` in the question about closing a tab, and `Save all` when quitting, overwrite
   a changed file without this question.
 - #218: the question about overwriting stays when another tab is selected or when its own
   tab is closed, and its `Save As…` then saves the tab that is active, not the one it names.
+  It also stays when the file gets its old content back.
 - #250: nothing marks a tab whose file changed until that tab is selected.
 - #208: a tab whose file was deleted is not unsaved, so it closes without asking, although its text
   exists nowhere else. It should count as unsaved (ADR-0133).
@@ -109,6 +113,7 @@ decision to the user.
   `tests::the_watch_set_tracks_open_titled_tabs`.
 - What is not announced: `app::tests::our_own_write_is_not_seen_as_an_external_change`,
   `app::tests::a_touch_with_no_content_change_does_not_prompt`,
+  `tests::a_file_is_not_read_again_until_it_changes_again`,
   `tests::our_own_save_is_not_mistaken_for_an_external_change`.
 - The text stays: `app::tests::watch_verdicts_never_touch_the_buffer`,
   `app::tests::external_change_while_clean_marks_modified_without_touching_the_buffer`,
@@ -116,6 +121,11 @@ decision to the user.
   `app::tests::a_deleted_file_is_marked_gone_and_keeps_the_buffer`.
 - The announcement: `tests::a_disk_change_arms_the_reload_bar_for_a_clean_tab`,
   `tests::a_deleted_file_marks_the_tab_gone_and_keeps_the_text`.
+- The announcement goes away: `tests::a_file_moved_away_and_back_is_no_longer_announced`,
+  `tests::an_announcement_goes_away_only_when_the_file_has_its_old_content_back`,
+  `tests::a_change_during_a_reload_stays_announced`,
+  `tests::a_slow_check_does_not_take_back_a_newer_announcement`,
+  `tests::our_own_save_is_not_announced_beyond_the_next_check`.
 - Answers: `app::tests::reload_from_disk_emits_a_reload_then_replaces_the_buffer`,
   `tests::a_reload_that_lands_after_a_tab_switch_rebuilds_the_reloaded_tabs_buffer`,
   `tests::a_reload_for_a_tab_closed_meanwhile_touches_no_buffer`,
@@ -128,7 +138,6 @@ decision to the user.
   `ui_tests::overwrite_bar_cancel_button_abandons_the_write`,
   `app::tests::answers_to_a_disk_prompt_for_a_closed_tab_touch_nothing`.
 - No test: the wording of the announcements and of the question.
-- No test: the announcement goes away when the file gets its old content back.
 - No test: `Overwrite` writes the file (#267).
 - First contact: `evals/changes-from-outside.md`.
 
@@ -139,3 +148,4 @@ decision to the user.
 | #157 | Written down as it is today | accepted |
 | #286 | A change is reported after about two seconds at the latest, even if something keeps writing in a watched folder | accepted |
 | #277 | A change to the file behind a symbolic link is reported even if that file is in another folder | accepted |
+| #232 | The announcement also goes away when the file comes back with its old time and size | accepted |

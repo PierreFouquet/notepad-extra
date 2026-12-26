@@ -1696,6 +1696,19 @@ impl Shell {
                 Task::batch(tasks)
             }
             Message::DiskChangeObserved { id, meta } => {
+                // The file is as the tab knows it, so an announcement would go now. But if
+                // it has changed again since the check began, this result is out of date. The
+                // newer change has a check of its own, which may already be done (ADR-0044).
+                if let Some(read) = meta
+                    && let Some(doc) = self.core.docs.iter().find(|d| d.id == id)
+                    && doc.file_is_unchanged(&read)
+                    && let Some(path) = &doc.path
+                    && !std::fs::metadata(path).is_ok_and(|now| {
+                        now.len() == read.len && now.modified().ok() == read.modified
+                    })
+                {
+                    return Task::none();
+                }
                 self.apply_core(core::Message::DiskChanged { id, meta }, Resync::No)
             }
             // "Reload" on the disk-changed bar: lose the edits and take the file from
@@ -8171,6 +8184,232 @@ mod tests {
             shell.confirm_overwrite.is_none(),
             "a normal save writes straight through"
         );
+    }
+
+    /// Do the work that `task` has in the background, such as reading a file, and return
+    /// the messages about its results.
+    fn finish(task: Task<Message>) -> Vec<Message> {
+        use iced_test::futures::futures::executor::block_on_stream;
+        use iced_test::runtime::{Action, task::into_stream};
+        into_stream(task)
+            .into_iter()
+            .flat_map(block_on_stream)
+            .filter_map(|action| match action {
+                Action::Output(message) => Some(message),
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// The watcher reports `path`. If the app reads the file because of that, this returns
+    /// the message with the result, which the app has not got yet.
+    fn start_check(shell: &mut Shell, path: &Path) -> Vec<Message> {
+        finish(shell.update(Message::DiskEvent(vec![path.to_path_buf()])))
+    }
+
+    /// The app gets `messages`.
+    fn deliver(shell: &mut Shell, messages: Vec<Message>) {
+        for message in messages {
+            let _ = shell.update(message);
+        }
+    }
+
+    /// The watcher reports `path`, and the app checks the file.
+    fn check_file(shell: &mut Shell, path: &Path) {
+        let result = start_check(shell, path);
+        deliver(shell, result);
+    }
+
+    /// Another program writes `content` to `path`, and the file gets the time `modified`.
+    fn write_with_time(path: &Path, content: &str, modified: std::time::SystemTime) {
+        std::fs::write(path, content).expect("write the file");
+        std::fs::File::options()
+            .write(true)
+            .open(path)
+            .and_then(|file| file.set_modified(modified))
+            .expect("set its time");
+    }
+
+    #[test]
+    fn a_file_moved_away_and_back_is_no_longer_announced() {
+        // Regression (#232): the file has its old time and size again, so the check left
+        // it alone, and with it the announcement. The next save then asked whether to
+        // overwrite.
+        let dir = tempfile::tempdir().expect("tempdir");
+        let path = dir.path().join("a.txt");
+        let elsewhere = dir.path().join("c.txt");
+        std::fs::write(&path, "hello").expect("seed the file");
+        let (mut shell, _) = Shell::new();
+        open_file(&mut shell, path.to_str().expect("a UTF-8 path"), "hello");
+
+        std::fs::rename(&path, &elsewhere).expect("move it away");
+        check_file(&mut shell, &path);
+        assert_eq!(shell.core.active_doc().disk_status, DiskStatus::Gone);
+
+        std::fs::rename(&elsewhere, &path).expect("move it back");
+        check_file(&mut shell, &path);
+        assert_eq!(shell.core.active_doc().disk_status, DiskStatus::InSync);
+
+        let _ = shell.update(Message::Edit(paste("!")));
+        let _ = shell.update(Message::Save);
+        assert!(shell.confirm_overwrite.is_none(), "the save asks nothing");
+    }
+
+    #[test]
+    fn an_announcement_goes_away_only_when_the_file_has_its_old_content_back() {
+        // Regression (#232). The time and the size alone do not tell: `jello` has those of
+        // `hello`, and the next save would overwrite it without asking.
+        let old_time = std::time::SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(1000);
+        let new_time = old_time + std::time::Duration::from_secs(60);
+        for deleted in [false, true] {
+            for (content, time) in [
+                ("hello", old_time),
+                ("hello", new_time),
+                ("jello", old_time),
+                ("jello", new_time),
+            ] {
+                let dir = tempfile::tempdir().expect("tempdir");
+                let path = dir.path().join("a.txt");
+                write_with_time(&path, "hello", old_time);
+                let (mut shell, _) = Shell::new();
+                open_file(&mut shell, path.to_str().expect("a UTF-8 path"), "hello");
+                // The tab has unsaved edits, and another one is selected.
+                let _ = shell.update(Message::Edit(paste("mine, ")));
+                let _ = shell.update(Message::NewTab);
+
+                if deleted {
+                    std::fs::remove_file(&path).expect("delete the file");
+                } else {
+                    write_with_time(&path, "changed", new_time);
+                }
+                check_file(&mut shell, &path);
+                assert_ne!(shell.core.docs[0].disk_status, DiskStatus::InSync);
+
+                write_with_time(&path, content, time);
+                check_file(&mut shell, &path);
+                assert_eq!(
+                    shell.core.docs[0].disk_status == DiskStatus::InSync,
+                    content == "hello",
+                    "deleted before: {deleted}, now {content:?} with the time {time:?}"
+                );
+                assert_eq!(shell.core.docs[0].content(), "mine, hello");
+            }
+        }
+    }
+
+    #[test]
+    fn a_slow_check_does_not_take_back_a_newer_announcement() {
+        // The file is back, and the app reads it. That takes so long that the file changes
+        // again before the result is there. At no moment may a save overwrite the change
+        // without asking, whichever of the two checks ends first.
+        let time = |s| std::time::SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(s);
+        for (back_at, deleted, newer_first) in [
+            (1000, false, false),
+            (1000, false, true),
+            (1000, true, false),
+            (1060, false, false),
+            (1060, false, true),
+            (1060, true, false),
+        ] {
+            let dir = tempfile::tempdir().expect("tempdir");
+            let path = dir.path().join("a.txt");
+            write_with_time(&path, "hello", time(1000));
+            let (mut shell, _) = Shell::new();
+            open_file(&mut shell, path.to_str().expect("a UTF-8 path"), "hello");
+            std::fs::remove_file(&path).expect("delete the file");
+            check_file(&mut shell, &path);
+
+            write_with_time(&path, "hello", time(back_at));
+            let slow = start_check(&mut shell, &path);
+            if deleted {
+                std::fs::remove_file(&path).expect("delete it again");
+            } else {
+                write_with_time(&path, "jello", time(1120));
+            }
+            let newer = start_check(&mut shell, &path);
+            let results = if newer_first {
+                [newer, slow]
+            } else {
+                [slow, newer]
+            };
+            for result in results {
+                deliver(&mut shell, result);
+                assert_ne!(
+                    shell.core.active_doc().disk_status,
+                    DiskStatus::InSync,
+                    "back at {back_at}, deleted again: {deleted}, newer first: {newer_first}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn a_file_is_not_read_again_until_it_changes_again() {
+        let time = |s| std::time::SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(s);
+        let dir = tempfile::tempdir().expect("tempdir");
+        let path = dir.path().join("a.txt");
+        write_with_time(&path, "hello", time(1000));
+        let (mut shell, _) = Shell::new();
+        open_file(&mut shell, path.to_str().expect("a UTF-8 path"), "hello");
+        let reads = start_check(&mut shell, &path).len();
+        assert_eq!(reads, 0, "nothing is announced");
+
+        write_with_time(&path, "changed", time(1060));
+        check_file(&mut shell, &path);
+        assert_ne!(shell.core.active_doc().disk_status, DiskStatus::InSync);
+        let reads = start_check(&mut shell, &path).len();
+        assert_eq!(reads, 0, "the change is announced");
+    }
+
+    #[test]
+    fn a_change_during_a_reload_stays_announced() {
+        // The file changes again after `Reload` has read it, but before the app has the
+        // text. The tab then remembers the time of `count 3` with the hash of `count 2`, so
+        // time and size say that nothing has happened (#232).
+        let time = |s| std::time::SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(s);
+        let dir = tempfile::tempdir().expect("tempdir");
+        let path = dir.path().join("a.txt");
+        write_with_time(&path, "count 1", time(1000));
+        let (mut shell, _) = Shell::new();
+        open_file(&mut shell, path.to_str().expect("a UTF-8 path"), "count 1");
+        write_with_time(&path, "count 2", time(1060));
+        check_file(&mut shell, &path);
+
+        let reloaded = finish(shell.update(Message::ReloadChangedFile));
+        write_with_time(&path, "count 3", time(1120));
+        let checked = start_check(&mut shell, &path);
+        deliver(&mut shell, reloaded);
+        deliver(&mut shell, checked);
+        assert_eq!(shell.core.active_doc().content(), "count 2");
+        assert_ne!(shell.core.active_doc().disk_status, DiskStatus::InSync);
+
+        check_file(&mut shell, &path);
+        assert_ne!(shell.core.active_doc().disk_status, DiskStatus::InSync);
+    }
+
+    #[test]
+    fn our_own_save_is_not_announced_beyond_the_next_check() {
+        // Regression (#232): on a slow drive, a check that began during a save can end
+        // after it. Its result is about a file that was only half written (#328), and no
+        // later check took the announcement back.
+        let dir = tempfile::tempdir().expect("tempdir");
+        let path = dir.path().join("a.txt");
+        std::fs::write(&path, "hello").expect("seed the file");
+        let (mut shell, _) = Shell::new();
+        open_file(&mut shell, path.to_str().expect("a UTF-8 path"), "hello");
+
+        let _ = shell.update(Message::Edit(paste("!")));
+        let save = shell.update(Message::Save);
+        std::fs::write(&path, "!h").expect("the part that is written so far");
+        let late = start_check(&mut shell, &path);
+        deliver(&mut shell, finish(save));
+        deliver(&mut shell, late);
+        assert!(!shell.core.active_doc().dirty(), "the save is done");
+        // This announcement is a mistake (#328). Once that is fixed, this test can go.
+        assert_ne!(shell.core.active_doc().disk_status, DiskStatus::InSync);
+
+        check_file(&mut shell, &path);
+        assert_eq!(shell.core.active_doc().disk_status, DiskStatus::InSync);
     }
 
     #[test]

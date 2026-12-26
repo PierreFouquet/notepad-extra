@@ -38,7 +38,7 @@ pub struct DiskMeta {
 impl DiskMeta {
     /// Whether both are of the same *content*: the same hash and length. The time
     /// does not count, so a file that was only touched is unchanged here.
-    fn same_content(&self, other: &DiskMeta) -> bool {
+    pub(crate) fn same_content(&self, other: &DiskMeta) -> bool {
         self.hash == other.hash && self.len == other.len
     }
 }
@@ -522,9 +522,10 @@ pub enum Message {
     /// only *marks* the tab and never changes its text.
     ///
     /// * `Some` is the file's new fingerprint, to compare with the remembered one.
-    ///   If both are equal, it was our own write and nothing happens. If the
-    ///   content is the same, only the new time is remembered. If the content is
-    ///   different, the status becomes [`DiskStatus::Modified`].
+    ///   If both are equal, it was our own write or the file is back. If the
+    ///   content is the same, only the new time is remembered. In both cases the
+    ///   status becomes [`DiskStatus::InSync`]. If the content is different, it
+    ///   becomes [`DiskStatus::Modified`].
     /// * `None` means that the file was deleted or renamed: [`DiskStatus::Gone`].
     DiskChanged { id: TabId, meta: Option<DiskMeta> },
     /// The user wants to load the file of document `id` again after it changed on
@@ -1116,30 +1117,17 @@ pub fn update(state: &mut State, message: Message) -> Vec<Effect> {
                 // the shell offers Save As. The tab should count as unsaved then,
                 // but does not yet (#208, ADR-0133).
                 None => doc.disk_status = DiskStatus::Gone,
-                Some(fresh) => match doc.disk {
-                    // There is no fingerprint from the load, because the shell
-                    // could not get one then. So nothing shows that the content has
-                    // changed: just remember this one (ADR-0044).
-                    None => {
-                        doc.disk = Some(fresh);
-                        doc.disk_status = DiskStatus::InSync;
-                    }
-                    // The same as the remembered one: it was our own write, or the
-                    // same file is back after it was deleted. Clear any status.
-                    Some(base) if fresh == base => doc.disk_status = DiskStatus::InSync,
-                    // The same content, only the time is new (`touch`). Remember
-                    // the new time, so that the shell's quick check matches next
-                    // time, and tell the user nothing.
-                    Some(base) if fresh.same_content(&base) => {
-                        doc.disk = Some(fresh);
-                        doc.disk_status = DiskStatus::InSync;
-                    }
-                    // The content is different. Mark the tab, and keep the new
-                    // fingerprint for "Keep mine". The text is not touched, so
-                    // unsaved edits stay, and the shell shows the bar that asks
-                    // what to do.
-                    Some(_) => doc.disk_status = DiskStatus::Modified(fresh),
-                },
+                // Our own write, a file that is back, or only a new time (`touch`).
+                // Clear any status and tell the user nothing. The time is remembered,
+                // so that the shell's quick check matches next time.
+                Some(fresh) if doc.file_is_unchanged(&fresh) => {
+                    doc.disk = Some(fresh);
+                    doc.disk_status = DiskStatus::InSync;
+                }
+                // The content is different. Mark the tab, and keep the new fingerprint
+                // for "Keep mine". The text is not touched, so unsaved edits stay, and
+                // the shell shows the bar that asks what to do.
+                Some(fresh) => doc.disk_status = DiskStatus::Modified(fresh),
             }
             vec![] // the bar is derived from `disk_status` in the shell's view
         }
@@ -3553,6 +3541,7 @@ mod tests {
             "marking is pure state — the bar is derived in view"
         );
         assert_eq!(s.active_doc().disk_status, DiskStatus::Modified(meta(2, 4)));
+        assert_eq!(s.active_doc().disk_meta(), Some(&meta(2, 4)));
         assert_eq!(
             s.active_doc().content(),
             "abc",
@@ -3650,6 +3639,7 @@ mod tests {
         let id = s.active_doc().id;
         update(&mut s, Message::DiskChanged { id, meta: None });
         assert_eq!(s.active_doc().disk_status, DiskStatus::Gone);
+        assert_eq!(s.active_doc().disk_meta(), None);
         assert_eq!(
             s.active_doc().content(),
             "abc",
@@ -3916,7 +3906,7 @@ mod tests {
         assert!(update(&mut s, Message::OverwriteConfirmed { id: closed }).is_empty());
         let doc = s.active_doc();
         assert_eq!(doc.disk_status, DiskStatus::Modified(meta(4, 9)));
-        assert_eq!(doc.disk_meta(), Some(&meta(3, 3)));
+        assert_eq!(doc.disk, Some(meta(3, 3)));
         assert_eq!(doc.content(), "mine");
     }
 

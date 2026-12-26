@@ -26,7 +26,8 @@ The keys are in [Keyboard shortcuts](keyboard-shortcuts.md).
 - Dragging the handle of a scrollbar moves the view and leaves the caret where it is. The pointer
   becomes a hand over the handle.
 - The handle gets shorter as the text gets longer, but never shorter than 24 pixels.
-- The mouse wheel moves the view by four rows for each step.
+- The mouse wheel moves the view by four rows for each step, except while a dropdown, the right-click
+  menu or the list of tabs is open.
 - Moving the caret with a key or typing brings the caret back into view, sideways too.
 - What a command selects, such as a search result, comes into view in the same way. Without wrapping, a
   selection within one line is shown from end to end. If it is wider than the window, its end is shown,
@@ -95,7 +96,8 @@ The keys are in [Keyboard shortcuts](keyboard-shortcuts.md).
 - Cutting and pasting can be undone in one step each. A paste without a line break counts as typing,
   unless it replaces selected text. It belongs to the same step as the typing, or another such paste,
   right before or after it (ADR-0024).
-- Every choice closes the menu. So does a click in the text, which then does nothing else.
+- Every choice closes the menu. So does a click anywhere outside it, in the text or on a button, a tab
+  or a bar. That click then does nothing else.
 
 ### Known problems
 
@@ -112,8 +114,6 @@ The keys are in [Keyboard shortcuts](keyboard-shortcuts.md).
   brings a wider line into view. When making the window higher does that, the text can also jump back to
   the caret.
 - #290: without wrapping, scrolling one tab sideways scrolls the others too.
-- #291: a click on the toolbar or the status bar does not close the right-click menu. A button that
-  is clicked there does its work as usual.
 - #284: Ctrl+Home does not scroll to the top when the caret is already there. `Next` does not scroll
   back to a match that is still selected, if it is the only one.
 - #285: the scrollbar at the bottom covers the last row of the text.
@@ -211,14 +211,15 @@ The keys are in [Keyboard shortcuts](keyboard-shortcuts.md).
   `tests::right_click_opens_the_menu_at_the_tracked_cursor`,
   `tests::context_select_all_selects_the_whole_buffer`,
   `tests::context_paste_inserts_the_clipboard_through_the_core_edit_path`,
-  `tests::context_cut_deletes_the_selection_while_copy_leaves_it`.
+  `tests::context_cut_deletes_the_selection_while_copy_leaves_it`,
+  `ui_tests::a_click_beside_an_open_menu_only_closes_it`,
+  `ui_tests::a_click_on_an_entry_of_an_open_menu_chooses_it`.
 - No test: dragging the scrollbar on the right, the wheel step, and when each scrollbar appears.
 - No test: how a wrapped line is broken, and the number and the band on it.
 - No test: that the letters are drawn where the selection and the caret are.
 - No test: that no old line number stays on screen while the text is scrolled.
 - No test: drawing the current line, and hiding it during a selection.
 - No test: the blinking of the caret.
-- No test: a click elsewhere closes the right-click menu.
 - First contact: `evals/editor-view.md`.
 
 ## Changes

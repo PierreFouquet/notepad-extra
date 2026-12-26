@@ -35,6 +35,7 @@ project's pages.
 - #226: the app's shortcuts still act on the window behind the panel. Ctrl+N opens a tab
   there.
 - #293: a click on the text or the empty space of the panel closes it too.
+- #388: the buttons behind the panel still light up under the pointer, and the wheel scrolls the text.
 
 ## Out of scope
 

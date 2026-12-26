@@ -44,10 +44,17 @@ the fonts and the language. There is no menu bar.
 ### Other menus
 
 - When the tabs do not fit, `▾ N more` at their end opens a list of the ones that are not shown
-  (ADR-0055). Choosing one goes to it. A click in the text, or on the button again, closes the list.
+  (ADR-0055). Choosing one goes to it.
 - A long list scrolls. This holds for the tabs and for every dropdown.
+- Over a closed dropdown the mouse wheel does nothing, even while Ctrl (Cmd on a Mac) is held.
 - A right-click in the text opens a menu for cutting, copying, pasting and selecting all.
-- Clicking outside an open dropdown closes it.
+- A click anywhere outside an open dropdown, the right-click menu or the list of tabs closes it, with
+  the left or the right button of the mouse. That click does nothing else, wherever it lands: no button
+  is pressed, no tab is chosen, no dropdown opens, and the caret and the selection stay as they are.
+- While one of the three is open, nothing beside it reacts to the pointer: no button lights up, and the
+  wheel does not scroll the text.
+- A question or an error that appears closes the right-click menu and the list of tabs too, so one click
+  is enough to answer it. Dragging a file over the window or resizing the window also closes them.
 
 ### Narrow windows
 
@@ -56,13 +63,11 @@ the fonts and the language. There is no menu bar.
 
 ### Known problems
 
-- #219: turning the mouse wheel over a closed dropdown while Ctrl is held picks the next
-  entry. That changes a font, the language or the encoding, and over `Text ops…` it runs an action
-  on the text.
-- #291: a click on the toolbar or the status bar does not close the right-click menu or the list of
-  tabs. A button that is clicked there does its work as usual.
-- #292: the click that closes a dropdown also reaches what is under it, in the text and on every
-  button to the left of the dropdown. A click in the text drops the selection.
+- #354: when an open dropdown is scrolled, the entry at the upper edge of its list is drawn over the
+  dropdown itself.
+- #418: the last row of the text can be drawn over the open list of a dropdown.
+- #419: a question that appears while a dropdown is open takes two clicks to answer. The first one only
+  closes the dropdown.
 
 ## Out of scope
 
@@ -84,10 +89,21 @@ the fonts and the language. There is no menu bar.
 - Controls bar: `tests::font_pickers_change_the_core_fonts_independently`,
   `tests::picker_shows_the_auto_detected_language`, `tests::selecting_a_group_header_is_inert`,
   `ui_tests::the_controls_bar_wraps_a_picker_instead_of_squeezing_it_off_the_edge`.
+- Every dropdown: `ui_tests::ctrl_and_the_wheel_only_ever_scroll`,
+  `ui_tests::a_click_opens_a_dropdown_and_the_wheel_scrolls_its_list`,
+  `ui_tests::a_click_beside_an_open_dropdown_only_closes_it`,
+  `ui_tests::the_wheel_does_not_scroll_the_text_beside_an_open_dropdown`,
+  `ui_tests::a_right_click_on_a_dropdown_or_its_list_does_nothing`,
+  `ui_tests::the_pointer_is_a_hand_over_an_open_list_and_an_arrow_beside_it`.
 - The list of tabs: `tests::tab_overflow_splits_inline_vs_dropdown_and_keeps_active_visible`.
+- The right-click menu and the list of tabs: `ui_tests::a_click_beside_an_open_menu_only_closes_it`,
+  `ui_tests::a_click_on_an_entry_of_an_open_menu_chooses_it`,
+  `ui_tests::the_wheel_does_not_scroll_the_text_beside_an_open_menu`,
+  `ui_tests::a_question_an_error_a_drag_or_a_resize_closes_an_open_menu`,
+  `ui_tests::a_field_keeps_the_keyboard_when_a_menu_opens_and_closes`.
 - No test: the toolbar goes on in more rows in a narrow window.
-- No test: closing the list of tabs with a click elsewhere.
-- No test: which buttons look pressed.
+- No test: which buttons look pressed, that none lights up beside an open menu or dropdown, and what an
+  open list looks like (ADR-0108).
 - First contact: `evals/toolbar-and-menus.md`.
 
 ## Changes
@@ -95,3 +111,8 @@ the fonts and the language. There is no menu bar.
 | Issue | Change | Status |
 | --- | --- | --- |
 | #157 | Written down as it is today | accepted |
+| #219 | Ctrl and the mouse wheel (Cmd on a Mac) over a closed dropdown changes nothing | accepted |
+| #291 | A click anywhere outside the right-click menu or the list of tabs closes it, also on a button, a tab or a bar. That click does nothing else | accepted |
+| #291 | While the right-click menu or the list of tabs is open, nothing beside it reacts to the pointer: no button lights up, and the wheel does not scroll the text. The menu also closes when a question or an error appears, when a file is dragged over the window, and when the window is resized | accepted |
+| #292 | The click that closes a dropdown does nothing else, wherever it lands. It presses no button, chooses no tab and opens no other dropdown, and the caret and the selection stay as they are | accepted |
+| #292 | A right-click beside an open dropdown closes it too, and does nothing else. While a dropdown is open, nothing beside it reacts to the pointer: no button lights up, and the wheel does not scroll the text | accepted |

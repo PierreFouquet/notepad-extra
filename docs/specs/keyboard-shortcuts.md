@@ -34,6 +34,9 @@ open. While the About panel is open, only Escape works; see [About and links](ab
 - Keys and clicks count in the order in which they come, even while the app is busy. So a letter typed
   right after Ctrl+Z is not what it takes back (ADR-0237), and what is typed right after Ctrl+F goes into
   the search field. The same goes for what is typed right after a click, such as the one on `About`.
+- Closing the window or dropping a file onto it keeps its place in this order too, so the app asks about what
+  was typed right before.
+- A file opens as soon as it has been read. What is typed at that moment goes into its tab.
 - Undo and Redo change the document, unless the cursor is in a field of the find bar (see
   [below](#in-the-find-bar)).
 - Caps Lock makes no difference. Shift matters only for S, Z and F3, and for a digit or a sign that a key
@@ -156,7 +159,7 @@ open. While the About panel is open, only Escape works; see [About and links](ab
   `tests::f3_and_escape_fire_without_the_command_modifier`,
   `tests::accelerators_ignore_the_letter_case_of_the_key`,
   `tests::plain_keys_and_unbound_accelerators_are_left_alone`,
-  `tests::on_event_passes_window_events_on_and_leaves_key_presses_alone`,
+  `tests::on_event_leaves_keys_and_window_events_alone`,
   `keyboard::tests::a_shortcut_works_once_whatever_is_open`,
   `keyboard::tests::no_shortcut_does_anything_behind_the_about_panel`.
 - What was typed before it: `keyboard::tests::a_letter_typed_right_after_undo_is_not_what_it_takes_back`,
@@ -168,6 +171,8 @@ open. While the About panel is open, only Escape works; see [About and links](ab
   `keyboard::tests::what_is_typed_right_after_a_choice_from_a_list_goes_into_the_text`,
   `keyboard::tests::what_is_typed_right_after_a_click_that_does_nothing_is_typed_at_once`,
   `keyboard::tests::a_click_right_after_a_key_goes_to_the_place_that_the_key_has_left`,
+  `keyboard::tests::closing_the_window_asks_about_what_was_typed_right_before`,
+  `keyboard::tests::what_the_window_reports_keeps_its_place_between_the_keys`,
   `keyboard::tests::two_clicks_at_once_both_go_to_what_was_there`,
   `keyboard::tests::keys_that_wait_come_before_new_ones`,
   `keyboard::tests::a_shortcut_that_is_held_does_not_wait_for_each_step_to_be_drawn`.

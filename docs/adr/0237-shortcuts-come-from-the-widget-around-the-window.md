@@ -55,6 +55,13 @@ because a change in the text or another tab would have to be taken out of that o
 - While the app is busy, iced hands over several events at once, and the widgets still show the window from
   before the first one. So a key after a shortcut or a click, and a click after a key, wait in this widget
   until the window is made anew (#432). What comes after them waits too, so the order stays.
+- What the window itself reports comes through this widget too: a dropped file, a new size, the request to
+  close. From a subscription it overtook the keys that waited, and the window closed without asking about
+  them. Only the mouse wheel still comes from there, because an open list keeps it for itself (ADR-0072).
+- Some things still do not keep to the order. An open list or right-click menu gets all events first, so a
+  letter typed right before the click that closes it can end up in the text. And what is done in the
+  background is ready whenever it is ready: a letter typed at the moment when a file has been read goes into
+  its new tab, and one typed right after `Paste` in the right-click menu can end up before the pasted text.
 - A key after a letter does not wait. Nor does one after zooming, `F3`, or Undo and Redo in the text: they
   leave the keyboard where it is, and while the key is held they come faster than a long text can be
   drawn. A new shortcut of that kind belongs on their list in `keyboard.rs`.

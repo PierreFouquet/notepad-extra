@@ -179,6 +179,7 @@ The app shows which files have unsaved changes and asks before it throws any of 
   `tests::an_answer_to_a_question_that_is_gone_does_nothing`,
   `tests::the_window_holds_the_close_request_for_the_quit_guard`,
   `tests::close_request_and_ctrl_q_route_to_the_quit_guard`,
+  `keyboard::tests::closing_the_window_asks_about_what_was_typed_right_before`,
   `tests::cancelling_quit_keeps_the_app_and_clears_the_prompt`,
   `tests::quitting_clean_exits_without_a_prompt`, `tests::discarding_all_on_quit_exits`,
   `tests::saving_all_on_quit_writes_each_dirty_doc`,

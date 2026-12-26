@@ -7,7 +7,7 @@
 //! Ctrl or Alt from typing (ADR-0227).
 
 use crate::text_editor::{Binding, KeyPress, Status};
-use crate::{Message, on_key};
+use crate::{Message, on_key, on_window_event};
 use iced::advanced::widget::operation::{Focusable, focusable::focus};
 use iced::advanced::widget::{Id, Operation, Tree, tree};
 use iced::advanced::{Clipboard, Layout, Shell, Widget};
@@ -129,7 +129,8 @@ impl Keyboard<'_> {
         }
     }
 
-    /// Carry out the shortcut that `event` is, or give it to the widget it is for.
+    /// Carry out the shortcut that `event` is or what the window asks for, or give it to the
+    /// widget it is for.
     #[allow(clippy::too_many_arguments)] // as in `Widget::update`
     fn pass_on(
         &mut self,
@@ -215,6 +216,11 @@ impl Keyboard<'_> {
             );
             shell.publish(message);
         }
+        // They come here and not from a subscription, so that they stay behind what was
+        // typed before them. Closing the window would throw it away without a question.
+        if let Some(message) = on_window_event(event) {
+            shell.publish(message);
+        }
         if typed && (self.screen.covered || menu_open && before.0 == Some(TEXT)) {
             return;
         }
@@ -278,7 +284,8 @@ impl Widget<Message, Theme, Renderer> for Keyboard<'_> {
                     Event::Mouse(
                         mouse::Event::ButtonPressed(_) | mouse::Event::ButtonReleased(_),
                     )
-                    | Event::Touch(_) => self.keys_wait = true,
+                    | Event::Touch(_)
+                    | Event::Window(_) => self.keys_wait = true,
                     _ => {}
                 }
             }
@@ -1450,6 +1457,44 @@ mod tests {
         for press in [ctrl("="), ctrl("-"), ctrl("z"), ctrl("y"), f3] {
             assert_eq!(App::start().messages(&vec![press; 9]).len(), 9);
         }
+    }
+
+    /// #432. The window was asked to close before the letter was in the text, and closed
+    /// without a question.
+    #[test]
+    fn closing_the_window_asks_about_what_was_typed_right_before() {
+        let close = || Event::Window(window::Event::CloseRequested);
+        let click: Vec<_> = click_at(IN_THE_TEXT).collect();
+        for before in [vec![], vec![ctrl("n")], vec![ctrl("n"); 9], click] {
+            let mut app = App::start();
+            let events = [before, vec![character("a"), close()]].concat();
+            app.events(&events);
+            assert_eq!(app.text(), "a", "{events:?}");
+            assert_eq!(app.shell.confirm_quit, Some(1), "{events:?}");
+        }
+    }
+
+    /// #432. Dropping a file that is open goes to its tab, and a new size of the window
+    /// closes the menu.
+    #[test]
+    fn what_the_window_reports_keeps_its_place_between_the_keys() {
+        let mut app = App::start();
+        app.send(opened("/tmp/notes.txt", "abc"));
+        let dropped = Event::Window(window::Event::FileDropped("/tmp/notes.txt".into()));
+        app.events(&[ctrl("n"), character("a"), dropped.clone()]);
+        assert_eq!(app.text(), "abc");
+        assert_eq!(app.shell.core.docs.last().unwrap().content(), "a");
+        // Another tab in front takes the keyboard away from the search field.
+        app.shortcut("n");
+        app.shortcut("f");
+        app.events(&[dropped, character("d")]);
+        assert_eq!(app.text(), "dabc");
+
+        let mut app = App::start();
+        app.send(Message::ContextMenuOpened);
+        let resized = Event::Window(window::Event::Resized(SIZE));
+        app.events(&[resized, character("a")]);
+        assert_eq!(app.text(), "a");
     }
 
     /// The second click must not hit what was behind the button.

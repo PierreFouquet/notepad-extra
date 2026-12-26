@@ -173,6 +173,7 @@ static EXIT_REQUESTED: AtomicBool = AtomicBool::new(false);
 
 /// Turn a window event into a message: files dragged onto the window (#42), a request
 /// to close the window (#69), and a new size (#70). Any other event gives `None`.
+/// [`keyboard::keyboard`] calls this for every event, in its order (ADR-0237).
 ///
 /// A drag reports that files are over the window, that they left it again, or that they
 /// were dropped. Hovering and dropping are reported **once per file**, so several files
@@ -180,26 +181,19 @@ static EXIT_REQUESTED: AtomicBool = AtomicBool::new(false);
 ///
 /// A [`Message::QuitRequested`] does not close the window yet, because
 /// [`window_settings`] sets `exit_on_close_request` to `false`. The core first looks
-/// for unsaved changes. `_status` and `_id` do not matter: no widget takes a drag, and
-/// there is only one window.
-fn on_window_event(
-    event: iced::Event,
-    _status: iced::event::Status,
-    _id: iced::window::Id,
-) -> Option<Message> {
+/// for unsaved changes.
+fn on_window_event(event: &iced::Event) -> Option<Message> {
+    use iced::window::Event;
+    let iced::Event::Window(event) = event else {
+        return None;
+    };
     match event {
-        iced::Event::Window(iced::window::Event::FileHovered(_)) => Some(Message::FilesHovered),
-        iced::Event::Window(iced::window::Event::FilesHoveredLeft) => {
-            Some(Message::FilesHoveredLeft)
-        }
-        iced::Event::Window(iced::window::Event::FileDropped(path)) => {
-            Some(Message::FileDropped(path))
-        }
-        iced::Event::Window(iced::window::Event::CloseRequested) => Some(Message::QuitRequested),
+        Event::FileHovered(_) => Some(Message::FilesHovered),
+        Event::FilesHoveredLeft => Some(Message::FilesHoveredLeft),
+        Event::FileDropped(path) => Some(Message::FileDropped(path.clone())),
+        Event::CloseRequested => Some(Message::QuitRequested),
         // The tab strip needs the width to know which tabs fit (#70).
-        iced::Event::Window(iced::window::Event::Resized(size)) => {
-            Some(Message::WindowResized(size.width))
-        }
+        Event::Resized(size) => Some(Message::WindowResized(size.width)),
         _ => None,
     }
 }
@@ -310,22 +304,18 @@ fn command_shortcut(
     }
 }
 
-/// Turn an event into a message, if the shell has one for it. The mouse wheel becomes
-/// [`Message::ScrollNudge`], and the rest goes to [`on_window_event`] (#42, #69, #70).
-/// Key presses go to [`on_key`] instead. This is a function and not a closure because
+/// Turn every step of the mouse wheel into a [`Message::ScrollNudge`]. An open dropdown
+/// keeps the wheel for itself and sends no message when it is scrolled, so `update` would
+/// not run and old rows would stay on screen (ADR-0072). Every other event goes through
+/// [`keyboard::keyboard`]. This is a function and not a closure because
 /// `iced::event::listen_with` only takes a plain function.
 fn on_event(
     event: iced::Event,
-    status: iced::event::Status,
-    id: iced::window::Id,
+    _status: iced::event::Status,
+    _id: iced::window::Id,
 ) -> Option<Message> {
-    match &event {
-        // An open dropdown sends no message when it is scrolled, so `update` would not
-        // run and old rows would stay on screen (ADR-0072). Turn every wheel scroll
-        // into a message.
-        iced::Event::Mouse(iced::mouse::Event::WheelScrolled { .. }) => Some(Message::ScrollNudge),
-        _ => on_window_event(event, status, id),
-    }
+    use iced::mouse::Event::WheelScrolled;
+    matches!(event, iced::Event::Mouse(WheelScrolled { .. })).then_some(Message::ScrollNudge)
 }
 
 /// Do `work` on a thread of its own (ADR-0045). iced has only as many as the processor has
@@ -5977,11 +5967,9 @@ mod tests {
     fn close_request_and_ctrl_q_route_to_the_quit_guard() {
         // Closing the window (✕, Alt+F4) and Ctrl/⌘+Q both go through the check for
         // unsaved changes. They never end the app directly (#69).
-        let id = iced::window::Id::unique();
-        let status = iced::event::Status::Ignored;
         let close = iced::Event::Window(iced::window::Event::CloseRequested);
         assert!(matches!(
-            on_window_event(close, status, id),
+            on_window_event(&close),
             Some(Message::QuitRequested)
         ));
         // Ctrl/⌘+Q, whether the key arrives as "q" or as "Q".
@@ -8659,11 +8647,12 @@ mod tests {
     }
 
     #[test]
-    fn on_event_passes_window_events_on_and_leaves_key_presses_alone() {
+    fn on_event_leaves_keys_and_window_events_alone() {
         let id = iced::window::Id::unique();
         let status = iced::event::Status::Ignored;
 
-        // `on_key` has carried out a shortcut (Ctrl+S) already. Here it would run twice.
+        // The widget around the window has carried them out already. Here they would run
+        // twice, and too early (#432).
         let key = iced::Event::Keyboard(iced::keyboard::Event::KeyPressed {
             key: ch("s"),
             modified_key: ch("s"),
@@ -8677,13 +8666,8 @@ mod tests {
         });
         assert!(on_event(key, status, id).is_none());
 
-        // An event that is not from the keyboard still reaches `on_window_event`, here
-        // a dropped file.
-        let dropped = iced::Event::Window(iced::window::Event::FileDropped("/tmp/x.txt".into()));
-        assert!(matches!(
-            on_event(dropped, status, id),
-            Some(Message::FileDropped(_))
-        ));
+        let close = iced::Event::Window(iced::window::Event::CloseRequested);
+        assert!(on_event(close, status, id).is_none());
 
         // Letting go of a key is no shortcut and gives nothing.
         let released = iced::Event::Keyboard(iced::keyboard::Event::KeyReleased {
@@ -8747,27 +8731,24 @@ mod tests {
         // Each part of a drag gives its own message: a file is over the window, the
         // drag has left it, a file was dropped. Window events that do not matter give
         // nothing.
-        let id = iced::window::Id::unique();
-        let status = iced::event::Status::Ignored;
-
         let hovered = iced::Event::Window(iced::window::Event::FileHovered("/tmp/x.txt".into()));
         assert!(matches!(
-            on_window_event(hovered, status, id),
+            on_window_event(&hovered),
             Some(Message::FilesHovered)
         ));
         let left = iced::Event::Window(iced::window::Event::FilesHoveredLeft);
         assert!(matches!(
-            on_window_event(left, status, id),
+            on_window_event(&left),
             Some(Message::FilesHoveredLeft)
         ));
         let dropped = iced::Event::Window(iced::window::Event::FileDropped("/tmp/x.txt".into()));
         assert!(matches!(
-            on_window_event(dropped, status, id),
+            on_window_event(&dropped),
             Some(Message::FileDropped(p)) if p == Path::new("/tmp/x.txt")
         ));
         // A window event that does not matter gives nothing.
         let other = iced::Event::Window(iced::window::Event::Unfocused);
-        assert!(on_window_event(other, status, id).is_none());
+        assert!(on_window_event(&other).is_none());
     }
 
     #[test]

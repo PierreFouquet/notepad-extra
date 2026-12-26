@@ -111,7 +111,8 @@ struct Baseline {
     ///
     /// The first edit away from the saved text puts the old text here: moved when
     /// the edit brings a whole new text, cloned once when undo or redo changes the
-    /// text in place. An edit back to the saved text removes it again.
+    /// text in place. If the text was edited during a save, the end of the save
+    /// moves the written text here. An edit back to the saved text removes it again.
     text: Option<String>,
     /// The encoding at the last load or save. Choosing another one makes an
     /// unchanged document unsaved, so that the next save converts the file.
@@ -373,8 +374,9 @@ impl Document {
     /// * unsaved or not: worked out again, see [`Document::refresh_dirty`].
     ///
     /// The cost depends on the edit, the lines it touches and the number of lines
-    /// after it, not on the length of the text. Only an undo or redo that leaves
-    /// the saved text also copies the text once.
+    /// after it, not on the length of the text, with two exceptions: an undo or redo
+    /// that leaves the saved text copies the text once, and an edit that makes the text
+    /// as long as the saved one compares the two.
     fn splice(&mut self, edit: &Edit, rewrite: Rewrite) {
         let at = edit.at;
         let removed_end = at + edit.removed.len();
@@ -747,7 +749,7 @@ mod tests {
         assert!(d.commit("saved".into()));
         assert_eq!(d.saved.text, None);
         assert!(!d.dirty());
-        // So does a save, which also takes the new number of lines.
+        // So does a save.
         assert!(d.commit("edited\n".into()));
         assert!(d.saved.text.is_some());
         save(&mut d);

@@ -27,7 +27,7 @@ calloop@0.13.0
 calloop@0.14.5
 calloop-wayland-source@0.3.0
 calloop-wayland-source@0.4.2
-cc@1.14.0
+cc@1.16.0
 cfg-if@1.0.5
 cfg_aliases@0.2.2
 chacha20@0.10.2
@@ -95,9 +95,9 @@ indexmap@2.15.0
 inotify@0.11.5
 inotify-sys@0.1.8
 itoa@1.0.19
-jobserver@0.1.35
+jobserver@0.1.36
 kurbo@0.10.4
-libc@0.2.191
+libc@0.2.192
 libloading@0.8.9
 libm@0.2.16
 lilt@0.8.2
@@ -113,7 +113,7 @@ miniz_oxide@0.9.1
 mio@1.2.6
 multiversion_no_op@1.0.0
 nom@8.0.0
-notify@9.0.0
+notify@9.0.1
 notify-types@2.3.1
 num-conv@0.2.2
 num-traits@0.2.19
@@ -122,13 +122,13 @@ owned_ttf_parser@0.25.3
 percent-encoding@2.3.2
 pin-project-lite@0.2.19
 pkg-config@0.3.34
-plist@1.10.5
+plist@1.11.0
 png@0.18.1
 polling@3.12.0
 pollster@1.0.3
 powerfmt@0.2.1
 proc-macro-crate@3.5.0
-proc-macro2@1.0.107
+proc-macro2@1.0.111
 proptest@1.12.0
 quick-error@1.2.3
 quick-xml@0.41.0
@@ -137,7 +137,7 @@ quote@1.0.47
 rand@0.10.5
 rand_core@0.10.1
 rand_xorshift@0.5.0
-rangemap@1.9.0
+rangemap@1.10.0
 raw-window-handle@0.6.2
 read-fonts@0.35.0
 read-fonts@0.47.0
@@ -147,9 +147,9 @@ regex-syntax@0.8.12
 rfd@0.18.0
 roxmltree@0.21.3
 rustc-hash@1.1.0
-rustc-hash@2.1.4
+rustc-hash@2.1.5
 rustix@0.38.44
-rustix@1.1.6
+rustix@1.1.7
 rustversion@1.0.23
 rusty-fork@0.3.1
 same-file@1.0.6
@@ -169,7 +169,7 @@ skrifa@0.37.0
 skrifa@0.50.0
 slab@0.4.12
 slotmap@1.1.1
-smallvec@1.16.6
+smallvec@1.16.7
 smithay-client-toolkit@0.19.2
 smithay-client-toolkit@0.20.0
 smithay-clipboard@0.7.3
@@ -185,9 +185,9 @@ syntect@5.3.0
 sys-locale@0.3.2
 tempfile@3.27.0
 thiserror@1.0.69
-thiserror@2.0.21
+thiserror@2.0.24
 thiserror-impl@1.0.69
-thiserror-impl@2.0.21
+thiserror-impl@2.0.24
 time@0.3.55
 time-core@0.1.9
 time-macros@0.2.32
@@ -196,7 +196,7 @@ tiny-skia-path@0.11.4
 tiny-xlib@0.2.5
 tinyvec@1.13.3
 toml_datetime@1.1.3+spec-1.1.0
-toml_edit@0.25.21+spec-1.1.0
+toml_edit@0.25.22+spec-1.1.0
 toml_parser@1.1.7+spec-1.1.0
 tracing@0.1.45
 tracing-attributes@0.1.32
@@ -244,5 +244,5 @@ zerocopy@0.8.66
 zerocopy-derive@0.8.66
 zerofrom@0.1.8
 zerofrom-derive@0.1.8
-zlib-rs@0.6.9
+zlib-rs@0.6.10
 zmij@1.0.23

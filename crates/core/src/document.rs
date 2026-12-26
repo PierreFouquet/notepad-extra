@@ -311,10 +311,11 @@ impl Document {
         self.history.mark_saved();
     }
 
-    /// Make `new_content`, which comes from the editor, the text. More of the same
-    /// typing joins the last undo step (ADR-0024). Every change of the whole text comes
-    /// through here or through [`Document::commit_rewrite`]. Returns `false`, and
-    /// records nothing, if the text is the same, as after a mere move of the caret.
+    /// Make `new_content` the text. It comes from the editor, so if it only adds more of
+    /// the same typing, that joins the last undo step (ADR-0024). Every change of the
+    /// whole text comes through here or through [`Document::commit_rewrite`]. Returns
+    /// `false`, and records nothing, if the text is the same, as after a mere move of the
+    /// caret.
     ///
     /// [`crate::history::diff`] finds the one place that changed, and only the
     /// lines there are counted again. `new_content` is moved and not copied (#126).

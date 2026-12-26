@@ -39,6 +39,11 @@ Every change to the text can be taken back, one step at a time, and brought back
 - Undoing or redoing back to the saved text makes the tab saved again.
 - `Reload` and `Reopen as…` empty the steps of the tab, and closing the tab removes them.
 
+### Known problems
+
+- #415: a paste whose lines end in a single carriage return joins the typing right before it, as if it
+  had no line break.
+
 ## Out of scope
 
 - Undoing a change of the encoding, the language or a setting.

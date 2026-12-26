@@ -2714,6 +2714,7 @@ mod tests {
         for step in [
             Message::ReplaceAll,
             Message::SelectTextOp("UPPERCASE".into()),
+            Message::SelectTextOp("Reverse Lines".into()),
         ] {
             let shown = format!("{step:?}");
             let _ = shell.update(step);

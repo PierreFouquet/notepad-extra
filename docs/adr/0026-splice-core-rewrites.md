@@ -27,8 +27,11 @@ reloaded or reopened.
 - The two texts could drift apart if a change were described wrongly. A property test compares them
   after every step of random editing.
 - The one change reaches from the first difference to the last, so it does not tell where a caret
-  inside it belongs. After `All`, and after a text operation that keeps all lines, the core therefore
-  says where the caret and the selection go, as after an undo (ADR-0025).
+  inside it belongs. The core therefore says each time where the caret and the selection go, as after
+  an undo (ADR-0025).
+- After a text operation on the whole text, the caret keeps its line number, and not the text beside
+  it. The maintainer decided that for sorting, reversing and removing lines (#344). The other
+  operations keep all lines, so with them both are the same.
 - A selection made by double or triple click is put back from its first to its last character. The
   caret is then at its end, and no longer at the clicked point.
 - Text holding a `\r` needs its positions from the editor's own lines (ADR-0027).

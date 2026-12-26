@@ -460,12 +460,11 @@ pub enum Message {
     // ---- Text operations (#54) ----
     /// Run a text operation in the active document, as one undo step.
     /// `selection` is what is selected in the editor, as a range of bytes. The
-    /// shell gets it from its widget, because the core has none. `None` or an empty
-    /// range means the whole document. An empty range also says where the caret is, so
-    /// that it can stay at its place.
+    /// shell gets it from its widget, because the core has none. An empty range is the
+    /// caret, and means the whole document.
     TextOperation {
         op: crate::textops::TextOp,
-        selection: Option<(usize, usize)>,
+        selection: (usize, usize),
     },
 
     // ---- Editor zoom / font size (#35) ----
@@ -1456,36 +1455,25 @@ fn replace_all_matches(state: &mut State, mut selection: (usize, usize)) -> Vec<
 }
 
 /// Run a text operation (#54) in the active document, as one undo step.
-/// `selection` is what is selected in the editor, as a range of bytes; `None` or an
-/// empty range means the whole document. If the operation changes nothing, there is
-/// no undo step and no effect. After an operation on a selection, the changed text is
-/// selected again. After one on the whole document, the caret stays at its place
-/// ([`crate::textops::apply_to_all`]), or where the shell puts it if nothing is revealed.
+/// `selection` is what is selected in the editor, as a range of bytes; an empty range
+/// is the caret, and means the whole document. If the operation changes nothing, there
+/// is no undo step and no effect. Otherwise the changed text is selected again, or the
+/// caret stays in its line ([`crate::textops::apply_to`]).
 fn text_operation(
     state: &mut State,
     op: crate::textops::TextOp,
-    selection: Option<(usize, usize)>,
+    selection: (usize, usize),
 ) -> Vec<Effect> {
     let content = state.docs[state.active].content();
-    let (new_content, reveal) = match selection {
-        Some((caret, end)) if caret == end => {
-            let (text, caret) = crate::textops::apply_to_all(content, op, caret);
-            (text, caret.map(|caret| (caret, caret)))
-        }
-        _ => {
-            let applied = crate::textops::apply_to(content, op, selection);
-            (applied.content, selection.map(|_| applied.selection))
-        }
-    };
-    if new_content == *content {
+    let applied = crate::textops::apply_to(content, op, selection);
+    if applied.content == *content {
         return vec![];
     }
-    let mut fx = apply_rewrite(state, new_content);
+    let (start, end) = applied.selection;
+    let mut fx = apply_rewrite(state, applied.content);
     // The highlight and the count were for the old text (#165).
     fx.extend(refresh_find_after_edit(state));
-    if let Some((start, end)) = reveal {
-        fx.push(Effect::RevealRange { start, end });
-    }
+    fx.push(Effect::RevealRange { start, end });
     fx
 }
 
@@ -3038,7 +3026,7 @@ mod tests {
             &mut s,
             Message::TextOperation {
                 op: crate::textops::TextOp::Uppercase,
-                selection: None,
+                selection: (0, 0),
             },
         );
         assert_eq!(s.active_doc().content(), "XY1 B XY2");
@@ -3164,7 +3152,7 @@ mod tests {
         use crate::textops::TextOp;
         let op = |op| Message::TextOperation {
             op,
-            selection: None,
+            selection: (0, 0),
         };
         let mut s = State::default();
         update(&mut s, Message::Edited("Ⱥ{\nȺ{\n".into()));
@@ -4036,6 +4024,14 @@ mod tests {
 
     // ---- Random tests (epic #25, Definition of Done) ----
 
+    /// What is selected in the editor, in either direction, or only the caret.
+    fn arb_selection() -> impl Strategy<Value = (usize, usize)> {
+        prop_oneof![
+            (0usize..80).prop_map(|caret| (caret, caret)),
+            (0usize..80, 0usize..80),
+        ]
+    }
+
     fn arb_message() -> impl Strategy<Value = Message> {
         prop_oneof![
             Just(Message::NewTab),
@@ -4081,7 +4077,7 @@ mod tests {
             Just(Message::FindNext),
             Just(Message::FindPrev),
             Just(Message::ReplaceNext),
-            (0usize..64, 0usize..64).prop_map(|selection| Message::ReplaceAll { selection }),
+            arb_selection().prop_map(|selection| Message::ReplaceAll { selection }),
             r"[a-c*+?.()\[\]\\^$|{}]{0,6}".prop_map(Message::FindQueryChanged),
             // The query from a selection on one line (#97 item 1): the same
             // characters, no newline.
@@ -4190,7 +4186,7 @@ mod tests {
                     (1usize..9).prop_map(|width| crate::textops::TextOp::TabsToSpaces { width }),
                     (1usize..9).prop_map(|width| crate::textops::TextOp::SpacesToTabs { width }),
                 ],
-                proptest::option::of((0usize..64, 0usize..64)),
+                arb_selection(),
             )
                 .prop_map(|(op, selection)| Message::TextOperation { op, selection }),
             // The About panel (#40), with a link that may be opened and with any other
@@ -4521,7 +4517,7 @@ mod tests {
             state,
             Message::TextOperation {
                 op,
-                selection: None,
+                selection: (0, 0),
             },
         )
     }
@@ -4579,7 +4575,7 @@ mod tests {
             &mut s,
             Message::TextOperation {
                 op: crate::textops::TextOp::Uppercase,
-                selection: Some((6, 11)),
+                selection: (6, 11),
             },
         );
         assert_eq!(s.active_doc().content(), "hello WORLD");
@@ -4681,7 +4677,7 @@ mod tests {
         ] {
             let mut s = State::default();
             update(&mut s, Message::Edited(text.into()));
-            let selection = text.find('\r').map(|end| (0, end));
+            let selection = (0, text.find('\r').unwrap());
             let fx = update(&mut s, Message::TextOperation { op, selection });
             assert_eq!(s.active_doc().content(), want, "{op:?}");
             assert_eq!(reveal(&fx), Some(selected), "{op:?}");
@@ -4703,7 +4699,6 @@ mod tests {
         ] {
             let mut s = State::default();
             update(&mut s, Message::Edited(text.into()));
-            let selection = Some(selection);
             let fx = update(&mut s, Message::TextOperation { op, selection });
             assert_eq!(s.active_doc().content(), want, "{op:?} on {selection:?}");
             assert_eq!(reveal(&fx), Some(selected), "{op:?} on {selection:?}");
@@ -4712,24 +4707,15 @@ mod tests {
 
     #[test]
     fn whole_document_text_operation_does_not_reveal_a_selection() {
-        // Nothing is selected, and the caret is at byte 3. Where it belongs after sorting
-        // is not decided (#344). The core then says nothing, and the shell puts it back
-        // beside the edit (#137).
-        for (op, want) in [
-            (SORT_ASC, None),
-            (crate::textops::TextOp::Uppercase, Some((3, 3))),
-        ] {
-            let mut s = State::default();
-            update(&mut s, Message::Edited("banana\napple".into()));
-            let fx = update(
-                &mut s,
-                Message::TextOperation {
-                    op,
-                    selection: Some((3, 3)),
-                },
-            );
-            assert_eq!(reveal(&fx), want, "{op:?}");
-        }
+        // Regression (#344): nothing is selected, and the caret stays in the second line,
+        // behind its first letter. Without a reveal, the shell could only guess that.
+        let mut s = State::default();
+        update(&mut s, Message::Edited("bananas\napple\ncherry".into()));
+        let selection = (9, 9);
+        let op = crate::textops::TextOp::ReverseLines;
+        let fx = update(&mut s, Message::TextOperation { op, selection });
+        assert_eq!(s.active_doc().content(), "cherry\napple\nbananas");
+        assert_eq!(reveal(&fx), Some((8, 8)));
     }
 
     // ---- The remembered counts and the line index (#126) ----
@@ -4758,7 +4744,7 @@ mod tests {
         },
         TextOp {
             op: crate::textops::TextOp,
-            selection: Option<(usize, usize)>,
+            selection: (usize, usize),
         },
         Load(String),
         Reload(String),
@@ -4810,7 +4796,7 @@ mod tests {
                 .prop_map(|(query, replacement)| Rewrite::ReplaceAll { query, replacement }),
             1 => (query, seam_text(4))
                 .prop_map(|(query, replacement)| Rewrite::ReplaceNext { query, replacement }),
-            1 => (arb_text_op(), prop::option::of((0usize..80, 0usize..80)))
+            1 => (arb_text_op(), arb_selection())
                 .prop_map(|(op, selection)| Rewrite::TextOp { op, selection }),
             1 => seam_text(40).prop_map(Rewrite::Load),
             1 => seam_text(40).prop_map(Rewrite::Reload),

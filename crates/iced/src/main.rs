@@ -911,25 +911,15 @@ fn cr_edit_span(
     (start, removed_end, inserted)
 }
 
-/// Replace the text from `start` to `removed_end` in the buffer with `inserted`. Then
-/// put the caret back where it was in the text around it (#137, ADR-0026), and at the
-/// end of the inserted text if it was inside the edit. Nothing is selected afterwards.
-///
-/// Mostly the core knows better where the caret and the selection go, and says so with
-/// an [`Effect::RevealRange`] after this. It sends none after an operation on the whole
-/// text that moves or removes lines (#344). The view only scrolls to keep a caret in
-/// sight that has moved, so if the caret was on screen, the view stays where it is.
-///
-/// Both positions are those from before the edit. `start` is the same afterwards, since
-/// nothing before it changes, and the editor leaves the caret at the end of the
-/// inserted text.
+/// Replace the text from `start` to `removed_end` in the buffer with `inserted`
+/// (ADR-0026). Both positions are those from before the edit. The caret is then at the
+/// end of `inserted`, until the core's [`Effect::RevealRange`] says where it goes.
 fn splice_buffer(
     content: &mut text_editor::Content,
     start: Position,
     removed_end: Position,
     inserted: String,
 ) {
-    let caret = content.cursor().position;
     content.move_to(Cursor {
         position: removed_end,
         selection: (removed_end != start).then_some(start),
@@ -939,27 +929,6 @@ fn splice_buffer(
     } else {
         text_editor::Edit::Paste(Arc::new(inserted))
     }));
-    let inserted_end = content.cursor().position;
-    let key = |p: Position| (p.line, p.column);
-    let position = if key(caret) <= key(start) {
-        caret // before the edit, or right at its start
-    } else if key(caret) < key(removed_end) {
-        inserted_end // inside the replaced text
-    } else if caret.line == removed_end.line {
-        Position {
-            line: inserted_end.line,
-            column: inserted_end.column + (caret.column - removed_end.column),
-        }
-    } else {
-        Position {
-            line: caret.line - removed_end.line + inserted_end.line,
-            column: caret.column,
-        }
-    };
-    content.move_to(Cursor {
-        position,
-        selection: None,
-    });
 }
 
 /// A document whose save waits for an answer (#51, ADR-0130). The file has changed on
@@ -1973,14 +1942,13 @@ impl Shell {
 
             // Line and text operations (#54). A group heading or an unknown label does
             // nothing. The core changes the selection, or the whole text if there is
-            // none. Its `ApplyEdit` makes the same change in the buffer (#137), and a
-            // real selection is selected again afterwards. Without one, the core gets the
-            // caret, to say where it goes (#344).
+            // none. Its `ApplyEdit` makes the same change in the buffer (#137). Its
+            // `RevealRange` then selects the changed text, or only moves the caret (#344).
             Message::SelectTextOp(label) => match textop_from_label(&label) {
                 Some(op) => {
                     let (caret, selection) =
                         caret_and_selection(self.core.active_doc(), self.active_editor());
-                    let selection = selection.or(Some((caret, caret)));
+                    let selection = selection.unwrap_or((caret, caret));
                     self.apply_core(core::Message::TextOperation { op, selection }, Resync::No)
                 }
                 None => Task::none(),
@@ -5903,32 +5871,6 @@ mod tests {
     }
 
     #[test]
-    fn splicing_an_edit_keeps_the_caret_where_it_was_relative_to_the_text() {
-        // An edit somewhere else must leave the user's caret at the same place in the
-        // text. After sorting, reversing or removing lines the core sends no reveal, so
-        // this is where the caret, and with it the view, ends up.
-        let text = "abc\ndef\nghi";
-        // "bc\nd" at (0, 1) becomes "XY", which gives "aXYef\nghi".
-        let check = |caret, want| {
-            let mut content = buffer_at(text, caret);
-            let at = |line, column| Position { line, column };
-            splice_buffer(&mut content, at(0, 1), at(1, 1), "XY".to_string());
-            assert_eq!(caret_of(&content), (want, None), "caret {caret:?}");
-        };
-        // Before the edit: nothing moves.
-        check((0, 0), (0, 0));
-        check((0, 1), (0, 1)); // right at its start
-        // Inside the replaced text: goes to the end of the inserted text (#344).
-        check((0, 2), (0, 3));
-        check((1, 0), (0, 3));
-        // At its end or after it on the same line: moves along with the text.
-        check((1, 1), (0, 3)); // right at its end
-        check((1, 3), (0, 5));
-        // On a later line: only the line number moves.
-        check((2, 2), (1, 2));
-    }
-
-    #[test]
     fn splicing_an_edit_into_text_with_a_cr_follows_the_buffers_own_lines() {
         // The editor ends a line at a lone `\r`, and takes `\r\n` and `\n\r` as one
         // line ending each. So the place of the edit has to come from the buffer's own
@@ -6193,7 +6135,7 @@ mod tests {
                             .flat_map(|(text, ending)| [text.as_ref(), *ending])
                             .collect();
                         let selection = (editor.offset_of(*from), editor.offset_of(*to));
-                        let got = apply_to(&text, op, Some(selection)).content;
+                        let got = apply_to(&text, op, selection).content;
                         proptest::prop_assert_eq!(got, want, "{:?} from {:?} to {:?}", op, from, to);
                     }
                 }
@@ -6233,7 +6175,7 @@ mod tests {
     }
 
     #[test]
-    fn a_text_operation_that_keeps_all_lines_leaves_the_caret_at_its_place() {
+    fn a_text_operation_leaves_the_caret_in_the_line_with_the_same_number() {
         // Regression (#344): with a change above and below the caret, it went to the last
         // change, and the view with it. The `|` is the caret.
         for ending in ["\n", "\r"] {
@@ -6241,6 +6183,9 @@ mod tests {
                 ("Trim Trailing Whitespace", "a  \nb |c  \nd  ", "a\nb |c\nd"),
                 ("UPPERCASE", "a\nb |c\nd", "A\nB |C\nD"),
                 ("Tabs → Spaces", "\ta\n\tb|c\n\td", "    a\n    b|c\n    d"),
+                ("Sort Lines A→Z", "d\né|c\nbbb\na", "a\nb|bb\nd\néc"),
+                ("Reverse Lines", "a\nbc|d\ne\nf", "f\ne|\nbcd\na"),
+                ("Remove Blank Lines", "a\n\nb|\nc\nd\n", "a\nb\nc|\nd\n"),
             ] {
                 let before = before.replace('\n', ending);
                 let (mut shell, _) = Shell::new();

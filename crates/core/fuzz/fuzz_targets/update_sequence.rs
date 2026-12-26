@@ -86,11 +86,7 @@ const MESSAGES: &[Make] = &[
     |u| {
         Ok(Message::TextOperation {
             op: arb_text_op(u)?,
-            selection: if bool::arbitrary(u)? {
-                Some((u.int_in_range(0..=8)?, u.int_in_range(0..=8)?))
-            } else {
-                None
-            },
+            selection: (u.int_in_range(0..=8)?, u.int_in_range(0..=8)?),
         })
     },
     // Closing an unsaved tab (#31): discard, save and close, or give up saving.

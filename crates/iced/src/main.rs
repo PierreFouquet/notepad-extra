@@ -450,14 +450,15 @@ enum Message {
     /// The drag left the window without a drop (#42): hide the overlay.
     FilesHoveredLeft,
     /// A file has been read, to open it or because a tab that has it open needs it again
-    /// (reload, "Reopen as…"). The result is the raw bytes. They are passed by value, so
-    /// that a UTF-8 file is not copied (#126). An error only means that the file could
-    /// not be read: it is missing, it is a folder, or access is denied. What happens to
-    /// bytes that are not valid is up to [`FileToRead::decode`]: "Reopen as…" refuses
-    /// them (ADR-0037), and any other file is shown as well as it can be (ADR-0034).
+    /// (reload, "Reopen as…"). The result is what the file looked like before that, and the
+    /// raw bytes. They are passed by value, so that a UTF-8 file is not copied (#126). An
+    /// error only means that the file could not be read: it is missing, it is a folder, or
+    /// access is denied. What happens to bytes that are not valid is up to
+    /// [`FileToRead::decode`]: "Reopen as…" refuses them (ADR-0037), and any other file is
+    /// shown as well as it can be (ADR-0034).
     FileRead {
         file: FileToRead,
-        result: Result<Vec<u8>, String>,
+        result: Result<(DiskMeta, Vec<u8>), String>,
     },
     /// The user said yes to loading the first file that waits in [`Shell::confirm_load`]
     /// (#102, #212). It is read again (#210) and loads like any other file. The next one
@@ -2102,18 +2103,9 @@ impl Shell {
         self.checks.insert((id, path.clone()), false);
         let file = path.clone();
         let read = on_own_thread(move || {
-            // From before the read. If the file changes while it is read, the next look then
-            // sees another time.
-            let modified = std::fs::metadata(&file).and_then(|now| now.modified()).ok();
-            match std::fs::read(&file) {
-                Ok(bytes) => Ok(DiskMeta {
-                    modified,
-                    // Of what was read. For files such as `/proc/version` the system says 0.
-                    len: bytes.len() as u64,
-                    hash: watch::hash_bytes(&bytes),
-                }),
-                Err(_) => Err(watch::look_of(std::fs::metadata(&file))),
-            }
+            core::io::read_file_bytes(&file)
+                .map(|(disk, _)| disk)
+                .map_err(|_| watch::look_of(std::fs::metadata(&file)))
         });
         Task::perform(read, move |meta| Message::DiskChangeObserved {
             id,
@@ -2144,7 +2136,7 @@ impl Shell {
     fn load_file(
         &mut self,
         file: FileToRead,
-        result: Result<Vec<u8>, String>,
+        result: Result<(DiskMeta, Vec<u8>), String>,
         agreed: bool,
     ) -> Task<Message> {
         if let Some(id) = file.tab {
@@ -2167,11 +2159,9 @@ impl Shell {
         {
             return self.open(open);
         }
-        // Take the fingerprint first, while the bytes are here, so that the file is read
-        // only once (#51). The decoding then takes the bytes over, so that valid UTF-8,
-        // the usual case, is not copied (#126).
-        let text = result.and_then(|bytes| {
-            let disk = watch::fingerprint(&file.path, &bytes);
+        // The decoding takes the bytes over, so that valid UTF-8, the usual case, is not
+        // copied (#126).
+        let text = result.and_then(|(disk, bytes)| {
             let (content, encoding, lossy) = file.decode.decode(bytes)?;
             Ok((content, encoding, lossy, disk))
         });
@@ -2216,7 +2206,7 @@ impl Shell {
             ),
             Some(id) => {
                 let withdrawn = self.withdraw_overwrite_question(id);
-                withdrawn.chain(self.apply_core(
+                let loaded = self.apply_core(
                     core::Message::FileReloaded {
                         id,
                         content,
@@ -2225,7 +2215,10 @@ impl Shell {
                         disk: Some(disk),
                     },
                     Resync::Doc(id),
-                ))
+                );
+                // What the watch has reported since the file was read was compared with the
+                // old text, so look at the file once more (#384).
+                withdrawn.chain(loaded).chain(look_at_file(Some(file.path)))
             }
         }
     }
@@ -4262,6 +4255,13 @@ mod tests {
         false
     }
 
+    /// What the app gets when it reads a file with these `bytes`. The time of the file is
+    /// missing.
+    pub(crate) fn read_as(bytes: impl Into<Vec<u8>>) -> Result<(DiskMeta, Vec<u8>), String> {
+        let bytes = bytes.into();
+        Ok((watch::fingerprint(Path::new(""), &bytes), bytes))
+    }
+
     /// The file is not there.
     pub(super) const GONE: Look = Err(ErrorKind::NotFound);
 
@@ -4522,7 +4522,7 @@ mod tests {
         // Load a saved file "hello" (no trailing newline), like opening from disk.
         let _ = shell.update(Message::FileRead {
             file: FileToRead::opening("/tmp/greeting.txt"),
-            result: Ok("hello".as_bytes().to_vec()),
+            result: read_as("hello"),
         });
         assert!(!shell.core.active_doc().dirty(), "freshly loaded == clean");
         // Append "goodbye" then delete it again, ending back at "hello".
@@ -4709,7 +4709,7 @@ mod tests {
         let (mut shell, _) = Shell::new();
         let _ = shell.update(Message::FileRead {
             file: FileToRead::opening("/tmp/hello.rs"),
-            result: Ok("fn main() {}\n".as_bytes().to_vec()),
+            result: read_as("fn main() {}\n"),
         });
         assert_eq!(shell.core.active_doc().title(), "hello.rs");
         assert_eq!(shell.core.active_doc().language(), "Rust");
@@ -4728,7 +4728,7 @@ mod tests {
         let text = "abc\u{2029}\u{5e9}\u{5dc}\u{5d5}\u{5dd}\nnext line\n";
         let _ = shell.update(Message::FileRead {
             file: FileToRead::opening("/tmp/abc\u{2029}\u{5e9}\u{5dc}\u{5d5}\u{5dd}.txt"),
-            result: Ok(text.as_bytes().to_vec()),
+            result: read_as(text),
         });
         assert!(shell.error.is_none());
         assert_eq!(shell.core.active_doc().content(), text);
@@ -4926,7 +4926,7 @@ mod tests {
         let (mut shell, _) = Shell::new();
         let _ = shell.update(Message::FileRead {
             file: FileToRead::opening("/tmp/a.txt"),
-            result: Ok("aaa".as_bytes().to_vec()),
+            result: read_as("aaa"),
         });
         let _ = shell.update(Message::NewTab);
         let _ = shell.update(Message::Edit(paste("bbb")));
@@ -5248,7 +5248,7 @@ mod tests {
         let (mut shell, _) = Shell::new();
         let _ = shell.update(Message::FileRead {
             file: FileToRead::opening("/tmp/a.txt"),
-            result: Ok("aaa".as_bytes().to_vec()),
+            result: read_as("aaa"),
         }); // doc 0, clean
         let _ = shell.update(Message::NewTab); // doc 1, pristine blank, active
         let _ = shell.update(Message::TabClosed(0)); // close the clean loaded tab
@@ -5301,7 +5301,7 @@ mod tests {
         let (mut shell, _) = Shell::new();
         let _ = shell.update(Message::FileRead {
             file: FileToRead::opening("/tmp/keep.txt"),
-            result: Ok("keep".as_bytes().to_vec()),
+            result: read_as("keep"),
         }); // doc 0, clean
         let _ = shell.update(Message::NewTab); // doc 1, active
         let _ = shell.update(Message::Edit(paste("throwaway"))); // doc 1 dirty
@@ -5324,7 +5324,7 @@ mod tests {
         let (mut shell, _) = Shell::new();
         let _ = shell.update(Message::FileRead {
             file: FileToRead::opening("/tmp/doc.txt"),
-            result: Ok("orig".as_bytes().to_vec()),
+            result: read_as("orig"),
         }); // doc 0, clean, titled
         let _ = shell.update(Message::NewTab); // doc 1 (blank), active
         let _ = shell.update(Message::Edit(paste("second"))); // doc 1 content
@@ -5439,7 +5439,7 @@ mod tests {
         assert!(big.len() < LARGE_FILE_BYTES);
         let _ = shell.update(Message::FileRead {
             file: FileToRead::opening("/tmp/huge.log"),
-            result: Ok(big.into_bytes()),
+            result: read_as(big),
         });
         // The file waits for the answer. Nothing is loaded or shaped.
         let pending = shell
@@ -5467,7 +5467,7 @@ mod tests {
         assert!(wide.len() >= LARGE_FILE_BYTES && wide.len() < 2 * LARGE_FILE_BYTES);
         let _ = shell.update(Message::FileRead {
             file: FileToRead::opening("/tmp/wide.csv"),
-            result: Ok(wide.into_bytes()),
+            result: read_as(wide),
         });
         let pending = shell
             .confirm_load
@@ -5498,7 +5498,7 @@ mod tests {
         assert!(long.len() < LARGE_FILE_BYTES);
         let _ = shell.update(Message::FileRead {
             file: FileToRead::opening("/tmp/oneline.txt"),
-            result: Ok(long.into_bytes()),
+            result: read_as(long),
         });
         let pending = shell
             .confirm_load
@@ -5566,7 +5566,7 @@ mod tests {
         let (mut shell, _) = Shell::new();
         let _ = shell.update(Message::FileRead {
             file: FileToRead::opening("/tmp/small.txt"),
-            result: Ok("just a few lines\nnothing huge\n".as_bytes().to_vec()),
+            result: read_as("just a few lines\nnothing huge\n"),
         });
         assert!(shell.confirm_load.is_empty(), "no prompt for a small file");
         assert_eq!(
@@ -5683,7 +5683,7 @@ mod tests {
     fn read_gated(shell: &mut Shell, path: &str, big: String) {
         let _ = shell.update(Message::FileRead {
             file: FileToRead::opening(path),
-            result: Ok(big.into_bytes()),
+            result: read_as(big),
         });
     }
 
@@ -6178,7 +6178,7 @@ mod tests {
         let (mut shell, _) = Shell::new();
         let _ = shell.update(Message::FileRead {
             file: FileToRead::opening("/tmp/replace.txt"),
-            result: Ok(text.as_bytes().to_vec()),
+            result: read_as(text),
         });
         let _ = shell.update(Message::ToggleFind);
         let _ = shell.update(Message::FindQueryChanged(query.into()));
@@ -6447,7 +6447,7 @@ mod tests {
         let (mut shell, _) = Shell::new();
         let _ = shell.update(Message::FileRead {
             file: FileToRead::opening("/tmp/x.rs"),
-            result: Ok("fn main() {}\r\nok\r\n".as_bytes().to_vec()),
+            result: read_as("fn main() {}\r\nok\r\n"),
         });
         let s = shell.status();
         assert_eq!(s.language, "Rust");
@@ -6464,7 +6464,7 @@ mod tests {
         let bytes = vec![0xFF, 0xFE, b'h', 0x00, b'i', 0x00];
         let _ = shell.update(Message::FileRead {
             file: FileToRead::opening("/tmp/u16.txt"),
-            result: Ok(bytes),
+            result: read_as(bytes),
         });
         assert_eq!(shell.core.active_doc().content(), "hi");
         assert_eq!(shell.status().encoding, "UTF-16 LE");
@@ -6480,7 +6480,7 @@ mod tests {
         let bytes = vec![b'i', b't', 0x92, b's'];
         let _ = shell.update(Message::FileRead {
             file: FileToRead::opening("/tmp/win.txt"),
-            result: Ok(bytes),
+            result: read_as(bytes),
         });
         assert!(
             shell.error.is_none(),
@@ -6648,7 +6648,7 @@ mod tests {
         let (mut shell, _) = Shell::new();
         let _ = shell.update(Message::FileRead {
             file: FileToRead::opening("/tmp/classic-mac.txt"),
-            result: Ok(b"one\rtwo\rthree".to_vec()),
+            result: read_as(b"one\rtwo\rthree"),
         });
         assert_eq!(shell.active_editor().line_count(), 3);
         shell
@@ -6756,7 +6756,7 @@ mod tests {
                 let (mut shell, _) = Shell::new();
                 let _ = shell.update(Message::FileRead {
                     file: FileToRead::opening("/tmp/words.txt"),
-                    result: Ok(text.clone().into_bytes()),
+                    result: read_as(text.clone()),
                 });
                 shell.active_editor_mut().move_to(Cursor {
                     position: Position { line: 1, column: 7 },
@@ -6878,7 +6878,7 @@ mod tests {
                 let (mut shell, _) = Shell::new();
                 let _ = shell.update(Message::FileRead {
                     file: FileToRead::opening("/tmp/lines.txt"),
-                    result: Ok(before.replace('|', "").into_bytes()),
+                    result: read_as(before.replace('|', "")),
                 });
                 let editor = shell.active_editor_mut();
                 let (position, _) = editor.position_of(before.find('|').unwrap());
@@ -7053,7 +7053,7 @@ mod tests {
         let (mut shell, _) = Shell::new();
         let _ = shell.update(Message::FileRead {
             file: FileToRead::opening("/tmp/ten-thousand.txt"),
-            result: Ok(text.into_bytes()),
+            result: read_as(text),
         });
         let _ = shell.update(Message::Edit(paste("edited ")));
         let started = std::time::Instant::now();
@@ -7265,7 +7265,7 @@ mod tests {
                 core::Decode::Strict(core::FileEncoding::default())
             },
         };
-        let result = Ok(bytes.as_bytes().to_vec());
+        let result = read_as(bytes);
         Message::FileRead { file, result }
     }
 
@@ -7280,7 +7280,7 @@ mod tests {
             let (mut shell, _) = Shell::new();
             let _ = shell.update(Message::FileRead {
                 file: FileToRead::opening("/tmp/a.txt"),
-                result: Ok(b"old a".to_vec()),
+                result: read_as(b"old a"),
             });
             let a = shell.core.active_doc().id;
             let _ = shell.update(Message::NewTab);
@@ -7319,7 +7319,7 @@ mod tests {
         let (mut shell, _) = Shell::new();
         let _ = shell.update(Message::FileRead {
             file: FileToRead::opening("/tmp/a.txt"),
-            result: Ok(b"a".to_vec()),
+            result: read_as(b"a"),
         });
         let a = shell.core.active_doc().id;
         let _ = shell.update(Message::NewTab);
@@ -7610,7 +7610,7 @@ mod tests {
         let (mut shell, _) = Shell::new();
         let _ = shell.update(Message::FileRead {
             file: FileToRead::opening("/tmp/x.txt"),
-            result: Ok("plain".as_bytes().to_vec()),
+            result: read_as("plain"),
         });
         let id = shell.core.active_doc().id;
         // A reopen as UTF-16 LE with an odd number of bytes, which cannot be valid.
@@ -7623,7 +7623,7 @@ mod tests {
                 decode: core::Decode::Strict(utf_16),
                 ..FileToRead::opening("/tmp/x.txt")
             },
-            result: Ok(vec![0x00, 0x01, 0x02]),
+            result: read_as(vec![0x00, 0x01, 0x02]),
         });
         assert!(
             shell.error.is_some(),
@@ -7669,7 +7669,7 @@ mod tests {
         let (mut shell, _) = Shell::new();
         let _ = shell.update(Message::FileRead {
             file: FileToRead::opening("/tmp/x.rs"),
-            result: Ok("fn main() {}\n".as_bytes().to_vec()),
+            result: read_as("fn main() {}\n"),
         });
         assert_eq!(shell.status().language, "Rust"); // auto-detected
 
@@ -7699,7 +7699,7 @@ mod tests {
         // choice by the user.
         let _ = shell.update(Message::FileRead {
             file: FileToRead::opening("/tmp/Cargo.toml"),
-            result: Ok("[package]\nname = \"x\"\n".as_bytes().to_vec()),
+            result: read_as("[package]\nname = \"x\"\n"),
         });
         assert_eq!(shell.core.active_doc().manual_lang, None, "still on auto");
         assert_eq!(
@@ -7729,7 +7729,7 @@ mod tests {
         // Opening a file flips it.
         let _ = shell.update(Message::FileRead {
             file: FileToRead::opening("/tmp/x.rs"),
-            result: Ok("fn main() {}\n".as_bytes().to_vec()),
+            result: read_as("fn main() {}\n"),
         });
         assert_ne!(
             shell.repaint_nudge, base,
@@ -7798,7 +7798,7 @@ mod tests {
         let (mut shell, _) = Shell::new();
         let _ = shell.update(Message::FileRead {
             file: FileToRead::opening("/tmp/x.rs"),
-            result: Ok("fn main() {}\n".as_bytes().to_vec()),
+            result: read_as("fn main() {}\n"),
         });
         let _ = shell.update(Message::SetLanguage(notepad_syntax::PLAIN_TEXT.to_string()));
         assert_eq!(shell.core.active_doc().language(), "Plain Text");
@@ -7809,7 +7809,7 @@ mod tests {
         let (mut shell, _) = Shell::new();
         let _ = shell.update(Message::FileRead {
             file: FileToRead::opening("/tmp/x.rs"),
-            result: Ok("code".as_bytes().to_vec()),
+            result: read_as("code"),
         });
         let _ = shell.update(Message::SetLanguage("Python".into()));
         let _ = shell.update(Message::SetLanguage(group_header("Popular")));
@@ -8389,7 +8389,7 @@ mod tests {
                 let (mut shell, _) = Shell::new();
                 let _ = shell.update(Message::FileRead {
                     file: FileToRead::opening(path.clone()),
-                    result: Ok(file.as_bytes().to_vec()),
+                    result: read_as(file),
                 });
                 let _ = shell.update(message.clone());
                 assert_eq!(save(&mut shell, &path), saved, "{message:?} into {file:?}");
@@ -8943,7 +8943,7 @@ mod tests {
         // The last one was dropped twice, and the second read is done after the change.
         let read_before = Message::FileRead {
             file: FileToRead::opening(path.clone()),
-            result: Ok(b"old".to_vec()),
+            result: read_as(b"old"),
         };
         for message in [
             Message::FileDropped(path.clone()),
@@ -9727,11 +9727,13 @@ mod tests {
     // ---- External-change watch (#51) ----
 
     /// Opens a file with this content in a tab, with the `FileRead` that the app would
-    /// send. The tab then has a fingerprint to compare a change on disk with.
+    /// send. The tab then has a fingerprint to compare a change on disk with, with the time
+    /// of the file at `path`, if there is one.
     fn open_file(shell: &mut Shell, path: &str, content: &str) -> TabId {
+        let bytes = content.as_bytes().to_vec();
         let _ = shell.update(Message::FileRead {
             file: FileToRead::opening(path),
-            result: Ok(content.as_bytes().to_vec()),
+            result: Ok((watch::fingerprint(Path::new(path), &bytes), bytes)),
         });
         shell.core.active_doc().id
     }
@@ -10354,7 +10356,7 @@ mod tests {
     fn open_unreadable(shell: &mut Shell, path: &str) -> TabId {
         let _ = shell.update(Message::FileRead {
             file: FileToRead::opening(path),
-            result: Ok(b"\xEF\xBB\xBFa\xFFb\n".to_vec()),
+            result: read_as(b"\xEF\xBB\xBFa\xFFb\n"),
         });
         shell.core.active_doc().id
     }
@@ -10476,7 +10478,7 @@ mod tests {
                 tab: Some(id),
                 decode: core::Decode::Strict(core::FileEncoding::default()),
             },
-            result: Ok(b"a\xFFb".to_vec()),
+            result: read_as(b"a\xFFb"),
         });
         assert!(shell.error.is_some());
         assert_eq!(overwrite_question(&shell), Some(id));
@@ -10670,7 +10672,7 @@ mod tests {
                 tab: Some(id),
                 decode,
             },
-            result: Ok(b"\xC3\xBC caf\xC3".to_vec()),
+            result: read_as(b"\xC3\xBC caf\xC3"),
         };
         let utf_8 = core::FileEncoding::default();
         let _ = shell.update(read(core::Decode::Keep(utf_8)));
@@ -11113,6 +11115,53 @@ mod tests {
         assert_ne!(shell.core.active_doc().disk_status, DiskStatus::InSync);
     }
 
+    #[test]
+    fn a_change_that_keeps_the_size_is_announced_even_if_the_file_is_just_being_loaded() {
+        // Regression (#384): the tab remembered the time of `count 3` with the content of
+        // `count 2`. So nothing was announced, and a save overwrote it without asking.
+        let time = |s| std::time::SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(s);
+        type Load = fn(&Shell, &Path) -> Message;
+        let loads: [(&str, Load); 3] = [
+            ("opening", |_, path| Message::FileDropped(path.into())),
+            ("Reload", |shell, _| {
+                Message::ReloadChangedFile(shell.core.active_doc().id)
+            }),
+            ("Reopen as", |_, _| Message::ReopenAs("Windows-1252".into())),
+        ];
+        for (what, load) in loads {
+            // The watch reports the change before or after the app has the text.
+            for reported_before in [false, true] {
+                let dir = tempfile::tempdir().expect("tempdir");
+                let path = dir.path().join("a.txt");
+                write_with_time(&path, "count 1", time(1000));
+                let (mut shell, _) = Shell::new();
+                if what != "opening" {
+                    drop_file(&mut shell, &path);
+                }
+                write_with_time(&path, "count 2", time(1060));
+                let read = finish(shell.update(load(&shell, &path)));
+                write_with_time(&path, "count 3", time(1120));
+                if reported_before {
+                    check_file(&mut shell, &path);
+                }
+                for message in read {
+                    update_and_finish(&mut shell, message);
+                }
+                if what == "opening" {
+                    start_watch(&mut shell);
+                } else if !reported_before {
+                    check_file(&mut shell, &path);
+                }
+                let doc = shell.core.active_doc();
+                assert_eq!(doc.content(), "count 2", "{what}");
+                assert!(
+                    doc.disk_status.is_announced(),
+                    "{what}, reported before: {reported_before}"
+                );
+            }
+        }
+    }
+
     /// A watch over the files of `shell` starts. Its messages arrive in the channel.
     fn messages_of_a_new_watch(shell: &Shell) -> std::sync::mpsc::Receiver<Message> {
         use iced::futures::executor::block_on_stream;
@@ -11503,8 +11552,8 @@ mod tests {
             "/proc/version".to_string(),
         ] {
             let (mut shell, _) = Shell::new();
-            let result = std::fs::read(&path).map_err(|e| e.to_string());
             let opened = PathBuf::from(&path);
+            let result = core::io::read_file_bytes(&opened);
             let _ = shell.update(Message::FileRead {
                 file: FileToRead::opening(opened),
                 result,
@@ -11529,7 +11578,7 @@ mod tests {
         // this list, so it starts a new watcher for both files.
         let _ = shell.update(Message::FileRead {
             file: FileToRead::opening("/tmp/b.txt"),
-            result: Ok(b"b".to_vec()),
+            result: read_as(b"b"),
         });
         assert_eq!(
             &shell.watched[..],
@@ -11553,7 +11602,7 @@ mod tests {
         );
         let _ = shell.update(Message::FileRead {
             file: FileToRead::opening("/tmp/b.txt"),
-            result: Ok(b"b".to_vec()),
+            result: read_as(b"b"),
         });
         assert!(
             !Arc::ptr_eq(&before, &shell.watched),
@@ -11583,7 +11632,7 @@ mod tests {
 /// sends the wrong message or none, nothing changes, and the check after it fails.
 #[cfg(test)]
 mod ui_tests {
-    use super::tests::{update_and_finish, watched};
+    use super::tests::{GONE, read_as, update_and_finish, watched};
     use super::*;
     use iced_test::runtime::user_interface::{Cache, UserInterface};
     use iced_test::{Simulator, simulator};
@@ -11609,7 +11658,7 @@ mod ui_tests {
             id: doc.id,
             path: doc.path.clone().expect("a file"),
             base: doc.disk_meta().copied(),
-            meta: meta.ok_or(super::tests::GONE),
+            meta: meta.ok_or(GONE),
         }
     }
 
@@ -11956,7 +12005,7 @@ mod ui_tests {
         for i in 0..10 {
             let _ = shell.update(Message::FileRead {
                 file: FileToRead::opening(format!("/tmp/file-{i}.txt")),
-                result: Ok(b"text".to_vec()),
+                result: read_as(b"text"),
             });
         }
         let _ = shell.update(Message::OpenFind(FindField::Find));
@@ -12120,7 +12169,7 @@ mod ui_tests {
             )));
             let _ = shell.update(Message::FileRead {
                 file: FileToRead::opening(back.path()),
-                result: Ok(b"text".to_vec()),
+                result: read_as(b"text"),
             });
             let changed = DiskMeta {
                 modified: None,
@@ -12138,7 +12187,7 @@ mod ui_tests {
                 ("overwriting", Message::Save),
                 (
                     "a large file",
-                    read(Ok("x\n".repeat(LARGE_FILE_LINES).into_bytes())),
+                    read(read_as("x\n".repeat(LARGE_FILE_LINES))),
                 ),
                 ("an error", read(Err("it is gone".into()))),
                 ("a file dragged over the window", Message::FilesHovered),
@@ -12230,7 +12279,7 @@ mod ui_tests {
             let (mut shell, _) = Shell::new();
             let _ = shell.update(Message::FileRead {
                 file: FileToRead::opening("/tmp/hello.txt"),
-                result: Ok(b"first\nhello again".to_vec()),
+                result: read_as(b"first\nhello again"),
             });
             let mut ui = simulator(shell.view());
             ui.point_at(Point::new(400.0, 400.0)); // in the editor, as above
@@ -12278,7 +12327,7 @@ mod ui_tests {
         let big = "x\n".repeat(LARGE_FILE_LINES);
         let _ = shell.update(Message::FileRead {
             file: FileToRead::opening("/tmp/huge.log"),
-            result: Ok(big.into_bytes()),
+            result: read_as(big),
         });
         assert!(!shell.confirm_load.is_empty(), "the big file armed the bar");
 
@@ -12314,7 +12363,7 @@ mod ui_tests {
         let (mut shell, _) = Shell::new();
         let _ = shell.update(Message::FileRead {
             file: FileToRead::opening(path),
-            result: Ok(long.into_bytes()),
+            result: read_as(long),
         });
         assert!(
             !shell.confirm_load.is_empty(),
@@ -12350,7 +12399,7 @@ mod ui_tests {
         ] {
             let _ = shell.update(Message::FileRead {
                 file: FileToRead::opening(path),
-                result: Ok(big.into_bytes()),
+                result: read_as(big),
             });
         }
         let front = load_prompt(&shell.confirm_load[0], false, 1);
@@ -12379,7 +12428,7 @@ mod ui_tests {
         ] {
             let _ = shell.update(Message::FileRead {
                 file: FileToRead::opening(path),
-                result: Ok(big.into_bytes()),
+                result: read_as(big),
             });
         }
 
@@ -12409,7 +12458,7 @@ mod ui_tests {
         let file = FileToRead::opening(path);
         let _ = shell.update(Message::FileRead {
             file: file.clone(),
-            result: Ok(b"hello".to_vec()),
+            result: read_as(b"hello"),
         });
         let _ = shell.update(Message::Edit(text_editor::Action::Edit(
             text_editor::Edit::Insert('x'),
@@ -12420,7 +12469,7 @@ mod ui_tests {
                 decode: core::Decode::Strict(core::FileEncoding::default()),
                 ..file
             },
-            result: Ok(text.into_bytes()),
+            result: read_as(text),
         });
         shell
     }
@@ -12504,7 +12553,7 @@ mod ui_tests {
         let (mut shell, _) = Shell::new();
         let _ = shell.update(Message::FileRead {
             file: FileToRead::opening(path),
-            result: Ok(b"hello".to_vec()),
+            result: read_as(b"hello"),
         });
         let changed = DiskMeta {
             modified: None,
@@ -12552,7 +12601,7 @@ mod ui_tests {
         let (mut shell, _) = Shell::new();
         let _ = shell.update(Message::FileRead {
             file: FileToRead::opening(dir.path().join("a.txt")),
-            result: Ok(b"hello".to_vec()),
+            result: read_as(b"hello"),
         });
         let _ = shell.update(checked(&shell, None));
 
@@ -12584,7 +12633,7 @@ mod ui_tests {
         for path in ["/tmp/first.txt", "/tmp/second.txt"] {
             let _ = shell.update(Message::FileRead {
                 file: FileToRead::opening(path),
-                result: Ok(b"hello".to_vec()),
+                result: read_as(b"hello"),
             });
         }
         for tab in [0, 1] {
@@ -12620,7 +12669,7 @@ mod ui_tests {
                 decode: core::Decode::Keep(core::FileEncoding::default()),
                 ..FileToRead::opening(path)
             },
-            result: Ok("a".repeat(LARGE_FILE_LINE_BYTES).into_bytes()),
+            result: read_as("a".repeat(LARGE_FILE_LINE_BYTES)),
         });
         shell
     }
@@ -12690,7 +12739,7 @@ mod ui_tests {
         let mut shell = shell_asking_to_reload("/tmp/note.txt");
         let _ = shell.update(Message::FileRead {
             file: FileToRead::opening("/tmp/other.txt"),
-            result: Ok(b"other".to_vec()),
+            result: read_as(b"other"),
         });
         let _ = shell.update(checked(&shell, None));
         let warns = |shell: &Shell| {

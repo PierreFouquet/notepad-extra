@@ -29,18 +29,20 @@ pub struct DiskMeta {
     /// The time of the last change, or `None` if the system gives none. Then only
     /// `len` and `hash` are compared.
     pub modified: Option<SystemTime>,
-    /// The file's length in bytes.
+    /// The file's length in bytes, as the system gives it. For files such as
+    /// `/proc/version` that is 0.
     pub len: u64,
-    /// A hash of the file's bytes. The shell has them in memory anyway, so it needs
-    /// no extra read. This decides whether the *content* is different.
+    /// A hash of the file's bytes ([`crate::io::hash_bytes`]). The shell has them in memory
+    /// anyway, so it needs no extra read. This decides whether the *content* is different.
     pub hash: u64,
 }
 
 impl DiskMeta {
-    /// Whether both are of the same *content*: the same hash and length. The time
-    /// does not count, so a file that was only touched is unchanged here.
+    /// Whether both are of the same *content*. The time does not count, so a file that was
+    /// only touched is unchanged here. Nor does `len`, which can be from before the last
+    /// bytes were read.
     pub(crate) fn same_content(&self, other: &DiskMeta) -> bool {
-        self.hash == other.hash && self.len == other.len
+        self.hash == other.hash
     }
 }
 
@@ -4219,11 +4221,11 @@ mod tests {
         // The remembered time is UNIX_EPOCH + 1 s (from `meta(1, 3)`).
         load_with_meta(&mut s, "/t/a.txt", "abc", meta(1, 3));
         let id = s.active_doc().id;
-        // The same hash and length, so the same content, and only a newer time, as
-        // `touch` gives.
+        // The same hash, so the same content, and only a newer time, as `touch` gives. The
+        // size is newer too: another program wrote the last letter while the file was read.
         let touched = DiskMeta {
             modified: Some(SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(99)),
-            len: 3,
+            len: 4,
             hash: 1,
         };
         update(

@@ -34,8 +34,13 @@ the file is read and hashed, and only a different content is announced.
 - A file is read for one check at a time, on a thread of its own. If it is reported again meanwhile, it is
   looked at once more afterwards. So the reads do not pile up on a slow drive, and other files can be
   checked and saved while they last (#309).
+- The time and the size come from the opened file, before its bytes are read. So a change during the read
+  or after it has another time or size, and the next check reads the file again. Before, they were taken
+  later, and a change in between that kept the size was never noticed (#384).
+- After a file was loaded again, the app looks at it once more, because reports that came during the read
+  were compared with the old text (#384).
 - A file can change again while it is read. So an announcement goes away only if the file still has the
-  time from before the read and the size of what was read. Otherwise the newer change has a check of its
+  time and the size from before the read. Otherwise the newer change has a check of its
   own, and until that is done the app goes on asking (#232). For the same reason, a file that the app
   knows to be gone does not count as there again if it is gone once more when the result arrives (#278).
 - The hash is the one in Rust's standard library. It is not meant for security. Two contents with

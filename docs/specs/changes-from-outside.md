@@ -16,7 +16,8 @@ decision to the user.
   keeps writing in the folder of an open file, such as a log, the app does not wait for it to stop. It
   then takes about two seconds.
 - Whenever a file is opened, closed or saved under a new name, the app looks once at all open files.
-  So a change right before that, or while the file was being loaded, is announced too.
+  So a change right before that, or while the file was being loaded, is announced too. After `Reload` and
+  `Reopen as…`, it looks at that file.
 - If the folder of an open file is missing, the app looks for it every two seconds. Once it is there
   again, changes to the file are noticed as before (ADR-0045).
 - If so much happens at once that the system loses file events, the app looks at all open files.
@@ -126,8 +127,6 @@ decision to the user.
 - #323: text that is typed while `Reload` reads the file, or saved to the same file while `Reload`
   or `Reopen as…` reads it, is replaced by the older text from the disk, and nothing says so.
 - #328: if a file was gone and a save makes it again, the app can say for a moment that it was deleted.
-- #384: a change that keeps the size of the file is never noticed if it happens while the app is
-  opening or loading the file. `Save` then overwrites it without asking.
 - #385: if a folder above the one of an open file is renamed, the app does not notice. On Windows that is
   also so for the folder of the file itself. `Save` makes the old folder again and writes a second copy
   there.
@@ -177,6 +176,8 @@ decision to the user.
   `tests::the_watch_set_tracks_open_titled_tabs`.
 - The look at all open files: `tests::a_change_right_before_a_new_watch_is_announced`,
   `tests::a_change_while_the_file_is_loaded_is_announced`,
+  `tests::a_change_that_keeps_the_size_is_announced_even_if_the_file_is_just_being_loaded`,
+  `io::tests::a_file_is_read_with_its_own_time_although_another_takes_its_place_all_the_time`,
   `tests::save_as_onto_a_link_is_announced_for_the_file_behind_it`,
   `tests::every_changed_file_is_announced`,
   `tests::a_change_that_keeps_the_size_is_announced`.
@@ -301,8 +302,8 @@ decision to the user.
   and saved. The tests have no such drive.
 - No test: while the app looks for a missing folder on a drive that takes a minute to say no, changes to
   files on other drives are announced.
-- No test: the time of a changed file is taken before it is read. Otherwise a change during the read that
-  keeps the size would be missed.
+- No test: the time of a file is taken before its bytes are read, and not after that. Otherwise a program
+  that writes into the file during the read, and keeps the size, would be missed.
 - First contact: `evals/changes-from-outside.md`.
 
 ## Changes

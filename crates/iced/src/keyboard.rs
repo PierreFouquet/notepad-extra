@@ -542,7 +542,7 @@ mod tests {
     fn opened(path: &str, text: &str) -> Message {
         Message::FileRead {
             file: FileToRead::opening(path),
-            result: Ok(text.as_bytes().to_vec()),
+            result: crate::tests::read_as(text),
         }
     }
 
@@ -1133,7 +1133,7 @@ mod tests {
                         tab: Some(app.shell.core.active_doc().id),
                         ..FileToRead::opening("/tmp/notes.txt")
                     },
-                    result: Ok(b"a fox".to_vec()),
+                    result: crate::tests::read_as(b"a fox"),
                 });
                 assert_eq!(app.text(), "a fox");
                 app.send(Message::SelectTextOp("UPPERCASE".into()));

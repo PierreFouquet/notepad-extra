@@ -1,11 +1,12 @@
 //! Reading and writing files, and opening links. The shell calls these to carry out
 //! an [`crate::Effect`]; `update` itself never does.
 
+use crate::app::DiskMeta;
 #[cfg(target_os = "linux")]
 use std::collections::BTreeMap;
 use std::fs::{self, File, OpenOptions};
-use std::hash::{BuildHasher, RandomState};
-use std::io::{self, Write};
+use std::hash::{BuildHasher, DefaultHasher, Hash, Hasher, RandomState};
+use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 
 /// Whether `url` may be handed to the system to open, for the links in the About
@@ -37,11 +38,36 @@ pub fn read_file(path: &Path) -> Result<String, String> {
     fs::read_to_string(path).map_err(|e| format!("Failed to read file: {e}"))
 }
 
-/// Read the bytes of `path`, to open it as a document (#50, #59). The content is
-/// never an error, so a binary file opens too (ADR-0034). Only a file that cannot
-/// be read is one, such as a missing file, a folder, or one without permission.
-pub fn read_file_bytes(path: &Path) -> Result<Vec<u8>, String> {
-    fs::read(path).map_err(|e| format!("Failed to read file: {e}"))
+/// Read the bytes of `path`, to open it as a document or to see whether it has changed
+/// (#50, #59). The content is never an error, so a binary file opens too (ADR-0034). Only a
+/// file that cannot be read is one, such as a missing file, a folder, or one without
+/// permission.
+///
+/// The [`DiskMeta`] has the time and the size that the same file had before it was read. So
+/// whatever changes it after that, a later look finds another time or size (#384).
+pub fn read_file_bytes(path: &Path) -> Result<(DiskMeta, Vec<u8>), String> {
+    let read = || {
+        let mut file = File::open(path)?;
+        let before = file.metadata()?;
+        let mut bytes = Vec::new();
+        file.read_to_end(&mut bytes)?;
+        let disk = DiskMeta {
+            modified: before.modified().ok(),
+            len: before.len(),
+            hash: hash_bytes(&bytes),
+        };
+        Ok((disk, bytes))
+    };
+    read().map_err(|e: io::Error| format!("Failed to read file: {e}"))
+}
+
+/// A hash of `bytes` and of their number, to see whether the content of a file has changed. It
+/// is not meant for security. If two contents had the same hash, a change would go unnoticed,
+/// but no file would be damaged.
+pub fn hash_bytes(bytes: &[u8]) -> u64 {
+    let mut hasher = DefaultHasher::new();
+    bytes.hash(&mut hasher);
+    hasher.finish()
 }
 
 /// Write the `bytes` of a document to `path`, and create missing folders. They come from
@@ -299,6 +325,8 @@ fn spawn_detached(program: &str, args: &[String]) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::time::{Duration, SystemTime};
     use tempfile::tempdir;
 
     #[test]
@@ -377,7 +405,7 @@ mod tests {
         let path = dir.path().join("binary.bin");
         let bytes = [0xFF, 0xFE, 0x00, 0x01, 0x80, 0x9F];
         fs::write(&path, bytes).expect("write bytes");
-        assert_eq!(read_file_bytes(&path).expect("read bytes"), bytes);
+        assert_eq!(read_file_bytes(&path).expect("read bytes").1, bytes);
     }
 
     #[test]
@@ -386,6 +414,42 @@ mod tests {
         let dir = tempdir().expect("tempdir");
         assert!(read_file_bytes(&dir.path().join("nope.bin")).is_err());
         assert!(read_file_bytes(dir.path()).is_err());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_file_is_read_with_its_own_time_although_another_takes_its_place_all_the_time() {
+        // Regression (#384): the tab remembered the time of one version with the hash of the
+        // other. Then the other one was never noticed, and a save overwrote it.
+        let dir = tempdir().expect("tempdir");
+        let path = dir.path().join("a.txt");
+        let swap_in = |version: u64| {
+            let new = dir.path().join("new.txt");
+            fs::write(&new, format!("count {version}")).expect("a new version");
+            let time = SystemTime::UNIX_EPOCH + Duration::from_secs(version);
+            let file = File::options().write(true).open(&new).expect("open it");
+            file.set_modified(time).expect("set its time");
+            fs::rename(&new, &path).expect("put it in place");
+        };
+        swap_in(0);
+        let is_done = AtomicBool::new(false);
+        std::thread::scope(|scope| {
+            scope.spawn(|| {
+                for version in 0..3000 {
+                    swap_in(version % 2);
+                }
+                is_done.store(true, Ordering::Relaxed);
+            });
+            while !is_done.load(Ordering::Relaxed) {
+                let (disk, bytes) = read_file_bytes(&path).expect("read a version");
+                let time = disk
+                    .modified
+                    .and_then(|t| t.duration_since(SystemTime::UNIX_EPOCH).ok());
+                let version = time.expect("a time").as_secs();
+                assert_eq!(bytes, format!("count {version}").as_bytes());
+                assert_eq!((disk.len, disk.hash), (7, hash_bytes(&bytes)));
+            }
+        });
     }
 
     #[test]

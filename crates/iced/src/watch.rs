@@ -7,12 +7,11 @@
 //! One save sets off several events, because many programs write a temporary file first
 //! and then rename it. They are collected, so that the shell checks a file only once.
 
-use notepad_core::{DiskMeta, Look};
+use notepad_core::{self as core, DiskMeta, Look};
 use notify::{
     Config, ErrorKind, Event, EventKind, PollWatcher, RecommendedWatcher, RecursiveMode, Watcher,
 };
 use std::collections::{HashMap, HashSet};
-use std::hash::{Hash, Hasher};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::Sender;
 use std::time::{Duration, Instant, SystemTime};
@@ -65,24 +64,16 @@ pub fn look_of(file: std::io::Result<std::fs::Metadata>) -> Look {
     }
 }
 
-/// What identifies a version of the file at `path`: a hash and the length of its `bytes`,
-/// which the caller has at hand, and the file's time on the disk. The core compares these
-/// (ADR-0044). Without a file at `path`, there is no time.
+/// What identifies the version of the file at `path` that was just written there: a hash and the
+/// length of its `bytes`, and the file's time on the disk. The core compares these (ADR-0044).
+/// For a file that was read, use [`core::io::read_file_bytes`]. Without a file at `path`, there
+/// is no time.
 pub fn fingerprint(path: &Path, bytes: &[u8]) -> DiskMeta {
     DiskMeta {
         modified: std::fs::metadata(path).and_then(|m| m.modified()).ok(),
         len: bytes.len() as u64,
-        hash: hash_bytes(bytes),
+        hash: core::io::hash_bytes(bytes),
     }
-}
-
-/// A hash of `bytes`, to see whether the content of a file has changed. It is not meant
-/// for security. If two contents had the same hash, a change would go unnoticed, but no
-/// file would be damaged.
-pub fn hash_bytes(bytes: &[u8]) -> u64 {
-    let mut h = std::collections::hash_map::DefaultHasher::new();
-    bytes.hash(&mut h);
-    h.finish()
 }
 
 /// The open files in the folders `dirs_hit`, each once, by the paths under which they were

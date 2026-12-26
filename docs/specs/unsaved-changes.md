@@ -167,6 +167,7 @@ The app shows which files have unsaved changes and asks before it throws any of 
   `app::tests::what_is_typed_after_discard_all_is_asked_about`,
   `app::tests::whoever_goes_on_saving_after_discard_all_is_asked_again`,
   `app::tests::answering_an_older_question_takes_discard_all_back_too`,
+  `app::tests::picking_a_file_with_unreadable_bytes_takes_discard_all_back_too`,
   `app::tests::only_save_all_asks_about_overwriting_before_the_app_quits`,
   `app::tests::save_all_waits_for_a_save_that_the_user_adds`,
   `app::tests::the_save_of_another_tab_does_not_decide_for_one_that_failed`,

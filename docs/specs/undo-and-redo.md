@@ -88,3 +88,4 @@ Every change to the text can be taken back, one step at a time, and brought back
 | --- | --- | --- |
 | #157 | Written down as it is today | accepted |
 | #289 | A replacement always starts a new step, as undo and redo do | accepted |
+| #415 | A paste whose lines end in a single carriage return is a step of its own, like any other paste with a line break | accepted |

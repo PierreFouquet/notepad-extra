@@ -9032,8 +9032,22 @@ mod ui_tests {
 
     #[test]
     fn disk_changed_bar_buttons_answer_for_the_file_that_the_bar_names() {
-        // Each button of the three bars (#393).
-        let (mut shell, id) = shell_with_disk_change();
+        // Each button of the three bars (#393). The file is in the second tab, and the one in
+        // the first tab has changed too.
+        let (mut shell, _) = shell_with_disk_change();
+        let _ = shell.update(Message::FileRead {
+            path: PathBuf::from("/tmp/second.txt"),
+            result: Ok(b"hello".to_vec()),
+        });
+        let id = shell.core.docs[1].id;
+        let _ = shell.update(Message::DiskChangeObserved {
+            id,
+            meta: Some(DiskMeta {
+                modified: None,
+                len: 9,
+                hash: 9,
+            }),
+        });
         let reload = || Message::ReloadChangedFile(id);
         let keep = || Message::KeepMyChanges(id);
         let answers_to = |shell: &Shell, buttons: Vec<(&str, Message)>| {

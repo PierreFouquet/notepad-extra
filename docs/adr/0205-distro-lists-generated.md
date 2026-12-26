@@ -28,5 +28,5 @@ fetches the sources, and `debian-gap` reports what Debian lacks. Their results a
 - A packager finds the list ready and does not need our tools.
 - The committed lists can fall behind `Cargo.lock`, so CI generates them again and fails when they
   differ. Every change of dependencies regenerates them.
-- For the same target (ADR-0246) they come out the same on every machine. That needs no network once
+- For the same target (ADR-0265) they come out the same on every machine. That needs no network once
   cargo has downloaded the crates for that target.

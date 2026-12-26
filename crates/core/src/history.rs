@@ -236,6 +236,12 @@ impl History {
         Some(forward)
     }
 
+    /// The number of the step that the next undo takes back, and of the one that the next
+    /// redo brings back.
+    pub fn next_steps(&self) -> [Option<u64>; 2] {
+        [self.undo.back(), self.redo.last()].map(|entry| entry.map(|entry| entry.id))
+    }
+
     /// The step that `edit` should join, or `None` if it becomes a new one. Both
     /// must be typing without a line break, and `edit` must be right behind the step.
     /// The step must not be the saved one either, or the text would still count as

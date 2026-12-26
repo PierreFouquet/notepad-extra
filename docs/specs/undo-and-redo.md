@@ -10,8 +10,9 @@ Every change to the text can be taken back, one step at a time, and brought back
 ### Using it
 
 - `Undo`, or Ctrl+Z, takes back the last step. `Redo`, or Ctrl+Shift+Z or Ctrl+Y, brings it back.
-- With the cursor in a field of the find bar, the shortcuts change that field and not the text (see
-  [keyboard shortcuts](keyboard-shortcuts.md#in-the-find-bar)). The buttons always change the text.
+- With the cursor in a field of the find bar, the shortcuts change that field and not the text, except
+  right after a replacement (see [keyboard shortcuts](keyboard-shortcuts.md#in-the-find-bar)). The
+  buttons always change the text.
 - With nothing to undo or redo, nothing happens.
 - The caret goes to the end of the text that changed, and the view scrolls only as far as needed to
   show it (ADR-0025).

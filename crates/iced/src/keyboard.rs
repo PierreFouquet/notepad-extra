@@ -310,7 +310,7 @@ mod tests {
     use iced_test::runtime::{Action, task};
     use iced_test::selector::{Bounded, Selector};
     use iced_test::{Simulator, simulator};
-    use notepad_core::DiskMeta;
+    use notepad_core::{DiskMeta, FileEncoding};
     use std::path::PathBuf;
     use std::time::Instant;
 
@@ -880,20 +880,16 @@ mod tests {
     #[test]
     fn undo_and_redo_right_after_escape_are_for_the_text() {
         let escape = simulator::press_key(Named::Escape, None);
-        let mut app = App::start();
-        app.types("cat cat");
-        app.shortcut("f");
-        app.types("cat");
-        app.shortcut("h");
-        app.types("dog");
+        let mut app = ready_to_replace();
         app.clicks("All");
+        app.types("s");
         assert_eq!(app.text(), "dog dog");
         for (key, text) in [("z", "cat cat"), ("y", "dog dog")] {
             app.shortcut("h");
             let press = with(Modifiers::COMMAND, character(key));
             app.events(&[escape.clone(), press]);
             assert_eq!(app.text(), text);
-            assert_eq!(app.shell.core.find.replacement, "dog");
+            assert_eq!(app.shell.core.find.replacement, "dogs");
         }
     }
 
@@ -957,30 +953,148 @@ mod tests {
         assert_eq!(app.text(), "", "now the text has it");
     }
 
-    #[test]
-    fn after_a_replacement_undo_is_for_the_field_until_the_text_has_the_caret() {
+    /// `cat cat` in the text, `cat` in the search field, and the caret behind `dog` in
+    /// the field for the replacement.
+    fn ready_to_replace() -> App {
         let mut app = App::start();
         app.types("cat cat");
         app.shortcut("f");
         app.types("cat");
         app.shortcut("h");
         app.types("dog");
-        app.presses(Named::Enter);
+        app
+    }
+
+    #[test]
+    fn undo_and_redo_right_after_a_replacement_are_for_the_replacement() {
+        let mut app = ready_to_replace();
+        // The third one finds nothing to replace.
+        for _ in 0..3 {
+            app.presses(Named::Enter);
+        }
+        let states = |app: &App| [app.text(), &app.shell.core.find.replacement].map(str::to_owned);
+        assert_eq!(states(&app), ["dog dog", "dog"]);
+        for (key, text, field) in [
+            ("z", "dog cat", "dog"),
+            ("z", "cat cat", "dog"),
+            ("y", "dog cat", "dog"),
+            ("y", "dog dog", "dog"),
+            ("z", "dog cat", "dog"),
+            ("z", "cat cat", "dog"),
+            // The typing in the text is older than the replacements.
+            ("z", "cat cat", ""),
+            ("y", "cat cat", "dog"),
+            ("y", "cat cat", "dog"),
+        ] {
+            app.shortcut(key);
+            assert_eq!(states(&app), [text, field], "after {key}");
+        }
+        app.clicks("All");
+        app.shortcut("f");
         app.shortcut("z");
-        assert_eq!(app.text(), "dog cat");
+        assert_eq!(states(&app), ["cat cat", "dog"], "in the other field too");
+    }
+
+    /// Only what has happened since the last change of a field is taken back.
+    #[test]
+    fn undo_does_not_go_on_from_one_replacement_to_an_older_one() {
+        let mut app = ready_to_replace();
+        app.presses(Named::Enter);
+        app.types("s");
+        app.presses(Named::Enter);
+        assert_eq!(app.text(), "dog dogs");
+        for _ in 0..3 {
+            app.shortcut("z");
+            assert_eq!(app.text(), "dog cat");
+        }
         assert_eq!(app.shell.core.find.replacement, "");
+    }
+
+    #[test]
+    fn after_a_change_undo_in_a_field_is_no_longer_for_the_replacement() {
+        type Change = fn(&mut App);
+        let changes: [(&str, Change); 8] = [
+            ("typing in a field", |app| app.types("s")),
+            ("typing in the text", |app| {
+                app.clicks_at(IN_THE_TEXT);
+                app.types("s");
+            }),
+            ("undo in the text", |app| {
+                app.clicks_at(IN_THE_TEXT);
+                app.presses(Named::Enter);
+                app.shortcut("z");
+            }),
+            ("a text operation", |app| {
+                app.send(Message::SelectTextOp("UPPERCASE".into()));
+            }),
+            ("another tab", |app| app.send(Message::TabSelected(0))),
+            ("another tab and back", |app| {
+                app.send(Message::TabSelected(0));
+                app.send(Message::TabSelected(1));
+            }),
+            ("a reload", |app| {
+                app.send(Message::DiskReloaded {
+                    id: app.shell.core.active_doc().id,
+                    encoding: FileEncoding::default(),
+                    result: Ok(b"a fox".to_vec()),
+                });
+            }),
+            ("a new find bar", |app| app.presses(Named::Escape)),
+        ];
+        for (what, change) in changes {
+            // The step in the first tab has the same number as the replacement.
+            let mut app = App::start();
+            app.types("a");
+            app.send(opened("/tmp/notes.txt", "a cat"));
+            app.shortcut("f");
+            app.types("cat");
+            app.shortcut("h");
+            // This only adds text, so typing behind it joins its step (#289).
+            app.types("cats");
+            app.presses(Named::Enter);
+            assert_eq!(app.text(), "a cats");
+            change(&mut app);
+            app.shortcut("h");
+            let text = app.text().to_owned();
+            for key in ["z", "z", "y", "y"] {
+                app.shortcut(key);
+                assert_eq!(app.text(), text, "{key} after {what}");
+            }
+        }
+    }
+
+    /// The replacement and the typing before it are one step (#289).
+    #[test]
+    fn undo_right_after_a_replacement_leaves_the_typing_before_it_alone() {
+        let mut app = App::start();
+        app.types("a cat");
+        app.shortcut("f");
+        app.types("cat");
+        app.shortcut("h");
+        app.types("cats");
+        app.presses(Named::Enter);
+        for _ in 0..3 {
+            app.shortcut("z");
+            assert!(app.text().starts_with("a cat"));
+        }
+    }
+
+    #[test]
+    fn escape_and_a_click_in_the_text_give_undo_to_the_text() {
+        let mut app = ready_to_replace();
+        app.clicks("All");
+        app.types("s");
         app.presses(Named::Escape);
         app.shortcut("z");
         assert_eq!(app.text(), "cat cat");
-        // `All` leaves the caret in the text.
         app.shortcut("h");
-        app.types("dog");
-        app.clicks_at(IN_THE_TEXT);
         app.clicks("All");
-        assert_eq!(app.text(), "dog dog");
+        assert_eq!(app.text(), "dogs dogs");
+        app.types("!");
+        app.clicks_at(IN_THE_TEXT);
         app.shortcut("z");
         assert_eq!(app.text(), "cat cat");
-        assert_eq!(app.shell.core.find.replacement, "dog");
+        assert_eq!(app.shell.core.find.replacement, "dogs!");
     }
 
     #[test]

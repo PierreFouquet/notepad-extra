@@ -84,8 +84,9 @@ open.
   and in the line field it goes to that line.
 - Copy, cut, paste, select all, the arrow keys, Home and End work inside each field.
 - Undo and Redo change only the field with the cursor, and never the document, even with nothing left
-  to take back. One step is the same as [in the text](undo-and-redo.md#what-one-step-is),
-  and the cursor goes to the end of what changed. A search text that comes back is searched for at once.
+  to take back. Only [right after a replacement](find-and-replace.md#replacing) are they for that.
+- One step in a field is the same as [in the text](undo-and-redo.md#what-one-step-is), and the cursor
+  goes to the end of what changed. A search text that comes back is searched for at once.
 - The steps start anew each time the bar opens, so a word that was filled in from the text stays.
 
 ### Known problems
@@ -103,6 +104,8 @@ open.
 - #432: while the app is busy, what is typed right after Ctrl+F, Ctrl+H, Ctrl+G or Escape goes to where
   the cursor was before. A letter typed right after Ctrl+Z in a field of the find bar is added to the
   text from before, so the undo has no effect.
+- #289: a replacement that only adds text right behind the last typing joins that step. Then Ctrl+Z in a
+  field does not take it back, and the `Undo` button takes back both.
 - #223: Tab types nothing in the text, so a tab can only be pasted.
 - #282: Ctrl+F does not select the old search text, so what is typed is added to it.
 - #284: Ctrl+Home does not scroll to the top when the caret is already there.

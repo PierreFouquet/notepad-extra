@@ -34,6 +34,7 @@ use notepad_core as core;
 use notepad_core::{DiskMeta, DiskStatus, Effect, FindOption, TabId};
 use std::borrow::Cow;
 use std::collections::{HashMap, HashSet, VecDeque};
+use std::ops::RangeInclusive;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -570,8 +571,8 @@ enum Message {
     FindQueryChanged(String),
     /// The replacement input changed.
     ReplaceQueryChanged(String),
-    /// Undo or redo the last step in one field of the bar (#224), or in the document if
-    /// the bar is closed by then.
+    /// Undo or redo the last step in one field of the bar (#224). It is the last step in
+    /// the document right after a replacement, or if the bar is closed by then.
     UndoIn(FindField),
     RedoIn(FindField),
     /// Select the next / previous match.
@@ -1120,6 +1121,10 @@ struct Shell {
     /// [`FindField`]. Every change of a field after the bar has opened must be in here,
     /// because a step only fits the text it was made in.
     field_history: [core::History; 3],
+    /// The replacements that Undo and Redo in a field of the find bar are for (#224):
+    /// their tab, and the numbers of their undo steps. They were made one after the
+    /// other, and nothing else has changed that text or a field since.
+    replaced: Option<(TabId, RangeInclusive<u64>)>,
     /// The tab that waits for an answer before it closes, if any (#31). [`Shell::view`]
     /// shows the bar for it.
     confirm_close: Option<PendingClose>,
@@ -1256,6 +1261,7 @@ impl Shell {
                 error: None,
                 goto_input: String::new(),
                 field_history: Default::default(),
+                replaced: None,
                 confirm_close: None,
                 confirm_quit: None,
                 confirm_large_open: VecDeque::new(),
@@ -1441,6 +1447,8 @@ impl Shell {
                     // A real edit closes the error banner, and the status bar (Ln/Col,
                     // …) is back (#97 item 7, ADR-0166).
                     self.error = None;
+                    // Typing can still join the step of a replacement (#289).
+                    self.replaced = None;
                     let text = self.active_editor().text();
                     // This text comes from the editor, so its buffer must not be built
                     // again.
@@ -1853,10 +1861,14 @@ impl Shell {
             Message::FindQueryChanged(q) => self.typed_into(FindField::Find, q),
             Message::ReplaceQueryChanged(r) => self.typed_into(FindField::Replace, r),
             Message::GoToInputChanged(s) => self.typed_into(FindField::GoTo, s),
-            // While the app was busy, Escape may have closed the bar before this key (#432).
-            // Then it is for the document.
-            Message::UndoIn(_) if !self.core.find.open => self.dispatch(Message::Undo),
-            Message::RedoIn(_) if !self.core.find.open => self.dispatch(Message::Redo),
+            // Right after a replacement it is for the document. So it is if Escape has
+            // closed the bar before this key while the app was busy (#432).
+            Message::UndoIn(_) if !self.core.find.open || self.next_is_replacement()[0] => {
+                self.dispatch(Message::Undo)
+            }
+            Message::RedoIn(_) if !self.core.find.open || self.next_is_replacement()[1] => {
+                self.dispatch(Message::Redo)
+            }
             Message::UndoIn(field) => self.step_in(field, core::History::undo),
             Message::RedoIn(field) => self.step_in(field, core::History::redo),
             Message::FindNext => self.apply_core(core::Message::FindNext, Resync::No),
@@ -1864,8 +1876,8 @@ impl Shell {
             // The core replaces the text. Its `ApplyEdit` makes the same change in the
             // buffer (#137). After a single replace, its `RevealRange` then selects the
             // next match, or the new text if there is none.
-            Message::ReplaceOne => self.apply_core(core::Message::ReplaceNext, Resync::No),
-            Message::ReplaceAll => self.apply_core(core::Message::ReplaceAll, Resync::No),
+            Message::ReplaceOne => self.replace(core::Message::ReplaceNext),
+            Message::ReplaceAll => self.replace(core::Message::ReplaceAll),
             Message::ToggleOption(option) => {
                 self.apply_core(core::Message::FindOptionToggled(option), Resync::No)
             }
@@ -2065,6 +2077,9 @@ impl Shell {
     /// it.
     fn apply_core(&mut self, msg: core::Message, resync: Resync) -> Task<Message> {
         let effects = core::update(&mut self.core, msg);
+        if self.next_is_replacement() == [false, false] {
+            self.replaced = None;
+        }
         self.sync_editor_cache(resync);
         self.refresh_watched();
         let tasks: Vec<Task<Message>> = effects.into_iter().map(|e| self.run_effect(e)).collect();
@@ -2162,6 +2177,7 @@ impl Shell {
     /// What was typed into the fields before can no longer be undone (#224).
     fn open_find(&mut self) -> Task<Message> {
         self.field_history = Default::default();
+        self.replaced = None;
         let msg = match self
             .active_editor()
             .selection()
@@ -2184,6 +2200,7 @@ impl Shell {
 
     /// Put `text` into a field of the find bar. A new search text is searched for.
     fn set_field(&mut self, field: FindField, text: String) -> Task<Message> {
+        self.replaced = None;
         match field {
             FindField::Find => self.apply_core(core::Message::FindQueryChanged(text), Resync::No),
             FindField::Replace => {
@@ -2203,6 +2220,32 @@ impl Shell {
             self.field_history[field as usize].record(edit);
         }
         self.set_field(field, text)
+    }
+
+    /// Replace one match or all, as `message` says, and add the step to
+    /// [`Shell::replaced`].
+    fn replace(&mut self, message: core::Message) -> Task<Message> {
+        let [before, _] = self.core.active_doc().next_steps();
+        let row = self.replaced.clone();
+        let task = self.apply_core(message, Resync::No);
+        let doc = self.core.active_doc();
+        if let [Some(step), _] = doc.next_steps()
+            && before != Some(step)
+        {
+            let first = row.map_or(step, |(_, steps)| *steps.start());
+            self.replaced = Some((doc.id, first..=step));
+        }
+        task
+    }
+
+    /// Whether the next undo and the next redo in the document are for a replacement in
+    /// [`Shell::replaced`].
+    fn next_is_replacement(&self) -> [bool; 2] {
+        let doc = self.core.active_doc();
+        doc.next_steps().map(|next| match (&self.replaced, next) {
+            (Some((tab, steps)), Some(step)) => *tab == doc.id && steps.contains(&step),
+            _ => false,
+        })
     }
 
     /// Undo or redo one step in a field of the find bar (#224). `step` says which. The

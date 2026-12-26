@@ -64,17 +64,19 @@ pub fn hash_bytes(bytes: &[u8]) -> u64 {
     h.finish()
 }
 
-/// The open files in the folders `dirs_hit`, by the paths under which they were opened.
-/// The paths in the events do not help here. They can be those of a temporary file or of
-/// a link's target (ADR-0045).
+/// The open files in the folders `dirs_hit`, each once, by the paths under which they were
+/// opened. The paths in the events do not help here. They can be those of a temporary file
+/// or of a link's target (ADR-0045).
 fn files_in_touched_dirs(
     dirs_hit: &HashSet<PathBuf>,
     by_dir: &HashMap<PathBuf, Vec<PathBuf>>,
 ) -> Vec<PathBuf> {
-    dirs_hit
+    let files: HashSet<&PathBuf> = dirs_hit
         .iter()
-        .flat_map(|d| by_dir.get(d).into_iter().flatten().cloned())
-        .collect()
+        .filter_map(|d| by_dir.get(d))
+        .flatten()
+        .collect();
+    files.into_iter().cloned().collect()
 }
 
 /// The folder of `p` with all links resolved, or as it is written if that fails, for
@@ -158,7 +160,8 @@ fn poll_dirs(dirs: &[PathBuf], raw_tx: Sender<Vec<PathBuf>>) -> Option<PollWatch
 ///
 /// The receiver gets lists of files that **may** have changed, by the paths given here.
 /// A list holds every file of a folder in which something happened, so the caller has to
-/// check them itself (ADR-0045). Files that were only read do not appear.
+/// check them itself (ADR-0045). Files that were only read do not appear. A link also
+/// counts as a file of the folder it led to when the watch started.
 ///
 /// The caller must keep the [`Watchers`] for as long as it wants to hear of changes. The
 /// result is `None` only if neither the system's watcher nor polling could start (#175).
@@ -184,7 +187,15 @@ fn spawn_watch_with<W: Watcher>(
     // which they were opened, because the shell knows them by those.
     let mut by_dir: HashMap<PathBuf, Vec<PathBuf>> = HashMap::new();
     for f in &files {
-        if let Some(dir) = canonical_parent(f) {
+        let own_dir = canonical_parent(f);
+        // If `f` is a link, other programs write the file behind it. That can be in
+        // another folder, which is then watched as well (#277).
+        let target_dir = f
+            .canonicalize()
+            .ok()
+            .and_then(|target| target.parent().map(Path::to_path_buf))
+            .filter(|target_dir| own_dir.as_ref() != Some(target_dir));
+        for dir in own_dir.into_iter().chain(target_dir) {
             by_dir.entry(dir).or_default().push(f.clone());
         }
     }
@@ -539,6 +550,39 @@ mod tests {
                 "a change should surface while {} is written all the time",
                 log.display()
             );
+        }
+    }
+
+    /// The open file is a link, to a file in the same folder or in another one (#277). An
+    /// event in the folder of the link, in that of its target or in both makes one report,
+    /// and it names the link once.
+    #[cfg(unix)]
+    #[test]
+    fn a_link_is_reported_once_for_events_in_its_own_and_its_targets_folder() {
+        use iced::futures::{StreamExt, executor::block_on};
+        for target in ["target.md", "elsewhere/target.md"] {
+            let dir = tempfile::tempdir().expect("tempdir");
+            let link = dir.path().join("link.md");
+            let target = dir.path().join(target);
+            std::fs::create_dir(dir.path().join("elsewhere")).expect("make the other folder");
+            std::fs::write(&target, b"initial").expect("seed the target");
+            std::os::unix::fs::symlink(&target, &link).expect("symlink link.md -> target.md");
+
+            let event = |path: &Path| Event::new(EventKind::Any).add_path(path.to_path_buf());
+            for event in [
+                event(&target),
+                event(&link),
+                event(&link).add_path(target.clone()),
+            ] {
+                let (rx, mut watchers) =
+                    spawn_watch_with::<ByHand>(vec![link.clone()]).expect("the watchers");
+                let native = watchers._native.as_mut().expect("the native watcher");
+                native.0.handle_event(Ok(event.clone()));
+                // Without the watchers the channel closes, after the report still to come.
+                drop(watchers);
+                let reports: Vec<_> = block_on(rx.collect());
+                assert_eq!(reports, [[link.clone()]], "after {event:?}");
+            }
         }
     }
 

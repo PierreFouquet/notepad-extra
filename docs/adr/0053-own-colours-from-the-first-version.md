@@ -1,6 +1,6 @@
 # ADR-0053: The interface uses its own colours, taken from the first version
 
-Status: accepted
+Status: superseded by ADR-0233
 Date: 2026-07-13
 Issue: #70
 Governs: crates/iced/src/theme.rs

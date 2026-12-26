@@ -65,7 +65,7 @@ Code, scripts and rules point to a decision by its number, such as ADR-0030.
 | [0050](0050-damaged-preferences-use-defaults.md) | Damaged or older preferences load with defaults | accepted |
 | [0051](0051-an-unsaved-preference-never-interrupts.md) | A preference that cannot be saved never interrupts editing | accepted |
 | [0052](0052-preferences-written-one-at-a-time.md) | Preferences are written one at a time, and atomically | accepted |
-| [0053](0053-own-colours-from-the-first-version.md) | The interface uses its own colours, taken from the first version | accepted |
+| [0053](0053-own-colours-from-the-first-version.md) | The interface uses its own colours, taken from the first version | superseded by ADR-0233 |
 | [0054](0054-controls-bar-above-tabs.md) | The controls bar sits above the tabs, so a tab joins its editor | accepted |
 | [0055](0055-tab-overflow-menu.md) | Tabs that do not fit go into a menu | accepted |
 | [0056](0056-bars-wrap.md) | Bars wrap onto more rows in a narrow window | accepted |
@@ -232,4 +232,4 @@ Code, scripts and rules point to a decision by its number, such as ADR-0030.
 | [0217](0217-everything-is-called-notepad-extra.md) | The program and its download files are called notepad-extra | accepted |
 | [0218](0218-releases-are-built-with-a-fixed-rust-version.md) | Releases are built with a fixed Rust version | accepted |
 | [0219](0219-everything-we-write-is-simple-and-clear.md) | Everything we write is simple, clear and sounds human | accepted |
-| [0233](0233-own-colours-that-can-be-read.md) | The interface uses its own colours, chosen so that text can be read | proposed |
+| [0233](0233-own-colours-that-can-be-read.md) | The interface uses its own colours, chosen so that text can be read | accepted |

@@ -1,6 +1,6 @@
 # ADR-0233: The interface uses its own colours, chosen so that text can be read
 
-Status: proposed
+Status: accepted
 Date: 2026-12-25
 Issue: #238, #239, #237
 Governs: crates/iced/src/theme.rs
@@ -54,5 +54,4 @@ names, and a custom `iced::Theme` made of the same colours covers what it does n
   A night light, which takes the blue out of the screen, does not hide that selection. But the
   selection is a little harder to see than a lighter blue would be on a screen with glare, for people who
   cannot see blue, and in text fields.
-- This is to replace ADR-0053. When it is accepted, the status of ADR-0053 becomes `superseded by
-  ADR-0233`, and `theme.rs`, `main.rs` and `docs/native-rendering.md` point here instead.
+- This replaces ADR-0053.

@@ -1,5 +1,5 @@
 //! The app's colours and styles (#70). Every colour of the interface is defined
-//! here, once for the light theme and once for the dark one (ADR-0053). The shell
+//! here, once for the light theme and once for the dark one (ADR-0233). The shell
 //! styles its buttons, bars and cards from [`Tokens`]. The [`iced::Theme`] built
 //! from the same colours in `main.rs` covers the rest, such as the boxes around
 //! matching brackets in the editor.
@@ -28,7 +28,7 @@ pub struct Tokens {
     pub tabs_bg: Color,
     pub tab_fg: Color,
     /// Always equal to `app_bg`, in both themes, so that the active tab joins the
-    /// editor below it (ADR-0053, ADR-0054).
+    /// editor below it (ADR-0233, ADR-0054).
     pub tab_active_bg: Color,
     pub tab_active_fg: Color,
     pub tab_border: Color,

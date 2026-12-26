@@ -2,7 +2,7 @@
 
 Status: accepted
 Date: 2026-12-26
-Issue: #490, #502
+Issue: #490, #502, #510
 Governs: crates/core/src/io.rs
 
 ## Context
@@ -35,7 +35,8 @@ those that worked.
 - Linux refuses to wait for pipes and `/proc`.
 - On Windows, some network drives refuse. If one of them is full, a save can still look as if it had worked.
   There is no second way to wait on Windows. The file could be opened so that each write goes straight to the
-  drive (`FILE_FLAG_WRITE_THROUGH`), but nobody has tried whether such a drive then says that it is full.
+  drive (`FILE_FLAG_WRITE_THROUGH`), but nobody has tried whether such a drive then says that it is full
+  (#510).
 - On a Mac, a full Windows share or WebDAV drive can still pass for a save that worked (#502). Rust's
   standard library only knows the strictest way to wait there (`F_FULLFSYNC`). Windows shares refuse it
   unless their server supports it, and so do WebDAV drives and the shared folders of virtual machines. They

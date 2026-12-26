@@ -122,7 +122,7 @@ How files are opened and saved. The app changes nothing in them that the user di
   provides instead of the system (FUSE), such as sshfs (ADR-0241).
 - #502: on a Mac, a save to a Windows share or a WebDAV drive that is full can still look as if it had
   worked. The tab counts as saved, but the file on the drive is cut off (ADR-0269).
-- #490: on Windows, the same can still happen on a network drive that refuses to wait. There is no second way
+- #510: on Windows, the same can still happen on a network drive that refuses to wait. There is no second way
   to wait there (ADR-0269).
 - #465: if two tabs have one file under different names, for example through a hard link, neither knows
   that the other is saving it; see [unsaved changes](unsaved-changes.md).

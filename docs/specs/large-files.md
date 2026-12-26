@@ -87,8 +87,8 @@ that nobody sits in front of a frozen window and wonders why.
 - #162: the time and memory that opening needs are being looked into.
 - #294: a long line of characters that no font has, such as a block of zero bytes, freezes the app
   far below these limits: 40 KB of zeros take almost a minute.
-- #321: a double-click in a long line of flag emoji freezes the app, also below these limits: 125 KB
-  of them take several seconds.
+- #321: going back by a word in a long line of flag emoji, with Ctrl and the left arrow key, freezes
+  the app, also below these limits: 125 KB of them take several seconds.
 - #391: the question says that a file with classic Mac OS line endings is `edited as one very long
   line`. The status bar, `Go to line:` and the text operations count its lines like those of any other
   file.

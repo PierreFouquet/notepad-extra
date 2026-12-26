@@ -3987,12 +3987,13 @@ mod tests {
     }
 
     /// Delete brings back the row of the caret, and not only its paragraph, when the paragraph
-    /// was scrolled away as a whole (#365). It has to be laid out again after the change.
+    /// was scrolled away as a whole (#365). It has to be laid out again after the change. The
+    /// lines in between have several rows each.
     #[test]
     fn delete_shows_the_row_of_the_caret_in_a_long_paragraph() {
         use keyboard::{Key, Modifiers, key::Named::Delete};
         let paragraph = "word ".repeat(1_000);
-        let lines = "line\n".repeat(100);
+        let lines = ("line ".repeat(20) + "\n").repeat(100);
         for steps in [-60.0, 60.0] {
             let mut window = Window::new(&format!("{lines}{paragraph}\n{lines}"));
             window.wrapping = Wrapping::Word;
@@ -4014,31 +4015,38 @@ mod tests {
     /// In a window lower than a row, a key brings back the caret as far as it fits (#284).
     #[test]
     fn a_key_shows_the_caret_in_a_window_lower_than_a_row() {
-        use keyboard::{Key, Modifiers, key::Named::Home};
-        for (height, steps) in [(20.0, 5.0), (20.0, -5.0), (25.0, 5.0), (25.0, -5.0)] {
-            let mut window = Window::new(&"word ".repeat(1_000));
-            window.wrapping = Wrapping::Word;
-            window.height = height;
-            window.drag(Point::new(80.0, 10.0), Point::new(80.0, 10.0));
-            put_caret(&mut window.content, 0, 2_001);
-            window.next_frame(false);
-            window.press(Key::Named(Home), Modifiers::empty());
-            window.next_frame(false);
-            let letter = window.content.cursor().position.column;
-            for press in 1..=3 {
-                if press == 1 {
-                    window.wheel(steps);
-                    window.next_frame(false);
+        use key::Named::{End, Home};
+        use keyboard::{Key, Modifiers};
+        // At the start of a row the top of the row is in view at first, and at the end of the
+        // text the bottom of it.
+        for (key, steps) in [(Home, 5.0), (Home, -5.0), (End, -5.0)] {
+            for height in [20.0, 25.0] {
+                let mut window = Window::new(&("word ".repeat(1_000) + "end"));
+                window.wrapping = Wrapping::Word;
+                window.height = height;
+                window.drag(Point::new(80.0, 10.0), Point::new(80.0, 10.0));
+                if key == Home {
+                    put_caret(&mut window.content, 0, 2_001);
+                } else {
+                    window.content.perform(Action::Move(Motion::DocumentEnd));
                 }
-                window.press(Key::Named(Home), Modifiers::empty());
                 window.next_frame(false);
-                let editor = &window.content.0.borrow().editor;
-                let (_, y, _) = editor.glyph_bounds(0, letter).expect("in view");
-                let highest = height - 10.0 - editor.line_height();
-                assert!(
-                    (highest - 1.1..=1.1).contains(&y),
-                    "press {press} at height {height}, {steps} steps away: at {y}"
-                );
+                window.press(Key::Named(key), Modifiers::empty());
+                window.next_frame(false);
+                let letter = window.content.cursor().position.column - usize::from(key == End);
+                window.wheel(steps);
+                window.next_frame(false);
+                for time in 1..=3 {
+                    window.press(Key::Named(key), Modifiers::empty());
+                    window.next_frame(false);
+                    let what =
+                        format!("{key:?}, height {height}, {steps} steps away, press {time}");
+                    let editor = &window.content.0.borrow().editor;
+                    let row = editor.glyph_bounds(0, letter);
+                    let (_, y, _) = row.unwrap_or_else(|| panic!("not in view: {what}"));
+                    let bottom = height - 10.0 - editor.line_height();
+                    assert!((bottom - 1.1..=1.1).contains(&y), "at {y}: {what}");
+                }
             }
         }
     }

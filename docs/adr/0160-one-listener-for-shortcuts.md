@@ -21,7 +21,8 @@ acting on it.
 ## Consequences
 
 - Each shortcut is defined and carried out in one place, and cannot run twice.
-- A new shortcut is one row in the table. Its letter is not typed, without further work (ADR-0227).
+- A new shortcut is one row in the table. Nothing else is needed to keep its letter from
+  being typed (ADR-0227).
 - The editor's own keys, such as Ctrl+C, Ctrl+V, Ctrl+X and Ctrl+A, are not in the table and stay
   with the editor.
 - The table says "command key", which iced reads as Cmd on a Mac and as Ctrl elsewhere.

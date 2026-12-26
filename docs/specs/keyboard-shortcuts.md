@@ -32,13 +32,15 @@ open.
 | Close About, or else the find bar | Escape | Escape |
 
 - Caps Lock makes no difference. Shift matters only for S, Z and F3.
+- A Latin letter counts wherever its key is, so on a French keyboard Undo is Ctrl and the key marked Z.
 - On a keyboard whose letters are not Latin, a key counts as the letter or digit that an English
   keyboard has in its place. On a Russian one, Ctrl and the key for F open the find bar. Copy, cut,
   paste and select all follow the same rule. A sign that an English keyboard also has, such as `;` or
   `/`, counts as itself.
 - A key pressed together with Ctrl, Cmd or Alt never types its character, neither in the text nor in
   the find bar, whether or not it is a shortcut (ADR-0227). There are two exceptions: Option on a Mac,
-  and Ctrl and Alt together on Windows, which are AltGr there. They type, and are no shortcut. For A, C and X, see #375 below.
+  and Ctrl and Alt together on Windows, which are AltGr there. They type, and are no shortcut of the
+  table above. For A, C and X, see #375 below.
 - Find, Replace and Go to line open the same bar, each with its own field ready for typing. Pressing
   one again never closes the bar.
 - Text selected on one line is put into the search field when the bar opens.

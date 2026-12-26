@@ -299,7 +299,7 @@ impl ScrollOffset for iced_graphics::text::Editor {
         // the same place. But iced keeps its result, and we would read a long line again in every
         // frame. Do not ask iced for the caret before a blank at which the line wraps. That blank
         // is in no row, and iced panics.
-        if shape.spans.iter().all(|span| span.level.is_ltr()) {
+        if !shape.rtl && shape.spans.iter().all(|span| span.level.is_ltr()) {
             let first = rows.first()?.glyphs.first();
             if first.is_none_or(|first| first.start <= column) {
                 return Some(self.selection());
@@ -347,17 +347,21 @@ fn caret_x(glyphs: &[LayoutGlyph], rtl: bool, column: usize, line_end: usize) ->
         return 0.0;
     };
     let next = |glyph: &LayoutGlyph| (glyph.start..glyph.end).contains(&column);
-    let before = |glyph: &LayoutGlyph| glyph.end == column;
+    // Between this character and the caret there can be blanks that were dropped at the wrap.
+    let before = || {
+        let ends = glyphs.iter().map(|glyph| glyph.end);
+        let last = ends.filter(|end| *end <= column).max()?;
+        glyphs.iter().position(|glyph| glyph.end == last)
+    };
     // Do not search at the ends of the line. A line without wrapping can be very long.
     let found = if column == 0 || column == line_end {
         None
     } else {
-        let next = glyphs.iter().position(next);
-        next.or_else(|| glyphs.iter().position(before))
+        glyphs.iter().position(next).or_else(before)
     };
     let Some(found) = found else {
-        // Beside blanks that were dropped where the line wraps, it is the edge too.
-        let at_start = column == 0 || first.start > column;
+        // Behind a blank that was dropped at the start of the line, it is the edge too.
+        let at_start = column != line_end;
         return match (at_start, rtl) {
             (true, true) => first.x + first.w - CARET_WIDTH,
             (true, false) => first.x,
@@ -375,7 +379,7 @@ fn caret_x(glyphs: &[LayoutGlyph], rtl: bool, column: usize, line_end: usize) ->
     });
     // One glyph can also stand for several characters, such as the Arabic lam and alef, with
     // the caret between them.
-    let passed = (column - glyph.start) as f32 / (glyph.end - glyph.start) as f32;
+    let passed = (column.min(glyph.end) - glyph.start) as f32 / (glyph.end - glyph.start) as f32;
     if glyph.level.is_rtl() {
         (right - (right - left) * passed - CARET_WIDTH).max(left)
     } else {
@@ -3584,7 +3588,8 @@ mod tests {
     }
 
     /// In a line of both directions, the caret is where the next character begins, which is on
-    /// the right of a Hebrew letter. At the end it is at the edge where the line ends (#381).
+    /// the right of a Hebrew letter. At the start and the end of the line it is at the edge
+    /// (#381).
     #[test]
     fn the_caret_in_a_line_of_both_directions_is_where_the_next_character_begins() {
         for (line, rtl) in [
@@ -3617,17 +3622,18 @@ mod tests {
                     "{column} of {line:?}: the caret is at {x}, and {c:?} begins at {begins}"
                 );
             }
-            let (x, _) = caret_at(line.len());
+            let (start, _) = caret_at(0);
+            let (end, _) = caret_at(line.len());
             let editor = &window.content.0.borrow().editor;
-            let width = editor.min_bounds().width;
-            let end = if rtl {
-                editor.bounds().width - width
+            let (view, width) = (editor.bounds().width, editor.min_bounds().width);
+            let edges = if rtl {
+                (view - 1.0, view - width)
             } else {
-                width
+                (0.0, width)
             };
             assert!(
-                (x - end).abs() < 0.1,
-                "{line:?} ends at {end}, but the caret is at {x}"
+                (start - edges.0).abs() < 0.1 && (end - edges.1).abs() < 0.1,
+                "{line:?} goes from {edges:?}, but the caret from {start} to {end}"
             );
         }
     }
@@ -3834,6 +3840,74 @@ mod tests {
         }
     }
 
+    /// U+202D makes Hebrew letters run from left to right. The line is still at the right edge,
+    /// and so is the caret (#381).
+    #[test]
+    fn the_caret_is_at_the_text_when_hebrew_letters_run_from_left_to_right() {
+        let text = format!("12\u{202d}{HEB}");
+        let mut content = lay_out_at(400.0, Wrapping::None, &text);
+        put_caret(&mut content, 0, 7);
+        let editor = &content.0.borrow().editor;
+        let (left, ..) = editor.glyph_bounds(0, 7).expect("the line is on screen");
+        let caret = editor.caret_or_selection();
+        assert!(
+            matches!(caret, Some(Selection::Caret(caret)) if (caret.x - left).abs() < 0.1),
+            "{caret:?}, and the letter begins at {left}"
+        );
+    }
+
+    /// Between two blanks that are both dropped where the line wraps, the caret is behind the
+    /// last character of the row, also in text that runs against its line (#381).
+    #[test]
+    fn between_two_dropped_blanks_the_caret_is_behind_the_last_character() {
+        for (start, word) in [("see", HEB), (HEB, "word")] {
+            let text = format!("{start}{}", format!("  {word}").repeat(12));
+            let mut dropped = 0;
+            for width in 60..200 {
+                let mut content = lay_out_at(width as f32, Wrapping::Word, &text);
+                for column in text.match_indices("  ").map(|(blank, _)| blank + 1) {
+                    put_caret(&mut content, 0, column);
+                    let editor = &content.0.borrow().editor;
+                    let glyphs = || editor.buffer().layout_runs().flat_map(|row| row.glyphs);
+                    if glyphs().any(|glyph| glyph.start <= column && column <= glyph.end) {
+                        continue;
+                    }
+                    dropped += 1;
+                    let before = glyphs().filter(|glyph| glyph.end < column);
+                    let last = before.max_by_key(|glyph| glyph.end).expect("a word");
+                    let behind = if last.level.is_rtl() {
+                        last.x
+                    } else {
+                        last.x + last.w
+                    };
+                    let caret = editor.caret_or_selection();
+                    assert!(
+                        matches!(caret, Some(Selection::Caret(caret)) if (caret.x - behind).abs() < 0.1),
+                        "{column} of {text:?} at {width} px: {caret:?}, not {behind}"
+                    );
+                }
+            }
+            assert!(dropped > 0, "no two blanks were dropped in {text:?}");
+        }
+    }
+
+    /// The view goes to the caret when it moves right after the wheel, before the next frame
+    /// (#381).
+    #[test]
+    fn a_key_right_after_the_wheel_brings_the_caret_into_view() {
+        let mut window = Window::new(&long_line("word").repeat(100));
+        let click = Point::new(200.0, 15.0);
+        window.drag(click, click);
+        window.next_frame(false);
+        window.wheel(1.0);
+        window.content.perform(Action::Move(Motion::End));
+        let (caret, _) = window.caret_and_text();
+        assert!(
+            (0.0..395.0).contains(&caret),
+            "after End the caret is at {caret}"
+        );
+    }
+
     /// Forty words, so a line wider than the window.
     fn long_line(word: &str) -> String {
         [word; 40].join(" ") + "\n"
@@ -3895,7 +3969,10 @@ mod tests {
                 window.drag(Point::new(396.0, 10.0), Point::new(396.0, 25.0));
             }
             let (now, text_now) = window.caret_and_text();
-            assert!(now > caret + 1.0, "no wider line has come into view");
+            assert!(
+                now - text_now > caret - text + 1.0,
+                "no wider line has come into view"
+            );
             assert!(
                 begins_at(text_now, text),
                 "the text is at {text_now}, with the wheel: {with_the_wheel}"

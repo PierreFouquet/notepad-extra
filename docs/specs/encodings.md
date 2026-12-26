@@ -44,8 +44,9 @@ keeps it when the file is saved, and never loses a letter by saving in one that 
   program that only knows GBK cannot read these characters, nor a `€` in the same file.
 - Characters that were not changed keep their bytes, unless the encoding has two codes for the same one. A
   code is the byte or the bytes that stand for one character. The text does not show which of the two the
-  file had, so the save writes the one that ADR-0243 says. This is so for a few hundred rare characters of
-  `Shift_JIS` and `EUC-JP`, and for fewer in the other two.
+  file had, so the save writes the one that ADR-0243 says. This is so for about 400 characters of
+  `Shift_JIS`, 290 of `EUC-JP`, 100 of `Big5` and 20 of `GBK`. Not every program can read the code that is
+  written then (#NNN).
 - `€` is one of them: it is `80` in GBK and `A2 E3` in GB 18030. A save in `GBK` writes the second code only
   if it writes GB 18030.
 
@@ -98,6 +99,9 @@ keeps it when the file is saved, and never loses a letter by saving in one that 
   Cyrillic letters. `Reopen as…` with `Shift_JIS` shows it as it should be.
 - #451: a file in GB 18030 that has a `€`, but no character that only GB 18030 has, is saved with the `80`
   of GBK in the place of its `A2 E3`. `iconv` and Python cannot read that as GB 18030.
+- #NNN: for 13 characters of `Big5` and 280 of `EUC-JP`, a save writes a code that `iconv` and Python refuse,
+  even if they could read the file before, and the app does not say so. `嘅`, the Cantonese word for "of",
+  is one of them, and so are `№` and the names `鄧` and `煜`. The app itself reads the file as before.
 - #299: a file in an encoding that is not in the list cannot be corrected if it was recognised
   wrongly. The list is to get longer (ADR-0143).
 
@@ -160,7 +164,8 @@ keeps it when the file is saved, and never loses a letter by saving in one that 
 - No test: a save in an encoding with one byte for each character does not decode the bytes again. That
   only saves time, about 10 ms at 12 MB.
 - No test: a save puts its bytes together in blocks of 4 KB. That only saves time too: without the blocks, a
-  text of 10 MB with a rare character in each line takes 4.3 s instead of 0.2 s.
+  text of 10 MB in `Shift_JIS` with a character in each line that the library does not write takes 4.3 s
+  instead of 0.2 s.
 - No test: choosing another encoding leaves the line endings as they are (#267).
 - No test: `Load anyway` is red.
 - First contact: `evals/encodings.md`.
@@ -176,4 +181,4 @@ keeps it when the file is saved, and never loses a letter by saving in one that 
 | #212 | `Reopen as…` asks first if the tab has unsaved changes, like closing the tab does | accepted |
 | #288 | A save is also refused if the encoding would put another character in the place of one it does not have, as `Shift_JIS` does with `¥`, `‾` and `−` | accepted |
 | #425 | Whatever a file in `GBK`, `Shift_JIS`, `EUC-JP` or `Big5` can be read with can also be saved in it | accepted |
-| #425 | If a character has several codes, a save writes the one that the library writes, or else the lowest. A text in `GBK` with a character that GBK lacks is written as GB 18030, without a warning. The status bar still says `GBK` then. A `�` is still refused. The reasons are in ADR-0243 | proposed |
+| #425 | If a character has several codes, a save writes the one that the library writes, or else the lowest, even if `iconv` cannot read that one. A text in `GBK` with a character that GBK lacks is written as GB 18030, without a warning. The status bar still says `GBK` then. A `�` is still refused. The reasons are in ADR-0243 | proposed |

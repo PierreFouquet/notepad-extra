@@ -27,8 +27,8 @@ fuzz_target!(|bytes: &[u8]| {
     );
 
     // What was read can be saved as it was (#425), apart from U+FFFD, which stands for
-    // bytes that are not valid. Not tried below too, because looking for rare codes is
-    // slow in this build.
+    // bytes that are not valid. Not tried below too, because looking for the codes that
+    // the library never writes is slow in this build.
     let readable = text.replace('\u{FFFD}', "?");
     let saved = encoding::encode_for_save(&readable, enc).expect("all of it was read");
     assert_eq!(encoding::decode_with(&saved, enc).0, readable, "{}", enc.label());

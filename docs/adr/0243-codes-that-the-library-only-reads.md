@@ -45,10 +45,15 @@ the other encoding.
 - An unchanged character can get another code than it had, if two codes are read as the same. The text
   does not show which one it was. The app would have to remember the code of each such character through
   every edit.
-- In `Big5`, ten characters that the library does not write have two codes, and `iconv` reads only one of
-  the two. For `瀞`, `覩`, `鍮` and `靝` the app writes the other one. So `iconv` cannot read a file with
-  one of these four after a save, even if it could before. Taking the highest code instead would be wrong
-  for the other six.
+- For 13 characters of `Big5` and 280 of `EUC-JP`, the app writes a code that `iconv` and Python refuse,
+  although they can read the other one, which the file may have had. Some of these characters are common:
+  `嘅` is the Cantonese word for "of", and `№` and the names `鄧` and `煜` are among the 280. The library
+  itself writes these codes, except for `瀞`, `覩`, `鍮` and `靝` in `Big5`. There the app takes the
+  lowest, and the highest would be wrong for six others.
+- This was so before, but only if the library had a code for all other characters of the text. It has none
+  for `哋`, for example. So a file from Hong Kong with `嘅` and `哋` could not be saved, and it stayed whole.
+  Now it is written without a word, and `iconv` and Python stop at the first `嘅`. The app still reads it,
+  and so does every program that follows the same standard. #NNN is about writing the other code.
 - Always writing GB 18030 would be simpler, but it would change every `€` in a GBK file. As it is, a file
   in GB 18030 that has a `€` but no code of four bytes gets `80` for it, as before (#451). The app cannot
   tell the two files apart by their text.

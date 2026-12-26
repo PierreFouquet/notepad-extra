@@ -109,7 +109,7 @@ decision to the user.
   `tests::a_reload_for_a_tab_closed_meanwhile_touches_no_buffer`,
   `app::tests::keep_mine_adopts_the_disk_baseline_and_stops_re_prompting`,
   `ui_tests::disk_changed_bar_keep_mine_button_dismisses_it`,
-  `ui_tests::disk_changed_bar_reload_button_is_wired`.
+  `ui_tests::disk_changed_bar_reload_button_loads_the_file_again`.
 - Saving over a change: `app::tests::stale_save_guard_prompts_before_overwriting_a_changed_file`,
   `app::tests::save_as_to_a_new_path_ignores_a_stale_status`,
   `tests::saving_over_a_changed_file_raises_then_cancels_the_overwrite_bar`,

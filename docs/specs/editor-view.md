@@ -150,7 +150,6 @@ The keys are in [Keyboard shortcuts](keyboard-shortcuts.md).
 - No test: drawing the current line, and hiding it during a selection.
 - No test: selecting with the mouse, and the blinking of the caret.
 - No test: a click elsewhere closes the right-click menu.
-- No test: what `Cut` and `Copy` put on the clipboard, and that `Paste` reads it.
 - First contact: `evals/editor-view.md`.
 
 ## Changes

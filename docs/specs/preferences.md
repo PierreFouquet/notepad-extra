@@ -83,7 +83,6 @@ button to save them: a setting is changed where it is used, and kept from then o
   `io::tests::atomic_write_replaces_the_old_file_and_never_writes_into_it`,
   `tests::concurrent_pref_writes_coalesce_to_the_latest_snapshot`.
 - No test: at every moment while saving there is a whole settings file, the old one or the new one.
-- No test: the app saves the settings in the file that it reads at the start.
 - No test: the exact folder on each system.
 - No test: the app goes on working when the settings cannot be saved.
 - First contact: `evals/preferences.md`.

@@ -150,15 +150,27 @@ mod tests {
 
     #[test]
     fn available_families_always_contains_the_bundled_family() {
-        let families = available_families();
-        assert!(
-            families.iter().any(|f| f == BUNDLED_FAMILY),
-            "the bundled family must always be offered"
-        );
+        // The fonts are the same for the whole process, so this needs one of its own.
+        if !crate::tests::alone(
+            "fonts::tests::available_families_always_contains_the_bundled_family",
+        ) {
+            return;
+        }
+        // A computer that has the regular and the bold face of one family, and nothing
+        // else. Many have the bundled family too, and then the list would have it anyway.
+        let mut system = iced_graphics::text::font_system().write().unwrap();
+        let db = system.raw().db_mut();
+        db.load_font_data(BUNDLED_FONT_FACES[0].to_vec());
+        let mut face = db.faces().last().unwrap().clone();
+        for id in db.faces().map(|face| face.id).collect::<Vec<_>>() {
+            db.remove_face(id);
+        }
+        face.families[0].0 = "An Installed Face".to_string();
+        db.push_face_info(face.clone());
+        db.push_face_info(face);
+        drop(system);
+
         // Sorted and without duplicates, as the picker shows them.
-        let mut sorted = families.to_vec();
-        sorted.sort();
-        sorted.dedup();
-        assert_eq!(&sorted, families, "families must be sorted and unique");
+        assert_eq!(available_families(), ["An Installed Face", BUNDLED_FAMILY]);
     }
 }

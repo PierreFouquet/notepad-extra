@@ -3882,6 +3882,35 @@ mod tests {
         false
     }
 
+    /// Run the test `name` again in a process of its own, where the folders of the user are
+    /// temporary ones, and check that it passes. `true` means: this is that process.
+    pub(crate) fn alone(name: &str) -> bool {
+        const ALONE: &str = "NOTEPAD_EXTRA_TEST_ALONE";
+        if std::env::var_os(ALONE).is_some() {
+            return true;
+        }
+        let home = tempfile::tempdir().unwrap();
+        let child = std::process::Command::new(std::env::current_exe().unwrap())
+            .args([name, "--exact"])
+            .envs([ALONE, "HOME", "XDG_CONFIG_HOME", "APPDATA"].map(|v| (v, home.path())))
+            .output()
+            .unwrap();
+        let output = String::from_utf8_lossy(&child.stdout);
+        assert!(child.status.success(), "{output}");
+        assert!(output.contains("1 passed"), "it ran no test: {output}");
+        false
+    }
+
+    /// What `task` does with the clipboard first, without doing it.
+    fn clipboard_action(task: Task<Message>) -> Option<iced_test::runtime::clipboard::Action> {
+        use iced_test::futures::futures::executor::block_on_stream;
+        use iced_test::runtime::{Action, task::into_stream};
+        block_on_stream(into_stream(task)?).find_map(|action| match action {
+            Action::Clipboard(action) => Some(action),
+            _ => None,
+        })
+    }
+
     fn paste(s: &str) -> text_editor::Action {
         text_editor::Action::Edit(text_editor::Edit::Paste(Arc::new(s.to_string())))
     }
@@ -3907,8 +3936,11 @@ mod tests {
 
     #[test]
     fn boot_with_no_files_keeps_the_single_untitled_tab() {
-        // Without files on the command line, there is just the blank tab (#92).
-        let (shell, _) = Shell::boot_with(core::Preferences::default(), Vec::new());
+        // Without files on the command line, there is just the blank tab (#92). Such a start
+        // has nothing to do in the background. Above all it does not write the settings
+        // that it has just read.
+        let (shell, task) = Shell::boot_with(core::Preferences::default(), Vec::new());
+        assert_eq!(task.units(), 0, "the start does some work");
         assert_eq!(shell.core.docs.len(), 1);
         assert_eq!(shell.core.active_doc().title(), "Untitled");
     }
@@ -4118,8 +4150,12 @@ mod tests {
     fn concurrent_pref_writes_coalesce_to_the_latest_snapshot() {
         // While the settings are being written, more changes must not start more
         // writes. Only the newest are kept, and they are written when the running write
-        // is done (#96, ADR-0052). Nothing runs the `Task`s here, so no real settings
-        // file is touched.
+        // is done (#96, ADR-0052).
+        //
+        // The writes are really done, so the user's own settings must not be in reach.
+        if !alone("tests::concurrent_pref_writes_coalesce_to_the_latest_snapshot") {
+            return;
+        }
         let (mut shell, _) = Shell::new();
         let a = core::Preferences {
             font_size: 14,
@@ -4135,18 +4171,24 @@ mod tests {
         };
 
         // The first change: nothing is being written, so this one is.
-        let _ = shell.run_effect(Effect::SavePreferences(a));
+        let first = shell.run_effect(Effect::SavePreferences(a.clone()));
         assert!(shell.prefs_writing);
         assert!(shell.pending_prefs.is_none());
 
         // Two more while that runs. They start no write, and only the *latest* is kept.
-        let _ = shell.run_effect(Effect::SavePreferences(b));
-        let _ = shell.run_effect(Effect::SavePreferences(c.clone()));
+        for prefs in [b, c.clone()] {
+            let write = shell.run_effect(Effect::SavePreferences(prefs));
+            assert_eq!(write.units(), 0, "a second write at the same time");
+        }
         assert_eq!(shell.pending_prefs.as_ref(), Some(&c));
 
-        // The write is done. Now the one that was kept is written, and nothing waits
-        // any more.
-        assert_eq!(shell.update(Message::PreferencesSaved).units(), 1);
+        // The write is done, and the next start would read it. Now the one that was kept
+        // is written, and nothing waits any more.
+        assert!(matches!(finish(first)[..], [Message::PreferencesSaved]));
+        assert_eq!(load_preferences(), a);
+        let second = shell.update(Message::PreferencesSaved);
+        assert!(matches!(finish(second)[..], [Message::PreferencesSaved]));
+        assert_eq!(load_preferences(), c, "not the newest settings");
         assert!(shell.prefs_writing);
         assert!(shell.pending_prefs.is_none());
 
@@ -4408,14 +4450,21 @@ mod tests {
         // The text from the clipboard goes in as one ordinary edit: at the caret, *and*
         // it reaches the core as `Edited`, so it can be undone like text that was
         // typed. A clipboard that is empty or cannot be read changes nothing.
+        use iced_test::runtime::clipboard::Action::Read;
         let (mut shell, _) = Shell::new();
         let _ = shell.update(Message::Edit(paste("start ")));
+        let asked = clipboard_action(shell.update(Message::ContextPaste));
+        assert!(matches!(asked, Some(Read { .. })), "paste asks: {asked:?}");
         let _ = shell.update(Message::ContextPasteReady(Some("END".to_string())));
         assert_eq!(shell.active_editor().text().trim_end(), "start END");
         // The core has the same text as the widget. Without that, the paste could not
         // be undone.
         assert_eq!(shell.core.active_doc().content().trim_end(), "start END");
 
+        // The caret goes before the text, where a stray "Delete" would do harm too.
+        let _ = shell.update(Message::Edit(text_editor::Action::Move(
+            text_editor::Motion::DocumentStart,
+        )));
         let before = shell.active_editor().text();
         let _ = shell.update(Message::ContextPasteReady(None));
         let _ = shell.update(Message::ContextPasteReady(Some(String::new())));
@@ -4431,10 +4480,18 @@ mod tests {
         // Cut copies the selected text and deletes it. Copy leaves the text alone. If
         // nothing is selected, Cut must do nothing. Above all it must not delete the
         // character at the caret.
+        use iced_test::runtime::clipboard::Action::Write;
+        let copied = |task| match clipboard_action(task) {
+            Some(Write { contents, .. }) => contents,
+            other => panic!("nothing is copied: {other:?}"),
+        };
         let (mut shell, _) = Shell::new();
         let _ = shell.update(Message::Edit(paste("keepcut")));
 
-        // Nothing selected: Cut must not change the text.
+        // Nothing selected, and the caret is before the "k": Cut must not change the text.
+        let _ = shell.update(Message::Edit(text_editor::Action::Move(
+            text_editor::Motion::DocumentStart,
+        )));
         let _ = shell.update(Message::ContextCut);
         assert_eq!(
             shell.active_editor().text().trim_end(),
@@ -4444,16 +4501,16 @@ mod tests {
 
         // With a selection, Copy leaves the text as it is.
         let _ = shell.update(Message::Edit(text_editor::Action::SelectAll));
-        assert_eq!(shell.update(Message::ContextCopy).units(), 1, "copy copies");
+        assert_eq!(copied(shell.update(Message::ContextCopy)), "keepcut");
         assert_eq!(
             shell.active_editor().text().trim_end(),
             "keepcut",
             "copy leaves the buffer"
         );
 
-        // With a selection, Cut removes it.
+        // With a selection, Cut removes it. The clipboard then has the only copy.
         let _ = shell.update(Message::Edit(text_editor::Action::SelectAll));
-        assert_eq!(shell.update(Message::ContextCut).units(), 1, "cut copies");
+        assert_eq!(copied(shell.update(Message::ContextCut)), "keepcut");
         assert_eq!(
             shell.active_editor().text().trim_end(),
             "",
@@ -5621,20 +5678,17 @@ mod tests {
 
     #[test]
     fn reloading_bytes_redecodes_the_active_tab_under_the_chosen_encoding() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("x.txt");
+        std::fs::write(&path, "é").unwrap();
         let (mut shell, _) = Shell::new();
-        let _ = shell.update(Message::FileRead {
-            path: PathBuf::from("/tmp/x.txt"),
-            result: Ok("plain".as_bytes().to_vec()),
-        });
-        let id = shell.core.active_doc().id;
-        // A reopen as Windows-1252, where 0x97 is the long dash. `FileReloaded` decodes
-        // the bytes in that encoding and replaces the text.
-        let _ = shell.update(Message::FileReloaded {
-            id,
-            encoding: core::FileEncoding::from_label("Windows-1252").unwrap(),
-            result: Ok(vec![b'a', 0x97, b'b']),
-        });
-        assert_eq!(shell.core.active_doc().content(), "a—b");
+        update_and_finish(&mut shell, Message::FileDropped(path));
+        assert_eq!(shell.core.active_doc().content(), "é");
+        // The two bytes of the "é" in UTF-8 are two characters in Windows-1252. The app
+        // reads the file again and replaces the text.
+        update_and_finish(&mut shell, Message::ReopenAs("Windows-1252".into()));
+        assert_eq!(shell.core.active_doc().content(), "Ã©");
+        assert_eq!(shell.active_editor().text(), "Ã©");
         assert_eq!(shell.status().encoding, "Windows-1252");
     }
 
@@ -6435,13 +6489,13 @@ mod tests {
             path: PathBuf::from("/tmp/x.rs"),
             result: Ok("code".as_bytes().to_vec()),
         });
+        let _ = shell.update(Message::SetLanguage("Python".into()));
         let _ = shell.update(Message::SetLanguage(group_header("Popular")));
         assert_eq!(
-            shell.core.active_doc().language(),
-            "Rust",
+            shell.core.active_doc().manual_lang,
+            Some("Python"),
             "a separator must not change the language"
         );
-        assert_eq!(shell.core.active_doc().manual_lang, None);
     }
 
     #[test]
@@ -6456,31 +6510,44 @@ mod tests {
 
     #[test]
     fn every_textop_label_maps_and_headers_stay_inert() {
-        // The picker and `textop_from_label` must agree: every entry that is not a
-        // heading gives a `TextOp`, and every heading gives `None`.
-        for label in textop_options() {
-            if is_group_header(label) {
-                assert!(
-                    textop_from_label(label).is_none(),
-                    "header should be inert: {label:?}"
-                );
-            } else {
-                assert!(
-                    textop_from_label(label).is_some(),
-                    "action label has no op: {label:?}"
-                );
-            }
+        // Every entry of the picker does what it says.
+        let ops = [
+            ("Sort Lines A→Z", "b\nC\na", "C\na\nb"),
+            ("Sort Lines Z→A", "b\nC\na", "b\na\nC"),
+            ("Sort Lines A→Z (ignore case)", "b\nC\na", "a\nb\nC"),
+            ("Sort Lines Z→A (ignore case)", "b\nC\na", "C\nb\na"),
+            ("Reverse Lines", "b\nC\na", "a\nC\nb"),
+            ("Remove Duplicate Lines", "a\n\na", "a\n"),
+            ("Remove Blank Lines", "a\n\na", "a\na"),
+            ("UPPERCASE", "aBc d", "ABC D"),
+            ("lowercase", "aBc d", "abc d"),
+            ("Title Case", "aBc d", "Abc D"),
+            ("tOGGLE cASE", "aBc d", "AbC D"),
+            ("Trim Trailing Whitespace", " a ", " a"),
+            ("Tabs → Spaces", "\ta", "    a"),
+            ("Spaces → Tabs", "    a", "\ta"),
+        ];
+        let (headers, labels): (Vec<&str>, Vec<&str>) = textop_options()
+            .iter()
+            .map(String::as_str)
+            .partition(|label| is_group_header(label));
+        assert_eq!(labels, ops.map(|(label, ..)| label));
+        for (label, text, result) in ops {
+            let op = textop_from_label(label).expect(label);
+            assert_eq!(op.apply(text), result, "{label}");
         }
-        // An unknown label does nothing and does not panic.
-        assert!(textop_from_label("not a real op").is_none());
-        // One label as an example, with the operation that belongs to it.
-        assert_eq!(
-            textop_from_label("Sort Lines A→Z"),
-            Some(core::TextOp::SortLines {
-                descending: false,
-                case_insensitive: false,
-            })
-        );
+        // A heading and an unknown label do nothing.
+        for label in headers.into_iter().chain(["not a real op"]) {
+            assert_eq!(textop_from_label(label), None);
+        }
+    }
+
+    /// For a shell in which only "keep me" was typed. A buffer that was built again has
+    /// the same text, but its caret is at the top.
+    fn assert_text_and_caret_kept(shell: &Shell) {
+        assert_eq!(shell.active_editor().text(), "keep me");
+        let caret = shell.active_editor().cursor().position;
+        assert_eq!((caret.line, caret.column), (0, 7), "the caret has moved");
     }
 
     #[test]
@@ -6498,7 +6565,7 @@ mod tests {
         assert_eq!(shell.core.font_size(), core::State::DEFAULT_FONT_SIZE);
 
         // The text and the dirty flag are as before.
-        assert_eq!(shell.active_editor().text().trim_end(), "keep me");
+        assert_text_and_caret_kept(&shell);
         assert!(shell.core.active_doc().dirty());
     }
 
@@ -6517,7 +6584,7 @@ mod tests {
 
         // The text and the dirty flag are as before, and the view can be built with and
         // without word wrap.
-        assert_eq!(shell.active_editor().text().trim_end(), "keep me");
+        assert_text_and_caret_kept(&shell);
         assert!(shell.core.active_doc().dirty());
         let _ = shell.view();
         let _ = shell.update(Message::ToggleWordWrap);
@@ -6541,7 +6608,7 @@ mod tests {
         assert!(shell.core.show_line_numbers());
         let _ = shell.view(); // the view with line numbers can be built
 
-        assert_eq!(shell.active_editor().text().trim_end(), "keep me");
+        assert_text_and_caret_kept(&shell);
         assert!(shell.core.active_doc().dirty());
     }
 
@@ -6595,7 +6662,7 @@ mod tests {
         assert_eq!(shell.theme().palette().background, theme::LIGHT.app_bg);
 
         // The text and the dirty flag are as before.
-        assert_eq!(shell.active_editor().text().trim_end(), "keep me");
+        assert_text_and_caret_kept(&shell);
         assert!(shell.core.active_doc().dirty());
     }
 
@@ -7426,17 +7493,12 @@ mod tests {
     #[test]
     fn about_version_is_resolved_from_the_workspace_version() {
         // `build.rs` puts the version of `[workspace.package]` into the app when it is
-        // built, so the About panel needs no network. It has to be a plain version
-        // number with dots.
-        let version = env!("NOTEPAD_EXTRA_VERSION");
-        assert!(!version.is_empty(), "a version is always resolved");
-        assert!(
-            !version.starts_with('v'),
-            "a Cargo version carries no leading `v`: {version:?}"
-        );
-        assert!(
-            version.contains('.') && version.chars().next().is_some_and(|c| c.is_ascii_digit()),
-            "looks like a dotted version: {version:?}"
+        // built, so the About panel needs no network.
+        assert_eq!(
+            env!("NOTEPAD_EXTRA_VERSION"),
+            env!("CARGO_PKG_VERSION"),
+            "the version in the About panel, unless this was built with another one in the \
+             environment variable NOTEPAD_EXTRA_VERSION"
         );
     }
 
@@ -8103,25 +8165,19 @@ mod tests {
 
     #[test]
     fn our_own_save_is_not_mistaken_for_an_external_change() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("note.txt");
+        std::fs::write(&path, "hello").unwrap();
         let (mut shell, _) = Shell::new();
-        let id = open_file(&mut shell, "/tmp/note.txt", "hello");
-        // The write is done and reports its new fingerprint...
-        let saved = DiskMeta {
-            modified: None,
-            len: 5,
-            hash: 777,
-        };
-        let _ = shell.update(Message::Saved {
-            id,
-            path: PathBuf::from("/tmp/note.txt"),
-            result: Ok(saved),
-        });
-        // ...and then the watcher reports our own write, with that same fingerprint.
-        // That must change nothing and show no bar.
-        let _ = shell.update(Message::DiskChangeObserved {
-            id,
-            meta: Some(saved),
-        });
+        update_and_finish(&mut shell, Message::FileDropped(path.clone()));
+        let _ = shell.update(Message::Edit(paste("oh ")));
+        // The write is done, and the tab remembers the file as it is now...
+        update_and_finish(&mut shell, Message::Save);
+        let saved = watch::fingerprint(&path, b"oh hello");
+        assert_eq!(shell.core.active_doc().disk_meta(), Some(&saved));
+        // ...and then the watcher reports our own write. That must change nothing and
+        // show no bar.
+        update_and_finish(&mut shell, Message::DiskEvent(vec![path]));
         assert_eq!(shell.core.active_doc().disk_status, DiskStatus::InSync);
     }
 
@@ -8566,19 +8622,28 @@ mod ui_tests {
     }
 
     #[test]
-    fn disk_changed_bar_reload_button_is_wired() {
-        // Without unsaved edits, Reload loads the active tab's file again. This checks
-        // that the button is there and sends the reload message, and not what is loaded.
-        let (shell, _) = shell_with_disk_change();
+    fn disk_changed_bar_reload_button_loads_the_file_again() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let path = dir.path().join("note.txt");
+        std::fs::write(&path, "old").expect("seed file");
+        let (mut shell, _) = Shell::new();
+        update_and_finish(&mut shell, Message::FileDropped(path.clone()));
+        // Another program changes the file, and the watcher reports that. One byte is
+        // not valid UTF-8. The file still has to load, as it would when opened.
+        std::fs::write(&path, b"changed \xFF").expect("change the file");
+        update_and_finish(&mut shell, Message::DiskEvent(vec![path]));
+        assert_eq!(shell.active_editor().text(), "old", "nobody has asked yet");
+
         let mut ui = simulator(shell.view());
         ui.click("Reload").expect("the Reload button");
-        let messages: Vec<Message> = ui.into_messages().collect();
-        assert!(
-            messages
-                .iter()
-                .any(|m| matches!(m, Message::ReloadChangedFile)),
-            "Reload emits ReloadChangedFile, got {messages:?}"
-        );
+        for message in ui.into_messages() {
+            update_and_finish(&mut shell, message);
+        }
+        assert_eq!(shell.active_editor().text(), "changed \u{FFFD}");
+        // The next change has to be noticed as well, so the tab remembers this one.
+        let doc = shell.core.active_doc();
+        assert_eq!(doc.disk_status, DiskStatus::InSync);
+        assert_eq!(doc.disk_meta().map(|disk| disk.len), Some(9));
     }
 
     /// A shell that asks whether to write "ours" over the file at `path`, in which

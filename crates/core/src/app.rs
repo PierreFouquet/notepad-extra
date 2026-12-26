@@ -1693,10 +1693,10 @@ fn replace_current(state: &mut State, selection: (usize, usize)) -> Vec<Effect> 
     let replaced = {
         let content = state.docs[state.active].content();
         let here = in_order(selection);
-        // A match that is selected is the one, also if `matches` does not have it, as an
-        // empty one right behind a replacement. At the caret, one that ends there counts
-        // too, and comes first: after Undo the caret is behind the match that came back
-        // (ADR-0025).
+        // A match that is selected is the one, also if `matches` does not have it, because
+        // the new text has made a match that overlaps or touches it. At the caret, one that
+        // ends there counts too, and comes first: after Undo the caret is behind the match
+        // that came back (ADR-0025).
         let from = if state.find.current == Some(here) {
             Some(here.start)
         } else {

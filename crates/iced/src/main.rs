@@ -8404,16 +8404,40 @@ mod tests {
     #[test]
     fn a_slow_check_does_not_bring_a_deleted_file_back() {
         // The file is changed and then deleted while the app still reads it. When the result
-        // is there at last, the user has long answered that the file is gone (#278).
+        // is there at last, the tab knows that the file is gone, and the user may have
+        // answered that long ago (#278).
+        for answered in [false, true] {
+            let (mut shell, path, _dir) = open_a_real_file();
+            std::fs::write(&path, "changed").expect("change the file");
+            let slow = start_check(&mut shell, &path);
+            std::fs::remove_file(&path).expect("delete the file");
+            check_file(&mut shell, &path);
+            if answered {
+                let _ = shell.update(Message::KeepMyChanges);
+            }
+            deliver(&mut shell, slow);
+            let gone = DiskStatus::Gone { answered };
+            assert_eq!(shell.core.active_doc().disk_status, gone);
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_file_that_cannot_be_looked_at_is_announced() {
+        // The app cannot tell whether the file is there again, as on a drive that no longer
+        // answers. A link to itself stands in for that: looking at it fails, even for root.
         let (mut shell, path, _dir) = open_a_real_file();
-        std::fs::write(&path, "changed").expect("change the file");
-        let slow = start_check(&mut shell, &path);
         std::fs::remove_file(&path).expect("delete the file");
         check_file(&mut shell, &path);
-        let _ = shell.update(Message::KeepMyChanges);
-        deliver(&mut shell, slow);
-        let gone = DiskStatus::Gone { answered: true };
-        assert_eq!(shell.core.active_doc().disk_status, gone);
+        std::os::unix::fs::symlink(&path, &path).expect("a link to itself");
+
+        let id = shell.core.active_doc().id;
+        let failed_check = Message::DiskChangeObserved { id, meta: None };
+        for report in [Message::DiskEvent(vec![path]), failed_check] {
+            let _ = shell.update(Message::KeepMyChanges);
+            let _ = shell.update(report);
+            assert!(shell.core.active_doc().disk_status.is_announced());
+        }
     }
 
     #[test]
@@ -8929,7 +8953,14 @@ mod ui_tests {
     #[test]
     fn deleted_file_bar_keep_in_editor_button_dismisses_it() {
         // Regression (#278): the bar came back with the next change in the folder.
-        let (mut shell, id) = shell_with_disk_change();
+        // The file must really not be there, so it is one in an empty folder.
+        let dir = tempfile::tempdir().expect("tempdir");
+        let (mut shell, _) = Shell::new();
+        let _ = shell.update(Message::FileRead {
+            path: dir.path().join("a.txt"),
+            result: Ok(b"hello".to_vec()),
+        });
+        let id = shell.core.active_doc().id;
         let gone = || Message::DiskChangeObserved { id, meta: None };
         let _ = shell.update(gone());
 

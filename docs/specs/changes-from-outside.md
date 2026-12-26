@@ -138,6 +138,7 @@ decision to the user.
   `tests::keep_in_editor_ends_when_the_file_is_there_again`,
   `tests::a_slow_check_does_not_bring_a_deleted_file_back`,
   `tests::a_file_that_is_back_but_cannot_be_read_is_announced`,
+  `tests::a_file_that_cannot_be_looked_at_is_announced`,
   `tests::a_file_that_is_back_is_announced_although_it_goes_on_changing`,
   `ui_tests::disk_changed_bar_keep_mine_button_dismisses_it`,
   `ui_tests::deleted_file_bar_keep_in_editor_button_dismisses_it`,

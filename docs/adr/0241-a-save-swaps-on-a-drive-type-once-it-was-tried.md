@@ -1,8 +1,8 @@
-# ADR-0241: A save swaps in a new file only on drives where Linux shows all that a file has
+# ADR-0241: A save swaps in a new file on every type of drive, once it was tried there
 
 Status: proposed
 Date: 2026-12-26
-Issue: #216, #407
+Issue: #216, #407, #437
 Governs: crates/core/src/io.rs
 
 ## Context
@@ -19,17 +19,20 @@ nobody thought of, it would then lose things without a word.
 
 ## Decision
 
-A save swaps in a new file only on file systems where this was tried and the list was complete: ext2,
-ext3, ext4, btrfs, xfs, tmpfs and overlayfs. On every other drive it writes into the old file, as it did
-before #216.
+The goal is that a save swaps in a new file on every type of drive. Each type is switched on once it was
+tried there and nothing was lost. Until then, a save writes into the old file on it, as it did before #216.
+
+On Linux, #216 switches on ext2, ext3, ext4, btrfs, xfs, tmpfs and overlayfs. The others are tried on a
+real partition and a real memory stick (#437).
 
 ## Consequences
 
-- On every other drive, a full disk or a crash can still cut a file off (#407). That goes for Windows
-  shares, NTFS disks, USB sticks with FAT, NFS, f2fs, ZFS and drives that a program provides instead of
-  the system (FUSE), such as sshfs.
+- On a drive that is not switched on yet, a full disk or a crash can still cut a file off (#407). That
+  goes for Windows shares, NTFS disks, USB sticks with FAT, NFS, f2fs, ZFS and drives that a program
+  provides instead of the system (FUSE), such as sshfs.
 - On a drive that nobody thought of, nothing is lost that was not lost before.
-- NFS and f2fs are only left out because nobody has tried them. ZFS can hold access lists from FreeBSD
-  that Linux does not show.
+- Where Linux does not show everything, the app has to ask for the rest by name, or to leave out the files
+  that have more. ZFS, for example, can hold access lists from FreeBSD. NFS and f2fs are only left out
+  because nobody has tried them.
 - On a USB stick with FAT, a swap would lose nothing but the hidden attribute, and a small stick is
   quickly full. If that loss is all right, FAT can go on the list.

@@ -145,10 +145,9 @@ fn swap_in(path: &Path, bytes: &[u8]) -> io::Result<bool> {
         Err(e) if NO_NEW_FILE.contains(&e.kind()) => return Ok(false),
         created => created?,
     };
+    file.set_permissions(old.permissions())?;
     let new = file.metadata()?;
-    if (new.uid(), new.gid()) != (old.uid(), old.gid())
-        || file.set_permissions(old.permissions()).is_err()
-        || attributes(&file) != Some(old_attributes)
+    if (new.uid(), new.gid()) != (old.uid(), old.gid()) || attributes(&file) != Some(old_attributes)
     {
         return Ok(false);
     }
@@ -165,8 +164,9 @@ fn swap_in(path: &Path, bytes: &[u8]) -> io::Result<bool> {
 #[cfg(target_os = "linux")]
 fn attributes(file: &File) -> Option<BTreeMap<Vec<u8>, Vec<u8>>> {
     use rustix::fs::{fgetxattr, flistxattr, fstatfs};
-    // The file systems that list everything, by their numbers in `statfs` (ADR-0241). On
-    // others, a file may have more, such as access rights from Windows (#407).
+    // The file systems that list everything, by their numbers in `statfs`. On others, a file
+    // may have more, such as access rights from Windows (#407). Try one before you add it
+    // (ADR-0241).
     const COMPLETE: [u32; 5] = [
         0xef53,      // ext2, ext3 and ext4
         0x9123_683e, // btrfs
@@ -589,6 +589,8 @@ mod tests {
                 for name in &names {
                     symlink(name, &other).expect("link to a file");
                     fs::rename(&other, &link).expect("change the link");
+                    // Without a pause, the link can change during each of the 100 looks.
+                    std::thread::sleep(std::time::Duration::from_millis(1));
                 }
             };
             while_saving(change_link, || {

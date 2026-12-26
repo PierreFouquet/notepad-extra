@@ -92,7 +92,7 @@ How files are opened and saved. The app changes nothing in them that the user di
   changes the encoding cannot be reached until the message is closed.
 - #397: on Windows and macOS, a save empties the file and then fills it. If the disk is full or the
   app is ended in the middle of it, the file can be left incomplete (ADR-0236).
-- #407: on Linux, the same can happen on every drive where Linux may not show all that a file has, for
+- #407: on Linux, the same can happen on every type of drive where a swap was not tried yet (#437), for
   example on Windows shares, NTFS disks, USB sticks with FAT or exFAT, NFS and drives that a program
   provides instead of the system (FUSE), such as sshfs (ADR-0241).
 - #353: if a file is saved again before the first save is done, it can end up with the older text.
@@ -159,8 +159,8 @@ How files are opened and saved. The app changes nothing in them that the user di
 - No test: a failed save leaves the tab unsaved and shows the message.
 - No test: a save through a link of another user in `/tmp`, which needs a second user and a setting of
   the system.
-- No test: a save in which the new file cannot get the old permissions, or cannot be swapped in, for
-  example because something is mounted on the old one. The same goes for a file that can be written in a
+- No test: a save in which the new file cannot get the old permissions, or one in which it cannot be
+  swapped in, for example because something is mounted on the old one. The same goes for a file that can be written in a
   folder that is read-only.
 - No test: the new file has the permissions of the old one from the start, and the text is on the disk
   before the swap.
@@ -184,4 +184,4 @@ How files are opened and saved. The app changes nothing in them that the user di
 | #163 | A save marks as saved only what it has written. What is changed while the file is being written, the text or the encoding, is unsaved when the save is done. If the tab was to close after the save, the app then asks again, as it already does when quitting | accepted |
 | #216 | On Linux, a full disk or a crash during a save leaves the old file whole. The save writes a new file beside it and then swaps it in, with the same permissions, and links stay. Where that would lose something, it writes into the file as before (ADR-0236) | accepted |
 | #216 | On Linux, a save also keeps an access list, a tag or a security label that was given to the file itself. The core notices them through the `rustix` crate. If a new file would not get the same, a save writes into the old one as before (ADR-0235) | accepted |
-| #216 | On Linux, a save swaps only on ext2, ext3, ext4, btrfs, xfs, tmpfs and overlayfs. On every other drive it writes into the file as before, because Linux may not show all that a file has there, or because nobody has tried it: Windows shares, NTFS disks, USB sticks with FAT, NFS, f2fs, ZFS and drives that a program provides (FUSE). There, a full disk or a crash can still cut the file off (ADR-0241, #407) | proposed |
+| #216 | A save is to swap on every type of drive, each one once it was tried there. On Linux, this change starts with ext2, ext3, ext4, btrfs, xfs, tmpfs and overlayfs. On the others a save still writes into the file, and a full disk or a crash can cut it off: Windows shares, NTFS disks, USB sticks with FAT, NFS, f2fs, ZFS and drives that a program provides (FUSE). They follow with #407 and #437 (ADR-0241) | proposed |

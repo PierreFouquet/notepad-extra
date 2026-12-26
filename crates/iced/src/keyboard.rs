@@ -832,6 +832,20 @@ mod tests {
         app.presses(Named::F3);
         app.shortcut("f");
         assert_eq!(app.shell.core.find.query, "d.g");
+
+        // Taking over text ends "right after" a replacement (#224): Undo is for the field.
+        let mut app = App::start();
+        app.types("cat dog");
+        app.shortcut("f");
+        app.types("cat");
+        app.shortcut("h");
+        app.types("cow");
+        app.presses(Named::Enter);
+        select(&mut app, 4..7);
+        app.shortcut("f");
+        app.shortcut("z");
+        assert_eq!(app.shell.core.find.query, "cat");
+        assert_eq!(app.text(), "cow dog");
     }
 
     #[test]

@@ -3287,6 +3287,15 @@ mod tests {
         find_next(&mut s);
         // The search finds the same empty match again, so it goes on from the top.
         assert_eq!(s.find.current, Some(Match { start: 0, end: 2 }));
+
+        // An empty match that is not the last one is passed too (#231).
+        update(&mut s, Message::Edited("a\nb\nc".into()));
+        update(&mut s, Message::FindQueryChanged("^".into()));
+        let starts = [(); 3].map(|()| {
+            find_next(&mut s);
+            s.find.current.expect("a match").start
+        });
+        assert_eq!(starts, [2, 4, 0]);
     }
 
     #[test]

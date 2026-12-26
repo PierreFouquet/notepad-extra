@@ -166,6 +166,13 @@ pub trait ScrollOffset {
     /// Use this instead of iced's `selection()`. That one panics when the caret is before the
     /// first character of its first row, or in a line that is not laid out.
     fn caret_or_selection(&self) -> Option<Selection>;
+    // NOTEPAD-EXTRA(#284)
+    /// How many rows the view has to go down until the row of the caret is in it, or up if it
+    /// is less than 0. It is 0 if the row is in view. While something is selected, the caret is
+    /// at the end of the selection that moves.
+    ///
+    /// This walks the lines between the view and the caret, so do not call it in every frame.
+    fn rows_to_caret(&self) -> i32;
     // NOTEPAD-EXTRA(#374)
     /// A block `width` wide for each selected line break on screen, at the end of its line. The
     /// y is counted from the top of the view.
@@ -313,28 +320,36 @@ impl ScrollOffset for iced_graphics::text::Editor {
             return Some(Selection::Caret(Point::new(0.0, top)));
         }
 
-        // The rows follow each other in the text, so the caret is in the last one that has a
-        // character before or at it, or else in the first one.
-        let begins = |row: &LayoutLine| row.glyphs.iter().any(|glyph| glyph.start <= column);
-        let mut row = rows.partition_point(begins).saturating_sub(1);
-        // Where a row ends without a blank, such as after a hyphen, the caret can be at its
-        // end or at the start of the next one. iced does not say which, but its own x does:
-        // it is 0 at the start of a row. In text that runs against its line it says nothing.
-        // There the caret is before the next character, also after a click behind the last one.
-        if let Some(above) = row.checked_sub(1)
-            && rows[above]
-                .glyphs
-                .last()
-                .is_some_and(|last| last.end == column)
-            && matches!(self.selection(), Selection::Caret(caret) if caret.x > 0.0)
-        {
-            row = above;
-        }
-
+        let row = caret_row(self, rows);
         Some(Selection::Caret(Point::new(
             caret_x(&rows[row].glyphs, shape.rtl, column, line.text().len()),
             top + row as f32 * self.line_height(),
         )))
+    }
+
+    // NOTEPAD-EXTRA(#284)
+    fn rows_to_caret(&self) -> i32 {
+        let buffer = self.buffer();
+        let scroll = buffer.scroll();
+        let line = self.cursor().position.line;
+        let rows_of = |lines: ops::Range<usize>| {
+            let rows = buffer.lines[lines].iter();
+            rows.map(|line| line.layout_opt().map_or(1, Vec::len))
+                .sum::<usize>() as f32
+        };
+        let row = buffer.lines[line].layout_opt();
+        let row = row.map_or(0, |rows| caret_row(self, rows)) as f32;
+        let above =
+            rows_of(scroll.line..line.max(scroll.line)) - rows_of(line..scroll.line.max(line));
+        // All in rows, counted from the top of the view. If the view is lower than a row, it is
+        // enough that the row fills it.
+        let top = above + row - scroll.vertical / self.line_height();
+        let room = self.bounds().height / self.line_height() - 1.0;
+        let (highest, lowest) = (room.min(0.0), room.max(0.0));
+        const ROUNDING: f32 = 0.05;
+        let down = (top - lowest - ROUNDING).ceil().max(0.0);
+        let up = (top - highest + ROUNDING).floor().min(0.0);
+        (down + up) as i32
     }
 
     // NOTEPAD-EXTRA(#374)
@@ -360,6 +375,41 @@ impl ScrollOffset for iced_graphics::text::Editor {
                     height,
                 })
             })
+    }
+}
+
+// NOTEPAD-EXTRA(#381)
+/// In which of the `rows` of its line the caret of `editor` is.
+fn caret_row(editor: &iced_graphics::text::Editor, rows: &[LayoutLine]) -> usize {
+    let Cursor {
+        position,
+        selection,
+    } = editor.cursor();
+    let Position { line, column } = position;
+    // The rows follow each other in the text, so the caret is in the last one that has a
+    // character before or at it, or else in the first one.
+    let begins = |row: &LayoutLine| row.glyphs.iter().any(|glyph| glyph.start <= column);
+    let row = rows.partition_point(begins).saturating_sub(1);
+    let Some(above) = row.checked_sub(1) else {
+        return row;
+    };
+    // Where a row ends without a blank, such as after a hyphen, the caret can be at its
+    // end or at the start of the next one. iced does not say which, but its own x does:
+    // it is 0 at the start of a row. In text that runs against its line it says nothing.
+    // There the caret is before the next character, also after a click behind the last one.
+    //
+    // NOTEPAD-EXTRA(#284)
+    // While something is selected, there is no caret to see. Then it is the row in which the
+    // selection ends.
+    let is_at_the_end = || match selection {
+        Some(other) => (other.line, other.column) < (line, column),
+        None => matches!(editor.selection(), Selection::Caret(caret) if caret.x > 0.0),
+    };
+    let ends_here = |last: &LayoutGlyph| last.end == column;
+    if rows[above].glyphs.last().is_some_and(ends_here) && is_at_the_end() {
+        above
+    } else {
+        row
     }
 }
 
@@ -1531,25 +1581,16 @@ where
         );
 
         // NOTEPAD-EXTRA(#284)
-        // cosmic-text scrolls up or down to the caret only after it has moved. If it has not,
-        // and is out of view, take it one place further and back. In view, leave it alone: at
-        // the start of a wrapped row, it would go to the end of the row above.
-        let cursor = internal.editor.cursor();
-        if internal.show_caret && state.last_caret.is_some_and(|(last, _)| last == cursor) {
-            let lowest = viewport.height - internal.editor.line_height();
-            let is_in_view = match internal.editor.caret_or_selection() {
-                Some(Selection::Caret(caret)) => (-1.0..=lowest + 1.0).contains(&caret.y),
-                _ => false,
-            };
-            if !is_in_view {
-                let Position { line, column } = cursor.position;
-                for column in [column + 1, column] {
-                    internal.editor.move_to(Cursor {
-                        position: Position { line, column },
-                        // This keeps the selection, if there is one.
-                        selection: None,
-                    });
+        // cosmic-text scrolls up or down to the caret only after it has moved. If the caret's
+        // line has to be laid out again, as after Delete, its row is known only once the line
+        // is on screen, so this looks twice.
+        if internal.show_caret {
+            for _ in 0..2 {
+                let lines = internal.editor.rows_to_caret();
+                if lines == 0 {
+                    break;
                 }
+                internal.editor.perform(Action::Scroll { lines });
                 internal.editor.update(
                     Size::new(bounds_width, viewport.height),
                     font,
@@ -3803,6 +3844,9 @@ mod tests {
                 (end, End, jump),
                 (end, End, jump | shift),
                 (end, ArrowRight, plain),
+                // Without End before it, Down would go to the start of the line. That is a bug
+                // of cosmic-text.
+                (end, End, plain),
                 (end, ArrowDown, plain),
                 (end, Delete, plain),
             ] {
@@ -3843,13 +3887,6 @@ mod tests {
     fn showing_the_caret_does_not_take_it_to_another_row() {
         use key::Named::{ArrowDown, Home};
         use keyboard::{Key, Modifiers};
-        let row_of_the_caret = |window: &Window| {
-            let editor = &window.content.0.borrow().editor;
-            match editor.caret_or_selection() {
-                Some(Selection::Caret(caret)) => caret.y,
-                other => panic!("no caret: {other:?}"),
-            }
-        };
         for modifiers in [Modifiers::empty(), Modifiers::SHIFT] {
             let mut window = Window::new(&"ab-".repeat(1_000));
             window.wrapping = Wrapping::Word;
@@ -3869,11 +3906,131 @@ mod tests {
                     "stuck at {before} in row {row}, {modifiers:?}"
                 );
             }
-            if modifiers.is_empty() {
-                let row = row_of_the_caret(&window);
-                window.press(Key::Named(Home), modifiers);
+        }
+    }
+
+    /// At the start or the end of a wrapped row, the same key once more moves neither the caret
+    /// nor the view. After scrolling away, it brings that row back and not another one of the
+    /// paragraph (#284). In rows that end without a blank, the end of one and the start of the
+    /// next are the same place in the text. Of a selection, the row at its own side then counts.
+    #[test]
+    fn a_key_at_the_edge_of_a_wrapped_row_stays_there_and_shows_that_row() {
+        use key::Named::{self, ArrowDown, ArrowUp, End, Home};
+        use keyboard::{Key, Modifiers};
+        let check = |word: &str, modifiers: Modifiers, arrow: Named, key: Named| {
+            let what = format!("{key:?} after {arrow:?} with {modifiers:?} in {word:?}");
+            let mut window = Window::new(&word.repeat(1_000));
+            window.wrapping = Wrapping::Word;
+            let click = Point::new(80.0, 15.0);
+            window.drag(click, click);
+            put_caret(&mut window.content, 0, 1_501);
+            let press = |window: &mut Window, key| {
+                window.press(Key::Named(key), modifiers);
                 window.next_frame(false);
-                assert_eq!(row_of_the_caret(&window), row, "Home left the row");
+            };
+            // More rows than are in view, so the caret ends up at the edge of the view.
+            for _ in 0..12 {
+                press(&mut window, arrow);
+            }
+            press(&mut window, key);
+            let cursor = window.content.cursor();
+
+            let is_behind_the_letter = if modifiers.shift() && word == "ab-" {
+                arrow == ArrowDown
+            } else {
+                key == End
+            };
+            let letter = cursor.position.column - usize::from(is_behind_the_letter);
+            let row = |window: &Window| {
+                let editor = &window.content.0.borrow().editor;
+                let (_, y, _) = editor.glyph_bounds(0, letter)?;
+                // The text area is 5 px away from the edges of the window.
+                let lowest = 200.0 - 10.0 - editor.line_height();
+                (-0.1..=lowest + 0.1).contains(&y).then_some(y)
+            };
+            let before = row(&window);
+            assert!(before.is_some(), "not in view after {what}");
+            for steps in [0.0, -10.0, 10.0] {
+                if steps != 0.0 {
+                    window.wheel(steps);
+                    window.next_frame(false);
+                    assert_eq!(row(&window), None, "still in view, {what}");
+                }
+                for time in 1..=3 {
+                    press(&mut window, key);
+                    let what = format!("{what}, press {time}, {steps} steps away");
+                    assert_eq!(window.content.cursor(), cursor, "{what}");
+                    let row = row(&window);
+                    assert!(row.is_some(), "not in view: {what}");
+                    if steps == 0.0 {
+                        assert_eq!(row, before, "the view moved: {what}");
+                    }
+                }
+            }
+        };
+        for word in ["word ", "ab-"] {
+            for modifiers in [Modifiers::empty(), Modifiers::SHIFT] {
+                for arrow in [ArrowDown, ArrowUp] {
+                    check(word, modifiers, arrow, Home);
+                    check(word, modifiers, arrow, End);
+                }
+            }
+        }
+    }
+
+    /// Delete brings back the row of the caret, and not only its paragraph, when the paragraph
+    /// was scrolled away as a whole (#365). It has to be laid out again after the change.
+    #[test]
+    fn delete_shows_the_row_of_the_caret_in_a_long_paragraph() {
+        use keyboard::{Key, Modifiers, key::Named::Delete};
+        let paragraph = "word ".repeat(1_000);
+        let lines = "line\n".repeat(100);
+        for steps in [-60.0, 60.0] {
+            let mut window = Window::new(&format!("{lines}{paragraph}\n{lines}"));
+            window.wrapping = Wrapping::Word;
+            let click = Point::new(80.0, 15.0);
+            window.drag(click, click);
+            put_caret(&mut window.content, 100, 2_001);
+            window.next_frame(false);
+            window.wheel(steps);
+            window.next_frame(false);
+            window.press(Key::Named(Delete), Modifiers::empty());
+            window.next_frame(false);
+            let editor = &window.content.0.borrow().editor;
+            let letter = editor.glyph_bounds(100, 2_001);
+            let (_, y, _) = letter.unwrap_or_else(|| panic!("out of view, {steps} steps away"));
+            assert!((-0.1..170.0).contains(&y), "at {y}, {steps} steps away");
+        }
+    }
+
+    /// In a window lower than a row, a key brings back the caret as far as it fits (#284).
+    #[test]
+    fn a_key_shows_the_caret_in_a_window_lower_than_a_row() {
+        use keyboard::{Key, Modifiers, key::Named::Home};
+        for (height, steps) in [(20.0, 5.0), (20.0, -5.0), (25.0, 5.0), (25.0, -5.0)] {
+            let mut window = Window::new(&"word ".repeat(1_000));
+            window.wrapping = Wrapping::Word;
+            window.height = height;
+            window.drag(Point::new(80.0, 10.0), Point::new(80.0, 10.0));
+            put_caret(&mut window.content, 0, 2_001);
+            window.next_frame(false);
+            window.press(Key::Named(Home), Modifiers::empty());
+            window.next_frame(false);
+            let letter = window.content.cursor().position.column;
+            for press in 1..=3 {
+                if press == 1 {
+                    window.wheel(steps);
+                    window.next_frame(false);
+                }
+                window.press(Key::Named(Home), Modifiers::empty());
+                window.next_frame(false);
+                let editor = &window.content.0.borrow().editor;
+                let (_, y, _) = editor.glyph_bounds(0, letter).expect("in view");
+                let highest = height - 10.0 - editor.line_height();
+                assert!(
+                    (highest - 1.1..=1.1).contains(&y),
+                    "press {press} at height {height}, {steps} steps away: at {y}"
+                );
             }
         }
     }

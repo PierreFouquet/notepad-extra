@@ -176,6 +176,9 @@ The keys are in [Keyboard shortcuts](keyboard-shortcuts.md).
   `text_editor::tests::a_new_selection_comes_into_view_sideways`,
   `text_editor::tests::a_key_that_does_not_move_the_caret_brings_it_into_view_too`,
   `text_editor::tests::showing_the_caret_does_not_take_it_to_another_row`,
+  `text_editor::tests::a_key_at_the_edge_of_a_wrapped_row_stays_there_and_shows_that_row`,
+  `text_editor::tests::delete_shows_the_row_of_the_caret_in_a_long_paragraph`,
+  `text_editor::tests::a_key_shows_the_caret_in_a_window_lower_than_a_row`,
   `tests::find_next_scrolls_back_to_the_only_match`,
   `text_editor::tests::with_wrapping_on_only_a_word_wider_than_the_window_moves_the_text`,
   `text_editor::tests::the_mouse_does_not_move_the_text_sideways`.

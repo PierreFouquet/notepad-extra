@@ -89,7 +89,8 @@ cover.
 - Patched crates: `scripts/vendored-crates.sh check`, `scripts/vendored-crates.sh audit`.
 - Supported systems: `scripts/os-floors.sh --self-test`. The file agrees with its copies:
   `declared_os_floors_match_the_support_floors_file`.
-- Restarting: `scripts/restart-unstarted-jobs.sh --self-test`.
+- Restarting: `scripts/restart-unstarted-jobs.sh --self-test`. It also compares the condition of the
+  job in `restart-unstarted.yml` with the expected text.
 - No test: a package check is started again only when AGENTS.md allows it. If one was, the PR says so.
 - Docs: `scripts/planning-docs.sh --self-test`, `scripts/planning-docs.sh --check`.
 - What GitHub does with the triggers, the rights, the cancelling of older runs and the tracking issue

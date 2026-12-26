@@ -98,6 +98,7 @@ The keys are in [Keyboard shortcuts](keyboard-shortcuts.md).
 - #290: without wrapping, scrolling one tab sideways scrolls the others too.
 - #312: the right-click menu and the list of tabs stay open while you type, and what you type is lost.
 - #351: on a touch screen, a tap into the text may not put the caret there.
+- #368: a key that types two letters at once, such as `لا` on an Arabic keyboard, types only the first.
 - #291: a click on the toolbar or the status bar does not close the right-click menu. A button that
   is clicked there does its work as usual.
 - #283: line numbers can be drawn over the status bar and the tabs.

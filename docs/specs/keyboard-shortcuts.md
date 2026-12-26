@@ -34,12 +34,11 @@ open.
 - Caps Lock makes no difference. Shift matters only for S, Z and F3.
 - On a keyboard whose letters are not Latin, a key counts as the letter or digit that an English
   keyboard has in its place. On a Russian one, Ctrl and the key for F open the find bar. Copy, cut,
-  paste and select all follow the same rule. A sign always counts as itself. So Ctrl+Q does nothing
-  where the Q key types a sign, as on a Greek or a Hebrew keyboard, and zooming needs a key that types
-  the sign.
+  paste and select all follow the same rule. A sign that an English keyboard also has, such as `;` or
+  `/`, counts as itself.
 - A key pressed together with Ctrl, Cmd or Alt never types its character, neither in the text nor in
   the find bar, whether or not it is a shortcut (ADR-0227). There are two exceptions: Option on a Mac,
-  and Ctrl and Alt together on Windows, which are AltGr there. They type, and are no shortcut.
+  and Ctrl and Alt together on Windows, which are AltGr there. They type, and are no shortcut. For A, C and X, see #375 below.
 - Find, Replace and Go to line open the same bar, each with its own field ready for typing. Pressing
   one again never closes the bar.
 - Text selected on one line is put into the search field when the bar opens.
@@ -83,6 +82,11 @@ open.
 
 - #279: on a Mac, Ctrl+A, Ctrl+E, Ctrl+B, Ctrl+F and Ctrl+D do nothing in the text.
 - #217: on a Mac, the system may take Cmd+Q and Cmd+H before the app sees them.
+- #375: on Windows, Ctrl and Alt pressed together with A, C or X select everything, copy or cut
+  instead of typing a letter such as the Polish `ą`. The AltGr key itself types it.
+- #367: Ctrl+`0` does nothing on the number pad, or where a digit needs Shift, as on a French keyboard.
+  Where the sign for zooming needs Shift, only the one of the number pad works. Ctrl+Q does nothing
+  where the Q key types a sign, as on a Greek or a Hebrew keyboard.
 - #223: Tab types nothing in the text, so a tab can only be pasted.
 - #224: Undo and Redo change the document even while the user types in the find bar.
 - #282: Ctrl+F does not select the old search text, so what is typed is added to it.
@@ -132,5 +136,5 @@ open.
 | Issue | Change | Status |
 | --- | --- | --- |
 | #157 | Written down as it is today | accepted |
-| #222 | The shortcuts also work on a keyboard whose letters are not Latin, and a key pressed together with Ctrl, Cmd or, outside a Mac, Alt never types its character, whether or not it is a shortcut | accepted |
+| #222 | The shortcuts also work on a keyboard whose letters are not Latin, and a key pressed together with Ctrl, Cmd or, outside a Mac, Alt never types its character, whether or not it is a shortcut. On Windows, Ctrl and Alt together go on typing, because they are AltGr there | accepted |
 | #225 | The same goes for the fields of the find bar, so zooming there no longer types the sign | accepted |

@@ -3,7 +3,7 @@
 Status: accepted
 Date: 2026-12-26
 Issue: #361
-Governs: packaging/pull-image.sh, packaging/smoke-linux.sh, packaging/smoke-desktop.sh, .github/workflows/packaging.yml, AGENTS.md
+Governs: packaging/try-again.sh, packaging/smoke-linux.sh, packaging/smoke-desktop.sh, .github/workflows/packaging.yml, AGENTS.md
 
 ## Context
 

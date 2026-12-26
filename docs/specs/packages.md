@@ -36,6 +36,8 @@ GitHub in the [spec for releases](releases.md).
 
 - The `.deb` and `.rpm` install the program, a menu entry, the AppStream data, the man page, the
   licence and the icon in four sizes, 32 to 256 pixels.
+- The man page names every shortcut of the app that [Keyboard shortcuts](keyboard-shortcuts.md) lists
+  for the whole window, and Tab and Shift+Tab.
 - The menu entry shows in every desktop, and it offers the app for plain text and common code files.
 - The `.deb` and the `.rpm` name every library that the app opens at run time (ADR-0087). The `.rpm`
   names them in a way that Fedora and openSUSE both understand (ADR-0088).
@@ -107,3 +109,4 @@ GitHub in the [spec for releases](releases.md).
 | --- | --- | --- |
 | #157 | Written down as it is today | accepted |
 | #361 | The download of a system's image is tried up to three times, like the install. A check that still fails only because of a server may be started once more (ADR-0240) | accepted |
+| #389 | The man page names every shortcut of the app. Ctrl+Q was missing, and Tab and Shift+Tab are new (#223) | accepted |

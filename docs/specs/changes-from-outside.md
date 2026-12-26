@@ -169,3 +169,4 @@ decision to the user.
 | #232 | The announcement also goes away when the file comes back with its old time and size | accepted |
 | #278 | `Keep in editor` is remembered until the file is there again. Until then the announcement does not come back, and `Save` does not ask | accepted |
 | #393 | `Reload`, `Keep mine` and `Keep in editor` are for the file that the announcement names, even if another tab has become active | accepted |
+| #343 | Whenever a file is opened, closed or saved under a new name, the app looks once at all open files, so that a change is announced even if it happened right before that or while the file was being loaded | accepted |

@@ -55,8 +55,9 @@ project's pages.
   `app::tests::open_url_drops_unsafe_links_in_the_core`, `io::tests::safe_url_accepts_https_only`,
   `io::tests::opener_argv_builds_a_command_for_safe_https`,
   `io::tests::open_external_refuses_unsafe_urls_without_spawning`,
-  `tests::a_link_is_opened_or_refused_and_leaves_the_document_alone`.
+  `tests::only_a_safe_link_starts_a_task_and_none_changes_the_document`.
 - No test: a click outside closes the panel, and clicks do not reach the window behind it.
+- No test: the address of a link reaches the browser.
 - No test: the panel says nothing when no browser can be started.
 - First contact: `evals/about-and-links.md`.
 

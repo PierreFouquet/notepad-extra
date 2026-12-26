@@ -53,8 +53,8 @@ panic, and its state must still be right.
 
 One of them searches with a pattern that would hang many regex engines
 (`catastrophic_regex_pattern_stays_linear`, ADR-0030). Others make sure that something fast stays fast.
-For example, `status()` and `dirty()` are called ten thousand times on a text of 200,000 lines. Counting
-the words each time would take far longer than the test allows (#126, ADR-0158).
+For example, `status()` is called ten thousand times on a text of 200,000 lines. Counting the words each
+time would take far longer than the test allows (#126, ADR-0158).
 
 ## Fuzzing
 
@@ -132,8 +132,8 @@ The shell draws the state and carries out the effects (ADR-0004). Its tests open
 - **`mod tests`** sends messages to `Shell::update` and checks the state and the text in the editor. For
   example, typing marks the file as changed, and a file that cannot be read gives an error and leaves
   the tabs alone. What `update` returns is a task that nobody runs in a test. Where it matters, send the
-  message with `play_out`. It runs the task as iced would, so the test can look at the file that was
-  written, or see that the window closes (#267).
+  message with `update_and_finish`. It runs the task as iced would, so the test can look at the file
+  that was written, or see that the window closes (#267).
 - **`mod ui_tests`** uses the `Simulator` of [`iced_test`] (#70, ADR-0108). It builds the real widgets,
   finds one by its visible text, clicks it or types into it, and passes the messages on to
   `Shell::update`. So a test fails if a button is missing or does the wrong thing. A click on **New**

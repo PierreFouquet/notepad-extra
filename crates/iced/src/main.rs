@@ -8277,6 +8277,19 @@ mod ui_tests {
     use iced_test::runtime::user_interface::{Cache, UserInterface};
     use iced_test::{Simulator, simulator};
 
+    /// Settings that load the built-in font, which is the default for the interface. Then the
+    /// place of everything does not depend on the fonts of the machine. iced has one font
+    /// system for the whole process, so it is enough for the first `Simulator` of a test.
+    fn with_built_in_font() -> iced::Settings {
+        iced::Settings {
+            fonts: fonts::BUNDLED_FONT_FACES
+                .iter()
+                .map(|face| Cow::Borrowed(*face))
+                .collect(),
+            ..iced::Settings::default()
+        }
+    }
+
     // Each test has its own loop that gives the messages to `update`, and there is no
     // helper like `drain(&mut shell, ui)` for it. `ui` borrows `shell` through
     // `shell.view()`, so one call could not take both. `ui.into_messages()` uses up the
@@ -8433,11 +8446,16 @@ mod ui_tests {
 
     /// Move the pointer to `at` and click. A list picks what was last moved over.
     fn click_at(ui: &mut Simulator<'_, Message>, at: Point) {
+        click_with(ui, at, iced::mouse::Button::Left);
+    }
+
+    fn click_with(ui: &mut Simulator<'_, Message>, at: Point, button: iced::mouse::Button) {
+        use iced::mouse::Event::{ButtonPressed, ButtonReleased, CursorMoved};
+
         ui.point_at(at);
-        let _ = ui.simulate([iced::Event::Mouse(iced::mouse::Event::CursorMoved {
-            position: at,
-        })]);
-        let _ = ui.simulate(simulator::click());
+        let _ = ui.simulate([iced::Event::Mouse(CursorMoved { position: at })]);
+        let _ =
+            ui.simulate([ButtonPressed(button), ButtonReleased(button)].map(iced::Event::Mouse));
     }
 
     /// The wheel is kept from a closed dropdown (#219), but the open list still scrolls,
@@ -8468,47 +8486,143 @@ mod ui_tests {
         assert_eq!(with_ctrl, scrolled, "Ctrl makes no difference to it");
     }
 
-    /// The button takes the click for itself, and the dropdown has to see it all the
-    /// same. In a `stack` it does not, and the list stays open.
+    /// Whatever is under the pointer does not get the click that closes the list, with either
+    /// button (#292). The next click, on `New`, is an ordinary one again.
     #[test]
-    fn a_click_on_a_button_closes_an_open_dropdown() {
-        let (shell, _) = Shell::new();
-        let mut ui = simulator(shell.view());
-        let dropdown = dropdown_at(&mut ui, "Language:");
-        click_at(&mut ui, dropdown);
-        ui.click("Wrap").expect("the button");
-        // The list was here. Now this is the text.
-        click_at(&mut ui, Point::new(dropdown.x, dropdown.y + 200.0));
-        for message in ui.into_messages() {
-            assert!(!matches!(message, Message::SetLanguage(_)), "{message:?}");
+    fn a_click_beside_an_open_dropdown_only_closes_it() {
+        use iced::mouse::Button;
+
+        let shell = shell_with_ten_files();
+        let mut ui = Simulator::with_settings(with_built_in_font(), shell.view());
+        let dropdowns = [
+            ("Text ops\u{2026}", dropdown_at(&mut ui, "Find")),
+            ("Editor font:", dropdown_at(&mut ui, "Editor font:")),
+            ("UI font:", dropdown_at(&mut ui, "UI font:")),
+            ("Language:", dropdown_at(&mut ui, "Language:")),
+            ("the encoding", dropdown_at(&mut ui, "LF")),
+            // The last one in the status bar, which ends 12 px before the window does.
+            (
+                "Reopen as\u{2026}",
+                Point::new(970.0, dropdown_at(&mut ui, "LF").y),
+            ),
+        ];
+        // No list covers one of these places.
+        let mut places = vec![
+            dropdowns[1],
+            dropdowns[2],
+            ("the text", Point::new(660.0, 620.0)),
+        ];
+        for label in ["New", "Wrap", "file-0.txt"] {
+            places.push((label, ui.find(label).expect(label).bounds().center()));
+        }
+
+        for (dropdown, on_it) in dropdowns {
+            for &(what, place) in &places {
+                for button in [Button::Left, Button::Right] {
+                    let mut ui = simulator(shell.view());
+                    click_at(&mut ui, on_it);
+                    click_with(&mut ui, place, button);
+                    let _ = ui.click("New").expect("New");
+                    let messages = sent(ui);
+                    assert!(
+                        matches!(messages[..], [Message::NewTab]),
+                        "{dropdown} was open, then a click on {what} ({button:?}) and one on New, \
+                         which should send only NewTab: {messages:?}"
+                    );
+                }
+            }
         }
     }
 
-    /// One click closes the list that is open and opens the other one, whichever of the
-    /// two is further left.
     #[test]
-    fn a_click_on_another_dropdown_opens_that_one() {
-        for (first, second) in [("Editor font:", "UI font:"), ("UI font:", "Editor font:")] {
-            let (shell, _) = Shell::new();
+    fn the_wheel_does_not_scroll_the_text_beside_an_open_dropdown() {
+        let (shell, _) = Shell::new();
+        let mut ui = simulator(shell.view());
+        let dropdown = dropdown_at(&mut ui, "Editor font:");
+        click_at(&mut ui, dropdown);
+        ui.point_at(Point::new(700.0, 600.0));
+        let _ = ui.simulate([wheel(-3.0)]);
+        let messages = sent(ui);
+        assert!(messages.is_empty(), "the wheel sent {messages:?}");
+    }
+
+    /// It opens no list, chooses nothing and does not close the list either. So the left button
+    /// can still choose an entry.
+    #[test]
+    fn a_right_click_on_a_dropdown_or_its_list_does_nothing() {
+        use iced::mouse::Button::{Left, Right};
+
+        let (shell, _) = Shell::new();
+        for on_the_list in [false, true] {
             let mut ui = simulator(shell.view());
-            let first = dropdown_at(&mut ui, first);
-            let other = dropdown_at(&mut ui, second);
-            click_at(&mut ui, first);
-            click_at(&mut ui, other);
-            // Click where the first entry of each list is, if the list is open.
-            for dropdown in [other, first] {
-                click_at(&mut ui, Point::new(dropdown.x, dropdown.y + 28.0));
+            let dropdown = dropdown_at(&mut ui, "Language:");
+            // Without the list, this is the text, and a click there sends a message too.
+            let entry = Point::new(dropdown.x, dropdown.y + 200.0);
+            let (what, clicks) = if on_the_list {
+                ("the list", [(dropdown, Left), (entry, Right)])
+            } else {
+                ("the dropdown", [(dropdown, Right), (dropdown, Left)])
+            };
+            for (place, button) in clicks {
+                click_with(&mut ui, place, button);
             }
-            let picked: Vec<_> = ui
-                .into_messages()
-                .filter_map(|message| match message {
-                    Message::SetEditorFont(_) => Some("Editor font:"),
-                    Message::SetUiFont(_) => Some("UI font:"),
-                    _ => None,
-                })
-                .collect();
-            assert_eq!(picked, [second], "only that list was open");
+            click_at(&mut ui, entry);
+            let messages = sent(ui);
+            assert!(
+                matches!(messages[..], [Message::SetLanguage(_)]),
+                "a right-click on {what}, and only the left click after it should choose a \
+                 language: {messages:?}"
+            );
         }
+    }
+
+    /// The pointer is a hand over the open list, and an arrow over everything beside it.
+    #[test]
+    fn the_pointer_is_a_hand_over_an_open_list_and_an_arrow_beside_it() {
+        use iced::mouse::{Button::Left, Cursor, Event, Interaction};
+        use iced_test::runtime::user_interface::State;
+
+        let (shell, _) = Shell::new();
+        let mut ui = Simulator::with_settings(with_built_in_font(), shell.view());
+        let dropdown = dropdown_at(&mut ui, "Editor font:");
+        let first_entry = Point::new(dropdown.x, dropdown.y + 28.0);
+        let text = Point::new(700.0, 600.0);
+
+        let mut renderer = iced::Renderer::new(iced::Font::MONOSPACE, iced::Pixels(16.0));
+        let mut ui = UserInterface::build(
+            shell.view(),
+            iced::Size::new(1024.0, 768.0),
+            Cache::default(),
+            &mut renderer,
+        );
+        let mut pointer_after = |event, at| {
+            let (state, _) = ui.update(
+                &[iced::Event::Mouse(event)],
+                Cursor::Available(at),
+                &mut renderer,
+                &mut iced::advanced::clipboard::Null,
+                &mut Vec::new(),
+            );
+            match state {
+                State::Updated {
+                    mouse_interaction, ..
+                } => mouse_interaction,
+                State::Outdated => panic!("nothing here changes the widgets"),
+            }
+        };
+        let moved = |position| Event::CursorMoved { position };
+
+        assert_eq!(
+            pointer_after(moved(text), text),
+            Interaction::Text,
+            "closed"
+        );
+        pointer_after(Event::ButtonPressed(Left), dropdown);
+        assert_eq!(
+            [first_entry, text].map(|at| pointer_after(moved(at), at)),
+            [Interaction::Pointer, Interaction::Idle],
+            "over the first entry, and beside the list"
+        );
     }
 
     // ---- The right-click menu and the list of tabs (#291) ----
@@ -9055,16 +9169,6 @@ mod ui_tests {
         use iced_test::selector;
 
         const BAR_PADDING_X: f32 = 8.0;
-        // Load the built-in font, which is the default for the interface. Then the
-        // widths do not depend on the fonts of the machine. iced has one font system
-        // for the whole process, so loading them for the first Simulator is enough.
-        let with_fonts = iced::Settings {
-            fonts: fonts::BUNDLED_FONT_FACES
-                .iter()
-                .map(|face| Cow::Borrowed(*face))
-                .collect(),
-            ..iced::Settings::default()
-        };
         let units_at = |shell: &mut Shell, settings: iced::Settings, width: f32| {
             let _ = shell.update(Message::WindowResized(width));
             let mut ui = Simulator::with_size(settings, Size::new(width, 768.0), shell.view());
@@ -9079,7 +9183,7 @@ mod ui_tests {
         };
 
         let (mut shell, _) = Shell::new();
-        let natural = units_at(&mut shell, with_fonts, 4000.0);
+        let natural = units_at(&mut shell, with_built_in_font(), 4000.0);
         assert!(
             natural.windows(2).all(|pair| pair[0].y == pair[1].y),
             "a wide window holds the whole bar on one row: {natural:?}"

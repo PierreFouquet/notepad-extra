@@ -7,6 +7,21 @@ Spec: docs/specs/changes-from-outside.md
 A small text file `notes.txt`, open in the app and also in another text editor, such as the one that
 came with the system.
 
+For step 8, a terminal in the folder of `notes.txt`, with one of these lines ready to run. It writes to
+a second file there ten times a second, until it is stopped with Ctrl+C.
+
+On Linux or macOS:
+
+```bash
+while sleep 0.1; do date >> busy.log; done
+```
+
+On Windows, in PowerShell:
+
+```powershell
+while ($true) { Get-Date >> busy.log; Start-Sleep -Milliseconds 100 }
+```
+
 ## Steps
 
 1. Add a line in the other program and save it there. Look at the app.
@@ -16,6 +31,8 @@ came with the system.
 5. Change and save the file in the other program once more, and then save in the app.
 6. Do not overwrite the file.
 7. Delete or rename the file outside the app, and find out what happened to your text.
+8. Save your text as `notes.txt` again. Run the line from above, and while it runs, change and save
+   `notes.txt` in the other program.
 
 ## Expected
 
@@ -28,3 +45,4 @@ came with the system.
 6. The file still has the text of the other program, and the app still has yours.
 7. The app says that the file was deleted or moved and that the text is kept. It offers to save it
    somewhere else.
+8. Within a few seconds the app says that the file changed on disk, although the line still runs.

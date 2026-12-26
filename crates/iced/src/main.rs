@@ -1461,8 +1461,7 @@ impl Shell {
 
             // The user wants the large file (#102). This is the first one waiting, and
             // only if the answer was meant for it. The others keep their turn. The file
-            // is read here and not in the background. Otherwise its tab could be edited,
-            // saved or closed between the yes and the load.
+            // is read here and not in the background (ADR-0048).
             Message::LargeOpenConfirmed(id) => match self.take_large_open(id) {
                 Some(p) => {
                     let result = core::io::read_file_bytes(&p.file.path);

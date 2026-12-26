@@ -43,10 +43,9 @@ decision to the user.
 - `Reload` works on the tab it was pressed in, even if another tab is selected before the file is
   read. If that tab is closed or saved under another name before that, nothing happens.
 - If the file is very large, `Reload` asks first; see [large files](large-files.md). While the
-  question is shown, the announcement is hidden, and it comes back after `Cancel`. If another large
-  file is asked about first, the announcement stays until it is this one's turn.
-- If the file changes once more while that question is shown, `Load anyway` takes the text it has
-  then. If it is deleted, the app says so after either answer, and the text stays.
+  question is shown, the announcement is hidden. It comes back after `Cancel`, or if the file cannot
+  be loaded after a yes. If another large file is asked about first, the announcement stays until it
+  is this one's turn.
 - `Keep mine` and `Keep in editor` leave the text alone and remove the announcement. The same change
   is not announced again, and the next `Save` writes without asking. A later, different change is
   announced again.

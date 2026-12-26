@@ -42,8 +42,8 @@ that nobody sits in front of a frozen window and wonders why.
 - `Open anyway` opens the file like any other.
 - `Load anyway` replaces the text of the tab that asked for it, even if another tab is selected.
 - Both read the file when they are pressed (ADR-0048). If it changed while the question waited, the
-  tab gets the new text, and a later change is noticed as usual. The question keeps the numbers it
-  came with, and the app does not ask again if the file has grown.
+  tab gets the new text. A change after it has loaded is noticed as usual. The question keeps the
+  numbers it came with, and the app does not ask again if the file has grown.
 - If the file was deleted by then or cannot be read, the error is shown and no tab opens. An open
   tab keeps its text. The same goes for `Reopen as…` if the file now has bytes that are not valid in
   the chosen encoding.
@@ -69,6 +69,10 @@ that nobody sits in front of a frozen window and wonders why.
 
 ### Known problems
 
+- #343: if another program changes the file while `Open anyway` is loading it, nothing says so, and
+  the next save overwrites that change.
+- #323: `Load anyway` while the tab is still being saved to the same file can read a file that is
+  only half written. The tab then counts as saved, and the next save writes that half.
 - #138: a jump far down in a file with highlighting, for example with Ctrl+End, can take very long:
   about 40 seconds at 200,000 lines of Rust.
 - #139: without line wrapping, changing the size of the window is slow: about half a second for each

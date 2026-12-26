@@ -45,6 +45,8 @@ KB or more. The question says which of these it was and what opening will cost.
 - The text is not kept while the question is open. A yes reads the file again, and the tab gets what
   is in the file then. At 12 MB, reading, decoding and hashing it takes about 4 ms, against 11 s to
   lay it out.
-- The file is read and loaded in one go, so its tab cannot be edited, saved or closed in between.
-  On a slow drive, the window does not react while the file is read either.
+- The file is read on the spot. In the background, its tab could be edited, saved or closed between
+  the yes and the load, and nothing would show that the yes was heard. The price is that the window
+  does not react while a slow drive delivers the file. If a network drive is lost while the question
+  waits, a yes hangs the window until the system gives up, and no other tab can be saved until then.
 - After a yes nobody is asked again, even if the file has grown since the question came up.

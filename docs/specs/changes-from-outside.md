@@ -113,6 +113,7 @@ decision to the user.
   `tests::the_watch_set_tracks_open_titled_tabs`.
 - What is not announced: `app::tests::our_own_write_is_not_seen_as_an_external_change`,
   `app::tests::a_touch_with_no_content_change_does_not_prompt`,
+  `tests::a_file_is_not_read_again_until_it_changes_again`,
   `tests::our_own_save_is_not_mistaken_for_an_external_change`.
 - The text stays: `app::tests::watch_verdicts_never_touch_the_buffer`,
   `app::tests::external_change_while_clean_marks_modified_without_touching_the_buffer`,
@@ -123,6 +124,7 @@ decision to the user.
 - The announcement goes away: `tests::a_file_moved_away_and_back_is_no_longer_announced`,
   `tests::an_announcement_goes_away_only_when_the_file_has_its_old_content_back`,
   `tests::a_change_during_a_reload_stays_announced`,
+  `tests::a_slow_check_does_not_take_back_a_newer_announcement`,
   `tests::our_own_save_is_not_announced_beyond_the_next_check`.
 - Answers: `app::tests::reload_from_disk_emits_a_reload_then_replaces_the_buffer`,
   `tests::a_reload_that_lands_after_a_tab_switch_rebuilds_the_reloaded_tabs_buffer`,

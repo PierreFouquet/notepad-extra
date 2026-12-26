@@ -23,9 +23,10 @@ the file is read and hashed, and only a different content is announced.
   is remembered, so it is not read again.
 - The hash costs no extra read on load and save, because the bytes are already there.
 - A program that writes different content of the same size and restores the old time is not noticed.
-- While the app says that a file was changed or is gone, something has happened to it. So the file is then
-  read even if its time and size are the old ones, and the app stops saying so only if the content is
-  the old one too (#232).
+- While a change is announced, a report is compared with the announced version, so the file is read once
+  for each change. A file that was gone is read as soon as it is there again. So a file that gets its old
+  time and size back is read too, and the announcement goes away if its content is the old one (#232). If
+  the announced version had that same time and size, this is not noticed, and the app asks once too often.
 - The hash is the one in Rust's standard library. It is not meant for security. Two contents with
   the same hash would at worst hide a change; they could not damage a file.
 - Where the system gives no time for a file, only the size is compared first. A change that keeps

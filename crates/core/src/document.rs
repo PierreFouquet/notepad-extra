@@ -231,12 +231,23 @@ impl Document {
         self.manual_lang.unwrap_or(self.detected_lang)
     }
 
-    /// What the file looked like at the last load or save (#51), or `None` if there
-    /// was none. When the file may have changed, the shell first compares its time
-    /// and size with this. It reads the file only if they differ, or if
-    /// [`Document::disk_status`] says that the file was changed or is gone.
+    /// The file as the app last saw it (#51): the changed version while a change is
+    /// announced, and otherwise the one of the last load or save. `None` if the file is
+    /// gone or was never seen. When the file may have changed, the shell first compares
+    /// its time and size with this, and reads the file only if they differ (ADR-0044).
     pub fn disk_meta(&self) -> Option<&DiskMeta> {
-        self.disk.as_ref()
+        match &self.disk_status {
+            DiskStatus::InSync => self.disk.as_ref(),
+            DiskStatus::Modified(announced) => Some(announced),
+            DiskStatus::Gone => None,
+        }
+    }
+
+    /// Whether the file still has the content of the last load or save, if `fresh` is
+    /// what it looks like now (#51). Without a fingerprint from then, nothing shows that
+    /// the content has changed, so this is `true` (ADR-0044).
+    pub fn file_is_unchanged(&self, fresh: &DiskMeta) -> bool {
+        self.disk.is_none_or(|known| fresh.same_content(&known))
     }
 
     /// The title of the tab and the window: the file name without its folder

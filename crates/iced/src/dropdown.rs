@@ -19,21 +19,19 @@ pub fn dropdown<'a, Message: Clone + 'a>(
         .menu_style(theme::picker_menu(t))
         .font(font)
         .text_size(14);
-    Element::new(WithoutWheel(list.into()))
+    Element::new(WithoutWheel(list))
 }
 
-/// Hands on everything except the mouse wheel.
+/// Hands on every event except the mouse wheel.
 ///
 /// With Ctrl held, a `pick_list` picks its next entry when the wheel is turned over it
 /// (#219). Its open list is an overlay, which does not get its events from here, so it
 /// still scrolls.
-///
-/// A layer over the dropdown in a `stack` does not do. A `stack` keeps back a click that
-/// another widget has already taken, and the dropdown needs it to close its list. Each
-/// layer also costs time in every frame.
-struct WithoutWheel<'a, Message>(Element<'a, Message>);
+struct WithoutWheel<W>(W);
 
-impl<Message> Widget<Message, Theme, Renderer> for WithoutWheel<'_, Message> {
+impl<Message, W: Widget<Message, Theme, Renderer>> Widget<Message, Theme, Renderer>
+    for WithoutWheel<W>
+{
     fn update(
         &mut self,
         tree: &mut Tree,
@@ -46,7 +44,7 @@ impl<Message> Widget<Message, Theme, Renderer> for WithoutWheel<'_, Message> {
         viewport: &Rectangle,
     ) {
         if !matches!(event, Event::Mouse(mouse::Event::WheelScrolled { .. })) {
-            self.0.as_widget_mut().update(
+            self.0.update(
                 tree, event, layout, cursor, renderer, clipboard, shell, viewport,
             );
         }
@@ -55,23 +53,23 @@ impl<Message> Widget<Message, Theme, Renderer> for WithoutWheel<'_, Message> {
     // The rest is only handed on.
 
     fn tag(&self) -> tree::Tag {
-        self.0.as_widget().tag()
+        self.0.tag()
     }
 
     fn state(&self) -> tree::State {
-        self.0.as_widget().state()
+        self.0.state()
     }
 
     fn children(&self) -> Vec<Tree> {
-        self.0.as_widget().children()
+        self.0.children()
     }
 
     fn diff(&self, tree: &mut Tree) {
-        self.0.as_widget().diff(tree);
+        self.0.diff(tree);
     }
 
     fn size(&self) -> Size<Length> {
-        self.0.as_widget().size()
+        self.0.size()
     }
 
     fn layout(
@@ -80,7 +78,7 @@ impl<Message> Widget<Message, Theme, Renderer> for WithoutWheel<'_, Message> {
         renderer: &Renderer,
         limits: &layout::Limits,
     ) -> layout::Node {
-        self.0.as_widget_mut().layout(tree, renderer, limits)
+        self.0.layout(tree, renderer, limits)
     }
 
     fn operate(
@@ -90,9 +88,7 @@ impl<Message> Widget<Message, Theme, Renderer> for WithoutWheel<'_, Message> {
         renderer: &Renderer,
         operation: &mut dyn Operation,
     ) {
-        self.0
-            .as_widget_mut()
-            .operate(tree, layout, renderer, operation);
+        self.0.operate(tree, layout, renderer, operation);
     }
 
     fn mouse_interaction(
@@ -104,7 +100,6 @@ impl<Message> Widget<Message, Theme, Renderer> for WithoutWheel<'_, Message> {
         renderer: &Renderer,
     ) -> mouse::Interaction {
         self.0
-            .as_widget()
             .mouse_interaction(tree, layout, cursor, viewport, renderer)
     }
 
@@ -119,7 +114,6 @@ impl<Message> Widget<Message, Theme, Renderer> for WithoutWheel<'_, Message> {
         viewport: &Rectangle,
     ) {
         self.0
-            .as_widget()
             .draw(tree, renderer, theme, style, layout, cursor, viewport);
     }
 
@@ -132,7 +126,6 @@ impl<Message> Widget<Message, Theme, Renderer> for WithoutWheel<'_, Message> {
         translation: Vector,
     ) -> Option<overlay::Element<'b, Message, Theme, Renderer>> {
         self.0
-            .as_widget_mut()
             .overlay(tree, layout, renderer, viewport, translation)
     }
 }

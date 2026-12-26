@@ -825,3 +825,20 @@ fn sweeping_the_caret_across_a_huge_bracket_document_stays_bounded() {
         }
     }
 }
+#[test]
+fn zz_measure_crlf() {
+    use std::time::Instant;
+    let line = "The quick brown fox jumps over the lazy dog 12345 and more tex\n";
+    let text = line.repeat(200_000);
+    for p in ["^The", "tex$", "^quick", "fox.*dog", "^.*$", ".*", r"\w+$", "^$", r"^\s*#", "dog|cat", r"^(\w+) .* (\w+)$", ".", "o.e"] {
+        let mut row = format!("{p:>20}");
+        for crlf in [false, true, false, true] {
+            let re = regex::RegexBuilder::new(&format!("(?:{p})")).case_insensitive(true).multi_line(true).crlf(crlf).size_limit(1<<20).build().unwrap();
+            let _ = re.find_iter(&text).count();
+            let t = Instant::now();
+            let n = re.find_iter(&text).count();
+            row += &format!("  {crlf}: {:>7.1} ms ({n})", t.elapsed().as_secs_f64()*1e3);
+        }
+        println!("{row}");
+    }
+}

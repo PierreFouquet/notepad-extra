@@ -654,7 +654,7 @@ pub enum Message {
     /// The shell's watch has noticed a change to the file of document `id`. This
     /// only *marks* the tab and never changes its text.
     ///
-    /// * `Some` is the file's new fingerprint, to compare with the remembered one.
+    /// * `Ok` is the file's new fingerprint, to compare with the remembered one.
     ///   If both are equal, it was our own write or the file is back. If the
     ///   content is the same, only the new time is remembered. In both cases the
     ///   status becomes [`DiskStatus::InSync`]. If the content is different, it
@@ -673,8 +673,9 @@ pub enum Message {
     ReloadFromDisk { id: TabId },
     /// The user wants to keep the text of document `id`, whose file was changed or is
     /// gone. The text stays, and nothing more is announced: for a changed file until it is
-    /// saved or loaded again (ADR-0250), for a missing one until it is there again. The
-    /// text counts as unsaved, because it is in no file.
+    /// saved or loaded again (ADR-0250), for a missing one until it is there again. After a
+    /// change the text counts as unsaved, because the file has another one. While the file
+    /// is missing it does not yet, though it should (#208).
     KeepMine { id: TabId },
     /// The user agreed to overwrite the file of document `id` (see
     /// [`Effect::ConfirmOverwrite`]). The [`Effect::WriteFile`] that was held back

@@ -160,7 +160,8 @@ pub struct State {
     /// [`Message::SaveAbandoned`] and [`Message::SaveFailed`] take it out if that save is
     /// cancelled or fails, and so does the app whenever it asks again
     /// ([`Effect::ConfirmClose`]). Otherwise the next ordinary save of that document
-    /// would close its tab.
+    /// would close its tab. [`Message::OpenPathChosen`] takes it out too, if it opens the
+    /// file of that tab.
     pending_close: Vec<TabId>,
     /// The documents that are being saved before the app quits (#69). `None` if the
     /// app is not quitting. Each [`Message::FileSaved`] takes one out, and
@@ -785,7 +786,12 @@ pub fn update(state: &mut State, message: Message) -> Vec<Effect> {
         Message::OpenRequested => vec![Effect::PickOpenPath],
 
         Message::OpenPathChosen(path) => match state.tab_of(&path) {
-            Some(index) => update(state, Message::TabSelected(index)),
+            Some(index) => {
+                // The user has asked for the file, so its tab no longer waits to close (#409).
+                let id = state.docs[index].id;
+                state.pending_close.retain(|&pending| pending != id);
+                update(state, Message::TabSelected(index))
+            }
             None => vec![Effect::ReadFile(FileToRead::opening(path))],
         },
 
@@ -2885,6 +2891,46 @@ mod tests {
         update(&mut s, Message::TabCloseSave(id));
         saved(&mut s, id, "/t/other.txt");
         assert!(s.active_doc().is_pristine_blank(), "the last tab stayed");
+    }
+
+    #[test]
+    fn opening_a_file_whose_tab_waits_to_close_keeps_the_tab() {
+        let mut s = State::default();
+        load(&mut s, "/t/a.txt", "a");
+        update(&mut s, Message::Edited("mine".into()));
+        let id = s.active_doc().id;
+        load(&mut s, "/t/b.txt", "b");
+        update(&mut s, Message::TabClosed(0));
+        update(&mut s, Message::TabCloseSave(id));
+
+        update(&mut s, Message::OpenPathChosen("/t/a.txt".into()));
+        assert_eq!(s.active_doc().id, id);
+        saved(&mut s, id, "/t/a.txt");
+        assert_eq!(s.docs.len(), 2, "the file was asked for, so it stays");
+        assert!(!s.active_doc().dirty());
+
+        // The answer is forgotten: the next save does not close the tab either.
+        update(&mut s, Message::Edited("more".into()));
+        saved(&mut s, id, "/t/a.txt");
+        assert_eq!(s.docs.len(), 2);
+    }
+
+    #[test]
+    fn a_click_on_a_tab_and_another_file_do_not_keep_a_tab_that_waits_to_close() {
+        let mut s = State::default();
+        load(&mut s, "/t/a.txt", "a");
+        update(&mut s, Message::Edited("mine".into()));
+        let id = s.active_doc().id;
+        load(&mut s, "/t/b.txt", "b");
+        update(&mut s, Message::TabClosed(0));
+        update(&mut s, Message::TabCloseSave(id));
+
+        update(&mut s, Message::TabSelected(0));
+        update(&mut s, Message::OpenPathChosen("/t/b.txt".into()));
+        update(&mut s, Message::OpenPathChosen("/t/c.txt".into()));
+        saved(&mut s, id, "/t/a.txt");
+        assert_eq!(s.docs.len(), 1);
+        assert_eq!(s.active_doc().title(), "b.txt");
     }
 
     #[test]

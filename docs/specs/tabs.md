@@ -21,6 +21,8 @@ belongs to its file, so switching away and back changes nothing.
 - Opening a file that is already open goes to its tab (ADR-0221), whether the file is picked, dropped
   or named twice on the command line. The text, unsaved edits and undo steps stay. If another program
   has changed the file, the tab says so; see [changes from outside](changes-from-outside.md).
+- If that tab was waiting for a save to close it, it stays open. A click on the tab does not count
+  as opening the file.
 - The app also finds the tab if the file is opened by another path: through a link to it or to its
   folder, with `..`, or with other capital letters on Windows and macOS. The tab keeps its name.
 - All this holds for one window. Starting the app again opens a second one, which knows nothing of the
@@ -66,8 +68,6 @@ belongs to its file, so switching away and back changes nothing.
 
 ### Known problems
 
-- #409: if a file is opened again while its tab waits for a save to close, the app goes to the tab,
-  which then closes. The text is saved.
 - #404: after `Keep mine`, opening the file again goes to its tab, which shows the kept text. Nothing
   says that the file on the disk has a different text.
 - #244: in a narrow window the `×` of the active tab can be cut off.
@@ -102,7 +102,9 @@ belongs to its file, so switching away and back changes nothing.
   `tests::a_file_that_is_open_by_another_path_is_found_too`,
   `tests::a_large_file_that_is_opened_twice_gets_one_tab`,
   `tests::a_file_that_is_open_but_can_no_longer_be_read_goes_to_its_tab_too`,
-  `tests::boot_opens_a_file_that_is_named_twice_once`.
+  `tests::boot_opens_a_file_that_is_named_twice_once`,
+  `app::tests::opening_a_file_whose_tab_waits_to_close_keeps_the_tab`,
+  `app::tests::a_click_on_a_tab_and_another_file_do_not_keep_a_tab_that_waits_to_close`.
 - Names: `document::tests::title_is_the_basename_or_untitled`,
   `app::tests::title_is_the_basename_not_the_full_path`,
   `tests::tab_names_borrow_clean_titles_and_allocate_only_the_dirty_marker`,

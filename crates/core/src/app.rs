@@ -427,8 +427,8 @@ pub enum Message {
     /// The user wants to open a file. The shell shows the dialog.
     OpenRequested,
     /// The user has chosen a file to open, in the dialog or by dropping it. If it is open
-    /// already, this goes to its tab (ADR-0221). Otherwise the shell reads it
-    /// ([`Effect::ReadFile`]).
+    /// already, this goes to its tab (ADR-0221), and a tab that was going to close after
+    /// a save stays open (#409). Otherwise the shell reads it ([`Effect::ReadFile`]).
     OpenPathChosen(PathBuf),
     /// The shell has read a file that the user chose or dropped. It has detected
     /// `encoding` from the bytes ([`crate::encoding::decode`]). `lossy` says whether
@@ -507,8 +507,9 @@ pub enum Message {
     /// The user chose not to save an unsaved tab: close it now (#31).
     TabCloseDiscard(TabId),
     /// The user chose to save an unsaved tab before closing it (#31). Its tab
-    /// closes when the file is written (see `pending_close`). If something was typed
-    /// in the meantime, [`Effect::ConfirmClose`] asks again instead (#163).
+    /// closes when the file is written (see `pending_close`), unless the file is opened
+    /// again before that ([`Message::OpenPathChosen`]). If something was typed in the
+    /// meantime, [`Effect::ConfirmClose`] asks again instead (#163).
     TabCloseSave(TabId),
 
     // ---- Quitting with unsaved changes (#69) ----

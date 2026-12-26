@@ -4765,13 +4765,14 @@ mod tests {
         let id = shell.core.active_doc().id;
         let _ = shell.update(Message::TabClosed(1)); // asks
         assert!(shell.confirm_close.is_some());
+        let _ = shell.update(Message::TabSelected(0)); // look at doc 0 before answering
         let _ = shell.update(Message::CloseChoiceMade {
             id,
             choice: CloseChoice::Discard,
         });
         assert_eq!(shell.core.docs.len(), 1);
         assert!(shell.confirm_close.is_none());
-        // The editor now shows the document that is left.
+        // The editor shows the document that is left.
         assert_eq!(shell.active_editor().text().trim_end(), "keep");
     }
 
@@ -4788,6 +4789,7 @@ mod tests {
         let _ = shell.update(Message::Edit(paste("edited"))); // doc 0 dirty
         let id = shell.core.active_doc().id;
         let _ = shell.update(Message::TabClosed(0)); // asks
+        let _ = shell.update(Message::TabSelected(1)); // look at doc 1 before answering
         let _ = shell.update(Message::CloseChoiceMade {
             id,
             choice: CloseChoice::Save,
@@ -4804,7 +4806,7 @@ mod tests {
             }),
         });
         assert_eq!(shell.core.docs.len(), 1);
-        // The editor now shows the second tab, the one that is left.
+        // The editor shows the second tab, the one that is left.
         assert_eq!(shell.active_editor().text().trim_end(), "second");
     }
 
@@ -4818,8 +4820,9 @@ mod tests {
             id,
             choice: CloseChoice::Save,
         }); // → save picker
+        let _ = shell.update(Message::NewTab); // another tab is active
         let _ = shell.update(Message::SavePicked { id, path: None }); // user cancels
-        assert_eq!(shell.core.active_doc().id, id); // still open
+        assert_eq!(shell.core.docs[0].id, id); // still open
         // A later save of the same tab must not close it by surprise.
         let _ = shell.update(Message::Saved {
             id,
@@ -4830,7 +4833,48 @@ mod tests {
                 hash: 0,
             }),
         });
-        assert_eq!(shell.core.active_doc().id, id);
+        assert_eq!(shell.core.docs[0].id, id);
+    }
+
+    #[test]
+    fn dialogs_writes_and_the_watcher_answer_for_their_own_tab() {
+        // All of these take time, and another tab can be active when they are done.
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("first.txt");
+        let (mut shell, _) = Shell::new();
+        let _ = shell.update(Message::Edit(paste("first")));
+        let id = shell.core.active_doc().id;
+        let _ = shell.update(Message::NewTab);
+        let _ = shell.update(Message::Edit(paste("second")));
+
+        // The first tab waits for its save to close. A folder cannot be written, so the
+        // save fails, and the next one must not close the tab.
+        let _ = shell.update(Message::TabClosed(0));
+        let choice = CloseChoice::Save;
+        let _ = shell.update(Message::CloseChoiceMade { id, choice });
+        for path in [dir.path(), &path] {
+            let path = Some(path.to_path_buf());
+            update_and_finish(&mut shell, Message::SavePicked { id, path });
+        }
+        assert_eq!(
+            shell.core.docs.len(),
+            2,
+            "the tab closed after a failed save"
+        );
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "first");
+        assert!(!shell.core.docs[0].dirty());
+        assert!(shell.core.docs[1].dirty());
+
+        std::fs::write(&path, "changed").unwrap();
+        update_and_finish(&mut shell, Message::DiskEvent(vec![path.clone()]));
+        assert!(matches!(
+            shell.core.docs[0].disk_status,
+            DiskStatus::Modified(_)
+        ));
+        std::fs::remove_file(&path).unwrap();
+        update_and_finish(&mut shell, Message::DiskEvent(vec![path]));
+        assert_eq!(shell.core.docs[0].disk_status, DiskStatus::Gone);
+        assert_eq!(shell.core.docs[1].disk_status, DiskStatus::InSync);
     }
 
     // ---- Opening large files (#102) ----
@@ -6240,6 +6284,8 @@ mod tests {
 
             let _ = shell.update(reload_result(a, "new a", disk));
             assert_eq!(shell.core.docs[0].content(), "new a", "disk = {disk}");
+            // Without a fingerprint, the next change to the file would go unnoticed.
+            assert!(shell.core.docs[0].disk_meta().is_some(), "disk = {disk}");
             let b_after = shell.active_editor().cursor().position;
             assert_eq!(
                 (b_after.line, b_after.column),

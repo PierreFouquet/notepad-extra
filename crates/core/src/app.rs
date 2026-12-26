@@ -2210,14 +2210,16 @@ mod tests {
     #[test]
     fn closing_a_dirty_tab_asks_before_discarding() {
         let mut s = State::default();
+        load(&mut s, "/t/a.txt", "a");
         update(&mut s, Message::Edited("unsaved".into()));
         let id = s.active_doc().id;
+        update(&mut s, Message::NewTab); // another tab is active
         let fx = update(&mut s, Message::TabClosed(0));
         // The tab stays, and the shell is asked to show the question with the
         // document's name.
-        assert_eq!(s.docs.len(), 1);
-        assert!(s.active_doc().dirty());
-        assert_eq!(confirm_close(&fx), Some((id, "Untitled")));
+        assert_eq!(s.docs.len(), 2);
+        assert!(s.docs[0].dirty());
+        assert_eq!(confirm_close(&fx), Some((id, "a.txt")));
     }
 
     #[test]
@@ -2271,11 +2273,10 @@ mod tests {
     fn saving_a_titled_dirty_tab_before_close_writes_then_closes() {
         let mut s = State::default();
         load(&mut s, "/t/close.txt", "orig\r\n"); // doc 0: titled, clean (reused blank)
-        update(&mut s, Message::NewTab); // doc 1: blank, active
-        update(&mut s, Message::TabSelected(0)); // focus doc 0
         update(&mut s, Message::Edited("edited\n".into())); // doc 0 dirty, has a path
         update(&mut s, Message::SetEncoding("Windows-1252".into()));
         let id = s.active_doc().id;
+        load(&mut s, "/t/other.txt", "other"); // doc 1: active
         update(&mut s, Message::TabClosed(0)); // asks
         let fx = update(&mut s, Message::TabCloseSave(id));
         // The document has a path, so it is written there, with its own line endings and
@@ -2311,20 +2312,21 @@ mod tests {
         );
         assert_eq!(s.docs.len(), 1, "the write landed → the tab closed");
         assert_eq!(s.pending_close, None);
-        assert_eq!(s.active_doc().content(), ""); // the blank doc 1 remains
+        assert_eq!(s.active_doc().content(), "other"); // doc 1 remains
     }
 
     #[test]
     fn saving_an_untitled_dirty_tab_before_close_picks_a_path_then_closes() {
         let mut s = State::default();
-        update(&mut s, Message::Edited("scratch".into())); // doc 0: untitled, dirty
+        update(&mut s, Message::Edited("scratch\n".into())); // doc 0: untitled, dirty
+        update(&mut s, Message::SetEncoding("Windows-1252".into()));
         let id = s.active_doc().id;
+        load(&mut s, "/t/other.txt", "other\r\n"); // doc 1: active
         update(&mut s, Message::TabClosed(0)); // asks
         let fx = update(&mut s, Message::TabCloseSave(id));
         assert_eq!(fx, vec![Effect::PickSavePath { id }]); // needs a destination
-        assert_eq!(s.docs.len(), 1);
-        // With the chosen path the file is written. When that is done, the last tab
-        // closes and a new blank one opens.
+        assert_eq!(s.docs.len(), 2);
+        // With the chosen path the file is written. When that is done, the tab closes.
         let wfx = update(
             &mut s,
             Message::SavePathChosen {
@@ -2337,8 +2339,8 @@ mod tests {
             vec![Effect::WriteFile {
                 id,
                 path: PathBuf::from("/t/s.txt"),
-                content: "scratch".into(),
-                encoding: FileEncoding::default(),
+                content: "scratch\n".into(),
+                encoding: enc("Windows-1252"),
             }]
         );
         update(
@@ -2346,14 +2348,13 @@ mod tests {
             Message::FileSaved {
                 id,
                 path: PathBuf::from("/t/s.txt"),
-                disk: None,
+                disk: Some(meta(1, 8)),
             },
         );
         assert_eq!(s.docs.len(), 1);
-        assert!(
-            s.active_doc().is_pristine_blank(),
-            "closing the last tab leaves a blank"
-        );
+        // The other tab keeps its own file.
+        assert_eq!(s.active_doc().title(), "other.txt");
+        assert_eq!(s.active_doc().disk_meta(), None);
     }
 
     #[test]
@@ -2365,6 +2366,8 @@ mod tests {
         let id = s.active_doc().id;
         update(&mut s, Message::TabClosed(0));
         update(&mut s, Message::TabCloseSave(id)); // sets pending_close
+        // A cancelled save of another tab does not matter.
+        update(&mut s, Message::SaveAbandoned { id: id + 1 });
         assert_eq!(s.pending_close, Some(id));
         update(&mut s, Message::SaveAbandoned { id }); // dialog cancelled or write failed
         assert_eq!(s.pending_close, None);
@@ -2536,6 +2539,7 @@ mod tests {
         let mut s = State::default();
         update(&mut s, Message::Edited("scratch".into())); // doc 0: untitled, dirty
         let id = s.active_doc().id;
+        update(&mut s, Message::NewTab); // doc 1: blank, active
         let fx = update(&mut s, Message::QuitSaveAll);
         assert_eq!(fx, vec![Effect::PickSavePath { id }]); // needs a destination
         assert_eq!(s.pending_quit, Some(vec![id]));
@@ -2606,6 +2610,8 @@ mod tests {
         update(&mut s, Message::Edited("scratch".into())); // doc 1: untitled dirty
         let id1 = s.active_doc().id;
         update(&mut s, Message::QuitSaveAll); // writes doc 0, picks for doc 1
+        // A cancelled save of another tab does not matter.
+        update(&mut s, Message::SaveAbandoned { id: id1 + 1 });
         assert_eq!(s.pending_quit, Some(vec![id0, id1]));
 
         // The user cancels the Save As dialog of doc 1, and that calls off
@@ -3792,7 +3798,8 @@ mod tests {
     fn stale_save_guard_prompts_before_overwriting_a_changed_file() {
         let mut s = State::default();
         load_with_meta(&mut s, "/t/a.txt", "abc", meta(1, 3));
-        update(&mut s, Message::Edited("mine".into()));
+        update(&mut s, Message::Edited("mine\n".into()));
+        update(&mut s, Message::SetEncoding("Windows-1252".into()));
         let id = s.active_doc().id;
         update(
             &mut s,
@@ -3812,11 +3819,16 @@ mod tests {
             "a stale save warns instead of writing straight over the newer copy"
         );
 
-        // After the user has agreed, the file is written.
-        let fx = update(&mut s, Message::OverwriteConfirmed { id });
-        assert!(
-            matches!(fx.as_slice(), [Effect::WriteFile { id: w, .. }] if *w == id),
-            "got {fx:?}"
+        // After the user has agreed, the file is written, also when another tab is active.
+        load(&mut s, "/t/other.txt", "other\r\n");
+        assert_eq!(
+            update(&mut s, Message::OverwriteConfirmed { id }),
+            [Effect::WriteFile {
+                id,
+                path: PathBuf::from("/t/a.txt"),
+                content: "mine\n".into(),
+                encoding: enc("Windows-1252"),
+            }]
         );
     }
 

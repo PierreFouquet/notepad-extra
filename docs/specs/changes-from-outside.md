@@ -17,7 +17,8 @@ decision to the user.
   every two seconds instead (ADR-0046).
 - A file counts as changed when its time or size differs and its content differs too (ADR-0044). A
   file that was only touched, or written again with the same content, is not announced.
-- A save made by the app itself is not announced.
+- A save made by the app itself is not announced in the tab that was saved. If another tab has the
+  same file, the save is a change from outside for that one (ADR-0221).
 - A file that is open through a symbolic link is announced when the file behind the link changes, if
   both are in the same folder (ADR-0045).
 - The app never changes the text in the tab without being told to (ADR-0043).
@@ -36,6 +37,7 @@ decision to the user.
   `“name” was deleted or moved on disk. Your text is kept here.` with `Save As…` and
   `Keep in editor`.
 - If the file gets its old content back, the announcement goes away.
+- If several tabs have the file, each of them shows the announcement and is answered on its own.
 
 ### Answering
 
@@ -76,6 +78,11 @@ decision to the user.
 - #232: the announcement stays when a file is moved away and back, or is put back with its old time
   and size.
 - #211: a change is noticed a moment late, and a `Save` in that moment overwrites it without asking.
+- #211, too: if two tabs have one file through hard links in two folders, what one of them saves is
+  not announced in the other, and `Save` there overwrites it without asking.
+- #424: if an open file is on a network drive that no longer answers, the window stands still when that
+  file is opened again, or a copy of it with the same time. It goes on when the system gives up on the
+  drive.
 - #218: the question about overwriting stays when another tab is selected or when its own
   tab is closed. For a file that was deleted it also says that it changed.
 - #305: a double click on `Overwrite` while quitting also answers the question about the next file,
@@ -91,7 +98,8 @@ decision to the user.
 - #250: nothing marks a tab whose file changed until that tab is selected.
 - #208: a tab whose file was deleted is not unsaved, so it closes without asking, although its text
   exists nowhere else. It should count as unsaved (ADR-0133).
-- #209: if the same file is open in two tabs, only one of them is told about a change.
+- #343: after `Save As` onto a link to a file that is open in another tab, that tab is not told, and
+  `Save` there overwrites the file without asking.
 - #213: after another encoding was chosen but not saved, `Reload` reads the file in the new
   encoding and not in the one it is written in.
 - #287: if the other program saved the file in a different encoding, `Reload` shows `�` for the
@@ -114,6 +122,7 @@ decision to the user.
   `tests::the_watch_set_tracks_open_titled_tabs`.
 - What is not announced: `app::tests::our_own_write_is_not_seen_as_an_external_change`,
   `app::tests::a_touch_with_no_content_change_does_not_prompt`,
+  `tests::a_check_reports_the_size_of_the_text_it_has_read`,
   `tests::our_own_save_is_not_mistaken_for_an_external_change`.
 - The text stays: `app::tests::watch_verdicts_never_touch_the_buffer`,
   `app::tests::external_change_while_clean_marks_modified_without_touching_the_buffer`,
@@ -124,6 +133,8 @@ decision to the user.
   `tests::reload_is_not_offered_while_quitting_waits_for_a_write`,
   `tests::reload_is_not_offered_while_another_tab_waits_for_its_write_to_close`,
   `app::tests::closing_waits_for_a_save_until_it_is_done_or_called_off`.
+- Two tabs with one file: `tests::every_tab_with_the_file_is_told_about_a_change`,
+  `app::tests::what_one_tab_saves_has_changed_on_disk_for_another_with_the_same_file`.
 - Answers: `app::tests::reload_from_disk_emits_a_reload_then_replaces_the_buffer`,
   `tests::a_reload_that_lands_after_a_tab_switch_rebuilds_the_reloaded_tabs_buffer`,
   `tests::a_reload_for_a_tab_closed_meanwhile_touches_no_buffer`,
@@ -153,3 +164,4 @@ decision to the user.
 | --- | --- | --- |
 | #157 | Written down as it is today | accepted |
 | #207 | `Save` in the question about closing a tab, and `Save all` when quitting, ask before they overwrite a file that another program has changed. `Save all` asks about one file after the other. Every answer, `Save As…` too, is about the file that the question names (ADR-0007) | accepted |
+| #209 | If two tabs have the same file, both are told about changes. What one of them saves is a change from outside for the other (ADR-0221) | accepted |

@@ -11,8 +11,9 @@ How files are opened and saved. The app changes nothing in them that the user di
 
 - `Open`, or Ctrl+O, shows the system's own file picker (ADR-0008). It lists every kind of file, and
   one file is chosen at a time.
-- Files dragged onto the window open when they are dropped, one tab each. While they are held over
-  the window, it says `Drop files to open`.
+- Files dragged onto the window open when they are dropped, one tab for each file. While they are held
+  over the window, it says `Drop files to open`.
+- A file that is already open is not opened again. The app goes to its tab; see [tabs](tabs.md).
 - Files dropped together are read independently, so the order of their tabs can differ.
 - Files named on the command line open at the start; see [starting and
   crashing](starting-and-crashing.md).
@@ -52,7 +53,7 @@ How files are opened and saved. The app changes nothing in them that the user di
 - A failed read or save takes the place of the status bar, as `Error: ` and what went wrong, for
   example `Error: Failed to read file: …` or `Error: Failed to save file: …`.
 - The message goes away with its `×`, with the next typing in the text, or with the next file that is
-  read or saved without a problem. Moving the caret does not remove it.
+  opened, or saved without a problem. Moving the caret does not remove it.
 - When a save fails, the text stays in the tab and the tab stays unsaved.
 - When one of several files cannot be read, the others still open.
 
@@ -90,7 +91,8 @@ How files are opened and saved. The app changes nothing in them that the user di
 - Opening: `app::tests::open_requested_only_asks_the_shell_for_a_path`,
   `tests::cancelling_the_open_dialog_leaves_everything_untouched`,
   `tests::on_window_event_maps_each_drag_phase`, `tests::the_drop_overlay_tracks_the_drag_phases`,
-  `tests::dropping_files_opens_a_tab_each`, `tests::rapid_repeated_drops_stay_well_behaved`.
+  `tests::dropping_files_opens_a_tab_each`, `tests::rapid_repeated_drops_stay_well_behaved`,
+  `tests::opening_a_file_does_not_hold_up_the_window`.
 - What cannot be opened: `io::tests::read_file_bytes_still_errors_on_io_failure`,
   `tests::dropping_a_directory_is_skipped_not_opened`,
   `tests::a_failed_read_surfaces_an_error_without_touching_docs`.

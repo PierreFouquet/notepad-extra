@@ -138,6 +138,12 @@ const MESSAGES: &[Make] = &[
     |u| Ok(Message::ReloadFromDisk { id: arb_id(u)? }),
     |u| Ok(Message::KeepMine { id: arb_id(u)? }),
     |u| Ok(Message::OverwriteConfirmed { id: arb_id(u)? }),
+    // A file to open, which may be open already (#209).
+    |u| {
+        Ok(Message::OpenPathChosen(PathBuf::from(String::arbitrary(
+            u,
+        )?)))
+    },
     // The About panel (#40).
     |_| Ok(Message::AboutOpened),
     |_| Ok(Message::AboutClosed),

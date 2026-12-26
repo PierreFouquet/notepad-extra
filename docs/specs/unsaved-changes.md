@@ -50,6 +50,8 @@ The app shows which files have unsaved changes and asks before it throws any of 
   after the last file is written.
 - Files that another program has changed come last. The app asks about them one after the other, and
   overwrites none without an answer.
+- If two unsaved tabs have the same file, the app writes the first one and then asks before it
+  overwrites that with the text of the second (ADR-0221).
 - The app stays open (ADR-0042) if one of the file pickers is closed without a choice, if a question
   about overwriting is cancelled, or if one save fails. Files that were already written stay saved.
 - The text can still be edited in the meantime. If something is unsaved when the last file is written,
@@ -75,6 +77,11 @@ The app shows which files have unsaved changes and asks before it throws any of 
   or quitting then asks nothing, and the text is lost.
 - #353, too: if a tab is saved and then closed with `Save` before the first save is done, the app can
   ask again although the second save is just writing the text.
+- #353, too: if two tabs have the same file, one does not know that the other is being saved. If the
+  second is saved before the app has noticed the first save, one text is written over the other
+  without asking and is lost. If the two writes overlap, the file ends up with a mix of both.
+  `Save all` always loses one of the two texts if the tabs have the file by different paths, which
+  happens with hard links or after `Save As` onto a link to an open file.
 - #313: if the user is quitting and closes the tab that the app asks about, the app stays open and
   does not ask about the other files.
 - #211, #277, #286: a change by another program is sometimes noticed late or not at all. Saving on
@@ -82,10 +89,6 @@ The app shows which files have unsaved changes and asks before it throws any of 
   outside](changes-from-outside.md).
 - #240: if one of several saves fails, the message about it goes away as soon as another file is
   written. Its tab stays open, but nothing says why.
-- #209: if the same file is open in two tabs and both are unsaved, `Save all` writes one text over the
-  other without asking, and one of them is lost. Closing both tabs with `Save` does the same if the
-  second answer comes before the app has noticed the first write, as it can on a slow drive.
-  If the two writes overlap, the file ends up with a mix of both texts.
 - #217: on a Mac, the system may end the app on Cmd+Q before the question can be asked.
 - #208: a tab whose file was deleted by another program is not unsaved, so it closes without asking,
   although its text exists nowhere else. It should count as unsaved (ADR-0133).
@@ -144,6 +147,7 @@ The app shows which files have unsaved changes and asks before it throws any of 
   `app::tests::save_all_fires_only_for_dirty_docs`,
   `app::tests::abandoning_a_save_during_quit_aborts_the_whole_quit`,
   `app::tests::save_all_on_quit_asks_about_one_changed_file_after_the_other`,
+  `app::tests::save_all_on_quit_asks_before_one_tab_overwrites_what_another_has_saved`,
   `app::tests::cancelling_an_overwrite_on_quit_keeps_the_app_open`,
   `app::tests::quitting_leaves_out_a_waiting_file_that_was_closed_or_saved_in_the_meantime`,
   `app::tests::quitting_asks_again_about_what_was_typed_while_a_question_was_open`,
@@ -166,3 +170,4 @@ The app shows which files have unsaved changes and asks before it throws any of 
 | #207 | `Save` in the question about closing a tab, and `Save all` when quitting, ask before they overwrite a file that another program has changed. `Save all` asks about one file after the other. Every answer, `Save As…` too, is about the file that the question names (ADR-0007) | accepted |
 | #163 | A save marks as saved only what it has written. What is changed while the file is being written, the text or the encoding, is unsaved when the save is done. If the tab was to close after the save, the app then asks again, as it already does when quitting | accepted |
 | #234 | Several tabs can wait for their saves at once. Each one that was closed with `Save` closes when its own file is written. A save that is cancelled or fails keeps only its own tab open (ADR-0042), and an answer to the question about one tab leaves a question about another tab open (ADR-0007) | accepted |
+| #209 | If two tabs have the same file, `Save all` asks before it writes the text of one over what the other has just saved (ADR-0221) | accepted |

@@ -10,7 +10,8 @@ use crate::find::{self, Match, Matcher, SearchError, SearchOptions};
 use crate::prefs::Preferences;
 use crate::text::EndOfLine;
 use notepad_syntax::ThemeMode;
-use std::path::PathBuf;
+use std::collections::HashSet;
+use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
 /// The id of an open document. It never changes, so an effect that finishes later
@@ -330,6 +331,14 @@ impl State {
         &self.docs[self.active]
     }
 
+    /// The index in `docs` of the tab that has the file at `path`, if it is open. Paths
+    /// are only compared, so the caller has to give the full path (ADR-0221).
+    pub fn tab_of(&self, path: &Path) -> Option<usize> {
+        self.docs
+            .iter()
+            .position(|d| d.path.as_deref() == Some(path))
+    }
+
     fn doc_mut(&mut self, id: TabId) -> Option<&mut Document> {
         self.docs.iter_mut().find(|d| d.id == id)
     }
@@ -358,10 +367,15 @@ pub enum Message {
     NewTab,
     /// The user wants to open a file. The shell shows the dialog.
     OpenRequested,
+    /// The user has chosen a file to open, in the dialog or by dropping it. If it is open
+    /// already, this goes to its tab (ADR-0221). Otherwise the shell reads it
+    /// ([`Effect::ReadFile`]).
+    OpenPathChosen(PathBuf),
     /// The shell has read a file that the user chose or dropped. It has detected
     /// `encoding` from the bytes ([`crate::encoding::decode`]). `disk` is the
     /// file's fingerprint at that moment, and what the watch reports later is
-    /// compared with it (#51). `None` if the shell could not get one.
+    /// compared with it (#51). `None` if the shell could not get one. If the file has
+    /// got a tab in the meantime, this only goes to it (ADR-0221).
     FileLoaded {
         path: PathBuf,
         content: String,
@@ -680,12 +694,22 @@ pub fn update(state: &mut State, message: Message) -> Vec<Effect> {
 
         Message::OpenRequested => vec![Effect::PickOpenPath],
 
+        Message::OpenPathChosen(path) => match state.tab_of(&path) {
+            Some(index) => update(state, Message::TabSelected(index)),
+            None => vec![Effect::ReadFile(path)],
+        },
+
         Message::FileLoaded {
             path,
             content,
             encoding,
             disk,
         } => {
+            // It may have got a tab while it was being read (ADR-0221). `disk` may be out
+            // of date by now, so it says nothing about that tab.
+            if let Some(index) = state.tab_of(&path) {
+                return update(state, Message::TabSelected(index));
+            }
             let (eol, normalized) = EndOfLine::normalize(content);
             let language = notepad_syntax::detect(path.to_str().unwrap_or(""));
 
@@ -797,6 +821,14 @@ pub fn update(state: &mut State, message: Message) -> Vec<Effect> {
             content,
             encoding,
         } => {
+            // For another tab with this file, the save is a change from outside (ADR-0221).
+            if disk.is_some() {
+                let same_file = |d: &&Document| d.id != id && d.path.as_ref() == Some(&path);
+                let others = state.docs.iter().filter(same_file).map(|d| d.id);
+                for id in others.collect::<Vec<_>>() {
+                    update(state, Message::DiskChanged { id, meta: disk });
+                }
+            }
             if let Some(doc) = state.doc_mut(id) {
                 // After Save As the file may have another name, so detect the
                 // language again. One that the user picked stays (ADR-0065).
@@ -891,8 +923,14 @@ pub fn update(state: &mut State, message: Message) -> Vec<Effect> {
             // nothing is unsaved any more when the answer comes, just quit.
             let mut effects = Vec::new();
             let mut pending = Vec::new();
+            let mut files = HashSet::new();
             for doc in &mut state.docs {
-                if doc.dirty() && !changed_on_disk(doc) {
+                // Of two tabs with one file, the second one waits too. There is a
+                // question about it once the first is written (ADR-0221).
+                if doc.dirty()
+                    && !changed_on_disk(doc)
+                    && (doc.path.is_none() || files.insert(doc.path.clone()))
+                {
                     pending.push(doc.id);
                     effects.push(save_effect(doc));
                 }
@@ -1587,6 +1625,54 @@ mod tests {
             assert_eq!(s.docs[i].content(), EndOfLine::to_lf(content));
         }
         assert_eq!(s.active_doc().title(), "c.md");
+    }
+
+    #[test]
+    fn a_file_that_is_open_is_not_opened_again() {
+        // Regression (#209): it got a second tab, which knew nothing of the first.
+        let mut s = State::default();
+        load_with_meta(&mut s, "/t/a.txt", "old", meta(1, 3));
+        update(&mut s, Message::Edited("mine".into()));
+        update(&mut s, Message::SetEncoding("UTF-16 LE".into()));
+        load(&mut s, "/t/b.txt", "bee");
+        let before = s.docs.clone();
+        let a = || PathBuf::from("/t/a.txt");
+        let read_twice = Message::FileLoaded {
+            path: a(),
+            content: "before the change".into(),
+            encoding: FileEncoding::default(),
+            disk: Some(meta(1, 3)),
+        };
+        // Another program changes the file. What was read before says nothing about that.
+        let (id, changed) = (s.docs[0].id, meta(2, 15));
+        let meta = Some(changed);
+        update(&mut s, Message::DiskChanged { id, meta });
+        for message in [Message::OpenPathChosen(a()), read_twice] {
+            update(&mut s, Message::TabSelected(1));
+            let title = Effect::SetTitle {
+                title: "a.txt".into(),
+                dirty: true,
+            };
+            let fx = update(&mut s, message);
+            assert_eq!(s.docs.len(), 2, "the file has got a second tab");
+            assert_eq!(s.active, 0, "its tab is the active one");
+            assert_eq!(fx, vec![title], "nothing is read");
+            let status = s.active_doc().disk_status;
+            assert_eq!(status, DiskStatus::Modified(changed), "the change is known");
+        }
+        // The text, the unsaved edits and the encoding are as they were, and so are the
+        // undo steps.
+        for (before, now) in before.iter().zip(&s.docs) {
+            assert_eq!(before.content(), now.content());
+            assert_eq!(before.encoding, now.encoding);
+        }
+        update(&mut s, Message::Undo);
+        assert_eq!(s.active_doc().content(), "old");
+
+        let c = PathBuf::from("/t/c.txt");
+        let fx = update(&mut s, Message::OpenPathChosen(c.clone()));
+        assert_eq!(fx, vec![Effect::ReadFile(c)], "this one is not open");
+        assert_eq!(s.active, 0, "it has no tab before it is read");
     }
 
     #[test]
@@ -4022,6 +4108,113 @@ mod tests {
         assert!(has_quit(&saved(&mut s, b, "/t/b2.txt")));
     }
 
+    /// Two tabs with the file `/t/a.txt`, and `mine` and `yours` in them as unsaved text.
+    /// The second one got the file with "Save As".
+    fn two_tabs_with_one_file(state: &mut State) -> [TabId; 2] {
+        load_with_meta(state, "/t/a.txt", "old", meta(3, 3));
+        let first = state.active_doc().id;
+        load(state, "/t/b.txt", "old");
+        let second = state.active_doc().id;
+        saved(state, second, "/t/a.txt");
+        for (index, text) in ["mine", "yours"].into_iter().enumerate() {
+            update(state, Message::TabSelected(index));
+            update(state, Message::Edited(text.into()));
+        }
+        [first, second]
+    }
+
+    #[test]
+    fn what_one_tab_saves_has_changed_on_disk_for_another_with_the_same_file() {
+        // Regression (#209): the other tab wrote its older text over it without asking.
+        let mut s = State::default();
+        let [first, second] = two_tabs_with_one_file(&mut s);
+        load_with_meta(&mut s, "/t/c.txt", "old", meta(1, 3));
+        let status = |s: &State| s.docs.iter().map(|d| d.disk_status).collect::<Vec<_>>();
+        assert_eq!(status(&s), [DiskStatus::InSync; 3], "nothing has changed");
+        let save = |s: &mut State, id, disk| {
+            let done = Message::FileSaved {
+                id,
+                path: PathBuf::from("/t/a.txt"),
+                disk,
+                content: "mine".into(),
+                encoding: FileEncoding::default(),
+            };
+            update(s, done);
+        };
+
+        save(&mut s, first, None);
+        let unknown = "without a fingerprint, nobody knows if the file changed";
+        assert_eq!(status(&s), [DiskStatus::InSync; 3], "{unknown}");
+        save(&mut s, first, Some(meta(4, 4)));
+        let changed = DiskStatus::Modified(meta(4, 4));
+        let in_sync = DiskStatus::InSync;
+        let told = [in_sync, changed, in_sync];
+        assert_eq!(status(&s), told, "only the second tab has to be told");
+        update(&mut s, Message::TabSelected(1));
+        let fx = update(&mut s, Message::SaveRequested);
+        let question = vec![ask_to_overwrite(second, "a.txt")];
+        assert_eq!(
+            fx, question,
+            "it would overwrite what the first tab has saved"
+        );
+
+        // It works in both directions, and also if the tab is closed before its file is
+        // written.
+        update(&mut s, Message::TabCloseDiscard(second));
+        save(&mut s, second, Some(meta(5, 4)));
+        let told = [DiskStatus::Modified(meta(5, 4)), in_sync];
+        assert_eq!(status(&s), told, "now the first tab has to be told");
+    }
+
+    #[test]
+    fn save_all_on_quit_asks_before_one_tab_overwrites_what_another_has_saved() {
+        // Regression (#209): both texts were written at once, and one of them was lost.
+        let mut s = State::default();
+        let [first, second] = two_tabs_with_one_file(&mut s);
+        let fx = update(&mut s, Message::QuitSaveAll);
+        assert_eq!(written(&fx), [first], "the second tab has to wait");
+        assert!(asked(&fx).is_empty(), "no question yet: {fx:?}");
+        let Message::FileSaved {
+            id,
+            path,
+            content,
+            encoding,
+            ..
+        } = write_done(&fx)
+        else {
+            unreachable!("write_done gives a FileSaved")
+        };
+        let fx = update(
+            &mut s,
+            Message::FileSaved {
+                id,
+                path,
+                disk: Some(meta(4, 4)),
+                content,
+                encoding,
+            },
+        );
+        assert!(written(&fx).is_empty(), "written without an answer: {fx:?}");
+        assert_eq!(asked(&fx), [second], "it would overwrite the first text");
+        let fx = update(&mut s, Message::OverwriteConfirmed { id: second });
+        assert_eq!(written(&fx), [second]);
+        assert!(has_quit(&update(&mut s, write_done(&fx))), "all is saved");
+
+        // A tab waits only for one that is being written. Tabs without a file have
+        // nothing in common.
+        let mut s = State::default();
+        let [_, second] = two_tabs_with_one_file(&mut s);
+        update(&mut s, Message::TabSelected(0));
+        update(&mut s, Message::Undo);
+        for _ in 0..2 {
+            update(&mut s, Message::NewTab);
+            update(&mut s, Message::Edited("new".into()));
+        }
+        let fx = update(&mut s, Message::QuitSaveAll);
+        assert_eq!(written(&fx), [second], "nothing else writes this file");
+        assert_eq!(fx.len(), 3, "the two new tabs ask for a path: {fx:?}");
+    }
+
     #[test]
     fn cancelling_an_overwrite_on_quit_keeps_the_app_open() {
         let mut s = State::default();
@@ -4507,8 +4700,11 @@ mod tests {
                 Just(Message::QuitDiscardAll),
                 Just(Message::QuitSaveAll),
             ],
-            ("[a-z]{1,6}", any::<String>()).prop_map(|(n, c)| Message::FileLoaded {
-                path: PathBuf::from(format!("/t/{n}.txt")),
+            // A file to open (#209). There are only a few names, so that some of the files
+            // are open already.
+            r"/t/[a-c]\.txt".prop_map(|path| Message::OpenPathChosen(PathBuf::from(path))),
+            (r"/t/[a-c]\.txt", any::<String>()).prop_map(|(path, c)| Message::FileLoaded {
+                path: PathBuf::from(path),
                 content: c,
                 encoding: FileEncoding::default(),
                 disk: None,
@@ -4664,6 +4860,7 @@ mod tests {
     kinds_of_message! {
         NewTab,
         OpenRequested,
+        OpenPathChosen,
         FileLoaded,
         FileReloaded,
         Edited,
@@ -4804,14 +5001,32 @@ mod tests {
         }
 
         /// Whatever messages come, there is always a document, `active` is always
-        /// inside the list, and nothing panics.
+        /// inside the list, and nothing panics. Opening a file never gives it a second
+        /// tab, and its tab is then the active one (#209).
         #[test]
         fn active_index_and_nonempty_invariants_hold(seq in prop::collection::vec(arb_message(), 0..80)) {
             let mut s = State::default();
             for m in seq {
+                let (opened, loaded) = match &m {
+                    Message::OpenPathChosen(path) => (Some(path.clone()), false),
+                    Message::FileLoaded { path, .. } => (Some(path.clone()), true),
+                    _ => (None, false),
+                };
+                let tabs = |s: &State| {
+                    let with_path = s.docs.iter().filter(|d| d.path.is_some());
+                    with_path.filter(|d| d.path == opened).count()
+                };
+                let before = tabs(&s);
                 let _ = update(&mut s, m);
                 prop_assert!(!s.docs.is_empty());
                 prop_assert!(s.active < s.docs.len());
+                let expected = if loaded { before.max(1) } else { before };
+                prop_assert_eq!(tabs(&s), expected, "tabs with {:?}", opened);
+                prop_assert!(
+                    tabs(&s) == 0 || s.active_doc().path == opened,
+                    "the tab with {:?} is not the active one",
+                    opened
+                );
                 // However zooming in, out and reset are mixed, the font size stays
                 // in its range (#35).
                 prop_assert!(s.font_size() >= State::MIN_FONT_SIZE);
@@ -5159,7 +5374,7 @@ mod tests {
             let mut running = Vec::new(); // the saves that are not done yet
             rebaseline(&s, &mut saved);
             update(&mut s, Message::FindOpened); // replacing needs the open bar
-            for step in steps {
+            for (serial, step) in steps.into_iter().enumerate() {
                 match step {
                     Rewrite::Edit { pos, len, text } => {
                         let cur = s.active_doc().content();
@@ -5188,7 +5403,7 @@ mod tests {
                         update(&mut s, Message::TextOperation { op, selection });
                     }
                     Rewrite::Load(text) => {
-                        load(&mut s, "/t/loaded.txt", &text);
+                        load(&mut s, &format!("/t/loaded{serial}.txt"), &text);
                         rebaseline(&s, &mut saved);
                     }
                     Rewrite::Reload(content) => {

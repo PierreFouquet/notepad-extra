@@ -19,6 +19,8 @@ app.
    mouse.
 6. Change the wrapping and hide the line numbers. Close the app without saving, start it again and
    open the file again.
+7. Turn wrapping off. Move the view to the right until you see the end of the long paragraph. Then turn
+   the mouse wheel until only short lines are left, and select one word of a short line by dragging.
 
 ## Expected
 
@@ -31,3 +33,4 @@ app.
 5. The word is there a second time, right behind the end of the line, and the document is marked as
    unsaved.
 6. Wrapping and line numbers are as you left them.
+7. The short lines are shown from their start, and exactly the letters you dragged over are selected.

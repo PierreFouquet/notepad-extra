@@ -888,8 +888,10 @@ pub fn update(state: &mut State, message: Message) -> Vec<Effect> {
 
         // ---- Quitting with unsaved changes (#69) ----
         Message::QuitRequested => {
+            // The question would be behind the About panel (#460).
+            state.about_open = false;
             // Quit at once if nothing is unsaved. Otherwise let the shell ask, and
-            // change nothing until the user answers, as `TabClosed` does for one
+            // change no document until the user answers, as `TabClosed` does for one
             // tab.
             let dirty = state.docs.iter().filter(|d| d.dirty()).count();
             if dirty == 0 {
@@ -2446,6 +2448,17 @@ mod tests {
         assert_eq!(s.docs.len(), 1);
         assert!(s.active_doc().dirty());
         assert_eq!(s.pending_quit, None);
+    }
+
+    /// The panel covers the question (#460).
+    #[test]
+    fn quitting_closes_the_about_panel() {
+        let mut s = State::default();
+        update(&mut s, Message::Edited("unsaved".into()));
+        update(&mut s, Message::AboutOpened);
+        let fx = update(&mut s, Message::QuitRequested);
+        assert_eq!(confirm_quit(&fx), Some(1));
+        assert!(!s.about_open());
     }
 
     #[test]

@@ -14,6 +14,7 @@ The app is open with a line of text in it. The computer has a web browser and is
 4. With the panel still open, press the shortcuts for a new tab and for undo.
 5. Close the panel and type another word, without clicking into the text.
 6. Disconnect the computer from the internet, and do step 1 again.
+7. With the panel still open, close the window, and decide to stay.
 
 ## Expected
 
@@ -23,3 +24,4 @@ The app is open with a line of text in it. The computer has a web browser and is
 4. Nothing happens, not even behind the panel.
 5. The panel can be closed in more than one way. The text is as it was, with the new word in it.
 6. The same panel shows, just as fast.
+7. The panel is gone, and one click answers the question about the unsaved text. The text is as it was.

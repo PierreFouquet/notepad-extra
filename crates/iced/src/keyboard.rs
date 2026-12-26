@@ -874,21 +874,31 @@ mod tests {
         assert_eq!(app.text(), "y");
     }
 
-    /// #460 may change this.
+    /// #460
     #[test]
-    fn a_question_about_quitting_behind_the_about_panel_takes_a_second_click() {
+    fn the_question_about_quitting_is_not_behind_the_about_panel() {
         let mut app = App::start();
         app.types("cat");
         app.clicks("About");
         app.event(Event::Window(window::Event::CloseRequested));
+        assert!(!app.shell.core.about_open());
+        assert!(app.shell.confirm_quit.is_some());
+        app.clicks("Cancel");
+        assert!(app.shell.confirm_quit.is_none(), "one click is enough");
+    }
+
+    #[test]
+    fn a_click_beside_the_about_panel_only_closes_it() {
+        let mut app = App::start();
+        app.types("cat");
+        app.event(Event::Window(window::Event::CloseRequested));
+        app.clicks("About");
         app.clicks("Cancel");
         assert!(!app.shell.core.about_open());
         assert!(
             app.shell.confirm_quit.is_some(),
             "the click was for the panel"
         );
-        app.clicks("Cancel");
-        assert!(app.shell.confirm_quit.is_none());
     }
 
     #[test]

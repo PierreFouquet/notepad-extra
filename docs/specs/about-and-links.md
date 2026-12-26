@@ -57,8 +57,9 @@ project's pages.
   `keyboard::tests::typing_goes_into_the_text_once_the_about_panel_is_closed`.
 - Shortcuts while it is open: `keyboard::tests::no_shortcut_does_anything_behind_the_about_panel`,
   `keyboard::tests::keys_right_after_the_escape_that_closes_the_about_panel_are_not_lost`.
-- Closing the window while it is open, and a click outside the panel:
-  `keyboard::tests::a_question_about_quitting_behind_the_about_panel_takes_a_second_click`.
+- Closing the window while it is open: `app::tests::quitting_closes_the_about_panel`,
+  `keyboard::tests::the_question_about_quitting_is_not_behind_the_about_panel`.
+- A click outside the panel: `keyboard::tests::a_click_beside_the_about_panel_only_closes_it`.
 - The version: `tests::about_version_is_resolved_from_the_workspace_version`,
   `tests::shipped_metadata_matches_the_crate_version`.
 - The links: `app::tests::open_url_emits_an_effect_only_for_a_safe_https_link`,

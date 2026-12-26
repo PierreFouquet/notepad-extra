@@ -22,7 +22,7 @@
 //! lines added up, and an edit only changes the counts of the lines it touches.
 
 use crate::app::{DiskMeta, DiskStatus, TabId};
-use crate::encoding::FileEncoding;
+use crate::encoding::{Decode, FileEncoding};
 use crate::find;
 use crate::history::{Edit, History};
 use crate::text::{self, EndOfLine};
@@ -53,11 +53,14 @@ pub struct Document {
     /// which uses [`Document::detected_lang`]. Loading and saving leave it alone,
     /// so it lasts as long as the tab (ADR-0065).
     pub manual_lang: Option<&'static str>,
-    /// The encoding of the file (#50, #59, #103): detected when it is opened,
-    /// changed in the status bar ([`crate::Message::SetEncoding`]), and used when
-    /// it is saved. The text in memory is always UTF-8. The line ending
-    /// ([`Document::eol`]) is separate.
+    /// The encoding of the next save (#50, #59, #103). It is the one the file has,
+    /// until another is picked in the status bar ([`crate::Message::SetEncoding`]).
+    /// The text in memory is always UTF-8. The line ending ([`Document::eol`]) is
+    /// separate.
     pub encoding: FileEncoding,
+    /// Whether the user chose the encoding the file has, by reopening the file in it
+    /// or by picking and saving it (ADR-0225).
+    pub(crate) encoding_chosen: bool,
     /// The undo and redo steps. Private, because a step that is taken from here must
     /// also be made in the text. [`Document::undo`] and [`Document::redo`] do both.
     history: History,
@@ -120,8 +123,9 @@ struct Baseline {
     totals: Totals,
     /// The number of lines of the saved text, for the same quick check.
     lines: usize,
-    /// The encoding at the last load or save. Choosing another one makes an
-    /// unchanged document unsaved, so that the next save converts the file.
+    /// The encoding at the last load or save, which the file has. Choosing another
+    /// one makes an unchanged document unsaved, so that the next save converts the
+    /// file.
     encoding: FileEncoding,
 }
 
@@ -136,6 +140,7 @@ impl Document {
             detected_lang: notepad_syntax::PLAIN_TEXT,
             manual_lang: None,
             encoding: FileEncoding::default(),
+            encoding_chosen: false,
             history: History::new(),
             disk_status: DiskStatus::InSync,
             disk: None,
@@ -224,6 +229,17 @@ impl Document {
         self.saved.text.is_some() || self.encoding != self.saved.encoding
     }
 
+    /// How to read the file again after another program changed it: in the encoding
+    /// that the user chose for the file, or else in the one it is recognised as
+    /// (ADR-0225).
+    pub(crate) fn decode_after_change(&self) -> Decode {
+        if self.encoding_chosen {
+            Decode::Tolerant(self.saved.encoding)
+        } else {
+            Decode::Detect
+        }
+    }
+
     /// The language in use: the one chosen by hand, or else the one found from the
     /// file name. The status bar shows it, and the shell colours the text with it
     /// (#32).
@@ -271,7 +287,8 @@ impl Document {
     /// This counts everything once and empties the history. `text` is moved and not
     /// copied, and a clean document keeps no second copy (ADR-0020). The caller
     /// sets the path and the language, because a reload keeps them and a load does
-    /// not.
+    /// not. [`crate::Message::FileReloaded`] also sets
+    /// [`Document::encoding_chosen`]; in a new tab it is still `false`.
     pub(crate) fn load(
         &mut self,
         mut text: String,
@@ -307,6 +324,7 @@ impl Document {
         self.saved.text = None;
         self.saved.totals = self.totals;
         self.saved.lines = self.line_starts.len();
+        self.encoding_chosen |= self.encoding != self.saved.encoding;
         self.saved.encoding = self.encoding;
         self.history.mark_saved();
     }

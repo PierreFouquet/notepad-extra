@@ -364,10 +364,12 @@ pub enum Message {
     /// disk ([`Message::ReloadFromDisk`]). As after a load, the text and its
     /// encoding are replaced, the line endings are detected again, the undo history
     /// is empty, the tab is clean, and a reported change on disk is cleared. The
-    /// path and the language stay. `disk` is the new fingerprint (#51).
+    /// path and the language stay. `decode` is the one of the [`FileToRead`], and
+    /// `disk` is the new fingerprint (#51).
     FileReloaded {
         id: TabId,
         content: String,
+        decode: Decode,
         encoding: FileEncoding,
         disk: Option<DiskMeta>,
     },
@@ -694,6 +696,7 @@ pub fn update(state: &mut State, message: Message) -> Vec<Effect> {
         Message::FileReloaded {
             id,
             content,
+            decode,
             encoding,
             disk,
         } => {
@@ -704,6 +707,7 @@ pub fn update(state: &mut State, message: Message) -> Vec<Effect> {
             let (eol, normalized) = EndOfLine::normalize(content);
             if let Some(doc) = state.doc_mut(id) {
                 doc.load(normalized, eol, encoding, disk);
+                doc.encoding_chosen = decode != Decode::Detect;
             }
             resync_find_after_doc_change(state);
             title_effect(state)
@@ -1143,7 +1147,7 @@ pub fn update(state: &mut State, message: Message) -> Vec<Effect> {
         // Load the file again and drop unsaved edits. The shell answers with
         // `FileReloaded`, which replaces the text and clears the status.
         Message::ReloadFromDisk { id } => match state.doc_mut(id) {
-            Some(doc) => read_again(doc, Decode::Tolerant(doc.encoding)),
+            Some(doc) => read_again(doc, doc.decode_after_change()),
             None => vec![],
         },
 
@@ -2052,6 +2056,7 @@ mod tests {
             Message::FileReloaded {
                 id,
                 content: "x\r\ny\r\nz".to_string(), // now CRLF
+                decode: Decode::Detect,
                 encoding: enc("Windows-1252"),
                 disk: None,
             },
@@ -3677,7 +3682,7 @@ mod tests {
             vec![Effect::ReadFile(FileToRead {
                 path: PathBuf::from("/t/a.txt"),
                 tab: Some(id),
-                decode: Decode::Tolerant(FileEncoding::default()),
+                decode: Decode::Detect,
             })]
         );
         // Until the shell answers, which may take an answer of the user first
@@ -3690,6 +3695,7 @@ mod tests {
             Message::FileReloaded {
                 id,
                 content: "new from disk".into(),
+                decode: Decode::Detect,
                 encoding: FileEncoding::default(),
                 disk: Some(meta(2, 3)),
             },
@@ -3701,6 +3707,167 @@ mod tests {
             !s.active_doc().dirty(),
             "a reload is a fresh clean baseline"
         );
+    }
+
+    /// Read `file`, whose bytes are `bytes`, and report it, as the shell does.
+    fn read(s: &mut State, file: FileToRead, bytes: &[u8]) {
+        let (content, encoding) = file.decode.decode(bytes.to_vec()).expect("valid bytes");
+        let disk = None;
+        let message = match file.tab {
+            None => Message::FileLoaded {
+                path: file.path,
+                content,
+                encoding,
+                disk,
+            },
+            Some(id) => Message::FileReloaded {
+                id,
+                content,
+                decode: file.decode,
+                encoding,
+                disk,
+            },
+        };
+        update(s, message);
+    }
+
+    /// A tab for a file with these bytes.
+    fn opened(bytes: &[u8]) -> State {
+        let mut s = State::default();
+        read(&mut s, FileToRead::opening("/t/a.txt"), bytes);
+        s
+    }
+
+    /// Send `message`, which reads the active tab's file again. By now the file has
+    /// these bytes. Returns the new text and the name of its encoding.
+    fn read_again_after(s: &mut State, message: Message, bytes: &[u8]) -> (String, &'static str) {
+        let mut fx = update(s, message);
+        let Some(Effect::ReadFile(file)) = fx.pop() else {
+            panic!("nothing is read");
+        };
+        read(s, file, bytes);
+        let doc = s.active_doc();
+        assert!(!doc.dirty(), "the tab has the text of the file");
+        (doc.content().to_string(), doc.encoding.label())
+    }
+
+    fn reload(s: &mut State, bytes: &[u8]) -> (String, &'static str) {
+        let id = s.active_doc().id;
+        read_again_after(s, Message::ReloadFromDisk { id }, bytes)
+    }
+
+    /// The active tab was saved.
+    fn saved(s: &mut State) {
+        let id = s.active_doc().id;
+        update(
+            s,
+            Message::FileSaved {
+                id,
+                path: PathBuf::from("/t/a.txt"),
+                disk: None,
+            },
+        );
+    }
+
+    /// Pick an encoding in the list and save the file in it.
+    fn convert(s: &mut State, label: &str) {
+        update(s, Message::SetEncoding(label.into()));
+        saved(s);
+    }
+
+    fn bytes_in(label: &str, text: &str) -> Vec<u8> {
+        crate::encoding::encode_for_save(text, enc(label)).expect("has these characters")
+    }
+
+    #[test]
+    fn a_reload_recognises_the_encoding_again() {
+        // Regression (#287): the file was read in the encoding it had before, with
+        // U+FFFD for what is not valid in that one. One after the other, another
+        // program saves the file in each of these.
+        let mut s = opened("café".as_bytes());
+        for (label, text) in [
+            ("Windows-1252", "café crème"),
+            ("Shift_JIS", "日本語のテキストです。"),
+            ("UTF-8", "café"),
+            ("UTF-16 LE", "café"),
+            ("UTF-8 BOM", "café"),
+            ("Windows-1252", "café crème"),
+        ] {
+            let got = reload(&mut s, &bytes_in(label, text));
+            assert_eq!(got, (text.to_string(), label));
+        }
+    }
+
+    #[test]
+    fn a_reload_does_not_use_an_encoding_that_was_not_saved() {
+        // Regression (#213): the file was read in the encoding chosen for the next
+        // save, which it does not have.
+        let mut s = opened(b"abc");
+        update(&mut s, Message::SetEncoding("UTF-16 LE".into()));
+        assert_eq!(reload(&mut s, b"abcd"), ("abcd".to_string(), "UTF-8"));
+
+        // Nor does such a choice take the place of one that was saved, or count as
+        // one if it was taken back before the save.
+        convert(&mut s, "ISO-8859-2");
+        update(&mut s, Message::SetEncoding("UTF-16 LE".into()));
+        let polish = bytes_in("ISO-8859-2", "żółw");
+        assert_eq!(reload(&mut s, &polish), ("żółw".to_string(), "ISO-8859-2"));
+
+        let mut s = opened(b"abc");
+        update(&mut s, Message::SetEncoding("UTF-16 LE".into()));
+        convert(&mut s, "UTF-8");
+        assert_eq!(
+            reload(&mut s, b"caf\xe9 cr\xe8me"),
+            ("café crème".to_string(), "Windows-1252")
+        );
+    }
+
+    #[test]
+    fn a_reload_keeps_an_encoding_that_was_chosen_by_hand() {
+        // ASCII looks like UTF-8, and so does UTF-16 without a BOM, so recognising
+        // these files again would lose the choice (ADR-0225). A reload or another save
+        // must not forget it either.
+        for (label, text) in [
+            ("ISO-8859-2", "żółw"),
+            ("Shift_JIS", "日本"),
+            ("Windows-1252", "café"),
+        ] {
+            let ascii = b"plain";
+            let mut reopened = opened(ascii);
+            let message = Message::ReopenAs(label.into());
+            read_again_after(&mut reopened, message, ascii);
+            let mut converted = opened(ascii);
+            convert(&mut converted, label);
+            for mut s in [reopened, converted] {
+                assert_eq!(reload(&mut s, b"plain."), ("plain.".to_string(), label));
+                saved(&mut s);
+                let got = reload(&mut s, &bytes_in(label, text));
+                assert_eq!(got, (text.to_string(), label));
+            }
+        }
+
+        let bare = |text| bytes_in("UTF-16 LE", text)[2..].to_vec();
+        let mut s = opened(&bare("a"));
+        let message = Message::ReopenAs("UTF-16 LE".into());
+        read_again_after(&mut s, message, &bare("a"));
+        for text in ["ab", "abc"] {
+            assert_eq!(reload(&mut s, &bare(text)).0, text);
+        }
+    }
+
+    #[test]
+    fn a_reload_shows_a_file_that_does_not_fit_the_chosen_encoding() {
+        // Every file must be shown (ADR-0037): with U+FFFD for what is not valid, or
+        // with wrong letters in an encoding that has a character for every byte. This
+        // is what the spec asks for today, and #386 is about it.
+        let mut s = opened(b"abc");
+        convert(&mut s, "UTF-8 BOM");
+        let got = reload(&mut s, b"caf\xe9 cr\xe8me");
+        assert_eq!(got, ("caf\u{FFFD} cr\u{FFFD}me".to_string(), "UTF-8"));
+
+        convert(&mut s, "Windows-1252");
+        let got = reload(&mut s, "café".as_bytes());
+        assert_eq!(got, ("cafÃ©".to_string(), "Windows-1252"));
     }
 
     #[test]
@@ -4079,6 +4246,7 @@ mod tests {
             ("[a-z]{1,6}", 0u64..8).prop_map(|(c, id)| Message::FileReloaded {
                 id,
                 content: c,
+                decode: Decode::Detect,
                 encoding: FileEncoding::default(),
                 disk: None,
             }),
@@ -4683,6 +4851,7 @@ mod tests {
                         update(&mut s, Message::FileReloaded {
                             id,
                             content,
+                            decode: Decode::Detect,
                             encoding: FileEncoding::default(),
                             disk: None,
                         });

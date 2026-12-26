@@ -38,8 +38,14 @@ decision to the user.
 ### Answering
 
 - `Reload` replaces the text with the file from the disk. Unsaved edits and the undo history are
-  gone, and the caret is at the start. A language chosen by hand stays. The file is read in the
-  encoding the tab has; it is not recognised again.
+  gone, and the caret is at the start. A language chosen by hand stays.
+- `Reload` recognises the encoding again, as when a file is opened (see [encodings](encodings.md)),
+  because the other program may have saved the file in a different one. But if the user chose the
+  encoding, with `Reopen as…` or by picking another one in the list and saving, the file is read in
+  that one (ADR-0225). If the other program saved it in a different one, that can show wrong letters
+  or `�`.
+- An encoding that was picked in the list but not saved is gone after `Reload`, like the unsaved
+  edits.
 - `Reload` works on the tab it was pressed in, even if another tab is selected before the file is
   read. If that tab is closed or saved under another name before that, nothing happens.
 - If the file is very large, `Reload` asks first; see [large files](large-files.md). While the
@@ -82,10 +88,11 @@ decision to the user.
 - #208: a tab whose file was deleted is not unsaved, so it closes without asking, although its text
   exists nowhere else. It should count as unsaved (ADR-0133).
 - #209: if the same file is open in two tabs, only one of them is told about a change.
-- #213: after another encoding was chosen but not saved, `Reload` reads the file in the new
-  encoding and not in the one it is written in.
-- #287: if the other program saved the file in a different encoding, `Reload` shows `�` for the
-  letters it cannot read, and the next save writes them into the file.
+- #386: if the user chose the encoding of a file and the other program saves it in a different one,
+  `Reload` can show wrong letters or `�`. A save after that can damage the file, and nothing says so.
+- #387: if a UTF-8 file ends in the middle of a letter, as a log can while it is being written,
+  `Reload` reads all of it in a wrong encoding, mostly Windows-1252, where every `ü` becomes `Ã¼`. If
+  the user chose UTF-8, only that letter is wrong.
 - #244: in a narrow window, `Save As…` and `Cancel` can be cut off.
 
 ## Out of scope
@@ -121,6 +128,13 @@ decision to the user.
   `app::tests::keep_mine_adopts_the_disk_baseline_and_stops_re_prompting`,
   `ui_tests::disk_changed_bar_keep_mine_button_dismisses_it`,
   `ui_tests::disk_changed_bar_reload_button_is_wired`.
+- The encoding after `Reload`: `app::tests::a_reload_recognises_the_encoding_again`,
+  `app::tests::a_reload_does_not_use_an_encoding_that_was_not_saved`,
+  `app::tests::a_reload_keeps_an_encoding_that_was_chosen_by_hand`,
+  `app::tests::a_reload_shows_a_file_that_does_not_fit_the_chosen_encoding`,
+  `tests::a_file_saved_in_another_encoding_by_another_program_survives_reload_and_save`,
+  `tests::a_reload_after_an_encoding_was_chosen_but_not_saved_shows_the_file`,
+  `tests::a_reload_keeps_the_encoding_the_file_was_reopened_in`.
 - Saving over a change: `app::tests::stale_save_guard_prompts_before_overwriting_a_changed_file`,
   `app::tests::save_as_to_a_new_path_ignores_a_stale_status`,
   `tests::saving_over_a_changed_file_raises_then_cancels_the_overwrite_bar`,
@@ -139,3 +153,5 @@ decision to the user.
 | #157 | Written down as it is today | accepted |
 | #236 | `Reload` asks first if the file is very large | accepted |
 | #210 | `Load anyway` reads the file again, so a change made while the question waited is not lost | accepted |
+| #213 | `Reload` does not read the file in an encoding that was only chosen for the next save | accepted |
+| #287 | `Reload` recognises the encoding again, as when a file is opened, unless the user chose it by hand | accepted |

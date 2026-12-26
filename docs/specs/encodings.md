@@ -47,6 +47,8 @@ keeps it when the file is saved, and never loses a letter by saving in one that 
 - If the file is very large, it asks first; see [large files](large-files.md).
 - Afterwards the tab is not unsaved, and its undo history is empty.
 - In an `Untitled` tab it does nothing.
+- `Reload`, after another program changed the file, recognises the encoding again unless the user
+  chose it (ADR-0225); see [changes from outside](changes-from-outside.md).
 
 ### Known problems
 
@@ -56,6 +58,10 @@ keeps it when the file is saved, and never loses a letter by saving in one that 
   by the text from the disk, and nothing says so.
 - #214: a file with a BOM that has invalid bytes shows them as `�`, and saving it writes the `�` in
   their place and says nothing.
+- #386: if the user chose the encoding of a file and another program saves it in a different one,
+  `Reload` can show wrong letters or `�`. A save after that can damage the file, and nothing says so.
+- #387: a UTF-8 file that ends in the middle of a letter, or has one broken byte, opens in a
+  wrong encoding, mostly Windows-1252, where every `ü` becomes `Ã¼`. `Reopen as…` refuses to read it as UTF-8.
 - #299: a file in an encoding that is not in the list cannot be corrected if it was recognised
   wrongly. The list is to get longer (ADR-0143).
 - #288: a save as `Shift_JIS` writes `¥` as `\`, `‾` as `~` and `−` as `－`, and says nothing.
@@ -97,6 +103,7 @@ keeps it when the file is saved, and never loses a letter by saving in one that 
   `encoding::tests::decode_strict_blocks_odd_length_utf16`,
   `encoding::tests::decode_strict_never_blocks_a_total_single_byte_code_page` (only for
   Windows-1252), `encoding::tests::utf16_reopened_without_a_bom_saves_without_adding_one`.
+- `Reload`: the tests are in the spec for changes from outside.
 - No test: a file recognised as an encoding outside the list shows that one's name.
 - No test: a refused save leaves the file on the disk as it was, through the whole app.
 - No test: choosing another encoding leaves the line endings as they are (#267).
@@ -108,3 +115,5 @@ keeps it when the file is saved, and never loses a letter by saving in one that 
 | --- | --- | --- |
 | #157 | Written down as it is today | accepted |
 | #236 | `Reopen as…` asks first if the file is very large | accepted |
+| #213 | An encoding that was chosen but not saved does not change how `Reload` reads the file | accepted |
+| #287 | `Reload` recognises the encoding again, as when a file is opened, unless the user chose it by hand | accepted |

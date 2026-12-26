@@ -1,9 +1,9 @@
 #![no_main]
 //! Fuzz decoding (#50, with #59 and #103). When a file is opened, `decode` gets its
 //! raw bytes, whatever they are: text, an old code page, UTF-16 or a binary file.
-//! When another program changed an open file, `decode_with` gets the new bytes and
-//! the tab's encoding. Neither may panic or fail, because every file has to open
-//! (ADR-0034). So for any bytes:
+//! When another program changed an open file whose encoding the user chose,
+//! `decode_with` gets the new bytes and that encoding. Neither may panic or fail,
+//! because every file has to open (ADR-0034). So for any bytes:
 //!
 //! * the text they return can always be saved as UTF-8 again;
 //! * if the list of encodings has the label of the reported encoding, `from_label`

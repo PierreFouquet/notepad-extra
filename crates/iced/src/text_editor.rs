@@ -2977,43 +2977,75 @@ mod tests {
         assert!(elapsed < Duration::from_secs(5), "it took {elapsed:?}");
     }
 
-    /// A long line of characters that the font does not have is laid out about as fast as any
-    /// other (#294). When cosmic-text kept a list of them, it looked each one up in all of it.
-    #[test]
-    fn a_long_line_that_no_font_has_opens_quickly() {
-        let mut content = Content::<iced::Renderer>::with_text(&"\0".repeat(40_000));
+    /// Lays `text` out in the font of this name. The app's own fonts are there too.
+    fn laid_out(text: &str, font: &'static str) -> Content<iced::Renderer> {
         for face in crate::fonts::BUNDLED_FONT_FACES {
             let mut fonts = iced_graphics::text::font_system().write().unwrap();
             fonts.load_font((*face).into());
         }
-        let started = Instant::now();
+        let mut content = Content::<iced::Renderer>::with_text(text);
         content.0.get_mut().editor.update(
             Size::new(500.0, 200.0),
-            iced::Font::with_name("DejaVu Sans Mono"),
+            iced::Font::with_name(font),
             Pixels(16.0),
             LineHeight::default(),
             Wrapping::None,
             &mut highlighter::PlainText,
         );
+        content
+    }
+
+    /// A long run of characters that no font has is laid out about as fast as any other
+    /// (#294). When cosmic-text kept a list of them, it looked each one up in all of it. This
+    /// says nothing about many short words of such characters (#486).
+    #[test]
+    fn a_long_line_that_no_font_has_opens_quickly() {
+        let started = Instant::now();
+        laid_out(&"\0".repeat(40_000), "DejaVu Sans Mono");
         let elapsed = started.elapsed();
         assert!(elapsed < Duration::from_secs(4), "it took {elapsed:?}");
     }
 
+    /// Characters that the font does not have come from another one, each at its own place and
+    /// without a box beside it (#294). The font for icons, which iced always has, knows U+E800
+    /// and no letters. DejaVu Sans Mono knows the letters, and so do its bold faces, which are
+    /// tried before the one for icons.
+    #[test]
+    fn characters_from_another_font_stay_in_their_place() {
+        let text = "ab\u{e800}cd\u{e800}e";
+        for font in ["Iced-Icons", "DejaVu Sans Mono"] {
+            let content = laid_out(text, font);
+            let content = content.0.borrow();
+            let shape = content.editor.buffer().lines[0].shape_opt().unwrap();
+            let words = shape.spans.iter().flat_map(|span| &span.words);
+            let glyphs: Vec<_> = words.flat_map(|word| &word.glyphs).collect();
+            let places: Vec<_> = glyphs.iter().map(|glyph| glyph.start..glyph.end).collect();
+            let letters = text.char_indices().map(|(at, c)| at..at + c.len_utf8());
+            assert_eq!(places, letters.collect::<Vec<_>>(), "{font}");
+            let boxes = glyphs.iter().filter(|glyph| glyph.glyph_id == 0).count();
+            assert_eq!(boxes, 0, "{font}");
+        }
+    }
+
     /// Where the word before the caret starts is looked for from the start of the line (#321).
     /// From its end, a double-click or Ctrl+Left in this line takes seconds and not 0.02 s.
+    /// Other tests can hold the fonts for a while, so the fastest of three tries counts.
     #[test]
     fn the_word_before_many_flags_is_found_quickly() {
         let text = format!("one two {}", "\u{1F1EC}\u{1F1E7}".repeat(6_000));
         let mut content = Content::<iced::Renderer>::with_text(&text);
-        content.perform(Action::Move(Motion::End));
-        let started = Instant::now();
-        content.perform(Action::SelectWord);
-        assert!(content.selection().as_deref() == Some(&text[4..]));
-        content.perform(Action::Move(Motion::End));
-        content.perform(Action::Move(Motion::WordLeft));
-        assert_eq!(content.cursor().position.column, 4);
-        let elapsed = started.elapsed();
-        assert!(elapsed < Duration::from_secs(1), "it took {elapsed:?}");
+        let tries = (0..3).map(|_| {
+            content.perform(Action::Move(Motion::End));
+            let started = Instant::now();
+            content.perform(Action::SelectWord);
+            assert!(content.selection().as_deref() == Some(&text[4..]));
+            content.perform(Action::Move(Motion::End));
+            content.perform(Action::Move(Motion::WordLeft));
+            assert_eq!(content.cursor().position.column, 4);
+            started.elapsed()
+        });
+        let fastest = tries.min().unwrap();
+        assert!(fastest < Duration::from_secs(1), "it took {fastest:?}");
     }
 
     /// Replacing, undoing and redoing something on screen does not move the view

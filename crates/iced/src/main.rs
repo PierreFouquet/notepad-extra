@@ -1708,10 +1708,10 @@ impl Shell {
             }
             Message::DiskChangeObserved { id, meta } => {
                 // The file can have changed again since the check began. That newer change has
-                // a check of its own, which may already be done. So this result must not say
-                // that the file is as the tab knows it when it no longer is (ADR-0044), nor
-                // that it is there when the tab knows that it is gone (#278). As above, only
-                // one look at the file.
+                // a check of its own, which may already be done. So this result is dropped if
+                // it says that the file is as the tab knows it when it no longer is (ADR-0044),
+                // or if the file is still missing and the tab knows that already (#278). As
+                // above, only one look at the file.
                 if let Some(doc) = self.core.docs.iter().find(|d| d.id == id)
                     && let Some(path) = &doc.path
                     && match meta.filter(|read| doc.file_is_unchanged(read)) {
@@ -8432,11 +8432,19 @@ mod tests {
         std::os::unix::fs::symlink(&path, &path).expect("a link to itself");
 
         let id = shell.core.active_doc().id;
-        let failed_check = Message::DiskChangeObserved { id, meta: None };
-        for report in [Message::DiskEvent(vec![path]), failed_check] {
+        for (what, report) in [
+            ("an event", Message::DiskEvent(vec![path])),
+            (
+                "a failed check",
+                Message::DiskChangeObserved { id, meta: None },
+            ),
+        ] {
             let _ = shell.update(Message::KeepMyChanges);
             let _ = shell.update(report);
-            assert!(shell.core.active_doc().disk_status.is_announced());
+            assert!(
+                shell.core.active_doc().disk_status.is_announced(),
+                "{what} is not announced"
+            );
         }
     }
 

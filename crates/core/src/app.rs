@@ -56,8 +56,8 @@ pub enum DiskStatus {
     /// ([`Message::KeepMine`]) can remember it and the same change is not reported
     /// again.
     Modified(DiskMeta),
-    /// The file was deleted or renamed. The text stays in memory, and the tab does
-    /// not count as unsaved yet, though it should (#208, ADR-0133).
+    /// The file was deleted or renamed, or it cannot be read. The text stays in memory,
+    /// and the tab does not count as unsaved yet, though it should (#208, ADR-0133).
     Gone {
         /// Whether the user has answered "Keep in editor" ([`Message::KeepMine`]).
         /// That holds until the file is there again.
@@ -1123,16 +1123,15 @@ pub fn update(state: &mut State, message: Message) -> Vec<Effect> {
 
         // ---- Files changed by another program (#51) ----
         // The watch reports the file's new fingerprint, or `None` if the file was
-        // deleted or renamed. Compare it with the remembered one (ADR-0044) and
+        // deleted, renamed or cannot be read. Compare it with the remembered one (ADR-0044) and
         // only *mark* the tab. Never touch the text here (ADR-0043).
         Message::DiskChanged { id, meta } => {
             let Some(doc) = state.doc_mut(id) else {
                 return vec![]; // the tab was closed before the event arrived
             };
             match meta {
-                // The file was deleted or renamed. The text stays in memory, and
-                // the shell offers Save As. The tab should count as unsaved then,
-                // but does not yet (#208, ADR-0133).
+                // The text stays in memory, and the shell offers Save As. The tab
+                // should count as unsaved then, but does not yet (#208, ADR-0133).
                 None => doc.disk_status = DiskStatus::Gone { answered: false },
                 // Our own write, a file that is back, or only a new time (`touch`).
                 // Clear any status and tell the user nothing. The time is remembered,

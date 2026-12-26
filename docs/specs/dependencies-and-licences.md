@@ -35,8 +35,8 @@ Which code from others the project uses, under which conditions, and how that is
 
 ### Copies and patches
 
-- A crate is patched only if its newest usable release has a bug that hits the app and its authors
-  have a fix (ADR-0098).
+- A crate is patched only if its newest usable release has a bug that hits the app. The patch is the
+  fix of its authors (ADR-0098), or a small one of our own that can be offered to them (ADR-0263).
 - Each copy under `vendor/` is exactly that release plus the recorded patch, and says when it can
   go.
 - The editor widget is a copy of iced's with every change marked (ADR-0068). Some older changes are
@@ -83,3 +83,4 @@ Which code from others the project uses, under which conditions, and how that is
 | #272 | The licence and dependency checks compare the lists for Linux on x86_64 on every machine (ADR-0234), and the report for Debian says so when it cannot reach Debian | accepted |
 | #271 | The licence check reads the brackets in a licence, and asks a person to look at one that it cannot read (ADR-0097) | accepted |
 | #271 | The licence check covers the crates of all three systems (ADR-0246, in place of ADR-0234) | accepted |
+| #469 | A patched crate may also carry small fixes of our own (ADR-0263) | accepted |

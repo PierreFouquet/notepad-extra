@@ -465,9 +465,11 @@ OS_FLOORS_ONLINE=1 bash scripts/os-floors.sh  # exit status sums 1 (a floor is d
 - **Patched crates.** Stay on the newest release of each crate that the rest of
   the graph allows (ADR-0214). When that release still has a bug that hits us and
   upstream has a fix, apply upstream's commit to a copy under `vendor/<crate>/`,
-  substituted with `[patch.crates-io]` in the root `Cargo.toml` (ADR-0098). Each copy
-  carries:
-  - a `VENDORED.md` naming the upstream commit and the condition for deleting it;
+  substituted with `[patch.crates-io]` in the root `Cargo.toml` (ADR-0098). If upstream
+  has none, a small fix of our own may go in, ready to be offered to them (ADR-0263).
+  Each copy carries:
+  - a `VENDORED.md` naming the upstream commit, explaining each fix of our own, and
+    giving the condition for deleting the copy;
   - `notepad-extra.patch`, the exact diff from the release;
   - `upstream.toml`, the release's name, version and crates.io sha256;
   - a `// NOTEPAD-EXTRA(#NN)` marker at each change.
@@ -475,7 +477,7 @@ OS_FLOORS_ONLINE=1 bash scripts/os-floors.sh  # exit status sums 1 (a floor is d
   `vendor/` is excluded from the workspace, so our fmt / clippy / test gates do
   not run over it. `scripts/vendored-crates.sh` stands in for the `Cargo.lock`
   checksum and for `cargo audit`, which a copy does not get (CI runs `check` in the
-  licence job and `audit` in `audit.yml`). Today: `vendor/cosmic-text` (ADR-0099).
+  licence job and `audit` in `audit.yml`). Today: `vendor/cosmic-text` (ADR-0099, ADR-0263).
 - **Vendored widget.** Every divergence from upstream iced is marked
   `// NOTEPAD-EXTRA(#NN)`, with nothing after it. Some older ones are not yet
   (#266). What was changed and why is in the issue's row in

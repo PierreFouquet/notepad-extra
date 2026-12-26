@@ -97,6 +97,8 @@ The keys are in [Keyboard shortcuts](keyboard-shortcuts.md).
 - #283: line numbers can be drawn over the status bar and the tabs.
 - #284: Ctrl+Home does not scroll to the top when the caret is already there.
 - #285: the scrollbar at the bottom covers the last row of the text.
+- #363: in the light theme, a marked bracket right behind a selection looks selected too, because its
+  mark has nearly the same colour.
 
 ## Out of scope
 

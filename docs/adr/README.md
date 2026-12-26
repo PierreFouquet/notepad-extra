@@ -197,7 +197,7 @@ Code, scripts and rules point to a decision by its number, such as ADR-0030.
 | [0182](0182-tests-and-releases-share-the-build-scripts.md) | Tests and releases build the packages with the same scripts | accepted |
 | [0183](0183-packages-are-started-on-every-supported-release.md) | Packages are started on every supported release, taken from the floors file | accepted |
 | [0184](0184-packages-are-opened-in-real-desktops.md) | Linux packages are also opened from the menu of real desktops | accepted |
-| [0185](0185-an-install-in-a-package-test-is-tried-three-times.md) | An install in a package test is tried three times | accepted |
+| [0185](0185-an-install-in-a-package-test-is-tried-three-times.md) | An install in a package test is tried three times | superseded by ADR-0240 |
 | [0186](0186-windows-builds-are-not-signed.md) | The Windows builds are not signed | accepted |
 | [0187](0187-the-msi-reads-the-windows-build-from-the-registry.md) | The .msi reads the Windows build number from the registry | accepted |
 | [0188](0188-only-the-msi-and-the-macos-app-refuse-an-old-system.md) | Only the .msi and the macOS app refuse an old system | accepted |
@@ -233,3 +233,4 @@ Code, scripts and rules point to a decision by its number, such as ADR-0030.
 | [0218](0218-releases-are-built-with-a-fixed-rust-version.md) | Releases are built with a fixed Rust version | accepted |
 | [0219](0219-everything-we-write-is-simple-and-clear.md) | Everything we write is simple, clear and sounds human | accepted |
 | [0234](0234-dependency-lists-are-for-linux-on-x86-64.md) | The licence and dependency lists are for Linux on x86_64, wherever they are made | accepted |
+| [0240](0240-the-image-and-the-install-are-tried-three-times.md) | In a package test, the image and the install are tried three times | accepted |

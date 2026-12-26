@@ -70,8 +70,8 @@ keeps it when the file is saved, and never loses a letter by saving in one that 
   `encoding::tests::utf16_le_round_trips_with_bom`,
   `encoding::tests::utf16_be_round_trips_with_bom`,
   `tests::opening_utf16_le_bom_bytes_decodes_and_status_names_the_encoding`.
-- Every file opens: `encoding::tests::arbitrary_binary_opens_without_error`,
-  `encoding::tests::decode_never_panics`,
+- Every file opens: `encoding::tests::decode_never_panics`,
+  `tests::dropping_a_binary_file_opens_it`,
   `tests::opening_non_utf8_bytes_opens_lossily_without_error`.
 - The list: `encoding::tests::options_match_table`.
 - Saving: `app::tests::set_encoding_on_a_clean_titled_tab_converts_and_dirties`,
@@ -94,7 +94,7 @@ keeps it when the file is saved, and never loses a letter by saving in one that 
   Windows-1252), `encoding::tests::utf16_reopened_without_a_bom_saves_without_adding_one`.
 - No test: a file recognised as an encoding outside the list shows that one's name.
 - No test: a refused save leaves the file on the disk as it was, through the whole app.
-- No test: choosing another encoding leaves the line endings as they are (#267).
+- No test: choosing another encoding leaves the line endings as they are (#215).
 - First contact: `evals/encodings.md`.
 
 ## Changes

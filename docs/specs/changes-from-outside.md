@@ -103,21 +103,22 @@ decision to the user.
   `app::tests::external_change_while_dirty_preserves_unsaved_edits`,
   `app::tests::a_deleted_file_is_marked_gone_and_keeps_the_buffer`.
 - The announcement: `tests::a_disk_change_arms_the_reload_bar_for_a_clean_tab`,
-  `tests::a_deleted_file_marks_the_tab_gone_and_keeps_the_text`.
+  `tests::a_deleted_file_marks_the_tab_gone_and_keeps_the_text`,
+  `tests::dialogs_writes_and_the_watcher_answer_for_their_own_tab`.
 - Answers: `app::tests::reload_from_disk_emits_a_reload_then_replaces_the_buffer`,
   `tests::a_reload_that_lands_after_a_tab_switch_rebuilds_the_reloaded_tabs_buffer`,
   `tests::a_reload_for_a_tab_closed_meanwhile_touches_no_buffer`,
   `app::tests::keep_mine_adopts_the_disk_baseline_and_stops_re_prompting`,
   `ui_tests::disk_changed_bar_keep_mine_button_dismisses_it`,
-  `ui_tests::disk_changed_bar_reload_button_is_wired`.
+  `ui_tests::disk_changed_bar_reload_button_loads_the_file_again`.
 - Saving over a change: `app::tests::stale_save_guard_prompts_before_overwriting_a_changed_file`,
   `app::tests::save_as_to_a_new_path_ignores_a_stale_status`,
   `tests::saving_over_a_changed_file_raises_then_cancels_the_overwrite_bar`,
   `ui_tests::overwrite_bar_cancel_button_abandons_the_write`,
+  `ui_tests::overwrite_bar_overwrite_button_writes_the_file`,
   `app::tests::answers_to_a_disk_prompt_for_a_closed_tab_touch_nothing`.
 - No test: the wording of the announcements and of the question.
 - No test: the announcement goes away when the file gets its old content back.
-- No test: `Overwrite` writes the file (#267).
 - First contact: `evals/changes-from-outside.md`.
 
 ## Changes

@@ -80,6 +80,7 @@ The app shows which files have unsaved changes and asks before it throws any of 
   `app::tests::saving_an_untitled_dirty_tab_before_close_picks_a_path_then_closes`,
   `app::tests::abandoning_the_save_during_close_keeps_the_tab`,
   `tests::cancelling_the_save_picker_during_close_does_not_close_later`,
+  `tests::dialogs_writes_and_the_watcher_answer_for_their_own_tab`,
   `tests::saving_via_the_shell_closes_the_tab_after_the_write_lands`.
 - Quitting: `app::tests::quit_exits_iff_nothing_is_dirty`,
   `app::tests::quit_confirm_counts_only_the_dirty_documents`,
@@ -90,7 +91,10 @@ The app shows which files have unsaved changes and asks before it throws any of 
   `app::tests::abandoning_a_save_during_quit_aborts_the_whole_quit`,
   `tests::the_window_holds_the_close_request_for_the_quit_guard`,
   `tests::close_request_and_ctrl_q_route_to_the_quit_guard`,
-  `tests::cancelling_quit_keeps_the_app_and_clears_the_prompt`.
+  `tests::cancelling_quit_keeps_the_app_and_clears_the_prompt`,
+  `tests::quitting_clean_exits_without_a_prompt`, `tests::discarding_all_on_quit_exits`,
+  `tests::saving_all_on_quit_writes_each_dirty_doc`,
+  `tests::cancelling_a_save_picker_during_quit_keeps_the_app`.
 - Many tabs: `stress::quitting_with_thousands_of_dirty_tabs_confirms_with_the_full_count`,
   `stress::save_all_quit_across_many_tabs_exits_exactly_once`.
 - No test: the wording of the two questions.

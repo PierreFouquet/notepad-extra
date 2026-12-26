@@ -68,7 +68,7 @@ window use.
   `fonts::tests::available_families_always_contains_the_bundled_family`,
   `fonts::tests::resolve_maps_a_name_to_that_family`,
   `fonts::tests::resolve_trims_and_defaults_empty_to_the_bundled_family`.
-- Remembering: `tests::preferences_persist_across_a_simulated_restart` (only the reading, #267).
+- Remembering: `tests::preferences_persist_across_a_simulated_restart`.
 - No test: which font is shown when the remembered one is missing.
 - No test: `UI font:` leaves the editor alone on screen, and the size leaves the toolbar alone.
 - First contact: `evals/zoom-and-fonts.md`.

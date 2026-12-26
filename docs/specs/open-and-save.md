@@ -88,7 +88,8 @@ How files are opened and saved. The app changes nothing in them that the user di
 - Opening: `app::tests::open_requested_only_asks_the_shell_for_a_path`,
   `tests::cancelling_the_open_dialog_leaves_everything_untouched`,
   `tests::on_window_event_maps_each_drag_phase`, `tests::the_drop_overlay_tracks_the_drag_phases`,
-  `tests::dropping_files_opens_a_tab_each`, `tests::rapid_repeated_drops_stay_well_behaved`.
+  `tests::dropping_files_opens_a_tab_each`, `tests::rapid_repeated_drops_stay_well_behaved`,
+  `tests::dropping_a_binary_file_opens_it`.
 - What cannot be opened: `io::tests::read_file_bytes_still_errors_on_io_failure`,
   `tests::dropping_a_directory_is_skipped_not_opened`,
   `tests::a_failed_read_surfaces_an_error_without_touching_docs`.
@@ -111,7 +112,6 @@ How files are opened and saved. The app changes nothing in them that the user di
   `tests::shift_variants_select_the_secondary_intent`.
 - No test: a failed save leaves the tab unsaved and shows the message.
 - No test: the system's file pickers themselves.
-- No test: a binary file that is dropped on the window opens (#267).
 - First contact: `evals/open-and-save.md`.
 
 ## Changes

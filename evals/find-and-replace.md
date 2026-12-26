@@ -26,6 +26,7 @@ Price: 25 euro
 7. Turn on regular expressions, a way to describe a pattern. Replace `(\d+) euro` with `EUR $1`
    everywhere.
 8. Search for something that is not in the text.
+9. Type `tea` on a new line at the end. Replace it with `teapot`, and take the replacement back.
 
 ## Expected
 
@@ -38,3 +39,4 @@ Price: 25 euro
 6. The status bar says `Ln 5, Col 1`, the start of `Price: 10 euro`.
 7. The prices are now `EUR 10` and `EUR 25`.
 8. The app says that there are no matches, and the text stays as it is.
+9. The last line says `tea` again.

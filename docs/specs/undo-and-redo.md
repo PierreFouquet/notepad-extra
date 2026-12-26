@@ -25,6 +25,8 @@ Every change to the text can be taken back, one step at a time, and brought back
   letters after it are the next step.
 - A paste, a `Replace`, an `All` with every match it changed, and a text operation are one step
   each, however large they are.
+- What was typed right before or right after a `Replace`, an `All` or a text operation is never part
+  of its step, and two of them one after the other are two steps (ADR-0024).
 - A paste without a line break belongs to the same step as the typing right before or after it
   (ADR-0024).
 
@@ -36,11 +38,6 @@ Every change to the text can be taken back, one step at a time, and brought back
 - Saving keeps the steps, so a change can be undone after it was saved. The tab is then unsaved.
 - Undoing or redoing back to the saved text makes the tab saved again.
 - `Reload` and `Reopen as…` empty the steps of the tab, and closing the tab removes them.
-
-### Known problems
-
-- #289: a `Replace` or an `All` that only adds text right behind the last typing, or behind the last
-  replacement, joins that step. One Undo then takes back both.
 
 ## Out of scope
 
@@ -65,6 +62,7 @@ Every change to the text can be taken back, one step at a time, and brought back
   `history::tests::a_deletion_is_its_own_step_and_seals_typing`,
   `history::tests::typing_after_save_does_not_coalesce_into_the_saved_step`,
   `app::tests::replace_all_replaces_everything_in_one_undo_step`,
+  `app::tests::a_replacement_joins_neither_the_typing_around_it_nor_another_replacement`,
   `app::tests::text_operation_is_a_single_undo_step_that_restores_exactly`,
   `stress::million_line_paste_is_a_single_undo_step`.
 - What is kept: `history::tests::depth_cap_bounds_the_undo_stack`,

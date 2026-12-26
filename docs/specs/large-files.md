@@ -150,3 +150,4 @@ that nobody sits in front of a frozen window and wonders why.
 | #210 | Only the path is kept while the question waits, and a yes reads the file as it is then | accepted |
 | #469 | Pasting, deleting, changing and undoing many lines takes a fraction of a second: 50,000 pasted lines go in at once and not one by one | accepted |
 | #321 | A double-click or Ctrl+Left in a long line of flag emoji no longer freezes the app | accepted |
+| #294 | A long run of characters that no font has, such as a block of zero bytes, no longer freezes the app | accepted |

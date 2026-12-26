@@ -3393,8 +3393,8 @@ mod tests {
         assert_eq!(reveal(&fx), Some((2, 4)));
         // It goes on behind the replacement, also when that matches too.
         update(&mut s, Message::ReplaceTextChanged("cab".into()));
-        update(&mut s, Message::ReplaceNext);
-        update(&mut s, Message::ReplaceNext);
+        replace_next(&mut s);
+        replace_next(&mut s);
         assert_eq!(s.active_doc().content(), "X cab cab");
     }
 

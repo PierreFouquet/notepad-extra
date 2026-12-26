@@ -79,8 +79,8 @@ pub struct Document {
     /// The text as it was last loaded or saved, kept only while `content` differs
     /// from it, and its encoding. This decides whether the tab shows the "•".
     saved: Baseline,
-    /// Whether changes are being saved, so that the file is about to get another text than
-    /// that one. Until then, no text counts as saved (#353).
+    /// Whether the file may not hold that text any more: changes are being saved, or a
+    /// save has failed, which can leave half a file. Then no text counts as saved (#353).
     pub(crate) outdated: bool,
     /// Goes up with every change of the text or the encoding. A save, or an answer of the
     /// user, keeps the number to say which text it is about (#353).
@@ -219,7 +219,7 @@ impl Document {
     /// Whether there are unsaved changes, which the tab shows as "•": the text
     /// differs from the saved one, or another encoding was chosen and the file is
     /// not converted yet. Changing the text back clears it (ADR-0019), but not while the
-    /// changes are being saved (#353). O(1) (#126, #140).
+    /// changes are being saved, nor after a save that failed (#353). O(1) (#126, #140).
     pub fn dirty(&self) -> bool {
         self.saved.text.is_some() || self.encoding != self.saved.encoding || self.outdated
     }

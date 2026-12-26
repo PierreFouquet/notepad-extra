@@ -17,6 +17,8 @@ The app shows which files have unsaved changes and asks before it throws any of 
   written, the text or the encoding, is unsaved when the save is done.
 - While unsaved changes are being written, the tab stays unsaved, even if Undo brings back the text
   that was saved before. The file is about to get the other one.
+- After a save that failed, the tab is unsaved until a save or `Reload` works; see [opening and
+  saving](open-and-save.md).
 - Changing the language, the zoom or any other setting does not make a tab unsaved.
 - An unsaved tab has ` •` after its name, and the window title has `• ` in front of it.
 
@@ -117,7 +119,7 @@ The app shows which files have unsaved changes and asks before it throws any of 
   `app::tests::after_a_save_an_undo_during_it_is_compared_with_the_written_text`,
   `app::tests::a_reload_during_a_save_is_compared_with_the_written_text`,
   `app::tests::a_tab_that_was_changed_during_its_save_is_unsaved_whatever_its_text_is`,
-  `app::tests::a_save_that_fails_after_an_edit_leaves_the_older_file_as_the_saved_one`,
+  `app::tests::after_a_save_that_failed_no_text_counts_as_saved`,
   `app::tests::closing_asks_again_about_what_was_typed_during_its_save`,
   `app::tests::quitting_asks_again_about_what_was_typed_during_the_last_save`,
   `app::tests::a_tab_closes_and_the_app_quits_only_while_the_files_hold_the_text`,

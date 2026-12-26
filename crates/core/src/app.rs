@@ -460,9 +460,10 @@ pub enum Message {
         encoding: FileEncoding,
     },
     /// The shell could not write document `id` to `path`, as [`Effect::WriteFile`] asked.
-    /// If the tab was going to close or the app to quit after this save, that is called
-    /// off (#31, #69), unless a second save of the document has waited for this one. That
-    /// one is tried now, and decides (#353).
+    /// The document counts as unsaved until a save or a reload works, because the file can
+    /// be empty or cut off now (#353). If the tab was going to close or the app to quit
+    /// after this save, that is called off (#31, #69), unless a second save of the document
+    /// has waited for this one. That one is tried now, and decides (#353).
     SaveFailed { id: TabId, path: PathBuf },
     /// The user cancelled the save of document `id`, in the dialog or in the question
     /// about overwriting. If the tab was going to close or the app to quit after this
@@ -925,11 +926,10 @@ pub fn update(state: &mut State, message: Message) -> Vec<Effect> {
                 return vec![]; // nothing has asked for this write
             };
             let failed = state.saves.remove(index);
-            let is_saving = state.is_being_saved(id);
             if failed.id.is_some()
                 && let Some(doc) = state.doc_mut(id)
             {
-                doc.outdated = is_saving; // what was saved before still counts
+                doc.outdated = true; // the file can be empty or cut off now
             }
             // Neither the tab nor the app closes (ADR-0042). If the next save to this file
             // is a newer one of the same document, that one decides.
@@ -2071,16 +2071,30 @@ mod tests {
     }
 
     #[test]
-    fn a_save_that_fails_after_an_edit_leaves_the_older_file_as_the_saved_one() {
+    fn after_a_save_that_failed_no_text_counts_as_saved() {
+        // The write had emptied the file. Undo then took the dot away, and the tab closed
+        // without a question, although its text was nowhere else.
         let mut s = State::default();
         load(&mut s, "/t/a.txt", "old");
-        update(&mut s, Message::Edited("new".into()));
-        let save = update(&mut s, Message::SaveRequested);
-        update(&mut s, Message::Edited("newer".into()));
+        let id = s.active_doc().id;
+        let save = type_and_save(&mut s, "new");
         update(&mut s, write_failed(&save));
         update(&mut s, Message::Undo);
-        assert!(s.active_doc().dirty(), "\"new\" never reached the file");
-        update(&mut s, Message::Undo);
+        assert_eq!(s.active_doc().content(), "old");
+        assert!(s.active_doc().dirty(), "the file can be empty");
+        assert!(confirm_close(&update(&mut s, Message::TabClosed(0))).is_some());
+        // The next save that works ends that.
+        saved(&mut s, id, "/t/a.txt");
+        assert!(!s.active_doc().dirty());
+
+        // Without any change the dot comes with the failure, also in the title.
+        let save = update(&mut s, Message::SaveRequested);
+        assert!(!s.active_doc().dirty());
+        let fx = update(&mut s, write_failed(&save));
+        let title = "a.txt".to_string();
+        assert_eq!(fx, [Effect::SetTitle { title, dirty: true }]);
+        // Or the file is read again.
+        load_again(&mut s, id, "ol");
         assert!(!s.active_doc().dirty());
     }
 
@@ -5406,7 +5420,9 @@ mod tests {
                     w.look(&mut s, &path);
                 }
                 21 if tab < w.running.len() => {
-                    w.end(&mut s, tab, Some(None))?;
+                    let rest = serial % w.running[tab].2.len().max(1);
+                    let fails = (serial % 3 > 0).then_some(rest);
+                    w.end(&mut s, tab, Some(fails))?;
                 }
                 22.. if tab < w.running.len() => w.end(&mut s, tab, None)?,
                 _ => {}
@@ -6383,9 +6399,10 @@ mod tests {
                         let changes = unsaved(doc, &saved, &running, &waiting);
                         let written = (doc.content().to_string(), doc.encoding);
                         let fx = save_as(&mut s, id, &format!("/t/saved{id}.txt"));
+                        let waits = |save: &Save| save.id == Some(id) && save.waiting.is_some();
                         if write_file(&fx).is_some() {
                             running.push((id, written, write_done(&fx), changes));
-                        } else if s.saves.iter().any(|save| save.id == Some(id) && save.waiting.is_some()) {
+                        } else if s.saves.iter().any(waits) {
                             waiting.insert(id, (written, changes));
                         }
                     }

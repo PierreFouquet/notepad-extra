@@ -65,8 +65,9 @@ How files are opened and saved. The app changes nothing in them that the user di
   example `Error: Failed to read file: …` or `Error: Failed to save file: …`.
 - The message goes away with its `×`, with the next typing in the text, or with the next file that is
   opened, or saved without a problem. Moving the caret does not remove it.
-- When a save fails, the text stays in the tab and the tab stays unsaved. If another save of the same
-  file was waiting, that one is done now.
+- When a save fails, the text stays in the tab. The tab is unsaved until a save or `Reload` works, also
+  if nothing was changed before or Undo brings the older text back, because the file can be empty or
+  cut off now. If another save of the same file was waiting, that one is done now.
 - If the watch has seen what the failed save left in the file, the app says that the file has changed;
   see [changes from outside](changes-from-outside.md).
 - When one of several files cannot be read, the others still open.
@@ -138,7 +139,8 @@ How files are opened and saved. The app changes nothing in them that the user di
   `io::tests::write_file_bytes_reports_an_error_when_the_write_itself_fails`.
 - Keys: `tests::command_char_accelerators_map_to_their_intents`,
   `tests::shift_variants_select_the_secondary_intent`.
-- No test: a failed save leaves the tab unsaved and shows the message.
+- A failed save: `app::tests::after_a_save_that_failed_no_text_counts_as_saved`.
+- No test: a failed save shows its message.
 - No test: the system's file pickers themselves.
 - No test: a binary file that is dropped on the window opens (#267).
 - First contact: `evals/open-and-save.md`.

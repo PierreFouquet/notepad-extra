@@ -422,14 +422,16 @@ mod tests {
             const FILE: &str = "NOTEPAD_EXTRA_TEST_SAVE_TO";
             const REFUSED: &str = "trap '' XFSZ";
             const ENDED: &str = "ulimit -c 0"; // and no core dump
-            let text = "new text\n".repeat(1_500_000); // 13.5 MB
-            if let Some(path) = std::env::var_os(FILE).map(PathBuf::from) {
-                let result = if path.ends_with("a.txt") {
-                    write_file_bytes(&path, text.as_bytes())
+            let save = |path: &Path, text: &str| {
+                if path.ends_with("a.txt") {
+                    write_file_bytes(path, text.as_bytes())
                 } else {
-                    write_file_atomic(&path, &text)
-                };
-                let error = result.expect_err("the file is larger than allowed");
+                    write_file_atomic(path, text)
+                }
+            };
+            if let Some(path) = std::env::var_os(FILE).map(PathBuf::from) {
+                let text = "new text\n".repeat(1_500_000); // 13.5 MB
+                let error = save(&path, &text).expect_err("the file is larger than allowed");
                 assert!(error.starts_with("Failed to save file: "), "{error}");
                 return;
             }
@@ -457,6 +459,11 @@ mod tests {
                     // file that was being written.
                     let left = if limit == REFUSED { 1 } else { 2 };
                     assert_eq!(names_in(dir.path()).len(), left, "{name}, {limit}");
+
+                    // What is left behind is not in the way of the next save.
+                    let before = identity(&path);
+                    assert_eq!(save(&path, "short"), Ok(()));
+                    assert_ne!(identity(&path), before, "{name}, {limit}");
                 }
             }
         }

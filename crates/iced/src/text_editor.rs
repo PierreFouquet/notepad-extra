@@ -3614,8 +3614,8 @@ mod tests {
         }
     }
 
-    /// The scrollbar at the bottom leaves the letters of the last row free. It may only touch
-    /// the gap below them (#285).
+    /// The scrollbar at the bottom leaves the letters of the last row and the border of the
+    /// editor free. It may only touch the gap below the letters (#285).
     #[test]
     fn the_bottom_scrollbar_does_not_cover_the_last_row() {
         let mut window = Window::new(&("short\n".repeat(50) + &"x".repeat(2_000)));
@@ -3631,6 +3631,8 @@ mod tests {
         for (y, pointer) in [
             (caret.y + 0.88 * caret.height, mouse::Interaction::Text),
             (196.0, mouse::Interaction::Grab),
+            // The border of the editor.
+            (199.0, mouse::Interaction::Text),
         ] {
             assert_eq!(window.pointer_at(Point::new(x, y)), pointer, "at {y}");
         }

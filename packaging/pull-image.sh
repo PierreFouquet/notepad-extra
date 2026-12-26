@@ -10,94 +10,54 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
 pull_image() {
-  local image="$1" attempt=1 engine answer
+  local engine attempt=1
   read -ra engine <<<"${CONTAINER_ENGINE:-docker}"
-  until answer="$("${engine[@]}" pull --quiet "$image" 2>&1)"; do
-    echo "$answer" >&2
-    # What docker and podman say if the registry has no such image. "not found" alone is not
-    # enough: they also say it when a broken server lacks a part of an image.
-    if grep -qE 'manifest unknown|repository does not exist|no matching manifest|failed to resolve reference .*: not found' \
-      <<<"$answer"; then
-      echo "FAILED: the registry has no $image for this machine" >&2
-      return 1
-    fi
-    [ "$attempt" -lt 3 ] || { echo "FAILED: $image could not be downloaded" >&2; return 1; }
-    echo "$image could not be downloaded, trying again in $((15 * attempt * attempt)) s" >&2
+  until "${engine[@]}" pull --quiet "$1"; do
+    [ "$attempt" -lt 3 ] || { echo "FAILED: $1 could not be downloaded" >&2; return 1; }
+    echo "$1 could not be downloaded, trying again in $((15 * attempt * attempt)) s" >&2
     sleep $((15 * attempt * attempt))
     attempt=$((attempt + 1))
   done
-  echo "$answer"
 }
 
-# --- self-test, with a made-up registry -------------------------------------------
-
 self_test() {
-  local failures=0 calls answer steps
-  calls="$(mktemp)"
-  # The registry answers each try with the next line of ANSWERS, and "ok" is the image.
+  local steps CONTAINER_ENGINE=""
+  # In place of the real ones. Like docker, the first gives its reason on stderr.
   docker() {
-    local answer
-    echo pull >>"$calls"
-    answer="$(sed -n "$(grep -c pull "$calls")p" <<<"$ANSWERS")"
-    echo "$answer"
-    [ "$answer" = ok ]
+    tries=$((tries + 1))
+    [ "$tries" -eq "$works" ] || { echo "docker $*: 502 Bad Gateway" >&2; return 1; }
+    echo "docker $*"
   }
-  podman() { docker "$@"; }
-  sudo() { echo sudo >>"$calls"; "$@"; }
-  sleep() { echo "$1" >>"$calls"; }
-  # check <calls and pauses expected> <end of the output expected>
+  sudo() { echo "sudo $*"; }
+  sleep() { echo "sleep $*"; }
+  # check <the try that works>: compare the log with the one on standard input.
   check() {
-    local output
-    : >"$calls"
-    output="$(pull_image debian:13 2>&1)" || output+=" (failed)"
-    if [ "$(xargs <"$calls")" != "$1" ] || [[ "$output" != *"$2" ]]; then
-      echo "self-test: FAIL: $(xargs <"$calls"), expected $1 and \"$2\": $output" >&2
-      failures=$((failures + 1))
-    fi
+    local works="$1" tries=0
+    diff - <(pull_image debian:13 2>&1 || echo "status $?") ||
+      { echo "self-test: FAIL: the log differs (<: expected) if try $works works" >&2; exit 1; }
   }
+  check 1 <<<"docker pull --quiet debian:13"
+  CONTAINER_ENGINE="sudo podman" check 1 <<<"sudo podman pull --quiet debian:13"
+  local two_failures="docker pull --quiet debian:13: 502 Bad Gateway
+debian:13 could not be downloaded, trying again in 15 s
+sleep 15
+docker pull --quiet debian:13: 502 Bad Gateway
+debian:13 could not be downloaded, trying again in 60 s
+sleep 60"
+  check 3 <<<"$two_failures
+docker pull --quiet debian:13"
+  check 4 <<<"$two_failures
+docker pull --quiet debian:13: 502 Bad Gateway
+FAILED: debian:13 could not be downloaded
+status 1"
 
-  local ANSWERS=ok
-  check "pull" ok
-  CONTAINER_ENGINE="sudo podman" check "sudo pull" ok
-  ANSWERS=$'502 Bad Gateway\nunexpected EOF\nok' check "pull 15 pull 60 pull" ok
-  # Broken servers.
-  while read -r answer; do
-    ANSWERS="$answer"$'\n'"$answer"$'\n'"$answer"$'\nok' \
-      check "pull 15 pull 60 pull" "debian:13 could not be downloaded (failed)"
-  done <<'END'
-Error response from daemon: received unexpected HTTP status: 502 Bad Gateway
-Error response from daemon: failed to resolve reference "docker.io/library/debian:13": failed to do request: Head "https://registry-1.docker.io/v2/library/debian/manifests/13": dial tcp: connect: connection refused
-Error response from daemon: failed to copy: httpReadSeeker: failed open: content at https://registry-1.docker.io/v2/library/debian/blobs/sha256:0 not found: not found
-Error: copying system image from manifest list: writing blob: storing blob to file "/var/tmp/storage/256": happened during read: unexpected EOF
-END
-  # No such image: docker with its older and its newer store, podman, no such name, and not
-  # for this kind of processor.
-  while read -r answer; do
-    ANSWERS="$answer"$'\nok' check "pull" "the registry has no debian:13 for this machine (failed)"
-  done <<'END'
-Error response from daemon: manifest for debian:13 not found: manifest unknown: manifest unknown
-Error response from daemon: failed to resolve reference "docker.io/library/debian:13": docker.io/library/debian:13: not found
-Error: initializing source docker://debian:13: reading manifest 13 in docker.io/library/debian: manifest unknown
-Error response from daemon: pull access denied for debian, repository does not exist or may require 'docker login'
-no matching manifest for linux/arm64/v8 in the manifest list entries
-END
-  rm "$calls"
-
-  # A job that starts a container without this script still works, but with a single try:
-  # `docker run` then downloads the image itself.
-  steps="$(grep -oE '(pull-image|smoke-linux|smoke-desktop)\.sh "' "$ROOT/.github/workflows/packaging.yml" |
-    cut -d. -f1 | xargs)"
-  if [ "$steps" != "pull-image smoke-linux pull-image smoke-desktop" ]; then
-    echo "self-test: FAIL: packaging.yml does not download each image first: $steps" >&2
-    failures=$((failures + 1))
-  fi
-
-  [ "$failures" -eq 0 ] || { echo "self-test: $failures failure(s)" >&2; exit 1; }
+  # A job without this script still works, but with a single try: `docker run` then
+  # downloads the image itself.
+  steps="$(sed -nE 's/^ *(- )?(run: )?bash packaging\/(pull-image|smoke-linux|smoke-desktop)\.sh [^-].*/\3/p' \
+    "$ROOT/.github/workflows/packaging.yml" | xargs)"
+  [ "$steps" = "pull-image smoke-linux pull-image smoke-desktop" ] ||
+    { echo "self-test: FAIL: packaging.yml does not download each image first: $steps" >&2; exit 1; }
   echo "self-test: ok"
 }
 
-if [ "${1:-}" = --self-test ]; then
-  self_test
-else
-  pull_image "$1"
-fi
+if [ "${1:-}" = --self-test ]; then self_test; else pull_image "$1"; fi

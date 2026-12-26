@@ -47,11 +47,9 @@ A change has every kind that applies to it (ADR-0103):
 
 ### Scripts
 
-- `scripts/os-floors.sh`, `scripts/restart-unstarted-jobs.sh`, `scripts/planning-docs.sh` and
-  `packaging/smoke-matrix.sh` have a `--self-test`. It runs offline and tries the script's decisions
-  on recorded or made-up input.
-
-`packaging/pull-image.sh` has one too, with a registry that is made up.
+- `scripts/os-floors.sh`, `scripts/restart-unstarted-jobs.sh`, `scripts/planning-docs.sh`,
+  `packaging/smoke-matrix.sh` and `packaging/pull-image.sh` have a `--self-test`. It runs offline and
+  tries the script's decisions on recorded or made-up input.
 
 ## Out of scope
 
@@ -77,9 +75,9 @@ A change has every kind that applies to it (ADR-0103):
   `cached_totals_match_a_recount_after_every_rewrite_path`.
 - Interface: `clicking_new_opens_a_second_tab`, `find_button_reveals_the_find_bar`.
 - Window: `packaging/smoke-linux.sh binary target/debug/notepad-extra`.
-- Downloads of an image for the package checks: `packaging/pull-image.sh --self-test`.
 - Scripts: `scripts/os-floors.sh --self-test`, `scripts/restart-unstarted-jobs.sh --self-test`,
-  `scripts/planning-docs.sh --self-test`, `packaging/smoke-matrix.sh --self-test`.
+  `scripts/planning-docs.sh --self-test`, `packaging/smoke-matrix.sh --self-test`,
+  `packaging/pull-image.sh --self-test`.
 
 ## Changes
 

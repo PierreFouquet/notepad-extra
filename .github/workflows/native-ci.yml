@@ -173,17 +173,6 @@ jobs:
       - name: self-test
         run: bash scripts/restart-unstarted-jobs.sh --self-test
 
-  # packaging.yml shows that an image can be downloaded. This shows what happens when a
-  # registry fails, or has no such image (#361).
-  image-download:
-    name: "download of a system's image — self-test"
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@v7
-      - name: self-test
-        run: bash packaging/pull-image.sh --self-test
-
   # Pointers to decisions, statuses, personas and indexes in docs/ (#157).
   planning-docs:
     name: "planning docs — pointers, statuses, indexes"

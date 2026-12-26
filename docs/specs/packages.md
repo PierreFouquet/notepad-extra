@@ -71,8 +71,7 @@ GitHub in the [spec for releases](releases.md).
   version, and uninstalled.
 - A failed AppImage does not hide the result of the `.deb` and `.rpm` (ADR-0090).
 - The download of a system's image and the install are each tried up to three times, because their
-  servers can fail for a moment. Nothing else is tried again. If the registry says that it has no such
-  image, the check fails at once (ADR-0240).
+  servers can fail for a moment. The test itself is never tried again (ADR-0240).
 
 ## Out of scope
 
@@ -89,8 +88,7 @@ GitHub in the [spec for releases](releases.md).
 - Open from the menu of a desktop: `packaging/smoke-desktop.sh`.
 - Every supported release has its jobs: `packaging/smoke-matrix.sh --self-test`.
 - Downloads of an image: `packaging/pull-image.sh --self-test`.
-- No test: docker or podman use new words for an image that does not exist. It is then tried three
-  times too.
+- No test: `packaging.yml` runs that self-test, and no condition in it switches a download off.
 - Libraries: `both_linux_packages_declare_every_library_opened_at_runtime`.
 - Words, licence and version: `every_package_describes_the_app_in_the_same_words`,
   `every_package_carries_the_licence`, `shipped_metadata_matches_the_crate_version`.

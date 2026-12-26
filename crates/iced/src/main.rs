@@ -326,7 +326,8 @@ fn on_event(
 }
 
 /// The worker behind the watch for changes by other programs (#51). It starts the
-/// watcher ([`watch::spawn_watch`]) and passes on each batch of changed files as a
+/// watcher ([`watch::spawn_watch`]), says once how the files look now
+/// ([`Message::WatchStarted`]), and passes on each batch of changed files as a
 /// [`Message::DiskEvent`]. `files` is the list to watch, and iced also tells the
 /// subscriptions apart by it. `Subscription::run_with` only takes a plain function, so
 /// the list has to come in as an argument.
@@ -353,6 +354,12 @@ fn watch_worker(
                 std::future::pending::<()>().await;
                 return;
             };
+            // Neither this watch nor the one before it reports what happened in between, so
+            // the files are looked at once (#343).
+            let looks = watchers.look_at_files();
+            if output.send(Message::WatchStarted(looks)).await.is_err() {
+                return; // the app is gone
+            }
             while let Some(paths) = batches.next().await {
                 if output.send(Message::DiskEvent(paths)).await.is_err() {
                     break; // the app is gone
@@ -474,6 +481,10 @@ enum Message {
     },
 
     // ---- External-change watch (#51) ----
+    /// A new watch runs, because a file was opened, closed or saved under a new name. The
+    /// files that are not as their tab remembers them are checked, as if they had been
+    /// reported with [`Message::DiskEvent`] (#343).
+    WatchStarted(HashMap<PathBuf, watch::Look>),
     /// The watcher ([`watch`]) reports that these open files may have changed on disk.
     /// It waits a moment, so that a burst of changes gives one report. A file whose
     /// time and size are still those its tab remembers is left alone. One that has
@@ -1642,6 +1653,34 @@ impl Shell {
             },
 
             // ---- External-change watch (#51) ----
+            // The check looks at a file again, on this thread. So it only gets the files that
+            // have changed, and not one that cannot be looked at: on a drive that no longer
+            // answers, that can take a minute (#424). A file that the tab knows to be gone and
+            // that is still not to be seen is nothing new, so an answer to it holds (#278).
+            Message::WatchStarted(looks) => {
+                let mut changed = Vec::new();
+                let mut gone = Vec::new();
+                for doc in &self.core.docs {
+                    let known = doc.disk_meta().map(|known| (known.modified, known.len));
+                    if let Some(path) = &doc.path
+                        && let Some(look) = looks.get(path)
+                        && *look != known
+                    {
+                        match look {
+                            Some(_) => changed.push(path.clone()),
+                            None => gone.push(doc.id),
+                        }
+                    }
+                }
+                // One task after the other. If one in a batch has nothing to do, iced can read
+                // the changed files on this thread (#424).
+                let mut checks = Task::none();
+                for id in gone {
+                    let message = core::Message::DiskChanged { id, meta: None };
+                    checks = checks.chain(self.apply_core(message, Resync::No));
+                }
+                checks.chain(self.dispatch(Message::DiskEvent(changed)))
+            }
             // The watcher reports these open files. First compare their time and size
             // with what the tab remembers, which is cheap. If they differ, or if the
             // file is gone and the tab does not know that yet, the core gets a
@@ -1695,7 +1734,9 @@ impl Shell {
                                 async move {
                                     std::fs::read(&p).ok().map(|bytes| DiskMeta {
                                         modified,
-                                        len,
+                                        // Of what was read. For files such as
+                                        // `/proc/version` the system says 0.
+                                        len: bytes.len() as u64,
                                         hash: watch::hash_bytes(&bytes),
                                     })
                                 },
@@ -8602,6 +8643,228 @@ mod tests {
 
         check_file(&mut shell, &path);
         assert_eq!(shell.core.active_doc().disk_status, DiskStatus::InSync);
+    }
+
+    /// A watch over the files of `shell` starts. Returns its first message, which has to
+    /// come without any event: the worker does not wait for anything before it.
+    fn first_message_of_a_new_watch(shell: &Shell) -> Message {
+        use iced::futures::{FutureExt, StreamExt};
+        let mut worker = watch_worker(&shell.watched);
+        // The first time it is asked, the worker runs. The second time it has the message.
+        (0..2)
+            .find_map(|_| worker.next().now_or_never())
+            .flatten()
+            .expect("a new watch reports something at once")
+    }
+
+    /// A watch over the files of `shell` starts, and the app checks what it has to.
+    fn start_watch(shell: &mut Shell) {
+        let first = first_message_of_a_new_watch(shell);
+        let results = finish(shell.update(first));
+        deliver(shell, results);
+    }
+
+    #[test]
+    fn a_change_right_before_a_new_watch_is_announced() {
+        // Regression (#343): the old watch ended before it had reported the change, the new
+        // one did not know about it, and the next save overwrote it without asking.
+        type Act = fn(&mut Shell, &Path);
+        let acts: [(&str, Act); 3] = [
+            ("closing a tab", |shell, _| {
+                let _ = shell.update(Message::TabClosed(1));
+            }),
+            ("opening a file", |shell, dir| {
+                let path = dir.join("new.txt");
+                std::fs::write(&path, "new").expect("write the file");
+                open_file(shell, path.to_str().expect("a UTF-8 path"), "new");
+            }),
+            ("saving under a new name", |shell, dir| {
+                let id = shell.core.docs[1].id;
+                let path = Some(dir.join("new.txt"));
+                let saved = finish(shell.update(Message::SavePicked { id, path }));
+                deliver(shell, saved);
+            }),
+        ];
+        for (what, act) in acts {
+            for deleted in [false, true] {
+                let (mut shell, path, dir) = open_a_real_file();
+                let other = dir.path().join("other.txt");
+                std::fs::write(&other, "other").expect("seed the file");
+                open_file(&mut shell, other.to_str().expect("a UTF-8 path"), "other");
+                let old_watch = Arc::clone(&shell.watched);
+
+                if deleted {
+                    std::fs::remove_file(&path).expect("delete the file");
+                } else {
+                    std::fs::write(&path, "changed").expect("change the file");
+                }
+                act(&mut shell, dir.path());
+                assert_ne!(old_watch, shell.watched, "{what} starts a new watch");
+                start_watch(&mut shell);
+
+                let announced = |doc: &core::Document| doc.disk_status.is_announced();
+                let others = &shell.core.docs[1..];
+                assert!(!others.iter().any(announced), "only one after {what}");
+                let _ = shell.update(Message::TabSelected(0));
+                let _ = shell.update(Message::Edit(paste("mine, ")));
+                let _ = shell.update(Message::Save);
+                assert!(
+                    shell.confirm_overwrite.is_some(),
+                    "a save asks after {what} (deleted: {deleted})"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn a_change_while_the_file_is_loaded_is_announced() {
+        // Regression (#343): the watch over a file only starts when its text is in the tab.
+        // For a very large file that takes seconds.
+        let dir = tempfile::tempdir().expect("tempdir");
+        let path = dir.path().join("a.txt");
+        std::fs::write(&path, "changed").expect("change the file");
+        let (mut shell, _) = Shell::new();
+        open_file(&mut shell, path.to_str().expect("a UTF-8 path"), "hello");
+        start_watch(&mut shell);
+        assert!(shell.core.active_doc().disk_status.is_announced());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn save_as_onto_a_link_is_announced_for_the_file_behind_it() {
+        // Regression (#343): the tab of `a.txt` said nothing, and its next save overwrote
+        // what the other tab had written.
+        let (mut shell, path, dir) = open_a_real_file();
+        let link = dir.path().join("link.txt");
+        std::os::unix::fs::symlink(&path, &link).expect("symlink link.txt -> a.txt");
+        let _ = shell.update(Message::NewTab);
+        let _ = shell.update(Message::Edit(paste("second")));
+        let id = shell.core.active_doc().id;
+        let path = Some(link);
+        let saved = finish(shell.update(Message::SavePicked { id, path }));
+        deliver(&mut shell, saved);
+        start_watch(&mut shell);
+
+        let announced = shell.core.docs.iter().map(|d| d.disk_status.is_announced());
+        assert_eq!(announced.collect::<Vec<_>>(), [true, false]);
+    }
+
+    #[test]
+    fn a_new_watch_does_not_repeat_what_was_answered() {
+        type Change = fn(&Path);
+        let mut changes: Vec<(&str, Change)> = vec![
+            ("Keep mine", |path| {
+                std::fs::write(path, "changed").expect("change the file")
+            }),
+            ("Keep in editor", |path| {
+                std::fs::remove_file(path).expect("delete the file")
+            }),
+        ];
+        // A link to itself stands in for a file on a drive that no longer answers.
+        #[cfg(unix)]
+        changes.push(("Keep in editor, and the app cannot tell", |path| {
+            std::fs::remove_file(path).expect("delete the file");
+            std::os::unix::fs::symlink(path, path).expect("a link to itself");
+        }));
+        for (answer, change) in changes {
+            let (mut shell, path, _dir) = open_a_real_file();
+            change(&path);
+            start_watch(&mut shell);
+            assert!(shell.core.active_doc().disk_status.is_announced());
+            let _ = shell.update(Message::KeepMyChanges(shell.core.active_doc().id));
+            start_watch(&mut shell);
+            let status = shell.core.active_doc().disk_status;
+            assert!(!status.is_announced(), "{answer} holds");
+        }
+    }
+
+    #[test]
+    fn a_new_watch_does_not_announce_our_own_save() {
+        // The new watch looks at the file while the app is still writing it. The save is done
+        // before the app hears of that, or before the check that follows has read the file.
+        for checked in [false, true] {
+            let (mut shell, path, _dir) = open_a_real_file();
+            let _ = shell.update(Message::Edit(paste("!")));
+            let save = shell.update(Message::Save);
+            std::fs::write(&path, "!h").expect("the part that is written so far");
+            let first = first_message_of_a_new_watch(&shell);
+            let late = if checked {
+                let check = shell.update(first);
+                deliver(&mut shell, finish(save));
+                finish(check)
+            } else {
+                deliver(&mut shell, finish(save));
+                finish(shell.update(first))
+            };
+            deliver(&mut shell, late);
+            let status = shell.core.active_doc().disk_status;
+            assert_eq!(status, DiskStatus::InSync, "checked before: {checked}");
+        }
+    }
+
+    #[test]
+    fn a_new_watch_does_not_make_the_window_wait_for_the_files() {
+        // On a drive that no longer answers, one look can take a minute (#424). So the
+        // window's thread goes by what the watch has seen. Here the file is not like that any
+        // more, so another look would come to the opposite.
+        let (mut shell, path, _dir) = open_a_real_file();
+        let as_known = first_message_of_a_new_watch(&shell);
+        std::fs::remove_file(&path).expect("delete the file");
+        let results = finish(shell.update(as_known));
+        assert!(results.is_empty(), "no check");
+        assert_eq!(shell.core.active_doc().disk_status, DiskStatus::InSync);
+
+        let gone = first_message_of_a_new_watch(&shell);
+        std::fs::write(&path, "hello").expect("the file is back");
+        let _ = shell.update(gone);
+        assert!(shell.core.active_doc().disk_status.is_announced());
+    }
+
+    #[test]
+    fn a_new_watch_does_not_make_the_window_wait_for_a_changed_file() {
+        // iced asks a task for its result once on the window's thread. The file must not be
+        // read then, also if another one is gone at the same time.
+        use iced::futures::{FutureExt, StreamExt};
+        let (mut shell, gone, dir) = open_a_real_file();
+        let changed = dir.path().join("b.txt");
+        std::fs::write(&changed, "changed").expect("write the file");
+        open_file(&mut shell, changed.to_str().expect("a UTF-8 path"), "old");
+        std::fs::remove_file(&gone).expect("delete the file");
+
+        let first = first_message_of_a_new_watch(&shell);
+        let task = shell.update(first);
+        let mut results = iced_test::runtime::task::into_stream(task).expect("a check");
+        assert!(results.next().now_or_never().is_none(), "read at once");
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_new_watch_announces_nothing_for_a_pipe_or_a_system_file() {
+        // `notepad-extra <(git diff)` opens a pipe, which is empty once it has been read. The
+        // size of a file such as `/proc/version` is 0, whatever is in it.
+        use std::io::Write;
+        use std::os::fd::AsRawFd;
+        let (reader, mut writer) = std::io::pipe().expect("a pipe");
+        writer.write_all(b"hello").expect("write into the pipe");
+        drop(writer);
+        for path in [
+            format!("/dev/fd/{}", reader.as_raw_fd()),
+            "/proc/version".to_string(),
+        ] {
+            let (mut shell, _) = Shell::new();
+            let result = std::fs::read(&path).map_err(|e| e.to_string());
+            let opened = PathBuf::from(&path);
+            let _ = shell.update(Message::FileRead {
+                path: opened,
+                result,
+            });
+            assert!(!shell.core.active_doc().content().is_empty());
+            start_watch(&mut shell);
+            assert!(
+                !shell.core.active_doc().disk_status.is_announced(),
+                "{path}"
+            );
+        }
     }
 
     #[test]

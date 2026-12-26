@@ -15,7 +15,7 @@ use std::collections::{HashMap, HashSet};
 use std::hash::{Hash, Hasher};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::Sender;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 
 /// How long all watched folders must be quiet before a change is reported. One save sets
 /// off several events, and this makes one report of them (ADR-0045).
@@ -42,6 +42,31 @@ pub const POLL_INTERVAL: Duration = Duration::from_secs(2);
 pub struct Watchers<W = RecommendedWatcher> {
     _native: Option<W>,
     _poll: Option<PollWatcher>,
+    files: Vec<PathBuf>,
+}
+
+/// The time and the size of a file, the time only if the system gives one. `None` if the
+/// file is gone or the app cannot tell.
+pub type Look = Option<(Option<SystemTime>, u64)>;
+
+impl<W> Watchers<W> {
+    /// Look at every watched file. What happens to one after that is reported, because the
+    /// watch already runs. A pipe is left out, because it cannot be read a second time.
+    ///
+    /// On a slow drive this takes long, so it must not run on the window's thread.
+    pub fn look_at_files(&self) -> HashMap<PathBuf, Look> {
+        self.files
+            .iter()
+            .filter_map(|path| {
+                let look = match std::fs::metadata(path) {
+                    Ok(md) if !md.is_file() => return None,
+                    Ok(md) => Some((md.modified().ok(), md.len())),
+                    Err(_) => None,
+                };
+                Some((path.clone(), look))
+            })
+            .collect()
+    }
 }
 
 /// What identifies a version of the file at `path`: a hash and the length of its `bytes`,
@@ -242,6 +267,7 @@ fn spawn_watch_with<W: Watcher>(
         Watchers {
             _native: native,
             _poll: poll,
+            files,
         },
     ))
 }

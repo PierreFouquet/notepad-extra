@@ -15,6 +15,8 @@ decision to the user.
 - A change is noticed about a third of a second after the other program stops writing. If something
   keeps writing in the folder of an open file, such as a log, the app does not wait for it to stop. It
   then takes about two seconds.
+- Whenever a file is opened, closed or saved under a new name, the app looks once at all open files.
+  So a change right before that, or while the file was being loaded, is announced too.
 - Where the system refuses to watch a folder, or cannot watch at all, the app looks at the files
   every two seconds instead (ADR-0046).
 - A file counts as changed when its time or size differs and its content differs too (ADR-0044). A
@@ -66,15 +68,14 @@ decision to the user.
 - #355: if a link is pointed at a file in a third folder while it is open, changes to that file are not
   announced, and `Save` overwrites them without asking. If it is not the opened link that changes, but
   a folder or another link on the way to the file, the app may not even notice that.
-- #328: while something keeps writing in the folder, the app now and then announces its own save, and
-  the next `Save` can ask whether to overwrite. The announcement goes away when the save is done, or
-  on a slow drive with the next change in the folder.
+- #328: while something keeps writing in the folder, or if another file is opened or closed during the
+  save, the app now and then announces its own save, and the next `Save` can ask whether to overwrite.
+  The announcement goes away when the save is done, or on a slow drive with the next change in the
+  folder.
 - #329: after `Keep mine` on a log that is still being written, the announcement comes back about two
   seconds later, each time.
 - #330: with tens of thousands of writes a second in a watched folder, a change can be noticed several
   seconds late.
-- #343: a change is lost if a tab is opened, closed or saved under a new name before the app has
-  noticed it. `Save` then overwrites it without asking.
 - #384: a change that keeps the size of the file is never noticed if it happens while the app is
   opening or loading the file. `Save` then overwrites it without asking.
 - #385: if the folder of an open file is renamed, the app does not notice. `Save` makes the old folder
@@ -118,10 +119,18 @@ decision to the user.
   `watch::tests::a_change_surfaces_by_polling_when_the_native_watcher_cannot_start`,
   `watch::tests::every_directory_is_polled_when_the_native_watcher_cannot_start`,
   `tests::the_watch_set_tracks_open_titled_tabs`.
+- The look at all open files: `tests::a_change_right_before_a_new_watch_is_announced`,
+  `tests::a_change_while_the_file_is_loaded_is_announced`,
+  `tests::save_as_onto_a_link_is_announced_for_the_file_behind_it`,
+  `tests::a_new_watch_does_not_make_the_window_wait_for_the_files`,
+  `tests::a_new_watch_does_not_make_the_window_wait_for_a_changed_file`.
 - What is not announced: `app::tests::our_own_write_is_not_seen_as_an_external_change`,
   `app::tests::a_touch_with_no_content_change_does_not_prompt`,
   `tests::a_file_is_not_read_again_until_it_changes_again`,
-  `tests::our_own_save_is_not_mistaken_for_an_external_change`.
+  `tests::our_own_save_is_not_mistaken_for_an_external_change`,
+  `tests::a_new_watch_does_not_announce_our_own_save`,
+  `tests::a_new_watch_does_not_repeat_what_was_answered`,
+  `tests::a_new_watch_announces_nothing_for_a_pipe_or_a_system_file`.
 - The text stays: `app::tests::watch_verdicts_never_touch_the_buffer`,
   `app::tests::external_change_while_clean_marks_modified_without_touching_the_buffer`,
   `app::tests::external_change_while_dirty_preserves_unsaved_edits`,
@@ -157,6 +166,8 @@ decision to the user.
   `app::tests::answers_to_a_disk_prompt_for_a_closed_tab_touch_nothing`.
 - No test: the wording of the announcements and of the question.
 - No test: `Overwrite` writes the file (#267).
+- No test: the app looks at the files only when the new watch already runs. The code cannot do it
+  earlier, because it has to ask the watch for it (`Watchers::look_at_files`).
 - First contact: `evals/changes-from-outside.md`.
 
 ## Changes

@@ -35,6 +35,10 @@ resolved, so files opened through different spellings of a folder share one watc
   300 ms, so the app checks once per save. If something keeps writing in one of them, such as a log
   file, the app checks after about two seconds all the same (#286). Waiting for each folder
   separately would not help an open file in the same folder as the log.
+- When a file is opened, closed or saved under a new name, a new watch replaces the old one. What the
+  old one had not reported yet is lost, so the new one first looks at the time and the size of all open
+  files, and those that have changed are checked (#343). It looks in the background, so the window does
+  not wait for a slow drive on which nothing has changed.
 - A check in a busy folder can fall into the middle of a save. The rest of that save sets off more
   events, and they lead to another check. If it is the app's own save, the app can say that the file
   changed (#328).

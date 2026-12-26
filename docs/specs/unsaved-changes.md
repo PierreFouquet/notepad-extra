@@ -85,6 +85,7 @@ The app shows which files have unsaved changes and asks before it throws any of 
 - #209: if the same file is open in two tabs and both are unsaved, `Save all` writes one text over the
   other without asking, and one of them is lost. Closing both tabs with `Save` does the same if the
   second answer comes before the app has noticed the first write, as it can on a slow drive.
+  If the two writes overlap, the file ends up with a mix of both texts.
 - #217: on a Mac, the system may end the app on Cmd+Q before the question can be asked.
 - #208: a tab whose file was deleted by another program is not unsaved, so it closes without asking,
   although its text exists nowhere else. It should count as unsaved (ADR-0133).

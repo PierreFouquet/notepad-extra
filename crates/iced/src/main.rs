@@ -7125,13 +7125,14 @@ mod tests {
     #[test]
     fn text_pasted_with_windows_line_endings_is_saved_with_the_files_own() {
         // Regression (#215): the `\r` of a pasted `\r\n` stayed in the text. A file with
-        // `\r\n` was then saved with `\r\r\n`, and one with `\n` had both endings.
+        // `\r\n` was then saved with `\r\r\n`, and one with `\n` had both endings. A lone
+        // `\r` is no line ending of Windows and stays.
         let dir = tempfile::tempdir().expect("tempdir");
         let path = dir.path().join("notes.txt");
-        let pasted = "x\r\n\r\ny\r\n";
+        let pasted = "x\r\n\r\ny\rz\r\n";
         for (file, saved) in [
-            ("one\r\ntwo\r\n", "x\r\n\r\ny\r\none\r\ntwo\r\n"),
-            ("one\ntwo\n", "x\n\ny\none\ntwo\n"),
+            ("one\r\ntwo\r\n", "x\r\n\r\ny\rz\r\none\r\ntwo\r\n"),
+            ("one\ntwo\n", "x\n\ny\rz\none\ntwo\n"),
         ] {
             for message in [
                 Message::Edit(paste(pasted)), // Ctrl+V

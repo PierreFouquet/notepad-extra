@@ -47,7 +47,8 @@ open. While the About panel is open, only Escape works; see [About and links](ab
   table above. For A, C and X, see #375 below.
 - Find, Replace and Go to line open the same bar, each with its own field ready for typing. The old text
   there is selected, so typing replaces it. Pressing one again never closes the bar.
-- Text selected on one line is put into the search field when the bar opens.
+- Text selected on one line is put into the search field when the bar opens. Ctrl+F, Ctrl+H and
+  Ctrl+G do that too while it is open (see [find and replace](find-and-replace.md#the-find-bar)).
 - F3 and Shift+F3 also work while the find bar is closed, with the last search text.
 - Quit asks about unsaved changes first, like closing the window.
 - Escape closes one thing at a time, About before the find bar. With neither open, it does nothing.

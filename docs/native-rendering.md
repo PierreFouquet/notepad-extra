@@ -100,7 +100,9 @@ drawing that is correct only after you resize the window has this problem.
    The text of the editor is cut off at the clip rectangle that `fill_editor` gets, but only if the
    editor is larger than that rectangle. That is not so when both have the size of the text area, although
    cosmic-text also lays out the rows that are only partly visible. So `draw` takes a hundredth of a pixel
-   off the height of the rectangle (#411). This needs one mask for each redraw.
+   off the height of the rectangle (#411). This needs one mask for each redraw. The rectangle begins a
+   pixel before the text area, or the first letters would be lighter at their left edge. Scrolled
+   sideways it does not, because the letter before would then show there.
 
 ## Scrolling
 

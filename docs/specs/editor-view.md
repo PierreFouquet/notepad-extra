@@ -185,7 +185,8 @@ The keys are in [Keyboard shortcuts](keyboard-shortcuts.md).
 - The view stays put: `text_editor::tests::rewrites_in_place_keep_the_scroll_position`,
   `tests::undo_then_redo_reveals_the_edit_site_not_the_top`.
 - Tab characters: `text_editor::tests::a_tab_is_drawn_as_wide_as_the_text_operations_count_it`.
-- The text stays inside: `text_editor::tests::a_row_of_text_is_cut_off_at_the_edge_of_the_text_area`.
+- The text stays inside: `text_editor::tests::a_row_of_text_is_cut_off_at_the_edge_of_the_text_area`,
+  `text_editor::tests::a_letter_may_reach_a_pixel_over_the_left_edge`.
 - Line numbers: `app::tests::line_numbers_are_on_by_default`,
   `app::tests::toggle_line_numbers_flips_and_persists`,
   `tests::line_numbers_toggle_flips_core_state_and_the_view_still_builds`,

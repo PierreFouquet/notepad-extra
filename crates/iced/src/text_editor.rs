@@ -2165,8 +2165,13 @@ where
             }
         } else {
             // NOTEPAD-EXTRA(#411)
-            // Without a hair less height, the software renderer would not cut off the text.
+            // Without a hair less height, the software renderer would not cut off the text. At
+            // the left edge it needs a pixel more, or the first letters would be lighter there.
+            // Scrolled sideways, that pixel would show the letter before.
+            let more = f32::from(text_origin.x == text_bounds.x);
             let clip_bounds = Rectangle {
+                x: text_bounds.x - more,
+                width: text_bounds.width + more,
                 height: text_bounds.height - 0.01,
                 ..text_bounds
             };
@@ -4425,6 +4430,32 @@ mod tests {
                 assert!(!drawn(outside), "the row is not cut off, {what}");
             }
         }
+    }
+
+    /// The text is cut off a pixel before its left edge, because a letter can reach a little
+    /// over it, as this one does with its hook. Scrolled sideways, it is cut off right at the
+    /// edge, or a strip of the letter before would be there (#411).
+    #[test]
+    fn a_letter_may_reach_a_pixel_over_the_left_edge() {
+        use iced_core::renderer::Headless;
+        let mut window = Window::new(&format!("\u{272}{}", "m".repeat(500)));
+        window.line_numbers = false;
+        window.text_size = 40.0;
+        // Whether there is anything of the row in these columns.
+        let drawn = |window: &mut Window, columns: ops::Range<usize>| {
+            window.next_frame(true);
+            let size = Size::new(400, 200);
+            let picture = window.renderer.screenshot(size, 1.0, Color::WHITE);
+            let picture = picture.as_chunks::<4>().0;
+            let mut rows = (10..60).map(|y| &picture[y * 400..][columns.clone()]);
+            rows.any(|row| row.iter().any(|pixel| *pixel != [255; 4]))
+        };
+        // The text area begins at 5.
+        assert!(!drawn(&mut window, 2..4), "too much of the letter");
+        assert!(drawn(&mut window, 4..5), "the hook is cut off");
+        window.scroll_sideways_from(10.0, 100.0);
+        assert!(!drawn(&mut window, 2..5), "a strip of the letter before");
+        assert!(drawn(&mut window, 5..30), "no text");
     }
 
     // --- Where the caret is (#381) ---

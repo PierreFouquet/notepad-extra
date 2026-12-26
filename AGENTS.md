@@ -51,6 +51,8 @@ render shell), [`crates/iced/VENDORED.md`](crates/iced/VENDORED.md) (the forked
    Its default end state is pushed commits plus a report, not a PR.
 10. Decisions live in `docs/adr/`, not in comments, issues or commit messages. A
     comment points to one by its number (§7, ADR-0113).
+11. Write the simplest code that does the whole job, and make it fast, even where §4
+    sets no budget ([`docs/design/code.md`](docs/design/code.md) rule 13, ADR-0220).
 
 ## 2. Development process
 

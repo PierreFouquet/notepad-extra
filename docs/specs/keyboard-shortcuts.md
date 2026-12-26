@@ -36,7 +36,9 @@ open. While the About panel is open, only Escape works; see [About and links](ab
   the search field. The same goes for what is typed right after a click, such as the one on `About`.
 - Undo and Redo change the document, unless the cursor is in a field of the find bar (see
   [below](#in-the-find-bar)).
-- Caps Lock makes no difference. Shift matters only for S, Z and F3.
+- Caps Lock makes no difference. Shift matters only for S, Z and F3, and for a digit or a sign that a key
+  types only with Shift. So on a French keyboard the normal size is Ctrl, Shift and the key marked 0. The
+  `0` of the number pad needs Num Lock.
 - A Latin letter counts wherever its key is, so on a French keyboard Undo is Ctrl and the key marked Z.
 - On a keyboard whose letters are not Latin, a key counts as the letter or digit that an English
   keyboard has in its place. On a Russian one, Ctrl and the key for F open the find bar. Copy, cut,
@@ -120,9 +122,8 @@ open. While the About panel is open, only Escape works; see [About and links](ab
 - #378: with a layout that is not Latin on a keyboard that is not printed like an English one, the
   shortcuts are in the wrong places. With Arabic on a French keyboard, Ctrl and the key for A quit
   instead of selecting everything.
-- #367: Ctrl+`0` does nothing on the number pad, or where a digit needs Shift, as on a French keyboard.
-  Where the sign for zooming needs Shift, only the one of the number pad works. Ctrl+Q does nothing
-  where the Q key types a sign, as on a Greek or a Hebrew keyboard.
+- #367: Ctrl+Q does nothing where the Q key types a sign, as on a Greek keyboard. On a few keyboards, such
+  as the Armenian one, only the number pad has the signs for zooming.
 - #300: how many spaces Shift+Tab takes for one level cannot be changed.
 - #311: after a double-click, Shift with an arrow key goes on by whole words, so the selection stays
   as it is until the caret reaches the end of the word.
@@ -224,3 +225,4 @@ open. While the About panel is open, only Escape works; see [About and links](ab
 | #223 | Tab types a tab character; with several lines selected Tab indents them and Shift+Tab takes one level away, as in Notepad++ | accepted |
 | #223 | Shift+Tab with nothing selected, or with a selection within one line, takes one level away from the caret's line | accepted |
 | #432 | What is typed right after a shortcut or a click goes to where the cursor is after it, even while the app is busy | accepted |
+| #367 | A digit or a sign that a key types only with Shift counts in a shortcut while Shift is held, such as the `0` for Ctrl+`0` on a French keyboard. The `0` of the number pad counts with Num Lock on | accepted |

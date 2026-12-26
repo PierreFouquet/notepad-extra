@@ -14,6 +14,8 @@ The app is open with an empty document, in a window about 1280 pixels wide.
 4. Turn on the search and turn it off again with the same button.
 5. Make the window about 640 pixels wide.
 6. Open one of the lists at the top, and close it again without choosing anything.
+7. Hold Ctrl (Cmd on a Mac), and turn the mouse wheel over each of the lists, at the top and at the
+   bottom, without opening it.
 
 ## Expected
 
@@ -24,3 +26,4 @@ The app is open with an empty document, in a window about 1280 pixels wide.
 5. All buttons and lists are still there, at the top and in the bar at the bottom, on more rows. None
    is cut off.
 6. The list closes, and nothing has changed.
+7. Nothing happens. The text is as it was, and each list shows what it showed before.

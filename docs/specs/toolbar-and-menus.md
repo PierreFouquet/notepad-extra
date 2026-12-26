@@ -46,6 +46,7 @@ the fonts and the language. There is no menu bar.
 - When the tabs do not fit, `▾ N more` at their end opens a list of the ones that are not shown
   (ADR-0055). Choosing one goes to it. A click in the text, or on the button again, closes the list.
 - A long list scrolls. This holds for the tabs and for every dropdown.
+- Over a closed dropdown the mouse wheel does nothing, even while Ctrl (Cmd on a Mac) is held.
 - A right-click in the text opens a menu for cutting, copying, pasting and selecting all.
 - Clicking outside an open dropdown closes it.
 
@@ -56,13 +57,12 @@ the fonts and the language. There is no menu bar.
 
 ### Known problems
 
-- #219: turning the mouse wheel over a closed dropdown while Ctrl is held picks the next
-  entry. That changes a font, the language or the encoding, and over `Text ops…` it runs an action
-  on the text.
 - #291: a click on the toolbar or the status bar does not close the right-click menu or the list of
   tabs. A button that is clicked there does its work as usual.
 - #292: the click that closes a dropdown also reaches what is under it, in the text and on every
   button to the left of the dropdown. A click in the text drops the selection.
+- #354: when an open dropdown is scrolled, the entry at the upper edge of its list is drawn over the
+  dropdown itself.
 
 ## Out of scope
 
@@ -84,6 +84,10 @@ the fonts and the language. There is no menu bar.
 - Controls bar: `tests::font_pickers_change_the_core_fonts_independently`,
   `tests::picker_shows_the_auto_detected_language`, `tests::selecting_a_group_header_is_inert`,
   `ui_tests::the_controls_bar_wraps_a_picker_instead_of_squeezing_it_off_the_edge`.
+- Every dropdown: `ui_tests::ctrl_and_the_wheel_only_ever_scroll`,
+  `ui_tests::a_click_opens_a_dropdown_and_the_wheel_scrolls_its_list`,
+  `ui_tests::a_click_on_a_button_closes_an_open_dropdown`,
+  `ui_tests::a_click_on_another_dropdown_opens_that_one`.
 - The list of tabs: `tests::tab_overflow_splits_inline_vs_dropdown_and_keeps_active_visible`.
 - No test: the toolbar goes on in more rows in a narrow window.
 - No test: closing the list of tabs with a click elsewhere.
@@ -95,3 +99,4 @@ the fonts and the language. There is no menu bar.
 | Issue | Change | Status |
 | --- | --- | --- |
 | #157 | Written down as it is today | accepted |
+| #219 | Ctrl and the mouse wheel (Cmd on a Mac) over a closed dropdown changes nothing | accepted |

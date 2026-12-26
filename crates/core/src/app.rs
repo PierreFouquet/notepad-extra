@@ -91,10 +91,14 @@ impl DiskStatus {
     }
 
     /// Whether a save has to ask before it writes over the file (ADR-0130). It still does
-    /// after "Keep mine" (ADR-0250), but not after "Keep in editor", because then there is
-    /// no file that could be lost.
+    /// after "Keep mine" (ADR-0250). After "Keep in editor" it does not if the file is
+    /// missing. One that cannot be read may still be written, and then it would be lost.
     pub fn save_asks(&self) -> bool {
-        self.is_announced() || matches!(self, DiskStatus::Kept(_))
+        match self {
+            DiskStatus::InSync => false,
+            DiskStatus::Modified(_) | DiskStatus::Kept(_) => true,
+            DiskStatus::Gone { answered, look } => !answered || *look != Err(ErrorKind::NotFound),
+        }
     }
 }
 
@@ -4767,8 +4771,12 @@ mod tests {
             update(&mut s, Message::KeepMine { id });
             update(&mut s, report);
             assert!(!s.active_doc().disk_status.is_announced(), "{look:?}");
+            // Only a missing file cannot be lost. One that cannot be read can be, and the
+            // user was not told that there is one.
             let fx = update(&mut s.clone(), Message::SaveRequested);
-            assert_eq!(written(&fx), [id], "{look:?}");
+            let is_missing = look == Err(ErrorKind::NotFound);
+            assert_eq!(written(&fx).is_empty(), !is_missing, "{look:?}");
+            assert_eq!(asked(&fx).is_empty(), is_missing, "{look:?}");
         }
     }
 
@@ -5357,7 +5365,8 @@ mod tests {
                     6 => Message::QuitSaveAll,
                     7 => Message::SaveAbandoned { id },
                     8 => Message::TabCloseDiscard(id),
-                    9 => Message::DiskChanged { id, meta: GONE },
+                    9 if serial % 2 == 0 => Message::DiskChanged { id, meta: GONE },
+                    9 => Message::DiskChanged { id, meta: Err(Ok((None, 5))) }, // unreadable
                     10 => Message::DiskChanged { id, meta: Ok(meta(serial as u64, 5)) },
                     11 => Message::KeepMine { id },
                     12 | 13 => Message::FileReloaded {
@@ -5376,7 +5385,14 @@ mod tests {
                 };
                 let mut has_to_ask = unreadable.clone();
                 if kind != 14 {
-                    let changed = s.docs.iter().filter(|d| d.disk_status.is_announced());
+                    let nothing_to_lose = |d: &&Document| match d.disk_status {
+                        DiskStatus::InSync => true,
+                        DiskStatus::Gone { answered, look } => {
+                            answered && look == Err(ErrorKind::NotFound)
+                        }
+                        DiskStatus::Modified(_) | DiskStatus::Kept(_) => false,
+                    };
+                    let changed = s.docs.iter().filter(|d| !nothing_to_lose(d));
                     has_to_ask.extend(changed.map(|d| d.id));
                 }
                 // A save that waits for a running one has had its answer already. After

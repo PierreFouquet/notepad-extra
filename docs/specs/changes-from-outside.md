@@ -90,8 +90,8 @@ decision to the user.
   the file is announced, not even that it was deleted. The tab counts as unsaved, and `Save` asks before
   it overwrites the file (ADR-0250). If the file gets its old content back, the tab is as it was before
   the change, and the next change is announced.
-- After `Keep in editor`, the next `Save` writes without asking, unless parts of the file could not be
-  read; see [encodings](encodings.md).
+- After `Keep in editor`, the next `Save` writes without asking, unless the file is there but cannot be
+  read, or parts of it could not be read when it was opened; see [encodings](encodings.md).
 - `Keep in editor` holds until the file is there again, whatever else happens in its folder. If the
   file then cannot be read, or has a content the tab does not know, that is announced. If it is
   deleted again, that is announced too.

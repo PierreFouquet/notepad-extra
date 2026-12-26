@@ -10937,7 +10937,8 @@ mod tests {
     }
 
     /// The file is deleted, and the user answers "Keep in editor". Then `path` leads to
-    /// something that cannot be read. That is announced, but only once.
+    /// something that cannot be read. That is announced, but only once, and a save asks
+    /// because it could write over it.
     fn announced_once_if_it_cannot_be_read(put_there: impl Fn(&Path)) {
         let (mut shell, path, _dir) = open_a_real_file();
         let id = shell.core.active_doc().id;
@@ -10948,12 +10949,12 @@ mod tests {
         put_there(&path);
         check_file(&mut shell, &path);
         assert!(shell.core.active_doc().disk_status.is_announced());
-        // Regression (#431): the answer did not hold, and each save asked.
+        // Regression (#431): the answer did not hold.
         let _ = shell.update(Message::KeepMyChanges(id));
         check_file(&mut shell, &path);
         assert!(!shell.core.active_doc().disk_status.is_announced());
         let _ = shell.update(Message::Save);
-        assert!(shell.confirm_overwrite.is_none());
+        assert!(shell.confirm_overwrite.is_some());
     }
 
     #[cfg(unix)]

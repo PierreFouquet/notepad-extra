@@ -48,13 +48,13 @@ How files are opened and saved. The app changes nothing in them that the user di
   (ADR-0236).
 - A save keeps the owner, the permissions, the access list (rights for single users and groups), the
   tags (notes that a file manager or another program has put on the file) and the security label (used
-  by SELinux). If the file was opened through a symbolic link, the link stays, and the file behind it is
-  saved.
+  by SELinux). A file that was moved out of an encrypted folder stays encrypted. If the file was opened
+  through a symbolic link, the link stays, and the file behind it is saved.
 - On Linux, the text goes straight into the old file if a new one would lose something or may not be
   made. Then a full disk or a crash can still leave it incomplete. That is so if the file has a second
-  name (a hard link), if a new one would get another owner, group, access list, tag or label (ADR-0235),
-  if the user may not write in the folder, and on drives such as a USB stick with FAT or a Windows share
-  (ADR-0241, #407).
+  name (a hard link), if a new one would get another owner, group, access list, tag or label or would
+  not be encrypted like the old one (ADR-0235), if the user may not write in the folder, and on drives
+  such as a USB stick with FAT or a Windows share (ADR-0241, #407).
 - After a save the tab is no longer unsaved, and Undo still works. What was changed while the file
   was being written is unsaved then; see [unsaved changes](unsaved-changes.md).
 - Only one save of a file runs at a time, also if two tabs have the file by the same path. A save that
@@ -217,6 +217,9 @@ How files are opened and saved. The app changes nothing in them that the user di
   which a save does not swap (#407).
 - No test: that a save swaps on each of the file systems in ADR-0241. If the usual folder for tests is
   on another one, the tests use `/dev/shm`.
+- No test: a file that was moved out of an encrypted folder stays encrypted (#498). Encrypted folders
+  have to be switched on for the whole drive first, which takes root and a drive that a test may change.
+  It was tried by hand in a virtual machine, on ext4 and f2fs and through overlayfs.
 - Only if root runs the tests: a file of another owner keeps it. Only if an ordinary user runs them, as
   in CI: a read-only file is not replaced, and a tag that may not be read stays.
 - No test: the system's file pickers themselves.

@@ -185,8 +185,8 @@ fn attributes(file: &File) -> Option<(bool, Extended)> {
     fstatfs(file)
         .ok()
         .filter(|system| COMPLETE.contains(&(system.f_type as u32)))?;
-    // The list does not show this (#498). A file system that does not report the mark cannot
-    // encrypt single files.
+    // The list does not show this (#498). The types above that can encrypt single files report
+    // the mark. Others may not, so look that up before you add one.
     let status = statx(file, "", AtFlags::EMPTY_PATH, StatxFlags::empty()).ok()?;
     let encrypted = status.stx_attributes.contains(StatxAttributes::ENCRYPTED);
     let len = flistxattr(file, &mut buffer).ok()?;

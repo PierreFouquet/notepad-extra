@@ -61,5 +61,8 @@ Like ADR-0225, this narrows ADR-0139, which says that only the user changes the 
     Windows-1252, and "Reopen as…" corrects it.
 - In UTF-16 without a BOM, a save writes the `�` of a cut letter into the file, as in UTF-8 (#214). In
   `Shift_JIS`, `GBK` and the like it is refused (ADR-0243).
-- An encoding that was guessed wrong when the file was opened is kept too, as for some Japanese texts
-  (#450). With ADR-0225 the next `Reload` could correct it, once the text had grown.
+- An encoding that was guessed wrong when the file was opened is kept too. With ADR-0225 the next `Reload`
+  could correct it. Two kinds of files are affected:
+  - Some short Japanese texts (#450).
+  - Every log in `Shift_JIS`, `GBK` and the like that is opened while its last letter is cut off. It opens
+    as Windows-1252, and "Reopen as…" corrects it once the letter is complete (#468).

@@ -98,6 +98,8 @@ keeps it when the file is saved, and never loses a letter by saving in one that 
   `�` in their place and says nothing.
 - #450: a short Japanese text in `Shift_JIS`, such as `これは日本語です。`, can open as `windows-1251`, with
   Cyrillic letters. `Reopen as…` with `Shift_JIS` shows it as it should be.
+- #468: a log in `Shift_JIS`, `GBK` or the like that is opened while its last letter is only half written
+  opens as `Windows-1252`, and `Reload` keeps that when the letter is complete. `Reopen as…` corrects it then.
 - #462: a UTF-8 file in which one byte does not fit opens in a wrong encoding, mostly `Windows-1252`, where
   every `ü` becomes `Ã¼`. `Reopen as…` refuses `UTF-8` for it.
 - #451: a file in GB 18030 that has a `€`, but no character that only GB 18030 has, is saved with the `80`

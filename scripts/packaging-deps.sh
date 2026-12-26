@@ -185,6 +185,8 @@ EOF
   cat >"$dir/cargo" <<'EOF'
 #!/usr/bin/env bash
 [ "${!#}" != no-such-target ] || exit 101
+# For this one only `tree` fails.
+[ "$1" != tree ] || [[ "$*" != *no-tree-target* ]] || exit 101
 if [ "$1" = tree ]; then
   printf 'notepad-iced v0.1.0 (/app/crates/iced)\nbuilt v1.0.0\ncopy v2.0.0 (/app/vendor/copy)\n'
   # Asked for more than the release build of the app, it names the crate of the tests too.
@@ -225,6 +227,7 @@ EOF
   reports '{"error": 500}' 1 'error: sources.debian.org does not say'
   reports '{"type": "package"}' 101 '' no-such-target
   reports '' 101 '' no-such-target --check
+  reports '' 101 '' no-tree-target --check
   reports '' 2 'usage:' no-such-target --help
   reports '' 1 'error: sources.debian.org does not say'
   reports '{"type": "package"}' 0 'PRESENT  tested 1.0.0'

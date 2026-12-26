@@ -140,7 +140,7 @@ pub fn apply_to(content: &str, op: TextOp, selection: (usize, usize)) -> Applied
             selection: (caret, caret),
         };
     }
-    let (start, selected_end, end) = region(content, op, lo, hi);
+    let (mut start, selected_end, end) = region(content, op, lo, hi);
     let mut transformed = op.apply(&content[start..end]);
     // No line is left, so the last ending would stay behind as a blank line. Only the
     // whole text keeps it (ADR-0146).
@@ -148,6 +148,11 @@ pub fn apply_to(content: &str, op: TextOp, selection: (usize, usize)) -> Applied
         && transformed.trim().is_empty()
         && end - start < content.len()
     {
+        if transformed.is_empty() {
+            // The text ends here without an ending, so the one before would now leave an
+            // empty line.
+            start -= last_ending_len(&content[..start]);
+        }
         transformed.clear();
     }
     let mut new_content = String::with_capacity(content.len() - (end - start) + transformed.len());
@@ -155,11 +160,8 @@ pub fn apply_to(content: &str, op: TextOp, selection: (usize, usize)) -> Applied
     new_content.push_str(&transformed);
     let mut new_end = new_content.len();
     if selected_end < end {
-        // The last line ending was not selected, so it is not selected afterwards. To
-        // tell what is one ending, read all those at the end of the text from the first.
-        let endings = transformed.trim_end_matches(['\n', '\r']).len();
-        let last = lines(&transformed[endings..]).last();
-        new_end -= last.map_or(0, |(_, ending)| ending.len());
+        // The last line ending was not selected, so it is not selected afterwards.
+        new_end -= last_ending_len(&transformed);
     }
     new_content.push_str(&content[end..]);
     Applied {
@@ -233,6 +235,14 @@ fn ending_len(text: &str) -> usize {
     } else {
         usize::from(text.starts_with(['\n', '\r']))
     }
+}
+
+/// The length of the line ending that `text` ends with, or 0.
+fn last_ending_len(text: &str) -> usize {
+    // To tell what is one ending, read all those at the end of the text from the first.
+    let endings = text.trim_end_matches(['\n', '\r']).len();
+    let last = lines(&text[endings..]).last();
+    last.map_or(0, |(_, ending)| ending.len())
 }
 
 /// The lines of `text`, each with the ending behind it. They are the lines that the
@@ -714,6 +724,28 @@ mod tests {
     }
 
     #[test]
+    fn removing_blank_lines_at_the_end_leaves_no_empty_line() {
+        // Regression (#339): the last line has no ending, and the one before it stayed.
+        // So an empty line was still there.
+        for (text, selection, want) in [
+            ("a\n  ", (2, 4), "a"),
+            ("a\n  ", (3, 4), "a"),
+            ("a\n\n \n  ", (2, 7), "a"),
+            // The blank line before them is not selected, so it stays.
+            ("a\n\n  ", (3, 5), "a\n"),
+            (" \n  ", (2, 4), " "),
+            // An ending of two characters goes as a whole, and never more than one ending.
+            ("a\r  ", (2, 4), "a"),
+            ("a\r\n  ", (3, 5), "a"),
+            ("a\r\n\r  ", (4, 6), "a\r\n"),
+        ] {
+            let applied = apply_to(text, TextOp::RemoveBlankLines, selection);
+            assert_eq!(applied.content, want, "{text:?} {selection:?}");
+            assert_eq!(applied.selection, (want.len(), want.len()), "{text:?}");
+        }
+    }
+
+    #[test]
     fn a_line_ending_that_was_not_selected_is_not_selected_afterwards() {
         let reverse = |text, end| apply_to(text, TextOp::ReverseLines, (0, end));
         assert_eq!(reverse("a\rb\r\nc", 3).selection, (0, 3));
@@ -895,6 +927,30 @@ mod tests {
                 applied.content,
                 [&text[..start], lines.as_str(), &text[end..]].concat()
             );
+        }
+
+        /// `Remove Blank Lines` on a selection gives what splitting at `\n`, leaving out
+        /// the blank lines with a selected character, and joining gives (#339).
+        #[test]
+        fn removing_selected_blank_lines_matches_split_and_join(
+            text in "[a \n]{1,20}",
+            a in 0usize..20,
+            len in 1usize..20,
+        ) {
+            let lo = a.min(text.len() - 1);
+            let hi = (lo + len).min(text.len());
+            let mut end = 0;
+            let want = reference::map_lines(&text, |mut lines| {
+                lines.retain(|line| {
+                    let start = end;
+                    end += line.len() + 1;
+                    let selected = start < hi && lo < end;
+                    !(selected && line.trim().is_empty())
+                });
+                lines
+            });
+            let applied = apply_to(&text, TextOp::RemoveBlankLines, (lo, hi));
+            prop_assert_eq!(applied.content, want);
         }
 
         /// A file that ends its lines with `\r` gets from every operation what the same

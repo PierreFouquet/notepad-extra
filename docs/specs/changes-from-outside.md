@@ -65,10 +65,9 @@ decision to the user.
   a folder or another link on the way to the file, the app may not even notice that.
 - #278: after `Keep in editor` the announcement comes back with the next change to any file in that
   folder, and `Save` asks again.
-- #232: the announcement stays when a file is moved away and back, or is put back with its old time
-  and size.
 - #328: while something keeps writing in the folder, the app now and then announces its own save, and
-  the next `Save` can ask whether to overwrite. On a slow drive the announcement can stay (#232).
+  the next `Save` can ask whether to overwrite. The announcement goes away when the save is done, or
+  on a slow drive with the next change in the folder.
 - #329: after `Keep mine` on a log that is still being written, the announcement comes back about two
   seconds later, each time.
 - #330: with tens of thousands of writes a second in a watched folder, a change can be noticed several
@@ -80,6 +79,7 @@ decision to the user.
   a changed file without this question.
 - #218: the question about overwriting stays when another tab is selected or when its own
   tab is closed, and its `Save As…` then saves the tab that is active, not the one it names.
+  It also stays when the file gets its old content back.
 - #250: nothing marks a tab whose file changed until that tab is selected.
 - #208: a tab whose file was deleted is not unsaved, so it closes without asking, although its text
   exists nowhere else. It should count as unsaved (ADR-0133).
@@ -116,6 +116,9 @@ decision to the user.
   `app::tests::a_deleted_file_is_marked_gone_and_keeps_the_buffer`.
 - The announcement: `tests::a_disk_change_arms_the_reload_bar_for_a_clean_tab`,
   `tests::a_deleted_file_marks_the_tab_gone_and_keeps_the_text`.
+- The announcement goes away: `tests::a_file_moved_away_and_back_is_no_longer_announced`,
+  `tests::a_change_is_no_longer_announced_when_the_file_has_its_old_content_back`,
+  `tests::our_own_save_is_not_announced_beyond_the_next_check`.
 - Answers: `app::tests::reload_from_disk_emits_a_reload_then_replaces_the_buffer`,
   `tests::a_reload_that_lands_after_a_tab_switch_rebuilds_the_reloaded_tabs_buffer`,
   `tests::a_reload_for_a_tab_closed_meanwhile_touches_no_buffer`,
@@ -128,7 +131,6 @@ decision to the user.
   `ui_tests::overwrite_bar_cancel_button_abandons_the_write`,
   `app::tests::answers_to_a_disk_prompt_for_a_closed_tab_touch_nothing`.
 - No test: the wording of the announcements and of the question.
-- No test: the announcement goes away when the file gets its old content back.
 - No test: `Overwrite` writes the file (#267).
 - First contact: `evals/changes-from-outside.md`.
 

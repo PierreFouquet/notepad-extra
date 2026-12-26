@@ -522,9 +522,10 @@ pub enum Message {
     /// only *marks* the tab and never changes its text.
     ///
     /// * `Some` is the file's new fingerprint, to compare with the remembered one.
-    ///   If both are equal, it was our own write and nothing happens. If the
-    ///   content is the same, only the new time is remembered. If the content is
-    ///   different, the status becomes [`DiskStatus::Modified`].
+    ///   If both are equal, it was our own write or the file is back. If the
+    ///   content is the same, only the new time is remembered. In both cases the
+    ///   status becomes [`DiskStatus::InSync`]. If the content is different, it
+    ///   becomes [`DiskStatus::Modified`].
     /// * `None` means that the file was deleted or renamed: [`DiskStatus::Gone`].
     DiskChanged { id: TabId, meta: Option<DiskMeta> },
     /// The user wants to load the file of document `id` again after it changed on

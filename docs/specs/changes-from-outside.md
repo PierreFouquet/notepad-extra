@@ -218,3 +218,4 @@ decision to the user.
 | #414 | If the folder of an open file is deleted and made again, the app notices that, and changes to the file are announced again | accepted |
 | #355 | If a link on the way to an open file is pointed somewhere else, the app notices that, and changes to the file it now leads to are announced | accepted |
 | #402 | If the system loses file events, the app looks at all open files, so that no change by another program goes unnoticed | accepted |
+| #330 | While a program writes into a watched folder without a pause, the app does not ask the disk about the folder for every write, so that a change is still announced within about two seconds | accepted |

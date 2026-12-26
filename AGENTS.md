@@ -391,6 +391,8 @@ installs `dtolnay/rust-toolchain@stable`, so `rustup update stable` first. A
 clippy or coverage pass on an older toolchain is not evidence (ADR-0206). Never add
 a `schedule` trigger to a workflow that gates PRs; scheduled work gets its own
 workflow file (ADR-0109). `audit.yml` still has one, until #301 moves it out.
+On macOS, install a newer bash first (`brew install bash`): some of the scripts need
+bash 4.4, and macOS has 3.2.
 
 ```bash
 rustup update stable                          # CI runs the newest stable; match it before trusting any result below

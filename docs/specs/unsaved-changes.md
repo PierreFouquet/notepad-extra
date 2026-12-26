@@ -27,6 +27,8 @@ The app shows which files have unsaved changes and asks before it throws any of 
   outside](changes-from-outside.md).
 - The tab stays open and unsaved if the file picker is closed without a choice, if the question about
   overwriting is cancelled, or if the save fails. A later save does not close it.
+- Several tabs can be closed with `Save` one right after the other. Each one closes when its own file
+  is written, and a save that is cancelled or fails keeps only its own tab open.
 - The text can still be edited while the file is being written. If the tab is unsaved when that is
   done, the app asks again instead of closing it.
 - Closing the tab again before it is saved starts over: the question comes back, and the earlier
@@ -77,7 +79,8 @@ The app shows which files have unsaved changes and asks before it throws any of 
 - #211, #277, #286: a change by another program is sometimes noticed late or not at all. Saving on
   closing or quitting then overwrites it without asking; see [changes from
   outside](changes-from-outside.md).
-- #234: `Save` in the questions about two tabs, one right after the other, leaves the first tab open.
+- #240: if one of several saves fails, the message about it goes away as soon as another file is
+  written. Its tab stays open, but nothing says why.
 - #217: on a Mac, the system may end the app on Cmd+Q before the question can be asked.
 - #208: a tab whose file was deleted by another program is not unsaved, so it closes without asking,
   although its text exists nowhere else. It should count as unsaved (ADR-0133).
@@ -124,6 +127,7 @@ The app shows which files have unsaved changes and asks before it throws any of 
   `tests::cancelling_the_overwrite_question_calls_off_the_close_that_waits_for_it`,
   `tests::saving_the_file_that_is_being_asked_about_does_not_call_off_its_close`,
   `app::tests::closing_another_unsaved_tab_does_not_call_off_the_first_close`,
+  `app::tests::each_tab_closed_with_save_waits_for_its_own_file`,
   `tests::cancelling_the_save_picker_during_close_does_not_close_later`,
   `tests::saving_via_the_shell_closes_the_tab_after_the_write_lands`.
 - Quitting: `app::tests::quit_exits_iff_nothing_is_dirty`,

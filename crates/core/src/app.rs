@@ -140,12 +140,12 @@ pub struct State {
     /// [`notepad_syntax::highlight_theme`], those of the code. Read with
     /// [`State::theme`], changed by [`Message::ToggleTheme`]. Saved (#38).
     theme: ThemeMode,
-    /// The document whose tab closes as soon as its save is done (#31). Set by
-    /// [`Message::TabCloseSave`], used by [`Message::FileSaved`], and cleared by
-    /// [`Message::SaveAbandoned`] if that save is cancelled or fails, and whenever the
-    /// app asks again ([`Effect::ConfirmClose`]). Otherwise the next ordinary save of
-    /// that document would close its tab.
-    pending_close: Option<TabId>,
+    /// The documents whose tabs close as soon as their own save is done (#31, #234).
+    /// [`Message::TabCloseSave`] puts one in, and [`Message::FileSaved`] uses it.
+    /// [`Message::SaveAbandoned`] takes it out if that save is cancelled or fails, and
+    /// so does the app whenever it asks again ([`Effect::ConfirmClose`]). Otherwise the
+    /// next ordinary save of that document would close its tab.
+    pending_close: Vec<TabId>,
     /// The documents that are being saved before the app quits (#69). `None` if the
     /// app is not quitting. Set by [`Message::QuitSaveAll`]. Each
     /// [`Message::FileSaved`] takes one out, and [`go_on_quitting`] says what comes
@@ -168,7 +168,7 @@ impl Default for State {
             editor_font: State::DEFAULT_EDITOR_FONT.to_string(),
             ui_font: State::DEFAULT_UI_FONT.to_string(),
             theme: ThemeMode::default(),
-            pending_close: None,
+            pending_close: Vec::new(),
             pending_quit: None,
             next_id: 1,
         };
@@ -812,7 +812,7 @@ pub fn update(state: &mut State, message: Message) -> Vec<Effect> {
             // If the tab was waiting for this save to close (#31), close it now, or
             // ask again if something was typed while the file was being written.
             let mut question = None;
-            if state.pending_close == Some(id)
+            if state.pending_close.contains(&id)
                 && let Some(index) = state.docs.iter().position(|d| d.id == id)
             {
                 question = close_or_ask(state, index);
@@ -829,9 +829,7 @@ pub fn update(state: &mut State, message: Message) -> Vec<Effect> {
         }
 
         Message::SaveAbandoned { id } => {
-            if state.pending_close == Some(id) {
-                state.pending_close = None;
-            }
+            state.pending_close.retain(|&pending| pending != id);
             // If a save is cancelled or fails while all documents are saved for
             // quitting (#69), the app does not quit, and every tab stays open
             // (ADR-0042).
@@ -878,7 +876,7 @@ pub fn update(state: &mut State, message: Message) -> Vec<Effect> {
                 return vec![]; // unknown id: nothing to save or close
             };
             let effect = save_effect(doc);
-            state.pending_close = Some(id);
+            state.pending_close.push(id);
             vec![effect]
         }
 
@@ -1249,7 +1247,7 @@ fn write_effect(doc: &mut Document, path: PathBuf) -> Effect {
 /// that a later save does not close the tab after the user cancels.
 fn close_or_ask(state: &mut State, index: usize) -> Option<Effect> {
     let doc = &state.docs[index];
-    state.pending_close.take_if(|pending| *pending == doc.id);
+    state.pending_close.retain(|&pending| pending != doc.id);
     if doc.dirty() {
         return Some(Effect::ConfirmClose {
             id: doc.id,
@@ -2475,10 +2473,10 @@ mod tests {
             }]
         );
         assert_eq!(s.docs.len(), 2);
-        assert_eq!(s.pending_close, Some(id));
+        assert_eq!(s.pending_close, [id]);
         saved(&mut s, id, "/t/close.txt");
         assert_eq!(s.docs.len(), 1, "the write landed → the tab closed");
-        assert_eq!(s.pending_close, None);
+        assert!(s.pending_close.is_empty());
         assert_eq!(s.active_doc().content(), ""); // the blank doc 1 remains
     }
 
@@ -2527,9 +2525,9 @@ mod tests {
         let id = s.active_doc().id;
         update(&mut s, Message::TabClosed(0));
         update(&mut s, Message::TabCloseSave(id)); // sets pending_close
-        assert_eq!(s.pending_close, Some(id));
+        assert_eq!(s.pending_close, [id]);
         update(&mut s, Message::SaveAbandoned { id }); // dialog cancelled or write failed
-        assert_eq!(s.pending_close, None);
+        assert!(s.pending_close.is_empty());
         assert_eq!(s.docs.len(), 1, "the tab stays open");
         // An ordinary save later must not close it.
         saved(&mut s, id, "/t/later.txt");
@@ -2558,7 +2556,7 @@ mod tests {
         let mut s = State::default();
         let fx = update(&mut s, Message::TabCloseSave(9999));
         assert!(fx.is_empty());
-        assert_eq!(s.pending_close, None);
+        assert!(s.pending_close.is_empty());
     }
 
     // ---- Quitting with unsaved changes (#69) ----
@@ -4096,6 +4094,30 @@ mod tests {
     }
 
     #[test]
+    fn each_tab_closed_with_save_waits_for_its_own_file() {
+        // The user closes three tabs with "Save" before the first file is written.
+        let mut s = State::default();
+        let ids = ["/t/a.txt", "/t/b.txt", "/t/c.txt"].map(|path| {
+            load(&mut s, path, "old");
+            update(&mut s, Message::Edited("new".into()));
+            s.active_doc().id
+        });
+        let [a_saved, _, c_saved] =
+            ids.map(|id| write_done(&update(&mut s, Message::TabCloseSave(id))));
+        let [_, b, c] = ids;
+        let open = |s: &State| s.docs.iter().map(|d| d.id).collect::<Vec<_>>();
+
+        update(&mut s, a_saved);
+        assert_eq!(open(&s), [b, c]);
+        // The second file cannot be written. Its tab stays, and only that one.
+        update(&mut s, Message::SaveAbandoned { id: b });
+        update(&mut s, c_saved);
+        assert_eq!(open(&s), [b]);
+        saved(&mut s, b, "/t/b.txt");
+        assert_eq!(open(&s), [b], "a later save closes nothing");
+    }
+
+    #[test]
     fn closing_waits_for_a_save_until_it_is_done_or_called_off() {
         let mut s = State::default();
         let a = edited_and_changed_on_disk(&mut s, "/t/a.txt");
@@ -4182,40 +4204,55 @@ mod tests {
     proptest! {
         /// Whatever is typed or undone while files are being written, and in whatever
         /// order the writes end or fail: when "Save" closes a tab or "Save all" quits,
-        /// the text is in its file at that moment (#163). The test keeps what is in the
-        /// files itself and does not ask `dirty()`. It does not look at what a write
-        /// that is still running does to the file later (#353).
+        /// the text is in its file at that moment (#163). A tab closes with its write
+        /// exactly if the user chose "Save" for it, nothing has called that off, and the
+        /// text is in the file, however many tabs are waiting (#234). The test keeps what
+        /// is in the files itself and does not ask `dirty()`. It does not look at what a
+        /// write that is still running does to the file later (#353).
         #[test]
         fn a_tab_closes_and_the_app_quits_only_while_the_files_hold_the_text(
-            steps in prop::collection::vec((0u8..10, 0usize..3), 0..60),
+            steps in prop::collection::vec((0u8..11, 0usize..3), 0..60),
         ) {
             let mut s = State::default();
             let mut in_file = std::collections::HashMap::new();
-            for path in ["/t/a.txt", "/t/b.txt"] {
+            for path in ["/t/a.txt", "/t/b.txt", "/t/c.txt"] {
                 load(&mut s, path, "");
                 in_file.insert(s.active_doc().id, String::new());
             }
             let mut running = Vec::new();
+            let mut to_close = std::collections::HashSet::new();
             for (serial, (kind, tab)) in steps.into_iter().enumerate() {
                 let index = tab.min(s.docs.len() - 1);
                 let id = s.docs[index].id;
+                let mut written = None;
                 let message = match kind {
                     0..=2 => Message::Edited(format!("{}{serial}", s.active_doc().content())),
                     3 => Message::Undo,
                     4 => Message::TabSelected(index),
                     5 => Message::SaveRequested,
-                    6 => Message::TabCloseSave(id),
+                    6 => {
+                        to_close.insert(id);
+                        Message::TabCloseSave(id)
+                    }
                     7 => Message::QuitSaveAll,
-                    _ if tab >= running.len() => continue,
                     8 => {
+                        to_close.remove(&id);
+                        Message::TabClosed(index)
+                    }
+                    _ if tab >= running.len() => continue,
+                    9 => {
                         let done = running.remove(tab);
                         if let Message::FileSaved { id, content, .. } = &done {
                             in_file.insert(*id, content.clone());
+                            written = Some(*id);
                         }
                         done
                     }
                     _ => match running.remove(tab) {
-                        Message::FileSaved { id, .. } => Message::SaveAbandoned { id },
+                        Message::FileSaved { id, .. } => {
+                            to_close.remove(&id);
+                            Message::SaveAbandoned { id }
+                        }
                         other => other,
                     },
                 };
@@ -4227,9 +4264,14 @@ mod tests {
                         .map(|e| write_done(std::slice::from_ref(e))),
                 );
                 for doc in before {
-                    if has_quit(&fx) || s.docs.iter().all(|d| d.id != doc.id) {
-                        let saved = in_file.get(&doc.id).map_or("", String::as_str);
+                    let saved = in_file.get(&doc.id).map_or("", String::as_str);
+                    let closed = s.docs.iter().all(|d| d.id != doc.id);
+                    if closed || has_quit(&fx) {
                         prop_assert_eq!(doc.content(), saved);
+                    }
+                    if written == Some(doc.id) {
+                        let closes = to_close.remove(&doc.id) && doc.content() == saved;
+                        prop_assert_eq!(closed, closes);
                     }
                 }
             }

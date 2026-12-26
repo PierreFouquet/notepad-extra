@@ -2179,7 +2179,9 @@ mod tests {
         let mut s = State::default();
         update(&mut s, Message::TabSelected(42));
         assert_eq!(s.active, 0);
+        let id = s.active_doc().id;
         assert!(update(&mut s, Message::TabClosed(42)).is_empty());
+        assert_eq!(s.active_doc().id, id);
     }
 
     // ---- Closing a tab with unsaved changes (#31) ----

@@ -526,13 +526,15 @@ fn status_and_dirty_on_a_200k_line_document_cost_nothing_per_frame() {
     // message. They must come from what the document remembers and from its line
     // index. A full recount in each `status()` costs about 50 ms at this size in a
     // release build, and far more in a debug build, so ten thousand calls would
-    // take many minutes. As it is, they take well under a second, even in a debug
-    // build. The limit is wide (ADR-0158): only a recount of the whole text exceeds
-    // it.
+    // take many minutes.
     //
-    // Comparing the text with the saved one costs far less, about 0.5 ms, so
-    // `dirty()` is called ten times as often. Both texts have the same length and
-    // differ in the last letter, or the comparison would end early.
+    // Comparing the text with the saved one in each `dirty()` costs less, so that one
+    // is called a hundred thousand times. With the comparison, that took 73 s. The two
+    // texts have the same length and differ only in the last letter, because otherwise
+    // the comparison would end early.
+    //
+    // As it is, all calls together take about 20 ms, even in a debug build, so the
+    // limit is wide (ADR-0158).
     let mut s = two_hundred_thousand_lines();
     let text = s.active_doc().content().strip_suffix("t\nx").unwrap();
     let text = format!("{text}x\n");

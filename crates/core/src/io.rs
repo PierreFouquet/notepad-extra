@@ -265,9 +265,9 @@ mod tests {
 
     #[test]
     fn atomic_write_replaces_the_old_file_and_never_writes_into_it() {
-        // Whenever the app dies, the whole old content must still be there (#96). A
-        // second name for the old file shows that nothing was written into it. An
-        // earlier crash may have left half a temporary file, which must not matter.
+        // Writing into the old file would leave half a file after a crash (#96). A
+        // second name for it shows that it still holds the old content. An earlier
+        // crash may have left half a temporary file, which must not matter.
         let dir = tempdir().expect("tempdir");
         let path = dir.path().join("preferences.json");
         let old = dir.path().join("old.json");

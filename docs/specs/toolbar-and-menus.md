@@ -51,7 +51,8 @@ the fonts and the language. There is no menu bar.
 - A click anywhere outside the right-click menu or the list of tabs closes it, with the left or the
   right button of the mouse. That click does nothing else, wherever it lands: no button is pressed, no
   tab is chosen, no dropdown opens, and the caret and the selection stay as they are. A question or an
-  error that appears closes them too, so one click is enough to answer it.
+  error that appears closes them too, so one click is enough to answer it. So does a file that is
+  dragged over the window.
 - Clicking outside an open dropdown closes it.
 
 ### Narrow windows
@@ -95,6 +96,7 @@ the fonts and the language. There is no menu bar.
   `ui_tests::a_click_on_an_entry_of_an_open_menu_chooses_it`,
   `ui_tests::two_quick_clicks_beside_an_open_menu_leave_it_closed`,
   `ui_tests::a_question_or_an_error_that_appears_closes_an_open_menu`,
+  `ui_tests::a_file_dragged_over_the_window_closes_an_open_menu`,
   `ui_tests::a_field_keeps_the_keyboard_when_a_menu_opens_and_closes`.
 - No test: the toolbar goes on in more rows in a narrow window.
 - No test: which buttons look pressed.

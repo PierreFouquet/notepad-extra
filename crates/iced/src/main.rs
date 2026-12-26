@@ -1316,11 +1316,11 @@ impl Shell {
                     | Message::ScrollSettle
                     | Message::Edit(text_editor::Action::Scroll { .. })
             );
-        let asked = self.asked();
+        let notices = self.notices();
         let task = self.dispatch(message);
         // A question that appears closes an open menu. Otherwise the first click on an
         // answer would only do that (#291).
-        if self.asked() != asked {
+        if self.notices() != notices {
             self.close_menus();
         }
         if changes_state {
@@ -1338,9 +1338,10 @@ impl Shell {
         self.tabs_menu_open = false;
     }
 
-    /// Which questions the window asks, and whether it shows an error. It is only there
-    /// to be compared with an earlier one, so that a new question is noticed.
-    fn asked(&self) -> impl PartialEq + use<> {
+    /// Which questions the window asks, and whether it shows an error or "Drop files to
+    /// open". It is only there to be compared with an earlier one, so that a new question
+    /// is noticed.
+    fn notices(&self) -> impl PartialEq + use<> {
         (
             self.confirm_close.as_ref().map(|close| close.id),
             self.confirm_quit,
@@ -1348,6 +1349,7 @@ impl Shell {
             self.confirm_overwrite.as_ref().map(|save| save.id),
             self.core.active_doc().disk_status == DiskStatus::InSync,
             self.error.is_some(),
+            self.drag_hover,
         )
     }
 
@@ -2779,11 +2781,8 @@ impl Shell {
         let editor = mouse_area(editor)
             .on_right_press(Message::ContextMenuOpened)
             .on_move(Message::EditorCursorMoved);
-        // The menu that is open, if any. A menu is drawn above everything else, so it is
-        // not shown while the window says "Drop files to open" (#42).
-        let menu = if self.drag_hover {
-            None
-        } else if let Some(anchor) = self.context_menu {
+        // The menu that is open, if any.
+        let menu = if let Some(anchor) = self.context_menu {
             Some(self.context_menu_card(ui, anchor))
         } else if self.tabs_menu_open && !split.overflow.is_empty() {
             // It hangs from the top right corner of the editor (#70, ADR-0055). The
@@ -8679,14 +8678,20 @@ mod ui_tests {
         assert!(shell.tabs_menu_open);
     }
 
-    /// The window says "Drop files to open" then, and a menu would lie on top of that.
+    /// It would lie on top of "Drop files to open", and later on the new file.
     #[test]
-    fn a_menu_is_not_shown_while_a_file_is_dragged_over_the_window() {
-        let (mut shell, _) = Shell::new();
-        let _ = shell.update(Message::ContextMenuOpened);
-        assert!(simulator(shell.view()).find("Cut").is_ok());
-        let _ = shell.update(Message::FilesHovered);
-        assert!(simulator(shell.view()).find("Cut").is_err());
+    fn a_file_dragged_over_the_window_closes_an_open_menu() {
+        for open in [Message::ContextMenuOpened, Message::ToggleTabsMenu] {
+            let mut shell = shell_with_ten_files();
+            let _ = shell.update(open.clone());
+            for drag in [Message::FilesHovered, Message::FilesHoveredLeft] {
+                let _ = shell.update(drag.clone());
+                assert!(
+                    shell.context_menu.is_none() && !shell.tabs_menu_open,
+                    "{open:?}, then {drag:?}"
+                );
+            }
+        }
     }
 
     /// iced forgets the state of a widget that gets another place in the tree of widgets.

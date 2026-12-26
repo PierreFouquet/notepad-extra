@@ -126,6 +126,16 @@ fn is_click(event: &Event) -> bool {
     )
 }
 
+/// Whether `event` is Ctrl+C or Ctrl+X. They take what is selected in the text at once and
+/// not with a message.
+fn copies(event: &Event) -> bool {
+    matches!(
+        event,
+        Event::Keyboard(keyboard::Event::KeyPressed { key, physical_key, modifiers, .. })
+            if modifiers.command() && matches!(key.to_latin(*physical_key), Some('c' | 'x'))
+    )
+}
+
 /// Finds out who has the keyboard.
 #[derive(Default)]
 struct Look(Option<Id>);
@@ -295,6 +305,7 @@ impl Widget<Message, Theme, Renderer> for Keyboard<'_> {
         for event in waiting.iter().chain([event]) {
             let state = tree.state.downcast_mut::<State>();
             let waits = match event {
+                _ if copies(event) => !shell.is_empty(),
                 _ if is_click(event) => self.clicks_wait,
                 Event::Keyboard(_) | Event::InputMethod(_) => self.keys_wait,
                 _ => false,
@@ -1569,6 +1580,56 @@ mod tests {
         app.events(&simulator::click().collect::<Vec<_>>());
         app.types("s");
         assert_eq!(app.text(), "scats");
+    }
+
+    /// #432. They take what is selected at once, so they have to wait for every message.
+    #[test]
+    fn ctrl_c_and_ctrl_x_take_what_the_keys_before_them_have_selected() {
+        let shift_left = with(
+            Modifiers::SHIFT,
+            simulator::press_key(Named::ArrowLeft, None),
+        );
+        let press = Event::Mouse(ButtonPressed(Button::Left));
+        let start = |events: &[Event]| {
+            let mut app = App::start();
+            app.types("one two");
+            app.event(shift_left.clone());
+            app.events(events);
+            (app.text().to_string(), app.clipboard.0)
+        };
+        for (events, text, copied) in [
+            (vec![ctrl("a"), ctrl("x")], "", "one two"),
+            (vec![ctrl("a"), ctrl("c")], "one two", "one two"),
+            (vec![shift_left.clone(), ctrl("c")], "one two", "wo"),
+            (vec![character("a"), ctrl("c")], "one twa", ""),
+            (vec![ctrl("x"), ctrl("x")], "one tw", "o"),
+            (
+                vec![ctrl("a"), ctrl("x"), ctrl("v"), ctrl("v")],
+                "one twoone two",
+                "one two",
+            ),
+            (
+                vec![
+                    moved(IN_THE_TEXT),
+                    press,
+                    moved(IN_THE_FIRST_LINE),
+                    ctrl("c"),
+                ],
+                "one two",
+                "",
+            ),
+        ] {
+            let got = start(&events);
+            assert_eq!(got, (text.into(), copied.into()), "{events:?}");
+        }
+        // The end of a drag that has begun before.
+        let mut app = App::start();
+        app.types("one two");
+        let at_the_start = Point::new(0.0, IN_THE_FIRST_LINE.y);
+        let [from, press, to, _] = drag(Button::Left, IN_THE_TEXT, at_the_start);
+        app.events(&[from, press]);
+        app.events(&[to, ctrl("c")]);
+        assert_eq!(app.clipboard.0, "one two");
     }
 
     /// #432. The window was asked to close before the letter was in the text, and closed

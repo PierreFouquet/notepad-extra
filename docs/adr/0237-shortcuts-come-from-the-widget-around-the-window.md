@@ -54,7 +54,8 @@ because a change in the text or another tab would have to be taken out of that o
   document while the caret is in it.
 - While the app is busy, iced hands over several events at once, and the widgets still show the window from
   before the first one. So a key after a shortcut or a click, and a click after a key, wait in this widget
-  until the window is made anew (#432). What comes after them waits too, so the order stays.
+  until the window is made anew (#432). What comes after them waits too, so the order stays. Ctrl+C and
+  Ctrl+X take what is selected at once and not with a message, so they wait for every message before them.
 - A click counts where the pointer was when it was made. iced only says where it is after all events, so this
   widget follows it.
 - What the window itself reports comes through this widget too: a dropped file, a new size, the request to

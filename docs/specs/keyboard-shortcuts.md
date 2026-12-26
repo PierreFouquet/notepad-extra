@@ -32,9 +32,9 @@ open. While the About panel is open, only Escape works; see [About and links](ab
 | Close About, or else the find bar | Escape | Escape |
 
 - Keys and clicks count in the order in which they come, even while the app is busy, and a click counts where
-  it was made. So a letter typed right after Ctrl+Z is not what it takes back (ADR-0237), and what is typed
-  right after Ctrl+F goes into the search field. The same goes for what is typed right after a click, such as
-  the one on `About`.
+  it was made. So a letter typed right after Ctrl+Z is not what it takes back (ADR-0237), what is typed right
+  after Ctrl+F goes into the search field, and Ctrl+X right after Ctrl+A cuts everything. The same goes for
+  what is typed right after a click, such as the one on `About`.
 - Closing the window or dropping a file onto it keeps its place in this order too, so the app asks about what
   was typed right before.
 - A file opens as soon as it has been read. What is typed at that moment goes into its tab.
@@ -173,6 +173,7 @@ open. While the About panel is open, only Escape works; see [About and links](ab
   `keyboard::tests::what_is_typed_right_after_a_click_that_does_nothing_is_typed_at_once`,
   `keyboard::tests::a_click_right_after_a_key_goes_to_the_place_that_the_key_has_left`,
   `keyboard::tests::a_click_or_a_drag_counts_where_it_was_made`,
+  `keyboard::tests::ctrl_c_and_ctrl_x_take_what_the_keys_before_them_have_selected`,
   `keyboard::tests::closing_the_window_asks_about_what_was_typed_right_before`,
   `keyboard::tests::what_the_window_reports_keeps_its_place_between_the_keys`,
   `keyboard::tests::two_clicks_at_once_both_go_to_what_was_there`,

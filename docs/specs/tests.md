@@ -92,3 +92,4 @@ A change has every kind that applies to it (ADR-0103):
 | #157 | Written down as it is today | accepted |
 | #268 | The random streams of messages and the fuzz target `update_sequence` contain every kind of message, and a test notices when one is missing | accepted |
 | #398 | The time limit for finding what a keystroke changed is a multiple of a plain comparison in the same test, so it does not fail on a busy machine | accepted |
+| #364 | The fuzz target `update_sequence` gives up an input once its text is too long, so a text cannot grow until the run is stopped | accepted |

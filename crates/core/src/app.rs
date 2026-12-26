@@ -3400,6 +3400,8 @@ mod tests {
             ("a\nb", "$", "\n", &["a\n\nb", "a\n\nb\n"][..]),
             ("a\nb", "^", "\n", &["\na\nb", "\na\n\nb"][..]),
             ("ab", "x*", "-", &["-ab", "-a-b", "-a-b-", "--a-b-"][..]),
+            // A letter of more than one byte is passed over as a whole.
+            ("éb", "x*", "-", &["-éb", "-é-b", "-é-b-"][..]),
         ] {
             let mut s = regex_replace(text, query, replacement);
             for want in presses {
@@ -3460,7 +3462,7 @@ mod tests {
         /// of them gives what `Replace All` gives (#497).
         #[test]
         fn replace_on_each_empty_match_is_replace_all(
-            text in "[ab \n\r]{0,12}",
+            text in "[abé \n\r]{0,12}",
             query in prop_oneof![Just("^"), Just("$"), Just("^$"), Just(r"\b")],
             replacement in "[x; \n\r]{0,3}",
         ) {

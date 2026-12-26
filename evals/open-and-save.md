@@ -5,7 +5,7 @@ Spec: docs/specs/open-and-save.md
 ## Start
 
 A folder with two small text files, `one.txt` and `two.txt`. The app is open, next to a window that
-shows the folder.
+shows the folder. The clipboard holds two lines of text with Windows line endings.
 
 ## Steps
 
@@ -13,7 +13,7 @@ shows the folder.
 2. Bring `two.txt` into the app without a file dialog, straight from the folder.
 3. Add a line to `two.txt` and save it.
 4. Keep a copy of `two.txt` under the name `three.txt`.
-5. Write a few words in a new document and save it as `four.txt`.
+5. Write a few words in a new document, paste the text from the clipboard and save it as `four.txt`.
 6. Go one folder up, and try to bring the folder itself into the app.
 7. Look at the four files in another program.
 
@@ -26,5 +26,5 @@ shows the folder.
 4. The system's file dialog asks for the name. Afterwards the tab is named `three.txt`.
 5. The file dialog asks for a place, because the document has none. The tab then has the new name.
 6. No tab opens. A message says that it could not be read, and it can be closed.
-7. `one.txt` is as it was. `two.txt` and `three.txt` have the new line, and `four.txt` has the few
-   words.
+7. `one.txt` is as it was. `two.txt` and `three.txt` have the new line. `four.txt` has the few words
+   and the pasted lines, and there is no carriage return in it.

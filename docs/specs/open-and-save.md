@@ -41,10 +41,12 @@ How files are opened and saved. The app changes nothing in them that the user di
   shows which.
 - Saving gives every line that ending (ADR-0021). A file that mixed the two is therefore written
   entirely as `CRLF` (ADR-0131).
+- Text that is pasted with Windows line endings takes on the ending of the file.
 - A new file gets `LF` and UTF-8 on every system.
 - A UTF-8 file with one kind of line ending that is opened and saved without an edit is the same,
   byte for byte.
-- A lone carriage return, the line ending of the classic Mac OS, is kept where it is.
+- A lone carriage return, the line ending of the classic Mac OS, is kept where it is, also in pasted
+  text.
 
 ### When it goes wrong
 
@@ -62,8 +64,9 @@ How files are opened and saved. The app changes nothing in them that the user di
 - #163: text that is typed while a save is still running is marked as saved, although it is not in
   the file.
 - #199: on Linux, a file whose name is not valid UTF-8 is shown as `Untitled`.
-- #215: text pasted with Windows line endings gets one carriage return too many at each line
-  when the file is saved as `CRLF`, and gives a file with mixed endings when it is saved as `LF`.
+- #357: in an `LF` file, a lone carriage return that ends up right before a line break is saved as a
+  Windows line ending, for example when it is pasted at the end of a line.
+- #370: a line ending of the classic Mac OS that is cut or copied and pasted again becomes a `\n`.
 - #298: nothing tells the user that a file has both kinds of line ending and that a save changes
   one of them. It should (ADR-0131).
 - #240: when several files are opened together, a file that is read without a problem
@@ -103,6 +106,8 @@ How files are opened and saved. The app changes nothing in them that the user di
 - Line endings: `text::tests::detect_prefers_crlf_when_present`,
   `text::tests::crlf_round_trips_through_lf_and_join`, `text::tests::lf_join_is_identity`,
   `app::tests::crlf_document_is_written_back_with_crlf`,
+  `tests::text_pasted_with_windows_line_endings_is_saved_with_the_files_own`,
+  `tests::a_paste_with_windows_line_endings_over_a_selection_is_one_step`,
   `tests::status_reflects_language_eol_and_encoding_after_load`.
 - Messages: `tests::a_real_edit_clears_the_error_banner_but_a_cursor_move_does_not`,
   `tests::dismissing_the_error_restores_the_status_row_without_touching_the_doc`,
@@ -119,3 +124,4 @@ How files are opened and saved. The app changes nothing in them that the user di
 | Issue | Change | Status |
 | --- | --- | --- |
 | #157 | Written down as it is today | accepted |
+| #215 | Text pasted with Windows line endings gets the file's own ending on every line when it is saved | accepted |

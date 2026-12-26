@@ -37,8 +37,8 @@ The keys are in [Keyboard shortcuts](keyboard-shortcuts.md).
 - The view is never further to the right than the longest line on screen and the caret behind it need.
   So when a long line goes out of sight and the lines still on screen all fit, they are shown from their
   start again.
-- Undo, redo, replacing and the text operations keep the view where it is, unless the place they
-  changed is out of sight (ADR-0026).
+- Undo and redo show the place they changed, and `Replace` shows the next match. `All` and the text
+  operations keep the view where it is, as long as the caret is on screen (ADR-0252).
 
 ### Line numbers
 
@@ -46,6 +46,8 @@ The keys are in [Keyboard shortcuts](keyboard-shortcuts.md).
   choice is remembered.
 - They use the editor's font and size. The strip gets wider when the number needs another digit.
 - A wrapped line has one number, on its first row. An empty document shows `1`.
+- The status bar and `Go to line:` use the same numbers. A single carriage return ends a line, as in
+  files from the classic Mac OS (ADR-0223).
 - The number of the line with the caret stands out from the others.
 - No part of a number is outside the editor. The number of a row that is only partly visible is cut off
   at the edge.
@@ -67,6 +69,8 @@ The keys are in [Keyboard shortcuts](keyboard-shortcuts.md).
 ### Selection and caret
 
 - Dragging selects text. A double-click selects a word, a triple-click the line.
+- However it was made, a selection counts everywhere: for `Cut` and `Copy`, for typing over it, for
+  the find bar, for `Sel` in the status bar and for `Text ops…`.
 - There is one selection at a time. Typing or pasting replaces it.
 - It stays visible while the search field is in use.
 - The caret blinks, half a second on and half a second off, while the cursor is in the text and the
@@ -88,23 +92,20 @@ The keys are in [Keyboard shortcuts](keyboard-shortcuts.md).
   caret and the selection stay as they are.
 - `Cut` and `Copy` do nothing when nothing is selected. `Paste` does nothing when the clipboard
   holds no text.
-- Cutting and pasting can be undone in one step each. A paste without a line break belongs to the same
-  step as the typing right before or after it (ADR-0024).
+- Cutting and pasting can be undone in one step each. A paste without a line break counts as typing,
+  unless it replaces selected text. It belongs to the same step as the typing, or another such paste,
+  right before or after it (ADR-0024).
 - Every choice closes the menu. So does a click in the text, which then does nothing else.
 
 ### Known problems
 
 - #139: without wrapping, changing the window's size is slow in a very long document, about half a
   second for each step at 200,000 lines.
-- #155: in text with carriage returns that are not part of a `CRLF` ending, the line numbers count
-  more lines than the status bar does.
-- #220: a word or line selected by double- or triple-click can be copied, cut and typed
-  over, but counts as nothing selected for the status bar and for `Text ops…`, which then changes
-  the whole document.
 - #221: at the start, and after a click on a button, a dropdown or a tab, nothing you type appears
   until you click into the text. Escape has the same effect.
 - #230: near the right or bottom edge of the window, part of the right-click menu is cut
   off.
+- #307: a double-click near the edge of a word selects the word next to it too.
 - #310: in a line that runs from right to left, the blue of a selection is drawn at the left edge and
   not at the text.
 - #453: without wrapping, the start of Hebrew and Arabic lines goes out of view when scrolling down
@@ -132,6 +133,10 @@ The keys are in [Keyboard shortcuts](keyboard-shortcuts.md).
   with wrapping on.
 - #420: with every blink of the caret, the scrollbar and the status bar are drawn again too. On a large
   screen that is a lot of work for an app that nobody is using.
+- #461: with wrapping, the handle of the scrollbar can jump and get longer after a change to many
+  lines, until you have scrolled past them.
+- #466: after a text operation on lines that were selected from the bottom to the top, the view goes
+  to the end of the selection.
 
 ## Out of scope
 
@@ -171,7 +176,8 @@ The keys are in [Keyboard shortcuts](keyboard-shortcuts.md).
   `geometry::tests::gutter_grows_with_the_line_count_digits`,
   `geometry::tests::gutter_scales_with_font_size`,
   `text_editor::tests::line_numbers_are_drawn_in_their_colour_from_the_style`,
-  `text_editor::tests::a_line_number_is_cut_off_at_the_edge_of_the_text_area`.
+  `text_editor::tests::a_line_number_is_cut_off_at_the_edge_of_the_text_area`,
+  `tests::the_status_bar_and_go_to_line_count_the_editors_lines_in_text_with_a_cr`.
 - Brackets: `brackets::tests::caret_before_an_opener_matches_its_closer`,
   `brackets::tests::caret_after_a_closer_matches_its_opener`,
   `brackets::tests::caret_between_two_brackets_prefers_the_one_before_it`,
@@ -196,6 +202,9 @@ The keys are in [Keyboard shortcuts](keyboard-shortcuts.md).
   `text_editor::tests::scrolling_up_and_down_does_not_move_the_text_sideways`,
   `text_editor::tests::a_key_right_after_the_wheel_brings_the_caret_into_view`,
   `text_editor::tests::the_caret_stays_in_view_when_the_text_around_it_changes`.
+- Selection: `text_editor::tests::selection_bounds_cover_what_is_selected_and_not_where_the_click_was`,
+  `ui_tests::a_text_operation_after_a_double_or_triple_click_changes_what_is_selected`,
+  `tests::buffer_sync::the_buffer_always_holds_the_documents_text`.
 - Caret and tabs: `tests::switching_tabs_restores_the_caret`,
   `tests::closing_the_active_tab_keeps_the_survivor_caret`.
 - Right-click menu: `tests::right_click_opens_the_menu_and_every_action_closes_it`,
@@ -208,7 +217,7 @@ The keys are in [Keyboard shortcuts](keyboard-shortcuts.md).
 - No test: that the letters are drawn where the selection and the caret are.
 - No test: that no old line number stays on screen while the text is scrolled.
 - No test: drawing the current line, and hiding it during a selection.
-- No test: selecting a word or a line with the mouse, and the blinking of the caret.
+- No test: the blinking of the caret.
 - No test: a click elsewhere closes the right-click menu.
 - First contact: `evals/editor-view.md`.
 
@@ -217,6 +226,7 @@ The keys are in [Keyboard shortcuts](keyboard-shortcuts.md).
 | Issue | Change | Status |
 | --- | --- | --- |
 | #157 | Written down as it is today | accepted |
+| #220 | A word or line selected with a double- or triple-click counts as selected for the status bar and for `Text ops…` too | accepted |
 | #228 | After scrolling sideways, clicks, dragging to select and the popup of an input method go by where the text is drawn. Where the parts of the editor are is worked out in one place | accepted |
 | #229 | Without wrapping, the caret and a selection made by a command, such as a search result, come into view sideways too, also with line numbers on. A click or a drag in the text no longer moves it sideways | accepted |
 | #229 | With wrapping on, the text moves sideways only for the caret in a word wider than the window, and all rows are shown from their start again when the caret goes to a row that fits | accepted |

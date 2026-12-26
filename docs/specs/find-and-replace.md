@@ -50,6 +50,9 @@ Finding text in the active tab, replacing it, and going to a line by its number.
 
 - `Replace`, or Enter in `Replace with`, replaces the selected match and selects the next one.
 - `All` replaces every match in the tab. Text that the replacement brings in is not searched again.
+- `All` leaves the caret and the selection where they are in the text. But if only a match, or a part
+  of one, was selected, nothing is selected afterwards, and the caret is behind what took its place.
+  After a double-click or a triple-click, the caret goes to the end of what is selected.
 - Each `Replace`, and each `All`, is one step for Undo.
 - With `.*`, `$1` or `${name}` in the replacement stands for a group of the search text. Without it,
   `$` is an ordinary character.
@@ -59,15 +62,13 @@ Finding text in the active tab, replacing it, and going to a line by its number.
 ### Going to a line
 
 - `Go`, or Enter in the field, puts the caret at the start of that line and scrolls to it. The first
-  line is 1.
+  line is 1. The numbers are always those beside the text (ADR-0223).
 - 0 goes to the first line, a number beyond the end to the last.
 - Anything that is not a number is ignored.
 - The bar stays open.
 
 ### Known problems
 
-- #155: in a file with the line endings of the classic Mac OS, the line numbers of `Go to line:` do
-  not agree with the lines on the screen.
 - #231: a search does not start at the caret. When no match is selected, which is so after
   the bar opens and after every edit, `Next` and `Replace` take the first match in the whole text.
   With the third match selected in the text, Ctrl+H and `Replace` change the first one.
@@ -75,12 +76,11 @@ Finding text in the active tab, replacing it, and going to a line by its number.
   and `)` around the search text, which the user did not type.
 - #231: Ctrl+F while the bar is open does not take over newly selected text.
 - #284: `Next` does not scroll back to a match that is still selected, if it is the only one.
-- #289: a `Replace` or an `All` that only adds text right behind the last typing, or behind the last
-  replacement, joins that step. One Undo then takes back both.
-- #281: after `All`, everything from the first to the last changed place is selected.
 - #282: Ctrl+F does not select the old search text, so what is typed is added to it.
 - #244: in a narrow window, `Go` and `×` are cut off.
 - #245: one match reads `1 matches`.
+- #379: in a regular expression, `^` and `$` do not match at a single carriage return, although it
+  ends a line everywhere else.
 
 ## Out of scope
 
@@ -95,6 +95,7 @@ Finding text in the active tab, replacing it, and going to a line by its number.
   `ui_tests::find_bar_inputs_carry_the_ids_the_accelerators_focus`,
   `tests::escape_dismisses_about_then_find_then_is_inert`,
   `tests::opening_find_prefills_from_a_single_line_selection`,
+  `tests::opening_find_takes_over_a_double_clicked_word`,
   `tests::opening_find_ignores_a_multiline_selection`,
   `app::tests::opening_the_bar_does_not_move_the_caret_on_a_residual_query`,
   `app::tests::seeding_the_query_from_a_selection_counts_without_revealing`,
@@ -123,6 +124,7 @@ Finding text in the active tab, replacing it, and going to a line by its number.
   `find::tests::replace_next_wraps_to_the_top`,
   `app::tests::replacing_the_only_match_reveals_the_replacement`,
   `app::tests::replace_all_replaces_everything_in_one_undo_step`,
+  `app::tests::a_replacement_joins_neither_the_typing_around_it_nor_another_replacement`,
   `app::tests::regex_replace_all_expands_capture_groups`,
   `find::tests::literal_replace_does_not_expand_dollar`,
   `app::tests::replace_next_with_no_match_is_a_noop`,
@@ -130,8 +132,19 @@ Finding text in the active tab, replacing it, and going to a line by its number.
   `app::tests::identity_replacement_reveals_but_does_not_dirty`,
   `tests::replace_one_rewrites_the_buffer_and_reselects`, `tests::replace_all_rewrites_every_match`,
   `stress::replace_all_on_a_huge_document_is_bounded_and_undoable`.
+- The caret and the selection after `All`:
+  `tests::replacing_all_leaves_nothing_selected_of_the_match_that_was`,
+  `tests::replacing_all_keeps_the_same_text_selected`,
+  `tests::replacing_all_leaves_the_caret_at_its_end_of_a_clicked_selection`,
+  `tests::a_selection_that_begins_or_ends_inside_a_two_byte_ending_covers_it`,
+  `app::tests::replace_all_reveals_the_selection_where_it_is_afterwards`,
+  `find::tests::replace_all_moves_the_selection_along`,
+  `find::tests::replace_all_moves_a_place_as_the_text_around_it`,
+  `text_editor::tests::rewrites_in_place_keep_the_scroll_position`.
 - Going to a line: `app::tests::go_to_line_reveals_a_clamped_caret_without_opening_the_bar`,
   `find::tests::goto_line_clamps_both_ends`, `tests::go_to_line_moves_the_editor_cursor`,
+  `tests::the_status_bar_and_go_to_line_count_the_editors_lines_in_text_with_a_cr`,
+  `tests::line_numbers_follow_the_editor_where_the_text_alone_does_not_tell`,
   `tests::non_numeric_go_to_input_is_ignored`.
 - No test: F3 with the bar closed searches for the last search text.
 - No test: the wording of the count, and the selected match being drawn while the cursor is in the
@@ -143,3 +156,5 @@ Finding text in the active tab, replacing it, and going to a line by its number.
 | Issue | Change | Status |
 | --- | --- | --- |
 | #157 | Written down as it is today | accepted |
+| #281 | After `All`, a match that was selected is no longer selected, and nothing else is selected in its place | accepted |
+| #331 | `All` keeps a selection that was made with a double-click or a triple-click | accepted |

@@ -9,17 +9,19 @@
 //! ## What an operation applies to
 //!
 //! The selection, or the whole document without one. An operation on lines
-//! ([`TextOp::is_line_op`]) grows the selection to whole lines first. The others
-//! change just what is selected (ADR-0029).
+//! ([`TextOp::is_line_op`]) grows the selection to whole lines first. If the
+//! selection ends at the start of a line, that line is not one of them (#227). All
+//! other operations change just what is selected (ADR-0029).
 //!
 //! ## Line endings
 //!
-//! A load turns every `\r\n` into `\n` (see [`crate::text::EndOfLine`]), so the
-//! operations on lines split at `\n` only. A pasted `\r\n` keeps its `\r`
-//! (ADR-0021). One `\n` at the very end belongs to the last line and does not
-//! start another one (ADR-0146). So sorting `"b\na\n"` gives `"a\nb\n"`.
+//! A line ends at `\n`, `\r`, `\r\n` or `\n\r`, as in the editor. When lines change
+//! places, the endings stay where they are. A line that is removed takes its own ending
+//! with it (ADR-0223). An ending at the very end belongs to the last line and does not
+//! start another one (ADR-0146). So sorting `"b\ra\n"` gives `"a\rb\n"`.
 
-use crate::find::floor_boundary;
+use crate::find::{floor_boundary, line_count};
+use std::collections::HashSet;
 use unicode_segmentation::UnicodeSegmentation;
 
 /// How many spaces make a tab when the shell converts one into the other. It is to
@@ -62,13 +64,14 @@ pub enum TextOp {
     SpacesToTabs { width: usize },
 }
 
-/// What [`apply_to`] returns: the new text, and the range that was changed, so that
-/// the shell can select it again.
+/// What [`apply_to`] returns: the new text, and what the shell selects in it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Applied {
     /// The whole document with the change in it.
     pub content: String,
-    /// The bytes `[start, end)` that the changed part takes up now.
+    /// The bytes `[start, end)` that the changed part takes up now, without the ending
+    /// of its last line if that was not selected before. Without a selection, both are
+    /// where the caret goes.
     pub selection: (usize, usize),
 }
 
@@ -92,45 +95,72 @@ impl TextOp {
             TextOp::SortLines {
                 descending,
                 case_insensitive,
-            } => map_lines(text, |lines| {
+            } => reorder_lines(text, |lines| {
                 sort_lines(lines, descending, case_insensitive)
             }),
-            TextOp::ReverseLines => map_lines(text, |mut lines| {
+            TextOp::ReverseLines => reorder_lines(text, |mut lines| {
                 lines.reverse();
                 lines
             }),
-            TextOp::RemoveDuplicateLines => map_lines(text, remove_duplicate_lines),
-            TextOp::RemoveBlankLines => map_lines(text, |lines| {
-                lines.into_iter().filter(|l| !l.trim().is_empty()).collect()
-            }),
+            TextOp::RemoveDuplicateLines => {
+                // With room for all lines from the start, the set does not have to grow
+                // (#126). Only lines that end in a single `\r` are not counted.
+                let mut seen = HashSet::with_capacity(line_count(text));
+                filter_map_lines(text, |line| seen.insert(line).then_some(line))
+            }
+            TextOp::RemoveBlankLines => {
+                filter_map_lines(text, |line| (!line.trim().is_empty()).then_some(line))
+            }
             TextOp::Uppercase => text.to_uppercase(),
             TextOp::Lowercase => text.to_lowercase(),
             TextOp::TitleCase => title_case(text),
             TextOp::ToggleCase => toggle_case(text),
-            TextOp::TrimTrailingWhitespace => map_lines(text, |lines| {
-                lines
-                    .into_iter()
-                    .map(|l| l.trim_end_matches([' ', '\t']))
-                    .collect()
-            }),
+            TextOp::TrimTrailingWhitespace => {
+                filter_map_lines(text, |line| Some(line.trim_end_matches([' ', '\t'])))
+            }
             TextOp::TabsToSpaces { width } => text.replace('\t', &" ".repeat(width)),
             TextOp::SpacesToTabs { width } => spaces_to_tabs(text, width),
         }
     }
 }
 
-/// Run `op` on the part of `content` that `selection` stands for: that range of
-/// bytes, or the whole document for `None` and for an empty range.
+/// Run `op` on the bytes of `content` that are selected, or on all of it if `selection`
+/// is empty. It is then the caret.
 ///
 /// Any range is allowed, also one that is reversed or too long, or that ends inside
 /// a character. For an operation on lines it grows to whole lines first.
-pub fn apply_to(content: &str, op: TextOp, selection: Option<(usize, usize)>) -> Applied {
-    let (start, end) = region(content, op, selection);
-    let transformed = op.apply(&content[start..end]);
+pub fn apply_to(content: &str, op: TextOp, selection: (usize, usize)) -> Applied {
+    let lo = floor_boundary(content, selection.0.min(selection.1));
+    let hi = floor_boundary(content, selection.0.max(selection.1));
+    if lo == hi {
+        let new = op.apply(content);
+        let caret = caret_after(op, content, &new, lo);
+        return Applied {
+            content: new,
+            selection: (caret, caret),
+        };
+    }
+    let (start, selected_end, end) = region(content, op, lo, hi);
+    let mut transformed = op.apply(&content[start..end]);
+    // No line is left, so the last ending would stay behind as a blank line. Only the
+    // whole text keeps it (ADR-0146).
+    if op == TextOp::RemoveBlankLines
+        && transformed.trim().is_empty()
+        && end - start < content.len()
+    {
+        transformed.clear();
+    }
     let mut new_content = String::with_capacity(content.len() - (end - start) + transformed.len());
     new_content.push_str(&content[..start]);
     new_content.push_str(&transformed);
-    let new_end = new_content.len();
+    let mut new_end = new_content.len();
+    if selected_end < end {
+        // The last line ending was not selected, so it is not selected afterwards. To
+        // tell what is one ending, read all those at the end of the text from the first.
+        let endings = transformed.trim_end_matches(['\n', '\r']).len();
+        let last = lines(&transformed[endings..]).last();
+        new_end -= last.map_or(0, |(_, ending)| ending.len());
+    }
     new_content.push_str(&content[end..]);
     Applied {
         content: new_content,
@@ -138,56 +168,132 @@ pub fn apply_to(content: &str, op: TextOp, selection: Option<(usize, usize)>) ->
     }
 }
 
-/// The bytes `[start, end)` an operation changes: the selection, or the whole document
-/// without one. For an operation on lines, all lines the selection touches.
-fn region(content: &str, op: TextOp, selection: Option<(usize, usize)>) -> (usize, usize) {
-    let (a, b) = match selection {
-        Some((x, y)) => {
-            let lo = floor_boundary(content, x.min(y));
-            let hi = floor_boundary(content, x.max(y));
-            if lo < hi {
-                (lo, hi)
-            } else {
-                (0, content.len()) // an empty selection means everything
-            }
-        }
-        None => (0, content.len()),
-    };
+/// Where a caret at byte `caret` goes after `op` has turned the whole text `old` into
+/// `new`: to the same place in the line with the same number (#344), or to the end of
+/// that line if it is shorter. If there are fewer lines now, that is the last one.
+fn caret_after(op: TextOp, old: &str, new: &str, caret: usize) -> usize {
+    let start = line_start(old, caret);
+    let before = &old[start..caret];
+    // An empty text is one line too, but without an ending.
+    let above = lines(&old[..start]).filter(|(_, ending)| !ending.is_empty());
+    let lengths = lines(new).map(|(line, ending)| line.len() + ending.len());
+    // If there are fewer lines now, the sum is the end of the text.
+    let start = line_start(new, lengths.take(above.count()).sum());
+    let rest = &new[start..];
     if op.is_line_op() {
-        let start = content[..a].rfind('\n').map_or(0, |i| i + 1);
-        let end = content[b..].find('\n').map_or(content.len(), |i| b + i);
-        (start, end)
+        // The line can hold another text now, so count letters, as the arrow keys do. An
+        // emoji can have several characters, and the caret must not land inside it.
+        let (line, _) = lines(rest).next().unwrap_or_default();
+        let place = line
+            .grapheme_indices(true)
+            .nth(before.graphemes(true).count());
+        start + place.map_or(line.len(), |(at, _)| at)
     } else {
-        (a, b)
+        let before = op.apply(before);
+        // If spaces on both sides of the caret have become one tab, it goes in front.
+        let spaces = before.trim_end_matches(' ').len();
+        let joined = rest.as_bytes().get(spaces) == Some(&b'\t');
+        start + if joined { spaces } else { before.len() }
     }
 }
 
-/// Split `text` into lines, change them with `f`, and join them again. One `\n` at
-/// the very end is kept aside (ADR-0146), so `f` never sees the empty line that
-/// `split('\n')` would add for it.
-fn map_lines<'a, F>(text: &'a str, f: F) -> String
+/// Where the line with byte `at` starts.
+fn line_start(content: &str, at: usize) -> usize {
+    // Two searches for one character each are far faster in a very long line than one
+    // search for both.
+    let start = content[..at].rfind('\n').map_or(0, |i| i + 1);
+    content[start..at]
+        .rfind('\r')
+        .map_or(start, |i| start + i + 1)
+}
+
+/// The bytes an operation on the selected bytes from `a` to `b` changes, as `(start,
+/// selected_end, end)`: just these, or for an operation on lines all lines with a
+/// selected character. If the ending of the last one is not selected, it lies between
+/// `selected_end` and `end`. The operation needs it, because a line that is removed
+/// takes its ending with it (ADR-0223).
+fn region(content: &str, op: TextOp, a: usize, b: usize) -> (usize, usize, usize) {
+    if op.is_line_op() {
+        let start = line_start(content, a);
+        if content[..b].ends_with(['\n', '\r']) {
+            return (start, b, b); // the next line has no selected character
+        }
+        let end = content[b..].find('\n').map_or(content.len(), |i| b + i);
+        let end = content[b..end].find('\r').map_or(end, |i| b + i);
+        (start, end, end + ending_len(&content[end..]))
+    } else {
+        (a, b, b)
+    }
+}
+
+/// The length of the line ending that `text` starts with, or 0.
+fn ending_len(text: &str) -> usize {
+    if text.starts_with("\r\n") || text.starts_with("\n\r") {
+        2
+    } else {
+        usize::from(text.starts_with(['\n', '\r']))
+    }
+}
+
+/// The lines of `text`, each with the ending behind it. They are the lines that the
+/// editor shows for a file with this text (ADR-0223). After an ending at the very end
+/// no line comes (ADR-0146), so only the last ending can be empty.
+fn lines(text: &str) -> impl Iterator<Item = (&str, &str)> {
+    // Searching for one character is far faster than for one of two.
+    let has_cr = text.contains('\r');
+    let mut rest = Some(text);
+    std::iter::from_fn(move || {
+        let text = rest?;
+        let found = if has_cr {
+            text.find(['\n', '\r'])
+        } else {
+            text.find('\n')
+        };
+        let (line, after) = text.split_at(found.unwrap_or(text.len()));
+        let (ending, after) = after.split_at(ending_len(after));
+        rest = Some(after).filter(|after| !after.is_empty());
+        Some((line, ending))
+    })
+}
+
+/// Put the lines of `text` into the order that `f` gives them. The endings stay where
+/// they are (ADR-0223).
+fn reorder_lines<'a, F>(text: &'a str, f: F) -> String
 where
     F: FnOnce(Vec<&'a str>) -> Vec<&'a str>,
 {
-    let (body, trailing) = match text.strip_suffix('\n') {
-        Some(body) => (body, "\n"),
-        None => (text, ""),
-    };
-    let lines = f(body.split('\n').collect());
-    // Reserve the exact size (ADR-0136). `lines.join` would do that too, but
-    // without room for the last `\n`, and adding that would copy a large document
-    // once more.
-    let total: usize = lines.iter().map(|l| l.len()).sum::<usize>()
-        + lines.len().saturating_sub(1)
-        + trailing.len();
-    let mut out = String::with_capacity(total);
-    for (i, line) in lines.iter().enumerate() {
-        if i > 0 {
-            out.push('\n');
-        }
+    let (texts, endings): (Vec<_>, Vec<_>) = lines(text).unzip();
+    let ordered = f(texts);
+    let mut out = String::with_capacity(text.len()); // ADR-0136
+    for (line, ending) in ordered.into_iter().zip(endings) {
         out.push_str(line);
+        out.push_str(ending);
     }
-    out.push_str(trailing);
+    out
+}
+
+/// Put what `f` returns in place of each line, or take the line away with its ending
+/// for `None`. The result ends with a line ending if `text` does, and only then
+/// (ADR-0146). `f` must not make a line longer.
+fn filter_map_lines<'a, F>(text: &'a str, mut f: F) -> String
+where
+    F: FnMut(&'a str) -> Option<&'a str>,
+{
+    let mut out = String::with_capacity(text.len()); // ADR-0136
+    let (mut end_of_line, mut last_ending) = (0, "");
+    for (line, ending) in lines(text) {
+        if let Some(line) = f(line) {
+            out.push_str(line);
+            end_of_line = out.len();
+            out.push_str(ending);
+        }
+        last_ending = ending;
+    }
+    if last_ending.is_empty() {
+        out.truncate(end_of_line);
+    } else if out.is_empty() {
+        out.push_str(last_ending);
+    }
     out
 }
 
@@ -212,14 +318,6 @@ fn sort_lines(lines: Vec<&str>, descending: bool, case_insensitive: bool) -> Vec
         }
         lines
     }
-}
-
-/// Remove every line that is the same as an earlier one. The others keep their
-/// order.
-fn remove_duplicate_lines(lines: Vec<&str>) -> Vec<&str> {
-    // With room for all lines from the start, the set never has to grow (#126).
-    let mut seen = std::collections::HashSet::with_capacity(lines.len());
-    lines.into_iter().filter(|l| seen.insert(*l)).collect()
 }
 
 /// Start every word with a capital and write the rest in lower case. Spaces and
@@ -299,7 +397,7 @@ mod tests {
 
     /// Run an operation on all of `text`.
     fn whole(op: TextOp, text: &str) -> String {
-        apply_to(text, op, None).content
+        apply_to(text, op, (0, 0)).content
     }
 
     /// The simple versions that the faster ones are compared with (ADR-0137).
@@ -348,6 +446,21 @@ mod tests {
             out.push_str(trailing);
             out
         }
+
+        /// The bytes of the lines with a character in `lo..hi`. A `\n` is a character
+        /// of the line it ends, and the last one is left out unless `lo..hi` has it.
+        pub fn lines_of(text: &str, lo: usize, hi: usize) -> (usize, usize) {
+            let mut at = 0;
+            let mut lines = Vec::new();
+            for line in text.split_inclusive('\n') {
+                lines.push((at, at + line.len()));
+                at += line.len();
+            }
+            lines.retain(|&(start, end)| start < hi && lo < end);
+            let end = lines[lines.len() - 1].1;
+            let without_ending = end - usize::from(text[..end].ends_with('\n'));
+            (lines[0].0, if hi < end { without_ending } else { end })
+        }
     }
 
     #[test]
@@ -375,11 +488,11 @@ mod tests {
     }
 
     #[test]
-    fn map_lines_output_is_sized_exactly() {
+    fn the_output_of_line_operations_is_sized_up_front() {
         // The new text gets its final size at once and never has to grow, with or
-        // without a `\n` at the end.
+        // without a `\n` at the end. If lines are left out, that is more than it needs.
         for text in ["b\na\nc", "b\na\nc\n", "", "\n", "single"] {
-            let out = map_lines(text, |mut lines| {
+            let out = reorder_lines(text, |mut lines| {
                 lines.reverse();
                 lines
             });
@@ -395,6 +508,7 @@ mod tests {
                     lines
                 })
             );
+            assert_eq!(filter_map_lines(text, Some).capacity(), text.len());
         }
     }
 
@@ -414,6 +528,23 @@ mod tests {
         descending: true,
         case_insensitive: true,
     };
+    /// All operations.
+    const OPS: [TextOp; 14] = [
+        ASC,
+        DESC,
+        ASC_CI,
+        DESC_CI,
+        TextOp::ReverseLines,
+        TextOp::RemoveDuplicateLines,
+        TextOp::RemoveBlankLines,
+        TextOp::Uppercase,
+        TextOp::Lowercase,
+        TextOp::TitleCase,
+        TextOp::ToggleCase,
+        TextOp::TrimTrailingWhitespace,
+        TextOp::TabsToSpaces { width: 2 },
+        TextOp::SpacesToTabs { width: 2 },
+    ];
 
     #[test]
     fn sort_ascending_and_descending() {
@@ -520,20 +651,81 @@ mod tests {
         // Only the "pp" in "apple" is selected (bytes 6..8). An operation on lines
         // takes the whole line, and sorting one line changes nothing. Without
         // growing, it would have sorted the two letters.
-        let applied = apply_to(text, ASC, Some((6, 8)));
+        let applied = apply_to(text, ASC, (6, 8));
         assert_eq!(applied.content, text);
 
         // From inside line 1 to inside line 2: those two are sorted, and line 3
         // stays.
-        let applied = apply_to(text, ASC, Some((2, 8)));
+        let applied = apply_to(text, ASC, (2, 8));
         assert_eq!(applied.content, "apple\nzebra\nmango\n");
+    }
+
+    #[test]
+    fn a_line_op_leaves_out_a_line_the_selection_ends_at_the_start_of() {
+        // Regression (#227): whole lines are selected with the `\n` of the last one, so
+        // the selection ends at the start of the next line, and that line changed too.
+        let cases = [
+            // Two whole lines, as Shift+Down twice selects them.
+            ("z\nb\na", (0, 4), "b\nz\na", (0, 4)),
+            // Only one `\n`, which belongs to the line before it.
+            ("z\nb\na", (1, 2), "z\nb\na", (0, 2)),
+            // Up to the start of an empty line, and past it, which selects it.
+            ("z\nb\n\na", (0, 4), "b\nz\n\na", (0, 4)),
+            ("z\nb\n\na", (0, 5), "\nb\nz\na", (0, 5)),
+            // Up to the end of a text that ends with a `\n`.
+            ("c\nz\nb\n", (2, 6), "c\nb\nz\n", (2, 6)),
+            // Without the last `\n`, as a triple-click selects a line.
+            ("z\nb\na", (0, 3), "b\nz\na", (0, 3)),
+        ];
+        for (text, selection, sorted, selected) in cases {
+            let applied = apply_to(text, ASC, selection);
+            assert_eq!(applied.content, sorted, "{text:?} {selection:?}");
+            assert_eq!(applied.selection, selected, "{text:?} {selection:?}");
+            assert_eq!(
+                reference::lines_of(text, selection.0, selection.1),
+                selected,
+                "{text:?} {selection:?}"
+            );
+            // Doing it again works on the same lines, so nothing changes.
+            assert_eq!(apply_to(&applied.content, ASC, selected), applied);
+        }
+    }
+
+    #[test]
+    fn removing_only_blank_lines_leaves_none_of_them_behind() {
+        let remove = |text, selection| apply_to(text, TextOp::RemoveBlankLines, selection);
+        // The two blank lines are selected, and the next line is not (#227).
+        let applied = remove("a\n\n \nb", (2, 5));
+        assert_eq!(applied.content, "a\nb");
+        assert_eq!(applied.selection, (2, 2));
+        assert_eq!(remove("\n\nb", (0, 2)).content, "b");
+        assert_eq!(remove("a\n\n\n", (2, 4)).content, "a\n");
+        // A text that ends with a `\n` still does afterwards (ADR-0146).
+        assert_eq!(remove("\n \n", (0, 3)).content, "\n");
+        assert_eq!(remove("\n \n", (0, 0)).content, "\n");
+        // The last blank line is selected without its ending, as after Shift+End (#339).
+        for (text, selection, want, caret) in
+            [("a\n  \nb", (2, 4), "a\nb", 2), (" \nb", (0, 1), "b", 0)]
+        {
+            let applied = remove(text, selection);
+            assert_eq!(applied.content, want);
+            assert_eq!(applied.selection, (caret, caret));
+        }
+    }
+
+    #[test]
+    fn a_line_ending_that_was_not_selected_is_not_selected_afterwards() {
+        let reverse = |text, end| apply_to(text, TextOp::ReverseLines, (0, end));
+        assert_eq!(reverse("a\rb\r\nc", 3).selection, (0, 3));
+        // This gives `b\r\n\r`, which ends with a `\r` and not with a `\n\r`.
+        assert_eq!(reverse("\r\nb\rc", 3).selection, (0, 3));
     }
 
     #[test]
     fn character_op_touches_exactly_the_selection() {
         let text = "hello world";
         // Only "world" is selected.
-        let applied = apply_to(text, TextOp::Uppercase, Some((6, 11)));
+        let applied = apply_to(text, TextOp::Uppercase, (6, 11));
         assert_eq!(applied.content, "hello WORLD");
         // The returned range covers the changed part.
         assert_eq!(applied.selection, (6, 11));
@@ -543,10 +735,65 @@ mod tests {
     fn reversed_and_out_of_range_selection_never_panics() {
         let text = "abé"; // 'é' is bytes 2..4
         // A reversed selection that ends far outside the text is fine.
-        let applied = apply_to(text, TextOp::Uppercase, Some((999, 0)));
+        let applied = apply_to(text, TextOp::Uppercase, (999, 0));
         assert_eq!(applied.content, "ABÉ");
         // An offset inside a character is moved, and does not panic.
-        let _ = apply_to(text, TextOp::Uppercase, Some((3, 3)));
+        let _ = apply_to(text, TextOp::Uppercase, (3, 3));
+    }
+
+    #[test]
+    fn without_a_selection_the_caret_keeps_its_line_number_and_place() {
+        // The `|` is the caret.
+        let trim = TextOp::TrimTrailingWhitespace;
+        let to_tabs = TextOp::SpacesToTabs { width: 4 };
+        for (op, before, after) in [
+            // The place is not counted in bytes: "é" has two.
+            (ASC, "d\né|c\nbbb\na", "a\nb|bb\nd\néc"),
+            (TextOp::ReverseLines, "éa\nb|b", "bb\né|a"),
+            (TextOp::ReverseLines, "a|b\ncd", "c|d\nab"),
+            // A letter can have several characters, and the caret is never inside one.
+            (
+                TextOp::ReverseLines,
+                "a|b\n\u{1f44d}\u{1f3fd}c",
+                "\u{1f44d}\u{1f3fd}|c\nab",
+            ),
+            (ASC, "z|b\ne\u{301}t", "e\u{301}|t\nzb"),
+            (
+                TextOp::ReverseLines,
+                "\u{1f44d}\u{1f3fd}|c\nab",
+                "a|b\n\u{1f44d}\u{1f3fd}c",
+            ),
+            // The line is shorter now, so the caret goes to its end.
+            (TextOp::ReverseLines, "a\r\nbc|d\re\nf", "f\r\ne|\rbcd\na"),
+            // The text beside the caret has moved up, but the caret has not.
+            (TextOp::RemoveDuplicateLines, "a\na\nb|c\nde", "a\nbc\nd|e"),
+            // There are fewer lines now, so it goes to the last one.
+            (TextOp::RemoveBlankLines, "a\n\n\nb|c", "a\nb|c"),
+            (TextOp::RemoveBlankLines, "a\n\n\nb|c\n", "a\nbc\n|"),
+            (trim, "a  \nb |c  \nd  ", "a\nb |c\nd"),
+            (trim, "a  \rb  | \rd  ", "a\rb|\rd"),
+            (trim, "a  \nb  \n|", "a\nb\n|"),
+            // What is before the caret gets longer or shorter.
+            (TextOp::Uppercase, "ŉ\nŉa|b\nŉ", "ʼN\nʼNA|B\nʼN"),
+            (
+                TextOp::TabsToSpaces { width: 4 },
+                "\ta\n\tb|c",
+                "    a\n    b|c",
+            ),
+            (to_tabs, "    a\n    b|c", "\ta\n\tb|c"),
+            // The caret is between spaces, and some of them become one tab.
+            (to_tabs, "  |  é", "|\té"),
+            (to_tabs, "a     |   é", "a\t|\té"),
+            (to_tabs, "     | é", "\t | é"),
+        ] {
+            let caret = before.find('|').unwrap();
+            let applied = apply_to(&before.replace('|', ""), op, (caret, caret));
+            let (caret, end) = applied.selection;
+            assert_eq!(caret, end, "{op:?} on {before:?}");
+            let mut text = applied.content;
+            text.insert(caret, '|');
+            assert_eq!(text, after, "{op:?} on {before:?}");
+        }
     }
 
     #[test]
@@ -576,7 +823,7 @@ mod tests {
         fn dedupe_is_idempotent_subset(text in "[a-c\n]{0,40}") {
             let once = whole(TextOp::RemoveDuplicateLines, &text);
             prop_assert_eq!(whole(TextOp::RemoveDuplicateLines, &once), once.clone());
-            // Take off one `\n` at the end first, as `map_lines` does, or it counts
+            // Take off one `\n` at the end first, as the operations do, or it counts
             // as an empty line. After that, no line may be the same as an earlier
             // one.
             let body = once.strip_suffix('\n').unwrap_or(&once);
@@ -600,14 +847,99 @@ mod tests {
             }
         }
 
-        /// Joining lines gives the same as `join` with a `\n` at the end.
+        /// In a text without a `\r`, an operation on lines gives what splitting at `\n`
+        /// and joining with it gives.
         #[test]
-        fn map_lines_matches_join(text in "[a-c\n]{0,40}") {
-            fn sorted(mut lines: Vec<&str>) -> Vec<&str> {
-                lines.sort_unstable();
-                lines
+        fn line_ops_match_split_and_join(text in "[ab \t\n]{0,40}") {
+            type Lines = for<'a> fn(Vec<&'a str>) -> Vec<&'a str>;
+            let ops: [(TextOp, Lines); 5] = [
+                (ASC, |mut lines| {
+                    lines.sort_unstable();
+                    lines
+                }),
+                (TextOp::ReverseLines, |mut lines| {
+                    lines.reverse();
+                    lines
+                }),
+                (TextOp::RemoveDuplicateLines, |lines| {
+                    let mut seen = HashSet::new();
+                    lines.into_iter().filter(|line| seen.insert(*line)).collect()
+                }),
+                (TextOp::RemoveBlankLines, |lines| {
+                    lines.into_iter().filter(|line| !line.trim().is_empty()).collect()
+                }),
+                (TextOp::TrimTrailingWhitespace, |lines| {
+                    lines.into_iter().map(|line| line.trim_end_matches([' ', '\t'])).collect()
+                }),
+            ];
+            for (op, f) in ops {
+                prop_assert_eq!(op.apply(&text), reference::map_lines(&text, f), "{:?}", op);
             }
-            prop_assert_eq!(map_lines(&text, sorted), reference::map_lines(&text, sorted));
+        }
+
+        /// An operation on lines changes the lines with a selected character and no
+        /// others (#227), and what it returns as the selection is those lines.
+        #[test]
+        fn line_ops_change_exactly_the_lines_with_a_selected_character(
+            text in "[ab\n]{1,20}",
+            a in 0usize..20,
+            len in 1usize..20,
+        ) {
+            let lo = a.min(text.len() - 1);
+            let hi = (lo + len).min(text.len());
+            let (start, end) = reference::lines_of(&text, lo, hi);
+            let applied = apply_to(&text, TextOp::ReverseLines, (lo, hi));
+            let lines = whole(TextOp::ReverseLines, &text[start..end]);
+            prop_assert_eq!(applied.selection, (start, start + lines.len()));
+            prop_assert_eq!(
+                applied.content,
+                [&text[..start], lines.as_str(), &text[end..]].concat()
+            );
+        }
+
+        /// A file that ends its lines with `\r` gets from every operation what the same
+        /// file with `\n` gets, on the whole text and on a selection (#235).
+        #[test]
+        fn a_cr_file_is_treated_like_an_lf_file(
+            text in "[aB' \t\n]{0,24}",
+            selection in prop_oneof![(0usize..26).prop_map(|at| (at, at)), (0usize..26, 0usize..26)],
+        ) {
+            for op in OPS {
+                let mut want = apply_to(&text, op, selection);
+                want.content = want.content.replace('\n', "\r");
+                let got = apply_to(&text.replace('\n', "\r"), op, selection);
+                prop_assert_eq!(got, want, "{:?}", op);
+            }
+        }
+
+        /// Without a selection, the caret goes where a simple way to say it wants it.
+        #[test]
+        fn the_caret_goes_to_its_place_in_any_text(
+            text in "[aŉΣȺ \t\n]{0,40}",
+            caret in 0usize..90,
+        ) {
+            let before = &text[..floor_boundary(&text, caret)];
+            for op in OPS {
+                let applied = apply_to(&text, op, (caret, caret));
+                let new = applied.content;
+                let want = if op.is_line_op() {
+                    let lines: Vec<_> = new.split_inclusive('\n').chain([""]).collect();
+                    let last = new.matches('\n').count();
+                    let line = before.matches('\n').count().min(last);
+                    let column = before.rsplit('\n').next().unwrap().chars().count();
+                    let start = lines[..line].concat();
+                    let place = lines[line].trim_end_matches('\n').chars().take(column);
+                    start.len() + place.collect::<String>().len()
+                } else if op == (TextOp::SpacesToTabs { width: 2 }) {
+                    // The last place that is not behind the caret, with two spaces for a tab.
+                    let wide = |text: &str| text.replace('\t', "  ").len();
+                    let mut places = (0..=new.len()).rev().filter(|&at| new.is_char_boundary(at));
+                    places.find(|&at| wide(&new[..at]) <= wide(before)).unwrap()
+                } else {
+                    op.apply(before).len()
+                };
+                prop_assert_eq!(applied.selection, (want, want), "{:?} gives {:?}", op, new);
+            }
         }
 
         /// The text before and after the changed part stays the same, and no text
@@ -618,7 +950,7 @@ mod tests {
             a in 0usize..70,
             b in 0usize..70,
         ) {
-            let applied = apply_to(&text, TextOp::Uppercase, Some((a, b)));
+            let applied = apply_to(&text, TextOp::Uppercase, (a, b));
             let lo = floor_boundary(&text, a.min(b));
             let hi = floor_boundary(&text, a.max(b));
             // Only a real selection has text around it. An empty one means the

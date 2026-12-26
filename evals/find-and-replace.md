@@ -26,6 +26,9 @@ Price: 25 euro
 7. Turn on regular expressions, a way to describe a pattern. Replace `(\d+) euro` with `EUR $1`
    everywhere.
 8. Search for something that is not in the text.
+9. Type `tea` on a new line at the end. Replace it with `teapot`, and take the replacement back.
+10. Search for `Price`, with `Cost` as the replacement. Now select the word `naps` in the text with a
+    double-click, and then replace all.
 
 ## Expected
 
@@ -33,8 +36,11 @@ Price: 25 euro
    first again.
 2. Only 5 are left, because `category` and `cats` no longer count.
 3. Only 4 are left, because `Cat` no longer counts.
-4. The first change happens alone, and the next place is selected. Then all others change together.
+4. The first change happens alone, and the next place is selected. Then all others change together,
+   and nothing is selected afterwards.
 5. All the places that changed together change back together.
 6. The status bar says `Ln 5, Col 1`, the start of `Price: 10 euro`.
 7. The prices are now `EUR 10` and `EUR 25`.
 8. The app says that there are no matches, and the text stays as it is.
+9. The last line says `tea` again.
+10. Two lines begin with `Cost`, and `naps` is still selected.

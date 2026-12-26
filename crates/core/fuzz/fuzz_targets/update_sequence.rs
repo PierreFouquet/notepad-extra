@@ -76,17 +76,17 @@ const MESSAGES: &[Make] = &[
     |_| Ok(Message::FindNext),
     |_| Ok(Message::FindPrev),
     |_| Ok(Message::ReplaceNext),
-    |_| Ok(Message::ReplaceAll),
+    |u| {
+        Ok(Message::ReplaceAll {
+            selection: (u.int_in_range(0..=8)?, u.int_in_range(0..=8)?),
+        })
+    },
     |u| Ok(Message::GoToLine(u.int_in_range(0..=8)?)),
     // Text operations (#54), on a selection or on the whole document.
     |u| {
         Ok(Message::TextOperation {
             op: arb_text_op(u)?,
-            selection: if bool::arbitrary(u)? {
-                Some((u.int_in_range(0..=8)?, u.int_in_range(0..=8)?))
-            } else {
-                None
-            },
+            selection: (u.int_in_range(0..=8)?, u.int_in_range(0..=8)?),
         })
     },
     // Closing an unsaved tab (#31): discard, save and close, or give up saving.

@@ -38,7 +38,7 @@ Code, scripts and rules point to a decision by its number, such as ADR-0030.
 | [0023](0023-undo-stores-the-changed-span.md) | Undo stores the changed span, not snapshots | accepted |
 | [0024](0024-a-run-of-typing-is-one-step.md) | A run of typing is one undo step, and a new line ends it | accepted |
 | [0025](0025-undo-puts-the-caret-at-the-change.md) | Undo puts the caret at the change | accepted |
-| [0026](0026-splice-core-rewrites.md) | Core rewrites are spliced into the editor's existing buffer | accepted |
+| [0026](0026-splice-core-rewrites.md) | Core rewrites are spliced into the editor's existing buffer | superseded by ADR-0252 |
 | [0027](0027-text-with-cr-uses-the-editors-lines.md) | Text holding a `\r` is measured by the editor's own lines | accepted |
 | [0028](0028-editor-hands-over-whole-text.md) | The editor hands the core its whole text, not deltas | accepted |
 | [0029](0029-text-operations-act-on-selection-or-all.md) | Text operations act on the selection, or on everything without one | accepted |
@@ -233,8 +233,10 @@ Code, scripts and rules point to a decision by its number, such as ADR-0030.
 | [0218](0218-releases-are-built-with-a-fixed-rust-version.md) | Releases are built with a fixed Rust version | accepted |
 | [0219](0219-everything-we-write-is-simple-and-clear.md) | Everything we write is simple, clear and sounds human | accepted |
 | [0220](0220-simple-and-fast.md) | Write the simplest code that does the whole job, and make it fast | accepted |
+| [0223](0223-a-single-cr-ends-a-line.md) | A single `\r` ends a line everywhere | accepted |
 | [0233](0233-own-colours-that-can-be-read.md) | The interface uses its own colours, chosen so that text can be read | accepted |
 | [0234](0234-dependency-lists-are-for-linux-on-x86-64.md) | The licence and dependency lists are for Linux on x86_64, wherever they are made | superseded by ADR-0246 |
 | [0240](0240-the-image-and-the-install-are-tried-three-times.md) | In a package test, the image and the install are tried three times | accepted |
 | [0244](0244-a-newer-push-stops-the-older-runs.md) | A newer push to a PR stops its older runs | accepted |
 | [0246](0246-licences-of-every-crate-are-checked.md) | The licences of all crates are checked, but the lists are for Linux on x86_64 | accepted |
+| [0252](0252-the-core-says-where-the-caret-goes.md) | A change by the core is made in the editor's copy, and the core says where the caret goes | accepted |

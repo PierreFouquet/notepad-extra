@@ -1899,7 +1899,11 @@ impl Shell {
                     // The text of a match must not replace a regular expression.
                     && self.selected_match().is_none()
                 {
-                    self.record_typed(FindField::Find, &text);
+                    // A step of its own, so that Undo in the field brings the old text back.
+                    if let Some(edit) = core::diff(self.field_text(FindField::Find), &text) {
+                        self.field_history[FindField::Find as usize].record_alone(edit);
+                        self.replaced = None;
+                    }
                     self.apply_core(core::Message::FindOpenedWith(text), Resync::No)
                 } else {
                     Task::none()
@@ -2470,18 +2474,12 @@ impl Shell {
     /// The user has changed a field of the find bar to `text`. This can be undone there
     /// (#224).
     fn typed_into(&mut self, field: FindField, text: String) -> Task<Message> {
-        self.record_typed(field, &text);
-        self.set_field(field, text)
-    }
-
-    /// Make the change of a field to `text` a step that can be undone there.
-    fn record_typed(&mut self, field: FindField, text: &str) {
         let old = self.field_text(field).to_owned();
         let history = &mut self.field_history[field as usize];
-        if let Some(edit) = history.diff(&old, text) {
+        if let Some(edit) = history.diff(&old, &text) {
             history.record(edit);
-            self.replaced = None;
         }
+        self.set_field(field, text)
     }
 
     /// Replace one match or all, as `message` says, and add the step to

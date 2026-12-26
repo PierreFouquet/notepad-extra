@@ -851,6 +851,17 @@ mod tests {
         app.shortcut("z");
         assert_eq!(app.shell.core.find.query, "cat");
         assert_eq!(app.text(), "cow dog");
+
+        // Undo brings the old text back, also if the new one goes on from it.
+        let mut app = App::start();
+        app.types("cat cats");
+        app.shortcut("f");
+        app.types("cat");
+        select(&mut app, 4..8);
+        app.shortcut("f");
+        assert_eq!(app.shell.core.find.query, "cats");
+        app.shortcut("z");
+        assert_eq!(app.shell.core.find.query, "cat");
     }
 
     #[test]

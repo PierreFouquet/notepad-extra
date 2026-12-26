@@ -70,8 +70,8 @@ How files are opened and saved. The app changes nothing in them that the user di
 - When a save fails, the text stays in the tab. The tab is unsaved until a save or `Reload` works, also
   if nothing was changed before or Undo brings the older text back, because the file can be empty or
   cut off now. If another save of the same file was waiting, that one is done now.
-- If the watch has seen what the failed save left in the file, the app says that the file has changed;
-  see [changes from outside](changes-from-outside.md).
+- If a failed save has left something else in the file, the app says that the file has changed; see
+  [changes from outside](changes-from-outside.md).
 - When one of several files cannot be read, the others still open.
 
 ### Known problems

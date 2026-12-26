@@ -1032,12 +1032,14 @@ mod tests {
                 app.send(Message::TabSelected(0));
                 app.send(Message::TabSelected(1));
             }),
-            ("a reload", |app| {
+            // The numbers of the steps start anew, so this one has that of the replacement.
+            ("a reload and a text operation", |app| {
                 app.send(Message::DiskReloaded {
                     id: app.shell.core.active_doc().id,
                     encoding: FileEncoding::default(),
                     result: Ok(b"a fox".to_vec()),
                 });
+                app.send(Message::SelectTextOp("UPPERCASE".into()));
             }),
             ("a new find bar", |app| app.presses(Named::Escape)),
         ];
@@ -1063,6 +1065,42 @@ mod tests {
         }
     }
 
+    #[test]
+    fn undo_right_after_the_next_match_or_a_save_is_still_for_the_replacement() {
+        let mut app = ready_to_replace();
+        app.presses(Named::Enter);
+        app.presses(Named::F3);
+        app.shortcut("z");
+        assert_eq!(app.text(), "cat cat", "after the next match");
+        app.presses(Named::Enter);
+        app.send(Message::Saved {
+            id: app.shell.core.active_doc().id,
+            path: PathBuf::from("/tmp/cats.txt"),
+            result: Ok(DiskMeta {
+                modified: None,
+                len: 7,
+                hash: 7,
+            }),
+        });
+        app.shortcut("z");
+        assert_eq!(app.text(), "cat cat", "after a save");
+    }
+
+    #[test]
+    fn undo_after_a_replacement_without_a_match_leaves_the_typing_before_it_alone() {
+        let mut app = App::start();
+        app.types("a fox");
+        app.shortcut("f");
+        app.types("cat");
+        app.shortcut("h");
+        app.types("dog");
+        app.presses(Named::Enter);
+        app.clicks("All");
+        app.shortcut("z");
+        assert_eq!(app.text(), "a fox");
+        assert_eq!(app.shell.core.find.replacement, "");
+    }
+
     /// The replacement and the typing before it are one step (#289).
     #[test]
     fn undo_right_after_a_replacement_leaves_the_typing_before_it_alone() {
@@ -1075,7 +1113,7 @@ mod tests {
         app.presses(Named::Enter);
         for _ in 0..3 {
             app.shortcut("z");
-            assert!(app.text().starts_with("a cat"));
+            assert!(app.text().starts_with("a cat"), "{}", app.text());
         }
     }
 

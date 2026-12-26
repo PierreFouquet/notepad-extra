@@ -187,7 +187,7 @@ start_container() {
   CONTAINER="$("${ENGINE[@]}" run -d --rm --security-opt label=disable "$@" \
     -v /tmp/.X11-unix:/tmp/.X11-unix -v "$WORK:/run/smoke" "$IMAGE" sleep 1800)"
   # Three tries, because a distribution's mirrors can be in the middle of an update (#200,
-  # ADR-0185). Every try has to fetch the index again, which zypper and dnf do only when
+  # ADR-0240). Every try has to fetch the index again, which zypper and dnf do only when
   # told to.
   until "${ENGINE[@]}" exec "$CONTAINER" sh -c "$install" >"$WORK/install.log" 2>&1; do
     [ "$attempt" -lt 3 ] || fail "$what did not install in $IMAGE" "$WORK/install.log"

@@ -1,7 +1,7 @@
 # Planning and decision docs
 
 Status: accepted
-Issue: #157, #206
+Issue: #157, #206, #303
 
 Notepad Extra gets the planning scaffolding that
 [Folio](https://github.com/tinpotnick/folio/tree/main/docs) uses: decisions, specs, reviewer
@@ -144,7 +144,7 @@ evals/                  first-contact checks, one per user-visible feature
 | --- | --- |
 | Architect | Is the core still pure and the shell thin? Does the code follow `design/code.md`? Does this contradict an ADR, or hide a new decision in a comment? |
 | Tester | Would each test fail if the behaviour broke? Are extremes and error paths covered? |
-| Performance | Does anything scan the document on every frame or keystroke? Are the AGENTS.md §4 budgets kept? |
+| Performance | Does anything scan the document on every frame or keystroke? Are the AGENTS.md §4 budgets kept? Does any other path do needless work? |
 | Security | Is every file, preference and link treated as hostile? Does the app stay offline? |
 | Data guardian | Can anything the user typed be lost: a save race, a full disk, a crash or quit halfway (#163)? |
 | Simplifier | Does this need to exist? Is there a smaller change, or code that can go? |
@@ -177,12 +177,13 @@ evals/                  first-contact checks, one per user-visible feature
 | Change | Specialists | Users |
 | --- | --- | --- |
 | Every change | Architect, Tester, Simplifier, Plain-language editor | none |
-| Files, saving, encodings | Performance, Security, Data guardian | Fussy user, Non-English writer, Log reader, Locked-down office user |
-| Editing, find, highlighting | Performance, Data guardian | Intermediate user, Advanced user, Fussy user, Prose writer, Non-English writer |
+| Every change to Rust code | Performance | none |
+| Files, saving, encodings | Security, Data guardian | Fussy user, Non-English writer, Log reader, Locked-down office user |
+| Editing, find, highlighting | Data guardian | Intermediate user, Advanced user, Fussy user, Prose writer, Non-English writer |
 | Interface | Interface designer | Beginner, Intermediate user, Advanced user, Accessibility user, Platform regular, Small or old machine |
 | Preferences, starting, closing | Data guardian | Fussy user, Platform regular, Returning user |
 | Packages, supported systems | Release engineer, Distro maintainer, Security | Platform regular, Returning user, Locked-down office user |
-| Dependencies, forked code | Upstream keeper, Distro maintainer, Security | none |
+| Dependencies, forked code | Upstream keeper, Distro maintainer, Security, Performance | none |
 | Docs, CI, process | New contributor | none |
 | Plugins, from the start of #6 | Security | Plugin author |
 | Translation, from the start of #56 | Translator | Non-English writer |
@@ -239,3 +240,4 @@ Reviewers check that.
 | #157 | Add the scaffolding and the design lists, and move existing decisions into it | accepted |
 | #206 | Move decisions out of code comments, one commit per area | accepted |
 | #157 | All wording is simple, clear and sounds human | accepted |
+| #303 | Write the simplest code that does the whole job, and make it fast. The performance reviewer looks at every change to Rust code or to a dependency | accepted |

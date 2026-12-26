@@ -2258,16 +2258,7 @@ impl Shell {
                 eol,
                 encoding,
             } => Task::perform(
-                async move {
-                    let result = write_document(&path, &content, eol, encoding);
-                    Message::Saved {
-                        id,
-                        path,
-                        content,
-                        encoding,
-                        result,
-                    }
-                },
+                async move { write_document(id, path, content, eol, encoding) },
                 std::convert::identity,
             ),
             Effect::ApplyEdit { id, edit } => {
@@ -3767,21 +3758,33 @@ async fn pick_save() -> Option<PathBuf> {
         .map(|h| h.path().to_path_buf())
 }
 
-/// Write the text of a document to `path`, with the line ending `eol` and in `encoding`
-/// (#50). Returns the fingerprint of what is in the file now (#51). The watcher will also
-/// report our own write, and with this the app sees that nothing new is there (ADR-0044).
+/// Write the text of document `id` to `path`, with the line ending `eol` and in `encoding`
+/// (#50). Returns the [`Message::Saved`] for it, with the text and the encoding as they
+/// came in, and with the fingerprint of what is in the file now (#51). The watcher will
+/// also report our own write, and with this the app sees that nothing new is there
+/// (ADR-0044).
 ///
 /// If the encoding does not have one of the characters, nothing is written, and the file
 /// stays as it is (#103, ADR-0036).
 fn write_document(
-    path: &Path,
-    content: &str,
+    id: TabId,
+    path: PathBuf,
+    content: String,
     eol: core::EndOfLine,
     encoding: core::FileEncoding,
-) -> Result<DiskMeta, String> {
-    let bytes = core::encoding::encode_for_save(&eol.join(content), encoding)?;
-    core::io::write_file_bytes(path, &bytes)?;
-    Ok(watch::fingerprint(path, &bytes))
+) -> Message {
+    let write = || {
+        let bytes = core::encoding::encode_for_save(&eol.join(&content), encoding)?;
+        core::io::write_file_bytes(&path, &bytes)?;
+        Ok(watch::fingerprint(&path, &bytes))
+    };
+    Message::Saved {
+        result: write(),
+        id,
+        path,
+        content,
+        encoding,
+    }
 }
 
 /// Write the settings to their file in the background (#38). They go to a temporary
@@ -4569,11 +4572,24 @@ mod tests {
         let dir = tempfile::tempdir().expect("tempdir");
         let path = dir.path().join("a.txt");
         let latin = core::FileEncoding::from_label("Windows-1252").unwrap();
-        let disk = write_document(&path, "é\nb", core::EndOfLine::Crlf, latin).unwrap();
+        let done = write_document(7, path.clone(), "é\nb".into(), core::EndOfLine::Crlf, latin);
+        let Message::Saved {
+            id,
+            content,
+            encoding,
+            result,
+            ..
+        } = done
+        else {
+            panic!("expected Saved, got {done:?}");
+        };
         assert_eq!(std::fs::read(&path).unwrap(), b"\xe9\r\nb");
-        assert_eq!(disk, watch::fingerprint(&path, b"\xe9\r\nb"));
+        assert_eq!(result, Ok(watch::fingerprint(&path, b"\xe9\r\nb")));
+        // The document compares itself with this, so it has to be what was given (#163).
+        assert_eq!((id, content.as_str(), encoding), (7, "é\nb", latin));
         // A character that the encoding does not have: the file stays as it was.
-        assert!(write_document(&path, "你", core::EndOfLine::Lf, latin).is_err());
+        let done = write_document(7, path.clone(), "你".into(), core::EndOfLine::Lf, latin);
+        assert!(matches!(done, Message::Saved { result: Err(_), .. }));
         assert_eq!(std::fs::read(&path).unwrap(), b"\xe9\r\nb");
     }
 

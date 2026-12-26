@@ -47,7 +47,7 @@ Code, scripts and rules point to a decision by its number, such as ADR-0030.
 | [0032](0032-cap-on-compiled-search-pattern.md) | The size of a compiled search pattern is capped | accepted |
 | [0033](0033-empty-search-finds-nothing.md) | An empty search finds nothing and is not an error | accepted |
 | [0034](0034-every-file-opens.md) | Every file opens, binary ones too; there is no hex view | accepted |
-| [0035](0035-encoding-detected-by-bom-utf8-guess.md) | Encoding is detected by BOM, then UTF-8, then a guess | accepted |
+| [0035](0035-encoding-detected-by-bom-utf8-guess.md) | Encoding is detected by BOM, then UTF-8, then a guess | superseded by ADR-0248 |
 | [0036](0036-lossy-save-is-refused.md) | A save that would lose characters is refused | accepted |
 | [0037](0037-reopen-refused-if-bytes-do-not-fit.md) | Reopening in another encoding is refused if the bytes do not fit | accepted |
 | [0038](0038-two-encoding-controls.md) | Changing the encoding and reopening are separate controls | accepted |

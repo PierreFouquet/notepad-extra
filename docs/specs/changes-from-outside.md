@@ -43,7 +43,8 @@ decision to the user.
   different one (ADR-0247). Then it is recognised again, as when a file is opened. The bytes show it
   if the file
   - starts with a mark (a BOM), or had one and has none now, as when it is empty;
-  - is UTF-8 and has a letter that is not ASCII, such as `é` or `日`;
+  - is UTF-8 and has a letter that is not ASCII, such as `é` or `日`. Its last letter may be cut off
+    after that, as in a log that is still being written (ADR-0248);
   - has bytes that are not valid in the encoding it had.
 - Sometimes the bytes do not show it. Then the letters are wrong, and nothing says so. `Reopen as…`
   corrects that if the list has the right encoding (#299). It happens
@@ -98,9 +99,6 @@ decision to the user.
   exists nowhere else. It should count as unsaved (ADR-0133).
 - #404: a text that was kept with `Keep mine` does not count as unsaved, so its tab closes without asking.
 - #209: if the same file is open in two tabs, only one of them is told about a change.
-- #387: if a UTF-8 file ends in the middle of a letter, as a log can while it is being written,
-  `Reload` reads all of it in a wrong encoding, mostly Windows-1252, where every `ü` becomes `Ã¼`. If
-  the user chose UTF-8, only that letter is wrong.
 - #244: in a narrow window, `Save As…` and `Cancel` can be cut off.
 
 ## Out of scope
@@ -140,6 +138,7 @@ decision to the user.
   `app::tests::a_reload_does_not_use_an_encoding_that_was_not_saved`,
   `app::tests::a_reload_keeps_the_encoding_if_the_bytes_show_no_other`,
   `app::tests::a_reload_cannot_see_every_new_encoding`,
+  `app::tests::a_growing_log_ends_up_right_wherever_it_was_cut_off`,
   `encoding::tests::owned_and_borrowed_decoders_agree`,
   `tests::a_file_saved_in_another_encoding_by_another_program_survives_reload_and_save`,
   `tests::a_reload_after_an_encoding_was_chosen_but_not_saved_shows_the_file`,

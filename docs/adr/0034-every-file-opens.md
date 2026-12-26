@@ -15,7 +15,7 @@ and letting the encodings deal with them.
 ## Decision
 
 - Opening a file never fails because of what is in it. The bytes are decoded with the encoding that
-  fits best (ADR-0035), and a sequence that is not valid in it becomes the replacement character
+  fits best (ADR-0248), and a sequence that is not valid in it becomes the replacement character
   U+FFFD.
 - There is no hex view. Bytes that are not text are shown through the chosen encoding.
 

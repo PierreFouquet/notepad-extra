@@ -10,9 +10,15 @@ keeps it when the file is saved, and never loses a letter by saving in one that 
 
 ### Opening
 
-- The encoding is recognised in this order (ADR-0035): a mark at the start of the file (a BOM) for
+- The encoding is recognised in this order (ADR-0248): a mark at the start of the file (a BOM) for
   UTF-8, UTF-16 LE or UTF-16 BE; then valid UTF-8; then a guess from the bytes. When nothing fits
   better, the guess is Windows-1252 (ADR-0144).
+- A file that ends in the middle of a letter, as a log can while it is being written, is still UTF-8 if
+  an earlier letter is not ASCII, such as `ü` or `日`. The cut letter is shown as one `�`. If there is no
+  earlier one, the encoding is guessed, and `Reload` finds the right one once the letter is complete.
+- If a byte that is not valid UTF-8 is anywhere else, the encoding is guessed too. The file then opens in
+  a wrong one, mostly Windows-1252, where every `ü` becomes `Ã¼`, and `Reopen as…` refuses to read it as
+  UTF-8.
 - Every file opens, even a binary one (ADR-0034). Bytes that mean nothing in the encoding are shown
   as `�`.
 - An empty file is UTF-8.
@@ -89,10 +95,8 @@ keeps it when the file is saved, and never loses a letter by saving in one that 
   double click on an entry of `Reopen as…` also answers it, and the changes are lost.
 - #338: after Undo has taken the changes back, the question before `Reopen as…` stays and still says
   that there are unsaved ones.
-- #214: a file with a BOM that has invalid bytes shows them as `�`, and saving it writes the `�` in
-  their place and says nothing.
-- #387: a UTF-8 file that ends in the middle of a letter, or has one broken byte, opens in a
-  wrong encoding, mostly Windows-1252, where every `ü` becomes `Ã¼`. `Reopen as…` refuses to read it as UTF-8.
+- #214: a file with a BOM that has invalid bytes shows them as `�`, and so does a UTF-8 file with the
+  letter that is cut off at its end. Saving it writes the `�` in their place and says nothing.
 - #450: a short Japanese text in `Shift_JIS`, such as `これは日本語です。`, can open as `windows-1251`, with
   Cyrillic letters. `Reopen as…` with `Shift_JIS` shows it as it should be.
 - #451: a file in GB 18030 that has a `€`, but no character that only GB 18030 has, is saved with the `80`
@@ -113,6 +117,8 @@ keeps it when the file is saved, and never loses a letter by saving in one that 
 
 - Recognising: `encoding::tests::empty_bytes_decode_as_utf8`,
   `encoding::tests::plain_utf8_decodes_without_bom`,
+  `encoding::tests::utf_8_that_ends_in_the_middle_of_a_letter_is_recognised`,
+  `encoding::tests::a_text_in_another_encoding_that_looks_cut_off_is_not_utf_8`,
   `encoding::tests::utf8_bom_is_detected_and_stripped`,
   `encoding::tests::utf16_le_round_trips_with_bom`,
   `encoding::tests::utf16_be_round_trips_with_bom`,

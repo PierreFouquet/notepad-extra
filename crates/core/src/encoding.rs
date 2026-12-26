@@ -172,11 +172,12 @@ impl Decode {
 
 /// Detect the encoding of `bytes` and decode them. Never fails and never panics: a
 /// binary file opens too (ADR-0034). The first of these that fits decides
-/// (ADR-0035):
+/// (ADR-0248):
 ///
 /// 1. A **BOM** of UTF-8 or UTF-16. It is not part of the text, and `bom` is
 ///    `true`.
-/// 2. **Valid UTF-8**.
+/// 2. **Valid UTF-8**, also if the bytes end in the middle of a letter and an earlier
+///    one is not ASCII.
 /// 3. The **guess of [`chardetng`]**, which always names an encoding: Windows-1252
 ///    if it recognises nothing (ADR-0144).
 ///
@@ -211,8 +212,16 @@ fn decode_owned(mut bytes: Vec<u8>, had: Option<FileEncoding>) -> (String, FileE
     let bytes = match String::from_utf8(bytes) {
         Ok(text) if had.is_none() || !text.is_ascii() => return (text, FileEncoding::default()),
         Ok(text) => text.into_bytes(),
-        // Get the bytes back. Nothing was copied.
-        Err(err) => err.into_bytes(),
+        Err(err) => {
+            // Without a length, the error is a letter that is cut off at the end.
+            let cut_off = err.utf8_error().error_len().is_none();
+            let before = &err.as_bytes()[..err.utf8_error().valid_up_to()];
+            if cut_off && !before.is_ascii() {
+                return (err.into_utf8_lossy(), FileEncoding::default());
+            }
+            // Get the bytes back. Nothing was copied.
+            err.into_bytes()
+        }
     };
     if let Some(had) = had
         && let Some(text) = had
@@ -221,7 +230,7 @@ fn decode_owned(mut bytes: Vec<u8>, had: Option<FileEncoding>) -> (String, FileE
     {
         return (text.into_owned(), had);
     }
-    // Both ISO-2022-JP and UTF-8 may be guessed (ADR-0035). Valid UTF-8 never gets
+    // Both ISO-2022-JP and UTF-8 may be guessed (ADR-0248). Valid UTF-8 never gets
     // here.
     let mut detector = EncodingDetector::new(Iso2022JpDetection::Allow);
     detector.feed(&bytes, true);
@@ -436,14 +445,23 @@ mod tests {
     /// (ADR-0137).
     mod reference {
         use super::super::*;
+        use encoding_rs::DecoderResult;
 
         pub fn decode(bytes: &[u8]) -> (String, FileEncoding) {
             if let Some((enc, bom_len)) = Encoding::for_bom(bytes) {
                 let (text, _) = enc.decode_without_bom_handling(&bytes[bom_len..]);
                 return (text.into_owned(), FileEncoding { enc, bom: true });
             }
-            if let Ok(text) = std::str::from_utf8(bytes) {
-                return (text.to_owned(), FileEncoding::default());
+            // With `false`, a letter that is cut off at the end is no error.
+            let mut text = String::with_capacity(3 * bytes.len());
+            let (result, _) = UTF_8
+                .new_decoder_without_bom_handling()
+                .decode_to_string_without_replacement(bytes, &mut text, false);
+            if result == DecoderResult::InputEmpty
+                && (text.len() == bytes.len() || !text.is_ascii())
+            {
+                let (text, _) = UTF_8.decode_without_bom_handling(bytes);
+                return (text.into_owned(), FileEncoding::default());
             }
             let mut detector = EncodingDetector::new(Iso2022JpDetection::Allow);
             detector.feed(bytes, true);
@@ -593,6 +611,48 @@ mod tests {
             reference::decode_strict(&[0xFF, b'h', 0xFF], fe("UTF-8")).unwrap_err()
         );
         assert!(err.contains("2 byte sequence(s)"), "{err}");
+    }
+
+    #[test]
+    fn utf_8_that_ends_in_the_middle_of_a_letter_is_recognised() {
+        // Regression (#387): all of the text turned into wrong letters. It is the same if
+        // the file had another encoding before.
+        for text in [
+            "Die Übertragung läuft, geprü",
+            "これは",
+            "Привет",
+            "你好",
+            "é😀",
+        ] {
+            let (last, _) = text.char_indices().last().unwrap();
+            let expected = (format!("{}\u{FFFD}", &text[..last]), fe("UTF-8"));
+            for end in last + 1..text.len() {
+                let bytes = &text.as_bytes()[..end];
+                assert_eq!(decode(bytes), expected);
+                for had in options() {
+                    let kept = Decode::Keep(fe(had)).decode(bytes.to_vec());
+                    assert_eq!(kept.as_ref(), Ok(&expected), "{had}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_text_in_another_encoding_that_looks_cut_off_is_not_utf_8() {
+        // The first five end in a byte that a letter of UTF-8 can start with. In two of
+        // them it is the only one that is not ASCII, so nothing says that it is UTF-8. In
+        // the others an earlier byte is not valid. The last one has such a byte too, and
+        // then a whole letter at the end (ADR-0248).
+        for bytes in [
+            &b"caf\xe9"[..],
+            b"\xc3",
+            b"\xe9t\xe9",
+            b"\x93\xfa\x96\x7b\x82\xc3",
+            b"\xd6\xd0\xce\xc4\xb1\xe0",
+            b"gepr\xc3\xbcft \xff l\xc3\xa4",
+        ] {
+            assert_ne!(decode(bytes).1, fe("UTF-8"), "{bytes:x?}");
+        }
     }
 
     #[test]

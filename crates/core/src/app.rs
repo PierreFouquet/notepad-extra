@@ -3885,6 +3885,27 @@ mod tests {
     }
 
     #[test]
+    fn a_growing_log_ends_up_right_wherever_it_was_cut_off() {
+        // Regression (#387): if the last letter was cut off, all of the text turned into
+        // wrong letters. That still happens if there is no other letter that is not
+        // ASCII, but only until the next `Reload`.
+        let log = "log: ü läuft 日本 😀\n".as_bytes();
+        let only_letter = log.iter().position(|b| !b.is_ascii()).unwrap() + 1;
+        for first in 0..=log.len() {
+            for next in first..=log.len() {
+                let mut s = opened(&log[..first]);
+                let (text, label) = reload(&mut s, &log[..next]);
+                if next == only_letter {
+                    assert_ne!(label, "UTF-8");
+                } else {
+                    let expected = String::from_utf8_lossy(&log[..next]);
+                    assert_eq!((&*text, label), (&*expected, "UTF-8"));
+                }
+            }
+        }
+    }
+
+    #[test]
     fn reload_from_disk_without_a_path_is_a_noop() {
         let mut s = State::default();
         // A fresh untitled tab has no path.

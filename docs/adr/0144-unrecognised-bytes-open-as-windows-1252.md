@@ -7,7 +7,7 @@ Governs: crates/core/src/encoding.rs
 
 ## Context
 
-For a binary file the guess of ADR-0035 has nothing to go on. The issues and the code do not agree
+For a binary file the guess of ADR-0248 has nothing to go on. The issues and the code do not agree
 on what happens then:
 
 - #59 and a comment on #50 say: open it as UTF-8, with replacement characters for what is not valid.

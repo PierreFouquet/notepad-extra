@@ -3734,9 +3734,7 @@ async fn pick_save() -> Option<PathBuf> {
         .map(|h| h.path().to_path_buf())
 }
 
-/// Write the settings to their file in the background (#38). They go to a temporary
-/// file first, which then takes the place of the real one. So a crash cannot leave half
-/// a file, which would reset all settings (#96, ADR-0052).
+/// Write the settings to their file in the background (#38).
 ///
 /// [`Message::PreferencesSaved`] always has to come, even if there is no folder
 /// for settings or the write has failed (ADR-0051). Without it, no other write would
@@ -3744,15 +3742,18 @@ async fn pick_save() -> Option<PathBuf> {
 /// a time.
 fn prefs_write_task(prefs: core::Preferences) -> Task<Message> {
     match config_path() {
-        Some(path) => {
-            let json = prefs.to_json();
-            Task::perform(
-                async move { core::io::write_file_atomic(&path, &json) },
-                |_| Message::PreferencesSaved,
-            )
-        }
+        Some(path) => Task::perform(async move { save_preferences_to(&path, &prefs) }, |_| {
+            Message::PreferencesSaved
+        }),
         None => Task::perform(async {}, |_| Message::PreferencesSaved),
     }
+}
+
+/// Save the settings in the file at `path`, for [`load_preferences_from`]. They go to a
+/// temporary file first, which then takes the place of the real one. So a crash cannot
+/// leave half a file, which would reset all settings (#96, ADR-0052).
+fn save_preferences_to(path: &Path, prefs: &core::Preferences) -> Result<(), String> {
+    core::io::write_file_atomic(path, &prefs.to_json())
 }
 
 /// Whether a command-line argument is a file to open. Launchers add arguments that are
@@ -6848,8 +6849,13 @@ mod tests {
         let dir = tempfile::tempdir().expect("tempdir");
         let path = dir.path().join("notepad-extra").join("preferences.json");
 
-        // Session 1: the user changes the zoom, the word wrap and the fonts. They are
-        // saved as `Effect::SavePreferences` does it, with the same JSON.
+        // The settings of an even older session. This file gets a second name, to see
+        // at the end that it was replaced and not written over (ADR-0052).
+        save_preferences_to(&path, &core::Preferences::default()).expect("first save");
+        let old = dir.path().join("old.json");
+        std::fs::hard_link(&path, &old).expect("second name");
+
+        // Session 1: the user changes the zoom, the word wrap and the fonts.
         let (mut session1, _) = Shell::new();
         let _ = session1.update(Message::ToggleWordWrap);
         let _ = session1.update(Message::ZoomIn);
@@ -6862,15 +6868,11 @@ mod tests {
             core::State::DEFAULT_FONT_SIZE,
             "zoom actually moved"
         );
-        core::io::write_file(&path, &session1.core.preferences().to_json())
-            .expect("persist preferences");
+        save_preferences_to(&path, &session1.core.preferences()).expect("persist preferences");
 
-        // Session 2, after the "restart": a new shell loads that file as `boot_with`
-        // does, and has to have the saved settings, not the defaults.
-        let (mut session2, _) = Shell::new();
-        session2
-            .core
-            .apply_preferences(&load_preferences_from(&path));
+        // Session 2, after the "restart", has to have the saved settings, not the
+        // defaults.
+        let (session2, _) = Shell::boot_with(load_preferences_from(&path), Vec::new());
         assert_eq!(session2.core.font_size(), saved_size, "zoom restored");
         assert!(session2.core.word_wrap(), "word-wrap restored");
         assert_eq!(
@@ -6879,6 +6881,7 @@ mod tests {
             "editor font restored"
         );
         assert_eq!(session2.core.ui_font(), "Inter", "UI font restored");
+        assert_eq!(load_preferences_from(&old), core::Preferences::default());
     }
 
     #[test]

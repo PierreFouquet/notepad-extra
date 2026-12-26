@@ -13,7 +13,8 @@ use iced::advanced::widget::{Id, Operation, Tree, tree};
 use iced::advanced::{Clipboard, Layout, Shell, Widget};
 use iced::advanced::{input_method, layout, mouse, overlay, renderer};
 use iced::keyboard::{self, Key, Modifiers, key::Named};
-use iced::{Element, Event, Length, Rectangle, Renderer, Size, Theme, Vector, touch};
+use iced::{Element, Event, Length, Point, Rectangle, Renderer, Size, Theme, Vector};
+use iced::{touch, window};
 use notepad_core::TabId;
 use std::env::consts::OS;
 
@@ -90,6 +91,39 @@ struct State {
     seen: Option<Screen>,
     /// The events that wait until the window is made anew, in their order.
     waiting: Vec<Event>,
+    /// Where the events so far have left the pointer, if they say so.
+    pointer: Option<Point>,
+}
+
+impl State {
+    /// Where the pointer is at `event`. iced only knows where it is `now`, after everything
+    /// that has arrived.
+    fn pointer_at(&mut self, event: &Event, now: mouse::Cursor) -> mouse::Cursor {
+        self.pointer = match event {
+            // While a list is open, iced hides the pointer from everything else (#292).
+            _ if self.list_open => None,
+            Event::Mouse(mouse::Event::CursorMoved { position })
+            | Event::Touch(
+                touch::Event::FingerPressed { position, .. }
+                | touch::Event::FingerMoved { position, .. }
+                | touch::Event::FingerLifted { position, .. }
+                | touch::Event::FingerLost { position, .. },
+            ) => Some(*position),
+            Event::Mouse(mouse::Event::CursorLeft) => None,
+            // The same place has other numbers then.
+            Event::Window(window::Event::Rescaled(_)) => None,
+            _ => self.pointer,
+        };
+        self.pointer.map_or(now, mouse::Cursor::Available)
+    }
+}
+
+fn is_click(event: &Event) -> bool {
+    matches!(
+        event,
+        Event::Mouse(mouse::Event::ButtonPressed(_))
+            | Event::Touch(touch::Event::FingerPressed { .. })
+    )
 }
 
 /// Finds out who has the keyboard.
@@ -261,15 +295,15 @@ impl Widget<Message, Theme, Renderer> for Keyboard<'_> {
         for event in waiting.iter().chain([event]) {
             let state = tree.state.downcast_mut::<State>();
             let waits = match event {
+                _ if is_click(event) => self.clicks_wait,
                 Event::Keyboard(_) | Event::InputMethod(_) => self.keys_wait,
-                Event::Mouse(mouse::Event::ButtonPressed(_))
-                | Event::Touch(touch::Event::FingerPressed { .. }) => self.clicks_wait,
                 _ => false,
             };
             if waits || !state.waiting.is_empty() {
                 state.waiting.push(event.clone());
                 continue;
             }
+            let cursor = state.pointer_at(event, cursor);
             // With one shell for all, a widget that keeps one event for itself would hide
             // the next one from the others.
             let mut messages = Vec::new();
@@ -405,7 +439,7 @@ mod tests {
     use iced::event::Status;
     use iced::keyboard::key::{Code, Named, Physical};
     use iced::keyboard::{Event as KeyEvent, Key, Modifiers};
-    use iced::mouse::{Button, Cursor, Event::ButtonPressed};
+    use iced::mouse::{Button, Cursor, Event::ButtonPressed, Event::ButtonReleased};
     use iced::mouse::{Event::CursorLeft, Event::CursorMoved};
     use iced::{Event, Font, Pixels, Point, Settings, Size, Vector};
     use iced::{touch, window};
@@ -424,6 +458,8 @@ mod tests {
     const SIZE: Size = Size::new(1280.0, 800.0);
     /// A place in the text that no bar, menu or panel in these tests covers.
     const IN_THE_TEXT: Point = Point::new(400.0, 700.0);
+    /// The same at the height of its first line.
+    const IN_THE_FIRST_LINE: Point = Point::new(400.0, 172.0);
     /// A place on the toolbar without a button.
     const BESIDE_THE_BUTTONS: Point = Point::new(900.0, 2.0);
     /// The upper part of the scrollbar beside a long text, with the find bar open.
@@ -689,6 +725,12 @@ mod tests {
 
     fn click_at(place: Point) -> impl Iterator<Item = Event> {
         std::iter::once(moved(place)).chain(simulator::click())
+    }
+
+    fn drag(button: Button, from: Point, to: Point) -> [Event; 4] {
+        let press = Event::Mouse(ButtonPressed(button));
+        let release = Event::Mouse(ButtonReleased(button));
+        [moved(from), press, moved(to), release]
     }
 
     fn tab() -> Event {
@@ -1402,13 +1444,17 @@ mod tests {
         assert_eq!(app.shell.core.find.query, "c");
     }
 
-    /// #432. The list keeps the click on one of its entries for itself.
+    /// #432. The list keeps the click on one of its entries for itself, and the pointer.
     #[test]
     fn what_is_typed_right_after_a_choice_from_a_list_goes_into_the_text() {
         let mut app = App::start();
         let dropdown = app.place_of("Language:") + Vector::new(80.0, 0.0);
         app.clicks_at(dropdown);
-        app.cursor = Cursor::Available(dropdown + Vector::new(0.0, 80.0));
+        let entry = dropdown + Vector::new(0.0, 80.0);
+        assert!(
+            app.messages(&[moved(entry)]).is_empty(),
+            "the text is below"
+        );
         let click = simulator::click().chain([character("a"), character("b")]);
         let messages = app.messages(&click.collect::<Vec<_>>());
         assert!(
@@ -1457,6 +1503,72 @@ mod tests {
         for press in [ctrl("="), ctrl("-"), ctrl("z"), ctrl("y"), f3] {
             assert_eq!(App::start().messages(&vec![press; 9]).len(), 9);
         }
+    }
+
+    /// #432. iced only says where the pointer is after everything that has arrived, and by
+    /// the time a click has waited, the pointer can be somewhere else again.
+    #[test]
+    fn a_click_or_a_drag_counts_where_it_was_made() {
+        let word = "o".repeat(100);
+        let text = format!("{word}\ntwo\nsix");
+        // Do that, alone and right after a key that makes it wait, and go away. `at_once` is
+        // how many events arrive together. A frame comes only at the end.
+        let after = |does: &[Event], at_once: usize| {
+            let key = simulator::press_key(Named::Home, None);
+            [vec![], vec![key]].map(|before| {
+                let mut app = App::start();
+                app.send(opened("/tmp/notes.txt", &text));
+                let events = [&before, does, &[moved(BESIDE_THE_BUTTONS)]].concat();
+                for events in events.chunks(at_once) {
+                    app.arrives(events);
+                }
+                app.draws();
+                app
+            })
+        };
+        let selected = |app: App| app.shell.active_editor().selection();
+        let click: Vec<_> = click_at(IN_THE_TEXT).collect();
+        let (id, position) = (touch::Finger(0), App::start().place_of("Find"));
+        let tap = [
+            Event::Touch(touch::Event::FingerPressed { id, position }),
+            Event::Touch(touch::Event::FingerLifted { id, position }),
+        ];
+        let drag = drag(Button::Left, IN_THE_TEXT, IN_THE_FIRST_LINE);
+        for at_once in [2, 3, 9] {
+            for mut app in after(&click, at_once) {
+                app.types("!");
+                assert_eq!(app.text(), format!("{text}!"), "{at_once} at once");
+            }
+            for app in after(&tap, at_once) {
+                assert!(app.shell.core.find.open, "{at_once} at once");
+            }
+            for app in after(&drag, at_once) {
+                let selected = selected(app).expect("a drag selects");
+                assert!(
+                    selected.ends_with("o\ntwo\nsix"),
+                    "{selected}, {at_once} at once"
+                );
+            }
+        }
+        let twice = click_at(IN_THE_FIRST_LINE).chain(simulator::click());
+        for app in after(&twice.collect::<Vec<_>>(), 9) {
+            assert_eq!(selected(app).as_ref(), Some(&word), "a double click");
+        }
+        // Outside the window there is nothing to click on.
+        let mut app = App::start();
+        app.types("cat");
+        app.presses(Named::Home);
+        app.events(&[moved(IN_THE_TEXT), Event::Mouse(CursorLeft)]);
+        app.events(&simulator::click().collect::<Vec<_>>());
+        app.types("s");
+        assert_eq!(app.text(), "scat");
+        // With another scale of the screen, the pointer is at another place without moving.
+        app.event(moved(BESIDE_THE_BUTTONS));
+        app.event(Event::Window(window::Event::Rescaled(2.0)));
+        app.cursor = Cursor::Available(IN_THE_TEXT);
+        app.events(&simulator::click().collect::<Vec<_>>());
+        app.types("s");
+        assert_eq!(app.text(), "scats");
     }
 
     /// #432. The window was asked to close before the letter was in the text, and closed

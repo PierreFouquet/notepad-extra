@@ -55,6 +55,8 @@ because a change in the text or another tab would have to be taken out of that o
 - While the app is busy, iced hands over several events at once, and the widgets still show the window from
   before the first one. So a key after a shortcut or a click, and a click after a key, wait in this widget
   until the window is made anew (#432). What comes after them waits too, so the order stays.
+- A click counts where the pointer was when it was made. iced only says where it is after all events, so this
+  widget follows it.
 - What the window itself reports comes through this widget too: a dropped file, a new size, the request to
   close. From a subscription it overtook the keys that waited, and the window closed without asking about
   them. Only the mouse wheel still comes from there, because an open list keeps it for itself (ADR-0072).

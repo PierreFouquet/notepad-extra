@@ -11740,6 +11740,7 @@ mod ui_tests {
             Interaction::Text,
             "closed"
         );
+        pointer_after(moved(dropdown), dropdown);
         pointer_after(Event::ButtonPressed(Left), dropdown);
         assert_eq!(
             [first_entry, text].map(|at| pointer_after(moved(at), at)),

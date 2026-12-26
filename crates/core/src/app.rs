@@ -1697,15 +1697,19 @@ fn replace_current(state: &mut State, selection: (usize, usize)) -> Vec<Effect> 
         // empty one right behind a replacement. At the caret, one that ends there counts
         // too: after Undo the caret is behind the match that came back (ADR-0025).
         let from = if state.find.current == Some(here) {
-            here.start
+            Some(here.start)
         } else {
             let wanted = |m: &find::Match| {
                 let at = if here.is_empty() { m.end } else { m.start };
                 at >= here.start
             };
-            matcher.matches(content).find(wanted).map_or(0, |m| m.start)
+            let hit = matcher.matches(content).find(wanted);
+            // Without one, the first in the text. Without any, `replace_next` would look
+            // through all of it twice more.
+            hit.or_else(|| matcher.find_from(content, 0))
+                .map(|m| m.start)
         };
-        matcher.replace_next(content, from, &state.find.replacement)
+        from.and_then(|from| matcher.replace_next(content, from, &state.find.replacement))
     };
     let Some(rep) = replaced else {
         return vec![];

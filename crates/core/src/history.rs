@@ -219,7 +219,7 @@ impl History {
     /// the two is new, and `diff` takes the last one. So the newest step or this edit can
     /// be too far to the right. If they meet further left, they are moved there, and all
     /// the letters of a word join one step (#426).
-    pub fn diff(&mut self, old: &str, new: &str) -> Option<Edit> {
+    pub fn diff_as_typed(&mut self, old: &str, new: &str) -> Option<Edit> {
         let mut edit = diff(old, new)?;
         // Only typing is moved: Undo of anything else goes to where it was made
         // (ADR-0025).
@@ -694,7 +694,7 @@ mod tests {
     /// Change the text the way the core does: compare, record, and keep the new
     /// text.
     fn type_into(h: &mut History, content: &mut String, new: &str) {
-        if let Some(edit) = h.diff(content, new) {
+        if let Some(edit) = h.diff_as_typed(content, new) {
             h.record(edit);
             *content = new.to_string();
         }

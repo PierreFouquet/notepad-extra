@@ -398,7 +398,8 @@ mod tests {
     use iced::event::Status;
     use iced::keyboard::key::{Code, Named, Physical};
     use iced::keyboard::{Event as KeyEvent, Key, Modifiers};
-    use iced::mouse::{Button, Cursor, Event::ButtonPressed, Event::CursorMoved};
+    use iced::mouse::{Button, Cursor, Event::ButtonPressed};
+    use iced::mouse::{Event::CursorLeft, Event::CursorMoved};
     use iced::{Event, Font, Pixels, Point, Settings, Size, Vector};
     use iced::{touch, window};
     use iced_test::futures::futures::{FutureExt, StreamExt, executor::block_on};
@@ -457,15 +458,34 @@ mod tests {
         /// One round of iced's own loop: the events that have arrived, all their messages,
         /// and then a new frame.
         fn events(&mut self, events: &[Event]) {
-            let messages = self.messages(events);
-            if !messages.is_empty() {
-                self.carry_out(messages);
+            if self.arrives(events) {
                 self.draws();
             }
         }
 
-        /// The messages of the widgets, then those of the shell's subscription.
+        /// The same without the frame, which can come later. Whether it needs one.
+        fn arrives(&mut self, events: &[Event]) -> bool {
+            let messages = self.messages(events);
+            let changed = !messages.is_empty();
+            if changed {
+                self.carry_out(messages);
+            }
+            changed
+        }
+
+        /// The messages of the widgets, then those of the shell's subscription. As in iced,
+        /// the widgets only hear where the pointer is after all events.
         fn messages(&mut self, events: &[Event]) -> Vec<Message> {
+            for event in events {
+                match event {
+                    Event::Mouse(CursorMoved { position })
+                    | Event::Touch(touch::Event::FingerPressed { position, .. }) => {
+                        self.cursor = Cursor::Available(*position);
+                    }
+                    Event::Mouse(CursorLeft) => self.cursor = Cursor::Unavailable,
+                    _ => {}
+                }
+            }
             let mut messages = Vec::new();
             let (_, statuses) = self.widgets(events, &mut messages);
             for (event, status) in events.iter().zip(statuses) {
@@ -576,8 +596,7 @@ mod tests {
         }
 
         fn clicks_at(&mut self, place: Point) {
-            self.cursor = Cursor::Available(place);
-            simulator::click().for_each(|event| self.event(event));
+            click_at(place).for_each(|event| self.event(event));
         }
 
         /// Click on the widget with this text or id.
@@ -592,8 +611,7 @@ mod tests {
 
         /// Click on the widget with this text, and `events` right after that.
         fn clicks_and(&mut self, on: &str, events: &[Event]) {
-            self.cursor = Cursor::Available(self.place_of(on));
-            let click = simulator::click().chain(events.iter().cloned());
+            let click = click_at(self.place_of(on)).chain(events.iter().cloned());
             self.events(&click.collect::<Vec<_>>());
         }
 
@@ -654,6 +672,18 @@ mod tests {
         simulator::press_key(Key::Character(c.into()), Some(c.into()))
     }
 
+    fn ctrl(key: &str) -> Event {
+        with(Modifiers::COMMAND, character(key))
+    }
+
+    fn moved(position: Point) -> Event {
+        Event::Mouse(CursorMoved { position })
+    }
+
+    fn click_at(place: Point) -> impl Iterator<Item = Event> {
+        std::iter::once(moved(place)).chain(simulator::click())
+    }
+
     fn tab() -> Event {
         simulator::press_key(Named::Tab, Some("\t".into()))
     }
@@ -670,7 +700,6 @@ mod tests {
 
     /// One of [`KEYS`] events from the keyboard, most of them presses.
     fn key(which: usize) -> Event {
-        let ctrl = |key| with(Modifiers::COMMAND, character(key));
         let named = |key| simulator::press_key(key, None);
         match which {
             0 => ctrl("f"),
@@ -855,7 +884,6 @@ mod tests {
         app.clicks("About");
         app.clicks("Close");
         app.types("d");
-        app.cursor = Cursor::Available(BESIDE_THE_BUTTONS);
         app.event(Event::Touch(touch::Event::FingerPressed {
             id: touch::Finger(0),
             position: BESIDE_THE_BUTTONS,
@@ -943,11 +971,9 @@ mod tests {
         let position = IN_THE_TEXT + up;
 
         let mut app = App::start();
-        app.cursor = Cursor::Available(IN_THE_TEXT);
+        app.event(moved(IN_THE_TEXT));
         app.event(right_click.clone());
         let first = app.shell.context_menu.expect("the menu is open");
-        app.cursor = Cursor::Available(position);
-        app.event(Event::Mouse(CursorMoved { position }));
         app.clicks_at(position);
         assert_eq!(app.shell.context_menu, None);
         app.event(right_click);
@@ -1309,7 +1335,6 @@ mod tests {
     /// #432
     #[test]
     fn what_is_typed_right_after_a_shortcut_goes_to_where_the_caret_is_then() {
-        let ctrl = |key| with(Modifiers::COMMAND, character(key));
         let escape = simulator::press_key(Named::Escape, None);
         let word = Event::InputMethod(input_method::Event::Commit("dög".into()));
         let mut app = App::start();
@@ -1329,9 +1354,8 @@ mod tests {
         assert_eq!(app.text(), "cow");
         app.events(&[escape, character("!")]);
         assert_eq!(app.text(), "cow!");
-        app.cursor = Cursor::Available(IN_THE_TEXT);
         let mut events = vec![ctrl("f")];
-        events.extend(simulator::click().chain([character("?")]));
+        events.extend(click_at(IN_THE_TEXT).chain([character("?")]));
         app.events(&events);
         assert_eq!(app.text(), "cow!?");
         app.shortcut("f");
@@ -1363,7 +1387,6 @@ mod tests {
         // A tap is a click too.
         let mut app = App::start();
         let (id, position) = (touch::Finger(0), app.place_of("Find"));
-        app.cursor = Cursor::Available(position);
         app.events(&[
             Event::Touch(touch::Event::FingerPressed { id, position }),
             Event::Touch(touch::Event::FingerLifted { id, position }),
@@ -1396,14 +1419,13 @@ mod tests {
     fn a_click_right_after_a_key_goes_to_the_place_that_the_key_has_left() {
         for (keys, text) in [
             (vec![character("a")], "one\ntwoa!"),
-            (vec![with(Modifiers::COMMAND, character("z"))], "one\n!"),
+            (vec![ctrl("z")], "one\n!"),
         ] {
             let mut app = App::start();
             app.types("one");
             app.presses(Named::Enter);
             app.types("two");
-            app.cursor = Cursor::Available(IN_THE_TEXT);
-            let click = simulator::click().chain([character("!")]);
+            let click = click_at(IN_THE_TEXT).chain([character("!")]);
             app.events(&keys.into_iter().chain(click).collect::<Vec<_>>());
             assert_eq!(app.text(), text);
         }
@@ -1413,8 +1435,7 @@ mod tests {
     #[test]
     fn what_is_typed_right_after_a_click_that_does_nothing_is_typed_at_once() {
         let mut app = App::start();
-        app.cursor = Cursor::Available(BESIDE_THE_BUTTONS);
-        let mut events: Vec<_> = simulator::click().collect();
+        let mut events: Vec<_> = click_at(BESIDE_THE_BUTTONS).collect();
         assert!(app.messages(&events).is_empty());
         events.push(character("a"));
         app.events(&events);
@@ -1425,7 +1446,6 @@ mod tests {
     /// build).
     #[test]
     fn a_shortcut_that_is_held_does_not_wait_for_each_step_to_be_drawn() {
-        let ctrl = |key| with(Modifiers::COMMAND, character(key));
         let f3 = simulator::press_key(Named::F3, None);
         for press in [ctrl("="), ctrl("-"), ctrl("z"), ctrl("y"), f3] {
             assert_eq!(App::start().messages(&vec![press; 9]).len(), 9);

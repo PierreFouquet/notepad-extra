@@ -416,11 +416,9 @@ mod tests {
         /// new file. In a container that builds packages, the usual folder may be on another.
         /// Then this takes `/dev/shm`, which is a tmpfs.
         fn tempdir() -> io::Result<TempDir> {
-            let usual = tempfile::tempdir()?;
-            match attributes(&File::open(&usual)?) {
-                Some(_) => Ok(usual),
-                None => tempdir_in("/dev/shm"),
-            }
+            let usual = std::env::temp_dir();
+            let swaps = attributes(&File::open(&usual)?).is_some();
+            tempdir_in(if swaps { &usual } else { Path::new("/dev/shm") })
         }
 
         /// What identifies the file at `path`. It is another one after it was replaced, and
@@ -669,24 +667,39 @@ mod tests {
             let dir = tempdir().expect("tempdir");
             let (older, newer) = (dir.path().join("older"), dir.path().join("newer"));
             let _old = seed(&older);
-            if set_attribute(dir.path(), "system.posix_acl_default", &access_list()) {
-                // The file has no list, and a save must not give it one.
-                check_written_in_place(&older, &["older"]);
-                assert_eq!(attribute(&older, LIST), Err(Errno::NODATA));
+            let has_lists = set_attribute(dir.path(), "system.posix_acl_default", &access_list());
+            let replaced = |path: &Path| {
+                let before = identity(path);
+                write_file_bytes(path, b"new").expect("save");
+                identity(path) != before
+            };
 
-                let _old = seed(&newer);
-                let (before, list) = (identity(&newer), attribute(&newer, LIST));
-                assert!(list.is_ok());
-                write_file_bytes(&newer, b"new").expect("save");
-                assert_ne!(identity(&newer), before);
-                assert_eq!(attribute(&newer, LIST), list);
+            // The file has no list, and a save must not give it one.
+            assert_eq!(replaced(&older), !has_lists);
+            assert!(attribute(&older, LIST).is_err());
 
-                let mut other = access_list();
-                other[14] = 4; // root may only read
-                set_attribute(&newer, LIST, &other);
-                check_written_in_place(&newer, &["newer", "older"]);
-                assert_eq!(attribute(&newer, LIST), Ok(other));
-            }
+            let _old = seed(&newer);
+            let list = attribute(&newer, LIST);
+            assert_eq!(list.is_ok(), has_lists);
+            assert!(replaced(&newer));
+            assert_eq!(attribute(&newer, LIST), list);
+
+            let mut other = access_list();
+            other[14] = 4; // root may only read
+            set_attribute(&newer, LIST, &other);
+            assert_eq!(replaced(&newer), !has_lists);
+            assert_eq!(attribute(&newer, LIST) == Ok(other), has_lists);
+            assert_eq!(names_in(dir.path()), ["newer", "older"]);
+        }
+
+        /// `/proc` is not on the list, and every Linux has it. This file holds the name of
+        /// the thread that opens it.
+        #[test]
+        fn a_file_is_written_into_where_linux_may_not_show_all_it_has() {
+            let path = Path::new("/proc/thread-self/comm");
+            assert_eq!(attributes(&File::open(path).expect("open it")), None);
+            write_file_bytes(path, b"new").expect("save");
+            assert_eq!(fs::read(path).expect("read"), b"new\n");
         }
 
         #[test]

@@ -130,6 +130,7 @@ How files are opened and saved. The app changes nothing in them that the user di
   `io::tests::replacing::a_file_of_another_owner_or_group_keeps_it`,
   `io::tests::replacing::a_file_with_an_access_list_or_a_tag_keeps_it`,
   `io::tests::replacing::a_file_is_replaced_only_if_a_new_one_gets_the_same_access_list`,
+  `io::tests::replacing::a_file_is_written_into_where_linux_may_not_show_all_it_has`,
   `io::tests::replacing::a_file_is_saved_where_no_other_can_be_made_beside_it`,
   `io::tests::replacing::a_file_in_a_folder_without_the_right_to_write_is_saved`,
   `io::tests::replacing::a_read_only_file_is_not_replaced`,
@@ -153,8 +154,9 @@ How files are opened and saved. The app changes nothing in them that the user di
 - No test: the new file has the permissions of the old one from the start, and the text is on the disk
   before the swap.
 - No test: a save to a file on which something is mounted, one to a disk with no room for even an
-  empty file, and one to a drive on which a save does not swap (#407).
-- No test: which file systems a save swaps on. The tests move to `/dev/shm` where it does not.
+  empty file, and one to a drive that is full and on which a save does not swap (#407).
+- No test: that a save swaps on each of the file systems in ADR-0235. If the usual folder for tests is
+  on another one, the tests use `/dev/shm`.
 - No test: the system's file pickers themselves.
 - No test: a binary file that is dropped on the window opens (#267).
 - First contact: `evals/open-and-save.md`.

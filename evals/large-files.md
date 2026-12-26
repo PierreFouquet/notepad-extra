@@ -35,6 +35,8 @@ folder.
 6. Go back to `small.txt`. Outside the app, make it as long as `big.txt`: use the command for
    `big.txt` with the name `small.txt`. Let the app show the new text, but do not go on when the app
    asks.
+7. Ask for the new text once more, and leave the question open. Outside the app, write `small.txt`
+   again, this time with the numbers from 100 to 60100. Then go on in the app.
 
 ## Expected
 
@@ -48,3 +50,5 @@ folder.
 6. The app says that the file changed on disk. When you ask for the new text, it says how many lines
    the file has now and that loading it can take a while. After cancelling, the ten lines are still
    there, and the app says again that the file changed.
+7. The first line is 100, as it is in the file now. The app does not say any more that the file
+   changed.

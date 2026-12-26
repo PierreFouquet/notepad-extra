@@ -439,10 +439,9 @@ enum Message {
         result: Result<Vec<u8>, String>,
     },
     /// The user chose to open a large file anyway (#102). It is the first one waiting
-    /// in [`Shell::confirm_large_open`], and it loads like any other file. The next one
-    /// waiting then gets the bar (#148). The number is the [`PendingLargeOpen::id`] of
-    /// the file that the bar showed. So a second click, made while a long load blocks
-    /// the app, does not answer for the next file.
+    /// in [`Shell::confirm_large_open`]. It is read again (#210) and loads like any
+    /// other file. The next one waiting then gets the bar (#148). The number is the
+    /// [`PendingLargeOpen::id`] of the file that the bar showed.
     LargeOpenConfirmed(u64),
     /// The user chose not to open a large file (#102): drop the first one waiting and
     /// leave the tabs as they are. The next one waiting then gets the bar (#148). The
@@ -719,25 +718,23 @@ const LARGE_FILE_BYTES: usize = 8 * 1024 * 1024;
 /// the line is measured that way too, and a lone `\r` does not make it shorter (#148).
 const LARGE_FILE_LINE_BYTES: usize = 500_000;
 
-/// A decoded file that waits for the user's answer to "this file is large, open it
-/// anyway?" (#102), or load it again (#236). It holds the text, so a yes loads it
-/// without reading the file again. The question is a bar in the window (ADR-0007).
+/// A file that waits for the user's answer to "this file is large, open it anyway?"
+/// (#102), or load it again (#236). It does not hold the text, because a yes loads what
+/// is in the file by then (#210). The question is a bar in the window (ADR-0007).
 #[derive(Debug, Clone)]
 struct PendingLargeOpen {
     /// A different number for each waiting file, so that an answer only counts for the
     /// file it was given for (#148). The bar for the next file appears in the same
-    /// place with the same buttons. Without the id, a second click during the seconds
-    /// the first file takes to load would answer for a file the user never saw.
+    /// place with the same buttons. Without the id, two clicks that arrive together would
+    /// answer for two files. A click that waits while the first file loads still answers
+    /// for the next one (#305).
     id: u64,
     file: FileToRead,
-    content: String,
-    encoding: core::FileEncoding,
+    /// The size of the decoded text, for the prompt.
+    bytes: usize,
     /// What was measured: the number of lines for the prompt, and whether lone `\r`s
     /// are what made the long line (#148).
     scan: LargeFileScan,
-    /// The file's fingerprint from when it was read (#51). If the user says yes, the
-    /// tab remembers it, as with any other file.
-    disk: Option<DiskMeta>,
 }
 
 /// What [`large_file_scan`] measured in a text that is over one of the limits.
@@ -996,7 +993,7 @@ fn large_open_prompt(pending: &PendingLargeOpen, loses_edits: bool, waiting: usi
         || path.display().to_string(),
         |n| n.to_string_lossy().into_owned(),
     );
-    let bytes = pending.content.len();
+    let bytes = pending.bytes;
     // In MiB, like the limit `LARGE_FILE_BYTES`.
     let size = format!("{:.1} MiB", bytes as f64 / (1024.0 * 1024.0));
     let scan = pending.scan;
@@ -1116,10 +1113,9 @@ struct Shell {
     /// [`Effect::ConfirmQuit`], and [`Shell::view`] shows the bar for it.
     confirm_quit: Option<usize>,
     /// Large files that wait for the user's answer (#102), the oldest first.
-    /// [`Shell::view`] shows the bar for the first one. Each holds its decoded text, so
-    /// opening it does not read the file again. There can be several, from one drop or
-    /// from the command line (#148, ADR-0048). An answer takes the first one out, and
-    /// the next one gets the bar.
+    /// [`Shell::view`] shows the bar for the first one. There can be several, from one
+    /// drop or from the command line (#148, ADR-0048). An answer takes the first one out,
+    /// and the next one gets the bar.
     confirm_large_open: VecDeque<PendingLargeOpen>,
     /// The id for the next file in [`Shell::confirm_large_open`] (#148).
     next_large_open_id: u64,
@@ -1461,61 +1457,27 @@ impl Shell {
                 Task::none()
             }
 
-            // Every file that is read comes through here (#236), to open it or to
-            // replace the text of a tab that has it open.
-            Message::FileRead { file, result } => {
-                if let Some(id) = file.tab {
-                    // The tab was closed or saved under another name in the meantime.
-                    let docs = &self.core.docs;
-                    if !docs
-                        .iter()
-                        .any(|d| d.id == id && d.path.as_ref() == Some(&file.path))
-                    {
-                        return Task::none();
-                    }
-                    // Only what was read last for a tab counts, so an older question goes.
-                    self.confirm_large_open.retain(|p| p.file.tab != Some(id));
-                }
-                // Take the fingerprint first, while the bytes are here, so that the file
-                // is read only once (#51). The decoding then takes the bytes over, so
-                // that valid UTF-8, the usual case, is not copied (#126).
-                let text = result.and_then(|bytes| {
-                    let disk = watch::fingerprint(&file.path, &bytes);
-                    let (content, encoding) = file.decode.decode(bytes)?;
-                    Ok((content, encoding, disk))
-                });
-                let (content, encoding, disk) = match text {
-                    Ok(text) => text,
-                    Err(e) => {
-                        self.error = Some(e);
-                        return Task::none();
-                    }
-                };
-                self.error = None;
-                // A large file (#102, ADR-0048): put the decoded text aside and ask
-                // first. `LargeOpenConfirmed` then loads it. It waits behind those
-                // already there (#148).
-                if let Some(scan) = large_file_scan(&content) {
-                    let id = self.next_large_open_id;
-                    self.next_large_open_id += 1;
-                    self.confirm_large_open.push_back(PendingLargeOpen {
-                        id,
-                        file,
-                        content,
-                        encoding,
-                        scan,
-                        disk: Some(disk),
-                    });
-                    return Task::none();
-                }
-                self.load_file(file, content, encoding, Some(disk))
-            }
+            Message::FileRead { file, result } => self.load_file(file, result, false),
 
-            // The user wants the large file (#102): load the text that was put aside,
-            // like that of any other file. This is the first one waiting, and only if
-            // the answer was meant for it. The others keep their turn.
+            // The user wants the large file (#102). This is the first one waiting, and
+            // only if the answer was meant for it. The others keep their turn. The file
+            // is read here and not in the background (ADR-0048).
             Message::LargeOpenConfirmed(id) => match self.take_large_open(id) {
-                Some(p) => self.load_file(p.file, p.content, p.encoding, p.disk),
+                Some(p) => {
+                    let path = &p.file.path;
+                    // A pipe gives its text only once, and reading it again can hang the
+                    // window.
+                    let result = if std::fs::metadata(path).is_ok_and(|m| !m.is_file()) {
+                        Err(format!(
+                            "\u{201c}{}\u{201d} cannot be read a second time. Save its text to \
+                             a file and open that.",
+                            path.display()
+                        ))
+                    } else {
+                        core::io::read_file_bytes(path)
+                    };
+                    self.load_file(p.file, result, true)
+                }
                 None => Task::none(),
             },
 
@@ -1543,8 +1505,8 @@ impl Shell {
                 // another program (ADR-0044).
                 Ok(disk) => {
                     self.error = None;
-                    // The text of a question about this tab is older than the save. A
-                    // yes would bring it back, and the next save would lose this one.
+                    // The file now has the text of the tab, so the question whether to
+                    // load it again has no point any more.
                     self.confirm_large_open.retain(|p| p.file.tab != Some(id));
                     self.apply_core(
                         core::Message::FileSaved {
@@ -1909,22 +1871,64 @@ impl Shell {
         )
     }
 
-    /// Hand the text of a file that was read to the core, for a new tab or in place of
-    /// the text of [`FileToRead::tab`], and build the editor buffer it belongs to.
+    /// Take in the bytes of a file that was read. Every file comes through here (#236).
+    /// Its text goes to the core, for a new tab or in place of the text of
+    /// [`FileToRead::tab`], and the editor buffer it belongs to is built. If the file is
+    /// large, this only asks (#102, ADR-0048), unless the user has already `agreed`.
     fn load_file(
         &mut self,
         file: FileToRead,
-        content: String,
-        encoding: core::FileEncoding,
-        disk: Option<DiskMeta>,
+        result: Result<Vec<u8>, String>,
+        agreed: bool,
     ) -> Task<Message> {
+        if let Some(id) = file.tab {
+            // The tab was closed or saved under another name in the meantime.
+            let docs = &self.core.docs;
+            if !docs
+                .iter()
+                .any(|d| d.id == id && d.path.as_ref() == Some(&file.path))
+            {
+                return Task::none();
+            }
+            // Only what was read last for a tab counts, so an older question goes.
+            self.confirm_large_open.retain(|p| p.file.tab != Some(id));
+        }
+        // Take the fingerprint first, while the bytes are here, so that the file is read
+        // only once (#51). The decoding then takes the bytes over, so that valid UTF-8,
+        // the usual case, is not copied (#126).
+        let text = result.and_then(|bytes| {
+            let disk = watch::fingerprint(&file.path, &bytes);
+            let (content, encoding) = file.decode.decode(bytes)?;
+            Ok((content, encoding, disk))
+        });
+        let (content, encoding, disk) = match text {
+            Ok(text) => text,
+            Err(e) => {
+                self.error = Some(e);
+                return Task::none();
+            }
+        };
+        self.error = None;
+        // Ask about a large file, behind those already waiting (#148). The text is
+        // dropped, and `LargeOpenConfirmed` reads the file again (#210).
+        if !agreed && let Some(scan) = large_file_scan(&content) {
+            let id = self.next_large_open_id;
+            self.next_large_open_id += 1;
+            self.confirm_large_open.push_back(PendingLargeOpen {
+                id,
+                file,
+                bytes: content.len(),
+                scan,
+            });
+            return Task::none();
+        }
         match file.tab {
             None => self.apply_core(
                 core::Message::FileLoaded {
                     path: file.path,
                     content,
                     encoding,
-                    disk,
+                    disk: Some(disk),
                 },
                 Resync::Active,
             ),
@@ -1936,7 +1940,7 @@ impl Shell {
                         id,
                         content,
                         encoding,
-                        disk,
+                        disk: Some(disk),
                     },
                     Resync::Doc(id),
                 )
@@ -2013,9 +2017,9 @@ impl Shell {
     }
 
     /// Take the first waiting large file, if `id` is its id (#148, ADR-0048). The bar
-    /// only ever shows the first one, so an answer with another id is an old one: a
-    /// click from before the bar moved on, most likely while the file before it was
-    /// loading and the app did not react. It is ignored.
+    /// only ever shows the first one, so an answer with another id is an old one, such
+    /// as the second of two clicks that arrived together. It is ignored. A click that
+    /// waited while a file loaded has the new id (#305).
     fn take_large_open(&mut self, id: u64) -> Option<PendingLargeOpen> {
         if self.confirm_large_open.front()?.id == id {
             self.confirm_large_open.pop_front()
@@ -4679,8 +4683,8 @@ mod tests {
     // ---- Opening large files (#102) ----
     // These test that the app asks first (ADR-0048). They must never let a huge text
     // reach the editor: shaping about 200,000 lines takes about 65 s in a debug build
-    // (#102), and 50,000 lines a quarter of that. So loading is tested with a small
-    // text that waits, and asking with a big one that is only counted, never shaped.
+    // (#102), and 50,000 lines a quarter of that. So loading is tested with one long
+    // line, which is shaped quickly, and asking with many lines that are only counted.
 
     /// A text of `lines` lines, each `line_bytes` bytes long including its `\n`.
     fn lines_of(lines: usize, line_bytes: usize) -> String {
@@ -4708,7 +4712,7 @@ mod tests {
             file: FileToRead::opening("/tmp/huge.log"),
             result: Ok(big.into_bytes()),
         });
-        // The text waits for the answer. Nothing is loaded or shaped.
+        // The file waits for the answer. Nothing is loaded or shaped.
         let pending = shell
             .confirm_large_open
             .front()
@@ -4843,25 +4847,70 @@ mod tests {
     }
 
     #[test]
-    fn confirming_a_large_open_loads_the_stashed_buffer() {
-        // This only tests the answer. The text that waits is a *small* one, because it
-        // is really loaded and shaped here. It stands for a huge one.
+    fn confirming_a_large_open_loads_the_file_as_it_is_then() {
+        // Another program changes the file while the question waits. With the older text
+        // and its fingerprint in the tab, the change would never be noticed, and the
+        // next save would overwrite the newer file (#210).
+        let dir = tempfile::tempdir().expect("tempdir");
         let (mut shell, _) = Shell::new();
-        shell.confirm_large_open.push_back(PendingLargeOpen {
-            id: 0,
-            file: FileToRead::opening("/tmp/huge.log"),
-            content: "loaded at last".to_string(),
-            encoding: core::FileEncoding::default(),
-            scan: scan(LARGE_FILE_LINES),
-            disk: None,
-        });
+        let path = ask_about_long_line(&mut shell, dir.path(), "oneline.txt");
+        // Still over the limit, and longer than before. The user has said yes, so
+        // nothing asks a second time.
+        let newer = "b".repeat(LARGE_FILE_LINE_BYTES + 1);
+        std::fs::write(&path, &newer).expect("change the file");
+
         let _ = shell.update(Message::LargeOpenConfirmed(front_id(&shell)));
-        assert!(
-            shell.confirm_large_open.is_empty(),
-            "confirming clears the bar"
+        assert!(shell.confirm_large_open.is_empty(), "nothing asks again");
+        let doc = shell.core.active_doc();
+        assert_eq!(doc.title(), "oneline.txt");
+        assert!(doc.content() == newer, "the tab has the newer text");
+        assert!(shell.active_editor().text() == newer, "and shows it");
+        assert_eq!(
+            doc.disk_meta(),
+            Some(&watch::fingerprint(&path, newer.as_bytes())),
+            "the next change is compared with the text in the tab"
         );
-        assert_eq!(shell.active_editor().text().trim_end(), "loaded at last");
-        assert_eq!(shell.core.active_doc().title(), "huge.log");
+    }
+
+    #[test]
+    fn a_yes_to_a_file_that_cannot_be_loaded_any_more_changes_no_text() {
+        // The file is deleted while the question waits: the error shows, and no tab
+        // opens (#210).
+        let dir = tempfile::tempdir().expect("tempdir");
+        let (mut shell, _) = Shell::new();
+        let path = ask_about_long_line(&mut shell, dir.path(), "oneline.txt");
+        std::fs::remove_file(&path).expect("delete the file");
+        let _ = shell.update(Message::LargeOpenConfirmed(front_id(&shell)));
+        assert!(shell.confirm_large_open.is_empty());
+        assert!(shell.error.is_some(), "the error is shown");
+        assert_eq!(shell.core.docs.len(), 1);
+        assert_eq!(shell.core.active_doc().title(), "Untitled");
+
+        // `Reopen as UTF-8`, and by the time of the yes the file has a byte that is not
+        // valid there. It is refused, as without the question.
+        let path = dir.path().join("grown.log");
+        let (mut shell, id) = asking_to_load_again(path.to_str().unwrap(), false);
+        std::fs::write(&path, [0xFF]).expect("change the file");
+        let _ = shell.update(Message::LargeOpenConfirmed(front_id(&shell)));
+        assert!(shell.confirm_large_open.is_empty());
+        assert!(shell.error.is_some(), "the refusal is shown");
+        assert_eq!(shell.core.docs[0].content(), "small");
+        assert_eq!(shell.editors[&id].text(), "small");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_yes_never_reads_what_is_no_normal_file() {
+        // A pipe gives its text only once, and reading it again can hang the window
+        // (#210). `/dev/null` is no normal file either, but reading it ends at once. So
+        // this fails without the check, where a pipe would hang the test.
+        let (mut shell, _) = Shell::new();
+        read_gated(&mut shell, "/dev/null", "a".repeat(LARGE_FILE_LINE_BYTES));
+        let _ = shell.update(Message::LargeOpenConfirmed(front_id(&shell)));
+        assert!(shell.confirm_large_open.is_empty());
+        assert!(shell.error.is_some(), "the error is shown");
+        assert_eq!(shell.core.docs.len(), 1);
+        assert_eq!(shell.core.active_doc().title(), "Untitled");
     }
 
     #[test]
@@ -4870,10 +4919,8 @@ mod tests {
         shell.confirm_large_open.push_back(PendingLargeOpen {
             id: 0,
             file: FileToRead::opening("/tmp/huge.log"),
-            content: "never loaded".to_string(),
-            encoding: core::FileEncoding::default(),
+            bytes: LARGE_FILE_BYTES,
             scan: scan(LARGE_FILE_LINES),
-            disk: None,
         });
         let _ = shell.update(Message::LargeOpenCancelled(front_id(&shell)));
         assert!(
@@ -4895,6 +4942,15 @@ mod tests {
             file: FileToRead::opening(path),
             result: Ok(big.into_bytes()),
         });
+    }
+
+    /// Opens a file called `name` in `dir` that is over the limit for a single line, as
+    /// far as the question. One long line loads quickly, so a test can say yes to it.
+    fn ask_about_long_line(shell: &mut Shell, dir: &Path, name: &str) -> PathBuf {
+        let path = dir.join(name);
+        std::fs::write(&path, "a".repeat(LARGE_FILE_LINE_BYTES)).expect("write the file");
+        drop_file(shell, &path);
+        path
     }
 
     /// The id of the file that the large-file bar shows, which is the one its buttons
@@ -4921,21 +4977,15 @@ mod tests {
         // Two large files that come together, from one drop or from the command line.
         // The second one must not take the place of the first, because then the first
         // would neither open nor be mentioned (#148).
+        let dir = tempfile::tempdir().expect("tempdir");
         let (mut shell, _) = Shell::new();
         read_gated(&mut shell, "/tmp/many.log", "x\n".repeat(LARGE_FILE_LINES));
-        read_gated(
-            &mut shell,
-            "/tmp/wide.txt",
-            "a".repeat(LARGE_FILE_LINE_BYTES),
-        );
-        assert_eq!(
-            queued(&shell),
-            [Path::new("/tmp/many.log"), Path::new("/tmp/wide.txt")]
-        );
+        let wide = ask_about_long_line(&mut shell, dir.path(), "wide.txt");
+        assert_eq!(queued(&shell), [Path::new("/tmp/many.log"), &wide]);
 
         // Cancel drops only the first file. The second one gets the bar.
         let _ = shell.update(Message::LargeOpenCancelled(front_id(&shell)));
-        assert_eq!(queued(&shell), [Path::new("/tmp/wide.txt")]);
+        assert_eq!(queued(&shell), [&wide]);
         assert_eq!(shell.core.docs.len(), 1, "nothing was opened");
         let _ = shell.view(); // the bar can be built for the second file
 
@@ -4948,12 +4998,9 @@ mod tests {
 
     #[test]
     fn opening_one_gated_file_still_offers_the_next() {
+        let dir = tempfile::tempdir().expect("tempdir");
         let (mut shell, _) = Shell::new();
-        read_gated(
-            &mut shell,
-            "/tmp/wide.txt",
-            "a".repeat(LARGE_FILE_LINE_BYTES),
-        );
+        ask_about_long_line(&mut shell, dir.path(), "wide.txt");
         read_gated(&mut shell, "/tmp/many.log", "x\n".repeat(LARGE_FILE_LINES));
         let _ = shell.update(Message::LargeOpenConfirmed(front_id(&shell)));
         assert_eq!(shell.core.active_doc().title(), "wide.txt");
@@ -5048,14 +5095,13 @@ mod tests {
 
     #[test]
     fn an_answer_for_a_file_the_bar_no_longer_shows_is_ignored() {
-        // An answer carries the id of the file that the bar showed (#148). A click made
-        // while the first file loads arrives when the bar already shows the second one,
-        // in the same place and with the same buttons. It must not answer for the
-        // second file.
+        // An answer carries the id of the file that the bar showed (#148). Two clicks
+        // that arrive together both name the first file. The second one must not answer
+        // for the second file, which has the bar by then.
+        let dir = tempfile::tempdir().expect("tempdir");
         let (mut shell, _) = Shell::new();
-        let long = "a".repeat(LARGE_FILE_LINE_BYTES);
-        read_gated(&mut shell, "/tmp/first.txt", long.clone());
-        read_gated(&mut shell, "/tmp/second.txt", long);
+        ask_about_long_line(&mut shell, dir.path(), "first.txt");
+        let second = ask_about_long_line(&mut shell, dir.path(), "second.txt");
         let first = front_id(&shell);
         let _ = shell.update(Message::LargeOpenConfirmed(first));
         assert_eq!(shell.core.active_doc().title(), "first.txt");
@@ -5063,7 +5109,7 @@ mod tests {
         // The same click again, and then a late Cancel. Both name the first file.
         let _ = shell.update(Message::LargeOpenConfirmed(first));
         let _ = shell.update(Message::LargeOpenCancelled(first));
-        assert_eq!(queued(&shell), [Path::new("/tmp/second.txt")]);
+        assert_eq!(queued(&shell), [&second]);
         assert_eq!(shell.core.docs.len(), 1, "the second file was not opened");
 
         let _ = shell.update(Message::LargeOpenCancelled(front_id(&shell)));
@@ -5077,10 +5123,8 @@ mod tests {
         let pending = PendingLargeOpen {
             id: 0,
             file: FileToRead::opening("/tmp/huge.log"),
-            content: String::new(),
-            encoding: core::FileEncoding::default(),
+            bytes: 0,
             scan: scan(LARGE_FILE_LINES),
-            disk: None,
         };
         let base = "\u{201c}huge.log\u{201d} has 50000 lines (0.0 MiB). Opening it may take a \
                     while and, for the largest files, use several GB of memory.";
@@ -5103,10 +5147,8 @@ mod tests {
                 tab: Some(1),
                 ..FileToRead::opening("/tmp/huge.log")
             },
-            content: String::new(),
-            encoding: core::FileEncoding::default(),
+            bytes: 0,
             scan: scan(LARGE_FILE_LINES),
-            disk: None,
         };
         let base = "\u{201c}huge.log\u{201d} has 50000 lines (0.0 MiB). Loading it again may \
                     take a while and, for the largest files, use several GB of memory.";
@@ -6182,15 +6224,15 @@ mod tests {
         assert_eq!(shell.editors.len(), 1, "no buffer for the closed tab");
     }
 
-    /// A shell with two tabs, `/tmp/grown.log` and an active blank one. The first tab's
-    /// file was read again and is large now, so the shell asks before it loads it. Its
-    /// one long line is over a limit and still loads quickly.
-    fn asking_to_load_again(disk: bool) -> (Shell, TabId) {
+    /// A shell with two tabs, the file at `path` and an active blank one. The first tab's
+    /// file was read again and is large now, so the shell asks before it loads it. Only a
+    /// test that says yes needs a real file there.
+    fn asking_to_load_again(path: &str, disk: bool) -> (Shell, TabId) {
         let (mut shell, _) = Shell::new();
-        let id = open_file(&mut shell, "/tmp/grown.log", "small");
+        let id = open_file(&mut shell, path, "small");
         let _ = shell.update(Message::NewTab);
         let big = "a".repeat(LARGE_FILE_LINE_BYTES);
-        let _ = shell.update(reload_result("/tmp/grown.log", id, &big, disk));
+        let _ = shell.update(reload_result(path, id, &big, disk));
         (shell, id)
     }
 
@@ -6198,21 +6240,28 @@ mod tests {
     fn reading_an_open_file_again_asks_first_if_it_is_large() {
         // Shaping a large file blocks the window for seconds, no matter why it is read
         // (#236). `Load anyway` replaces the text of the tab that asked for it, which is
-        // not the active one here, and opens no other tab.
+        // not the active one here, and opens no other tab. The file has changed once more
+        // by then, and the tab gets that text (#210).
+        let dir = tempfile::tempdir().expect("tempdir");
+        let path = dir.path().join("grown.log");
+        let newer = "b".repeat(LARGE_FILE_LINE_BYTES);
+        std::fs::write(&path, &newer).expect("write the file");
         for disk in [true, false] {
-            let (mut shell, id) = asking_to_load_again(disk);
-            assert_eq!(
-                queued(&shell),
-                [Path::new("/tmp/grown.log")],
-                "disk = {disk}"
-            );
+            let (mut shell, id) = asking_to_load_again(path.to_str().unwrap(), disk);
+            assert_eq!(queued(&shell), [path.as_path()], "disk = {disk}");
             assert_eq!(shell.core.docs[0].content(), "small", "disk = {disk}");
 
             let _ = shell.update(Message::LargeOpenConfirmed(front_id(&shell)));
             assert!(shell.confirm_large_open.is_empty());
             assert_eq!(shell.core.docs.len(), 2, "disk = {disk}");
             let doc = &shell.core.docs[0];
-            assert_eq!((doc.id, doc.content().len()), (id, LARGE_FILE_LINE_BYTES));
+            assert_eq!(doc.id, id);
+            assert!(doc.content() == newer, "disk = {disk}");
+            assert_eq!(
+                doc.disk_meta(),
+                Some(&watch::fingerprint(&path, newer.as_bytes())),
+                "the next change is compared with the text in the tab (disk = {disk})"
+            );
             assert_eq!(shell.editors[&id].text(), doc.content());
             assert_eq!(shell.core.active_doc().content(), "");
         }
@@ -6220,11 +6269,11 @@ mod tests {
 
     #[test]
     fn saving_a_tab_withdraws_the_question_about_loading_it_again() {
-        // The text that waits is older than the save, whether the tab was saved to its
-        // file or under another name. A yes would bring it back as if it were the saved
-        // one, and the next save would write it over what was just saved (#236).
+        // Whether the tab was saved to its file or under another name, it has the text of
+        // its file now (#236). The question has no point any more, and it names the old
+        // file.
         for path in ["/tmp/grown.log", "/tmp/other.log"] {
-            let (mut shell, id) = asking_to_load_again(true);
+            let (mut shell, id) = asking_to_load_again("/tmp/grown.log", true);
             let question = front_id(&shell);
             read_gated(
                 &mut shell,
@@ -6271,7 +6320,10 @@ mod tests {
     fn loading_a_tab_again_withdraws_the_question_about_overwriting_its_file() {
         // Both questions can wait for the same tab: Reload, and then Ctrl+S. After the
         // file is loaded there is nothing left to overwrite.
-        let (mut shell, id) = asking_to_load_again(true);
+        let dir = tempfile::tempdir().expect("tempdir");
+        let path = dir.path().join("grown.log");
+        std::fs::write(&path, "new").expect("write the file");
+        let (mut shell, id) = asking_to_load_again(path.to_str().unwrap(), true);
         let other = open_file(&mut shell, "/tmp/other.txt", "other");
         let _ = shell.update(Message::TabSelected(0));
         let meta = Some(changed_meta());
@@ -6288,7 +6340,7 @@ mod tests {
     #[test]
     fn a_question_about_loading_again_goes_when_its_tab_has_no_use_for_it() {
         // Closing the tab.
-        let (mut shell, _) = asking_to_load_again(true);
+        let (mut shell, _) = asking_to_load_again("/tmp/grown.log", true);
         read_gated(
             &mut shell,
             "/tmp/new.log",
@@ -6303,7 +6355,7 @@ mod tests {
 
         // Reading the file once more: another encoding was picked, or the file is small
         // again, or cannot be read.
-        let (mut shell, id) = asking_to_load_again(false);
+        let (mut shell, id) = asking_to_load_again("/tmp/grown.log", false);
         let old = front_id(&shell);
         let big = "b".repeat(LARGE_FILE_LINE_BYTES);
         let _ = shell.update(reload_result("/tmp/grown.log", id, &big, false));
@@ -6313,7 +6365,7 @@ mod tests {
         assert!(shell.confirm_large_open.is_empty());
         assert_eq!(shell.core.docs[0].content(), "cut");
 
-        let (mut shell, id) = asking_to_load_again(false);
+        let (mut shell, id) = asking_to_load_again("/tmp/grown.log", false);
         let _ = shell.update(Message::FileRead {
             file: FileToRead {
                 tab: Some(id),
@@ -8551,10 +8603,13 @@ mod ui_tests {
         // A single huge line is over a limit too, the one for its length. Unlike 50,000
         // lines, it is shaped quickly. So a real click on Open anyway can load the file
         // here, which would take many seconds with 50,000 lines in a debug build.
-        let (mut shell, _) = Shell::new();
+        let dir = tempfile::tempdir().expect("tempdir");
+        let path = dir.path().join("oneline.txt");
         let long = "a".repeat(LARGE_FILE_LINE_BYTES);
+        std::fs::write(&path, &long).expect("write the file");
+        let (mut shell, _) = Shell::new();
         let _ = shell.update(Message::FileRead {
-            file: FileToRead::opening("/tmp/oneline.txt"),
+            file: FileToRead::opening(path),
             result: Ok(long.into_bytes()),
         });
         assert!(
@@ -8609,10 +8664,14 @@ mod ui_tests {
         // Two large files at once (#148). After a click on Cancel for the first, the
         // bar has to come back for the second, and its Open anyway has to load that
         // one.
+        let dir = tempfile::tempdir().expect("tempdir");
+        let path = dir.path().join("oneline.txt");
+        let long = "a".repeat(LARGE_FILE_LINE_BYTES);
+        std::fs::write(&path, &long).expect("write the file");
         let (mut shell, _) = Shell::new();
         for (path, big) in [
-            ("/tmp/huge.log", "x\n".repeat(LARGE_FILE_LINES)),
-            ("/tmp/oneline.txt", "a".repeat(LARGE_FILE_LINE_BYTES)),
+            (Path::new("/tmp/huge.log"), "x\n".repeat(LARGE_FILE_LINES)),
+            (&path, long),
         ] {
             let _ = shell.update(Message::FileRead {
                 file: FileToRead::opening(path),
@@ -8639,12 +8698,12 @@ mod ui_tests {
 
     // ---- External-change watch (#51) ----
 
-    /// A shell with a tab whose file has changed on disk, so that `view` shows the
-    /// disk-changed bar with real buttons.
-    fn shell_with_disk_change() -> (Shell, TabId) {
+    /// A shell with a tab whose file, the one at `path`, has changed on disk, so that
+    /// `view` shows the disk-changed bar with real buttons.
+    fn shell_with_disk_change(path: &str) -> (Shell, TabId) {
         let (mut shell, _) = Shell::new();
         let _ = shell.update(Message::FileRead {
-            file: FileToRead::opening("/tmp/note.txt"),
+            file: FileToRead::opening(path),
             result: Ok(b"hello".to_vec()),
         });
         let id = shell.core.active_doc().id;
@@ -8661,7 +8720,7 @@ mod ui_tests {
 
     #[test]
     fn disk_changed_bar_keep_mine_button_dismisses_it() {
-        let (mut shell, _) = shell_with_disk_change();
+        let (mut shell, _) = shell_with_disk_change("/tmp/note.txt");
         assert!(matches!(
             shell.core.active_doc().disk_status,
             DiskStatus::Modified(_)
@@ -8689,7 +8748,7 @@ mod ui_tests {
         // Without unsaved edits, Reload loads the active tab's file again. The file is
         // read in the background, which does not happen in a test. So this checks that
         // the button is there and sends the reload message, and not what is loaded.
-        let (shell, _) = shell_with_disk_change();
+        let (shell, _) = shell_with_disk_change("/tmp/note.txt");
         let mut ui = simulator(shell.view());
         ui.click("Reload").expect("the Reload button");
         let messages: Vec<Message> = ui.into_messages().collect();
@@ -8702,14 +8761,14 @@ mod ui_tests {
     }
 
     /// [`shell_with_disk_change`] after Reload was chosen and the file turned out to be
-    /// large (#236).
-    fn shell_asking_to_reload() -> Shell {
-        let (mut shell, id) = shell_with_disk_change();
+    /// large (#236). Only a test that says yes needs a real file at `path`.
+    fn shell_asking_to_reload(path: &str) -> Shell {
+        let (mut shell, id) = shell_with_disk_change(path);
         let _ = shell.update(Message::FileRead {
             file: FileToRead {
                 tab: Some(id),
                 decode: core::Decode::Tolerant(core::FileEncoding::default()),
-                ..FileToRead::opening("/tmp/note.txt")
+                ..FileToRead::opening(path)
             },
             result: Ok("a".repeat(LARGE_FILE_LINE_BYTES).into_bytes()),
         });
@@ -8718,7 +8777,7 @@ mod ui_tests {
 
     #[test]
     fn cancelling_the_reload_of_a_large_file_keeps_the_text_and_the_announcement() {
-        let mut shell = shell_asking_to_reload();
+        let mut shell = shell_asking_to_reload("/tmp/note.txt");
         let mut ui = simulator(shell.view());
         assert!(
             ui.find("Reload").is_err(),
@@ -8737,7 +8796,10 @@ mod ui_tests {
 
     #[test]
     fn load_anyway_button_reloads_a_large_file() {
-        let mut shell = shell_asking_to_reload();
+        let dir = tempfile::tempdir().expect("tempdir");
+        let path = dir.path().join("note.txt");
+        std::fs::write(&path, "a".repeat(LARGE_FILE_LINE_BYTES)).expect("write the file");
+        let mut shell = shell_asking_to_reload(path.to_str().unwrap());
         let mut ui = simulator(shell.view());
         ui.click("Load anyway").expect("the Load anyway button");
         for message in ui.into_messages() {
@@ -8750,9 +8812,35 @@ mod ui_tests {
     }
 
     #[test]
+    fn load_anyway_for_a_deleted_file_shows_the_error_and_the_announcement() {
+        // The file is deleted while the question waits (#210), and the watch reports it.
+        let dir = tempfile::tempdir().expect("tempdir");
+        let path = dir.path().join("note.txt");
+        let mut shell = shell_asking_to_reload(path.to_str().unwrap());
+        let _ = shell.update(Message::DiskChangeObserved {
+            id: shell.core.active_doc().id,
+            meta: None,
+        });
+        let mut ui = simulator(shell.view());
+        ui.click("Load anyway").expect("the Load anyway button");
+        for message in ui.into_messages() {
+            let _ = shell.update(message);
+        }
+        assert_eq!(shell.active_editor().text(), "hello");
+        let error = format!("Error: {}", shell.error.as_ref().expect("an error"));
+        let mut ui = simulator(shell.view());
+        assert!(ui.find("Load anyway").is_err(), "the question is gone");
+        assert!(ui.find(error.as_str()).is_ok(), "the error is shown");
+        assert!(
+            ui.find("Keep in editor").is_ok(),
+            "the announcement says that the file was deleted"
+        );
+    }
+
+    #[test]
     fn the_question_about_another_tab_warns_about_its_edits_and_hides_no_announcement() {
         // The app asks about note.txt, while other.txt is active and has changed too.
-        let mut shell = shell_asking_to_reload();
+        let mut shell = shell_asking_to_reload("/tmp/note.txt");
         let _ = shell.update(Message::FileRead {
             file: FileToRead::opening("/tmp/other.txt"),
             result: Ok(b"other".to_vec()),

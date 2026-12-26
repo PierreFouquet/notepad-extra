@@ -41,6 +41,12 @@ that nobody sits in front of a frozen window and wonders why.
 
 - `Open anyway` opens the file like any other.
 - `Load anyway` replaces the text of the tab that asked for it, even if another tab is selected.
+- Both read the file when they are pressed (ADR-0048). If it changed while the question waited, the
+  tab gets the new text. A change after it has loaded is noticed as usual. The question keeps the
+  numbers it came with, and the app does not ask again if the file has grown.
+- If the file was deleted by then or cannot be read, the error is shown and no tab opens. An open
+  tab keeps its text. The same goes for `Reopen as…` if the file now has bytes that are not valid in
+  the chosen encoding.
 - `Cancel` opens nothing and changes nothing. After `Reload`, the app says again that the file
   changed.
 - Several large files wait in a row. The question says `1 more large file is waiting.` or
@@ -52,8 +58,8 @@ that nobody sits in front of a frozen window and wonders why.
 
 ### What to expect
 
-- While a file is being prepared for the screen, the window does not react. Measured, with lines of
-  about 60 bytes:
+- While a file is being prepared for the screen, the window does not react. After a yes, that starts
+  with reading it. Measured, with lines of about 60 bytes:
 
 | Lines | Size | Time | Memory |
 | --- | --- | --- | --- |
@@ -63,12 +69,15 @@ that nobody sits in front of a frozen window and wonders why.
 
 ### Known problems
 
-- #210: `Open anyway` and `Load anyway` take the text the file had when the question came up. If the
-  file changed or was deleted in the meantime, nothing says so, and saving can overwrite the newer
-  content.
-- #323: while an open file is being read again, before the question comes, the tab can be saved to
-  the same file. The question is then about the text from before the save and says nothing about a
-  loss.
+- #366: a very large text from a command or a pipe, as with `notepad-extra <(some command)`, cannot
+  be opened. It can be read only once, and the app has done that before it asks. A yes shows an
+  error.
+- #305: a second click on `Open anyway` or `Load anyway` while the first file loads also answers for
+  the next one.
+- #343: if another program changes the file while `Open anyway` is loading it, nothing says so, and
+  the next save overwrites that change.
+- #323: `Load anyway` while the tab is still being saved to the same file can read a file that is
+  only half written. The tab then counts as saved, and the next save writes that half.
 - #138: a jump far down in a file with highlighting, for example with Ctrl+End, can take very long:
   about 40 seconds at 200,000 lines of Rust.
 - #139: without line wrapping, changing the size of the window is slow: about half a second for each
@@ -99,11 +108,15 @@ that nobody sits in front of a frozen window and wonders why.
   `tests::the_prompt_says_how_many_more_large_files_are_waiting`,
   `tests::the_prompt_fits_a_file_that_is_already_open`,
   `ui_tests::the_question_about_another_tab_warns_about_its_edits_and_hides_no_announcement`.
-- Answers: `tests::confirming_a_large_open_loads_the_stashed_buffer`,
+- Answers: `tests::confirming_a_large_open_loads_the_file_as_it_is_then`,
+  `tests::a_yes_to_a_file_that_cannot_be_loaded_any_more_changes_no_text`,
+  `tests::a_yes_never_reads_what_is_no_normal_file`,
   `tests::cancelling_a_large_open_loads_nothing`,
   `ui_tests::large_file_bar_open_anyway_button_loads_the_file`,
   `ui_tests::large_file_bar_cancel_button_loads_nothing`,
   `ui_tests::load_anyway_button_reloads_a_large_file`,
+  `ui_tests::load_anyway_for_a_deleted_file_shows_the_error_and_the_announcement`,
+  `tests::reading_an_open_file_again_asks_first_if_it_is_large`,
   `ui_tests::cancelling_the_reload_of_a_large_file_keeps_the_text_and_the_announcement`,
   `tests::saving_a_tab_withdraws_the_question_about_loading_it_again`,
   `tests::a_file_that_arrives_after_its_tab_was_saved_under_another_name_is_ignored`,
@@ -124,3 +137,4 @@ that nobody sits in front of a frozen window and wonders why.
 | --- | --- | --- |
 | #157 | Written down as it is today | accepted |
 | #236 | Open, `Reload` and `Reopen as…` read a file in one way, so the question comes before all three | accepted |
+| #210 | Only the path is kept while the question waits, and a yes reads the file as it is then | accepted |

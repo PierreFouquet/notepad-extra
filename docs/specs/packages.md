@@ -101,3 +101,4 @@ GitHub in the [spec for releases](releases.md).
 | Issue | Change | Status |
 | --- | --- | --- |
 | #157 | Written down as it is today | accepted |
+| #361 | The download of a system's image is tried up to three times, like the install. A check that still fails only because of a server may be started once more (ADR-0240) | accepted |

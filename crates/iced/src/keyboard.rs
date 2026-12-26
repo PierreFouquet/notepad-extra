@@ -1775,7 +1775,7 @@ mod tests {
         // next group. After a click it does, because the next one is for what the user saw.
         let then = (option::of(place), any::<bool>());
         let groups = vec((keys.clone(), drags, keys, then), 1..6);
-        // One case takes a tenth of a second in a debug build.
+        // One case takes 0.3 s in a debug build.
         let config = ProptestConfig::with_cases(32);
         proptest!(config, |(groups in groups)| {
             let mut busy = App::start();

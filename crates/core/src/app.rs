@@ -4945,6 +4945,28 @@ mod tests {
     }
 
     #[test]
+    fn overwrite_is_for_the_new_file_while_save_as_is_on_its_way() {
+        let mut s = State::default();
+        let [first, second] = ["/t/a.txt", "/t/b.txt"].map(|path| {
+            load(&mut s, path, path);
+            let id = s.active_doc().id;
+            save_as(&mut s, id, "/t/new.txt");
+            id
+        });
+        update(&mut s, Message::TabSelected(0));
+        assert_eq!(asked(&update(&mut s, Message::SaveRequested)), [first]);
+        // It waits for the save of the second tab, and does not go to `a.txt`.
+        let fx = update(&mut s, Message::OverwriteConfirmed { id: first });
+        assert_eq!((fx, s.saves.len()), (vec![], 3));
+        assert!(
+            s.saves
+                .iter()
+                .all(|save| save.path == Path::new("/t/new.txt"))
+        );
+        assert_eq!(s.saves[1].id, Some(second));
+    }
+
+    #[test]
     fn the_save_of_another_tab_does_not_decide_for_one_that_failed() {
         let mut s = State::default();
         let [first, second] = two_tabs_with_one_file(&mut s);

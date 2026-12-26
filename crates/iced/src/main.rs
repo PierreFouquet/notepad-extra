@@ -4786,6 +4786,7 @@ mod tests {
         };
         // This starts the second write, together with other work.
         let mut work = into_stream(shell.update(first)).expect("a file to write");
+        let limit = std::time::Duration::from_secs(10);
         let (done, polled) = std::sync::mpsc::channel();
         std::thread::spawn(move || {
             for _ in 0..100 {
@@ -4793,9 +4794,13 @@ mod tests {
             }
             let _ = done.send(());
         });
-        let polled = polled.recv_timeout(std::time::Duration::from_secs(10));
+        let polled = polled.recv_timeout(limit);
         assert!(polled.is_ok(), "the write runs on the thread that polls it");
-        assert_eq!(std::fs::read(&pipe).unwrap(), b"two one");
+        // Reading a pipe that nobody writes to would never end.
+        let (done, written) = std::sync::mpsc::channel();
+        std::thread::spawn(move || done.send(std::fs::read(&pipe)));
+        let written = written.recv_timeout(limit).expect("a write");
+        assert_eq!(written.unwrap(), b"two one");
     }
 
     #[test]

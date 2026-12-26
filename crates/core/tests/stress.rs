@@ -381,7 +381,7 @@ fn find_in_a_single_enormous_line() {
     assert_eq!(m.count(&line), 1_000_000);
     assert_eq!(goto_line_offset(&line, 5), 0);
     // The last match ends where the text ends.
-    let last = m.find_last(&line).expect("a match");
+    let last = m.matches(&line).last().expect("a match");
     assert_eq!(last.end, line.len());
 }
 

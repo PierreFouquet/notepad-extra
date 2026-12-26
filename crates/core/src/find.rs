@@ -128,25 +128,11 @@ impl Matcher {
         self.re.find_at(text, from).map(to_match)
     }
 
-    /// The last match that starts before byte `before`, for "find previous". A
-    /// regex can only search forwards, so this goes through the matches from the
-    /// top and keeps the last one that fits. It never builds the whole list.
-    pub fn find_last_before(&self, text: &str, before: usize) -> Option<Match> {
-        let before = before.min(text.len());
-        let mut last = None;
-        for m in self.re.find_iter(text) {
-            if m.start() < before {
-                last = Some(to_match(m));
-            } else {
-                break;
-            }
-        }
-        last
-    }
-
-    /// The last match in `text`, for "find previous" when it wraps around.
-    pub fn find_last(&self, text: &str) -> Option<Match> {
-        self.re.find_iter(text).last().map(to_match)
+    /// The matches from first to last, without overlaps. Searching from a place in the
+    /// middle of one can find a part of it, so what goes to the next or the previous
+    /// match takes it from here (#231).
+    pub fn matches<'a>(&'a self, text: &'a str) -> impl Iterator<Item = Match> + 'a {
+        self.re.find_iter(text).map(to_match)
     }
 
     /// How many matches there are, for "N matches" in the find bar. Matches do not
@@ -192,7 +178,7 @@ impl Matcher {
     /// list, so for a text that may be huge use [`Matcher::count`] and
     /// [`Matcher::find_from`].
     pub fn find_all(&self, text: &str) -> Vec<Match> {
-        self.re.find_iter(text).map(to_match).collect()
+        self.matches(text).collect()
     }
 
     /// Replace every match. Returns the new text and the number of replacements.
@@ -520,23 +506,9 @@ mod tests {
     }
 
     #[test]
-    fn find_last_before_and_last_walk_backward() {
-        let m = literal("ab");
-        let text = "ab_ab_ab";
-        assert_eq!(m.find_last(text), Some(Match { start: 6, end: 8 }));
-        assert_eq!(
-            m.find_last_before(text, 6),
-            Some(Match { start: 3, end: 5 })
-        );
-        assert_eq!(m.find_last_before(text, 0), None); // nothing before the top
-    }
-
-    #[test]
     fn no_match_returns_none_everywhere() {
         let m = literal("zzz");
         assert_eq!(m.find_from("abc", 0), None);
-        assert_eq!(m.find_last("abc"), None);
-        assert_eq!(m.find_last_before("abc", 3), None);
         assert_eq!(m.count("abc"), 0);
         assert_eq!(m.ordinal_of("abc", 0), 0);
     }

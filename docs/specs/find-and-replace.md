@@ -32,6 +32,7 @@ Finding text in the active tab, replacing it, and going to a line by its number.
 - Typing in `Find` selects the first match in the text and scrolls to it.
 - `Next`, Enter in `Find`, and F3 go to the next match. `Prev` and Shift+F3 go to the previous one.
   Both start at the caret, or at the end of the selection for `Next` and at its start for `Prev`.
+  A match is never taken in part: with the caret inside one, `Next` goes to the match after it.
 - After the last match comes the first, and before the first the last.
 - F3 and Shift+F3 also work while the bar is closed, with the last search text.
 - The bar shows where you are: `3 / 10` when a match is selected, `10 matches` when none is,
@@ -59,8 +60,8 @@ Finding text in the active tab, replacing it, and going to a line by its number.
 ### Replacing
 
 - `Replace`, or Enter in `Replace with`, replaces the selected match and selects the next one. If no
-  match is selected, it replaces the one at the caret, or else the next one. After Undo that is the one
-  that has just come back.
+  match is selected, it replaces the one at the caret, or else the next one, and with text selected the
+  first that starts in or after it. After Undo that is the one that has just come back.
 - `All` replaces every match in the tab. Text that the replacement brings in is not searched again.
 - `All` leaves the caret and the selection where they are in the text. But if only a match, or a part
   of one, was selected, nothing is selected afterwards, and the caret is behind what took its place.
@@ -128,6 +129,8 @@ Finding text in the active tab, replacing it, and going to a line by its number.
   `tests::find_query_selects_the_match_in_the_editor`,
   `app::tests::find_next_and_prev_cycle_with_wraparound`,
   `app::tests::a_search_starts_at_the_selection_or_the_caret`,
+  `app::tests::a_search_never_takes_a_part_of_a_match`,
+  `app::tests::replace_takes_the_empty_match_that_is_shown`,
   `keyboard::tests::next_and_replace_start_at_the_caret`,
   `app::tests::zero_width_matches_navigate_and_wrap`,
   `tests::next_and_prev_get_past_a_match_inside_a_two_byte_ending`,

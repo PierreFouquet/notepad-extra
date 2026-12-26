@@ -1643,26 +1643,30 @@ fn navigate(state: &mut State, selection: (usize, usize), forward: bool) -> Vec<
     };
     let content = state.docs[state.active].content();
     let here = in_order(selection);
-    let next = if forward {
-        // An empty match that is selected would be found again forever.
-        let current = state.find.current.filter(|c| *c == here);
-        let from = current.map_or(here.end, |c| find::resume_after(content, c));
-        match matcher.find_from(content, from) {
-            // A match with another start is the next one. With the same start, or
-            // without a match, this was the end, so start again at the top.
-            Some(hit) if current.is_none_or(|c| hit.start != c.start) => Some(hit),
-            _ => matcher.find_from(content, 0),
+    // An empty match that is selected would be found again forever.
+    let current = state.find.current.filter(|c| *c == here);
+    // One pass for the match, its number and the count (#126). Each match goes with its
+    // number.
+    let (mut count, mut first, mut found) = (0, None, None);
+    let mut last = None;
+    for hit in matcher.matches(content) {
+        count += 1;
+        first.get_or_insert((hit, count));
+        last = Some((hit, count));
+        if forward {
+            if found.is_none() && hit.start >= here.end && Some(hit) != current {
+                found = last;
+            }
+        } else if hit.start < here.start {
+            found = last;
         }
-    } else {
-        matcher
-            .find_last_before(content, here.start)
-            .or_else(|| matcher.find_last(content))
-    };
-    // One pass for the count and the ordinal (#126); see `refresh_find`.
-    let (count, ordinal) = matcher.count_and_ordinal(content, next.map(|h| h.start));
+    }
+    // Without one in that direction, go on at the other end.
+    let next = found.or(if forward { first } else { last });
     state.find.count = count;
+    state.find.ordinal = next.map_or(0, |(_, ordinal)| ordinal);
+    let next = next.map(|(hit, _)| hit);
     state.find.current = next;
-    state.find.ordinal = ordinal;
     next.map(|h| Effect::RevealRange {
         start: h.start,
         end: h.end,
@@ -1689,15 +1693,18 @@ fn replace_current(state: &mut State, selection: (usize, usize)) -> Vec<Effect> 
     let replaced = {
         let content = state.docs[state.active].content();
         let here = in_order(selection);
-        // After Undo the caret is behind the match that came back (ADR-0025).
-        let at_caret = if here.is_empty() {
-            matcher
-                .find_last_before(content, here.start)
-                .filter(|m| m.end >= here.start)
+        // A match that is selected is the one, also if `matches` does not have it, as an
+        // empty one right behind a replacement. At the caret, one that ends there counts
+        // too: after Undo the caret is behind the match that came back (ADR-0025).
+        let from = if state.find.current == Some(here) {
+            here.start
         } else {
-            None
+            let wanted = |m: &find::Match| {
+                let at = if here.is_empty() { m.end } else { m.start };
+                at >= here.start
+            };
+            matcher.matches(content).find(wanted).map_or(0, |m| m.start)
         };
-        let from = at_caret.unwrap_or(here).start;
         matcher.replace_next(content, from, &state.find.replacement)
     };
     let Some(rep) = replaced else {
@@ -3236,10 +3243,10 @@ mod tests {
         find_next(&mut s);
         assert_eq!(s.find.current, Some(Match { start: 2, end: 3 }));
         assert_eq!(s.find.ordinal, 2); // the "2" in "2 / 3"
-        // Find Previous goes one match back (`find_last_before`).
+        // Find Previous goes one match back.
         find_prev(&mut s);
         assert_eq!(s.find.current, Some(Match { start: 0, end: 1 }));
-        // From the first match it goes on to the last one (`find_last`).
+        // From the first match it goes on to the last one.
         find_prev(&mut s);
         assert_eq!(s.find.current, Some(Match { start: 4, end: 5 }));
         assert_eq!(s.find.ordinal, 3); // the "3" in "3 / 3"
@@ -3276,6 +3283,59 @@ mod tests {
     }
 
     #[test]
+    fn a_search_never_takes_a_part_of_a_match() {
+        // Regression (#231): with the caret inside a match, `Next` selected the rest of
+        // it, and `Replace` changed only that.
+        for (text, query, selection, next, ordinal, replaced) in [
+            (
+                "id 12345 and 678",
+                r"\d+",
+                (5, 5),
+                (13, 16),
+                2,
+                "id X and 678",
+            ),
+            (
+                "id 12345 and 678",
+                r"\d+",
+                (5, 7),
+                (13, 16),
+                2,
+                "id 12345 and X",
+            ),
+            ("aaaaa", "aa", (1, 1), (2, 4), 2, "Xaaa"),
+        ] {
+            let mut s = State::default();
+            update(&mut s, Message::Edited(text.into()));
+            update(&mut s, Message::FindOpened);
+            update(&mut s, Message::FindOptionToggled(FindOption::Regex));
+            update(&mut s, Message::FindQueryChanged(query.into()));
+            update(&mut s, Message::ReplaceTextChanged("X".into()));
+            let fx = update(&mut s, Message::FindNext { selection });
+            assert_eq!(reveal(&fx), Some(next), "{text:?} {selection:?}");
+            assert_eq!(s.find.ordinal, ordinal, "{text:?} {selection:?}");
+            update(&mut s, Message::ReplaceNext { selection });
+            assert_eq!(s.active_doc().content(), replaced, "{selection:?}");
+        }
+    }
+
+    #[test]
+    fn replace_takes_the_empty_match_that_is_shown() {
+        // Regression (#231): it took the match that ends there instead.
+        let mut s = State::default();
+        update(&mut s, Message::Edited("aab".into()));
+        update(&mut s, Message::FindOpened);
+        update(&mut s, Message::FindOptionToggled(FindOption::Regex));
+        update(&mut s, Message::FindQueryChanged("a*".into()));
+        update(&mut s, Message::ReplaceTextChanged("a".into()));
+        replace_next(&mut s);
+        assert_eq!(s.find.current, Some(Match { start: 1, end: 1 }));
+        update(&mut s, Message::ReplaceTextChanged("X".into()));
+        replace_next(&mut s);
+        assert_eq!(s.active_doc().content(), "aXb");
+    }
+
+    #[test]
     fn zero_width_matches_navigate_and_wrap() {
         let mut s = State::default();
         update(&mut s, Message::Edited("aa".into()));
@@ -3283,11 +3343,15 @@ mod tests {
         update(&mut s, Message::FindOptionToggled(FindOption::Regex));
         update(&mut s, Message::FindQueryChanged("a*".into()));
         assert_eq!(s.find.current, Some(Match { start: 0, end: 2 }));
+        // `aa` is the only match: an empty one right behind a match does not count.
         find_next(&mut s);
-        assert_eq!(s.find.current, Some(Match { start: 2, end: 2 })); // the empty match at the end
-        find_next(&mut s);
-        // The search finds the same empty match again, so it goes on from the top.
         assert_eq!(s.find.current, Some(Match { start: 0, end: 2 }));
+        assert_eq!((s.find.ordinal, s.find.count), (1, 1));
+        update(&mut s, Message::Edited("aab".into()));
+        for want in [0, 3, 0] {
+            find_next(&mut s);
+            assert_eq!(s.find.current.expect("a match").start, want);
+        }
 
         // An empty match that is not the last one is passed too (#231).
         update(&mut s, Message::Edited("a\nb\nc".into()));

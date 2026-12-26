@@ -1471,15 +1471,13 @@ impl Shell {
             // `FileRead`. If the read fails, because the file is missing or is a folder,
             // that shows the error and opens no tab. #42 wants that for a dropped folder.
             // Binary files do open (ADR-0034).
-            Message::OpenPicked(Some(path)) => {
-                self.apply_core(core::Message::OpenPathChosen(path), Resync::No)
-            }
+            Message::OpenPicked(Some(path)) => self.open(path),
             Message::OpenPicked(None) => Task::none(),
             Message::FileDropped(path) => {
                 // The files have been dropped, so hide the overlay. With several files
                 // this comes once for each, which does no harm.
                 self.drag_hover = false;
-                self.apply_core(core::Message::OpenPathChosen(path), Resync::No)
+                self.open(path)
             }
             // A drag (#42): show the overlay while a file is over the window, and hide
             // it if the drag leaves without a drop.
@@ -2011,6 +2009,19 @@ impl Shell {
                 }
             }
         }
+    }
+
+    /// Open the file at `path`, or go to its tab if it is open (ADR-0221). The watch does
+    /// not see every change, so the file of that tab is checked now, as if the watch had
+    /// reported it. Otherwise the tab could show an older text without saying so.
+    fn open(&mut self, path: PathBuf) -> Task<Message> {
+        let mut check = Task::none();
+        if self.core.tab_of(&path).is_some() {
+            self.error = None;
+            check = self.dispatch(Message::DiskEvent(vec![path.clone()]));
+        }
+        let open = self.apply_core(core::Message::OpenPathChosen(path), Resync::No);
+        Task::batch([open, check])
     }
 
     /// Read `path` in the background and send its bytes as [`Message::FileRead`]. A
@@ -7469,6 +7480,38 @@ mod tests {
         assert_eq!(shell.active_editor().cursor(), caret, "the caret stays");
         let _ = shell.update(Message::Undo);
         assert_eq!(shell.core.active_doc().content(), "old");
+    }
+
+    #[test]
+    fn opening_a_file_that_is_open_checks_it_on_the_disk() {
+        // The watch does not see every change. Without this check the tab showed the old
+        // text, and the next save wrote it over the newer one (#209).
+        use iced_test::futures::futures::executor::block_on_stream;
+        use iced_test::runtime::{Action, task::into_stream};
+        let dir = tempfile::tempdir().expect("tempdir");
+        let path = dir.path().join("a.txt");
+        std::fs::write(&path, "old").expect("seed the file");
+        let (mut shell, _) = Shell::new();
+        drop_file(&mut shell, &path);
+        drop_file(&mut shell, dir.path());
+        assert!(shell.error.is_some(), "a folder cannot be opened");
+
+        std::fs::write(&path, "from another program").expect("change the file");
+        let task = shell.update(Message::FileDropped(path.clone()));
+        assert_eq!(shell.error, None, "it was not about this file");
+        for action in into_stream(task).into_iter().flat_map(block_on_stream) {
+            if let Action::Output(result) = action {
+                let _ = shell.update(result);
+            }
+        }
+        let doc = shell.core.active_doc();
+        assert_eq!(doc.content(), "old", "the user decides");
+        assert!(matches!(doc.disk_status, DiskStatus::Modified(_)));
+
+        std::fs::remove_file(&path).expect("delete the file");
+        let _ = shell.update(Message::OpenPicked(Some(path)));
+        assert_eq!(shell.core.active_doc().disk_status, DiskStatus::Gone);
+        assert_eq!(shell.core.docs.len(), 1);
     }
 
     #[test]

@@ -705,8 +705,13 @@ pub fn update(state: &mut State, message: Message) -> Vec<Effect> {
             encoding,
             disk,
         } => {
-            // It may have got a tab while it was being read (ADR-0221).
+            // It may have got a tab while it was being read (ADR-0221). If it has changed
+            // since then, the tab has to say so.
             if let Some(index) = state.tab_of(&path) {
+                if disk.is_some() {
+                    let id = state.docs[index].id;
+                    update(state, Message::DiskChanged { id, meta: disk });
+                }
                 return update(state, Message::TabSelected(index));
             }
             let (eol, normalized) = EndOfLine::normalize(content);
@@ -1629,26 +1634,31 @@ mod tests {
     fn a_file_that_is_open_is_not_opened_again() {
         // Regression (#209): it got a second tab, which knew nothing of the first.
         let mut s = State::default();
-        load(&mut s, "/t/a.txt", "old");
+        load_with_meta(&mut s, "/t/a.txt", "old", meta(1, 3));
         update(&mut s, Message::Edited("mine".into()));
         update(&mut s, Message::SetEncoding("UTF-16 LE".into()));
         load(&mut s, "/t/b.txt", "bee");
         let before = s.docs.clone();
         let a = || PathBuf::from("/t/a.txt");
-        let read_twice = Message::FileLoaded {
+        let read_twice = |disk| Message::FileLoaded {
             path: a(),
             content: "changed on disk".into(),
             encoding: FileEncoding::default(),
-            disk: None,
+            disk,
         };
-        for message in [Message::OpenPathChosen(a()), read_twice] {
+        let changed = meta(2, 15);
+        for (message, status) in [
+            (Message::OpenPathChosen(a()), DiskStatus::InSync),
+            (read_twice(None), DiskStatus::InSync),
+            (read_twice(Some(changed)), DiskStatus::Modified(changed)),
+        ] {
             update(&mut s, Message::TabSelected(1));
             let title = Effect::SetTitle {
                 title: "a.txt".into(),
                 dirty: true,
             };
             assert_eq!(update(&mut s, message), vec![title], "nothing is read");
-            assert_eq!(s.active, 0);
+            assert_eq!((s.active, s.active_doc().disk_status), (0, status));
         }
         // The text, the unsaved edits and the encoding are as they were, and so are the
         // undo steps.

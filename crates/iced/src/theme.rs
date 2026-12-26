@@ -20,6 +20,7 @@ pub struct Tokens {
     pub divider: Color,
     pub text: Color,
     pub text_muted: Color,
+    pub selection: Color,
     pub btn_bg: Color,
     pub btn_border: Color,
     pub btn_hover: Color,
@@ -61,6 +62,7 @@ pub const LIGHT: Tokens = Tokens {
     divider: rgb(0xe2e6eb),
     text: rgb(0x1f2328),
     text_muted: rgb(0x626a73),
+    selection: rgb(0xb8e7ff),
     btn_bg: rgb(0xffffff),
     btn_border: rgb(0xd4d9df),
     btn_hover: rgb(0xeef1f5),
@@ -91,6 +93,8 @@ pub const DARK: Tokens = Tokens {
     divider: rgb(0x3d3f36),
     text: rgb(0xf2f2ea),
     text_muted: rgb(0xa6a89b),
+    // Must be darker than `app_bg`, or faint code is too hard to read on it (ADR-0233).
+    selection: rgb(0x000058),
     btn_bg: rgb(0x3a3c33),
     btn_border: rgb(0x4a4c40),
     btn_hover: rgb(0x45473c),
@@ -371,7 +375,7 @@ pub fn editor(t: Tokens) -> impl Fn(&iced::Theme, text_editor::Status) -> text_e
         border: Border::default(),
         placeholder: t.text_muted,
         value: t.text,
-        selection: t.accent,
+        selection: t.selection,
         line_number: t.text_muted,
     }
 }
@@ -390,7 +394,7 @@ pub fn input(t: Tokens) -> impl Fn(&iced::Theme, text_input::Status) -> text_inp
             icon: t.text_muted,
             placeholder: t.text_muted,
             value: t.text,
-            selection: t.accent,
+            selection: t.selection,
         }
     }
 }
@@ -442,6 +446,7 @@ pub fn picker_menu(t: Tokens) -> impl Fn(&iced::Theme) -> iced::widget::overlay:
 #[cfg(test)]
 mod tests {
     use super::*;
+    use notepad_syntax::ThemeMode;
 
     /// Cards and dropdown menus, which are everything that floats, must not get a
     /// blurred shadow (ADR-0057).
@@ -475,8 +480,7 @@ mod tests {
     /// and in every state (`docs/design/app.md`). A new style with text, or a new fill
     /// behind text, needs a line here. Another value for a colour does not.
     ///
-    /// Not here: selected text (#237), and text that gets its colour in `main.rs`, such as
-    /// that of a [`tab_label`].
+    /// Not here: text that gets its colour in `main.rs`, such as that of a [`tab_label`].
     #[test]
     fn the_text_of_every_style_stands_out_from_its_background() {
         let any = &iced::Theme::Light; // our styles do not look at it
@@ -535,10 +539,12 @@ mod tests {
             let editor = editor(t)(any, text_editor::Status::Active);
             check("editor", editor.value, editor.background);
             check("line numbers", editor.line_number, editor.background);
+            check("editor, selected", editor.value, editor.selection.into());
             // The state of a text field or a dropdown changes only its outline.
             let input = input(t)(any, text_input::Status::Active);
             check("input", input.value, input.background);
             check("input, empty", input.placeholder, input.background);
+            check("input, selected", input.value, input.selection.into());
             let picker = picker(t)(any, iced::widget::pick_list::Status::Active);
             check("picker", picker.text_color, picker.background);
             check("picker, empty", picker.placeholder_color, picker.background);
@@ -554,5 +560,41 @@ mod tests {
             too_faint.is_empty(),
             "less than 4.5 to 1 (docs/design/app.md): {too_faint:#?}"
         );
+    }
+
+    /// A selection stands out from the editor, and highlighted code has a contrast of at
+    /// least 3 to 1 on it (`docs/design/app.md`). A colour that has less than `enough` on
+    /// the editor itself is left out, because it is too faint for that (`Known problems` in
+    /// `docs/specs/themes.md`).
+    ///
+    /// The light selection takes about a quarter of the contrast away, so a colour needs
+    /// 3.96 on the editor to keep 3. On the dark one every solid colour gains contrast, so
+    /// the limit there is 3 itself. That a selection needs 1.2 is our own limit, a little
+    /// below what the two have today.
+    #[test]
+    fn a_selection_can_be_seen_and_code_on_it_can_be_read() {
+        for (mode, t, enough) in [
+            (ThemeMode::Light, LIGHT, 3.96),
+            (ThemeMode::Dark, DARK, 3.0),
+        ] {
+            let editor = editor(t)(&iced::Theme::Light, text_editor::Status::Active);
+            let selection = over(editor.selection, t.app_bg);
+            assert!(
+                selection.relative_contrast(t.app_bg) > 1.2,
+                "{mode:?}: the selection is too hard to see"
+            );
+            for item in &notepad_syntax::highlight_theme(mode).scopes {
+                let Some(c) = item.style.foreground else {
+                    continue;
+                };
+                let text = Color::from_rgba8(c.r, c.g, c.b, f32::from(c.a) / 255.0);
+                let on = |fill| over(text, fill).relative_contrast(fill);
+                assert!(
+                    on(t.app_bg) < enough || on(selection) >= 3.0,
+                    "{mode:?}: {c:?} has only {:.2} to 1 while it is selected",
+                    on(selection)
+                );
+            }
+        }
     }
 }

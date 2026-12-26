@@ -115,3 +115,4 @@ name, and the user can choose another one.
 | Issue | Change | Status |
 | --- | --- | --- |
 | #157 | Written down as it is today | accepted |
+| #199 | A file whose name is not valid UTF-8 gets its language | accepted |

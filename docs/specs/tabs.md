@@ -135,3 +135,4 @@ belongs to its file, so switching away and back changes nothing.
 | #157 | Written down as it is today | accepted |
 | #350 | A name chosen for the empty tab no longer reaches a file that has taken its place | accepted |
 | #209 | Opening a file that is already open goes to its tab. If two tabs still end up with one file, both are told about changes (ADR-0221) | accepted |
+| #199 | A file whose name is not valid UTF-8 is shown with its name and a replacement character, and gets its language | accepted |

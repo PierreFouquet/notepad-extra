@@ -35,7 +35,8 @@ decision to the user.
   same file, the save is a change from outside for that one (ADR-0221).
 - A file that is open through a symbolic link is announced when the file behind the link changes, even
   if that is in another folder. The same goes for a file whose path leads through a link to a folder.
-  If the link is pointed somewhere else, the file it now leads to counts (ADR-0045).
+  If the link is pointed somewhere else, the file it now leads to counts, even if it has the same time
+  and size (ADR-0045).
 - The app never changes the text in the tab without being told to (ADR-0043).
 
 ### Announcing

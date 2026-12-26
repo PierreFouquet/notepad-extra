@@ -12,6 +12,7 @@ use notify::{
     Config, ErrorKind, Event, EventKind, PollWatcher, RecommendedWatcher, RecursiveMode, Watcher,
 };
 use std::collections::{HashMap, HashSet};
+use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::Sender;
 use std::time::{Duration, Instant, SystemTime};
@@ -120,12 +121,20 @@ fn folder_id(dir: &Path) -> Option<FolderId> {
     Some((number, folder.created().ok()))
 }
 
-/// The folders that decide which file is at `path`, each with its [`folder_id`]: for each
-/// link on the way there, the folder that this link is in, and last the one that the file is
-/// in. A folder can be missing.
-///
-/// A link in the root folder, such as `/tmp` on macOS, does not count (ADR-0045).
-fn folders_of(path: &Path) -> Vec<(Option<FolderId>, PathBuf)> {
+/// Where the file at a path really is.
+#[derive(Debug, Clone, PartialEq)]
+struct Place {
+    /// The folders that decide it, each with its [`folder_id`]: for each link on the way, the
+    /// folder that this link is in, and last the one that the file is in. A folder can be
+    /// missing.
+    folders: Vec<(Option<FolderId>, PathBuf)>,
+    /// The name of the file in the last of them.
+    name: Option<OsString>,
+}
+
+/// The [`Place`] of the file at `path`. A link in the root folder, such as `/tmp` on macOS,
+/// does not count (ADR-0045).
+fn place_of(path: &Path) -> Place {
     let mut path = std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf());
     let mut dirs = Vec::new();
     // Links can lead in a circle. Linux gives up after 40 too.
@@ -148,7 +157,10 @@ fn folders_of(path: &Path) -> Vec<(Option<FolderId>, PathBuf)> {
         path = led_to.components().chain(rest).collect();
     }
     let with_id = |dir: PathBuf| (folder_id(&dir), dir);
-    dirs.into_iter().map(with_id).collect()
+    Place {
+        folders: dirs.into_iter().map(with_id).collect(),
+        name: path.file_name().map(OsString::from),
+    }
 }
 
 /// Add the folders that `event` is about to `dirs_hit`, as they are written there: those that
@@ -232,9 +244,10 @@ fn poll_dirs(dirs: &[PathBuf], raw_tx: Sender<Event>) -> Option<PollWatcher> {
 /// check them itself (ADR-0045). Files that were only read do not appear. A link also
 /// counts as a file of the folder it leads to.
 ///
-/// The receiver ends when other folders have to be watched: one is missing, is there again
-/// or was made anew, or a link leads somewhere else. What happened last is then not
-/// reported, so the caller has to start a new watch and check all files.
+/// The receiver ends when a file is in another place: its folder is missing, is there again or
+/// was made anew, or a link leads somewhere else. What happened last is then not reported, so
+/// the caller has to start a new watch and check all files. Another file can have the same
+/// time and size, so it has to read them.
 ///
 /// The caller must keep the [`Watchers`] for as long as it wants to hear of changes. The
 /// result is `None` only if neither the system's watcher nor polling could start (#175).
@@ -258,14 +271,14 @@ fn spawn_watch_with<W: Watcher>(
     // Where the open files are now. The folders have their links resolved, so that events
     // can be compared with them (see [`canonical`]). The files keep the paths under
     // which they were opened, because the shell knows them by those.
-    let mut folders = HashMap::new();
+    let mut places = HashMap::new();
     let mut by_dir: HashMap<PathBuf, Vec<PathBuf>> = HashMap::new();
     for file in files {
-        let its_folders = folders_of(&file);
-        for (_, dir) in &its_folders {
+        let place = place_of(&file);
+        for (_, dir) in &place.folders {
             by_dir.entry(dir.clone()).or_default().push(file.clone());
         }
-        folders.insert(file, its_folders);
+        places.insert(file, place);
     }
 
     // Both watchers send their events through this.
@@ -288,21 +301,21 @@ fn spawn_watch_with<W: Watcher>(
     // its watch began. So this thread looks at all folders again after a moment, and then
     // goes on only for those that are missing. It is not the thread below, because a drive
     // that is gone can take a minute to say so, and the reports must not wait for that.
-    let mut unsure = folders.clone();
+    let mut unsure = places.clone();
     let lookout = batch_tx.clone();
     std::thread::spawn(move || {
         while !unsure.is_empty() && !lookout.is_closed() {
             std::thread::sleep(POLL_INTERVAL);
-            if unsure.iter().any(|(file, then)| folders_of(file) != *then) {
+            if unsure.iter().any(|(file, then)| place_of(file) != *then) {
                 lookout.close_channel();
             }
-            unsure.retain(|_, then| then.iter().any(|(id, _)| id.is_none()));
+            unsure.retain(|_, then| then.folders.iter().any(|(id, _)| id.is_none()));
         }
     });
 
     // This thread collects the events until it is quiet, or until it has waited long
     // enough, and then sends the files they may concern. It ends when the `Watchers` or
-    // the receiver are dropped, or when one of these files is in other folders now.
+    // the receiver are dropped, or when one of these files is in another place now.
     std::thread::spawn(move || {
         while let Ok(first) = raw_rx.recv() {
             let started = Instant::now();
@@ -316,7 +329,7 @@ fn spawn_watch_with<W: Watcher>(
                 note_touched_dirs(&mut dirs_hit, more, &by_dir);
             }
             let hits = files_in_touched_dirs(&dirs_hit, &by_dir);
-            if hits.iter().any(|file| folders_of(file) != folders[file]) {
+            if hits.iter().any(|file| place_of(file) != places[file]) {
                 break;
             }
             if !hits.is_empty() && batch_tx.unbounded_send(hits).is_err() {
@@ -722,7 +735,7 @@ mod tests {
         let here = std::env::current_dir().expect("the current folder");
         let here = here.canonicalize().expect("its real path");
         for path in [Path::new("Cargo.toml"), &here.join("src/../Cargo.toml")] {
-            let folders = folders_of(path);
+            let folders = place_of(path).folders;
             assert_eq!(folders, [(folder_id(&here), here.clone())]);
             assert_ne!(folders[0].0, None);
         }
@@ -769,7 +782,7 @@ mod tests {
                 let target = target.replace("ROOT", root.to_str().expect("a UTF-8 path"));
                 std::os::unix::fs::symlink(target, root.join(link)).expect("make a link");
             }
-            let folders = folders_of(&root.join(open));
+            let folders = place_of(&root.join(open)).folders;
             let wanted = wanted.iter().map(|folder| root.join(folder));
             let wanted: Vec<_> = wanted.map(|dir| (folder_id(&dir), dir)).collect();
             assert_eq!(folders, wanted, "{links:?}");
@@ -786,7 +799,7 @@ mod tests {
         for (link, target) in [("a", "b"), ("b", "a/x")] {
             std::os::unix::fs::symlink(target, dir.path().join(link)).expect("make a link");
         }
-        assert!(!folders_of(&dir.path().join("a")).is_empty());
+        assert!(!place_of(&dir.path().join("a")).folders.is_empty());
     }
 
     /// The root folder is not watched because of a link in it, such as `/bin` on Linux and
@@ -796,7 +809,7 @@ mod tests {
     fn a_link_in_the_root_folder_does_not_count() {
         for path in ["/bin/sh", "/etc/hosts"] {
             let root = Path::new("/");
-            let folders = folders_of(Path::new(path));
+            let folders = place_of(Path::new(path)).folders;
             assert!(!folders.is_empty(), "{path}");
             assert!(folders.iter().all(|(_, dir)| dir != root), "{path}");
         }

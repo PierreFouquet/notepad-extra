@@ -357,6 +357,7 @@ fn watch_worker(
     Box::pin(iced::stream::channel(
         16,
         move |mut output: Sender<Message>| async move {
+            let mut may_be_others = false;
             loop {
                 let watched = files.clone();
                 let watch = on_own_thread(move || watch::spawn_watch(watched)).await;
@@ -373,11 +374,17 @@ fn watch_worker(
                 let mut batches = stream::iter([files.clone()]).chain(batches);
                 while let Some(paths) = batches.next().await {
                     let looks = on_own_thread(move || watch::look_at(paths)).await;
-                    let report = Message::DiskEvent(looks.unwrap_or_default());
+                    let looks = looks.unwrap_or_default();
+                    let report = Message::DiskEvent {
+                        looks,
+                        may_be_others,
+                    };
                     if output.send(report).await.is_err() {
                         return; // the app is gone
                     }
+                    may_be_others = false;
                 }
+                may_be_others = true;
                 // The watchers have to live as long as the inner loop: the native one, if it
                 // started, and any poller (#171, #175). When they are dropped, here or because
                 // iced drops the stream, the watch ends and so do its threads.
@@ -490,10 +497,14 @@ enum Message {
     /// These open files may have changed on disk, and this is how they look. It comes from
     /// the watcher ([`watch`]), which waits a moment, so that a burst of changes gives one
     /// report, and which reports all files when it starts. [`look_at_file`] sends it too. A file
-    /// whose time and size are still those its tab remembers is left alone. One that has
-    /// changed is read, and [`Message::DiskChangeObserved`] has the result. A path without
-    /// a tab does nothing.
-    DiskEvent(HashMap<PathBuf, Look>),
+    /// whose time and size are still those its tab remembers is left alone, unless
+    /// `may_be_others`: a link can lead to another file with the same time and size (#355).
+    /// One that has changed is read, and [`Message::DiskChangeObserved`] has the result. A
+    /// path without a tab does nothing.
+    DiskEvent {
+        looks: HashMap<PathBuf, Look>,
+        may_be_others: bool,
+    },
     /// A changed file has been read and hashed in the background. `meta` is its new
     /// fingerprint, or `Err` if it is gone or cannot be read. The core decides what
     /// that means: our own write, only a new time, or a real change. `base` is what the
@@ -1680,7 +1691,10 @@ impl Shell {
             // ---- External-change watch (#51) ----
             // The watch has looked at these open files. Those that are not as their tab
             // remembers them are read, or reported to the core at once if they are gone.
-            Message::DiskEvent(looks) => {
+            Message::DiskEvent {
+                looks,
+                may_be_others,
+            } => {
                 // Copy what is needed from the tabs. `self.core` must not be borrowed any
                 // more when `apply_core` is called below.
                 let docs = self.core.docs.iter();
@@ -1694,7 +1708,7 @@ impl Shell {
                         let changed = (doc.id, base, path.clone(), *look);
                         // A check that is still running may have read another version (#232).
                         let is_read = self.checks.contains_key(&(doc.id, path.clone()));
-                        (is_read || !doc.nothing_new(*look)).then_some(changed)
+                        (may_be_others || is_read || !doc.nothing_new(*look)).then_some(changed)
                     })
                     .collect();
                 let checks = changed
@@ -4076,7 +4090,10 @@ async fn pick_save() -> Option<PathBuf> {
 /// background, because a drive that no longer answers can take a minute (#424).
 fn look_at_file(path: Option<PathBuf>) -> Task<Message> {
     let look = on_own_thread(move || watch::look_at(Vec::from_iter(path)));
-    Task::perform(look, |seen| Message::DiskEvent(seen.unwrap_or_default()))
+    Task::perform(look, |looks| Message::DiskEvent {
+        looks: looks.unwrap_or_default(),
+        may_be_others: false,
+    })
 }
 
 /// Write the text of document `id` to `path`, with the line ending `eol` and in `encoding`
@@ -4272,7 +4289,10 @@ mod tests {
 
     /// The watcher reports `path`, and has looked at it.
     pub(super) fn watched(path: &Path) -> Message {
-        Message::DiskEvent(watch::look_at(vec![path.to_path_buf()]))
+        Message::DiskEvent {
+            looks: watch::look_at(vec![path.to_path_buf()]),
+            may_be_others: false,
+        }
     }
 
     /// Run the test `name` again in a process of its own, where the folders of the user are
@@ -10255,7 +10275,7 @@ mod tests {
         let mut work = into_stream(task).expect("a window to close");
         assert!(matches!(block_on(work.next()), Some(Action::Window(_))));
         let look = block_on(work.next());
-        let is_look = |action| matches!(action, Action::Output(Message::DiskEvent(_)));
+        let is_look = |action| matches!(action, Action::Output(Message::DiskEvent { .. }));
         assert!(look.is_some_and(is_look));
     }
 
@@ -11367,7 +11387,7 @@ mod tests {
 
         /// The app hears of one of the results. What was seen of the file comes in order.
         fn hear(&mut self, index: usize) {
-            let is_look = |m: &Message| matches!(m, Message::DiskEvent(_));
+            let is_look = |m: &Message| matches!(m, Message::DiskEvent { .. });
             let first = self.results.iter().position(is_look);
             let index = match first {
                 Some(first) if is_look(&self.results[index]) => first,
@@ -11572,25 +11592,30 @@ mod tests {
     fn the_file_that_a_link_leads_to_later_is_watched() {
         // Regression (#355): after the link was pointed at a file in a third folder, changes to
         // that file were not noticed. If a folder on the way was the link, not even the new
-        // file was.
-        for (open, link, rest) in [("a.txt", "a.txt", "a.txt"), ("now/a.txt", "now", "")] {
+        // file was, and never if it had the same time and size.
+        for (open, link, target, file) in [
+            ("home/a.txt", "home/a.txt", "../NAME/a.txt", "NAME/a.txt"),
+            ("home/now/a.txt", "home/now", "../NAME", "NAME/a.txt"),
+            ("home/a.txt", "home/a.txt", "NAME.txt", "home/NAME.txt"),
+        ] {
             let dir = tempfile::tempdir().expect("tempdir");
-            let file = |folder: &str| dir.path().join(folder).join("a.txt");
             for folder in ["home", "one", "two"] {
                 std::fs::create_dir(dir.path().join(folder)).expect("make a folder");
             }
-            std::fs::write(file("one"), "one").expect("write a file");
-            std::fs::write(file("two"), "the second").expect("write the other file");
-            let link = dir.path().join("home").join(link);
-            let lead_to = |folder: &str| {
+            let file = |name: &str| dir.path().join(file.replace("NAME", name));
+            for name in ["one", "two"] {
+                write_with_time(&file(name), name, std::time::UNIX_EPOCH);
+            }
+            let link = dir.path().join(link);
+            let lead_to = |name: &str| {
                 let _ = std::fs::remove_file(&link);
-                let target = Path::new("..").join(folder).join(rest);
+                let target = target.replace("NAME", name);
                 std::os::unix::fs::symlink(target, &link).expect("make the link");
             };
 
             lead_to("one");
             let (mut shell, _) = Shell::new();
-            let path = dir.path().join("home").join(open);
+            let path = dir.path().join(open);
             let id = open_file(&mut shell, path.to_str().expect("a UTF-8 path"), "one");
             let messages = watch_in_sync(&mut shell);
             lead_to("two");
@@ -11600,7 +11625,7 @@ mod tests {
             );
             let reloaded = finish(shell.update(Message::ReloadChangedFile(id)));
             deliver(&mut shell, reloaded);
-            assert_eq!(shell.core.active_doc().content(), "the second");
+            assert_eq!(shell.core.active_doc().content(), "two");
 
             let change = || std::fs::write(file("two"), "changed").expect("change the file");
             assert!(

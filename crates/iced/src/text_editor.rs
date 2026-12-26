@@ -5201,16 +5201,16 @@ mod tests {
             // A new selection starts again with single characters.
             (
                 &[
-                    SelectWord,
+                    SelectLine,
                     Move(Motion::Left),
                     Select(Motion::Right),
                     Select(Motion::Right),
                 ],
-                Some("ba"),
+                Some("fo"),
             ),
             (
                 &[
-                    SelectWord,
+                    SelectLine,
                     SelectAll,
                     Select(Motion::Left),
                     Select(Motion::Left),

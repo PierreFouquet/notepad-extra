@@ -76,7 +76,7 @@ How files are opened and saved. The app changes nothing in them that the user di
 - #240: a message stays when another tab is selected, and does not name the file it is about.
   It also hides the status bar, so after a save was refused because of the encoding, the list that
   changes the encoding cannot be reached until the message is closed.
-- #216: on Windows and macOS, a save empties the file and then fills it. If the disk is full or the
+- #397: on Windows and macOS, a save empties the file and then fills it. If the disk is full or the
   app is ended in the middle of it, the file can be left incomplete. On Linux this holds only for a
   file with a second name (a hard link), with another owner or group than a new file would get, or in
   a folder in which the user may not write (ADR-0236).

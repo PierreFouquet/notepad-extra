@@ -53,8 +53,8 @@ the fonts and the language. There is no menu bar.
   tab is chosen, no dropdown opens, and the caret and the selection stay as they are.
 - While one of the two is open, nothing beside it reacts to the pointer: no button lights up, and the
   wheel does not scroll the text.
-- A question or an error that appears closes them too, so one click is enough to answer it. So does a
-  file that is dragged over the window.
+- A question or an error that appears closes them too, so one click is enough to answer it. So do a
+  file that is dragged over the window and a new size of the window.
 - Clicking outside an open dropdown closes it.
 
 ### Narrow windows
@@ -97,7 +97,7 @@ the fonts and the language. There is no menu bar.
 - The right-click menu and the list of tabs: `ui_tests::a_click_beside_an_open_menu_only_closes_it`,
   `ui_tests::a_click_on_an_entry_of_an_open_menu_chooses_it`,
   `ui_tests::the_wheel_does_not_scroll_the_text_beside_an_open_menu`,
-  `ui_tests::a_question_or_an_error_that_appears_closes_an_open_menu`,
+  `ui_tests::a_question_an_error_a_drag_or_a_resize_closes_an_open_menu`,
   `ui_tests::a_field_keeps_the_keyboard_when_a_menu_opens_and_closes`.
 - No test: the toolbar goes on in more rows in a narrow window.
 - No test: which buttons look pressed, and that none lights up beside an open menu.

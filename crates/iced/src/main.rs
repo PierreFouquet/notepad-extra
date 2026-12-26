@@ -1293,8 +1293,9 @@ impl Shell {
     ///
     /// Two messages get neither. [`Message::EditorCursorMoved`] comes with *every*
     /// movement of the pointer over the editor and only notes where it is (#97 item 3).
-    /// [`Message::WindowResized`] only notes the width, and iced redraws the window
-    /// after a resize anyway. Neither can move the caret or change a document.
+    /// [`Message::WindowResized`] only notes the width and closes an open menu, and iced
+    /// redraws the window after a resize anyway. Neither can move the caret or change a
+    /// document.
     ///
     /// The scroll messages ([`Message::ScrollNudge`], [`Message::ScrollSettle`] and the
     /// widget's `Scroll` action) cannot do that either, so they do not refresh the
@@ -1778,10 +1779,12 @@ impl Shell {
                 Task::none()
             }
 
-            // The tab strip needs the width to know which tabs fit (#70). Nothing else
-            // to do, because iced redraws the window after a resize anyway.
+            // The tab strip needs the width to know which tabs fit (#70). An open menu could
+            // now be out of sight and still take the next click, so it closes. iced redraws
+            // the window after a resize anyway.
             Message::WindowResized(width) => {
                 self.window_width = width;
+                self.close_menus();
                 Task::none()
             }
 
@@ -2540,8 +2543,7 @@ impl Shell {
     /// button to choose it and a `×` to close it. `view` floats this card over the top
     /// right corner of the editor, so that it hangs below the `▾ N more` button. The
     /// card has a fixed width and cuts off longer names. If all tabs fit, this returns
-    /// an empty element: after the window was made wider, the menu can still count as
-    /// open.
+    /// an empty element: after tabs were closed in it, the menu can still count as open.
     fn tabs_overflow_menu<'a>(
         &'a self,
         ui: iced::Font,
@@ -8662,9 +8664,10 @@ mod ui_tests {
         assert_eq!([chosen, closed], [hidden, hidden]);
     }
 
-    /// Otherwise the first click on an answer would only close the menu.
+    /// Otherwise the menu would take the first click on an answer, lie on top of a file that
+    /// was dropped, or be out of sight in a smaller window and still take a click.
     #[test]
-    fn a_question_or_an_error_that_appears_closes_an_open_menu() {
+    fn a_question_an_error_a_drag_or_a_resize_closes_an_open_menu() {
         let read = |result| Message::FileRead {
             path: PathBuf::from("/tmp/other.txt"),
             result,
@@ -8695,6 +8698,7 @@ mod ui_tests {
                 ),
                 ("an error", read(Err("it is gone".into()))),
                 ("a file dragged over the window", Message::FilesHovered),
+                ("a new size of the window", Message::WindowResized(640.0)),
             ] {
                 let _ = shell.update(open.clone());
                 let _ = shell.update(message);

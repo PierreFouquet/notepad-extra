@@ -98,7 +98,7 @@ belongs to its file, so switching away and back changes nothing.
   `ui_tests::a_click_beside_an_open_menu_only_closes_it`,
   `ui_tests::the_wheel_scrolls_a_long_list_of_tabs`,
   `ui_tests::closing_a_saved_tab_in_the_list_leaves_the_list_open`,
-  `ui_tests::a_question_or_an_error_that_appears_closes_an_open_menu`.
+  `ui_tests::a_question_an_error_a_drag_or_a_resize_closes_an_open_menu`.
 - Many tabs: `stress::hundreds_of_open_operations_stay_bounded`.
 - No test: the tab on the right becomes active when the active tab in the middle closes.
 - No test: the same file opened twice gives two tabs.

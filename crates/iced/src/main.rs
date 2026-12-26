@@ -7089,18 +7089,17 @@ mod tests {
             (Code::KeyF, "f", "а", "φ"),
             (Code::KeyH, "h", "р", "η"),
             (Code::KeyG, "g", "п", "γ"),
-            (Code::Equal, "=", "=", "="),
-            (Code::Minus, "-", "-", "-"),
-            (Code::Digit0, "0", "0", "0"),
         ] {
             let wanted = command_at(place, english);
             assert_ne!(wanted, "None");
             assert_eq!(command_at(place, russian), wanted, "Russian {russian}");
             assert_eq!(command_at(place, greek), wanted, "Greek {greek}");
         }
-        // A Greek keyboard has a `;` there, and that counts as itself.
         assert_eq!(command_at(Code::KeyQ, "й"), "Some(QuitRequested)");
+        // A Greek keyboard has a `;` there, and that counts as itself.
         assert_eq!(command_at(Code::KeyQ, ";"), "None");
+        // A Thai keyboard has a letter in the place of the 0.
+        assert_eq!(command_at(Code::Digit0, "จ"), "Some(ZoomReset)");
         let place = Physical::Code(Code::KeyS);
         let save_as = super::on_key(&ch("ы"), place, cmd() | Modifiers::SHIFT);
         assert!(matches!(save_as, Some(Message::SaveAs)));

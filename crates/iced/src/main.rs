@@ -3005,7 +3005,9 @@ impl Shell {
 
         // While a menu is open, a see-through layer covers the whole window, and only the
         // menu is above it. A click beside the menu lands on that layer, which closes the
-        // menu and keeps the click to itself (#291).
+        // menu and keeps the click to itself (#291). Because the layer has a shape for the
+        // pointer, iced hides the pointer from what is below: no button lights up, and the
+        // wheel does not scroll the text.
         //
         // Without a menu, `content` is in a `column`, which to iced is the same as a
         // `stack`. If it stood there alone, the find bar would forget which field has the
@@ -3015,7 +3017,8 @@ impl Shell {
                 content,
                 mouse_area(Space::new().width(Fill).height(Fill))
                     .on_press(Message::MenusDismissed)
-                    .on_right_press(Message::MenusDismissed),
+                    .on_right_press(Message::MenusDismissed)
+                    .interaction(iced::mouse::Interaction::Idle),
             ]
             .into()
         } else {
@@ -8268,6 +8271,7 @@ mod tests {
 #[cfg(test)]
 mod ui_tests {
     use super::*;
+    use iced_test::runtime::user_interface::{Cache, UserInterface};
     use iced_test::{Simulator, simulator};
 
     // Each test has its own loop that gives the messages to `update`, and there is no
@@ -8519,6 +8523,14 @@ mod ui_tests {
         shell
     }
 
+    /// The window that a `simulator` has.
+    const WINDOW: iced::Size = iced::Size::new(1024.0, 768.0);
+
+    /// For what a `simulator` cannot do: draw into memory, or go on after an `update`.
+    fn renderer() -> iced::Renderer {
+        iced::Renderer::new(iced::Font::MONOSPACE, iced::Pixels(16.0))
+    }
+
     /// What was sent, without the place of the pointer over the text.
     fn sent(ui: Simulator<'_, Message>) -> Vec<Message> {
         ui.into_messages()
@@ -8587,6 +8599,98 @@ mod ui_tests {
                 "{open:?}"
             );
         }
+    }
+
+    /// The window as it is drawn with the pointer at `pointer`.
+    fn drawn(shell: &Shell, pointer: Point) -> Vec<u8> {
+        use iced::advanced::{clipboard, renderer::Headless, renderer::Style};
+        use iced::window::Event::RedrawRequested;
+
+        let mut renderer = renderer();
+        let mut ui = UserInterface::build(shell.view(), WINDOW, Cache::default(), &mut renderer);
+        let cursor = iced::mouse::Cursor::Available(pointer);
+        let now = std::time::Instant::now();
+        let _ = ui.update(
+            &[iced::Event::Window(RedrawRequested(now))],
+            cursor,
+            &mut renderer,
+            &mut clipboard::Null,
+            &mut Vec::new(),
+        );
+        let style = Style {
+            text_color: iced::Color::BLACK,
+        };
+        ui.draw(&mut renderer, &shell.theme(), &style, cursor);
+        renderer.screenshot(iced::Size::new(1024, 768), 1.0, iced::Color::WHITE)
+    }
+
+    /// A button that lights up promises that a click presses it.
+    #[test]
+    fn no_button_lights_up_beside_an_open_menu() {
+        let mut shell = shell_with_ten_files();
+        let mut ui = simulator(shell.view());
+        let button = ui.find("New").expect("the button").bounds().center();
+        drop(ui);
+        let lights_up =
+            |shell: &Shell| drawn(shell, button) != drawn(shell, Point::new(400.0, 600.0));
+
+        assert!(lights_up(&shell), "without a menu");
+        for open in [Message::ContextMenuOpened, Message::ToggleTabsMenu] {
+            let _ = shell.update(open.clone());
+            assert!(!lights_up(&shell), "{open:?}");
+            let _ = shell.update(Message::MenusDismissed);
+        }
+    }
+
+    #[test]
+    fn the_wheel_does_not_scroll_the_text_beside_an_open_menu() {
+        let mut shell = shell_with_ten_files();
+        let sent_by_the_wheel = |shell: &Shell| {
+            let mut ui = simulator(shell.view());
+            ui.point_at(Point::new(400.0, 600.0));
+            let _ = ui.simulate([wheel(-3.0)]);
+            sent(ui)
+        };
+
+        let without_a_menu = sent_by_the_wheel(&shell);
+        assert!(
+            matches!(
+                without_a_menu[..],
+                [Message::Edit(text_editor::Action::Scroll { .. })]
+            ),
+            "{without_a_menu:?}"
+        );
+        for open in [Message::ContextMenuOpened, Message::ToggleTabsMenu] {
+            let _ = shell.update(open.clone());
+            let messages = sent_by_the_wheel(&shell);
+            assert!(messages.is_empty(), "{open:?}: {messages:?}");
+            let _ = shell.update(Message::MenusDismissed);
+        }
+    }
+
+    #[test]
+    fn the_wheel_scrolls_a_long_list_of_tabs() {
+        let mut shell = shell_with_ten_files();
+        for _ in 0..10 {
+            let _ = shell.update(Message::NewTab);
+        }
+        let hidden = shell.tab_split().overflow[0];
+        let _ = shell.update(Message::ToggleTabsMenu);
+        // Choose what is at the place of the first entry after the `events`.
+        let chosen_after = |events: Vec<iced::Event>| {
+            let mut ui = simulator(shell.view());
+            let name = format!("file-{hidden}.txt");
+            let entry = ui.find(name.as_str()).expect("the entry").bounds();
+            ui.point_at(entry.center());
+            let _ = ui.simulate(events);
+            click_at(&mut ui, entry.center());
+            match sent(ui)[..] {
+                [Message::TabSelected(tab)] => tab,
+                ref other => panic!("{other:?}"),
+            }
+        };
+        assert_eq!(chosen_after(vec![]), hidden);
+        assert!(chosen_after(vec![wheel(-3.0)]) > hidden);
     }
 
     /// The entries are above the layer that closes the menu, also when the menu opens in
@@ -8697,25 +8801,16 @@ mod ui_tests {
     /// iced forgets the state of a widget that gets another place in the tree of widgets.
     #[test]
     fn a_field_keeps_the_keyboard_when_a_menu_opens_and_closes() {
-        use iced::advanced::renderer::Headless;
         use iced::advanced::widget::operation::{Operation, Outcome, black_box, focusable};
-        use iced_test::futures::futures::executor::block_on;
-        use iced_test::runtime::user_interface::{Cache, UserInterface};
 
         let (mut shell, _) = Shell::new();
         let _ = shell.update(Message::OpenFind(FindField::Find));
-        let mut renderer = block_on(<iced::Renderer as Headless>::new(
-            iced::Font::MONOSPACE,
-            iced::Pixels(16.0),
-            None,
-        ))
-        .expect("the software renderer");
+        let mut renderer = renderer();
         let mut cache = Cache::default();
         let mut operate = |shell: &Shell, operation: &mut dyn Operation| {
-            let size = iced::Size::new(1024.0, 768.0);
             let mut ui = UserInterface::build(
                 shell.view(),
-                size,
+                WINDOW,
                 std::mem::take(&mut cache),
                 &mut renderer,
             );

@@ -25,7 +25,8 @@ The keys are in [Keyboard shortcuts](keyboard-shortcuts.md).
 - Dragging the handle of a scrollbar moves the view and leaves the caret where it is. The pointer
   becomes a hand over the handle.
 - The handle gets shorter as the text gets longer, but never shorter than 24 pixels.
-- The mouse wheel moves the view by four rows for each step.
+- The mouse wheel moves the view by four rows for each step, except while the right-click menu or the
+  list of tabs is open.
 - Moving the caret or typing brings the caret back into view.
 - Undo, redo, replacing and the text operations keep the view where it is, unless the place they
   changed is out of sight (ADR-0026).

@@ -1812,11 +1812,11 @@ mod tests {
         )
     }
 
-    /// A made-up fingerprint for the tests about changed files (#51). `hash` stands
-    /// for the hash of the bytes and also gives the time.
     /// The file is not there.
     const GONE: Result<DiskMeta, Look> = Err(Err(ErrorKind::NotFound));
 
+    /// A made-up fingerprint for the tests about changed files (#51). `hash` stands
+    /// for the hash of the bytes and also gives the time.
     fn meta(hash: u64, len: u64) -> DiskMeta {
         DiskMeta {
             modified: Some(SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(hash)),
@@ -4586,6 +4586,45 @@ mod tests {
         let title = "a.txt".into();
         assert_eq!(fx, [Effect::SetTitle { title, dirty: true }]);
         id
+    }
+
+    #[test]
+    fn a_file_is_read_again_only_if_something_new_can_be_in_it() {
+        let opened = || {
+            let mut s = State::default();
+            load_with_meta(&mut s, "/t/a.txt", "abc", meta(1, 3));
+            s
+        };
+        let nothing_new = |s: &State, now: DiskMeta| {
+            let look = Ok((now.modified, now.len));
+            s.active_doc().nothing_new(look)
+        };
+        let s = opened();
+        assert!(nothing_new(&s, meta(1, 3)));
+        assert!(!nothing_new(&s, meta(2, 3)), "another time");
+        assert!(!nothing_new(&s, meta(1, 4)), "another size");
+        assert!(!s.active_doc().nothing_new(Err(ErrorKind::NotFound)));
+
+        // It is known to have changed. With another size than at first it cannot have its old
+        // content back, so a log that grows is not read each time (#309).
+        for answered in [false, true] {
+            let mut s = opened();
+            let id = s.active_doc().id;
+            let changed = Ok(meta(2, 9));
+            update(&mut s, Message::DiskChanged { id, meta: changed });
+            if answered {
+                update(&mut s, Message::KeepMine { id });
+            }
+            assert!(nothing_new(&s, meta(2, 9)));
+            assert!(nothing_new(&s, meta(3, 12)), "it grows");
+            assert!(!nothing_new(&s, meta(3, 3)), "the old size");
+        }
+
+        // Whatever is there after the file was gone is new.
+        let mut s = opened();
+        let id = s.active_doc().id;
+        update(&mut s, Message::DiskChanged { id, meta: GONE });
+        assert!(!nothing_new(&s, meta(1, 3)));
     }
 
     #[test]

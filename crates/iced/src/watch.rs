@@ -157,13 +157,17 @@ fn folders_of(path: &Path) -> Vec<(Option<FolderId>, PathBuf)> {
     dirs.into_iter().map(with_id).collect()
 }
 
-/// Add the watched folders that are one of `paths`, or hold one, to `dirs_hit`.
+/// Add the watched folders that `event` is about to `dirs_hit`: those that hold one of its
+/// paths, or are one. If the system has lost events, that can be any folder (#402).
 fn note_touched_dirs(
     dirs_hit: &mut HashSet<PathBuf>,
-    paths: Vec<PathBuf>,
+    event: Event,
     by_dir: &HashMap<PathBuf, Vec<PathBuf>>,
 ) {
-    for p in paths {
+    if event.need_rescan() {
+        dirs_hit.extend(by_dir.keys().cloned());
+    }
+    for p in event.paths {
         for dir in canonical_parent(&p).into_iter().chain([p]) {
             if by_dir.contains_key(&dir) {
                 dirs_hit.insert(dir);
@@ -172,8 +176,8 @@ fn note_touched_dirs(
     }
 }
 
-/// The function that notify calls for every event. It sends on the paths of the event.
-fn forward_to(raw_tx: Sender<Vec<PathBuf>>) -> impl FnMut(notify::Result<Event>) + Send + 'static {
+/// The function that notify calls for every event. It sends the event on.
+fn forward_to(raw_tx: Sender<Event>) -> impl FnMut(notify::Result<Event>) + Send + 'static {
     move |res: notify::Result<Event>| {
         if let Ok(event) = res {
             // Opening and reading a file must not count. The shell reads a file to
@@ -182,7 +186,7 @@ fn forward_to(raw_tx: Sender<Vec<PathBuf>>) -> impl FnMut(notify::Result<Event>)
                 return;
             }
             // This fails only when nobody is waiting for events any more.
-            let _ = raw_tx.send(event.paths);
+            let _ = raw_tx.send(event);
         }
     }
 }
@@ -208,7 +212,7 @@ fn watch_dirs<'a, W: Watcher>(
 
 /// A [`PollWatcher`] that looks through `dirs` every [`POLL_INTERVAL`]. `None` if there
 /// are none or if it cannot start. In that case changes in them are not noticed.
-fn poll_dirs(dirs: &[PathBuf], raw_tx: Sender<Vec<PathBuf>>) -> Option<PollWatcher> {
+fn poll_dirs(dirs: &[PathBuf], raw_tx: Sender<Event>) -> Option<PollWatcher> {
     if dirs.is_empty() {
         return None;
     }
@@ -263,8 +267,8 @@ fn spawn_watch_with<W: Watcher>(
         folders.insert(file, its_folders);
     }
 
-    // Both watchers send the paths of their events through this.
-    let (raw_tx, raw_rx) = std::sync::mpsc::channel::<Vec<PathBuf>>();
+    // Both watchers send their events through this.
+    let (raw_tx, raw_rx) = std::sync::mpsc::channel();
     // Poll what the system's watcher refuses because of a limit (#171), or everything if
     // it cannot start (#175).
     let mut native = W::new(forward_to(raw_tx.clone()), Config::default()).ok();
@@ -346,14 +350,11 @@ mod tests {
         );
 
         let mut dirs_hit = HashSet::new();
+        let event_for = |path: &str| Event::new(EventKind::Any).add_path(path.into());
         // `CLAUDE.md` is a link to `AGENTS.md`, so a write to it is reported like this.
-        note_touched_dirs(&mut dirs_hit, vec![PathBuf::from("/t/AGENTS.md")], &by_dir);
+        note_touched_dirs(&mut dirs_hit, event_for("/t/AGENTS.md"), &by_dir);
         // An event in a folder that is not watched does not count.
-        note_touched_dirs(
-            &mut dirs_hit,
-            vec![PathBuf::from("/elsewhere/x.txt")],
-            &by_dir,
-        );
+        note_touched_dirs(&mut dirs_hit, event_for("/elsewhere/x.txt"), &by_dir);
 
         assert_eq!(dirs_hit, [PathBuf::from("/t")].into_iter().collect());
         // The result is the file that is open, not the one in the event.
@@ -626,6 +627,25 @@ mod tests {
         }
         fn kind() -> notify::WatcherKind {
             notify::WatcherKind::NullWatcher
+        }
+    }
+
+    /// If too much happens at once, the system throws events away and says so with an event
+    /// that names no file, or on macOS only a folder. Then every open file may have changed.
+    #[test]
+    fn lost_events_lead_to_a_report_of_every_file() {
+        let dirs = [(); 2].map(|()| tempfile::tempdir().expect("tempdir"));
+        let (files, canonical) = seed_files(&dirs);
+        let lost = Event::new(EventKind::Other).set_flag(notify::event::Flag::Rescan);
+        for event in [lost.clone(), lost.add_path(canonical[0].clone())] {
+            let (mut rx, mut watchers) =
+                spawn_watch_with::<ByHand>(files.clone()).expect("the watchers");
+            let native = watchers._native.as_mut().expect("the native watcher");
+            native.0.handle_event(Ok(event.clone()));
+            let seen = batch_where(&mut rx, WATCH_DEBOUNCE_MAX * 5, |paths| {
+                files.iter().all(|file| paths.contains(file))
+            });
+            assert!(seen, "after {event:?}");
         }
     }
 

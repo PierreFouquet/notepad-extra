@@ -43,6 +43,8 @@ resolved, so files opened through different spellings of a folder share one watc
   a millisecond when a watch starts, and 20 µs for a report about one of them.
 - If a folder further up is renamed, the system reports nothing about the watched folder, and the app
   does not notice (#385).
+- If too much happens at once, the system throws events away and says so, but not which. Then the app
+  checks all open files (#402).
 - A change to an unrelated file in the folder causes a check too. It ends quickly, because the time
   and the size of the open file are still the same (ADR-0044).
 - One save sets off several events. They are collected until all watched folders have been quiet for

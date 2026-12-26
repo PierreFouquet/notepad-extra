@@ -19,6 +19,7 @@ decision to the user.
   So a change right before that, or while the file was being loaded, is announced too.
 - If the folder of an open file is missing, the app looks for it every two seconds. Once it is there
   again, changes to the file are noticed as before (ADR-0045).
+- If so much happens at once that the system loses file events, the app looks at all open files.
 - Where the system refuses to watch a folder, or cannot watch at all, the app looks at the files
   every two seconds instead (ADR-0046).
 - The window does not wait while the app looks at the files, even if a drive answers slowly.
@@ -142,6 +143,7 @@ decision to the user.
   `watch::tests::a_watch_ends_when_a_folder_went_away_before_it_began`,
   `watch::tests::a_folder_that_was_made_again_is_another_one`,
   `watch::tests::two_folders_made_at_the_same_moment_are_not_the_same`.
+- Lost file events: `watch::tests::lost_events_lead_to_a_report_of_every_file`.
 - Links on the way to a file: `tests::the_file_that_a_link_leads_to_later_is_watched`,
   `watch::tests::a_file_behind_links_also_has_the_folder_of_each_link`,
   `watch::tests::a_file_without_links_has_one_folder`,

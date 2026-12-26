@@ -58,7 +58,7 @@ that nobody sits in front of a frozen window and wonders why.
 - #210: `Open anyway` opens the text the file had when the question came up. If the file changed in
   the meantime, saving can overwrite the newer content.
 - #410: a large file that is opened again before its question is answered is asked about twice. The
-  second `Open anyway` goes to its tab, but takes as long as the first and moves the caret to the top.
+  second `Open anyway` only goes to its tab.
 - #138: a jump far down in a file with highlighting, for example with Ctrl+End, can take very long:
   about 40 seconds at 200,000 lines of Rust.
 - #139: without line wrapping, changing the size of the window is slow: about half a second for each

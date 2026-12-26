@@ -53,7 +53,7 @@ How files are opened and saved. The app changes nothing in them that the user di
 - A failed read or save takes the place of the status bar, as `Error: ` and what went wrong, for
   example `Error: Failed to read file: …` or `Error: Failed to save file: …`.
 - The message goes away with its `×`, with the next typing in the text, or with the next file that is
-  read or saved without a problem. Moving the caret does not remove it.
+  opened, or saved without a problem. Moving the caret does not remove it.
 - When a save fails, the text stays in the tab and the tab stays unsaved.
 - When one of several files cannot be read, the others still open.
 

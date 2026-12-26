@@ -18,7 +18,8 @@ one file, both are told about changes.
 
 ## Consequences
 
-- This holds for the file picker, for files dropped on the window and for the command line.
+- This holds for the file picker, for files dropped on the window and for files named together on the
+  command line. A second start opens a second window, which knows nothing of the first.
 - Going to the tab changes nothing in it (ADR-0043). Its text, unsaved edits and undo steps stay. The
   watch does not see every change, so the app looks at the file again at that moment. If it has
   changed on the disk, the announcement in the tab says so.
@@ -26,10 +27,12 @@ one file, both are told about changes.
   other capital letters on Windows and macOS. The tab keeps the path and the name it has. So opening
   `CLAUDE.md`, a link to `AGENTS.md`, goes to the tab `AGENTS.md`.
 - For this the app reads the file first and then asks the system for the real paths, but only of tabs
-  whose file has the same time and content. So opening many files stays fast. Two different files
-  never count as one, not even a file and its copy. The window waits for the answer, which can take
-  long if the file of such a tab is on a network drive that no longer answers.
+  whose file has the same time and size. So opening many files stays fast. Two different files never
+  count as one, not even a file and its copy.
+- The window waits while the app looks at the file of the tab and asks for the real paths. That can
+  take long if the file is on a network drive that no longer answers (#424).
 - Two tabs can still have one file: after `Save As` onto a file that is open in another tab, if the
   file has hard links, or if it is opened by another path after another program has changed it.
 - What one of two such tabs saves is a change from outside for the other. `Save` there asks before it
-  overwrites the file (ADR-0130).
+  overwrites the file (ADR-0130). If the two have different paths, the watch has to notice the change
+  first, and it does not if they are hard links in two folders (#211).

@@ -78,6 +78,8 @@ decision to the user.
 - #232: the announcement stays when a file is moved away and back, or is put back with its old time
   and size.
 - #211: a change is noticed a moment late, and a `Save` in that moment overwrites it without asking.
+- #211, too: if two tabs have one file through hard links in two folders, what one of them saves is
+  never announced in the other, and `Save` there overwrites it without asking.
 - #218: the question about overwriting stays when another tab is selected or when its own
   tab is closed. For a file that was deleted it also says that it changed.
 - #305: a double click on `Overwrite` while quitting also answers the question about the next file,

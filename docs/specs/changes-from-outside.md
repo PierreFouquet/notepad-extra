@@ -105,6 +105,8 @@ decision to the user.
   exists nowhere else. It should count as unsaved (ADR-0133).
 - #404: a text that was kept with `Keep mine` does not count as unsaved, so its tab closes without asking.
 - #209: if the same file is open in two tabs, only one of them is told about a change.
+- #462: if one byte that does not fit gets into a UTF-8 file, `Reload` shows wrong letters, and
+  `Reopen as…` refuses `UTF-8`.
 - #244: in a narrow window, `Save As…` and `Cancel` can be cut off.
 
 ## Out of scope

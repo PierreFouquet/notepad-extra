@@ -99,6 +99,8 @@ keeps it when the file is saved, and never loses a letter by saving in one that 
   letter that is cut off at its end. Saving it writes the `�` in their place and says nothing.
 - #450: a short Japanese text in `Shift_JIS`, such as `これは日本語です。`, can open as `windows-1251`, with
   Cyrillic letters. `Reopen as…` with `Shift_JIS` shows it as it should be.
+- #462: a UTF-8 file in which one byte does not fit opens in a wrong encoding, mostly `Windows-1252`, and
+  `Reopen as…` refuses `UTF-8` for it.
 - #451: a file in GB 18030 that has a `€`, but no character that only GB 18030 has, is saved with the `80`
   of GBK in the place of its `A2 E3`. `iconv` and Python cannot read that as GB 18030.
 - #458: for 13 characters of `Big5` and 280 of `EUC-JP`, a save writes a code that `iconv` and Python refuse,

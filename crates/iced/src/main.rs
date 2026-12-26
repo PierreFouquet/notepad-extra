@@ -325,12 +325,13 @@ fn on_event(
     }
 }
 
-/// Do `work` on a thread of its own. Those of iced are only as many as the processor has
+/// Do `work` on a thread of its own (ADR-0045). iced has only as many as the processor has
 /// cores. A drive that hangs would hold them up, and then no other file could be opened or
-/// saved. `None` if `work` panics.
+/// saved. `None` if the thread cannot start or `work` panics.
 async fn on_own_thread<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> Option<T> {
     let (done, result) = iced::futures::channel::oneshot::channel();
-    std::thread::spawn(move || done.send(work()));
+    let work = move || done.send(work());
+    std::thread::Builder::new().spawn(work).ok()?;
     result.await.ok()
 }
 

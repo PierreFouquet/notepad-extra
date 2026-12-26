@@ -18,6 +18,7 @@ use chardetng::{EncodingDetector, Iso2022JpDetection, Utf8Detection};
 use encoding_rs::{
     Encoding, GBK, ISO_8859_2, ISO_8859_15, SHIFT_JIS, UTF_8, UTF_16BE, UTF_16LE, WINDOWS_1252,
 };
+use std::borrow::Cow;
 
 /// The encoding of a document, and whether its file starts with a BOM.
 ///
@@ -358,37 +359,42 @@ pub fn encode_for_save(text: &str, encoding: FileEncoding) -> Result<Vec<u8>, St
         }
         return Ok(out);
     }
-    // For a character it does not have, `encode` writes an HTML code such as
-    // `&#128512;` and sets `had_errors`. That must never reach the file (ADR-0036).
-    let (bytes, _, had_errors) = enc.encode(text);
-    if had_errors {
-        let n = count_unmappable(text, enc);
-        return Err(format!(
+    match encode_exactly(text, enc) {
+        Some(bytes) => Ok(bytes.into_owned()),
+        None => Err(format!(
             "Cannot save as {}: {} character(s) not representable",
             encoding.label(),
-            n
-        ));
+            count_unmappable(text, enc)
+        )),
     }
-    Ok(bytes.into_owned())
+}
+
+/// `text` in `enc`, or `None` if the encoding lacks any of its characters.
+fn encode_exactly<'a>(text: &'a str, enc: &'static Encoding) -> Option<Cow<'a, [u8]>> {
+    // For most characters that are missing, `encode` writes an HTML code such as
+    // `&#128512;` and sets `had_errors`. For some it writes another character and does
+    // not say so, as Shift_JIS has `\` for `¥` (#288). Only decoding the bytes again
+    // shows that. An encoding with one byte for each character never does it.
+    let (bytes, _, had_errors) = enc.encode(text);
+    let exact =
+        !had_errors && (enc.is_single_byte() || enc.decode_without_bom_handling(&bytes).0 == text);
+    exact.then_some(bytes)
 }
 
 /// How many characters of `text` are missing in `enc`. Trying them one by one is
 /// slow, but this only runs for an error. It is right because these encodings write
-/// every character on its own.
+/// and read every character on its own.
 fn count_unmappable(text: &str, enc: &'static Encoding) -> usize {
     let mut buf = [0u8; 4];
     text.chars()
-        .filter(|c| {
-            let one = c.encode_utf8(&mut buf);
-            let (_, _, had_errors) = enc.encode(one);
-            had_errors
-        })
+        .filter(|c| encode_exactly(c.encode_utf8(&mut buf), enc).is_none())
         .count()
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use encoding_rs::*;
     use proptest::prelude::*;
 
     fn fe(label: &str) -> FileEncoding {
@@ -820,6 +826,87 @@ mod tests {
     }
 
     #[test]
+    fn a_save_that_would_change_a_character_is_refused() {
+        // Regression (#288): the encodings do not have these characters. `encoding_rs`
+        // writes others in their place, such as `\` for `¥`, and reports no error.
+        for (enc, text) in [
+            (SHIFT_JIS, "¥‾−"),
+            (EUC_JP, "¥‾−"),
+            // Private ones that older programs used for `︐` and `龴`.
+            (GBK, "\u{E78D}\u{E81E}"),
+        ] {
+            for c in text.chars() {
+                assert_eq!(
+                    encode_for_save(&c.to_string(), FileEncoding { enc, bom: false }),
+                    Err(format!(
+                        "Cannot save as {}: 1 character(s) not representable",
+                        enc.name()
+                    )),
+                    "{c:?}"
+                );
+            }
+        }
+        // They count together with the emoji, which `encoding_rs` does report.
+        assert_eq!(
+            encode_for_save("日本 5¥ 😀 ‾ − 🎉", fe("Shift_JIS")).unwrap_err(),
+            "Cannot save as Shift_JIS: 5 character(s) not representable"
+        );
+        // Shift_JIS does have what was written in their place.
+        assert_eq!(
+            encode_for_save("5\\ ~ －", fe("Shift_JIS")).unwrap(),
+            b"5\\ ~ \x81\x7C"
+        );
+    }
+
+    #[test]
+    fn an_encoding_with_one_byte_for_each_character_changes_none() {
+        // `encode_exactly` relies on this and does not decode those bytes again. These
+        // are all such encodings of `encoding_rs`, also those that are not in the list
+        // yet (#299). They have no characters after U+FFFF.
+        let mut buf = [0u8; 4];
+        for enc in [
+            IBM866,
+            ISO_8859_2,
+            ISO_8859_3,
+            ISO_8859_4,
+            ISO_8859_5,
+            ISO_8859_6,
+            ISO_8859_7,
+            ISO_8859_8,
+            ISO_8859_8_I,
+            ISO_8859_10,
+            ISO_8859_13,
+            ISO_8859_14,
+            ISO_8859_15,
+            ISO_8859_16,
+            KOI8_R,
+            KOI8_U,
+            MACINTOSH,
+            WINDOWS_874,
+            WINDOWS_1250,
+            WINDOWS_1251,
+            WINDOWS_1252,
+            WINDOWS_1253,
+            WINDOWS_1254,
+            WINDOWS_1255,
+            WINDOWS_1256,
+            WINDOWS_1257,
+            WINDOWS_1258,
+            X_MAC_CYRILLIC,
+            X_USER_DEFINED,
+        ] {
+            assert!(enc.is_single_byte(), "{}", enc.name());
+            for c in '\0'..='\u{FFFF}' {
+                let one = &*c.encode_utf8(&mut buf);
+                if let Some(bytes) = encode_exactly(one, enc) {
+                    let (text, _) = enc.decode_without_bom_handling(&bytes);
+                    assert_eq!(text, one, "{c:?} in {}", enc.name());
+                }
+            }
+        }
+    }
+
+    #[test]
     fn unicode_targets_never_reject() {
         let text = "emoji 😀 kanji 日本 accents éàü";
         assert!(encode_for_save(text, fe("UTF-8")).is_ok());
@@ -943,6 +1030,18 @@ mod tests {
                     decode_strict_owned(bytes.clone(), want),
                     reference::decode_strict(&bytes, want)
                 );
+            }
+        }
+
+        /// What is saved reads back as the same text, or the save is refused (ADR-0036).
+        #[test]
+        fn a_save_reads_back_as_the_same_text_or_is_refused(
+            text in "[a\\\\~é¥‾−－日ア😀\u{E78D}]{0,6}",
+        ) {
+            for label in options() {
+                if let Ok(bytes) = encode_for_save(&text, fe(label)) {
+                    prop_assert_eq!(&decode_with(&bytes, fe(label)).0, &text, "{}", label);
+                }
             }
         }
 

@@ -32,6 +32,8 @@ keeps it when the file is saved, and never loses a letter by saving in one that 
   file stays untouched, the tab stays unsaved, and the message names the encoding and how many
   characters it is about, for example
   `Error: Cannot save as Windows-1252: 2 character(s) not representable`.
+- Characters that the encoding would replace with others count too. `Shift_JIS`, for example, would
+  turn `¥` into `\`, `‾` into `~` and the minus sign `−` into `－`.
 - UTF-8 and UTF-16 have every character, so a save in one of them is never refused for this reason.
 
 ### Reading the file again
@@ -81,7 +83,6 @@ keeps it when the file is saved, and never loses a letter by saving in one that 
   wrong encoding, mostly Windows-1252, where every `ü` becomes `Ã¼`. `Reopen as…` refuses to read it as UTF-8.
 - #299: a file in an encoding that is not in the list cannot be corrected if it was recognised
   wrongly. The list is to get longer (ADR-0143).
-- #288: a save as `Shift_JIS` writes `¥` as `\`, `‾` as `~` and `−` as `－`, and says nothing.
 
 ## Out of scope
 
@@ -108,7 +109,10 @@ keeps it when the file is saved, and never loses a letter by saving in one that 
   `encoding::tests::windows_1252_round_trips_via_forced_decode`,
   `encoding::tests::iso_8859_variants_round_trip`, `encoding::tests::shift_jis_and_gbk_round_trip`.
 - A refused save: `encoding::tests::lossy_legacy_save_is_blocked_with_a_named_error`,
-  `encoding::tests::lossy_count_is_accurate`, `encoding::tests::unicode_targets_never_reject`.
+  `encoding::tests::lossy_count_is_accurate`, `encoding::tests::unicode_targets_never_reject`,
+  `encoding::tests::a_save_that_would_change_a_character_is_refused`,
+  `encoding::tests::a_save_reads_back_as_the_same_text_or_is_refused`,
+  `encoding::tests::an_encoding_with_one_byte_for_each_character_changes_none`.
 - Reading again: `app::tests::reopen_as_on_a_titled_tab_re_reads_the_bytes`,
   `app::tests::reopen_as_on_an_untitled_buffer_is_a_no_op`,
   `tests::reloading_bytes_redecodes_the_active_tab_under_the_chosen_encoding`,

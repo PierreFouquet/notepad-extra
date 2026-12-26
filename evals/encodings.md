@@ -22,6 +22,7 @@ A file `cafe.txt` that holds the word `café` in the older encoding Windows-1252
 8. Add a word and do not save it. Tell the app again that the file is Windows-1252, but do not
    lose the word you added.
 9. Tell the app once more, and give up the word this time.
+10. Make a new file with the price `5¥` in it, and save it in the encoding Shift_JIS.
 
 ## Expected
 
@@ -35,3 +36,4 @@ A file `cafe.txt` that holds the word `café` in the older encoding Windows-1252
 8. A question says that the file has unsaved changes and that they will be lost. After cancelling,
    the word is still there, and all letters are right.
 9. The word is gone, and the accented letters are strange characters again.
+10. The file is not saved. A message says that one character cannot be written in this encoding.

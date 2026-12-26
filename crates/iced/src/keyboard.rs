@@ -466,7 +466,7 @@ mod tests {
     use notepad_core::{DiskMeta, FileToRead};
     use proptest::collection::vec;
     use proptest::prelude::*;
-    use proptest::sample;
+    use proptest::{option, sample};
     use std::path::PathBuf;
     use std::time::Instant;
 
@@ -765,7 +765,7 @@ mod tests {
         press
     }
 
-    const KEYS: usize = 20;
+    const KEYS: usize = 25;
 
     /// One of [`KEYS`] events from the keyboard, most of them presses.
     fn key(which: usize) -> Event {
@@ -786,7 +786,11 @@ mod tests {
             13 => tab(),
             14 => Event::InputMethod(input_method::Event::Commit("é".into())),
             15 => character("2"),
-            16 | 17 => character("b"),
+            16 => ctrl("c"),
+            17 => ctrl("x"),
+            18 => ctrl("v"),
+            19 | 20 => with(Modifiers::SHIFT, named(Named::ArrowLeft)),
+            21 | 22 => character("b"),
             _ => character("a"),
         }
     }
@@ -1442,10 +1446,15 @@ mod tests {
         assert_eq!(app.shell.core.docs.len(), 1);
         app.clicks_and("Close", &[character("s")]);
         assert_eq!(app.text(), "cats");
+        // Beside the panel, pressing the button is enough to close it.
+        app.clicks("About");
+        let press = Event::Mouse(ButtonPressed(Button::Left));
+        app.events(&[moved(IN_THE_TEXT), press, character("!")]);
+        assert_eq!(app.text(), "cats!");
         let word = Event::InputMethod(input_method::Event::Commit("a".into()));
         app.clicks_and("Find", &[word]);
         assert_eq!(app.shell.core.find.query, "a");
-        assert_eq!(app.text(), "cats");
+        assert_eq!(app.text(), "cats!");
         // The second click closes the bar again, after the letter.
         let mut app = App::start();
         let mut events = vec![character("b")];
@@ -1515,6 +1524,10 @@ mod tests {
         for (keys, text) in [
             (vec![character("a")], "one\ntwoa!"),
             (vec![ctrl("z")], "one\n!"),
+            (
+                vec![Event::InputMethod(input_method::Event::Commit("é".into()))],
+                "one\ntwoé!",
+            ),
         ] {
             let mut app = App::start();
             app.types("one");
@@ -1724,59 +1737,74 @@ mod tests {
         assert_eq!(app.shell.core.find.query, "dog");
     }
 
-    /// All texts and what is open, and at the end a letter for whoever has the keyboard.
+    /// All texts, what is copied and what is open, and at the end a letter for whoever has
+    /// the keyboard.
     fn state_of(app: &mut App) -> String {
+        let asked = app.shell.confirm_quit;
         app.types("!");
         let core = &app.shell.core;
         let texts: Vec<_> = core.docs.iter().map(|doc| doc.content()).collect();
         let find = &core.find;
         format!(
-            "{texts:?} {} {} {:?} {:?} {:?} {}",
+            "{texts:?} {} {} {:?} {:?} {:?} {} {:?} {asked:?}",
             core.active,
             find.open,
             find.query,
             find.replacement,
             app.shell.goto_input,
-            core.about_open()
+            core.about_open(),
+            app.clipboard.0,
         )
     }
 
     /// #432. Each group of events arrives at once in one app, and one by one in the other.
-    /// A group has at most one click, because iced knows only one place of the pointer
-    /// for all of them.
+    /// At the end the window is asked to close.
     #[test]
     fn a_busy_app_does_the_same_as_an_idle_one() {
         let mut app = App::start();
-        let buttons = ["Find", "About"].map(|name| app.place_of(name));
+        let mut places = vec![app.dropdown(), app.place_of("Find"), app.place_of("About")];
         app.clicks("About");
-        let close = app.place_of("Close");
-        let places = [close, IN_THE_TEXT, BESIDE_THE_BUTTONS].into_iter();
-        let places: Vec<_> = places.chain(buttons).map(Some).chain([None]).collect();
-        let groups = vec(
-            (
-                vec(0..KEYS, 0..5),
-                sample::select(places),
-                vec(0..KEYS, 0..5),
-            ),
-            1..6,
-        );
+        places.push(app.place_of("Close"));
+        places.extend([IN_THE_TEXT, IN_THE_FIRST_LINE, BESIDE_THE_BUTTONS]);
+        let place = sample::select(places);
+        let keys = vec(0..KEYS, 0..4);
+        let button = prop_oneof![4 => Just(Button::Left), 1 => Just(Button::Right)];
+        // It is pressed at one place and let go there or at another one.
+        let drags = option::of((button, place.clone(), option::of(place.clone())));
+        // Where the pointer goes before the next frame, and whether that comes before the
+        // next group. After a click it does, because the next one is for what the user saw.
+        let then = (option::of(place), any::<bool>());
+        let groups = vec((keys.clone(), drags, keys, then), 1..6);
         // One case takes a tenth of a second in a debug build.
         let config = ProptestConfig::with_cases(32);
         proptest!(config, |(groups in groups)| {
             let mut busy = App::start();
             let mut idle = App::start();
-            for (n, (before, place, after)) in groups.into_iter().enumerate() {
+            let last = groups.len() - 1;
+            for (n, (before, drags, after, (pointer, frame))) in groups.into_iter().enumerate() {
                 let mut events: Vec<_> = before.into_iter().map(key).collect();
-                if let Some(place) = place {
+                // An open menu hears of a click before the keys that came before it
+                // (ADR-0237).
+                if drags.is_some() && busy.shell.context_menu.is_some() {
+                    events.clear();
+                }
+                if let Some((button, from, to)) = drags {
                     // Two clicks at the same place could be a double-click.
-                    let place = place + Vector::new(n as f32 * 7.0 - 14.0, 0.0);
-                    busy.cursor = Cursor::Available(place);
-                    idle.cursor = busy.cursor;
-                    events.extend(simulator::click());
+                    let from = from + Vector::new(n as f32 * 7.0 - 14.0, 0.0);
+                    events.extend(drag(button, from, to.unwrap_or(from)));
                 }
                 events.extend(after.into_iter().map(key));
-                busy.events(&events);
-                events.into_iter().for_each(|event| idle.event(event));
+                if n == last {
+                    events.push(Event::Window(window::Event::CloseRequested));
+                }
+                busy.arrives(&events);
+                let frame = frame || drags.is_some() || n == last;
+                let pointer = pointer.map(moved);
+                busy.arrives(pointer.as_slice());
+                if frame {
+                    busy.draws();
+                }
+                events.into_iter().chain(pointer).for_each(|event| idle.event(event));
             }
             prop_assert_eq!(state_of(&mut busy), state_of(&mut idle));
         });

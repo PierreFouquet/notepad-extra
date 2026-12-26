@@ -236,3 +236,4 @@ The keys are in [Keyboard shortcuts](keyboard-shortcuts.md).
 | #322 | A double or triple click on an empty line selects nothing, so a paste after it works and Copy keeps what is in the clipboard | accepted |
 | #307 | A double-click at the edge of a word selects only that word. The caret goes to its end, as it does after dragging over the word | accepted |
 | #427 | A line number is shown in full with fonts whose digits are wide, also at the largest text size | accepted |
+| #411 | The text of a row that is only partly visible is cut off at the edge of the text area, and no part of it is on the status bar or on the tabs | accepted |

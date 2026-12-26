@@ -67,6 +67,8 @@ open. While the About panel is open, only Escape works; see [About and links](ab
 | Delete before the caret | Backspace | Backspace, or Ctrl+H |
 | Delete after the caret | Delete | Delete, or Ctrl+D |
 | New line | Enter | Enter |
+| Tab character, or indent the selected lines | Tab | Tab |
+| Take one level away from the selected lines | Shift+Tab | Shift+Tab |
 
 - Shift with any key that moves the caret selects the text it moves over.
 - With text selected, an arrow key goes to that end of the selection and selects nothing more.
@@ -77,6 +79,23 @@ open. While the About panel is open, only Escape works; see [About and links](ab
 - Enter starts the new line at the left edge.
 - Backspace and Delete remove one character, even with Ctrl held. If a symbol is made of several
   characters, such as a flag, Delete removes all of it and Backspace only the last part.
+
+### Tab and Shift+Tab
+
+- Tab types a tab character. It is like a letter: it takes the place of text that is selected within one
+  line, and it belongs to the same step for Undo as the letters around it.
+- If the selection goes over several lines, Tab puts a tab in front of each of them, as in Notepad++. An
+  empty line gets none.
+- Shift+Tab takes one level away from the start of each selected line: a tab, or up to four spaces. If
+  a tab comes right after fewer than four spaces, they are one level together. A line that starts with
+  neither stays as it is.
+- If the selection ends right at the start of a line, neither key changes that line.
+- Afterwards the same lines are selected from start to end, so the key can be pressed again. Each press
+  is one step for Undo, and one that changes nothing is none.
+- A line is what the editor shows as one, also in a file with the line endings of the classic Mac OS.
+- Shift+Tab does nothing if the selection is within one line, or if there is none.
+- Tab does nothing in a field of the find bar, while a menu or a list is open, or together with Ctrl,
+  Alt, Cmd or the Windows key.
 
 ### In the find bar
 
@@ -107,8 +126,9 @@ open. While the About panel is open, only Escape works; see [About and links](ab
   text from before, so the undo has no effect. Right after the click on `About`, letters and shortcuts
   still go to the window behind the panel, and right after a click that closes it they are lost.
 - #289: a replacement that only adds text right behind the last typing joins that step. Then Ctrl+Z in a
-  field does not take it back, and the `Undo` button takes back both.
-- #223: Tab types nothing in the text, so a tab can only be pasted.
+  field does not take it back, and the `Undo` button takes back both. If only one of several
+  selected lines is not empty, pressing Tab twice is one step.
+- #300: how many spaces Shift+Tab takes for one level cannot be changed.
 - #282: Ctrl+F does not select the old search text, so what is typed is added to it.
 - #284: Ctrl+Home does not scroll to the top when the caret is already there.
 
@@ -120,7 +140,8 @@ open. While the About panel is open, only Escape works; see [About and links](ab
 - Reaching buttons, dropdowns, tabs and questions with the keyboard (#82, #242).
 - Shift+Insert, Ctrl+Insert and Shift+Delete for the clipboard, and deleting a whole word in the
   text (#249).
-- Moving, copying or commenting out lines, and indenting several lines at once.
+- Moving, copying or commenting out lines.
+- Typing spaces for Tab.
 - Changing the shortcuts, and a list of them inside the app.
 
 ## Acceptance
@@ -145,6 +166,16 @@ open. While the About panel is open, only Escape works; see [About and links](ab
   `keyboard::tests::a_key_that_is_no_character_keeps_its_meaning_with_ctrl_or_cmd`,
   `keyboard::tests::which_keys_type_depends_on_the_system`,
   `tests::ctrl_and_alt_together_are_no_shortcut_on_windows`.
+- Tab: `keyboard::tests::tab_types_a_tab_as_any_key_types_its_letter`,
+  `keyboard::tests::tab_and_shift_tab_move_the_selected_lines_and_can_be_pressed_again`,
+  `keyboard::tests::tab_right_after_select_all_indents_all_lines`,
+  `keyboard::tests::tab_does_nothing_to_the_text_when_it_is_not_for_the_text`,
+  `keyboard::tests::tab_types_a_tab_while_a_question_is_shown`,
+  `textops::tests::indenting_puts_a_tab_in_front_of_each_line_with_selected_text`,
+  `textops::tests::unindenting_takes_one_level_from_the_start_of_each_line`,
+  `textops::tests::unindenting_takes_back_indenting`,
+  `app::tests::indenting_and_unindenting_keep_the_lines_selected_and_are_one_undo_step_each`.
+- No test: while an input method puts a word together, it gets Tab first, like every other key.
 - Find bar: `tests::open_find_is_idempotent`,
   `ui_tests::find_bar_inputs_carry_the_ids_the_accelerators_focus`,
   `ui_tests::each_find_field_has_its_own_id`,

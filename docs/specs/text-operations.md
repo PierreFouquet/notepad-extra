@@ -71,6 +71,7 @@ Fourteen ready-made changes to text, such as sorting lines or changing capitals,
 
 - Sorting `10` after `9`.
 - Lining up text at tab stops, and joining or splitting lines.
+- Indenting lines. That is done with [Tab and Shift+Tab](keyboard-shortcuts.md#tab-and-shifttab).
 
 ## Acceptance
 

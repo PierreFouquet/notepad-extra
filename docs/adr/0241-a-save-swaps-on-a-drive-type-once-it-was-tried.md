@@ -34,17 +34,20 @@ real partition and a real memory stick (#437).
 - f2fs and bcachefs were tried for #407, but in a virtual machine with virtual sticks and not on real
   ones. The maintainer has yet to say whether that is enough to switch them on, and whether a save there
   may lose what the next point names (#437).
-- A swap loses more there than ADR-0236 names, and Linux lists none of it. On f2fs it loses the project
-  number, by which a drive can limit how much room a group of files takes. So it does on ext4 and xfs,
-  which are on since #216, but not on bcachefs, where the save then writes into the old file. On f2fs two
-  more things are lost: the hint that tells the drive how often a file will change (`system.advise`), and
-  the mark that keeps a file at its place on the drive ("pinned").
+- A swap on f2fs loses more than ADR-0236 names, and Linux lists none of it: the project number, by which
+  a drive can limit how much room a group of files takes, the hint how often a file will change
+  (`system.advise`), and the mark that keeps a file at its place on the drive ("pinned"). The project
+  number is also lost on ext4 and xfs, which are on since #216. On bcachefs it is not, because Linux lists
+  it there and the save writes into the old file.
 - The same trials showed what a swap loses on the others, without Linux saying so. ZFS hides access lists
   with its usual setting. A Windows share and `ntfs3`, a driver for NTFS, hide the note that says where a
-  file was downloaded from, and on the share a swap even lost the old and the new text. sshfs hides access
-  lists, tags and hard links. NFS hides the security label, and before version 4.2 the tags too.
+  file was downloaded from. With Linux 6.12, a swap on the share even lost the old and the new text, but
+  not with 7.3.8. sshfs hides access lists, tags and hard links. NFS hides the security label, and before
+  version 4.2 the tags too.
 - Where Linux does not show everything, the app has to ask for the rest by name, or to leave out the files
   that have more.
-- On FAT and exFAT, a swap loses the hidden and the system attribute, and a small stick is quickly full.
-  If both losses are all right, they can go on the list, but FAT needs one more wait for the disk after
-  the swap. Without it, a stick that is pulled out right after a save can hold neither text.
+- On FAT and exFAT, a small stick is quickly full, but a swap loses the hidden and the system attribute. On
+  exFAT the file also gets the letters with which its name was typed, such as `notes.txt` for `Notes.txt`.
+  The maintainer has agreed to lose "hidden". If the rest is all right too, both types can go on the list,
+  but FAT needs one more wait for the disk after the swap, for the file and for its folder. Without it, a
+  stick that is pulled out right after a save can hold neither text.

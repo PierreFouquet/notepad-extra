@@ -115,8 +115,8 @@ How files are opened and saved. The app changes nothing in them that the user di
 - #397: on Windows and macOS, a save empties the file and then fills it. If the disk is full or the
   app is ended in the middle of it, the file can be left incomplete (ADR-0236).
 - #407: on Linux, the same can happen on Windows shares, NTFS disks, USB sticks with FAT or exFAT, NFS,
-  ZFS and drives that a program provides instead of the system (FUSE), such as sshfs. A swap was tried on
-  these and lost something (ADR-0241). It can also happen on types that nobody has tried yet (#437).
+  ZFS and sshfs. A swap was tried on these and lost something (ADR-0241). It can also happen on types that
+  nobody has tried yet (#437), such as most of those that a program provides instead of the system (FUSE).
 - #465: if two tabs have one file under different names, for example through a hard link, neither knows
   that the other is saving it; see [unsaved changes](unsaved-changes.md).
 - #424: if a file is on a drive that hangs, the window can stand still; see [changes from

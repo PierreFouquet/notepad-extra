@@ -1641,11 +1641,13 @@ impl Shell {
             } => {
                 // The tab can have the same file by another path, for example through a
                 // link. Then give the core that one, so that it asks before bytes that
-                // could not be read are lost (#214). No other save needs this.
+                // could not be read are lost (#214). No other save needs this. The picked
+                // path comes first: for a new file, the app then does not wait for the
+                // old one, which can be on a drive that no longer answers.
                 let doc = self.core.docs.iter().find(|d| d.id == id && d.lossy());
                 let own = doc.and_then(|d| d.path.clone()).filter(|own| {
-                    let real = own.canonicalize().ok();
-                    real.is_some() && real == path.canonicalize().ok()
+                    let real = path.canonicalize().ok();
+                    real.is_some() && real == own.canonicalize().ok()
                 });
                 let path = own.unwrap_or(path);
                 self.apply_core(core::Message::SavePathChosen { id, path }, Resync::No)

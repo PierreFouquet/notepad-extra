@@ -142,6 +142,8 @@ keeps it when the file is saved, and never loses a letter by saving in one that 
   `encoding::tests::decode_strict_never_blocks_a_total_single_byte_code_page` (only for
   Windows-1252), `encoding::tests::utf16_reopened_without_a_bom_saves_without_adding_one`.
 - No test: a file recognised as an encoding outside the list shows that one's name.
+- No test: `Save As` to a new file does not wait for the drive of the old one. A test would need a drive
+  that does not answer.
 - No test: a refused save leaves the file on the disk as it was, through the whole app.
 - No test: choosing another encoding leaves the line endings as they are (#267).
 - First contact: `evals/encodings.md`.

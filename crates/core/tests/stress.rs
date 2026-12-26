@@ -744,11 +744,11 @@ fn typing_at_the_top_of_a_200k_line_document_lands_single_char_edits() {
     assert_eq!(doc.content().len(), 5_400_001 + 200);
 }
 
-// ---- Bracket matching (#41) ----
+// ---- The encoding after Reload (#386) ----
 
 #[test]
 fn a_reload_that_keeps_the_encoding_does_not_guess_it() {
-    // A guess that is thrown away would not change any result, but it takes about 50
+    // A guess that is thrown away would not change any result, but it takes 20 to 50
     // times as long as reading the text (1 MB, debug build). The limit is a part of the
     // time for the guess on the same machine (ADR-0247).
     let encoding = FileEncoding::from_label("Windows-1252").unwrap();
@@ -769,6 +769,8 @@ fn a_reload_that_keeps_the_encoding_does_not_guess_it() {
         "keeping the encoding took {kept:?}, guessing it {guessed:?}: `Reload` guesses again (#386)"
     );
 }
+
+// ---- Bracket matching (#41) ----
 
 #[test]
 fn deeply_nested_brackets_match_without_stack_overflow() {

@@ -6164,7 +6164,7 @@ mod tests {
             path: PathBuf::from(path),
             tab: Some(id),
             decode: if disk {
-                core::Decode::Detect
+                core::Decode::Keep(core::FileEncoding::default())
             } else {
                 core::Decode::Strict(core::FileEncoding::default())
             },
@@ -6387,6 +6387,7 @@ mod tests {
         let _ = shell.update(Message::FileRead {
             file: FileToRead {
                 tab: Some(id),
+                decode: core::Decode::Keep(core::FileEncoding::default()),
                 ..FileToRead::opening("/tmp/grown.log")
             },
             result: Err("gone".to_string()),
@@ -9058,6 +9059,7 @@ mod ui_tests {
         let _ = shell.update(Message::FileRead {
             file: FileToRead {
                 tab: Some(id),
+                decode: core::Decode::Keep(core::FileEncoding::default()),
                 ..FileToRead::opening(path)
             },
             result: Ok("a".repeat(LARGE_FILE_LINE_BYTES).into_bytes()),

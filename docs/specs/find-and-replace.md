@@ -216,3 +216,4 @@ Finding text in the active tab, replacing it, and going to a line by its number.
 | #231 | Ctrl+F takes over newly selected text also while the bar is open | accepted |
 | #379 | In a regular expression, `^` and `$` also see the end of a line at a single carriage return, and `.` stops there. In `\r\n`, `$` matches before the two and not between them | accepted |
 | #497 | After `Replace` replaced an empty match, as `$` finds it, an empty match right behind the inserted text is passed over, as `Next` does with an empty match that is selected | accepted |
+| #514 | `Replace` always goes on right behind the new text, and always passes over an empty match there, as `All` and the count do | accepted |

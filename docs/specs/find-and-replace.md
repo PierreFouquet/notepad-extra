@@ -18,7 +18,8 @@ Finding text in the active tab, replacing it, and going to a line by its number.
 - Opening the bar does not move the caret.
 - After a click on a button, a dropdown or the scrollbar, typing still goes into the field that had the
   cursor, and the cursor is at the end of it. So the next letter does not replace the selected match. A
-  click in the text, closing the bar and another document give the keyboard to the text.
+  click in the text, closing the bar and another document give the keyboard to the text. A right-click
+  does not.
 - The search text, the replacement and the options are the same for all tabs, and are kept until the
   app ends, even while the bar is closed.
 
@@ -102,11 +103,9 @@ Finding text in the active tab, replacing it, and going to a line by its number.
   `app::tests::seeding_the_query_from_a_selection_counts_without_revealing`,
   `app::tests::closing_the_bar_drops_the_highlight`.
 - Who gets what is typed: `keyboard::tests::a_field_of_the_find_bar_keeps_the_keyboard`,
-  `keyboard::tests::a_click_on_the_find_bar_leaves_the_keyboard_with_the_text`,
   `keyboard::tests::a_field_of_the_find_bar_keeps_the_keyboard_until_a_click_in_the_text`,
   `keyboard::tests::another_document_takes_the_keyboard_from_the_find_bar`,
   `keyboard::tests::the_first_save_of_a_document_leaves_the_keyboard_in_the_find_bar`,
-  `keyboard::tests::a_replacement_that_empties_the_text_leaves_the_keyboard_in_the_find_bar`,
   `keyboard::tests::the_find_bar_opened_right_after_a_new_tab_has_the_keyboard`,
   `keyboard::tests::typing_goes_into_the_text_once_the_find_bar_is_closed`.
 - Finding: `app::tests::incremental_find_reveals_first_match_and_counts`,

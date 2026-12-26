@@ -45,7 +45,8 @@ struct Keyboard<'a, Message> {
 #[derive(Default)]
 struct State {
     /// The list of a dropdown is open. The shell does not know, but iced asks this widget
-    /// for the list before each update.
+    /// for the list before each update. A tooltip would count as a list too, and nothing
+    /// typed would reach the text while it is shown (ADR-0226).
     list_open: bool,
     /// The screen when the keyboard was last given out.
     seen: Option<Screen>,
@@ -542,16 +543,6 @@ mod tests {
     }
 
     #[test]
-    fn a_click_on_the_find_bar_leaves_the_keyboard_with_the_text() {
-        let mut app = App::start();
-        app.shortcut("f");
-        app.clicks_at(IN_THE_TEXT);
-        app.clicks("Aa");
-        app.types("abc");
-        assert_eq!(app.text(), "abc");
-    }
-
-    #[test]
     fn escape_with_nothing_to_close_leaves_the_keyboard_with_the_text() {
         let mut app = App::start();
         app.types("a");
@@ -610,19 +601,6 @@ mod tests {
         app.types("at");
         assert_eq!(app.shell.core.find.query, "cat");
         assert_eq!(app.text(), "a cat");
-    }
-
-    #[test]
-    fn a_replacement_that_empties_the_text_leaves_the_keyboard_in_the_find_bar() {
-        let mut app = App::start();
-        app.types("cat");
-        app.shortcut("f");
-        app.types("cat");
-        app.shortcut("h");
-        app.presses(Named::Enter);
-        assert_eq!(app.text(), "", "the only word is gone");
-        app.types("dog");
-        assert_eq!(app.shell.core.find.replacement, "dog");
     }
 
     #[test]

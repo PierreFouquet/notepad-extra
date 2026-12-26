@@ -18,7 +18,8 @@ Price: 25 euro
 ## Steps
 
 1. Find out how often `cat` occurs, and walk through all the places.
-2. Count only the places where `cat` is a whole word.
+2. Count only the places where `cat` is a whole word. Then type an `s` without clicking anywhere, look at
+   the count, and take the `s` away again.
 3. Count only those that are also written with small letters.
 4. Replace the first of them with `dog`, and then all others at once.
 5. Take the last replacement back.
@@ -31,7 +32,8 @@ Price: 25 euro
 
 1. The app shows that there are 7 matches, and which of them is selected. After the last one comes the
    first again.
-2. Only 5 are left, because `category` and `cats` no longer count.
+2. Only 5 are left, because `category` and `cats` no longer count. The `s` goes into the search field, so
+   the app now finds `cats`, once. The text stays as it is.
 3. Only 4 are left, because `Cat` no longer counts.
 4. The first change happens alone, and the next place is selected. Then all others change together.
 5. All the places that changed together change back together.

@@ -6043,6 +6043,40 @@ mod tests {
         }
     }
 
+    proptest::proptest! {
+        /// The lines of an operation are those that the editor shows for a file with
+        /// this text, whatever is selected in it (ADR-0223).
+        #[test]
+        fn a_line_operation_sees_the_lines_the_editor_shows(text in "[a-d\n\r]{0,12}") {
+            let editor = text_editor::Content::<iced::Renderer>::with_text(&text);
+            let lines: Vec<_> = editor.lines().collect();
+            let places: Vec<Position> = (0..lines.len())
+                .flat_map(|line| (0..=lines[line].text.len()).map(move |column| Position { line, column }))
+                .collect();
+            for (i, from) in places.iter().enumerate() {
+                for to in &places[i + 1..] {
+                    let mut order: Vec<usize> = (0..lines.len()).collect();
+                    // Nothing is selected in a line that the selection only touches at
+                    // its start (#227).
+                    let end = if to.column == 0 { to.line } else { to.line + 1 };
+                    order[from.line..end].reverse();
+                    let mut want = String::new();
+                    for (place, line) in order.into_iter().enumerate() {
+                        want.push_str(&lines[line].text);
+                        want.push_str(lines[place].ending.as_str());
+                    }
+                    let selection = (editor.offset_of(*from), editor.offset_of(*to));
+                    let got = core::textops::apply_to(
+                        &text,
+                        core::textops::TextOp::ReverseLines,
+                        Some(selection),
+                    );
+                    proptest::prop_assert_eq!(got.content, want, "{:?} to {:?}", from, to);
+                }
+            }
+        }
+    }
+
     #[test]
     fn a_line_operation_keeps_whole_lines_selected_for_the_next_one() {
         // Regression (#227): Shift+Down twice selects two lines and ends at the start of

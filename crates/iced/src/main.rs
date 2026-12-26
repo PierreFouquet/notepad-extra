@@ -1315,7 +1315,14 @@ impl Shell {
                     | Message::ScrollSettle
                     | Message::Edit(text_editor::Action::Scroll { .. })
             );
+        let asked = self.asked();
         let task = self.dispatch(message);
+        // A question that appears closes an open menu. Otherwise the first click on an
+        // answer would only do that (#291).
+        if self.asked() != asked {
+            self.context_menu = None;
+            self.tabs_menu_open = false;
+        }
         if changes_state {
             self.repaint_nudge = !self.repaint_nudge;
         }
@@ -1323,6 +1330,19 @@ impl Shell {
             self.refresh_readouts();
         }
         task
+    }
+
+    /// Which questions the window asks, and whether it shows an error. It is only there
+    /// to be compared with an earlier one, so that a new question is noticed.
+    fn asked(&self) -> impl PartialEq + use<> {
+        (
+            self.confirm_close.as_ref().map(|close| close.id),
+            self.confirm_quit,
+            self.confirm_large_open.front().map(|large| large.id),
+            self.confirm_overwrite.as_ref().map(|save| save.id),
+            self.core.active_doc().disk_status == DiskStatus::InSync,
+            self.error.is_some(),
+        )
     }
 
     /// The colours of the interface (#70) for the current [`core::ThemeMode`].
@@ -8581,6 +8601,59 @@ mod ui_tests {
             panic!("{messages:?}");
         };
         assert_eq!([chosen, closed], [hidden, hidden]);
+    }
+
+    /// Otherwise the first click on an answer would only close the menu.
+    #[test]
+    fn a_question_or_an_error_that_appears_closes_an_open_menu() {
+        let read = |result| Message::FileRead {
+            path: PathBuf::from("/tmp/other.txt"),
+            result,
+        };
+        for open in [Message::ContextMenuOpened, Message::ToggleTabsMenu] {
+            let mut shell = shell_with_ten_files();
+            let unsaved = shell.tab_split().overflow[0];
+            let _ = shell.update(Message::TabSelected(unsaved));
+            let _ = shell.update(Message::Edit(text_editor::Action::Edit(
+                text_editor::Edit::Insert('x'),
+            )));
+            let _ = shell.update(Message::TabSelected(9));
+
+            for (what, message) in [
+                ("closing a tab", Message::TabClosed(unsaved)),
+                ("quitting", Message::QuitRequested),
+                (
+                    "another program",
+                    Message::DiskChangeObserved {
+                        id: shell.core.active_doc().id,
+                        meta: None,
+                    },
+                ),
+                ("overwriting", Message::Save),
+                (
+                    "a large file",
+                    read(Ok("x\n".repeat(LARGE_FILE_LINES).into_bytes())),
+                ),
+                ("an error", read(Err("it is gone".into()))),
+            ] {
+                let _ = shell.update(open.clone());
+                let _ = shell.update(message);
+                assert!(
+                    shell.context_menu.is_none() && !shell.tabs_menu_open,
+                    "{open:?}, then {what}"
+                );
+            }
+        }
+    }
+
+    /// So that several tabs can be closed one after the other.
+    #[test]
+    fn closing_a_saved_tab_in_the_list_leaves_the_list_open() {
+        let mut shell = shell_with_ten_files();
+        let _ = shell.update(Message::ToggleTabsMenu);
+        let _ = shell.update(Message::TabClosed(shell.tab_split().overflow[0]));
+        assert_eq!(shell.core.docs.len(), 9);
+        assert!(shell.tabs_menu_open);
     }
 
     /// The window says "Drop files to open" then, and a menu would lie on top of that.

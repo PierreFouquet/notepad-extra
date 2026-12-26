@@ -50,7 +50,8 @@ the fonts and the language. There is no menu bar.
 - A right-click in the text opens a menu for cutting, copying, pasting and selecting all.
 - A click anywhere outside the right-click menu or the list of tabs closes it, with the left or the
   right button of the mouse. That click does nothing else, wherever it lands: no button is pressed, no
-  tab is chosen, no dropdown opens, and the caret and the selection stay as they are.
+  tab is chosen, no dropdown opens, and the caret and the selection stay as they are. A question or an
+  error that appears closes them too, so one click is enough to answer it.
 - Clicking outside an open dropdown closes it.
 
 ### Narrow windows
@@ -92,6 +93,7 @@ the fonts and the language. There is no menu bar.
 - The list of tabs: `tests::tab_overflow_splits_inline_vs_dropdown_and_keeps_active_visible`.
 - The right-click menu and the list of tabs: `ui_tests::a_click_beside_an_open_menu_only_closes_it`,
   `ui_tests::a_click_on_an_entry_of_an_open_menu_chooses_it`,
+  `ui_tests::a_question_or_an_error_that_appears_closes_an_open_menu`,
   `ui_tests::a_field_keeps_the_keyboard_when_a_menu_opens_and_closes`.
 - No test: the toolbar goes on in more rows in a narrow window.
 - No test: which buttons look pressed.

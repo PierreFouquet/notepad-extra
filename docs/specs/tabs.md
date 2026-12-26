@@ -51,6 +51,7 @@ belongs to its file, so switching away and back changes nothing.
   is unsaved, and a `×`.
 - Choosing an entry switches to that tab and closes the menu. A click anywhere outside the menu closes
   it too, and does nothing else. So a click on another tab does not switch to it yet.
+- The `×` of an entry leaves the menu open, unless the app has to ask about unsaved changes.
 - The menu scrolls when it has more entries than fit.
 
 ### Known problems
@@ -94,7 +95,9 @@ belongs to its file, so switching away and back changes nothing.
   `tests::closing_the_active_tab_keeps_the_survivor_caret`.
 - Tabs that do not fit: `tests::tab_overflow_splits_inline_vs_dropdown_and_keeps_active_visible`,
   `ui_tests::a_click_on_an_entry_of_an_open_menu_chooses_it`,
-  `ui_tests::a_click_beside_an_open_menu_only_closes_it`.
+  `ui_tests::a_click_beside_an_open_menu_only_closes_it`,
+  `ui_tests::closing_a_saved_tab_in_the_list_leaves_the_list_open`,
+  `ui_tests::a_question_or_an_error_that_appears_closes_an_open_menu`.
 - Many tabs: `stress::hundreds_of_open_operations_stay_bounded`.
 - No test: the tab on the right becomes active when the active tab in the middle closes.
 - No test: the menu of `▾ N more` scrolls.

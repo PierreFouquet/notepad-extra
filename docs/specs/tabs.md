@@ -105,3 +105,4 @@ belongs to its file, so switching away and back changes nothing.
 | Issue | Change | Status |
 | --- | --- | --- |
 | #157 | Written down as it is today | accepted |
+| #209 | Opening a file that is already open goes to its tab. If two tabs still end up with one file, both are told about changes (ADR-0221) | accepted |

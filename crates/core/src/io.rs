@@ -1,8 +1,11 @@
 //! Reading and writing files, and opening links. The shell calls these to carry out
 //! an [`crate::Effect`]; `update` itself never does.
 
-use std::fs;
-use std::io::Write;
+#[cfg(target_os = "linux")]
+use std::collections::BTreeMap;
+use std::fs::{self, File, OpenOptions};
+use std::hash::{BuildHasher, RandomState};
+use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
 /// Whether `url` may be handed to the system to open, for the links in the About
@@ -41,73 +44,187 @@ pub fn read_file_bytes(path: &Path) -> Result<Vec<u8>, String> {
     fs::read(path).map_err(|e| format!("Failed to read file: {e}"))
 }
 
-/// Write `bytes` to `path`, and create missing folders. For documents, `bytes` come
-/// from `encoding::encode_for_save`, which adds the BOM and refuses to lose
-/// characters. The line endings must be put back before that (#50).
+/// Write the `bytes` of a document to `path`, and create missing folders. They come from
+/// `encoding::encode_for_save`, which adds the BOM and refuses to lose characters. The
+/// line endings must be put back before that (#50).
+///
+/// On Linux, a new file takes the place of the one at `path`, so a full disk or a crash
+/// leaves the old text whole. Where that would lose something, and on other systems, the
+/// `bytes` are written into the old file (ADR-0236). A link stays, and the file behind it
+/// is saved.
 pub fn write_file_bytes(path: &Path, bytes: &[u8]) -> Result<(), String> {
-    if let Some(parent) = path.parent()
-        && !parent.as_os_str().is_empty()
-        && !parent.exists()
-    {
-        fs::create_dir_all(parent).map_err(|e| format!("Failed to create dir: {e}"))?;
-    }
-    fs::write(path, bytes).map_err(|e| format!("Failed to save file: {e}"))
+    create_parent(path)?;
+    let write = || {
+        if !swap_in(path, bytes)? {
+            fs::write(path, bytes)?;
+        }
+        Ok(())
+    };
+    write().map_err(save_failed)
 }
 
-/// Write `content` to `path` as it is, and create missing folders. Line endings
-/// must already be put back (see [`crate::EndOfLine::join`]).
-pub fn write_file(path: &Path, content: &str) -> Result<(), String> {
-    if let Some(parent) = path.parent()
-        && !parent.as_os_str().is_empty()
-        && !parent.exists()
-    {
-        fs::create_dir_all(parent).map_err(|e| format!("Failed to create dir: {e}"))?;
-    }
-    fs::write(path, content).map_err(|e| format!("Failed to save file: {e}"))
-}
-
-/// The temporary file for [`write_file_atomic`]: `preferences.json.tmp` for
-/// `preferences.json`. It has to be in the same folder, because a rename is only
-/// atomic within one file system.
-fn tmp_sibling(path: &Path) -> PathBuf {
-    let mut name = path
-        .file_name()
-        .map(|n| n.to_os_string())
-        .unwrap_or_default();
-    name.push(".tmp");
-    match path.parent() {
-        Some(parent) if !parent.as_os_str().is_empty() => parent.join(name),
-        _ => PathBuf::from(name),
-    }
-}
-
-/// Write `content` to a temporary file first, make sure it is on the disk, then
-/// rename it to `path`. If the app or the computer stops halfway, `path` holds
-/// either the whole old content or the whole new one, never half of it. Used for
-/// the preferences (ADR-0052). If the rename fails, the temporary file is removed.
+/// Write `content` to `path`, and create missing folders. A new file always takes the
+/// place of the old one. If the app or the computer stops halfway, `path` holds either
+/// the whole old content or the whole new one, never half of it. Used for the
+/// preferences (ADR-0052). Documents need [`write_file_bytes`], which keeps their
+/// permissions.
 pub fn write_file_atomic(path: &Path, content: &str) -> Result<(), String> {
-    if let Some(parent) = path.parent()
-        && !parent.as_os_str().is_empty()
-        && !parent.exists()
+    create_parent(path)?;
+    let write = || {
+        let (temp, file) = new_file_beside(path, &mut File::options())?;
+        write_to_disk(file, content.as_bytes())?;
+        fs::rename(&temp.0, path)
+    };
+    write().map_err(save_failed)
+}
+
+fn create_parent(path: &Path) -> Result<(), String> {
+    path.parent()
+        .map_or(Ok(()), fs::create_dir_all)
+        .map_err(|e| format!("Failed to create dir: {e}"))
+}
+
+fn save_failed(e: io::Error) -> String {
+    format!("Failed to save file: {e}")
+}
+
+/// Put a new file with `bytes` in the place of the one at `path`. `false` means that nothing
+/// has changed, because there is no file yet or because a new one would lose something. Then
+/// `bytes` have to be written into `path` itself (ADR-0236). After an error the old file is
+/// still whole, and nothing may be written into it.
+#[cfg(target_os = "linux")]
+fn swap_in(path: &Path, bytes: &[u8]) -> io::Result<bool> {
+    use io::ErrorKind::{InvalidFilename, PermissionDenied, ReadOnlyFilesystem, ResourceBusy};
+    use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
+
+    // Only a new file is refused with these, and the old one can still be written into: the
+    // folder is protected, the longer name is too long, or something is mounted on the file
+    // itself, as in a container. After any other error, such as a full or a failing disk,
+    // the old text must not be emptied.
+    const NO_NEW_FILE: [io::ErrorKind; 4] = [
+        PermissionDenied,
+        ReadOnlyFilesystem,
+        InvalidFilename,
+        ResourceBusy,
+    ];
+
+    // Another save can put its file here between these steps, or a link can be changed. Then
+    // the opened file is not the one that was looked at, so look again. If a program replaces
+    // the file all the time, this ends after 100 looks, and the save fails.
+    let mut looks = 0;
+    let (old, target, old_file) = loop {
+        // `metadata` also fails for a link that the system refuses to follow, such as one
+        // that another user has put into `/tmp`. `canonicalize` reads links itself, so it
+        // would get past that refusal.
+        let (Ok(old), Ok(target)) = (path.metadata(), path.canonicalize()) else {
+            return Ok(false);
+        };
+        // A device or a pipe, or a file with a second name (a hard link).
+        if !old.is_file() || old.nlink() > 1 {
+            return Ok(false);
+        }
+        // Replacing a file does not need the right to write to it. Without this line, a
+        // read-only file would be replaced.
+        let old_file = File::options().write(true).open(&target)?;
+        let opened = old_file.metadata()?;
+        if (opened.dev(), opened.ino()) == (old.dev(), old.ino()) {
+            break (old, target, old_file);
+        }
+        looks += 1;
+        if looks == 100 {
+            return Err(io::Error::other("another program keeps replacing it"));
+        }
+    };
+    // On a drive where a save never swaps, it needs no new file, nor the room for one.
+    let Some(old_attributes) = attributes(&old_file) else {
+        return Ok(false);
+    };
+    // Without `mode`, somebody who may not read the old file could open the new one now and
+    // read the text as soon as it is there.
+    let (temp, file) = match new_file_beside(&target, File::options().mode(old.mode())) {
+        Err(e) if NO_NEW_FILE.contains(&e.kind()) => return Ok(false),
+        created => created?,
+    };
+    file.set_permissions(old.permissions())?;
+    let new = file.metadata()?;
+    if (new.uid(), new.gid()) != (old.uid(), old.gid()) || attributes(&file) != Some(old_attributes)
     {
-        fs::create_dir_all(parent).map_err(|e| format!("Failed to create dir: {e}"))?;
+        return Ok(false);
     }
-    let tmp = tmp_sibling(path);
-    // Without the `sync_all`, the rename could reach the disk before the content
-    // does.
-    let write = (|| {
-        let mut f = fs::File::create(&tmp)?;
-        f.write_all(content.as_bytes())?;
-        f.sync_all()
-    })();
-    if let Err(e) = write {
-        let _ = fs::remove_file(&tmp);
-        return Err(format!("Failed to save file: {e}"));
+    write_to_disk(file, bytes)?;
+    match fs::rename(&temp.0, &target) {
+        Err(e) if NO_NEW_FILE.contains(&e.kind()) => Ok(false),
+        renamed => renamed.map(|()| true),
     }
-    fs::rename(&tmp, path).map_err(|e| {
-        let _ = fs::remove_file(&tmp); // do not leave it lying around
-        format!("Failed to save file: {e}")
-    })
+}
+
+/// The extended attributes of `file`, each with its value: access lists, tags, security
+/// labels and the like, and for root also `trusted.*`. `None` if one cannot be read, or if
+/// the file system may leave some out of its list (ADR-0235, ADR-0241).
+#[cfg(target_os = "linux")]
+fn attributes(file: &File) -> Option<BTreeMap<Vec<u8>, Vec<u8>>> {
+    use rustix::fs::{fgetxattr, flistxattr, fstatfs};
+    // The file systems that list everything, by their numbers in `statfs`. On others, a file
+    // may have more, such as access rights from Windows (#407). Try one before you add it
+    // (ADR-0241).
+    const COMPLETE: [u32; 5] = [
+        0xef53,      // ext2, ext3 and ext4
+        0x9123_683e, // btrfs
+        0x5846_5342, // xfs
+        0x0102_1994, // tmpfs
+        0x794c_7630, // overlayfs
+    ];
+
+    let mut buffer = vec![0; 65536]; // Linux allows no longer list and no longer value
+    fstatfs(file)
+        .ok()
+        .filter(|system| COMPLETE.contains(&(system.f_type as u32)))?;
+    let len = flistxattr(file, &mut buffer).ok()?;
+    let names = buffer[..len].to_vec();
+    names
+        .split(|byte| *byte == 0)
+        .filter(|name| !name.is_empty())
+        .map(|name| {
+            let len = fgetxattr(file, name, &mut buffer).ok()?;
+            Some((name.to_vec(), buffer[..len].to_vec()))
+        })
+        .collect()
+}
+
+/// Always `false`. On Windows and macOS a new file would lose access rights or tags, and
+/// the standard library does not show them (ADR-0236).
+#[cfg(not(target_os = "linux"))]
+fn swap_in(_path: &Path, _bytes: &[u8]) -> io::Result<bool> {
+    Ok(false)
+}
+
+/// The path of a file that is removed when this goes out of scope. After it was renamed,
+/// there is nothing left to remove.
+struct TempFile(PathBuf);
+
+impl Drop for TempFile {
+    fn drop(&mut self) {
+        let _ = fs::remove_file(&self.0);
+    }
+}
+
+/// Create an empty file that is to take the place of `path`. It is in the same folder,
+/// because a file can only be renamed in one step within one file system. Its name has a
+/// random number, so that two saves at the same time do not share it. If there is
+/// anything under that name, even a link, this fails.
+fn new_file_beside(path: &Path, options: &mut OpenOptions) -> io::Result<(TempFile, File)> {
+    let mut name = path.file_name().unwrap_or_default().to_os_string();
+    name.push(format!(".{:x}.tmp", RandomState::new().hash_one(())));
+    let temp = path.with_file_name(name);
+    let file = options.write(true).create_new(true).open(&temp)?;
+    Ok((TempFile(temp), file))
+}
+
+/// Write `bytes` to `file` and wait until they are on the disk. Without the `sync_all`, a
+/// rename that follows could get there before them.
+fn write_to_disk(mut file: File, bytes: &[u8]) -> io::Result<()> {
+    file.write_all(bytes)?;
+    file.sync_all()
 }
 
 /// The command that asks the system to open `url` in the user's browser, or `None`
@@ -185,57 +302,6 @@ mod tests {
     use tempfile::tempdir;
 
     #[test]
-    fn write_then_read_roundtrip() {
-        let dir = tempdir().expect("tempdir");
-        let path = dir.path().join("subdir").join("test.txt");
-        write_file(&path, "hello world").expect("write");
-        assert!(path.exists());
-        assert_eq!(read_file(&path).expect("read"), "hello world");
-    }
-
-    #[test]
-    fn write_creates_nested_dirs() {
-        let dir = tempdir().expect("tempdir");
-        let path = dir.path().join("a").join("b").join("c.txt");
-        assert!(!path.parent().unwrap().exists());
-        write_file(&path, "nested").expect("write");
-        assert_eq!(read_file(&path).expect("read"), "nested");
-    }
-
-    #[test]
-    fn write_overwrites() {
-        let dir = tempdir().expect("tempdir");
-        let path = dir.path().join("over.txt");
-        write_file(&path, "first").expect("w1");
-        write_file(&path, "second").expect("w2");
-        assert_eq!(read_file(&path).expect("read"), "second");
-    }
-
-    #[test]
-    fn crlf_bytes_preserved_exactly() {
-        let dir = tempdir().expect("tempdir");
-        let path = dir.path().join("crlf.txt");
-        let content = "line1\r\nline2\r\n";
-        write_file(&path, content).expect("write");
-        assert_eq!(fs::read(&path).expect("raw"), content.as_bytes());
-    }
-
-    #[test]
-    fn tmp_sibling_uses_the_current_dir_when_path_has_no_parent() {
-        let path = PathBuf::from("preferences.json");
-        assert_eq!(tmp_sibling(&path), PathBuf::from("preferences.json.tmp"));
-    }
-
-    #[test]
-    fn write_reports_an_error_when_a_parent_cannot_be_created() {
-        let dir = tempdir().expect("tempdir");
-        let blocked = dir.path().join("blocked");
-        fs::write(&blocked, "x").expect("seed a file");
-        let path = blocked.join("nested").join("child.txt");
-        assert!(write_file(&path, "data").is_err());
-    }
-
-    #[test]
     fn atomic_write_then_read_roundtrip_and_creates_dirs() {
         let dir = tempdir().expect("tempdir");
         let path = dir.path().join("cfg").join("preferences.json");
@@ -245,11 +311,10 @@ mod tests {
 
     #[test]
     fn atomic_write_reports_an_error_when_the_temp_file_cannot_be_created() {
+        // The name is as long as a name may be, so there is none for the temporary file,
+        // whose name is longer.
         let dir = tempdir().expect("tempdir");
-        let path = dir.path().join("preferences.json");
-        let tmp = dir.path().join("preferences.json.tmp");
-        fs::create_dir(&tmp).expect("reserve the temp path as a directory");
-        assert!(write_file_atomic(&path, "data").is_err());
+        assert!(write_file_atomic(&dir.path().join("a".repeat(255)), "data").is_err());
     }
 
     #[test]
@@ -260,19 +325,7 @@ mod tests {
         write_file_atomic(&path, "second").expect("w2");
         assert_eq!(read_file(&path).expect("read"), "second");
         // The temporary file was renamed and is gone.
-        assert!(!dir.path().join("preferences.json.tmp").exists());
-    }
-
-    #[test]
-    fn atomic_write_survives_a_torn_write() {
-        // A crash after writing the temporary file and before the rename (#96): the
-        // temporary file holds half of the new content. The real file still holds
-        // the old one, so the settings are not lost.
-        let dir = tempdir().expect("tempdir");
-        let path = dir.path().join("preferences.json");
-        write_file_atomic(&path, "GOOD").expect("commit good");
-        fs::write(dir.path().join("preferences.json.tmp"), "TORN").expect("stage torn temp");
-        assert_eq!(read_file(&path).expect("read"), "GOOD");
+        assert_eq!(names_in(dir.path()), ["preferences.json"]);
     }
 
     #[test]
@@ -283,7 +336,7 @@ mod tests {
         let target = dir.path().join("preferences.json");
         fs::create_dir(&target).expect("make target a dir");
         assert!(write_file_atomic(&target, "data").is_err());
-        assert!(!dir.path().join("preferences.json.tmp").exists());
+        assert_eq!(names_in(dir.path()), ["preferences.json"]);
     }
 
     #[test]
@@ -347,6 +400,503 @@ mod tests {
         assert!(write_file_bytes(dir.path(), b"data").is_err());
     }
 
+    /// The names of everything in the folder `dir`, to see that nothing is left behind.
+    fn names_in(dir: &Path) -> Vec<String> {
+        let mut names: Vec<String> = fs::read_dir(dir)
+            .expect("list the folder")
+            .map(|entry| entry.expect("an entry").file_name().into_string())
+            .map(|name| name.expect("a UTF-8 name"))
+            .collect();
+        names.sort();
+        names
+    }
+
+    #[test]
+    fn saving_over_a_file_leaves_only_the_new_text() {
+        let dir = tempdir().expect("tempdir");
+        let path = dir.path().join("a.txt");
+        fs::write(&path, "a long old text").expect("seed the file");
+        write_file_bytes(&path, b"new\r\n").expect("save");
+        assert_eq!(fs::read(&path).expect("read"), b"new\r\n");
+        assert_eq!(names_in(dir.path()), ["a.txt"]);
+    }
+
+    /// How a save keeps what belongs to the old file (#216, ADR-0236). A new file takes
+    /// its place only on Linux.
+    #[cfg(target_os = "linux")]
+    mod replacing {
+        use super::*;
+        use rustix::fs::{XattrFlags, getxattr, setxattr};
+        use rustix::io::Errno;
+        use std::os::fd::AsRawFd;
+        use std::os::unix::fs::{MetadataExt, PermissionsExt, chown, symlink};
+        use std::process::{Command, Output};
+        use tempfile::{TempDir, tempdir_in};
+
+        /// Like the usual `tempdir`, but always on a file system where a save can swap in a
+        /// new file. In a container that builds packages, the usual folder may be on another.
+        /// Then this takes `/dev/shm`, which is a tmpfs.
+        fn tempdir() -> io::Result<TempDir> {
+            let usual = std::env::temp_dir();
+            let swaps = attributes(&File::open(&usual)?).is_some();
+            tempdir_in(if swaps { &usual } else { Path::new("/dev/shm") })
+        }
+
+        /// What identifies the file at `path`. It is another one after it was replaced, and
+        /// the same if the text was written into it.
+        fn identity(path: &Path) -> u64 {
+            fs::metadata(path).expect("metadata").ino()
+        }
+
+        /// A file with the old text. It stays open, so that a new file cannot get the
+        /// number of the old one ([`identity`]) once that is gone.
+        fn seed(path: &Path) -> File {
+            fs::write(path, "old").expect("seed the file");
+            File::open(path).expect("open it")
+        }
+
+        /// Where a test that was started by [`run_again`] saves to.
+        const SAVE_TO: &str = "NOTEPAD_EXTRA_TEST_SAVE_TO";
+
+        /// Run the test `name` again with a `limit`, which only a new process can have. A
+        /// shell sets it first.
+        fn run_again(name: &str, limit: &str, path: &Path) -> Output {
+            let run = format!("{limit}; exec \"$0\" --exact io::tests::replacing::{name}");
+            Command::new("sh")
+                .arg("-c")
+                .arg(run)
+                .arg(std::env::current_exe().expect("the test program"))
+                .env(SAVE_TO, path)
+                .output()
+                .expect("run the test again")
+        }
+
+        /// The disk is full, or the app is ended, in the middle of a save. A limit on the
+        /// size of a file stands in for both: the system refuses the rest, or ends the
+        /// program.
+        #[test]
+        fn a_save_that_ends_halfway_leaves_the_old_file_whole() {
+            const NAME: &str = "a_save_that_ends_halfway_leaves_the_old_file_whole";
+            const REFUSED: &str = "trap '' XFSZ";
+            const ENDED: &str = "ulimit -c 0"; // and no core dump
+            let save = |path: &Path, text: &str| {
+                if path.ends_with("a.txt") {
+                    write_file_bytes(path, text.as_bytes())
+                } else {
+                    write_file_atomic(path, text)
+                }
+            };
+            if let Some(path) = std::env::var_os(SAVE_TO).map(PathBuf::from) {
+                let text = "new text\n".repeat(1_500_000); // 13.5 MB
+                let error = save(&path, &text).expect_err("the file is larger than allowed");
+                assert!(error.starts_with("Failed to save file: "), "{error}");
+                return;
+            }
+
+            for name in ["a.txt", "preferences.json"] {
+                for limit in [REFUSED, ENDED] {
+                    let dir = tempdir().expect("tempdir");
+                    let path = dir.path().join(name);
+                    fs::write(&path, "the old text").expect("seed the file");
+                    // 8 MB, in blocks of 512 bytes.
+                    let output = run_again(NAME, &format!("{limit}; ulimit -f 16384"), &path);
+                    let stdout = String::from_utf8_lossy(&output.stdout);
+                    assert_eq!(output.status.success(), limit == REFUSED, "{stdout}");
+                    let old_text_left = fs::read(&path).expect("read") == b"the old text";
+                    assert!(old_text_left, "{name}, {limit}");
+                    // After an error nothing is left behind. After a crash there is the
+                    // file that was being written.
+                    let left = if limit == REFUSED { 1 } else { 2 };
+                    assert_eq!(names_in(dir.path()).len(), left, "{name}, {limit}");
+
+                    // What is left behind is not in the way of the next save.
+                    let before = identity(&path);
+                    assert_eq!(save(&path, "short"), Ok(()));
+                    assert_ne!(identity(&path), before, "{name}, {limit}");
+                }
+            }
+        }
+
+        /// A program may only open so many files at once. At that limit, no new file can be
+        /// made. This stands in for a disk that fails.
+        #[test]
+        fn a_save_that_cannot_make_a_new_file_leaves_the_old_text() {
+            const NAME: &str = "a_save_that_cannot_make_a_new_file_leaves_the_old_text";
+            if let Some(path) = std::env::var_os(SAVE_TO) {
+                let mut files: Vec<File> =
+                    std::iter::from_fn(|| File::open("/dev/null").ok()).collect();
+                files.pop(); // the old file can still be opened, but then no other
+                let saved = write_file_bytes(Path::new(&path), b"new");
+                drop(files);
+                assert!(saved.is_err());
+                return;
+            }
+
+            let dir = tempdir().expect("tempdir");
+            let path = dir.path().join("a.txt");
+            fs::write(&path, "old").expect("seed the file");
+            let output = run_again(NAME, "ulimit -n 50", &path);
+            let stdout = String::from_utf8_lossy(&output.stdout);
+            assert!(stdout.contains("1 passed"), "{stdout}");
+            assert_eq!(fs::read(&path).expect("read"), b"old");
+        }
+
+        /// Run `other` again and again until `saves`, in a second thread, is done.
+        fn while_saving(other: impl Fn(), saves: impl FnOnce() + Send) {
+            std::thread::scope(|scope| {
+                let saving = scope.spawn(saves);
+                while !saving.is_finished() {
+                    other();
+                }
+            });
+        }
+
+        #[test]
+        fn two_saves_at_once_do_not_mix() {
+            let dir = tempdir().expect("tempdir");
+            let path = dir.path().join("a.txt");
+            let texts = ["a".repeat(1_000_000), "b".repeat(500_000)];
+            fs::write(&path, &texts[0]).expect("seed the file");
+            let save = |text: &str| write_file_bytes(&path, text.as_bytes()).expect("save");
+            let read = || {
+                let read = fs::read_to_string(&path).expect("read");
+                assert!(texts.contains(&read), "a mix, or only a part");
+            };
+            while_saving(read, || {
+                while_saving(
+                    || save(&texts[0]),
+                    || (0..100).for_each(|_| save(&texts[1])),
+                );
+            });
+            assert_eq!(names_in(dir.path()), ["a.txt"]);
+        }
+
+        #[test]
+        fn a_save_looks_again_if_a_link_is_changed_meanwhile() {
+            // The system needs a moment for each of the folders, and the link is changed
+            // meanwhile. No name can be longer than these two, so no new file can be made
+            // beside them, which makes the saves quick.
+            let names = ["a", "b"].map(|letter| letter.repeat(255));
+            let dir = tempdir().expect("tempdir");
+            let folder = dir.path().join("folder/".repeat(50));
+            fs::create_dir_all(&folder).expect("create the folders");
+            for name in &names {
+                File::create(folder.join(name)).expect("create the file");
+            }
+            let (link, other) = (folder.join("link"), folder.join("other"));
+            symlink(&names[0], &link).expect("link to a file");
+            let change_link = || {
+                for name in &names {
+                    symlink(name, &other).expect("link to a file");
+                    fs::rename(&other, &link).expect("change the link");
+                    // Without a pause, the link can change during each of the 100 looks.
+                    std::thread::sleep(std::time::Duration::from_millis(1));
+                }
+            };
+            while_saving(change_link, || {
+                for _ in 0..5_000 {
+                    write_file_bytes(&link, b"").expect("save");
+                }
+            });
+        }
+
+        /// `/proc/self/fd` still leads to the old file when a new one has taken its place. So a
+        /// save that also wrote into the file it was given would show here.
+        #[test]
+        fn a_save_that_swaps_leaves_the_old_file_alone() {
+            let dir = tempdir().expect("tempdir");
+            let path = dir.path().join("a.txt");
+            let old = seed(&path);
+            let given = format!("/proc/self/fd/{}", old.as_raw_fd());
+            write_file_bytes(Path::new(&given), b"new").expect("save");
+            assert_eq!(fs::read(&path).expect("read"), b"new");
+            assert_eq!(fs::read(given).expect("read"), b"old");
+        }
+
+        /// `/proc/self/fd` leads to a file that is deleted, and names the path at which there
+        /// is another one by now. So each time a save looks, it finds the one and opens the
+        /// other.
+        #[test]
+        fn a_save_ends_if_it_finds_another_file_each_time_it_looks() {
+            let dir = tempdir().expect("tempdir");
+            let path = dir.path().join("a.txt");
+            let deleted = seed(&path);
+            fs::remove_file(&path).expect("delete the file");
+            let other = dir.path().join("a.txt (deleted)");
+            fs::write(&other, "old").expect("seed the other file");
+            let path = PathBuf::from(format!("/proc/self/fd/{}", deleted.as_raw_fd()));
+            assert!(write_file_bytes(&path, b"new").is_err());
+            for path in [path, other] {
+                assert_eq!(fs::read(path).expect("read"), b"old");
+            }
+        }
+
+        #[test]
+        fn a_new_file_with_the_old_permissions_takes_the_place_of_the_old_one() {
+            let dir = tempdir().expect("tempdir");
+            let path = dir.path().join("a.txt");
+            // A usual umask would take away the last one's right to write for all.
+            for mode in [0o600, 0o640, 0o755, 0o666] {
+                let _old = seed(&path);
+                fs::set_permissions(&path, fs::Permissions::from_mode(mode)).expect("chmod");
+                let before = identity(&path);
+                write_file_bytes(&path, b"new").expect("save");
+                assert_ne!(identity(&path), before);
+                let after = fs::metadata(&path).expect("metadata");
+                assert_eq!(after.permissions().mode() & 0o7777, mode);
+                assert_eq!(fs::read(&path).expect("read"), b"new");
+            }
+            assert_eq!(names_in(dir.path()), ["a.txt"]);
+        }
+
+        #[test]
+        fn a_link_stays_and_the_file_behind_it_is_replaced() {
+            // `first` leads to `second`, and that to the file in another folder.
+            let dir = tempdir().expect("tempdir");
+            fs::create_dir(dir.path().join("real")).expect("create a folder");
+            let file = dir.path().join("real").join("a.txt");
+            let (first, second) = (dir.path().join("first"), dir.path().join("second"));
+            symlink("second", &first).expect("link to the second link");
+            symlink("real/a.txt", &second).expect("link to the file");
+
+            // There is no file at the end yet.
+            write_file_bytes(&first, b"old").expect("save a new file through the links");
+            assert_eq!(fs::read(&file).expect("read"), b"old");
+
+            let _old = File::open(&file).expect("open it");
+            let before = identity(&file);
+            write_file_bytes(&first, b"new").expect("save");
+            assert_eq!(fs::read(&file).expect("read"), b"new");
+            assert_ne!(identity(&file), before);
+            assert_eq!(fs::read_link(&first).expect("a link"), Path::new("second"));
+            assert_eq!(
+                fs::read_link(&second).expect("a link"),
+                Path::new("real/a.txt")
+            );
+            assert_eq!(names_in(dir.path()), ["first", "real", "second"]);
+            assert_eq!(names_in(&dir.path().join("real")), ["a.txt"]);
+        }
+
+        /// The save has written into the old file, and nothing else is in its folder but
+        /// the files `names`.
+        fn check_written_in_place(path: &Path, names: &[&str]) {
+            let before = identity(path);
+            write_file_bytes(path, b"new").expect("save");
+            assert_eq!(fs::read(path).expect("read"), b"new");
+            assert_eq!(identity(path), before);
+            assert_eq!(names_in(path.parent().expect("a folder")), names);
+        }
+
+        #[test]
+        fn a_file_with_two_names_keeps_both() {
+            let dir = tempdir().expect("tempdir");
+            let (path, other) = (dir.path().join("a.txt"), dir.path().join("b.txt"));
+            let _old = seed(&path);
+            fs::hard_link(&path, &other).expect("a second name");
+            check_written_in_place(&path, &["a.txt", "b.txt"]);
+            assert_eq!(fs::read(&other).expect("read"), b"new");
+        }
+
+        #[test]
+        fn a_file_of_another_owner_or_group_keeps_it() {
+            let dir = tempdir().expect("tempdir");
+            let path = dir.path().join("a.txt");
+            let _old = seed(&path);
+            let owner = |path: &Path| {
+                let metadata = fs::metadata(path).expect("metadata");
+                (metadata.uid(), metadata.gid())
+            };
+            let (uid, gid) = owner(&path);
+            let status = fs::read_to_string("/proc/self/status").expect("this process");
+            let own_groups = status
+                .lines()
+                .find_map(|line| line.strip_prefix("Groups:"))
+                .expect("the groups of this process");
+            let groups = own_groups.split_whitespace().flat_map(str::parse);
+            let others = groups.chain([gid + 1]).map(|group| (uid, group));
+            for other in others.chain([(uid + 1, gid)]) {
+                // Root may give the file to anyone, others only to a group they are in. If
+                // this fails, the file keeps the owner it has. So only root checks that a
+                // file of another owner is not replaced.
+                let _ = chown(&path, Some(other.0), Some(other.1));
+                let (before, old) = (identity(&path), owner(&path));
+                write_file_bytes(&path, b"new").expect("save");
+                assert_eq!(owner(&path), old);
+                assert_eq!(identity(&path) != before, old == (uid, gid), "{old:?}");
+            }
+            assert_eq!(names_in(dir.path()), ["a.txt"]);
+        }
+
+        /// The access list `user::rw-,user:root:rw-,group::---,mask::rw-,other::---`, as
+        /// Linux keeps it. Each entry is a kind, the rights and a user. The permissions of
+        /// a file with this list are 0660, so without the list its group could read it.
+        fn access_list() -> Vec<u8> {
+            const NOBODY: u32 = u32::MAX;
+            let mut list = 2_u32.to_le_bytes().to_vec(); // the version
+            for (kind, rights, user) in [
+                (1_u16, 6_u16, NOBODY),
+                (2, 6, 0),
+                (4, 0, NOBODY),
+                (16, 6, NOBODY),
+                (32, 0, NOBODY),
+            ] {
+                list.extend(kind.to_le_bytes());
+                list.extend(rights.to_le_bytes());
+                list.extend(user.to_le_bytes());
+            }
+            list
+        }
+
+        /// Give `path` the attribute `name`. The answer is `false` where the file system has
+        /// no such thing, as on an older tmpfs. Then a save cannot lose it either.
+        /// `--nocapture` shows whether that was so.
+        fn set_attribute(path: &Path, name: &str, value: &[u8]) -> bool {
+            let result = setxattr(path, name, value, XattrFlags::empty());
+            println!("set {name}: {result:?}");
+            assert!(matches!(result, Ok(()) | Err(Errno::OPNOTSUPP)));
+            result.is_ok()
+        }
+
+        fn attribute(path: &Path, name: &str) -> Result<Vec<u8>, Errno> {
+            let mut value = vec![0; 100];
+            let len = getxattr(path, name, &mut value)?;
+            value.truncate(len);
+            Ok(value)
+        }
+
+        #[test]
+        fn a_file_with_an_access_list_or_a_tag_keeps_it() {
+            for (name, value) in [
+                ("system.posix_acl_access", access_list()),
+                ("user.xdg.tags", b"important".to_vec()),
+            ] {
+                let dir = tempdir().expect("tempdir");
+                let path = dir.path().join("a.txt");
+                let _old = seed(&path);
+                let has_it = set_attribute(&path, name, &value);
+                let before = identity(&path);
+                write_file_bytes(&path, b"new").expect("save");
+                assert_eq!(identity(&path) == before, has_it);
+                assert_eq!(attribute(&path, name) == Ok(value), has_it);
+            }
+        }
+
+        #[test]
+        fn a_file_with_a_tag_that_may_not_be_read_keeps_it() {
+            let dir = tempdir().expect("tempdir");
+            let path = dir.path().join("a.txt");
+            let _old = seed(&path);
+            let has_it = set_attribute(&path, "user.xdg.tags", b"important");
+            let may =
+                |mode| fs::set_permissions(&path, fs::Permissions::from_mode(mode)).expect("chmod");
+            may(0o200); // write but not read, which root may do all the same
+            write_file_bytes(&path, b"new").expect("save");
+            may(0o600);
+            assert_eq!(attribute(&path, "user.xdg.tags").is_ok(), has_it);
+        }
+
+        /// A folder can have an access list that every new file in it gets.
+        #[test]
+        fn a_file_is_replaced_only_if_a_new_one_gets_the_same_access_list() {
+            const LIST: &str = "system.posix_acl_access";
+            let dir = tempdir().expect("tempdir");
+            let (older, newer) = (dir.path().join("older"), dir.path().join("newer"));
+            let _old = seed(&older);
+            let has_lists = set_attribute(dir.path(), "system.posix_acl_default", &access_list());
+            let replaced = |path: &Path| {
+                let before = identity(path);
+                write_file_bytes(path, b"new").expect("save");
+                identity(path) != before
+            };
+
+            // The file has no list, and a save must not give it one.
+            assert_eq!(replaced(&older), !has_lists);
+            assert!(attribute(&older, LIST).is_err());
+
+            let _old = seed(&newer);
+            let list = attribute(&newer, LIST);
+            assert_eq!(list.is_ok(), has_lists);
+            assert!(replaced(&newer));
+            assert_eq!(attribute(&newer, LIST), list);
+
+            let mut other = access_list();
+            other[14] = 4; // root may only read
+            set_attribute(&newer, LIST, &other);
+            assert_eq!(replaced(&newer), !has_lists);
+            assert_eq!(attribute(&newer, LIST) == Ok(other), has_lists);
+            assert_eq!(names_in(dir.path()), ["newer", "older"]);
+        }
+
+        /// `/proc` is not on the list, and every Linux has it. This file holds the name of
+        /// the thread that opens it.
+        #[test]
+        fn a_file_is_written_into_where_linux_may_not_show_all_it_has() {
+            let path = Path::new("/proc/thread-self/comm");
+            assert_eq!(attributes(&File::open(path).expect("open it")), None);
+            write_file_bytes(path, b"new").expect("save");
+            assert_eq!(fs::read(path).expect("read"), b"new\n");
+        }
+
+        #[test]
+        fn a_file_is_saved_where_no_other_can_be_made_beside_it() {
+            // The name is as long as a name may be, so there is no longer one for the
+            // temporary file. Unlike a folder without the right to write, this also holds
+            // for root.
+            let dir = tempdir().expect("tempdir");
+            let name = "a".repeat(255);
+            let path = dir.path().join(&name);
+            let _old = seed(&path);
+            check_written_in_place(&path, &[&name]);
+        }
+
+        #[test]
+        fn a_file_in_a_folder_without_the_right_to_write_is_saved() {
+            let dir = tempdir().expect("tempdir");
+            let path = dir.path().join("a.txt");
+            let _old = seed(&path);
+            let may_write =
+                |mode| fs::set_permissions(dir.path(), fs::Permissions::from_mode(mode));
+            may_write(0o500).expect("chmod");
+            let saved = write_file_bytes(&path, b"new");
+            may_write(0o700).expect("chmod"); // or the folder could not be removed
+            assert_eq!(saved, Ok(()));
+            assert_eq!(fs::read(&path).expect("read"), b"new");
+            assert_eq!(names_in(dir.path()), ["a.txt"]);
+        }
+
+        #[test]
+        fn a_read_only_file_is_not_replaced() {
+            let dir = tempdir().expect("tempdir");
+            let path = dir.path().join("a.txt");
+            let _old = seed(&path);
+            let read_only = fs::Permissions::from_mode(0o444);
+            fs::set_permissions(&path, read_only).expect("chmod");
+            // Root may write to it all the same.
+            let is_root = File::options().write(true).open(&path).is_ok();
+            assert_eq!(write_file_bytes(&path, b"new").is_ok(), is_root);
+            let expected = if is_root { "new" } else { "old" };
+            assert_eq!(fs::read_to_string(&path).expect("read"), expected);
+            let after = fs::metadata(&path).expect("metadata");
+            assert_eq!(after.permissions().mode() & 0o777, 0o444);
+            assert_eq!(names_in(dir.path()), ["a.txt"]);
+        }
+
+        #[test]
+        fn a_pipe_is_written_to_and_stays() {
+            let dir = tempdir().expect("tempdir");
+            let path = dir.path().join("pipe");
+            let made = Command::new("mkfifo").arg(&path).status();
+            assert!(made.expect("run mkfifo").success());
+            let reader = std::thread::spawn({
+                let path = path.clone();
+                move || fs::read(path).expect("read")
+            });
+            write_file_bytes(&path, b"new").expect("save");
+            assert_eq!(reader.join().expect("the reader"), b"new");
+            assert_eq!(names_in(dir.path()), ["pipe"]);
+        }
+    }
+
     #[test]
     fn safe_url_accepts_https_only() {
         assert!(is_safe_external_url(
@@ -367,16 +917,6 @@ mod tests {
         ));
         // An `@` in the path is fine, the host is still github.com.
         assert!(is_safe_external_url("https://github.com/sponsors/@user"));
-    }
-
-    #[test]
-    fn write_through_a_file_as_directory_errors() {
-        let dir = tempdir().expect("tempdir");
-        let file = dir.path().join("iamafile");
-        fs::write(&file, "x").expect("seed file");
-        // A file cannot hold a folder. That must give an error, not a panic.
-        let nested = file.join("sub").join("child.txt");
-        assert!(write_file(&nested, "data").is_err());
     }
 
     #[test]

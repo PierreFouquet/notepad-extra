@@ -114,7 +114,8 @@ decision to the user.
   `tests::the_watch_set_tracks_open_titled_tabs`.
 - What is not announced: `app::tests::our_own_write_is_not_seen_as_an_external_change`,
   `app::tests::a_touch_with_no_content_change_does_not_prompt`,
-  `tests::our_own_save_is_not_mistaken_for_an_external_change`.
+  `tests::our_own_save_is_not_mistaken_for_an_external_change`,
+  `tests::a_check_after_our_own_save_finds_nothing_new`.
 - The text stays: `app::tests::watch_verdicts_never_touch_the_buffer`,
   `app::tests::external_change_while_clean_marks_modified_without_touching_the_buffer`,
   `app::tests::external_change_while_dirty_preserves_unsaved_edits`,

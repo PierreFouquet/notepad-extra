@@ -11205,7 +11205,7 @@ mod tests {
         use iced::futures::executor::block_on_stream;
         let worker = watch_worker(&shell.watched);
         let (sender, messages) = std::sync::mpsc::channel();
-        std::thread::spawn(move || block_on_stream(worker).try_for_each(|m| sender.send(m)));
+        std::thread::spawn(move || block_on_stream(worker).try_for_each(|m| sender.send(m).ok()));
         messages
     }
 

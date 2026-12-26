@@ -42,7 +42,8 @@ decision to the user.
 - `Reload` recognises the encoding again, as when a file is opened (see [encodings](encodings.md)),
   because the other program may have saved the file in a different one. But if the user chose the
   encoding, with `Reopen as…` or by picking another one in the list and saving, the file is read in
-  that one (ADR-0225). Bytes that are not valid in it are shown as `�`.
+  that one (ADR-0225). If the other program saved it in a different one, that shows wrong letters or
+  `�`.
 - An encoding that was picked in the list but not saved is gone after `Reload`, like the unsaved
   edits.
 - `Reload` works on the tab it was pressed in, even if another tab is selected before the file is
@@ -87,9 +88,8 @@ decision to the user.
 - #208: a tab whose file was deleted is not unsaved, so it closes without asking, although its text
   exists nowhere else. It should count as unsaved (ADR-0133).
 - #209: if the same file is open in two tabs, only one of them is told about a change.
-- #386: if the user converted a file to UTF-8, or reopened it as UTF-8, and the other program writes
-  it in its old encoding again, `Reload` shows `�`. The next save writes them into the file without
-  a word (#214).
+- #386: if the user chose the encoding of a file and the other program saves it in a different one,
+  `Reload` shows wrong letters or `�`. A save after that can damage the file, and nothing says so.
 - #387: if a UTF-8 file ends in the middle of a letter, as a log can while it is being written,
   `Reload` reads all of it as Windows-1252, and every `ü` becomes `Ã¼`.
 - #244: in a narrow window, `Save As…` and `Cancel` can be cut off.

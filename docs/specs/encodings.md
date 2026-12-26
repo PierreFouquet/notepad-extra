@@ -57,10 +57,9 @@ keeps it when the file is saved, and never loses a letter by saving in one that 
 - #323: text that is typed, or saved to the same file, while `Reopen as…` reads the file is replaced
   by the text from the disk, and nothing says so.
 - #214: a file with a BOM that has invalid bytes shows them as `�`, and saving it writes the `�` in
-  their place and says nothing. The same goes for a file that `Reload` read in an encoding the user
-  chose, if its bytes are not valid in it.
-- #386: if the user converted a file to UTF-8, or reopened it as UTF-8, and another program writes it
-  in its old encoding again, `Reload` shows `�`.
+  their place and says nothing.
+- #386: if the user chose the encoding of a file and another program saves it in a different one,
+  `Reload` shows wrong letters or `�`. A save after that can damage the file, and nothing says so.
 - #387: a UTF-8 file that ends in the middle of a letter, or has one broken byte, opens as
   Windows-1252, and every `ü` becomes `Ã¼`. `Reopen as…` refuses to read it as UTF-8.
 - #299: a file in an encoding that is not in the list cannot be corrected if it was recognised

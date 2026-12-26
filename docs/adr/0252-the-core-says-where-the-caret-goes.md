@@ -1,6 +1,6 @@
 # ADR-0252: A change by the core is made in the editor's copy, and the core says where the caret goes
 
-Status: proposed
+Status: accepted
 Date: 2026-12-26
 Issue: #137, #281, #331, #344
 Governs: crates/iced/src/main.rs, crates/core/src/app.rs, crates/core/src/find.rs, crates/core/src/textops.rs
@@ -47,6 +47,8 @@ After every change of its own, the core also says where the caret and the select
   about 1.3 seconds in a debug build.
 - If the caret is on screen, the view stays where it is, unless the command itself shows its result,
   as undo does.
+- After an operation on the whole text, the core looks for the caret's line from the top. That takes up
+  to 10 ms at 200,000 lines, or 30 ms if the lines end in `\r`.
 - After sorting or reversing lines, the caret can be beside other text. When lines above it are
   removed, it is beside text that was further down.
 - The place of the caret is tested without a window.

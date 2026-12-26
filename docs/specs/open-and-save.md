@@ -45,8 +45,9 @@ How files are opened and saved. The app changes nothing in them that the user di
   is just saving (ADR-0221).
 - `Save As` does not wait for a save to the old file. The tab belongs to the new file, whichever of
   the two ends last.
-- A drive that is slow or hangs holds up only the saves of its own files. The window and all other
-  saves go on.
+- A drive that is slow or hangs holds up only the saves of its own files. Meanwhile the user can go on
+  working, and all other saves go on. The window can still stand still if the app has to look at another
+  file on that drive, or at the same file for a second tab (#424).
 
 ### Line endings
 
@@ -88,6 +89,10 @@ How files are opened and saved. The app changes nothing in them that the user di
   changes the encoding cannot be reached until the message is closed.
 - #216: a save writes into the existing file. If the disk is full or the app is ended in the
   middle of it, the file can be left incomplete.
+- #424: while a drive hangs, the window stands still as soon as the app looks at a file on it that is
+  not just being saved in that tab. That happens when a file in the same folder changes, or when a file
+  from that drive is opened.
+- #452: nothing says that a tab or the app waits for a save before it closes.
 - #295: `Save As` offers neither the name of the file nor its folder.
 
 ## Out of scope

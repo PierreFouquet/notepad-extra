@@ -30,6 +30,8 @@ decision to the user.
 - It is not shown while the tab itself is being saved, while the app asks about overwriting a file, or
   while a tab or the app waits for a save before it closes. It comes back afterwards, but not for what
   the tab has saved itself.
+- While a tab is being saved, the app does not look at its file. It does so once the save has ended or
+  failed.
 - A changed file, with nothing unsaved in the tab: `“name” changed on disk.` with `Reload` and
   `Keep mine`.
 - A changed file, with unsaved edits in the tab:
@@ -82,8 +84,8 @@ decision to the user.
 - #211, too: if two tabs have one file through hard links in two folders, what one of them saves is
   not announced in the other, and `Save` there overwrites it without asking.
 - #424: if an open file is on a network drive that no longer answers, the window stands still when that
-  file is opened again, or a copy of it with the same time. It goes on when the system gives up on the
-  drive.
+  file is opened again, or a copy of it with the same time, or when something changes in its folder. It
+  goes on when the system gives up on the drive.
 - #218: the question about overwriting stays when another tab is selected or when its own
   tab is closed. For a file that was deleted it also says that it changed.
 - #305: a double click on `Overwrite` while quitting also answers the question about the next file,
@@ -131,6 +133,7 @@ decision to the user.
   `tests::reload_is_not_offered_while_quitting_waits_for_a_write`,
   `tests::reload_is_not_offered_while_another_tab_waits_for_its_write_to_close`,
   `tests::reload_is_not_offered_while_the_tab_is_being_saved`,
+  `tests::the_file_is_looked_at_after_a_save_and_not_during_it`,
   `tests::what_another_program_writes_during_a_save_is_announced_after_it`,
   `tests::a_check_that_ends_after_a_save_does_not_announce_it`,
   `app::tests::closing_waits_for_a_save_until_it_is_done_or_called_off`.

@@ -1655,38 +1655,33 @@ impl Shell {
                 content,
                 encoding,
                 result,
-            } => match result {
-                // The write has taken the fingerprint of the bytes it wrote (#51). The
-                // tab remembers it, so our own save is never taken for a change by
-                // another program (ADR-0044).
-                Ok(disk) => {
-                    self.error = None;
-                    // A change that was noticed during the save was most likely our own
-                    // half-written file, but another program can have written there too.
-                    // So the file is looked at once more (#334).
-                    let is_changed =
-                        |d: &core::Document| d.id == id && d.disk_status != DiskStatus::InSync;
-                    let look_again = self.core.docs.iter().any(is_changed);
-                    let saved = core::Message::FileSaved {
-                        id,
-                        path: path.clone(),
-                        disk: Some(disk),
-                        content,
-                        encoding,
-                    };
-                    let task = self.apply_core(saved, Resync::No);
-                    if look_again {
-                        // Not `Task::batch`, for the reason given in `Shell::open`.
-                        self.dispatch(Message::DiskEvent(vec![path])).chain(task)
-                    } else {
-                        task
+            } => {
+                let ended = match result {
+                    // The write has taken the fingerprint of the bytes it wrote (#51). The
+                    // tab remembers it, so our own save is never taken for a change by
+                    // another program (ADR-0044).
+                    Ok(disk) => {
+                        self.error = None;
+                        core::Message::FileSaved {
+                            id,
+                            path,
+                            disk: Some(disk),
+                            content,
+                            encoding,
+                        }
                     }
-                }
-                Err(e) => {
-                    self.error = Some(e);
-                    self.apply_core(core::Message::SaveFailed { id, path }, Resync::No)
-                }
-            },
+                    Err(e) => {
+                        self.error = Some(e);
+                        core::Message::SaveFailed { id, path }
+                    }
+                };
+                let next = self.apply_core(ended, Resync::No);
+                // The watch was not listened to during the save, so look at the file now
+                // (#334). Closing the app does not wait for that.
+                let doc = self.core.docs.iter().find(|d| d.id == id);
+                let path = doc.and_then(|doc| doc.path.clone());
+                next.chain(self.dispatch(Message::DiskEvent(Vec::from_iter(path))))
+            }
 
             // ---- External-change watch (#51) ----
             // The watcher reports these open files. First compare their time and size
@@ -1701,6 +1696,10 @@ impl Shell {
                     .core
                     .docs
                     .iter()
+                    // During its save, a tab would see its own half-written file, and on
+                    // some drives the window would wait for the write. It looks when the
+                    // save has ended (#334).
+                    .filter(|d| !self.core.is_being_saved(d.id))
                     .filter_map(|d| {
                         let path = d.path.as_ref().filter(|path| paths.contains(*path))?;
                         Some((d.id, d.disk_meta().copied(), path.clone()))
@@ -8814,11 +8813,15 @@ mod tests {
     fn reload_is_not_offered_while_the_tab_is_being_saved() {
         // Regression (#334): the second click of a double click on Overwrite pressed
         // Reload, and what the user had saved was in neither the tab nor the file.
+        let dir = tempfile::tempdir().expect("tempdir");
+        let path = dir.path().join("note.txt");
+        std::fs::write(&path, "from another program").expect("a file");
+        let name = path.to_str().unwrap();
         let (mut shell, _) = Shell::new();
-        let id = open_edited_and_changed(&mut shell, "/tmp/note.txt");
+        let id = open_edited_and_changed(&mut shell, name);
         let _ = shell.update(Message::NewTab);
         let second = shell.core.active_doc().id;
-        saved(&mut shell, second, "/tmp/note.txt", changed_meta());
+        saved(&mut shell, second, name, changed_meta());
         let _ = shell.update(Message::TabSelected(0));
         assert!(offers_reload(&shell));
         let _ = shell.update(Message::Save);
@@ -8827,7 +8830,7 @@ mod tests {
         // Another tab with the file does hear of the change.
         let _ = shell.update(Message::TabSelected(1));
         assert!(!offers_reload(&shell));
-        checked(&mut shell, second, Some(half_written()));
+        update_and_finish(&mut shell, Message::DiskEvent(vec![path]));
         assert!(offers_reload(&shell));
         // If the write fails, the file can be anything, and the bar is back.
         let _ = shell.update(Message::TabSelected(0));
@@ -8836,30 +8839,83 @@ mod tests {
     }
 
     #[test]
+    fn the_file_is_looked_at_after_a_save_and_not_during_it() {
+        // On some drives the window would stand still until the write is done (#353). This
+        // file does not exist, so one look is enough to see that it is gone.
+        for result in [Ok(changed_meta()), Err("disk full".into())] {
+            let (mut shell, _) = Shell::new();
+            let path = tempfile::tempdir().expect("tempdir").path().join("a.txt");
+            let id = open_file(&mut shell, path.to_str().unwrap(), "one");
+            let status = |shell: &Shell| shell.core.active_doc().disk_status;
+            let _ = shell.update(Message::Save);
+            let _ = shell.update(Message::DiskEvent(vec![path.clone()]));
+            assert_eq!(status(&shell), DiskStatus::InSync);
+            let _ = shell.update(Message::Saved {
+                id,
+                path,
+                content: "one".into(),
+                encoding: core::FileEncoding::default(),
+                result,
+            });
+            assert_eq!(status(&shell), DiskStatus::Gone);
+        }
+    }
+
+    #[test]
     fn what_another_program_writes_during_a_save_is_announced_after_it() {
         let dir = tempfile::tempdir().expect("tempdir");
-        let path = dir.path().join("a.txt");
-        for (on_disk, is_change) in [("two one", false), ("from another program", true)] {
-            let (mut shell, _) = Shell::new();
-            let id = open_file(&mut shell, path.to_str().unwrap(), "one");
-            let _ = shell.update(Message::Edit(paste("two ")));
-            let _ = shell.update(Message::Save);
-            // The watch has seen that the file is not as it was.
-            checked(&mut shell, id, Some(half_written()));
-            std::fs::write(&path, on_disk).expect("a file");
-            let done = Message::Saved {
-                id,
-                path: path.clone(),
-                content: "two one".into(),
-                encoding: core::FileEncoding::default(),
-                result: Ok(DiskMeta {
-                    modified: None,
-                    ..watch::fingerprint(&path, b"two one")
-                }),
-            };
-            update_and_finish(&mut shell, done);
-            assert_eq!(offers_reload(&shell), is_change);
+        let [old, new] = ["old.txt", "new.txt"].map(|name| dir.path().join(name));
+        for path in [&old, &new] {
+            for (on_disk, is_change) in [("one", false), ("from another program", true)] {
+                let (mut shell, _) = Shell::new();
+                let id = open_file(&mut shell, old.to_str().unwrap(), "one");
+                // "Save", or "Save As" if this is the new file.
+                let _ = shell.update(Message::SavePicked {
+                    id,
+                    path: Some(path.clone()),
+                });
+                std::fs::write(path, on_disk).expect("a file");
+                let done = Message::Saved {
+                    id,
+                    path: path.clone(),
+                    content: "one".into(),
+                    encoding: core::FileEncoding::default(),
+                    result: Ok(DiskMeta {
+                        modified: None,
+                        ..watch::fingerprint(path, b"one")
+                    }),
+                };
+                update_and_finish(&mut shell, done);
+                assert_eq!(offers_reload(&shell), is_change);
+            }
         }
+    }
+
+    #[test]
+    fn the_app_closes_before_it_looks_at_the_saved_file() {
+        // What was typed during that look was gone, because the core had already decided
+        // to close the app.
+        use iced_test::futures::futures::{StreamExt, executor::block_on};
+        use iced_test::runtime::{Action, task::into_stream};
+        let dir = tempfile::tempdir().expect("tempdir");
+        let path = dir.path().join("a.txt");
+        std::fs::write(&path, "from another program").expect("a file");
+        let (mut shell, _) = Shell::new();
+        let id = open_file(&mut shell, path.to_str().unwrap(), "one");
+        let _ = shell.update(Message::Save);
+        let _ = shell.update(Message::QuitRequested);
+        let task = shell.update(Message::Saved {
+            id,
+            path,
+            content: "one".into(),
+            encoding: core::FileEncoding::default(),
+            result: Ok(changed_meta()),
+        });
+        let mut work = into_stream(task).expect("a window to close");
+        assert!(matches!(block_on(work.next()), Some(Action::Window(_))));
+        let look = block_on(work.next());
+        let is_look = |action| matches!(action, Action::Output(Message::DiskChangeObserved { .. }));
+        assert!(look.is_some_and(is_look));
     }
 
     #[test]

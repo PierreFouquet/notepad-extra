@@ -2995,36 +2995,64 @@ mod tests {
         content
     }
 
-    /// A long run of characters that no font has is laid out about as fast as any other
-    /// (#294). When cosmic-text kept a list of them, it looked each one up in all of it. This
-    /// says nothing about many short words of such characters (#486).
+    /// A long run of characters that no font has (#294). When cosmic-text kept a list of
+    /// them, it looked each one up in all of it. It has only the app's own fonts here, because
+    /// each font that it tries takes time (#486), and some computers have hundreds.
     #[test]
     fn a_long_line_that_no_font_has_opens_quickly() {
+        use iced_graphics::text::cosmic_text::{Attrs, Buffer, Family, FontSystem, Metrics};
+        use iced_graphics::text::cosmic_text::{Shaping, fontdb::Database};
+        let mut faces = Database::new();
+        for face in crate::fonts::BUNDLED_FONT_FACES {
+            faces.load_font_data(face.to_vec());
+        }
+        let mut fonts = FontSystem::new_with_locale_and_db("en-US".into(), faces);
+        let mut buffer = Buffer::new(&mut fonts, Metrics::new(16.0, 20.0));
+        let attrs = Attrs::new().family(Family::Name("DejaVu Sans Mono"));
+        let zeros = "\0".repeat(40_000);
         let started = Instant::now();
-        laid_out(&"\0".repeat(40_000), "DejaVu Sans Mono");
+        buffer.set_text(&mut fonts, &zeros, &attrs, Shaping::Advanced, None);
+        buffer.shape_until_scroll(&mut fonts, false);
         let elapsed = started.elapsed();
         assert!(elapsed < Duration::from_secs(4), "it took {elapsed:?}");
     }
 
     /// Characters that the font does not have come from another one, each at its own place and
-    /// without a box beside it (#294). The font for icons, which iced always has, knows U+E800
-    /// and no letters. DejaVu Sans Mono knows the letters, and so do its bold faces, which are
-    /// tried before the one for icons.
+    /// without a box beside it (#294). All others stay in their font. The font for icons, which
+    /// iced always has, knows U+E800 and no letters. DejaVu Sans Mono knows the letters, and
+    /// cosmic-text tries it a second time before the one for icons.
     #[test]
     fn characters_from_another_font_stay_in_their_place() {
-        let text = "ab\u{e800}cd\u{e800}e";
-        for font in ["Iced-Icons", "DejaVu Sans Mono"] {
+        let glyphs = |text: &str, font: &'static str| {
             let content = laid_out(text, font);
             let content = content.0.borrow();
             let shape = content.editor.buffer().lines[0].shape_opt().unwrap();
             let words = shape.spans.iter().flat_map(|span| &span.words);
-            let glyphs: Vec<_> = words.flat_map(|word| &word.glyphs).collect();
+            words
+                .flat_map(|word| &word.glyphs)
+                .cloned()
+                .collect::<Vec<_>>()
+        };
+        let text = "ab\u{e800}cd\u{e800}e";
+        for font in ["Iced-Icons", "DejaVu Sans Mono"] {
+            let glyphs = glyphs(text, font);
             let places: Vec<_> = glyphs.iter().map(|glyph| glyph.start..glyph.end).collect();
             let letters = text.char_indices().map(|(at, c)| at..at + c.len_utf8());
             assert_eq!(places, letters.collect::<Vec<_>>(), "{font}");
             let boxes = glyphs.iter().filter(|glyph| glyph.glyph_id == 0).count();
             assert_eq!(boxes, 0, "{font}");
+            let mut fonts = iced_graphics::text::font_system().write().unwrap();
+            let own = |id| fonts.raw().db().face(id).unwrap().families[0].0 == font;
+            let own: Vec<_> = glyphs.iter().map(|glyph| glyph.font_id).map(own).collect();
+            let has = text
+                .chars()
+                .map(|c| (c == '\u{e800}') == (font == "Iced-Icons"));
+            assert_eq!(own, has.collect::<Vec<_>>(), "{font}");
         }
+        // Behind U+202E, all of it goes from right to left.
+        let backwards = glyphs(&format!("\u{202e}{text}"), "Iced-Icons");
+        let starts: Vec<_> = backwards.iter().map(|glyph| glyph.start).collect();
+        assert_eq!(starts, [13, 10, 9, 8, 5, 4, 3]);
     }
 
     /// Where the word before the caret starts is looked for from the start of the line (#321).

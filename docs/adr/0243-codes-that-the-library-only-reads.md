@@ -27,9 +27,8 @@ the other encoding.
   are several. So the app needs no table of its own.
 - If GBK lacks a character of the text, the whole text is written in GB 18030, with `A2 E3` for `€`.
 - The status bar still says `GBK`.
-- A `�` is still refused, although GB 18030 has a code for it. It may stand for bytes that could not be
-  read, for example after `Reload` when the file was damaged, and the save would destroy them without a
-  word. Once the app asks before that (#214), this exception can go.
+- A `�` is a character like any other, and GB 18030 has a code for it. It may stand for bytes that could
+  not be read, but then the app asks before the save destroys them (ADR-0224).
 
 ## Consequences
 

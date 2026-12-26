@@ -38,7 +38,8 @@ that could run a script. So far this makes no difference, because rule 2 takes a
   - A byte that is not valid is anywhere else in the file.
 - A file in another encoding is taken for UTF-8 only if every letter in it that is not ASCII looks like
   one in UTF-8.
-- A save writes the `�` where the cut letter was. The app says nothing about that yet (#214).
+- A save writes the `�` where the cut letter was. The app says so when it reads the file and asks before
+  that save (ADR-0224).
 - This takes no extra time. The check for valid UTF-8 says where it stopped and whether the file ended
   there.
 - A wrong guess is possible, mostly for short files. The user corrects it by reopening the file in

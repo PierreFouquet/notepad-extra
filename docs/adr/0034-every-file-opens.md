@@ -25,4 +25,4 @@ and letting the encodings deal with them.
 - No bytes may crash the decoder. A fuzz target feeds it arbitrary ones.
 - A binary file looks like nonsense, and the app does not say why.
 - A file that was opened with replacement characters and is then saved has lost the bytes behind
-  them.
+  them. So the app asks before the first save (ADR-0224).

@@ -2947,20 +2947,11 @@ mod tests {
             "the trailing edit survives the copy"
         );
 
-        // The shell hands `text()` to the core on every keystroke (#126), so it must be
-        // exact and fast. It takes well under a millisecond here. The limit is much
-        // higher, so that a slow machine does not fail it (ADR-0158).
-        let started = Instant::now();
-        let round_trip = content.text();
-        let elapsed = started.elapsed();
+        // The shell hands `text()` to the core on every keystroke (#126).
         assert_eq!(
-            round_trip,
+            content.text(),
             format!("{text}X"),
             "text() round-trips the buffer"
-        );
-        assert!(
-            elapsed < Duration::from_secs(2),
-            "text() on 8k lines took {elapsed:?}; it should be a single cheap pass"
         );
     }
 
@@ -4267,7 +4258,11 @@ mod tests {
             "unicode ✓ 🙂\r\nsecond ✓",
         ] {
             let content = Content::<iced::Renderer>::with_text(input);
-            assert_eq!(content.text(), input, "round-trip of {input:?}");
+            let text = content.text();
+            assert_eq!(text, input, "round-trip of {input:?}");
+            // It gets its memory at once (#126). A text that grows line by line has room to
+            // spare.
+            assert_eq!(text.capacity(), text.len(), "the memory for {input:?}");
             // `Clone` uses `text()`.
             assert_eq!(content.clone().text(), input, "clone of {input:?}");
         }

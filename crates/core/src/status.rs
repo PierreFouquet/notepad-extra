@@ -101,7 +101,13 @@ mod tests {
 
     fn doc_with(content: &str, eol: EndOfLine, language: &'static str) -> Document {
         let mut d = Document::blank(1);
-        d.load(content.to_string(), eol, FileEncoding::default(), None);
+        d.load(
+            content.to_string(),
+            eol,
+            FileEncoding::default(),
+            false,
+            None,
+        );
         d.detected_lang = language;
         d
     }
@@ -201,6 +207,15 @@ mod tests {
         assert_eq!(s.eol, "CRLF");
         assert_eq!(s.language, "Rust");
         assert_eq!(s.encoding, "UTF-8");
+
+        // A chosen language counts before the one that was found.
+        let mut d = doc_with("x", EndOfLine::Lf, "Rust");
+        d.manual_lang = Some("Python");
+        d.encoding = FileEncoding::from_label("Windows-1252").unwrap();
+        let s = status(&d, 0, None);
+        assert_eq!(s.eol, "LF");
+        assert_eq!(s.language, "Python");
+        assert_eq!(s.encoding, "Windows-1252");
     }
 
     #[test]

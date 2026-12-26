@@ -124,6 +124,8 @@ struct Baseline {
     /// one makes an unchanged document unsaved, so that the next save converts the
     /// file.
     encoding: FileEncoding,
+    /// See [`Document::lossy`].
+    lossy: bool,
 }
 
 impl Document {
@@ -145,6 +147,7 @@ impl Document {
             saved: Baseline {
                 text: None,
                 encoding: FileEncoding::default(),
+                lossy: false,
             },
             outdated: false,
             revision: 0,
@@ -238,6 +241,13 @@ impl Document {
         self.saved.encoding
     }
 
+    /// Whether the file held bytes that are not valid in its encoding when it was last
+    /// read, and no save has replaced them since. The text had U+FFFD in their place,
+    /// so a save over the file loses them and has to ask first (#214, ADR-0224).
+    pub fn lossy(&self) -> bool {
+        self.saved.lossy
+    }
+
     /// The language in use: the one chosen by hand, or else the one found from the
     /// file name. The status bar shows it, and the shell colours the text with it
     /// (#32).
@@ -304,6 +314,7 @@ impl Document {
         mut text: String,
         eol: EndOfLine,
         encoding: FileEncoding,
+        lossy: bool,
         disk: Option<DiskMeta>,
     ) {
         // Decoding reserves memory for the worst case, about three times the text
@@ -316,6 +327,7 @@ impl Document {
         self.saved = Baseline {
             text: None, // the same as the content (#140)
             encoding,
+            lossy,
         };
         self.outdated = false;
         self.content = text;
@@ -344,6 +356,7 @@ impl Document {
         self.saved = Baseline {
             text: Some(text),
             encoding,
+            lossy: false,
         };
         self.outdated = false;
         self.refresh_dirty();
@@ -588,6 +601,7 @@ mod tests {
             text.to_string(),
             EndOfLine::Lf,
             FileEncoding::default(),
+            false,
             None,
         );
         d
@@ -618,7 +632,11 @@ mod tests {
 
     #[test]
     fn load_counts_everything_once_and_moves_the_text() {
-        let d = doc("don't stop\n你好 a,b,c\n");
+        let text = "don't stop\n你好 a,b,c\n".to_string();
+        let place = text.as_ptr();
+        let mut d = Document::blank(1);
+        d.load(text, EndOfLine::Lf, FileEncoding::default(), false, None);
+        assert_eq!(d.content().as_ptr(), place, "the text was copied");
         assert_eq!(d.char_count(), "don't stop\n你好 a,b,c\n".chars().count());
         assert_eq!(d.word_count(), 2 + 2 + 3);
         assert_eq!(d.line_count(), 3);
@@ -687,7 +705,13 @@ mod tests {
         assert!(d.has_cr());
         d.assert_derived_data_matches_recount();
         // A reload counts from scratch.
-        d.load("plain".into(), EndOfLine::Lf, FileEncoding::default(), None);
+        d.load(
+            "plain".into(),
+            EndOfLine::Lf,
+            FileEncoding::default(),
+            false,
+            None,
+        );
         assert!(!d.has_cr());
         d.assert_derived_data_matches_recount();
     }
@@ -784,6 +808,11 @@ mod tests {
         d.assert_derived_data_matches_recount();
         d.encoding = FileEncoding::from_label("Windows-1252").unwrap();
         assert!(!d.dirty());
+        // One undo takes back only what was typed after saving.
+        d.commit("abc".into());
+        d.undo();
+        assert_eq!(d.content(), "ab");
+        assert!(!d.dirty());
     }
 
     #[test]
@@ -793,7 +822,8 @@ mod tests {
         d.text_to_save();
         d.commit("a".into());
         assert!(d.dirty(), "the file is getting another text");
-        d.load("a".into(), EndOfLine::Lf, FileEncoding::default(), None);
+        let encoding = FileEncoding::default();
+        d.load("a".into(), EndOfLine::Lf, encoding, false, None);
         assert!(!d.dirty());
     }
 
@@ -831,6 +861,7 @@ mod tests {
             "on disk".into(),
             EndOfLine::Lf,
             FileEncoding::default(),
+            false,
             None,
         );
         assert_eq!(d.saved.text, None);
@@ -869,7 +900,7 @@ mod tests {
             "the decode leaves slack to trim"
         );
         let mut d = Document::blank(1);
-        d.load(text, EndOfLine::Lf, encoding, None);
+        d.load(text, EndOfLine::Lf, encoding, false, None);
         assert_eq!(d.content.capacity(), d.content.len());
         assert!(d.commit("café!".into()));
         let saved = d

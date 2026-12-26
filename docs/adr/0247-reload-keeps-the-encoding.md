@@ -59,8 +59,9 @@ Like ADR-0225, this narrows ADR-0139, which says that only the user changes the 
     is shown as `Ã¼`. If the byte is put right, `Reload` finds UTF-8 again.
   - A file in `Shift_JIS` or `GBK` with a damaged byte. When the byte is right again, it stays
     Windows-1252, and "Reopen as…" corrects it.
-- In UTF-16 without a BOM, a save writes the `�` of a cut letter into the file, as in UTF-8 (#214). In
-  `Shift_JIS`, `GBK` and the like it is refused (ADR-0243).
+- The bytes of a cut letter count as bytes that could not be read, so the next save asks first (ADR-0224).
+  In UTF-8, UTF-16 and `GBK` it then writes the `�`. In `Shift_JIS` and the like it is refused, because they
+  do not have that character (ADR-0036).
 - An encoding that was guessed wrong when the file was opened is kept too. With ADR-0225 the next `Reload`
   could correct it. Two kinds of files are affected:
   - Some short Japanese texts (#450).

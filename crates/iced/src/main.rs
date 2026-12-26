@@ -507,8 +507,9 @@ enum Message {
     /// document and close the bar. The tab now remembers the file as it is on disk, so
     /// the same change is not reported again.
     KeepMyChanges(TabId),
-    /// The user answered the bar for a save over a changed file (#51). `id` is the
-    /// document that the bar names, which need not be the active one.
+    /// The user answered the bar for a save over a file that has changed or has bytes
+    /// that could not be read (#51, #214). `id` is the document that the bar names,
+    /// which need not be the active one.
     OverwriteChoiceMade {
         id: TabId,
         choice: OverwriteChoice,
@@ -729,10 +730,11 @@ enum QuitChoice {
     Cancel,
 }
 
-/// The user's answer to the question before a save over a changed file (#51).
+/// The user's answer to the question before a save over a file that has changed or has
+/// bytes that could not be read (#51, #214).
 #[derive(Debug, Clone, Copy)]
 enum OverwriteChoice {
-    /// Write over the newer file after all.
+    /// Write over the file after all.
     Overwrite,
     /// Save under another name, so that both versions are kept.
     SaveAs,
@@ -951,9 +953,10 @@ fn splice_buffer(
     }));
 }
 
-/// A document whose save waits for an answer (#51, ADR-0130). The file has changed on
-/// disk since we loaded or saved it, so the core sent [`Effect::ConfirmOverwrite`]
-/// instead of writing. The question is a bar in the window, like [`PendingClose`].
+/// A document whose save waits for an answer. The file has changed on disk since we
+/// loaded or saved it (#51, ADR-0130), or some of its bytes could not be read (#214,
+/// ADR-0224), so the core sent [`Effect::ConfirmOverwrite`] instead of writing. The
+/// question is a bar in the window, like [`PendingClose`].
 #[derive(Debug, Clone)]
 struct PendingOverwrite {
     id: TabId,
@@ -1175,8 +1178,7 @@ struct Shell {
     confirm_load: VecDeque<PendingLoad>,
     /// The id for the next file in [`Shell::confirm_load`] (#148).
     next_load_id: u64,
-    /// The save that waits for an answer because the file has changed on disk, if any
-    /// (#51). The core sent [`Effect::ConfirmOverwrite`] instead of writing, and
+    /// The save that waits for an answer, if any (see [`PendingOverwrite`]).
     /// [`Shell::view`] shows the bar for it.
     confirm_overwrite: Option<PendingOverwrite>,
     /// Whether a dragged file is over the window (#42). [`Shell::view`] then shows the
@@ -1465,8 +1467,9 @@ impl Shell {
             Message::Open => self.apply_core(core::Message::OpenRequested, Resync::No),
             Message::Save => self.apply_core(core::Message::SaveRequested, Resync::No),
             Message::SaveAs => {
-                // Save As writes to another path, so a question about overwriting this
-                // tab's old file no longer matters (#51). One about another tab stays.
+                // The file picker takes the place of a question about overwriting this
+                // tab's file (#51). If the user picks the same file, the core asks again
+                // if it has to (#214). A question about another tab stays.
                 let id = self.core.active_doc().id;
                 self.confirm_overwrite.take_if(|pending| pending.id == id);
                 self.apply_core(core::Message::SaveAsRequested { id }, Resync::No)
@@ -1602,7 +1605,20 @@ impl Shell {
             Message::SavePicked {
                 id,
                 path: Some(path),
-            } => self.apply_core(core::Message::SavePathChosen { id, path }, Resync::No),
+            } => {
+                // The tab can have the same file by another path, for example through a
+                // link. Then give the core that one, so that it asks before bytes that
+                // could not be read are lost (#214). No other save needs this. The picked
+                // path comes first: for a new file, the app then does not wait for the
+                // old one, which can be on a drive that no longer answers.
+                let doc = self.core.docs.iter().find(|d| d.id == id && d.lossy());
+                let own = doc.and_then(|d| d.path.clone()).filter(|own| {
+                    let real = path.canonicalize().ok();
+                    real.is_some() && real == own.canonicalize().ok()
+                });
+                let path = own.unwrap_or(path);
+                self.apply_core(core::Message::SavePathChosen { id, path }, Resync::No)
+            }
             // The save dialog was cancelled. The core has to know, so that it forgets a
             // "save before closing". Otherwise a later, unrelated save would close the
             // tab (#31).
@@ -1626,6 +1642,9 @@ impl Shell {
                         // The file now has the text of the tab, so the question whether to
                         // load it again has no point any more.
                         self.confirm_load.retain(|p| p.file.tab != Some(id));
+                        // A question about overwriting this file is no longer true (#214).
+                        // The core ends what waited for the save itself.
+                        self.confirm_overwrite.take_if(|pending| pending.id == id);
                         core::Message::FileSaved {
                             id,
                             path,
@@ -2119,10 +2138,10 @@ impl Shell {
         // the usual case, is not copied (#126).
         let text = result.and_then(|bytes| {
             let disk = watch::fingerprint(&file.path, &bytes);
-            let (content, encoding) = file.decode.decode(bytes)?;
-            Ok((content, encoding, disk))
+            let (content, encoding, lossy) = file.decode.decode(bytes)?;
+            Ok((content, encoding, lossy, disk))
         });
-        let (content, encoding, disk) = match text {
+        let (content, encoding, lossy, disk) = match text {
             Ok(text) => text,
             Err(e) => {
                 self.error = Some(e);
@@ -2156,22 +2175,23 @@ impl Shell {
                     path: file.path,
                     content,
                     encoding,
+                    lossy,
                     disk: Some(disk),
                 },
                 Resync::No,
             ),
             Some(id) => {
-                // The tab has the text of the file now, so nothing is overwritten.
-                self.confirm_overwrite.take_if(|p| p.id == id);
-                self.apply_core(
+                let withdrawn = self.withdraw_overwrite_question(id);
+                withdrawn.chain(self.apply_core(
                     core::Message::FileReloaded {
                         id,
                         content,
                         encoding,
+                        lossy,
                         disk: Some(disk),
                     },
                     Resync::Doc(id),
-                )
+                ))
             }
         }
     }
@@ -2245,6 +2265,16 @@ impl Shell {
         self.refresh_watched();
         let tasks: Vec<Task<Message>> = effects.into_iter().map(|e| self.run_effect(e)).collect();
         Task::batch(tasks)
+    }
+
+    /// Close the question about overwriting the file of document `id`, if it is open,
+    /// because the file has been read again and the question was about the file as it was
+    /// before (#214). That counts as cancelled, so nothing waits any longer for this save.
+    fn withdraw_overwrite_question(&mut self, id: TabId) -> Task<Message> {
+        match self.confirm_overwrite.take_if(|pending| pending.id == id) {
+            Some(_) => self.apply_core(core::Message::SaveAbandoned { id }, Resync::No),
+            None => Task::none(),
+        }
     }
 
     /// Whether loading `file` throws away unsaved changes, because it replaces the text
@@ -2454,7 +2484,7 @@ impl Shell {
             Task::none()
         } else {
             self.prefs_writing = true;
-            prefs_write_task(prefs)
+            prefs_write_task(config_path(), prefs)
         }
     }
 
@@ -2512,6 +2542,10 @@ impl Shell {
                 self.active_editor_mut().move_to(cursor);
                 Task::none()
             }
+            Effect::ShowError(message) => {
+                self.error = Some(message);
+                Task::none()
+            }
             // Ask about unsaved changes with a bar in the window (see
             // [`PendingClose`]). Its buttons send a [`Message::CloseChoiceMade`].
             Effect::ConfirmClose { id, title } => {
@@ -2524,8 +2558,8 @@ impl Shell {
                 self.confirm_quit = Some(dirty);
                 Task::none()
             }
-            // Ask before writing over a changed file, with a bar in the window (#51,
-            // ADR-0130).
+            // Ask before writing over a file, with a bar in the window (see
+            // [`PendingOverwrite`]).
             Effect::ConfirmOverwrite { id, title } => {
                 // There is one bar. A question about another document gives way, and
                 // that counts as cancelled. Otherwise a tab or the app that waited for
@@ -2989,8 +3023,7 @@ impl Shell {
             // close it (#97 item 7, ADR-0166). An edit closes it too (see
             // `Message::Edit` in `dispatch`).
             Some(e) => row![
-                text(format!("Error: {e}")).font(ui),
-                Space::new().width(Fill),
+                text(format!("Error: {e}")).font(ui).width(Fill),
                 button(text("\u{00d7}").font(ui))
                     .style(theme::ghost(t))
                     .on_press(Message::DismissError),
@@ -3172,9 +3205,9 @@ impl Shell {
         if !self.confirm_load.is_empty() {
             questions = questions.push(self.load_confirm_bar());
         }
-        // The bars for files that changed on disk (#51). The question about a save over
-        // a changed file takes the place of the bar for the active tab. It can be about
-        // another tab (#218).
+        // The bars for files that changed on disk (#51). The question about a save over a
+        // file takes the place of the bar for the active tab. It can be about another tab
+        // (#218).
         if self.confirm_overwrite.is_some() {
             questions = questions.push(self.overwrite_confirm_bar());
         } else if self.announces_disk_change() {
@@ -3430,20 +3463,29 @@ impl Shell {
             .into()
     }
 
-    /// The bar that asks before a save writes over a file that has changed on disk
-    /// since we loaded or saved it (#51, ADR-0130). Overwrite writes anyway, Save As
-    /// writes to another file, and Cancel does not write.
+    /// The bar that asks before a save writes over a file (see [`PendingOverwrite`]) and
+    /// says why. Overwrite writes anyway, Save As writes to another file, and Cancel does
+    /// not write.
     fn overwrite_confirm_bar(&self) -> Element<'_, Message> {
         let Some(pending) = &self.confirm_overwrite else {
             return row![].into(); // `view` only calls this while the question is open
         };
         let ui = self.ui_font();
         let t = self.tokens();
-        let prompt = format!(
-            "\u{201c}{}\u{201d} changed on disk since you opened it. Overwrite it?",
-            pending.title
-        );
         let id = pending.id;
+        // Read when the bar is drawn, because the file can also change while it is open.
+        let doc = self.core.docs.iter().find(|doc| doc.id == id);
+        let name = format!("\u{201c}{}\u{201d}", pending.title);
+        let prompt = match doc {
+            Some(doc) if doc.lossy() && !doc.disk_status.is_announced() => {
+                format!("Parts of {name} could not be read. Overwrite it and lose them?")
+            }
+            Some(doc) if doc.lossy() => format!(
+                "{name} changed on disk since you opened it, and parts of it could not be \
+                 read. Overwrite it?"
+            ),
+            _ => format!("{name} changed on disk since you opened it. Overwrite it?"),
+        };
         let answer = move |choice| Message::OverwriteChoiceMade { id, choice };
         container(
             row![
@@ -3459,7 +3501,8 @@ impl Shell {
                     .on_press(answer(OverwriteChoice::Cancel)),
             ]
             .spacing(8)
-            .align_y(iced::Alignment::Center),
+            .align_y(iced::Alignment::Center)
+            .wrap(),
         )
         .padding(10)
         .style(theme::card(t))
@@ -4023,6 +4066,7 @@ fn look_at_file(path: Option<PathBuf>) -> Task<Message> {
     let look = on_own_thread(move || watch::look_at(Vec::from_iter(path)));
     Task::perform(look, |seen| Message::DiskEvent(seen.unwrap_or_default()))
 }
+
 /// Write the text of document `id` to `path`, with the line ending `eol` and in `encoding`
 /// (#50). Returns the [`Message::Saved`] for it, with the text and the encoding as they
 /// came in, and with the fingerprint of what is in the file now (#51). The watcher will
@@ -4060,15 +4104,12 @@ fn write_document(
 /// for settings or the write has failed (ADR-0051). Without it, no other write would
 /// ever start. Only [`Shell::queue_prefs_write`] calls this, so only one write runs at
 /// a time.
-fn prefs_write_task(prefs: core::Preferences) -> Task<Message> {
-    match config_path() {
-        Some(path) => {
-            let json = prefs.to_json();
-            Task::perform(
-                async move { core::io::write_file_atomic(&path, &json) },
-                |_| Message::PreferencesSaved,
-            )
-        }
+fn prefs_write_task(path: Option<PathBuf>, prefs: core::Preferences) -> Task<Message> {
+    match path {
+        Some(path) => Task::perform(
+            async move { core::io::write_file_atomic(&path, &prefs.to_json()) },
+            |_| Message::PreferencesSaved,
+        ),
         None => Task::perform(async {}, |_| Message::PreferencesSaved),
     }
 }
@@ -4159,6 +4200,79 @@ mod tests {
     //! state.
     use super::*;
 
+    /// Do the work that `task` has in the background, such as writing a file, and return
+    /// the messages about its results.
+    fn finish(task: Task<Message>) -> Vec<Message> {
+        use iced_test::futures::futures::executor::block_on_stream;
+        use iced_test::runtime::{Action, task::into_stream};
+        into_stream(task)
+            .into_iter()
+            .flat_map(block_on_stream)
+            .filter_map(|action| match action {
+                Action::Output(message) => Some(message),
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// Hands `message` to the shell and does everything that follows from it, as iced
+    /// would: tasks are run, and what they send back goes to the shell too. Returns
+    /// whether the app has ended. Like iced, it does nothing more after that.
+    ///
+    /// The files are really read and written. Do not use this for a message that opens
+    /// a file picker or a browser, or that saves the settings of the user.
+    pub(super) fn update_and_finish(shell: &mut Shell, message: Message) -> bool {
+        use iced_test::futures::futures::executor::block_on_stream;
+        use iced_test::runtime::{Action, task, window};
+        let Some(actions) = task::into_stream(shell.update(message)) else {
+            return false;
+        };
+        for action in block_on_stream(actions) {
+            match action {
+                Action::Output(message) => {
+                    if update_and_finish(shell, message) {
+                        return true;
+                    }
+                }
+                Action::Window(window::Action::GetLatest(answer)) => {
+                    let _ = answer.send(Some(iced::window::Id::unique()));
+                }
+                Action::Window(window::Action::Close(_)) | Action::Exit => return true,
+                _ => {}
+            }
+        }
+        false
+    }
+
+    /// The watcher reports `path`, and has looked at it.
+    pub(super) fn watched(path: &Path) -> Message {
+        Message::DiskEvent(watch::look_at(vec![path.to_path_buf()]))
+    }
+
+    /// Run the test `name` again in a process of its own, where the folders of the user are
+    /// temporary ones, and check that it passes. `true` means: this is that process.
+    pub(crate) fn alone(name: &str) -> bool {
+        use crate::failure::tests::{IN_CHILD, run_in_child};
+        if std::env::var_os(IN_CHILD).is_some() {
+            return true;
+        }
+        let home = tempfile::tempdir().unwrap();
+        run_in_child(name, |child| {
+            child.envs(["HOME", "XDG_CONFIG_HOME", "APPDATA"].map(|v| (v, home.path())));
+        });
+        false
+    }
+
+    /// What `task` does with the clipboard first, without doing it.
+    fn clipboard_action(task: Task<Message>) -> Option<iced_test::runtime::clipboard::Action> {
+        use iced_test::futures::futures::executor::block_on_stream;
+        use iced_test::runtime::{Action, task::into_stream};
+        block_on_stream(into_stream(task)?).find_map(|action| match action {
+            Action::Clipboard(action) => Some(action),
+            _ => None,
+        })
+    }
+
     fn paste(s: &str) -> text_editor::Action {
         text_editor::Action::Edit(text_editor::Edit::Paste(Arc::new(s.to_string())))
     }
@@ -4190,8 +4304,11 @@ mod tests {
 
     #[test]
     fn boot_with_no_files_keeps_the_single_untitled_tab() {
-        // Without files on the command line, there is just the blank tab (#92).
-        let (shell, _) = Shell::boot_with(core::Preferences::default(), Vec::new());
+        // Without files on the command line, there is just the blank tab (#92). Such a start
+        // has nothing to do in the background. Above all it does not write the settings
+        // that it has just read.
+        let (shell, task) = Shell::boot_with(core::Preferences::default(), Vec::new());
+        assert_eq!(task.units(), 0, "the start does some work");
         assert_eq!(shell.core.docs.len(), 1);
         assert_eq!(shell.core.active_doc().title(), "Untitled");
     }
@@ -4342,6 +4459,12 @@ mod tests {
         let _ = shell.update(Message::Undo);
         assert!(!shell.core.active_doc().dirty());
         assert_eq!(shell.title, "new.py — Notepad Extra");
+
+        // It always names the active tab.
+        let _ = shell.update(Message::NewTab);
+        assert_eq!(shell.title, "Untitled — Notepad Extra");
+        let _ = shell.update(Message::TabSelected(0));
+        assert_eq!(shell.title, "new.py — Notepad Extra");
     }
 
     #[test]
@@ -4409,8 +4532,12 @@ mod tests {
     fn concurrent_pref_writes_coalesce_to_the_latest_snapshot() {
         // While the settings are being written, more changes must not start more
         // writes. Only the newest are kept, and they are written when the running write
-        // is done (#96, ADR-0052). Nothing runs the `Task`s here, so no real settings
-        // file is touched.
+        // is done (#96, ADR-0052).
+        //
+        // The writes are really done, so the user's own settings must not be in reach.
+        if !alone("tests::concurrent_pref_writes_coalesce_to_the_latest_snapshot") {
+            return;
+        }
         let (mut shell, _) = Shell::new();
         let a = core::Preferences {
             font_size: 14,
@@ -4426,18 +4553,24 @@ mod tests {
         };
 
         // The first change: nothing is being written, so this one is.
-        let _ = shell.run_effect(Effect::SavePreferences(a));
+        let first = shell.run_effect(Effect::SavePreferences(a.clone()));
         assert!(shell.prefs_writing);
         assert!(shell.pending_prefs.is_none());
 
         // Two more while that runs. They start no write, and only the *latest* is kept.
-        let _ = shell.run_effect(Effect::SavePreferences(b));
-        let _ = shell.run_effect(Effect::SavePreferences(c.clone()));
+        for prefs in [b, c.clone()] {
+            let write = shell.run_effect(Effect::SavePreferences(prefs));
+            assert_eq!(write.units(), 0, "a second write at the same time");
+        }
         assert_eq!(shell.pending_prefs.as_ref(), Some(&c));
 
-        // The write is done. Now the one that was kept is written, and nothing waits
-        // any more.
-        let _ = shell.update(Message::PreferencesSaved);
+        // The write is done, and the next start would read it. Now the one that was kept
+        // is written, and nothing waits any more.
+        assert!(matches!(finish(first)[..], [Message::PreferencesSaved]));
+        assert_eq!(load_preferences(), a);
+        let second = shell.update(Message::PreferencesSaved);
+        assert!(matches!(finish(second)[..], [Message::PreferencesSaved]));
+        assert_eq!(load_preferences(), c, "not the newest settings");
         assert!(shell.prefs_writing);
         assert!(shell.pending_prefs.is_none());
 
@@ -4590,6 +4723,7 @@ mod tests {
             result: Err("boom".to_string()),
         });
         assert_eq!(shell.core.docs.len(), 1);
+        assert_eq!(shell.core.active_doc().title(), "Untitled");
         assert_eq!(shell.error.as_deref(), Some("boom"));
     }
 
@@ -4698,14 +4832,21 @@ mod tests {
         // The text from the clipboard goes in as one ordinary edit: at the caret, *and*
         // it reaches the core as `Edited`, so it can be undone like text that was
         // typed. A clipboard that is empty or cannot be read changes nothing.
+        use iced_test::runtime::clipboard::Action::Read;
         let (mut shell, _) = Shell::new();
         let _ = shell.update(Message::Edit(paste("start ")));
+        let asked = clipboard_action(shell.update(Message::ContextPaste));
+        assert!(matches!(asked, Some(Read { .. })), "paste asks: {asked:?}");
         let _ = shell.update(Message::ContextPasteReady(Some("END".to_string())));
         assert_eq!(shell.active_editor().text().trim_end(), "start END");
         // The core has the same text as the widget. Without that, the paste could not
         // be undone.
         assert_eq!(shell.core.active_doc().content().trim_end(), "start END");
 
+        // The caret goes before the text, where a stray "Delete" would do harm too.
+        let _ = shell.update(Message::Edit(text_editor::Action::Move(
+            text_editor::Motion::DocumentStart,
+        )));
         let before = shell.active_editor().text();
         let _ = shell.update(Message::ContextPasteReady(None));
         let _ = shell.update(Message::ContextPasteReady(Some(String::new())));
@@ -4718,14 +4859,21 @@ mod tests {
 
     #[test]
     fn context_cut_deletes_the_selection_while_copy_leaves_it() {
-        // Cut deletes the selected text. (It also copies it, but the clipboard is a
-        // `Task` that cannot be checked here.) Copy leaves the text alone. If nothing
-        // is selected, Cut must do nothing. Above all it must not delete the character
-        // at the caret.
+        // Cut copies the selected text and deletes it. Copy leaves the text alone. If
+        // nothing is selected, Cut must do nothing. Above all it must not delete the
+        // character at the caret.
+        use iced_test::runtime::clipboard::Action::Write;
+        let copied = |task| match clipboard_action(task) {
+            Some(Write { contents, .. }) => contents,
+            other => panic!("nothing is copied: {other:?}"),
+        };
         let (mut shell, _) = Shell::new();
         let _ = shell.update(Message::Edit(paste("keepcut")));
 
-        // Nothing selected: Cut must not change the text.
+        // Nothing selected, and the caret is before the "k": Cut must not change the text.
+        let _ = shell.update(Message::Edit(text_editor::Action::Move(
+            text_editor::Motion::DocumentStart,
+        )));
         let _ = shell.update(Message::ContextCut);
         assert_eq!(
             shell.active_editor().text().trim_end(),
@@ -4735,16 +4883,16 @@ mod tests {
 
         // With a selection, Copy leaves the text as it is.
         let _ = shell.update(Message::Edit(text_editor::Action::SelectAll));
-        let _ = shell.update(Message::ContextCopy);
+        assert_eq!(copied(shell.update(Message::ContextCopy)), "keepcut");
         assert_eq!(
             shell.active_editor().text().trim_end(),
             "keepcut",
             "copy leaves the buffer"
         );
 
-        // With a selection, Cut removes it.
+        // With a selection, Cut removes it. The clipboard then has the only copy.
         let _ = shell.update(Message::Edit(text_editor::Action::SelectAll));
-        let _ = shell.update(Message::ContextCut);
+        assert_eq!(copied(shell.update(Message::ContextCut)), "keepcut");
         assert_eq!(
             shell.active_editor().text().trim_end(),
             "",
@@ -5070,7 +5218,7 @@ mod tests {
         assert!(shell.core.active_doc().dirty());
         let _ = shell.update(Message::TabClosed(0));
         // The tab is still there, and the bar asks first.
-        assert_eq!(shell.core.docs.len(), 1);
+        assert!(shell.core.active_doc().dirty());
         assert!(shell.confirm_close.is_some());
     }
 
@@ -5139,13 +5287,14 @@ mod tests {
         let id = shell.core.active_doc().id;
         let _ = shell.update(Message::TabClosed(1)); // asks
         assert!(shell.confirm_close.is_some());
+        let _ = shell.update(Message::TabSelected(0)); // look at doc 0 before answering
         let _ = shell.update(Message::CloseChoiceMade {
             id,
             choice: CloseChoice::Discard,
         });
         assert_eq!(shell.core.docs.len(), 1);
         assert!(shell.confirm_close.is_none());
-        // The editor now shows the document that is left.
+        // The editor shows the document that is left.
         assert_eq!(shell.active_editor().text().trim_end(), "keep");
     }
 
@@ -5162,6 +5311,7 @@ mod tests {
         let _ = shell.update(Message::Edit(paste("edited"))); // doc 0 dirty
         let id = shell.core.active_doc().id;
         let _ = shell.update(Message::TabClosed(0)); // asks
+        let _ = shell.update(Message::TabSelected(1)); // look at doc 1 before answering
         let _ = shell.update(Message::CloseChoiceMade {
             id,
             choice: CloseChoice::Save,
@@ -5170,7 +5320,7 @@ mod tests {
         assert_eq!(shell.core.docs.len(), 2);
         saved(&mut shell, id, "/tmp/doc.txt", changed_meta());
         assert_eq!(shell.core.docs.len(), 1);
-        // The editor now shows the second tab, the one that is left.
+        // The editor shows the second tab, the one that is left.
         assert_eq!(shell.active_editor().text().trim_end(), "second");
     }
 
@@ -5184,11 +5334,54 @@ mod tests {
             id,
             choice: CloseChoice::Save,
         }); // → save picker
+        let _ = shell.update(Message::NewTab); // another tab is active
         let _ = shell.update(Message::SavePicked { id, path: None }); // user cancels
-        assert_eq!(shell.core.docs.len(), 1); // still open
+        assert_eq!(shell.core.docs[0].id, id); // still open
         // A later save of the same tab must not close it by surprise.
         saved(&mut shell, id, "/tmp/x.txt", changed_meta());
-        assert_eq!(shell.core.docs.len(), 1);
+        assert_eq!(shell.core.docs[0].id, id);
+    }
+
+    #[test]
+    fn dialogs_writes_and_the_watcher_answer_for_their_own_tab() {
+        // All of these take time, and another tab can be active when they are done.
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("first.txt");
+        let (mut shell, _) = Shell::new();
+        let _ = shell.update(Message::Edit(paste("first")));
+        let id = shell.core.active_doc().id;
+        let _ = shell.update(Message::NewTab);
+        let _ = shell.update(Message::Edit(paste("second")));
+
+        // The first tab waits for its save to close. A folder cannot be written, so the
+        // save fails, and the next one must not close the tab.
+        let _ = shell.update(Message::TabClosed(0));
+        let choice = CloseChoice::Save;
+        let _ = shell.update(Message::CloseChoiceMade { id, choice });
+        for path in [dir.path(), &path] {
+            let path = Some(path.to_path_buf());
+            update_and_finish(&mut shell, Message::SavePicked { id, path });
+        }
+        assert_eq!(
+            shell.core.docs.len(),
+            2,
+            "the tab closed after a failed save"
+        );
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "first");
+        assert!(!shell.core.docs[0].dirty());
+        assert!(shell.core.docs[1].dirty());
+
+        std::fs::write(&path, "changed").unwrap();
+        update_and_finish(&mut shell, watched(&path));
+        assert!(matches!(
+            shell.core.docs[0].disk_status,
+            DiskStatus::Modified(_)
+        ));
+        std::fs::remove_file(&path).unwrap();
+        update_and_finish(&mut shell, watched(&path));
+        let gone = DiskStatus::Gone { answered: false };
+        assert_eq!(shell.core.docs[0].disk_status, gone);
+        assert_eq!(shell.core.docs[1].disk_status, DiskStatus::InSync);
     }
 
     // ---- Opening large files (#102) ----
@@ -5423,6 +5616,24 @@ mod tests {
         assert!(shell.error.is_some(), "the error is shown");
         assert_eq!(shell.core.docs.len(), 1);
         assert_eq!(shell.core.active_doc().title(), "Untitled");
+    }
+
+    #[test]
+    fn a_large_file_with_unreadable_bytes_says_so_once_it_is_open() {
+        let (mut shell, _) = Shell::new();
+        let dir = tempfile::tempdir().expect("tempdir");
+        let path = dir.path().join("huge.log");
+        let start = b"\xEF\xBB\xBF\xFF";
+        let bytes = [start, &[b'a'; LARGE_FILE_LINE_BYTES][..]].concat();
+        std::fs::write(&path, bytes).expect("write the file");
+        drop_file(&mut shell, &path);
+        assert_eq!(shell.confirm_load.len(), 1);
+        assert!(shell.error.is_none(), "nothing is open yet");
+        // The yes reads the file again. By now it is short, which is quicker to lay out.
+        std::fs::write(&path, start).expect("change the file");
+        let _ = shell.update(Message::LoadConfirmed(front_id(&shell)));
+        assert!(shell.error.is_some());
+        assert!(shell.core.active_doc().lossy());
     }
 
     #[test]
@@ -5764,8 +5975,11 @@ mod tests {
         let (mut shell, _) = Shell::new();
         let _ = shell.update(Message::Edit(paste("unsaved")));
         assert!(shell.core.active_doc().dirty());
-        let _ = shell.update(Message::QuitRequested);
-        // The app stays open. The quit bar shows, with the number of unsaved documents.
+        assert!(
+            !update_and_finish(&mut shell, Message::QuitRequested),
+            "the app stays open"
+        );
+        // The quit bar shows, with the number of unsaved documents.
         assert_eq!(shell.confirm_quit, Some(1));
         assert_eq!(shell.core.docs.len(), 1);
         let _ = shell.view(); // the quit bar can be built
@@ -5773,17 +5987,18 @@ mod tests {
 
     #[test]
     fn quitting_clean_exits_without_a_prompt() {
-        // Without unsaved changes, the app quits at once and shows no bar. The core
-        // returns `Quit`, and `run_effect` closes the window. A test without a window
-        // cannot see that, so this checks that nothing *asks*, which is the difference
-        // between a clean tab and a changed one.
         let (mut shell, _) = Shell::new();
         assert!(!shell.core.active_doc().dirty());
-        let _ = shell.update(Message::QuitRequested);
+        assert!(
+            update_and_finish(&mut shell, Message::QuitRequested),
+            "the app exits"
+        );
         assert!(
             shell.confirm_quit.is_none(),
             "a clean quit raises no prompt"
         );
+        // Without this, `run` would take the end for a lost connection (#187).
+        assert!(EXIT_REQUESTED.load(Ordering::Relaxed));
     }
 
     #[test]
@@ -5803,7 +6018,8 @@ mod tests {
         let _ = shell.update(Message::Edit(paste("stay")));
         let _ = shell.update(Message::QuitRequested);
         assert!(shell.confirm_quit.is_some());
-        let _ = shell.update(Message::QuitChoiceMade(QuitChoice::Cancel));
+        let cancel = Message::QuitChoiceMade(QuitChoice::Cancel);
+        assert!(!update_and_finish(&mut shell, cancel), "the app stays open");
         assert!(shell.confirm_quit.is_none());
         assert_eq!(shell.core.docs.len(), 1);
         assert!(shell.core.active_doc().dirty(), "the doc keeps its changes");
@@ -5811,43 +6027,30 @@ mod tests {
     }
 
     #[test]
-    fn discarding_all_on_quit_dismisses_the_prompt() {
-        // Discard all closes the bar and sends the core a `QuitDiscardAll`. It returns
-        // `Quit`, which closes the window. A test without a window cannot see that, so
-        // this checks that the bar is gone and that nothing panics on the way.
+    fn discarding_all_on_quit_exits() {
         let (mut shell, _) = Shell::new();
         let _ = shell.update(Message::Edit(paste("throwaway")));
         let _ = shell.update(Message::QuitRequested);
         assert!(shell.confirm_quit.is_some());
-        let _ = shell.update(Message::QuitChoiceMade(QuitChoice::DiscardAll));
-        assert!(shell.confirm_quit.is_none());
+        let discard_all = Message::QuitChoiceMade(QuitChoice::DiscardAll);
+        assert!(update_and_finish(&mut shell, discard_all), "the app exits");
     }
 
     #[test]
     fn saving_all_on_quit_writes_each_dirty_doc() {
-        // Save all closes the bar and starts the writes. When a write is done, which
-        // the test has to report itself, the document counts as saved. The core's tests
-        // cover the `Quit` at the end.
+        let dir = tempfile::tempdir().expect("tempdir");
+        let files = ["a.txt", "b.txt"].map(|name| dir.path().join(name));
         let (mut shell, _) = Shell::new();
-        let _ = shell.update(Message::FileRead {
-            file: FileToRead::opening("/tmp/doc.txt"),
-            result: Ok("orig".as_bytes().to_vec()),
-        }); // doc 0: clean, titled
-        let _ = shell.update(Message::Edit(paste("edited"))); // doc 0 dirty
-        let id = shell.core.active_doc().id;
-
-        let _ = shell.update(Message::QuitRequested);
-        assert_eq!(shell.confirm_quit, Some(1));
-        let _ = shell.update(Message::QuitChoiceMade(QuitChoice::SaveAll));
-        assert!(shell.confirm_quit.is_none());
-
-        // No write runs in this test, so report its result here, as the app would get
-        // it.
-        saved(&mut shell, id, "/tmp/doc.txt", changed_meta());
-        assert!(
-            !shell.core.active_doc().dirty(),
-            "the save-all write landed and cleaned the doc"
-        );
+        for path in &files {
+            std::fs::write(path, "orig").expect("seed file");
+            drop_file(&mut shell, path);
+            let _ = shell.update(Message::Edit(paste("edited ")));
+        }
+        let save_all = Message::QuitChoiceMade(QuitChoice::SaveAll);
+        assert!(update_and_finish(&mut shell, save_all), "the app exits");
+        for path in &files {
+            assert_eq!(std::fs::read_to_string(path).unwrap(), "edited orig");
+        }
     }
 
     #[test]
@@ -5859,23 +6062,17 @@ mod tests {
         let id = shell.core.active_doc().id;
         let _ = shell.update(Message::QuitRequested);
         let _ = shell.update(Message::QuitChoiceMade(QuitChoice::SaveAll)); // → save picker
-        let _ = shell.update(Message::SavePicked { id, path: None }); // user cancels
+        let cancel = Message::SavePicked { id, path: None };
+        assert!(!update_and_finish(&mut shell, cancel), "the app stays open");
+        assert!(shell.confirm_quit.is_none(), "the question is answered");
         assert_eq!(shell.core.docs.len(), 1, "still open");
         assert!(shell.core.active_doc().dirty(), "the changes are kept");
         // A later save of the same tab must not end the app by surprise.
-        saved(&mut shell, id, "/tmp/x.txt", changed_meta());
-        assert_eq!(shell.core.docs.len(), 1);
-    }
-
-    #[test]
-    fn the_quit_effect_issues_an_exit_without_panicking() {
-        // The `Quit` effect returns the task that closes the window. That task cannot
-        // run without a window, but this at least runs the code that makes it
-        // (`request_exit`).
-        let (mut shell, _) = Shell::new();
-        let _ = shell.run_effect(Effect::Quit);
-        // Without this, `run` would take the end for a lost connection (#187).
-        assert!(EXIT_REQUESTED.load(Ordering::Relaxed));
+        let dir = tempfile::tempdir().unwrap();
+        let path = Some(dir.path().join("x.txt"));
+        let save = Message::SavePicked { id, path };
+        assert!(!update_and_finish(&mut shell, save), "the app stays open");
+        assert!(!shell.core.active_doc().dirty(), "it is saved");
     }
 
     // ---- Find / Replace / Go-to-line (#33) ----
@@ -5922,7 +6119,7 @@ mod tests {
         let _ = shell.update(Message::Edit(paste("a\nb")));
         let _ = shell.update(Message::GoToInputChanged("not-a-number".into()));
         let _ = shell.update(Message::GoToSubmit); // must not panic
-        assert_eq!(shell.core.active_doc().content(), "a\nb");
+        assert_eq!(caret_of(shell.active_editor()), ((1, 1), None));
     }
 
     #[test]
@@ -6265,29 +6462,22 @@ mod tests {
             shell.error.is_none(),
             "a non-UTF-8 file opens, never errors"
         );
-        assert!(!shell.core.active_doc().content().is_empty());
+        assert_eq!(shell.core.active_doc().content(), "it’s");
     }
 
     #[test]
     fn reloading_bytes_redecodes_the_active_tab_under_the_chosen_encoding() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("x.txt");
+        std::fs::write(&path, "é").unwrap();
         let (mut shell, _) = Shell::new();
-        let _ = shell.update(Message::FileRead {
-            file: FileToRead::opening("/tmp/x.txt"),
-            result: Ok("plain".as_bytes().to_vec()),
-        });
-        let id = shell.core.active_doc().id;
-        // A reopen as Windows-1252, where 0x97 is the long dash. The bytes are decoded
-        // in that encoding, and the text is replaced.
-        let windows_1252 = core::FileEncoding::from_label("Windows-1252").unwrap();
-        let _ = shell.update(Message::FileRead {
-            file: FileToRead {
-                tab: Some(id),
-                decode: core::Decode::Strict(windows_1252),
-                ..FileToRead::opening("/tmp/x.txt")
-            },
-            result: Ok(vec![b'a', 0x97, b'b']),
-        });
-        assert_eq!(shell.core.active_doc().content(), "a—b");
+        update_and_finish(&mut shell, Message::FileDropped(path));
+        assert_eq!(shell.core.active_doc().content(), "é");
+        // The two bytes of the "é" in UTF-8 are two characters in Windows-1252. The app
+        // reads the file again and replaces the text.
+        update_and_finish(&mut shell, Message::ReopenAs("Windows-1252".into()));
+        assert_eq!(shell.core.active_doc().content(), "Ã©");
+        assert_eq!(shell.active_editor().text(), "Ã©");
         assert_eq!(shell.status().encoding, "Windows-1252");
     }
 
@@ -7076,6 +7266,8 @@ mod tests {
 
             let _ = shell.update(reload_result("/tmp/a.txt", a, "new a", disk));
             assert_eq!(shell.core.docs[0].content(), "new a", "disk = {disk}");
+            // Without a fingerprint, the next change to the file would go unnoticed.
+            assert!(shell.core.docs[0].disk_meta().is_some(), "disk = {disk}");
             let b_after = shell.active_editor().cursor().position;
             assert_eq!(
                 (b_after.line, b_after.column),
@@ -7428,9 +7620,9 @@ mod tests {
     #[test]
     fn set_encoding_with_an_unknown_label_is_ignored() {
         let (mut shell, _) = Shell::new();
+        let _ = shell.update(Message::SetEncoding("UTF-16 LE".to_string()));
         let _ = shell.update(Message::SetEncoding("nonsense".to_string()));
-        assert_eq!(shell.status().encoding, "UTF-8");
-        assert!(!shell.core.active_doc().dirty());
+        assert_eq!(shell.status().encoding, "UTF-16 LE");
     }
 
     // ---- Language selection (#32) ----
@@ -7582,13 +7774,13 @@ mod tests {
             file: FileToRead::opening("/tmp/x.rs"),
             result: Ok("code".as_bytes().to_vec()),
         });
+        let _ = shell.update(Message::SetLanguage("Python".into()));
         let _ = shell.update(Message::SetLanguage(group_header("Popular")));
         assert_eq!(
-            shell.core.active_doc().language(),
-            "Rust",
+            shell.core.active_doc().manual_lang,
+            Some("Python"),
             "a separator must not change the language"
         );
-        assert_eq!(shell.core.active_doc().manual_lang, None);
     }
 
     #[test]
@@ -7603,31 +7795,44 @@ mod tests {
 
     #[test]
     fn every_textop_label_maps_and_headers_stay_inert() {
-        // The picker and `textop_from_label` must agree: every entry that is not a
-        // heading gives a `TextOp`, and every heading gives `None`.
-        for label in textop_options() {
-            if is_group_header(label) {
-                assert!(
-                    textop_from_label(label).is_none(),
-                    "header should be inert: {label:?}"
-                );
-            } else {
-                assert!(
-                    textop_from_label(label).is_some(),
-                    "action label has no op: {label:?}"
-                );
-            }
+        // Every entry of the picker does what it says.
+        let ops = [
+            ("Sort Lines A→Z", "b\nC\na", "C\na\nb"),
+            ("Sort Lines Z→A", "b\nC\na", "b\na\nC"),
+            ("Sort Lines A→Z (ignore case)", "b\nC\na", "a\nb\nC"),
+            ("Sort Lines Z→A (ignore case)", "b\nC\na", "C\nb\na"),
+            ("Reverse Lines", "b\nC\na", "a\nC\nb"),
+            ("Remove Duplicate Lines", "a\n\na", "a\n"),
+            ("Remove Blank Lines", "a\n\na", "a\na"),
+            ("UPPERCASE", "aBc d", "ABC D"),
+            ("lowercase", "aBc d", "abc d"),
+            ("Title Case", "aBc d", "Abc D"),
+            ("tOGGLE cASE", "aBc d", "AbC D"),
+            ("Trim Trailing Whitespace", " a ", " a"),
+            ("Tabs → Spaces", "\ta", "    a"),
+            ("Spaces → Tabs", "    a", "\ta"),
+        ];
+        let (headers, labels): (Vec<&str>, Vec<&str>) = textop_options()
+            .iter()
+            .map(String::as_str)
+            .partition(|label| is_group_header(label));
+        assert_eq!(labels, ops.map(|(label, ..)| label));
+        for (label, text, result) in ops {
+            let op = textop_from_label(label).expect(label);
+            assert_eq!(op.apply(text), result, "{label}");
         }
-        // An unknown label does nothing and does not panic.
-        assert!(textop_from_label("not a real op").is_none());
-        // One label as an example, with the operation that belongs to it.
-        assert_eq!(
-            textop_from_label("Sort Lines A→Z"),
-            Some(core::TextOp::SortLines {
-                descending: false,
-                case_insensitive: false,
-            })
-        );
+        // A heading and an unknown label do nothing.
+        for label in headers.into_iter().chain(["not a real op"]) {
+            assert_eq!(textop_from_label(label), None);
+        }
+    }
+
+    /// For a shell in which only "keep me" was typed. A buffer that was built again has
+    /// the same text, but its caret is at the top.
+    fn assert_text_and_caret_kept(shell: &Shell) {
+        assert_eq!(shell.active_editor().text(), "keep me");
+        let caret = shell.active_editor().cursor().position;
+        assert_eq!((caret.line, caret.column), (0, 7), "the caret has moved");
     }
 
     #[test]
@@ -7645,7 +7850,7 @@ mod tests {
         assert_eq!(shell.core.font_size(), core::State::DEFAULT_FONT_SIZE);
 
         // The text and the dirty flag are as before.
-        assert_eq!(shell.active_editor().text().trim_end(), "keep me");
+        assert_text_and_caret_kept(&shell);
         assert!(shell.core.active_doc().dirty());
     }
 
@@ -7664,7 +7869,7 @@ mod tests {
 
         // The text and the dirty flag are as before, and the view can be built with and
         // without word wrap.
-        assert_eq!(shell.active_editor().text().trim_end(), "keep me");
+        assert_text_and_caret_kept(&shell);
         assert!(shell.core.active_doc().dirty());
         let _ = shell.view();
         let _ = shell.update(Message::ToggleWordWrap);
@@ -7688,7 +7893,7 @@ mod tests {
         assert!(shell.core.show_line_numbers());
         let _ = shell.view(); // the view with line numbers can be built
 
-        assert_eq!(shell.active_editor().text().trim_end(), "keep me");
+        assert_text_and_caret_kept(&shell);
         assert!(shell.core.active_doc().dirty());
     }
 
@@ -7742,7 +7947,7 @@ mod tests {
         assert_eq!(shell.theme().palette().background, theme::LIGHT.app_bg);
 
         // The text and the dirty flag are as before.
-        assert_eq!(shell.active_editor().text().trim_end(), "keep me");
+        assert_text_and_caret_kept(&shell);
         assert!(shell.core.active_doc().dirty());
     }
 
@@ -8011,8 +8216,17 @@ mod tests {
         let dir = tempfile::tempdir().expect("tempdir");
         let path = dir.path().join("notepad-extra").join("preferences.json");
 
-        // Session 1: the user changes the zoom, the word wrap and the fonts. They are
-        // saved as `Effect::SavePreferences` does it, with the same JSON.
+        // The settings of an even older session. This file gets a second name, to see
+        // at the end that it was replaced and not written over (ADR-0052).
+        let save = |path, prefs| {
+            let messages = finish(prefs_write_task(path, prefs));
+            assert!(matches!(messages[..], [Message::PreferencesSaved]));
+        };
+        save(Some(path.clone()), core::Preferences::default());
+        let old = dir.path().join("old.json");
+        std::fs::hard_link(&path, &old).expect("second name");
+
+        // Session 1: the user changes the zoom, the word wrap and the fonts.
         let (mut session1, _) = Shell::new();
         let _ = session1.update(Message::ToggleWordWrap);
         let _ = session1.update(Message::ZoomIn);
@@ -8025,15 +8239,14 @@ mod tests {
             core::State::DEFAULT_FONT_SIZE,
             "zoom actually moved"
         );
-        core::io::write_file(&path, &session1.core.preferences().to_json())
-            .expect("persist preferences");
+        save(Some(path.clone()), session1.core.preferences());
+        // A save that fails has to end as well, or no other would ever start (ADR-0051).
+        save(None, core::Preferences::default());
+        save(Some(old.join("below-a-file")), core::Preferences::default());
 
-        // Session 2, after the "restart": a new shell loads that file as `boot_with`
-        // does, and has to have the saved settings, not the defaults.
-        let (mut session2, _) = Shell::new();
-        session2
-            .core
-            .apply_preferences(&load_preferences_from(&path));
+        // Session 2, after the "restart", has to have the saved settings, not the
+        // defaults.
+        let (session2, _) = Shell::boot_with(load_preferences_from(&path), Vec::new());
         assert_eq!(session2.core.font_size(), saved_size, "zoom restored");
         assert!(session2.core.word_wrap(), "word-wrap restored");
         assert_eq!(
@@ -8042,6 +8255,7 @@ mod tests {
             "editor font restored"
         );
         assert_eq!(session2.core.ui_font(), "Inter", "UI font restored");
+        assert_eq!(load_preferences_from(&old), core::Preferences::default());
     }
 
     #[test]
@@ -8086,7 +8300,7 @@ mod tests {
         // app from starting. It starts with the defaults.
         let dir = tempfile::tempdir().expect("tempdir");
         let path = dir.path().join("preferences.json");
-        core::io::write_file(&path, "{ this is not valid json").expect("write junk");
+        std::fs::write(&path, "{ this is not valid json").expect("write junk");
 
         let (mut shell, _) = Shell::new();
         shell.core.apply_preferences(&load_preferences_from(&path));
@@ -8535,7 +8749,7 @@ mod tests {
         let (mut shell, _) = Shell::new();
         for (name, body) in files {
             let path = dir.path().join(name);
-            core::io::write_file(&path, body).expect("seed file");
+            std::fs::write(&path, body).expect("seed file");
             drop_file(&mut shell, &path);
         }
         assert_eq!(shell.core.docs.len(), files.len());
@@ -8800,20 +9014,16 @@ mod tests {
     }
 
     #[test]
-    fn dropping_missing_or_binary_files_is_skipped() {
-        // A path that does not exist opens no tab and shows an error (#42). A binary
-        // file does open (ADR-0034). It takes the blank tab, so there is still one tab.
+    fn dropping_a_binary_file_opens_it() {
+        // Every file opens, also one that holds no text (ADR-0034).
         let dir = tempfile::tempdir().expect("tempdir");
+        let path = dir.path().join("program");
+        std::fs::write(&path, b"\x7FELF\0\xFF").expect("write bytes");
         let (mut shell, _) = Shell::new();
-
-        drop_file(&mut shell, &dir.path().join("gone.txt")); // does not exist
-        assert_eq!(shell.core.docs.len(), 1);
-        assert!(shell.error.is_some());
-
-        let binary = dir.path().join("blob.bin");
-        std::fs::write(&binary, [0xFF, 0xFE, 0x00, 0x01]).expect("write bytes");
-        drop_file(&mut shell, &binary);
-        assert_eq!(shell.core.docs.len(), 1, "binary never becomes a tab");
+        drop_file(&mut shell, &path);
+        assert!(shell.error.is_none());
+        assert_eq!(shell.core.active_doc().title(), "program");
+        assert!(shell.active_editor().text().starts_with("\x7FELF\0"));
     }
 
     #[test]
@@ -8824,7 +9034,7 @@ mod tests {
         let (mut shell, _) = Shell::new();
         for i in 0..40 {
             let path = dir.path().join(format!("f{i}.txt"));
-            core::io::write_file(&path, &format!("line {i}\n")).expect("seed");
+            std::fs::write(&path, format!("line {i}\n")).expect("seed");
             drop_file(&mut shell, &path);
         }
         assert_eq!(shell.core.docs.len(), 40);
@@ -8849,18 +9059,17 @@ mod tests {
     }
 
     #[test]
-    fn opening_a_link_is_harmless_to_the_document() {
-        // A link must never change the text or the tabs, whatever its URL is. The core
-        // checks the URL and the shell only passes it on. This tries the links of the
-        // app and one that is not safe. No browser starts in a test.
+    fn only_a_safe_link_starts_a_task_and_none_changes_the_document() {
+        // The browser would start when the task is run. This only looks whether there
+        // is one, so nothing opens in a test.
         let (mut shell, _) = Shell::new();
         let _ = shell.update(Message::Edit(paste("body")));
         for url in [HOMEPAGE_URL, LICENSE_URL, ISSUES_URL] {
-            // Every link in the About panel is an https URL that the core accepts.
-            assert!(core::io::is_safe_external_url(url), "safe link: {url}");
-            let _ = shell.update(Message::OpenLink(url.to_string()));
+            let task = shell.update(Message::OpenLink(url.to_string()));
+            assert_eq!(task.units(), 1, "accepts {url}");
         }
-        let _ = shell.update(Message::OpenLink("javascript:alert(1)".to_string()));
+        let task = shell.update(Message::OpenLink("javascript:alert(1)".to_string()));
+        assert_eq!(task.units(), 0, "refuses an unsafe link");
         let _ = shell.update(Message::LinkOpened);
         assert_eq!(shell.core.docs.len(), 1);
         assert_eq!(shell.core.active_doc().content().trim_end(), "body");
@@ -8870,17 +9079,12 @@ mod tests {
     #[test]
     fn about_version_is_resolved_from_the_workspace_version() {
         // `build.rs` puts the version of `[workspace.package]` into the app when it is
-        // built, so the About panel needs no network. It has to be a plain version
-        // number with dots.
-        let version = env!("NOTEPAD_EXTRA_VERSION");
-        assert!(!version.is_empty(), "a version is always resolved");
-        assert!(
-            !version.starts_with('v'),
-            "a Cargo version carries no leading `v`: {version:?}"
-        );
-        assert!(
-            version.contains('.') && version.chars().next().is_some_and(|c| c.is_ascii_digit()),
-            "looks like a dotted version: {version:?}"
+        // built, so the About panel needs no network.
+        assert_eq!(
+            env!("NOTEPAD_EXTRA_VERSION"),
+            env!("CARGO_PKG_VERSION"),
+            "the version in the About panel, unless this was built with another one in the \
+             environment variable NOTEPAD_EXTRA_VERSION"
         );
     }
 
@@ -9538,14 +9742,6 @@ mod tests {
         let _ = shell.update(Message::DiskChangeObserved { id, base, meta });
     }
 
-    /// Send `message`, do the work it starts in the background, such as reading a file,
-    /// and send the results.
-    fn update_and_finish(shell: &mut Shell, message: Message) {
-        for result in finish(shell.update(message)) {
-            update_and_finish(shell, result);
-        }
-    }
-
     #[test]
     fn a_file_saved_in_another_encoding_by_another_program_survives_reload_and_save() {
         // Regression (#287): `Reload` showed U+FFFD for the `é`, and the next save wrote
@@ -9721,19 +9917,50 @@ mod tests {
 
     #[test]
     fn our_own_save_is_not_mistaken_for_an_external_change() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("note.txt");
+        std::fs::write(&path, "hello").unwrap();
         let (mut shell, _) = Shell::new();
-        let id = open_file(&mut shell, "/tmp/note.txt", "hello");
-        // The write is done and reports its new fingerprint...
-        let written = DiskMeta {
-            modified: None,
-            len: 5,
-            hash: 777,
-        };
-        saved(&mut shell, id, "/tmp/note.txt", written);
-        // ...and then the watcher reports our own write, with that same fingerprint.
-        // That must change nothing and show no bar.
-        checked(&mut shell, id, Some(written));
+        update_and_finish(&mut shell, Message::FileDropped(path.clone()));
+        let _ = shell.update(Message::Edit(paste("oh ")));
+        // In this encoding the file has other bytes than the text in the app.
+        let _ = shell.update(Message::SetEncoding("UTF-16 LE".into()));
+        // The write is done, and the tab remembers the file as it is now...
+        update_and_finish(&mut shell, Message::Save);
+        let saved = watch::fingerprint(&path, &std::fs::read(&path).unwrap());
+        assert_eq!(shell.core.active_doc().disk_meta(), Some(&saved));
+        // ...and then the watcher reports our own write. That must change nothing and
+        // show no bar.
+        update_and_finish(&mut shell, watched(&path));
         assert_eq!(shell.core.active_doc().disk_status, DiskStatus::InSync);
+    }
+
+    /// A save can put a new file in the place of the old one (ADR-0236). The tab has to
+    /// remember the new one, also if the file was opened through a link.
+    #[cfg(unix)]
+    #[test]
+    fn a_check_after_our_own_save_finds_nothing_new() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let file = dir.path().join("a.txt");
+        let link = dir.path().join("link.txt");
+        std::fs::write(&file, "old").expect("seed the file");
+        std::os::unix::fs::symlink(&file, &link).expect("link to the file");
+        for path in [file, link] {
+            let (mut shell, _) = Shell::new();
+            let id = open_file(&mut shell, path.to_str().expect("a UTF-8 path"), "old");
+            let encoding = shell.core.active_doc().encoding;
+            let text = "new".to_string();
+            let _ = shell.update(Message::SavePicked {
+                id,
+                path: Some(path.clone()),
+            });
+            let saved = write_document(id, path.clone(), text, core::EndOfLine::Lf, encoding);
+            let _ = shell.update(saved);
+            // The watcher reports the save. There is nothing to read or to announce.
+            let check = shell.update(watched(&path));
+            assert_eq!(check.units(), 0);
+            assert_eq!(shell.core.active_doc().disk_status, DiskStatus::InSync);
+        }
     }
 
     #[test]
@@ -9757,21 +9984,6 @@ mod tests {
         assert!(
             shell.core.active_doc().dirty(),
             "the buffer keeps its unsaved edits"
-        );
-    }
-
-    #[test]
-    fn confirming_the_overwrite_clears_the_bar() {
-        let (mut shell, _) = Shell::new();
-        let id = open_file(&mut shell, "/tmp/note.txt", "hello");
-        let _ = shell.update(Message::Edit(paste("!")));
-        checked(&mut shell, id, Some(changed_meta()));
-        let _ = shell.update(Message::Save);
-        assert!(shell.confirm_overwrite.is_some());
-        let _ = answer_overwrite(&mut shell, OverwriteChoice::Overwrite);
-        assert!(
-            shell.confirm_overwrite.is_none(),
-            "confirming clears the bar and issues the write"
         );
     }
 
@@ -10080,6 +10292,343 @@ mod tests {
         assert_eq!(overwrite_question(&shell), None);
     }
 
+    /// Opens a file with a BOM and a byte that is not valid UTF-8 (#214).
+    fn open_unreadable(shell: &mut Shell, path: &str) -> TabId {
+        let _ = shell.update(Message::FileRead {
+            file: FileToRead::opening(path),
+            result: Ok(b"\xEF\xBB\xBFa\xFFb\n".to_vec()),
+        });
+        shell.core.active_doc().id
+    }
+
+    /// Whether the window shows exactly this text somewhere.
+    fn shows(shell: &Shell, text: &str) -> bool {
+        iced_test::simulator(shell.view()).find(text).is_ok()
+    }
+
+    #[test]
+    fn a_file_with_unreadable_bytes_says_so_and_asks_before_a_save() {
+        let (mut shell, _) = Shell::new();
+        let id = open_unreadable(&mut shell, "/tmp/old.txt");
+        assert!(shows(
+            &shell,
+            "Error: Parts of \u{201c}old.txt\u{201d} could not be read and show as \u{FFFD}. If the \
+             encoding is wrong, close this message and choose another one under \
+             \u{201c}Reopen as\u{2026}\u{201d}."
+        ));
+        let _ = shell.update(Message::Save);
+        assert!(shows(
+            &shell,
+            "Parts of \u{201c}old.txt\u{201d} could not be read. Overwrite it and lose them?"
+        ));
+        let task = answer_overwrite(&mut shell, OverwriteChoice::Cancel);
+        assert_eq!(task.units(), 0, "nothing is written");
+        let _ = shell.update(Message::Save);
+        assert_eq!(overwrite_question(&shell), Some(id));
+        let task = answer_overwrite(&mut shell, OverwriteChoice::Overwrite);
+        assert_eq!(task.units(), 1, "the file is written");
+        // One more save waits for the first one, and its answer holds for both (#353).
+        assert_eq!(shell.update(Message::Save).units(), 0);
+        assert_eq!(overwrite_question(&shell), None);
+        written(&mut shell, id);
+        assert_eq!(shell.update(Message::Save).units(), 1, "and again");
+        assert_eq!(overwrite_question(&shell), None);
+    }
+
+    #[test]
+    fn one_question_names_both_reasons_not_to_overwrite_a_file() {
+        let (mut shell, _) = Shell::new();
+        let id = open_unreadable(&mut shell, "/tmp/old.txt");
+        checked(&mut shell, id, Some(changed_meta()));
+        // The message about the bytes does not take the place of this one.
+        assert!(shell.error.is_some());
+        assert!(shows(&shell, "\u{201c}old.txt\u{201d} changed on disk."));
+        let _ = shell.update(Message::Save);
+        assert!(shows(
+            &shell,
+            "\u{201c}old.txt\u{201d} changed on disk since you opened it, and parts of it could \
+             not be read. Overwrite it?"
+        ));
+        let task = answer_overwrite(&mut shell, OverwriteChoice::Overwrite);
+        assert_eq!(task.units(), 1, "one answer is enough");
+        written(&mut shell, id);
+        // Only the change on disk is left when all bytes could be read.
+        let _ = shell.update(reload_result("/tmp/old.txt", id, "ab", true));
+        checked(&mut shell, id, Some(changed_meta()));
+        let _ = shell.update(Message::Save);
+        assert!(shows(
+            &shell,
+            "\u{201c}old.txt\u{201d} changed on disk since you opened it. Overwrite it?"
+        ));
+    }
+
+    #[test]
+    fn reading_a_file_again_takes_back_the_question_about_overwriting_it() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let path = dir.path().join("old.txt");
+        std::fs::write(&path, "all of it").expect("seed the file");
+        let path = path.to_str().expect("UTF-8");
+        for disk in [true, false] {
+            for open in [open_unreadable, open_edited_and_changed] {
+                let (mut shell, _) = Shell::new();
+                let id = open(&mut shell, path);
+                let lossy = shell.core.active_doc().lossy();
+                let step = format!("disk = {disk}, lossy = {lossy}");
+                let _ = shell.update(Message::Edit(paste("!")));
+                let choice = CloseChoice::Save;
+                let _ = shell.update(Message::CloseChoiceMade { id, choice });
+                assert_eq!(overwrite_question(&shell), Some(id), "{step}");
+                // Another file that is read does not matter.
+                open_file(&mut shell, "/tmp/other.txt", "other");
+                assert_eq!(overwrite_question(&shell), Some(id), "{step}");
+                let _ = shell.update(reload_result(path, id, "all of it", disk));
+                if !disk {
+                    // "Reopen as…" asks first, because of the unsaved changes (#212).
+                    assert_eq!(overwrite_question(&shell), Some(id), "{step}");
+                    let _ = shell.update(Message::LoadConfirmed(front_id(&shell)));
+                }
+                assert_eq!(overwrite_question(&shell), None, "{step}");
+                // The tab no longer waits for a save to close.
+                written(&mut shell, id);
+                assert!(is_open(&shell, id), "{step}");
+            }
+        }
+    }
+
+    #[test]
+    fn reading_another_file_again_leaves_the_overwrite_question() {
+        let (mut shell, _) = Shell::new();
+        let other = open_file(&mut shell, "/tmp/other.txt", "other");
+        let id = open_unreadable(&mut shell, "/tmp/old.txt");
+        let _ = shell.update(Message::Save);
+        for disk in [true, false] {
+            let _ = shell.update(reload_result("/tmp/other.txt", other, "other again", disk));
+            assert_eq!(overwrite_question(&shell), Some(id), "disk = {disk}");
+        }
+    }
+
+    #[test]
+    fn a_refused_reopen_leaves_the_overwrite_question() {
+        let (mut shell, _) = Shell::new();
+        let id = open_unreadable(&mut shell, "/tmp/old.txt");
+        let _ = shell.update(Message::Save);
+        let _ = shell.update(Message::FileRead {
+            file: FileToRead {
+                path: "/tmp/old.txt".into(),
+                tab: Some(id),
+                decode: core::Decode::Strict(core::FileEncoding::default()),
+            },
+            result: Ok(b"a\xFFb".to_vec()),
+        });
+        assert!(shell.error.is_some());
+        assert_eq!(overwrite_question(&shell), Some(id));
+    }
+
+    #[test]
+    fn the_overwrite_question_says_what_is_true_of_its_own_file_and_not_of_the_active_tab() {
+        let (mut shell, _) = Shell::new();
+        open_unreadable(&mut shell, "/tmp/old.txt");
+        let _ = shell.update(Message::Save);
+        open_file(&mut shell, "/tmp/active.txt", "another tab");
+        assert!(shows(
+            &shell,
+            "Parts of \u{201c}old.txt\u{201d} could not be read. Overwrite it and lose them?"
+        ));
+    }
+
+    #[test]
+    fn a_finished_save_takes_back_the_question_of_a_second_save() {
+        // Ctrl+S comes while the file picker of `Save As` is still open, and then the user
+        // picks the same file there. The question must not stay and say that another
+        // program has changed it.
+        let (mut shell, _) = Shell::new();
+        let id = open_edited_and_changed(&mut shell, "/tmp/old.txt");
+        let other = open_file(&mut shell, "/tmp/other.txt", "other");
+        let _ = shell.update(Message::TabSelected(0));
+        let _ = shell.update(Message::SaveAs);
+        let _ = shell.update(Message::Save);
+        let path = Some(PathBuf::from("/tmp/old.txt"));
+        let _ = shell.update(Message::SavePicked { id, path });
+        assert_eq!(overwrite_question(&shell), Some(id));
+        // The save of another file has nothing to do with it.
+        let _ = shell.update(Message::TabSelected(1));
+        let _ = shell.update(Message::Save);
+        written(&mut shell, other);
+        assert_eq!(overwrite_question(&shell), Some(id));
+        written(&mut shell, id);
+        assert_eq!(overwrite_question(&shell), None);
+    }
+
+    #[test]
+    fn a_finished_save_as_takes_back_the_question_about_the_old_file() {
+        let (mut shell, _) = Shell::new();
+        let id = open_unreadable(&mut shell, "/tmp/old.txt");
+        let _ = shell.update(Message::SaveAs);
+        let _ = shell.update(Message::Save);
+        let path = Some(PathBuf::from("/tmp/new.txt"));
+        let _ = shell.update(Message::SavePicked { id, path });
+        assert_eq!(overwrite_question(&shell), Some(id));
+        saved(&mut shell, id, "/tmp/new.txt", changed_meta());
+        assert_eq!(overwrite_question(&shell), None);
+    }
+
+    #[test]
+    fn a_close_or_quit_goes_on_when_a_finished_save_takes_back_its_question() {
+        use iced_test::futures::futures::executor::block_on_stream;
+        // The user closes the tab or quits while the file picker of `Save As` is open, is
+        // asked about overwriting, and then picks another file. Without newer text the tab
+        // closes when the write is done. With newer text the app asks about that.
+        for quit in [false, true] {
+            for newer in [false, true] {
+                let (mut shell, _) = Shell::new();
+                let id = open_unreadable(&mut shell, "/tmp/old.txt");
+                let _ = shell.update(Message::Edit(paste("first ")));
+                let content = shell.core.active_doc().content().to_string();
+                let _ = shell.update(Message::SaveAs);
+                let _ = shell.update(if quit {
+                    Message::QuitChoiceMade(QuitChoice::SaveAll)
+                } else {
+                    let choice = CloseChoice::Save;
+                    Message::CloseChoiceMade { id, choice }
+                });
+                let path = Some(PathBuf::from("/tmp/new.txt"));
+                let _ = shell.update(Message::SavePicked { id, path });
+                if newer {
+                    let _ = shell.update(Message::Edit(paste("second ")));
+                }
+                assert_eq!(overwrite_question(&shell), Some(id));
+                let task = shell.update(Message::Saved {
+                    id,
+                    path: PathBuf::from("/tmp/new.txt"),
+                    content,
+                    encoding: shell.core.active_doc().encoding,
+                    result: Ok(changed_meta()),
+                });
+                let step = format!("quit = {quit}, newer = {newer}");
+                assert_eq!(overwrite_question(&shell), None, "{step}");
+                assert_eq!(shell.confirm_quit.is_some(), quit && newer, "{step}");
+                assert_eq!(shell.confirm_close.is_some(), !quit && newer, "{step}");
+                assert_eq!(is_open(&shell, id), quit || newer, "{step}");
+                // Quitting closes the window before anything else happens.
+                let actions = iced_test::runtime::task::into_stream(task).expect("a task");
+                let first = block_on_stream(actions).next();
+                let closes = matches!(first, Some(iced_test::runtime::Action::Window(_)));
+                assert_eq!(closes, quit && !newer, "{step}");
+            }
+        }
+    }
+
+    #[test]
+    fn save_as_onto_the_same_file_by_another_path_asks_too() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let path = dir.path().join("old.txt");
+        std::fs::write(&path, b"\xEF\xBB\xBFa\xFFb").expect("seed the file");
+        std::fs::create_dir(dir.path().join("sub")).expect("a folder");
+        let mut others = vec!["old.txt", "sub/../old.txt"];
+        #[cfg(unix)]
+        std::os::unix::fs::symlink("old.txt", dir.path().join("link.txt")).expect("a link");
+        if cfg!(unix) {
+            others.push("link.txt");
+        }
+        let (mut shell, _) = Shell::new();
+        // The picker never gives this path. A start from a terminal, with only the name
+        // of the file, has the same effect.
+        let own = dir.path().join("sub/../sub/../old.txt");
+        let id = open_unreadable(&mut shell, own.to_str().expect("UTF-8"));
+        for other in others {
+            let picked = Some(dir.path().join(other));
+            let task = shell.update(Message::SavePicked { id, path: picked });
+            assert_eq!(task.units(), 0, "{other}: nothing is written");
+            assert_eq!(overwrite_question(&shell), Some(id), "{other}");
+            let _ = answer_overwrite(&mut shell, OverwriteChoice::Cancel);
+        }
+        // Other files are written at once: a new one, and one with the same bytes.
+        std::fs::copy(&path, dir.path().join("copy.txt")).expect("a copy");
+        for other in ["new.txt", "copy.txt"] {
+            let picked = Some(dir.path().join(other));
+            let task = shell.update(Message::SavePicked { id, path: picked });
+            assert_eq!(task.units(), 1, "{other} is written");
+            assert_eq!(overwrite_question(&shell), None, "{other}");
+        }
+        // Also when the tab's own file is gone and the new one does not exist yet.
+        std::fs::remove_file(&path).expect("delete the file");
+        let picked = Some(dir.path().join("rescued.txt"));
+        let task = shell.update(Message::SavePicked { id, path: picked });
+        assert_eq!(task.units(), 1, "the new file is written");
+        assert_eq!(overwrite_question(&shell), None);
+    }
+
+    #[test]
+    fn save_as_compares_only_with_the_file_of_its_own_tab() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        std::fs::create_dir(dir.path().join("sub")).expect("a folder");
+        let (mut shell, _) = Shell::new();
+        let [a, b] = ["a.txt", "b.txt"].map(|name| {
+            let path = dir.path().join(name);
+            std::fs::write(&path, b"\xEF\xBB\xBFa\xFFb").expect("seed the file");
+            open_unreadable(&mut shell, path.to_str().expect("UTF-8"))
+        });
+        // Neither of them is active, as when their tab waits to close or the app to quit.
+        open_file(&mut shell, "/tmp/active.txt", "another tab");
+        for (id, name) in [(a, "a.txt"), (b, "b.txt")] {
+            let path = Some(dir.path().join("sub/..").join(name));
+            let _ = shell.update(Message::SavePicked { id, path });
+            assert_eq!(overwrite_question(&shell), Some(id), "{name}");
+            let _ = answer_overwrite(&mut shell, OverwriteChoice::Cancel);
+        }
+    }
+
+    #[test]
+    fn save_as_gives_a_file_that_could_be_read_the_name_that_was_picked() {
+        use iced_test::futures::futures::{StreamExt, executor::block_on};
+        let dir = tempfile::tempdir().expect("tempdir");
+        std::fs::create_dir(dir.path().join("sub")).expect("a folder");
+        let own = dir.path().join("note.txt");
+        std::fs::write(&own, "text").expect("seed the file");
+        let (mut shell, _) = Shell::new();
+        let id = open_file(&mut shell, own.to_str().expect("UTF-8"), "text");
+        let picked = dir.path().join("sub/../note.txt");
+        let task = shell.update(Message::SavePicked {
+            id,
+            path: Some(picked.clone()),
+        });
+        let mut stream = iced_test::runtime::task::into_stream(task).expect("a write");
+        let Some(iced_test::runtime::Action::Output(done)) = block_on(stream.next()) else {
+            panic!("the write reports back");
+        };
+        let _ = shell.update(done);
+        assert_eq!(shell.core.active_doc().path, Some(picked));
+    }
+
+    #[test]
+    fn a_reload_can_find_bytes_that_the_tab_could_not_have_before() {
+        // Another program has written the file only up to the middle of a letter (#387).
+        let (mut shell, _) = Shell::new();
+        let id = open_file(&mut shell, "/tmp/note.txt", "\u{fc} caf\u{e9}");
+        assert!(shell.error.is_none());
+        let read = |decode| Message::FileRead {
+            file: FileToRead {
+                path: "/tmp/note.txt".into(),
+                tab: Some(id),
+                decode,
+            },
+            result: Ok(b"\xC3\xBC caf\xC3".to_vec()),
+        };
+        let utf_8 = core::FileEncoding::default();
+        let _ = shell.update(read(core::Decode::Keep(utf_8)));
+        assert_eq!(shell.core.active_doc().content(), "\u{fc} caf\u{FFFD}");
+        assert!(shell.error.is_some());
+        let _ = shell.update(Message::Save);
+        assert_eq!(overwrite_question(&shell), Some(id));
+        // "Reopen as…" with an encoding that has all of the bytes ends it.
+        let latin = core::FileEncoding::from_label("Windows-1252").unwrap();
+        let _ = shell.update(read(core::Decode::Strict(latin)));
+        assert_eq!(shell.core.active_doc().content(), "Ã¼ cafÃ");
+        assert!(shell.error.is_none());
+        assert_eq!(shell.update(Message::Save).units(), 1);
+        assert_eq!(overwrite_question(&shell), None);
+    }
+
     #[test]
     fn an_in_sync_save_never_raises_the_overwrite_bar() {
         // A save must not ask anything if the file has not changed on disk.
@@ -10093,26 +10642,10 @@ mod tests {
         );
     }
 
-    /// Do the work that `task` has in the background, such as reading a file, and return
-    /// the messages about its results.
-    fn finish(task: Task<Message>) -> Vec<Message> {
-        use iced_test::futures::futures::executor::block_on_stream;
-        use iced_test::runtime::{Action, task::into_stream};
-        into_stream(task)
-            .into_iter()
-            .flat_map(block_on_stream)
-            .filter_map(|action| match action {
-                Action::Output(message) => Some(message),
-                _ => None,
-            })
-            .collect()
-    }
-
     /// The watcher reports `path`. If the app reads the file because of that, this returns
     /// the message with the result, which the app has not got yet.
     fn start_check(shell: &mut Shell, path: &Path) -> Vec<Message> {
-        let looks = watch::look_at(vec![path.to_path_buf()]);
-        finish(shell.update(Message::DiskEvent(looks)))
+        finish(shell.update(watched(path)))
     }
 
     /// The app gets `messages`.
@@ -10781,6 +11314,7 @@ mod tests {
 /// sends the wrong message or none, nothing changes, and the check after it fails.
 #[cfg(test)]
 mod ui_tests {
+    use super::tests::{update_and_finish, watched};
     use super::*;
     use iced_test::runtime::user_interface::{Cache, UserInterface};
     use iced_test::{Simulator, simulator};
@@ -11935,28 +12469,56 @@ mod ui_tests {
     }
 
     #[test]
-    fn overwrite_bar_cancel_button_abandons_the_write() {
+    fn disk_changed_bar_reload_button_loads_the_file_again() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let path = dir.path().join("note.txt");
+        std::fs::write(&path, "old").expect("seed file");
         let (mut shell, _) = Shell::new();
-        let id = shell.core.active_doc().id;
-        // Make the bar appear as `Effect::ConfirmOverwrite` would.
-        shell.confirm_overwrite = Some(PendingOverwrite {
-            id,
-            title: "note.txt".into(),
-        });
+        update_and_finish(&mut shell, Message::FileDropped(path.clone()));
+        // Another program changes the file, and the watcher reports that. One byte is
+        // not valid UTF-8. The file still has to load, as it would when opened.
+        std::fs::write(&path, b"changed \xFF").expect("change the file");
+        update_and_finish(&mut shell, watched(&path));
+        assert_eq!(shell.active_editor().text(), "old", "nobody has asked yet");
 
         let mut ui = simulator(shell.view());
-        assert!(
-            ui.find("Overwrite").is_ok(),
-            "the stale-save bar offers Overwrite"
-        );
+        ui.click("Reload").expect("the Reload button");
+        for message in ui.into_messages() {
+            update_and_finish(&mut shell, message);
+        }
+        assert_eq!(shell.active_editor().text(), "changed ÿ");
+        // The next change has to be noticed as well, so the tab remembers this one.
+        let doc = shell.core.active_doc();
+        assert_eq!(doc.disk_status, DiskStatus::InSync);
+        assert_eq!(doc.disk_meta().map(|disk| disk.len), Some(9));
+    }
+
+    /// A shell that asks whether to write "ours" over the file at `path`, in which
+    /// another program has put "theirs".
+    fn shell_with_overwrite_question(path: &Path) -> Shell {
+        std::fs::write(path, "ours").expect("seed file");
+        let (mut shell, _) = Shell::new();
+        update_and_finish(&mut shell, Message::FileDropped(path.to_path_buf()));
+        std::fs::write(path, "theirs").expect("change the file");
+        let theirs = watch::fingerprint(path, b"theirs");
+        let _ = shell.update(checked(&shell, Some(theirs)));
+        update_and_finish(&mut shell, Message::Save);
+        assert_eq!(std::fs::read_to_string(path).unwrap(), "theirs");
+        shell
+    }
+
+    #[test]
+    fn overwrite_bar_cancel_button_abandons_the_write() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let path = dir.path().join("note.txt");
+        let mut shell = shell_with_overwrite_question(&path);
+        let mut ui = simulator(shell.view());
         ui.click("Cancel").expect("the overwrite Cancel button");
         for message in ui.into_messages() {
-            let _ = shell.update(message);
+            update_and_finish(&mut shell, message);
         }
-        assert!(
-            shell.confirm_overwrite.is_none(),
-            "Cancel abandoned the write and cleared the bar"
-        );
+        assert!(shell.confirm_overwrite.is_none());
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "theirs");
     }
 
     #[test]
@@ -11984,23 +12546,21 @@ mod ui_tests {
     }
 
     #[test]
-    fn overwrite_bar_overwrite_button_clears_the_bar() {
-        let (mut shell, _) = Shell::new();
-        let id = shell.core.active_doc().id;
-        shell.confirm_overwrite = Some(PendingOverwrite {
-            id,
-            title: "note.txt".into(),
-        });
-
+    fn overwrite_bar_overwrite_button_writes_the_file() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let path = dir.path().join("note.txt");
+        let mut shell = shell_with_overwrite_question(&path);
+        // The question stays about its file when another tab is active.
+        let other = dir.path().join("other.txt");
+        std::fs::write(&other, "other").expect("seed file");
+        update_and_finish(&mut shell, Message::FileDropped(other));
         let mut ui = simulator(shell.view());
         ui.click("Overwrite").expect("the Overwrite button");
         for message in ui.into_messages() {
-            let _ = shell.update(message);
+            update_and_finish(&mut shell, message);
         }
-        assert!(
-            shell.confirm_overwrite.is_none(),
-            "Overwrite issued the write and cleared the bar"
-        );
+        assert!(shell.confirm_overwrite.is_none());
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "ours");
     }
 
     /// The zoom buttons start inside the outline around them, and the ones at its ends
@@ -12030,6 +12590,51 @@ mod ui_tests {
         let button = theme::segment(t, corners)(&iced::Theme::Light, Status::Active);
         let inside = border::left(outline.radius.top_left - outline.width);
         assert_eq!(button.border.radius, inside);
+    }
+
+    #[test]
+    fn a_narrow_window_shows_every_answer_of_the_overwrite_question() {
+        // The answers used to be squeezed or pushed over the edge (#214).
+        let (mut shell, _) = Shell::new();
+        let id = shell.core.active_doc().id;
+        shell.confirm_overwrite = Some(PendingOverwrite {
+            id,
+            title: "a file with quite a long name, as they often are.txt".into(),
+        });
+        let bounds = |width: f32, answer: &str| {
+            let size = iced::Size::new(width, 700.0);
+            let mut ui = iced_test::Simulator::with_size(with_built_in_font(), size, shell.view());
+            ui.find(answer).expect("the answer").bounds()
+        };
+        for answer in ["Overwrite", "Save As\u{2026}", "Cancel"] {
+            let natural = bounds(4000.0, answer).width;
+            let narrow = bounds(600.0, answer);
+            assert!(
+                (narrow.width - natural).abs() < 0.5 && narrow.x + narrow.width < 600.0,
+                "{answer} needs {natural} px and is at {narrow:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_long_error_leaves_room_for_its_close_button() {
+        // The text used to take the place of the `×` (#214).
+        let (mut shell, _) = Shell::new();
+        // Short words fill each line nearly to its end.
+        let error = "a ".repeat(200);
+        shell.error = Some(error.clone());
+        let size = iced::Size::new(600.0, 700.0);
+        let mut ui = iced_test::Simulator::with_size(with_built_in_font(), size, shell.view());
+        let shown = format!("Error: {error}");
+        let text = ui.find(shown.as_str()).expect("the error").bounds();
+        // The middle of the `×`: 12 px of padding, and half of the button.
+        ui.point_at(iced::Point::new(600.0 - 12.0 - 15.0, text.center_y()));
+        let _ = ui.simulate(iced_test::simulator::click());
+        let messages: Vec<Message> = ui.into_messages().collect();
+        assert!(
+            matches!(messages[..], [Message::DismissError]),
+            "a click on the `×` closes the error, got {messages:?}"
+        );
     }
 
     #[test]

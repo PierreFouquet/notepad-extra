@@ -34,6 +34,7 @@ const MESSAGES: &[Make] = &[
             path: arb_path(u)?,
             content: String::arbitrary(u)?,
             encoding: FileEncoding::default(),
+            lossy: bool::arbitrary(u)?,
             disk: None,
         })
     },
@@ -42,6 +43,7 @@ const MESSAGES: &[Make] = &[
             id: arb_id(u)?,
             content: String::arbitrary(u)?,
             encoding: FileEncoding::default(),
+            lossy: bool::arbitrary(u)?,
             disk: None,
         })
     },

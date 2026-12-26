@@ -59,7 +59,7 @@ pub struct Document {
     /// separate.
     pub encoding: FileEncoding,
     /// Whether the user chose the encoding the file has, by reopening the file in it
-    /// or by picking and saving it, or it was only recognised (#287).
+    /// or by picking and saving it (ADR-0225).
     pub(crate) encoding_chosen: bool,
     /// The undo and redo steps. Private, because a step that is taken from here must
     /// also be made in the text. [`Document::undo`] and [`Document::redo`] do both.
@@ -231,7 +231,7 @@ impl Document {
 
     /// How to read the file again after another program changed it: in the encoding
     /// that the user chose for the file, or else in the one it is recognised as
-    /// (#287). One that was only picked for the next save is not used (#213).
+    /// (ADR-0225).
     pub(crate) fn decode_after_change(&self) -> Decode {
         if self.encoding_chosen {
             Decode::Tolerant(self.saved.encoding)
@@ -287,7 +287,8 @@ impl Document {
     /// This counts everything once and empties the history. `text` is moved and not
     /// copied, and a clean document keeps no second copy (ADR-0020). The caller
     /// sets the path and the language, because a reload keeps them and a load does
-    /// not, and [`Document::encoding_chosen`].
+    /// not. [`crate::Message::FileReloaded`] also sets
+    /// [`Document::encoding_chosen`]; in a new tab it is still `false`.
     pub(crate) fn load(
         &mut self,
         mut text: String,

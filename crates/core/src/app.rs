@@ -3823,9 +3823,9 @@ mod tests {
 
     #[test]
     fn a_reload_keeps_an_encoding_that_was_chosen_by_hand() {
-        // Recognising it again would change it behind the user's back: letters of
-        // ASCII look like UTF-8, and so do those of UTF-16 without a BOM. A reload or
-        // another save must not forget the choice either.
+        // ASCII looks like UTF-8, and so does UTF-16 without a BOM, so recognising
+        // these files again would lose the choice (ADR-0225). A reload or another save
+        // must not forget it either.
         for (label, text) in [
             ("ISO-8859-2", "żółw"),
             ("Shift_JIS", "日本"),
@@ -3857,7 +3857,8 @@ mod tests {
     #[test]
     fn a_reload_shows_a_file_that_does_not_fit_the_chosen_encoding() {
         // Every file must be shown (ADR-0037), so U+FFFD stands for what is not
-        // valid. In an encoding with a character for every byte, nothing is lost.
+        // valid. In an encoding with a character for every byte, nothing is lost. For
+        // UTF-8, this is what the spec asks for today, and #386 is about it.
         let mut s = opened(b"abc");
         convert(&mut s, "UTF-8 BOM");
         let got = reload(&mut s, b"caf\xe9 cr\xe8me");

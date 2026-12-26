@@ -78,6 +78,8 @@ Finding text in the active tab, replacing it, and going to a line by its number.
 - #282: Ctrl+F does not select the old search text, so what is typed is added to it.
 - #244: in a narrow window, `Go` and `×` are cut off.
 - #245: one match reads `1 matches`.
+- #379: in a regular expression, `^` and `$` do not match at a single carriage return, although it
+  ends a line everywhere else.
 
 ## Out of scope
 

@@ -23,20 +23,29 @@ A single `\r` ends a line everywhere, as the editor already shows it: in the sta
 - If the text holds a `\r`, the status bar and `Go to line` use the lines that the editor has. The
   core cannot work them out, because they depend on how the text came about (ADR-0027). Without a
   `\r`, the core's index of line starts gives the same numbers and is used as before.
-- The text operations go by the text alone. For them a line ends at `\n`, at `\r`, and at `\r\n`,
-  which is one ending. When lines change places, their texts move and the endings stay where they
-  are, so no ending is converted.
+- The text operations go by the text alone. They see the lines that a file with this text has when it
+  is opened: a line ends at `\n`, at `\r`, at `\r\n` and at `\n\r`, and each of these is one ending.
+- When lines change places, their texts move and the endings stay where they are. A line that is
+  removed takes its own ending with it. So no ending is converted.
+
+The maintainer's answer was the first sentence. Two parts of the rest go further, and a user can
+notice them:
+
+- **The endings stay in place.** After sorting a log with progress lines, `done` can stand behind a
+  `\r`: `done\n30%\r20%\r` becomes `20%\n30%\rdone\r`. If each line took its ending along, a last line
+  without one would need a new one.
+- **An empty line next to a `\r` can be missed.** If Enter is pressed right before or right after a
+  `\r`, the editor shows an empty line there. But the text now holds `\n\r` or `\r\n`, which is one
+  ending. So the operations do not see that line, and it is gone when the file is opened again.
 
 ## Consequences
 
 - The numbers in the status bar, in `Go to line` and beside the text are always the same.
-- The operations and the screen can still disagree in two rare cases. If Enter is pressed right
-  after a `\r`, the editor shows an empty line, but the text now holds `\r\n`, which is one ending.
-  And in a file just opened, the editor takes `\n\r` as one ending, while the operations see two,
-  with an empty line between them. Knowing `\n\r` too would mean reading every run of endings from
-  its start.
-- In a text with both kinds, an operation can put an empty line between a `\r` and a `\n`. The two
-  are then one `\r\n`, and the empty line is gone when the file is opened again. The same happens
-  without an operation (#357).
-- In a search with a regular expression, `^` and `$` still know only `\n`.
+- In a text with both kinds, sorting, reversing or removing duplicates can put an empty line between a
+  `\r` and a `\n`. The two are then one ending, and the empty line is gone when the file is opened
+  again. If they are `\r\n`, an `LF` file also counts as `CRLF` from then on, and the next save
+  changes every line ending. This can happen without an operation too, but far less often (#357).
+- Two places still end lines at `\n` only: `^` and `$` in a search with a regular expression (#379),
+  and the question before a large file is opened, which calls a file with only `\r` one very long line
+  (#391).
 - A single text shared by the core and the editor would make this simpler (#161).

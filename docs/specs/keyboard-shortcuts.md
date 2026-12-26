@@ -104,8 +104,8 @@ open. While the About panel is open, only Escape works; see [About and links](ab
   where the Q key types a sign, as on a Greek or a Hebrew keyboard.
 - #432: while the app is busy, what is typed right after Ctrl+F, Ctrl+H, Ctrl+G or Escape goes to where
   the cursor was before. A letter typed right after Ctrl+Z in a field of the find bar is added to the
-  text from before, so the undo has no effect. A shortcut pressed right after a click that closes the
-  About panel does nothing.
+  text from before, so the undo has no effect. Right after the click on `About`, letters and shortcuts
+  still go to the window behind the panel, and right after a click that closes it they are lost.
 - #289: a replacement that only adds text right behind the last typing joins that step. Then Ctrl+Z in a
   field does not take it back, and the `Undo` button takes back both.
 - #223: Tab types nothing in the text, so a tab can only be pasted.

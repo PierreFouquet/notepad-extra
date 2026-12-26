@@ -21,15 +21,18 @@ The keys are in [Keyboard shortcuts](keyboard-shortcuts.md).
 ### Scrolling
 
 - The scrollbar on the right appears only when the text is taller than the view, the one at the
-  bottom only when a line now on screen is wider than the view.
+  bottom only when a line now on screen is wider than the view, or fills it so that there is no room for
+  the caret behind it.
 - Dragging the handle of a scrollbar moves the view and leaves the caret where it is. The pointer
   becomes a hand over the handle.
 - The handle gets shorter as the text gets longer, but never shorter than 24 pixels.
 - The mouse wheel moves the view by four rows for each step.
 - Moving the caret with a key or typing brings the caret back into view, sideways too.
-- What a command selects, such as a search result, comes into view in the same way. Without wrapping it
-  is shown from end to end. If it is wider than the window, its end is shown.
+- What a command selects, such as a search result, comes into view in the same way. Without wrapping, a
+  selection within one line is shown from end to end. If it is wider than the window, its end is shown.
 - A click or a drag in the text does not move it sideways.
+- With wrapping on, a space at the end of a full row can lie past the right edge, and so can the caret
+  behind it. The text does not move for that.
 - The view is never further to the right than the longest line on screen and the caret behind it need.
   So when a long line goes out of sight and the lines still on screen all fit, they are shown from their
   start again.
@@ -132,7 +135,9 @@ The keys are in [Keyboard shortcuts](keyboard-shortcuts.md).
   `geometry::tests::dragging_the_thumb_scrolls_to_where_scroll_thumb_would_put_it`,
   `text_editor::tests::vertical_extent_matches_the_per_line_walk_in_both_wrap_modes`.
 - The view follows the caret: `text_editor::tests::a_caret_that_has_moved_comes_into_view_sideways`,
+  `text_editor::tests::the_caret_behind_a_line_that_just_fits_is_in_view`,
   `text_editor::tests::a_new_selection_comes_into_view_sideways`,
+  `text_editor::tests::with_wrapping_on_only_a_word_wider_than_the_window_moves_the_text`,
   `text_editor::tests::the_mouse_does_not_move_the_text_sideways`.
 - The view stays put: `text_editor::tests::rewrites_in_place_keep_the_scroll_position`,
   `tests::undo_then_redo_reveals_the_edit_site_not_the_top`.

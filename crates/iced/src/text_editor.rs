@@ -142,6 +142,12 @@ pub trait ScrollOffset {
     /// box around a bracket (#41). The y is counted from the top of the view. `None` if
     /// the character is not on screen, or if the line ends there.
     fn glyph_bounds(&self, line: usize, byte_col: usize) -> Option<(f32, f32, f32)>;
+    // NOTEPAD-EXTRA(#229)
+    /// How much width the lines on screen need. Without wrapping, that includes the caret
+    /// behind the last character. With wrapping on, it does not, and neither does it include
+    /// a space or a tab at the end of a row, which cosmic-text lets hang over the edge when
+    /// the row is full. Otherwise the text would move sideways whenever a row is full.
+    fn visible_width(&self) -> f32;
     /// Whether right-to-left text is on screen (#126). cosmic-text puts it at the right
     /// edge of the width it was given, so `layout` must then not leave that width larger
     /// than what is visible (ADR-0071). It looks only at the lines on screen.
@@ -225,6 +231,21 @@ impl ScrollOffset for iced_graphics::text::Editor {
             y += line.layout_opt().map_or(1, Vec::len) as f32 * line_height;
         }
         tops
+    }
+
+    // NOTEPAD-EXTRA(#229)
+    fn visible_width(&self) -> f32 {
+        let buffer = self.buffer();
+        let wraps = buffer.wrap() != iced_graphics::text::cosmic_text::Wrap::None;
+        let width = |run: iced_graphics::text::cosmic_text::LayoutRun<'_>| {
+            if !wraps {
+                return run.line_w + 1.0;
+            }
+            let last = run.glyphs.last();
+            let blank = last.filter(|last| run.text[last.start..last.end].trim().is_empty());
+            run.line_w - blank.map_or(0.0, |blank| blank.w)
+        };
+        buffer.layout_runs().map(width).fold(0.0, f32::max)
     }
 
     fn visible_runs_include_rtl(&self) -> bool {
@@ -497,18 +518,21 @@ where
         renderer: &Renderer,
         bounds: Rectangle,
         state: &State<Highlighter>,
-    ) -> EditorGeometry {
+    ) -> EditorGeometry
+    where
+        Renderer::Editor: ScrollOffset,
+    {
         let inner = bounds.shrink(self.padding);
         let gutter = Rectangle {
             width: self.gutter_width(editor, renderer),
             ..inner
         };
         let text_bounds = inset_left(inner, gutter.width);
-        // `min_bounds()` knows only the visible lines, and the scrollbar shows just that.
-        let mut content_width = editor.min_bounds().width;
+        // `visible_width()` knows only the visible lines, and the scrollbar shows just that.
+        let mut content_width = editor.visible_width();
         // NOTEPAD-EXTRA(#229)
         // A line that does not fit gets room for the caret behind its last character.
-        if content_width > text_bounds.width + 1.0 {
+        if content_width > text_bounds.width {
             content_width += CARET_MARGIN;
         }
         let max_offset = (content_width - text_bounds.width).max(0.0);
@@ -562,6 +586,7 @@ where
         let EditorGeometry {
             text_bounds,
             text_origin,
+            horizontal_bar,
             ..
         } = self.geometry(editor, renderer, bounds, state);
 
@@ -577,7 +602,11 @@ where
         let right = caret_x.max(other_x) + CARET_MARGIN;
 
         let offset = text_bounds.x - text_origin.x;
-        state.horizontal_offset = offset.max(right - text_bounds.width).min(left);
+        let max_offset = horizontal_bar.map_or(0.0, |bar| bar.max_offset);
+        state.horizontal_offset = offset
+            .max(right - text_bounds.width)
+            .min(left)
+            .clamp(0.0, max_offset);
     }
 
     /// Highlights the [`TextEditor`] using the given syntax and theme.
@@ -2831,11 +2860,13 @@ mod tests {
 
     // --- Where the text is after scrolling sideways (#228) ---
 
-    /// The widget in a window of 400 × 200 px, whose state is kept from one step to the
+    /// The widget in a window 200 px high, whose state is kept from one step to the
     /// next, as in the app. How far it is scrolled sideways is part of that state, and a
     /// new simulator for each step would start at the left again.
     struct Window {
         content: Content<iced::Renderer>,
+        /// 400 px, unless a test changes it. No more than that is in the picture.
+        width: f32,
         line_numbers: bool,
         wrapping: Wrapping,
         cache: iced_test::runtime::user_interface::Cache,
@@ -2848,6 +2879,7 @@ mod tests {
         fn new(text: &str) -> Self {
             Self {
                 content: Content::with_text(text),
+                width: 400.0,
                 line_numbers: true,
                 wrapping: Wrapping::None,
                 cache: Default::default(),
@@ -2878,7 +2910,7 @@ mod tests {
                     .into();
             let mut ui = iced_test::runtime::UserInterface::build(
                 element,
-                Size::new(400.0, 200.0),
+                Size::new(self.width, 200.0),
                 std::mem::take(&mut self.cache),
                 &mut self.renderer,
             );
@@ -2943,10 +2975,9 @@ mod tests {
             assert_eq!(sent, 0, "the pointer missed the handle and hit the text");
         }
 
-        /// Draws a frame. Returns from which x to which x the selection reaches in the
-        /// picture, and where the popup of an input method opens.
-        fn frame(&mut self) -> (Option<(usize, usize)>, Option<Rectangle>) {
-            use iced_core::renderer::Headless;
+        /// Tells the widget that a frame is due, and draws it if `draw` is set, which takes
+        /// much longer. Returns where the popup of an input method opens.
+        fn next_frame(&mut self, draw: bool) -> Option<Rectangle> {
             let mut popup = None;
             self.run(|ui, renderer, actions| {
                 let redraw = Event::Window(window::Event::RedrawRequested(Instant::now()));
@@ -2960,9 +2991,19 @@ mod tests {
                 {
                     popup = Some(cursor);
                 }
-                let style = renderer::Style::default();
-                ui.draw(renderer, &iced::Theme::Light, &style, cursor);
+                if draw {
+                    let style = renderer::Style::default();
+                    ui.draw(renderer, &iced::Theme::Light, &style, cursor);
+                }
             });
+            popup
+        }
+
+        /// Draws a frame. Returns from which x to which x the selection reaches in the
+        /// picture, and where the popup of an input method opens.
+        fn frame(&mut self) -> (Option<(usize, usize)>, Option<Rectangle>) {
+            use iced_core::renderer::Headless;
+            let popup = self.next_frame(true);
             let picture = self
                 .renderer
                 .screenshot(Size::new(400, 200), 1.0, Color::WHITE);
@@ -2974,10 +3015,10 @@ mod tests {
             (xs().min().zip(xs().max()), popup)
         }
 
-        /// Draws a frame. Returns where the caret, or the start of the selection, is in the
+        /// In the next frame: where the caret, or the start of the selection, is in the
         /// window, and where the text begins. The editor needs the focus.
         fn caret_and_text(&mut self) -> (f32, f32) {
-            let (_, popup) = self.frame();
+            let popup = self.next_frame(false);
             let popup = popup.expect("the editor has the focus");
             let in_text = match self.content.0.borrow().editor.selection() {
                 Selection::Caret(caret) => caret.x,
@@ -3164,6 +3205,75 @@ mod tests {
             (right - shrunk - 30.0 * char_width).abs() < 2.0,
             "the view jumped: the caret went from {right} to {shrunk}"
         );
+    }
+
+    /// Without wrapping, the caret at the end of a line that only just fits is in view too.
+    /// Where the line and the caret do fit, nothing is scrolled, and so the longer lines
+    /// further down are shown from their start (#229).
+    #[test]
+    fn the_caret_behind_a_line_that_just_fits_is_in_view() {
+        let line = "x".repeat(30);
+        let longer = format!("{line}xxx\n").repeat(50);
+        let mut window = Window::new(&format!("{line}\n{}{longer}", "short\n".repeat(50)));
+        window.line_numbers = false;
+        let click = Point::new(80.0, 15.0);
+        window.drag(click, click);
+        let (_, unscrolled) = window.caret_and_text();
+        let line_width = window.content.0.borrow().editor.min_bounds().width;
+        for spare in [-0.9, -0.1, 0.0, 0.1, 0.9, 1.1, 3.0, 6.0] {
+            // The padding is 5 px on both sides.
+            window.width = 5.0 + line_width + spare + 5.0;
+            window.content.perform(Action::Move(Motion::End));
+            let (caret, text) = window.caret_and_text();
+            let edge = window.width - 5.0;
+            assert!(
+                caret + 1.0 <= edge,
+                "{spare} px to spare: the caret is at {caret}, the edge at {edge}"
+            );
+            if spare > 1.0 {
+                assert_eq!(text, unscrolled, "{spare} px to spare are enough");
+                window.content.perform(Action::Scroll { lines: 60 });
+                let (_, text) = window.caret_and_text();
+                assert_eq!(text, unscrolled, "{spare} px to spare: nobody scrolled");
+            }
+            window.content.perform(Action::Move(Motion::Home));
+            window.next_frame(false);
+        }
+    }
+
+    /// With wrapping on, a space or a tab at the end of a full row hangs over the edge until
+    /// the next word starts a new row. The text does not move for it. It does for a word that
+    /// is wider than the window, because such a word is not broken (#229).
+    #[test]
+    fn with_wrapping_on_only_a_word_wider_than_the_window_moves_the_text() {
+        let click = Point::new(80.0, 15.0);
+        for line_numbers in [true, false] {
+            for blank in [" ", "\t"] {
+                // Each time, the words end somewhere else in the row.
+                for shift in 0..10 {
+                    let mut window = Window::new("");
+                    window.line_numbers = line_numbers;
+                    window.wrapping = Wrapping::Word;
+                    window.drag(click, click);
+                    let (_, start) = window.caret_and_text();
+                    let text = "i".repeat(shift) + &["", "and", "so", "on"].join(blank).repeat(5);
+                    for c in text.chars() {
+                        window.content.perform(Action::Edit(Edit::Insert(c)));
+                        let (_, now) = window.caret_and_text();
+                        assert_eq!(now, start, "the text moved at {c:?}, {shift} letters first");
+                    }
+                }
+            }
+
+            let mut window = Window::new(&format!("{} and so on", "x".repeat(100)));
+            window.line_numbers = line_numbers;
+            window.wrapping = Wrapping::Word;
+            window.drag(click, click);
+            window.next_frame(false);
+            window.content.perform(Action::Move(Motion::End));
+            let (caret, text) = window.caret_and_text();
+            assert!(text < 0.0 && caret < 392.0, "the caret is at {caret}");
+        }
     }
 
     /// A click or a drag leaves the text under the pointer where it is, also at the edges

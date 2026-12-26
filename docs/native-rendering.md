@@ -25,7 +25,8 @@ iced does not offer from the cosmic-text buffer inside the editor:
 | `scroll_top`, `content_height` | one of the two | tests |
 | `line_height` | the height of a row | dragging the vertical scrollbar |
 | `visible_line_tops` | each line on screen and where it starts | line numbers (#41) |
-| `glyph_bounds` | where a character is and how wide | the boxes around brackets (#41) |
+| `glyph_bounds` | where a character is and how wide | the boxes around brackets (#41), following a selection (#229) |
+| `visible_width` | how much width the lines on screen need | the bottom scrollbar, and how far the text can be scrolled sideways (#229) |
 | `visible_runs_include_rtl` | whether right-to-left text is on screen | the editor's width without wrapping (ADR-0071) |
 
 The scrollbars (#34), the line numbers, the band on the caret's line and the brackets (#41) are all
@@ -68,8 +69,9 @@ drawing that is correct only after you resize the window has this problem.
 3. **Do not use `buffer().layout_runs()` to find out where lines are.** It stops at the first line that
    has no layout yet. Walk through `buffer.lines` from `scroll.line` instead, and count
    `line.layout_opt().map_or(1, Vec::len)` rows for each line, as `scroll_top` does. You need
-   `layout_runs()` only for the exact place of a character, as in `glyph_bounds`. If it does not find
-   the character, that character is off screen and there is nothing to draw.
+   `layout_runs()` only for the width of the rows on screen, as in `visible_width`, and for the exact
+   place of a character, as in `glyph_bounds`. If it does not find the character, that character is off
+   screen and there is nothing to draw.
 
 4. **A text in one of iced's own widgets can change without being redrawn properly.** `pick_list`
    centres its text vertically, but iced redraws only from the middle down. So when the language was

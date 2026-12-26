@@ -80,10 +80,10 @@ button to save them: a setting is changed where it is used, and kept from then o
   `app::tests::apply_preferences_clamps_out_of_range_font_size`,
   `tests::a_corrupt_config_loads_defaults_without_panicking`.
 - Saving safely: `io::tests::atomic_write_overwrites_and_leaves_no_temp`,
+  `io::tests::replacing::a_save_that_ends_halfway_leaves_the_old_file_whole` (only on Linux),
   `tests::concurrent_pref_writes_coalesce_to_the_latest_snapshot`.
 - No test: the exact folder on each system.
 - No test: the app goes on working when the settings cannot be saved.
-- No test: a crash while saving leaves the old file or the new one (#267).
 - First contact: `evals/preferences.md`.
 
 ## Changes

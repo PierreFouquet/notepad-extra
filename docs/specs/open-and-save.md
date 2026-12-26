@@ -33,6 +33,12 @@ How files are opened and saved. The app changes nothing in them that the user di
 - Folders in the chosen path that do not exist are created.
 - If the file was changed by another program, `Save` asks before it overwrites it; see [changes from
   outside](changes-from-outside.md).
+- On Linux, the file holds the whole old text until all of the new one is on the disk (ADR-0236). If
+  the disk is full, or the app or the computer stops in the middle of a save, the old text is still
+  there. After such a stop, a file like `notes.txt.525d152d2504878b.tmp` can be left beside it. It has
+  all of the new text or a part of it, and can be deleted.
+- A save keeps the owner and the permissions of the file. If it was opened through a symbolic link,
+  the link stays, and the file behind it is saved.
 - After a save the tab is no longer unsaved, and Undo still works. What was changed while the file
   was being written is unsaved then; see [unsaved changes](unsaved-changes.md).
 
@@ -70,11 +76,14 @@ How files are opened and saved. The app changes nothing in them that the user di
 - #240: a message stays when another tab is selected, and does not name the file it is about.
   It also hides the status bar, so after a save was refused because of the encoding, the list that
   changes the encoding cannot be reached until the message is closed.
-- #216: a save writes into the existing file. If the disk is full or the app is ended in the
-  middle of it, the file can be left incomplete.
-- #353: if a file is saved again before the first save is done, it can end up with a mix of both
-  texts, and the tab counts as saved. If a save to the old file ends after `Save As`, the tab belongs
-  to the old file again.
+- #216: on Windows and macOS, a save empties the file and then fills it. If the disk is full or the
+  app is ended in the middle of it, the file can be left incomplete. On Linux this holds only for a
+  file with a second name (a hard link), with another owner or group than a new file would get, or in
+  a folder in which the user may not write (ADR-0236).
+- #216, too: on Linux, a save removes an access list or a tag that was given to the file itself.
+- #353: if a file is saved again before the first save is done, it can end up with the older text.
+  Where a save empties the file first, it can even be a mix of both, and the tab counts as saved. If a
+  save to the old file ends after `Save As`, the tab belongs to the old file again.
 - #295: `Save As` offers neither the name of the file nor its folder.
 
 ## Out of scope
@@ -99,7 +108,20 @@ How files are opened and saved. The app changes nothing in them that the user di
   `app::tests::file_saved_clears_dirty_and_updates_language`,
   `app::tests::manual_override_survives_edits_and_save_as`,
   `app::tests::an_in_sync_save_writes_directly_without_a_prompt`,
-  `io::tests::write_file_bytes_roundtrips_and_creates_dirs`.
+  `io::tests::write_file_bytes_roundtrips_and_creates_dirs`,
+  `io::tests::saving_over_a_file_leaves_only_the_new_text`.
+- The old text or the new one:
+  `io::tests::replacing::a_save_that_ends_halfway_leaves_the_old_file_whole`,
+  `io::tests::replacing::two_saves_at_once_do_not_mix`.
+- What a save keeps:
+  `io::tests::replacing::a_new_file_with_the_old_permissions_takes_the_place_of_the_old_one`,
+  `io::tests::replacing::a_link_stays_and_the_file_behind_it_is_replaced`,
+  `io::tests::replacing::a_file_with_two_names_keeps_both`,
+  `io::tests::replacing::a_file_of_another_owner_or_group_keeps_it`,
+  `io::tests::replacing::a_file_is_saved_where_no_other_can_be_made_beside_it`,
+  `io::tests::replacing::a_file_in_a_folder_without_the_right_to_write_is_saved`,
+  `io::tests::replacing::a_read_only_file_is_not_replaced`,
+  `io::tests::replacing::a_pipe_is_written_to_and_stays`.
 - The same bytes: `app::tests::load_then_save_round_trips_bytes`,
   `encoding::tests::valid_utf8_round_trips_byte_identically`.
 - Line endings: `text::tests::detect_prefers_crlf_when_present`,
@@ -113,6 +135,8 @@ How files are opened and saved. The app changes nothing in them that the user di
 - Keys: `tests::command_char_accelerators_map_to_their_intents`,
   `tests::shift_variants_select_the_secondary_intent`.
 - No test: a failed save leaves the tab unsaved and shows the message.
+- No test: a save to a file on which something is mounted, and one to a disk with no room for even an
+  empty file.
 - No test: the system's file pickers themselves.
 - No test: a binary file that is dropped on the window opens (#267).
 - First contact: `evals/open-and-save.md`.

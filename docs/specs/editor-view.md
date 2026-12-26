@@ -113,6 +113,10 @@ The keys are in [Keyboard shortcuts](keyboard-shortcuts.md).
   screen and not at the start of the line.
 - #365: Delete does not bring the caret back into view after you have scrolled away from it.
 - #395: after scrolling sideways, a right-click in the text moves it sideways.
+- #411: the text of a row that is only partly visible can be drawn over the status bar or the tabs, mostly
+  with wrapping on.
+- #420: with every blink of the caret, the scrollbar and the status bar are drawn again too. On a large
+  screen that is a lot of work for an app that nobody is using.
 - #381: the app crashes when the caret is at the start of a line in Hebrew or Arabic that begins with a
   number of two or more digits. With wrapping on, it also does so at the start of a line with one space
   or tab before a word wider than the window.

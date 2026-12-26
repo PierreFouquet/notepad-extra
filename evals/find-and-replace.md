@@ -36,7 +36,9 @@ Price: 25 euro
    the app now finds `cats`, once. The text stays as it is.
 3. Only 4 are left, because `Cat` no longer counts.
 4. The first change happens alone, and the next place is selected. Then all others change together.
-5. All the places that changed together change back together.
+5. All the places that changed together change back together. The `Undo` button does that, and so does
+   Ctrl+Z with the cursor in the text. With the cursor in a field of the search, Ctrl+Z only takes back
+   what was typed there.
 6. The status bar says `Ln 5, Col 1`, the start of `Price: 10 euro`.
 7. The prices are now `EUR 10` and `EUR 25`.
 8. The app says that there are no matches, and the text stays as it is.

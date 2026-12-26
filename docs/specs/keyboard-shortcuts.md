@@ -140,6 +140,8 @@ open.
   `keyboard::tests::undo_in_a_field_puts_the_caret_behind_what_changed`,
   `keyboard::tests::an_undone_search_text_is_searched_for_like_a_typed_one`,
   `keyboard::tests::what_can_be_undone_in_a_field_starts_anew_when_the_bar_opens`,
+  `keyboard::tests::undo_in_a_field_works_with_a_russian_keyboard`,
+  `keyboard::tests::a_step_that_does_not_fit_the_field_does_nothing`,
   `keyboard::tests::undo_with_the_caret_in_a_field_behind_the_about_panel_does_nothing`.
 - Escape and Quit: `tests::escape_dismisses_about_then_find_then_is_inert`,
   `tests::close_request_and_ctrl_q_route_to_the_quit_guard`.
@@ -155,4 +157,5 @@ open.
 | #157 | Written down as it is today | accepted |
 | #222 | The shortcuts also work on a keyboard whose letters are not Latin, and a key pressed together with Ctrl, Cmd or, outside a Mac, Alt never types its character, whether or not it is a shortcut. On Windows, Ctrl and Alt together go on typing, because they are AltGr there | accepted |
 | #225 | The same goes for the fields of the find bar, so zooming there no longer types the sign | accepted |
-| #224 | With the caret in a field of the find bar, the shortcuts for Undo and Redo change that field and never the document. One step is the same there as in the text, and the steps start anew each time the bar opens | accepted |
+| #224 | With the caret in a field of the find bar, the shortcuts for Undo and Redo change that field and never the document. One step is the same there as in the text | accepted |
+| #224 | What can be undone in a field of the find bar starts anew each time the bar opens | proposed |

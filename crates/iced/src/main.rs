@@ -8426,6 +8426,34 @@ mod tests {
     }
 
     #[test]
+    fn a_file_that_is_back_is_announced_although_it_goes_on_changing() {
+        // Each result is out of date when it arrives, as with a new log on a slow drive.
+        let (mut shell, path, _dir) = open_a_real_file();
+        std::fs::remove_file(&path).expect("delete the file");
+        check_file(&mut shell, &path);
+        let _ = shell.update(Message::KeepMyChanges);
+
+        std::fs::write(&path, "line 1\n").expect("a new file");
+        let slow = start_check(&mut shell, &path);
+        std::fs::write(&path, "line 1\nline 2\n").expect("one more line");
+        deliver(&mut shell, slow);
+        assert!(shell.core.active_doc().disk_status.is_announced());
+    }
+
+    #[test]
+    fn an_announcement_stays_if_the_file_is_gone_before_the_check_ends() {
+        // The file has its old content back and is then deleted while the app reads it.
+        let (mut shell, path, _dir) = open_a_real_file();
+        std::fs::write(&path, "changed").expect("change the file");
+        check_file(&mut shell, &path);
+        std::fs::write(&path, "hello").expect("change it back");
+        let slow = start_check(&mut shell, &path);
+        std::fs::remove_file(&path).expect("delete the file");
+        deliver(&mut shell, slow);
+        assert!(shell.core.active_doc().disk_status.is_announced());
+    }
+
+    #[test]
     fn a_file_is_not_read_again_until_it_changes_again() {
         let time = |s| std::time::SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(s);
         let dir = tempfile::tempdir().expect("tempdir");

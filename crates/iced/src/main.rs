@@ -1099,11 +1099,28 @@ impl Readouts {
     /// [`core::brackets::match_at`] take, and [`editor_position`] turns the brackets
     /// back. With the document's line index that is O(1) and O(log n) (#126), but not
     /// if the text holds a `\r` (#153) or whole words are selected (#220).
+    ///
+    /// If the text holds a `\r`, only the editor knows its lines, so their numbers come
+    /// from there (ADR-0223).
     fn of(doc: &core::Document, editor: &text_editor::Content) -> Self {
         let (caret, selection) = caret_and_selection(doc, editor);
         let to_pos = |off: usize| editor_position(doc, editor, off, Round::Back);
+        let status = if doc.has_cr() {
+            let at = editor.cursor().position;
+            let before_caret = &doc.content()[caret - at.column..caret];
+            core::StatusBar {
+                line: at.line + 1,
+                column: before_caret.chars().count() + 1,
+                lines: editor.line_count(),
+                // Asked about byte 0, the core has no column to count. Its line can be
+                // the whole text up to the caret.
+                ..core::status(doc, 0, selection)
+            }
+        } else {
+            core::status(doc, caret, selection)
+        };
         Readouts {
-            status: core::status(doc, caret, selection),
+            status,
             bracket: core::brackets::match_at(doc.content(), caret).map(|m| BracketHighlight {
                 here: to_pos(m.here),
                 partner: m.partner.map(to_pos),
@@ -1897,6 +1914,16 @@ impl Shell {
                 Task::none()
             }
             Message::GoToSubmit => match self.goto_input.trim().parse::<usize>() {
+                // Only the editor knows the lines of text with a `\r` (ADR-0223).
+                Ok(line) if self.core.active_doc().has_cr() => {
+                    let editor = self.active_editor_mut();
+                    let line = line.clamp(1, editor.line_count()) - 1;
+                    editor.move_to(Cursor {
+                        position: Position { line, column: 0 },
+                        selection: None,
+                    });
+                    Task::none()
+                }
                 Ok(line) => self.apply_core(core::Message::GoToLine(line), Resync::No),
                 Err(_) => Task::none(), // not a number: do nothing
             },
@@ -5895,6 +5922,65 @@ mod tests {
         shell
     }
 
+    /// The line, the column and the number of lines in the status bar.
+    fn line_numbers(shell: &Shell) -> (usize, usize, usize) {
+        let status = shell.status();
+        (status.line, status.column, status.lines)
+    }
+
+    fn go_to(shell: &mut Shell, line: &str) {
+        let _ = shell.update(Message::GoToInputChanged(line.into()));
+        let _ = shell.update(Message::GoToSubmit);
+    }
+
+    #[test]
+    fn the_status_bar_and_go_to_line_count_the_editors_lines_in_text_with_a_cr() {
+        // Regression (#155): both counted lines at `\n` only, so this file had one line,
+        // its end was in column 14, and going to line 2 led back to line 1.
+        let mut shell = shell_with_cr_file();
+        assert_eq!(line_numbers(&shell), (1, 1, 3));
+        let _ = shell.update(Message::Edit(text_editor::Action::Move(
+            text_editor::Motion::DocumentEnd,
+        )));
+        assert_eq!(line_numbers(&shell), (3, 6, 3));
+        for (typed, line) in [("2", 2), ("0", 1), ("3", 3), ("1", 1), ("999", 3)] {
+            go_to(&mut shell, typed);
+            assert_eq!(line_numbers(&shell), (line, 1, 3), "go to {typed:?}");
+        }
+        let _ = shell.update(Message::Edit(paste("é!")));
+        assert_eq!(shell.core.active_doc().content(), "one\rtwo\ré!three");
+        assert_eq!(line_numbers(&shell), (3, 3, 3), "in characters, not bytes");
+
+        // A `\n` ends a line as well, and one more at the end starts another.
+        let _ = shell.update(Message::Edit(text_editor::Action::Move(
+            text_editor::Motion::DocumentEnd,
+        )));
+        let _ = shell.update(Message::Edit(paste("\nfour\n")));
+        assert_eq!(line_numbers(&shell), (5, 1, 5));
+        go_to(&mut shell, "4");
+        assert_eq!(line_numbers(&shell), (4, 1, 5));
+        assert_eq!(caret_of(shell.active_editor()), ((3, 0), None));
+    }
+
+    #[test]
+    fn line_numbers_follow_the_editor_where_the_text_alone_does_not_tell() {
+        // Enter right behind a `\r` leaves two endings and an empty line in the editor
+        // (#155). The same text from a file has two lines (ADR-0027).
+        let mut shell = shell_with_cr_file();
+        go_to(&mut shell, "2");
+        let _ = shell.update(Message::Edit(text_editor::Action::Edit(
+            text_editor::Edit::Enter,
+        )));
+        assert_eq!(shell.core.active_doc().content(), "one\r\ntwo\rthree");
+        assert_eq!(line_numbers(&shell), (3, 1, 4));
+        go_to(&mut shell, "2");
+        assert_eq!(line_numbers(&shell), (2, 1, 4));
+        go_to(&mut shell, "3");
+        assert_eq!(line_numbers(&shell), (3, 1, 4));
+        let _ = shell.update(Message::Edit(paste("X")));
+        assert_eq!(shell.core.active_doc().content(), "one\r\nXtwo\rthree");
+    }
+
     #[test]
     fn finding_in_text_with_a_cr_selects_the_match_and_typing_replaces_it() {
         // Regression (#153): by the core's lines, which only end at `\n`, the selection
@@ -6032,14 +6118,17 @@ mod tests {
 
     #[test]
     fn a_caret_revealed_inside_a_two_byte_ending_lands_on_the_next_line() {
-        // Go to line 2 of "a\n\rb". For the core, line 2 begins between the `\n` and
-        // the `\r` of one `\n\r`, where the caret cannot be. A caret goes forward, to
-        // the line that begins there (#153).
+        // Search for the start of a line in "a\n\rb". For the core, line 2 begins between
+        // the `\n` and the `\r` of one `\n\r`, where the caret cannot be. A caret goes
+        // forward, to the line that begins there (#153).
         let (mut shell, _) = Shell::new();
         let _ = shell.update(Message::Edit(paste("a\n\rb")));
         assert_eq!(shell.active_editor().line_count(), 2);
-        let _ = shell.update(Message::GoToInputChanged("2".into()));
-        let _ = shell.update(Message::GoToSubmit);
+        let _ = shell.update(Message::ToggleOption(core::FindOption::Regex));
+        let _ = shell.update(Message::FindQueryChanged("^".into()));
+        let _ = shell.update(Message::FindNext);
+        assert_eq!(caret_of(shell.active_editor()), ((0, 0), None));
+        let _ = shell.update(Message::FindNext);
         assert_eq!(caret_of(shell.active_editor()), ((1, 0), None));
         let _ = shell.update(Message::Edit(paste("X")));
         assert_eq!(shell.core.active_doc().content(), "a\n\rXb");
@@ -6135,6 +6224,7 @@ mod tests {
         //! sequence of typing, moving the caret, undo, redo, replacing and text
         //! operations, the editor buffer holds exactly the document's text.
         //! The selection that the shell works out is the text that the editor copies (#220).
+        //! The status bar and Go to line count the lines that the editor shows (#155).
         use super::*;
         use proptest::prelude::*;
 
@@ -6254,10 +6344,16 @@ mod tests {
         proptest! {
             #![proptest_config(ProptestConfig::with_cases(64))]
             #[test]
-            fn the_buffer_always_holds_the_documents_text(ops in prop::collection::vec(op(), 1..24)) {
+            fn the_buffer_always_holds_the_documents_text(
+                // Enough lines for the text operations to change something.
+                start in "[ab \n\r]{0,20}",
+                ops in prop::collection::vec(op(), 1..24),
+            ) {
                 let (mut shell, _) = Shell::new();
+                run(&mut shell, Op::Type(start));
                 for op in ops {
                     let shown = format!("{op:?}");
+                    let went_to = if let Op::GoTo(line) = op { Some(line) } else { None };
                     run(&mut shell, op);
                     let doc = shell.core.active_doc();
                     let editor = shell.active_editor();
@@ -6272,6 +6368,16 @@ mod tests {
                     prop_assert!(text.is_char_boundary(offset), "after {}", shown);
                     prop_assert!(text[..offset].ends_with(&line.text[..caret.column]), "after {}", shown);
                     prop_assert!(text[offset..].starts_with(&line.text[caret.column..]), "after {}", shown);
+                    let column = line.text[..caret.column].chars().count();
+                    prop_assert_eq!(
+                        line_numbers(&shell),
+                        (caret.line + 1, column + 1, editor.line_count()),
+                        "after {}", shown
+                    );
+                    if let Some(line) = went_to {
+                        let line = line.min(editor.line_count()) - 1;
+                        prop_assert_eq!(caret, Position { line, column: 0 }, "after {}", shown);
+                    }
                     prop_assert_eq!(
                         editor_position(doc, editor, offset, Round::Forward),
                         caret,

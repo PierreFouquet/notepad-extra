@@ -450,7 +450,8 @@ pub enum Message {
     /// Replace every match, as one undo step.
     ReplaceAll,
     /// Move the caret to `line`, counted from 1. A number past the end goes to the
-    /// last line.
+    /// last line. The core's lines end at `\n` only, so if the text holds a `\r`, the
+    /// shell asks its editor instead (ADR-0223).
     GoToLine(usize),
 
     // ---- Text operations (#54) ----

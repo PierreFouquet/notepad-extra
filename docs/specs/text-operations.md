@@ -147,3 +147,4 @@ Fourteen ready-made changes to text, such as sorting lines or changing capitals,
 | #235 | A single carriage return ends a line for the operations too, and the line endings stay as they are | accepted |
 | #344 | An operation on the whole text that keeps all lines leaves the caret at its place in its line, or at the end of the line if that is shorter now | accepted |
 | #344 | After sorting, reversing or removing lines of the whole text, the caret is in the line with the same number as before | accepted |
+| #339 | If only blank lines at the end of a text without a final line ending are selected, `Remove Blank Lines` leaves no empty line behind | accepted |

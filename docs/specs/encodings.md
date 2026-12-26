@@ -135,7 +135,9 @@ keeps it when the file is saved, and never loses a letter by saving in one that 
   `encoding::tests::a_text_with_more_than_gbk_has_is_written_as_gb_18030`,
   `encoding::tests::big5_has_codes_for_two_characters_at_once`.
 - A refused save: `encoding::tests::lossy_legacy_save_is_blocked_with_a_named_error`,
-  `encoding::tests::lossy_count_is_accurate`, `encoding::tests::unicode_targets_never_reject`,
+  `encoding::tests::lossy_count_is_accurate`,
+  `encoding::tests::a_missing_character_that_the_library_reports_as_another_one_is_counted`,
+  `encoding::tests::unicode_targets_never_reject`,
   `encoding::tests::a_save_that_would_change_a_character_is_refused`,
   `encoding::tests::a_save_reads_back_as_the_same_text_or_is_refused`,
   `encoding::tests::a_save_whose_bytes_look_like_a_bom_is_not_refused`,

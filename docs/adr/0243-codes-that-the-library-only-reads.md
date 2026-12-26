@@ -50,7 +50,7 @@ the other encoding.
   `嘅` is the Cantonese word for "of", and `№` and the names `鄧` and `煜` are among the 280. The library
   itself writes these codes, except for `瀞`, `覩`, `鍮` and `靝` in `Big5`. There the app takes the
   lowest, and the highest would be wrong for six others.
-- This was so before, but only if the library had a code for all other characters of the text. It has none
+- This was so before, but only if the library had a code for every character of the text. It has none
   for `哋`, for example. So a file from Hong Kong with `嘅` and `哋` could not be saved, and it stayed whole.
   Now it is written without a word, and `iconv` and Python stop at the first `嘅`. The app still reads it,
   and so does every program that follows the same standard. #458 is about writing the other code.

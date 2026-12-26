@@ -46,20 +46,12 @@ decision to the user.
   - is UTF-8 and has a letter that is not ASCII, such as `é` or `日`. Its last letter may be cut off
     after that, as in a log that is still being written (ADR-0248);
   - has bytes that are not valid in the encoding it had.
-- Sometimes the bytes do not show it. Then the letters are wrong, and nothing says so. `Reopen as…`
-  corrects that if the list has the right encoding (#299). It happens
-  - if another program turns the file from one old encoding into another, and the bytes are also valid
-    in the first one. In `Windows-1252`, `ISO-8859-2` and `ISO-8859-15` they always are;
-  - if a file in UTF-16 has lost its BOM, or never had one and holds only ASCII now;
-  - if the encoding was already guessed wrong when the file was opened.
-- One byte that does not fit is enough for the encoding to be guessed, and the guess is mostly
-  `Windows-1252`. The letters are wrong then, and `Reopen as…` refuses the right encoding (ADR-0037).
-  It happens
-  - if a UTF-8 file has a damaged byte, such as a log into which an older program wrote one line. Every
-    `ü` is shown as `Ã¼`. If the byte is put right, the next `Reload` finds UTF-8 again;
-  - if a file in `Shift_JIS` or `GBK` has a damaged byte, or is read while its last letter is only half
-    written. When the bytes are right again, `Reload` keeps `Windows-1252`, and `Reopen as…` corrects it;
-  - if a file in UTF-16 without a BOM ends in the middle of a letter. It stays wrong in the same way.
+- Sometimes the bytes do not show it, for example if another program turns the file from one old encoding
+  (any but UTF-8 and UTF-16) into another. Then the letters are wrong, and nothing says so. `Reopen as…`
+  corrects that if the list has the right encoding (#299). ADR-0247 names all the cases.
+- One damaged byte is enough for the encoding to be guessed, mostly as `Windows-1252`, and so is half a
+  letter at the end of a file in an old encoding. The letters are wrong then, and `Reopen as…` refuses the
+  right encoding until the bytes are right again (ADR-0037, ADR-0247).
 - An encoding that was picked in the list but not saved is gone after `Reload`, like the unsaved
   edits.
 - `Reload` works on the tab it was pressed in, even if another tab is selected before the file is
@@ -175,6 +167,6 @@ decision to the user.
 | #213 | `Reload` does not read the file in an encoding that was only chosen for the next save | accepted |
 | #287 | `Reload` recognises the encoding again, as when a file is opened, unless the user chose it by hand | accepted |
 | #386 | `Reload` keeps the encoding of the file, whoever chose it, unless the bytes show a different one. This replaces the row of #287 (ADR-0247) | accepted |
-| #386 | `Reload` also keeps the encoding if a file in `Shift_JIS`, `GBK` or another old one, or in UTF-16 without a BOM, ends in the middle of a letter, as a log can. That letter is shown as one `�`. Without this row, such a file mostly becomes `Windows-1252` and stays that. A damaged byte elsewhere in the file still does this | proposed |
-| #386 | An empty file keeps its encoding and its BOM when it is reloaded. Without this row, a file that had a BOM becomes UTF-8 without one when it is emptied | proposed |
+| #386 | `Reload` also keeps the encoding if a file in `Shift_JIS`, `GBK` or another old one, or in UTF-16 without a BOM, ends in the middle of a letter, as a log can. That letter is shown as one `�`. Without this row, such a file mostly becomes `Windows-1252` and stays that. A damaged byte elsewhere in the file still does this. The price: a `GBK` or `Shift_JIS` file that is turned into `Windows-1252` and ends in a letter like `é`, without a line break, shows `caf�` until `Reopen as…` corrects it, and its save is refused | proposed |
 | #387 | A UTF-8 file that ends in the middle of a letter is still UTF-8 after `Reload`, with one `�` at the end, if an earlier letter is not ASCII (ADR-0248) | accepted |
+| #386 | An empty file keeps its encoding and its BOM when it is reloaded. Without this row, a file that had a BOM becomes UTF-8 without one when it is emptied | proposed |

@@ -34,8 +34,9 @@ Like ADR-0225, this narrows ADR-0139, which says that only the user changes the 
 
 ## Consequences
 
-- A file that was converted to UTF-8 or from UTF-8 is read right, whoever did it. Short texts are not
-  guessed again.
+- A file that was converted to UTF-8 is read right, whoever did it. One that was converted from UTF-8 is
+  recognised as when it is opened, so a short text can still be guessed wrong (#450). Otherwise short
+  texts are not guessed again.
 - A file that is empty for a moment, or holds only ASCII, keeps its encoding. If it had a BOM, it becomes
   UTF-8 without one.
 - `Reload` no longer has to guess the encoding of most files that are not UTF-8. For 12 MB in
@@ -45,8 +46,8 @@ Like ADR-0225, this narrows ADR-0139, which says that only the user changes the 
   - A file that goes from one old encoding to another, if its bytes are valid in the first one too. In
     Windows-1252 and the like, every byte is.
   - UTF-16 without a BOM. A file that has lost its BOM looks like UTF-8 or Windows-1252 with a zero byte
-    beside each letter. And a file that never had one, but was reopened as UTF-16, shows Chinese letters
-    if it holds only ASCII now.
+    beside each letter. And a file that never had one, but was reopened as UTF-16, can show Chinese
+    letters if it is in ASCII or an old encoding now.
   - A few very short texts in `GBK` that are also valid UTF-8, such as the single letter `一`.
 - One byte that does not fit is enough for the encoding to be guessed, and the guess is mostly
   Windows-1252. "Reopen as…" does not help then, because it refuses the right encoding (ADR-0037):

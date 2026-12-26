@@ -16,9 +16,7 @@ keeps it when the file is saved, and never loses a letter by saving in one that 
 - A file that ends in the middle of a letter, as a log can while it is being written, is still UTF-8 if
   an earlier letter is not ASCII, such as `ü` or `日`. The cut letter is shown as one `�`. If there is no
   earlier one, the encoding is guessed, and `Reload` finds the right one once the letter is complete.
-- If a byte that is not valid UTF-8 is anywhere else, the encoding is guessed too. The file then opens in
-  a wrong one, mostly Windows-1252, where every `ü` becomes `Ã¼`, and `Reopen as…` refuses to read it as
-  UTF-8.
+- If a byte that is not valid UTF-8 is anywhere else, the encoding is guessed too (#462).
 - Every file opens, even a binary one (ADR-0034). Bytes that mean nothing in the encoding are shown
   as `�`.
 - An empty file is UTF-8.
@@ -99,8 +97,8 @@ keeps it when the file is saved, and never loses a letter by saving in one that 
   letter that is cut off at its end. Saving it writes the `�` in their place and says nothing.
 - #450: a short Japanese text in `Shift_JIS`, such as `これは日本語です。`, can open as `windows-1251`, with
   Cyrillic letters. `Reopen as…` with `Shift_JIS` shows it as it should be.
-- #462: a UTF-8 file in which one byte does not fit opens in a wrong encoding, mostly `Windows-1252`, and
-  `Reopen as…` refuses `UTF-8` for it.
+- #462: a UTF-8 file in which one byte does not fit opens in a wrong encoding, mostly `Windows-1252`, where
+  every `ü` becomes `Ã¼`. `Reopen as…` refuses `UTF-8` for it.
 - #451: a file in GB 18030 that has a `€`, but no character that only GB 18030 has, is saved with the `80`
   of GBK in the place of its `A2 E3`. `iconv` and Python cannot read that as GB 18030.
 - #458: for 13 characters of `Big5` and 280 of `EUC-JP`, a save writes a code that `iconv` and Python refuse,

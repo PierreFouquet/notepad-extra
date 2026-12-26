@@ -510,6 +510,9 @@ enum Message {
     /// "Keep mine" or "Keep in editor" on the same bar (#51): keep the text of this
     /// document and close the bar. How long that holds: [`core::Message::KeepMine`].
     KeepMyChanges(TabId),
+    /// "Save As…" on the same bar: save this document under another name. The toolbar and
+    /// Ctrl+Shift+S send [`Message::SaveAs`], which is about the active tab.
+    SaveTabAs(TabId),
     /// The user answered the bar for a save over a file that has changed or has bytes
     /// that could not be read (#51, #214). `id` is the document that the bar names,
     /// which need not be the active one.
@@ -1474,11 +1477,11 @@ impl Shell {
             Message::NewTab => self.apply_core(core::Message::NewTab, Resync::No),
             Message::Open => self.apply_core(core::Message::OpenRequested, Resync::No),
             Message::Save => self.apply_core(core::Message::SaveRequested, Resync::No),
-            Message::SaveAs => {
+            Message::SaveAs => self.dispatch(Message::SaveTabAs(self.core.active_doc().id)),
+            Message::SaveTabAs(id) => {
                 // The file picker takes the place of a question about overwriting this
                 // tab's file (#51). If the user picks the same file, the core asks again
                 // if it has to (#214). A question about another tab stays.
-                let id = self.core.active_doc().id;
                 self.confirm_overwrite.take_if(|pending| pending.id == id);
                 self.apply_core(core::Message::SaveAsRequested { id }, Resync::No)
             }
@@ -3453,7 +3456,7 @@ impl Shell {
                 .font(ui),
                 button(text("Save As\u{2026}").font(ui))
                     .style(theme::accent(t))
-                    .on_press(Message::SaveAs),
+                    .on_press(Message::SaveTabAs(id)),
                 button(text("Keep in editor").font(ui))
                     .style(theme::ghost(t))
                     .on_press(Message::KeepMyChanges(id)),
@@ -3473,7 +3476,7 @@ impl Shell {
                     .on_press(Message::KeepMyChanges(id)),
                 button(text("Save As\u{2026}").font(ui))
                     .style(theme::ghost(t))
-                    .on_press(Message::SaveAs),
+                    .on_press(Message::SaveTabAs(id)),
             ],
             // No unsaved edits: Reload loses nothing, so it is the main button.
             DiskStatus::Modified(_) => row![
@@ -9965,6 +9968,21 @@ mod tests {
     }
 
     #[test]
+    fn save_as_in_the_bar_is_for_the_file_that_the_bar_names() {
+        // Regression (#447): the user picked a name, and the text of the active tab was saved
+        // under it.
+        let (mut shell, _) = Shell::new();
+        open_file(&mut shell, "/tmp/first.txt", "first");
+        let second = open_file(&mut shell, "/tmp/second.txt", "second");
+        let _ = shell.update(Message::TabSelected(0));
+        let task = shell.update(Message::SaveTabAs(second));
+        assert_eq!(task.units(), 1, "the file picker opens");
+        let _ = shell.update(Message::TabClosed(1));
+        let task = shell.update(Message::SaveTabAs(second));
+        assert_eq!(task.units(), 0, "no file picker for the active tab");
+    }
+
+    #[test]
     fn our_own_save_is_not_mistaken_for_an_external_change() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("note.txt");
@@ -12620,7 +12638,7 @@ mod ui_tests {
 
     #[test]
     fn disk_changed_bar_buttons_answer_for_the_file_that_the_bar_names() {
-        // Every button of the three bars except `Save As…` (#447), in each of two tabs (#393).
+        // Every button of the three bars, in each of two tabs (#393, #447).
         let answers_to = |shell: &Shell, buttons: Vec<(&str, Message)>| {
             for (label, answer) in buttons {
                 let mut ui = simulator(shell.view());
@@ -12641,6 +12659,7 @@ mod ui_tests {
             let id = shell.core.docs[tab].id;
             let reload = || Message::ReloadChangedFile(id);
             let keep = || Message::KeepMyChanges(id);
+            let save_as = ("Save As\u{2026}", Message::SaveTabAs(id));
 
             let changed = DiskMeta {
                 modified: None,
@@ -12652,10 +12671,13 @@ mod ui_tests {
 
             let typed = text_editor::Edit::Insert('!');
             let _ = shell.update(Message::Edit(text_editor::Action::Edit(typed)));
-            answers_to(&shell, vec![("Reload", reload()), ("Keep mine", keep())]);
+            answers_to(
+                &shell,
+                vec![("Reload", reload()), ("Keep mine", keep()), save_as.clone()],
+            );
 
             let _ = shell.update(checked(&shell, None));
-            answers_to(&shell, vec![("Keep in editor", keep())]);
+            answers_to(&shell, vec![save_as, ("Keep in editor", keep())]);
         }
     }
 

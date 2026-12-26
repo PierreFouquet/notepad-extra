@@ -59,9 +59,9 @@ decision to the user.
 
 ### Answering
 
-- `Reload`, `Keep mine` and `Keep in editor` are for the file that the announcement names, even if
-  another tab becomes active before the app has acted on them or has read the file. If the tab with that
-  file is closed or saved under another name before that, nothing happens.
+- Every button is for the file that the announcement names, even if another tab becomes active before
+  the app has acted on it or has read the file. If the tab with that file is closed before that, nothing
+  happens. Nor does anything if it was saved under another name, except that `Save As…` still asks for one.
 - `Reload` replaces the text with the file from the disk. Unsaved edits and the undo history are
   gone, and the caret is at the start. A language chosen by hand stays.
 - `Reload` keeps the [encoding](encodings.md) of the file, whoever chose it, unless the bytes show a
@@ -134,8 +134,6 @@ decision to the user.
   again, or when such a file was only touched or is gone. If any file is then opened or closed, or if
   the folder of one is deleted or made again, changes to files on other drives are not noticed either
   until the drive answers, and `Save` overwrites them without asking.
-- #447: `Save As…` in the announcement saves the tab that is active when the app acts on it. That
-  can be another one than the announcement names.
 - #211: a change is noticed a moment late, and a `Save` in that moment overwrites it without asking.
 - #465: if two tabs have one file through hard links in two folders, what one of them saves is
   not announced in the other, and `Save` there overwrites it without asking.
@@ -260,6 +258,7 @@ decision to the user.
   `ui_tests::disk_changed_bar_buttons_answer_for_the_file_that_the_bar_names`,
   `tests::reload_is_for_the_file_that_the_bar_names`,
   `tests::keep_mine_is_for_the_file_that_the_bar_names`,
+  `tests::save_as_in_the_bar_is_for_the_file_that_the_bar_names`,
   `app::tests::answers_to_a_disk_prompt_for_a_closed_tab_touch_nothing`.
 - The encoding after `Reload`: `app::tests::a_reload_recognises_the_encoding_again_if_the_bytes_show_a_different_one`,
   `app::tests::a_reload_does_not_use_an_encoding_that_was_not_saved`,

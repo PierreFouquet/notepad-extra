@@ -84,6 +84,9 @@ open.
 - #217: on a Mac, the system may take Cmd+Q and Cmd+H before the app sees them.
 - #375: on Windows, Ctrl and Alt pressed together with A, C or X select everything, copy or cut
   instead of typing a letter such as the Polish `ą`. The AltGr key itself types it.
+- #378: with a layout that is not Latin on a keyboard that is not printed like an English one, the
+  shortcuts are in the wrong places. With Arabic on a French keyboard, Ctrl and the key for A quit
+  instead of selecting everything.
 - #367: Ctrl+`0` does nothing on the number pad, or where a digit needs Shift, as on a French keyboard.
   Where the sign for zooming needs Shift, only the one of the number pad works. Ctrl+Q does nothing
   where the Q key types a sign, as on a Greek or a Hebrew keyboard.

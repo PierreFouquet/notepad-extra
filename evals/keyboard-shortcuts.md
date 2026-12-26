@@ -16,8 +16,8 @@ on. Use the shortcuts you know from other programs, because the app does not lis
 5. Make the text larger, and bring it back to its normal size.
 6. Close the search, and type a letter.
 7. Save the document under a name.
-8. Switch your keyboard to Russian, or to another language with letters of its own. Type a word, search
-   for it, close the search, and save.
+8. Switch your keyboard to Russian, or to another language with letters of its own. Type a word,
+   select it, search for it, close the search, and save.
 9. Switch your keyboard back. Open a new tab, and close the app.
 
 ## Expected

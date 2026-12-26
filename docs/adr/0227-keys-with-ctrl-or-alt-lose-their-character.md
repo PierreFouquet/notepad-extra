@@ -12,6 +12,10 @@ key up in the table of shortcuts, and did nothing if it was there. That left two
 in the table, so it typed `1`. And the fields of the find bar are iced's own, with no way to ask them
 to do the same, so Ctrl+`=` typed `=` there.
 
+It would be shorter to hold back the whole key press. But then whoever does that has to know the keys
+for copy, cut, paste and select all, because on a Mac and with Russian letters they carry a character
+too.
+
 ## Decision
 
 A key pressed together with Ctrl or Alt types nothing, whether or not it is a shortcut. The widget

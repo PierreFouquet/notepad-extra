@@ -93,7 +93,7 @@ pub const DARK: Tokens = Tokens {
     divider: rgb(0x3d3f36),
     text: rgb(0xf2f2ea),
     text_muted: rgb(0xa6a89b),
-    // Must be darker than `app_bg`, or faint code is too hard to read on it.
+    // Must be darker than `app_bg`, or faint code is too hard to read on it (ADR-0233).
     selection: rgb(0x000058),
     btn_bg: rgb(0x3a3c33),
     btn_border: rgb(0x4a4c40),

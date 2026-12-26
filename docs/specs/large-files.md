@@ -91,7 +91,8 @@ that nobody sits in front of a frozen window and wonders why.
   step at 200,000 lines.
 - #162: the time and memory that opening needs are being looked into.
 - #486: a line of characters that no font has freezes the app far below these limits, if each of them
-  is a word of its own, such as rare Chinese characters: 40 KB take 43 seconds with 678 fonts.
+  is a word of its own, such as rare Chinese characters: 40 KB take 43 seconds with 678 fonts. One long
+  run of them, such as zero bytes, is much faster, but 200 KB can still take 13 seconds with 360 fonts.
 - #391: the question says that a file with classic Mac OS line endings is `edited as one very long
   line`. The status bar, `Go to line:` and the text operations count its lines like those of any other
   file.
@@ -154,4 +155,4 @@ that nobody sits in front of a frozen window and wonders why.
 | #210 | Only the path is kept while the question waits, and a yes reads the file as it is then | accepted |
 | #469 | Pasting, deleting, changing and undoing many lines takes a fraction of a second: 50,000 pasted lines go in at once and not one by one | accepted |
 | #321 | A double-click or Ctrl+Left in a long line of flag emoji no longer freezes the app | accepted |
-| #294 | A long run of characters that no font has, such as a block of zero bytes, no longer freezes the app | accepted |
+| #294 | A long run of characters that no font has, such as a block of zero bytes, no longer takes four times as long when it is twice as long. 40 KB of them open in at most a few seconds, and not in minutes | accepted |

@@ -28,7 +28,12 @@ in all of it, once for each font on the computer. Opening a line of 10,000 zeros
 build, and twice the length four times as long. The authors keep a set now, in
 [`2b4c6be`](https://github.com/pop-os/cosmic-text/commit/2b4c6bee34d7636ff9253d4465aef6f377b6ba38)
 ("fix: non-quadratic font fallback"), which is in no release yet (2026-12-26). With it, 10,000 zeros take
-0.006 s and 200,000 take 0.13 s. It does not help if each of these characters is a word of its own (#486).
+0.006 s and 200,000 take 0.13 s.
+
+Those are times with Noto Sans, which has an empty glyph for the zero byte and is the first font to be tried
+there. If no font has the character, all of them are tried. With 360 such faces, 10,000 zeros took 12.2 s
+before and take 0.4 s now, 40,000 take 2.4 s and 200,000 take 12.6 s. If each of the characters is a word of
+its own, all fonts are tried for each of them, and the fix does not help (#486).
 
 The picture stays the same, with one rare exception. It was so in 47,369 words of 220 languages. In 3 of
 17,285 random texts, some letters are not drawn any more: the first font joins them into one glyph, a mark

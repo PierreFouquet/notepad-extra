@@ -345,7 +345,8 @@ in passing without the numbers its issue asks for, and do not add another withou
 - #144: there is one highlighter for all tabs, so tabs in the same language share its state. This is a bug
   and not a cost: a comment left open in one tab colours the code in another.
 - #486: cosmic-text tries every font of the computer for each word that has a character no font has. A line
-  of 40 KB in which each such character is a word of its own takes 43 s to open, with 678 fonts.
+  of 40 KB in which each such character is a word of its own takes 43 s to open, with 678 fonts. One long run
+  of zero bytes takes 2.4 s for 40 KB and 12.6 s for 200 KB, with 360 fonts that lack them.
 
 ### Adding a cache or a fast path
 

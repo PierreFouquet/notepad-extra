@@ -38,6 +38,8 @@ project's pages.
 - #293: a click on the text or the empty space of the panel closes it too.
 - #432: while the app is busy, a key pressed right after the click that opens or closes the panel comes
   too early; see [Keyboard shortcuts](keyboard-shortcuts.md#known-problems).
+- #460: the question about quitting appears behind the open panel, and the first click on it only
+  closes the panel.
 
 ## Out of scope
 

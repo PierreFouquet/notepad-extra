@@ -358,18 +358,22 @@ mod tests {
             self.events(&[event]);
         }
 
-        /// One round of iced's own loop: the events that have arrived, the messages of
-        /// the widgets, then those of the shell's subscription, and after each message a
-        /// new frame.
+        /// One round of iced's own loop: the events that have arrived, their messages, and
+        /// after each message a new frame.
         fn events(&mut self, events: &[Event]) {
+            for message in self.messages(events) {
+                self.send(message);
+            }
+        }
+
+        /// The messages of the widgets, then those of the shell's subscription.
+        fn messages(&mut self, events: &[Event]) -> Vec<Message> {
             let mut messages = Vec::new();
             let (_, statuses) = self.widgets(events, &mut messages);
             for (event, status) in events.iter().zip(statuses) {
                 messages.extend(on_event(event.clone(), status, window::Id::unique()));
             }
-            for message in messages {
-                self.send(message);
-            }
+            messages
         }
 
         fn widgets(
@@ -830,8 +834,7 @@ mod tests {
             if covered {
                 app.clicks("About");
             }
-            let mut messages = Vec::new();
-            app.widgets(&presses, &mut messages);
+            let messages = app.messages(&presses);
             assert_eq!(messages.is_empty(), covered, "{messages:?}");
         }
     }
@@ -849,6 +852,7 @@ mod tests {
         assert_eq!(app.text(), "y");
     }
 
+    /// #460 may change this.
     #[test]
     fn a_question_about_quitting_behind_the_about_panel_takes_a_second_click() {
         let mut app = App::start();

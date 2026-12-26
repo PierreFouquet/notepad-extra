@@ -13,8 +13,12 @@ use std::path::PathBuf;
 /// Makes one kind of message out of random bytes.
 type Make = fn(&mut Unstructured) -> arbitrary::Result<Message>;
 
-// Built by hand, not derived on the core types (ADR-0107). If a kind of message is
-// missing, `the_fuzz_target_makes_every_kind_of_message` in the core's `app.rs` fails.
+// Built by hand, not derived on the core types (ADR-0107). The test
+// `the_fuzz_target_makes_every_kind_of_message` in the core's `app.rs` looks here for the
+// exact text `Ok(Message::Name` of every kind.
+//
+// Numbers are small. An id made of 8 random bytes belongs to no open document, so the
+// core would ignore it, and such a line or selection would be past the end of the text.
 const MESSAGES: &[Make] = &[
     |_| Ok(Message::NewTab),
     |_| Ok(Message::OpenRequested),
@@ -35,7 +39,7 @@ const MESSAGES: &[Make] = &[
     },
     |u| {
         Ok(Message::FileReloaded {
-            id: TabId::arbitrary(u)?,
+            id: arb_id(u)?,
             content: String::arbitrary(u)?,
             encoding: FileEncoding::default(),
             disk: None,
@@ -43,13 +47,13 @@ const MESSAGES: &[Make] = &[
     },
     |u| {
         Ok(Message::SavePathChosen {
-            id: TabId::arbitrary(u)?,
+            id: arb_id(u)?,
             path: PathBuf::from(String::arbitrary(u)?),
         })
     },
     |u| {
         Ok(Message::FileSaved {
-            id: TabId::arbitrary(u)?,
+            id: arb_id(u)?,
             path: PathBuf::from(String::arbitrary(u)?),
             disk: None,
         })
@@ -73,23 +77,22 @@ const MESSAGES: &[Make] = &[
     |_| Ok(Message::FindPrev),
     |_| Ok(Message::ReplaceNext),
     |_| Ok(Message::ReplaceAll),
-    |u| Ok(Message::GoToLine(usize::arbitrary(u)?)),
-    // Text operations (#54), on any range or on the whole document.
+    |u| Ok(Message::GoToLine(u.int_in_range(0..=8)?)),
+    // Text operations (#54), on a selection or on the whole document.
     |u| {
         Ok(Message::TextOperation {
             op: arb_text_op(u)?,
-            selection: u.arbitrary()?,
+            selection: if bool::arbitrary(u)? {
+                Some((u.int_in_range(0..=8)?, u.int_in_range(0..=8)?))
+            } else {
+                None
+            },
         })
     },
-    // Closing an unsaved tab (#31): discard, save and close, or give up saving,
-    // for any id.
-    |u| Ok(Message::TabCloseDiscard(TabId::arbitrary(u)?)),
-    |u| Ok(Message::TabCloseSave(TabId::arbitrary(u)?)),
-    |u| {
-        Ok(Message::SaveAbandoned {
-            id: TabId::arbitrary(u)?,
-        })
-    },
+    // Closing an unsaved tab (#31): discard, save and close, or give up saving.
+    |u| Ok(Message::TabCloseDiscard(arb_id(u)?)),
+    |u| Ok(Message::TabCloseSave(arb_id(u)?)),
+    |u| Ok(Message::SaveAbandoned { id: arb_id(u)? }),
     // Zoom (#35), mixed with everything else, so that the limits of the font
     // size are tested too.
     |_| Ok(Message::ZoomIn),
@@ -114,42 +117,35 @@ const MESSAGES: &[Make] = &[
     |_| Ok(Message::QuitRequested),
     |_| Ok(Message::QuitDiscardAll),
     |_| Ok(Message::QuitSaveAll),
-    // A file changed by another program (#51): it has other contents or is gone,
-    // and the answers are reload, keep mine and overwrite, for any id.
+    // A file changed by another program (#51): it has other contents, the same ones or
+    // is gone, and the answers are reload, keep mine and overwrite.
     |u| {
         Ok(Message::DiskChanged {
-            id: TabId::arbitrary(u)?,
+            id: arb_id(u)?,
             meta: if bool::arbitrary(u)? {
                 Some(DiskMeta {
                     modified: None,
-                    len: u64::arbitrary(u)?,
-                    hash: u64::arbitrary(u)?,
+                    len: u.int_in_range(0..=1)?,
+                    hash: u.int_in_range(0..=1)?,
                 })
             } else {
                 None
             },
         })
     },
-    |u| {
-        Ok(Message::ReloadFromDisk {
-            id: TabId::arbitrary(u)?,
-        })
-    },
-    |u| {
-        Ok(Message::KeepMine {
-            id: TabId::arbitrary(u)?,
-        })
-    },
-    |u| {
-        Ok(Message::OverwriteConfirmed {
-            id: TabId::arbitrary(u)?,
-        })
-    },
+    |u| Ok(Message::ReloadFromDisk { id: arb_id(u)? }),
+    |u| Ok(Message::KeepMine { id: arb_id(u)? }),
+    |u| Ok(Message::OverwriteConfirmed { id: arb_id(u)? }),
     // The About panel (#40).
     |_| Ok(Message::AboutOpened),
     |_| Ok(Message::AboutClosed),
     |u| Ok(Message::OpenUrl(arb_name(u, &["https://example.com"])?)),
 ];
+
+/// Often the id of an open document, and sometimes of none.
+fn arb_id(u: &mut Unstructured) -> arbitrary::Result<TabId> {
+    u.int_in_range(0..=8)
+}
 
 /// One of the `known` names, or any other text, which the core must ignore. Random
 /// bytes alone would hardly ever spell a known one.

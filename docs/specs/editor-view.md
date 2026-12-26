@@ -75,7 +75,9 @@ The keys are in [Keyboard shortcuts](keyboard-shortcuts.md).
   An input method, with which you write Chinese or Japanese for example, opens its popup at the caret.
 - In a line that runs from right to left, as in Hebrew or Arabic, the caret is at the right edge at the
   start of the line and to the left of the text at its end, also if a number stands there. In between it
-  is where the next character begins: on the right of a Hebrew letter, on the left of a digit.
+  is where the next character begins: on the right of a Hebrew letter, on the left of a digit. The same
+  goes for a Hebrew or Arabic word in an English line. At the end of a wrapped row it is behind the last
+  character.
 - Each tab keeps its own caret, selection and scroll position (ADR-0041).
 
 ### Right-click menu
@@ -169,9 +171,12 @@ The keys are in [Keyboard shortcuts](keyboard-shortcuts.md).
   `text_editor::tests::the_pointer_is_a_hand_over_the_handle_of_the_bottom_scrollbar`.
 - Where the caret is: `text_editor::tests::the_caret_at_the_start_of_a_line_is_at_the_edge_where_it_begins`,
   `text_editor::tests::the_caret_in_a_line_of_both_directions_is_where_the_next_character_begins`,
+  `text_editor::tests::the_caret_moves_on_with_every_letter`,
+  `text_editor::tests::a_click_at_the_start_or_the_end_of_a_row_puts_the_caret_there`,
   `text_editor::tests::the_caret_has_a_place_in_every_text`,
   `text_editor::tests::the_theme_can_change_while_the_caret_is_out_of_sight`,
-  `text_editor::tests::scrolling_down_and_back_up_does_not_move_the_text_sideways`.
+  `text_editor::tests::scrolling_up_and_down_does_not_move_the_text_sideways`,
+  `text_editor::tests::the_caret_stays_in_view_when_the_text_around_it_changes`.
 - Caret and tabs: `tests::switching_tabs_restores_the_caret`,
   `tests::closing_the_active_tab_keeps_the_survivor_caret`.
 - Right-click menu: `tests::right_click_opens_the_menu_and_every_action_closes_it`,

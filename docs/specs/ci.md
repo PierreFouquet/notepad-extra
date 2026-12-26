@@ -66,7 +66,8 @@ cover.
 - A run is restarted only if every job in it passed, was skipped or never had a machine, and at
   least one never had one (ADR-0111).
 - A run is left alone if a job failed or ran too long, if a person or a newer push cancelled it, or
-  if a newer run has taken its place.
+  if a newer run has taken its place. If its PR has a newer commit, no job starts to look at it,
+  except for a PR from a fork.
 - The workflow gives up on a run after 20 restarts, or when GitHub does not answer for ten minutes.
 - If a package check still fails only because a server outside failed, no workflow starts it again.
   AGENTS.md §2 rule 6 says when it may be started again by hand (ADR-0240).

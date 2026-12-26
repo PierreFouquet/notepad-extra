@@ -79,3 +79,4 @@ project's pages.
 | #157 | Written down as it is today | accepted |
 | #226 | While the panel is open, the shortcuts do nothing. Only Escape still works, and closes it | accepted |
 | #293 | A click on the text or the empty space of the panel does nothing. Only `Close`, Escape and a click outside the panel close it | accepted |
+| #388 | While the panel is open, nothing behind it reacts to the pointer: no button lights up, and the wheel does not scroll the text | accepted |

@@ -34,6 +34,7 @@ use notepad_core as core;
 use notepad_core::{DiskMeta, DiskStatus, Effect, FindOption, TabId};
 use std::borrow::Cow;
 use std::collections::{HashMap, HashSet, VecDeque};
+use std::ops::RangeInclusive;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -68,6 +69,9 @@ mod display;
 
 // A failed start or a crash, shown to the user in a native dialog (#187).
 mod failure;
+
+// Gives the keyboard to the text or to a field of the find bar (#221).
+mod keyboard;
 
 // What build.rs embeds in the Windows exe (#193), included here for its tests.
 #[cfg(test)]
@@ -208,17 +212,24 @@ fn request_exit() -> Task<Message> {
 }
 
 /// Turn a key press into a [`Message`] for the keyboard shortcuts (#39), whatever has
-/// the focus.
+/// the focus. `at` is the widget that has it, which matters only for Undo and Redo: in a
+/// field of the find bar they become [`Message::UndoIn`] and [`Message::RedoIn`] (#224).
+/// For a key without Ctrl, Cmd or Alt it can be `None` although something has the focus,
+/// because nobody has looked.
 ///
 /// * **F3 / Shift+F3**: find the next / previous match.
 /// * **Escape**: close the About panel or the find bar. [`Shell::dispatch`] looks which
 ///   is open.
 /// * Ctrl or Cmd with another key: see [`command_shortcut`].
 ///
-/// Shortcuts are carried out from here only (ADR-0160). This cannot keep the editor,
-/// when it has the focus, from also typing the character: Ctrl+= would type "=".
-/// [`editor_key_binding`] prevents that.
-fn on_key(key: iced::keyboard::Key, modifiers: iced::keyboard::Modifiers) -> Option<Message> {
+/// Shortcuts are carried out from here only (ADR-0160). [`keyboard::keyboard`] calls this
+/// for every key press (ADR-0237).
+fn on_key(
+    at: Option<&iced::advanced::widget::Id>,
+    key: &iced::keyboard::Key,
+    physical_key: iced::keyboard::key::Physical,
+    modifiers: iced::keyboard::Modifiers,
+) -> Option<Message> {
     use iced::keyboard::Key;
     use iced::keyboard::key::Named;
 
@@ -233,12 +244,19 @@ fn on_key(key: iced::keyboard::Key, modifiers: iced::keyboard::Modifiers) -> Opt
         Key::Named(Named::Escape) => return Some(Message::Escape),
         _ => {}
     }
-    command_shortcut(&key, modifiers)
+    let message = command_shortcut(key, physical_key, modifiers)?;
+    let field = FindField::ALL
+        .into_iter()
+        .find(|field| at == Some(&field.id()));
+    Some(match (message, field) {
+        (Message::Undo, Some(field)) => Message::UndoIn(field),
+        (Message::Redo, Some(field)) => Message::RedoIn(field),
+        (message, _) => message,
+    })
 }
 
 /// The shortcuts made of Ctrl or Cmd and a character (#39). [`on_key`] carries them
-/// out. [`editor_key_binding`] looks at the same table to keep the editor from typing
-/// the character.
+/// out.
 ///
 /// * **Ctrl/Cmd+N / O / S**: new, open, save. **Shift** with `S` is save as.
 /// * **Ctrl/Cmd+Z / Ctrl/Cmd+Shift+Z / Ctrl/Cmd+Y**: undo, redo, redo.
@@ -249,77 +267,55 @@ fn on_key(key: iced::keyboard::Key, modifiers: iced::keyboard::Modifiers) -> Opt
 ///
 /// [`iced::keyboard::Modifiers::command`] is Cmd (⌘) on macOS and Ctrl elsewhere, so
 /// one table is enough. `key` is the key as it is without Shift, not iced's
-/// `modified_key`. Everything else gives `None`: ordinary typing, and the editor's own
-/// Ctrl+C/V/X/A.
+/// `modified_key`. If it types a letter that is not Latin, `physical_key` counts, the
+/// place of the key on an English keyboard (#222). Everything else gives `None`:
+/// ordinary typing, and the editor's own Ctrl+C/V/X/A.
 fn command_shortcut(
     key: &iced::keyboard::Key,
+    physical_key: iced::keyboard::key::Physical,
     modifiers: iced::keyboard::Modifiers,
 ) -> Option<Message> {
-    use iced::keyboard::Key;
-
-    if !modifiers.command() {
+    if !modifiers.command() || keyboard::types(modifiers, std::env::consts::OS) {
         return None;
     }
-    let Key::Character(c) = key.as_ref() else {
-        return None;
-    };
-    match c.to_ascii_lowercase().as_str() {
-        "n" => Some(Message::NewTab),
-        "o" => Some(Message::Open),
-        "s" => Some(if modifiers.shift() {
+    match key.to_latin(physical_key)?.to_ascii_lowercase() {
+        'n' => Some(Message::NewTab),
+        'o' => Some(Message::Open),
+        's' => Some(if modifiers.shift() {
             Message::SaveAs
         } else {
             Message::Save
         }),
-        "z" => Some(if modifiers.shift() {
+        'z' => Some(if modifiers.shift() {
             Message::Redo
         } else {
             Message::Undo
         }),
-        "y" => Some(Message::Redo),
-        "f" => Some(Message::OpenFind(FindField::Find)),
-        "h" => Some(Message::OpenFind(FindField::Replace)),
-        "g" => Some(Message::OpenFind(FindField::GoTo)),
-        "=" | "+" => Some(Message::ZoomIn),
-        "-" | "_" => Some(Message::ZoomOut),
-        "0" => Some(Message::ZoomReset),
+        'y' => Some(Message::Redo),
+        'f' => Some(Message::OpenFind(FindField::Find)),
+        'h' => Some(Message::OpenFind(FindField::Replace)),
+        'g' => Some(Message::OpenFind(FindField::GoTo)),
+        '=' | '+' => Some(Message::ZoomIn),
+        '-' | '_' => Some(Message::ZoomOut),
+        '0' => Some(Message::ZoomReset),
         // Quit, after asking about unsaved changes (#69). macOS needs this one: its ⌘Q
         // can end the app without a `CloseRequested` event for the window. On Linux and
         // Windows it does the same as ✕.
-        "q" => Some(Message::QuitRequested),
+        'q' => Some(Message::QuitRequested),
         _ => None,
     }
 }
 
-/// What a key press does in the editor (#39). We only change one thing: the editor must
-/// not type the character of a shortcut, because [`on_key`] already sends that
-/// shortcut's message (ADR-0160). For such a key ([`command_shortcut`]) this returns an
-/// empty `Binding::Sequence`, so the widget takes the key and does nothing with it. All
-/// other keys do what they always do in the widget: typing, moving, copy and paste
-/// ([`text_editor::Binding::from_key_press`]).
-fn editor_key_binding(key_press: text_editor::KeyPress) -> Option<text_editor::Binding<Message>> {
-    if matches!(key_press.status, text_editor::Status::Focused { .. })
-        && command_shortcut(&key_press.key, key_press.modifiers).is_some()
-    {
-        // Take the key and do nothing. `on_key` sends the message.
-        return Some(text_editor::Binding::Sequence(Vec::new()));
-    }
-    text_editor::Binding::from_key_press(key_press)
-}
-
-/// Turn an event into a message, if the shell has one for it. Key presses go to
-/// [`on_key`] (#39), the mouse wheel becomes [`Message::ScrollNudge`], and the rest
-/// goes to [`on_window_event`] (#42, #69, #70). This is a function and not a closure
-/// because `iced::event::listen_with` only takes a plain function.
+/// Turn an event into a message, if the shell has one for it. The mouse wheel becomes
+/// [`Message::ScrollNudge`], and the rest goes to [`on_window_event`] (#42, #69, #70).
+/// Key presses go to [`on_key`] instead. This is a function and not a closure because
+/// `iced::event::listen_with` only takes a plain function.
 fn on_event(
     event: iced::Event,
     status: iced::event::Status,
     id: iced::window::Id,
 ) -> Option<Message> {
     match &event {
-        iced::Event::Keyboard(iced::keyboard::Event::KeyPressed { key, modifiers, .. }) => {
-            on_key(key.clone(), *modifiers)
-        }
         // An open dropdown sends no message when it is scrolled, so `update` would not
         // run and old rows would stay on screen (ADR-0072). Turn every wheel scroll
         // into a message.
@@ -581,6 +577,10 @@ enum Message {
     FindQueryChanged(String),
     /// The replacement input changed.
     ReplaceQueryChanged(String),
+    /// Undo or redo the last step in one field of the bar (#224). It is the last step in
+    /// the document right after a replacement, or if the bar is closed by then.
+    UndoIn(FindField),
+    RedoIn(FindField),
     /// Select the next / previous match.
     FindNext,
     FindPrev,
@@ -686,6 +686,8 @@ enum FindField {
 }
 
 impl FindField {
+    const ALL: [FindField; 3] = [FindField::Find, FindField::Replace, FindField::GoTo];
+
     /// The widget id of this field. [`Shell::find_bar`] puts it on the `text_input`,
     /// and `dispatch` sets the focus with it. Both take it from here, so they cannot
     /// differ.
@@ -778,15 +780,13 @@ struct LargeFileScan {
 }
 
 /// Which editor buffer [`Shell::apply_core`] rebuilds from the core's text after a
-/// message (#143). Usually none, because the text came from the editor. A few messages
-/// put another text into one document in the core. Then that document's buffer has to
-/// follow, and it need not be the one of the active tab.
+/// message (#143). Usually none, because the text came from the editor, or the document
+/// is new and gets a buffer anyway. A reload and a reopen put another text into a
+/// document in the core, and then its buffer has to follow.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Resync {
     /// Nothing to build: the text came from the editor, or did not change.
     No,
-    /// The active document: the message has just opened it or replaced its text.
-    Active,
     /// This document: a reload or reopen, whose file may only arrive after the user has
     /// switched to another tab.
     Doc(TabId),
@@ -1122,6 +1122,14 @@ struct Shell {
     /// The text of the go-to-line field. It becomes a number only when it is submitted.
     /// Everything else about finding is in the core.
     goto_input: String,
+    /// What can be undone in each field of the find bar (#224), in the order of
+    /// [`FindField`]. Every change of a field after the bar has opened must be in here,
+    /// because a step only fits the text it was made in.
+    field_history: [core::History; 3],
+    /// The replacements that Undo and Redo in a field of the find bar are for (#224):
+    /// their tab, and the numbers of their undo steps. They were made one after the
+    /// other, and nothing else has changed that text or a field since.
+    replaced: Option<(TabId, RangeInclusive<u64>)>,
     /// The tab that waits for an answer before it closes, if any (#31). [`Shell::view`]
     /// shows the bar for it.
     confirm_close: Option<PendingClose>,
@@ -1257,6 +1265,8 @@ impl Shell {
                 title,
                 error: None,
                 goto_input: String::new(),
+                field_history: Default::default(),
+                replaced: None,
                 confirm_close: None,
                 confirm_quit: None,
                 confirm_large_open: VecDeque::new(),
@@ -1405,7 +1415,7 @@ impl Shell {
 
     fn dispatch(&mut self, message: Message) -> Task<Message> {
         match message {
-            Message::NewTab => self.apply_core(core::Message::NewTab, Resync::Active),
+            Message::NewTab => self.apply_core(core::Message::NewTab, Resync::No),
             Message::Open => self.apply_core(core::Message::OpenRequested, Resync::No),
             Message::Save => self.apply_core(core::Message::SaveRequested, Resync::No),
             Message::SaveAs => {
@@ -1417,7 +1427,7 @@ impl Shell {
             // Undo and redo change the text in the core. It returns the exact edit
             // (`Effect::ApplyEdit`), and the shell makes the same edit in the buffer
             // (#137). The toolbar sends these, and Ctrl+Z / Ctrl+Shift+Z / Ctrl+Y
-            // (#39).
+            // (#39), unless the caret is in a field of the find bar (#224).
             Message::Undo => self.apply_core(core::Message::Undo, Resync::No),
             Message::Redo => self.apply_core(core::Message::Redo, Resync::No),
             // `Resync::No`: this tab's buffer is kept, so its caret and its scroll
@@ -1545,7 +1555,7 @@ impl Shell {
                             encoding,
                             disk,
                         },
-                        Resync::Active,
+                        Resync::No,
                     )
                 }
                 Err(e) => {
@@ -1565,7 +1575,7 @@ impl Shell {
                         encoding: pending.encoding,
                         disk: pending.disk,
                     },
-                    Resync::Active,
+                    Resync::No,
                 ),
                 None => Task::none(),
             },
@@ -1888,19 +1898,26 @@ impl Shell {
                 Task::batch([open, iced::widget::operation::focus(field.id())])
             }
             Message::CloseFind => self.apply_core(core::Message::FindClosed, Resync::No),
-            Message::FindQueryChanged(q) => {
-                self.apply_core(core::Message::FindQueryChanged(q), Resync::No)
+            Message::FindQueryChanged(q) => self.typed_into(FindField::Find, q),
+            Message::ReplaceQueryChanged(r) => self.typed_into(FindField::Replace, r),
+            Message::GoToInputChanged(s) => self.typed_into(FindField::GoTo, s),
+            // These are for the document right after a replacement, and also if Escape has
+            // closed the bar before this key while the app was busy (#432).
+            Message::UndoIn(_) if !self.core.find.open || self.next_is_replacement()[0] => {
+                self.dispatch(Message::Undo)
             }
-            Message::ReplaceQueryChanged(r) => {
-                self.apply_core(core::Message::ReplaceTextChanged(r), Resync::No)
+            Message::RedoIn(_) if !self.core.find.open || self.next_is_replacement()[1] => {
+                self.dispatch(Message::Redo)
             }
+            Message::UndoIn(field) => self.step_in(field, core::History::undo),
+            Message::RedoIn(field) => self.step_in(field, core::History::redo),
             Message::FindNext => self.apply_core(core::Message::FindNext, Resync::No),
             Message::FindPrev => self.apply_core(core::Message::FindPrev, Resync::No),
             // The core replaces the text. Its `ApplyEdit` makes the same change in the
             // buffer (#137). After a single replace, its `RevealRange` then selects the
             // next match, or the new text if there is none. After replacing all, it
             // selects what was selected before (#281).
-            Message::ReplaceOne => self.apply_core(core::Message::ReplaceNext, Resync::No),
+            Message::ReplaceOne => self.replace(core::Message::ReplaceNext),
             Message::ReplaceAll => {
                 let editor = self.active_editor();
                 let (caret, selection) = caret_and_selection(self.core.active_doc(), editor);
@@ -1918,14 +1935,10 @@ impl Shell {
                 } else {
                     (start, end)
                 };
-                self.apply_core(core::Message::ReplaceAll { selection }, Resync::No)
+                self.replace(core::Message::ReplaceAll { selection })
             }
             Message::ToggleOption(option) => {
                 self.apply_core(core::Message::FindOptionToggled(option), Resync::No)
-            }
-            Message::GoToInputChanged(s) => {
-                self.goto_input = s;
-                Task::none()
             }
             Message::GoToSubmit => match self.goto_input.trim().parse::<usize>() {
                 // Only the editor knows the lines of text with a `\r` (ADR-0223).
@@ -2029,8 +2042,7 @@ impl Shell {
             Message::LinkOpened => Task::none(),
 
             // Escape (#39) closes the About panel, or else the find bar, if one of them
-            // is open. The editor also gives up the focus on Escape, which does no
-            // harm.
+            // is open.
             Message::Escape => {
                 if self.core.about_open() {
                     self.apply_core(core::Message::AboutClosed, Resync::No)
@@ -2060,9 +2072,9 @@ impl Shell {
         )
     }
 
-    /// What the shell listens to all the time. All events of the window and the
-    /// keyboard, for the shortcuts (#39) and for dropped files (#42), become messages
-    /// in [`on_event`]. The watch reports open files that change on disk (#51).
+    /// What the shell listens to all the time. Dropped files (#42) and other events of
+    /// the window become messages in [`on_event`]. The watch reports open files that
+    /// change on disk (#51).
     fn subscription(&self) -> Subscription<Message> {
         let mut subs = vec![
             iced::event::listen_with(on_event),
@@ -2133,6 +2145,9 @@ impl Shell {
     /// it.
     fn apply_core(&mut self, msg: core::Message, resync: Resync) -> Task<Message> {
         let effects = core::update(&mut self.core, msg);
+        if self.next_is_replacement() == [false, false] {
+            self.replaced = None;
+        }
         self.sync_editor_cache(resync);
         self.refresh_watched();
         let tasks: Vec<Task<Message>> = effects.into_iter().map(|e| self.run_effect(e)).collect();
@@ -2152,23 +2167,27 @@ impl Shell {
     }
 
     /// Bring the editor buffers in line with the core's documents (#94, ADR-0041), in
-    /// three steps. The first two are skipped if there is already one buffer for each
-    /// document (#126).
+    /// two steps. Both are skipped if there is already one buffer for each document
+    /// (#126).
     ///
     /// 1. **Remove** the buffers of closed tabs, so that they do not pile up.
     /// 2. **Create** a buffer for each tab that has none, from its document's text: a
     ///    new tab, an opened file, the first document. A tab that has a buffer keeps
     ///    it, with its caret and scroll position, even when it becomes the active one.
-    /// 3. **Build again** the buffer that `resync` names, because the core has replaced
-    ///    that document's text (a new tab, a load, a reload or a reopen). Mostly this
-    ///    is the active tab. A reload or a reopen names its own document, because its
-    ///    file may arrive after the user has switched to another tab. If the active
-    ///    buffer were built instead, the reloaded tab would keep its old text (#143).
     ///
-    /// Undo, redo, replace and the text operations need no step 3. They reach the
-    /// buffer as an exact edit ([`Shell::apply_edit_to_buffer`], #137). Neither does
-    /// `Edited`, whose text *came from* the editor.
+    /// If the core has replaced the text of a document (a reload or a reopen), `resync`
+    /// names it. Its buffer is dropped first, so step 2 builds it again. It need not be
+    /// the active one, because its file may arrive after the user has switched to
+    /// another tab (#143).
+    ///
+    /// Undo, redo, replace and the text operations need no new buffer. They reach it as
+    /// an exact edit ([`Shell::apply_edit_to_buffer`], #137). Neither does `Edited`,
+    /// whose text *came from* the editor.
     fn sync_editor_cache(&mut self, resync: Resync) {
+        if let Resync::Doc(id) = resync {
+            self.editors.remove(&id);
+        }
+
         // The usual case (#126): as many buffers as documents, and every document has
         // one. The ids are unique, so nothing is missing and nothing is left over. That
         // is so for every message that opens or closes no tab. This runs for *every*
@@ -2191,18 +2210,6 @@ impl Shell {
                     .entry(doc.id)
                     .or_insert_with(|| text_editor::Content::with_text(doc.content()));
             }
-        }
-
-        // 3. Build the buffer again for the document whose text was replaced, if it is
-        //    still open. A reload may arrive after its tab was closed.
-        let target = match resync {
-            Resync::No => None,
-            Resync::Active => Some(self.core.active_doc().id),
-            Resync::Doc(id) => Some(id),
-        };
-        if let Some(doc) = target.and_then(|id| self.core.docs.iter().find(|d| d.id == id)) {
-            self.editors
-                .insert(doc.id, text_editor::Content::with_text(doc.content()));
         }
     }
 
@@ -2235,7 +2242,10 @@ impl Shell {
     /// Open the find bar. If text within one line is selected, it becomes the search
     /// text (#97 item 1). A selection over several lines, or none, leaves the field as
     /// it is. Opening the bar never moves the caret in the editor (item 2, ADR-0129).
+    /// What was typed into the fields before can no longer be undone (#224).
     fn open_find(&mut self) -> Task<Message> {
+        self.field_history = Default::default();
+        self.replaced = None;
         let msg = match self
             .active_editor()
             .selection()
@@ -2245,6 +2255,91 @@ impl Shell {
             None => core::Message::FindOpened,
         };
         self.apply_core(msg, Resync::No)
+    }
+
+    /// The text in a field of the find bar.
+    fn field_text(&self, field: FindField) -> &str {
+        match field {
+            FindField::Find => &self.core.find.query,
+            FindField::Replace => &self.core.find.replacement,
+            FindField::GoTo => &self.goto_input,
+        }
+    }
+
+    /// Put `text` into a field of the find bar. A new search text is searched for.
+    fn set_field(&mut self, field: FindField, text: String) -> Task<Message> {
+        self.replaced = None;
+        match field {
+            FindField::Find => self.apply_core(core::Message::FindQueryChanged(text), Resync::No),
+            FindField::Replace => {
+                self.apply_core(core::Message::ReplaceTextChanged(text), Resync::No)
+            }
+            FindField::GoTo => {
+                self.goto_input = text;
+                Task::none()
+            }
+        }
+    }
+
+    /// The user has changed a field of the find bar to `text`. This can be undone there
+    /// (#224).
+    fn typed_into(&mut self, field: FindField, text: String) -> Task<Message> {
+        if let Some(edit) = core::diff(self.field_text(field), &text) {
+            self.field_history[field as usize].record(edit);
+        }
+        self.set_field(field, text)
+    }
+
+    /// Replace one match or all, as `message` says, and add the step to
+    /// [`Shell::replaced`].
+    fn replace(&mut self, message: core::Message) -> Task<Message> {
+        let [before, _] = self.core.active_doc().next_steps();
+        // `apply_core` clears `replaced`, because the new step is not in it yet.
+        let row = self.replaced.clone();
+        let task = self.apply_core(message, Resync::No);
+        let doc = self.core.active_doc();
+        // Without a match there is no new step.
+        if let [Some(step), _] = doc.next_steps()
+            && before != Some(step)
+        {
+            let first = row.map_or(step, |(_, steps)| *steps.start());
+            self.replaced = Some((doc.id, first..=step));
+        }
+        task
+    }
+
+    /// Whether the next undo and the next redo in the document are for a replacement in
+    /// [`Shell::replaced`].
+    fn next_is_replacement(&self) -> [bool; 2] {
+        let doc = self.core.active_doc();
+        doc.next_steps().map(|next| match (&self.replaced, next) {
+            (Some((tab, steps)), Some(step)) => *tab == doc.id && steps.contains(&step),
+            _ => false,
+        })
+    }
+
+    /// Undo or redo one step in a field of the find bar (#224). `step` says which. The
+    /// caret goes behind what changed, as in the text (ADR-0025).
+    fn step_in(
+        &mut self,
+        field: FindField,
+        step: fn(&mut core::History) -> Option<core::Edit>,
+    ) -> Task<Message> {
+        let Some(edit) = step(&mut self.field_history[field as usize]) else {
+            return Task::none();
+        };
+        let mut text = self.field_text(field).to_owned();
+        // A step that does not fit must not end the app.
+        if text.get(edit.at..edit.at + edit.removed.len()) != Some(&edit.removed) {
+            return Task::none();
+        }
+        edit.apply(&mut text);
+        // The field counts what a reader would call characters, and not bytes.
+        let caret = text_input::Value::new(&text[..edit.at + edit.inserted.len()]).len();
+        Task::batch([
+            self.set_field(field, text),
+            iced::widget::operation::move_cursor_to(field.id(), caret),
+        ])
     }
 
     /// Write the settings to disk, never more than one write at a time (#96, ADR-0052).
@@ -2750,10 +2845,8 @@ impl Shell {
         let tabs = self.tab_strip(ui, t, &split);
 
         let editor = text_editor(self.active_editor())
+            .id(keyboard::TEXT)
             .on_action(Message::Edit)
-            // Keeps the editor from typing the character of a shortcut. `on_key`
-            // carries the shortcut out (ADR-0160).
-            .key_binding(editor_key_binding)
             .font(fonts::resolve(self.core.editor_font()))
             .size(f32::from(self.core.font_size()))
             .wrapping(if self.core.word_wrap() {
@@ -2806,10 +2899,7 @@ impl Shell {
             None
         };
         let menu_open = menu.is_some();
-        let editor: Element<'_, Message> = match menu {
-            Some(menu) => stack![editor, menu].into(),
-            None => editor.into(),
-        };
+        let editor = float(editor.into(), menu.into_iter().collect());
 
         let status: Element<'_, Message> = match &self.error {
             // A read or save error takes the place of the status bar, with a `×` to
@@ -2985,66 +3075,70 @@ impl Shell {
         // The column must fill the window in both directions. Otherwise iced gives the
         // editor the width of the toolbar to wrap in instead of that of the window.
         // Long lines then run out of the window and cannot be reached (#34).
-        let mut layout = column![toolbar, controls, chrome_sep, tabs]
-            .width(Fill)
-            .height(Fill);
+        //
+        // The questions and the find bar have a place in it even while they are not
+        // shown. Otherwise what comes after them would move, and iced would forget its
+        // state (ADR-0226).
+        let mut questions = column![].width(Fill);
         if self.confirm_close.is_some() {
-            layout = layout.push(self.confirm_bar());
+            questions = questions.push(self.confirm_bar());
         }
         if self.confirm_quit.is_some() {
-            layout = layout.push(self.quit_confirm_bar());
+            questions = questions.push(self.quit_confirm_bar());
         }
         if !self.confirm_large_open.is_empty() {
-            layout = layout.push(self.large_open_confirm_bar());
+            questions = questions.push(self.large_open_confirm_bar());
         }
         // The bars for files that changed on disk (#51). The question about a save over
         // a changed file takes the place of the bar for the active tab. It can be about
         // another tab (#218).
         if self.confirm_overwrite.is_some() {
-            layout = layout.push(self.overwrite_confirm_bar());
+            questions = questions.push(self.overwrite_confirm_bar());
         } else if self.core.active_doc().disk_status != DiskStatus::InSync {
-            layout = layout.push(self.disk_change_bar());
+            questions = questions.push(self.disk_change_bar());
         }
-        if self.core.find.open {
-            layout = layout.push(self.find_bar());
-        }
-        let content = layout.push(editor).push(
+        let find_bar = if self.core.find.open {
+            self.find_bar()
+        } else {
+            Space::new().into()
+        };
+        let content = column![
+            toolbar,
+            controls,
+            chrome_sep,
+            tabs,
+            questions,
+            find_bar,
+            editor,
             container(status)
                 .width(Fill)
                 .padding([4, 12])
                 .style(theme::status_bar(t)),
-        );
+        ]
+        .width(Fill)
+        .height(Fill);
 
         // While a menu is open, a see-through layer covers the whole window, and only the
         // menu is above it. A click beside the menu lands on that layer, which closes the
         // menu and keeps the click to itself (#291). Because the layer has a shape for the
         // pointer, iced hides the pointer from what is below: no button lights up, and the
         // wheel does not scroll the text.
-        //
-        // Without a menu, `content` is in a `column`, which to iced is the same as a
-        // `stack`. If it stood there alone, the find bar would forget which field has the
-        // keyboard when a menu opens or closes. It is not a `stack`, because that asks for
-        // the shape of the pointer once more per frame, and with wrapping on, the editor
-        // walks all its lines for that.
-        let content: Element<'_, Message> = if menu_open {
-            stack![
-                content,
+        let mut in_front = Vec::new();
+        if menu_open {
+            in_front.push(
                 mouse_area(Space::new().width(Fill).height(Fill))
                     .on_press(Message::MenusDismissed)
                     .on_right_press(Message::MenusDismissed)
-                    .interaction(iced::mouse::Interaction::Idle),
-            ]
-            .into()
-        } else {
-            column![content].into()
-        };
+                    .interaction(iced::mouse::Interaction::Idle)
+                    .into(),
+            );
+        }
 
         // The About panel (#40), in the middle of the window. The layer behind it dims
         // the rest and closes the panel on a click beside it. The panel is not part of
         // the column, so it covers the editor instead of pushing it down.
-        let content: Element<'_, Message> = if self.core.about_open() {
-            stack![
-                content,
+        if self.core.about_open() {
+            in_front.push(
                 mouse_area(
                     container(Space::new())
                         .width(Fill)
@@ -3052,21 +3146,25 @@ impl Shell {
                         .style(theme::bar(t.overlay)),
                 )
                 .on_press(Message::CloseAbout)
-                .on_right_press(Message::CloseAbout),
-                self.about_panel(),
-            ]
-            .into()
-        } else {
-            content
-        };
+                .on_right_press(Message::CloseAbout)
+                .into(),
+            );
+            in_front.push(self.about_panel());
+        }
 
         // While a file is dragged over the window, show the "drop to open" overlay on
         // top of everything (#42).
         if self.drag_hover {
-            stack![content, Self::drop_overlay(ui, t)].into()
-        } else {
-            content
+            in_front.push(Self::drop_overlay(ui, t));
         }
+
+        let screen = keyboard::Screen {
+            document: self.core.active_doc().id,
+            find_open: self.core.find.open,
+            menu_open,
+            covered: self.core.about_open(),
+        };
+        keyboard::keyboard(float(content.into(), in_front), screen)
     }
 
     /// The bar that asks "close with unsaved changes?" (#31, ADR-0007). Its buttons,
@@ -3569,6 +3667,20 @@ fn lifted<'a>(card: impl Into<Element<'a, Message>>, by: Vector) -> Element<'a, 
         by
     };
     iced::widget::float(card).translate(move |_, _| by).into()
+}
+
+/// Put `over` on top of `under`. `under` keeps its place in the tree of widgets, and with
+/// it its state, whether there is something on top or not (ADR-0226).
+///
+/// To iced a `column` is the same as a `stack`. With nothing on top it must be the
+/// `column`: a `stack` asks `under` for the shape of the pointer once more per frame, and
+/// with wrapping on, the editor walks all its lines for that (#126).
+fn float<'a>(under: Element<'a, Message>, over: Vec<Element<'a, Message>>) -> Element<'a, Message> {
+    if over.is_empty() {
+        column![under].into()
+    } else {
+        stack![under].extend(over).into()
+    }
 }
 
 /// Put the controls of the toolbar into as many rows as `available` makes necessary,
@@ -7467,7 +7579,7 @@ mod tests {
 
     // ---- Keyboard shortcuts (#39) ----
 
-    use iced::keyboard::key::Named;
+    use iced::keyboard::key::{Code, Named, NativeCode, Physical};
     use iced::keyboard::{Key, Modifiers};
 
     /// A key for a character, as the app gets it from iced: the key without Shift.
@@ -7481,30 +7593,10 @@ mod tests {
         Modifiers::COMMAND
     }
 
-    /// A [`text_editor::KeyPress`] with `key` and `modifiers`, as the widget gives it
-    /// to [`editor_key_binding`]. `focused` says whether the editor has the focus,
-    /// which that function looks at.
-    fn key_press(key: Key, modifiers: Modifiers, focused: bool) -> text_editor::KeyPress {
-        // When a character is really typed, `text` holds it, and the widget makes its
-        // `Insert` from that. So fill it in here too.
-        let text = match &key {
-            Key::Character(c) => Some(c.clone()),
-            _ => None,
-        };
-        text_editor::KeyPress {
-            key: key.clone(),
-            modified_key: key,
-            physical_key: iced::keyboard::key::Physical::Unidentified(
-                iced::keyboard::key::NativeCode::Unidentified,
-            ),
-            modifiers,
-            text,
-            status: if focused {
-                text_editor::Status::Focused { is_hovered: false }
-            } else {
-                text_editor::Status::Active
-            },
-        }
+    /// [`super::on_key`] for a key whose place on the keyboard does not matter.
+    fn on_key(key: Key, modifiers: Modifiers) -> Option<Message> {
+        let nowhere = Physical::Unidentified(NativeCode::Unidentified);
+        super::on_key(None, &key, nowhere, modifiers)
     }
 
     #[test]
@@ -7607,52 +7699,74 @@ mod tests {
         assert!(on_key(Key::Named(Named::Enter), Modifiers::empty()).is_none());
     }
 
-    #[test]
-    fn editor_key_binding_suppresses_accelerator_insertion_only_while_focused() {
-        use text_editor::Binding;
-
-        // For the key of a shortcut (Ctrl+=, Ctrl+S, …), an editor with the focus gives
-        // an empty `Sequence`. The widget *takes* the key, so nothing is typed (#39),
-        // and does nothing with it. `on_key` sends the message (ADR-0160).
-        for c in ["=", "s", "n", "0"] {
-            match editor_key_binding(key_press(ch(c), cmd(), true)) {
-                Some(Binding::Sequence(seq)) => assert!(
-                    seq.is_empty(),
-                    "Ctrl+{c} must be a no-op consume, not run sub-bindings"
-                ),
-                other => {
-                    panic!("Ctrl+{c} should be suppressed by an empty Sequence, got {other:?}")
-                }
-            }
-        }
-
-        // Without the focus it takes no key. It returns what the widget does by
-        // default, and that is nothing without the focus. So the key is left for the
-        // widget that *does* have the focus.
-        assert!(!matches!(
-            editor_key_binding(key_press(ch("="), cmd(), false)),
-            Some(Binding::Sequence(_))
-        ));
-
-        // Plain typing goes to the default, an `Insert`, and is never held back.
-        assert!(matches!(
-            editor_key_binding(key_press(ch("a"), Modifiers::empty(), true)),
-            Some(Binding::Insert('a'))
-        ));
-
-        // Ctrl+C is the editor's own: the default, `Copy`, applies.
-        assert!(matches!(
-            editor_key_binding(key_press(ch("c"), cmd(), true)),
-            Some(Binding::Copy)
-        ));
+    /// What Ctrl or Cmd does together with the key at `place` if that key types `c`.
+    fn command_at(place: Code, c: &str) -> String {
+        format!(
+            "{:?}",
+            super::on_key(None, &ch(c), Physical::Code(place), cmd())
+        )
     }
 
     #[test]
-    fn on_event_routes_key_presses_and_falls_back_to_window_events() {
+    fn a_letter_that_is_not_latin_counts_as_the_place_of_its_key() {
+        // Each row: the key on an English keyboard, and what it types there, on a
+        // Russian and on a Greek keyboard.
+        for (place, english, russian, greek) in [
+            (Code::KeyN, "n", "т", "ν"),
+            (Code::KeyO, "o", "щ", "ο"),
+            (Code::KeyS, "s", "ы", "σ"),
+            (Code::KeyZ, "z", "я", "ζ"),
+            (Code::KeyY, "y", "н", "υ"),
+            (Code::KeyF, "f", "а", "φ"),
+            (Code::KeyH, "h", "р", "η"),
+            (Code::KeyG, "g", "п", "γ"),
+        ] {
+            let wanted = command_at(place, english);
+            assert_ne!(wanted, "None");
+            assert_eq!(command_at(place, russian), wanted, "Russian {russian}");
+            assert_eq!(command_at(place, greek), wanted, "Greek {greek}");
+        }
+        assert_eq!(command_at(Code::KeyQ, "й"), "Some(QuitRequested)");
+        // A Greek keyboard has a `;` there, and that counts as itself.
+        assert_eq!(command_at(Code::KeyQ, ";"), "None");
+        // A Thai keyboard has a letter in the place of the 0.
+        assert_eq!(command_at(Code::Digit0, "จ"), "Some(ZoomReset)");
+        let place = Physical::Code(Code::KeyS);
+        let save_as = super::on_key(None, &ch("ы"), place, cmd() | Modifiers::SHIFT);
+        assert!(matches!(save_as, Some(Message::SaveAs)));
+    }
+
+    #[test]
+    fn a_latin_letter_or_a_sign_counts_wherever_its_key_is() {
+        for (keyboard, place, c, wanted) in [
+            ("French", Code::KeyW, "z", "Some(Undo)"),
+            ("French", Code::KeyZ, "w", "None"),
+            ("French", Code::KeyA, "q", "Some(QuitRequested)"),
+            ("French", Code::KeyQ, "a", "None"),
+            ("French", Code::Digit6, "-", "Some(ZoomOut)"),
+            ("Dvorak", Code::KeyY, "f", "Some(OpenFind(Find))"),
+            ("Dvorak", Code::KeyF, "u", "None"),
+            ("Dvorak", Code::KeyQ, "'", "None"),
+            ("Turkish", Code::Equal, "-", "Some(ZoomOut)"),
+            ("Turkish", Code::KeyI, "ı", "None"),
+        ] {
+            assert_eq!(command_at(place, c), wanted, "{keyboard} {c}");
+        }
+    }
+
+    #[test]
+    fn ctrl_and_alt_together_are_no_shortcut_on_windows() {
+        // They are AltGr there, and with Q a German keyboard types `@`.
+        let quit = on_key(ch("q"), cmd() | Modifiers::ALT);
+        assert_eq!(quit.is_none(), cfg!(target_os = "windows"));
+    }
+
+    #[test]
+    fn on_event_passes_window_events_on_and_leaves_key_presses_alone() {
         let id = iced::window::Id::unique();
         let status = iced::event::Status::Ignored;
 
-        // A key press goes through the table of shortcuts (Ctrl+S is Save).
+        // `on_key` has carried out a shortcut (Ctrl+S) already. Here it would run twice.
         let key = iced::Event::Keyboard(iced::keyboard::Event::KeyPressed {
             key: ch("s"),
             modified_key: ch("s"),
@@ -7664,7 +7778,7 @@ mod tests {
             text: None,
             repeat: false,
         });
-        assert!(matches!(on_event(key, status, id), Some(Message::Save)));
+        assert!(on_event(key, status, id).is_none());
 
         // An event that is not from the keyboard still reaches `on_window_event`, here
         // a dropped file.

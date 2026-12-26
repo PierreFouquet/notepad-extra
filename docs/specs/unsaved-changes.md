@@ -31,7 +31,8 @@ The app shows which files have unsaved changes and asks before it throws any of 
 
 ### Quitting
 
-- Closing the window, Alt+F4 and Ctrl+Q (Cmd+Q on a Mac) all quit in the same way.
+- Closing the window, Alt+F4 and Ctrl+Q (Cmd+Q on a Mac) all quit in the same way. Only while the About
+  panel is open, Ctrl+Q does nothing; see [About and links](about-and-links.md).
 - With nothing unsaved, the app closes at once.
 - Otherwise it asks `1 unsaved document.` or `N unsaved documents.` with the answers `Save all`,
   `Discard all` and `Cancel`. Only unsaved tabs are counted.

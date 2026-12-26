@@ -135,7 +135,8 @@ enum Clean {
     Gone,
 }
 
-/// The undo and redo steps of one [`crate::Document`]. [`History::dirty`] only
+/// The undo and redo steps of one [`crate::Document`], or of one field of the find
+/// bar (#224), which has no saved state. [`History::dirty`] only
 /// knows whether the saved step is on top. The "•" of a tab comes from
 /// [`crate::Document::dirty`], which compares the text (ADR-0019), so typing
 /// something and deleting it again counts as saved there.
@@ -239,6 +240,12 @@ impl History {
         self.undo.push_back(entry);
         self.coalescible = false;
         Some(forward)
+    }
+
+    /// The number of the step that the next undo takes back, and of the one that the next
+    /// redo brings back.
+    pub fn next_steps(&self) -> [Option<u64>; 2] {
+        [self.undo.back(), self.redo.last()].map(|entry| entry.map(|entry| entry.id))
     }
 
     /// The step that `edit` should join, or `None` if it becomes a new one. Both

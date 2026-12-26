@@ -56,7 +56,6 @@ the app has to end.
 - #183: collects the cases in which the installed app does not start on real desktops.
 - #240: when one of several files on the command line cannot be read and a later one can,
   the message about the first is gone before the window appears.
-- #221: after the start, nothing you type appears until you click into the text.
 
 ## Out of scope
 

@@ -76,7 +76,13 @@ The keys are in [Keyboard shortcuts](keyboard-shortcuts.md).
 - It stays visible while the search field is in use.
 - The caret blinks, half a second on and half a second off, while the cursor is in the text and the
   window is in front.
-- A click in the text puts the caret there, and you can type. A click on a line number puts it at
+- What you type goes into the text, and no click is needed for that: not at the start, not after a
+  click on a button, a dropdown or a tab, not after opening a file, and not while a question is shown.
+  The exception is a field of the find bar while the cursor is in it; see
+  [Find and replace](find-and-replace.md).
+- While the right-click menu, the list of tabs or the list of a dropdown is open, typing does not reach
+  the text. The same goes for the About panel; see [About and links](about-and-links.md).
+- A click in the text puts the caret there. A click on a line number puts it at
   the left end of that row.
 - However far the text is scrolled sideways, clicking and dragging take the character under the pointer.
   An input method, with which you write Chinese or Japanese for example, opens its popup at the caret.
@@ -90,7 +96,7 @@ The keys are in [Keyboard shortcuts](keyboard-shortcuts.md).
 ### Right-click menu
 
 - A right-click in the text opens a menu at the pointer: `Cut`, `Copy`, `Paste`, `Select All`. The
-  caret and the selection stay as they are.
+  caret and the selection stay as they are, and the text does not scroll.
 - `Cut` and `Copy` do nothing when nothing is selected. `Paste` does nothing when the clipboard
   holds no text.
 - Cutting and pasting can be undone in one step each. A paste without a line break counts as typing,
@@ -103,8 +109,6 @@ The keys are in [Keyboard shortcuts](keyboard-shortcuts.md).
 
 - #139: without wrapping, changing the window's size is slow in a very long document, about half a
   second for each step at 200,000 lines.
-- #221: at the start, and after a click on a button, a dropdown or a tab, nothing you type appears
-  until you click into the text. Escape has the same effect.
 - #230: near the right or bottom edge of the window, part of the right-click menu is cut
   off.
 - #307: a double-click near the edge of a word selects the word next to it too.
@@ -114,6 +118,9 @@ The keys are in [Keyboard shortcuts](keyboard-shortcuts.md).
   brings a wider line into view. When making the window higher does that, the text can also jump back to
   the caret.
 - #290: without wrapping, scrolling one tab sideways scrolls the others too.
+- #312: the right-click menu and the list of tabs stay open while you type, and what you type is lost.
+- #351: on a touch screen, a tap into the text may not put the caret there.
+- #368: a key that types two letters at once, such as `لا` on an Arabic keyboard, types only the first.
 - #284: Ctrl+Home does not scroll to the top when the caret is already there. `Next` does not scroll
   back to a match that is still selected, if it is the only one.
 - #285: the scrollbar at the bottom covers the last row of the text.
@@ -207,8 +214,20 @@ The keys are in [Keyboard shortcuts](keyboard-shortcuts.md).
   `tests::buffer_sync::the_buffer_always_holds_the_documents_text`.
 - Caret and tabs: `tests::switching_tabs_restores_the_caret`,
   `tests::closing_the_active_tab_keeps_the_survivor_caret`.
+- Typing goes into the text: `keyboard::tests::typing_goes_into_the_text_from_the_start`,
+  `keyboard::tests::typing_goes_into_the_text_after_a_click_anywhere_else`,
+  `keyboard::tests::typing_goes_into_another_document_as_soon_as_it_is_on_screen`,
+  `keyboard::tests::typing_goes_into_the_text_once_the_about_panel_is_closed`,
+  `keyboard::tests::typing_goes_into_the_text_once_the_find_bar_is_closed`,
+  `keyboard::tests::escape_with_nothing_to_close_leaves_the_keyboard_with_the_text`,
+  `keyboard::tests::the_caret_does_not_blink_after_opening_a_file_behind_another_window`,
+  `keyboard::tests::what_comes_and_goes_around_the_text_does_not_reset_the_editor`.
+- Typing behind something that is open:
+  `keyboard::tests::typing_does_not_reach_the_text_while_a_dropdown_is_open`,
+  `keyboard::tests::typing_does_not_reach_the_text_while_a_menu_is_open`.
 - Right-click menu: `tests::right_click_opens_the_menu_and_every_action_closes_it`,
   `tests::right_click_opens_the_menu_at_the_tracked_cursor`,
+  `keyboard::tests::a_right_click_right_after_closing_the_menu_opens_it_at_the_pointer`,
   `tests::context_select_all_selects_the_whole_buffer`,
   `tests::context_paste_inserts_the_clipboard_through_the_core_edit_path`,
   `tests::context_cut_deletes_the_selection_while_copy_leaves_it`,
@@ -233,3 +252,4 @@ The keys are in [Keyboard shortcuts](keyboard-shortcuts.md).
 | #229 | With wrapping on, the text moves sideways only for the caret in a word wider than the window, and all rows are shown from their start again when the caret goes to a row that fits | accepted |
 | #283 | A line number, or a part of it, is never drawn outside the editor. The number of a row that is only partly visible is cut off at the edge, and no old number stays behind below the last line | accepted |
 | #381 | The app no longer crashes when the caret is at the start of a Hebrew or Arabic line that begins with a number, or, with wrapping on, of a line with one space or tab before a word wider than the window. Nor does it when the theme or the language changes while the caret is out of sight above. It finds the place of the caret itself, and in a line that runs from right to left the caret is drawn at the text | accepted |
+| #221 | The text has the keyboard from the start, and gets it back after a click on a button, a dropdown or a tab, after opening a file, and after closing About or the find bar. A question that appears does not take it away | accepted |

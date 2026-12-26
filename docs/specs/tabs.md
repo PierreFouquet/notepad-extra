@@ -15,7 +15,8 @@ belongs to its file, so switching away and back changes nothing.
 - An opened file gets a tab at the right end, and the app switches to it.
 - If the only tab is an untouched `Untitled` one, the opened file takes its place (ADR-0039).
   Untouched means: no file, no text and nothing unsaved. Text that was typed and deleted again
-  counts as untouched. A changed encoding does not.
+  counts as untouched. A changed encoding does not. If the file picker for saving the empty tab is
+  still open then, the name chosen there does nothing.
 - Several files opened together get one tab each.
 - Opening a file that is already open gives a second tab. The two tabs are separate: an edit in one
   does not show in the other.
@@ -62,8 +63,9 @@ belongs to its file, so switching away and back changes nothing.
   one can colour the text of the other.
 - #199: on Linux, a file whose name is not valid UTF-8 is shown as `Untitled`, and its language is
   not recognised.
-- #221: after a click on `New`, nothing you type appears until you click into the text.
 - #290: without wrapping, scrolling one tab sideways scrolls the others too.
+- #356: if all tabs fit again while the menu of `▾ N more` is open, the menu goes away. When they do not
+  fit any more, it opens by itself.
 
 ## Out of scope
 
@@ -76,6 +78,7 @@ belongs to its file, so switching away and back changes nothing.
 - Start, new and opened files: `app::tests::starts_with_one_blank_untitled_tab`,
   `tests::new_tab_adds_and_focuses_a_blank_buffer`, `ui_tests::clicking_new_opens_a_second_tab`,
   `app::tests::opening_into_pristine_blank_reuses_the_tab`,
+  `app::tests::a_save_of_the_blank_tab_does_not_reach_the_file_that_took_its_place`,
   `app::tests::opening_after_edit_adds_a_tab`,
   `app::tests::dropping_many_files_reuses_the_blank_once_then_appends`,
   `app::tests::a_blank_tab_whose_encoding_was_picked_is_not_pristine`.
@@ -109,3 +112,4 @@ belongs to its file, so switching away and back changes nothing.
 | Issue | Change | Status |
 | --- | --- | --- |
 | #157 | Written down as it is today | accepted |
+| #350 | A name chosen for the empty tab no longer reaches a file that has taken its place | accepted |

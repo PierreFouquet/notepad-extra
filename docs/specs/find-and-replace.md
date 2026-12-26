@@ -16,6 +16,10 @@ Finding text in the active tab, replacing it, and going to a line by its number.
 - If text within one line is selected when the bar opens, it is filled into `Find`. A selection over
   several lines is not.
 - Opening the bar does not move the caret.
+- After a click on a button, a dropdown or the scrollbar, typing still goes into the field that had the
+  cursor, and the cursor is at the end of it. So the next letter does not replace the selected match. A
+  click in the text, closing the bar and another document give the keyboard to the text. A right-click
+  does not.
 - The search text, the replacement and the options are the same for all tabs, and are kept until the
   app ends, even while the bar is closed.
 
@@ -53,7 +57,16 @@ Finding text in the active tab, replacing it, and going to a line by its number.
 - `All` leaves the caret and the selection where they are in the text. But if only a match, or a part
   of one, was selected, nothing is selected afterwards, and the caret is behind what took its place.
   After a double-click or a triple-click, the caret goes to the end of what is selected.
-- Each `Replace`, and each `All`, is one step for Undo.
+- Each `Replace`, and each `All`, is one step for Undo. Right after it, Ctrl+Z takes it back and Redo
+  brings it back, also while the cursor is in a field of the find bar. After several replacements in a
+  row, each Ctrl+Z takes back one. Once all of them are taken back, Ctrl+Z goes on with what was typed
+  in the field. After that, Redo in a field is only for that field too, and the replacements come back
+  with the `Redo` button, or with Ctrl+Y in the text.
+- "Right after" ends when a field, the text or the tab changes, or when the bar is opened anew. From then
+  on, Ctrl+Z in a field is only for what was typed there (see
+  [keyboard shortcuts](keyboard-shortcuts.md#in-the-find-bar)). The `Undo` button still takes back the
+  replacement, and so does Ctrl+Z after Escape or a click in the text. Going to the next match or saving
+  does not end it.
 - With `.*`, `$1` or `${name}` in the replacement stands for a group of the search text. Without it,
   `$` is an ordinary character.
 - Without a match, nothing changes and the tab does not become unsaved. The same is true when the
@@ -100,6 +113,12 @@ Finding text in the active tab, replacing it, and going to a line by its number.
   `app::tests::opening_the_bar_does_not_move_the_caret_on_a_residual_query`,
   `app::tests::seeding_the_query_from_a_selection_counts_without_revealing`,
   `app::tests::closing_the_bar_drops_the_highlight`.
+- Who gets what is typed: `keyboard::tests::a_field_of_the_find_bar_keeps_the_keyboard`,
+  `keyboard::tests::a_field_of_the_find_bar_keeps_the_keyboard_until_a_click_in_the_text`,
+  `keyboard::tests::another_document_takes_the_keyboard_from_the_find_bar`,
+  `keyboard::tests::the_first_save_of_a_document_leaves_the_keyboard_in_the_find_bar`,
+  `keyboard::tests::the_find_bar_opened_right_after_a_new_tab_has_the_keyboard`,
+  `keyboard::tests::typing_goes_into_the_text_once_the_find_bar_is_closed`.
 - Finding: `app::tests::incremental_find_reveals_first_match_and_counts`,
   `tests::find_query_selects_the_match_in_the_editor`,
   `app::tests::find_next_and_prev_cycle_with_wraparound`,
@@ -131,7 +150,15 @@ Finding text in the active tab, replacing it, and going to a line by its number.
   `app::tests::replace_all_with_no_match_is_a_noop`,
   `app::tests::identity_replacement_reveals_but_does_not_dirty`,
   `tests::replace_one_rewrites_the_buffer_and_reselects`, `tests::replace_all_rewrites_every_match`,
-  `stress::replace_all_on_a_huge_document_is_bounded_and_undoable`.
+  `stress::replace_all_on_a_huge_document_is_bounded_and_undoable`,
+  `keyboard::tests::undo_and_redo_right_after_a_replacement_are_for_the_replacement`,
+  `keyboard::tests::undo_does_not_go_on_from_one_replacement_to_an_older_one`,
+  `keyboard::tests::after_a_change_undo_in_a_field_is_no_longer_for_the_replacement`,
+  `keyboard::tests::undo_right_after_the_next_match_or_a_save_is_still_for_the_replacement`,
+  `keyboard::tests::undo_after_a_replacement_without_a_match_leaves_the_typing_before_it_alone`,
+  `keyboard::tests::undo_right_after_a_replacement_leaves_the_typing_before_it_alone`,
+  `keyboard::tests::escape_and_a_click_in_the_text_give_undo_to_the_text`,
+  `document::tests::an_undo_step_keeps_its_number`.
 - The caret and the selection after `All`:
   `tests::replacing_all_leaves_nothing_selected_of_the_match_that_was`,
   `tests::replacing_all_keeps_the_same_text_selected`,
@@ -156,5 +183,7 @@ Finding text in the active tab, replacing it, and going to a line by its number.
 | Issue | Change | Status |
 | --- | --- | --- |
 | #157 | Written down as it is today | accepted |
+| #224 | Ctrl+Z right after `Replace` or `All` takes the replacement back, also with the cursor in a field of the find bar | accepted |
+| #224 | "Right after" lasts until a field, the text or the tab changes, or the bar is opened anew. After several replacements in a row, each Ctrl+Z takes back one, and Redo brings them back. One Ctrl+Z more goes on with what was typed in the field, and from then on Redo there is for the field | accepted |
 | #281 | After `All`, a match that was selected is no longer selected, and nothing else is selected in its place | accepted |
 | #331 | `All` keeps a selection that was made with a double-click or a triple-click | accepted |

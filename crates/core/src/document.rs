@@ -157,6 +157,13 @@ impl Document {
         &self.content
     }
 
+    /// The number of the step that the next undo takes back, and of the one that the next
+    /// redo brings back. A step keeps its number, and no other step gets it until a new
+    /// text is loaded.
+    pub fn next_steps(&self) -> [Option<u64>; 2] {
+        self.history.next_steps()
+    }
+
     /// Number of characters in the document (#37). O(1) (#126).
     pub fn char_count(&self) -> usize {
         self.totals.chars
@@ -692,6 +699,28 @@ mod tests {
         assert!(d.commit("你\n好".into()));
         assert_eq!(d.word_count(), 2);
         d.assert_derived_data_matches_recount();
+    }
+
+    #[test]
+    fn an_undo_step_keeps_its_number() {
+        let mut d = doc("a");
+        assert_eq!(d.next_steps(), [None, None]);
+        d.commit("ab".into());
+        let [first, _] = d.next_steps();
+        d.commit("b".into());
+        let [second, redo] = d.next_steps();
+        assert!(first.is_some() && second.is_some() && first != second);
+        assert_eq!(redo, None);
+        d.undo();
+        assert_eq!(d.next_steps(), [first, second]);
+        d.undo();
+        assert_eq!(d.next_steps(), [None, first]);
+        d.redo();
+        assert_eq!(d.next_steps(), [first, second]);
+        // A new step does not get the number of the one that is gone.
+        d.commit("b".into());
+        let [third, _] = d.next_steps();
+        assert!(third != first && third != second);
     }
 
     #[test]

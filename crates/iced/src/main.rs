@@ -5616,7 +5616,7 @@ mod tests {
             shell.error.is_none(),
             "a non-UTF-8 file opens, never errors"
         );
-        assert!(!shell.core.active_doc().content().is_empty());
+        assert_eq!(shell.core.active_doc().content(), "it’s");
     }
 
     #[test]

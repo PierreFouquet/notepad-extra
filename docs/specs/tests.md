@@ -71,6 +71,7 @@ A change has every kind that applies to it (ADR-0103):
   `catastrophic_regex_pattern_stays_linear`.
 - Time limits: `status_and_dirty_on_a_200k_line_document_cost_nothing_per_frame`,
   `undo_and_redo_between_unsaved_states_copy_nothing`,
+  `typing_at_the_top_of_a_200k_line_document_diffs_at_memory_speed`,
   `undo_redo_on_a_large_document_does_not_rebuild_the_buffer`.
 - Every kind of message is among the random ones that the contract names:
   `the_random_message_stream_reaches_every_kind_of_message`,

@@ -687,29 +687,33 @@ fn typing_at_the_top_of_a_200k_line_document_diffs_at_memory_speed() {
     // through the whole document. Only that may be inside the timed part: no new
     // `String` and no moving of line starts (ADR-0158).
     //
-    // With 5.4 MB in a debug build, one comparison takes about 0.5 ms in blocks of
-    // 4 KiB with `memcmp`, and about 25 ms byte by byte (#126). For four hundred of
-    // them that is about 0.2 s or 10 s. The limit of 2 s is ten times the first and
-    // a fifth of the second.
+    // With 5.4 MB in a debug build, that takes about 0.3 ms in blocks (ADR-0125), as
+    // long as a plain comparison of the two texts. Byte by byte it takes 25 times as
+    // long, and character by character 300 times. Other programs on the machine can
+    // interrupt any of the rounds, so the fastest one of each kind counts.
     let text = "lorem ipsum dolor sit amet\n".repeat(200_000);
-    let mut next = String::with_capacity(text.len() + 1);
-    next.push('x');
-    next.push_str(&text);
-    let started = Instant::now();
-    for i in 0..400u32 {
+    let next = format!("x{text}");
+    let (mut diffing, mut comparing) = (Duration::MAX, Duration::MAX);
+    for i in 0..100u32 {
+        let started = Instant::now();
         let edit = if i % 2 == 0 {
             notepad_core::diff(&text, &next)
         } else {
             notepad_core::diff(&next, &text)
         }
         .expect("the buffers differ");
+        diffing = diffing.min(started.elapsed());
         assert_eq!(edit.at, 0, "the change is the single char at the top");
         assert_eq!(edit.removed.len() + edit.inserted.len(), 1);
+
+        let started = Instant::now();
+        assert!(std::hint::black_box(&next)[1..] == text);
+        comparing = comparing.min(started.elapsed());
     }
-    let elapsed = started.elapsed();
     assert!(
-        elapsed < Duration::from_secs(2),
-        "400 whole-document diffs took {elapsed:?}: `diff` is scanning byte by byte again (#126)"
+        diffing < comparing * 5,
+        "a diff of the whole document took {diffing:?}, against {comparing:?} for a plain \
+         comparison: `diff` is scanning byte by byte again (#126)"
     );
 }
 

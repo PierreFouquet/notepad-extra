@@ -11,7 +11,8 @@
 //! The selection, or the whole document without one. An operation on lines
 //! ([`TextOp::is_line_op`]) grows the selection to whole lines first. If the
 //! selection ends at the start of a line, that line is not one of them (#227). All
-//! other operations change just what is selected (ADR-0029).
+//! other operations change just what is selected (ADR-0029). [`TextOp::Unindent`] is
+//! an exception: without a selection it changes the line of the caret (ADR-0261).
 //!
 //! ## Line endings
 //!
@@ -66,6 +67,7 @@ pub enum TextOp {
     Indent,
     /// Take one level away from the start of every line, for Shift+Tab (#223): a tab, or up
     /// to `width` spaces. A tab right behind fewer than `width` spaces goes with them.
+    /// Without a selection, only the line of the caret changes (ADR-0261).
     Unindent { width: usize },
 }
 
@@ -76,7 +78,8 @@ pub struct Applied {
     pub content: String,
     /// The bytes `[start, end)` that the changed part takes up now, without the ending
     /// of its last line if that was not selected before. Without a selection, both are
-    /// where the caret goes.
+    /// where the caret goes. After [`TextOp::Unindent`] in a single line, they are at the
+    /// same text as before, and in the same order.
     pub selection: (usize, usize),
 }
 
@@ -153,6 +156,22 @@ impl TextOp {
 pub fn apply_to(content: &str, op: TextOp, selection: (usize, usize)) -> Applied {
     let lo = floor_boundary(content, selection.0.min(selection.1));
     let hi = floor_boundary(content, selection.0.max(selection.1));
+    if let TextOp::Unindent { width } = op
+        && !content[lo..hi].contains(['\n', '\r'])
+    {
+        let start = line_start(content, lo);
+        let level = first_level(&content[start..], width);
+        // An end inside the level goes to the start of the line.
+        let moved = |end| {
+            floor_boundary(content, end)
+                .saturating_sub(level)
+                .max(start)
+        };
+        return Applied {
+            content: [&content[..start], &content[start + level..]].concat(),
+            selection: (moved(selection.0), moved(selection.1)),
+        };
+    }
     if lo == hi {
         let new = op.apply(content);
         let caret = caret_after(op, content, &new, lo);
@@ -412,7 +431,7 @@ fn spaces_to_tabs(text: &str, width: usize) -> String {
 }
 
 /// How many bytes the first level of indentation of `line` takes up, as
-/// [`TextOp::Unindent`] says.
+/// [`TextOp::Unindent`] says. Other lines can come after it.
 fn first_level(line: &str, width: usize) -> usize {
     let spaces = line.bytes().take(width).take_while(|&b| b == b' ').count();
     let tab = spaces < width && line[spaces..].starts_with('\t');
@@ -710,7 +729,7 @@ mod tests {
 
     #[test]
     fn unindenting_takes_one_level_from_the_start_of_each_line() {
-        let unindented = |text: &str| whole(TextOp::Unindent { width: 4 }, text);
+        let unindented = |text: &str| TextOp::Unindent { width: 4 }.apply(text);
         for (line, want) in [
             ("\ta", "a"),
             ("\t\ta", "\ta"),
@@ -733,11 +752,52 @@ mod tests {
             let lines = |line| format!("x\n{line}\r{line}\r\n{line}\n\r{line}\n");
             assert_eq!(unindented(&lines(line)), lines(want));
         }
-        assert_eq!(whole(TextOp::Unindent { width: 2 }, "   a\n\tb"), " a\nb");
+        assert_eq!(TextOp::Unindent { width: 2 }.apply("   a\n\tb"), " a\nb");
         // Two spaces are selected, but the whole level goes.
         let applied = apply_to("a\n    b\nc", TextOp::Unindent { width: 4 }, (0, 4));
         assert_eq!(applied.content, "a\nb\nc");
         assert_eq!(applied.selection, (0, 3));
+    }
+
+    #[test]
+    fn unindenting_in_one_line_leaves_the_caret_and_the_selection_at_the_same_text() {
+        // `[` is where the selection begins and `|` the caret, on either side of it.
+        let op = TextOp::Unindent { width: 4 };
+        for (before, after) in [
+            ("\ta\n\tb|c\n\td", "\ta\nb|c\n\td"),
+            ("\t\tb|\n", "\tb|\n"),
+            ("a\r    bc|\r  d", "a\rbc|\r  d"),
+            ("  \tb|", "b|"),
+            ("|\tb", "|b"),
+            ("    \n|\tb", "    \n|b"),
+            // The caret is inside what goes, or right behind it.
+            ("a\n  |  b", "a\n|b"),
+            ("a\n    |b", "a\n|b"),
+            ("a\n    |", "a\n|"),
+            // A selection within the line, made in either direction.
+            ("\ta\n\tb[cd|e", "\ta\nb[cd|e"),
+            ("\ta\n\tb|cd[e", "\ta\nb|cd[e"),
+            ("  [  é|\nb", "[é|\nb"),
+            ("[  |  é", "[|é"),
+            // Nothing to take away.
+            ("\ta\nb|c", "\ta\nb|c"),
+            ("\ta\n|\n\tb", "\ta\n|\n\tb"),
+            ("|", "|"),
+        ] {
+            let place = |marked: &str, mark: char, other: char| {
+                marked
+                    .find(mark)
+                    .map(|at| marked[..at].replace(other, "").len())
+            };
+            let read = |marked: &str| {
+                let caret = place(marked, '|', '[').unwrap();
+                let content = marked.replace(['[', '|'], "");
+                let selection = (place(marked, '[', '|').unwrap_or(caret), caret);
+                Applied { content, selection }
+            };
+            let Applied { content, selection } = read(before);
+            assert_eq!(apply_to(&content, op, selection), read(after), "{before:?}");
+        }
     }
 
     #[test]
@@ -1021,7 +1081,11 @@ mod tests {
             for op in OPS {
                 let applied = apply_to(&text, op, (caret, caret));
                 let new = applied.content;
-                let want = if op.is_line_op() {
+                let want = if op == (TextOp::Unindent { width: 2 }) {
+                    // Only this line changes, and the caret stays beside the same text.
+                    let start = before.rfind('\n').map_or(0, |i| i + 1);
+                    before.len().saturating_sub(text.len() - new.len()).max(start)
+                } else if op.is_line_op() {
                     let lines: Vec<_> = new.split_inclusive('\n').chain([""]).collect();
                     let last = new.matches('\n').count();
                     let line = before.matches('\n').count().min(last);
@@ -1049,6 +1113,8 @@ mod tests {
             a in 0usize..32,
             b in 0usize..32,
         ) {
+            let (a, b) = (a.min(b), a.max(b).min(text.len()));
+            prop_assume!(a < b);
             let indented = apply_to(&text, TextOp::Indent, (a, b));
             let (start, end) = indented.selection;
             let lines = &indented.content[start..end];

@@ -568,7 +568,8 @@ pub enum Message {
     /// Run a text operation in the active document, as one undo step.
     /// `selection` is what is selected in the editor, as a range of bytes. The
     /// shell gets it from its widget, because the core has none. An empty range is the
-    /// caret, and means the whole document.
+    /// caret, and means the whole document, or for [`crate::textops::TextOp::Unindent`]
+    /// the line of the caret.
     TextOperation {
         op: crate::textops::TextOp,
         selection: (usize, usize),
@@ -1734,9 +1735,9 @@ fn replace_all_matches(state: &mut State, mut selection: (usize, usize)) -> Vec<
 
 /// Run a text operation (#54) in the active document, as one undo step.
 /// `selection` is what is selected in the editor, as a range of bytes; an empty range
-/// is the caret, and means the whole document. If the operation changes nothing, there
-/// is no undo step and no effect. Otherwise the changed text is selected again, or the
-/// caret stays in its line ([`crate::textops::apply_to`]).
+/// is the caret. What the operation changes then, and what is selected afterwards, is
+/// up to [`crate::textops::apply_to`]. If it changes nothing, there is no undo step and
+/// no effect.
 fn text_operation(
     state: &mut State,
     op: crate::textops::TextOp,
@@ -7029,7 +7030,14 @@ mod tests {
         fn find_state_and_reveals_stay_in_bounds(seq in prop::collection::vec(arb_message(), 0..80)) {
             let mut s = State::default();
             for m in seq {
-                let backwards = matches!(m, Message::ReplaceAll { selection: (a, b) } if a > b);
+                let backwards = matches!(
+                    m,
+                    Message::ReplaceAll { selection: (a, b) }
+                    | Message::TextOperation {
+                        op: crate::textops::TextOp::Unindent { .. },
+                        selection: (a, b),
+                    } if a > b
+                );
                 let effects = update(&mut s, m);
                 let content = s.active_doc().content();
                 if let Some(hit) = s.find.current {
@@ -7167,6 +7175,24 @@ mod tests {
         assert_eq!(update(&mut s, Message::TextOperation { op, selection }), []);
         update(&mut s, Message::Redo);
         assert_eq!(s.active_doc().content(), texts[1]);
+    }
+
+    #[test]
+    fn unindenting_the_line_of_the_caret_is_one_undo_step() {
+        // #223
+        let mut s = State::default();
+        update(&mut s, Message::Edited("\ta\n\t\tb\n\tc".into()));
+        let op = crate::textops::TextOp::Unindent { width: 4 };
+        for (at, want, caret) in [(6, "\ta\n\tb\n\tc", 5), (5, "\ta\nb\n\tc", 4)] {
+            let selection = (at, at);
+            let fx = update(&mut s, Message::TextOperation { op, selection });
+            assert_eq!(s.active_doc().content(), want);
+            assert_eq!(reveal(&fx), Some((caret, caret)));
+        }
+        update(&mut s, Message::Undo);
+        assert_eq!(s.active_doc().content(), "\ta\n\tb\n\tc");
+        update(&mut s, Message::Undo);
+        assert_eq!(s.active_doc().content(), "\ta\n\t\tb\n\tc");
     }
 
     /// Before #289 the second tab joined the first one's step, because it only adds text

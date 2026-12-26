@@ -160,7 +160,7 @@ pub enum Decode {
 impl Decode {
     /// Decode `bytes` this way and return the text with the encoding it had. Only
     /// [`Decode::Strict`] can fail. The bytes are taken over, so valid UTF-8 becomes
-    /// the text without a copy (ADR-0145), unless it is ASCII and keeps another encoding.
+    /// the text without a copy (ADR-0145), unless the file keeps UTF-16.
     pub fn decode(self, bytes: Vec<u8>) -> Result<(String, FileEncoding), String> {
         match self {
             Decode::Detect => Ok(decode_owned(bytes, None)),
@@ -210,8 +210,13 @@ fn decode_owned(mut bytes: Vec<u8>, had: Option<FileEncoding>) -> (String, FileE
     // first anyway.
     let had = had.filter(|had| !had.bom && had.enc != UTF_8);
     let bytes = match String::from_utf8(bytes) {
-        Ok(text) if had.is_none() || !text.is_ascii() => return (text, FileEncoding::default()),
-        Ok(text) => text.into_bytes(),
+        Ok(text) => match had.filter(|_| text.is_ascii()) {
+            None => return (text, FileEncoding::default()),
+            // ASCII is the same in all old encodings.
+            Some(had) if had.enc.is_ascii_compatible() => return (text, had),
+            // But in UTF-16 two bytes make one letter, so the bytes have to be decoded.
+            Some(_) => text.into_bytes(),
+        },
         Err(err) => {
             // Without a length, the error is a letter that is cut off at the end.
             let cut_off = err.utf8_error().error_len().is_none();
@@ -589,6 +594,13 @@ mod tests {
         assert_eq!(text, "hi");
         assert_eq!(enc, fe("UTF-8 BOM"));
         assert_eq!(text.as_ptr(), ptr, "a BOM is stripped in place");
+
+        // ASCII is the same in the encoding that the file keeps.
+        let bytes = b"hi".to_vec();
+        let ptr = bytes.as_ptr();
+        let kept = decode_owned(bytes, Some(fe("Shift_JIS")));
+        assert_eq!(kept, ("hi".to_string(), fe("Shift_JIS")));
+        assert_eq!(kept.0.as_ptr(), ptr, "ASCII must not be copied");
 
         // `decode_strict_owned` must not copy either.
         let bytes = vec![0xEF, 0xBB, 0xBF, b'x'];

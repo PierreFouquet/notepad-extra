@@ -65,6 +65,9 @@ the fonts and the language. There is no menu bar.
 
 - #354: when an open dropdown is scrolled, the entry at the upper edge of its list is drawn over the
   dropdown itself.
+- #418: the last row of the text can be drawn over the open list of a dropdown.
+- #419: a question that appears while a dropdown is open takes two clicks to answer. The first one only
+  closes the dropdown.
 
 ## Out of scope
 

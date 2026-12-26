@@ -1240,6 +1240,9 @@ impl Shell {
             // shows no error.
             .filter(|path| arg_names_a_file(path))
             .map(|path| {
+                // A drop and the picker give the full path, and a tab is found by it
+                // (ADR-0221).
+                let path = std::path::absolute(&path).unwrap_or(path);
                 let result = core::io::read_file_bytes(&path);
                 self.dispatch(Message::FileRead { path, result })
             })
@@ -1463,17 +1466,20 @@ impl Shell {
                 }
             }
 
-            // A file that was picked and one that was dropped go the same way: read in
-            // the background, then `FileRead`. If the read fails, because the file is
-            // missing or is a folder, that shows the error and opens no tab. #42 wants
-            // that for a dropped folder. Binary files do open (ADR-0034).
-            Message::OpenPicked(Some(path)) => Self::read_into_tab(path),
+            // A file that was picked and one that was dropped go the same way: to its tab
+            // if it is open (ADR-0221), and otherwise read in the background, then
+            // `FileRead`. If the read fails, because the file is missing or is a folder,
+            // that shows the error and opens no tab. #42 wants that for a dropped folder.
+            // Binary files do open (ADR-0034).
+            Message::OpenPicked(Some(path)) => {
+                self.apply_core(core::Message::OpenPathChosen(path), Resync::No)
+            }
             Message::OpenPicked(None) => Task::none(),
             Message::FileDropped(path) => {
                 // The files have been dropped, so hide the overlay. With several files
                 // this comes once for each, which does no harm.
                 self.drag_hover = false;
-                Self::read_into_tab(path)
+                self.apply_core(core::Message::OpenPathChosen(path), Resync::No)
             }
             // A drag (#42): show the overlay while a file is over the window, and hide
             // it if the drag leaves without a drop.
@@ -1489,6 +1495,11 @@ impl Shell {
             Message::FileRead { path, result } => match result {
                 Ok(bytes) => {
                     self.error = None;
+                    // It may have got a tab while it was being read, for example because
+                    // it was dropped twice. That tab keeps its buffer and its caret.
+                    if self.core.tab_of(&path).is_some() {
+                        return self.apply_core(core::Message::OpenPathChosen(path), Resync::No);
+                    }
                     // Take the fingerprint now, while the bytes are here. So the tab
                     // knows from the start what to compare a change on disk with (#51),
                     // and the file is read only once. This has to come first, because
@@ -3945,6 +3956,21 @@ mod tests {
         assert_eq!(shell.active_editor().text().trim_end(), "fn beta() {}");
         assert!(shell.core.docs.iter().all(|d| !d.dirty()));
         assert!(shell.title.contains("b.rs"), "title: {}", shell.title);
+    }
+
+    #[test]
+    fn boot_opens_a_file_that_is_named_twice_once() {
+        // The picker and a drop give the whole path, so the tab has to have it too, or a
+        // file named on the command line would get a second tab later (#209).
+        let whole = std::path::absolute("Cargo.toml").expect("a working folder");
+        let names = ["Cargo.toml", "build.rs", "./Cargo.toml"].map(PathBuf::from);
+        let (mut shell, _) = Shell::boot_with(core::Preferences::default(), names.to_vec());
+        assert_eq!(shell.core.docs.len(), 2);
+        assert_eq!(shell.core.active, 0, "the last file named is active");
+        let _ = shell.update(Message::TabSelected(1));
+        drop_file(&mut shell, &whole);
+        assert_eq!(shell.core.docs.len(), 2);
+        assert_eq!(shell.core.active_doc().path, Some(whole));
     }
 
     #[test]
@@ -7284,7 +7310,7 @@ mod tests {
     // ---- Dropping files onto the window (#42) ----
 
     /// Drops the file at `path` onto the shell. In the app, `Message::FileDropped`
-    /// calls `read_into_tab`, which reads the file in the background and sends a
+    /// ends in `read_into_tab`, which reads the file in the background and sends a
     /// `FileRead`. Nothing runs in the background here, so this reads the file with the
     /// same `read_file_bytes` and sends the `FileRead` itself.
     fn drop_file(shell: &mut Shell, path: &Path) {
@@ -7406,6 +7432,57 @@ mod tests {
         assert!(shell.error.is_none());
         assert_eq!(shell.core.active_doc().title(), "c.md");
         assert_eq!(shell.active_editor().text().trim_end_matches('\n'), "# cee");
+    }
+
+    #[test]
+    fn opening_a_file_that_is_open_goes_to_its_tab() {
+        // Regression (#209): it got a second tab that knew nothing of the first, and
+        // saving there wrote older text over newer.
+        let dir = tempfile::tempdir().expect("tempdir");
+        let [a, b] = ["a.txt", "b.txt"].map(|name| {
+            let path = dir.path().join(name);
+            std::fs::write(&path, "old").expect("seed the file");
+            path
+        });
+        let (mut shell, _) = Shell::new();
+        drop_file(&mut shell, &a);
+        let first = shell.core.active_doc().id;
+        let _ = shell.update(Message::Edit(paste("new, ")));
+        let caret = shell.active_editor().cursor();
+        let picked = Message::OpenPicked(Some(a.clone()));
+        for message in [Message::FileDropped(a.clone()), picked] {
+            drop_file(&mut shell, &b);
+            assert_ne!(shell.core.active_doc().id, first);
+            let _ = shell.update(message);
+            assert_eq!(shell.core.active_doc().id, first);
+        }
+        // It may also have been read already, because it was dropped twice in a row.
+        drop_file(&mut shell, &b);
+        drop_file(&mut shell, &a);
+        assert_eq!(shell.core.active_doc().id, first);
+
+        assert_eq!(shell.core.docs.len(), 2, "one tab per file");
+        assert_eq!(shell.core.active_doc().content(), "new, old");
+        assert!(shell.core.active_doc().dirty());
+        assert_eq!(shell.active_editor().text().trim_end(), "new, old");
+        assert_eq!(shell.active_editor().cursor(), caret, "the caret stays");
+        let _ = shell.update(Message::Undo);
+        assert_eq!(shell.core.active_doc().content(), "old");
+    }
+
+    #[test]
+    fn a_file_that_is_open_but_can_no_longer_be_read_goes_to_its_tab_too() {
+        let (mut shell, _) = Shell::new();
+        let gone = Path::new("/definitely/not/here.txt");
+        let id = open_file(&mut shell, gone.to_str().expect("a UTF-8 path"), "text");
+        let _ = shell.update(Message::NewTab);
+        let _ = shell.update(Message::FileDropped(gone.to_path_buf()));
+        assert_eq!(shell.core.active_doc().id, id);
+        assert_eq!(shell.error, None);
+        // If it was being read a second time, the failure changes nothing in the tab.
+        drop_file(&mut shell, gone);
+        assert_eq!(shell.core.docs.len(), 2);
+        assert_eq!(shell.core.active_doc().content(), "text");
     }
 
     #[test]

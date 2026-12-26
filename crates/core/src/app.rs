@@ -10,7 +10,7 @@ use crate::find::{self, Match, Matcher, SearchError, SearchOptions};
 use crate::prefs::Preferences;
 use crate::text::EndOfLine;
 use notepad_syntax::ThemeMode;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
 /// The id of an open document. It never changes, so an effect that finishes later
@@ -330,6 +330,14 @@ impl State {
         &self.docs[self.active]
     }
 
+    /// The index in `docs` of the tab that has the file at `path`, if it is open. Paths
+    /// are only compared, so the caller has to give the full path (ADR-0221).
+    pub fn tab_of(&self, path: &Path) -> Option<usize> {
+        self.docs
+            .iter()
+            .position(|d| d.path.as_deref() == Some(path))
+    }
+
     fn doc_mut(&mut self, id: TabId) -> Option<&mut Document> {
         self.docs.iter_mut().find(|d| d.id == id)
     }
@@ -358,10 +366,15 @@ pub enum Message {
     NewTab,
     /// The user wants to open a file. The shell shows the dialog.
     OpenRequested,
+    /// The user has chosen a file to open, in the dialog or by dropping it. If it is open
+    /// already, this goes to its tab (ADR-0221). Otherwise the shell reads it
+    /// ([`Effect::ReadFile`]).
+    OpenPathChosen(PathBuf),
     /// The shell has read a file that the user chose or dropped. It has detected
     /// `encoding` from the bytes ([`crate::encoding::decode`]). `disk` is the
     /// file's fingerprint at that moment, and what the watch reports later is
-    /// compared with it (#51). `None` if the shell could not get one.
+    /// compared with it (#51). `None` if the shell could not get one. If the file has
+    /// got a tab in the meantime, this only goes to it (ADR-0221).
     FileLoaded {
         path: PathBuf,
         content: String,
@@ -680,12 +693,21 @@ pub fn update(state: &mut State, message: Message) -> Vec<Effect> {
 
         Message::OpenRequested => vec![Effect::PickOpenPath],
 
+        Message::OpenPathChosen(path) => match state.tab_of(&path) {
+            Some(index) => update(state, Message::TabSelected(index)),
+            None => vec![Effect::ReadFile(path)],
+        },
+
         Message::FileLoaded {
             path,
             content,
             encoding,
             disk,
         } => {
+            // It may have got a tab while it was being read (ADR-0221).
+            if let Some(index) = state.tab_of(&path) {
+                return update(state, Message::TabSelected(index));
+            }
             let (eol, normalized) = EndOfLine::normalize(content);
             let language = notepad_syntax::detect(path.to_str().unwrap_or(""));
 
@@ -1586,6 +1608,47 @@ mod tests {
             assert_eq!(s.docs[i].content(), EndOfLine::to_lf(content));
         }
         assert_eq!(s.active_doc().title(), "c.md");
+    }
+
+    #[test]
+    fn a_file_that_is_open_is_not_opened_again() {
+        // Regression (#209): it got a second tab, which knew nothing of the first.
+        let mut s = State::default();
+        load(&mut s, "/t/a.txt", "old");
+        update(&mut s, Message::Edited("mine".into()));
+        update(&mut s, Message::SetEncoding("UTF-16 LE".into()));
+        load(&mut s, "/t/b.txt", "bee");
+        let before = s.docs.clone();
+        let a = || PathBuf::from("/t/a.txt");
+        let read_twice = Message::FileLoaded {
+            path: a(),
+            content: "changed on disk".into(),
+            encoding: FileEncoding::default(),
+            disk: None,
+        };
+        for message in [Message::OpenPathChosen(a()), read_twice] {
+            update(&mut s, Message::TabSelected(1));
+            let title = Effect::SetTitle {
+                title: "a.txt".into(),
+                dirty: true,
+            };
+            assert_eq!(update(&mut s, message), vec![title], "nothing is read");
+            assert_eq!(s.active, 0);
+        }
+        // The text, the unsaved edits and the encoding are as they were, and so are the
+        // undo steps.
+        for (before, now) in before.iter().zip(&s.docs) {
+            assert_eq!(before.content(), now.content());
+            assert_eq!(before.encoding, now.encoding);
+        }
+        assert_eq!(s.docs.len(), 2);
+        update(&mut s, Message::Undo);
+        assert_eq!(s.active_doc().content(), "old");
+
+        let c = PathBuf::from("/t/c.txt");
+        let fx = update(&mut s, Message::OpenPathChosen(c.clone()));
+        assert_eq!(fx, vec![Effect::ReadFile(c)], "this one is not open");
+        assert_eq!(s.active, 0, "it has no tab before it is read");
     }
 
     #[test]
@@ -4495,8 +4558,11 @@ mod tests {
                 content: c,
                 encoding: FileEncoding::default(),
             }),
-            ("[a-z]{1,6}", any::<String>()).prop_map(|(n, c)| Message::FileLoaded {
-                path: PathBuf::from(format!("/t/{n}.txt")),
+            // A file to open (#209). There are only a few names, so that some of the files
+            // are open already.
+            r"/t/[a-c]\.txt".prop_map(|path| Message::OpenPathChosen(PathBuf::from(path))),
+            (r"/t/[a-c]\.txt", any::<String>()).prop_map(|(path, c)| Message::FileLoaded {
+                path: PathBuf::from(path),
                 content: c,
                 encoding: FileEncoding::default(),
                 disk: None,
@@ -4651,6 +4717,7 @@ mod tests {
         let expected: BTreeSet<String> = [
             "NewTab",
             "OpenRequested",
+            "OpenPathChosen",
             "SaveRequested",
             "SaveAsRequested",
             "Edited",
@@ -4740,14 +4807,27 @@ mod tests {
         }
 
         /// Whatever messages come, there is always a document, `active` is always
-        /// inside the list, and nothing panics.
+        /// inside the list, and nothing panics. Opening a file never gives it a second
+        /// tab, and its tab is then the active one (#209).
         #[test]
         fn active_index_and_nonempty_invariants_hold(seq in prop::collection::vec(arb_message(), 0..80)) {
             let mut s = State::default();
             for m in seq {
+                let (opened, loaded) = match &m {
+                    Message::OpenPathChosen(path) => (Some(path.clone()), false),
+                    Message::FileLoaded { path, .. } => (Some(path.clone()), true),
+                    _ => (None, false),
+                };
+                let tabs = |s: &State| {
+                    let with_path = s.docs.iter().filter(|d| d.path.is_some());
+                    with_path.filter(|d| d.path == opened).count()
+                };
+                let before = tabs(&s);
                 let _ = update(&mut s, m);
                 prop_assert!(!s.docs.is_empty());
                 prop_assert!(s.active < s.docs.len());
+                prop_assert_eq!(tabs(&s), if loaded { before.max(1) } else { before });
+                prop_assert!(tabs(&s) == 0 || s.active_doc().path == opened);
                 // However zooming in, out and reset are mixed, the font size stays
                 // in its range (#35).
                 prop_assert!(s.font_size() >= State::MIN_FONT_SIZE);
@@ -5095,7 +5175,7 @@ mod tests {
             let mut running = Vec::new(); // the saves that are not done yet
             rebaseline(&s, &mut saved);
             update(&mut s, Message::FindOpened); // replacing needs the open bar
-            for step in steps {
+            for (serial, step) in steps.into_iter().enumerate() {
                 match step {
                     Rewrite::Edit { pos, len, text } => {
                         let cur = s.active_doc().content();
@@ -5124,7 +5204,7 @@ mod tests {
                         update(&mut s, Message::TextOperation { op, selection });
                     }
                     Rewrite::Load(text) => {
-                        load(&mut s, "/t/loaded.txt", &text);
+                        load(&mut s, &format!("/t/loaded{serial}.txt"), &text);
                         rebaseline(&s, &mut saved);
                     }
                     Rewrite::Reload(content) => {

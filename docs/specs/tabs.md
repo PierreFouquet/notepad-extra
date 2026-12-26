@@ -17,8 +17,13 @@ belongs to its file, so switching away and back changes nothing.
   Untouched means: no file, no text and nothing unsaved. Text that was typed and deleted again
   counts as untouched. A changed encoding does not.
 - Several files opened together get one tab each.
-- Opening a file that is already open gives a second tab. The two tabs are separate: an edit in one
-  does not show in the other.
+- Opening a file that is already open goes to its tab (ADR-0221), whether the file is picked, dropped
+  or named on the command line. Nothing in the tab changes: its text, unsaved edits and undo steps
+  stay.
+- A file is recognised by its full path. So two tabs can still have one file: after `Save As` onto a
+  file that is open in another tab, or if it is opened by another path, for example through a link.
+  An edit in one of them does not show in the other. Both are told when the file changes; see
+  [changes from outside](changes-from-outside.md).
 - A tab shows the file name without its folder (ADR-0040), or `Untitled`.
 - An unsaved tab shows ` •` after the name. The window title is the name of the active file, then
   ` — Notepad Extra`, with `• ` in front while that file is unsaved.
@@ -79,6 +84,11 @@ belongs to its file, so switching away and back changes nothing.
   `app::tests::opening_after_edit_adds_a_tab`,
   `app::tests::dropping_many_files_reuses_the_blank_once_then_appends`,
   `app::tests::a_blank_tab_whose_encoding_was_picked_is_not_pristine`.
+- A file that is already open: `app::tests::a_file_that_is_open_is_not_opened_again`,
+  `app::tests::active_index_and_nonempty_invariants_hold`,
+  `tests::opening_a_file_that_is_open_goes_to_its_tab`,
+  `tests::a_file_that_is_open_but_can_no_longer_be_read_goes_to_its_tab_too`,
+  `tests::boot_opens_a_file_that_is_named_twice_once`.
 - Names: `document::tests::title_is_the_basename_or_untitled`,
   `app::tests::title_is_the_basename_not_the_full_path`,
   `tests::tab_names_borrow_clean_titles_and_allocate_only_the_dirty_marker`,
@@ -97,7 +107,6 @@ belongs to its file, so switching away and back changes nothing.
 - Many tabs: `stress::hundreds_of_open_operations_stay_bounded`.
 - No test: the tab on the right becomes active when the active tab in the middle closes.
 - No test: the menu of `▾ N more`, that is its entries, its `×`, and how it closes.
-- No test: the same file opened twice gives two tabs.
 - First contact: `evals/tabs.md`.
 
 ## Changes

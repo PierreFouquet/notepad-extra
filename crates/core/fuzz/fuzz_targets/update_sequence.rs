@@ -11,7 +11,7 @@ use std::path::PathBuf;
 // Built by hand, not derived on the core types (ADR-0107). Add every new `Message`
 // here, or it is never fuzzed.
 fn arb_message(u: &mut Unstructured) -> arbitrary::Result<Message> {
-    Ok(match u.int_in_range(0u8..=34)? {
+    Ok(match u.int_in_range(0u8..=35)? {
         0 => Message::NewTab,
         1 => Message::OpenRequested,
         2 => Message::SaveRequested,
@@ -93,6 +93,8 @@ fn arb_message(u: &mut Unstructured) -> arbitrary::Result<Message> {
         33 => Message::KeepMine {
             id: TabId::arbitrary(u)?,
         },
+        // A file to open, which may be open already (#209).
+        34 => Message::OpenPathChosen(PathBuf::from(String::arbitrary(u)?)),
         _ => Message::OverwriteConfirmed {
             id: TabId::arbitrary(u)?,
         },

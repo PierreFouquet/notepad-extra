@@ -11,9 +11,9 @@ Every push to a pull request starts all checks again. GitHub gives us only a cer
 machines at a time, and very few with macOS. A run for an older commit takes some of them, although
 nobody needs its result any more.
 
-Until now this was so only for `packaging.yml` (ADR-0195), which has the most jobs. On 2026-12-26
-about 350 jobs were waiting, some for more than an hour. 39 of them were `native-ci` and `audit`
-jobs for older commits.
+Until now a newer push cancelled only the older run of `packaging.yml` (ADR-0195), which has the most
+jobs. On 2026-12-26 about 350 jobs were waiting, some for more than an hour. 39 of them were
+`native-ci` and `audit` jobs for older commits.
 
 ## Decision
 
@@ -24,6 +24,8 @@ requests. Every other run is left alone: those on `main`, the weekly ones and th
 
 - An older commit of a pull request may have no result. Only the newest one counts for merging.
 - If you push again before a run has ended, you do not learn what it would have found. The new run
-  finds it too, unless the push has fixed it.
+  normally finds it too, unless the push has fixed it. Only the tests with random input can miss it.
+- If somebody starts an older run of a pull request again, it cancels the newest one.
 - Every push to `main` gets a complete result.
-- A new workflow that runs on pull requests needs the same three lines.
+- A new workflow that runs on pull requests needs the same three lines. They can be copied as they are,
+  because the name of the workflow is part of the group.

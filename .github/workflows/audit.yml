@@ -12,9 +12,10 @@ on:
   schedule:
     - cron: "0 7 * * 1" # Mondays, 07:00 UTC
 
-# A newer push to a pull request stops this older run: ADR-0244.
+# A newer push to a pull request cancels its older run. Every other run has a group of
+# its own, so nothing cancels it (ADR-0244).
 concurrency:
-  group: audit-${{ github.event.pull_request.number || github.run_id }}
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
   cancel-in-progress: true
 
 permissions:

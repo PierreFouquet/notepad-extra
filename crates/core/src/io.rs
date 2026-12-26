@@ -264,15 +264,19 @@ mod tests {
     }
 
     #[test]
-    fn atomic_write_survives_a_torn_write() {
-        // A crash after writing the temporary file and before the rename (#96): the
-        // temporary file holds half of the new content. The real file still holds
-        // the old one, so the settings are not lost.
+    fn atomic_write_replaces_the_old_file_and_never_writes_into_it() {
+        // Whenever the app dies, the whole old content must still be there (#96). A
+        // second name for the old file shows that nothing was written into it. An
+        // earlier crash may have left half a temporary file, which must not matter.
         let dir = tempdir().expect("tempdir");
         let path = dir.path().join("preferences.json");
-        write_file_atomic(&path, "GOOD").expect("commit good");
-        fs::write(dir.path().join("preferences.json.tmp"), "TORN").expect("stage torn temp");
-        assert_eq!(read_file(&path).expect("read"), "GOOD");
+        let old = dir.path().join("old.json");
+        fs::write(&path, "old").expect("seed file");
+        fs::hard_link(&path, &old).expect("second name");
+        fs::write(tmp_sibling(&path), "half").expect("seed temp");
+        write_file_atomic(&path, "new").expect("write");
+        assert_eq!(read_file(&path).expect("read"), "new");
+        assert_eq!(read_file(&old).expect("read"), "old");
     }
 
     #[test]

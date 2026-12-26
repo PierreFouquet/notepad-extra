@@ -2179,8 +2179,7 @@ mod tests {
         let mut s = State::default();
         update(&mut s, Message::TabSelected(42));
         assert_eq!(s.active, 0);
-        update(&mut s, Message::TabClosed(42));
-        assert_eq!(s.docs.len(), 1);
+        assert!(update(&mut s, Message::TabClosed(42)).is_empty());
     }
 
     // ---- Closing a tab with unsaved changes (#31) ----
@@ -4302,12 +4301,13 @@ mod tests {
         fn buffer_stays_consistent_under_random_edits(edits in prop::collection::vec(any::<String>(), 0..40)) {
             let mut s = State::default();
             for e in edits {
-                update(&mut s, Message::Edited(e));
-                prop_assert!(s.active_doc().content().is_char_boundary(0));
+                update(&mut s, Message::Edited(e.clone()));
+                prop_assert_eq!(s.active_doc().content(), e);
             }
             let top = s.active_doc().content().to_string();
             // Undo a lot, then redo a lot: we must return to the same top.
             for _ in 0..60 { update(&mut s, Message::Undo); }
+            prop_assert_eq!(s.active_doc().content(), "");
             for _ in 0..60 { update(&mut s, Message::Redo); }
             prop_assert_eq!(s.active_doc().content().to_string(), top);
         }

@@ -7,7 +7,7 @@
 
 use notepad_core::find::{self, goto_line_offset};
 use notepad_core::{
-    Effect, FileEncoding, Matcher, Message, SearchOptions, State, brackets, status, update,
+    Edit, Effect, FileEncoding, Matcher, Message, SearchOptions, State, brackets, status, update,
 };
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
@@ -120,13 +120,13 @@ fn edit_storm_then_full_undo_walks_back_consistently() {
     // Undo far more often than there are steps in the history. No step may panic.
     for _ in 0..4000 {
         update(&mut s, Message::Undo);
-        assert!(!s.docs.is_empty());
     }
-    // The history has dropped the oldest edits, so undo does not get back to the
-    // empty text. A redo must still continue from the text that is left.
+    // The history keeps 500 steps (ADR-0124), so undo does not get back to the empty
+    // text. A redo must still continue from the text that is left.
     let remaining = s.active_doc().content().to_string();
+    assert!(remaining.ends_with("\nline2499\n"));
     update(&mut s, Message::Redo);
-    assert!(s.active_doc().content().starts_with(&remaining));
+    assert_eq!(s.active_doc().content(), remaining + "line2500\n");
 }
 
 #[test]
@@ -529,35 +529,46 @@ fn status_and_dirty_on_a_200k_line_document_cost_nothing_per_frame() {
     // take many minutes. As it is, they take well under a second, even in a debug
     // build. The limit is wide (ADR-0158): only a recount of the whole text exceeds
     // it.
-    let s = two_hundred_thousand_lines();
+    //
+    // Comparing the text with the saved one costs far less, about 0.5 ms, so
+    // `dirty()` is called ten times as often. Both texts have the same length and
+    // differ in the last letter, or the comparison would end early.
+    let mut s = two_hundred_thousand_lines();
+    let text = s.active_doc().content().strip_suffix("t\nx").unwrap();
+    let text = format!("{text}x\n");
+    update(&mut s, Message::Edited(text));
     let doc = s.active_doc();
     let lines = doc.line_count();
     assert_eq!(lines, 200_001);
 
     let started = Instant::now();
     let mut checksum = 0usize;
+    let mut unsaved = 0;
     for frame in 0..10_000usize {
         // Move the caret through the whole document, so that the search in the line
         // index ends at many different places.
         let caret = doc.offset_at((frame * 7919) % lines, frame % 30);
         let st = status(doc, caret, None);
         checksum += st.chars + st.words + st.lines + st.line + st.column;
-        checksum += usize::from(doc.dirty());
+        unsaved += (0..10)
+            .filter(|_| std::hint::black_box(doc).dirty())
+            .count();
     }
     let elapsed = started.elapsed();
     assert!(checksum > 0);
+    assert_eq!(unsaved, 100_000);
     assert!(
         elapsed < Duration::from_secs(5),
-        "10_000 status()+dirty() calls took {elapsed:?}: a per-frame recount is back (#126)"
+        "10_000 frames took {elapsed:?}: status() or dirty() reads the whole text again (#126)"
     );
 
     // The remembered numbers are the right ones.
     let text = doc.content();
     let st = status(doc, text.len(), None);
     assert_eq!(st.chars, text.chars().count());
-    assert_eq!(st.words, 200_000 * 5 + 1); // five per line, plus the appended "x"
+    assert_eq!(st.words, 200_000 * 5); // five per line
     assert_eq!(st.lines, 200_001);
-    assert_eq!((st.line, st.column), (200_001, 2)); // after the "x" at the end
+    assert_eq!((st.line, st.column), (200_001, 1)); // the empty line at the end
     // And the line index gives the same positions as the simple functions that go
     // through the text.
     for line in [0, 1, 99_999, 200_000, 999_999] {
@@ -716,7 +727,8 @@ fn typing_at_the_top_of_a_200k_line_document_diffs_at_memory_speed() {
 #[test]
 fn typing_at_the_top_of_a_200k_line_document_lands_single_char_edits() {
     // The same typing through the real `update()`, where each character arrives as
-    // the whole new text. The text and all counts must be right afterwards (#126).
+    // the whole new text. The text and all counts must be right afterwards (#126), and
+    // each step must hold only the character that was typed.
     let mut s = two_hundred_thousand_lines();
     let baseline_chars = s.active_doc().char_count();
     for i in 0..200u8 {
@@ -742,6 +754,18 @@ fn typing_at_the_top_of_a_200k_line_document_lands_single_char_edits() {
         "the letters joined the first word"
     );
     assert_eq!(doc.content().len(), 5_400_001 + 200);
+
+    // Undo takes back one character at a time, the last one first.
+    let id = doc.id;
+    for typed in typed.chars() {
+        let edit = Edit {
+            at: 0,
+            removed: typed.to_string(),
+            inserted: String::new(),
+        };
+        let effects = update(&mut s, Message::Undo);
+        assert!(effects.contains(&Effect::ApplyEdit { id, edit }));
+    }
 }
 
 // ---- Bracket matching (#41) ----

@@ -25,6 +25,8 @@ app.
    nowhere else in the file, then close the search.
 9. Put the caret at the start of the long paragraph, and then at its end, using only the keyboard.
    Double-click its last word.
+10. Make the text so large that only a few lines fit into the window. Turn the mouse wheel a few steps
+    down and then up again.
 
 ## Expected
 
@@ -41,3 +43,5 @@ app.
 8. You see the whole word, and it is marked.
 9. The start of the paragraph comes into view, and then its end, with the caret behind the last
    character. The double-click marks the last word, and the text does not move.
+10. The line numbers move with the text. No number, and no part of one, is on the status bar or on the
+    tabs.

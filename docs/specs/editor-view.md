@@ -47,6 +47,8 @@ The keys are in [Keyboard shortcuts](keyboard-shortcuts.md).
 - They use the editor's font and size. The strip gets wider when the number needs another digit.
 - A wrapped line has one number, on its first row. An empty document shows `1`.
 - The number of the line with the caret stands out from the others.
+- No part of a number is outside the editor. The number of a row that is only partly visible is cut off
+  at the edge.
 
 ### Current line
 
@@ -104,7 +106,6 @@ The keys are in [Keyboard shortcuts](keyboard-shortcuts.md).
 - #290: without wrapping, scrolling one tab sideways scrolls the others too.
 - #291: a click on the toolbar or the status bar does not close the right-click menu. A button that
   is clicked there does its work as usual.
-- #283: line numbers can be drawn over the status bar and the tabs.
 - #284: Ctrl+Home does not scroll to the top when the caret is already there. `Next` does not scroll
   back to a match that is still selected, if it is the only one.
 - #285: the scrollbar at the bottom covers the last row of the text.
@@ -154,7 +155,8 @@ The keys are in [Keyboard shortcuts](keyboard-shortcuts.md).
   `tests::line_numbers_toggle_flips_core_state_and_the_view_still_builds`,
   `geometry::tests::gutter_is_zero_when_disabled`,
   `geometry::tests::gutter_grows_with_the_line_count_digits`,
-  `geometry::tests::gutter_scales_with_font_size`.
+  `geometry::tests::gutter_scales_with_font_size`,
+  `text_editor::tests::a_line_number_is_cut_off_at_the_edge_of_the_text_area`.
 - Brackets: `brackets::tests::caret_before_an_opener_matches_its_closer`,
   `brackets::tests::caret_after_a_closer_matches_its_opener`,
   `brackets::tests::caret_between_two_brackets_prefers_the_one_before_it`,
@@ -178,6 +180,7 @@ The keys are in [Keyboard shortcuts](keyboard-shortcuts.md).
 - No test: dragging the scrollbar on the right, the wheel step, and when each scrollbar appears.
 - No test: how a wrapped line is broken, and the number and the band on it.
 - No test: that the letters are drawn where the selection and the caret are.
+- No test: that no old line number stays on screen while the text is scrolled.
 - No test: drawing the current line, and hiding it during a selection.
 - No test: selecting a word or a line with the mouse, and the blinking of the caret.
 - No test: a click elsewhere closes the right-click menu.

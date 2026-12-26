@@ -55,7 +55,7 @@ ALLOWED='{
 command -v jq >/dev/null || { echo "error: jq is required" >&2; exit 2; }
 
 self_test() {
-  local dir list review
+  local dir list review lacking
   dir="$(mktemp -d)"
   # A Mac, on which cargo knows one crate. Its name is the target that cargo is asked for.
   cat >"$dir/rustc" <<'EOF'
@@ -102,6 +102,12 @@ MIT or Zlib
 LICENCES
 EOF
   review="$(PATH="$dir:$PATH" bash scripts/license-audit.sh 2>&1 >/dev/null || echo "exit status $?")"
+  # Now cargo lacks a crate, but none that Linux uses.
+  cat >"$dir/cargo" <<'EOF'
+#!/usr/bin/env bash
+case "$*" in *--filter-platform*) echo '{"workspace_members": [], "packages": []}' ;; *) exit 101 ;; esac
+EOF
+  lacking="$(PATH="$dir:$PATH" bash scripts/license-audit.sh 2>&1 >/dev/null || echo "exit status $?")"
   rm -r "$dir"
   diff <(grep ' 1\.0\.0 ' <<<"$list") - <<'EOF' || { echo "self-test: the lists differ (>: expected)" >&2; exit 1; }
 | x86_64-unknown-linux-gnu | 1.0.0 | MIT |
@@ -122,6 +128,8 @@ error: 11 crate(s) need a manual licence review:
   crate 1.0.0 — NONE
 exit status 1
 EOF
+  [[ $lacking == *LICENSE_AUDIT_ONLINE=1*"exit status 1" ]] ||
+    { echo "self-test: cargo lacked a crate, but the script did not fail with a hint: $lacking" >&2; exit 1; }
   echo "self-test: ok"
 }
 if [ "${1:-}" = --self-test ]; then
@@ -161,7 +169,8 @@ JQ='
 # With `--filter-platform TRIPLE` it leaves out the crates which that target does not use.
 crates() {
   # jq for Windows ends its lines with CR and LF.
-  cargo metadata --format-version 1 "$@" | jq -r "$JQ" | tr -d '\r' | sort -t$'\t' -k2,2
+  cargo metadata --format-version 1 "$@" | jq -r "$JQ" | tr -d '\r' | sort -t$'\t' -k2,2 ||
+    { echo "If cargo lacks a crate: with LICENSE_AUDIT_ONLINE=1 it may download it." >&2; return 1; }
 }
 
 rows="$(crates --filter-platform "$TARGET")"

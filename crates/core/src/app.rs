@@ -461,7 +461,8 @@ pub enum Message {
     /// Run a text operation in the active document, as one undo step.
     /// `selection` is what is selected in the editor, as a range of bytes. The
     /// shell gets it from its widget, because the core has none. `None` or an empty
-    /// range means the whole document.
+    /// range means the whole document. An empty range also says where the caret is, so
+    /// that it can stay at its place.
     TextOperation {
         op: crate::textops::TextOp,
         selection: Option<(usize, usize)>,
@@ -1457,24 +1458,31 @@ fn replace_all_matches(state: &mut State, mut selection: (usize, usize)) -> Vec<
 /// `selection` is what is selected in the editor, as a range of bytes; `None` or an
 /// empty range means the whole document. If the operation changes nothing, there is
 /// no undo step and no effect. After an operation on a selection, the changed text is
-/// selected again. After one on the whole document, the caret stays where the shell
-/// has it.
+/// selected again. After one on the whole document, the caret stays at its place
+/// ([`crate::textops::apply_to_all`]), or where the shell puts it if nothing is revealed.
 fn text_operation(
     state: &mut State,
     op: crate::textops::TextOp,
     selection: Option<(usize, usize)>,
 ) -> Vec<Effect> {
     let content = state.docs[state.active].content();
-    let applied = crate::textops::apply_to(content, op, selection);
-    if applied.content == *content {
+    let (new_content, reveal) = match selection {
+        Some((caret, end)) if caret == end => {
+            let (text, caret) = crate::textops::apply_to_all(content, op, caret);
+            (text, caret.map(|caret| (caret, caret)))
+        }
+        _ => {
+            let applied = crate::textops::apply_to(content, op, selection);
+            (applied.content, selection.map(|_| applied.selection))
+        }
+    };
+    if new_content == *content {
         return vec![];
     }
-    let had_selection = selection.is_some_and(|(a, b)| a != b);
-    let (start, end) = applied.selection;
-    let mut fx = apply_rewrite(state, applied.content);
+    let mut fx = apply_rewrite(state, new_content);
     // The highlight and the count were for the old text (#165).
     fx.extend(refresh_find_after_edit(state));
-    if had_selection {
+    if let Some((start, end)) = reveal {
         fx.push(Effect::RevealRange { start, end });
     }
     fx
@@ -4703,12 +4711,24 @@ mod tests {
 
     #[test]
     fn whole_document_text_operation_does_not_reveal_a_selection() {
-        let mut s = State::default();
-        update(&mut s, Message::Edited("banana\napple".into()));
-        let fx = text_op(&mut s, SORT_ASC);
-        // Nothing was selected, so there is no `RevealRange`. The shell makes the
-        // edit in its buffer, and the caret stays where it was (#137).
-        assert!(reveal(&fx).is_none());
+        // Nothing is selected, and the caret is at byte 3. Where it belongs after sorting
+        // is not decided (#344). The core then says nothing, and the shell puts it back
+        // beside the edit (#137).
+        for (op, want) in [
+            (SORT_ASC, None),
+            (crate::textops::TextOp::Uppercase, Some((3, 3))),
+        ] {
+            let mut s = State::default();
+            update(&mut s, Message::Edited("banana\napple".into()));
+            let fx = update(
+                &mut s,
+                Message::TextOperation {
+                    op,
+                    selection: Some((3, 3)),
+                },
+            );
+            assert_eq!(reveal(&fx), want, "{op:?}");
+        }
     }
 
     // ---- The remembered counts and the line index (#126) ----

@@ -2702,6 +2702,23 @@ mod tests {
             let _ = shell.update(step);
             assert_eq!(frame(&mut shell), scrolled, "the view moved after {shown}");
         }
+
+        // Every line changes, so the edit goes from the first line to the last (#281, #344).
+        let _ = shell.update(Message::FindQueryChanged("line".into()));
+        let _ = shell.update(Message::ReplaceQueryChanged("row  ".into()));
+        shell.editors.get_mut(&id).unwrap().move_to(Cursor {
+            position: caret,
+            selection: None,
+        });
+        let scrolled = frame(&mut shell);
+        for step in [
+            Message::ReplaceAll,
+            Message::SelectTextOp("UPPERCASE".into()),
+        ] {
+            let shown = format!("{step:?}");
+            let _ = shell.update(step);
+            assert_eq!(frame(&mut shell), scrolled, "the view moved after {shown}");
+        }
         assert_eq!(shell.editors[&id].text(), shell.core.active_doc().content());
     }
 

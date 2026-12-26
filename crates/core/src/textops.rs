@@ -158,6 +158,43 @@ pub fn apply_to(content: &str, op: TextOp, selection: Option<(usize, usize)>) ->
     }
 }
 
+/// Run `op` on all of `content`. Returns the new text and where a caret at byte `caret`
+/// goes, which can be any offset: it stays at its place in its line, or at the end of the
+/// line if that is shorter now.
+///
+/// There is no such place if `op` moves or removes lines. Where the caret belongs then is
+/// not decided (#344).
+pub fn apply_to_all(content: &str, op: TextOp, caret: usize) -> (String, Option<usize>) {
+    let trims = op == TextOp::TrimTrailingWhitespace;
+    if op.is_line_op() && !trims {
+        return (op.apply(content), None);
+    }
+    // All others change each line by itself, so the lines above the caret can be done
+    // first. That tells where its line starts afterwards.
+    let caret = floor_boundary(content, caret);
+    let (above, rest) = content.split_at(line_start(content, caret));
+    let before = &rest[..caret - above.len()];
+    let column = if trims {
+        before.len()
+    } else {
+        op.apply(before).len()
+    };
+    let (above, rest) = (op.apply(above), op.apply(rest));
+    let line = &rest[..rest.find(['\n', '\r']).unwrap_or(rest.len())];
+    let caret = above.len() + floor_boundary(line, column);
+    ([above, rest].concat(), Some(caret))
+}
+
+/// Where the line with byte `at` starts.
+fn line_start(content: &str, at: usize) -> usize {
+    // Two searches for one character each are far faster in a very long line than one
+    // search for both.
+    let start = content[..at].rfind('\n').map_or(0, |i| i + 1);
+    content[start..at]
+        .rfind('\r')
+        .map_or(start, |i| start + i + 1)
+}
+
 /// The bytes an operation changes, as `(start, selected_end, end)`: the selection, or
 /// the whole document without one. For an operation on lines, all lines with a selected
 /// character. If the ending of the last one is not selected, it lies between
@@ -177,12 +214,7 @@ fn region(content: &str, op: TextOp, selection: Option<(usize, usize)>) -> (usiz
         None => (0, content.len()),
     };
     if op.is_line_op() {
-        // Two searches for one character each are far faster in a very long line than
-        // one search for both.
-        let start = content[..a].rfind('\n').map_or(0, |i| i + 1);
-        let start = content[start..a]
-            .rfind('\r')
-            .map_or(start, |i| start + i + 1);
+        let start = line_start(content, a);
         if content[..b].ends_with(['\n', '\r']) {
             return (start, b, b); // the next line has no selected character
         }
@@ -693,6 +725,45 @@ mod tests {
     }
 
     #[test]
+    fn the_caret_stays_at_its_place_if_all_lines_stay() {
+        // The `|` is the caret.
+        let trim = TextOp::TrimTrailingWhitespace;
+        for (op, before, after) in [
+            (trim, "a  \nb |c  \nd  ", "a\nb |c\nd"),
+            // Its place is gone, so it goes to the end of the line.
+            (trim, "a  \nb  | \nd  ", "a\nb|\nd"),
+            (trim, "a  \nb  \n|", "a\nb\n|"),
+            (trim, "a \r\nb \rc| \n\rd ", "a\r\nb\rc|\n\rd"),
+            // What is before the caret gets longer or shorter.
+            (TextOp::Uppercase, "ŉ\nŉa|b\nŉ", "ʼN\nʼNA|B\nʼN"),
+            (
+                TextOp::TabsToSpaces { width: 4 },
+                "\ta\n\tb|c\n\td",
+                "    a\n    b|c\n    d",
+            ),
+            (
+                TextOp::SpacesToTabs { width: 4 },
+                "    a\n    b|c\n    d",
+                "\ta\n\tb|c\n\td",
+            ),
+        ] {
+            let caret = before.find('|').unwrap();
+            let (mut text, caret) = apply_to_all(&before.replace('|', ""), op, caret);
+            text.insert(caret.unwrap(), '|');
+            assert_eq!(text, after, "{op:?}");
+        }
+        // Not decided yet (#344).
+        for op in [
+            ASC,
+            TextOp::ReverseLines,
+            TextOp::RemoveDuplicateLines,
+            TextOp::RemoveBlankLines,
+        ] {
+            assert_eq!(apply_to_all("b\na", op, 1), (whole(op, "b\na"), None));
+        }
+    }
+
+    #[test]
     fn empty_document_is_left_empty() {
         assert_eq!(whole(ASC, ""), "");
         assert_eq!(whole(TextOp::RemoveBlankLines, ""), "");
@@ -820,6 +891,62 @@ mod tests {
                 want.content = want.content.replace('\n', "\r");
                 let got = apply_to(&text.replace('\n', "\r"), op, selection);
                 prop_assert_eq!(got, want, "{:?}", op);
+            }
+        }
+
+        /// The caret keeps its place in its line, for any offset and also if the lines end
+        /// in `\r`. Trimming only cuts off the end of a line, so the line and the column
+        /// stay the same. For the others, the place is behind what they make of the text
+        /// before the caret.
+        #[test]
+        fn an_operation_on_all_keeps_the_caret_at_its_place(
+            text in "[aŉΣȺ \t\n]{0,40}",
+            caret in 0usize..90,
+        ) {
+            use crate::find::{line_col_of, offset_at};
+            for op in [
+                TextOp::TrimTrailingWhitespace,
+                TextOp::Uppercase,
+                TextOp::Lowercase,
+                TextOp::TitleCase,
+                TextOp::TabsToSpaces { width: 4 },
+            ] {
+                let new = whole(op, &text);
+                let place = if op == TextOp::TrimTrailingWhitespace {
+                    let (line, column) = line_col_of(&text, caret);
+                    offset_at(&new, line, column)
+                } else {
+                    whole(op, &text[..floor_boundary(&text, caret)]).len()
+                };
+                let cr = |text: &str| text.replace('\n', "\r");
+                prop_assert_eq!(
+                    apply_to_all(&cr(&text), op, caret),
+                    (cr(&new), Some(place)),
+                    "{:?}", op
+                );
+                prop_assert_eq!(apply_to_all(&text, op, caret), (new, Some(place)), "{:?}", op);
+            }
+        }
+
+        /// The new text is the same wherever the caret is, also between a `\r` and a `\n`,
+        /// and the caret is always at a character boundary in it.
+        #[test]
+        fn the_caret_does_not_change_what_an_operation_on_all_does(
+            text in "[aŉΣ \t\r\n]{0,40}",
+            caret in 0usize..90,
+        ) {
+            for op in [
+                TextOp::TrimTrailingWhitespace,
+                TextOp::Uppercase,
+                TextOp::Lowercase,
+                TextOp::TitleCase,
+                TextOp::ToggleCase,
+                TextOp::TabsToSpaces { width: 4 },
+                TextOp::SpacesToTabs { width: 2 },
+            ] {
+                let (new, caret) = apply_to_all(&text, op, caret);
+                prop_assert!(new.is_char_boundary(caret.unwrap()), "{:?}", op);
+                prop_assert_eq!(new, whole(op, &text), "{:?}", op);
             }
         }
 

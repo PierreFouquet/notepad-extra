@@ -28,6 +28,8 @@ Fourteen ready-made changes to text, such as sorting lines or changing capitals,
 - All others change exactly the selected characters.
 - Afterwards the changed text is selected. If nothing was selected, nothing is selected afterwards
   and the caret stays where it was.
+- An operation that keeps all lines leaves the caret in its line, beside the same characters. If
+  `Trim Trailing Whitespace` has removed these, the caret is at the end of the line.
 - If nothing is left to select, as when `Remove Blank Lines` removes all selected lines, nothing is
   selected, and the next operation works on the whole text.
 - Each operation is one step for Undo.
@@ -75,8 +77,9 @@ Fourteen ready-made changes to text, such as sorting lines or changing capitals,
 - #357: in a text with both kinds of line endings, an operation can put an empty line between a
   carriage return and a line break. That line is gone when the file is saved and opened again. An
   `LF` file then also counts as `CRLF`, so the next save changes every line ending.
-- #344: without a selection, an operation that changes something above and below the caret moves the
-  caret and the view to the last change.
+- #344: without a selection, sorting, reversing or removing lines moves the caret and the view to the
+  last change, if something changes above and below the caret. Where the caret belongs then is not
+  decided: in the line with the same number, or beside the same text.
 
 ## Out of scope
 
@@ -100,9 +103,16 @@ Fourteen ready-made changes to text, such as sorting lines or changing capitals,
   `tests::a_text_operation_changes_only_the_word_or_line_that_was_clicked`,
   `tests::a_line_operation_keeps_whole_lines_selected_for_the_next_one`,
   `tests::a_word_selection_made_longer_with_the_keyboard_counts_in_full`,
-  `tests::splicing_an_edit_keeps_the_caret_where_it_was_relative_to_the_text`,
   `textops::tests::reversed_and_out_of_range_selection_never_panics`,
   `textops::tests::empty_document_is_left_empty`.
+- The caret without a selection:
+  `tests::a_text_operation_that_keeps_all_lines_leaves_the_caret_at_its_place`,
+  `textops::tests::the_caret_stays_at_its_place_if_all_lines_stay`,
+  `textops::tests::an_operation_on_all_keeps_the_caret_at_its_place`,
+  `textops::tests::the_caret_does_not_change_what_an_operation_on_all_does`,
+  `text_editor::tests::rewrites_in_place_keep_the_scroll_position`. After sorting, reversing and
+  removing lines, with the caret above or below everything that changes:
+  `tests::splicing_an_edit_keeps_the_caret_where_it_was_relative_to_the_text`.
 - Lines: `textops::tests::sort_ascending_and_descending`,
   `textops::tests::sort_preserves_a_single_trailing_newline_like_coreutils`,
   `textops::tests::case_insensitive_sort_folds_case_but_keeps_original_casing`,

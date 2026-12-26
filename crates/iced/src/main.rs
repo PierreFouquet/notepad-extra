@@ -1975,11 +1975,13 @@ impl Shell {
             // Line and text operations (#54). A group heading or an unknown label does
             // nothing. The core changes the selection, or the whole text if there is
             // none. Its `ApplyEdit` makes the same change in the buffer (#137), and a
-            // real selection is selected again afterwards.
+            // real selection is selected again afterwards. Without one, the core gets the
+            // caret, to say where it goes (#344).
             Message::SelectTextOp(label) => match textop_from_label(&label) {
                 Some(op) => {
-                    let (_, selection) =
+                    let (caret, selection) =
                         caret_and_selection(self.core.active_doc(), self.active_editor());
+                    let selection = selection.or(Some((caret, caret)));
                     self.apply_core(core::Message::TextOperation { op, selection }, Resync::No)
                 }
                 None => Task::none(),
@@ -6224,6 +6226,38 @@ mod tests {
                 assert_eq!(shell.core.active_doc().content(), changed);
                 assert_eq!(shell.active_editor().text(), changed);
                 assert_eq!(caret_of(shell.active_editor()), ((2, 0), Some((0, 0))));
+            }
+        }
+    }
+
+    #[test]
+    fn a_text_operation_that_keeps_all_lines_leaves_the_caret_at_its_place() {
+        // Regression (#344): with a change above and below the caret, it went to the last
+        // change, and the view with it. The `|` is the caret.
+        for ending in ["\n", "\r"] {
+            for (label, before, after) in [
+                ("Trim Trailing Whitespace", "a  \nb |c  \nd  ", "a\nb |c\nd"),
+                ("UPPERCASE", "a\nb |c\nd", "A\nB |C\nD"),
+                ("Tabs → Spaces", "\ta\n\tb|c\n\td", "    a\n    b|c\n    d"),
+            ] {
+                let before = before.replace('\n', ending);
+                let (mut shell, _) = Shell::new();
+                let _ = shell.update(Message::FileRead {
+                    path: PathBuf::from("/tmp/lines.txt"),
+                    result: Ok(before.replace('|', "").into_bytes()),
+                });
+                let editor = shell.active_editor_mut();
+                let (position, _) = editor.position_of(before.find('|').unwrap());
+                editor.move_to(Cursor {
+                    position,
+                    selection: None,
+                });
+                let _ = shell.update(Message::SelectTextOp(label.into()));
+                let editor = shell.active_editor();
+                let mut text = editor.text();
+                text.insert(editor.offset_of(editor.cursor().position), '|');
+                assert_eq!(text, after.replace('\n', ending), "{label}");
+                assert_eq!(editor.cursor().selection, None);
             }
         }
     }

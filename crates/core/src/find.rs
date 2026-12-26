@@ -197,12 +197,26 @@ impl Matcher {
     /// For a regular expression, `replacement` can use groups (`$1`, `${name}`);
     /// for plain text it is inserted as it is.
     ///
+    /// `selection` is any two offsets in `text`, and becomes the offsets of the same
+    /// two places in the new text. A place inside a match goes behind its replacement.
+    /// If only a match or a part of one is selected, both do, so that nothing is
+    /// selected any more (#281).
+    ///
     /// Works in one pass and writes straight into the new text (ADR-0136).
-    pub fn replace_all(&self, text: &str, replacement: &str) -> (String, usize) {
+    pub fn replace_all(
+        &self,
+        text: &str,
+        replacement: &str,
+        selection: &mut (usize, usize),
+    ) -> (String, usize) {
+        let floor = |place| floor_boundary(text, place);
+        *selection = (floor(selection.0), floor(selection.1));
         let mut expander = Expander {
             matcher: self,
             replacement,
             count: 0,
+            old: *selection,
+            new: selection,
         };
         let out = self.re.replace_all(text, expander.by_ref()).into_owned();
         (out, expander.count)
@@ -247,17 +261,31 @@ impl Matcher {
 }
 
 /// Writes the replacements for [`Matcher::replace_all`] into the new text
-/// (ADR-0136) and counts them.
+/// (ADR-0136), counts them and moves the selection along.
 struct Expander<'a> {
     matcher: &'a Matcher,
     replacement: &'a str,
     count: usize,
+    /// The selection in the old text.
+    old: (usize, usize),
+    /// Where it is in the new text, as far as that is written.
+    new: &'a mut (usize, usize),
 }
 
 impl Replacer for Expander<'_> {
     fn replace_append(&mut self, caps: &regex::Captures<'_>, dst: &mut String) {
         self.count += 1;
         self.matcher.expand_into(caps, self.replacement, dst);
+        let m = caps.get(0).expect("group 0 always present on a match");
+        let (a, b) = self.old;
+        let selects_this = a != b && m.start() <= a.min(b) && a.max(b) <= m.end();
+        let moved = |old: usize| dst.len() + old.saturating_sub(m.end());
+        if a > m.start() || selects_this {
+            self.new.0 = moved(a);
+        }
+        if b > m.start() || selects_this {
+            self.new.1 = moved(b);
+        }
     }
 }
 
@@ -276,8 +304,8 @@ pub fn resume_after(text: &str, m: Match) -> usize {
 /// go there.
 ///
 /// The app itself reads the count from [`crate::Document::line_count`] (#126). This
-/// one counts from scratch: when a document is loaded, and in the tests and fuzz
-/// targets.
+/// one counts from scratch: when a document is loaded, to reserve memory in
+/// `Remove Duplicate Lines`, and in the tests and fuzz targets.
 pub fn line_count(text: &str) -> usize {
     count_newlines(text.as_bytes()) + 1
 }
@@ -474,6 +502,9 @@ mod tests {
     fn whole_word_only_matches_bounded_words() {
         let m = Matcher::new("cat", opts(false, true, false)).unwrap();
         assert_eq!(m.count("cat category concat cat!"), 2); // "cat" and "cat!"
+        // Both ends count for every choice in a regex.
+        let m = Matcher::new("cat|dog", opts(false, true, true)).unwrap();
+        assert_eq!(m.count("cat category hotdog dog"), 2);
     }
 
     #[test]
@@ -646,7 +677,7 @@ mod tests {
     #[test]
     fn replace_all_counts_and_rewrites() {
         let m = literal("cat");
-        let (out, n) = m.replace_all("cat cat dog", "dog");
+        let (out, n) = m.replace_all("cat cat dog", "dog", &mut (0, 0));
         assert_eq!(out, "dog dog dog");
         assert_eq!(n, 2);
     }
@@ -654,15 +685,47 @@ mod tests {
     #[test]
     fn replace_all_none_is_identity() {
         let m = literal("zzz");
-        let (out, n) = m.replace_all("abc", "x");
+        let (out, n) = m.replace_all("abc", "x", &mut (0, 0));
         assert_eq!(out, "abc");
         assert_eq!(n, 0);
     }
 
     #[test]
+    fn replace_all_moves_the_selection_along() {
+        // "cat" is at 0..3, 7..10 and 17..20.
+        let text = "cat é cat is no cat";
+        let m = literal("cat");
+        for (selection, replacement, want) in [
+            // Beside the matches, both ends move along, in either order.
+            ((3, 7), "ox", (2, 6)),
+            ((11, 13), "tiger", (15, 17)),
+            ((13, 11), "tiger", (17, 15)),
+            // Around matches, it covers what took their place.
+            ((0, 20), "ox", (0, 17)),
+            ((3, 10), "ox", (2, 8)),
+            // An end inside a match goes behind its replacement.
+            ((4, 9), "ox", (3, 8)),
+            ((18, 11), "ox", (17, 9)),
+            // Of a match alone, or a part of one, nothing stays selected.
+            ((7, 10), "ox", (8, 8)),
+            ((10, 7), "ox", (8, 8)),
+            ((7, 8), "ox", (8, 8)),
+            // A caret beside a match stays on its side.
+            ((7, 7), "ox", (6, 6)),
+            ((10, 10), "ox", (8, 8)),
+            // Any offset is allowed, also inside the "é" and past the end.
+            ((5, 999), "ox", (3, 17)),
+        ] {
+            let mut moved = selection;
+            let (out, _) = m.replace_all(text, replacement, &mut moved);
+            assert_eq!(moved, want, "{selection:?} in {out:?}");
+        }
+    }
+
+    #[test]
     fn regex_replace_expands_groups() {
         let m = Matcher::new(r"(\w+)@(\w+)", opts(false, false, true)).unwrap();
-        let (out, n) = m.replace_all("a@b c@d", "$2.$1");
+        let (out, n) = m.replace_all("a@b c@d", "$2.$1", &mut (0, 0));
         assert_eq!(out, "b.a d.c");
         assert_eq!(n, 2);
     }
@@ -671,7 +734,7 @@ mod tests {
     fn literal_replace_does_not_expand_dollar() {
         // In a plain text search, `$1` must be inserted as it is.
         let m = literal("x");
-        let (out, _) = m.replace_all("x", "$1");
+        let (out, _) = m.replace_all("x", "$1", &mut (0, 0));
         assert_eq!(out, "$1");
     }
 
@@ -890,7 +953,7 @@ mod tests {
         ) {
             let m = literal(&needle);
             let expected = m.count(&text);
-            let (out, n) = m.replace_all(&text, "X");
+            let (out, n) = m.replace_all(&text, "X", &mut (0, 0));
             prop_assert_eq!(n, expected);
             if expected == 0 {
                 prop_assert_eq!(out, text);
@@ -918,13 +981,41 @@ mod tests {
                 last = hit.end;
             }
             expected.push_str(&text[last..]);
-            prop_assert_eq!(m.replace_all(&text, &replacement), (expected, hits.len()));
+            prop_assert_eq!(
+                m.replace_all(&text, &replacement, &mut (0, 0)),
+                (expected, hits.len())
+            );
             if let Some(first) = hits.first() {
                 let rep = m.replace_next(&text, 0, &replacement).unwrap();
                 prop_assert!(rep.text.starts_with(&text[..first.start]));
                 prop_assert!(rep.text.ends_with(&text[first.end..]));
                 prop_assert_eq!(rep.range.start, first.start);
             }
+        }
+
+        /// `replace_all` keeps a place beside the same text. A `|` that is written there
+        /// and is part of no match ends up at the same place.
+        #[test]
+        fn replace_all_moves_a_place_as_the_text_around_it(
+            text in "[ab ]{0,40}",
+            replacement in "[xy$0 ]{0,4}",
+            place in 0usize..=40,
+        ) {
+            let m = Matcher::new("ba*", opts(false, false, true)).unwrap();
+            let mut place = place.min(text.len());
+            // Inside a match, it is moved as the match's end.
+            if let Some(hit) = m.find_all(&text).iter().find(|m| m.start < place && place < m.end) {
+                let mut moved = (hit.end, place);
+                m.replace_all(&text, &replacement, &mut moved);
+                prop_assert_eq!(moved.0, moved.1);
+                place = hit.end;
+            }
+            let mut marked = text.clone();
+            marked.insert(place, '|');
+            let (marked, _) = m.replace_all(&marked, &replacement, &mut (0, 0));
+            let mut moved = (place, 0);
+            m.replace_all(&text, &replacement, &mut moved);
+            prop_assert_eq!(Some(moved.0), marked.find('|'));
         }
 
         /// Going to a line always gives a character boundary inside the text.

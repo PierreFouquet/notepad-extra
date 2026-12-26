@@ -894,6 +894,24 @@ where
     // NOTEPAD-EXTRA(#284)
     /// Set by [`Content::show_caret`] until the next frame.
     show_caret: bool,
+    // NOTEPAD-EXTRA(#220)
+    /// What the editor selects at present, if anything is selected. The editor knows it
+    /// too, but does not say.
+    selection_unit: SelectionUnit,
+}
+
+// NOTEPAD-EXTRA(#220)
+/// What a selection is made of. The editor keeps to it until nothing is selected any
+/// more, so Shift and an arrow key after a triple-click go on selecting whole lines.
+#[derive(Clone, Copy)]
+enum SelectionUnit {
+    /// Just the text between the caret and the other end.
+    Character,
+    /// Every word that this text touches, after [`Action::SelectWord`] where no word is.
+    /// Where one is, [`Content::perform`] selects its characters (#307).
+    Word,
+    /// Every line that this text touches, after [`Action::SelectLine`].
+    Line,
 }
 
 impl<R> Content<R>
@@ -911,6 +929,8 @@ where
             editor: R::Editor::with_text(text),
             // NOTEPAD-EXTRA(#284)
             show_caret: false,
+            // NOTEPAD-EXTRA(#220)
+            selection_unit: SelectionUnit::Character,
         }))
     }
 
@@ -943,8 +963,21 @@ where
                 return;
             }
         }
+        // NOTEPAD-EXTRA(#220)
+        match action {
+            Action::SelectWord => internal.selection_unit = SelectionUnit::Word,
+            Action::SelectLine => internal.selection_unit = SelectionUnit::Line,
+            Action::SelectAll => internal.selection_unit = SelectionUnit::Character,
+            _ => {}
+        }
 
         internal.editor.perform(action);
+
+        // NOTEPAD-EXTRA(#220)
+        // Without this, the next selection would still count as whole words or lines.
+        if internal.editor.cursor().selection.is_none() {
+            internal.selection_unit = SelectionUnit::Character;
+        }
     }
 
     /// Moves the current cursor to reflect the given one.
@@ -961,6 +994,8 @@ where
         }
 
         internal.editor.move_to(cursor);
+        // NOTEPAD-EXTRA(#220)
+        internal.selection_unit = SelectionUnit::Character;
     }
 
     // NOTEPAD-EXTRA(#284)
@@ -1112,6 +1147,41 @@ where
         self.0.borrow().editor.copy()
     }
 
+    // NOTEPAD-EXTRA(#220)
+    /// Where the selected text starts and ends, or `None` if nothing is selected.
+    ///
+    /// [`Content::cursor`] does not tell. After a triple-click it gives the clicked place
+    /// as both ends, although a whole line is selected. So it does after a double-click
+    /// where no word is.
+    ///
+    /// It does not read the selected text, only its first and last line if whole words
+    /// are selected.
+    pub fn selection_bounds(&self) -> Option<(Position, Position)> {
+        let internal = self.0.borrow();
+        let editor = &internal.editor;
+        let cursor = editor.cursor();
+        let (caret, other) = (cursor.position, cursor.selection?);
+        let (mut start, mut end) = if (caret.line, caret.column) < (other.line, other.column) {
+            (caret, other)
+        } else {
+            (other, caret)
+        };
+        match internal.selection_unit {
+            SelectionUnit::Character => {}
+            SelectionUnit::Word => {
+                (start.column, end.column) = word_bounds(
+                    (&editor.line(start.line)?.text, start.column),
+                    (&editor.line(end.line)?.text, end.column),
+                );
+            }
+            SelectionUnit::Line => {
+                start.column = 0;
+                end.column = editor.line(end.line)?.text.len();
+            }
+        }
+        (start != end).then_some((start, end))
+    }
+
     /// Returns the kind of [`LineEnding`] used for separating lines in the [`Content`].
     pub fn line_ending(&self) -> Option<LineEnding> {
         Some(self.line(0)?.ending)
@@ -1134,6 +1204,28 @@ fn separator(ending: LineEnding) -> &'static str {
     } else {
         ending.as_str()
     }
+}
+
+// NOTEPAD-EXTRA(#220)
+/// The columns where a selection of whole words starts and ends that touches the text
+/// from `start` to `end`, each given as its line and a byte column in it.
+///
+/// This asks cosmic-text, with a small editor that holds just these two lines. So the
+/// answer is always what the real editor copies and draws.
+fn word_bounds(start: (&str, usize), end: (&str, usize)) -> (usize, usize) {
+    use iced_graphics::text::cosmic_text::{self as ct, Edit as _};
+
+    let line = |text: &str| {
+        let attributes = ct::AttrsList::new(&ct::Attrs::new());
+        ct::BufferLine::new(text, ct::LineEnding::None, attributes, ct::Shaping::Basic)
+    };
+    let mut buffer = ct::Buffer::new_empty(ct::Metrics::new(1.0, 1.0));
+    buffer.lines = vec![line(start.0), line(end.0)];
+    let mut editor = ct::Editor::new(buffer);
+    editor.set_selection(ct::Selection::Word(ct::Cursor::new(0, start.1)));
+    editor.set_cursor(ct::Cursor::new(1, end.1));
+    let bounds = editor.selection_bounds();
+    bounds.map_or((start.1, end.1), |(start, end)| (start.index, end.index))
 }
 
 impl<Renderer> Clone for Content<Renderer>
@@ -2788,6 +2880,15 @@ mod tests {
                 "    pub fn position_of(&self, offset: usize) -> (Position, usize) {",
             ),
             (153, "fn separator(ending: LineEnding) -> &'static str {"),
+            (220, "    selection_unit: SelectionUnit,"),
+            (
+                220,
+                "    pub fn selection_bounds(&self) -> Option<(Position, Position)> {",
+            ),
+            (
+                220,
+                "fn word_bounds(start: (&str, usize), end: (&str, usize)) -> (usize, usize) {",
+            ),
             (
                 381,
                 "    fn caret_or_selection(&self) -> Option<Selection>;",
@@ -2823,14 +2924,15 @@ mod tests {
         // the selection without focus (#33), the scrollbars (#34), line numbers, the
         // caret's line and brackets (#41), the maths in the core (#79), speed in large
         // documents (#126), `move_to` (#137), positions in text with a `\r` (#153), where
-        // the parts of the widget are (#228), following the caret sideways (#229), the
-        // colour of the line numbers (#239), cutting them off (#283), showing the caret when
-        // it has not moved (#284), the place of the bottom scrollbar (#285), a
-        // double-click on a word (#307), a click on a line number (#318), a double-click on
-        // an empty line (#322), where the caret is (#381) and room for wide digits (#427).
+        // the selection starts and ends (#220), where the parts of the widget are (#228),
+        // following the caret sideways (#229), the colour of the line numbers (#239), cutting
+        // them off (#283), showing the caret when it has not moved (#284), the place of the
+        // bottom scrollbar (#285), a double-click on a word (#307), a click on a line number
+        // (#318), a double-click on an empty line (#322), where the caret is (#381) and room
+        // for wide digits (#427).
         for expected in [
-            25u32, 33, 34, 41, 79, 126, 137, 153, 228, 229, 239, 283, 284, 285, 307, 318, 322, 381,
-            427,
+            25u32, 33, 34, 41, 79, 126, 137, 153, 220, 228, 229, 239, 283, 284, 285, 307, 318, 322,
+            381, 427,
         ] {
             assert!(
                 issues.contains(&expected),
@@ -2961,20 +3063,11 @@ mod tests {
             "the trailing edit survives the copy"
         );
 
-        // The shell hands `text()` to the core on every keystroke (#126), so it must be
-        // exact and fast. It takes well under a millisecond here. The limit is much
-        // higher, so that a slow machine does not fail it (ADR-0158).
-        let started = Instant::now();
-        let round_trip = content.text();
-        let elapsed = started.elapsed();
+        // The shell hands `text()` to the core on every keystroke (#126).
         assert_eq!(
-            round_trip,
+            content.text(),
             format!("{text}X"),
             "text() round-trips the buffer"
-        );
-        assert!(
-            elapsed < Duration::from_secs(2),
-            "text() on 8k lines took {elapsed:?}; it should be a single cheap pass"
         );
     }
 
@@ -2987,7 +3080,7 @@ mod tests {
         let text: String = (0..2_000).map(|i| format!("line {i}\n")).collect();
         let (mut shell, _) = Shell::new();
         let _ = shell.update(Message::FileRead {
-            path: std::path::PathBuf::from("/tmp/scroll.txt"),
+            file: notepad_core::FileToRead::opening("/tmp/scroll.txt"),
             result: Ok(text.into_bytes()),
         });
         let id = shell.core.active_doc().id;
@@ -3020,6 +3113,24 @@ mod tests {
         let _ = shell.update(Message::FindQueryChanged("line 995\n".into()));
         let _ = shell.update(Message::ReplaceQueryChanged("LINE 995\n".into()));
         for step in [Message::ReplaceAll, Message::Undo, Message::Redo] {
+            let shown = format!("{step:?}");
+            let _ = shell.update(step);
+            assert_eq!(frame(&mut shell), scrolled, "the view moved after {shown}");
+        }
+
+        // Every line changes, so the edit goes from the first line to the last (#281, #344).
+        let _ = shell.update(Message::FindQueryChanged("line".into()));
+        let _ = shell.update(Message::ReplaceQueryChanged("row  ".into()));
+        shell.editors.get_mut(&id).unwrap().move_to(Cursor {
+            position: caret,
+            selection: None,
+        });
+        let scrolled = frame(&mut shell);
+        for step in [
+            Message::ReplaceAll,
+            Message::SelectTextOp("UPPERCASE".into()),
+            Message::SelectTextOp("Reverse Lines".into()),
+        ] {
             let shown = format!("{step:?}");
             let _ = shell.update(step);
             assert_eq!(frame(&mut shell), scrolled, "the view moved after {shown}");
@@ -4533,7 +4644,11 @@ mod tests {
             "unicode ✓ 🙂\r\nsecond ✓",
         ] {
             let content = Content::<iced::Renderer>::with_text(input);
-            assert_eq!(content.text(), input, "round-trip of {input:?}");
+            let text = content.text();
+            assert_eq!(text, input, "round-trip of {input:?}");
+            // It gets its memory at once (#126). A text that grows line by line has room to
+            // spare.
+            assert_eq!(text.capacity(), text.len(), "the memory for {input:?}");
             // `Clone` uses `text()`.
             assert_eq!(content.clone().text(), input, "clone of {input:?}");
         }
@@ -4753,6 +4868,108 @@ mod tests {
         });
         assert_eq!(caret(&content), (at(0, 3), Some(at(0, 1))));
         assert_eq!(content.selection().as_deref(), Some("bc"));
+    }
+
+    /// `selection_bounds()` covers what the editor copies, for each kind of selection and
+    /// after one kind has followed another (#220). The clicks are on the "a" of "bar".
+    #[test]
+    fn selection_bounds_cover_what_is_selected_and_not_where_the_click_was() {
+        use Action::{Move, Select, SelectAll, SelectLine, SelectWord};
+        let cases: [(&[Action], Option<&str>); 9] = [
+            (&[], None),
+            (&[Select(Motion::Right)], Some("a")),
+            (&[SelectWord], Some("bar")),
+            (&[SelectLine], Some("foo bar baz")),
+            // Shift and an arrow key go on by single characters after a double-click on a
+            // word (#307), and by whole lines after a triple-click.
+            (&[SelectWord, Select(Motion::Right)], Some("bar ")),
+            (
+                &[SelectLine, Select(Motion::Down)],
+                Some("foo bar baz\nqux quux"),
+            ),
+            // A new selection starts again with single characters.
+            (
+                &[
+                    SelectWord,
+                    Move(Motion::Left),
+                    Select(Motion::Right),
+                    Select(Motion::Right),
+                ],
+                Some("ba"),
+            ),
+            (
+                &[
+                    SelectWord,
+                    SelectAll,
+                    Select(Motion::Left),
+                    Select(Motion::Left),
+                ],
+                Some("foo bar baz\nqux quu"),
+            ),
+            // On an empty line there is nothing to select.
+            (&[Move(Motion::DocumentEnd), SelectLine], None),
+        ];
+        let at = |line, column| Position { line, column };
+        for (actions, selected) in cases {
+            let mut content = Content::<iced::Renderer>::with_text("foo bar baz\nqux quux\n");
+            content.move_to(Cursor {
+                position: at(0, 5),
+                selection: None,
+            });
+            for action in actions {
+                content.perform(action.clone());
+            }
+            let text = content.text();
+            let bounds = content.selection_bounds();
+            let covered =
+                bounds.map(|(start, end)| &text[content.offset_of(start)..content.offset_of(end)]);
+            assert_eq!(covered, selected, "{actions:?}");
+            assert_eq!(
+                content.selection().unwrap_or_default(),
+                covered.unwrap_or_default()
+            );
+        }
+
+        // Where no word is, a double-click selects up to the next words, and Shift and an
+        // arrow key go on by whole words.
+        let mut content = Content::<iced::Renderer>::with_text("+++ foo bar");
+        content.perform(SelectWord);
+        assert_eq!(content.selection().as_deref(), Some("+++ foo"));
+        assert_eq!(content.selection_bounds(), Some((at(0, 0), at(0, 7))));
+        for _ in 0..9 {
+            content.perform(Select(Motion::Right));
+        }
+        assert_eq!(content.selection().as_deref(), Some("+++ foo bar"));
+        assert_eq!(content.selection_bounds(), Some((at(0, 0), at(0, 11))));
+
+        // A selection that is set by its two ends has exactly these.
+        content.move_to(Cursor {
+            position: at(0, 1),
+            selection: Some(at(0, 5)),
+        });
+        assert_eq!(content.selection_bounds(), Some((at(0, 1), at(0, 5))));
+    }
+
+    /// `selection_bounds()` does not read the selected text (#220). The shell calls it
+    /// after almost every message, also while the whole of a long document is selected.
+    #[test]
+    fn selection_bounds_cost_nothing_with_everything_selected() {
+        let text = "some words\n".repeat(2_000);
+        let mut content = Content::<iced::Renderer>::with_text(&text);
+        content.perform(Action::SelectAll);
+        let end = Position {
+            line: 2_000,
+            column: 0,
+        };
+        let started = Instant::now();
+        for _ in 0..100_000 {
+            assert_eq!(content.selection_bounds().map(|(_, end)| end), Some(end));
+        }
+        let elapsed = started.elapsed();
+        assert!(
+            elapsed < Duration::from_secs(2),
+            "100,000 calls took {elapsed:?}: selection_bounds() reads the selected text"
+        );
     }
 
     /// `text()` gives the same as iced's own version, `upstream` here, which is slower. It

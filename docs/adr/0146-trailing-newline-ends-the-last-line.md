@@ -12,8 +12,8 @@ the end, an empty one. Sorting would then move that empty line to the top.
 
 ## Decision
 
-A single line break at the very end belongs to the last line. It is set aside before a line
-operation and put back afterwards. The Unix command `sort` treats it the same way.
+A single line break at the very end belongs to the last line. A line operation does not take it for
+one more, empty line. The Unix command `sort` treats it the same way.
 
 ## Consequences
 

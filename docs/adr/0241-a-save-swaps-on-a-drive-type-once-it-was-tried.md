@@ -31,8 +31,13 @@ real partition and a real memory stick (#437).
   goes for Windows shares, NTFS disks, USB sticks with FAT or exFAT, NFS, ZFS and drives that a program
   provides instead of the system (FUSE), such as sshfs.
 - On a drive that nobody thought of, nothing is lost that was not lost before.
-- f2fs and bcachefs are on since #407. They were tried in a virtual machine with virtual sticks, where a
-  swap lost nothing but what ADR-0236 names. A real stick is still to be tried (#437).
+- f2fs and bcachefs are on since #407. They were tried in a virtual machine with virtual sticks. A real
+  stick is still to be tried (#437).
+- A swap loses more there than ADR-0236 names, and Linux lists none of it. On f2fs it loses the project
+  number, by which a drive can limit how much room a group of files takes. So it does on ext4 and xfs,
+  which are on since #216, but not on bcachefs, where the save then writes into the old file. On f2fs two
+  more things are lost: the hint that tells the drive how often a file will change (`system.advise`), and
+  the mark that keeps a file at its place on the drive ("pinned").
 - The same trials showed what a swap loses on the others, without Linux saying so. ZFS hides access lists
   with its usual setting. A Windows share and `ntfs3`, a driver for NTFS, hide the note that says where a
   file was downloaded from, and on the share a swap even lost the old and the new text. sshfs hides access

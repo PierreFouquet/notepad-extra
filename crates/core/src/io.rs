@@ -164,16 +164,15 @@ type Extended = BTreeMap<Vec<u8>, Vec<u8>>;
 
 /// Whether `file` is encrypted, and its extended attributes, each with its value: access
 /// lists, tags, security labels and the like, and for root also `trusted.*`. `None` if any of
-/// this cannot be read, or if the file system may leave some out of its list (ADR-0235,
-/// ADR-0241).
+/// this cannot be read, or if a save does not swap on this type of drive (ADR-0235, ADR-0241).
 #[cfg(target_os = "linux")]
 fn attributes(file: &File) -> Option<(bool, Extended)> {
     use rustix::fs::{AtFlags, StatxAttributes, StatxFlags};
     use rustix::fs::{fgetxattr, flistxattr, fstatfs, statx};
-    // The file systems that list everything, by their numbers in `statfs`. On others, a file
-    // may have more, such as access rights from Windows (#407). Try one before you add it
-    // (ADR-0241).
-    const COMPLETE: [u32; 7] = [
+    // The file systems on which a save may swap, by their numbers in `statfs`. What their lists
+    // of attributes leave out is asked for below, or may be lost (ADR-0241). On others, a file
+    // may have more, such as access rights from Windows (#407). Try one before you add it.
+    const SWAPS: [u32; 7] = [
         0xef53,      // ext2, ext3 and ext4
         0x9123_683e, // btrfs
         0x5846_5342, // xfs
@@ -186,7 +185,7 @@ fn attributes(file: &File) -> Option<(bool, Extended)> {
     let mut buffer = vec![0; 65536]; // Linux allows no longer list and no longer value
     fstatfs(file)
         .ok()
-        .filter(|system| COMPLETE.contains(&(system.f_type as u32)))?;
+        .filter(|system| SWAPS.contains(&(system.f_type as u32)))?;
     // The list does not show this (#498). A file system that does not report the mark cannot
     // encrypt single files.
     let status = statx(file, "", AtFlags::EMPTY_PATH, StatxFlags::empty()).ok()?;

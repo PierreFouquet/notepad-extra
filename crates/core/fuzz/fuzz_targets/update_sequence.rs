@@ -6,7 +6,7 @@
 use arbitrary::{Arbitrary, Unstructured};
 use libfuzzer_sys::fuzz_target;
 use notepad_core::{
-    Decode, DiskMeta, FileEncoding, FindOption, Message, State, TabId, TextOp, encoding, update,
+    DiskMeta, FileEncoding, FindOption, Message, State, TabId, TextOp, encoding, update,
 };
 use std::path::PathBuf;
 
@@ -41,7 +41,6 @@ const MESSAGES: &[Make] = &[
         Ok(Message::FileReloaded {
             id: arb_id(u)?,
             content: String::arbitrary(u)?,
-            decode: Decode::Detect,
             encoding: FileEncoding::default(),
             disk: None,
         })

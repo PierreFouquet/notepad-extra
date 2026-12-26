@@ -364,12 +364,10 @@ pub enum Message {
     /// disk ([`Message::ReloadFromDisk`]). As after a load, the text and its
     /// encoding are replaced, the line endings are detected again, the undo history
     /// is empty, the tab is clean, and a reported change on disk is cleared. The
-    /// path and the language stay. `decode` is the one of the [`FileToRead`], and
-    /// `disk` is the new fingerprint (#51).
+    /// path and the language stay. `disk` is the new fingerprint (#51).
     FileReloaded {
         id: TabId,
         content: String,
-        decode: Decode,
         encoding: FileEncoding,
         disk: Option<DiskMeta>,
     },
@@ -698,7 +696,6 @@ pub fn update(state: &mut State, message: Message) -> Vec<Effect> {
         Message::FileReloaded {
             id,
             content,
-            decode,
             encoding,
             disk,
         } => {
@@ -709,7 +706,6 @@ pub fn update(state: &mut State, message: Message) -> Vec<Effect> {
             let (eol, normalized) = EndOfLine::normalize(content);
             if let Some(doc) = state.doc_mut(id) {
                 doc.load(normalized, eol, encoding, disk);
-                doc.encoding_chosen = decode != Decode::Detect;
             }
             resync_find_after_doc_change(state);
             title_effect(state)
@@ -1149,7 +1145,7 @@ pub fn update(state: &mut State, message: Message) -> Vec<Effect> {
         // Load the file again and drop unsaved edits. The shell answers with
         // `FileReloaded`, which replaces the text and clears the status.
         Message::ReloadFromDisk { id } => match state.doc_mut(id) {
-            Some(doc) => read_again(doc, doc.decode_after_change()),
+            Some(doc) => read_again(doc, Decode::Keep(doc.file_encoding())),
             None => vec![],
         },
 
@@ -2058,7 +2054,6 @@ mod tests {
             Message::FileReloaded {
                 id,
                 content: "x\r\ny\r\nz".to_string(), // now CRLF
-                decode: Decode::Detect,
                 encoding: enc("Windows-1252"),
                 disk: None,
             },
@@ -3684,7 +3679,7 @@ mod tests {
             vec![Effect::ReadFile(FileToRead {
                 path: PathBuf::from("/t/a.txt"),
                 tab: Some(id),
-                decode: Decode::Detect,
+                decode: Decode::Keep(FileEncoding::default()),
             })]
         );
         // Until the shell answers, which may take an answer of the user first
@@ -3697,7 +3692,6 @@ mod tests {
             Message::FileReloaded {
                 id,
                 content: "new from disk".into(),
-                decode: Decode::Detect,
                 encoding: FileEncoding::default(),
                 disk: Some(meta(2, 3)),
             },
@@ -3725,7 +3719,6 @@ mod tests {
             Some(id) => Message::FileReloaded {
                 id,
                 content,
-                decode: file.decode,
                 encoding,
                 disk,
             },
@@ -3782,21 +3775,30 @@ mod tests {
     }
 
     #[test]
-    fn a_reload_recognises_the_encoding_again() {
-        // Regression (#287): the file was read in the encoding it had before, with
-        // U+FFFD for what is not valid in that one. One after the other, another
-        // program saves the file in each of these.
-        let mut s = opened("café".as_bytes());
-        for (label, text) in [
-            ("Windows-1252", "café crème"),
-            ("Shift_JIS", "日本語のテキストです。"),
-            ("UTF-8", "café"),
-            ("UTF-16 LE", "café"),
-            ("UTF-8 BOM", "café"),
-            ("Windows-1252", "café crème"),
+    fn a_reload_recognises_the_encoding_again_if_the_bytes_show_a_different_one() {
+        // Regression (#287, #386): the file was read in the encoding it had before.
+        for (had, now, text) in [
+            // Some bytes are not valid in the old encoding.
+            ("UTF-8", "Windows-1252", "café crème"),
+            ("Shift_JIS", "Windows-1252", "café crème"),
+            ("GBK", "ISO-8859-2", "Zażółć gęślą jaźń."),
+            // Valid UTF-8 with a letter that is not ASCII.
+            ("Windows-1252", "UTF-8", "café"),
+            ("Shift_JIS", "UTF-8", "日本"),
+            // There is a BOM.
+            ("UTF-8", "UTF-8 BOM", "plain"),
+            ("Windows-1252", "UTF-8 BOM", "café crème"),
+            ("ISO-8859-2", "UTF-16 LE", "café"),
+            // The BOM is gone. These four bytes are also valid in UTF-16.
+            ("UTF-8 BOM", "UTF-8", "abcd"),
+            ("UTF-16 LE", "UTF-8", "abcd"),
+            ("UTF-16 LE", "UTF-8", ""),
+            ("UTF-16 BE", "Windows-1252", "café crème"),
         ] {
-            let got = reload(&mut s, &bytes_in(label, text));
-            assert_eq!(got, (text.to_string(), label));
+            let mut s = opened(b"");
+            convert(&mut s, had);
+            let got = reload(&mut s, &bytes_in(now, text));
+            assert_eq!(got, (text.to_string(), now), "it was in {had}");
         }
     }
 
@@ -3808,68 +3810,78 @@ mod tests {
         update(&mut s, Message::SetEncoding("UTF-16 LE".into()));
         assert_eq!(reload(&mut s, b"abcd"), ("abcd".to_string(), "UTF-8"));
 
-        // Nor does such a choice take the place of one that was saved, or count as
-        // one if it was taken back before the save.
+        // Nor does such a choice take the place of one that was saved.
         convert(&mut s, "ISO-8859-2");
         update(&mut s, Message::SetEncoding("UTF-16 LE".into()));
         let polish = bytes_in("ISO-8859-2", "żółw");
         assert_eq!(reload(&mut s, &polish), ("żółw".to_string(), "ISO-8859-2"));
-
-        let mut s = opened(b"abc");
-        update(&mut s, Message::SetEncoding("UTF-16 LE".into()));
-        convert(&mut s, "UTF-8");
-        assert_eq!(
-            reload(&mut s, b"caf\xe9 cr\xe8me"),
-            ("café crème".to_string(), "Windows-1252")
-        );
     }
 
     #[test]
-    fn a_reload_keeps_an_encoding_that_was_chosen_by_hand() {
-        // ASCII looks like UTF-8, and so does UTF-16 without a BOM, so recognising
-        // these files again would lose the choice (ADR-0225). A reload or another save
-        // must not forget it either.
-        for (label, text) in [
-            ("ISO-8859-2", "żółw"),
-            ("Shift_JIS", "日本"),
-            ("Windows-1252", "café"),
+    fn a_reload_keeps_the_encoding_if_the_bytes_show_no_other() {
+        // Recognising these files again would give another encoding: ASCII looks like
+        // UTF-8, and so does UTF-16 without a BOM, and a short text is easily taken for
+        // something else. It makes no difference how the tab got its encoding.
+        for (label, long, short) in [
+            ("ISO-8859-2", "Zażółć gęślą jaźń.", "żółw"),
+            ("Shift_JIS", "日本語のテキストです。", "これは日本語です。"),
+            ("GBK", "中文文本", "你好"),
+            ("Windows-1252", "café crème", "10 £"),
         ] {
-            let ascii = b"plain";
-            let mut reopened = opened(ascii);
-            let message = Message::ReopenAs(label.into());
-            read_again_after(&mut reopened, message, ascii);
-            let mut converted = opened(ascii);
+            let recognised = opened(&bytes_in(label, long));
+            let mut reopened = opened(b"plain");
+            read_again_after(&mut reopened, Message::ReopenAs(label.into()), b"plain");
+            let mut converted = opened(b"plain");
             convert(&mut converted, label);
-            for mut s in [reopened, converted] {
-                assert_eq!(reload(&mut s, b"plain."), ("plain.".to_string(), label));
-                saved(&mut s);
-                let got = reload(&mut s, &bytes_in(label, text));
-                assert_eq!(got, (text.to_string(), label));
+            for mut s in [recognised, reopened, converted] {
+                for text in ["", "plain.", short, "", short] {
+                    let got = reload(&mut s, &bytes_in(label, text));
+                    assert_eq!(got, (text.to_string(), label));
+                }
             }
         }
 
         let bare = |text| bytes_in("UTF-16 LE", text)[2..].to_vec();
         let mut s = opened(&bare("a"));
-        let message = Message::ReopenAs("UTF-16 LE".into());
-        read_again_after(&mut s, message, &bare("a"));
-        for text in ["ab", "abc"] {
-            assert_eq!(reload(&mut s, &bare(text)).0, text);
+        read_again_after(&mut s, Message::ReopenAs("UTF-16 LE".into()), &bare("a"));
+        for text in ["ab", "abc", "日本"] {
+            assert_eq!(reload(&mut s, &bare(text)), (text.to_string(), "UTF-16LE"));
         }
     }
 
     #[test]
-    fn a_reload_shows_a_file_that_does_not_fit_the_chosen_encoding() {
-        // Every file must be shown (ADR-0037): with U+FFFD for what is not valid, or
-        // with wrong letters in an encoding that has a character for every byte. This
-        // is what the spec asks for today, and #386 is about it.
-        let mut s = opened(b"abc");
-        convert(&mut s, "UTF-8 BOM");
-        let got = reload(&mut s, b"caf\xe9 cr\xe8me");
-        assert_eq!(got, ("caf\u{FFFD} cr\u{FFFD}me".to_string(), "UTF-8"));
+    fn a_reload_cannot_see_every_new_encoding() {
+        // The price of ADR-0247: these files are read in a wrong encoding.
+        for (had, now, shown) in [
+            // Every byte is valid in Windows-1252.
+            ("Windows-1252", bytes_in("Shift_JIS", "日本"), "“ú–{"),
+            ("Windows-1252", bytes_in("ISO-8859-2", "żółw"), "¿ó³w"),
+            // One letter in GBK that is also one in UTF-8.
+            ("GBK", bytes_in("GBK", "一"), "һ"),
+            // UTF-16 without the BOM it had.
+            ("UTF-16 LE", b"a\0b\0".to_vec(), "a\0b\0"),
+        ] {
+            let mut s = opened(b"");
+            convert(&mut s, had);
+            assert_eq!(reload(&mut s, &now).0, shown);
+        }
 
-        convert(&mut s, "Windows-1252");
-        let got = reload(&mut s, "café".as_bytes());
-        assert_eq!(got, ("cafÃ©".to_string(), "Windows-1252"));
+        // ASCII in a file that never had a BOM and was reopened as UTF-16.
+        let mut s = opened(b"a\0");
+        read_again_after(&mut s, Message::ReopenAs("UTF-16 LE".into()), b"a\0");
+        assert_eq!(reload(&mut s, b"abcd").0, "扡摣");
+
+        // One damaged byte is enough to recognise the encoding again, which mostly gives
+        // Windows-1252. That stays, because every byte is valid there.
+        let good = bytes_in("Shift_JIS", "日本語のテキストです。");
+        let mut damaged = good.clone();
+        damaged[4] = 0xFF;
+        let mut s = opened(&good);
+        for bytes in [damaged, good] {
+            let (text, label) = reload(&mut s, &bytes);
+            assert!(text.starts_with("“ú–{"), "{text}");
+            assert_eq!(label, "Windows-1252");
+        }
     }
 
     #[test]
@@ -4248,7 +4260,6 @@ mod tests {
             ("[a-z]{1,6}", 0u64..8).prop_map(|(c, id)| Message::FileReloaded {
                 id,
                 content: c,
-                decode: Decode::Detect,
                 encoding: FileEncoding::default(),
                 disk: None,
             }),
@@ -4853,7 +4864,6 @@ mod tests {
                         update(&mut s, Message::FileReloaded {
                             id,
                             content,
-                            decode: Decode::Detect,
                             encoding: FileEncoding::default(),
                             disk: None,
                         });

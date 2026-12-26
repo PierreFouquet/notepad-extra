@@ -22,7 +22,7 @@
 //! lines added up, and an edit only changes the counts of the lines it touches.
 
 use crate::app::{DiskMeta, DiskStatus, TabId};
-use crate::encoding::{Decode, FileEncoding};
+use crate::encoding::FileEncoding;
 use crate::find;
 use crate::history::{Edit, History};
 use crate::text::{self, EndOfLine};
@@ -58,9 +58,6 @@ pub struct Document {
     /// The text in memory is always UTF-8. The line ending ([`Document::eol`]) is
     /// separate.
     pub encoding: FileEncoding,
-    /// Whether the user chose the encoding the file has, by reopening the file in it
-    /// or by picking and saving it (ADR-0225).
-    pub(crate) encoding_chosen: bool,
     /// The undo and redo steps. Private, because a step that is taken from here must
     /// also be made in the text. [`Document::undo`] and [`Document::redo`] do both.
     history: History,
@@ -140,7 +137,6 @@ impl Document {
             detected_lang: notepad_syntax::PLAIN_TEXT,
             manual_lang: None,
             encoding: FileEncoding::default(),
-            encoding_chosen: false,
             history: History::new(),
             disk_status: DiskStatus::InSync,
             disk: None,
@@ -229,15 +225,10 @@ impl Document {
         self.saved.text.is_some() || self.encoding != self.saved.encoding
     }
 
-    /// How to read the file again after another program changed it: in the encoding
-    /// that the user chose for the file, or else in the one it is recognised as
-    /// (ADR-0225).
-    pub(crate) fn decode_after_change(&self) -> Decode {
-        if self.encoding_chosen {
-            Decode::Tolerant(self.saved.encoding)
-        } else {
-            Decode::Detect
-        }
+    /// The encoding that the file had when it was last loaded or saved. Another one may
+    /// be chosen for the next save ([`Document::encoding`]).
+    pub(crate) fn file_encoding(&self) -> FileEncoding {
+        self.saved.encoding
     }
 
     /// The language in use: the one chosen by hand, or else the one found from the
@@ -287,8 +278,7 @@ impl Document {
     /// This counts everything once and empties the history. `text` is moved and not
     /// copied, and a clean document keeps no second copy (ADR-0020). The caller
     /// sets the path and the language, because a reload keeps them and a load does
-    /// not. [`crate::Message::FileReloaded`] also sets
-    /// [`Document::encoding_chosen`]; in a new tab it is still `false`.
+    /// not.
     pub(crate) fn load(
         &mut self,
         mut text: String,
@@ -324,7 +314,6 @@ impl Document {
         self.saved.text = None;
         self.saved.totals = self.totals;
         self.saved.lines = self.line_starts.len();
-        self.encoding_chosen |= self.encoding != self.saved.encoding;
         self.saved.encoding = self.encoding;
         self.history.mark_saved();
     }
@@ -799,7 +788,7 @@ mod tests {
         // edit keeps that memory as the saved text (#140). So the load must give
         // back what is not needed.
         let cp1252 = FileEncoding::from_label("Windows-1252").unwrap();
-        let (text, encoding) = crate::encoding::decode_with_owned(b"caf\xe9".to_vec(), cp1252);
+        let (text, encoding) = crate::encoding::decode_strict(b"caf\xe9", cp1252).unwrap();
         assert!(
             text.capacity() > text.len(),
             "the decode leaves slack to trim"

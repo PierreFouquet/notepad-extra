@@ -21,7 +21,9 @@ came with the system.
    `printf 'caf\351\n' > notes.txt`. On Windows, in PowerShell, enter
    `[IO.File]::WriteAllBytes("$pwd\notes.txt", [byte[]](99, 97, 102, 233, 10))`. Take over the new
    text.
-9. Delete or rename the file outside the app, and find out what happened to your text.
+9. Choose UTF-8 as the encoding and save. Then let the older program write the file once more, with
+   the same command as before, and take over the new text.
+10. Delete or rename the file outside the app, and find out what happened to your text.
 
 ## Expected
 
@@ -35,5 +37,6 @@ came with the system.
 7. The app names the new encoding, and your text has not changed.
 8. The text is `café`, with an `é` and no strange character. The app names the encoding that the file
    has now, and nothing is unsaved.
-9. The app says that the file was deleted or moved and that the text is kept. It offers to save it
-   somewhere else.
+9. The text is `café` again, with an `é` and no strange character. The app names the older encoding.
+10. The app says that the file was deleted or moved and that the text is kept. It offers to save it
+    somewhere else.

@@ -1954,7 +1954,6 @@ impl Shell {
                     core::Message::FileReloaded {
                         id,
                         content,
-                        decode: file.decode,
                         encoding,
                         disk: Some(disk),
                     },

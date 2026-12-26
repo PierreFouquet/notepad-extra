@@ -1,6 +1,6 @@
 # ADR-0225: A chosen encoding survives Reload, a recognised one is recognised again
 
-Status: proposed
+Status: superseded by ADR-0247
 Date: 2026-12-26
 Issue: #213, #287
 Governs: crates/core/src/document.rs, crates/core/src/app.rs

@@ -74,8 +74,8 @@ keeps it when the file is saved, and never loses a letter by saving in one that 
   large files are waiting for an answer, it comes before them.
 - Afterwards the tab is not unsaved, and its undo history is empty.
 - In an `Untitled` tab it does nothing.
-- `Reload`, after another program changed the file, recognises the encoding again unless the user
-  chose it (ADR-0225); see [changes from outside](changes-from-outside.md).
+- `Reload`, after another program changed the file, keeps the encoding unless the bytes show a different
+  one (ADR-0247); see [changes from outside](changes-from-outside.md).
 
 ### Known problems
 
@@ -91,8 +91,6 @@ keeps it when the file is saved, and never loses a letter by saving in one that 
   that there are unsaved ones.
 - #214: a file with a BOM that has invalid bytes shows them as `�`, and saving it writes the `�` in
   their place and says nothing.
-- #386: if the user chose the encoding of a file and another program saves it in a different one,
-  `Reload` can show wrong letters or `�`. A save after that can damage the file, and nothing says so.
 - #387: a UTF-8 file that ends in the middle of a letter, or has one broken byte, opens in a
   wrong encoding, mostly Windows-1252, where every `ü` becomes `Ã¼`. `Reopen as…` refuses to read it as UTF-8.
 - #450: a short Japanese text in `Shift_JIS`, such as `これは日本語です。`, can open as `windows-1251`, with

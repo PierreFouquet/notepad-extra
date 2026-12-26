@@ -169,9 +169,9 @@ type Extended = BTreeMap<Vec<u8>, Vec<u8>>;
 #[cfg(target_os = "linux")]
 fn attributes(file: &File) -> Option<(bool, Extended)> {
     use rustix::fs::{AtFlags, StatxFlags, fgetxattr, flistxattr, fstatfs, statx};
-    // The file systems that list everything, by their numbers in `statfs`. On others, a file
-    // may have more, such as access rights from Windows (#407). Try one before you add it
-    // (ADR-0241).
+    // The file systems that list all extended attributes, by their numbers in `statfs`. On
+    // others, a file may have more, such as access rights from Windows (#407). Try one before
+    // you add it (ADR-0241).
     const COMPLETE: [u32; 5] = [
         0xef53,      // ext2, ext3 and ext4
         0x9123_683e, // btrfs
@@ -184,8 +184,8 @@ fn attributes(file: &File) -> Option<(bool, Extended)> {
     fstatfs(file)
         .ok()
         .filter(|system| COMPLETE.contains(&(system.f_type as u32)))?;
-    // The list does not show this (#498). The types above that can encrypt single files report
-    // the mark. Others may not, so look that up before you add one.
+    // Encryption is not an extended attribute (#498). The types above that can encrypt single
+    // files report the mark. Others may not, so look that up before you add one.
     let encrypted = is_encrypted(statx(file, "", AtFlags::EMPTY_PATH, StatxFlags::empty()))?;
     let len = flistxattr(file, &mut buffer).ok()?;
     let names = buffer[..len].to_vec();
@@ -861,27 +861,18 @@ mod tests {
             assert_eq!(names_in(dir.path()), ["newer", "older"]);
         }
 
-        /// Only root can have an encrypted file made. So this takes the answer about an ordinary
-        /// one and puts the marks into it.
+        /// Only root can switch encryption on for a drive. So this takes the answer about an
+        /// ordinary file and puts the marks into it.
         #[test]
         fn only_the_mark_for_encryption_makes_a_file_encrypted() {
             const ENCRYPTED: StatxAttributes = StatxAttributes::ENCRYPTED;
             let file = tempfile::tempfile().expect("a file");
             let mut answer =
                 statx(&file, "", AtFlags::EMPTY_PATH, StatxFlags::empty()).expect("statx");
-            for other in [
-                StatxAttributes::empty(),
-                StatxAttributes::COMPRESSED,
-                StatxAttributes::IMMUTABLE,
-                StatxAttributes::APPEND,
-                StatxAttributes::NODUMP,
-                StatxAttributes::VERITY,
-                StatxAttributes::DAX,
-            ] {
-                for (marks, encrypted) in [(other, false), (other | ENCRYPTED, true)] {
-                    answer.stx_attributes = marks;
-                    assert_eq!(is_encrypted(Ok(answer)), Some(encrypted), "{marks:?}");
-                }
+            let all = StatxAttributes::all();
+            for (marks, encrypted) in [(all - ENCRYPTED, false), (ENCRYPTED, true), (all, true)] {
+                answer.stx_attributes = marks;
+                assert_eq!(is_encrypted(Ok(answer)), Some(encrypted), "{marks:?}");
             }
             assert_eq!(is_encrypted(Err(Errno::NOSYS)), None);
         }

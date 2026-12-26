@@ -2977,6 +2977,28 @@ mod tests {
         assert!(elapsed < Duration::from_secs(5), "it took {elapsed:?}");
     }
 
+    /// A long line of characters that the font does not have is laid out about as fast as any
+    /// other (#294). When cosmic-text kept a list of them, it looked each one up in all of it.
+    #[test]
+    fn a_long_line_that_no_font_has_opens_quickly() {
+        let mut content = Content::<iced::Renderer>::with_text(&"\0".repeat(40_000));
+        for face in crate::fonts::BUNDLED_FONT_FACES {
+            let mut fonts = iced_graphics::text::font_system().write().unwrap();
+            fonts.load_font((*face).into());
+        }
+        let started = Instant::now();
+        content.0.get_mut().editor.update(
+            Size::new(500.0, 200.0),
+            iced::Font::with_name("DejaVu Sans Mono"),
+            Pixels(16.0),
+            LineHeight::default(),
+            Wrapping::None,
+            &mut highlighter::PlainText,
+        );
+        let elapsed = started.elapsed();
+        assert!(elapsed < Duration::from_secs(4), "it took {elapsed:?}");
+    }
+
     /// Where the word before the caret starts is looked for from the start of the line (#321).
     /// From its end, a double-click or Ctrl+Left in this line takes seconds and not 0.02 s.
     #[test]

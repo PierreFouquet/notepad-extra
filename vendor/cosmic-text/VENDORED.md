@@ -1,6 +1,6 @@
 # Vendored crate: `vendor/cosmic-text`
 
-This is **cosmic-text 0.15.0** with one fix by its own authors that is not released yet, and two small
+This is **cosmic-text 0.15.0** with two fixes by its own authors that are not in 0.15, and two small
 fixes of our own (ADR-0263).
 `[patch.crates-io]` in the root `Cargo.toml` makes the workspace use it instead of the release on
 crates.io. It is a dependency and not a member of the workspace (`exclude = ["vendor"]`), so our
@@ -21,6 +21,15 @@ The authors have fixed it in
 ("fix: don't panic on lines with mixed-direction paragraph separators"). As of 2026-10-10 no release
 contains it: every one up to 0.19.0 still has the assert. A newer cosmic-text would not help anyway.
 iced 0.14, the newest iced, requires `cosmic-text = "0.15"`, so we would have to change iced too.
+
+cosmic-text also freezes on a long line of characters that no font has, such as the block of zero bytes
+that a power cut can leave in a log (#294). It kept a list of the missing characters and looked each one up
+in all of it, once for each font on the computer. Opening a line of 10,000 zeros took 0.4 s in a release
+build, and twice the length four times as long. The authors keep a set now, in
+[`2b4c6be`](https://github.com/pop-os/cosmic-text/commit/2b4c6bee34d7636ff9253d4465aef6f377b6ba38)
+("fix: non-quadratic font fallback"), which is in no release yet (2026-12-26). With it, 10,000 zeros take
+0.006 s and 200,000 take 0.13 s. The glyphs were the same before and after in 28,000 random texts of many
+scripts.
 
 ### Our own fixes
 
@@ -47,6 +56,10 @@ The exact difference is in [`notepad-extra.patch`](notepad-extra.patch). In word
     and describe this instead.
   - Our own addition is a comment, `// NOTEPAD-EXTRA(#149): …`, above the loop, so that
     `rg NOTEPAD-EXTRA vendor/` finds it.
+  It also has the commit `2b4c6be`, unchanged except for the list of imports at the top and two comments
+  with `NOTEPAD-EXTRA(#294)`. `shape_fallback` returns the missing characters as a set, and `shape_run`
+  puts the glyphs of the next font in all at once and sorts them.
+- **`src/lib.rs`** has the type `HashSet`, from the same commit.
 - **`src/edit/editor.rs`**: `delete_range` takes the lines out with one `drain`, and `insert_at` puts
   them in with one `splice` (#469).
 - **`src/edit/mod.rs`** and **`src/buffer.rs`**: `selection_bounds` and `Motion::PreviousWord` go through
@@ -98,6 +111,6 @@ The top-level `THIRD-PARTY.md` lists this copy, for people who check the licence
 ## When to drop it
 
 Delete `vendor/cosmic-text` and the `[patch.crates-io]` entry as soon as the iced we use depends on a
-cosmic-text release with `1e0074c` and with fixes for #469 and #321. Then regenerate `Cargo.lock` and run
-`scripts/packaging-deps.sh`. The tests for #149, #469 and #321 in `crates/iced/src/text_editor.rs` must
-still pass.
+cosmic-text release with `1e0074c` and `2b4c6be`, and with fixes for #469 and #321. Then regenerate
+`Cargo.lock` and run `scripts/packaging-deps.sh`. The tests for #149, #294, #469 and #321 in
+`crates/iced/src/text_editor.rs` must still pass.

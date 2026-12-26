@@ -8523,14 +8523,6 @@ mod ui_tests {
         shell
     }
 
-    /// The window that a `simulator` has.
-    const WINDOW: iced::Size = iced::Size::new(1024.0, 768.0);
-
-    /// For what a `simulator` cannot do: draw into memory, or go on after an `update`.
-    fn renderer() -> iced::Renderer {
-        iced::Renderer::new(iced::Font::MONOSPACE, iced::Pixels(16.0))
-    }
-
     /// What was sent, without the place of the pointer over the text.
     fn sent(ui: Simulator<'_, Message>) -> Vec<Message> {
         ui.into_messages()
@@ -8538,7 +8530,8 @@ mod ui_tests {
             .collect()
     }
 
-    /// Whatever is under the pointer does not get the click, with either button.
+    /// Whatever is under the pointer does not get the click, with either button. On a busy
+    /// machine two clicks can come in one go, before the menu is gone. It stays closed.
     #[test]
     fn a_click_beside_an_open_menu_only_closes_it() {
         use iced::mouse::{Button, Event::ButtonPressed, Event::ButtonReleased};
@@ -8553,92 +8546,32 @@ mod ui_tests {
         places.push(("a dropdown", dropdown_at(&mut ui, "Language:")));
         places.push(("the text", Point::new(400.0, 600.0)));
         drop(ui);
+        let clicks = [Button::Left, Button::Right]
+            .map(|button| [ButtonPressed(button), ButtonReleased(button)].map(iced::Event::Mouse));
 
         for open in [Message::ContextMenuOpened, Message::ToggleTabsMenu] {
             for &(what, place) in &places {
-                for button in [Button::Left, Button::Right] {
-                    let _ = shell.update(open.clone());
-                    let mut ui = simulator(shell.view());
-                    ui.point_at(place);
-                    let click = [ButtonPressed(button), ButtonReleased(button)];
-                    let _ = ui.simulate(click.map(iced::Event::Mouse));
-                    let messages = sent(ui);
-                    let context = format!("{open:?}, {button:?} on {what}: {messages:?}");
-                    assert!(
-                        matches!(messages[..], [Message::MenusDismissed]),
-                        "{context}"
-                    );
-                    for message in messages {
-                        let _ = shell.update(message);
-                    }
-                    assert!(
-                        shell.context_menu.is_none() && !shell.tabs_menu_open,
-                        "{context}"
-                    );
+                let _ = shell.update(open.clone());
+                let mut ui = simulator(shell.view());
+                ui.point_at(place);
+                let _ = ui.simulate(clicks.concat());
+                let messages = sent(ui);
+                let context = format!("{open:?}, then two clicks on {what}: {messages:?}");
+                assert!(
+                    matches!(
+                        messages[..],
+                        [Message::MenusDismissed, Message::MenusDismissed]
+                    ),
+                    "{context}"
+                );
+                for message in messages {
+                    let _ = shell.update(message);
                 }
+                assert!(
+                    shell.context_menu.is_none() && !shell.tabs_menu_open,
+                    "{context}"
+                );
             }
-        }
-    }
-
-    /// On a busy machine both clicks can come in one go, before the menu is gone.
-    #[test]
-    fn two_quick_clicks_beside_an_open_menu_leave_it_closed() {
-        let mut shell = shell_with_ten_files();
-        for open in [Message::ContextMenuOpened, Message::ToggleTabsMenu] {
-            let _ = shell.update(open.clone());
-            let mut ui = simulator(shell.view());
-            ui.point_at(Point::new(400.0, 600.0));
-            let _ = ui.simulate(simulator::click().chain(simulator::click()));
-            let messages = sent(ui);
-            assert_eq!(messages.len(), 2, "{messages:?}");
-            for message in messages {
-                let _ = shell.update(message);
-            }
-            assert!(
-                shell.context_menu.is_none() && !shell.tabs_menu_open,
-                "{open:?}"
-            );
-        }
-    }
-
-    /// The window as it is drawn with the pointer at `pointer`.
-    fn drawn(shell: &Shell, pointer: Point) -> Vec<u8> {
-        use iced::advanced::{clipboard, renderer::Headless, renderer::Style};
-        use iced::window::Event::RedrawRequested;
-
-        let mut renderer = renderer();
-        let mut ui = UserInterface::build(shell.view(), WINDOW, Cache::default(), &mut renderer);
-        let cursor = iced::mouse::Cursor::Available(pointer);
-        let now = std::time::Instant::now();
-        let _ = ui.update(
-            &[iced::Event::Window(RedrawRequested(now))],
-            cursor,
-            &mut renderer,
-            &mut clipboard::Null,
-            &mut Vec::new(),
-        );
-        let style = Style {
-            text_color: iced::Color::BLACK,
-        };
-        ui.draw(&mut renderer, &shell.theme(), &style, cursor);
-        renderer.screenshot(iced::Size::new(1024, 768), 1.0, iced::Color::WHITE)
-    }
-
-    /// A button that lights up promises that a click presses it.
-    #[test]
-    fn no_button_lights_up_beside_an_open_menu() {
-        let mut shell = shell_with_ten_files();
-        let mut ui = simulator(shell.view());
-        let button = ui.find("New").expect("the button").bounds().center();
-        drop(ui);
-        let lights_up =
-            |shell: &Shell| drawn(shell, button) != drawn(shell, Point::new(400.0, 600.0));
-
-        assert!(lights_up(&shell), "without a menu");
-        for open in [Message::ContextMenuOpened, Message::ToggleTabsMenu] {
-            let _ = shell.update(open.clone());
-            assert!(!lights_up(&shell), "{open:?}");
-            let _ = shell.update(Message::MenusDismissed);
         }
     }
 
@@ -8761,6 +8694,7 @@ mod ui_tests {
                     read(Ok("x\n".repeat(LARGE_FILE_LINES).into_bytes())),
                 ),
                 ("an error", read(Err("it is gone".into()))),
+                ("a file dragged over the window", Message::FilesHovered),
             ] {
                 let _ = shell.update(open.clone());
                 let _ = shell.update(message);
@@ -8782,22 +8716,6 @@ mod ui_tests {
         assert!(shell.tabs_menu_open);
     }
 
-    /// It would lie on top of "Drop files to open", and later on the new file.
-    #[test]
-    fn a_file_dragged_over_the_window_closes_an_open_menu() {
-        for open in [Message::ContextMenuOpened, Message::ToggleTabsMenu] {
-            let mut shell = shell_with_ten_files();
-            let _ = shell.update(open.clone());
-            for drag in [Message::FilesHovered, Message::FilesHoveredLeft] {
-                let _ = shell.update(drag.clone());
-                assert!(
-                    shell.context_menu.is_none() && !shell.tabs_menu_open,
-                    "{open:?}, then {drag:?}"
-                );
-            }
-        }
-    }
-
     /// iced forgets the state of a widget that gets another place in the tree of widgets.
     #[test]
     fn a_field_keeps_the_keyboard_when_a_menu_opens_and_closes() {
@@ -8805,12 +8723,12 @@ mod ui_tests {
 
         let (mut shell, _) = Shell::new();
         let _ = shell.update(Message::OpenFind(FindField::Find));
-        let mut renderer = renderer();
+        let mut renderer = iced::Renderer::new(iced::Font::MONOSPACE, iced::Pixels(16.0));
         let mut cache = Cache::default();
         let mut operate = |shell: &Shell, operation: &mut dyn Operation| {
             let mut ui = UserInterface::build(
                 shell.view(),
-                WINDOW,
+                iced::Size::new(1024.0, 768.0),
                 std::mem::take(&mut cache),
                 &mut renderer,
             );

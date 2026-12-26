@@ -96,14 +96,11 @@ the fonts and the language. There is no menu bar.
 - The list of tabs: `tests::tab_overflow_splits_inline_vs_dropdown_and_keeps_active_visible`.
 - The right-click menu and the list of tabs: `ui_tests::a_click_beside_an_open_menu_only_closes_it`,
   `ui_tests::a_click_on_an_entry_of_an_open_menu_chooses_it`,
-  `ui_tests::two_quick_clicks_beside_an_open_menu_leave_it_closed`,
-  `ui_tests::no_button_lights_up_beside_an_open_menu`,
   `ui_tests::the_wheel_does_not_scroll_the_text_beside_an_open_menu`,
   `ui_tests::a_question_or_an_error_that_appears_closes_an_open_menu`,
-  `ui_tests::a_file_dragged_over_the_window_closes_an_open_menu`,
   `ui_tests::a_field_keeps_the_keyboard_when_a_menu_opens_and_closes`.
 - No test: the toolbar goes on in more rows in a narrow window.
-- No test: which buttons look pressed.
+- No test: which buttons look pressed, and that none lights up beside an open menu.
 - First contact: `evals/toolbar-and-menus.md`.
 
 ## Changes

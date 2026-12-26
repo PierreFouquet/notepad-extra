@@ -15,8 +15,8 @@ belongs to its file, so switching away and back changes nothing.
 - An opened file gets a tab at the right end, and the app switches to it.
 - If the only tab is an untouched `Untitled` one, the opened file takes its place (ADR-0039).
   Untouched means: no file, no text and nothing unsaved. Text that was typed and deleted again
-  counts as untouched. A changed encoding does not. If the dialog for saving the empty tab is still
-  open then, the name chosen there does nothing.
+  counts as untouched. A changed encoding does not. If the file picker for saving the empty tab is
+  still open then, the name chosen there does nothing.
 - Several files opened together get one tab each.
 - Opening a file that is already open gives a second tab. The two tabs are separate: an edit in one
   does not show in the other.
@@ -64,6 +64,8 @@ belongs to its file, so switching away and back changes nothing.
 - #290: without wrapping, scrolling one tab sideways scrolls the others too.
 - #291: a click on the toolbar or the status bar does not close the menu of `▾ N more`. A button
   that is clicked there does its work as usual.
+- #356: if all tabs fit again while the menu of `▾ N more` is open, the menu goes away. When they do not
+  fit any more, it opens by itself.
 
 ## Out of scope
 
@@ -106,3 +108,4 @@ belongs to its file, so switching away and back changes nothing.
 | Issue | Change | Status |
 | --- | --- | --- |
 | #157 | Written down as it is today | accepted |
+| #350 | A name chosen for the empty tab no longer reaches a file that has taken its place | proposed |

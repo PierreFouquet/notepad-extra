@@ -33,7 +33,8 @@ How files are opened and saved. The app changes nothing in them that the user di
 - Folders in the chosen path that do not exist are created.
 - If the file was changed by another program, `Save` asks before it overwrites it; see [changes from
   outside](changes-from-outside.md).
-- After a save the tab is no longer unsaved, and Undo still works.
+- After a save the tab is no longer unsaved, and Undo still works. What was changed while the file
+  was being written is unsaved then; see [unsaved changes](unsaved-changes.md).
 
 ### Line endings
 
@@ -59,8 +60,6 @@ How files are opened and saved. The app changes nothing in them that the user di
 
 - #211: if another program changed the file less than about a second ago, `Save` overwrites the
   change without asking.
-- #163: text that is typed while a save is still running is marked as saved, although it is not in
-  the file.
 - #199: on Linux, a file whose name is not valid UTF-8 is shown as `Untitled`.
 - #215: text pasted with Windows line endings gets one carriage return too many at each line
   when the file is saved as `CRLF`, and gives a file with mixed endings when it is saved as `LF`.
@@ -73,6 +72,9 @@ How files are opened and saved. The app changes nothing in them that the user di
   changes the encoding cannot be reached until the message is closed.
 - #216: a save writes into the existing file. If the disk is full or the app is ended in the
   middle of it, the file can be left incomplete.
+- #353: if a file is saved again before the first save is done, it can end up with a mix of both
+  texts, and the tab counts as saved. If a save to the old file ends after `Save As`, the tab belongs
+  to the old file again.
 - #295: `Save As` offers neither the name of the file nor its folder.
 
 ## Out of scope
@@ -103,6 +105,7 @@ How files are opened and saved. The app changes nothing in them that the user di
 - Line endings: `text::tests::detect_prefers_crlf_when_present`,
   `text::tests::crlf_round_trips_through_lf_and_join`, `text::tests::lf_join_is_identity`,
   `app::tests::crlf_document_is_written_back_with_crlf`,
+  `tests::a_document_is_written_with_its_line_ending_and_encoding`,
   `tests::status_reflects_language_eol_and_encoding_after_load`.
 - Messages: `tests::a_real_edit_clears_the_error_banner_but_a_cursor_move_does_not`,
   `tests::dismissing_the_error_restores_the_status_row_without_touching_the_doc`,
@@ -119,3 +122,4 @@ How files are opened and saved. The app changes nothing in them that the user di
 | Issue | Change | Status |
 | --- | --- | --- |
 | #157 | Written down as it is today | accepted |
+| #163 | A save marks as saved only what it has written. What is changed while the file is being written, the text or the encoding, is unsaved when the save is done. If the tab was to close after the save, the app then asks again, as it already does when quitting | accepted |

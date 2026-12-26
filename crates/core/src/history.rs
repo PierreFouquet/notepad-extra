@@ -180,8 +180,8 @@ impl History {
         }
     }
 
-    /// The current text was saved. Undoing back to this step later counts as saved
-    /// again.
+    /// The current text is being saved. Undoing back to this step later counts as
+    /// saved again.
     pub fn mark_saved(&mut self) {
         self.clean = match self.undo.back() {
             Some(e) => Clean::At(e.id),

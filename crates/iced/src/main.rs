@@ -463,10 +463,13 @@ enum Message {
         id: TabId,
         path: Option<PathBuf>,
     },
-    /// A write to disk finished for document `id`.
+    /// A write to disk finished for document `id`. `content` and `encoding` are what
+    /// was written, because the document may have changed in the meantime (#163).
     Saved {
         id: TabId,
         path: PathBuf,
+        content: String,
+        encoding: core::FileEncoding,
         /// `Ok` is the fingerprint of the bytes just written (#51). From now on the
         /// file on disk is compared with it. `Err` says why the write failed.
         result: Result<DiskMeta, String>,
@@ -1629,7 +1632,13 @@ impl Shell {
                 self.apply_core(core::Message::SaveAbandoned { id }, Resync::No)
             }
 
-            Message::Saved { id, path, result } => match result {
+            Message::Saved {
+                id,
+                path,
+                content,
+                encoding,
+                result,
+            } => match result {
                 // The write has taken the fingerprint of the bytes it wrote (#51). The
                 // tab remembers it, so our own save is never taken for a change by
                 // another program (ADR-0044).
@@ -1640,6 +1649,8 @@ impl Shell {
                             id,
                             path,
                             disk: Some(disk),
+                            content,
+                            encoding,
                         },
                         Resync::No,
                     )
@@ -2244,30 +2255,9 @@ impl Shell {
                 id,
                 path,
                 content,
+                eol,
                 encoding,
-            } => {
-                let for_msg = path.clone();
-                Task::perform(
-                    // Encode first (#50). If the encoding does not have one of the
-                    // characters, `encode_for_save` returns an error, which arrives
-                    // with `Message::Saved`. Nothing is written then, and the file
-                    // stays as it is (#103, ADR-0036). Otherwise exactly these bytes
-                    // are written, with the BOM and the code page that were chosen.
-                    async move {
-                        let bytes = core::encoding::encode_for_save(&content, encoding)?;
-                        core::io::write_file_bytes(&path, &bytes)?;
-                        // The fingerprint of what was just written (#51). The watcher
-                        // will also report our own write, and with this the app sees
-                        // that nothing new is there (ADR-0044).
-                        Ok(watch::fingerprint(&path, &bytes))
-                    },
-                    move |result| Message::Saved {
-                        id,
-                        path: for_msg.clone(),
-                        result,
-                    },
-                )
-            }
+            } => Task::future(async move { write_document(id, path, content, eol, encoding) }),
             Effect::ApplyEdit { id, edit } => {
                 self.apply_edit_to_buffer(id, edit);
                 Task::none()
@@ -3765,6 +3755,35 @@ async fn pick_save() -> Option<PathBuf> {
         .map(|h| h.path().to_path_buf())
 }
 
+/// Write the text of document `id` to `path`, with the line ending `eol` and in `encoding`
+/// (#50). Returns the [`Message::Saved`] for it, with the text and the encoding as they
+/// came in, and with the fingerprint of what is in the file now (#51). The watcher will
+/// also report our own write, and with this the app sees that nothing new is there
+/// (ADR-0044).
+///
+/// If the encoding does not have one of the characters, nothing is written, and the file
+/// stays as it is (#103, ADR-0036).
+fn write_document(
+    id: TabId,
+    path: PathBuf,
+    content: String,
+    eol: core::EndOfLine,
+    encoding: core::FileEncoding,
+) -> Message {
+    let write = || {
+        let bytes = core::encoding::encode_for_save(&eol.join(&content), encoding)?;
+        core::io::write_file_bytes(&path, &bytes)?;
+        Ok(watch::fingerprint(&path, &bytes))
+    };
+    Message::Saved {
+        result: write(),
+        id,
+        path,
+        content,
+        encoding,
+    }
+}
+
 /// Write the settings to their file in the background (#38). They go to a temporary
 /// file first, which then takes the place of the real one. So a crash cannot leave half
 /// a file, which would reset all settings (#96, ADR-0052).
@@ -4022,15 +4041,7 @@ mod tests {
         // A save takes the marker away. The app's name stays, and now the file name is
         // there too.
         let id = shell.core.active_doc().id;
-        let _ = shell.update(Message::Saved {
-            id,
-            path: PathBuf::from("/tmp/new.py"),
-            result: Ok(DiskMeta {
-                modified: None,
-                len: 0,
-                hash: 0,
-            }),
-        });
+        saved(&mut shell, id, "/tmp/new.py", changed_meta());
         assert_eq!(shell.title, "new.py — Notepad Extra");
 
         // Another edit brings the marker back, and undoing it takes the marker away
@@ -4548,17 +4559,60 @@ mod tests {
         let (mut shell, _) = Shell::new();
         let _ = shell.update(Message::Edit(paste("code")));
         let id = shell.core.active_doc().id;
-        let _ = shell.update(Message::Saved {
-            id,
-            path: PathBuf::from("/tmp/new.py"),
-            result: Ok(DiskMeta {
-                modified: None,
-                len: 0,
-                hash: 0,
-            }),
-        });
+        saved(&mut shell, id, "/tmp/new.py", changed_meta());
         assert!(!shell.core.active_doc().dirty());
         assert_eq!(shell.core.active_doc().language(), "Python");
+    }
+
+    #[test]
+    fn a_document_is_written_with_its_line_ending_and_encoding() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let path = dir.path().join("a.txt");
+        let latin = core::FileEncoding::from_label("Windows-1252").unwrap();
+        let done = write_document(7, path.clone(), "é\nb".into(), core::EndOfLine::Crlf, latin);
+        let Message::Saved {
+            id,
+            content,
+            encoding,
+            result,
+            ..
+        } = done
+        else {
+            panic!("expected Saved, got {done:?}");
+        };
+        assert_eq!(std::fs::read(&path).unwrap(), b"\xe9\r\nb");
+        assert_eq!(result, Ok(watch::fingerprint(&path, b"\xe9\r\nb")));
+        // The document compares itself with this, so it has to be what was given (#163).
+        assert_eq!((id, content.as_str(), encoding), (7, "é\nb", latin));
+        // A character that the encoding does not have: the file stays as it was.
+        let done = write_document(7, path.clone(), "你".into(), core::EndOfLine::Lf, latin);
+        assert!(matches!(done, Message::Saved { result: Err(_), .. }));
+        assert_eq!(std::fs::read(&path).unwrap(), b"\xe9\r\nb");
+    }
+
+    #[test]
+    fn an_edit_during_a_write_keeps_the_dot_and_the_tab() {
+        // The user closes the tab with "Save" and types before the file is written.
+        let (mut shell, _) = Shell::new();
+        let id = open_file(&mut shell, "/tmp/note.txt", "one");
+        let _ = shell.update(Message::Edit(paste("two ")));
+        let content = shell.core.active_doc().content().to_string();
+        let _ = shell.update(Message::TabClosed(0));
+        let _ = shell.update(Message::CloseChoiceMade {
+            id,
+            choice: CloseChoice::Save,
+        });
+        let _ = shell.update(Message::Edit(paste("three ")));
+        let _ = shell.update(Message::Saved {
+            id,
+            path: PathBuf::from("/tmp/note.txt"),
+            content,
+            encoding: core::FileEncoding::default(),
+            result: Ok(changed_meta()),
+        });
+        assert_eq!(shell.active_editor().text().trim_end(), "two three one");
+        assert_eq!(shell.title, "\u{2022} note.txt — Notepad Extra");
+        assert_eq!(shell.confirm_close.as_ref().map(|c| c.id), Some(id));
     }
 
     #[test]
@@ -4726,15 +4780,7 @@ mod tests {
         });
         // The tab stays open until the write has finished.
         assert_eq!(shell.core.docs.len(), 2);
-        let _ = shell.update(Message::Saved {
-            id,
-            path: PathBuf::from("/tmp/doc.txt"),
-            result: Ok(DiskMeta {
-                modified: None,
-                len: 0,
-                hash: 0,
-            }),
-        });
+        saved(&mut shell, id, "/tmp/doc.txt", changed_meta());
         assert_eq!(shell.core.docs.len(), 1);
         // The editor now shows the second tab, the one that is left.
         assert_eq!(shell.active_editor().text().trim_end(), "second");
@@ -4753,15 +4799,7 @@ mod tests {
         let _ = shell.update(Message::SavePicked { id, path: None }); // user cancels
         assert_eq!(shell.core.docs.len(), 1); // still open
         // A later save of the same tab must not close it by surprise.
-        let _ = shell.update(Message::Saved {
-            id,
-            path: PathBuf::from("/tmp/x.txt"),
-            result: Ok(DiskMeta {
-                modified: None,
-                len: 0,
-                hash: 0,
-            }),
-        });
+        saved(&mut shell, id, "/tmp/x.txt", changed_meta());
         assert_eq!(shell.core.docs.len(), 1);
     }
 
@@ -5361,15 +5399,7 @@ mod tests {
 
         // No write runs in this test, so report its result here, as the app would get
         // it.
-        let _ = shell.update(Message::Saved {
-            id,
-            path: PathBuf::from("/tmp/doc.txt"),
-            result: Ok(DiskMeta {
-                modified: None,
-                len: 0,
-                hash: 0,
-            }),
-        });
+        saved(&mut shell, id, "/tmp/doc.txt", changed_meta());
         assert!(
             !shell.core.active_doc().dirty(),
             "the save-all write landed and cleaned the doc"
@@ -5389,15 +5419,7 @@ mod tests {
         assert_eq!(shell.core.docs.len(), 1, "still open");
         assert!(shell.core.active_doc().dirty(), "the changes are kept");
         // A later save of the same tab must not end the app by surprise.
-        let _ = shell.update(Message::Saved {
-            id,
-            path: PathBuf::from("/tmp/x.txt"),
-            result: Ok(DiskMeta {
-                modified: None,
-                len: 0,
-                hash: 0,
-            }),
-        });
+        saved(&mut shell, id, "/tmp/x.txt", changed_meta());
         assert_eq!(shell.core.docs.len(), 1);
     }
 
@@ -8069,6 +8091,26 @@ mod tests {
         shell.core.active_doc().id
     }
 
+    /// Document `id` is saved to `path`, and nothing is edited in the meantime. `disk` is
+    /// the fingerprint of the file after that.
+    fn saved(shell: &mut Shell, id: TabId, path: &str, disk: DiskMeta) {
+        let path = PathBuf::from(path);
+        let _ = shell.update(Message::SavePicked {
+            id,
+            path: Some(path.clone()),
+        });
+        let doc = shell.core.docs.iter().find(|d| d.id == id);
+        let doc = doc.expect("an open document");
+        let (content, encoding) = (doc.content().to_string(), doc.encoding);
+        let _ = shell.update(Message::Saved {
+            id,
+            path,
+            content,
+            encoding,
+            result: Ok(disk),
+        });
+    }
+
     /// A fingerprint for a file that another program has changed. It is different from
     /// any that [`open_file`] leaves.
     fn changed_meta() -> DiskMeta {
@@ -8127,21 +8169,17 @@ mod tests {
         let (mut shell, _) = Shell::new();
         let id = open_file(&mut shell, "/tmp/note.txt", "hello");
         // The write is done and reports its new fingerprint...
-        let saved = DiskMeta {
+        let written = DiskMeta {
             modified: None,
             len: 5,
             hash: 777,
         };
-        let _ = shell.update(Message::Saved {
-            id,
-            path: PathBuf::from("/tmp/note.txt"),
-            result: Ok(saved),
-        });
+        saved(&mut shell, id, "/tmp/note.txt", written);
         // ...and then the watcher reports our own write, with that same fingerprint.
         // That must change nothing and show no bar.
         let _ = shell.update(Message::DiskChangeObserved {
             id,
-            meta: Some(saved),
+            meta: Some(written),
         });
         assert_eq!(shell.core.active_doc().disk_status, DiskStatus::InSync);
     }
@@ -8209,11 +8247,7 @@ mod tests {
 
     /// The write of document `id` is done.
     fn written(shell: &mut Shell, id: TabId) {
-        let _ = shell.update(Message::Saved {
-            id,
-            path: PathBuf::from("/tmp/written.txt"),
-            result: Ok(changed_meta()),
-        });
+        saved(shell, id, "/tmp/written.txt", changed_meta());
     }
 
     /// The write of document `id` has failed.
@@ -8221,6 +8255,8 @@ mod tests {
         let _ = shell.update(Message::Saved {
             id,
             path: PathBuf::from("/tmp/written.txt"),
+            content: String::new(),
+            encoding: core::FileEncoding::default(),
             result: Err("disk full".into()),
         });
     }

@@ -962,9 +962,12 @@ mod tests {
                 fs::remove_file(&path).expect("delete the file");
                 thrown_away() - before
             };
-            // `--nocapture` shows whether the test can see anything here.
+            // Where this is 0, the test cannot see anything. That is all right on a computer
+            // that keeps the test program in memory, but not where a change is checked.
             let without = not_on_the_disk_after(&|path| fs::write(path, text).expect("write"));
             println!("without waiting, {without} bytes are not on the disk");
+            let must_see = std::env::var_os("CI").is_some(); // GitHub sets it
+            assert!(without > 0 || !must_see, "this test sees nothing here");
             let save = |path: &Path| write_file_bytes(path, &text).expect("save");
             assert_eq!(not_on_the_disk_after(&save), 0);
         }

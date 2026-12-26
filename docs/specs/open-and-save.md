@@ -178,6 +178,7 @@ How files are opened and saved. The app changes nothing in them that the user di
   `io::tests::replacing::a_pipe_is_written_to_and_stays`.
 - Waiting for the drive: `io::tests::replacing::a_save_that_does_not_swap_waits_for_the_disk`,
   `io::tests::replacing::an_error_that_comes_while_waiting_is_an_error_of_the_save`,
+  `io::tests::replacing::a_save_to_a_full_drive_fails`,
   `io::tests::a_save_fails_unless_the_system_only_cannot_wait`, and for what cannot be waited for also the
   tests above with `/proc` and a pipe.
 - One save at a time: `app::tests::a_second_save_waits_and_then_only_the_newest_text_is_written`,
@@ -221,12 +222,13 @@ How files are opened and saved. The app changes nothing in them that the user di
   before the swap.
 - No test: something is already there under the name of the new file. The name is random, so a test
   cannot put anything there.
-- No test: a save to a disk with no room for even an empty file, and one to a drive that is full and on
-  which a save does not swap (#407). The second was tried by hand with the app, on NFS and on a Windows
-  share in a virtual machine (#490).
+- No test: a save to a disk with no room for even an empty file, and one to a real drive that is full
+  and on which a save does not swap (#407). The second was tried by hand with the app, on NFS and on a
+  Windows share in a virtual machine (#490).
 - No test: that a save swaps on each of the file systems in ADR-0241. If the usual folder for tests is
   on another one, the tests use `/dev/shm`.
-- Only if the program with the tests is on a disk and not in memory: a save that does not swap waits.
+- Only if the program with the tests is on a disk and not in memory: a save that does not swap waits. In CI,
+  the test fails if it is not.
 - Only if root runs the tests: a file of another owner keeps it. Only if an ordinary user runs them, as
   in CI: a read-only file is not replaced, and a tag that may not be read stays.
 - No test: the system's file pickers themselves.

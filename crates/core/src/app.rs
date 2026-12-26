@@ -4135,6 +4135,8 @@ mod tests {
                     Just(crate::textops::TextOp::TrimTrailingWhitespace),
                     (1usize..9).prop_map(|width| crate::textops::TextOp::TabsToSpaces { width }),
                     (1usize..9).prop_map(|width| crate::textops::TextOp::SpacesToTabs { width }),
+                    Just(crate::textops::TextOp::Indent),
+                    (1usize..9).prop_map(|width| crate::textops::TextOp::Unindent { width }),
                 ],
                 proptest::option::of((0usize..64, 0usize..64)),
             )
@@ -4532,6 +4534,41 @@ mod tests {
     }
 
     #[test]
+    fn indenting_and_unindenting_keep_the_lines_selected_and_are_one_undo_step_each() {
+        // #223. The selection goes from inside the first line to the start of the last.
+        use crate::textops::TextOp;
+        let mut s = State::default();
+        let texts = [
+            "one\n\ntwo\nsix",
+            "\tone\n\n\ttwo\nsix",
+            "\t\tone\n\n\t\ttwo\nsix",
+        ];
+        update(&mut s, Message::Edited(texts[0].into()));
+        let mut selection = Some((1, 9));
+        let unindent = TextOp::Unindent { width: 4 };
+        for (op, want, selected) in [
+            (TextOp::Indent, texts[1], (0, 11)),
+            (TextOp::Indent, texts[2], (0, 13)),
+            (unindent, texts[1], (0, 11)),
+        ] {
+            let fx = update(&mut s, Message::TextOperation { op, selection });
+            assert_eq!(s.active_doc().content(), want);
+            selection = reveal(&fx);
+            assert_eq!(selection, Some(selected));
+        }
+        for want in [texts[2], texts[1], texts[0]] {
+            update(&mut s, Message::Undo);
+            assert_eq!(s.active_doc().content(), want);
+        }
+        // Nothing to take away is no step, and the selection stays as it is.
+        let selection = Some((1, 9));
+        let op = unindent;
+        assert_eq!(update(&mut s, Message::TextOperation { op, selection }), []);
+        update(&mut s, Message::Redo);
+        assert_eq!(s.active_doc().content(), texts[1]);
+    }
+
+    #[test]
     fn whole_document_text_operation_does_not_reveal_a_selection() {
         let mut s = State::default();
         update(&mut s, Message::Edited("banana\napple".into()));
@@ -4594,6 +4631,8 @@ mod tests {
             Just(TextOp::TrimTrailingWhitespace),
             Just(TextOp::TabsToSpaces { width: 2 }),
             Just(TextOp::SpacesToTabs { width: 2 }),
+            Just(TextOp::Indent),
+            Just(TextOp::Unindent { width: 2 }),
         ]
     }
 

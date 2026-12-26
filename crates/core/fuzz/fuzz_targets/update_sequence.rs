@@ -176,6 +176,8 @@ fn arb_text_op(u: &mut Unstructured) -> arbitrary::Result<TextOp> {
         TextOp::TrimTrailingWhitespace,
         TextOp::TabsToSpaces { width },
         TextOp::SpacesToTabs { width },
+        TextOp::Indent,
+        TextOp::Unindent { width },
     ];
     Ok(*u.choose(&ops)?)
 }

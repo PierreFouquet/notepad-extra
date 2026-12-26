@@ -35,7 +35,8 @@ How files are opened and saved. The app changes nothing in them that the user di
 - If the file was changed by another program, `Save` asks before it overwrites it; see [changes from
   outside](changes-from-outside.md). It also asks if parts of the file could not be read, and so does
   `Save As` onto the same file; see [encodings](encodings.md).
-- On Linux, the old text stays in the file until all of the new one is on the disk (ADR-0236). So if the
+- On Linux, the old text stays in the file until all of the new one is on the disk (ADR-0236). That goes
+  for drives with ext2, ext3, ext4, btrfs, xfs, f2fs, bcachefs, tmpfs or overlayfs (ADR-0241). So if the
   disk is full, or the app or the computer stops in the middle of a save, the old text is still there.
   The new text goes into a second file first, so the disk needs room for both. On a full one, even a
   save that makes the file shorter fails.
@@ -113,9 +114,9 @@ How files are opened and saved. The app changes nothing in them that the user di
   changes the encoding cannot be reached until the message is closed.
 - #397: on Windows and macOS, a save empties the file and then fills it. If the disk is full or the
   app is ended in the middle of it, the file can be left incomplete (ADR-0236).
-- #407: on Linux, the same can happen on every type of drive where a swap was not tried yet (#437), for
-  example on Windows shares, NTFS disks, USB sticks with FAT or exFAT, NFS and drives that a program
-  provides instead of the system (FUSE), such as sshfs (ADR-0241).
+- #407: on Linux, the same can happen on Windows shares, NTFS disks, USB sticks with FAT or exFAT, NFS,
+  ZFS and drives that a program provides instead of the system (FUSE), such as sshfs. A swap was tried on
+  these and lost something (ADR-0241). It can also happen on types that nobody has tried yet (#437).
 - #465: if two tabs have one file under different names, for example through a hard link, neither knows
   that the other is saving it; see [unsaved changes](unsaved-changes.md).
 - #424: if a file is on a drive that hangs, the window can stand still; see [changes from
@@ -215,8 +216,9 @@ How files are opened and saved. The app changes nothing in them that the user di
   cannot put anything there.
 - No test: a save to a disk with no room for even an empty file, and one to a drive that is full and on
   which a save does not swap (#407).
-- No test: that a save swaps on each of the file systems in ADR-0241. If the usual folder for tests is
-  on another one, the tests use `/dev/shm`.
+- No test: that a save swaps on each of the file systems named above. If the usual folder for tests is
+  on another one, the tests use `/dev/shm`. f2fs and bcachefs were tried by hand, on virtual sticks in a
+  virtual machine and not on real ones (#437).
 - Only if root runs the tests: a file of another owner keeps it. Only if an ordinary user runs them, as
   in CI: a read-only file is not replaced, and a tag that may not be read stays.
 - No test: the system's file pickers themselves.
@@ -234,3 +236,4 @@ How files are opened and saved. The app changes nothing in them that the user di
 | #216 | On Linux, a full disk or a crash during a save leaves the old file whole. The save writes a new file beside it and then swaps it in, with the same permissions, and links stay. Where that would lose something, it writes into the file as before (ADR-0236) | accepted |
 | #216 | On Linux, a save also keeps an access list, a tag or a security label that was given to the file itself. The core notices them through the `rustix` crate. If a new file would not get the same, a save writes into the old one as before (ADR-0235) | accepted |
 | #216 | A save is to swap on every type of drive, each one once it was tried there. On Linux, this change starts with ext2, ext3, ext4, btrfs, xfs, tmpfs and overlayfs. On the others a save still writes into the file, and a full disk or a crash can cut it off: Windows shares, NTFS disks, USB sticks with FAT, NFS, f2fs, ZFS and drives that a program provides (FUSE). They follow with #407 and #437 (ADR-0241) | accepted |
+| #407 | On Linux, a save also swaps on f2fs and bcachefs. Both were tried with #437 on virtual sticks, and nothing was lost but what ADR-0236 names. Windows shares, NTFS, NFS, ZFS and sshfs were tried too and stay as they are, because a swap lost something there. So do FAT and exFAT for now (ADR-0241) | accepted |

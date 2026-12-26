@@ -83,6 +83,8 @@ decision to the user.
   noticed. `Save` then overwrites them without asking.
 - #431: if the file cannot be read, or the app cannot find out whether it is there, `Keep in editor`
   holds only until the next change in its folder.
+- #447: `Save As…` in the announcement saves the tab that is active when the app acts on it. That
+  can be another one than the announcement names.
 - #211: a change is noticed a moment late, and a `Save` in that moment overwrites it without asking.
 - #207: `Save` in the question about closing a tab, and `Save all` when quitting, overwrite
   a changed file without this question.

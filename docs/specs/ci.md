@@ -1,7 +1,7 @@
 # CI
 
 Status: accepted
-Issue: #157, #27, #45, #98, #129, #133, #142, #149, #177, #202, #203
+Issue: #157, #27, #45, #98, #129, #133, #142, #149, #177, #202, #203, #445
 
 What GitHub checks automatically, and when. The [spec for tests](tests.md) says what the tests
 cover.
@@ -23,6 +23,8 @@ cover.
 
 - A workflow that runs on PRs has no `schedule` (ADR-0109). `audit.yml` still has one, until #301
   moves its weekly run.
+- In the workflows that run on PRs, a newer push to a PR cancels the older runs for that PR. Their
+  other runs, on `main`, weekly or started by hand, are never cancelled by another (ADR-0244).
 - Rust is the newest stable release (ADR-0206). Only the fuzz job uses nightly.
 - The builds, lints and tests of `native-ci.yml` use the committed lockfiles and fail if one is out
   of date (ADR-0197).
@@ -89,10 +91,12 @@ cover.
 - Restarting: `scripts/restart-unstarted-jobs.sh --self-test`.
 - No test: a package check is started again only when AGENTS.md allows it. If one was, the PR says so.
 - Docs: `scripts/planning-docs.sh --self-test`, `scripts/planning-docs.sh --check`.
-- What GitHub does with the triggers, the rights and the tracking issue has no test. A run shows it.
+- What GitHub does with the triggers, the rights, the cancelling of older runs and the tracking issue
+  has no test. A run shows it.
 
 ## Changes
 
 | Issue | Change | Status |
 | --- | --- | --- |
 | #157 | Written down as it is today | accepted |
+| #445 | A newer push to a PR also cancels the older runs of `native-ci.yml` and `audit.yml`, not only those of `packaging.yml` | accepted |

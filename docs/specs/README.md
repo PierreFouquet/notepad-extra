@@ -13,7 +13,7 @@ written. If the behaviour changes, the change also edits the contract. A new are
 | --- | --- | --- |
 | [About and links](about-and-links.md) | accepted | #157, #4, #40 |
 | [Changes from outside](changes-from-outside.md) | accepted | #157, #51, #127, #143, #171, #175 |
-| [CI](ci.md) | accepted | #157, #27, #45, #98, #129, #133, #142, #149, #177, #202, #203 |
+| [CI](ci.md) | accepted | #157, #27, #45, #98, #129, #133, #142, #149, #177, #202, #203, #445 |
 | [Dependencies and licences](dependencies-and-licences.md) | accepted | #157, #17, #47, #129, #131, #145, #149, #159, #168, #198 |
 | [Editor view](editor-view.md) | accepted | #157, #33, #34, #41, #94, #97, #126, #137 |
 | [Encodings](encodings.md) | accepted | #157, #50, #59, #103, #126 |

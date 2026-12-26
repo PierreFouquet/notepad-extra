@@ -18,8 +18,9 @@ project's pages.
 - `Close`, Escape, or a click outside the panel closes it.
 - While it is open, clicks, typing and shortcuts do not reach the rest of the window. So Ctrl+Q does
   nothing either.
-- The window can still be closed. With unsaved changes, the question about them appears behind the
-  panel. The first click on it only closes the panel, and the second one answers.
+- Closing the window closes the panel too, so that the question about unsaved changes is in front
+  ([Unsaved changes](unsaved-changes.md#quitting)). A question that comes by itself, such as the one
+  about a file that another program has changed, waits behind the panel.
 - If the find bar is open as well, the first Escape closes the panel and the second one the find
   bar.
 - Opening and closing it changes nothing in the documents or in the preferences.
@@ -38,8 +39,6 @@ project's pages.
 - #293: a click on the text or the empty space of the panel closes it too.
 - #432: while the app is busy, a key pressed right after the click that opens or closes the panel comes
   too early; see [Keyboard shortcuts](keyboard-shortcuts.md#known-problems).
-- #460: the question about quitting appears behind the open panel, and the first click on it only
-  closes the panel.
 
 ## Out of scope
 
@@ -76,3 +75,4 @@ project's pages.
 | --- | --- | --- |
 | #157 | Written down as it is today | accepted |
 | #226 | While the panel is open, the shortcuts do nothing. Only Escape still works, and closes it | accepted |
+| #460 | Closing the window while the panel is open closes the panel too, so the question about unsaved changes is in front | accepted |

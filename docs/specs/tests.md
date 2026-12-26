@@ -32,6 +32,8 @@ A change has every kind that applies to it (ADR-0103):
 
 - These have a fuzz target: streams of messages to the core, edits, search and replace, preferences,
   brackets, encodings, and the helpers for line endings, file names and languages.
+- The random messages that property tests draw from `arb_message` in `app.rs`, and those of the fuzz
+  target `update_sequence`, are of every kind. A new kind that is missing in one of the two fails a test.
 - Code that was made faster is tested against the version it replaced (ADR-0137).
 - A fast path or a kept result has a test with a time limit that the slow version cannot meet
   (ADR-0158).
@@ -69,8 +71,9 @@ A change has every kind that applies to it (ADR-0103):
 - Time limits: `status_and_dirty_on_a_200k_line_document_cost_nothing_per_frame`,
   `undo_and_redo_between_unsaved_states_copy_nothing`,
   `undo_redo_on_a_large_document_does_not_rebuild_the_buffer`.
-- The random streams of messages contain every kind they are meant to:
-  `the_random_message_stream_reaches_every_kind_of_message`.
+- Every kind of message is among the random ones that the contract names:
+  `the_random_message_stream_reaches_every_kind_of_message`,
+  `the_fuzz_target_makes_every_kind_of_message`.
 - Against a fresh count, on random input: `incremental_splices_match_a_full_recount`,
   `cached_totals_match_a_recount_after_every_rewrite_path`.
 - Interface: `clicking_new_opens_a_second_tab`, `find_button_reveals_the_find_bar`.
@@ -84,3 +87,4 @@ A change has every kind that applies to it (ADR-0103):
 | Issue | Change | Status |
 | --- | --- | --- |
 | #157 | Written down as it is today | accepted |
+| #268 | The random streams of messages and the fuzz target `update_sequence` contain every kind of message, and a test notices when one is missing | accepted |

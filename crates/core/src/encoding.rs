@@ -160,7 +160,7 @@ pub enum Decode {
 impl Decode {
     /// Decode `bytes` this way and return the text with the encoding it had. Only
     /// [`Decode::Strict`] can fail. The bytes are taken over, so valid UTF-8 becomes
-    /// the text without a copy (ADR-0145).
+    /// the text without a copy (ADR-0145), unless it is ASCII and keeps another encoding.
     pub fn decode(self, bytes: Vec<u8>) -> Result<(String, FileEncoding), String> {
         match self {
             Decode::Detect => Ok(decode_owned(bytes, None)),
@@ -223,12 +223,15 @@ fn decode_owned(mut bytes: Vec<u8>, had: Option<FileEncoding>) -> (String, FileE
             err.into_bytes()
         }
     };
-    if let Some(had) = had
-        && let Some(text) = had
+    if let Some(had) = had {
+        if let Some(text) = had
             .enc
             .decode_without_bom_handling_and_without_replacement(&bytes)
-    {
-        return (text.into_owned(), had);
+        {
+            return (text.into_owned(), had);
+        }
+        // UTF-8 is asked again, because the bytes may all be ASCII.
+        return decode_owned(bytes, None);
     }
     // Both ISO-2022-JP and UTF-8 may be guessed (ADR-0248). Valid UTF-8 never gets
     // here.
@@ -653,6 +656,19 @@ mod tests {
         ] {
             assert_ne!(decode(bytes).1, fe("UTF-8"), "{bytes:x?}");
         }
+    }
+
+    #[test]
+    fn a_file_that_does_not_fit_its_old_encoding_is_read_as_when_it_is_opened() {
+        // An odd number of bytes does not fit UTF-16. They are all ASCII, so this is UTF-8,
+        // although a guess would say ISO-2022-JP.
+        let had = FileEncoding {
+            enc: UTF_16LE,
+            bom: false,
+        };
+        let bytes = b"\x1b$BF|K\\\x1b(Ba";
+        assert_eq!(decode_owned(bytes.to_vec(), Some(had)), decode(bytes));
+        assert_eq!(decode(bytes).1, fe("UTF-8"));
     }
 
     #[test]

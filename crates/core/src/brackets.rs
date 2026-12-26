@@ -206,6 +206,8 @@ mod tests {
         assert_eq!(pair("(]", 0), Some((0, None)));
         // `([)]`: the outer '(' ends at the ']', which is of the wrong kind.
         assert_eq!(pair("([)]", 0), Some((0, None)));
+        // `(]|`: going backwards, the '(' is of the wrong kind.
+        assert_eq!(pair("(]", 2), Some((1, None)));
     }
 
     #[test]

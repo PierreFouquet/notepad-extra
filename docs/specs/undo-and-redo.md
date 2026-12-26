@@ -64,17 +64,18 @@ Every change to the text can be taken back, one step at a time, and brought back
   `history::tests::a_newline_breaks_the_typing_run`,
   `history::tests::a_deletion_is_its_own_step_and_seals_typing`,
   `history::tests::typing_after_save_does_not_coalesce_into_the_saved_step`,
+  `history::tests::typing_after_an_undo_or_a_redo_is_a_new_step`,
   `app::tests::replace_all_replaces_everything_in_one_undo_step`,
   `app::tests::text_operation_is_a_single_undo_step_that_restores_exactly`,
   `stress::million_line_paste_is_a_single_undo_step`.
 - What is kept: `history::tests::depth_cap_bounds_the_undo_stack`,
   `history::tests::a_new_edit_after_undo_clears_the_redo_future`,
   `history::tests::undo_and_redo_on_empty_stacks_are_noops`,
+  `app::tests::file_reloaded_replaces_the_buffer_and_redetects_eol`,
   `document::tests::undo_and_redo_apply_in_place_and_track_the_dirty_flag`.
 - Long documents: `stress::edit_storm_then_full_undo_walks_back_consistently`,
   `tests::undo_redo_on_a_large_document_does_not_rebuild_the_buffer`.
 - No test: each tab keeps its own steps when another tab is selected.
-- No test: `Reload` and `Reopen as…` empty the steps.
 - First contact: `evals/undo-and-redo.md`.
 
 ## Changes

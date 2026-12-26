@@ -329,7 +329,7 @@ mod tests {
     fn write_file_bytes_roundtrips_and_creates_dirs() {
         let dir = tempdir().expect("tempdir");
         let path = dir.path().join("nested").join("doc.txt");
-        let bytes = [0xEF, 0xBB, 0xBF, b'h', b'i']; // UTF-8 BOM + "hi"
+        let bytes = *b"\xEF\xBB\xBFhi\r\n\xFF"; // UTF-8 BOM + "hi" + a Windows line ending + junk
         write_file_bytes(&path, &bytes).expect("write");
         assert_eq!(fs::read(&path).expect("raw"), bytes);
     }
@@ -361,7 +361,7 @@ mod tests {
         assert!(!is_safe_external_url("javascript:alert(1)"));
         assert!(!is_safe_external_url("https://")); // no host
         assert!(!is_safe_external_url("https://exa mple.com")); // whitespace
-        assert!(!is_safe_external_url("https://example.com\n")); // control
+        assert!(!is_safe_external_url("https://example.com\u{7}")); // control
         assert!(!is_safe_external_url("")); // empty
         // A name before `@` hides the real host behind it, so both forms are
         // refused: a plain `user@host`, and `trusted.com@evil.com`.

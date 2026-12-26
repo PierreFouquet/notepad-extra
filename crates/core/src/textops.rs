@@ -492,6 +492,8 @@ mod tests {
             whole(TextOp::TrimTrailingWhitespace, "a  \nb\t\n  c \n"),
             "a\nb\n  c\n"
         );
+        // Only spaces and tabs go, not a no-break space.
+        assert_eq!(whole(TextOp::TrimTrailingWhitespace, "a\u{a0} "), "a\u{a0}");
         // Doing it twice changes nothing more.
         let once = whole(TextOp::TrimTrailingWhitespace, "a  \nb\t");
         assert_eq!(whole(TextOp::TrimTrailingWhitespace, &once), once);
@@ -510,6 +512,8 @@ mod tests {
     fn spaces_to_tabs_leaves_a_short_remainder_as_spaces() {
         // Five spaces with width 4 give one tab and one space.
         assert_eq!(whole(TextOp::SpacesToTabs { width: 4 }, "     x"), "\t x");
+        // Also at the end of the text.
+        assert_eq!(whole(TextOp::SpacesToTabs { width: 4 }, "x     "), "x\t ");
         // A width of zero changes nothing.
         assert_eq!(whole(TextOp::SpacesToTabs { width: 0 }, "   x"), "   x");
     }
@@ -545,8 +549,9 @@ mod tests {
         // A reversed selection that ends far outside the text is fine.
         let applied = apply_to(text, TextOp::Uppercase, Some((999, 0)));
         assert_eq!(applied.content, "ABÉ");
-        // An offset inside a character is moved, and does not panic.
-        let _ = apply_to(text, TextOp::Uppercase, Some((3, 3)));
+        // An offset inside a character is moved to its start, and does not panic.
+        let applied = apply_to(text, TextOp::Uppercase, Some((0, 3)));
+        assert_eq!(applied.content, "ABé");
     }
 
     #[test]

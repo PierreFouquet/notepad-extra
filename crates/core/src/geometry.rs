@@ -214,6 +214,13 @@ mod tests {
             prop_assert!(t.length.is_finite() && t.length >= MIN_THUMB_LEN);
             prop_assert!(t.max_scroll >= 1.0);
             prop_assert!(t.offset_along_track.is_finite());
+            // Wherever the content is scrolled to, the thumb stays on its track, if that is
+            // long enough for one.
+            let end = (track - t.length).max(0.0);
+            prop_assert!(
+                track < MIN_THUMB_LEN || (0.0..=end).contains(&t.offset_along_track),
+                "{:?} on a track of {}", t, track
+            );
         }
     }
 }

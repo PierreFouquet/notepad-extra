@@ -727,6 +727,21 @@ mod tests {
     }
 
     #[test]
+    fn typing_after_an_undo_or_a_redo_is_a_new_step() {
+        let mut h = History::new();
+        let mut c = String::new();
+        type_into(&mut h, &mut c, "\n");
+        type_into(&mut h, &mut c, "\na");
+        undo(&mut h, &mut c);
+        type_into(&mut h, &mut c, "\nb");
+        assert_eq!(h.undo_depth(), 2, "the \"b\" joined the line break");
+        undo(&mut h, &mut c);
+        redo(&mut h, &mut c);
+        type_into(&mut h, &mut c, "\nbc");
+        assert_eq!(h.undo_depth(), 3, "the \"c\" joined the \"b\"");
+    }
+
+    #[test]
     fn a_new_edit_after_undo_clears_the_redo_future() {
         let mut h = History::new();
         let mut c = String::new();

@@ -67,7 +67,7 @@ button to save them: a setting is changed where it is used, and kept from then o
   `app::tests::preferences_snapshot_reflects_the_live_prefs`,
   `app::tests::apply_preferences_restores_zoom_and_wrap`,
   `app::tests::apply_preferences_restores_theme`,
-  `app::tests::apply_preferences_does_not_itself_request_a_save`,
+  `tests::boot_with_no_files_keeps_the_single_untitled_tab`,
   `tests::preferences_persist_across_a_simulated_restart`.
 - The file: `tests::config_path_lands_in_a_per_user_notepad_extra_dir`,
   `tests::a_missing_config_loads_defaults_like_first_run`,

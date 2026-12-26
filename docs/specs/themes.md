@@ -22,9 +22,9 @@ The app has a light and a dark look, and one button to change between them.
 
 ### Known problems
 
-- Some colours of highlighted code are still hard to read while they are selected, with less than 3 to 1.
-  Comments are the most common, with 2.2 in the light theme and 2.3 in the dark one. They are faint
-  without a selection too, with 2.9 and 3.0.
+- #362: comments in highlighted code are faint, with a contrast of 2.9 to 1 in the light theme and 3.0 in
+  the dark one. In the light theme they are fainter still while they are selected, with 2.2, and so are
+  HTML tags and lists in Markdown, with 2.3 and 2.4. The rule for selected code is 3.
 
 ## Out of scope
 

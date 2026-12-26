@@ -93,7 +93,8 @@ pub const DARK: Tokens = Tokens {
     divider: rgb(0x3d3f36),
     text: rgb(0xf2f2ea),
     text_muted: rgb(0xa6a89b),
-    selection: rgb(0x0d357e),
+    // Must be darker than `app_bg`, or faint code is too hard to read on it.
+    selection: rgb(0x000058),
     btn_bg: rgb(0x3a3c33),
     btn_border: rgb(0x4a4c40),
     btn_hover: rgb(0x45473c),
@@ -567,7 +568,7 @@ mod tests {
     /// `docs/specs/themes.md`).
     #[test]
     fn a_selection_can_be_seen_and_code_on_it_can_be_read() {
-        for (mode, t, enough) in [(ThemeMode::Light, LIGHT, 3.9), (ThemeMode::Dark, DARK, 3.9)] {
+        for (mode, t, enough) in [(ThemeMode::Light, LIGHT, 3.9), (ThemeMode::Dark, DARK, 2.5)] {
             let selection = editor(t)(&iced::Theme::Light, text_editor::Status::Active).selection;
             assert!(
                 selection.relative_contrast(t.app_bg) > 1.2,

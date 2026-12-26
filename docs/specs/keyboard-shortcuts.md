@@ -86,6 +86,8 @@ These work wherever the cursor is: in the text, in the find bar, or nowhere at a
   as it is until the caret reaches the end of the word.
 - #322: after a double-click or a triple-click on an empty line, Ctrl+C and Ctrl+X empty the
   clipboard, and the first Backspace does nothing.
+- #358: on Windows, copied text has no Windows line endings, so an older program may show it all on
+  one line.
 - #224: Undo and Redo change the document even while the user types in the find bar.
 - #282: Ctrl+F does not select the old search text, so what is typed is added to it.
 - #284: Ctrl+Home does not scroll to the top when the caret is already there.

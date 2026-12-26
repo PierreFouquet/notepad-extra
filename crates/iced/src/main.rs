@@ -1451,7 +1451,14 @@ impl Shell {
                 }
             }
 
-            Message::Edit(action) => {
+            Message::Edit(mut action) => {
+                // A paste brings its own line endings, but the text uses `\n` only
+                // (ADR-0021). Convert them here, without a copy (ADR-0123), so that the
+                // buffer and the core still get the same text.
+                if let text_editor::Action::Edit(text_editor::Edit::Paste(text)) = &mut action {
+                    let text = Arc::make_mut(text);
+                    *text = core::EndOfLine::normalize(std::mem::take(text)).1;
+                }
                 // Moving the caret or selecting must not reach the core. Only a real
                 // edit changes the text, and perhaps the dirty flag.
                 let is_edit = action.is_edit();
@@ -3852,6 +3859,12 @@ mod tests {
         text_editor::Action::Edit(text_editor::Edit::Paste(Arc::new(s.to_string())))
     }
 
+    /// A paste after which the text holds exactly `s`, even if a `\r` stands right before
+    /// a `\n` in it. Pasted as it is, such a pair would become a single `\n` (#215).
+    fn paste_exactly(s: &str) -> text_editor::Action {
+        paste(&core::EndOfLine::Crlf.join(s))
+    }
+
     #[test]
     fn window_icon_decodes_from_the_embedded_png() {
         // The built-in `icons/icon.png` has to decode to an RGBA icon (#66). Otherwise
@@ -5849,7 +5862,7 @@ mod tests {
             ("one\r\ntwo", "\r", "", "one\ntwo", (1, 3)),
         ] {
             let (mut shell, _) = Shell::new();
-            let _ = shell.update(Message::Edit(paste(text)));
+            let _ = shell.update(Message::Edit(paste_exactly(text)));
             let _ = shell.update(Message::FindQueryChanged(query.into()));
             let _ = shell.update(Message::Edit(text_editor::Action::Move(
                 text_editor::Motion::DocumentEnd,
@@ -6039,7 +6052,8 @@ mod tests {
         // line ending. The start of a selection goes back, so the selection covers the
         // match by taking the whole line ending (#153).
         let (mut shell, _) = Shell::new();
-        let _ = shell.update(Message::Edit(paste("one\r\ntwo")));
+        let _ = shell.update(Message::Edit(paste_exactly("one\r\ntwo")));
+        assert_eq!(shell.core.active_doc().content(), "one\r\ntwo");
         let _ = shell.update(Message::FindQueryChanged("\n".into()));
         let _ = shell.update(Message::FindNext);
         assert_eq!(caret_of(shell.active_editor()), ((1, 0), Some((0, 3))));
@@ -6198,7 +6212,7 @@ mod tests {
 
         fn run(shell: &mut Shell, op: Op) {
             let messages = match op {
-                Op::Type(s) => vec![Message::Edit(paste(&s))],
+                Op::Type(s) => vec![Message::Edit(paste_exactly(&s))],
                 Op::Move(m) => vec![Message::Edit(text_editor::Action::Move(m))],
                 Op::Select(m) => vec![Message::Edit(text_editor::Action::Select(m))],
                 Op::SelectWord => vec![Message::Edit(text_editor::Action::SelectWord)],
@@ -7097,6 +7111,62 @@ mod tests {
         assert!(shell.error.is_none());
         assert_eq!(shell.active_editor().text().trim_end(), "in progress");
         assert!(shell.core.active_doc().dirty());
+    }
+
+    /// Save the active tab, which belongs to the file `path`, and return what is in that
+    /// file afterwards.
+    fn save(shell: &mut Shell, path: &Path) -> String {
+        use iced_test::futures::futures::{StreamExt, executor::block_on};
+        let writing = iced_test::runtime::task::into_stream(shell.update(Message::Save));
+        block_on(writing.expect("a save has work to do").count());
+        std::fs::read_to_string(path).expect("the saved file")
+    }
+
+    #[test]
+    fn text_pasted_with_windows_line_endings_is_saved_with_the_files_own() {
+        // Regression (#215): the `\r` of a pasted `\r\n` stayed in the text. A file with
+        // `\r\n` was then saved with `\r\r\n`, and one with `\n` had both endings. A lone
+        // `\r` is no line ending of Windows and stays.
+        let dir = tempfile::tempdir().expect("tempdir");
+        let path = dir.path().join("notes.txt");
+        let pasted = "x\r\n\r\ny\rz\r\n";
+        for (file, saved) in [
+            ("one\r\ntwo\r\n", "x\r\n\r\ny\rz\r\none\r\ntwo\r\n"),
+            ("one\ntwo\n", "x\n\ny\rz\none\ntwo\n"),
+        ] {
+            for message in [
+                Message::Edit(paste(pasted)), // Ctrl+V
+                Message::ContextPasteReady(Some(pasted.to_string())),
+            ] {
+                let (mut shell, _) = Shell::new();
+                let _ = shell.update(Message::FileRead {
+                    path: path.clone(),
+                    result: Ok(file.as_bytes().to_vec()),
+                });
+                let _ = shell.update(message.clone());
+                assert_eq!(save(&mut shell, &path), saved, "{message:?} into {file:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_paste_with_windows_line_endings_over_a_selection_is_one_step() {
+        // The editor and the core get the same text (#215), so the caret stands right
+        // behind it, and undo and redo find it again.
+        let (mut shell, _) = Shell::new();
+        let _ = shell.update(Message::Edit(paste("one\ntwo")));
+        let _ = shell.update(Message::Edit(text_editor::Action::SelectAll));
+        let _ = shell.update(Message::Edit(paste("x\r\nyz")));
+        assert_eq!(caret_of(shell.active_editor()), ((1, 2), None));
+        let holds = |shell: &Shell, text: &str| {
+            assert_eq!(shell.core.active_doc().content(), text);
+            assert_eq!(shell.active_editor().text(), text);
+        };
+        holds(&shell, "x\nyz");
+        let _ = shell.update(Message::Undo);
+        holds(&shell, "one\ntwo");
+        let _ = shell.update(Message::Redo);
+        holds(&shell, "x\nyz");
     }
 
     // ---- Keyboard shortcuts (#39) ----

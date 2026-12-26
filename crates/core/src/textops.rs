@@ -15,10 +15,11 @@
 //!
 //! ## Line endings
 //!
-//! A load turns every `\r\n` into `\n` (see [`crate::text::EndOfLine`]), so the
-//! operations on lines split at `\n` only. A pasted `\r\n` keeps its `\r`
-//! (ADR-0021). One `\n` at the very end belongs to the last line and does not
-//! start another one (ADR-0146). So sorting `"b\na\n"` gives `"a\nb\n"`.
+//! A load and a paste turn every `\r\n` into `\n` (see
+//! [`crate::text::EndOfLine`]), so the operations on lines split at `\n` only.
+//! A `\r` on its own stays in the text (ADR-0021). One `\n` at the very end
+//! belongs to the last line and does not start another one (ADR-0146). So sorting
+//! `"b\na\n"` gives `"a\nb\n"`.
 
 use crate::find::floor_boundary;
 use unicode_segmentation::UnicodeSegmentation;

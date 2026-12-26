@@ -649,7 +649,7 @@ mod tests {
         assert!(!d.has_cr());
         d.assert_derived_data_matches_recount();
         // A paste brings one back, undo removes it, and redo brings it back again.
-        assert!(d.commit("one\r\nthree".into()));
+        assert!(d.commit("one\rthree".into()));
         assert!(d.has_cr());
         assert!(d.undo().is_some());
         assert!(!d.has_cr());

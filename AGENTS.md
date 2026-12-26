@@ -313,7 +313,7 @@ avoided. None is a bug to fix in passing. A change to one of them is a separate 
   7.5 GB of memory, so about 56 µs and 37 KB per line. The widget cannot do without this, so the app asks
   before it opens a large file (`LARGE_FILE_LINES` 50 000, `LARGE_FILE_BYTES` 8 MiB,
   `LARGE_FILE_LINE_BYTES` 500 KB; ADR-0048).
-- In text with a `\r` (files with only CR, pasted CRLF), every conversion between an offset and a position
+- In text with a `\r` (files with only CR, or a pasted CR), every conversion between an offset and a position
   walks the editor's lines, at about 16 ns per line (ADR-0027). With the caret on the last line and a
   selection that starts on the line before, that is 6.7 ms per message at 200,000 lines and 9.8 MB, and
   1.7 ms at 50,000 lines, where the app starts to ask before opening. A selection within one line costs

@@ -14,13 +14,17 @@ Which code from others the project uses, under which conditions, and how that is
 - Every dependency stays on the newest release that the others allow (ADR-0214).
 - When `Cargo.lock` changes, these change with it: the lockfile of the fuzz crate,
   `packaging/CRATE-LICENSES.md` and the lists in `packaging/deps/`.
+- The licence list and the lists in `packaging/deps/` are for Linux on x86_64, whatever machine makes
+  or checks them (ADR-0234).
+- The report on what Debian lacks (ADR-0205) calls a crate missing only if Debian says so. Without
+  an answer it says so and fails.
 - A library that a crate opens at run time is named in the `.deb`, in the `.rpm` and in the README
   (ADR-0087).
 
 ### Licences
 
 - The app is GPL-3.0-or-later (ADR-0016).
-- No crate in the Linux build is copyleft-only (ADR-0097, ADR-0203).
+- No crate in the Linux build is copyleft-only (ADR-0097, ADR-0234).
 - `packaging/CRATE-LICENSES.md` lists every one of those crates with its licence.
 - `THIRD-PARTY.md` lists code and fonts that are copied into this repository, with where they come
   from, their licence and what was changed.
@@ -46,16 +50,21 @@ Which code from others the project uses, under which conditions, and how that is
 - They have a fixed version in `packaging/tool-versions.env`, and a new one is a separate change
   (ADR-0085).
 
+### Known problems
+
+- #308: on Windows, Git may give the committed lists other line endings. The checks of the licence
+  list and of the dependency lists then call them out of date.
+
 ## Out of scope
 
 - How the distributions package the crates for themselves.
 - The licence texts of the crates and the font inside our own packages (#204).
-- The licences of crates that only Windows or macOS uses. The check does not see them (ADR-0203).
+- The licences of crates that only Windows or macOS uses. The check does not see them (ADR-0234).
 
 ## Acceptance
 
-- Licences: `scripts/license-audit.sh --check`.
-- Lists for distributions: `scripts/packaging-deps.sh --check`.
+- Licences: `scripts/license-audit.sh --check`, `scripts/license-audit.sh --self-test`.
+- Lists for distributions: `scripts/packaging-deps.sh --check`, `scripts/packaging-deps.sh --self-test`.
 - Patched crates: `scripts/vendored-crates.sh check`, `scripts/vendored-crates.sh audit`.
 - Security: `.github/workflows/audit.yml`.
 - Libraries opened at run time: `both_linux_packages_declare_every_library_opened_at_runtime`.
@@ -68,3 +77,4 @@ Which code from others the project uses, under which conditions, and how that is
 | Issue | Change | Status |
 | --- | --- | --- |
 | #157 | Written down as it is today | accepted |
+| #272 | The licence and dependency checks compare the lists for Linux on x86_64 on every machine (ADR-0234), and the report for Debian says so when it cannot reach Debian | accepted |

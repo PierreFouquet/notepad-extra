@@ -139,8 +139,10 @@ How files are opened and saved. The app changes nothing in them that the user di
   `io::tests::write_file_bytes_reports_an_error_when_the_write_itself_fails`.
 - Keys: `tests::command_char_accelerators_map_to_their_intents`,
   `tests::shift_variants_select_the_secondary_intent`.
-- A failed save: `app::tests::after_a_save_that_failed_no_text_counts_as_saved`.
+- A failed save: `app::tests::after_a_save_that_failed_no_text_counts_as_saved`,
+  `tests::a_write_that_panics_has_failed`.
 - No test: a failed save shows its message.
+- No test: a save fails with a message if the system has no thread for it.
 - No test: the system's file pickers themselves.
 - No test: a binary file that is dropped on the window opens (#267).
 - First contact: `evals/open-and-save.md`.

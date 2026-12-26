@@ -2304,15 +2304,18 @@ impl Shell {
                 content,
                 eol,
                 encoding,
-            } => Task::future(async move {
-                // On a thread of its own. On the one that polls this, a drive that hangs
-                // would hold up the window or the saves of other files (#353).
-                let (done, written) = iced::futures::channel::oneshot::channel();
-                std::thread::spawn(move || {
-                    done.send(write_document(id, path, content, eol, encoding))
-                });
-                written.await.expect("a write that always gives a result")
-            }),
+            } => {
+                // Without an answer, the core would wait for ever.
+                let failed = Message::Saved {
+                    id,
+                    path: path.clone(),
+                    content: String::new(),
+                    encoding,
+                    result: Err("Failed to save file: the app could not write it".into()),
+                };
+                let write = move || write_document(id, path, content, eol, encoding);
+                Task::future(on_its_own_thread(write, failed))
+            }
             Effect::ApplyEdit { id, edit } => {
                 self.apply_edit_to_buffer(id, edit);
                 Task::none()
@@ -3810,6 +3813,19 @@ async fn pick_save() -> Option<PathBuf> {
         .map(|h| h.path().to_path_buf())
 }
 
+/// Do `work` on a thread of its own and return its message, or `failed` if the system has
+/// no thread for it or if it panics. On the thread that polls this, a drive that hangs
+/// would hold up the window or the saves of other files (#353).
+async fn on_its_own_thread(
+    work: impl FnOnce() -> Message + Send + 'static,
+    failed: Message,
+) -> Message {
+    let (done, result) = iced::futures::channel::oneshot::channel();
+    // If there is no thread, `done` is dropped here, and `result` ends without a message.
+    let _ = std::thread::Builder::new().spawn(move || done.send(work()));
+    result.await.unwrap_or(failed)
+}
+
 /// Write the text of document `id` to `path`, with the line ending `eol` and in `encoding`
 /// (#50). Returns the [`Message::Saved`] for it, with the text and the encoding as they
 /// came in, and with the fingerprint of what is in the file now (#51). The watcher will
@@ -4708,6 +4724,14 @@ mod tests {
         assert_eq!(std::fs::read_to_string(&path).unwrap(), "two three one");
         assert!(!shell.core.active_doc().dirty());
         assert_eq!(shell.error, None);
+    }
+
+    #[test]
+    fn a_write_that_panics_has_failed() {
+        // Without a message, the file could never be saved again and the app never close.
+        use iced_test::futures::futures::executor::block_on;
+        let failed = on_its_own_thread(|| panic!("as intended"), Message::Undo);
+        assert!(matches!(block_on(failed), Message::Undo));
     }
 
     #[cfg(unix)]

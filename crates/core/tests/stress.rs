@@ -339,7 +339,7 @@ fn replace_all_on_a_huge_document_is_bounded_and_undoable() {
     update(&mut s, Message::FindQueryChanged("foo".into()));
     assert_eq!(s.find.count, 500_000);
     update(&mut s, Message::ReplaceTextChanged("qux".into()));
-    update(&mut s, Message::ReplaceAll);
+    update(&mut s, Message::ReplaceAll { selection: (0, 0) });
     assert_eq!(s.find.count, 0);
     assert!(s.active_doc().content().starts_with("qux bar\n"));
     // The whole replace-all is one undo step.

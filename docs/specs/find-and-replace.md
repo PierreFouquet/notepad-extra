@@ -50,6 +50,9 @@ Finding text in the active tab, replacing it, and going to a line by its number.
 
 - `Replace`, or Enter in `Replace with`, replaces the selected match and selects the next one.
 - `All` replaces every match in the tab. Text that the replacement brings in is not searched again.
+- `All` leaves the caret and the selection where they are in the text. But if only a match, or a part
+  of one, was selected, nothing is selected afterwards, and the caret is behind what took its place.
+  After a double-click or a triple-click, the caret goes to the end of what is selected.
 - Each `Replace`, and each `All`, is one step for Undo.
 - With `.*`, `$1` or `${name}` in the replacement stands for a group of the search text. Without it,
   `$` is an ordinary character.
@@ -72,7 +75,6 @@ Finding text in the active tab, replacing it, and going to a line by its number.
 - #241: the message for an invalid regular expression covers several lines and shows `(?:`
   and `)` around the search text, which the user did not type.
 - #231: Ctrl+F while the bar is open does not take over newly selected text.
-- #281: after `All`, everything from the first to the last changed place is selected.
 - #282: Ctrl+F does not select the old search text, so what is typed is added to it.
 - #244: in a narrow window, `Go` and `×` are cut off.
 - #245: one match reads `1 matches`.
@@ -129,6 +131,15 @@ Finding text in the active tab, replacing it, and going to a line by its number.
   `app::tests::identity_replacement_reveals_but_does_not_dirty`,
   `tests::replace_one_rewrites_the_buffer_and_reselects`, `tests::replace_all_rewrites_every_match`,
   `stress::replace_all_on_a_huge_document_is_bounded_and_undoable`.
+- The caret and the selection after `All`:
+  `tests::replacing_all_leaves_nothing_selected_of_the_match_that_was`,
+  `tests::replacing_all_keeps_the_same_text_selected`,
+  `tests::replacing_all_leaves_the_caret_at_its_end_of_a_clicked_selection`,
+  `tests::a_selection_that_begins_or_ends_inside_a_two_byte_ending_covers_it`,
+  `app::tests::replace_all_reveals_the_selection_where_it_is_afterwards`,
+  `find::tests::replace_all_moves_the_selection_along`,
+  `find::tests::replace_all_moves_a_place_as_the_text_around_it`,
+  `text_editor::tests::rewrites_in_place_keep_the_scroll_position`.
 - Going to a line: `app::tests::go_to_line_reveals_a_clamped_caret_without_opening_the_bar`,
   `find::tests::goto_line_clamps_both_ends`, `tests::go_to_line_moves_the_editor_cursor`,
   `tests::the_status_bar_and_go_to_line_count_the_editors_lines_in_text_with_a_cr`,
@@ -144,3 +155,5 @@ Finding text in the active tab, replacing it, and going to a line by its number.
 | Issue | Change | Status |
 | --- | --- | --- |
 | #157 | Written down as it is today | accepted |
+| #281 | After `All`, a match that was selected is no longer selected, and nothing else is selected in its place | accepted |
+| #331 | `All` keeps a selection that was made with a double-click or a triple-click | accepted |

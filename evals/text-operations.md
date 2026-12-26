@@ -27,6 +27,8 @@ cherry
    `printf 'pear\rfig\rapple' > mac.txt` in a terminal, or in PowerShell
    ``Set-Content -NoNewline mac.txt "pear`rfig`rapple"``. Go straight to line 2, sort all lines and
    save. Then look at the file with `od -c mac.txt`, or `Format-Hex mac.txt` in PowerShell.
+8. Click into the middle of the first line, and write the whole text in capitals. Then turn the order
+   of all lines around.
 
 ## Expected
 
@@ -39,3 +41,5 @@ cherry
 6. The second time nothing changes.
 7. The app shows three lines, and the status bar agrees: `Ln 2, Col 1` and `3 lines`. The order is then
    `apple`, `fig`, `pear`. In the file there is still a single `\r` (`0D`) between them.
+8. Both times the caret is still in the first line, after as many letters as before, and nothing is
+   selected. After turning the lines around, that line is `PEAR`.

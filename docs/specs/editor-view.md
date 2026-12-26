@@ -27,8 +27,8 @@ The keys are in [Keyboard shortcuts](keyboard-shortcuts.md).
 - The handle gets shorter as the text gets longer, but never shorter than 24 pixels.
 - The mouse wheel moves the view by four rows for each step.
 - Moving the caret or typing brings the caret back into view.
-- Undo, redo, replacing and the text operations keep the view where it is, unless the place they
-  changed is out of sight (ADR-0026).
+- Undo and redo show the place they changed, and `Replace` shows the next match. `All` and the text
+  operations keep the view where it is, as long as the caret is on screen (ADR-0252).
 
 ### Line numbers
 
@@ -100,6 +100,10 @@ The keys are in [Keyboard shortcuts](keyboard-shortcuts.md).
 - #283: line numbers can be drawn over the status bar and the tabs.
 - #284: Ctrl+Home does not scroll to the top when the caret is already there.
 - #285: the scrollbar at the bottom covers the last row of the text.
+- #461: with wrapping, the handle of the scrollbar can jump and get longer after a change to many
+  lines, until you have scrolled past them.
+- #466: after a text operation on lines that were selected from the bottom to the top, the view goes
+  to the end of the selection.
 
 ## Out of scope
 

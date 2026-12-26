@@ -14,7 +14,7 @@
 //! buffer is only rebuilt when the core loads another text into the document (open,
 //! reload, reopen): see [`Shell::sync_editor_cache`]. Undo, redo, replace and the text
 //! operations change the buffer in place: see [`Shell::apply_edit_to_buffer`] (#137,
-//! ADR-0026).
+//! ADR-0252).
 //!
 //! The shell never decides what happens, so [`Shell::apply_core`] and most of the rest
 //! can be tested below without a window.
@@ -911,24 +911,15 @@ fn cr_edit_span(
     (start, removed_end, inserted)
 }
 
-/// Replace the text from `start` to `removed_end` in the buffer with `inserted`. Then
-/// put the caret and the selection back where they were in the text around it (#137,
-/// ADR-0026). After undo, redo and replacing one match, the core's
-/// [`Effect::RevealRange`] then moves the caret on purpose. Replacing all matches and
-/// text operations on the whole document send none. The view only scrolls to keep a
-/// caret in sight that has moved, so if the caret was on screen, the view stays where
-/// it is.
-///
-/// Both positions are those from before the edit. `start` is the same afterwards, since
-/// nothing before it changes, and the editor leaves the caret at the end of the
-/// inserted text.
+/// Replace the text from `start` to `removed_end` in the buffer with `inserted`
+/// (ADR-0252). Both positions are those from before the edit. The caret is then at the
+/// end of `inserted`, until the core's [`Effect::RevealRange`] says where it goes.
 fn splice_buffer(
     content: &mut text_editor::Content,
     start: Position,
     removed_end: Position,
     inserted: String,
 ) {
-    let before = content.cursor();
     content.move_to(Cursor {
         position: removed_end,
         selection: (removed_end != start).then_some(start),
@@ -938,37 +929,6 @@ fn splice_buffer(
     } else {
         text_editor::Edit::Paste(Arc::new(inserted))
     }));
-    let inserted_end = content.cursor().position;
-    let key = |p: Position| (p.line, p.column);
-    let shift = |p: Position| {
-        if key(p) <= key(start) {
-            p // before the edit, or right at its start
-        } else if key(p) < key(removed_end) {
-            inserted_end // the caret was inside the replaced text
-        } else if p.line == removed_end.line {
-            Position {
-                line: inserted_end.line,
-                column: inserted_end.column + (p.column - removed_end.column),
-            }
-        } else {
-            Position {
-                line: p.line - removed_end.line + inserted_end.line,
-                column: p.column,
-            }
-        }
-    };
-    // If a selection would now begin at the caret, drop it instead of keeping an empty
-    // one. With an empty selection the next Backspace deletes nothing. A selection from
-    // a double or triple click also ends up here, because it reports the clicked place
-    // as both ends.
-    let position = shift(before.position);
-    content.move_to(Cursor {
-        position,
-        selection: before
-            .selection
-            .map(shift)
-            .filter(|&anchor| anchor != position),
-    });
 }
 
 /// A document whose save waits for an answer (#51, ADR-0130). The file has changed on
@@ -1903,9 +1863,28 @@ impl Shell {
             Message::FindPrev => self.apply_core(core::Message::FindPrev, Resync::No),
             // The core replaces the text. Its `ApplyEdit` makes the same change in the
             // buffer (#137). After a single replace, its `RevealRange` then selects the
-            // next match, or the new text if there is none.
+            // next match, or the new text if there is none. After replacing all, it
+            // selects what was selected before (#281).
             Message::ReplaceOne => self.apply_core(core::Message::ReplaceNext, Resync::No),
-            Message::ReplaceAll => self.apply_core(core::Message::ReplaceAll, Resync::No),
+            Message::ReplaceAll => {
+                let editor = self.active_editor();
+                let (caret, selection) = caret_and_selection(self.core.active_doc(), editor);
+                let (start, end) = selection.unwrap_or((caret, caret));
+                // The caret can be in the middle of selected words or lines (#220), so ask
+                // the editor at which end it is. After a double or triple click both ends
+                // are the clicked place, and the caret goes to the end (#331).
+                let Cursor {
+                    position: at,
+                    selection: anchor,
+                } = editor.cursor();
+                let backwards = anchor.is_some_and(|a| (at.line, at.column) < (a.line, a.column));
+                let selection = if backwards {
+                    (end, start)
+                } else {
+                    (start, end)
+                };
+                self.apply_core(core::Message::ReplaceAll { selection }, Resync::No)
+            }
             Message::ToggleOption(option) => {
                 self.apply_core(core::Message::FindOptionToggled(option), Resync::No)
             }
@@ -1963,12 +1942,13 @@ impl Shell {
 
             // Line and text operations (#54). A group heading or an unknown label does
             // nothing. The core changes the selection, or the whole text if there is
-            // none. Its `ApplyEdit` makes the same change in the buffer (#137), and a
-            // real selection is selected again afterwards.
+            // none. Its `ApplyEdit` makes the same change in the buffer (#137). Its
+            // `RevealRange` then selects the changed text, or only moves the caret (#344).
             Message::SelectTextOp(label) => match textop_from_label(&label) {
                 Some(op) => {
-                    let (_, selection) =
+                    let (caret, selection) =
                         caret_and_selection(self.core.active_doc(), self.active_editor());
+                    let selection = selection.unwrap_or((caret, caret));
                     self.apply_core(core::Message::TextOperation { op, selection }, Resync::No)
                 }
                 None => Task::none(),
@@ -2192,7 +2172,7 @@ impl Shell {
     }
 
     /// Make the edit that the core has made to document `id` (undo, redo, replace, a
-    /// text operation) in that tab's editor buffer too (#137, ADR-0026).
+    /// text operation) in that tab's editor buffer too (#137, ADR-0252).
     ///
     /// The buffer still holds the text from before the edit. If that text has no `\r`,
     /// its lines are those of the core's text. Then the line index finds the start of
@@ -2320,10 +2300,11 @@ impl Shell {
             Effect::RevealRange { start, end } => {
                 let doc = self.core.active_doc();
                 let editor = self.active_editor();
+                let round = |back| if back { Round::Back } else { Round::Forward };
                 let cursor = Cursor {
-                    position: editor_position(doc, editor, end, Round::Forward),
+                    position: editor_position(doc, editor, end, round(end < start)),
                     selection: (start != end)
-                        .then(|| editor_position(doc, editor, start, Round::Back)),
+                        .then(|| editor_position(doc, editor, start, round(start < end))),
                 };
                 self.active_editor_mut().move_to(cursor);
                 Task::none()
@@ -5501,6 +5482,130 @@ mod tests {
         assert_eq!(shell.core.find.count, 0);
     }
 
+    /// A shell with a file that holds `text`, in which the find bar has searched for `query`
+    /// and is to write `replacement` in its place.
+    fn shell_to_replace(text: &str, query: &str, replacement: &str) -> Shell {
+        let (mut shell, _) = Shell::new();
+        let _ = shell.update(Message::FileRead {
+            path: PathBuf::from("/tmp/replace.txt"),
+            result: Ok(text.as_bytes().to_vec()),
+        });
+        let _ = shell.update(Message::ToggleFind);
+        let _ = shell.update(Message::FindQueryChanged(query.into()));
+        let _ = shell.update(Message::ReplaceQueryChanged(replacement.into()));
+        shell
+    }
+
+    #[test]
+    fn replacing_all_leaves_nothing_selected_of_the_match_that_was() {
+        // Regression (#281): the search selects the first match. After replacing all, that
+        // selection went on to the last change, or its first letters were still selected.
+        for (text, query, replacement) in [
+            ("pear\napple\n\nfig\npear\ncherry", "pear", "kiwi"),
+            ("pear\napple\n\nfig\npear\ncherry", "pear", "fig"),
+            // The letters that stay the same are not part of the edit.
+            ("foo bar foo", "foo", "foobar"),
+            ("one pear", "pear", "kiwi"),
+        ] {
+            let mut shell = shell_to_replace(text, query, replacement);
+            assert_eq!(shell.active_editor().selection().as_deref(), Some(query));
+            let _ = shell.update(Message::ReplaceAll);
+            assert_eq!(
+                shell.active_editor().text(),
+                text.replace(query, replacement)
+            );
+            // The caret was behind the match, and is behind what took its place.
+            let caret = (0, text.find(query).unwrap() + replacement.len());
+            assert_eq!(caret_of(shell.active_editor()), (caret, None), "{text:?}");
+        }
+    }
+
+    #[test]
+    fn replacing_all_keeps_the_same_text_selected() {
+        // Regression (#331): what was selected with a double or triple click was only
+        // selected from the clicked place on, or not at all. And with a change above and
+        // below it (#281), any selection was gone, and the view went to the last change.
+        use text_editor::{Action::Select, Motion};
+        let selections = [
+            (vec![CLICK_SELECTIONS[0].clone()], "two"),
+            (vec![CLICK_SELECTIONS[1].clone()], "foo one two three"),
+            (
+                vec![CLICK_SELECTIONS[0].clone(), Select(Motion::End)],
+                "two three",
+            ),
+            (vec![Select(Motion::Right), Select(Motion::Right)], "wo"),
+            (vec![Select(Motion::Home)], "foo one t"),
+        ];
+        for text in [
+            "foo\nfoo one two three\nfoo",
+            "foo\rfoo one two three\rfoo",
+            "\nfoo one two three\n",
+        ] {
+            for replacement in ["x", "longer"] {
+                for (actions, selected) in &selections {
+                    let mut shell = shell_to_replace(text, "foo", replacement);
+                    shell.active_editor_mut().move_to(Cursor {
+                        position: Position { line: 1, column: 9 },
+                        selection: None,
+                    });
+                    for action in actions {
+                        let _ = shell.update(Message::Edit(action.clone()));
+                    }
+                    assert_eq!(
+                        shell.active_editor().selection().as_deref(),
+                        Some(*selected)
+                    );
+                    let _ = shell.update(Message::ReplaceAll);
+                    assert_eq!(
+                        shell.active_editor().selection(),
+                        Some(selected.replace("foo", replacement)),
+                        "{actions:?} in {text:?}"
+                    );
+                    // The caret stays at the end where it was.
+                    let (caret, anchor) = caret_of(shell.active_editor());
+                    let backwards = matches!(actions[..], [Select(Motion::Home)]);
+                    assert_eq!(Some(caret) < anchor, backwards, "{actions:?}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn replacing_all_leaves_the_caret_at_its_end_of_a_clicked_selection() {
+        // After a double or triple click the caret is where the user clicked, which can be
+        // the start of what is selected. That does not make the selection a backwards one.
+        use text_editor::{Action, Motion};
+        for (click, actions, caret, anchor) in [
+            ((1, 0), vec![Action::SelectLine], (1, 13), (1, 0)),
+            ((1, 0), vec![Action::SelectWord], (1, 3), (1, 0)),
+            // Whole words upwards: the caret is in the middle of the first one.
+            (
+                (2, 5),
+                vec![Action::SelectWord, Action::Select(Motion::Up)],
+                (1, 4),
+                (2, 7),
+            ),
+        ] {
+            let mut shell = shell_to_replace("foo\none two three\none two three\nfoo", "foo", "x");
+            let (line, column) = click;
+            shell.active_editor_mut().move_to(Cursor {
+                position: Position { line, column },
+                selection: None,
+            });
+            for action in &actions {
+                let _ = shell.update(Message::Edit(action.clone()));
+            }
+            let selected = shell.active_editor().selection();
+            let _ = shell.update(Message::ReplaceAll);
+            assert_eq!(shell.active_editor().selection(), selected, "{actions:?}");
+            assert_eq!(
+                caret_of(shell.active_editor()),
+                (caret, Some(anchor)),
+                "{actions:?}"
+            );
+        }
+    }
+
     #[test]
     fn toggling_a_search_option_reaches_the_core() {
         let (mut shell, _) = Shell::new();
@@ -5715,18 +5820,12 @@ mod tests {
 
     // ---- Edits by the core, made in the buffer in place (#137) ----
 
-    /// A buffer that holds `text`, with the caret at `caret` and, if there is an
-    /// `anchor`, a selection that starts there.
-    fn buffer_at(
-        text: &str,
-        caret: (usize, usize),
-        anchor: Option<(usize, usize)>,
-    ) -> text_editor::Content {
+    /// A buffer that holds `text`, with the caret at `line` and `column`.
+    fn buffer_at(text: &str, (line, column): (usize, usize)) -> text_editor::Content {
         let mut content = text_editor::Content::with_text(text);
-        let pos = |(line, column)| Position { line, column };
         content.move_to(Cursor {
-            position: pos(caret),
-            selection: anchor.map(pos),
+            position: Position { line, column },
+            selection: None,
         });
         content
     }
@@ -5772,59 +5871,6 @@ mod tests {
     }
 
     #[test]
-    fn splicing_an_edit_keeps_the_caret_where_it_was_relative_to_the_text() {
-        // An edit somewhere else must leave the user's caret and selection at the same
-        // place in the text. Replace-all and text operations on the whole document send
-        // no reveal, so this is where the caret, and with it the view, ends up.
-        let text = "abc\ndef\nghi";
-        // "bc\nd" at (0, 1) becomes "XY", which gives "aXYef\nghi".
-        let check = |caret, anchor, want: ((usize, usize), Option<(usize, usize)>)| {
-            let mut content = buffer_at(text, caret, anchor);
-            let at = |line, column| Position { line, column };
-            splice_buffer(&mut content, at(0, 1), at(1, 1), "XY".to_string());
-            assert_eq!(
-                caret_of(&content),
-                want,
-                "caret {caret:?} anchor {anchor:?}"
-            );
-        };
-        // Before the edit: nothing moves.
-        check((0, 0), None, ((0, 0), None));
-        check((0, 1), None, ((0, 1), None)); // right at its start
-        // Inside the replaced text: goes to the end of the inserted text.
-        check((0, 2), None, ((0, 3), None));
-        check((1, 0), None, ((0, 3), None));
-        // At its end or after it on the same line: moves along with the text.
-        check((1, 1), None, ((0, 3), None)); // right at its end
-        check((1, 3), None, ((0, 5), None));
-        // On a later line: only the line number moves.
-        check((2, 2), None, ((1, 2), None));
-        // A selection: both ends move like that.
-        check((2, 3), Some((0, 0)), ((1, 3), Some((0, 0))));
-    }
-
-    #[test]
-    fn splicing_an_edit_drops_a_word_or_line_selection_instead_of_leaving_an_empty_one() {
-        // A selection from a double or triple click reports the clicked place as both
-        // the caret and the anchor. Put back like that, it would be an empty selection,
-        // and the next Backspace would delete nothing. Replace-all and text operations
-        // on the whole document send no reveal, so the user would be left with it.
-        for select in [
-            text_editor::Action::SelectWord,
-            text_editor::Action::SelectLine,
-        ] {
-            let mut content = buffer_at("foo bar\nbaz", (0, 1), None);
-            content.perform(select.clone());
-            assert!(content.selection().is_some_and(|s| s.starts_with("foo")));
-            let at = |line, column| Position { line, column };
-            splice_buffer(&mut content, at(1, 0), at(1, 3), "BAZ".to_string());
-            assert_eq!(caret_of(&content), ((0, 1), None), "{select:?}");
-            content.perform(text_editor::Action::Edit(text_editor::Edit::Backspace));
-            assert_eq!(content.text(), "oo bar\nBAZ", "{select:?}");
-        }
-    }
-
-    #[test]
     fn splicing_an_edit_into_text_with_a_cr_follows_the_buffers_own_lines() {
         // The editor ends a line at a lone `\r`, and takes `\r\n` and `\n\r` as one
         // line ending each. So the place of the edit has to come from the buffer's own
@@ -5860,7 +5906,7 @@ mod tests {
         // text. Enter at the start of "b" leaves `\r` and `\n` as two line endings. So
         // offset 2 begins a line here. If the buffer were built from "a\r\nb", offset 2
         // would be inside one `\r\n`.
-        let mut content = buffer_at("a\rb", (1, 0), None);
+        let mut content = buffer_at("a\rb", (1, 0));
         content.perform(text_editor::Action::Edit(text_editor::Edit::Enter));
         assert_eq!(content.text(), "a\r\nb");
         assert_eq!(content.line_count(), 3);
@@ -5879,9 +5925,8 @@ mod tests {
 
     #[test]
     fn a_rewrite_of_text_with_a_cr_is_spliced_in_place() {
-        // The edit in place (#137) works for text with a `\r` too (#153). Replace-all
-        // sends no reveal, so the caret keeps its place in the text. A buffer that is
-        // built again would have it at the top.
+        // The edit in place (#137) works for text with a `\r` too (#153), and the caret
+        // keeps its place in the text.
         for (text, query, replacement, replaced, caret_after) in [
             ("one\rtwo\nthree", "three", "3", "one\rtwo\n3", (2, 1)),
             ("one\r\ntwo", "\n", " ", "one\r two", (1, 4)),
@@ -6090,7 +6135,7 @@ mod tests {
                             .flat_map(|(text, ending)| [text.as_ref(), *ending])
                             .collect();
                         let selection = (editor.offset_of(*from), editor.offset_of(*to));
-                        let got = apply_to(&text, op, Some(selection)).content;
+                        let got = apply_to(&text, op, selection).content;
                         proptest::prop_assert_eq!(got, want, "{:?} from {:?} to {:?}", op, from, to);
                     }
                 }
@@ -6125,6 +6170,41 @@ mod tests {
                 assert_eq!(shell.core.active_doc().content(), changed);
                 assert_eq!(shell.active_editor().text(), changed);
                 assert_eq!(caret_of(shell.active_editor()), ((2, 0), Some((0, 0))));
+            }
+        }
+    }
+
+    #[test]
+    fn a_text_operation_leaves_the_caret_in_the_line_with_the_same_number() {
+        // Regression (#344): with a change above and below the caret, it went to the last
+        // change, and the view with it. The `|` is the caret.
+        for ending in ["\n", "\r"] {
+            for (label, before, after) in [
+                ("Trim Trailing Whitespace", "a  \nb |c  \nd  ", "a\nb |c\nd"),
+                ("UPPERCASE", "a\nb |c\nd", "A\nB |C\nD"),
+                ("Tabs → Spaces", "\ta\n\tb|c\n\td", "    a\n    b|c\n    d"),
+                ("Sort Lines A→Z", "d\né|c\nbbb\na", "a\nb|bb\nd\néc"),
+                ("Reverse Lines", "a\nbc|d\ne\nf", "f\ne|\nbcd\na"),
+                ("Remove Blank Lines", "a\n\nb|\nc\nd\n", "a\nb\nc|\nd\n"),
+            ] {
+                let before = before.replace('\n', ending);
+                let (mut shell, _) = Shell::new();
+                let _ = shell.update(Message::FileRead {
+                    path: PathBuf::from("/tmp/lines.txt"),
+                    result: Ok(before.replace('|', "").into_bytes()),
+                });
+                let editor = shell.active_editor_mut();
+                let (position, _) = editor.position_of(before.find('|').unwrap());
+                editor.move_to(Cursor {
+                    position,
+                    selection: None,
+                });
+                let _ = shell.update(Message::SelectTextOp(label.into()));
+                let editor = shell.active_editor();
+                let mut text = editor.text();
+                text.insert(editor.offset_of(editor.cursor().position), '|');
+                assert_eq!(text, after.replace('\n', ending), "{label}");
+                assert_eq!(editor.cursor().selection, None);
             }
         }
     }
@@ -6206,6 +6286,32 @@ mod tests {
         let _ = shell.update(Message::FindQueryChanged("\n".into()));
         let _ = shell.update(Message::FindNext);
         assert_eq!(caret_of(shell.active_editor()), ((1, 0), Some((0, 3))));
+    }
+
+    #[test]
+    fn a_selection_that_begins_or_ends_inside_a_two_byte_ending_covers_it() {
+        // Without the "X" in the middle, the `\r` and the `\n` are one line ending, and the
+        // selection begins or ends between the two. The ending must not be lost then, at
+        // whichever end the caret is.
+        for (from, to, selected) in [((1, 1), (2, 3), "\ntwo"), ((0, 2), (1, 0), "one\n")] {
+            for (caret, anchor) in [(from, to), (to, from)] {
+                let mut shell = shell_to_replace("X one\rX\ntwo X", "X", "");
+                let at = |(line, column)| Position { line, column };
+                shell.active_editor_mut().move_to(Cursor {
+                    position: at(caret),
+                    selection: Some(at(anchor)),
+                });
+                let selection = |shell: &Shell| shell.active_editor().selection();
+                assert_eq!(selection(&shell).as_deref(), Some(selected));
+                let _ = shell.update(Message::ReplaceAll);
+                assert_eq!(shell.active_editor().text(), " one\r\ntwo ");
+                assert_eq!(
+                    selection(&shell).as_deref(),
+                    Some(selected),
+                    "caret {caret:?}"
+                );
+            }
+        }
     }
 
     #[test]

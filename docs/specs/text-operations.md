@@ -26,8 +26,18 @@ Fourteen ready-made changes to text, such as sorting lines or changing capitals,
   always work on whole lines. A line that is partly selected counts as selected. If the selection
   ends at the start of a line, as after Shift+Down, that line does not count.
 - All others change exactly the selected characters.
-- Afterwards the changed text is selected. If nothing was selected, nothing is selected afterwards
-  and the caret stays where it was.
+- Afterwards the changed text is selected.
+- If nothing was selected, nothing is selected afterwards. The caret stays in the line with the same
+  number, at the same place in that line (ADR-0252). If the line is shorter now, the caret is at its
+  end. If there are fewer lines now, the caret is in the last one.
+- That place is counted in letters, as the arrow keys count them. So the caret is never inside an
+  emoji, or between a letter and its accent.
+- So after sorting or reversing lines, the caret can be beside other text. The same is true if lines
+  above it are removed. All lines below them move up, but the caret keeps its line number. It is then
+  beside text that was further down before.
+- If the text before the caret gets longer or shorter in its line, as with `Tabs → Spaces`, the caret
+  moves along with it. If spaces on both sides of the caret become one tab, the caret is in front of
+  the tab.
 - If nothing is left to select, as when `Remove Blank Lines` removes all selected lines, nothing is
   selected, and the next operation works on the whole text.
 - Each operation is one step for Undo.
@@ -75,8 +85,6 @@ Fourteen ready-made changes to text, such as sorting lines or changing capitals,
 - #357: in a text with both kinds of line endings, an operation can put an empty line between a
   carriage return and a line break. That line is gone when the file is saved and opened again. An
   `LF` file then also counts as `CRLF`, so the next save changes every line ending.
-- #344: without a selection, an operation that changes something above and below the caret moves the
-  caret and the view to the last change.
 
 ## Out of scope
 
@@ -100,9 +108,13 @@ Fourteen ready-made changes to text, such as sorting lines or changing capitals,
   `tests::a_text_operation_changes_only_the_word_or_line_that_was_clicked`,
   `tests::a_line_operation_keeps_whole_lines_selected_for_the_next_one`,
   `tests::a_word_selection_made_longer_with_the_keyboard_counts_in_full`,
-  `tests::splicing_an_edit_keeps_the_caret_where_it_was_relative_to_the_text`,
   `textops::tests::reversed_and_out_of_range_selection_never_panics`,
   `textops::tests::empty_document_is_left_empty`.
+- The caret without a selection:
+  `tests::a_text_operation_leaves_the_caret_in_the_line_with_the_same_number`,
+  `textops::tests::without_a_selection_the_caret_keeps_its_line_number_and_place`,
+  `textops::tests::the_caret_goes_to_its_place_in_any_text`,
+  `text_editor::tests::rewrites_in_place_keep_the_scroll_position`.
 - Lines: `textops::tests::sort_ascending_and_descending`,
   `textops::tests::sort_preserves_a_single_trailing_newline_like_coreutils`,
   `textops::tests::case_insensitive_sort_folds_case_but_keeps_original_casing`,
@@ -133,3 +145,5 @@ Fourteen ready-made changes to text, such as sorting lines or changing capitals,
 | #157 | Written down as it is today | accepted |
 | #227 | An operation on lines leaves out a line that the selection only touches at its start | accepted |
 | #235 | A single carriage return ends a line for the operations too, and the line endings stay as they are | accepted |
+| #344 | An operation on the whole text that keeps all lines leaves the caret at its place in its line, or at the end of the line if that is shorter now | accepted |
+| #344 | After sorting, reversing or removing lines of the whole text, the caret is in the line with the same number as before | accepted |

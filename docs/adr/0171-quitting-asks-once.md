@@ -19,5 +19,7 @@ all or cancel. If nothing is unsaved, the app quits without asking.
 
 - Quitting takes one answer, even with dozens of tabs open.
 - To keep some changes and drop others, you have to cancel and close those tabs one by one.
-- Save all can still ask for a file name for each Untitled tab. Cancelling one of them cancels
-  quitting (ADR-0042).
+- Save all can still ask for a file name for each Untitled tab, and before it overwrites a file that
+  another program has changed (ADR-0130). Cancelling one of them cancels quitting (ADR-0042).
+- If something was typed in the meantime and is unsaved after the last save, the same question comes
+  again, so that nothing is lost.

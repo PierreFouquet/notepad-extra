@@ -18,7 +18,9 @@ The app is open with a saved file that has a few lines of text.
 ## Expected
 
 1. The text and the line numbers grow with each step. The buttons stay as they are.
-2. The size is shown at the top of the window, and has gone up with each step.
+2. The size is shown at the top of the window, in one outline with the buttons that change it, and has
+   gone up with each step. The outline has no gaps, not even in its corners or while a button is
+   pointed at or pressed, and the buttons in it touch each other.
 3. The text and the shown size are as they were at the start, 14.
 4. The text changes at once, and the name of the font is shown. Nothing is marked as unsaved because
    of it.

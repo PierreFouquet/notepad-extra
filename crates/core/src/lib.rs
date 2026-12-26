@@ -25,10 +25,12 @@ pub mod status;
 pub mod text;
 pub mod textops;
 
-pub use app::{DiskMeta, DiskStatus, Effect, FindOption, FindState, Message, State, TabId, update};
+pub use app::{
+    DiskMeta, DiskStatus, Effect, FileToRead, FindOption, FindState, Message, State, TabId, update,
+};
 pub use brackets::BracketMatch;
 pub use document::Document;
-pub use encoding::FileEncoding;
+pub use encoding::{Decode, FileEncoding};
 pub use find::{Match, Matcher, Replacement, SearchError, SearchOptions};
 pub use history::{Edit, History, diff};
 // So that the shell gets the theme type from this crate too (#36).

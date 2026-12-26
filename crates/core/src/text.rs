@@ -62,16 +62,9 @@ impl EndOfLine {
         Self::normalize(content.to_owned()).1
     }
 
-    /// Put this ending back into a text with `\n`, to write it to a file. This
-    /// makes a copy even for `Lf`, where nothing changes; [`EndOfLine::join_cow`]
-    /// does not.
-    pub fn join(self, text: &str) -> String {
-        self.join_cow(text).into_owned()
-    }
-
-    /// Like [`EndOfLine::join`], but without a needless copy: `Lf` returns the
-    /// borrowed `text`, and only `Crlf` builds a new one (ADR-0123).
-    pub fn join_cow(self, text: &str) -> Cow<'_, str> {
+    /// Put this ending back into a text with `\n`, to write it to a file. `Lf`
+    /// returns the borrowed `text`, and only `Crlf` builds a new one (ADR-0123).
+    pub fn join(self, text: &str) -> Cow<'_, str> {
         match self {
             EndOfLine::Lf => Cow::Borrowed(text),
             EndOfLine::Crlf => Cow::Owned(text.replace('\n', "\r\n")),
@@ -147,16 +140,16 @@ mod tests {
     }
 
     #[test]
-    fn join_cow_borrows_for_lf_and_owns_for_crlf() {
+    fn join_borrows_for_lf_and_owns_for_crlf() {
         // Saving a text with `\n` copies nothing: the same borrow comes back
         // (#126). Only `\r\n` needs a new text.
         let text = "a\nb\n";
-        let lf = EndOfLine::Lf.join_cow(text);
+        let lf = EndOfLine::Lf.join(text);
         assert!(
             matches!(lf, Cow::Borrowed(b) if std::ptr::eq(b, text)),
             "LF join must borrow the input itself, got {lf:?}"
         );
-        let crlf = EndOfLine::Crlf.join_cow(text);
+        let crlf = EndOfLine::Crlf.join(text);
         assert!(
             matches!(&crlf, Cow::Owned(s) if s == "a\r\nb\r\n"),
             "CRLF join must produce new text, got {crlf:?}"
@@ -230,15 +223,12 @@ mod tests {
             prop_assert_eq!(&out, &reference::to_lf(&s));
         }
 
-        /// `join` and `join_cow` give the same text as the simple version, for both
-        /// endings.
+        /// `join` gives the same text as the simple version, for both endings.
         #[test]
-        fn join_cow_matches_join_and_reference(s in "[a-c\n\ré]{0,60}") {
+        fn join_matches_the_reference(s in "[a-c\n\ré]{0,60}") {
             for (eol, crlf) in [(EndOfLine::Lf, false), (EndOfLine::Crlf, true)] {
                 let expected = reference::join(crlf, &s);
-                prop_assert_eq!(eol.join(&s), expected.clone());
-                let joined = eol.join_cow(&s);
-                prop_assert_eq!(joined.as_ref(), expected.as_str());
+                prop_assert_eq!(eol.join(&s), expected);
             }
         }
     }

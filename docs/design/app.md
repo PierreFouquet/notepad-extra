@@ -44,8 +44,9 @@ own. Everything is checked in both themes.
 | Name | Used for |
 | --- | --- |
 | `accent`, `accent_hover`, `accent_fg` | What is switched on, active or focused, and the main button of a question; the text on it |
-| `danger` | Only a button that can lose something, and closing a tab |
-| `app_bg`, `text`, `text_muted` | The editor's background; normal text; secondary text and placeholders |
+| `danger` | Only a button that can lose something, and closing a tab. The text on it is `accent_fg` too |
+| `app_bg`, `text`, `text_muted` | The editor's background; normal text; secondary text, such as the line numbers, and placeholders |
+| `selection` | The background of selected text, in the editor and in text fields. A match of the search is selected text too |
 | `toolbar_bg`, `toolbar_border`, `divider` | Toolbar and controls bar; the line under them; the line between button groups |
 | `btn_bg`, `btn_border`, `btn_hover`, `btn_active` | Solid buttons: normal, outline, pointed at, pressed. Dropdowns use the first two, and an `accent` outline while they are pointed at or open |
 | `tabs_bg`, `tab_fg`, `tab_active_bg`, `tab_active_fg`, `tab_border` | Tabs. `tab_active_bg` always equals `app_bg` |
@@ -74,7 +75,8 @@ own. Everything is checked in both themes.
 - All text except the editor's uses the interface font the user picked.
 - Gaps are 2, 4, 6, 8 or 16 px: 6 between controls in a bar, 8 between the parts of a question, 16
   between readouts.
-- Corners are 6 px on controls and 10 px on cards. Tabs and the cells of a joined group are square.
+- Corners are 6 px on controls and 10 px on cards. Tabs are square, and so are the cells of a joined
+  group where they touch each other.
 - Bars, cards and menus have no soft shadow, because the software renderer smears it. A thin border
   sets them apart.
 
@@ -92,6 +94,7 @@ Each is a function in `theme.rs`. Styles are written there and nowhere else.
 | Joined buttons | `segment`, `segment_group` | A few steps of one setting, such as zoom |
 | Dropdown | `picker`, `picker_menu` | Choosing one of many. Also a list of actions, if its label says so |
 | Text field | `input` | Typing. The outline turns `accent` while it is focused |
+| Editor | `editor` | The text of the active file, with its line numbers |
 | Tab | `tab_top`, `tab_body`, `tab_label`, `tab_close` | An open file, and nothing else |
 | Card | `card` | Everything that floats or asks: find, questions, menus, About |
 | Bar | `bar`, `status_bar` | A full-width strip, or a thin dividing line |

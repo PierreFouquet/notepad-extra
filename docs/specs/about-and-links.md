@@ -16,7 +16,10 @@ project's pages.
 - The version is that of the installed release.
 - Its buttons are `Homepage`, `License`, `Report an issue` and `Close`.
 - `Close`, Escape, or a click outside the panel closes it.
-- While it is open, clicks do not reach the rest of the window, and typing does not change the text.
+- While it is open, clicks, typing and shortcuts do not reach the rest of the window. So Ctrl+Q does
+  nothing either.
+- The window can still be closed. With unsaved changes, the question about them appears behind the
+  panel. The first click on it only closes the panel, and the second one answers.
 - If the find bar is open as well, the first Escape closes the panel and the second one the find
   bar.
 - Opening and closing it changes nothing in the documents or in the preferences.
@@ -32,9 +35,12 @@ project's pages.
 
 ### Known problems
 
-- #226: the app's shortcuts still act on the window behind the panel. Ctrl+N opens a tab
-  there.
 - #293: a click on the text or the empty space of the panel closes it too.
+- #388: the buttons behind the panel still light up under the pointer, and the wheel scrolls the text.
+- #432: while the app is busy, a key pressed right after the click that opens or closes the panel comes
+  too early; see [Keyboard shortcuts](keyboard-shortcuts.md#known-problems).
+- #460: the question about quitting appears behind the open panel, and the first click on it only
+  closes the panel.
 
 ## Out of scope
 
@@ -49,15 +55,21 @@ project's pages.
   `app::tests::about_panel_does_not_disturb_the_buffer`, `tests::about_button_toggles_the_panel`,
   `ui_tests::clicking_about_opens_the_centred_modal`,
   `tests::escape_dismisses_about_then_find_then_is_inert`.
+- Typing while it is open: `keyboard::tests::typing_does_not_reach_a_field_behind_the_about_panel`,
+  `keyboard::tests::typing_goes_into_the_text_once_the_about_panel_is_closed`.
+- Shortcuts while it is open: `keyboard::tests::no_shortcut_does_anything_behind_the_about_panel`,
+  `keyboard::tests::keys_right_after_the_escape_that_closes_the_about_panel_are_not_lost`.
+- Closing the window while it is open, and a click outside the panel:
+  `keyboard::tests::a_question_about_quitting_behind_the_about_panel_takes_a_second_click`.
 - The version: `tests::about_version_is_resolved_from_the_workspace_version`,
   `tests::shipped_metadata_matches_the_crate_version`.
 - The links: `app::tests::open_url_emits_an_effect_only_for_a_safe_https_link`,
   `app::tests::open_url_drops_unsafe_links_in_the_core`, `io::tests::safe_url_accepts_https_only`,
   `io::tests::opener_argv_builds_a_command_for_safe_https`,
-  `io::tests::open_external_refuses_unsafe_urls_without_spawning`.
-- No test: a click outside closes the panel, and clicks do not reach the window behind it.
+  `io::tests::open_external_refuses_unsafe_urls_without_spawning`,
+  `tests::only_a_safe_link_starts_a_task_and_none_changes_the_document`.
+- No test: the address of a link reaches the browser.
 - No test: the panel says nothing when no browser can be started.
-- No test: a link changes nothing in the document (#267).
 - First contact: `evals/about-and-links.md`.
 
 ## Changes
@@ -65,3 +77,4 @@ project's pages.
 | Issue | Change | Status |
 | --- | --- | --- |
 | #157 | Written down as it is today | accepted |
+| #226 | While the panel is open, the shortcuts do nothing. Only Escape still works, and closes it | accepted |

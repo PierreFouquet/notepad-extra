@@ -1,0 +1,59 @@
+# ADR-0237: The widget around the window carries out the shortcuts
+
+Status: accepted
+Date: 2026-12-26
+Issue: #224
+Governs: crates/iced/src/keyboard.rs, crates/iced/src/main.rs
+
+## Context
+
+One listener for the whole window carries out every shortcut, whoever has the keyboard (ADR-0160). It
+hears of the key presses in a report that iced sends to the app. The report does not say who has the
+keyboard, so Ctrl+Z in the search field changed the document. It also comes later than what the widgets
+send. A letter typed right after Ctrl+Z could overtake it when the app was busy, and the undo took back
+the letter.
+
+Two other ways were built and not taken. We tried each five times: paste 20,000 lines by mistake, press
+Ctrl+Z and then another key, 0.2 seconds apart, without waiting for the app.
+
+- On Ctrl+Z, the shell asks iced who has the keyboard. The answer comes later still. Ctrl+S overtook
+  it every time and saved the file with the pasted lines.
+- The widget sends only Undo and Redo in a field, and the report does the rest. Ctrl+S was never too
+  early, but the letter was: every time it was taken back, and the pasted lines stayed. It is also more
+  code, with two places for Undo.
+
+With the decision below, neither happened.
+
+## Decision
+
+The widget around the whole window (ADR-0226) carries out all shortcuts. It gets each key press before
+the widgets inside it, in the order in which the keys were pressed, and it can look who has the
+keyboard. It asks the one table what the key means there and sends that message. The app takes no keys
+from iced's report any more.
+
+This replaces the first sentence of the decision in ADR-0160, which gives the shortcuts to a listener.
+There is still one place for them and one table.
+
+With the caret in a field of the find bar, Undo and Redo are for that field. Each field keeps its steps
+in the same `History` as a document. So one step is what it is in the text (ADR-0024), and there are at
+most 500 (ADR-0124). The shell keeps them and not the core, because the text of the line field is in the
+shell too.
+
+There is one exception: Ctrl+Z right after `Replace` or `All` takes the replacement back. How long that
+lasts, and what Redo does then, is in the [spec](../specs/find-and-replace.md#replacing). The shell
+remembers which undo steps of the document these replacements are. One common order for the steps of the
+fields and the replacements would take more code, because each field undoes only its own steps, and
+because a change in the text or another tab would have to be taken out of that order.
+
+## Consequences
+
+- The `Undo` and `Redo` buttons always change the document.
+- Whatever changes a field while the bar is open has to go through its history. A step that does not
+  fit the field must not end the app.
+- A new text field that should have its own Undo has to be in `FindField`. Otherwise Ctrl+Z changes the
+  document while the caret is in it.
+- While the app is busy, what is typed after a shortcut still goes to where the caret was before it
+  (#432).
+- If an open list or menu of iced kept key presses for itself, no shortcut would work while it is open.
+  None does today, and a test presses one with a list open.
+- Each key press with Ctrl, Cmd or Alt costs one walk through the widgets on screen. Typing costs none.

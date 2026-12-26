@@ -1,6 +1,6 @@
 # ADR-0026: Core rewrites are spliced into the editor's existing buffer
 
-Status: accepted
+Status: superseded by ADR-0252
 Date: 2026-10-10
 Issue: #137
 Governs: crates/iced/src/main.rs, crates/core/src/app.rs

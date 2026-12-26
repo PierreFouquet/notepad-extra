@@ -17,6 +17,6 @@ UTF-16 LE and UTF-16 BE are offered once each, and both write a BOM, as is usual
 
 ## Consequences
 
-- A file saved this way is recognised for certain when it is opened again (ADR-0035).
+- A file saved this way is recognised for certain when it is opened again (ADR-0248).
 - There is no way to ask for UTF-16 without a BOM. A file that came without one keeps it that way
   (ADR-0139).

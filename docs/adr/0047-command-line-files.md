@@ -8,8 +8,9 @@ Governs: crates/iced/src/main.rs
 ## Context
 
 The desktop entry and the man page promise that `notepad-extra a.txt b.txt` opens both files.
-Everywhere else the app reads files in the background. At the start, one background read per file
-would put the tabs in the order in which the reads happen to finish.
+Everywhere else the app reads files in the background, except after a yes to the question about a
+very large one (ADR-0048). At the start, one background read per file would put the tabs in the order
+in which the reads happen to finish.
 
 ## Decision
 

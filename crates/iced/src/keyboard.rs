@@ -1,0 +1,1403 @@
+//! Gives the keyboard to the text, unless the caret is in a field of the find bar (#221),
+//! and carries out the shortcuts (ADR-0237).
+//!
+//! In iced the text loses the keyboard with every click beside it and with Escape, and it
+//! does not have it at the start. The widget here is around the whole window and gives it
+//! back. Why not a `focus` after each message: ADR-0226. It also keeps a key pressed with
+//! Ctrl or Alt from typing (ADR-0227).
+
+use crate::{Message, on_key};
+use iced::advanced::widget::operation::{Focusable, focusable::focus};
+use iced::advanced::widget::{Id, Operation, Tree, tree};
+use iced::advanced::{Clipboard, Layout, Shell, Widget};
+use iced::advanced::{input_method, layout, mouse, overlay, renderer};
+use iced::keyboard::{self, Key, Modifiers, key::Named};
+use iced::{Element, Event, Length, Rectangle, Renderer, Size, Theme, Vector, touch};
+use notepad_core::TabId;
+use std::env::consts::OS;
+
+/// The id of the text.
+pub const TEXT: Id = Id::new("text");
+
+/// What is on the screen, as far as the keyboard depends on it.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct Screen {
+    /// The active tab.
+    pub document: TabId,
+    /// The find bar is open.
+    pub find_open: bool,
+    /// A menu is open. What is typed does not reach the text.
+    pub menu_open: bool,
+    /// The About panel covers everything else. Of all keys only Escape does something.
+    pub covered: bool,
+}
+
+/// Whether a key types its character while `held` is held down (ADR-0227). If it does,
+/// it is no shortcut. `system` is what [`std::env::consts::OS`] says.
+pub fn types(held: Modifiers, system: &str) -> bool {
+    match system {
+        "macos" => !held.intersects(Modifiers::CTRL | Modifiers::LOGO),
+        // Ctrl and Alt together are AltGr there.
+        "windows" => held.control() == held.alt(),
+        _ => !held.intersects(Modifiers::CTRL | Modifiers::ALT),
+    }
+}
+
+/// Put the widget that gives out the keyboard around `content`, the whole window.
+pub fn keyboard<'a>(content: Element<'a, Message>, screen: Screen) -> Element<'a, Message> {
+    Element::new(Keyboard { content, screen })
+}
+
+struct Keyboard<'a> {
+    content: Element<'a, Message>,
+    screen: Screen,
+}
+
+/// What is remembered from one event to the next.
+#[derive(Default)]
+struct State {
+    /// The list of a dropdown is open. The shell does not know, but iced asks this widget
+    /// for the list before each update. A tooltip would count as a list too, and nothing
+    /// typed would reach the text while it is shown (ADR-0226).
+    list_open: bool,
+    /// The screen when the keyboard was last given out.
+    seen: Option<Screen>,
+}
+
+/// Finds out who has the keyboard.
+#[derive(Default)]
+struct Look(Option<Id>);
+
+impl Operation for Look {
+    fn traverse(&mut self, operate: &mut dyn FnMut(&mut dyn Operation)) {
+        operate(self);
+    }
+
+    fn focusable(&mut self, id: Option<&Id>, _bounds: Rectangle, state: &mut dyn Focusable) {
+        if state.is_focused() {
+            self.0 = id.cloned();
+        }
+    }
+}
+
+impl Keyboard<'_> {
+    /// If something else is on the screen since the last call, give the keyboard to the
+    /// text if nobody has it, or if another document is shown.
+    fn give_out(&mut self, tree: &mut Tree, layout: Layout<'_>, renderer: &Renderer) {
+        let state = tree.state.downcast_mut::<State>();
+        let last = state.seen.replace(self.screen);
+        if last == Some(self.screen) {
+            return;
+        }
+        let content = self.content.as_widget_mut();
+        let inner = &mut tree.children[0];
+        let mut now = Look::default();
+        content.operate(inner, layout, renderer, &mut now);
+        let same_document = last.is_some_and(|last| last.document == self.screen.document);
+        // Not if the text has it already: that would make the caret blink in a window
+        // that is not in front.
+        if now.0.is_none() || !same_document && now.0 != Some(TEXT) {
+            content.operate(inner, layout, renderer, &mut focus(TEXT));
+        }
+    }
+}
+
+impl Widget<Message, Theme, Renderer> for Keyboard<'_> {
+    fn update(
+        &mut self,
+        tree: &mut Tree,
+        event: &Event,
+        layout: Layout<'_>,
+        cursor: mouse::Cursor,
+        renderer: &Renderer,
+        clipboard: &mut dyn Clipboard,
+        shell: &mut Shell<'_, Message>,
+        viewport: &Rectangle,
+    ) {
+        self.give_out(tree, layout, renderer);
+        let shortcut = matches!(
+            event,
+            Event::Keyboard(keyboard::Event::KeyPressed { modifiers, .. })
+                if !types(*modifiers, OS)
+        );
+        // A key that must not type gets an empty text. With none at all, the editor would
+        // take the 4 of the number pad for an arrow. A control character stays, because
+        // the editor knows Delete by it.
+        let mut silent;
+        let event = match event {
+            Event::Keyboard(keyboard::Event::KeyPressed {
+                text: Some(typed), ..
+            }) if shortcut && !typed.starts_with(char::is_control) => {
+                silent = event.clone();
+                if let Event::Keyboard(keyboard::Event::KeyPressed { text, .. }) = &mut silent {
+                    *text = Some(Default::default());
+                }
+                &silent
+            }
+            _ => event,
+        };
+        let menu_open = self.screen.menu_open || tree.state.downcast_ref::<State>().list_open;
+        // Of an input method only the finished word is typed. The rest goes through, or
+        // the unfinished one would stay on the screen.
+        let typed = matches!(
+            event,
+            Event::Keyboard(keyboard::Event::KeyPressed { .. })
+                | Event::InputMethod(input_method::Event::Commit(_))
+        );
+        // Only a click or Escape can take the keyboard away. Every other event goes
+        // straight through, and so does a key without Ctrl or Alt if no menu is open.
+        let may_take_it = matches!(
+            event,
+            Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left))
+                | Event::Touch(touch::Event::FingerPressed { .. })
+                | Event::Keyboard(keyboard::Event::KeyPressed {
+                    key: Key::Named(Named::Escape),
+                    ..
+                })
+        );
+        let content = self.content.as_widget_mut();
+        let inner = &mut tree.children[0];
+        let mut before = Look::default();
+        if may_take_it || shortcut || typed && menu_open {
+            content.operate(inner, layout, renderer, &mut before);
+        }
+        // Only here both the order of the keys and who has the keyboard are known
+        // (ADR-0237).
+        if let Event::Keyboard(keyboard::Event::KeyPressed {
+            key,
+            physical_key,
+            modifiers,
+            ..
+        }) = event
+            && let Some(message) = on_key(before.0.as_ref(), key, *physical_key, *modifiers)
+            && (!self.screen.covered || matches!(message, Message::Escape))
+        {
+            // Escape closes the panel, and the next key may come before the next frame.
+            self.screen.covered = false;
+            shell.publish(message);
+        }
+        if typed && (self.screen.covered || menu_open && before.0 == Some(TEXT)) {
+            return;
+        }
+        content.update(
+            inner, event, layout, cursor, renderer, clipboard, shell, viewport,
+        );
+        if may_take_it {
+            let mut after = Look::default();
+            content.operate(inner, layout, renderer, &mut after);
+            if after.0.is_none() {
+                let mut give_back = focus(before.0.unwrap_or(TEXT));
+                content.operate(inner, layout, renderer, &mut give_back);
+                shell.request_redraw();
+            }
+        }
+    }
+
+    fn tag(&self) -> tree::Tag {
+        tree::Tag::of::<State>()
+    }
+
+    fn state(&self) -> tree::State {
+        tree::State::new(State::default())
+    }
+
+    fn children(&self) -> Vec<Tree> {
+        vec![Tree::new(&self.content)]
+    }
+
+    fn diff(&self, tree: &mut Tree) {
+        tree.diff_children(std::slice::from_ref(&self.content));
+    }
+
+    fn size(&self) -> Size<Length> {
+        self.content.as_widget().size()
+    }
+
+    fn layout(
+        &mut self,
+        tree: &mut Tree,
+        renderer: &Renderer,
+        limits: &layout::Limits,
+    ) -> layout::Node {
+        self.content
+            .as_widget_mut()
+            .layout(&mut tree.children[0], renderer, limits)
+    }
+
+    fn operate(
+        &mut self,
+        tree: &mut Tree,
+        layout: Layout<'_>,
+        renderer: &Renderer,
+        operation: &mut dyn Operation,
+    ) {
+        // First, so that a `focus` from the shell comes after it and counts.
+        self.give_out(tree, layout, renderer);
+        self.content
+            .as_widget_mut()
+            .operate(&mut tree.children[0], layout, renderer, operation);
+    }
+
+    fn mouse_interaction(
+        &self,
+        tree: &Tree,
+        layout: Layout<'_>,
+        cursor: mouse::Cursor,
+        viewport: &Rectangle,
+        renderer: &Renderer,
+    ) -> mouse::Interaction {
+        self.content.as_widget().mouse_interaction(
+            &tree.children[0],
+            layout,
+            cursor,
+            viewport,
+            renderer,
+        )
+    }
+
+    fn draw(
+        &self,
+        tree: &Tree,
+        renderer: &mut Renderer,
+        theme: &Theme,
+        style: &renderer::Style,
+        layout: Layout<'_>,
+        cursor: mouse::Cursor,
+        viewport: &Rectangle,
+    ) {
+        self.content.as_widget().draw(
+            &tree.children[0],
+            renderer,
+            theme,
+            style,
+            layout,
+            cursor,
+            viewport,
+        );
+    }
+
+    fn overlay<'b>(
+        &'b mut self,
+        tree: &'b mut Tree,
+        layout: Layout<'b>,
+        renderer: &Renderer,
+        viewport: &Rectangle,
+        translation: Vector,
+    ) -> Option<overlay::Element<'b, Message, Theme, Renderer>> {
+        let list = self.content.as_widget_mut().overlay(
+            &mut tree.children[0],
+            layout,
+            renderer,
+            viewport,
+            translation,
+        );
+        tree.state.downcast_mut::<State>().list_open = list.is_some();
+        list
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::types;
+    use crate::{FindField, Message, Shell, on_event};
+    use iced::advanced::renderer::Headless;
+    use iced::advanced::{Clipboard, clipboard, input_method};
+    use iced::event::Status;
+    use iced::keyboard::key::{Code, Named, Physical};
+    use iced::keyboard::{Event as KeyEvent, Key, Modifiers};
+    use iced::mouse::{Button, Cursor, Event::ButtonPressed, Event::CursorMoved};
+    use iced::{Event, Font, Pixels, Point, Settings, Size, Vector};
+    use iced::{touch, window};
+    use iced_test::futures::futures::{FutureExt, StreamExt, executor::block_on};
+    use iced_test::runtime::user_interface::{Cache, State, UserInterface};
+    use iced_test::runtime::{Action, task};
+    use iced_test::selector::{Bounded, Selector};
+    use iced_test::{Simulator, simulator};
+    use notepad_core::{DiskMeta, FileToRead};
+    use std::path::PathBuf;
+    use std::time::Instant;
+
+    const SIZE: Size = Size::new(1280.0, 800.0);
+    /// A place in the text that no bar, menu or panel in these tests covers.
+    const IN_THE_TEXT: Point = Point::new(400.0, 700.0);
+    /// A place on the toolbar without a button.
+    const BESIDE_THE_BUTTONS: Point = Point::new(900.0, 2.0);
+    /// The upper part of the scrollbar beside a long text, with the find bar open.
+    const ON_THE_SCROLLBAR: Point = Point::new(1277.0, 270.0);
+
+    /// The app without its window. Unlike iced's `Simulator` it keeps what the widgets
+    /// remember from one event to the next, and it moves the caret when the shell asks
+    /// for that.
+    struct App {
+        shell: Shell,
+        cache: Cache,
+        renderer: iced::Renderer,
+        cursor: Cursor,
+        clipboard: Copied,
+    }
+
+    impl App {
+        fn start() -> Self {
+            let renderer = block_on(<iced::Renderer as Headless>::new(
+                Font::MONOSPACE,
+                Pixels(16.0),
+                None,
+            ));
+            let mut app = App {
+                shell: Shell::new().0,
+                cache: Cache::default(),
+                renderer: renderer.expect("the software renderer"),
+                cursor: Cursor::Unavailable,
+                clipboard: Copied::default(),
+            };
+            app.send(Message::WindowResized(SIZE.width));
+            app
+        }
+
+        fn event(&mut self, event: Event) {
+            self.events(&[event]);
+        }
+
+        /// One round of iced's own loop: the events that have arrived, their messages, and
+        /// after each message a new frame.
+        fn events(&mut self, events: &[Event]) {
+            for message in self.messages(events) {
+                self.send(message);
+            }
+        }
+
+        /// The messages of the widgets, then those of the shell's subscription.
+        fn messages(&mut self, events: &[Event]) -> Vec<Message> {
+            let mut messages = Vec::new();
+            let (_, statuses) = self.widgets(events, &mut messages);
+            for (event, status) in events.iter().zip(statuses) {
+                messages.extend(on_event(event.clone(), status, window::Id::unique()));
+            }
+            messages
+        }
+
+        fn widgets(
+            &mut self,
+            events: &[Event],
+            messages: &mut Vec<Message>,
+        ) -> (State, Vec<Status>) {
+            let mut ui = UserInterface::build(
+                self.shell.view(),
+                SIZE,
+                std::mem::take(&mut self.cache),
+                &mut self.renderer,
+            );
+            let updated = ui.update(
+                events,
+                self.cursor,
+                &mut self.renderer,
+                &mut self.clipboard,
+                messages,
+            );
+            self.cache = ui.into_cache();
+            updated
+        }
+
+        fn send(&mut self, message: Message) {
+            let actions = task::into_stream(self.shell.update(message));
+            let mut ui = UserInterface::build(
+                self.shell.view(),
+                SIZE,
+                std::mem::take(&mut self.cache),
+                &mut self.renderer,
+            );
+            if let Some(mut actions) = actions {
+                while let Some(Some(action)) = actions.next().now_or_never() {
+                    if let Action::Widget(mut operation) = action {
+                        ui.operate(&self.renderer, operation.as_mut());
+                    }
+                }
+            }
+            self.cache = ui.into_cache();
+            self.event(Event::Window(
+                window::Event::RedrawRequested(Instant::now()),
+            ));
+        }
+
+        /// When the widgets want to be drawn again, asked with a new frame.
+        fn next_redraw(&mut self) -> window::RedrawRequest {
+            let frame = Event::Window(window::Event::RedrawRequested(Instant::now()));
+            match self.widgets(&[frame], &mut Vec::new()).0 {
+                State::Updated { redraw_request, .. } => redraw_request,
+                State::Outdated => panic!("a frame changes nothing on the screen"),
+            }
+        }
+
+        fn types(&mut self, text: &str) {
+            simulator::typewrite(text).for_each(|event| self.event(event));
+        }
+
+        fn presses(&mut self, key: Named) {
+            simulator::tap_key(key, None).for_each(|event| self.event(event));
+        }
+
+        /// The key press `press` while `held` is held down.
+        fn holds(&mut self, held: Modifiers, press: Event) {
+            self.event(Event::Keyboard(KeyEvent::ModifiersChanged(held)));
+            self.event(with(held, press));
+            let none = Modifiers::NONE;
+            self.event(Event::Keyboard(KeyEvent::ModifiersChanged(none)));
+        }
+
+        /// Ctrl, or Cmd on macOS, together with `key`.
+        fn shortcut(&mut self, key: &str) {
+            self.holds(Modifiers::COMMAND, character(key));
+        }
+
+        /// The same with the key at `place`, which types `letter`.
+        fn shortcut_at(&mut self, place: Code, letter: &str) {
+            let mut press = character(letter);
+            if let Event::Keyboard(KeyEvent::KeyPressed { physical_key, .. }) = &mut press {
+                *physical_key = Physical::Code(place);
+            }
+            self.holds(Modifiers::COMMAND, press);
+        }
+
+        fn clicks_at(&mut self, place: Point) {
+            self.cursor = Cursor::Available(place);
+            simulator::click().for_each(|event| self.event(event));
+        }
+
+        /// Click on the widget with this text or id.
+        fn clicks<S>(&mut self, on: S)
+        where
+            S: Selector + Send,
+            S::Output: Bounded + Clone + Send + Sync + 'static,
+        {
+            let place = self.place_of(on);
+            self.clicks_at(place);
+        }
+
+        fn place_of<S>(&self, on: S) -> Point
+        where
+            S: Selector + Send,
+            S::Output: Bounded + Clone + Send + Sync + 'static,
+        {
+            Simulator::with_size(Settings::default(), SIZE, self.shell.view())
+                .find(on)
+                .expect("it is on the screen")
+                .bounds()
+                .center()
+        }
+
+        fn text(&self) -> &str {
+            self.shell.core.active_doc().content()
+        }
+
+        /// The text is saved to `path`, as after a choice in the file dialog. The task that
+        /// would write the file is dropped.
+        fn saves_as(&mut self, path: &str) {
+            let doc = self.shell.core.active_doc();
+            let (id, path) = (doc.id, PathBuf::from(path));
+            let done = Message::Saved {
+                id,
+                path: path.clone(),
+                content: doc.content().to_string(),
+                encoding: doc.encoding,
+                result: Ok(DiskMeta {
+                    modified: None,
+                    len: 5,
+                    hash: 5,
+                }),
+            };
+            let path = Some(path);
+            let _ = self.shell.update(Message::SavePicked { id, path });
+            self.send(done);
+        }
+    }
+
+    /// A clipboard for one test.
+    #[derive(Default)]
+    struct Copied(String);
+
+    impl Clipboard for Copied {
+        fn read(&self, _: clipboard::Kind) -> Option<String> {
+            Some(self.0.clone())
+        }
+
+        fn write(&mut self, _: clipboard::Kind, contents: String) {
+            self.0 = contents;
+        }
+    }
+
+    /// The press of a key that types `c`.
+    fn character(c: &str) -> Event {
+        simulator::press_key(Key::Character(c.into()), Some(c.into()))
+    }
+
+    /// The key press `press` with `held` held down.
+    fn with(held: Modifiers, mut press: Event) -> Event {
+        if let Event::Keyboard(KeyEvent::KeyPressed { modifiers, .. }) = &mut press {
+            *modifiers = held;
+        }
+        press
+    }
+
+    /// Open a file, as after a choice in the file dialog.
+    fn opened(path: &str, text: &str) -> Message {
+        Message::FileRead {
+            file: FileToRead::opening(path),
+            result: Ok(text.as_bytes().to_vec()),
+        }
+    }
+
+    /// Another program has written to the file of the active tab, so a question appears.
+    fn changed_on_disk(app: &App) -> Message {
+        let doc = app.shell.core.active_doc();
+        Message::DiskChangeObserved {
+            id: doc.id,
+            base: doc.disk_meta().copied(),
+            meta: Some(DiskMeta {
+                modified: None,
+                len: 9,
+                hash: 9,
+            }),
+        }
+    }
+
+    #[test]
+    fn typing_goes_into_the_text_from_the_start() {
+        let mut app = App::start();
+        app.types("abc");
+        assert_eq!(app.text(), "abc");
+    }
+
+    #[test]
+    fn typing_goes_into_the_text_after_a_click_anywhere_else() {
+        let mut app = App::start();
+        app.clicks_at(IN_THE_TEXT);
+        app.types("a");
+        app.clicks("Wrap");
+        app.types("b");
+        app.clicks_at(BESIDE_THE_BUTTONS);
+        app.types("c");
+        // Open a list and close it again.
+        let dropdown = app.place_of("Language:") + Vector::new(80.0, 0.0);
+        app.clicks_at(dropdown);
+        app.clicks_at(dropdown);
+        app.types("d");
+        assert_eq!(app.text(), "abcd");
+    }
+
+    #[test]
+    fn typing_goes_into_another_document_as_soon_as_it_is_on_screen() {
+        let mut app = App::start();
+        app.clicks("New");
+        app.types("new");
+        assert_eq!(app.text(), "new");
+        app.send(opened("/tmp/notes.txt", ""));
+        app.types("open");
+        app.send(Message::TabSelected(0));
+        app.clicks("notes.txt •");
+        app.types("ed");
+        assert_eq!(app.text(), "opened");
+        app.send(Message::TabSelected(0));
+        // The first `×` closes the first tab, and then the tab beside it is active.
+        app.clicks("\u{00d7}");
+        app.types("er");
+        assert_eq!(app.text(), "newer");
+    }
+
+    #[test]
+    fn another_document_takes_the_keyboard_from_the_find_bar() {
+        let mut app = App::start();
+        app.shortcut("f");
+        app.types("find");
+        // The file goes into the empty tab that is there from the start.
+        app.send(opened("/tmp/notes.txt", ""));
+        app.types("file");
+        assert_eq!(app.text(), "file");
+        app.shortcut("f");
+        app.shortcut("n");
+        app.types("new");
+        assert_eq!(app.text(), "new");
+        assert_eq!(app.shell.core.find.query, "find");
+    }
+
+    #[test]
+    fn typing_goes_into_the_text_once_the_about_panel_is_closed() {
+        let mut app = App::start();
+        app.types("a");
+        app.clicks("About");
+        app.types("hidden");
+        assert_eq!(app.text(), "a", "the panel covers the text");
+        app.presses(Named::Escape);
+        app.types("b");
+        app.clicks("About");
+        app.clicks("Close");
+        app.types("c");
+        assert_eq!(app.text(), "abc");
+    }
+
+    #[test]
+    fn typing_goes_into_the_text_once_the_find_bar_is_closed() {
+        let mut app = App::start();
+        app.shortcut("f");
+        app.presses(Named::Escape);
+        app.types("a");
+        app.shortcut("f");
+        app.send(Message::CloseFind);
+        app.types("b");
+        app.shortcut("f");
+        app.clicks("Find");
+        app.types("c");
+        assert_eq!(app.text(), "abc");
+    }
+
+    #[test]
+    fn a_field_of_the_find_bar_keeps_the_keyboard() {
+        let mut app = App::start();
+        app.send(opened("/tmp/notes.txt", "a cat, a car"));
+        app.shortcut("f");
+        app.types("c");
+        app.clicks("Next");
+        app.types("a");
+        app.clicks("Aa");
+        app.types("r");
+        app.clicks(FindField::Replace.id());
+        app.types("b");
+        app.send(changed_on_disk(&app));
+        app.types("us");
+        app.shortcut("g");
+        app.types("1");
+        app.presses(Named::Enter);
+        app.types("2");
+        assert_eq!(app.shell.core.find.query, "car");
+        assert_eq!(app.shell.core.find.replacement, "bus");
+        assert_eq!(app.shell.goto_input, "12");
+        assert_eq!(app.text(), "a cat, a car");
+    }
+
+    #[test]
+    fn escape_with_nothing_to_close_leaves_the_keyboard_with_the_text() {
+        let mut app = App::start();
+        app.types("a");
+        app.presses(Named::Escape);
+        app.types("b");
+        assert_eq!(app.text(), "ab");
+    }
+
+    #[test]
+    fn a_field_of_the_find_bar_keeps_the_keyboard_until_a_click_in_the_text() {
+        let mut app = App::start();
+        app.send(opened("/tmp/notes.txt", &"a cat\n".repeat(200)));
+        app.shortcut("f");
+        app.types("cat");
+        app.clicks("Wrap");
+        app.types("s");
+        app.clicks_at(ON_THE_SCROLLBAR);
+        app.types("a");
+        // Open a list and close it again.
+        let dropdown = app.place_of("Language:") + Vector::new(80.0, 0.0);
+        app.clicks_at(dropdown);
+        app.clicks_at(dropdown);
+        app.types("n");
+        app.clicks("About");
+        app.clicks("Close");
+        app.types("d");
+        app.cursor = Cursor::Available(BESIDE_THE_BUTTONS);
+        app.event(Event::Touch(touch::Event::FingerPressed {
+            id: touch::Finger(0),
+            position: BESIDE_THE_BUTTONS,
+        }));
+        app.types("s");
+        assert_eq!(app.shell.core.find.query, "catsands");
+        assert!(!app.shell.core.active_doc().dirty());
+        app.clicks_at(IN_THE_TEXT);
+        app.types("x");
+        assert_eq!(app.shell.core.find.query, "catsands");
+        assert!(app.shell.core.active_doc().dirty());
+    }
+
+    #[test]
+    fn the_first_save_of_a_document_leaves_the_keyboard_in_the_find_bar() {
+        let mut app = App::start();
+        app.types("a cat");
+        app.shortcut("f");
+        app.types("c");
+        app.saves_as("/tmp/notes.txt");
+        app.types("at");
+        assert_eq!(app.shell.core.find.query, "cat");
+        assert_eq!(app.text(), "a cat");
+    }
+
+    #[test]
+    fn the_find_bar_opened_right_after_a_new_tab_has_the_keyboard() {
+        let mut app = App::start();
+        // Both messages arrive before the widgets get another event.
+        let _ = app.shell.update(Message::NewTab);
+        app.send(Message::OpenFind(FindField::Find));
+        app.types("a");
+        assert_eq!(app.shell.core.find.query, "a");
+    }
+
+    #[test]
+    fn typing_does_not_reach_the_text_while_a_dropdown_is_open() {
+        let mut app = App::start();
+        app.types("abc");
+        app.send(Message::ContextSelectAll);
+        let dropdown = app.place_of("Language:") + Vector::new(80.0, 0.0);
+        app.clicks_at(dropdown);
+        app.types("x");
+        app.presses(Named::Enter);
+        app.event(Event::InputMethod(input_method::Event::Commit("x".into())));
+        assert_eq!(app.text(), "abc", "the list is open");
+        app.shortcut("f");
+        app.types("b");
+        assert_eq!(app.shell.core.find.query, "abcb", "a shortcut still works");
+        app.presses(Named::Escape);
+        app.clicks_at(dropdown);
+        app.types("d");
+        assert_eq!(
+            app.text(),
+            "d",
+            "the list is closed, the text still selected"
+        );
+    }
+
+    #[test]
+    fn typing_does_not_reach_the_text_while_a_menu_is_open() {
+        for (open, close) in [
+            (Message::ContextMenuOpened, Message::MenusDismissed),
+            (Message::ToggleTabsMenu, Message::ToggleTabsMenu),
+        ] {
+            let mut app = App::start();
+            for i in 0..30 {
+                app.send(opened(&format!("/tmp/{i}.txt"), "abc"));
+            }
+            app.send(Message::ContextSelectAll);
+            app.send(open.clone());
+            app.types("x");
+            assert_eq!(app.text(), "abc", "{open:?}");
+            app.send(close);
+            app.types("d");
+            assert_eq!(app.text(), "d", "closed again after {open:?}");
+        }
+    }
+
+    /// The pointer often stays where it is after the click that closes the menu.
+    #[test]
+    fn a_right_click_right_after_closing_the_menu_opens_it_at_the_pointer() {
+        let right_click = Event::Mouse(ButtonPressed(Button::Right));
+        let up = Vector::new(0.0, -40.0);
+        let position = IN_THE_TEXT + up;
+
+        let mut app = App::start();
+        app.cursor = Cursor::Available(IN_THE_TEXT);
+        app.event(right_click.clone());
+        let first = app.shell.context_menu.expect("the menu is open");
+        app.cursor = Cursor::Available(position);
+        app.event(Event::Mouse(CursorMoved { position }));
+        app.clicks_at(position);
+        assert_eq!(app.shell.context_menu, None);
+        app.event(right_click);
+        assert_eq!(app.shell.context_menu, Some(first + up));
+    }
+
+    #[test]
+    fn typing_does_not_reach_a_field_behind_the_about_panel() {
+        let mut app = App::start();
+        app.types("cat");
+        app.shortcut("f");
+        app.types("cat");
+        app.shortcut("h");
+        app.clicks("About");
+        app.types("dog");
+        app.presses(Named::Enter);
+        assert_eq!(app.shell.core.find.replacement, "");
+        assert_eq!(app.text(), "cat");
+    }
+
+    /// #226
+    #[test]
+    fn no_shortcut_does_anything_behind_the_about_panel() {
+        const COMMAND: Modifiers = Modifiers::COMMAND;
+        let held = [
+            Modifiers::NONE,
+            Modifiers::SHIFT,
+            Modifiers::CTRL,
+            Modifiers::ALT,
+            Modifiers::LOGO,
+            COMMAND | Modifiers::SHIFT,
+            COMMAND | Modifiers::ALT,
+        ];
+        let named = [
+            Named::F1,
+            Named::F2,
+            Named::F3,
+            Named::F5,
+            Named::Enter,
+            Named::Tab,
+            Named::Insert,
+            Named::Delete,
+            Named::PageDown,
+        ];
+        let presses: Vec<_> = (' '..='~')
+            .map(|c| character(&c.to_string()))
+            .chain(named.map(|key| simulator::press_key(key, None)))
+            .flat_map(|press| held.map(|held| with(held, press.clone())))
+            .collect();
+        let mut app = App::start();
+        app.types("cat");
+        // Without the panel the same presses do something, so they do arrive.
+        for covered in [false, true] {
+            if covered {
+                app.clicks("About");
+            }
+            let messages = app.messages(&presses);
+            assert_eq!(messages.is_empty(), covered, "{messages:?}");
+        }
+    }
+
+    /// While the app is busy, several keys arrive at once.
+    #[test]
+    fn keys_right_after_the_escape_that_closes_the_about_panel_are_not_lost() {
+        let mut app = App::start();
+        app.types("cat");
+        app.clicks("About");
+        let escape = simulator::press_key(Named::Escape, None);
+        let undo = with(Modifiers::COMMAND, character("z"));
+        app.events(&[escape, undo, character("y")]);
+        assert!(!app.shell.core.about_open());
+        assert_eq!(app.text(), "y");
+    }
+
+    /// #460 may change this.
+    #[test]
+    fn a_question_about_quitting_behind_the_about_panel_takes_a_second_click() {
+        let mut app = App::start();
+        app.types("cat");
+        app.clicks("About");
+        app.event(Event::Window(window::Event::CloseRequested));
+        app.clicks("Cancel");
+        assert!(!app.shell.core.about_open());
+        assert!(
+            app.shell.confirm_quit.is_some(),
+            "the click was for the panel"
+        );
+        app.clicks("Cancel");
+        assert!(app.shell.confirm_quit.is_none());
+    }
+
+    #[test]
+    fn the_caret_does_not_blink_after_opening_a_file_behind_another_window() {
+        let mut app = App::start();
+        app.event(Event::Window(window::Event::Unfocused));
+        app.send(opened("/tmp/notes.txt", "a"));
+        assert_eq!(app.next_redraw(), window::RedrawRequest::Wait);
+        app.event(Event::Window(window::Event::Focused));
+        assert_ne!(app.next_redraw(), window::RedrawRequest::Wait);
+    }
+
+    /// #222
+    #[test]
+    fn a_key_with_ctrl_cmd_or_alt_types_nothing_in_the_text() {
+        let mut app = App::start();
+        app.types("a");
+        for key in ["1", ".", "="] {
+            app.shortcut(key);
+        }
+        // A letter that is no shortcut, on a Russian keyboard.
+        app.shortcut_at(Code::KeyE, "у");
+        assert_eq!(app.text(), "a");
+        app.holds(Modifiers::ALT, character("f"));
+        // Option on a Mac types.
+        let typed = if cfg!(target_os = "macos") { "af" } else { "a" };
+        assert_eq!(app.text(), typed);
+    }
+
+    /// #225
+    #[test]
+    fn a_shortcut_types_nothing_into_a_field_of_the_find_bar() {
+        let mut app = App::start();
+        for field in ["f", "h", "g"] {
+            app.shortcut(field);
+            app.types("7");
+            for key in ["=", "-", field, "1", "."] {
+                app.shortcut(key);
+            }
+        }
+        assert_eq!(app.shell.core.find.query, "7");
+        assert_eq!(app.shell.core.find.replacement, "7");
+        assert_eq!(app.shell.goto_input, "7");
+        assert_eq!(app.text(), "");
+    }
+
+    #[test]
+    fn a_shortcut_works_once_whatever_is_open() {
+        let mut app = App::start();
+        app.send(opened("/tmp/notes.txt", "a cat"));
+        let dropdown = app.place_of("Language:") + Vector::new(80.0, 0.0);
+        let size = app.shell.core.font_size();
+        let zooms = |app: &mut App, when: &str| {
+            app.shortcut("=");
+            assert_eq!(app.shell.core.font_size(), size + 1, "{when}");
+            app.shortcut("0");
+            assert_eq!(app.shell.core.font_size(), size, "{when}");
+        };
+        zooms(&mut app, "at the start");
+        app.clicks_at(dropdown);
+        zooms(&mut app, "with a list open");
+        app.clicks_at(dropdown);
+        app.send(Message::ContextMenuOpened);
+        zooms(&mut app, "with a menu open");
+        app.send(Message::MenusDismissed);
+        app.shortcut("f");
+        zooms(&mut app, "in a field");
+        app.send(changed_on_disk(&app));
+        zooms(&mut app, "with a question");
+        app.clicks("About");
+        app.presses(Named::Escape);
+        assert!(!app.shell.core.about_open());
+        assert!(app.shell.core.find.open, "one Escape closes one thing");
+        app.presses(Named::Escape);
+        assert!(!app.shell.core.find.open);
+    }
+
+    /// While the app is busy, several keys arrive at once.
+    #[test]
+    fn a_letter_typed_right_after_undo_is_not_what_it_takes_back() {
+        let mut app = App::start();
+        app.types("cat");
+        let undo = with(Modifiers::COMMAND, character("z"));
+        app.events(&[undo, character("y")]);
+        assert_eq!(app.text(), "y");
+    }
+
+    /// The same with Escape: it closes the find bar, so Undo and Redo are for the text.
+    #[test]
+    fn undo_and_redo_right_after_escape_are_for_the_text() {
+        let escape = simulator::press_key(Named::Escape, None);
+        let mut app = ready_to_replace();
+        app.clicks("All");
+        app.types("s");
+        assert_eq!(app.text(), "dog dog");
+        for (key, text) in [("z", "cat cat"), ("y", "dog dog")] {
+            app.shortcut("h");
+            let press = with(Modifiers::COMMAND, character(key));
+            app.events(&[escape.clone(), press]);
+            assert_eq!(app.text(), text);
+            assert_eq!(app.shell.core.find.replacement, "dogs");
+        }
+    }
+
+    /// #224
+    #[test]
+    fn undo_and_redo_change_the_field_with_the_caret_and_nothing_else() {
+        let texts = |app: &App| {
+            let find = &app.shell.core.find;
+            [
+                find.query.clone(),
+                find.replacement.clone(),
+                app.shell.goto_input.clone(),
+                app.text().to_owned(),
+            ]
+        };
+        // There is something to undo and to redo in the document too.
+        let mut app = App::start();
+        app.types("a");
+        app.presses(Named::Enter);
+        app.types("cat");
+        app.shortcut("z");
+        assert_eq!(app.text(), "a\n");
+        for (field, shortcut) in ["f", "h", "g"].into_iter().enumerate() {
+            app.shortcut(shortcut);
+            app.types("ca");
+            app.presses(Named::Backspace);
+            let mut expected = texts(&app);
+            assert_eq!(expected[field], "c");
+            let shift = Modifiers::COMMAND | Modifiers::SHIFT;
+            for (held, key, text) in [
+                (Modifiers::COMMAND, "z", "ca"),
+                (Modifiers::COMMAND, "z", ""),
+                (Modifiers::COMMAND, "z", ""),
+                (Modifiers::COMMAND, "y", "ca"),
+                (shift, "z", "c"),
+                (shift, "z", "c"),
+            ] {
+                app.holds(held, character(key));
+                expected[field] = text.to_owned();
+                assert_eq!(texts(&app), expected, "after {held:?} and {key}");
+            }
+        }
+    }
+
+    #[test]
+    fn the_undo_button_changes_the_document_while_the_caret_is_in_a_field() {
+        let mut app = App::start();
+        app.types("a cat");
+        app.shortcut("f");
+        app.types("dog");
+        app.clicks("Undo");
+        assert_eq!(app.text(), "");
+        assert_eq!(app.shell.core.find.query, "dog");
+        app.clicks("Redo");
+        assert_eq!(app.text(), "a cat");
+        app.shortcut("z");
+        assert_eq!(app.text(), "a cat", "the field still has the caret");
+        assert_eq!(app.shell.core.find.query, "");
+        app.clicks_at(IN_THE_TEXT);
+        app.shortcut("z");
+        assert_eq!(app.text(), "", "now the text has it");
+    }
+
+    /// `cat cat` in the text, `cat` in the search field, and the caret behind `dog` in
+    /// the field for the replacement.
+    fn ready_to_replace() -> App {
+        let mut app = App::start();
+        app.types("cat cat");
+        app.shortcut("f");
+        app.types("cat");
+        app.shortcut("h");
+        app.types("dog");
+        app
+    }
+
+    #[test]
+    fn undo_and_redo_right_after_a_replacement_are_for_the_replacement() {
+        let mut app = ready_to_replace();
+        // The third one finds nothing to replace.
+        for _ in 0..3 {
+            app.presses(Named::Enter);
+        }
+        let states = |app: &App| [app.text(), &app.shell.core.find.replacement].map(str::to_owned);
+        assert_eq!(states(&app), ["dog dog", "dog"]);
+        for (key, text, field) in [
+            ("z", "dog cat", "dog"),
+            ("z", "cat cat", "dog"),
+            ("y", "dog cat", "dog"),
+            ("y", "dog dog", "dog"),
+            ("z", "dog cat", "dog"),
+            ("z", "cat cat", "dog"),
+            // The typing in the text is older than the replacements.
+            ("z", "cat cat", ""),
+            ("y", "cat cat", "dog"),
+            ("y", "cat cat", "dog"),
+        ] {
+            app.shortcut(key);
+            assert_eq!(states(&app), [text, field], "after {key}");
+        }
+        app.clicks("All");
+        app.shortcut("f");
+        app.shortcut("z");
+        assert_eq!(states(&app), ["cat cat", "dog"], "in the other field too");
+    }
+
+    /// Only what has happened since the last change of a field is taken back.
+    #[test]
+    fn undo_does_not_go_on_from_one_replacement_to_an_older_one() {
+        let mut app = ready_to_replace();
+        app.presses(Named::Enter);
+        app.types("s");
+        app.presses(Named::Enter);
+        assert_eq!(app.text(), "dog dogs");
+        for _ in 0..3 {
+            app.shortcut("z");
+            assert_eq!(app.text(), "dog cat");
+        }
+        assert_eq!(app.shell.core.find.replacement, "");
+    }
+
+    #[test]
+    fn after_a_change_undo_in_a_field_is_no_longer_for_the_replacement() {
+        type Change = fn(&mut App);
+        let changes: [(&str, Change); 8] = [
+            ("typing in a field", |app| app.types("s")),
+            ("typing in the text", |app| {
+                app.clicks_at(IN_THE_TEXT);
+                app.types("s");
+            }),
+            ("undo in the text", |app| {
+                app.clicks_at(IN_THE_TEXT);
+                app.presses(Named::Enter);
+                app.shortcut("z");
+            }),
+            ("a text operation", |app| {
+                app.send(Message::SelectTextOp("UPPERCASE".into()));
+            }),
+            ("another tab", |app| app.send(Message::TabSelected(0))),
+            ("another tab and back", |app| {
+                app.send(Message::TabSelected(0));
+                app.send(Message::TabSelected(1));
+            }),
+            // The numbers of the steps start anew, so this one has that of the replacement.
+            ("a reload and a text operation", |app| {
+                app.send(Message::FileRead {
+                    file: FileToRead {
+                        tab: Some(app.shell.core.active_doc().id),
+                        ..FileToRead::opening("/tmp/notes.txt")
+                    },
+                    result: Ok(b"a fox".to_vec()),
+                });
+                assert_eq!(app.text(), "a fox");
+                app.send(Message::SelectTextOp("UPPERCASE".into()));
+            }),
+            ("a new find bar", |app| app.presses(Named::Escape)),
+        ];
+        for (what, change) in changes {
+            // The step in the first tab has the same number as the replacement.
+            let mut app = App::start();
+            app.types("a");
+            app.send(opened("/tmp/notes.txt", "a cat"));
+            app.shortcut("f");
+            app.types("cat");
+            app.shortcut("h");
+            app.types("cats");
+            app.presses(Named::Enter);
+            assert_eq!(app.text(), "a cats");
+            change(&mut app);
+            app.shortcut("h");
+            let text = app.text().to_owned();
+            for key in ["z", "z", "y", "y"] {
+                app.shortcut(key);
+                assert_eq!(app.text(), text, "{key} after {what}");
+            }
+        }
+    }
+
+    #[test]
+    fn undo_right_after_the_next_match_or_a_save_is_still_for_the_replacement() {
+        let mut app = ready_to_replace();
+        app.presses(Named::Enter);
+        app.presses(Named::F3);
+        app.shortcut("z");
+        assert_eq!(app.text(), "cat cat", "after the next match");
+        app.presses(Named::Enter);
+        assert_eq!(app.text(), "dog cat");
+        app.saves_as("/tmp/cats.txt");
+        app.shortcut("z");
+        assert_eq!(app.text(), "cat cat", "after a save");
+    }
+
+    #[test]
+    fn undo_after_a_replacement_without_a_match_leaves_the_typing_before_it_alone() {
+        let mut app = App::start();
+        app.types("a fox");
+        app.shortcut("f");
+        app.types("cat");
+        app.shortcut("h");
+        app.types("dog");
+        app.presses(Named::Enter);
+        app.clicks("All");
+        app.shortcut("z");
+        assert_eq!(app.text(), "a fox");
+        assert_eq!(app.shell.core.find.replacement, "");
+    }
+
+    #[test]
+    fn undo_right_after_a_replacement_leaves_the_typing_before_it_alone() {
+        let mut app = App::start();
+        app.types("a cat");
+        app.shortcut("f");
+        app.types("cat");
+        app.shortcut("h");
+        app.types("cats");
+        app.presses(Named::Enter);
+        for _ in 0..3 {
+            app.shortcut("z");
+            assert!(app.text().starts_with("a cat"), "{}", app.text());
+        }
+    }
+
+    #[test]
+    fn escape_and_a_click_in_the_text_give_undo_to_the_text() {
+        let mut app = ready_to_replace();
+        app.clicks("All");
+        app.types("s");
+        app.presses(Named::Escape);
+        app.shortcut("z");
+        assert_eq!(app.text(), "cat cat");
+        app.shortcut("h");
+        app.clicks("All");
+        assert_eq!(app.text(), "dogs dogs");
+        app.types("!");
+        app.clicks_at(IN_THE_TEXT);
+        app.shortcut("z");
+        assert_eq!(app.text(), "cat cat");
+        assert_eq!(app.shell.core.find.replacement, "dogs!");
+    }
+
+    #[test]
+    fn undo_in_a_field_puts_the_caret_behind_what_changed() {
+        let mut app = App::start();
+        app.shortcut("f");
+        app.types("née cat");
+        app.shortcut("a");
+        app.presses(Named::Backspace);
+        app.shortcut("z");
+        app.types("s");
+        assert_eq!(app.shell.core.find.query, "née cats");
+        for _ in 0..5 {
+            app.presses(Named::ArrowLeft);
+        }
+        app.presses(Named::Backspace);
+        app.presses(Named::End);
+        app.shortcut("z");
+        app.types("!");
+        assert_eq!(app.shell.core.find.query, "née! cats");
+    }
+
+    #[test]
+    fn an_undone_search_text_is_searched_for_like_a_typed_one() {
+        let mut app = App::start();
+        app.send(opened("/tmp/notes.txt", "a cat, a car"));
+        app.shortcut("f");
+        app.types("ca");
+        app.presses(Named::Backspace);
+        app.types("ar");
+        assert_eq!(app.shell.core.find.count, 1);
+        app.shortcut("z");
+        app.shortcut("z");
+        assert_eq!(app.shell.core.find.query, "ca");
+        assert_eq!(app.shell.core.find.count, 2);
+        let selected = app.shell.active_editor().selection();
+        assert_eq!(selected.as_deref(), Some("ca"));
+    }
+
+    #[test]
+    fn what_can_be_undone_in_a_field_starts_anew_when_the_bar_opens() {
+        let mut app = App::start();
+        app.types("cat");
+        app.shortcut("f");
+        app.types("dog");
+        app.presses(Named::Escape);
+        app.shortcut("f");
+        app.shortcut("z");
+        assert_eq!(app.shell.core.find.query, "dog");
+        assert_eq!(app.text(), "cat");
+        app.types("s");
+        app.shortcut("f");
+        app.shortcut("z");
+        assert_eq!(app.shell.core.find.query, "dog", "the bar was open already");
+    }
+
+    #[test]
+    fn undo_in_a_field_works_with_a_russian_keyboard() {
+        let mut app = App::start();
+        app.types("cat");
+        app.shortcut("f");
+        app.types("dog");
+        app.shortcut_at(Code::KeyZ, "я");
+        assert_eq!(app.shell.core.find.query, "");
+        assert_eq!(app.text(), "cat");
+    }
+
+    /// The app would end, and unsaved text with it.
+    #[test]
+    fn a_step_that_does_not_fit_the_field_does_nothing() {
+        let mut app = App::start();
+        app.shortcut("f");
+        app.types("dog");
+        // Nothing in the shell does this while the bar is open.
+        let other = notepad_core::Message::FindOpenedWith("é".into());
+        let _ = notepad_core::update(&mut app.shell.core, other);
+        app.shortcut("z");
+        assert_eq!(app.shell.core.find.query, "é");
+    }
+
+    #[test]
+    fn select_all_copy_and_paste_work_with_a_russian_keyboard() {
+        let mut app = App::start();
+        app.types("cat ");
+        app.shortcut_at(Code::KeyA, "ф");
+        app.shortcut_at(Code::KeyC, "с");
+        app.presses(Named::End);
+        app.shortcut_at(Code::KeyV, "м");
+        assert_eq!(app.text(), "cat cat ");
+        app.shortcut_at(Code::KeyF, "а");
+        app.types("dog");
+        app.shortcut_at(Code::KeyA, "ф");
+        app.shortcut_at(Code::KeyV, "м");
+        assert_eq!(app.shell.core.find.query, "cat ");
+    }
+
+    #[test]
+    fn a_key_that_is_no_character_keeps_its_meaning_with_ctrl_or_cmd() {
+        let mut app = App::start();
+        app.types("abc");
+        // With Num Lock on, iced reports this key as an arrow that types a `4`.
+        let number_pad_4 = simulator::press_key(Named::ArrowLeft, Some("4".into()));
+        app.holds(Modifiers::COMMAND, number_pad_4);
+        app.types("d");
+        assert_eq!(app.text(), "abcd", "the caret has not moved");
+        app.holds(
+            Modifiers::COMMAND,
+            simulator::press_key(Named::ArrowLeft, None),
+        );
+        app.types("e");
+        assert_eq!(app.text(), "eabcd", "the arrow has moved it");
+        app.shortcut("a");
+        let delete = simulator::press_key(Named::Delete, Some("\u{7f}".into()));
+        app.holds(Modifiers::COMMAND, delete);
+        assert_eq!(app.text(), "");
+    }
+
+    #[test]
+    fn which_keys_type_depends_on_the_system() {
+        const CTRL: Modifiers = Modifiers::CTRL;
+        const ALT: Modifiers = Modifiers::ALT;
+        for (held, linux, windows, macos) in [
+            (Modifiers::NONE, true, true, true),
+            (Modifiers::SHIFT, true, true, true),
+            (CTRL, false, false, false),
+            // Option on a Mac.
+            (ALT, false, false, true),
+            // The same as AltGr on Windows.
+            (CTRL | ALT, false, true, false),
+        ] {
+            for held in [held, held | Modifiers::SHIFT] {
+                assert_eq!(types(held, "linux"), linux, "{held:?} on Linux");
+                assert_eq!(types(held, "windows"), windows, "{held:?} on Windows");
+                assert_eq!(types(held, "macos"), macos, "{held:?} on a Mac");
+            }
+        }
+        assert!(!types(Modifiers::LOGO, "macos"), "Cmd on a Mac");
+    }
+
+    /// The editor widget itself remembers how far the text is scrolled sideways, what the
+    /// highlighter has seen, and whether it has the keyboard. A click at the same place
+    /// lands in the same column only if it still knows.
+    #[test]
+    fn what_comes_and_goes_around_the_text_does_not_reset_the_editor() {
+        let mut app = App::start();
+        for i in 0..30 {
+            app.send(opened(&format!("/tmp/{i}.txt"), "a"));
+        }
+        let text = ("long ".repeat(200) + "\n").repeat(60);
+        app.send(opened("/tmp/notes.txt", &text));
+        app.clicks_at(IN_THE_TEXT);
+        app.presses(Named::End);
+        app.clicks_at(IN_THE_TEXT);
+        let column = app.shell.status().column;
+        assert!(column > 200, "scrolled to the end of the line");
+
+        let question = changed_on_disk(&app);
+        let id = app.shell.core.active_doc().id;
+        for (what, message) in [
+            ("a question", question),
+            ("no question", Message::KeepMyChanges(id)),
+            ("the find bar", Message::ToggleFind),
+            ("no find bar", Message::ToggleFind),
+            ("the right-click menu", Message::ContextMenuOpened),
+            ("no right-click menu", Message::MenusDismissed),
+            ("the list of tabs", Message::ToggleTabsMenu),
+            ("no list of tabs", Message::ToggleTabsMenu),
+            ("the About panel", Message::ToggleAbout),
+            ("no About panel", Message::CloseAbout),
+            ("a dragged file", Message::FilesHovered),
+            ("no dragged file", Message::FilesHoveredLeft),
+        ] {
+            app.send(message);
+            // What covers the text would take the click, so look only once it is gone.
+            if what.starts_with("no ") || what == "a question" || what == "the find bar" {
+                app.clicks_at(IN_THE_TEXT);
+                assert_eq!(app.shell.status().column, column, "{what}");
+            }
+        }
+    }
+}

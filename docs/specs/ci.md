@@ -41,7 +41,7 @@ cover.
 - On Linux the built app opens its window, on X11 and on Wayland (ADR-0093).
 - Coverage reaches its limits, even with a single random case (ADR-0104, ADR-0105).
 - Every fuzz target builds and runs for 15 seconds without a finding (ADR-0198).
-- No dependency of the Linux build is copyleft-only (ADR-0097, ADR-0234).
+- No dependency is copyleft-only, whatever system it is for (ADR-0097, ADR-0246).
 - The licence list and the dependency lists for distributions match `Cargo.lock` (ADR-0205).
 - Each crate under `vendor/` is its release plus the recorded patch (ADR-0098).
 - No dependency has a known vulnerability, except the ones listed with a reason (ADR-0100). Crates

@@ -3,7 +3,7 @@
 Status: accepted
 Date: 2026-07-04
 Issue: #29
-Governs: crates/core/src/text.rs, crates/core/src/document.rs
+Governs: crates/core/src/text.rs, crates/core/src/document.rs, crates/iced/src/main.rs
 
 ## Context
 
@@ -19,9 +19,10 @@ A load turns every `\r\n` into `\n` and remembers which ending the file had. The
 ## Consequences
 
 - A file whose lines all end in the same way is written back byte for byte.
-- Only loading and saving know about line endings. The rest of the core sees `\n`.
-- A `\r` on its own, as in files from the classic Mac OS, is not converted. It stays in the text,
-  and pasted text can bring a `\r` too. ADR-0027 says what follows from that.
+- Loading, pasting and saving convert line endings. The rest of the core sees `\n`. A paste
+  turns every `\r\n` into `\n` as a load does, before the editor gets the text.
+- A `\r` on its own, as in files from the classic Mac OS, is not converted, neither in a file nor in
+  pasted text. It stays in the text, and ADR-0027 and ADR-0223 say what follows from that.
 - What happens to a file that mixes both endings is in ADR-0131.
 - The line ending and the encoding are independent of each other. Changing the encoding leaves the
   line ending alone.

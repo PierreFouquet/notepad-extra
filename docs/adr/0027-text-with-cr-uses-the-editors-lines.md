@@ -27,5 +27,5 @@ document keeps count of its `\r`s, so asking which case applies costs nothing.
 - Positions are exact in every text, whatever was typed or pasted into it.
 - Text with a `\r` is slower: up to 1.7 ms per message at 50,000 lines and 6.7 ms at 200,000 lines,
   against 0.2 µs without one. Such text is rare.
-- The line and column in the status bar and Go to Line still count at `\n` only. #155 tracks that.
+- The status bar and Go to Line take their numbers from the editor's lines as well (ADR-0223).
 - A single text shared by the core and the editor would make this unnecessary (#161).

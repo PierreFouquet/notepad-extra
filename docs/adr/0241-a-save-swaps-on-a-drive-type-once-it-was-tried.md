@@ -34,10 +34,9 @@ real partition and a real memory stick (#437).
 - f2fs and bcachefs are on since #407. They were tried in a virtual machine with virtual sticks, where a
   swap lost nothing but what ADR-0236 names. A real stick is still to be tried (#437).
 - The same trials showed what a swap loses on the others, without Linux saying so. ZFS hides access lists
-  with its usual setting. A Windows share and the kernel's own driver for NTFS hide the note that says
-  where a file was downloaded from, and on the share a swap even lost the old and the new text. sshfs
-  hides access lists, tags and hard links. NFS hides the security label, and before version 4.2 the tags
-  too.
+  with its usual setting. A Windows share and `ntfs3`, a driver for NTFS, hide the note that says where a
+  file was downloaded from, and on the share a swap even lost the old and the new text. sshfs hides access
+  lists, tags and hard links. NFS hides the security label, and before version 4.2 the tags too.
 - Where Linux does not show everything, the app has to ask for the rest by name, or to leave out the files
   that have more.
 - On FAT and exFAT, a swap loses the hidden and the system attribute, and a small stick is quickly full.

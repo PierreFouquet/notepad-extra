@@ -35,6 +35,15 @@ keeps it when the file is saved, and never loses a letter by saving in one that 
 - Characters that the encoding would replace with others count too. `Shift_JIS`, for example, would
   turn `¥` into `\`, `‾` into `~` and the minus sign `−` into `－`.
 - UTF-8 and UTF-16 have every character, so a save in one of them is never refused for this reason.
+- `GBK`, `Shift_JIS`, `EUC-JP` and `Big5` have every character that a file in them can be read with. So
+  such a file can be saved again whatever is in it, for example a file in `GBK` with an emoji. Only a `�`
+  is refused, because it may stand for bytes that could not be read (ADR-0243).
+- Characters that were not changed keep their bytes, unless the encoding has two codes for the same one.
+  The text does not show which of them the file had, so the save writes the one that ADR-0243 says. This
+  is so for a few hundred rare characters of `Shift_JIS` and `EUC-JP`, and for fewer in the other two.
+- `€` is one of them: it is `80` in GBK itself and `A2 E3` in GB 18030, which has more characters. If the
+  text has a character that only GB 18030 has, a save in `GBK` writes the second code, otherwise the
+  first.
 
 ### Reading the file again
 
@@ -83,8 +92,6 @@ keeps it when the file is saved, and never loses a letter by saving in one that 
   wrong encoding, mostly Windows-1252, where every `ü` becomes `Ã¼`. `Reopen as…` refuses to read it as UTF-8.
 - #299: a file in an encoding that is not in the list cannot be corrected if it was recognised
   wrongly. The list is to get longer (ADR-0143).
-- #425: some characters in Japanese and Chinese files can be read but not written, such as an emoji in a
-  file that is recognised as `GBK`. A file with one of them can only be saved in another encoding.
 
 ## Out of scope
 
@@ -110,6 +117,11 @@ keeps it when the file is saved, and never loses a letter by saving in one that 
   `encoding::tests::utf8_bom_flag_controls_the_signature`,
   `encoding::tests::windows_1252_round_trips_via_forced_decode`,
   `encoding::tests::iso_8859_variants_round_trip`, `encoding::tests::shift_jis_and_gbk_round_trip`.
+- What can be read can be saved: `encoding::tests::whatever_a_file_can_be_read_with_can_be_saved`,
+  `encoding::tests::a_file_with_a_rare_character_is_saved_with_the_bytes_it_had`,
+  `encoding::tests::a_save_writes_the_code_of_the_library_or_else_the_lowest`,
+  `encoding::tests::a_text_with_more_than_gbk_has_is_written_as_gb_18030`,
+  `encoding::tests::big5_has_codes_for_two_characters_at_once`.
 - A refused save: `encoding::tests::lossy_legacy_save_is_blocked_with_a_named_error`,
   `encoding::tests::lossy_count_is_accurate`, `encoding::tests::unicode_targets_never_reject`,
   `encoding::tests::a_save_that_would_change_a_character_is_refused`,
@@ -139,6 +151,8 @@ keeps it when the file is saved, and never loses a letter by saving in one that 
 - No test: a refused save leaves the file on the disk as it was, through the whole app.
 - No test: a save in an encoding with one byte for each character does not decode the bytes again. That
   only saves time, about 10 ms at 12 MB.
+- No test: looking for a rare code leaves out the bytes that are a character by themselves. That only saves
+  time too, 1 to 2 ms.
 - No test: choosing another encoding leaves the line endings as they are (#267).
 - No test: `Load anyway` is red.
 - First contact: `evals/encodings.md`.

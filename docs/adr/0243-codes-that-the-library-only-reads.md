@@ -15,7 +15,7 @@ That leaves four things open: which code to write if several are read as the sam
 with a text that needs more than GBK, what the status bar calls such a file, and what happens to a `�`.
 
 GBK has no code for an emoji, for example. GB 18030 is GBK with more codes, which have four bytes, and
-it has one for every character. A file in it is recognised as `GBK`. The two differ in one point: `€` is
+it has one for nearly every character. A file in it is recognised as `GBK`. The two differ in one point: `€` is
 `80` in GBK and `A2 E3` in GB 18030, and `iconv` refuses each of these two codes in the other encoding.
 
 ## Decision
@@ -35,9 +35,13 @@ it has one for every character. A file in it is recognised as `GBK`. The two dif
   does not show which one it was. The app would have to remember the code of each such character through
   every edit.
 - In `Big5`, ten characters that the library does not write have two codes. `iconv` reads only one of
-  them, and for four of the ten the app writes the other one. The higher code would be wrong for the
+  the two, and for four of the ten the app writes the other one. The higher code would be wrong for the
   other six.
 - A program that knows GBK but not GB 18030 shows something else for a code of four bytes. A text that
   GBK has is written as before.
-- Always writing GB 18030 would be simpler, but it would change every `€` in a GBK file.
-- Finding the codes takes about 1 ms. Only a save that needs them does it, so they are not kept.
+- Always writing GB 18030 would be simpler, but it would change every `€` in a GBK file. The other way
+  round, a file in GB 18030 that has a `€` but no code of four bytes gets `80` for it, as before. The
+  app cannot tell the two files apart by their text.
+- Finding the codes takes 1 to 4 ms. Only a save that needs them or is refused does it, so they are not kept. A text
+  that needs GB 18030 is encoded twice, because the app only finds that out on the way. All other saves
+  take as long as before.

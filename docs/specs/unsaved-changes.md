@@ -35,8 +35,8 @@ The app shows which files have unsaved changes and asks before it throws any of 
   answer no longer closes the tab.
 - `Don’t Save` closes the tab and throws the changes away.
 - `Cancel` leaves everything as it was.
-- The question is about the tab it names, even if another tab was selected in the meantime. So is the
-  answer. If the app already asks about another tab when the answer arrives, that question stays open.
+- The question is about the tab it names, even if another tab was selected in the meantime. The answer
+  is for that tab too. If the app has just asked about another tab, that question stays open.
 - The text can still be edited while the question is shown. Closing another unsaved tab replaces the
   question.
 
@@ -82,6 +82,9 @@ The app shows which files have unsaved changes and asks before it throws any of 
   outside](changes-from-outside.md).
 - #240: if one of several saves fails, the message about it goes away as soon as another file is
   written. Its tab stays open, but nothing says why.
+- #209: if the same file is open in two tabs and both are unsaved, `Save all` writes one text over the
+  other without asking, and one of them is lost. Closing both tabs with `Save` does the same if the
+  second answer comes before the app has noticed the first write, as it can on a slow drive.
 - #217: on a Mac, the system may end the app on Cmd+Q before the question can be asked.
 - #208: a tab whose file was deleted by another program is not unsaved, so it closes without asking,
   although its text exists nowhere else. It should count as unsaved (ADR-0133).

@@ -4618,8 +4618,9 @@ mod tests {
 
     #[test]
     fn an_answer_about_one_tab_leaves_the_question_about_another_open() {
-        // iced may handle a finished write before a click on the bar as it was drawn
-        // before that write. The write can bring up the question about its own tab.
+        // The app can ask about another tab just before a click on the first question is
+        // handled, for example because a file has been written. Here, closing the second
+        // tab does that.
         let (mut shell, _) = Shell::new();
         let [first, second] = ["/tmp/first.txt", "/tmp/second.txt"].map(|path| {
             let id = open_file(&mut shell, path, "one");

@@ -24,10 +24,10 @@ use it under. A crate that offers nothing but copyleft fails CI until a person h
 
 ## Consequences
 
-- `packaging/CRATE-LICENSES.md` lists every crate with its licence, for the people who package the
-  app. CI fails when it no longer matches `Cargo.lock`.
+- `packaging/CRATE-LICENSES.md` lists every crate of the Linux build with its licence, for the people
+  who package the app. CI fails when it no longer matches `Cargo.lock`.
 - A crate under a new licence fails first, however harmless the licence is. Adding one to the list
   takes evidence for all three conditions, as in ADR-0204.
-- The audit sees only the crates of the Linux build (ADR-0234). A crate that only Windows or macOS
-  uses is not checked.
+- The check looks at every crate in `Cargo.lock`, also at those that only Windows or macOS uses
+  (ADR-0246).
 - Copied code and the bundled font are not crates. `THIRD-PARTY.md` records them.

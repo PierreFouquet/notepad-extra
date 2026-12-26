@@ -97,7 +97,6 @@ decision to the user.
 - #250: nothing marks a tab whose file changed until that tab is selected.
 - #208: a tab whose file was deleted is not unsaved, so it closes without asking, although its text
   exists nowhere else. It should count as unsaved (ADR-0133).
-- #209: if the same file is open in two tabs, only one of them is told about a change.
 - #213: after another encoding was chosen but not saved, `Reload` reads the file in the new
   encoding and not in the one it is written in.
 - #287: if the other program saved the file in a different encoding, `Reload` shows `�` for the
@@ -126,6 +125,8 @@ decision to the user.
   `tests::save_as_onto_a_link_is_announced_for_the_file_behind_it`,
   `tests::every_changed_file_is_announced`,
   `tests::a_change_that_keeps_the_size_is_announced`.
+- The watch goes on after that look: `tests::a_watch_goes_on_after_its_first_look`.
+- The same file in two tabs: `tests::both_tabs_of_a_file_are_told_about_a_change`.
 - A slow drive does not stop the window when a change is reported:
   `tests::a_report_does_not_make_the_window_wait_for_the_drive`,
   `tests::a_report_does_not_make_the_window_wait_for_a_changed_file`.

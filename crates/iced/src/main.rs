@@ -8724,6 +8724,37 @@ mod tests {
     }
 
     #[test]
+    fn a_watch_goes_on_after_its_first_look() {
+        // The other program writes again every second, because on macOS a report can still be
+        // about the file as it was when the watch started (#324).
+        let (mut shell, path, _dir) = open_a_real_file();
+        let messages = messages_of_a_new_watch(&shell);
+        let second = std::time::Duration::from_secs(1);
+        let first = messages.recv_timeout(10 * second).expect("the first look");
+        let results = finish(shell.update(first));
+        assert!(results.is_empty(), "nothing has changed yet");
+        let announced = (0..10).any(|_| {
+            std::fs::write(&path, "changed").expect("change the file");
+            if let Ok(message) = messages.recv_timeout(second) {
+                let results = finish(shell.update(message));
+                deliver(&mut shell, results);
+            }
+            shell.core.active_doc().disk_status.is_announced()
+        });
+        assert!(announced, "a change after the first look is announced");
+    }
+
+    #[test]
+    fn both_tabs_of_a_file_are_told_about_a_change() {
+        let (mut shell, path, _dir) = open_a_real_file();
+        open_file(&mut shell, path.to_str().expect("a UTF-8 path"), "hello");
+        std::fs::write(&path, "changed").expect("change the file");
+        check_file(&mut shell, &path);
+        assert_eq!(shell.core.docs.len(), 2);
+        assert!(shell.core.docs.iter().all(|d| d.disk_status.is_announced()));
+    }
+
+    #[test]
     fn a_new_watch_does_not_repeat_what_was_answered() {
         type Change = fn(&Path);
         let changes: [(&str, Change); 2] = [

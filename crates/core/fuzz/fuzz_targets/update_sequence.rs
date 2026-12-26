@@ -11,7 +11,7 @@ use std::path::PathBuf;
 // Built by hand, not derived on the core types (ADR-0107). Add every new `Message`
 // here, or it is never fuzzed.
 fn arb_message(u: &mut Unstructured) -> arbitrary::Result<Message> {
-    Ok(match u.int_in_range(0u8..=35)? {
+    Ok(match u.int_in_range(0u8..=36)? {
         0 => Message::NewTab,
         1 => Message::OpenRequested,
         2 => Message::SaveRequested,
@@ -31,11 +31,11 @@ fn arb_message(u: &mut Unstructured) -> arbitrary::Result<Message> {
         },
         10 => Message::SavePathChosen {
             id: TabId::arbitrary(u)?,
-            path: PathBuf::from(String::arbitrary(u)?),
+            path: arb_save_path(u)?,
         },
         11 => Message::FileSaved {
             id: TabId::arbitrary(u)?,
-            path: PathBuf::from(String::arbitrary(u)?),
+            path: arb_save_path(u)?,
             disk: None,
             content: String::arbitrary(u)?,
             encoding: FileEncoding::default(),
@@ -95,10 +95,20 @@ fn arb_message(u: &mut Unstructured) -> arbitrary::Result<Message> {
         },
         // A file to open, which may be open already (#209).
         34 => Message::OpenPathChosen(PathBuf::from(String::arbitrary(u)?)),
+        35 => Message::SaveFailed {
+            id: TabId::arbitrary(u)?,
+            path: arb_save_path(u)?,
+        },
         _ => Message::OverwriteConfirmed {
             id: TabId::arbitrary(u)?,
         },
     })
+}
+
+/// One of a few paths, so that the end of a write belongs to one that is running (#353).
+fn arb_save_path(u: &mut Unstructured) -> arbitrary::Result<PathBuf> {
+    let n = u.int_in_range(0u8..=3)?;
+    Ok(PathBuf::from(format!("/t/{n}.txt")))
 }
 
 fuzz_target!(|data: &[u8]| {

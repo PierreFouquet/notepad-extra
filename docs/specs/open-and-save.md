@@ -36,6 +36,14 @@ How files are opened and saved. The app changes nothing in them that the user di
   outside](changes-from-outside.md).
 - After a save the tab is no longer unsaved, and Undo still works. What was changed while the file
   was being written is unsaved then; see [unsaved changes](unsaved-changes.md).
+- Only one save of a file runs at a time, also if two tabs have the file by the same path. A save that
+  comes while the file is being written waits. Then the newest text of its tab is written once, or
+  nothing if that text is in the file already.
+- If two tabs have the file, the second one asks before it overwrites what the first one has just
+  saved (ADR-0221).
+- `Save As` does not wait for a save to the old file. The tab belongs to the new file, whichever of
+  the two ends last. A save that was still waiting for the old file is not done any more.
+- `Reload` takes the place of a save that is still waiting.
 
 ### Line endings
 
@@ -54,7 +62,8 @@ How files are opened and saved. The app changes nothing in them that the user di
   example `Error: Failed to read file: …` or `Error: Failed to save file: …`.
 - The message goes away with its `×`, with the next typing in the text, or with the next file that is
   opened, or saved without a problem. Moving the caret does not remove it.
-- When a save fails, the text stays in the tab and the tab stays unsaved.
+- When a save fails, the text stays in the tab and the tab stays unsaved. If another save of the same
+  file was waiting, that one is done now.
 - When one of several files cannot be read, the others still open.
 
 ### Known problems
@@ -73,9 +82,6 @@ How files are opened and saved. The app changes nothing in them that the user di
   changes the encoding cannot be reached until the message is closed.
 - #216: a save writes into the existing file. If the disk is full or the app is ended in the
   middle of it, the file can be left incomplete.
-- #353: if a file is saved again before the first save is done, it can end up with a mix of both
-  texts, and the tab counts as saved. If a save to the old file ends after `Save As`, the tab belongs
-  to the old file again.
 - #295: `Save As` offers neither the name of the file nor its folder.
 
 ## Out of scope
@@ -102,6 +108,17 @@ How files are opened and saved. The app changes nothing in them that the user di
   `app::tests::manual_override_survives_edits_and_save_as`,
   `app::tests::an_in_sync_save_writes_directly_without_a_prompt`,
   `io::tests::write_file_bytes_roundtrips_and_creates_dirs`.
+- One save at a time: `app::tests::a_second_save_waits_and_then_only_the_newest_text_is_written`,
+  `app::tests::a_newer_save_takes_the_place_of_one_that_waits`,
+  `app::tests::after_save_as_the_tab_belongs_to_the_new_file_whichever_save_ends_last`,
+  `app::tests::two_tabs_with_one_file_never_write_it_at_once`,
+  `app::tests::a_reload_takes_the_place_of_a_save_that_waits`,
+  `app::tests::a_save_that_has_waited_is_tried_even_if_the_one_before_fails`,
+  `app::tests::a_file_does_not_open_in_a_blank_tab_that_is_being_saved`,
+  `app::tests::a_write_that_nothing_has_asked_for_is_a_noop`,
+  `app::tests::a_tab_closes_and_the_app_quits_only_while_the_files_hold_the_text`,
+  `app::tests::no_text_is_lost_in_the_same_random_saves_as_every_time`,
+  `tests::a_save_that_waits_for_another_is_written_even_if_that_one_fails`.
 - The same bytes: `app::tests::load_then_save_round_trips_bytes`,
   `encoding::tests::valid_utf8_round_trips_byte_identically`.
 - Line endings: `text::tests::detect_prefers_crlf_when_present`,

@@ -117,6 +117,9 @@ struct Baseline {
     /// The encoding at the last load or save. Choosing another one makes an
     /// unchanged document unsaved, so that the next save converts the file.
     encoding: FileEncoding,
+    /// Whether a save is running that replaces this text or encoding in the file. Until
+    /// it ends, no text counts as saved, not even this one (#353).
+    outdated: bool,
 }
 
 impl Document {
@@ -138,6 +141,7 @@ impl Document {
             saved: Baseline {
                 text: None,
                 encoding: FileEncoding::default(),
+                outdated: false,
             },
         }
     }
@@ -210,10 +214,11 @@ impl Document {
 
     /// Whether there are unsaved changes, which the tab shows as "•": the text
     /// differs from the saved one, or another encoding was chosen and the file is
-    /// not converted yet. Changing the text back clears it (ADR-0019). O(1) (#126,
-    /// #140).
+    /// not converted yet. Changing the text back clears it (ADR-0019), but not while the
+    /// changes are being saved: they count as unsaved until the file is written (#353).
+    /// O(1) (#126, #140).
     pub fn dirty(&self) -> bool {
-        self.saved.text.is_some() || self.encoding != self.saved.encoding
+        self.saved.text.is_some() || self.encoding != self.saved.encoding || self.saved.outdated
     }
 
     /// The language in use: the one chosen by hand, or else the one found from the
@@ -281,6 +286,7 @@ impl Document {
         self.saved = Baseline {
             text: None, // the same as the content (#140)
             encoding,
+            outdated: self.saved.outdated,
         };
         self.content = text;
         self.eol = eol;
@@ -293,7 +299,11 @@ impl Document {
     /// A copy of the text, to be written to the file. What is typed from now on is a
     /// new undo step, so undo can stop at exactly this text (ADR-0024), even if the
     /// user types on while the file is being written (#163).
+    ///
+    /// [`Document::mark_saved`] or [`Document::save_failed`] must follow when that has
+    /// ended.
     pub(crate) fn text_to_save(&mut self) -> String {
+        self.saved.outdated = self.dirty();
         self.history.mark_saved();
         self.content.clone()
     }
@@ -306,8 +316,14 @@ impl Document {
         self.saved = Baseline {
             text: Some(text),
             encoding,
+            outdated: false,
         };
         self.refresh_dirty();
+    }
+
+    /// The file could not be written, so what was saved before still counts.
+    pub(crate) fn save_failed(&mut self) {
+        self.saved.outdated = false;
     }
 
     /// Make `new_content` the text, as one undo step. Every change of the whole

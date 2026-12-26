@@ -1672,9 +1672,7 @@ impl Shell {
                 }
                 Err(e) => {
                     self.error = Some(e);
-                    // The write failed. Here too the core has to forget a close that
-                    // waits for it (#31).
-                    self.apply_core(core::Message::SaveAbandoned { id }, Resync::No)
+                    self.apply_core(core::Message::SaveFailed { id, path }, Resync::No)
                 }
             },
 
@@ -4678,6 +4676,30 @@ mod tests {
         assert_eq!(shell.active_editor().text().trim_end(), "two three one");
         assert_eq!(shell.title, "\u{2022} note.txt — Notepad Extra");
         assert_eq!(shell.confirm_close.as_ref().map(|c| c.id), Some(id));
+    }
+
+    #[test]
+    fn a_save_that_waits_for_another_is_written_even_if_that_one_fails() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let path = dir.path().join("a.txt");
+        let (mut shell, _) = Shell::new();
+        let id = open_file(&mut shell, path.to_str().unwrap(), "one");
+        let _ = shell.update(Message::Edit(paste("two ")));
+        let _ = shell.update(Message::Save);
+        let _ = shell.update(Message::Edit(paste("three ")));
+        let _ = shell.update(Message::Save);
+        // The first write fails, and the second one really runs.
+        let failed = Message::Saved {
+            id,
+            path: path.clone(),
+            content: "two one".into(),
+            encoding: core::FileEncoding::default(),
+            result: Err("disk full".into()),
+        };
+        update_and_finish(&mut shell, failed);
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "two three one");
+        assert!(!shell.core.active_doc().dirty());
+        assert_eq!(shell.error, None);
     }
 
     #[test]
@@ -8620,16 +8642,24 @@ mod tests {
         shell.confirm_overwrite.as_ref().map(|pending| pending.id)
     }
 
+    /// The path of document `id`.
+    fn path_of(shell: &Shell, id: TabId) -> PathBuf {
+        let doc = shell.core.docs.iter().find(|d| d.id == id);
+        let path = doc.and_then(|doc| doc.path.clone());
+        path.expect("an open document with a file")
+    }
+
     /// The write of document `id` is done.
     fn written(shell: &mut Shell, id: TabId) {
-        saved(shell, id, "/tmp/written.txt", changed_meta());
+        let path = path_of(shell, id);
+        saved(shell, id, path.to_str().unwrap(), changed_meta());
     }
 
     /// The write of document `id` has failed.
     fn write_failed(shell: &mut Shell, id: TabId) {
         let _ = shell.update(Message::Saved {
             id,
-            path: PathBuf::from("/tmp/written.txt"),
+            path: path_of(shell, id),
             content: String::new(),
             encoding: core::FileEncoding::default(),
             result: Err("disk full".into()),

@@ -46,6 +46,6 @@ those that worked.
   `/dev/null`, and `/dev/stdout` if it is a pipe, and on Windows the console. Their answers can also come
   from a real failure. For example, Windows gives the same one when a server has lost the open file.
 - The settings are written in the same way (ADR-0052). On a drive that refuses to wait, saving them failed
-  before, and now it works.
+  before. Now it works, but if the computer stops at that moment, their file can be incomplete.
 - What this says about Windows, macOS and FUSE comes from source code, documentation and what others report.
   It was not tried.

@@ -66,8 +66,9 @@ pub fn write_file_bytes(path: &Path, bytes: &[u8]) -> Result<(), String> {
 
 /// Write `content` to `path`, and create missing folders. A new file always takes the
 /// place of the old one. If the app or the computer stops halfway, `path` holds either
-/// the whole old content or the whole new one, never half of it. Used for the
-/// preferences (ADR-0052). Documents need [`write_file_bytes`], which keeps their
+/// the whole old content or the whole new one, never half of it. Only on a drive that
+/// cannot be waited for, half of it can be left if the computer stops (ADR-0269). Used for
+/// the preferences (ADR-0052). Documents need [`write_file_bytes`], which keeps their
 /// permissions.
 pub fn write_file_atomic(path: &Path, content: &str) -> Result<(), String> {
     create_parent(path)?;
@@ -221,9 +222,9 @@ fn new_file_beside(path: &Path, options: &mut OpenOptions) -> io::Result<(TempFi
     Ok((TempFile(temp), file))
 }
 
-/// Write `bytes` to `file` and wait until they are on the disk. Without the `sync_all`, a
-/// rename that follows could get there before them, and nobody would hear that a network
-/// drive is full.
+/// Write `bytes` to `file` and wait until they are on the disk, unless the system cannot wait
+/// for this file (ADR-0269). Without the `sync_all`, a rename that follows could get there
+/// before them, and nobody would hear that a network drive is full.
 fn write_to_disk(mut file: File, bytes: &[u8]) -> io::Result<()> {
     file.write_all(bytes)?;
     match file.sync_all() {
@@ -232,8 +233,8 @@ fn write_to_disk(mut file: File, bytes: &[u8]) -> io::Result<()> {
     }
 }
 
-/// Whether `error`, from `sync_all`, only says that the system cannot wait for this file
-/// (ADR-0269). Any other error means that the text may not be on the disk.
+/// Whether `error`, from `sync_all`, only says that the system cannot wait for this file. Any
+/// other error means that the text may not be on the disk.
 fn cannot_wait(error: &io::Error) -> bool {
     use io::ErrorKind::{InvalidInput, Unsupported};
     // Rust has no kind for the answers of some network drives: ERROR_INVALID_FUNCTION and

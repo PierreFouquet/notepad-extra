@@ -79,6 +79,12 @@ pub struct Document {
     /// The text as it was last loaded or saved, kept only while `content` differs
     /// from it, and its encoding. This decides whether the tab shows the "•".
     saved: Baseline,
+    /// Whether changes are being saved, so that the file is about to get another text than
+    /// that one. Until then, no text counts as saved (#353).
+    pub(crate) outdated: bool,
+    /// Goes up with every change of the text or the encoding. A save, or an answer of the
+    /// user, keeps the number to say which text it is about (#353).
+    pub(crate) revision: u64,
 }
 
 /// Counts for the whole document: two that the status bar shows (ADR-0122), and the
@@ -117,9 +123,6 @@ struct Baseline {
     /// The encoding at the last load or save. Choosing another one makes an
     /// unchanged document unsaved, so that the next save converts the file.
     encoding: FileEncoding,
-    /// Whether a save is running that replaces this text or encoding in the file. Until
-    /// it ends, no text counts as saved, not even this one (#353).
-    outdated: bool,
 }
 
 impl Document {
@@ -141,8 +144,9 @@ impl Document {
             saved: Baseline {
                 text: None,
                 encoding: FileEncoding::default(),
-                outdated: false,
             },
+            outdated: false,
+            revision: 0,
         }
     }
 
@@ -215,10 +219,9 @@ impl Document {
     /// Whether there are unsaved changes, which the tab shows as "•": the text
     /// differs from the saved one, or another encoding was chosen and the file is
     /// not converted yet. Changing the text back clears it (ADR-0019), but not while the
-    /// changes are being saved: they count as unsaved until the file is written (#353).
-    /// O(1) (#126, #140).
+    /// changes are being saved (#353). O(1) (#126, #140).
     pub fn dirty(&self) -> bool {
-        self.saved.text.is_some() || self.encoding != self.saved.encoding || self.saved.outdated
+        self.saved.text.is_some() || self.encoding != self.saved.encoding || self.outdated
     }
 
     /// The language in use: the one chosen by hand, or else the one found from the
@@ -286,24 +289,22 @@ impl Document {
         self.saved = Baseline {
             text: None, // the same as the content (#140)
             encoding,
-            outdated: self.saved.outdated,
         };
+        self.outdated = false;
         self.content = text;
         self.eol = eol;
         self.encoding = encoding;
         self.history = History::new(); // the loaded text is the saved one
         self.disk_status = DiskStatus::InSync;
         self.disk = disk;
+        self.revision += 1;
     }
 
     /// A copy of the text, to be written to the file. What is typed from now on is a
     /// new undo step, so undo can stop at exactly this text (ADR-0024), even if the
     /// user types on while the file is being written (#163).
-    ///
-    /// [`Document::mark_saved`] or [`Document::save_failed`] must follow when that has
-    /// ended.
     pub(crate) fn text_to_save(&mut self) -> String {
-        self.saved.outdated = self.dirty();
+        self.outdated = self.dirty();
         self.history.mark_saved();
         self.content.clone()
     }
@@ -316,14 +317,9 @@ impl Document {
         self.saved = Baseline {
             text: Some(text),
             encoding,
-            outdated: false,
         };
+        self.outdated = false;
         self.refresh_dirty();
-    }
-
-    /// The file could not be written, so what was saved before still counts.
-    pub(crate) fn save_failed(&mut self) {
-        self.saved.outdated = false;
     }
 
     /// Make `new_content` the text, as one undo step. Every change of the whole
@@ -437,6 +433,7 @@ impl Document {
         self.totals.chars = self.totals.chars - removed_chars + inserted_chars;
         self.totals.crs = self.totals.crs - removed_crs + inserted_crs;
         self.totals.words = self.totals.words - old_words + new_words;
+        self.revision += 1;
         self.refresh_dirty();
     }
 
@@ -742,6 +739,17 @@ mod tests {
         assert!(d.dirty());
         d.assert_derived_data_matches_recount();
         d.encoding = FileEncoding::from_label("Windows-1252").unwrap();
+        assert!(!d.dirty());
+    }
+
+    #[test]
+    fn a_loaded_text_counts_as_saved_even_if_an_older_save_is_not_done() {
+        let mut d = doc("a");
+        d.commit("ab".into());
+        d.text_to_save();
+        d.commit("a".into());
+        assert!(d.dirty(), "the file is getting another text");
+        d.load("a".into(), EndOfLine::Lf, FileEncoding::default(), None);
         assert!(!d.dirty());
     }
 

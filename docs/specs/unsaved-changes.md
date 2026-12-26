@@ -35,8 +35,8 @@ The app shows which files have unsaved changes and asks before it throws any of 
   is written, and a save that is cancelled or fails keeps only its own tab open.
 - The text can still be edited while the file is being written. If the tab is unsaved when that is
   done, the app asks again instead of closing it.
-- If the file is being written already, `Save` waits for that and then writes the newest text. The app
-  does not ask in between.
+- If the file is being written already, `Save` waits for that and then writes the text of the tab. The
+  app does not ask in between.
 - Closing the tab again before it is saved starts over: the question comes back, and the earlier
   answer no longer closes the tab.
 - `Don’t Save` closes the tab and throws the changes away.
@@ -50,8 +50,8 @@ The app shows which files have unsaved changes and asks before it throws any of 
 
 - Closing the window, Alt+F4 and Ctrl+Q (Cmd+Q on a Mac) all quit in the same way.
 - With nothing unsaved, the app closes at once. If a file is still being written, it closes when that
-  is done, and stays open if the save fails. It never cuts a save off, also not of a tab that is
-  closed already.
+  is done, and stays open if the save fails. It never cuts a save off, not even for a tab that is
+  already closed.
 - Otherwise it asks `1 unsaved document.` or `N unsaved documents.` with the answers `Save all`,
   `Discard all` and `Cancel`. Only unsaved tabs are counted.
 - `Save all` saves every unsaved tab, asks for a place for each `Untitled` one, and closes the app
@@ -65,8 +65,8 @@ The app shows which files have unsaved changes and asks before it throws any of 
 - The text can still be edited in the meantime. If something is unsaved when the last file is written,
   the app asks again instead of closing.
 - Quitting again before everything is saved starts over too, so that `Cancel` keeps the app open.
-- `Discard all` closes the app without saving anything more. A save that is running is still finished,
-  and one that waits for it is not done.
+- `Discard all` closes the app without saving anything more. What was saved before is still written to
+  its file first. If something is changed until then, the app asks again (ADR-0171).
 - `Cancel` leaves everything as it was.
 
 ### Known problems
@@ -157,7 +157,9 @@ The app shows which files have unsaved changes and asks before it throws any of 
   `app::tests::asking_again_to_close_or_quit_starts_over`,
   `app::tests::a_waiting_question_does_not_end_quitting_when_it_is_abandoned`,
   `app::tests::quitting_waits_for_a_save_that_is_running`,
-  `app::tests::quitting_waits_for_the_question_about_a_save_that_has_waited`,
+  `app::tests::what_is_typed_after_discard_all_is_asked_about`,
+  `app::tests::save_all_asks_one_question_at_a_time_when_pairs_of_tabs_have_one_file`,
+  `app::tests::a_save_that_has_waited_and_fails_calls_save_all_off`,
   `app::tests::a_save_that_fails_keeps_the_app_open_even_if_nothing_is_unsaved`,
   `app::tests::after_discard_all_was_called_off_by_a_failed_save_the_app_asks_as_before`,
   `tests::an_answer_to_a_question_that_is_gone_does_nothing`,

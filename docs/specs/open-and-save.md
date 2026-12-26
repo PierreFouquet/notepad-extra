@@ -37,13 +37,14 @@ How files are opened and saved. The app changes nothing in them that the user di
 - After a save the tab is no longer unsaved, and Undo still works. What was changed while the file
   was being written is unsaved then; see [unsaved changes](unsaved-changes.md).
 - Only one save of a file runs at a time, also if two tabs have the file by the same path. A save that
-  comes while the file is being written waits. Then the newest text of its tab is written once, or
-  nothing if that text is in the file already.
-- If two tabs have the file, the second one asks before it overwrites what the first one has just
-  saved (ADR-0221).
+  comes while the file is being written waits. Of several that wait in one tab only the last one is
+  done, with the text as it was at that `Save`, or none if that text is just being written.
+- What was saved gets to the file even if the tab is closed with `Don’t Save`, loaded again or saved
+  under another name in the meantime.
+- If two tabs have the file, the second one asks before it overwrites what the first one has saved or
+  is just saving (ADR-0221).
 - `Save As` does not wait for a save to the old file. The tab belongs to the new file, whichever of
-  the two ends last. A save that was still waiting for the old file is not done any more.
-- `Reload` takes the place of a save that is still waiting.
+  the two ends last.
 - A drive that is slow or hangs holds up only the saves of its own files. The window and all other
   saves go on.
 
@@ -66,6 +67,8 @@ How files are opened and saved. The app changes nothing in them that the user di
   opened, or saved without a problem. Moving the caret does not remove it.
 - When a save fails, the text stays in the tab and the tab stays unsaved. If another save of the same
   file was waiting, that one is done now.
+- If the watch has seen what the failed save left in the file, the app says that the file has changed;
+  see [changes from outside](changes-from-outside.md).
 - When one of several files cannot be read, the others still open.
 
 ### Known problems
@@ -111,10 +114,11 @@ How files are opened and saved. The app changes nothing in them that the user di
   `app::tests::an_in_sync_save_writes_directly_without_a_prompt`,
   `io::tests::write_file_bytes_roundtrips_and_creates_dirs`.
 - One save at a time: `app::tests::a_second_save_waits_and_then_only_the_newest_text_is_written`,
-  `app::tests::a_newer_save_takes_the_place_of_one_that_waits`,
+  `app::tests::a_save_is_not_taken_for_an_older_one_with_another_text`,
+  `app::tests::what_was_saved_to_the_old_file_gets_there_after_save_as`,
   `app::tests::after_save_as_the_tab_belongs_to_the_new_file_whichever_save_ends_last`,
   `app::tests::two_tabs_with_one_file_never_write_it_at_once`,
-  `app::tests::a_reload_takes_the_place_of_a_save_that_waits`,
+  `app::tests::what_was_saved_gets_to_the_file_even_if_the_tab_is_loaded_again`,
   `app::tests::a_save_that_has_waited_is_tried_even_if_the_one_before_fails`,
   `app::tests::a_file_does_not_open_in_a_blank_tab_that_is_being_saved`,
   `app::tests::a_write_that_nothing_has_asked_for_is_a_noop`,

@@ -2,6 +2,7 @@
 //! window.
 
 use std::borrow::Cow;
+use unicode_segmentation::UnicodeSegmentation;
 
 /// A file's line ending. In memory the text uses `\n` only (see
 /// [`EndOfLine::to_lf`]), and a save puts the file's own ending back (see
@@ -103,6 +104,20 @@ pub fn extension_of(path: &str) -> Option<&str> {
     }
 }
 
+/// The word in `line` that the place `at` touches, as its start and its end, all counted
+/// in bytes. A place right before or right behind a word touches it. If it is between two
+/// words with nothing in between, as in Chinese, the answer covers both. `None` if there
+/// is no word. What a word is: ADR-0022.
+pub fn word_at(line: &str, at: usize) -> Option<(usize, usize)> {
+    let mut touched = line
+        .unicode_word_indices()
+        .map(|(start, word)| (start, start + word.len()))
+        .skip_while(|&(_, end)| end < at)
+        .take_while(|&(start, _)| start <= at);
+    let (start, end) = touched.next()?;
+    Some((start, touched.next().map_or(end, |(_, end)| end)))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -121,6 +136,34 @@ mod tests {
                 text.to_string()
             }
         }
+    }
+
+    /// The places in the text are those between two characters, so a word is touched at
+    /// both of its ends and everywhere in between (#307).
+    #[test]
+    fn a_word_is_found_from_its_start_to_its_end() {
+        let line = "The wörter, don't ++ 你好";
+        for (at, word) in [
+            (0, Some("The")),
+            (3, Some("The")),
+            (4, Some("wörter")),
+            (7, Some("wörter")),
+            (11, Some("wörter")),
+            (12, None),
+            (13, Some("don't")),
+            (17, Some("don't")),
+            (18, Some("don't")),
+            (19, None),
+            (20, None),
+            (22, Some("你")),
+            (25, Some("你好")),
+            (28, Some("好")),
+            (99, None),
+        ] {
+            let found = word_at(line, at).map(|(start, end)| &line[start..end]);
+            assert_eq!(found, word, "at {at}");
+        }
+        assert_eq!(word_at("", 0), None);
     }
 
     #[test]

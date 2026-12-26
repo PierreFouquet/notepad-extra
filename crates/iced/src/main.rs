@@ -935,8 +935,7 @@ fn splice_buffer(
     };
     // If a selection would now begin at the caret, drop it instead of keeping an empty
     // one. With an empty selection the next Backspace deletes nothing. A selection from
-    // a double or triple click also ends up here, because it reports the clicked place
-    // as both ends.
+    // a triple click also ends up here, because it reports the clicked place as both ends.
     let position = shift(before.position);
     content.move_to(Cursor {
         position,
@@ -5751,22 +5750,23 @@ mod tests {
 
     #[test]
     fn splicing_an_edit_drops_a_word_or_line_selection_instead_of_leaving_an_empty_one() {
-        // A selection from a double or triple click reports the clicked place as both
-        // the caret and the anchor. Put back like that, it would be an empty selection,
-        // and the next Backspace would delete nothing. Replace-all and text operations
-        // on the whole document send no reveal, so the user would be left with it.
-        for select in [
-            text_editor::Action::SelectWord,
-            text_editor::Action::SelectLine,
+        // A selection from a triple click reports the clicked place as both the caret and
+        // the anchor, and so does one from a double click where no word is. Put back like
+        // that, it would be an empty selection, and the next Backspace would delete
+        // nothing. Replace-all and text operations on the whole document send no reveal,
+        // so the user would be left with it.
+        for (select, text) in [
+            (text_editor::Action::SelectWord, "+++ bar"),
+            (text_editor::Action::SelectLine, "foo bar"),
         ] {
-            let mut content = buffer_at("foo bar\nbaz", (0, 1), None);
+            let mut content = buffer_at(&format!("{text}\nbaz"), (0, 1), None);
             content.perform(select.clone());
-            assert!(content.selection().is_some_and(|s| s.starts_with("foo")));
+            assert!(content.selection().is_some_and(|s| s.starts_with(text)));
             let at = |line, column| Position { line, column };
             splice_buffer(&mut content, at(1, 0), at(1, 3), "BAZ".to_string());
             assert_eq!(caret_of(&content), ((0, 1), None), "{select:?}");
             content.perform(text_editor::Action::Edit(text_editor::Edit::Backspace));
-            assert_eq!(content.text(), "oo bar\nBAZ", "{select:?}");
+            assert_eq!(content.text(), format!("{}\nBAZ", &text[1..]), "{select:?}");
         }
     }
 

@@ -69,8 +69,8 @@ The keys are in [Keyboard shortcuts](keyboard-shortcuts.md).
 
 ### Selection and caret
 
-- Dragging selects text. A double-click selects a word, a triple-click the line. On an empty line both
-  select nothing.
+- Dragging selects text. A double-click selects the word under the pointer, also at the edge of the word,
+  and puts the caret at its end. A triple-click selects the line. On an empty line both select nothing.
 - There is one selection at a time. Typing or pasting replaces it.
 - It stays visible while the search field is in use.
 - The caret blinks, half a second on and half a second off, while the cursor is in the text and the
@@ -209,8 +209,10 @@ The keys are in [Keyboard shortcuts](keyboard-shortcuts.md).
 - No test: that the letters are drawn where the selection and the caret are.
 - No test: that no old line number stays on screen while the text is scrolled.
 - No test: drawing the current line, and hiding it during a selection.
-- Selecting with the mouse: `text_editor::tests::a_double_click_on_an_empty_line_selects_nothing`.
-- No test: selecting a word or a line with the mouse, and the blinking of the caret.
+- Selecting with the mouse: `text::tests::a_word_is_found_from_its_start_to_its_end`,
+  `text_editor::tests::a_double_click_selects_only_the_word_it_touches`,
+  `text_editor::tests::a_double_click_on_an_empty_line_selects_nothing`.
+- No test: selecting a line with the mouse, and the blinking of the caret.
 - No test: a click elsewhere closes the right-click menu.
 - First contact: `evals/editor-view.md`.
 

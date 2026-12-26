@@ -97,6 +97,8 @@ use std::sync::Arc;
 use iced_graphics::text::cosmic_text::{LayoutGlyph, LayoutLine};
 // NOTEPAD-EXTRA(#79)
 use notepad_core::geometry;
+// NOTEPAD-EXTRA(#307)
+use notepad_core::text::word_at;
 
 pub use text::editor::{Action, Cursor, Edit, Line, LineEnding, Motion, Position, Selection};
 
@@ -916,16 +918,28 @@ where
     pub fn perform(&mut self, action: Action) {
         let internal = self.0.get_mut();
 
-        // NOTEPAD-EXTRA(#322)
-        // In an empty line there is nothing to select. The editor would keep an empty
-        // selection, and Copy would then empty the clipboard.
         if matches!(action, Action::SelectWord | Action::SelectLine) {
-            let line = internal.editor.cursor().position.line;
-            if internal
+            let Position { line, column } = internal.editor.cursor().position;
+            let text = internal
                 .editor
                 .line(line)
-                .is_none_or(|line| line.text.is_empty())
+                .map_or("".into(), |line| line.text);
+            // NOTEPAD-EXTRA(#322)
+            // In an empty line there is nothing to select. The editor would keep an empty
+            // selection, and Copy would then empty the clipboard.
+            if text.is_empty() {
+                return;
+            }
+            // NOTEPAD-EXTRA(#307)
+            // At the edge of a word, the editor would also select the word next to it.
+            if matches!(action, Action::SelectWord)
+                && let Some((start, end)) = word_at(&text, column)
             {
+                let place = |column| Position { line, column };
+                self.move_to(Cursor {
+                    position: place(end),
+                    selection: Some(place(start)),
+                });
                 return;
             }
         }
@@ -2808,11 +2822,11 @@ mod tests {
         // documents (#126), `move_to` (#137), positions in text with a `\r` (#153), where
         // the parts of the widget are (#228), following the caret sideways (#229), the
         // colour of the line numbers (#239), cutting them off (#283), showing the caret when
-        // it has not moved (#284), the place of the bottom scrollbar (#285), a click on
-        // a line number (#318), a double-click on an empty line (#322) and where the caret is
+        // it has not moved (#284), the place of the bottom scrollbar (#285), a
+        // double-click on a word (#307), a click on a line number (#318), a double-click on an empty line (#322) and where the caret is
         // (#381).
         for expected in [
-            25u32, 33, 34, 41, 79, 126, 137, 153, 228, 229, 239, 283, 284, 285, 318, 322, 381,
+            25u32, 33, 34, 41, 79, 126, 137, 153, 228, 229, 239, 283, 284, 285, 307, 318, 322, 381,
         ] {
             assert!(
                 issues.contains(&expected),
@@ -3525,7 +3539,30 @@ mod tests {
         assert!(column > 100, "the click went to column {column}");
     }
 
-    // --- Selecting a word or a line with the mouse (#322) ---
+    // --- Selecting a word or a line with the mouse (#307, #322) ---
+
+    /// A double-click selects the word under the pointer and no other, also at the edge of
+    /// the word. Shift and an arrow key then go on from its end by letters (#307).
+    #[test]
+    fn a_double_click_selects_only_the_word_it_touches() {
+        for column in [10, 12, 15] {
+            let mut content = Content::<iced::Renderer>::with_text("The quick brown fox");
+            put_caret(&mut content, 0, column);
+            content.perform(Action::SelectWord);
+            assert_eq!(content.selection().as_deref(), Some("brown"), "at {column}");
+            content.perform(Action::Select(Motion::Right));
+            assert_eq!(
+                content.selection().as_deref(),
+                Some("brown "),
+                "at {column}"
+            );
+        }
+        // No word is there. The editor decides for itself, as before.
+        let mut content = Content::<iced::Renderer>::with_text(" ++ ");
+        put_caret(&mut content, 0, 2);
+        content.perform(Action::SelectWord);
+        assert_eq!(content.selection().as_deref(), Some(" ++ "));
+    }
 
     /// A double or triple click on an empty line selects nothing. With an empty selection,
     /// Ctrl+C would empty the clipboard, and the next Backspace would delete nothing (#322).

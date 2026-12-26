@@ -16,9 +16,9 @@ Finding text in the active tab, replacing it, and going to a line by its number.
   the same when it opens the bar.
 - `×` closes the bar. So does Escape, unless the About panel is open, which then closes first.
 - If text within one line is selected when the bar opens, it is filled into `Find`. A selection over
-  several lines is not. The same happens when the bar is open and one of the three shortcuts is pressed
-  in the text, unless what is selected there is the match that the search has found. Ctrl+Z in the field
-  brings the old search text back.
+  several lines is not. The same happens when the bar is open and Ctrl+F is pressed in the text, unless
+  what is selected there is the match that the search has found. Ctrl+Z in the field brings the old
+  search text back.
 - Opening the bar does not move the caret.
 - After a click on a button, a dropdown or the scrollbar, typing still goes into the field that had the
   cursor, and the cursor is at the end of it. So the next letter does not replace the selected match. A
@@ -201,5 +201,5 @@ Finding text in the active tab, replacing it, and going to a line by its number.
 | #331 | `All` keeps a selection that was made with a double-click or a triple-click | accepted |
 | #282 | When Ctrl+F, Ctrl+H, Ctrl+G or the `Find` button moves the cursor into a field, the text there is selected, so that typing replaces it | accepted |
 | #231 | `Next`, `Prev` and `Replace` start at the caret or at what is selected, and not at the top of the text | accepted |
-| #231 | Ctrl+F, Ctrl+H and Ctrl+G take over newly selected text also while the bar is open | accepted |
+| #231 | Ctrl+F takes over newly selected text also while the bar is open | accepted |
 | #379 | In a regular expression, `^` and `$` also see the end of a line at a single carriage return, and `.` stops there. In `\r\n`, `$` matches before the two and not between them | accepted |

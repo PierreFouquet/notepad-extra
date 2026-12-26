@@ -574,7 +574,8 @@ enum Message {
     ToggleFind,
     /// Open the find and replace bar, and then [`Message::GoToField`] (#39, #128).
     /// Ctrl+F, Ctrl+H and Ctrl+G all send this (ADR-0164). If the bar is open already, a
-    /// second Ctrl+F does not close it, but takes over newly selected text (#231).
+    /// second Ctrl+F does not close it, but takes over newly selected text (#231). The
+    /// other two only move the caret.
     OpenFind(FindField),
     /// Put the caret in this field of the open bar and select what is in it. The same keys
     /// send this if the caret is in a field already.
@@ -1893,7 +1894,8 @@ impl Shell {
             Message::OpenFind(field) => {
                 let open = if !self.core.find.open {
                     self.open_find()
-                } else if let Some(text) = self.selected_in_a_line()
+                } else if field == FindField::Find
+                    && let Some(text) = self.selected_in_a_line()
                     // The text of a match must not replace a regular expression.
                     && self.selected_match().is_none()
                 {

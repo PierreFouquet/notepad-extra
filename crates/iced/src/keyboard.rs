@@ -815,11 +815,16 @@ mod tests {
         app.shortcut("z");
         assert_eq!(app.shell.core.find.query, "cat", "Undo in the field");
 
-        // From a field, the keys only move the caret there.
+        // Ctrl+H and Ctrl+G only move the caret.
         app.types("fox");
-        select(&mut app, 0..3);
-        app.shortcut("g");
-        assert_eq!(app.shell.core.find.query, "cat");
+        for key in ["h", "g"] {
+            select(&mut app, 4..7);
+            app.shortcut(key);
+            assert_eq!(app.shell.core.find.query, "catfox", "Ctrl+{key}");
+        }
+        // And from a field, Ctrl+F does the same.
+        select(&mut app, 4..7);
+        app.shortcut("h");
         app.shortcut("f");
         app.types("fox");
         app.shortcut("f");

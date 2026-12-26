@@ -8433,11 +8433,16 @@ mod ui_tests {
 
     /// Move the pointer to `at` and click. A list picks what was last moved over.
     fn click_at(ui: &mut Simulator<'_, Message>, at: Point) {
+        click_with(ui, at, iced::mouse::Button::Left);
+    }
+
+    fn click_with(ui: &mut Simulator<'_, Message>, at: Point, button: iced::mouse::Button) {
+        use iced::mouse::Event::{ButtonPressed, ButtonReleased, CursorMoved};
+
         ui.point_at(at);
-        let _ = ui.simulate([iced::Event::Mouse(iced::mouse::Event::CursorMoved {
-            position: at,
-        })]);
-        let _ = ui.simulate(simulator::click());
+        let _ = ui.simulate([iced::Event::Mouse(CursorMoved { position: at })]);
+        let _ =
+            ui.simulate([ButtonPressed(button), ButtonReleased(button)].map(iced::Event::Mouse));
     }
 
     /// The wheel is kept from a closed dropdown (#219), but the open list still scrolls,
@@ -8468,47 +8473,85 @@ mod ui_tests {
         assert_eq!(with_ctrl, scrolled, "Ctrl makes no difference to it");
     }
 
-    /// The button takes the click for itself, and the dropdown has to see it all the
-    /// same. In a `stack` it does not, and the list stays open.
+    /// Whatever is under the pointer does not get the click that closes the list, with either
+    /// button (#292). The next click, on `New`, is an ordinary one again.
     #[test]
-    fn a_click_on_a_button_closes_an_open_dropdown() {
-        let (shell, _) = Shell::new();
+    fn a_click_beside_an_open_dropdown_only_closes_it() {
+        use iced::mouse::Button;
+
+        let shell = shell_with_ten_files();
         let mut ui = simulator(shell.view());
-        let dropdown = dropdown_at(&mut ui, "Language:");
-        click_at(&mut ui, dropdown);
-        ui.click("Wrap").expect("the button");
-        // The list was here. Now this is the text.
-        click_at(&mut ui, Point::new(dropdown.x, dropdown.y + 200.0));
-        for message in ui.into_messages() {
-            assert!(!matches!(message, Message::SetLanguage(_)), "{message:?}");
+        let dropdowns = [
+            ("Text ops\u{2026}", dropdown_at(&mut ui, "Find")),
+            ("Editor font:", dropdown_at(&mut ui, "Editor font:")),
+            ("UI font:", dropdown_at(&mut ui, "UI font:")),
+            ("Language:", dropdown_at(&mut ui, "Language:")),
+            ("the encoding", dropdown_at(&mut ui, "LF")),
+            // The last one in the status bar, which ends 12 px before the window does.
+            (
+                "Reopen as\u{2026}",
+                Point::new(970.0, dropdown_at(&mut ui, "LF").y),
+            ),
+        ];
+        // No list covers one of these places.
+        let mut places = vec![
+            dropdowns[1],
+            dropdowns[2],
+            ("the text", Point::new(660.0, 620.0)),
+        ];
+        for label in ["New", "Wrap", "file-0.txt"] {
+            places.push((label, ui.find(label).expect(label).bounds().center()));
+        }
+
+        for (dropdown, on_it) in dropdowns {
+            for &(what, place) in &places {
+                for button in [Button::Left, Button::Right] {
+                    let mut ui = simulator(shell.view());
+                    click_at(&mut ui, on_it);
+                    click_with(&mut ui, place, button);
+                    let _ = ui.click("New").expect("New");
+                    let messages = sent(ui);
+                    assert!(
+                        matches!(messages[..], [Message::NewTab]),
+                        "{dropdown} was open, then a click on {what} ({button:?}): {messages:?}"
+                    );
+                }
+            }
         }
     }
 
-    /// One click closes the list that is open and opens the other one, whichever of the
-    /// two is further left.
     #[test]
-    fn a_click_on_another_dropdown_opens_that_one() {
-        for (first, second) in [("Editor font:", "UI font:"), ("UI font:", "Editor font:")] {
-            let (shell, _) = Shell::new();
-            let mut ui = simulator(shell.view());
-            let first = dropdown_at(&mut ui, first);
-            let other = dropdown_at(&mut ui, second);
-            click_at(&mut ui, first);
-            click_at(&mut ui, other);
-            // Click where the first entry of each list is, if the list is open.
-            for dropdown in [other, first] {
-                click_at(&mut ui, Point::new(dropdown.x, dropdown.y + 28.0));
-            }
-            let picked: Vec<_> = ui
-                .into_messages()
-                .filter_map(|message| match message {
-                    Message::SetEditorFont(_) => Some("Editor font:"),
-                    Message::SetUiFont(_) => Some("UI font:"),
-                    _ => None,
-                })
-                .collect();
-            assert_eq!(picked, [second], "only that list was open");
+    fn the_wheel_does_not_scroll_the_text_beside_an_open_dropdown() {
+        let (shell, _) = Shell::new();
+        let mut ui = simulator(shell.view());
+        let dropdown = dropdown_at(&mut ui, "Editor font:");
+        click_at(&mut ui, dropdown);
+        ui.point_at(Point::new(700.0, 600.0));
+        let _ = ui.simulate([wheel(-3.0)]);
+        let messages = sent(ui);
+        assert!(messages.is_empty(), "{messages:?}");
+    }
+
+    /// It opens no list, chooses nothing and does not close the list either.
+    #[test]
+    fn a_right_click_on_a_dropdown_or_its_list_does_nothing() {
+        use iced::mouse::Button;
+
+        let (shell, _) = Shell::new();
+        let mut ui = simulator(shell.view());
+        let dropdown = dropdown_at(&mut ui, "Editor font:");
+        let first_entry = Point::new(dropdown.x, dropdown.y + 28.0);
+        for button in [Button::Right, Button::Left] {
+            click_with(&mut ui, dropdown, button);
         }
+        for button in [Button::Right, Button::Left] {
+            click_with(&mut ui, first_entry, button);
+        }
+        let messages = sent(ui);
+        assert!(
+            matches!(messages[..], [Message::SetEditorFont(_)]),
+            "{messages:?}"
+        );
     }
 
     // ---- The right-click menu and the list of tabs (#291) ----

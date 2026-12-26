@@ -1,6 +1,6 @@
 # ADR-0195: A newer push to a PR stops its older package run
 
-Status: accepted
+Status: superseded by ADR-0244
 Date: 2026-12-24
 Issue: #190
 Governs: .github/workflows/packaging.yml

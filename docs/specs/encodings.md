@@ -59,9 +59,9 @@ keeps it when the file is saved, and never loses a letter by saving in one that 
 - #214: a file with a BOM that has invalid bytes shows them as `�`, and saving it writes the `�` in
   their place and says nothing.
 - #386: if the user chose the encoding of a file and another program saves it in a different one,
-  `Reload` shows wrong letters or `�`. A save after that can damage the file, and nothing says so.
-- #387: a UTF-8 file that ends in the middle of a letter, or has one broken byte, opens as
-  Windows-1252, and every `ü` becomes `Ã¼`. `Reopen as…` refuses to read it as UTF-8.
+  `Reload` can show wrong letters or `�`. A save after that can damage the file, and nothing says so.
+- #387: a UTF-8 file that ends in the middle of a letter, or has one broken byte, opens in a
+  wrong encoding, mostly Windows-1252, where every `ü` becomes `Ã¼`. `Reopen as…` refuses to read it as UTF-8.
 - #299: a file in an encoding that is not in the list cannot be corrected if it was recognised
   wrongly. The list is to get longer (ADR-0143).
 - #288: a save as `Shift_JIS` writes `¥` as `\`, `‾` as `~` and `−` as `－`, and says nothing.

@@ -20,10 +20,10 @@ belongs to its file, so switching away and back changes nothing.
 - Opening a file that is already open goes to its tab (ADR-0221), whether the file is picked, dropped
   or named twice on the command line. The text, unsaved edits and undo steps stay. If another program
   has changed the file, the tab says so; see [changes from outside](changes-from-outside.md).
-- This holds for one window. Starting the app again opens a second one, which knows nothing of the
+- The app also finds the tab if the file is opened by another path: through a link to it or to its
+  folder, with `..`, or with other capital letters on Windows and macOS. The tab keeps its name.
+- All this holds for one window. Starting the app again opens a second one, which knows nothing of the
   first.
-- This also holds for another path to the file: through a link to it or to its folder, with `..`, or
-  with other capital letters on Windows and macOS. The tab keeps its name.
 - Two tabs can still have one file: after `Save As` onto a file that is open in another tab, if the
   file has hard links, or if it is opened by another path after another program has changed it. An
   edit in one of the two does not show in the other. Both are told when the app notices that the file
@@ -66,7 +66,7 @@ belongs to its file, so switching away and back changes nothing.
 - #409: if a file is opened again while its tab waits for a save to close, the app goes to the tab,
   which then closes. The text is saved.
 - #404: after `Keep mine`, opening the file again goes to its tab, which shows the kept text. Nothing
-  says that the file has another one.
+  says that the file on the disk has a different text.
 - #244: in a narrow window the `×` of the active tab can be cut off.
 - #252: in the menu of `▾ N more`, the scroll bar covers the `×` of the entries.
 - #144: two tabs with the same language share the state of the highlighting, so an open comment in

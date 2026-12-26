@@ -91,7 +91,8 @@ How files are opened and saved. The app changes nothing in them that the user di
 - Opening: `app::tests::open_requested_only_asks_the_shell_for_a_path`,
   `tests::cancelling_the_open_dialog_leaves_everything_untouched`,
   `tests::on_window_event_maps_each_drag_phase`, `tests::the_drop_overlay_tracks_the_drag_phases`,
-  `tests::dropping_files_opens_a_tab_each`, `tests::rapid_repeated_drops_stay_well_behaved`.
+  `tests::dropping_files_opens_a_tab_each`, `tests::rapid_repeated_drops_stay_well_behaved`,
+  `tests::opening_a_file_does_not_hold_up_the_window`.
 - What cannot be opened: `io::tests::read_file_bytes_still_errors_on_io_failure`,
   `tests::dropping_a_directory_is_skipped_not_opened`,
   `tests::a_failed_read_surfaces_an_error_without_touching_docs`.

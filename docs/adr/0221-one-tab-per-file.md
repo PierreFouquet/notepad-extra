@@ -23,9 +23,11 @@ one file, both are told about changes.
 - Going to the tab changes nothing in it (ADR-0043). Its text, unsaved edits and undo steps stay. The
   watch does not see every change, so the app looks at the file again at that moment. If it has
   changed on the disk, the announcement in the tab says so.
-- The file is also found by another path: through a link to it or to its folder, with `..`, or with
-  other capital letters on Windows and macOS. The tab keeps the path and the name it has. So opening
-  `CLAUDE.md`, a link to `AGENTS.md`, goes to the tab `AGENTS.md`.
+- The decision does not say what "a file that is already open" means for a file with several paths. We
+  read it as the file itself and not its name. So the file is also found by another path: through a
+  link to it or to its folder, with `..`, or with other capital letters on Windows and macOS. The tab
+  keeps the path and the name it has. Opening `CLAUDE.md`, a link to `AGENTS.md`, goes to the tab
+  `AGENTS.md`.
 - For this the app reads the file first and then asks the system for the real paths, but only of tabs
   whose file has the same time and size. So opening many files stays fast. Two different files never
   count as one, not even a file and its copy.
@@ -35,4 +37,5 @@ one file, both are told about changes.
   file has hard links, or if it is opened by another path after another program has changed it.
 - What one of two such tabs saves is a change from outside for the other. `Save` there asks before it
   overwrites the file (ADR-0130). If the two have different paths, the watch has to notice the change
-  first, and it does not if they are hard links in two folders (#211).
+  first. Sometimes it does not, for example with hard links in two folders (#211) or right after
+  `Save As` onto a link (#343).

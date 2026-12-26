@@ -79,7 +79,10 @@ decision to the user.
   and size.
 - #211: a change is noticed a moment late, and a `Save` in that moment overwrites it without asking.
 - #211, too: if two tabs have one file through hard links in two folders, what one of them saves is
-  never announced in the other, and `Save` there overwrites it without asking.
+  not announced in the other, and `Save` there overwrites it without asking.
+- #424: if an open file is on a network drive that no longer answers, the window stands still when that
+  file is opened again, or a copy of it with the same time. It goes on when the system gives up on the
+  drive.
 - #218: the question about overwriting stays when another tab is selected or when its own
   tab is closed. For a file that was deleted it also says that it changed.
 - #305: a double click on `Overwrite` while quitting also answers the question about the next file,
@@ -119,6 +122,7 @@ decision to the user.
   `tests::the_watch_set_tracks_open_titled_tabs`.
 - What is not announced: `app::tests::our_own_write_is_not_seen_as_an_external_change`,
   `app::tests::a_touch_with_no_content_change_does_not_prompt`,
+  `tests::a_check_reports_the_size_of_the_text_it_has_read`,
   `tests::our_own_save_is_not_mistaken_for_an_external_change`.
 - The text stays: `app::tests::watch_verdicts_never_touch_the_buffer`,
   `app::tests::external_change_while_clean_marks_modified_without_touching_the_buffer`,

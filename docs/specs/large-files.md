@@ -69,8 +69,9 @@ that nobody sits in front of a frozen window and wonders why.
 | 50,000 | 3 MB | about 3 s | 1.9 GB more |
 | 200,000 | 12 MB | about 11 s | 7.5 GB more |
 
-- In an open file, pasting, deleting or changing many lines at once takes a fraction of a second, and so
-  does undoing it: about 0.1 s for 50,000 lines, and 0.4 s for 200,000.
+- In an open file without highlighting, pasting, deleting or changing many lines at once takes a fraction
+  of a second, and so does undoing it: about 0.1 s for 50,000 lines, and 0.4 s for 200,000. With
+  highlighting, #138 comes on top.
 
 ### Known problems
 
@@ -84,7 +85,8 @@ that nobody sits in front of a frozen window and wonders why.
 - #323: `Load anyway` while the tab is still being saved to the same file can read a file that is
   only half written. The tab then counts as unsaved, but the next save writes that half.
 - #138: a jump far down in a file with highlighting, for example with Ctrl+End, can take very long:
-  about 40 seconds at 200,000 lines of Rust.
+  about 40 seconds at 200,000 lines of Rust. A paste of many lines is such a jump too, because the view
+  follows the caret.
 - #139: without line wrapping, changing the size of the window is slow: about half a second for each
   step at 200,000 lines.
 - #162: the time and memory that opening needs are being looked into.

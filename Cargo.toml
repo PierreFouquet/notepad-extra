@@ -9,10 +9,9 @@ members = ["crates/syntax", "crates/core", "crates/iced"]
 exclude = ["vendor"]
 resolver = "2"
 
-# cosmic-text 0.15.0 with one upstream commit, 1e0074c. Without it a line such as
-# "abc\u{2029}שלום" panics the text widgets on open or paste (#149). Why a patched
-# copy: ADR-0098, ADR-0099. What it changes and when to drop it:
-# vendor/cosmic-text/VENDORED.md.
+# cosmic-text 0.15.0 with a few fixes that are in no release yet. Without them, some lines
+# crash the text widgets (#149) or freeze them (#294, #321, #469). Why a patched copy:
+# ADR-0098, ADR-0263. What it changes and when to drop it: vendor/cosmic-text/VENDORED.md.
 [patch.crates-io]
 cosmic-text = { path = "vendor/cosmic-text" }
 

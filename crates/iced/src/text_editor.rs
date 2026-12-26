@@ -2956,10 +2956,10 @@ mod tests {
     }
 
     /// Lines that are pasted before others, or deleted, are all moved at once and not one by
-    /// one (#469). One by one, this takes 25 s in a release build and not 0.1 s.
+    /// one (#469). One by one, this takes well over 5 s even in a release build, and not 0.2 s.
     #[test]
     fn many_lines_go_in_and_out_at_once() {
-        let half = "let value = 0;\n".repeat(25_000);
+        let half = "let value = 0;\n".repeat(50_000);
         let paste = || Action::Edit(Edit::Paste(Arc::new(half.clone())));
         let mut content = Content::<iced::Renderer>::with_text("last");
         let started = Instant::now();
@@ -2967,7 +2967,7 @@ mod tests {
         content.perform(paste());
         content.perform(Action::Move(Motion::DocumentStart));
         content.perform(paste());
-        assert_eq!(content.line_count(), 50_001);
+        assert_eq!(content.line_count(), 100_001);
         assert!(content.text() == format!("{half}{half}last"));
 
         content.perform(Action::SelectAll);
@@ -4680,7 +4680,7 @@ mod tests {
     /// at `\r` and `\n`, but for the Unicode rules on direction a paragraph also ends at
     /// U+2029, U+0085 and U+001C to U+001E. cosmic-text 0.15.0 panics on every one of
     /// these lines. Our patched copy in `vendor/cosmic-text` lays out the whole line in
-    /// the direction of its first paragraph (ADR-0099).
+    /// the direction of its first paragraph (ADR-0263).
     fn mixed_direction_lines() -> Vec<(&'static str, String, bool)> {
         vec![
             ("LTR PS RTL", format!("abc\u{2029}{HEB}"), false),

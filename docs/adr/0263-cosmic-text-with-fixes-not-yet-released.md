@@ -1,0 +1,40 @@
+# ADR-0263: Our copy of cosmic-text may carry small fixes of our own
+
+Status: accepted
+Date: 2026-12-26
+Issue: #469, #321, #294
+Governs: vendor/cosmic-text, Cargo.toml
+
+## Context
+
+The copy of cosmic-text held one fix by its authors and nothing else (ADR-0099). But cosmic-text freezes
+the app in two more places, and there its authors have no fix. A paste of 50,000 lines took about 13
+seconds, because every line is put in by itself (#469). A double-click in a long line of flag emoji took
+seconds as well, because the words are counted from the wrong end (#321).
+
+Both can only be cured inside cosmic-text, with a few lines each. Without a fix there, the app would have
+to rebuild the whole text of the editor after a large paste. That takes seconds too, and the view jumps.
+
+A third freeze, with a long line of characters that no font has (#294), its authors have cured in their
+commit `2b4c6be`. Like `1e0074c`, it is in no release that we can use.
+
+## Decision
+
+Our copy of cosmic-text may also carry fixes of our own. Each has to be small, has to cure a bug that hits
+this app, and is prepared so that it can be offered to the authors of cosmic-text. For any other crate,
+only a fix by its authors goes into a copy, as before (ADR-0098).
+
+`vendor/cosmic-text` is 0.15.0 with the commits `1e0074c` (#149) and `2b4c6be` (#294) of its authors, and
+with our own fixes for #469 and #321.
+
+## Consequences
+
+- Our fixes are kept like those of the authors: marked in the code, in `notepad-extra.patch` and
+  explained in `VENDORED.md`, which also says where a fix was offered.
+- The tests for all of them are in our own crates, because our checks do not run over `vendor/`.
+- If the authors solve something in another way, their fix takes the place of ours.
+- The copy goes as soon as the iced release we use needs a cosmic-text release with all these fixes.
+  The tests must then pass without the patch.
+- A line with text in both directions is laid out in the direction of its first paragraph, and each word
+  still reads its own way (#149).
+- A new feature, or a change that is only nicer, does not belong in the copy.

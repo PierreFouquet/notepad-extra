@@ -18,8 +18,9 @@ decision to the user.
 - Whenever a file is opened, closed or saved under a new name, the app looks once at all open files.
   So a change right before that, or while the file was being loaded, is announced too. After `Reload` and
   `Reopen as…`, it looks at that file.
-- If the folder of an open file is missing, the app looks for it every two seconds. Once it is there
-  again, changes to the file are noticed as before (ADR-0045).
+- If the folder of an open file is missing, the app looks for it every two seconds. It also looks for a
+  file whose drive is gone, even if the folder stays. Once the file is there again, changes to it are
+  noticed as before (ADR-0045).
 - If so much happens at once that the system loses file events, the app looks at all open files.
 - Where the system refuses to watch a folder, or cannot watch at all, the app looks at the files
   every two seconds instead (ADR-0046).
@@ -196,6 +197,8 @@ decision to the user.
   `watch::tests::a_watch_ends_when_a_folder_went_away_before_it_began`,
   `watch::tests::a_folder_that_was_made_again_is_another_one`,
   `watch::tests::two_folders_made_at_the_same_moment_are_not_the_same`.
+- A drive that was away and is back: `watch::tests::a_watch_ends_when_a_missing_file_is_back_without_an_event`,
+  `tests::a_file_on_a_drive_that_is_back_is_not_overwritten_after_keep_in_editor`.
 - A folder with very many events a second:
   `watch::tests::a_folder_is_looked_up_for_the_report_and_not_for_each_event`.
 - Lost file events: `watch::tests::lost_events_lead_to_a_report_of_every_file`.

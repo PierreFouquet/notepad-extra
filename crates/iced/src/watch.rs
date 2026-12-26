@@ -245,7 +245,8 @@ fn poll_dirs(dirs: &[PathBuf], raw_tx: Sender<Event>) -> Option<PollWatcher> {
 /// counts as a file of the folder it leads to.
 ///
 /// The receiver ends when a file is in another place: its folder is missing, is there again or
-/// was made anew, or a link leads somewhere else. What happened last is then not reported, so
+/// was made anew, or a link leads somewhere else. It also ends when a file that was missing at
+/// the start is there, although nothing was reported (#414). What happened last is then not reported, so
 /// the caller has to start a new watch and check all files. Another file can have the same
 /// time and size, so it has to read them.
 ///
@@ -297,19 +298,27 @@ fn spawn_watch_with<W: Watcher>(
 
     let (batch_tx, batch_rx) = iced::futures::channel::mpsc::unbounded::<Vec<PathBuf>>();
 
-    // Nothing reports that a missing folder is there again, or that one went away just before
-    // its watch began. So this thread looks at all folders again after a moment, and then
-    // goes on only for those that are missing. It is not the thread below, because a drive
-    // that is gone can take a minute to say so, and the reports must not wait for that.
+    // Nothing reports that a missing folder is there again, that one went away just before its
+    // watch began, or that a drive was mounted on a folder that stays. So this thread looks at
+    // all files again after a moment, and then goes on only for those that were missing. It is
+    // not the thread below, because a drive that is gone can take a minute to say so, and the
+    // reports must not wait for that.
+    let missing: HashSet<PathBuf> = places
+        .keys()
+        .filter(|file| !file.exists())
+        .cloned()
+        .collect();
     let mut unsure = places.clone();
     let lookout = batch_tx.clone();
     std::thread::spawn(move || {
         while !unsure.is_empty() && !lookout.is_closed() {
             std::thread::sleep(POLL_INTERVAL);
-            if unsure.iter().any(|(file, then)| place_of(file) != *then) {
+            if unsure.iter().any(|(file, then)| {
+                place_of(file) != *then || missing.contains(file) && file.exists()
+            }) {
                 lookout.close_channel();
             }
-            unsure.retain(|_, then| then.folders.iter().any(|(id, _)| id.is_none()));
+            unsure.retain(|file, _| missing.contains(file));
         }
     });
 
@@ -878,6 +887,7 @@ mod tests {
         let dir = tempfile::tempdir().expect("tempdir");
         let folder = dir.path().canonicalize().expect("its real path").join("in");
         std::fs::create_dir(&folder).expect("make the folder");
+        std::fs::write(folder.join("a.txt"), "hello").expect("write the file");
         let files = vec![folder.join("a.txt"), dir.path().join("missing/b.txt")];
         let (mut rx, watchers) = spawn_watch_with::<W>(files).expect("the watchers");
         assert!(!closes(&mut rx, POLL_INTERVAL * 3 / 2), "all is well");
@@ -886,7 +896,7 @@ mod tests {
 
     /// The watch ends when its folder was deleted and made again, even if the only event is
     /// one about the folder itself, because its files had been deleted before (#414). Without
-    /// an event, nobody looks at a folder that is there.
+    /// an event, nobody looks there if the file was there when the watch began.
     ///
     /// This too needs a drive that knows when a folder was made.
     #[test]
@@ -894,7 +904,7 @@ mod tests {
         // A slow machine can stretch any pause, so one good try is enough.
         let quiet_before_the_event = (0..5).any(|_| {
             let (_dir, folder, mut rx, mut watchers) = watch_for_a_while::<ByHand>();
-            std::fs::remove_dir(&folder).expect("delete the folder");
+            std::fs::remove_dir_all(&folder).expect("delete the folder");
             std::fs::create_dir(&folder).expect("make it again");
             let quiet = !closes(&mut rx, POLL_INTERVAL * 3 / 2);
             let native = watchers._native.as_mut().expect("the native watcher");
@@ -929,6 +939,10 @@ mod tests {
     #[test]
     fn a_polled_watch_ends_when_its_folder_is_deleted() {
         let (_dir, folder, mut rx, _watchers) = watch_for_a_while::<Unstartable>();
+        // The file goes first, so the only event after that is about the folder itself.
+        let file = folder.join("a.txt");
+        std::fs::remove_file(&file).expect("delete the file");
+        assert!(batch_names(&mut rx, &file, POLL_INTERVAL * 5));
         std::fs::remove_dir(&folder).expect("delete the folder");
         assert!(closes(&mut rx, POLL_INTERVAL * 5));
     }
@@ -956,6 +970,19 @@ mod tests {
         assert!(!closes_within(POLL_INTERVAL * 2), "it is still missing");
         std::fs::create_dir(&missing).expect("make the folder");
         assert!(closes_within(POLL_INTERVAL * 5), "it is back");
+    }
+
+    /// A file that was missing when the watch began can be there again without an event, for
+    /// example because its drive was mounted. The watch ends then, however late that is (#414).
+    #[test]
+    fn a_watch_ends_when_a_missing_file_is_back_without_an_event() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let file = dir.path().join("a.txt");
+        let (mut rx, _watchers) =
+            spawn_watch_with::<ByHand>(vec![file.clone()]).expect("the watchers");
+        assert!(!closes(&mut rx, POLL_INTERVAL * 2), "it is still missing");
+        std::fs::write(&file, "hello").expect("write the file");
+        assert!(closes(&mut rx, POLL_INTERVAL * 5), "it is back");
     }
 
     /// While a folder is missing, a thread looks for it. It ends with the watch. Otherwise

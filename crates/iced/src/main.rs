@@ -11669,6 +11669,41 @@ mod tests {
 
     #[cfg(unix)]
     #[test]
+    fn a_file_on_a_drive_that_is_back_is_not_overwritten_after_keep_in_editor() {
+        // Regression (#414): a drive is mounted on a folder that stays when the drive is gone.
+        // Nothing reports that the drive is back, and a save overwrote what another computer
+        // had written. Here the folder above changes its name, which is not reported either.
+        let dir = tempfile::tempdir().expect("tempdir");
+        let [mounted, drive] = ["mounted", "drive"].map(|name| dir.path().join(name));
+        for top in [&mounted, &drive] {
+            std::fs::create_dir_all(top.join("in")).expect("make the folders");
+        }
+        std::fs::write(drive.join("in/a.txt"), "theirs").expect("write the file");
+        let path = mounted.join("in/a.txt");
+        let (mut shell, _) = Shell::new();
+        let id = open_file(&mut shell, path.to_str().expect("a UTF-8 path"), "hello");
+
+        let messages = messages_of_a_new_watch(&shell);
+        let gone = |now| matches!(now, DiskStatus::Gone { .. });
+        assert!(watch_until(&mut shell, &messages, || (), gone), "gone");
+        let _ = shell.update(Message::KeepMyChanges(id));
+        // By then the app has looked at all folders again.
+        std::thread::sleep(watch::POLL_INTERVAL * 3 / 2);
+        std::fs::rename(&mounted, dir.path().join("empty")).expect("make room");
+        std::fs::rename(&drive, &mounted).expect("the drive is back");
+        let announced = |now: DiskStatus| now.is_announced();
+        assert!(watch_until(&mut shell, &messages, || (), announced));
+
+        let _ = shell.update(Message::Edit(paste("mine, ")));
+        let saved = finish(shell.update(Message::Save));
+        deliver(&mut shell, saved);
+        assert_eq!(overwrite_question(&shell), Some(id));
+        let text = std::fs::read_to_string(&path).expect("read the file");
+        assert_eq!(text, "theirs");
+    }
+
+    #[cfg(unix)]
+    #[test]
     fn the_file_that_a_link_leads_to_later_is_watched() {
         // Regression (#355): after the link was pointed at a file in a third folder, changes to
         // that file were not noticed. If a folder on the way was the link, not even the new

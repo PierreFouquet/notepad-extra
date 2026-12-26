@@ -41,9 +41,12 @@ resolved, so files opened through different spellings of a folder share one watc
 - Some drives on Linux give the old number again and do not know when a folder was made, for example an
   ext4 with inodes of 128 bytes. So there a new watch also starts when the system says that a watched
   folder was deleted (#414).
-- Nothing reports that a missing folder is there again. The app looks for it every two seconds, on a
-  thread of its own. That thread also looks at all folders once, two seconds after a watch starts,
-  because one can go away just before that. If none is missing then, it ends.
+- Nothing reports that a missing folder is there again. Nor does anything if a drive is mounted on a
+  folder that stays without it, as a line in `/etc/fstab` can do it. So if a file is missing when a watch
+  starts, the app looks for it every two seconds, on a thread of its own, and a new watch starts when it
+  is back (#414). One such look takes about 35 µs.
+- That thread also looks at all folders once, two seconds after a watch starts, because one can go away
+  just before that. If no file was missing at the start, it ends then.
 - Looking up the folders takes about 20 µs per file on Linux. With 50 files in 50 folders, that is about
   a millisecond when a watch starts, and 20 µs for a report about one of them.
 - If a folder further up is renamed, the system reports nothing about the watched folder, and the app

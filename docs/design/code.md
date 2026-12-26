@@ -40,6 +40,10 @@ If something in the code breaks this list, open an issue for it, unless one alre
 11. **Be consistent.** The same thing is done the same way everywhere. A better way is adopted
     everywhere or not at all.
 12. **Make it obvious.** If a reviewer has to ask, the code changes, not the reviewer.
+13. **Simple and fast.** Write the code that does the whole job and is simplest to use and to read,
+    which is not always the shortest. It does no needless work, such as a second pass over the text,
+    or a copy or a new string that nobody needs. If a faster way is harder to read, show with numbers
+    that it is worth it (AGENTS.md §4 "Measuring", ADR-0220).
 
 ## Comments
 

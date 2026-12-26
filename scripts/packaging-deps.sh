@@ -26,14 +26,16 @@
 #   scripts/packaging-deps.sh --check      # for CI: fail if either is out of date
 #   scripts/packaging-deps.sh vendor [DIR] # NETWORK: build the vendor tree
 #   scripts/packaging-deps.sh debian-gap   # NETWORK: Debian availability report
+#   scripts/packaging-deps.sh --self-test  # the script's own test, offline
 #
-# Platform: the offline lists are for one target, like the licence audit: ADR-0203. That
-# is this machine's, or the one in TARGET=. A packager who vendors *all* platforms, as
-# plain `cargo vendor` does, should regenerate the RPM list from the vendor tree; see
-# `vendor` below.
+# Platform: like the licence audit, the lists are for Linux on x86_64, whatever machine
+# this runs on, or for the target in TARGET=: ADR-0234. A packager who vendors *all*
+# platforms, as plain `cargo vendor` does, should regenerate the RPM list from the vendor
+# tree; see `vendor` below.
 #
-# cargo works offline here. With PACKAGING_DEPS_ONLINE=1, as in CI, it may fetch the
-# registry index first.
+# cargo works offline here. With PACKAGING_DEPS_ONLINE=1, as in CI, it may first fetch the
+# registry index and the crates that it lacks. Building the app is not enough to have them
+# all, because the ones that only the tests use are listed too.
 #
 # Requires: cargo, jq (+ curl for debian-gap).
 set -euo pipefail
@@ -45,7 +47,7 @@ cd "$(dirname "$0")/.."
 # locale it compares byte by byte.
 export LC_ALL=C
 
-TARGET="${TARGET:-$(rustc -vV | sed -n 's/^host: //p')}"
+TARGET="${TARGET:-x86_64-unknown-linux-gnu}"
 DEPS_DIR="packaging/deps"
 GENTOO_OUT="$DEPS_DIR/gentoo-crates.txt"
 RPM_OUT="$DEPS_DIR/rpm-bundled-provides.txt"
@@ -53,25 +55,20 @@ RPM_OUT="$DEPS_DIR/rpm-bundled-provides.txt"
 command -v jq >/dev/null || { echo "error: jq is required" >&2; exit 2; }
 
 # External packages, offline, as sorted "name<TAB>version<TAB>patched". "patched" is 1
-# for a copy under vendor/ and 0 otherwise; the lists use only the first two columns.
-#
-# By default these are the crates.io packages. `--with-vendored` adds the copies under
-# vendor/ (#149). They come with our source, so Gentoo's list of downloads leaves them
-# out. But they are part of the program, so the RPM list and the Debian report have them.
+# for a copy under vendor/ (#149) and 0 for a crate from crates.io. The copies come with
+# our source, so Gentoo's list of downloads leaves them out. But they are part of the
+# program, so the RPM list and the Debian report have them.
 crate_rows() {
-  local offline=(--offline) vendored=false
-  [ -n "${PACKAGING_DEPS_ONLINE:-}" ] && offline=()
-  [ "${1:-}" = --with-vendored ] && vendored=true
-  cargo metadata --format-version 1 "${offline[@]}" --filter-platform "$TARGET" \
-    | jq -r --argjson vendored "$vendored" '
+  [ -n "${PACKAGING_DEPS_ONLINE:-}" ] || local -x CARGO_NET_OFFLINE=true
+  # jq for Windows ends its lines with CR and LF.
+  cargo metadata --format-version 1 --filter-platform "$TARGET" \
+    | jq -r '
         (.workspace_members) as $ws
         | .packages[]
         | select(.id as $id | ($ws | index($id)) | not)
-        | select(((.source // "") | test("registry.*crates.io"))
-                 or ($vendored and .source == null
-                     and (.manifest_path | test("/vendor/[^/]+/Cargo\\.toml$"))))
+        | select(.source == null or (.source | test("registry.*crates.io")))
         | "\(.name)\t\(.version)\t\(if .source == null then 1 else 0 end)"' \
-    | sort -u
+    | tr -d '\r' | sort -u
 }
 
 gen_header() {  # $1 = human description
@@ -82,12 +79,12 @@ gen_header() {  # $1 = human description
 
 render_gentoo() {
   gen_header "Gentoo cargo.eclass CRATES list (#13). Paste into CRATES=\" ... \"."
-  crate_rows | awk -F'\t' '{printf "%s@%s\n", $1, $2}'
+  awk -F'\t' '$3 == 0 {printf "%s@%s\n", $1, $2}' <<<"$rows"
 }
 
 render_rpm() {
   gen_header "Fedora/openSUSE bundled-crate Provides (#8/#12) for the .spec %files-adjacent block."
-  crate_rows --with-vendored | awk -F'\t' '{printf "Provides: bundled(crate(%s)) = %s\n", $1, $2}'
+  awk -F'\t' '{printf "Provides: bundled(crate(%s)) = %s\n", $1, $2}' <<<"$rows"
 }
 
 do_vendor() {
@@ -99,6 +96,18 @@ do_vendor() {
   echo "using $DEPS_DIR/cargo-config-vendor.toml (added under .cargo/config.toml)." >&2
   echo "The tree itself is gitignored — it is a build input, not committed data." >&2
   echo "Run scripts/license-audit.sh over the same graph for the licence manifest." >&2
+}
+
+# Prints whether Debian has the source package $1: "present" or "missing". Fails if Debian
+# does not say. It answers 200 for a package it lacks too, so the status is no help.
+in_debian() {
+  case "$(curl -sS "https://sources.debian.org/api/src/$1/" | jq -r '.type // .error' 2>/dev/null | tr -d '\r')" in
+    package) echo present ;;
+    404) echo missing ;;
+    *) echo "error: sources.debian.org does not say whether Debian has $1, so this report is not complete." \
+         "Check the network, or try again later." >&2
+       return 1 ;;
+  esac
 }
 
 do_debian_gap() {
@@ -114,21 +123,19 @@ do_debian_gap() {
   local present=0 missing=0 patched=0
   while IFS=$'\t' read -r name version vendored; do
     # Debian source names lowercase the crate and map '_' -> '-'.
-    local deb; deb="rust-$(printf '%s' "$name" | tr 'A-Z_' 'a-z-')"
+    local deb state
+    deb="rust-$(printf '%s' "$name" | tr 'A-Z_' 'a-z-')"
+    state="$(in_debian "$deb")" || exit 1
     if [ "$vendored" = 1 ]; then
-      local state=missing
-      curl -fsS "https://sources.debian.org/api/src/$deb/" >/dev/null 2>&1 && state=present
       printf 'PATCHED  %s %s (%s %s; needs vendor/%s/notepad-extra.patch)\n' \
         "$name" "$version" "$deb" "$state" "$name"
       patched=$((patched+1))
-      continue
-    fi
-    if curl -fsS "https://sources.debian.org/api/src/$deb/" >/dev/null 2>&1; then
+    elif [ "$state" = present ]; then
       printf 'PRESENT  %s %s (%s)\n' "$name" "$version" "$deb"; present=$((present+1))
     else
       printf 'MISSING  %s %s (%s)\n' "$name" "$version" "$deb"; missing=$((missing+1))
     fi
-  done < <(crate_rows --with-vendored)
+  done <<<"$rows"
   echo "# Summary: $present present, $missing to package, $patched patched." >&2
 }
 
@@ -139,7 +146,66 @@ check_one() {  # $1 = file, $2 = renderer fn
   fi
 }
 
+self_test() {
+  local dir failures=0
+  dir="$(mktemp -d)"
+  # A Mac, on which cargo knows two crates: one with the name of the target that cargo is
+  # asked for, and a copy under vendor/. For one target it fails.
+  cat >"$dir/rustc" <<'EOF'
+#!/usr/bin/env bash
+echo 'host: aarch64-apple-darwin'
+EOF
+  cat >"$dir/cargo" <<'EOF'
+#!/usr/bin/env bash
+[ "${!#}" != no-such-target ] || exit 101
+printf '{"workspace_members": [], "packages": [{"id": "1", "name": "%s", "version": "1.0.0", "source": "registry+https://github.com/rust-lang/crates.io-index"},
+  {"id": "2", "name": "copy", "version": "2.0.0", "source": null}]}' "${!#}"
+EOF
+  # Debian's answer, or no network if there is none.
+  cat >"$dir/curl" <<'EOF'
+#!/usr/bin/env bash
+[ -n "$ANSWER" ] && echo "$ANSWER"
+EOF
+  # jq for Windows ends its lines with CR and LF.
+  cat >"$dir/jq" <<EOF
+#!/usr/bin/env bash
+"$(command -v jq)" "\$@" | awk '{ printf "%s\r\n", \$0 }'
+EOF
+  chmod +x "$dir"/*
+  # reports <Debian's answer> <exit status> <words of the report> [target] [command]
+  reports() {
+    local report status=0
+    report="$(PATH="$dir:$PATH" ANSWER="$1" TARGET="${4:-}" bash scripts/packaging-deps.sh "${5:-debian-gap}" 2>&1)" || status=$?
+    if [ "$status" != "$2" ] || [[ "$report" != *"$3"* ]]; then
+      printf 'self-test: FAIL: %s, target "%s", answer "%s": expected exit status %s and "%s", got %s and:\n%s\n' \
+        "${5:-debian-gap}" "${4:-}" "$1" "$2" "$3" "$status" "$report" >&2
+      failures=$((failures + 1))
+    fi
+  }
+  reports '{"type": "package"}' 0 'PRESENT  x86_64-unknown-linux-gnu 1.0.0'
+  reports '{"type": "package"}' 0 'PRESENT  x86_64-pc-windows-msvc 1.0.0' x86_64-pc-windows-msvc
+  reports '{"type": "package"}' 0 'PATCHED  copy 2.0.0 (rust-copy present'
+  reports '{"error": 404}' 0 'MISSING  x86_64-unknown-linux-gnu 1.0.0'
+  reports '{"error": 500}' 1 'error: sources.debian.org does not say'
+  reports '{"type": "package"}' 101 '' no-such-target
+  reports '' 101 '' no-such-target --check
+  reports '' 2 'usage:' no-such-target --help
+  reports '' 1 'error: sources.debian.org does not say'
+  rm -r "$dir"
+  [ "$failures" -eq 0 ] || { echo "self-test: $failures failure(s)" >&2; exit 1; }
+  echo "self-test: ok"
+}
+
 mkdir -p "$DEPS_DIR"
+case "${1:-all}" in
+  vendor)      do_vendor "${2:-}"; exit ;;
+  --self-test) self_test; exit ;;
+  all|gentoo|rpm|--check|debian-gap) ;;
+  *) echo "usage: $0 [all|gentoo|rpm|--check|vendor [DIR]|debian-gap|--self-test]" >&2; exit 2 ;;
+esac
+
+# If cargo fails, this ends the script before a file is compared or changed.
+rows="$(crate_rows)"
 case "${1:-all}" in
   all)    render_gentoo > "$GENTOO_OUT"; render_rpm > "$RPM_OUT"
           echo "wrote $GENTOO_OUT and $RPM_OUT" ;;
@@ -151,7 +217,5 @@ case "${1:-all}" in
           check_one "$RPM_OUT"    render_rpm    || rc=1
           [ $rc -eq 0 ] && echo "packaging dependency lists are up to date"
           exit $rc ;;
-  vendor)      do_vendor "${2:-}" ;;
-  debian-gap)  do_debian_gap ;;
-  *) echo "usage: $0 [all|gentoo|rpm|--check|vendor [DIR]|debian-gap]" >&2; exit 2 ;;
+  debian-gap) do_debian_gap ;;
 esac

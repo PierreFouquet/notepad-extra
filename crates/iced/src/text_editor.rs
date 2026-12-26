@@ -3627,7 +3627,7 @@ mod tests {
         use iced_core::renderer::Headless;
         let mut window = Window::new(&"x\n".repeat(20));
         // So large that three rows and a part of a fourth fit into the window.
-        window.renderer = iced::Renderer::new(iced::Font::DEFAULT, Pixels(40.0));
+        window.text_size = 40.0;
 
         // The text area is 5 px away from the edges of the widget.
         for (to, inside, outside) in [

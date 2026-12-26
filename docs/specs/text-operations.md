@@ -81,7 +81,7 @@ Fourteen ready-made changes to text, such as sorting lines or changing capitals,
 ### Known problems
 
 - #300: the width of four cannot be changed. It should be a preference (ADR-0148).
-- #340: if an operation puts an empty line at the end of a text without a final line ending, the next
+- #NNN-340: if an operation puts an empty line at the end of a text without a final line ending, the next
   operation leaves that one out. So `Reverse Lines` twice does not always bring the old order back.
 - #357: in a text with both kinds of line endings, an operation can put an empty line between a
   carriage return and a line break. That line is gone when the file is saved and opened again. An

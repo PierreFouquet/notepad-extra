@@ -248,8 +248,9 @@ Code, scripts and rules point to a decision by its number, such as ADR-0030.
 | [0241](0241-a-save-swaps-on-a-drive-type-once-it-was-tried.md) | A save swaps in a new file on every type of drive, once it was tried there | accepted |
 | [0243](0243-codes-that-the-library-only-reads.md) | A save finds the codes that the library only reads | accepted |
 | [0244](0244-a-newer-push-stops-the-older-runs.md) | A newer push to a PR stops its older runs | accepted |
-| [0246](0246-licences-of-every-crate-are-checked.md) | The licences of all crates are checked, but the lists are for Linux on x86_64 | accepted |
+| [0246](0246-licences-of-every-crate-are-checked.md) | The licences of all crates are checked, but the lists are for Linux on x86_64 | superseded by ADR-0265 |
 | [0247](0247-reload-keeps-the-encoding.md) | Reload keeps the encoding unless the bytes show a different one | accepted |
 | [0248](0248-a-cut-off-letter-is-still-utf-8.md) | Encoding is detected by BOM, then UTF-8, even if cut off, then a guess | accepted |
 | [0249](0249-a-waiting-save-keeps-its-own-text.md) | A waiting save writes the text as it was when the user saved, and no save is cut off | accepted |
 | [0252](0252-the-core-says-where-the-caret-goes.md) | A change by the core is made in the editor's copy, and the core says where the caret goes | accepted |
+| [0265](0265-each-dependency-list-holds-what-its-reader-needs.md) | Each dependency list holds the crates that its reader needs | accepted |

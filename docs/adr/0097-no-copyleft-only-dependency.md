@@ -29,5 +29,5 @@ use it under. A crate that offers nothing but copyleft fails CI until a person h
 - A crate under a new licence fails first, however harmless the licence is. Adding one to the list
   takes evidence for all three conditions, as in ADR-0204.
 - The check looks at every crate in `Cargo.lock`, also at those that only Windows or macOS uses
-  (ADR-0246).
+  (ADR-0265).
 - Copied code and the bundled font are not crates. `THIRD-PARTY.md` records them.

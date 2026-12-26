@@ -1,7 +1,7 @@
 # Dependencies and licences
 
 Status: accepted
-Issue: #157, #17, #47, #129, #131, #145, #149, #159, #168, #198
+Issue: #157, #17, #47, #129, #131, #145, #149, #159, #168, #198, #316, #471
 
 Which code from others the project uses, under which conditions, and how that is checked.
 
@@ -15,7 +15,7 @@ Which code from others the project uses, under which conditions, and how that is
 - When `Cargo.lock` changes, these change with it: the lockfile of the fuzz crate,
   `packaging/CRATE-LICENSES.md` and the lists in `packaging/deps/`.
 - The licence list and the lists in `packaging/deps/` are for Linux on x86_64, whatever machine makes
-  or checks them (ADR-0246).
+  or checks them (ADR-0265).
 - Git writes every text file with LF line endings, on Windows too (`.gitattributes`), so the checks
   compare the same bytes everywhere.
 - The report on what Debian lacks (ADR-0205) calls a crate missing only if Debian says so. Without
@@ -26,7 +26,7 @@ Which code from others the project uses, under which conditions, and how that is
 ### Licences
 
 - The app is GPL-3.0-or-later (ADR-0016).
-- No crate in `Cargo.lock` is copyleft-only, whatever system it is for (ADR-0097, ADR-0246).
+- No crate in `Cargo.lock` is copyleft-only, whatever system it is for (ADR-0097, ADR-0265).
 - `packaging/CRATE-LICENSES.md` lists every crate of the Linux build with its licence.
 - The check reads AND, OR and brackets in the licence of a crate, and `/`, the old way to write a
   choice. It reads `MIT/Zlib AND ISC` as `(MIT OR Zlib) AND ISC`, because that is stricter. If a crate
@@ -82,3 +82,5 @@ Which code from others the project uses, under which conditions, and how that is
 | #308 | Git writes the text files with LF line endings on Windows too (`.gitattributes`), so the checks compare the same bytes there | accepted |
 | #271 | The licence check reads the brackets in a licence, and asks a person to look at one that it cannot read (ADR-0097) | accepted |
 | #271 | The licence check covers the crates of all three systems (ADR-0246, in place of ADR-0234) | accepted |
+| #316 | `rpm-bundled-provides.txt` names only the crates that the release build uses: the normal and build dependencies of `notepad-iced` | accepted |
+| #471 | `gentoo-crates.txt` names every crate from crates.io in `Cargo.lock`, because cargo does not build without one of them (ADR-0265) | accepted |

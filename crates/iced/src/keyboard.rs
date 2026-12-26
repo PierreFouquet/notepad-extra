@@ -322,6 +322,10 @@ impl Widget<Message, Theme, Renderer> for Keyboard<'_> {
             self.pass_on(
                 tree, event, layout, cursor, renderer, clipboard, &mut own, viewport,
             );
+            // It can have opened or closed a list, and no message tells.
+            if is_click(event) {
+                let _ = self.overlay(tree, layout, renderer, viewport, Vector::ZERO);
+            }
             // Without a message the window is not made anew.
             if !own.is_empty() {
                 match event {
@@ -679,6 +683,11 @@ mod tests {
                 .expect("it is on the screen")
                 .bounds()
                 .center()
+        }
+
+        /// The dropdown `Editor font:`. Its list covers none of the places in these tests.
+        fn dropdown(&self) -> Point {
+            self.place_of("Editor font:") + Vector::new(80.0, 0.0)
         }
 
         fn text(&self) -> &str {
@@ -1475,6 +1484,28 @@ mod tests {
         app.carry_out(messages);
         app.draws();
         assert_eq!(app.text(), "ab");
+    }
+
+    /// #432. No message tells that a click has opened or closed a list.
+    #[test]
+    fn what_is_typed_right_after_a_click_on_a_dropdown_goes_where_it_does_later() {
+        for (beside, button) in [
+            (false, Button::Left),
+            (true, Button::Left),
+            (true, Button::Right),
+        ] {
+            let mut app = App::start();
+            app.types("abc");
+            app.shortcut("a");
+            let dropdown = app.dropdown();
+            let opens = click_at(dropdown).chain([character("x")]);
+            app.events(&opens.collect::<Vec<_>>());
+            assert_eq!(app.text(), "abc", "the list is open");
+            let press = Event::Mouse(ButtonPressed(button));
+            let place = if beside { BESIDE_THE_BUTTONS } else { dropdown };
+            app.events(&[moved(place), press, character("d")]);
+            assert_eq!(app.text(), "d", "the {button:?} button closes the list");
+        }
     }
 
     /// #432. A line that has just changed has no place on the screen until the next frame,

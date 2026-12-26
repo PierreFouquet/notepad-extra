@@ -107,3 +107,4 @@ A change has every kind that applies to it (ADR-0103):
 | #315 | AGENTS.md §6 says that some checks need a newer bash than macOS has, and how to get one | accepted |
 | #474 | The time limit for undo and redo in a large text is a part of the time that loading this text takes on the same machine, so it does not fail on a busy one | accepted |
 | #484 | The random test about overwriting looks at which file is written and not only at which tab, so it no longer fails when the app is right | accepted |
+| #491 | The test for a link that is changed during a save accepts the one error that Linux itself sometimes gives at that moment, so it does not fail by luck | accepted |

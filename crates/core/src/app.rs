@@ -1394,7 +1394,7 @@ fn quit_or_ask(state: &mut State) -> Vec<Effect> {
 /// Save document `id` to `path`, with the text, the line endings and the encoding that it
 /// has now. If the file is being written already, there is no effect yet, and the save
 /// waits for [`next_write`]. An older one of this document that still waits is dropped
-/// (#353).
+/// (#353). Why it keeps the text of this moment: ADR-0249.
 fn write(state: &mut State, id: TabId, path: PathBuf) -> Option<Effect> {
     let doc = state.docs.iter_mut().find(|d| d.id == id)?;
     let of_file_or_doc = |save: &&Save| save.path == path || save.id == Some(id);

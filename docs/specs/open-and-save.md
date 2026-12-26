@@ -37,8 +37,9 @@ How files are opened and saved. The app changes nothing in them that the user di
 - After a save the tab is no longer unsaved, and Undo still works. What was changed while the file
   was being written is unsaved then; see [unsaved changes](unsaved-changes.md).
 - Only one save of a file runs at a time, also if two tabs have the file by the same path. A save that
-  comes while the file is being written waits. Of several that wait in one tab only the last one is
-  done, with the text as it was at that `Save`, or none if that text is just being written.
+  comes while the file is being written waits. If several wait in one tab, only the last one is done,
+  with the text as it was at that `Save` (ADR-0249). If that text is just being written, nothing more is
+  done.
 - What was saved gets to the file even if the tab is closed with `Don’t Save`, loaded again or saved
   under another name in the meantime.
 - If two tabs have the file, the second one asks before it overwrites what the first one has saved or
@@ -160,3 +161,4 @@ How files are opened and saved. The app changes nothing in them that the user di
 | #157 | Written down as it is today | accepted |
 | #163 | A save marks as saved only what it has written. What is changed while the file is being written, the text or the encoding, is unsaved when the save is done. If the tab was to close after the save, the app then asks again, as it already does when quitting | accepted |
 | #353 | Only one save of a file runs at a time. A save that comes while the file is being written waits, and then only the newest text is written, or nothing if nothing has changed since. After `Save As` the tab belongs to the new file, whichever save ends last. While a save is running, a tab that was changed since it started counts as unsaved, and quitting waits for the save | accepted |
+| #353 | A save that waits writes the text as it was when the user saved, not what was typed later, and keeps a copy of it until then. The app closes only when every save has ended, and never cuts one off (ADR-0249) | proposed |

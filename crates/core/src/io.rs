@@ -969,6 +969,13 @@ mod tests {
             assert_eq!(not_on_the_disk_after(&save), 0);
         }
 
+        /// Linux has this file so that programs can try what they do when a drive is full.
+        #[test]
+        fn a_save_to_a_full_drive_fails() {
+            let saved = write_file_bytes(Path::new("/dev/full"), b"new");
+            assert_eq!(saved, Err(save_failed(Errno::NOSPC.into())));
+        }
+
         /// With `O_PATH`, a file is opened only to name it, so the system refuses to wait for
         /// it. It would refuse a write too, but there is nothing to write here.
         #[test]

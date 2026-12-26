@@ -62,9 +62,11 @@ The app shows which files have unsaved changes and asks before it throws any of 
 - #305, too: when the tab that is being closed is not the active one, a double click on `Overwrite`
   can press `Reload` in the announcement for the active tab. Its unsaved text is then gone.
 - #305, too: a tab that was edited while it was saved for closing is asked about again as soon as the
-  file is written. This question takes the place of one about another tab, and pushes the one about
-  quitting down, so that `Don’t Save` is where `Cancel` was. A click that was meant for the other
-  question can then close the tab and lose the last changes.
+  file is written. This question takes the place of one about another tab, and pushes every other
+  question down, so that `Don’t Save` can be where another button was. A click that was meant for the
+  other question can then close the tab and lose the last changes.
+- #221: when the app asks again by itself, what is typed next does not arrive until the user clicks into
+  the text.
 - #353: the app does not know that a save is running, and compares the tab with the save before it. If
   Undo brings that older text back, the tab counts as saved until the running save is done. Closing it
   or quitting then asks nothing, and the text is lost.

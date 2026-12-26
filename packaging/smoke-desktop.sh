@@ -168,7 +168,7 @@ else
     dbus-daemon procps-ng glib2 mesa-dri-drivers $packages /target/generate-rpm/$package"
 fi
 
-# Three times at most (#200, ADR-0185); `--refresh`, or dnf would keep the index it has.
+# Three times at most (#200, ADR-0240); `--refresh`, or dnf would keep the index it has.
 attempt=1
 until in_container sh -c "$install" >"$LOG" 2>&1; do
   if [ "$attempt" -eq 3 ]; then

@@ -4153,10 +4153,17 @@ fn load_preferences() -> core::Preferences {
 /// [`load_preferences`] so that a test can save and load a temporary file and never
 /// touches the real settings.
 fn load_preferences_from(path: &Path) -> core::Preferences {
-    match core::io::read_file(path) {
-        Ok(text) => core::Preferences::from_json(&text),
-        Err(_) => core::Preferences::default(),
+    let Ok(text) = core::io::read_file(path) else {
+        return core::Preferences::default();
+    };
+    let mut prefs = core::Preferences::from_json(&text);
+    // Version 0.6.1 and older offered this font. In it no label can be read (#280).
+    for font in [&mut prefs.editor_font, &mut prefs.ui_font] {
+        if font == fonts::SYMBOL_FAMILY {
+            *font = fonts::BUNDLED_FAMILY.to_string();
+        }
     }
+    prefs
 }
 
 /// The file with the settings: `notepad-extra/preferences.json` in the user's folder
@@ -8271,6 +8278,26 @@ mod tests {
         );
         assert_eq!(session2.core.ui_font(), "Inter", "UI font restored");
         assert_eq!(load_preferences_from(&old), core::Preferences::default());
+    }
+
+    /// Version 0.6.1 could save it (#280).
+    #[test]
+    fn saved_settings_with_the_font_for_iceds_symbols_get_the_built_in_one() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let path = dir.path().join("preferences.json");
+        let load = |editor: &str, ui: &str| {
+            let saved = core::Preferences {
+                editor_font: editor.to_string(),
+                ui_font: ui.to_string(),
+                ..core::Preferences::default()
+            };
+            std::fs::write(&path, saved.to_json()).expect("write the settings");
+            let loaded = load_preferences_from(&path);
+            [loaded.editor_font, loaded.ui_font]
+        };
+        let built_in = fonts::BUNDLED_FAMILY;
+        assert_eq!(load("Iced-Icons", "Inter"), [built_in, "Inter"]);
+        assert_eq!(load("Inter", "Iced-Icons"), ["Inter", built_in]);
     }
 
     #[test]

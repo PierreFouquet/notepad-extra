@@ -1,6 +1,6 @@
 # ADR-0249: A waiting save writes the text as it was when the user saved, and no save is cut off
 
-Status: proposed
+Status: accepted
 Date: 2026-12-26
 Issue: #353
 Governs: crates/core/src/app.rs

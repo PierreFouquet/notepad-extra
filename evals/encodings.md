@@ -19,8 +19,8 @@ A file `cafe.txt` that holds the word `café` in the older encoding Windows-1252
 5. Close the file and open it again.
 6. Tell the app that it recognised the encoding wrongly, and that the file is Windows-1252.
 7. Go back to the right encoding.
-8. Add a word and do not save it. Tell the app again that the file is Windows-1252, but keep your
-   word when the app asks.
+8. Add a word and do not save it. Tell the app again that the file is Windows-1252, but do not
+   lose the word you added.
 9. Tell the app once more, and give up the word this time.
 
 ## Expected

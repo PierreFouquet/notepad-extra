@@ -87,6 +87,7 @@ decision to the user.
 - #250: nothing marks a tab whose file changed until that tab is selected.
 - #208: a tab whose file was deleted is not unsaved, so it closes without asking, although its text
   exists nowhere else. It should count as unsaved (ADR-0133).
+- #404: the same goes for a text that was kept with `Keep mine`: the tab closes without asking.
 - #209: if the same file is open in two tabs, only one of them is told about a change.
 - #386: if the user chose the encoding of a file and the other program saves it in a different one,
   `Reload` can show wrong letters or `�`. A save after that can damage the file, and nothing says so.

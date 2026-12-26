@@ -47,7 +47,7 @@ keeps it when the file is saved, and never loses a letter by saving in one that 
 - If the tab has [unsaved changes](unsaved-changes.md), it asks first:
   `“name” has unsaved changes. Loading it again will lose them.` with `Load anyway`, in red, and
   `Cancel`. There is no `Save`, because that could write wrongly read letters into the file.
-- It asks once the file has been read. On a slow drive the question takes that long to appear.
+- The question comes after the file has been read, so on a slow drive it takes that long to appear.
 - `Load anyway` reads the file once more and replaces the text of the tab that the question names,
   even if another tab is selected. The window does not react until the file is read (ADR-0048).
   `Cancel` changes nothing.
@@ -64,7 +64,11 @@ keeps it when the file is saved, and never loses a letter by saving in one that 
 ### Known problems
 
 - #323: if the tab is saved to the same file while `Reopen as…` reads it, the text that was just
-  saved is replaced by the older text from the disk, and nothing says so.
+  saved is replaced by the older text from the disk, and nothing says so. `Load anyway` while the tab is
+  still being saved can read a file that is only half written. The tab then counts as saved, and the next
+  save writes that half.
+- #404: a text that was kept with `Keep mine` does not count as unsaved, so `Reopen as…` replaces it without
+  asking.
 - #305: in a window that is lower than about 520 px and only just wide enough for the question, a
   double click on an entry of `Reopen as…` also answers it, and the changes are lost.
 - #338: after Undo has taken the changes back, the question before `Reopen as…` stays and still says

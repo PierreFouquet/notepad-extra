@@ -287,6 +287,7 @@ n is the length of the document.
 | The find bar's `3 / 10` takes one pass (`count_and_ordinal`), and replacing all matches writes straight into the new text. | `find.rs` | `count_and_ordinal_matches_the_two_pass_form`, `replace_all_matches_a_per_match_splice` |
 | Dropping the oldest undo step is O(1) (`VecDeque::pop_front`). No test measures this. | `history.rs` | the tests of the limit check *which* steps go and how `Clean` changes; `coalescing_appends_in_place_and_keeps_the_step_id` checks that typing extends the last step in place |
 | An event of the file watch costs one or two look-ups in a hash table and never asks the disk, because there can be hundreds of thousands a second (#330). Only a report asks for the folders of its files, about 20 µs for each file. | `watch.rs` | `a_folder_is_looked_up_for_the_report_and_not_for_each_event` |
+| A changed file is not read again only because it keeps growing: while its size is not the one it was loaded with, it cannot have its old content back. A file is read for one check at a time (#309). | `document.rs`, `main.rs` | `no_content_of_another_program_is_lost_in_any_order` (random orders with a real file), `a_file_is_read_again_only_if_something_new_can_be_in_it`, `a_file_that_is_being_read_is_looked_at_again_only_after_that`. Cost pin: `a_growing_file_is_read_once_and_not_for_each_new_line` |
 | Finding the language is a look-up in a hash table and does not walk through all languages. | `syntax/lib.rs` | `indexed_detection_matches_syntects_scans_for_every_known_token` |
 
 ### Known costs, accepted

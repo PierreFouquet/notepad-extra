@@ -207,6 +207,7 @@ decision to the user.
   `app::tests::a_touch_with_no_content_change_does_not_prompt`,
   `tests::a_file_is_not_read_again_until_it_changes_again`,
   `tests::a_growing_file_is_read_once_and_not_for_each_new_line`,
+  `app::tests::a_file_is_read_again_only_if_something_new_can_be_in_it`,
   `tests::a_check_reports_the_size_of_the_text_it_has_read`,
   `tests::our_own_save_is_not_mistaken_for_an_external_change`,
   `tests::a_check_after_our_own_save_finds_nothing_new`,

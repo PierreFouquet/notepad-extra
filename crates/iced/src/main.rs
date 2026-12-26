@@ -7372,19 +7372,9 @@ mod tests {
 
     // ---- Dropping files onto the window (#42) ----
 
-    /// Drops the file at `path` onto the shell. In the app, `Message::FileDropped`
-    /// calls `read_file`, which reads the file in the background and sends a
-    /// `FileRead`. Nothing runs in the background here, so this reads the file with the
-    /// same `read_file_bytes` and sends the `FileRead` itself.
+    /// Drop the file at `path` onto the shell and wait until it is read.
     fn drop_file(shell: &mut Shell, path: &Path) {
-        // The drop message itself has to work without a panic. The task it returns
-        // cannot run here, so send the bytes by hand.
-        let _ = shell.update(Message::FileDropped(path.to_path_buf()));
-        let result = core::io::read_file_bytes(path);
-        let _ = shell.update(Message::FileRead {
-            file: FileToRead::opening(path),
-            result,
-        });
+        update_and_finish(shell, Message::FileDropped(path.to_path_buf()));
     }
 
     #[test]
@@ -8212,26 +8202,18 @@ mod tests {
         }
     }
 
-    /// Do the work that `task` has in the background, such as reading a file, and return
-    /// the messages about its results.
-    fn finish(task: Task<Message>) -> Vec<Message> {
+    /// Send `message`, do the work it starts in the background, such as reading a file,
+    /// and send the results.
+    fn update_and_finish(shell: &mut Shell, message: Message) {
         use iced_test::futures::futures::executor::block_on_stream;
         use iced_test::runtime::{Action, task::into_stream};
-        into_stream(task)
+        for action in into_stream(shell.update(message))
             .into_iter()
             .flat_map(block_on_stream)
-            .filter_map(|action| match action {
-                Action::Output(message) => Some(message),
-                _ => None,
-            })
-            .collect()
-    }
-
-    /// Send `message` and wait for the file it reads or writes.
-    fn update_and_finish(shell: &mut Shell, message: Message) {
-        let task = shell.update(message);
-        for result in finish(task) {
-            let _ = shell.update(result);
+        {
+            if let Action::Output(result) = action {
+                let _ = shell.update(result);
+            }
         }
     }
 

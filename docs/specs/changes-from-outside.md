@@ -45,8 +45,8 @@ decision to the user.
 - `Reload` works on the tab it was pressed in, even if another tab is selected before the file is
   read.
 - `Keep mine` and `Keep in editor` leave the text alone and remove the announcement. The same change
-  is not announced again, and the next `Save` writes without asking. A later, different change is
-  announced again.
+  is not announced again, and the next `Save` writes without asking, unless parts of the file could
+  not be read; see [encodings](encodings.md). A later, different change is announced again.
 - `Save As…` shows the file picker, so that both versions are kept.
 
 ### Saving over a change
@@ -54,6 +54,8 @@ decision to the user.
 - `Save`, while a change is announced, asks first:
   `“name” changed on disk since you opened it. Overwrite it?` with `Overwrite`, `Save As…` and
   `Cancel`. `Save` in the question about closing a tab and `Save all` when quitting ask the same.
+- If parts of the file could not be read, the question says that as well; see
+  [encodings](encodings.md).
 - Each answer is about the tab the question names, even if another one is active. `Overwrite` writes
   its text, and `Save As…` shows the file picker for it.
 - `Cancel` writes nothing, and the announcement is shown again.
@@ -95,7 +97,7 @@ decision to the user.
 - #213: after another encoding was chosen but not saved, `Reload` reads the file in the new
   encoding and not in the one it is written in.
 - #287: if the other program saved the file in a different encoding, `Reload` shows `�` for the
-  letters it cannot read, and the next save writes them into the file.
+  letters it cannot read. A message says so, and the next save asks first.
 - #244: in a narrow window, `Save As…` and `Cancel` can be cut off.
 
 ## Out of scope
@@ -142,7 +144,8 @@ decision to the user.
   `app::tests::a_changed_file_is_never_overwritten_without_an_answer`,
   `app::tests::answers_to_a_disk_prompt_for_a_closed_tab_touch_nothing`.
 - Saving over a change when closing or quitting: see [unsaved changes](unsaved-changes.md).
-- No test: the wording of the announcements and of the question.
+- The question: `tests::one_question_names_both_reasons_not_to_overwrite_a_file`.
+- No test: the wording of most announcements.
 - No test: the announcement goes away when the file gets its old content back.
 - No test: `Overwrite` writes the file (#267).
 - First contact: `evals/changes-from-outside.md`.

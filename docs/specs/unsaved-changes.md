@@ -23,8 +23,8 @@ The app shows which files have unsaved changes and asks before it throws any of 
 - Closing an unsaved tab asks `“name” has unsaved changes.` with the answers `Save`, `Don’t Save`
   and `Cancel`. The question is in the window (ADR-0007).
 - `Save` saves the file and then closes the tab. An `Untitled` tab asks for a place first. If
-  another program has changed the file, the app asks before it overwrites it; see [changes from
-  outside](changes-from-outside.md).
+  another program has changed the file, or parts of it could not be read, the app asks before it
+  overwrites it; see [changes from outside](changes-from-outside.md) and [encodings](encodings.md).
 - The tab stays open and unsaved if the file picker is closed without a choice, if the question about
   overwriting is cancelled, or if the save fails. A later save does not close it.
 - The text can still be edited while the file is being written. If the tab is unsaved when that is
@@ -45,8 +45,8 @@ The app shows which files have unsaved changes and asks before it throws any of 
   `Discard all` and `Cancel`. Only unsaved tabs are counted.
 - `Save all` saves every unsaved tab, asks for a place for each `Untitled` one, and closes the app
   after the last file is written.
-- Files that another program has changed come last. The app asks about them one after the other, and
-  overwrites none without an answer.
+- Files that another program has changed, or with parts that could not be read, come last. The app
+  asks about them one after the other, and overwrites none without an answer.
 - The app stays open (ADR-0042) if one of the file pickers is closed without a choice, if a question
   about overwriting is cancelled, or if one save fails. Files that were already written stay saved.
 - The text can still be edited in the meantime. If something is unsaved when the last file is written,
@@ -119,6 +119,7 @@ The app shows which files have unsaved changes and asks before it throws any of 
   `app::tests::saving_an_untitled_dirty_tab_before_close_picks_a_path_then_closes`,
   `app::tests::abandoning_the_save_during_close_keeps_the_tab`,
   `app::tests::saving_before_close_asks_before_overwriting_a_changed_file`,
+  `app::tests::closing_and_quitting_ask_before_they_save_over_unreadable_bytes`,
   `app::tests::cancelling_the_overwrite_during_close_keeps_the_tab`,
   `app::tests::saving_a_changed_file_elsewhere_during_close_closes_the_tab_once_it_is_written`,
   `tests::cancelling_the_overwrite_question_calls_off_the_close_that_waits_for_it`,

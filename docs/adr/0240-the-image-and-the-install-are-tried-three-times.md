@@ -34,6 +34,7 @@ without asking the maintainer, once for a run. AGENTS.md §2 rule 6 has the cond
 
 - A package that cannot be installed still fails, with the reason, but at least five minutes later.
   An image that cannot be downloaded fails at least 75 seconds later.
+- A download that hangs is not tried again. The check then ends at its time limit, as before.
 - zypper and dnf have to be told to fetch the index, because they would otherwise keep the one they
   have.
 - Whoever starts a check once more has to read its log first. `restart-unstarted.yml` cannot do that,

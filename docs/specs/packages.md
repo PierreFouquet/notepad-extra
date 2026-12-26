@@ -88,7 +88,8 @@ GitHub in the [spec for releases](releases.md).
 - Open from the menu of a desktop: `packaging/smoke-desktop.sh`.
 - Every supported release has its jobs: `packaging/smoke-matrix.sh --self-test`.
 - Downloads of an image: `packaging/pull-image.sh --self-test`.
-- No test: `packaging.yml` runs that self-test, and no condition in it switches a download off.
+- No test: `packaging.yml` runs that self-test, downloads the image that the test uses, with the same
+  engine, and no condition in it switches a download off.
 - Libraries: `both_linux_packages_declare_every_library_opened_at_runtime`.
 - Words, licence and version: `every_package_describes_the_app_in_the_same_words`,
   `every_package_carries_the_licence`, `shipped_metadata_matches_the_crate_version`.

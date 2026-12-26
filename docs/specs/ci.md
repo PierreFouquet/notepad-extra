@@ -65,8 +65,8 @@ cover.
 - A run is left alone if a job failed or ran too long, if a person or a newer push cancelled it, or
   if a newer run has taken its place.
 - The workflow gives up on a run after 20 restarts, or when GitHub does not answer for ten minutes.
-- No workflow restarts a package check that still fails, only because a server outside failed. AGENTS.md
-  §2 rule 6 says when it may be started again by hand (ADR-0240).
+- If a package check still fails only because a server outside failed, no workflow starts it again.
+  AGENTS.md §2 rule 6 says when it may be started again by hand (ADR-0240).
 
 ## Out of scope
 

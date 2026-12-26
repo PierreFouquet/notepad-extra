@@ -34,6 +34,7 @@ line on the screen, then `12. שלום עולם`, then `last`.
     cannot see the caret any more, switch to the other theme, and scroll back up.
 11. Make the text so large that only a few lines fit into the window. Turn the mouse wheel a few steps
     down and then up again.
+12. Click with the right button of the mouse in the bottom right corner of the text.
 
 ## Expected
 
@@ -55,3 +56,4 @@ line on the screen, then `12. שלום עולם`, then `last`.
     `view.txt` the caret is still at the start.
 11. The line numbers move with the text. No number, and no part of one, is on the status bar or on the
     tabs.
+12. A menu opens beside the pointer, and all of its entries can be read.

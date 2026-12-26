@@ -3500,7 +3500,8 @@ impl Shell {
                 .width(Fill)
                 .on_press(msg)
         };
-        let card = container(
+        // In a low window the card gets less room than it needs, and the entries scroll.
+        let card = container(scrollable(
             column![
                 item("Cut", Message::ContextCut),
                 item("Copy", Message::ContextCopy),
@@ -3508,12 +3509,10 @@ impl Shell {
                 item("Select All", Message::ContextSelectAll),
             ]
             .spacing(2),
-        )
+        ))
         .padding(4)
         .width(Length::Fixed(160.0))
         .style(theme::card(t));
-        // After a click close to the right or the bottom edge, the card can reach beyond
-        // it (#230).
         lifted(card, anchor - Point::ORIGIN)
     }
 
@@ -3762,15 +3761,31 @@ const CONTROLS_UNIT_IDS: [&str; 3] = [
 
 /// Move the card of a menu `by` so much, and lift it above the whole window. There it is
 /// drawn last and gets the clicks first, also before the layer in [`Shell::view`] that
-/// closes it.
+/// closes it. If it would reach past the right or the bottom edge of the window, it ends
+/// where it would have begun (#230).
 fn lifted<'a>(card: impl Into<Element<'a, Message>>, by: Vector) -> Element<'a, Message> {
-    // iced only lifts what it moves.
-    let by = if by == Vector::ZERO {
-        Vector::new(1.0, 0.0)
-    } else {
-        by
+    // Where the card begins, along one side of the window.
+    let begin = |at: f32, length: f32, window: f32| {
+        if at + length <= window {
+            at
+        } else {
+            (at - length).max(0.0)
+        }
     };
-    iced::widget::float(card).translate(move |_, _| by).into()
+    iced::widget::float(card)
+        .translate(move |card, window| {
+            let by = Vector::new(
+                begin(card.x + by.x, card.width, window.width) - card.x,
+                begin(card.y + by.y, card.height, window.height) - card.y,
+            );
+            // iced only lifts what it moves.
+            if by == Vector::ZERO {
+                Vector::new(1.0, 0.0)
+            } else {
+                by
+            }
+        })
+        .into()
 }
 
 /// Put `over` on top of `under`. `under` keeps its place in the tree of widgets, and with
@@ -11326,6 +11341,82 @@ mod ui_tests {
             panic!("{messages:?}");
         };
         assert_eq!([chosen, closed], [hidden, hidden]);
+    }
+
+    /// It begins at the pointer. If there is not enough room, it ends there, and if there is
+    /// not enough on that side either, it begins at the edge of the window (#230).
+    #[test]
+    fn the_right_click_menu_is_not_cut_off_at_the_edge_of_the_window() {
+        use iced::Size;
+
+        fn window(shell: &Shell, width: f32) -> Simulator<'_, Message> {
+            let size = Size::new(width, 768.0);
+            Simulator::with_size(with_built_in_font(), size, shell.view())
+        }
+
+        let (mut shell, _) = Shell::new();
+        // The width of the window, the pointer in it, and where a menu of this size begins.
+        type Begins = fn(Size) -> (f32, f32);
+        let cases: [(f32, (f32, f32), Begins); 5] = [
+            (1024.0, (400.0, 300.0), |_| (400.0, 300.0)),
+            (1024.0, (1000.0, 300.0), |menu| (1000.0 - menu.width, 300.0)),
+            (1024.0, (400.0, 700.0), |menu| (400.0, 700.0 - menu.height)),
+            (1024.0, (1000.0, 700.0), |menu| {
+                (1000.0 - menu.width, 700.0 - menu.height)
+            }),
+            (300.0, (150.0, 600.0), |_| (0.0, 600.0)),
+        ];
+        for (width, pointer, begins) in cases {
+            let _ = shell.update(Message::WindowResized(width));
+            let text = window(&shell, width)
+                .find(iced_test::selector::id(keyboard::TEXT))
+                .expect("the text")
+                .bounds();
+            let in_the_text = Point::new(pointer.0 - text.x, pointer.1 - text.y);
+            let _ = shell.update(Message::EditorCursorMoved(in_the_text));
+            let _ = shell.update(Message::ContextMenuOpened);
+
+            let mut ui = window(&shell, width);
+            // `find` says where the entries were before the menu was moved, in the corner of
+            // the text. The menu goes on below the last one as far as above the first one.
+            let [first, last] =
+                ["Cut", "Select All"].map(|entry| ui.find(entry).expect(entry).bounds());
+            let margin = first.y - text.y;
+            let menu = Size::new(160.0, last.y + last.height + margin - text.y);
+            let (x, y) = begins(menu);
+            for entry in [first, last] {
+                let moved = Vector::new(x - text.x, y - text.y);
+                click_at(&mut ui, entry.center() + moved);
+            }
+            let messages = sent(ui);
+            assert!(
+                matches!(
+                    messages[..],
+                    [Message::ContextCut, Message::ContextSelectAll]
+                ),
+                "the pointer at {pointer:?} in a window {width} wide: {messages:?}"
+            );
+            let _ = shell.update(Message::MenusDismissed);
+        }
+    }
+
+    /// The menu is never higher than the text area (#230).
+    #[test]
+    fn the_right_click_menu_scrolls_in_a_low_window() {
+        let (mut shell, _) = Shell::new();
+        let _ = shell.update(Message::ContextMenuOpened);
+        // Room for about two of the four entries.
+        let low = iced::Size::new(1024.0, 300.0);
+        let mut ui = Simulator::with_size(with_built_in_font(), low, shell.view());
+        let first = ui.find("Cut").expect("Cut").bounds().center();
+        ui.point_at(first);
+        let _ = ui.simulate([wheel(-9.0)]);
+        click_at(&mut ui, first + Vector::new(0.0, 40.0));
+        let messages = sent(ui);
+        assert!(
+            matches!(messages[..], [Message::ContextSelectAll]),
+            "{messages:?}"
+        );
     }
 
     /// Otherwise the menu would take the first click on an answer, lie on top of a file that

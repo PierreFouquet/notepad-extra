@@ -97,6 +97,9 @@ The keys are in [Keyboard shortcuts](keyboard-shortcuts.md).
 
 - A right-click in the text opens a menu at the pointer: `Cut`, `Copy`, `Paste`, `Select All`. The
   caret and the selection stay as they are, and the text does not scroll.
+- The menu begins at the pointer. Near the right or the bottom edge of the window it opens to the other
+  side of the pointer, so that it is not cut off. In a window so low that the text area has no
+  room for all of it, its entries scroll.
 - `Cut` and `Copy` do nothing when nothing is selected. `Paste` does nothing when the clipboard
   holds no text.
 - Cutting and pasting can be undone in one step each. A paste without a line break counts as typing,
@@ -109,8 +112,6 @@ The keys are in [Keyboard shortcuts](keyboard-shortcuts.md).
 
 - #139: without wrapping, changing the window's size is slow in a very long document, about half a
   second for each step at 200,000 lines.
-- #230: near the right or bottom edge of the window, part of the right-click menu is cut
-  off.
 - #307: a double-click near the edge of a word selects the word next to it too.
 - #310: in a line that runs from right to left, the blue of a selection is drawn at the left edge and
   not at the text.
@@ -232,7 +233,9 @@ The keys are in [Keyboard shortcuts](keyboard-shortcuts.md).
   `tests::context_paste_inserts_the_clipboard_through_the_core_edit_path`,
   `tests::context_cut_deletes_the_selection_while_copy_leaves_it`,
   `ui_tests::a_click_beside_an_open_menu_only_closes_it`,
-  `ui_tests::a_click_on_an_entry_of_an_open_menu_chooses_it`.
+  `ui_tests::a_click_on_an_entry_of_an_open_menu_chooses_it`,
+  `ui_tests::the_right_click_menu_is_not_cut_off_at_the_edge_of_the_window`,
+  `ui_tests::the_right_click_menu_scrolls_in_a_low_window`.
 - No test: dragging the scrollbar on the right, the wheel step, and when each scrollbar appears.
 - No test: how a wrapped line is broken, and the number and the band on it.
 - No test: that the letters are drawn where the selection and the caret are.

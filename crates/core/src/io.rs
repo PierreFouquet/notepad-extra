@@ -454,18 +454,21 @@ mod tests {
         assert_eq!(names_in(dir.path()), ["a.txt"]);
     }
 
-    /// The numbers are those of the system that runs the test.
+    /// The numbers are those of the system that runs the test. One that means a refusal on
+    /// another system is a real error here. Those are the last ones of each list.
     #[test]
     fn a_save_fails_unless_the_system_only_cannot_wait() {
-        // Not for this file; full (twice), over the quota, broken, connection lost (twice).
+        // Not for this file; full (twice), over the quota, broken, connection lost (twice);
+        // the place on the disk is not found.
         #[cfg(windows)]
-        let (refused, failed) = ([1, 50, 87], [112, 39, 1295, 1117, 59, 64]);
-        // ENOTTY, EINVAL, ENOTSUP, EOPNOTSUPP; ENOSPC, EDQUOT, EIO, ETIMEDOUT, ESTALE.
+        let (refused, failed) = ([1, 50, 87], [112, 39, 1295, 1117, 59, 64, 25]);
+        // ENOTTY, EINVAL, ENOTSUP, EOPNOTSUPP; ENOSPC, EDQUOT, EIO, ETIMEDOUT, ESTALE; EPERM,
+        // ENETDOWN.
         #[cfg(target_os = "macos")]
-        let (refused, failed) = ([25, 22, 45, 102], [28, 69, 5, 60, 70]);
-        // EINVAL, ENOSYS, EOPNOTSUPP; ENOSPC, EDQUOT, EIO, ETIMEDOUT, ESTALE, EROFS.
+        let (refused, failed) = ([25, 22, 45, 102], [28, 69, 5, 60, 70, 1, 50]);
+        // EINVAL, ENOSYS, EOPNOTSUPP; ENOSPC, EDQUOT, EIO, ETIMEDOUT, ESTALE, EROFS; EPERM.
         #[cfg(not(any(windows, target_os = "macos")))]
-        let (refused, failed) = ([22, 38, 95], [28, 122, 5, 110, 116, 30]);
+        let (refused, failed) = ([22, 38, 95], [28, 122, 5, 110, 116, 30, 1]);
         for (codes, expected) in [(&refused[..], true), (&failed[..], false)] {
             for code in codes {
                 let error = io::Error::from_raw_os_error(*code);

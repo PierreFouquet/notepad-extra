@@ -48,7 +48,7 @@ How files are opened and saved. The app changes nothing in them that the user di
   through a symbolic link, the link stays, and the file behind it is saved.
 - On Linux, a save also writes into the file itself if a new one would not get the same access list or
   tags, and on drives where Linux may not show all that a file has, such as a USB stick with FAT
-  (ADR-0235).
+  (ADR-0241).
 - After a save the tab is no longer unsaved, and Undo still works. What was changed while the file
   was being written is unsaved then; see [unsaved changes](unsaved-changes.md).
 
@@ -90,7 +90,7 @@ How files are opened and saved. The app changes nothing in them that the user di
   app is ended in the middle of it, the file can be left incomplete (ADR-0236).
 - #407: on Linux, the same can happen on every drive where Linux may not show all that a file has, for
   example on Windows shares, NTFS disks, USB sticks with FAT or exFAT, NFS and everything that runs
-  through FUSE (ADR-0235).
+  through FUSE (ADR-0241).
 - #353: if a file is saved again before the first save is done, it can end up with the older text.
   Where a save empties the file first, it can even be a mix of both, and the tab counts as saved. If a
   save to the old file ends after `Save As`, the tab belongs to the old file again.
@@ -155,7 +155,7 @@ How files are opened and saved. The app changes nothing in them that the user di
   before the swap.
 - No test: a save to a file on which something is mounted, one to a disk with no room for even an
   empty file, and one to a drive that is full and on which a save does not swap (#407).
-- No test: that a save swaps on each of the file systems in ADR-0235. If the usual folder for tests is
+- No test: that a save swaps on each of the file systems in ADR-0241. If the usual folder for tests is
   on another one, the tests use `/dev/shm`.
 - No test: the system's file pickers themselves.
 - No test: a binary file that is dropped on the window opens (#267).
@@ -169,4 +169,4 @@ How files are opened and saved. The app changes nothing in them that the user di
 | #163 | A save marks as saved only what it has written. What is changed while the file is being written, the text or the encoding, is unsaved when the save is done. If the tab was to close after the save, the app then asks again, as it already does when quitting | accepted |
 | #216 | On Linux, a full disk or a crash during a save leaves the old file whole. The save writes a new file beside it and then swaps it in, with the same permissions, and links stay. Where that would lose something, it writes into the file as before (ADR-0236) | accepted |
 | #216 | On Linux, a save also keeps an access list, a tag or a security label that was given to the file itself. The core notices them through the `rustix` crate. If a new file would not get the same, a save writes into the old one as before (ADR-0235) | accepted |
-| #216 | On Linux, a save also writes into the file as before on every drive where Linux may not show all that a file has: Windows shares, NTFS disks, USB sticks with FAT, NFS and the like. There, a full disk or a crash can still cut it off (ADR-0235, #407) | proposed |
+| #216 | On Linux, a save swaps only on ext2, ext3, ext4, btrfs, xfs, tmpfs and overlayfs. On every other drive it writes into the file as before, because Linux may not show all that a file has there, or because nobody has tried it: Windows shares, NTFS disks, USB sticks with FAT, NFS, f2fs, ZFS and drives that a program provides (FUSE). There, a full disk or a crash can still cut the file off (ADR-0241, #407) | proposed |

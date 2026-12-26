@@ -234,3 +234,4 @@ Code, scripts and rules point to a decision by its number, such as ADR-0030.
 | [0219](0219-everything-we-write-is-simple-and-clear.md) | Everything we write is simple, clear and sounds human | accepted |
 | [0235](0235-the-core-asks-linux-for-access-lists-and-tags.md) | The core uses the rustix crate to notice access lists and tags on Linux | accepted |
 | [0236](0236-a-save-swaps-in-a-new-file.md) | A save writes a new file and swaps it in, unless that loses something | accepted |
+| [0241](0241-a-save-swaps-only-where-linux-shows-everything.md) | A save swaps in a new file only on drives where Linux shows all that a file has | proposed |

@@ -23,12 +23,6 @@ On Linux, `notepad-core` uses `rustix` to read the extended attributes of the ol
 new one that is to take its place. If they differ or cannot be read, the save writes into the old
 file.
 
-This last part is only proposed so far, and has a row of its own in the spec: on some file systems the
-list is not complete, and Linux does not say so. On a Windows share, an NTFS disk or a USB stick with
-FAT, a file can have access rights or a hidden attribute from Windows that the list does not show. So
-a save swaps only on file systems where this was tried and the list was complete: ext2, ext3, ext4,
-btrfs, xfs, tmpfs and overlayfs. Everywhere else it writes into the old file (#407).
-
 ## Consequences
 
 - No crate is new in the app. The crates for its windows already bring this version of `rustix` to
@@ -41,9 +35,6 @@ btrfs, xfs, tmpfs and overlayfs. Everywhere else it writes into the old file (#4
   of SELinux, which was not tried. In the worst case, every save there writes into the old file as
   before, and a full disk can still cut it off.
 - A file with a list or a tag of its own can still be cut off, for example one that is tagged in
-  the file manager or carries the address it was downloaded from. The same goes for every file on
-  another file system than those above.
-- A file system that nobody thought of is saved to as before and loses nothing. NFS and f2fs are
-  not on the list because they were not tried, and ZFS because it can hold access lists from
-  FreeBSD that Linux does not show.
+  the file manager or carries the address it was downloaded from.
+- On some drives, Linux does not show all that a file has. ADR-0241 is about those.
 - Reading the attributes of both files takes less than 0.03 ms.

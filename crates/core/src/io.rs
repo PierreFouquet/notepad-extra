@@ -160,12 +160,12 @@ fn swap_in(path: &Path, bytes: &[u8]) -> io::Result<bool> {
 
 /// The extended attributes of `file`, each with its value: access lists, tags, security
 /// labels and the like, and for root also `trusted.*`. `None` if one cannot be read, or if
-/// the file system may leave some out of its list (ADR-0235).
+/// the file system may leave some out of its list (ADR-0235, ADR-0241).
 #[cfg(target_os = "linux")]
 fn attributes(file: &File) -> Option<BTreeMap<Vec<u8>, Vec<u8>>> {
     use rustix::fs::{fgetxattr, flistxattr, fstatfs};
-    // The file systems that list everything, by their numbers in `statfs`. On others, a file
-    // may have more, such as access rights from Windows (#407).
+    // The file systems that list everything, by their numbers in `statfs` (ADR-0241). On
+    // others, a file may have more, such as access rights from Windows (#407).
     const COMPLETE: [u32; 5] = [
         0xef53,      // ext2, ext3 and ext4
         0x9123_683e, // btrfs

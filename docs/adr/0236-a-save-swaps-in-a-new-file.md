@@ -39,7 +39,7 @@ if the swap fails for any other reason than the ones above, the save fails and t
 ## Consequences
 
 - On Linux, an ordinary file always holds the whole old text or the whole new one, except on the
-  drives that ADR-0235 leaves out. After a crash, a file such as `notes.txt.525d152d2504878b.tmp` can
+  drives that ADR-0241 leaves out. After a crash, a file such as `notes.txt.525d152d2504878b.tmp` can
   be left beside it, with all of the new text or a part of it. The app does not remove it.
 - Two more things leave such a file behind: closing the app while it writes the settings, and a save in
   a folder where files may be added but not removed (`chattr +a`).

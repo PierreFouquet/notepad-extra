@@ -2289,6 +2289,16 @@ mod tests {
                 encoding: enc("Windows-1252"),
             }]
         );
+        // Saving another tab meanwhile closes neither of them.
+        let other = s.docs[1].id;
+        update(
+            &mut s,
+            Message::FileSaved {
+                id: other,
+                path: PathBuf::from("/t/other.txt"),
+                disk: None,
+            },
+        );
         assert_eq!(s.docs.len(), 2);
         assert_eq!(s.pending_close, Some(id));
         update(
@@ -2682,12 +2692,14 @@ mod tests {
         assert_eq!(s.find.current, Some(Match { start: 0, end: 1 }));
         update(&mut s, Message::FindNext);
         assert_eq!(s.find.current, Some(Match { start: 2, end: 3 }));
+        assert_eq!(s.find.ordinal, 2); // the "2" in "2 / 3"
         // Find Previous goes one match back (`find_last_before`).
         update(&mut s, Message::FindPrev);
         assert_eq!(s.find.current, Some(Match { start: 0, end: 1 }));
         // From the first match it goes on to the last one (`find_last`).
         update(&mut s, Message::FindPrev);
         assert_eq!(s.find.current, Some(Match { start: 4, end: 5 }));
+        assert_eq!(s.find.ordinal, 3); // the "3" in "3 / 3"
         // From the last match, Find Next goes on to the first one.
         let fx = update(&mut s, Message::FindNext);
         assert_eq!(s.find.current, Some(Match { start: 0, end: 1 }));

@@ -1903,9 +1903,20 @@ impl Shell {
             Message::FindPrev => self.apply_core(core::Message::FindPrev, Resync::No),
             // The core replaces the text. Its `ApplyEdit` makes the same change in the
             // buffer (#137). After a single replace, its `RevealRange` then selects the
-            // next match, or the new text if there is none.
+            // next match, or the new text if there is none. After replacing all, it
+            // selects what was selected before (#281).
             Message::ReplaceOne => self.apply_core(core::Message::ReplaceNext, Resync::No),
-            Message::ReplaceAll => self.apply_core(core::Message::ReplaceAll, Resync::No),
+            Message::ReplaceAll => {
+                let selection =
+                    match caret_and_selection(self.core.active_doc(), self.active_editor()) {
+                        (caret, None) => (caret, caret),
+                        (caret, Some((start, end))) if caret == start => (end, start),
+                        // The caret goes to the end, also if a double-click has put it in
+                        // the middle (#331).
+                        (_, Some(selection)) => selection,
+                    };
+                self.apply_core(core::Message::ReplaceAll { selection }, Resync::No)
+            }
             Message::ToggleOption(option) => {
                 self.apply_core(core::Message::FindOptionToggled(option), Resync::No)
             }
@@ -2320,10 +2331,11 @@ impl Shell {
             Effect::RevealRange { start, end } => {
                 let doc = self.core.active_doc();
                 let editor = self.active_editor();
+                let round = |back| if back { Round::Back } else { Round::Forward };
                 let cursor = Cursor {
-                    position: editor_position(doc, editor, end, Round::Forward),
+                    position: editor_position(doc, editor, end, round(end < start)),
                     selection: (start != end)
-                        .then(|| editor_position(doc, editor, start, Round::Back)),
+                        .then(|| editor_position(doc, editor, start, round(start < end))),
                 };
                 self.active_editor_mut().move_to(cursor);
                 Task::none()
@@ -5501,6 +5513,94 @@ mod tests {
         assert_eq!(shell.core.find.count, 0);
     }
 
+    /// A shell with a file that holds `text`, in which the find bar has searched for `query`
+    /// and is to write `replacement` in its place.
+    fn shell_to_replace(text: &str, query: &str, replacement: &str) -> Shell {
+        let (mut shell, _) = Shell::new();
+        let _ = shell.update(Message::FileRead {
+            path: PathBuf::from("/tmp/replace.txt"),
+            result: Ok(text.as_bytes().to_vec()),
+        });
+        let _ = shell.update(Message::ToggleFind);
+        let _ = shell.update(Message::FindQueryChanged(query.into()));
+        let _ = shell.update(Message::ReplaceQueryChanged(replacement.into()));
+        shell
+    }
+
+    #[test]
+    fn replacing_all_leaves_nothing_selected_of_the_match_that_was() {
+        // Regression (#281): the search selects the first match. After replacing all, that
+        // selection went on to the last change, or its first letters were still selected.
+        for (text, query, replacement) in [
+            ("pear\napple\n\nfig\npear\ncherry", "pear", "kiwi"),
+            ("pear\napple\n\nfig\npear\ncherry", "pear", "fig"),
+            // The letters that stay the same are not part of the edit.
+            ("foo bar foo", "foo", "foobar"),
+            ("one pear", "pear", "kiwi"),
+        ] {
+            let mut shell = shell_to_replace(text, query, replacement);
+            assert_eq!(shell.active_editor().selection().as_deref(), Some(query));
+            let _ = shell.update(Message::ReplaceAll);
+            assert_eq!(
+                shell.active_editor().text(),
+                text.replace(query, replacement)
+            );
+            // The caret was behind the match, and is behind what took its place.
+            let caret = (0, text.find(query).unwrap() + replacement.len());
+            assert_eq!(caret_of(shell.active_editor()), (caret, None), "{text:?}");
+        }
+    }
+
+    #[test]
+    fn replacing_all_keeps_the_same_text_selected() {
+        // Regression (#331): what was selected with a double or triple click was only
+        // selected from the clicked place on, or not at all. And with a change above and
+        // below it (#281), any selection was gone, and the view went to the last change.
+        use text_editor::{Action::Select, Motion};
+        let selections = [
+            (vec![CLICK_SELECTIONS[0].clone()], "two"),
+            (vec![CLICK_SELECTIONS[1].clone()], "foo one two three"),
+            (
+                vec![CLICK_SELECTIONS[0].clone(), Select(Motion::End)],
+                "two three",
+            ),
+            (vec![Select(Motion::Right), Select(Motion::Right)], "wo"),
+            (vec![Select(Motion::Home)], "foo one t"),
+        ];
+        for text in [
+            "foo\nfoo one two three\nfoo",
+            "foo\rfoo one two three\rfoo",
+            "\nfoo one two three\n",
+        ] {
+            for replacement in ["x", "longer"] {
+                for (actions, selected) in &selections {
+                    let mut shell = shell_to_replace(text, "foo", replacement);
+                    shell.active_editor_mut().move_to(Cursor {
+                        position: Position { line: 1, column: 9 },
+                        selection: None,
+                    });
+                    for action in actions {
+                        let _ = shell.update(Message::Edit(action.clone()));
+                    }
+                    assert_eq!(
+                        shell.active_editor().selection().as_deref(),
+                        Some(*selected)
+                    );
+                    let _ = shell.update(Message::ReplaceAll);
+                    assert_eq!(
+                        shell.active_editor().selection(),
+                        Some(selected.replace("foo", replacement)),
+                        "{actions:?} in {text:?}"
+                    );
+                    // The caret stays at the end where it was.
+                    let (caret, anchor) = caret_of(shell.active_editor());
+                    let backwards = matches!(actions[..], [Select(Motion::Home)]);
+                    assert_eq!(Some(caret) < anchor, backwards, "{actions:?}");
+                }
+            }
+        }
+    }
+
     #[test]
     fn toggling_a_search_option_reaches_the_core() {
         let (mut shell, _) = Shell::new();
@@ -5879,9 +5979,8 @@ mod tests {
 
     #[test]
     fn a_rewrite_of_text_with_a_cr_is_spliced_in_place() {
-        // The edit in place (#137) works for text with a `\r` too (#153). Replace-all
-        // sends no reveal, so the caret keeps its place in the text. A buffer that is
-        // built again would have it at the top.
+        // The edit in place (#137) works for text with a `\r` too (#153), and the caret
+        // keeps its place in the text.
         for (text, query, replacement, replaced, caret_after) in [
             ("one\rtwo\nthree", "three", "3", "one\rtwo\n3", (2, 1)),
             ("one\r\ntwo", "\n", " ", "one\r two", (1, 4)),
@@ -6206,6 +6305,28 @@ mod tests {
         let _ = shell.update(Message::FindQueryChanged("\n".into()));
         let _ = shell.update(Message::FindNext);
         assert_eq!(caret_of(shell.active_editor()), ((1, 0), Some((0, 3))));
+    }
+
+    #[test]
+    fn a_selection_that_begins_inside_a_two_byte_ending_covers_it_in_both_directions() {
+        // Without the "X" in the middle, the `\r` and the `\n` are one line ending, and the
+        // selection begins between the two. With the caret at that end, the `\n` must not
+        // be lost.
+        for backwards in [false, true] {
+            let mut shell = shell_to_replace("X one\rX\ntwo X", "X", "");
+            let (from, to) = ((1, 1), (2, 3));
+            let (caret, anchor) = if backwards { (from, to) } else { (to, from) };
+            let at = |(line, column)| Position { line, column };
+            shell.active_editor_mut().move_to(Cursor {
+                position: at(caret),
+                selection: Some(at(anchor)),
+            });
+            let selection = |shell: &Shell| shell.active_editor().selection();
+            assert_eq!(selection(&shell).as_deref(), Some("\ntwo"));
+            let _ = shell.update(Message::ReplaceAll);
+            assert_eq!(shell.active_editor().text(), " one\r\ntwo ");
+            assert_eq!(selection(&shell).as_deref(), Some("\ntwo"), "{backwards}");
+        }
     }
 
     #[test]

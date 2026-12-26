@@ -447,8 +447,11 @@ pub enum Message {
     FindPrev,
     /// Replace the current match, then select the next.
     ReplaceNext,
-    /// Replace every match, as one undo step.
-    ReplaceAll,
+    /// Replace every match, as one undo step. `selection` is what is selected in the
+    /// editor, as bytes: the caret comes second, and if nothing is selected, both are the
+    /// caret. The shell gets it from its widget, because the core has none. The same text
+    /// is selected afterwards.
+    ReplaceAll { selection: (usize, usize) },
     /// Move the caret to `line`, counted from 1. A number past the end goes to the
     /// last line. The core's lines end at `\n` only, so if the text holds a `\r`, the
     /// shell asks its editor instead (ADR-0223).
@@ -599,9 +602,10 @@ pub enum Effect {
     /// `Untitled`, and `dirty` says whether it has unsaved changes. Only the shell
     /// adds the "• " at the front and the " — Notepad Extra" at the end (#93).
     SetTitle { title: String, dirty: bool },
-    /// Select the bytes `[start, end)` in the active editor and scroll to them: a
-    /// match, or a replacement that was just made. If `start == end`, only the
-    /// caret moves there, as for go to line.
+    /// Select the bytes from `start` to `end` in the active editor, with the caret at
+    /// `end`, and scroll to the caret: a match, or a replacement that was just made. If
+    /// `start == end`, only the caret moves there, as for go to line. `start` can be
+    /// behind `end`, for a selection that was made backwards.
     RevealRange { start: usize, end: usize },
     /// The core has changed the text of document `id` (undo, redo, replace or a
     /// text operation). The shell must make the same `edit` in that document's editor
@@ -983,7 +987,7 @@ pub fn update(state: &mut State, message: Message) -> Vec<Effect> {
         Message::FindNext => navigate(state, true),
         Message::FindPrev => navigate(state, false),
         Message::ReplaceNext => replace_current(state),
-        Message::ReplaceAll => replace_all_matches(state),
+        Message::ReplaceAll { selection } => replace_all_matches(state, selection),
 
         Message::GoToLine(line) => {
             // `line` is counted from 1 and limited to the document, as in
@@ -1425,24 +1429,27 @@ fn replace_current(state: &mut State) -> Vec<Effect> {
 }
 
 /// Replace every match, as one undo step. `replace_all` goes through the text once,
-/// so it never replaces inside a replacement. Nothing is revealed: the shell makes
-/// the edit in its buffer, and the caret and the view stay where they were (#137).
-fn replace_all_matches(state: &mut State) -> Vec<Effect> {
+/// so it never replaces inside a replacement. `selection` is revealed where it is
+/// afterwards, so the view stays where it was (#137). The shell cannot work that out
+/// from the edit, which reaches from the first change to the last (#281, #331).
+fn replace_all_matches(state: &mut State, mut selection: (usize, usize)) -> Vec<Effect> {
     let Some(matcher) = compile_query(&mut state.find) else {
         return vec![];
     };
     let (new_content, replaced) = {
         let content = state.docs[state.active].content();
-        matcher.replace_all(content, &state.find.replacement)
+        matcher.replace_all(content, &state.find.replacement, &mut selection)
     };
     if replaced == 0 {
         return vec![];
     }
-    let fx = apply_rewrite(state, new_content);
+    let mut fx = apply_rewrite(state, new_content);
     state.find.current = None;
     state.find.ordinal = 0;
     // The replacement may contain the query, so count again in the new text.
     state.find.count = matcher.count(state.docs[state.active].content());
+    let (start, end) = selection;
+    fx.push(Effect::RevealRange { start, end });
     fx
 }
 
@@ -2730,7 +2737,7 @@ mod tests {
         // The other find messages must cope with the bad pattern too.
         assert!(update(&mut s, Message::FindNext).is_empty());
         assert!(update(&mut s, Message::ReplaceNext).is_empty());
-        assert!(update(&mut s, Message::ReplaceAll).is_empty());
+        assert!(update(&mut s, Message::ReplaceAll { selection: (0, 0) }).is_empty());
         assert!(s.find.error.is_some());
     }
 
@@ -2857,6 +2864,12 @@ mod tests {
             "an identity replace must not dirty"
         );
         assert!(reveal(&fx).is_some());
+
+        // Replace all does not change the text either, but the match was selected, and
+        // afterwards nothing is (#281).
+        let fx = update(&mut s, Message::ReplaceAll { selection: (0, 1) });
+        assert!(!s.active_doc().dirty());
+        assert_eq!(fx, [Effect::RevealRange { start: 1, end: 1 }]);
     }
 
     #[test]
@@ -2865,7 +2878,7 @@ mod tests {
         update(&mut s, Message::Edited("ab ab ab".into()));
         find_for(&mut s, "ab");
         update(&mut s, Message::ReplaceTextChanged("X".into()));
-        update(&mut s, Message::ReplaceAll);
+        update(&mut s, Message::ReplaceAll { selection: (0, 0) });
         assert_eq!(s.active_doc().content(), "X X X");
         assert_eq!(s.find.count, 0);
         assert!(s.active_doc().dirty());
@@ -2875,10 +2888,33 @@ mod tests {
     }
 
     #[test]
+    fn replace_all_reveals_the_selection_where_it_is_afterwards() {
+        // Regression (#281, #331): the shell had to work it out from the one edit, which
+        // goes from the first match to the last.
+        for (selection, want) in [
+            ((3, 6), (2, 5)), // "one"
+            ((6, 3), (5, 2)),
+            ((9, 9), (7, 7)),
+            ((0, 2), (1, 1)), // a match, so that nothing is selected afterwards
+        ] {
+            let mut s = State::default();
+            update(&mut s, Message::Edited("ab one ab".into()));
+            find_for(&mut s, "ab");
+            update(&mut s, Message::ReplaceTextChanged("X".into()));
+            let fx = update(&mut s, Message::ReplaceAll { selection });
+            assert_eq!(s.active_doc().content(), "X one X");
+            assert_eq!(reveal(&fx), Some(want), "{selection:?}");
+        }
+    }
+
+    #[test]
     fn a_replacement_joins_neither_the_typing_around_it_nor_another_replacement() {
         // Regression (#289): each change here only adds text right behind the one
         // before it, as typing does. One Undo then took back all of them.
-        for replace in [Message::ReplaceNext, Message::ReplaceAll] {
+        for replace in [
+            Message::ReplaceNext,
+            Message::ReplaceAll { selection: (0, 0) },
+        ] {
             let mut s = State::default();
             update(&mut s, Message::Edited("foo".into()));
             find_for(&mut s, "foo");
@@ -2984,7 +3020,7 @@ mod tests {
         assert!(matches!(fx.last(), Some(Effect::RevealRange { .. })));
 
         // Replace all: one edit, from the first change to the last.
-        let fx = update(&mut s, Message::ReplaceAll);
+        let fx = update(&mut s, Message::ReplaceAll { selection: (0, 0) });
         assert_eq!(s.active_doc().content(), "xy1 b xy2");
         assert_eq!(applied_edits(&fx), [(id, edit_at(6, "a", "xy"))]);
 
@@ -3039,7 +3075,7 @@ mod tests {
         update(&mut s, Message::FindOptionToggled(FindOption::Regex));
         update(&mut s, Message::FindQueryChanged(r"(\w)(\d)".into()));
         update(&mut s, Message::ReplaceTextChanged("$2$1".into()));
-        update(&mut s, Message::ReplaceAll);
+        update(&mut s, Message::ReplaceAll { selection: (0, 0) });
         assert_eq!(s.active_doc().content(), "1a 2b");
     }
 
@@ -3058,7 +3094,7 @@ mod tests {
         );
         find_for(&mut s, "zzz");
         update(&mut s, Message::ReplaceTextChanged("X".into()));
-        let fx = update(&mut s, Message::ReplaceAll);
+        let fx = update(&mut s, Message::ReplaceAll { selection: (0, 0) });
         assert_eq!(s.active_doc().content(), "hello");
         assert!(
             !s.active_doc().dirty(),
@@ -4036,7 +4072,7 @@ mod tests {
             Just(Message::FindNext),
             Just(Message::FindPrev),
             Just(Message::ReplaceNext),
-            Just(Message::ReplaceAll),
+            (0usize..64, 0usize..64).prop_map(|selection| Message::ReplaceAll { selection }),
             r"[a-c*+?.()\[\]\\^$|{}]{0,6}".prop_map(Message::FindQueryChanged),
             // The query from a selection on one line (#97 item 1): the same
             // characters, no newline.
@@ -4441,11 +4477,13 @@ mod tests {
 
         /// After any messages, the find state fits the active text: a highlighted
         /// match and every `RevealRange` lie inside the text, and they start and
-        /// end at character boundaries.
+        /// end at character boundaries. Only a selection that was made backwards is
+        /// revealed backwards.
         #[test]
         fn find_state_and_reveals_stay_in_bounds(seq in prop::collection::vec(arb_message(), 0..80)) {
             let mut s = State::default();
             for m in seq {
+                let backwards = matches!(m, Message::ReplaceAll { selection: (a, b) } if a > b);
                 let effects = update(&mut s, m);
                 let content = s.active_doc().content();
                 if let Some(hit) = s.find.current {
@@ -4456,8 +4494,8 @@ mod tests {
                 }
                 for e in &effects {
                     if let Effect::RevealRange { start, end } = e {
-                        prop_assert!(start <= end);
-                        prop_assert!(*end <= content.len());
+                        prop_assert!(start <= end || backwards);
+                        prop_assert!(*start.max(end) <= content.len());
                         prop_assert!(content.is_char_boundary(*start));
                         prop_assert!(content.is_char_boundary(*end));
                     }
@@ -4808,7 +4846,7 @@ mod tests {
                     Rewrite::ReplaceAll { query, replacement } => {
                         update(&mut s, Message::FindQueryChanged(query));
                         update(&mut s, Message::ReplaceTextChanged(replacement));
-                        update(&mut s, Message::ReplaceAll);
+                        update(&mut s, Message::ReplaceAll { selection: (0, 0) });
                     }
                     Rewrite::ReplaceNext { query, replacement } => {
                         update(&mut s, Message::FindQueryChanged(query));

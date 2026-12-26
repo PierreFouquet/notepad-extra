@@ -1,11 +1,12 @@
-//! Gives the keyboard to the text, unless the caret is in a field of the find bar (#221).
+//! Gives the keyboard to the text, unless the caret is in a field of the find bar (#221),
+//! and carries out the shortcuts (ADR-0237).
 //!
 //! In iced the text loses the keyboard with every click beside it and with Escape, and it
 //! does not have it at the start. The widget here is around the whole window and gives it
 //! back. Why not a `focus` after each message: ADR-0226. It also keeps a key pressed with
-//! Ctrl or Alt from typing (ADR-0227), and gives Undo and Redo to the field with the
-//! caret (ADR-0237).
+//! Ctrl or Alt from typing (ADR-0227).
 
+use crate::{Message, on_key};
 use iced::advanced::widget::operation::{Focusable, focusable::focus};
 use iced::advanced::widget::{Id, Operation, Tree, tree};
 use iced::advanced::{Clipboard, Layout, Shell, Widget};
@@ -43,26 +44,13 @@ pub fn types(held: Modifiers, system: &str) -> bool {
 }
 
 /// Put the widget that gives out the keyboard around `content`, the whole window.
-///
-/// Before anything gets a key pressed with Ctrl or Alt, `in_field` is asked what it means
-/// in the widget that has the keyboard. If it returns a message, the key means only that:
-/// the message is sent, except behind the About panel, and the event is captured.
-pub fn keyboard<'a, Message: 'a>(
-    content: Element<'a, Message>,
-    screen: Screen,
-    in_field: fn(&Id, &Event) -> Option<Message>,
-) -> Element<'a, Message> {
-    Element::new(Keyboard {
-        content,
-        screen,
-        in_field,
-    })
+pub fn keyboard<'a>(content: Element<'a, Message>, screen: Screen) -> Element<'a, Message> {
+    Element::new(Keyboard { content, screen })
 }
 
-struct Keyboard<'a, Message> {
+struct Keyboard<'a> {
     content: Element<'a, Message>,
     screen: Screen,
-    in_field: fn(&Id, &Event) -> Option<Message>,
 }
 
 /// What is remembered from one event to the next.
@@ -92,7 +80,7 @@ impl Operation for Look {
     }
 }
 
-impl<Message> Keyboard<'_, Message> {
+impl Keyboard<'_> {
     /// If something else is on the screen since the last call, give the keyboard to the
     /// text if nobody has it, or if another document is shown.
     fn give_out(&mut self, tree: &mut Tree, layout: Layout<'_>, renderer: &Renderer) {
@@ -114,7 +102,7 @@ impl<Message> Keyboard<'_, Message> {
     }
 }
 
-impl<Message> Widget<Message, Theme, Renderer> for Keyboard<'_, Message> {
+impl Widget<Message, Theme, Renderer> for Keyboard<'_> {
     fn update(
         &mut self,
         tree: &mut Tree,
@@ -173,14 +161,17 @@ impl<Message> Widget<Message, Theme, Renderer> for Keyboard<'_, Message> {
         if may_take_it || shortcut || typed && menu_open {
             content.operate(inner, layout, renderer, &mut before);
         }
-        if let Some(at) = &before.0
-            && let Some(message) = (self.in_field)(at, event)
+        // Only here both the order of the keys and who has the keyboard are known
+        // (ADR-0237).
+        if let Event::Keyboard(keyboard::Event::KeyPressed {
+            key,
+            physical_key,
+            modifiers,
+            ..
+        }) = event
+            && let Some(message) = on_key(before.0.as_ref(), key, *physical_key, *modifiers)
         {
-            if !self.screen.covered {
-                shell.publish(message);
-            }
-            shell.capture_event();
-            return;
+            shell.publish(message);
         }
         if typed && (self.screen.covered || menu_open && before.0 == Some(TEXT)) {
             return;
@@ -360,33 +351,44 @@ mod tests {
             app
         }
 
-        /// One round of iced's own loop: an event, the messages that come of it, and
-        /// after each message a new frame.
         fn event(&mut self, event: Event) {
+            self.events(&[event]);
+        }
+
+        /// One round of iced's own loop: the events that have arrived, the messages of
+        /// the widgets, then those of the shell's subscription, and after each message a
+        /// new frame.
+        fn events(&mut self, events: &[Event]) {
             let mut messages = Vec::new();
-            let (_, status) = self.widgets(&event, &mut messages);
-            messages.extend(on_event(event, status, window::Id::unique()));
+            let (_, statuses) = self.widgets(events, &mut messages);
+            for (event, status) in events.iter().zip(statuses) {
+                messages.extend(on_event(event.clone(), status, window::Id::unique()));
+            }
             for message in messages {
                 self.send(message);
             }
         }
 
-        fn widgets(&mut self, event: &Event, messages: &mut Vec<Message>) -> (State, Status) {
+        fn widgets(
+            &mut self,
+            events: &[Event],
+            messages: &mut Vec<Message>,
+        ) -> (State, Vec<Status>) {
             let mut ui = UserInterface::build(
                 self.shell.view(),
                 SIZE,
                 std::mem::take(&mut self.cache),
                 &mut self.renderer,
             );
-            let (state, statuses) = ui.update(
-                std::slice::from_ref(event),
+            let updated = ui.update(
+                events,
                 self.cursor,
                 &mut self.renderer,
                 &mut self.clipboard,
                 messages,
             );
             self.cache = ui.into_cache();
-            (state, statuses[0])
+            updated
         }
 
         fn send(&mut self, message: Message) {
@@ -413,7 +415,7 @@ mod tests {
         /// When the widgets want to be drawn again, asked with a new frame.
         fn next_redraw(&mut self) -> window::RedrawRequest {
             let frame = Event::Window(window::Event::RedrawRequested(Instant::now()));
-            match self.widgets(&frame, &mut Vec::new()).0 {
+            match self.widgets(&[frame], &mut Vec::new()).0 {
                 State::Updated { redraw_request, .. } => redraw_request,
                 State::Outdated => panic!("a frame changes nothing on the screen"),
             }
@@ -428,12 +430,9 @@ mod tests {
         }
 
         /// The key press `press` while `held` is held down.
-        fn holds(&mut self, held: Modifiers, mut press: Event) {
-            if let Event::Keyboard(KeyEvent::KeyPressed { modifiers, .. }) = &mut press {
-                *modifiers = held;
-            }
+        fn holds(&mut self, held: Modifiers, press: Event) {
             self.event(Event::Keyboard(KeyEvent::ModifiersChanged(held)));
-            self.event(press);
+            self.event(with(held, press));
             let none = Modifiers::NONE;
             self.event(Event::Keyboard(KeyEvent::ModifiersChanged(none)));
         }
@@ -501,6 +500,14 @@ mod tests {
     /// The press of a key that types `c`.
     fn character(c: &str) -> Event {
         simulator::press_key(Key::Character(c.into()), Some(c.into()))
+    }
+
+    /// The key press `press` with `held` held down.
+    fn with(held: Modifiers, mut press: Event) -> Event {
+        if let Event::Keyboard(KeyEvent::KeyPressed { modifiers, .. }) = &mut press {
+            *modifiers = held;
+        }
+        press
     }
 
     /// Open a file, as after a choice in the file dialog.
@@ -828,6 +835,47 @@ mod tests {
         assert_eq!(app.text(), "");
     }
 
+    #[test]
+    fn a_shortcut_works_once_whatever_is_open() {
+        let mut app = App::start();
+        app.send(opened("/tmp/notes.txt", "a cat"));
+        let dropdown = app.place_of("Language:") + Vector::new(80.0, 0.0);
+        let size = app.shell.core.font_size();
+        let zooms = |app: &mut App, when: &str| {
+            app.shortcut("=");
+            assert_eq!(app.shell.core.font_size(), size + 1, "{when}");
+            app.shortcut("0");
+            assert_eq!(app.shell.core.font_size(), size, "{when}");
+        };
+        zooms(&mut app, "at the start");
+        app.clicks_at(dropdown);
+        zooms(&mut app, "with a list open");
+        app.clicks_at(dropdown);
+        app.send(Message::ContextMenuOpened);
+        zooms(&mut app, "with a menu open");
+        app.send(Message::ContextMenuDismissed);
+        app.shortcut("f");
+        zooms(&mut app, "in a field");
+        app.send(changed_on_disk(&app));
+        zooms(&mut app, "with a question");
+        app.clicks("About");
+        app.presses(Named::Escape);
+        assert!(!app.shell.core.about_open());
+        assert!(app.shell.core.find.open, "one Escape closes one thing");
+        app.presses(Named::Escape);
+        assert!(!app.shell.core.find.open);
+    }
+
+    /// While the app is busy, several keys arrive at once.
+    #[test]
+    fn a_letter_typed_right_after_undo_is_not_what_it_takes_back() {
+        let mut app = App::start();
+        app.types("cat");
+        let undo = with(Modifiers::COMMAND, character("z"));
+        app.events(&[undo, character("y")]);
+        assert_eq!(app.text(), "y");
+    }
+
     /// #224
     #[test]
     fn undo_and_redo_change_the_field_with_the_caret_and_nothing_else() {
@@ -990,18 +1038,6 @@ mod tests {
         let _ = notepad_core::update(&mut app.shell.core, other);
         app.shortcut("z");
         assert_eq!(app.shell.core.find.query, "é");
-    }
-
-    #[test]
-    fn undo_with_the_caret_in_a_field_behind_the_about_panel_does_nothing() {
-        let mut app = App::start();
-        app.types("cat");
-        app.shortcut("f");
-        app.types("dog");
-        app.clicks("About");
-        app.shortcut("z");
-        assert_eq!(app.shell.core.find.query, "dog");
-        assert_eq!(app.text(), "cat");
     }
 
     #[test]

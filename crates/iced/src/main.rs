@@ -207,17 +207,18 @@ fn request_exit() -> Task<Message> {
 }
 
 /// Turn a key press into a [`Message`] for the keyboard shortcuts (#39), whatever has
-/// the focus.
+/// the focus. `at` is the widget that has it, which matters only for Undo and Redo: in a
+/// field of the find bar they are for that field (#224).
 ///
 /// * **F3 / Shift+F3**: find the next / previous match.
 /// * **Escape**: close the About panel or the find bar. [`Shell::dispatch`] looks which
 ///   is open.
 /// * Ctrl or Cmd with another key: see [`command_shortcut`].
 ///
-/// Shortcuts are carried out from here only (ADR-0160), except for those in
-/// [`on_key_in_field`]. This cannot keep the widget that has the focus from also typing
-/// the character: Ctrl+= would type "=". [`keyboard::keyboard`] prevents that (ADR-0227).
+/// Shortcuts are carried out from here only (ADR-0160). [`keyboard::keyboard`] calls this
+/// for every key press (ADR-0237).
 fn on_key(
+    at: Option<&iced::advanced::widget::Id>,
     key: &iced::keyboard::Key,
     physical_key: iced::keyboard::key::Physical,
     modifiers: iced::keyboard::Modifiers,
@@ -236,7 +237,15 @@ fn on_key(
         Key::Named(Named::Escape) => return Some(Message::Escape),
         _ => {}
     }
-    command_shortcut(key, physical_key, modifiers)
+    let message = command_shortcut(key, physical_key, modifiers)?;
+    let field = FindField::ALL
+        .into_iter()
+        .find(|field| at == Some(&field.id()));
+    Some(match (message, field) {
+        (Message::Undo, Some(field)) => Message::UndoIn(field),
+        (Message::Redo, Some(field)) => Message::RedoIn(field),
+        (message, _) => message,
+    })
 }
 
 /// The shortcuts made of Ctrl or Cmd and a character (#39). [`on_key`] carries them
@@ -290,49 +299,16 @@ fn command_shortcut(
     }
 }
 
-/// What a key press means while the widget `at` has the keyboard, if that is not what
-/// [`on_key`] says: with the caret in a field of the find bar, Undo and Redo are for that
-/// field (#224, ADR-0237).
-fn on_key_in_field(at: &iced::advanced::widget::Id, event: &iced::Event) -> Option<Message> {
-    let iced::Event::Keyboard(iced::keyboard::Event::KeyPressed {
-        key,
-        physical_key,
-        modifiers,
-        ..
-    }) = event
-    else {
-        return None;
-    };
-    let field = FindField::ALL.into_iter().find(|field| field.id() == *at)?;
-    match command_shortcut(key, *physical_key, *modifiers)? {
-        Message::Undo => Some(Message::UndoIn(field)),
-        Message::Redo => Some(Message::RedoIn(field)),
-        _ => None,
-    }
-}
-
-/// Turn an event into a message, if the shell has one for it. Key presses go to
-/// [`on_key`] (#39), the mouse wheel becomes [`Message::ScrollNudge`], and the rest
-/// goes to [`on_window_event`] (#42, #69, #70). This is a function and not a closure
-/// because `iced::event::listen_with` only takes a plain function.
-///
-/// Undo and Redo give `None` if they were captured, because then they were for a field
-/// of the find bar ([`on_key_in_field`]).
+/// Turn an event into a message, if the shell has one for it. The mouse wheel becomes
+/// [`Message::ScrollNudge`], and the rest goes to [`on_window_event`] (#42, #69, #70).
+/// Key presses go to [`on_key`] instead. This is a function and not a closure because
+/// `iced::event::listen_with` only takes a plain function.
 fn on_event(
     event: iced::Event,
     status: iced::event::Status,
     id: iced::window::Id,
 ) -> Option<Message> {
     match &event {
-        iced::Event::Keyboard(iced::keyboard::Event::KeyPressed {
-            key,
-            physical_key,
-            modifiers,
-            ..
-        }) => on_key(key, *physical_key, *modifiers).filter(|message| {
-            !(status == iced::event::Status::Captured
-                && matches!(message, Message::Undo | Message::Redo))
-        }),
         // An open dropdown sends no message when it is scrolled, so `update` would not
         // run and old rows would stay on screen (ADR-0072). Turn every wheel scroll
         // into a message.
@@ -2011,9 +1987,9 @@ impl Shell {
         )
     }
 
-    /// What the shell listens to all the time. All events of the window and the
-    /// keyboard, for the shortcuts (#39) and for dropped files (#42), become messages
-    /// in [`on_event`]. The watch reports open files that change on disk (#51).
+    /// What the shell listens to all the time. Dropped files (#42) and other events of
+    /// the window become messages in [`on_event`]. The watch reports open files that
+    /// change on disk (#51).
     fn subscription(&self) -> Subscription<Message> {
         let mut subs = vec![
             iced::event::listen_with(on_event),
@@ -3102,7 +3078,7 @@ impl Shell {
             menu_open,
             covered: self.core.about_open(),
         };
-        keyboard::keyboard(float(content.into(), in_front), screen, on_key_in_field)
+        keyboard::keyboard(float(content.into(), in_front), screen)
     }
 
     /// The bar that asks "close with unsaved changes?" (#31, ADR-0007). Its buttons,
@@ -7059,7 +7035,7 @@ mod tests {
     /// [`super::on_key`] for a key whose place on the keyboard does not matter.
     fn on_key(key: Key, modifiers: Modifiers) -> Option<Message> {
         let nowhere = Physical::Unidentified(NativeCode::Unidentified);
-        super::on_key(&key, nowhere, modifiers)
+        super::on_key(None, &key, nowhere, modifiers)
     }
 
     #[test]
@@ -7164,7 +7140,10 @@ mod tests {
 
     /// What Ctrl or Cmd does together with the key at `place` if that key types `c`.
     fn command_at(place: Code, c: &str) -> String {
-        format!("{:?}", super::on_key(&ch(c), Physical::Code(place), cmd()))
+        format!(
+            "{:?}",
+            super::on_key(None, &ch(c), Physical::Code(place), cmd())
+        )
     }
 
     #[test]
@@ -7192,7 +7171,7 @@ mod tests {
         // A Thai keyboard has a letter in the place of the 0.
         assert_eq!(command_at(Code::Digit0, "จ"), "Some(ZoomReset)");
         let place = Physical::Code(Code::KeyS);
-        let save_as = super::on_key(&ch("ы"), place, cmd() | Modifiers::SHIFT);
+        let save_as = super::on_key(None, &ch("ы"), place, cmd() | Modifiers::SHIFT);
         assert!(matches!(save_as, Some(Message::SaveAs)));
     }
 
@@ -7222,11 +7201,11 @@ mod tests {
     }
 
     #[test]
-    fn on_event_routes_key_presses_and_falls_back_to_window_events() {
+    fn on_event_passes_window_events_on_and_leaves_key_presses_alone() {
         let id = iced::window::Id::unique();
         let status = iced::event::Status::Ignored;
 
-        // A key press goes through the table of shortcuts (Ctrl+S is Save).
+        // `on_key` has carried out a shortcut (Ctrl+S) already. Here it would run twice.
         let key = iced::Event::Keyboard(iced::keyboard::Event::KeyPressed {
             key: ch("s"),
             modified_key: ch("s"),
@@ -7238,7 +7217,7 @@ mod tests {
             text: None,
             repeat: false,
         });
-        assert!(matches!(on_event(key, status, id), Some(Message::Save)));
+        assert!(on_event(key, status, id).is_none());
 
         // An event that is not from the keyboard still reaches `on_window_event`, here
         // a dropped file.

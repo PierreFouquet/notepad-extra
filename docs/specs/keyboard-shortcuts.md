@@ -31,6 +31,8 @@ open.
 | Quit | Ctrl+Q | Cmd+Q |
 | Close About, or else the find bar | Escape | Escape |
 
+- A shortcut acts on what was typed before it, even while the app is busy. So a letter typed right after
+  Ctrl+Z is not what it takes back (ADR-0237).
 - Undo and Redo change the document, unless the cursor is in a field of the find bar (see
   [below](#in-the-find-bar)).
 - Caps Lock makes no difference. Shift matters only for S, Z and F3.
@@ -82,7 +84,7 @@ open.
   and in the line field it goes to that line.
 - Copy, cut, paste, select all, the arrow keys, Home and End work inside each field.
 - Undo and Redo change only the field with the cursor, and never the document, even with nothing left
-  to take back (ADR-0237). One step is the same as [in the text](undo-and-redo.md#what-one-step-is),
+  to take back. One step is the same as [in the text](undo-and-redo.md#what-one-step-is),
   and the cursor goes to the end of what changed. A search text that comes back is searched for at once.
 - The steps start anew each time the bar opens, so a word that was filled in from the text stays.
 
@@ -121,7 +123,9 @@ open.
   `tests::f3_and_escape_fire_without_the_command_modifier`,
   `tests::accelerators_ignore_the_letter_case_of_the_key`,
   `tests::plain_keys_and_unbound_accelerators_are_left_alone`,
-  `tests::on_event_routes_key_presses_and_falls_back_to_window_events`.
+  `tests::on_event_passes_window_events_on_and_leaves_key_presses_alone`,
+  `keyboard::tests::a_shortcut_works_once_whatever_is_open`.
+- What was typed before it: `keyboard::tests::a_letter_typed_right_after_undo_is_not_what_it_takes_back`.
 - Other keyboards: `tests::a_letter_that_is_not_latin_counts_as_the_place_of_its_key`,
   `tests::a_latin_letter_or_a_sign_counts_wherever_its_key_is`,
   `keyboard::tests::select_all_copy_and_paste_work_with_a_russian_keyboard`.
@@ -141,8 +145,7 @@ open.
   `keyboard::tests::an_undone_search_text_is_searched_for_like_a_typed_one`,
   `keyboard::tests::what_can_be_undone_in_a_field_starts_anew_when_the_bar_opens`,
   `keyboard::tests::undo_in_a_field_works_with_a_russian_keyboard`,
-  `keyboard::tests::a_step_that_does_not_fit_the_field_does_nothing`,
-  `keyboard::tests::undo_with_the_caret_in_a_field_behind_the_about_panel_does_nothing`.
+  `keyboard::tests::a_step_that_does_not_fit_the_field_does_nothing`.
 - Escape and Quit: `tests::escape_dismisses_about_then_find_then_is_inert`,
   `tests::close_request_and_ctrl_q_route_to_the_quit_guard`.
 - No test: F3 with the bar closed, and the second table, apart from the presses these tests use along the way.
@@ -159,3 +162,4 @@ open.
 | #225 | The same goes for the fields of the find bar, so zooming there no longer types the sign | accepted |
 | #224 | With the caret in a field of the find bar, the shortcuts for Undo and Redo change that field and never the document. One step is the same there as in the text | accepted |
 | #224 | What can be undone in a field of the find bar starts anew each time the bar opens | proposed |
+| #224 | A letter typed right after Ctrl+Z, while the app is busy, is no longer taken back instead of the change | proposed |

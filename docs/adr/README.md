@@ -172,7 +172,7 @@ Code, scripts and rules point to a decision by its number, such as ADR-0030.
 | [0157](0157-preferences-are-json.md) | Preferences are stored as JSON | accepted |
 | [0158](0158-speed-is-held-by-timed-tests.md) | Speed is held by ordinary tests with a wide time limit | accepted |
 | [0159](0159-no-menu-bar.md) | There is no menu bar | accepted |
-| [0160](0160-one-listener-for-shortcuts.md) | Shortcuts come from one listener for the whole window | accepted |
+| [0160](0160-one-listener-for-shortcuts.md) | Shortcuts are carried out in one place for the whole window | accepted |
 | [0161](0161-right-click-menu-in-the-shell.md) | The right-click menu is drawn by the shell, not by the editor | accepted |
 | [0162](0162-drawing-only-reads.md) | Drawing only reads values that were worked out beforehand | accepted |
 | [0163](0163-no-command-line-options.md) | The app has no command-line options and ignores what looks like one | accepted |
@@ -234,4 +234,4 @@ Code, scripts and rules point to a decision by its number, such as ADR-0030.
 | [0219](0219-everything-we-write-is-simple-and-clear.md) | Everything we write is simple, clear and sounds human | accepted |
 | [0226](0226-one-widget-gives-out-the-keyboard.md) | One widget around the window gives out the keyboard | proposed |
 | [0227](0227-keys-with-ctrl-or-alt-lose-their-character.md) | A key pressed with Ctrl or Alt loses its character before a widget sees it | proposed |
-| [0237](0237-a-field-takes-undo-for-itself.md) | A field of the find bar takes Undo and Redo for itself | proposed |
+| [0237](0237-shortcuts-come-from-the-widget-around-the-window.md) | The widget around the window carries out the shortcuts | proposed |

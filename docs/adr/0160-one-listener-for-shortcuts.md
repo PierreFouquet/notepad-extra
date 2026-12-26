@@ -1,4 +1,4 @@
-# ADR-0160: Shortcuts come from one listener for the whole window
+# ADR-0160: Shortcuts are carried out in one place for the whole window
 
 Status: accepted
 Date: 2026-07-08
@@ -14,14 +14,13 @@ focused widget, so the editor would still type the `=` of Ctrl and `=`.
 
 ## Decision
 
-One listener for the whole window turns key presses into actions. The shortcuts with Ctrl or Cmd are
-in one table. The editor looks at that table for one reason only: to swallow such a key without
-acting on it.
+One place for the whole window turns key presses into actions. Which one: ADR-0237. The shortcuts
+with Ctrl or Cmd are in one table. The editor looks at that table for one reason only: to swallow
+such a key without acting on it.
 
 ## Consequences
 
-- Each shortcut is defined and carried out in one place, and cannot run twice. For Undo and Redo in
-  the find bar see ADR-0237.
+- Each shortcut is defined and carried out in one place, and cannot run twice.
 - A new shortcut is one row in the table. Nothing else is needed to keep its letter from
   being typed (ADR-0227).
 - The editor's own keys, such as Ctrl+C, Ctrl+V, Ctrl+X and Ctrl+A, are not in the table and stay

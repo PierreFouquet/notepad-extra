@@ -96,7 +96,7 @@ Finding text in the active tab, replacing it, and going to a line by its number.
 - #284: `Next` does not scroll back to a match that is still selected, if it is the only one.
 - #244: in a narrow window, `Go` and `×` are cut off.
 - #245: one match reads `1 matches`.
-- In a regular expression, `\n\r` counts as two line endings, so `^$` finds an empty line between
+- #475: in a regular expression, `\n\r` counts as two line endings, so `^$` finds an empty line between
   the two. Elsewhere it is one ending (ADR-0223).
 
 ## Out of scope

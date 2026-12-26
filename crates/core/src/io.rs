@@ -158,12 +158,18 @@ fn swap_in(path: &Path, bytes: &[u8]) -> io::Result<bool> {
     }
 }
 
-/// The extended attributes of `file`, each with its value: access lists, tags, security
-/// labels and the like, and for root also `trusted.*`. `None` if one cannot be read, or if
-/// the file system may leave some out of its list (ADR-0235, ADR-0241).
+/// The extended attributes of a file by their names.
 #[cfg(target_os = "linux")]
-fn attributes(file: &File) -> Option<BTreeMap<Vec<u8>, Vec<u8>>> {
-    use rustix::fs::{fgetxattr, flistxattr, fstatfs};
+type Extended = BTreeMap<Vec<u8>, Vec<u8>>;
+
+/// Whether `file` is encrypted, and its extended attributes, each with its value: access
+/// lists, tags, security labels and the like, and for root also `trusted.*`. `None` if any of
+/// this cannot be read, or if the file system may leave some out of its list (ADR-0235,
+/// ADR-0241).
+#[cfg(target_os = "linux")]
+fn attributes(file: &File) -> Option<(bool, Extended)> {
+    use rustix::fs::{AtFlags, StatxAttributes, StatxFlags};
+    use rustix::fs::{fgetxattr, flistxattr, fstatfs, statx};
     // The file systems that list everything, by their numbers in `statfs`. On others, a file
     // may have more, such as access rights from Windows (#407). Try one before you add it
     // (ADR-0241).
@@ -181,16 +187,21 @@ fn attributes(file: &File) -> Option<BTreeMap<Vec<u8>, Vec<u8>>> {
     fstatfs(file)
         .ok()
         .filter(|system| COMPLETE.contains(&(system.f_type as u32)))?;
+    // The list does not show this (#498). A file system that does not report the mark cannot
+    // encrypt single files.
+    let status = statx(file, "", AtFlags::EMPTY_PATH, StatxFlags::empty()).ok()?;
+    let encrypted = status.stx_attributes.contains(StatxAttributes::ENCRYPTED);
     let len = flistxattr(file, &mut buffer).ok()?;
     let names = buffer[..len].to_vec();
-    names
+    let list = names
         .split(|byte| *byte == 0)
         .filter(|name| !name.is_empty())
         .map(|name| {
             let len = fgetxattr(file, name, &mut buffer).ok()?;
             Some((name.to_vec(), buffer[..len].to_vec()))
         })
-        .collect()
+        .collect::<Option<_>>()?;
+    Some((encrypted, list))
 }
 
 /// Always `false`. On Windows and macOS a new file would lose access rights or tags, and

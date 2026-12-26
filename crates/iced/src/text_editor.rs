@@ -4153,6 +4153,35 @@ mod tests {
         }
     }
 
+    /// A tab goes to the next multiple of four columns, the width that the text operations
+    /// count for it (#470).
+    #[test]
+    fn a_tab_is_drawn_as_wide_as_the_text_operations_count_it() {
+        let x_after = |blanks: &str| {
+            let mut window = Window::new(&format!("{blanks}x"));
+            window.next_frame(false);
+            let editor = &window.content.0.borrow().editor;
+            editor
+                .glyph_bounds(0, blanks.len())
+                .expect("the x is there")
+                .0
+        };
+        let tab = notepad_core::textops::DEFAULT_TAB_WIDTH;
+        for (blanks, columns) in [
+            ("\t", tab),
+            (" \t", tab),
+            ("   \t", tab),
+            ("    \t", 2 * tab),
+            ("\t\t", 2 * tab),
+        ] {
+            let (x, spaces) = (x_after(blanks), x_after(&" ".repeat(columns)));
+            assert!(
+                (x - spaces).abs() < 0.01,
+                "{blanks:?}: {x} and not {spaces}"
+            );
+        }
+    }
+
     /// A row of text that is only partly visible is cut off at the edge of the text area, at
     /// the bottom and at the top (#411).
     #[test]

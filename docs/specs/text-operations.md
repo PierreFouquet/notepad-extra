@@ -76,7 +76,8 @@ Fourteen ready-made changes to text, such as sorting lines or changing capitals,
 
 ### Known problems
 
-- #300: the width of four cannot be changed. It should be a preference (ADR-0148).
+- #300: the width of four cannot be changed, neither here nor for a tab on the screen (ADR-0266). It
+  should be a preference (ADR-0148).
 - #339: if a text has no final line ending and only the blank lines at its end are selected,
   `Remove Blank Lines` leaves an empty line behind.
 - #340: if the last line is selected without its line ending and an operation puts an empty line in

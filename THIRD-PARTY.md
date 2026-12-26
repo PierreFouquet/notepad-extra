@@ -33,7 +33,8 @@ crates, those for Windows and macOS too.
 - **Licence:** MIT OR Apache-2.0. Both texts, `LICENSE-MIT` and `LICENSE-APACHE`, are in the folder.
 - **Our changes:** one commit by its own authors,
   [`1e0074c`](https://github.com/pop-os/cosmic-text/commit/1e0074c83926041c16f9ee76afafe91819927013), which
-  stops a crash with text in both directions (#149). Tests, benches, fonts and screenshots are left out.
+  stops a crash with text in both directions (#149). A tab is drawn four columns wide instead of eight
+  (#470). Tests, benches, fonts and screenshots are left out.
   `vendor/cosmic-text/notepad-extra.patch` has the exact difference, and CI compares the copy with the
   release plus that patch. [vendor/cosmic-text/VENDORED.md](vendor/cosmic-text/VENDORED.md) says more, and
   when the copy can go.

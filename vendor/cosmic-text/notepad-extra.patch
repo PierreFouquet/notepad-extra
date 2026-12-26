@@ -57,6 +57,20 @@ index e1edbd2..8a4eece 100644
 -
 -[profile.test]
 -opt-level = 1
+diff --git a/src/buffer.rs b/src/buffer.rs
+index 369f861..6847ee5 100644
+--- a/src/buffer.rs
++++ b/src/buffer.rs
+@@ -260,7 +260,8 @@ impl Buffer {
+             redraw: false,
+             wrap: Wrap::WordOrGlyph,
+             monospace_width: None,
+-            tab_width: 8,
++            // NOTEPAD-EXTRA(#470): 8 in the release
++            tab_width: 4,
+         }
+     }
+ 
 diff --git a/src/shape.rs b/src/shape.rs
 index ff654b1..5ba758c 100644
 --- a/src/shape.rs

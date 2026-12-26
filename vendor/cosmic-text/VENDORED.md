@@ -1,6 +1,7 @@
 # Vendored crate: `vendor/cosmic-text`
 
-This is **cosmic-text 0.15.0** with one fix by its own authors that is not released yet.
+This is **cosmic-text 0.15.0** with one fix by its own authors that is not released yet, and with tabs
+of four columns.
 `[patch.crates-io]` in the root `Cargo.toml` makes the workspace use it instead of the release on
 crates.io. It is a dependency and not a member of the workspace (`exclude = ["vendor"]`), so our
 formatting, clippy and tests do not run on it.
@@ -21,6 +22,13 @@ The authors have fixed it in
 contains it: every one up to 0.19.0 still has the assert. A newer cosmic-text would not help anyway.
 iced 0.14, the newest iced, requires `cosmic-text = "0.15"`, so we would have to change iced too.
 
+### Tabs of four columns
+
+cosmic-text draws a tab eight columns wide, but the text operations of the app count four (#470,
+ADR-0266). cosmic-text has `Buffer::set_tab_width` for that. The app cannot call it: iced does not pass a
+width on, and `iced_graphics::text::Editor::buffer` lends the buffer only for reading. So the copy starts
+with four. There is nothing here to offer to the authors.
+
 ## What differs from the release
 
 The exact difference is in [`notepad-extra.patch`](notepad-extra.patch). In words:
@@ -33,6 +41,7 @@ The exact difference is in [`notepad-extra.patch`](notepad-extra.patch). In word
     and describe this instead.
   - Our own addition is a comment, `// NOTEPAD-EXTRA(#149): …`, above the loop, so that
     `rg NOTEPAD-EXTRA vendor/` finds it.
+- **`src/buffer.rs`**: `Buffer::new_empty` sets `tab_width` to 4 instead of 8 (#470).
 - **`Cargo.toml`** is the published one without the sections `[[test]]`, `[[bench]]`,
   `[dev-dependencies.*]` and `[profile.test]`. They are only for building cosmic-text on its own, and
   name files that are not copied here. A `NOTEPAD-EXTRA(#149)` comment at the top says so.
@@ -80,5 +89,6 @@ The top-level `THIRD-PARTY.md` lists this copy, for people who check the licence
 ## When to drop it
 
 Delete `vendor/cosmic-text` and the `[patch.crates-io]` entry as soon as the iced we use depends on a
-cosmic-text release with `1e0074c`. Then regenerate `Cargo.lock` and run
-`scripts/packaging-deps.sh`. The tests for #149 in `crates/iced/src/text_editor.rs` must still pass.
+cosmic-text release with `1e0074c` and lets the app choose how wide a tab is. Then regenerate
+`Cargo.lock` and run `scripts/packaging-deps.sh`. The tests for #149 and #470 in
+`crates/iced/src/text_editor.rs` must still pass.

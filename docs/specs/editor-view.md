@@ -18,6 +18,11 @@ The keys are in [Keyboard shortcuts](keyboard-shortcuts.md).
   single word wider than the window is not broken; it runs on to the right.
 - Wrapping never changes the text. The status bar shows the same line and column with it on or off.
 
+### Tab characters
+
+- A tab goes to the next multiple of four columns, also in the middle of a line. The text operations count
+  the same four (ADR-0266).
+
 ### Scrolling
 
 - The scrollbar on the right appears only when the text is taller than the view, the one at the
@@ -175,6 +180,7 @@ The keys are in [Keyboard shortcuts](keyboard-shortcuts.md).
   `text_editor::tests::the_mouse_does_not_move_the_text_sideways`.
 - The view stays put: `text_editor::tests::rewrites_in_place_keep_the_scroll_position`,
   `tests::undo_then_redo_reveals_the_edit_site_not_the_top`.
+- Tab characters: `text_editor::tests::a_tab_is_drawn_as_wide_as_the_text_operations_count_it`.
 - The text stays inside: `text_editor::tests::a_row_of_text_is_cut_off_at_the_edge_of_the_text_area`.
 - Line numbers: `app::tests::line_numbers_are_on_by_default`,
   `app::tests::toggle_line_numbers_flips_and_persists`,

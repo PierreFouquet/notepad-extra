@@ -260,7 +260,8 @@ impl Buffer {
             redraw: false,
             wrap: Wrap::WordOrGlyph,
             monospace_width: None,
-            tab_width: 8,
+            // NOTEPAD-EXTRA(#470): 8 in the release
+            tab_width: 4,
         }
     }
 

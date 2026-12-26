@@ -28,6 +28,8 @@ Fourteen ready-made changes to text, such as sorting lines or changing capitals,
 - All others change exactly the selected characters.
 - Afterwards the changed text is selected, and the caret is at the same end of it as before. After a
   double-click or a triple-click, it goes to the end.
+- The line ending of the last line is only selected if it was before, or if that line is empty now and
+  others are selected with it. So the next operation works on the same lines.
 - If nothing was selected, nothing is selected afterwards. The caret stays in the line with the same
   number, at the same place in that line (ADR-0252). If the line is shorter now, the caret is at its
   end. If there are fewer lines now, the caret is in the last one.
@@ -79,9 +81,8 @@ Fourteen ready-made changes to text, such as sorting lines or changing capitals,
 ### Known problems
 
 - #300: the width of four cannot be changed. It should be a preference (ADR-0148).
-- #340: if the last line is selected without its line ending and an operation puts an empty line in
-  its place, the next operation leaves that one out. So `Reverse Lines` twice does not bring the old
-  order back.
+- #340: if an operation puts an empty line at the end of a text without a final line ending, the next
+  operation leaves that one out. So `Reverse Lines` twice does not always bring the old order back.
 - #357: in a text with both kinds of line endings, an operation can put an empty line between a
   carriage return and a line break. That line is gone when the file is saved and opened again. An
   `LF` file then also counts as `CRLF`, so the next save changes every line ending.
@@ -97,6 +98,8 @@ Fourteen ready-made changes to text, such as sorting lines or changing capitals,
 - What it changes: `textops::tests::selection_scopes_the_op_and_line_ops_widen_to_whole_lines`,
   `textops::tests::a_line_op_leaves_out_a_line_the_selection_ends_at_the_start_of`,
   `textops::tests::line_ops_change_exactly_the_lines_with_a_selected_character`,
+  `textops::tests::an_empty_last_line_is_still_selected_for_the_next_operation`,
+  `textops::tests::reversing_selected_lines_twice_brings_them_back`,
   `textops::tests::character_op_touches_exactly_the_selection`,
   `app::tests::text_operation_rewrites_the_whole_document_and_marks_it_dirty`,
   `app::tests::text_operation_on_a_selection_reveals_the_transformed_span`,

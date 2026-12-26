@@ -252,4 +252,5 @@ Code, scripts and rules point to a decision by its number, such as ADR-0030.
 | [0247](0247-reload-keeps-the-encoding.md) | Reload keeps the encoding unless the bytes show a different one | accepted |
 | [0248](0248-a-cut-off-letter-is-still-utf-8.md) | Encoding is detected by BOM, then UTF-8, even if cut off, then a guess | accepted |
 | [0249](0249-a-waiting-save-keeps-its-own-text.md) | A waiting save writes the text as it was when the user saved, and no save is cut off | accepted |
+| [0250](0250-keep-mine-holds-until-a-save-or-a-load.md) | "Keep mine" holds until the text is saved or loaded again | accepted |
 | [0252](0252-the-core-says-where-the-caret-goes.md) | A change by the core is made in the editor's copy, and the core says where the caret goes | accepted |

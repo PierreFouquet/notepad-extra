@@ -317,6 +317,8 @@ decision to the user.
 | #402 | If the system loses file events, the app looks at all open files, so that no change by another program goes unnoticed | accepted |
 | #330 | While a program writes into a watched folder without a pause, the app does not ask the disk about the folder for every write, so that a change is still announced within about two seconds | accepted |
 | #309 | While a change is announced, the file is not read again only because it keeps growing | accepted |
+| #329 | After `Keep mine`, no further change to the file is announced until the text is saved or the file is loaded again. `Save` still asks before it overwrites the file (ADR-0250) | accepted |
+| #404 | After `Keep mine`, the tab counts as unsaved until it is saved (ADR-0250) | accepted |
 | #207 | `Save` in the question about closing a tab, and `Save all` when quitting, ask before they overwrite a file that another program has changed. `Save all` asks about one file after the other. Every answer, `Save As…` too, is about the file that the question names (ADR-0007) | accepted |
 | #209 | If two tabs have the same file, both are told about changes. What one of them saves is a change from outside for the other (ADR-0221) | accepted |
 | #334 | While a tab is being saved, it does not say that its file has changed, and does not offer `Reload`. If another program has changed the file during the save, the tab says so when the save is done | accepted |

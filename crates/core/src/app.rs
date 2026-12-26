@@ -513,7 +513,8 @@ pub enum Message {
     /// Read the active tab's file again and decode it with an encoding the user
     /// chose, to correct a wrongly detected one. It is decoded *strictly*
     /// ([`Decode::Strict`]): if the bytes are not valid in that encoding, the text
-    /// stays as it is, just as a save is refused when it would lose characters. An
+    /// stays as it is, just as a save is refused when it would lose characters. If the
+    /// tab has unsaved changes, the shell asks before it loads the text (#212). An
     /// unknown label ([`crate::encoding::FileEncoding::from_label`]) is ignored, and
     /// so is a tab without a path, because it has no file to read.
     ReopenAs(String),
@@ -584,8 +585,9 @@ pub enum Effect {
     PickOpenPath,
     /// Read this file, decode it and report it with the message that
     /// [`FileToRead::tab`] names. If that fails, the shell shows the error instead.
-    /// Nothing follows if the user decides not to load a very large file (ADR-0048), or
-    /// if the tab was closed or belongs to another file by then.
+    /// Nothing follows if the user decides not to load a very large file (ADR-0048) or to
+    /// keep the unsaved changes of the tab ([`Message::ReopenAs`]), or if the tab was
+    /// closed or belongs to another file by then.
     ReadFile(FileToRead),
     /// Show the system's save dialog for document `id`.
     PickSavePath { id: TabId },

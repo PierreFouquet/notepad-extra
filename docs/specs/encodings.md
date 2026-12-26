@@ -44,7 +44,18 @@ keeps it when the file is saved, and never loses a letter by saving in one that 
   `Error: Cannot reopen as UTF-8: 1 byte sequence(s) not valid UTF-8`.
 - `Windows-1252`, `ISO-8859-2` and `ISO-8859-15` have a meaning for every byte, so they are never
   refused.
-- If the file is very large, it asks first; see [large files](large-files.md).
+- If the tab has [unsaved changes](unsaved-changes.md), it asks first:
+  `“name” has unsaved changes. Loading it again will lose them.` with `Load anyway`, in red, and
+  `Cancel`. There is no `Save`, because that could write wrongly read letters into the file.
+- The question comes after the file has been read, so on a slow drive it takes that long to appear.
+- `Load anyway` reads the file once more and replaces the text of the tab that the question names,
+  even if another tab is selected. The window does not react until the file is read (ADR-0048).
+  `Cancel` changes nothing.
+- If the reopening is refused, it does not ask, because nothing is lost.
+- If the file is very large, it asks too; see [large files](large-files.md). That question also says
+  that unsaved edits will be lost, so there is only one.
+- The question about unsaved changes goes away in the same cases as the one about a large file. If
+  large files are waiting for an answer, it comes before them.
 - Afterwards the tab is not unsaved, and its undo history is empty.
 - In an `Untitled` tab it does nothing.
 - `Reload`, after another program changed the file, recognises the encoding again unless the user
@@ -52,10 +63,16 @@ keeps it when the file is saved, and never loses a letter by saving in one that 
 
 ### Known problems
 
-- #212: `Reopen as…` in a tab with unsaved edits throws them away without asking, and Undo does not
-  bring them back. Only a very large file asks first, and says that they will be lost.
-- #323: text that is typed, or saved to the same file, while `Reopen as…` reads the file is replaced
-  by the text from the disk, and nothing says so.
+- #323: if the tab is saved to the same file while `Reopen as…` reads it, the text that was just
+  saved is replaced by the older text from the disk, and nothing says so. `Load anyway` while the tab is
+  still being saved can read a file that is only half written. The tab then counts as saved, and the next
+  save writes that half.
+- #404: a text that was kept with `Keep mine` does not count as unsaved, so `Reopen as…` replaces it without
+  asking.
+- #305: in a window that is lower than about 520 px and only just wide enough for the question, a
+  double click on an entry of `Reopen as…` also answers it, and the changes are lost.
+- #338: after Undo has taken the changes back, the question before `Reopen as…` stays and still says
+  that there are unsaved ones.
 - #214: a file with a BOM that has invalid bytes shows them as `�`, and saving it writes the `�` in
   their place and says nothing.
 - #386: if the user chose the encoding of a file and another program saves it in a different one,
@@ -103,10 +120,18 @@ keeps it when the file is saved, and never loses a letter by saving in one that 
   `encoding::tests::decode_strict_blocks_odd_length_utf16`,
   `encoding::tests::decode_strict_never_blocks_a_total_single_byte_code_page` (only for
   Windows-1252), `encoding::tests::utf16_reopened_without_a_bom_saves_without_adding_one`.
+- Unsaved changes: `tests::reopening_asks_before_it_loses_unsaved_changes`,
+  `tests::reopening_asks_about_an_encoding_that_was_picked_and_not_saved`,
+  `tests::a_refused_reopening_does_not_ask_and_keeps_the_changes`,
+  `tests::reopening_a_large_file_with_unsaved_changes_asks_once`,
+  `tests::the_question_about_unsaved_changes_comes_before_those_about_large_files`,
+  `ui_tests::the_question_before_reopening_says_what_is_lost_and_its_buttons_answer`,
+  `ui_tests::a_double_click_in_the_list_of_reopen_as_does_not_answer_the_question`.
 - `Reload`: the tests are in the spec for changes from outside.
 - No test: a file recognised as an encoding outside the list shows that one's name.
 - No test: a refused save leaves the file on the disk as it was, through the whole app.
 - No test: choosing another encoding leaves the line endings as they are (#267).
+- No test: `Load anyway` is red.
 - First contact: `evals/encodings.md`.
 
 ## Changes
@@ -117,3 +142,4 @@ keeps it when the file is saved, and never loses a letter by saving in one that 
 | #236 | `Reopen as…` asks first if the file is very large | accepted |
 | #213 | An encoding that was chosen but not saved does not change how `Reload` reads the file | accepted |
 | #287 | `Reload` recognises the encoding again, as when a file is opened, unless the user chose it by hand | accepted |
+| #212 | `Reopen as…` asks first if the tab has unsaved changes, like closing the tab does | accepted |

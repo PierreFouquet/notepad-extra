@@ -30,7 +30,8 @@ that nobody sits in front of a frozen window and wonders why.
   - `“name” has a very long line.`
   - `“name” uses classic Mac OS (CR) line endings, which are edited as one very long line.` This one
     is also added to the first two with `and` when both are true.
-- The answers are `Open anyway` and `Cancel`.
+- The answers are `Open anyway` and `Cancel`. They are beside the text if there is room, and below it
+  if not.
 - When an open file is read again, it says `Loading it again` instead of `Opening it`, and the first
   answer is `Load anyway`. If the tab has unsaved edits, it also says
   `Your unsaved edits will be lost.`, and that answer is red.

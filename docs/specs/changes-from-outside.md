@@ -75,8 +75,8 @@ decision to the user.
   files are not announced either, and `Save` overwrites them without asking.
 - #278: after `Keep in editor` the announcement comes back with the next change to any file in that
   folder, and `Save` asks again.
-- #323: text that is typed, or saved to the same file, while `Reload` or `Reopen as…` reads the file
-  is replaced by the older text from the disk, and nothing says so.
+- #323: text that is typed while `Reload` reads the file, or saved to the same file while `Reload`
+  or `Reopen as…` reads it, is replaced by the older text from the disk, and nothing says so.
 - #232: the announcement stays when a file is moved away and back, or is put back with its old time
   and size.
 - #211: a change is noticed a moment late, and a `Save` in that moment overwrites it without asking.
@@ -87,6 +87,7 @@ decision to the user.
 - #250: nothing marks a tab whose file changed until that tab is selected.
 - #208: a tab whose file was deleted is not unsaved, so it closes without asking, although its text
   exists nowhere else. It should count as unsaved (ADR-0133).
+- #404: a text that was kept with `Keep mine` does not count as unsaved, so its tab closes without asking.
 - #209: if the same file is open in two tabs, only one of them is told about a change.
 - #386: if the user chose the encoding of a file and the other program saves it in a different one,
   `Reload` can show wrong letters or `�`. A save after that can damage the file, and nothing says so.

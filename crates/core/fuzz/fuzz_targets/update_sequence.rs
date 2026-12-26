@@ -5,94 +5,180 @@
 
 use arbitrary::{Arbitrary, Unstructured};
 use libfuzzer_sys::fuzz_target;
-use notepad_core::{DiskMeta, FileEncoding, FindOption, Message, State, TabId, update};
+use notepad_core::{
+    Decode, DiskMeta, FileEncoding, FindOption, Message, State, TabId, TextOp, encoding, update,
+};
 use std::path::PathBuf;
 
-// Built by hand, not derived on the core types (ADR-0107). Add every new `Message`
-// here, or it is never fuzzed.
-fn arb_message(u: &mut Unstructured) -> arbitrary::Result<Message> {
-    Ok(match u.int_in_range(0u8..=34)? {
-        0 => Message::NewTab,
-        1 => Message::OpenRequested,
-        2 => Message::SaveRequested,
-        3 => Message::SaveAsRequested,
-        4 => Message::Edited(String::arbitrary(u)?),
-        5 => Message::Undo,
-        6 => Message::Redo,
-        7 => Message::TabSelected(u.int_in_range(0usize..=8)?),
-        8 => Message::TabClosed(u.int_in_range(0usize..=8)?),
-        9 => Message::FileLoaded {
+/// Makes one kind of message out of random bytes.
+type Make = fn(&mut Unstructured) -> arbitrary::Result<Message>;
+
+// Built by hand, not derived on the core types (ADR-0107). The test
+// `the_fuzz_target_makes_every_kind_of_message` in the core's `app.rs` looks here for the
+// exact text `Ok(Message::Name` of every kind.
+//
+// Numbers are small. An id made of 8 random bytes belongs to no open document, so the
+// core would ignore it, and such a line or selection would be past the end of the text.
+const MESSAGES: &[Make] = &[
+    |_| Ok(Message::NewTab),
+    |_| Ok(Message::OpenRequested),
+    |_| Ok(Message::SaveRequested),
+    |_| Ok(Message::SaveAsRequested),
+    |u| Ok(Message::Edited(String::arbitrary(u)?)),
+    |_| Ok(Message::Undo),
+    |_| Ok(Message::Redo),
+    |u| Ok(Message::TabSelected(u.int_in_range(0usize..=8)?)),
+    |u| Ok(Message::TabClosed(u.int_in_range(0usize..=8)?)),
+    |u| {
+        Ok(Message::FileLoaded {
             path: PathBuf::from(String::arbitrary(u)?),
             content: String::arbitrary(u)?,
             encoding: FileEncoding::default(),
             disk: None,
-        },
-        10 => Message::SavePathChosen {
-            id: TabId::arbitrary(u)?,
+        })
+    },
+    |u| {
+        Ok(Message::FileReloaded {
+            id: arb_id(u)?,
+            content: String::arbitrary(u)?,
+            decode: Decode::Detect,
+            encoding: FileEncoding::default(),
+            disk: None,
+        })
+    },
+    |u| {
+        Ok(Message::SavePathChosen {
+            id: arb_id(u)?,
             path: PathBuf::from(String::arbitrary(u)?),
-        },
-        11 => Message::FileSaved {
-            id: TabId::arbitrary(u)?,
+        })
+    },
+    |u| {
+        Ok(Message::FileSaved {
+            id: arb_id(u)?,
             path: PathBuf::from(String::arbitrary(u)?),
             disk: None,
-        },
-        // Find, Replace and Go to line (#33). The check of `find.current` below
-        // finds a match that is out of date, for example after an undo made the
-        // text shorter.
-        12 => Message::FindOpened,
-        13 => Message::FindClosed,
-        14 => Message::FindQueryChanged(String::arbitrary(u)?),
-        15 => Message::ReplaceTextChanged(String::arbitrary(u)?),
-        16 => Message::FindOptionToggled(match u.int_in_range(0u8..=2)? {
-            0 => FindOption::CaseSensitive,
-            1 => FindOption::WholeWord,
-            _ => FindOption::Regex,
-        }),
-        17 => Message::FindNext,
-        18 => Message::FindPrev,
-        19 => Message::ReplaceNext,
-        20 => Message::ReplaceAll,
-        21 => Message::GoToLine(usize::arbitrary(u)?),
-        // Closing an unsaved tab (#31): discard, save and close, or give up saving,
-        // for any id.
-        22 => Message::TabCloseDiscard(TabId::arbitrary(u)?),
-        23 => Message::TabCloseSave(TabId::arbitrary(u)?),
-        24 => Message::SaveAbandoned {
-            id: TabId::arbitrary(u)?,
-        },
-        // Zoom (#35), mixed with everything else, so that the limits of the font
-        // size are tested too.
-        25 => Message::ZoomIn,
-        26 => Message::ZoomOut,
-        27 => Message::ZoomReset,
-        // Quitting with unsaved files (#69): ask, discard all, save all.
-        28 => Message::QuitRequested,
-        29 => Message::QuitDiscardAll,
-        30 => Message::QuitSaveAll,
-        // A file changed by another program (#51): it has other contents or is gone,
-        // and the answers are reload, keep mine and overwrite, for any id.
-        31 => Message::DiskChanged {
-            id: TabId::arbitrary(u)?,
+        })
+    },
+    // Find, Replace and Go to line (#33). The check of `find.current` below
+    // finds a match that is out of date, for example after an undo made the
+    // text shorter.
+    |_| Ok(Message::FindOpened),
+    |u| Ok(Message::FindOpenedWith(String::arbitrary(u)?)),
+    |_| Ok(Message::FindClosed),
+    |u| Ok(Message::FindQueryChanged(String::arbitrary(u)?)),
+    |u| Ok(Message::ReplaceTextChanged(String::arbitrary(u)?)),
+    |u| {
+        Ok(Message::FindOptionToggled(*u.choose(&[
+            FindOption::CaseSensitive,
+            FindOption::WholeWord,
+            FindOption::Regex,
+        ])?))
+    },
+    |_| Ok(Message::FindNext),
+    |_| Ok(Message::FindPrev),
+    |_| Ok(Message::ReplaceNext),
+    |_| Ok(Message::ReplaceAll),
+    |u| Ok(Message::GoToLine(u.int_in_range(0..=8)?)),
+    // Text operations (#54), on a selection or on the whole document.
+    |u| {
+        Ok(Message::TextOperation {
+            op: arb_text_op(u)?,
+            selection: if bool::arbitrary(u)? {
+                Some((u.int_in_range(0..=8)?, u.int_in_range(0..=8)?))
+            } else {
+                None
+            },
+        })
+    },
+    // Closing an unsaved tab (#31): discard, save and close, or give up saving.
+    |u| Ok(Message::TabCloseDiscard(arb_id(u)?)),
+    |u| Ok(Message::TabCloseSave(arb_id(u)?)),
+    |u| Ok(Message::SaveAbandoned { id: arb_id(u)? }),
+    // Zoom (#35), mixed with everything else, so that the limits of the font
+    // size are tested too.
+    |_| Ok(Message::ZoomIn),
+    |_| Ok(Message::ZoomOut),
+    |_| Ok(Message::ZoomReset),
+    // The other settings, and the language and the encoding of a tab.
+    |_| Ok(Message::ToggleWordWrap),
+    |_| Ok(Message::ToggleLineNumbers),
+    |_| Ok(Message::ToggleTheme),
+    |u| Ok(Message::SetEditorFont(String::arbitrary(u)?)),
+    |u| Ok(Message::SetUiFont(String::arbitrary(u)?)),
+    |_| Ok(Message::SetLanguage(None)),
+    |u| {
+        Ok(Message::SetLanguage(Some(arb_name(
+            u,
+            &["Rust", "Plain Text"],
+        )?)))
+    },
+    |u| Ok(Message::SetEncoding(arb_name(u, encoding::options())?)),
+    |u| Ok(Message::ReopenAs(arb_name(u, encoding::options())?)),
+    // Quitting with unsaved files (#69): ask, discard all, save all.
+    |_| Ok(Message::QuitRequested),
+    |_| Ok(Message::QuitDiscardAll),
+    |_| Ok(Message::QuitSaveAll),
+    // A file changed by another program (#51): it has other contents, the same ones or
+    // is gone, and the answers are reload, keep mine and overwrite.
+    |u| {
+        Ok(Message::DiskChanged {
+            id: arb_id(u)?,
             meta: if bool::arbitrary(u)? {
                 Some(DiskMeta {
                     modified: None,
-                    len: u64::arbitrary(u)?,
-                    hash: u64::arbitrary(u)?,
+                    len: u.int_in_range(0..=1)?,
+                    hash: u.int_in_range(0..=1)?,
                 })
             } else {
                 None
             },
+        })
+    },
+    |u| Ok(Message::ReloadFromDisk { id: arb_id(u)? }),
+    |u| Ok(Message::KeepMine { id: arb_id(u)? }),
+    |u| Ok(Message::OverwriteConfirmed { id: arb_id(u)? }),
+    // The About panel (#40).
+    |_| Ok(Message::AboutOpened),
+    |_| Ok(Message::AboutClosed),
+    |u| Ok(Message::OpenUrl(arb_name(u, &["https://example.com"])?)),
+];
+
+/// The id of an open document, or of none.
+fn arb_id(u: &mut Unstructured) -> arbitrary::Result<TabId> {
+    u.int_in_range(0..=8)
+}
+
+/// One of the `known` names, or any other text, which the core must ignore. Random
+/// bytes alone would hardly ever spell a known one.
+fn arb_name(u: &mut Unstructured, known: &[&str]) -> arbitrary::Result<String> {
+    if bool::arbitrary(u)? {
+        Ok(u.choose(known)?.to_string())
+    } else {
+        String::arbitrary(u)
+    }
+}
+
+fn arb_text_op(u: &mut Unstructured) -> arbitrary::Result<TextOp> {
+    // Without a limit this could fill the memory: `TabsToSpaces` writes that many spaces
+    // for each tab.
+    let width = u.int_in_range(0..=8)?;
+    let ops = [
+        TextOp::SortLines {
+            descending: bool::arbitrary(u)?,
+            case_insensitive: bool::arbitrary(u)?,
         },
-        32 => Message::ReloadFromDisk {
-            id: TabId::arbitrary(u)?,
-        },
-        33 => Message::KeepMine {
-            id: TabId::arbitrary(u)?,
-        },
-        _ => Message::OverwriteConfirmed {
-            id: TabId::arbitrary(u)?,
-        },
-    })
+        TextOp::ReverseLines,
+        TextOp::RemoveDuplicateLines,
+        TextOp::RemoveBlankLines,
+        TextOp::Uppercase,
+        TextOp::Lowercase,
+        TextOp::TitleCase,
+        TextOp::ToggleCase,
+        TextOp::TrimTrailingWhitespace,
+        TextOp::TabsToSpaces { width },
+        TextOp::SpacesToTabs { width },
+    ];
+    Ok(*u.choose(&ops)?)
 }
 
 fuzz_target!(|data: &[u8]| {
@@ -102,7 +188,9 @@ fuzz_target!(|data: &[u8]| {
         if u.is_empty() {
             break;
         }
-        let Ok(msg) = arb_message(&mut u) else { break };
+        let Ok(msg) = u.choose(MESSAGES).and_then(|make| make(&mut u)) else {
+            break;
+        };
         let _ = update(&mut state, msg);
         assert!(!state.docs.is_empty(), "docs must never be empty");
         assert!(

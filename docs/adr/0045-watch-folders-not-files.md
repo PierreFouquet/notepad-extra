@@ -28,7 +28,7 @@ resolved, so files opened through different spellings of a folder share one watc
 - If an open file is a link to a file in another folder, that folder is watched as well (#277). The
   app looks up where the link leads when it starts to watch. If the link is later pointed at a file in
   a third folder, the app notices that, but not what happens to the new file until another file is
-  opened or closed.
+  opened or closed (#355).
 - A change to an unrelated file in the folder causes a check too. It ends quickly, because the time
   and the size of the open file are still the same (ADR-0044).
 - One save sets off several events. They are collected until all watched folders have been quiet for

@@ -41,6 +41,8 @@ while ($true) { Get-Date >> busy.log; Start-Sleep -Milliseconds 100 }
     name back, wait a few seconds, add a word in the app and save.
 11. Delete the file outside the app. When the app says so, choose to keep the text in the editor. Make a
     new file with any other name in the same folder, and wait a few seconds. Then save in the app.
+12. Run the line from above again. While it runs, change and save `notes.txt` in the other program, and
+    within a second open any other file in the app. Then go back to `notes.txt`.
 
 ## Expected
 
@@ -59,3 +61,4 @@ while ($true) { Get-Date >> busy.log; Start-Sleep -Milliseconds 100 }
     asks nothing.
 11. The message goes away and stays away. The save asks nothing, and the file is there again with the
     text from the app.
+12. The app says that `notes.txt` changed on disk.

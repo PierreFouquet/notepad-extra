@@ -2050,8 +2050,17 @@ where
                 );
             }
         } else {
+            // NOTEPAD-EXTRA(#411)
+            // The software renderer cuts off the text only if the editor is larger than the
+            // clip rectangle. With wrapping on they are the same size, and a row that is
+            // partly visible would go on over the status bar or the tabs.
+            let clip = Rectangle {
+                width: text_bounds.width - TRY.with(|t| t.get()).0,
+                height: text_bounds.height - TRY.with(|t| t.get()).1,
+                ..text_bounds
+            };
             // NOTEPAD-EXTRA(#228)
-            renderer.fill_editor(&internal.editor, text_origin, style.value, text_bounds);
+            renderer.fill_editor(&internal.editor, text_origin, style.value, clip);
         }
 
         // NOTEPAD-EXTRA(#33)
@@ -4510,6 +4519,37 @@ mod tests {
         }
     }
 
+    /// The text of a row that is only partly visible is cut off at the edge of the text area,
+    /// at the bottom and at the top (#411).
+    #[test]
+    fn a_row_of_text_is_cut_off_at_the_edge_of_the_text_area() {
+        use iced_core::renderer::Headless;
+        for wrapping in [Wrapping::Word, Wrapping::None] {
+            let mut window = Window::new("x\n".repeat(20).trim_end());
+            window.line_numbers = false;
+            window.wrapping = wrapping;
+            // So large that three rows and a part of a fourth fit into the window.
+            window.text_size = 40.0;
+
+            // The text area is 5 px away from the edges of the widget.
+            for (to, inside, outside) in [
+                (Motion::DocumentStart, 150..195, 195..199),
+                (Motion::DocumentEnd, 5..50, 1..5),
+            ] {
+                window.content.perform(Action::Move(to));
+                window.next_frame(true);
+                let size = Size::new(400, 200);
+                let picture = window.renderer.screenshot(size, 1.0, Color::WHITE);
+                let picture = picture.as_chunks::<4>().0;
+                let drawn = |mut rows: ops::Range<usize>| {
+                    rows.any(|y| picture[y * 400..][6..60].iter().any(|p| *p != [255; 4]))
+                };
+                assert!(drawn(inside), "no part of the row is there, {to:?}");
+                assert!(!drawn(outside), "it is not cut off, {to:?}, {wrapping:?}");
+            }
+        }
+    }
+
     // --- `Content::text()` (#126) ---
 
     /// `text()` gives back exactly the text the editor was made from, with every kind of
@@ -4975,5 +5015,65 @@ mod tests {
         typed.perform(Action::Edit(Edit::Insert('\u{5e9}')));
         lay_out(&typed);
         assert_eq!(typed.text(), "abc\u{2029}\u{5e9}");
+    }
+}
+
+thread_local! { static TRY: std::cell::Cell<(f32, f32)> = const { std::cell::Cell::new((0.0, 0.0)) }; }
+
+#[cfg(test)]
+mod tryout {
+    use super::*;
+    use iced_core::renderer::Headless;
+
+    fn picture(text: &str, size: f32, wrapping: Wrapping, logical: Size, scale: f32, inset: (f32, f32), rounds: u32) -> (Vec<u8>, u32, f64) {
+        TRY.with(|t| t.set(inset));
+        let content = Content::<iced::Renderer>::with_text(text);
+        let mut element: Element<'_, (), iced::Theme, iced::Renderer> = text_editor(&content)
+            .wrapping(wrapping).size(size).height(Length::Fill)
+            .style(|theme, status| Style { background: Background::Color(Color::WHITE), ..default(theme, status) }).into();
+        let mut renderer = iced::Renderer::new(iced::Font::MONOSPACE, 16.0.into());
+        let mut tree = widget::Tree::new(&element);
+        let node = element.as_widget_mut().layout(&mut tree, &renderer, &layout::Limits::new(Size::ZERO, logical));
+        let physical = Size::new((logical.width * scale) as u32, (logical.height * scale) as u32);
+        let mut best = f64::MAX;
+        let mut out = Vec::new();
+        for _ in 0..rounds {
+            use iced_core::Renderer as _;
+            renderer.reset(Rectangle::with_size(logical));
+            element.as_widget().draw(&tree, &mut renderer, &iced::Theme::Light, &renderer::Style { text_color: Color::BLACK }, Layout::new(&node), mouse::Cursor::Unavailable, &Rectangle::with_size(logical));
+            let t = Instant::now();
+            out = renderer.screenshot(physical, scale, Color::WHITE).to_vec();
+            best = best.min(t.elapsed().as_secs_f64() * 1e3);
+        }
+        (out, physical.width, best)
+    }
+
+    #[test]
+    fn right_edge() {
+        let text = "\u{2588}W".repeat(4000);
+        for scale in [1.0, 1.1, 1.25, 1.5, 1.75, 2.0, 2.5] {
+            for width in [397.0, 398.0, 399.0, 400.0, 400.4, 400.8] {
+                let logical = Size::new(width, 200.0);
+                let run = |inset| picture(&text, 14.0, Wrapping::Glyph, logical, scale, inset, 1);
+                let (exact, w, _) = run((0.0, 0.01));
+                let (ours, _, _) = run((0.01, 0.0));
+                let columns: std::collections::BTreeSet<_> = exact.chunks(4).zip(ours.chunks(4)).enumerate()
+                    .filter(|&(i, (a, b))| a != b && ((i as u32 / w) as f32) < 190.0 * scale)
+                    .map(|(i, _)| i as u32 % w).collect();
+                println!("scale {scale} width {width}: columns that differ {columns:?}, right edge {}", (width - 5.0) * scale);
+            }
+        }
+    }
+
+    #[test]
+    fn cost() {
+        let text = "The quick brown fox jumps over the lazy dog. ".repeat(2000);
+        for (logical, scale) in [(Size::new(1024.0, 768.0), 1.0), (Size::new(1920.0, 1080.0), 1.0), (Size::new(1920.0, 1080.0), 2.0)] {
+            for wrapping in [Wrapping::Word, Wrapping::None] {
+                let before = picture(&text, 14.0, wrapping, logical, scale, (0.0, 0.0), 40).2;
+                let after = picture(&text, 14.0, wrapping, logical, scale, (0.01, 0.0), 40).2;
+                println!("{logical:?} x{scale} {wrapping:?}: before {before:.2} ms, after {after:.2} ms");
+            }
+        }
     }
 }

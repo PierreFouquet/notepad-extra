@@ -52,6 +52,8 @@ status 1"
     <(bash packaging/try-again.sh 0 bash -c 'seq 20; echo "<$1>"; exit 1' _ "two words" 2>&1 |
       head -n 21) ||
     { echo "self-test: FAIL: the script does not pass on the command (<: expected)" >&2; exit 1; }
+  ! bash packaging/try-again.sh 0 false 2>/dev/null ||
+    { echo "self-test: FAIL: the script ends with 0 although all tries failed" >&2; exit 1; }
 
   # The image and the install of both package checks go through this script. Without it a
   # check still works, but with a single try: `docker run` downloads the image itself.

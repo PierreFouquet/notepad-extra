@@ -1206,7 +1206,7 @@ struct Shell {
     /// (#96). Only the *newest* are kept (ADR-0052).
     pending_prefs: Option<core::Preferences>,
     /// Counted up by [`Shell::update`], and read by [`Shell::app_style`] to change the
-    /// background colour by 1/255. Without it, parts of the window can show old
+    /// background colour a little. Without it, parts of the window can show old
     /// content. It looks useless and is not: ADR-0072.
     repaint_nudge: u8,
     /// How many more frames redraw the whole window after a scroll (ADR-0072). Without
@@ -1423,18 +1423,13 @@ impl Shell {
     }
 
     /// The background of the window, in the colour `app_bg` like the interface on it
-    /// (#70). The last three bits of [`Shell::repaint_nudge`] take 1/255 off its red, green
-    /// and blue. Nobody can see that, but it makes iced redraw the whole window (ADR-0072).
+    /// (#70). [`Shell::repaint_nudge`] takes up to 1/255 off its blue. Nobody can see that,
+    /// but it makes iced redraw the whole window (ADR-0072).
     fn app_style(&self, theme: &iced::Theme) -> iced::theme::Style {
         use iced::theme::Base;
         let mut style = theme.base();
         style.background_color = self.tokens().app_bg;
-        let iced::Color { r, g, b, .. } = &mut style.background_color;
-        for (bit, channel) in [r, g, b].into_iter().enumerate() {
-            if self.repaint_nudge & (1 << bit) != 0 {
-                *channel = (*channel - 1.0 / 255.0).max(0.0);
-            }
-        }
+        style.background_color.b -= f32::from(self.repaint_nudge) / 65_536.0;
         style
     }
 
@@ -7786,17 +7781,21 @@ mod tests {
 
     /// iced handles all waiting messages before it draws the next frame. That frame has another
     /// background than the last one, so `present` in iced redraws the whole window (#412). With
-    /// the eighth message the colours start again.
+    /// the 256th message the colours start again. Nobody sees them.
     #[test]
     fn several_messages_before_a_frame_still_redraw_the_whole_window() {
         let (mut shell, _) = Shell::new();
         for theme in ["light", "dark"] {
             let background = |shell: &Shell| shell.app_style(&shell.theme()).background_color;
             let last_frame = background(&shell);
-            for messages in 1..8 {
+            let plain = shell.tokens().app_bg;
+            for messages in 1..=255 {
                 let _ = shell.update(Message::ScrollNudge);
                 let now = background(&shell);
                 assert_ne!(now, last_frame, "{messages} messages, {theme} theme");
+                let off = plain.b - now.b;
+                assert!((0.0..1.0 / 255.0).contains(&off), "{off} off");
+                assert_eq!((now.r, now.g), (plain.r, plain.g));
             }
             let _ = shell.update(Message::ToggleTheme);
         }

@@ -20,8 +20,9 @@ that nobody sits in front of a frozen window and wonders why.
   an open file that is read again with `Reload` or `Reopen as…`. If a file is opened that is already
   open, the app goes to its tab and does not ask; see [tabs](tabs.md).
 - A file below all three limits opens without asking.
-- A file whose question is still waiting is not asked about again, even if it is opened by another
-  path, such as a link.
+- A file that waits to be opened is not asked about again, even if it is opened by another path,
+  such as a link. A question about loading an open file again does not count. A file that has changed
+  in between and is opened by another path is asked about again.
 
 ### What it says
 
@@ -133,6 +134,7 @@ that nobody sits in front of a frozen window and wonders why.
   `tests::an_answer_for_a_file_the_bar_no_longer_shows_is_ignored`,
   `tests::a_large_file_that_is_opened_again_before_the_answer_is_asked_about_once`,
   `tests::a_question_about_loading_again_does_not_stand_for_opening_the_file`,
+  `tests::a_waiting_file_that_measured_differently_is_not_looked_up`,
   `ui_tests::large_file_bar_shows_the_file_its_buttons_answer_for`,
   `ui_tests::large_file_bar_offers_the_next_queued_file_after_cancel`.
 - No test: a large file on the command line asks when the window opens.

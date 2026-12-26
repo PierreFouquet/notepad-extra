@@ -2090,12 +2090,14 @@ impl Shell {
     }
 
     /// Whether a question about opening the file at `path` is waiting already (#410), by
-    /// this path or by another one (ADR-0221).
-    fn waits_to_open(&self, path: &Path) -> bool {
+    /// this path or by another one (ADR-0221). By another path only if the file measured
+    /// the same, so that the disk is not asked about every file that waits.
+    fn waits_to_open(&self, path: &Path, scan: Option<LargeFileScan>) -> bool {
         let real = |path: &Path| path.canonicalize().ok();
         let mut waiting = self.confirm_load.iter().filter(|p| p.file.tab.is_none());
         waiting.any(|p| {
-            p.file.path == path || real(&p.file.path).is_some_and(|open| Some(open) == real(path))
+            p.file.path == path
+                || p.scan == scan && real(&p.file.path).is_some_and(|open| Some(open) == real(path))
         })
     }
 
@@ -2168,7 +2170,7 @@ impl Shell {
             // that there are unsaved edits.
             let reopened = matches!(file.decode, core::Decode::Strict(_));
             if scan.is_some() || (reopened && self.loses_edits(&file)) {
-                if file.tab.is_none() && self.waits_to_open(&file.path) {
+                if file.tab.is_none() && self.waits_to_open(&file.path, scan) {
                     return Task::none();
                 }
                 let place = scan.map_or(0, |_| self.confirm_load.len());
@@ -9028,6 +9030,25 @@ mod tests {
     }
 
     #[test]
+    fn a_waiting_file_that_measured_differently_is_not_looked_up() {
+        // The disk is asked for real paths on the window's thread, and a network drive
+        // may not answer, so only a file that measured the same is looked up. Here the
+        // file has changed in between, which shows it: it is asked about twice.
+        let dir = tempfile::tempdir().expect("tempdir");
+        std::fs::create_dir(dir.path().join("sub")).expect("a folder");
+        let (mut shell, _) = Shell::new();
+        let wide = ask_about_long_line(&mut shell, dir.path(), "wide.txt");
+        std::fs::write(&wide, "a".repeat(LARGE_FILE_LINE_BYTES + 1)).expect("change the file");
+
+        let other = dir.path().join("sub/../wide.txt");
+        drop_file(&mut shell, &other);
+        assert_eq!(queued(&shell), [&wide, &other]);
+        // By the very same path the disk is not needed.
+        drop_file(&mut shell, &wide);
+        assert_eq!(queued(&shell), [&wide, &other]);
+    }
+
+    #[test]
     fn a_question_about_loading_again_does_not_stand_for_opening_the_file() {
         // By another path a changed file is not found in its tab (ADR-0221). The
         // question to load that tab again opens nothing, so opening asks its own.
@@ -9045,6 +9066,12 @@ mod tests {
         let other = dir.path().join("sub/../a.txt");
         drop_file(&mut shell, &other);
         assert_eq!(queued(&shell), [&path, &other]);
+
+        // The other way round, the question about opening it does not stand for loading
+        // its tab again.
+        let _ = shell.update(Message::LoadCancelled(front_id(&shell)));
+        update_and_finish(&mut shell, Message::ReloadChangedFile(id));
+        assert_eq!(queued(&shell), [&other, &path]);
     }
 
     #[test]

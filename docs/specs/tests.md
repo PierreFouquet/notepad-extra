@@ -51,7 +51,7 @@ A change has every kind that applies to it (ADR-0103):
 
 - `scripts/os-floors.sh`, `scripts/restart-unstarted-jobs.sh`, `scripts/planning-docs.sh`,
   `scripts/license-audit.sh`, `scripts/packaging-deps.sh`, `packaging/smoke-matrix.sh` and
-  `packaging/pull-image.sh` have a `--self-test`. It runs offline and tries the script's decisions on
+  `packaging/try-again.sh` have a `--self-test`. It runs offline and tries the script's decisions on
   recorded or made-up input.
 
 ## Out of scope
@@ -71,10 +71,16 @@ A change has every kind that applies to it (ADR-0103):
   `catastrophic_regex_pattern_stays_linear`.
 - Time limits: `status_and_dirty_on_a_200k_line_document_cost_nothing_per_frame`,
   `undo_and_redo_between_unsaved_states_copy_nothing`,
+  `typing_at_the_top_of_a_200k_line_document_diffs_at_memory_speed`,
   `undo_redo_on_a_large_document_does_not_rebuild_the_buffer`.
 - Every kind of message is among the random ones that the contract names:
   `the_random_message_stream_reaches_every_kind_of_message`,
   `the_fuzz_target_makes_every_kind_of_message`.
+- No test: the fuzz target for messages gives up an input whose text grows too long, or could with
+  the next replacement. The fuzzer has not found one by itself.
+- No test: on macOS, `spawn_watch_reports_a_real_modification` and
+  `a_write_through_a_symlink_target_still_surfaces_the_open_file` do not count a late report of an
+  earlier write. When such a report comes is up to macOS.
 - Against a fresh count, on random input: `incremental_splices_match_a_full_recount`,
   `cached_totals_match_a_recount_after_every_rewrite_path`.
 - Interface: `clicking_new_opens_a_second_tab`, `find_button_reveals_the_find_bar`.
@@ -82,7 +88,7 @@ A change has every kind that applies to it (ADR-0103):
 - Scripts: `scripts/os-floors.sh --self-test`, `scripts/restart-unstarted-jobs.sh --self-test`,
   `scripts/planning-docs.sh --self-test`, `scripts/license-audit.sh --self-test`,
   `scripts/packaging-deps.sh --self-test`, `packaging/smoke-matrix.sh --self-test`,
-  `packaging/pull-image.sh --self-test`.
+  `packaging/try-again.sh --self-test`.
 
 ## Changes
 
@@ -95,3 +101,10 @@ A change has every kind that applies to it (ADR-0103):
 | #267 | The app function that writes the settings gets the path as an argument, so that a test can run it. The app does the same as before | accepted |
 | #406 | The tests that the issue names fail when the thing in their name breaks, get an honest name, or go where another one shows the same. So do older tests that nobody had tried like this before | accepted |
 | #392 | The two tests that open a file which is not UTF-8 compare the exact text, or go where another one does that | accepted |
+| #398 | The time limit for finding what a keystroke changed is a multiple of a plain comparison in the same test, so it does not fail on a busy machine | accepted |
+| #364 | The fuzz target `update_sequence` gives up an input once its text is too long, so a text cannot grow until the run is stopped | accepted |
+| #327 | On macOS, two tests of the file watch no longer pass because of a late report of what they wrote before the watch began | accepted |
+| #315 | AGENTS.md §6 says that some checks need a newer bash than macOS has, and how to get one | accepted |
+| #474 | The time limit for undo and redo in a large text is a part of the time that loading this text takes on the same machine, so it does not fail on a busy one | accepted |
+| #484 | The random test about overwriting looks at which file is written and not only at which tab, so it no longer fails when the app is right | accepted |
+| #491 | The test for a link that is changed during a save accepts the one error that Linux itself sometimes gives at that moment, so it does not fail by luck | accepted |

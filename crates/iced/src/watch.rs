@@ -376,15 +376,31 @@ mod tests {
         assert_ne!(a.hash, fingerprint(Path::new("/x"), b"jello").hash);
     }
 
+    /// A folder with the files that `write` puts into it, and its parent, which deletes
+    /// both when it is dropped.
+    ///
+    /// On macOS a new watch may still tell of writes from just before it began (#324).
+    /// The folder had another name when `write` ran, and such a report has that name. So
+    /// a report from this folder is about something that the test did later.
+    fn folder_written_before(write: impl FnOnce(&Path)) -> (tempfile::TempDir, PathBuf) {
+        let parent = tempfile::tempdir().expect("tempdir");
+        let (old, new) = (parent.path().join("old"), parent.path().join("new"));
+        std::fs::create_dir(&old).expect("create the folder");
+        write(&old);
+        std::fs::rename(&old, &new).expect("rename the folder");
+        (parent, new)
+    }
+
     /// A real change to a real file is reported, by the system's own watcher.
     #[test]
     fn spawn_watch_reports_a_real_modification() {
         use std::io::Write;
-        let dir = tempfile::tempdir().expect("tempdir");
-        let path = dir.path().join("watched.txt");
-        std::fs::write(&path, b"initial").expect("seed the file");
+        let (_parent, dir) = folder_written_before(|dir| {
+            std::fs::write(dir.join("watched.txt"), b"initial").expect("seed the file");
+        });
+        let path = dir.join("watched.txt");
 
-        // On macOS the watch may still see this first write too (#327).
+        // Only the change below counts: see `folder_written_before`.
         let (mut rx, _watcher) = spawn_watch(vec![path.clone()]).expect("a watcher");
 
         std::fs::OpenOptions::new()
@@ -422,30 +438,32 @@ mod tests {
     #[test]
     fn a_write_through_a_symlink_target_still_surfaces_the_open_file() {
         for other_folder in [false, true] {
-            let dirs = [(); 2].map(|()| tempfile::tempdir().expect("tempdir"));
-            let link = dirs[0].path().join("link.md");
-            let real = dirs[usize::from(other_folder)].path().join("real.md");
-            std::fs::write(&real, b"initial").expect("seed the real file");
-            std::os::unix::fs::symlink(&real, &link).expect("symlink link.md -> real.md");
+            // Where the link points, from the folder that it is in.
+            let target = ["real.md", "../there/real.md"][usize::from(other_folder)];
+            let (_parent, dir) = folder_written_before(|dir| {
+                let here = dir.join("here");
+                std::fs::create_dir(&here).expect("create the folder of the link");
+                std::fs::create_dir(dir.join("there")).expect("create the other folder");
+                std::fs::write(here.join(target), b"initial").expect("seed the real file");
+                std::os::unix::fs::symlink(target, here.join("link.md"))
+                    .expect("symlink link.md -> real.md");
+            });
+            let here = dir.join("here");
+            let (link, real) = (here.join("link.md"), here.join(target));
 
             // The link is open, and so is a file beside it. What happens in their folder is
-            // reported for both. So a report for the link alone is about the other folder,
-            // and not about making the link, which macOS may report late (#324).
-            let beside = dirs[0].path().join("beside.md");
+            // reported for both, so a report for the link alone is about the other folder.
+            let beside = here.join("beside.md");
             let (mut rx, _watcher) =
                 spawn_watch(vec![link.clone(), beside.clone()]).expect("a watcher");
 
-            // The other program writes the target. It does so again every second, in case a
-            // late event and the first write end up in one report.
-            let deadline = Instant::now() + Duration::from_secs(10);
-            let mut seen = false;
-            while !seen && Instant::now() < deadline {
-                std::fs::write(&real, b"initial + external edit").expect("write the target");
-                seen = batch_where(&mut rx, Duration::from_secs(1), |paths| {
-                    // The path of the link, because the shell knows the tab by that.
-                    paths.contains(&link) && paths.contains(&beside) != other_folder
-                });
-            }
+            // The other program writes the target.
+            std::fs::write(&real, b"initial + external edit").expect("write the target");
+
+            let seen = batch_where(&mut rx, Duration::from_secs(10), |paths| {
+                // The path of the link, because the shell knows the tab by that.
+                paths.contains(&link) && paths.contains(&beside) != other_folder
+            });
             assert!(
                 seen,
                 "editing a symlink's target must surface the opened symlink path \

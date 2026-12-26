@@ -5378,8 +5378,17 @@ mod tests {
                     let changed = s.docs.iter().filter(|d| d.disk_status.is_announced());
                     has_to_ask.extend(changed.map(|d| d.id));
                 }
-                // A save that waits for a running one has had its answer already.
-                has_to_ask.retain(|id| s.saving_to(*id).is_none());
+                // A save that waits for a running one has had its answer already. After
+                // "Save As" it still goes to the old file, so only the tab's own file counts,
+                // and only while no save of the tab goes there.
+                let has_to_ask: Vec<_> = (s.docs.iter())
+                    .filter(|d| {
+                        let to_own_file =
+                            |save: &Save| save.id == Some(d.id) && d.path.as_ref() == Some(&save.path);
+                        has_to_ask.contains(&d.id) && !s.saves.iter().any(to_own_file)
+                    })
+                    .map(|d| (d.id, d.path.clone()))
+                    .collect();
                 if let Message::FileReloaded { id, .. } | Message::FileSaved { id, .. } = &message {
                     unreadable.remove(id);
                 }
@@ -5387,7 +5396,11 @@ mod tests {
                     unreadable.insert(*id);
                 }
                 let fx = update(&mut s, message);
-                prop_assert!(answered || written(&fx).iter().all(|id| !has_to_ask.contains(id)));
+                let unasked = |e: &Effect| {
+                    matches!(e, Effect::WriteFile { id, path, .. }
+                        if has_to_ask.contains(&(*id, Some(path.clone()))))
+                };
+                prop_assert!(answered || !fx.iter().any(unasked));
                 prop_assert!(asked(&fx).len() <= 1);
                 prop_assert!(!has_quit(&fx) || s.docs.iter().all(|d| !d.dirty()));
                 running.extend(fx.into_iter().filter(|e| matches!(e, Effect::WriteFile { .. })));

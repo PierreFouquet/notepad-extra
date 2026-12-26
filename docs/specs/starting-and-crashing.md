@@ -93,6 +93,8 @@ the app has to end.
 - The window appears on every supported system: `packaging/smoke-linux.sh`,
   `packaging/smoke-desktop.sh`, `packaging/smoke-windows.ps1`, `packaging/smoke-macos.sh`.
 - No test: a second start opens a second window.
+- No test: `packaging/smoke-linux.sh` empties the log before it takes the display away. Without that
+  it fails only when the app starts slowly.
 - First contact: `evals/starting-and-crashing.md`.
 
 ## Changes
@@ -100,3 +102,4 @@ the app has to end.
 | Issue | Change | Status |
 | --- | --- | --- |
 | #157 | Written down as it is today | accepted |
+| #346 | The window check empties the log before it starts the app to take its display away, so it cannot take the window of the start before for this one | accepted |

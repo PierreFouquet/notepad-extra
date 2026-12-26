@@ -547,8 +547,9 @@ enum Message {
     /// Right-click on the editor: open the cut/copy/paste/select-all menu (ADR-0161) at
     /// the last known position of the pointer.
     ContextMenuOpened,
-    /// Close the context menu, because the user clicked somewhere else.
-    ContextMenuDismissed,
+    /// Close the context menu or the menu behind `▾ N more`, because the user clicked
+    /// beside it.
+    MenusDismissed,
     /// Copy the selection to the clipboard and close the menu. Without a selection,
     /// only close it.
     ContextCopy,
@@ -1320,8 +1321,7 @@ impl Shell {
         // A question that appears closes an open menu. Otherwise the first click on an
         // answer would only do that (#291).
         if self.asked() != asked {
-            self.context_menu = None;
-            self.tabs_menu_open = false;
+            self.close_menus();
         }
         if changes_state {
             self.repaint_nudge = !self.repaint_nudge;
@@ -1330,6 +1330,12 @@ impl Shell {
             self.refresh_readouts();
         }
         task
+    }
+
+    /// Close the right-click menu and the list of tabs.
+    fn close_menus(&mut self) {
+        self.context_menu = None;
+        self.tabs_menu_open = false;
     }
 
     /// Which questions the window asks, and whether it shows an error. It is only there
@@ -1797,8 +1803,8 @@ impl Shell {
                 self.context_menu = Some(self.cursor_in_editor);
                 Task::none()
             }
-            Message::ContextMenuDismissed => {
-                self.context_menu = None;
+            Message::MenusDismissed => {
+                self.close_menus();
                 Task::none()
             }
             // Copy the selection to the clipboard. If nothing is selected, only close
@@ -2773,27 +2779,25 @@ impl Shell {
         let editor = mouse_area(editor)
             .on_right_press(Message::ContextMenuOpened)
             .on_move(Message::EditorCursorMoved);
-        // The menu that is open, if any, and the message that closes it. A menu is drawn
-        // above everything else, so it is not shown while the window says "Drop files to
-        // open" (#42).
+        // The menu that is open, if any. A menu is drawn above everything else, so it is
+        // not shown while the window says "Drop files to open" (#42).
         let menu = if self.drag_hover {
             None
         } else if let Some(anchor) = self.context_menu {
-            let card = self.context_menu_card(ui, anchor);
-            Some((card, Message::ContextMenuDismissed))
+            Some(self.context_menu_card(ui, anchor))
         } else if self.tabs_menu_open && !split.overflow.is_empty() {
             // It hangs from the top right corner of the editor (#70, ADR-0055). The
             // editor begins right under the tab strip, unless a bar is open between
             // them, so this corner is just below the `▾ N more` button and no offset
             // has to be worked out.
-            let list = self.tabs_overflow_menu(ui, t, &split);
-            Some((list, Message::ToggleTabsMenu))
+            Some(self.tabs_overflow_menu(ui, t, &split))
         } else {
             None
         };
-        let (editor, close_menu): (Element<'_, Message>, _) = match menu {
-            Some((menu, close)) => (stack![editor, menu].into(), Some(close)),
-            None => (editor.into(), None),
+        let menu_open = menu.is_some();
+        let editor: Element<'_, Message> = match menu {
+            Some(menu) => stack![editor, menu].into(),
+            None => editor.into(),
         };
 
         let status: Element<'_, Message> = match &self.error {
@@ -3007,15 +3011,16 @@ impl Shell {
         // Without a menu, `content` is in a `column`, which to iced is the same as a
         // `stack`. If it stood there alone, the find bar would forget which field has the
         // keyboard when a menu opens or closes.
-        let content: Element<'_, Message> = match close_menu {
-            Some(close) => stack![
+        let content: Element<'_, Message> = if menu_open {
+            stack![
                 content,
                 mouse_area(Space::new().width(Fill).height(Fill))
-                    .on_press(close.clone())
-                    .on_right_press(close),
+                    .on_press(Message::MenusDismissed)
+                    .on_right_press(Message::MenusDismissed),
             ]
-            .into(),
-            None => column![content].into(),
+            .into()
+        } else {
+            column![content].into()
         };
 
         // The About panel (#40), in the middle of the window. The layer behind it dims
@@ -4342,7 +4347,7 @@ mod tests {
         let (mut shell, _) = Shell::new();
         assert!(shell.context_menu.is_none(), "the menu starts hidden");
         for action in [
-            Message::ContextMenuDismissed,
+            Message::MenusDismissed,
             Message::ContextCopy,
             Message::ContextCut,
             Message::ContextPaste,
@@ -4366,7 +4371,7 @@ mod tests {
 
         // While the menu is closed, the position goes on following the pointer. So the
         // next time the menu opens at the newer place.
-        let _ = shell.update(Message::ContextMenuDismissed);
+        let _ = shell.update(Message::MenusDismissed);
         let _ = shell.update(Message::EditorCursorMoved(Point::new(5.0, 90.0)));
         let _ = shell.update(Message::ContextMenuOpened);
         assert_eq!(shell.context_menu, Some(Point::new(5.0, 90.0)));
@@ -8549,10 +8554,7 @@ mod ui_tests {
                     let messages = sent(ui);
                     let context = format!("{open:?}, {button:?} on {what}: {messages:?}");
                     assert!(
-                        matches!(
-                            messages[..],
-                            [Message::ContextMenuDismissed | Message::ToggleTabsMenu]
-                        ),
+                        matches!(messages[..], [Message::MenusDismissed]),
                         "{context}"
                     );
                     for message in messages {
@@ -8564,6 +8566,27 @@ mod ui_tests {
                     );
                 }
             }
+        }
+    }
+
+    /// On a busy machine both clicks can come in one go, before the menu is gone.
+    #[test]
+    fn two_quick_clicks_beside_an_open_menu_leave_it_closed() {
+        let mut shell = shell_with_ten_files();
+        for open in [Message::ContextMenuOpened, Message::ToggleTabsMenu] {
+            let _ = shell.update(open.clone());
+            let mut ui = simulator(shell.view());
+            ui.point_at(Point::new(400.0, 600.0));
+            let _ = ui.simulate(simulator::click().chain(simulator::click()));
+            let messages = sent(ui);
+            assert_eq!(messages.len(), 2, "{messages:?}");
+            for message in messages {
+                let _ = shell.update(message);
+            }
+            assert!(
+                shell.context_menu.is_none() && !shell.tabs_menu_open,
+                "{open:?}"
+            );
         }
     }
 
@@ -8696,7 +8719,7 @@ mod ui_tests {
         };
 
         operate(&shell, &mut focusable::focus(FindField::Find.id()));
-        for message in [Message::ContextMenuOpened, Message::ContextMenuDismissed] {
+        for message in [Message::ContextMenuOpened, Message::MenusDismissed] {
             let _ = shell.update(message.clone());
             let mut look = focusable::is_focused(FindField::Find.id());
             operate(&shell, &mut black_box(&mut look));

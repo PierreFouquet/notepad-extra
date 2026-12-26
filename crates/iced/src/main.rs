@@ -8574,6 +8574,55 @@ mod ui_tests {
         }
     }
 
+    /// The pointer is a hand over the open list, and an arrow over everything beside it.
+    #[test]
+    fn the_pointer_is_a_hand_over_an_open_list_and_an_arrow_beside_it() {
+        use iced::mouse::{Button::Left, Cursor, Event, Interaction};
+        use iced_test::runtime::user_interface::State;
+
+        let (shell, _) = Shell::new();
+        let mut ui = Simulator::with_settings(with_built_in_font(), shell.view());
+        let dropdown = dropdown_at(&mut ui, "Editor font:");
+        let first_entry = Point::new(dropdown.x, dropdown.y + 28.0);
+        let text = Point::new(700.0, 600.0);
+
+        let mut renderer = iced::Renderer::new(iced::Font::MONOSPACE, iced::Pixels(16.0));
+        let mut ui = UserInterface::build(
+            shell.view(),
+            iced::Size::new(1024.0, 768.0),
+            Cache::default(),
+            &mut renderer,
+        );
+        let mut pointer_after = |event, at| {
+            let (state, _) = ui.update(
+                &[iced::Event::Mouse(event)],
+                Cursor::Available(at),
+                &mut renderer,
+                &mut iced::advanced::clipboard::Null,
+                &mut Vec::new(),
+            );
+            match state {
+                State::Updated {
+                    mouse_interaction, ..
+                } => mouse_interaction,
+                State::Outdated => panic!("nothing here changes the widgets"),
+            }
+        };
+        let moved = |position| Event::CursorMoved { position };
+
+        assert_eq!(
+            pointer_after(moved(text), text),
+            Interaction::Text,
+            "closed"
+        );
+        pointer_after(Event::ButtonPressed(Left), dropdown);
+        assert_eq!(
+            [first_entry, text].map(|at| pointer_after(moved(at), at)),
+            [Interaction::Pointer, Interaction::Idle],
+            "over the first entry, and beside the list"
+        );
+    }
+
     // ---- The right-click menu and the list of tabs (#291) ----
 
     /// Ten files, so that some are only in the list of tabs, and the find bar.

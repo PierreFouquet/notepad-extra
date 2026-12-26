@@ -1,6 +1,6 @@
 # ADR-0226: One widget around the window gives out the keyboard
 
-Status: proposed
+Status: accepted
 Date: 2026-12-25
 Issue: #221
 Governs: crates/iced/src/keyboard.rs, crates/iced/src/main.rs

@@ -85,6 +85,8 @@ The keys are in [Keyboard shortcuts](keyboard-shortcuts.md).
   and puts the caret at its end. A triple-click selects the line. On an empty line both select nothing.
 - However it was made, a selection counts everywhere: for `Cut` and `Copy`, for typing over it, for
   the find bar, for `Sel` in the status bar and for `Text ops…`.
+- A selected line break shows as a narrow block at the end of its line. So a selected empty line can be
+  seen too.
 - There is one selection at a time. Typing or pasting replaces it.
 - It stays visible while the search field is in use.
 - The caret blinks, half a second on and half a second off, while the cursor is in the text and the
@@ -133,8 +135,6 @@ The keys are in [Keyboard shortcuts](keyboard-shortcuts.md).
 - #312: the right-click menu and the list of tabs stay open while you type, and what you type is lost.
 - #351: on a touch screen, a tap into the text may not put the caret there.
 - #368: a key that types two letters at once, such as `لا` on an Arabic keyboard, types only the first.
-- #374: a selected empty line does not look selected, and neither does a selected line break at the end of
-  a line.
 - #382: with wrapping on, the caret is out of sight behind a space at the end of a full row, and hardly
   visible behind a letter that ends right at the edge.
 - #383: with wrapping on, the end of a Hebrew or Arabic word that is wider than the window is out of
@@ -249,6 +249,7 @@ The keys are in [Keyboard shortcuts](keyboard-shortcuts.md).
   `tests::several_messages_before_a_frame_still_redraw_the_whole_window`.
 - No test: that no old line number stays on screen while the text is scrolled.
 - No test: drawing the current line, and hiding it during a selection.
+- Selected line breaks: `text_editor::tests::a_selected_line_break_shows_at_the_end_of_its_line`.
 - Selecting with the mouse: `text::tests::a_word_is_found_from_its_start_to_its_end`,
   `text_editor::tests::a_double_click_selects_only_the_word_it_touches`,
   `text_editor::tests::a_double_click_on_an_empty_line_selects_nothing`.

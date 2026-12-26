@@ -36,6 +36,8 @@ line on the screen, then `12. שלום עולם`, then `last`.
     cannot see the caret any more, switch to the other theme, and scroll back up.
 11. Make the text so large that only a few lines fit into the window. Turn the mouse wheel a few steps
     down and then up again, once with wrapping and once without.
+12. Put an empty line between two of the short lines. Select that empty line and nothing else, using only
+    the keyboard.
 
 ## Expected
 
@@ -61,3 +63,4 @@ line on the screen, then `12. שלום עולם`, then `last`.
     `view.txt` the caret is still at the start.
 11. The line numbers move with the text. No text, no number, and no part of one, is on the status bar or
     on the tabs.
+12. A narrow block shows that the empty line is selected.

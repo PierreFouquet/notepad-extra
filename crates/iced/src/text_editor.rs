@@ -166,6 +166,10 @@ pub trait ScrollOffset {
     /// Use this instead of iced's `selection()`. That one panics when the caret is before the
     /// first character of its first row, or in a line that is not laid out.
     fn caret_or_selection(&self) -> Option<Selection>;
+    // NOTEPAD-EXTRA(#374)
+    /// A block `width` wide for each selected line break on screen, at the end of its line. The
+    /// y is counted from the top of the view.
+    fn selected_line_breaks(&self, width: f32) -> impl Iterator<Item = Rectangle>;
 }
 
 /// What the vertical scrollbar needs to know (#34), from
@@ -331,6 +335,31 @@ impl ScrollOffset for iced_graphics::text::Editor {
             caret_x(&rows[row].glyphs, shape.rtl, column, line.text().len()),
             top + row as f32 * self.line_height(),
         )))
+    }
+
+    // NOTEPAD-EXTRA(#374)
+    fn selected_line_breaks(&self, width: f32) -> impl Iterator<Item = Rectangle> {
+        let Cursor {
+            position,
+            selection,
+        } = self.cursor();
+        let other = selection.unwrap_or(position);
+        let selected = position.line.min(other.line)..position.line.max(other.line);
+        let height = self.line_height();
+        self.visible_line_tops(self.bounds().height)
+            .filter(move |(i, _)| selected.contains(i))
+            .filter_map(move |(i, top)| {
+                let line = &self.buffer().lines[i];
+                let (rtl, rows) = (line.shape_opt()?.rtl, line.layout_opt()?);
+                let end = line.text().len();
+                let x = caret_x(&rows.last()?.glyphs, rtl, end, end);
+                Some(Rectangle {
+                    x: if rtl { x - width } else { x },
+                    y: top + (rows.len() - 1) as f32 * height,
+                    width,
+                    height,
+                })
+            })
     }
 }
 
@@ -2104,6 +2133,10 @@ where
             renderer.fill_editor(&internal.editor, text_origin, style.value, clip_bounds);
         }
 
+        // NOTEPAD-EXTRA(#374)
+        // As wide as a space in a font with fixed widths.
+        let line_breaks = internal.editor.selected_line_breaks(text_size.0 * 0.6);
+
         // NOTEPAD-EXTRA(#33)
         // The selection must be drawn without focus too. A match of the search is a
         // selection, and it would vanish while you type in the find field. The caret is
@@ -2112,6 +2145,7 @@ where
             Some(Selection::Range(ranges)) => {
                 for range in ranges
                     .into_iter()
+                    .chain(line_breaks)
                     .filter_map(|range| text_bounds.intersection(&(range + translation)))
                 {
                     renderer.fill_quad(
@@ -2882,11 +2916,11 @@ mod tests {
         // following the caret sideways (#229), the colour of the line numbers (#239), cutting
         // them off (#283), showing the caret when it has not moved (#284), the place of the
         // bottom scrollbar (#285), a double-click on a word (#307), a click on a line number
-        // (#318), a double-click on an empty line (#322), where the caret is (#381) and room
-        // for wide digits (#427), and cutting off the text (#411).
+        // (#318), a double-click on an empty line (#322), selected line breaks (#374), where
+        // the caret is (#381), cutting off the text (#411) and room for wide digits (#427).
         for expected in [
             25u32, 33, 34, 41, 79, 126, 137, 153, 220, 228, 229, 239, 283, 284, 285, 307, 318, 322,
-            381, 411, 427,
+            374, 381, 411, 427,
         ] {
             assert!(
                 issues.contains(&expected),
@@ -3606,6 +3640,69 @@ mod tests {
         window.drag(click, click);
         let column = window.content.cursor().position.column;
         assert!(column > 100, "the click went to column {column}");
+    }
+
+    /// A selected line break shows as a block at the end of its line, so that a selected
+    /// empty line can be seen (#374). In a wrapped line it is in the last row, and in a line
+    /// that runs from right to left it is on the left.
+    #[test]
+    fn a_selected_line_break_shows_at_the_end_of_its_line() {
+        use iced_core::renderer::Headless;
+        let wrapped = "word ".repeat(30) + "end";
+        for line in ["", "ab", &wrapped, HEB] {
+            let mut window = Window::new(&format!("above\n{line}\nbelow"));
+            window.line_numbers = false;
+            window.wrapping = Wrapping::Word;
+            let mut selected = |from: (usize, usize), to: (usize, usize)| {
+                let place = |(line, column)| Position { line, column };
+                window.content.move_to(Cursor {
+                    position: place(to),
+                    selection: Some(place(from)),
+                });
+                window.next_frame(true);
+                let picture = window
+                    .renderer
+                    .screenshot(Size::new(400, 200), 1.0, Color::WHITE);
+                let pixels = picture.as_chunks::<4>().0.iter().enumerate();
+                let red = Window::SELECTION.into_rgba8();
+                pixels
+                    .filter(|(_, pixel)| **pixel == red)
+                    .map(|(i, _)| (i % 400, i / 400))
+                    .collect::<std::collections::BTreeSet<_>>()
+            };
+            let text_only = selected((1, 0), (1, line.len()));
+            let down = selected((1, 0), (2, 0));
+            assert_eq!(down, selected((2, 0), (1, 0)), "{line:?} from below");
+
+            // The block is what the line break adds. The padding is 5 px, a row 20.8 px.
+            let block = || down.difference(&text_only);
+            let left = block().map(|(x, _)| *x).min().expect("a block") as f32 - 5.0;
+            let right = block().map(|(x, _)| x + 1).max().unwrap() as f32 - 5.0;
+            let top = block().map(|(_, y)| *y).min().unwrap() as f32 - 5.0;
+            let bottom = block().map(|(_, y)| y + 1).max().unwrap() as f32 - 5.0;
+            let editor = &window.content.0.borrow().editor;
+            let last = line.char_indices().next_back();
+            let last = last.and_then(|(column, _)| editor.glyph_bounds(1, column));
+            let (x, y, width) = last.unwrap_or((0.0, 20.8, 0.0));
+            let begins = if line == HEB {
+                x - right
+            } else {
+                left - x - width
+            };
+            assert!(
+                begins.abs() < 1.5,
+                "{line:?}: {begins} px away from the text"
+            );
+            assert!(
+                (8.0..11.0).contains(&(right - left)),
+                "{line:?}: {left}..{right}"
+            );
+            assert!((top - y).abs() < 1.5, "{line:?}: at {top} and not at {y}");
+            assert!(
+                (bottom - top - 20.8).abs() < 2.0,
+                "{line:?}: {top}..{bottom}"
+            );
+        }
     }
 
     // --- Selecting a word or a line with the mouse (#307, #322) ---

@@ -1658,6 +1658,9 @@ impl Shell {
                 // another program (ADR-0044).
                 Ok(disk) => {
                     self.error = None;
+                    // A question about overwriting this file is no longer true (#214).
+                    // The core ends what waited for the save itself.
+                    self.confirm_overwrite.take_if(|pending| pending.id == id);
                     self.apply_core(
                         core::Message::FileSaved {
                             id,
@@ -8546,6 +8549,38 @@ mod tests {
             written(&mut shell, id);
             assert!(is_open(&shell, id), "disk = {disk}");
         }
+    }
+
+    #[test]
+    fn a_finished_save_takes_back_the_question_of_a_second_save() {
+        // The second Ctrl+S comes while the first save is still writing. The question
+        // must not stay and say that another program has changed the file.
+        let (mut shell, _) = Shell::new();
+        let id = open_unreadable(&mut shell, "/tmp/old.txt");
+        let other = open_file(&mut shell, "/tmp/other.txt", "other");
+        let _ = shell.update(Message::TabSelected(0));
+        let _ = shell.update(Message::Save);
+        let _ = answer_overwrite(&mut shell, OverwriteChoice::Overwrite);
+        let _ = shell.update(Message::Save);
+        assert_eq!(overwrite_question(&shell), Some(id));
+        // The save of another file has nothing to do with it.
+        written(&mut shell, other);
+        assert_eq!(overwrite_question(&shell), Some(id));
+        written(&mut shell, id);
+        assert_eq!(overwrite_question(&shell), None);
+    }
+
+    #[test]
+    fn a_finished_save_as_takes_back_the_question_about_the_old_file() {
+        let (mut shell, _) = Shell::new();
+        let id = open_unreadable(&mut shell, "/tmp/old.txt");
+        let _ = shell.update(Message::SaveAs);
+        let path = Some(PathBuf::from("/tmp/new.txt"));
+        let _ = shell.update(Message::SavePicked { id, path });
+        let _ = shell.update(Message::Save);
+        assert_eq!(overwrite_question(&shell), Some(id));
+        saved(&mut shell, id, "/tmp/new.txt", changed_meta());
+        assert_eq!(overwrite_question(&shell), None);
     }
 
     #[test]

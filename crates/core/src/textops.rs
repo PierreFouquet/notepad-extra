@@ -69,9 +69,9 @@ pub enum TextOp {
 pub struct Applied {
     /// The whole document with the change in it.
     pub content: String,
-    /// The bytes `[start, end)` that the changed part takes up now, without the ending
-    /// of its last line if that was not selected before. Without a selection, both are
-    /// where the caret goes.
+    /// The bytes that the changed part takes up now, without the ending of its last line
+    /// if that was not selected before. They go from the end to the start if the old
+    /// selection did. Without a selection, both are where the caret goes.
     pub selection: (usize, usize),
 }
 
@@ -164,9 +164,14 @@ pub fn apply_to(content: &str, op: TextOp, selection: (usize, usize)) -> Applied
         new_end -= last_ending_len(&transformed);
     }
     new_content.push_str(&content[end..]);
+    let backwards = selection.0 > selection.1;
     Applied {
         content: new_content,
-        selection: (start, new_end),
+        selection: if backwards {
+            (new_end, start)
+        } else {
+            (start, new_end)
+        },
     }
 }
 
@@ -751,6 +756,15 @@ mod tests {
         assert_eq!(reverse("a\rb\r\nc", 3).selection, (0, 3));
         // This gives `b\r\n\r`, which ends with a `\r` and not with a `\n\r`.
         assert_eq!(reverse("\r\nb\rc", 3).selection, (0, 3));
+    }
+
+    #[test]
+    fn a_selection_made_backwards_is_given_back_backwards() {
+        // Regression (#466): the caret went to the other end, and the view with it.
+        for (op, want) in [(TextOp::Uppercase, (8, 2)), (TextOp::ReverseLines, (8, 0))] {
+            let applied = apply_to("ab cd\nef\n", op, (8, 2));
+            assert_eq!(applied.selection, want, "{op:?}");
+        }
     }
 
     #[test]

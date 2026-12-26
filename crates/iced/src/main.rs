@@ -1930,9 +1930,7 @@ impl Shell {
             // `RevealRange` then selects the changed text, or only moves the caret (#344).
             Message::SelectTextOp(label) => match textop_from_label(&label) {
                 Some(op) => {
-                    let (caret, selection) =
-                        caret_and_selection(self.core.active_doc(), self.active_editor());
-                    let selection = selection.unwrap_or((caret, caret));
+                    let selection = self.selection();
                     self.apply_core(core::Message::TextOperation { op, selection }, Resync::No)
                 }
                 None => Task::none(),

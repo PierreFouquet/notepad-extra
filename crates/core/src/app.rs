@@ -475,9 +475,9 @@ pub enum Message {
 
     // ---- Text operations (#54) ----
     /// Run a text operation in the active document, as one undo step.
-    /// `selection` is what is selected in the editor, as a range of bytes. The
-    /// shell gets it from its widget, because the core has none. An empty range is the
-    /// caret, and means the whole document.
+    /// `selection` is what is selected in the editor, as bytes with the caret second. The
+    /// shell gets it from its widget, because the core has none. If both are the same,
+    /// nothing is selected, and that means the whole document.
     TextOperation {
         op: crate::textops::TextOp,
         selection: (usize, usize),
@@ -1478,8 +1478,8 @@ fn replace_all_matches(state: &mut State, mut selection: (usize, usize)) -> Vec<
 }
 
 /// Run a text operation (#54) in the active document, as one undo step.
-/// `selection` is what is selected in the editor, as a range of bytes; an empty range
-/// is the caret, and means the whole document. If the operation changes nothing, there
+/// `selection` is what is selected in the editor, as bytes with the caret second. If both
+/// are the same, that means the whole document. If the operation changes nothing, there
 /// is no undo step and no effect. Otherwise the changed text is selected again, or the
 /// caret stays in its line ([`crate::textops::apply_to`]).
 fn text_operation(
@@ -4867,7 +4867,12 @@ mod tests {
         fn find_state_and_reveals_stay_in_bounds(seq in prop::collection::vec(arb_message(), 0..80)) {
             let mut s = State::default();
             for m in seq {
-                let backwards = matches!(m, Message::ReplaceAll { selection: (a, b) } if a > b);
+                let backwards = matches!(
+                    m,
+                    Message::ReplaceAll { selection: (a, b) }
+                        | Message::TextOperation { selection: (a, b), .. }
+                        if a > b
+                );
                 let effects = update(&mut s, m);
                 let content = s.active_doc().content();
                 if let Some(hit) = s.find.current {

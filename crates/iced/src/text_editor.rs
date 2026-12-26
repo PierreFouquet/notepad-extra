@@ -3028,6 +3028,21 @@ mod tests {
             let _ = shell.update(step);
             assert_eq!(frame(&mut shell), scrolled, "the view moved after {shown}");
         }
+
+        // A selection made from the bottom up keeps its caret at the top (#466).
+        let upwards = Cursor {
+            position: caret,
+            selection: Some(Position {
+                line: 1_100,
+                column: 0,
+            }),
+        };
+        shell.editors.get_mut(&id).unwrap().move_to(upwards);
+        for label in ["lowercase", "Reverse Lines"] {
+            let _ = shell.update(Message::SelectTextOp(label.into()));
+            assert_eq!(frame(&mut shell), scrolled, "the view moved after {label}");
+            assert_eq!(shell.editors[&id].cursor(), upwards, "after {label}");
+        }
         assert_eq!(shell.editors[&id].text(), shell.core.active_doc().content());
     }
 

@@ -84,7 +84,8 @@ open.
   and in the line field it goes to that line.
 - Copy, cut, paste, select all, the arrow keys, Home and End work inside each field.
 - Undo and Redo change only the field with the cursor, and never the document, even with nothing left
-  to take back. Only [right after a replacement](find-and-replace.md#replacing) are they for that.
+  to take back. The one exception is [right after a replacement](find-and-replace.md#replacing): then
+  they take back or bring back that replacement.
 - One step in a field is the same as [in the text](undo-and-redo.md#what-one-step-is), and the cursor
   goes to the end of what changed. A search text that comes back is searched for at once.
 - The steps start anew each time the bar opens, so a word that was filled in from the text stays.

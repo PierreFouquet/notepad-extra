@@ -1861,7 +1861,7 @@ impl Shell {
             Message::FindQueryChanged(q) => self.typed_into(FindField::Find, q),
             Message::ReplaceQueryChanged(r) => self.typed_into(FindField::Replace, r),
             Message::GoToInputChanged(s) => self.typed_into(FindField::GoTo, s),
-            // Right after a replacement it is for the document. So it is if Escape has
+            // These are for the document right after a replacement, and also if Escape has
             // closed the bar before this key while the app was busy (#432).
             Message::UndoIn(_) if !self.core.find.open || self.next_is_replacement()[0] => {
                 self.dispatch(Message::Undo)

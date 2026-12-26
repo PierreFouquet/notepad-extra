@@ -110,4 +110,4 @@ the fonts and the language. There is no menu bar.
 | #157 | Written down as it is today | accepted |
 | #219 | Ctrl and the mouse wheel (Cmd on a Mac) over a closed dropdown changes nothing | accepted |
 | #291 | A click anywhere outside the right-click menu or the list of tabs closes it, also on a button, a tab or a bar. That click does nothing else | accepted |
-| #291 | While one of the two is open, nothing beside it reacts to the pointer: no button lights up, and the wheel does not scroll the text. A question, an error, and a file that is dragged over the window close it | proposed |
+| #291 | While one of the two is open, nothing beside it reacts to the pointer: no button lights up, and the wheel does not scroll the text. A question, an error, a file that is dragged over the window and a new size of the window close it | proposed |

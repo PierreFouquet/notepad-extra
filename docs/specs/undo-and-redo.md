@@ -21,8 +21,10 @@ Every change to the text can be taken back, one step at a time, and brought back
 
 ### What one step is
 
-- Letters typed one after another are one step (ADR-0024).
-- A new line ends that step. So do typing at another place, an undo, a redo and a save.
+- Letters typed one after another are one step (ADR-0024), also right before the same letters. When you
+  type a word behind another word, its space comes right before the space that is already there.
+- A new line ends that step. So do typing at another place, an undo, a redo and a save. Only if typing on
+  would have given the same text, the step does not end: `Xa` pasted in front of a new `X` joins it.
 - Each deletion is a separate step, even with the Backspace key held down.
 - Typing over a selection starts a new step: the first letter, which replaces the selected text. The
   letters after it are the next step.
@@ -43,11 +45,6 @@ Every change to the text can be taken back, one step at a time, and brought back
 - Undoing or redoing back to the saved text makes the tab saved again.
 - `Reload` and `Reopen as…` empty the steps of the tab, and closing the tab removes them.
 
-### Known problems
-
-- #426: a word typed behind another word in the middle of a line is taken back in two steps, first the
-  word and then its space.
-
 ## Out of scope
 
 - Undoing a change of the encoding, the language or a setting.
@@ -67,6 +64,9 @@ Every change to the text can be taken back, one step at a time, and brought back
   `tests::command_char_accelerators_map_to_their_intents`,
   `tests::shift_variants_select_the_secondary_intent`.
 - Steps: `history::tests::adjacent_typing_coalesces_into_one_step`,
+  `history::tests::typing_before_the_same_letters_is_one_step`,
+  `history::tests::typing_a_word_anywhere_is_one_step`,
+  `history::tests::typing_at_another_place_is_another_step`,
   `history::tests::a_newline_breaks_the_typing_run`,
   `history::tests::a_paste_with_a_line_break_joins_no_typing`,
   `history::tests::a_deletion_is_its_own_step_and_seals_typing`,

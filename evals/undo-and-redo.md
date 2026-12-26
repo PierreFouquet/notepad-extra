@@ -19,6 +19,8 @@ article into a new document. Save it, close it and open it again.
    `printf 'one\rtwo' | xclip -selection clipboard` in a terminal, on a Mac `printf 'one\rtwo' | pbcopy`,
    or in PowerShell ``Set-Clipboard "one`rtwo"``. Go to the end of the text, type `abc`, paste, and type
    `xyz`. Then take back one step, and another one.
+8. Click right behind a word in the middle of a line, type a space and another word, and take back one
+   step.
 
 ## Expected
 
@@ -33,3 +35,4 @@ article into a new document. Save it, close it and open it again.
    to take back.
 7. The pasted text takes up two lines. The first step takes back only `xyz`, and the second one only the
    pasted text, so that `abc` is still there.
+8. The new word is gone, and so is its space. The line is as it was before.

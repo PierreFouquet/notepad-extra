@@ -216,9 +216,13 @@ How files are opened and saved. The app changes nothing in them that the user di
   cannot put anything there.
 - No test: a save to a disk with no room for even an empty file, and one to a drive that is full and on
   which a save does not swap (#407).
-- No test: that a save swaps on each of the file systems named above. If the usual folder for tests is
-  on another one, the tests use `/dev/shm`. f2fs and bcachefs were tried by hand, on virtual sticks in a
-  virtual machine and not on real ones (#437).
+- No test: that a save swaps on each of the file systems named above, so nothing notices if one is taken
+  off the list. Mounting such a drive takes root and a Linux with its driver, and Linux 7.3 no longer has
+  the one for bcachefs. If the usual folder for tests is on another file system, the tests use `/dev/shm`.
+  f2fs and bcachefs were tried by hand, on virtual sticks in a virtual machine and not on real ones
+  (#437). To do that again, set `TMPDIR` to a folder on such a drive, make `/dev/shm` read-only and run
+  the tests of `io.rs` as an ordinary user. If a type is not on the list, 17 of them fail then. On
+  bcachefs two fail in any case, because it allows longer names than they expect.
 - No test: a file that was moved out of an encrypted folder stays encrypted (#498). Encrypted folders
   have to be switched on for the whole drive first, which takes root and a drive that a test may change.
   It was tried by hand in a virtual machine, on ext4 and f2fs and through overlayfs.

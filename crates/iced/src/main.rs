@@ -6187,6 +6187,13 @@ mod tests {
             });
             assert_eq!(starts, want, "{step:?}");
         }
+        // `Replace` takes the match exactly too: the empty one between `\r` and `\n`.
+        while shell.core.find.current.expect("a match").start != 2 {
+            let _ = shell.update(Message::FindNext);
+        }
+        let _ = shell.update(Message::ReplaceQueryChanged("X".into()));
+        let _ = shell.update(Message::ReplaceOne);
+        assert_eq!(shell.core.active_doc().content(), "a\rX\nb");
     }
 
     #[test]

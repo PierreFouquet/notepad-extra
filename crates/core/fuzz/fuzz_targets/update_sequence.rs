@@ -142,7 +142,7 @@ const MESSAGES: &[Make] = &[
     |u| Ok(Message::OpenUrl(arb_name(u, &["https://example.com"])?)),
 ];
 
-/// Often the id of an open document, and sometimes of none.
+/// The id of an open document, or of none.
 fn arb_id(u: &mut Unstructured) -> arbitrary::Result<TabId> {
     u.int_in_range(0..=8)
 }

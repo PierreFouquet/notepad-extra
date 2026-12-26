@@ -4203,13 +4203,10 @@ mod tests {
         OpenUrl,
     }
 
-    /// The kinds of messages that are not among `names`.
-    fn missing_kinds(names: &BTreeSet<&str>) -> Vec<&'static str> {
-        KINDS
-            .iter()
-            .copied()
-            .filter(|name| !names.contains(name))
-            .collect()
+    /// Fails if a kind of message is not among the `names` that `place` makes.
+    fn assert_every_kind(names: &BTreeSet<&str>, place: &str) {
+        let missing: Vec<_> = KINDS.iter().filter(|k| !names.contains(*k)).collect();
+        assert!(missing.is_empty(), "add to {place}: {missing:?}");
     }
 
     #[test]
@@ -4228,7 +4225,7 @@ mod tests {
         let drawn: Vec<Message> = (0..5_000)
             .map(|_| strategy.new_tree(&mut runner).unwrap().current())
             .collect();
-        assert_eq!(missing_kinds(&drawn.iter().map(kind).collect()), [""; 0]);
+        assert_every_kind(&drawn.iter().map(kind).collect(), "`arb_message`");
         // The watch reports two different things: a file is gone, or it has changed.
         let gone: BTreeSet<bool> = drawn
             .iter()
@@ -4251,7 +4248,7 @@ mod tests {
             .filter_map(|line| line.split_once("Ok(Message::"))
             .filter_map(|(_, rest)| rest.split(|c: char| !c.is_alphanumeric()).next())
             .collect();
-        assert_eq!(missing_kinds(&made), [""; 0]);
+        assert_every_kind(&made, "`MESSAGES` in `update_sequence.rs`");
     }
 
     proptest! {

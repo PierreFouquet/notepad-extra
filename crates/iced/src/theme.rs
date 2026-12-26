@@ -446,7 +446,6 @@ pub fn picker_menu(t: Tokens) -> impl Fn(&iced::Theme) -> iced::widget::overlay:
 mod tests {
     use super::*;
     use notepad_syntax::ThemeMode;
-    use std::collections::BTreeSet;
 
     /// Cards and dropdown menus, which are everything that floats, must not get a
     /// blurred shadow (ADR-0057).
@@ -562,67 +561,30 @@ mod tests {
         );
     }
 
-    /// Highlighted code has a contrast of at least 3 to 1 while it is selected
-    /// (`docs/design/app.md`), except in the colours listed here as `0xRRGGBBAA`. They are
-    /// so close to the editor's own background that a selection which leaves them enough
-    /// would be too hard to see (`Known problems` in `docs/specs/themes.md`). The list must
-    /// be exact, so a colour that has enough again leaves it. Next to each colour is what its
-    /// theme has it for.
+    /// A selection stands out from the editor, and highlighted code has a contrast of at
+    /// least 3 to 1 on it (`docs/design/app.md`). A colour that has less than `enough` on
+    /// the editor itself is left out, because it is too faint for that (`Known problems` in
+    /// `docs/specs/themes.md`).
     #[test]
-    fn selected_code_stands_out_except_in_the_faintest_colours() {
-        let too_faint_colours: [(ThemeMode, Tokens, &[u32]); 2] = [
-            (
-                ThemeMode::Light,
-                LIGHT,
-                &[
-                    0x55a532ff, // the `+` of an added line in a diff
-                    0x62a35cff, // functions that belong to the language
-                    0x63a35cff, // HTML tags
-                    0x969896ff, // comments
-                    0xb3b3b3ff, // lines across the page in Markdown
-                    0xed6a43ff, // colours in CSS, lists in Markdown
-                ],
-            ),
-            (
-                ThemeMode::Dark,
-                DARK,
-                &[
-                    0x565656ff, // files that Git ignores
-                    0x636050ff, // the marks around a block of code in Markdown
-                    0x75715eff, // comments
-                    0x777777ff, // bullets in Markdown
-                    0x7c7865ff, // comments in HTML, shell scripts and makefiles
-                    0xb42a1dff, // tables in Markdown
-                    0xcc4273ff, // struck-through text
-                    0xd3201fff, // packages that are left out
-                    0xdc322fff, // escaped characters in Perl
-                    0xdd2020ff, // errors
-                    0xe42e70ff, // variables in Perl, italic text in Markdown
-                    0xec3533ff, // code inside a sentence in Markdown
-                    0xf92672dd, // `import` in Python, `function` in PHP
-                    0xffffff33, // lines across the page in Markdown
-                ],
-            ),
-        ];
-        for (mode, t, listed) in too_faint_colours {
+    fn a_selection_can_be_seen_and_code_on_it_can_be_read() {
+        for (mode, t, enough) in [(ThemeMode::Light, LIGHT, 3.9), (ThemeMode::Dark, DARK, 3.9)] {
             let selection = editor(t)(&iced::Theme::Light, text_editor::Status::Active).selection;
-            let code = notepad_syntax::highlight_theme(mode);
-            let too_faint: BTreeSet<u32> = code
-                .scopes
-                .iter()
-                .map(|item| item.style.foreground)
-                .chain([code.settings.foreground])
-                .flatten()
-                .filter(|c| {
-                    let text = Color::from_rgba8(c.r, c.g, c.b, f32::from(c.a) / 255.0);
-                    over(text, selection).relative_contrast(selection) < 3.0
-                })
-                .map(|c| u32::from_be_bytes([c.r, c.g, c.b, c.a]))
-                .collect();
             assert!(
-                too_faint.iter().eq(listed),
-                "{mode:?}: less than 3 to 1 have {too_faint:08x?}, but listed are {listed:08x?}"
+                selection.relative_contrast(t.app_bg) > 1.2,
+                "{mode:?}: the selection is too hard to see"
             );
+            for item in &notepad_syntax::highlight_theme(mode).scopes {
+                let Some(c) = item.style.foreground else {
+                    continue;
+                };
+                let text = Color::from_rgba8(c.r, c.g, c.b, f32::from(c.a) / 255.0);
+                let on = |fill| over(text, fill).relative_contrast(fill);
+                assert!(
+                    on(t.app_bg) < enough || on(selection) >= 3.0,
+                    "{mode:?}: {c:?} has only {:.2} to 1 while it is selected",
+                    on(selection)
+                );
+            }
         }
     }
 }

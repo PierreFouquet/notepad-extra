@@ -3734,9 +3734,9 @@ async fn pick_save() -> Option<PathBuf> {
         .map(|h| h.path().to_path_buf())
 }
 
-/// Write the settings to the file at `path` in the background (#38). They go to a
-/// temporary file first, which then takes the place of the real one. So a crash cannot
-/// leave half a file, which would reset all settings (#96, ADR-0052).
+/// Write the settings to their file in the background (#38). They go to a temporary
+/// file first, which then takes the place of the real one. So a crash cannot leave half
+/// a file, which would reset all settings (#96, ADR-0052).
 ///
 /// [`Message::PreferencesSaved`] always has to come, even if there is no folder
 /// for settings or the write has failed (ADR-0051). Without it, no other write would
@@ -7233,7 +7233,7 @@ mod tests {
 
     // ---- Dropping files onto the window (#42) ----
 
-    /// Drops the file at `path` onto the shell, which reads it.
+    /// Drop the file at `path` onto the shell and wait until it is read.
     fn drop_file(shell: &mut Shell, path: &Path) {
         update_and_finish(shell, Message::FileDropped(path.to_path_buf()));
     }

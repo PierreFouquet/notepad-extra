@@ -34,7 +34,7 @@ How files are opened and saved. The app changes nothing in them that the user di
 - If the file was changed by another program, `Save` asks before it overwrites it; see [changes from
   outside](changes-from-outside.md).
 - After a save the tab is no longer unsaved, and Undo still works. What was changed while the file
-  was being written stays unsaved; see [unsaved changes](unsaved-changes.md).
+  was being written is unsaved then; see [unsaved changes](unsaved-changes.md).
 
 ### Line endings
 
@@ -73,7 +73,8 @@ How files are opened and saved. The app changes nothing in them that the user di
 - #216: a save writes into the existing file. If the disk is full or the app is ended in the
   middle of it, the file can be left incomplete.
 - #353: if a file is saved again before the first save is done, it can end up with a mix of both
-  texts, and the tab counts as saved.
+  texts, and the tab counts as saved. If a save to the old file ends after `Save As`, the tab belongs
+  to the old file again.
 - #295: `Save As` offers neither the name of the file nor its folder.
 
 ## Out of scope
@@ -121,4 +122,4 @@ How files are opened and saved. The app changes nothing in them that the user di
 | Issue | Change | Status |
 | --- | --- | --- |
 | #157 | Written down as it is today | accepted |
-| #163 | A save marks as saved only what it has written. Text that is typed or undone while the file is being written stays unsaved, and so does another encoding that is chosen in that time. If the tab was to close after the save, the app then asks again, as it already does when quitting | accepted |
+| #163 | A save marks as saved only what it has written. What is changed while the file is being written, the text or the encoding, is unsaved when the save is done. If the tab was to close after the save, the app then asks again, as it already does when quitting | accepted |

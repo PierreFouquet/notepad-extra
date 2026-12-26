@@ -290,8 +290,8 @@ impl Document {
     }
 
     /// A copy of the text, to be written to the file. What is typed from now on is a
-    /// new undo step, so undo can stop at exactly this text (ADR-0024), even if it
-    /// was typed while the file was being written (#163).
+    /// new undo step, so undo can stop at exactly this text (ADR-0024), even if the
+    /// user types on while the file is being written (#163).
     pub(crate) fn text_to_save(&mut self) -> String {
         self.history.mark_saved();
         self.content.clone()

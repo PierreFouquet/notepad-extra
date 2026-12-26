@@ -398,8 +398,8 @@ pub enum Message {
     /// fingerprint right after that (#51). It is remembered, so that the watch does
     /// not take our own save for a change by another program. `content` and `encoding`
     /// come back just as they were in the [`Effect::WriteFile`]. The document may have
-    /// changed since then, and what is not in the file stays unsaved (#163). The line
-    /// ending does not come back, because it does not count for that.
+    /// changed since then, and is compared with them (#163). The line ending does not
+    /// come back, because it does not count for that.
     FileSaved {
         id: TabId,
         path: PathBuf,
@@ -1778,7 +1778,7 @@ mod tests {
     }
 
     #[test]
-    fn undo_during_a_save_is_compared_with_the_written_text() {
+    fn after_a_save_an_undo_during_it_is_compared_with_the_written_text() {
         let mut s = State::default();
         load(&mut s, "/t/a.txt", "old");
         update(&mut s, Message::Edited("new".into()));
@@ -1789,6 +1789,7 @@ mod tests {
         update(&mut s, write_done(&save));
         assert!(!s.active_doc().dirty());
         // Undo further back than the written text does, until redo brings it back.
+        // While the save runs, the tab still counts as saved (#353).
         let save = update(&mut s, Message::SaveRequested);
         update(&mut s, Message::Undo);
         assert_eq!(s.active_doc().content(), "old");
@@ -4180,11 +4181,12 @@ mod tests {
 
     proptest! {
         /// Whatever is typed or undone while files are being written, and in whatever
-        /// order the writes end or fail, a tab closes and the app quits only when the
-        /// text is in its file (#163). The test keeps what is in the files itself and
-        /// does not ask `dirty()`.
+        /// order the writes end or fail: when "Save" closes a tab or "Save all" quits,
+        /// the text is in its file at that moment (#163). The test keeps what is in the
+        /// files itself and does not ask `dirty()`. It does not look at what a write
+        /// that is still running does to the file later (#353).
         #[test]
-        fn closing_and_quitting_lose_nothing_that_was_typed_during_a_save(
+        fn a_tab_closes_and_the_app_quits_only_while_the_files_hold_the_text(
             steps in prop::collection::vec((0u8..10, 0usize..3), 0..60),
         ) {
             let mut s = State::default();

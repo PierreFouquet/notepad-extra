@@ -13,8 +13,8 @@ The app shows which files have unsaved changes and asks before it throws any of 
   another encoding was chosen for the next save.
 - The comparison is exact (ADR-0019): typing something and taking it away again, by hand or with
   Undo, makes the tab saved again. This also holds for a new, empty tab.
-- A save counts for what it writes. Text that is typed or undone while the file is still being
-  written, or another encoding chosen in that time, stays unsaved after the save.
+- Only what a save has written counts as saved. What is changed while the file is still being
+  written, the text or the encoding, is unsaved when the save is done.
 - Changing the language, the zoom or any other setting does not make a tab unsaved.
 - An unsaved tab has ` •` after its name, and the window title has `• ` in front of it.
 
@@ -62,10 +62,14 @@ The app shows which files have unsaved changes and asks before it throws any of 
 - #305, too: when the tab that is being closed is not the active one, a double click on `Overwrite`
   can press `Reload` in the announcement for the active tab. Its unsaved text is then gone.
 - #305, too: a tab that was edited while it was saved for closing is asked about again as soon as the
-  file is written. If the question about another tab is open then, it is replaced, and a click on
-  `Don’t Save` that was meant for that tab closes the first one.
-- #353: if a tab is saved and then closed with `Save` before the first save is done, the app can ask
-  again although the second save is just writing the text.
+  file is written. This question takes the place of one about another tab, and pushes the one about
+  quitting down, so that `Don’t Save` is where `Cancel` was. A click that was meant for the other
+  question can then close the tab and lose the last changes.
+- #353: the app does not know that a save is running, and compares the tab with the save before it. If
+  Undo brings that older text back, the tab counts as saved until the running save is done. Closing it
+  or quitting then asks nothing, and the text is lost.
+- #353, too: if a tab is saved and then closed with `Save` before the first save is done, the app can
+  ask again although the second save is just writing the text.
 - #313: if the user is quitting and closes the tab that the app asks about, the app stays open and
   does not ask about the other files.
 - #211, #277, #286: a change by another program is sometimes noticed late or not at all. Saving on
@@ -95,13 +99,13 @@ The app shows which files have unsaved changes and asks before it throws any of 
   `document::tests::mark_saved_adopts_the_text_and_encoding_as_the_baseline`.
 - Changes during a save: `app::tests::an_edit_during_a_save_stays_unsaved_until_it_is_undone`,
   `app::tests::an_encoding_chosen_during_a_save_stays_unsaved`,
-  `app::tests::undo_during_a_save_is_compared_with_the_written_text`,
+  `app::tests::after_a_save_an_undo_during_it_is_compared_with_the_written_text`,
   `app::tests::a_reload_during_a_save_is_compared_with_the_written_text`,
   `app::tests::of_two_saves_at_once_the_one_that_ends_last_counts`,
   `app::tests::a_save_that_fails_after_an_edit_leaves_the_older_file_as_the_saved_one`,
   `app::tests::closing_asks_again_about_what_was_typed_during_its_save`,
   `app::tests::quitting_asks_again_about_what_was_typed_during_the_last_save`,
-  `app::tests::closing_and_quitting_lose_nothing_that_was_typed_during_a_save`,
+  `app::tests::a_tab_closes_and_the_app_quits_only_while_the_files_hold_the_text`,
   `tests::an_edit_during_a_write_keeps_the_dot_and_the_tab`.
 - The marker: `ui_tests::typing_in_the_editor_marks_the_document_dirty`,
   `tests::title_keeps_dirty_marker_and_app_name_across_updates`.
@@ -149,4 +153,4 @@ The app shows which files have unsaved changes and asks before it throws any of 
 | --- | --- | --- |
 | #157 | Written down as it is today | accepted |
 | #207 | `Save` in the question about closing a tab, and `Save all` when quitting, ask before they overwrite a file that another program has changed. `Save all` asks about one file after the other. Every answer, `Save As…` too, is about the file that the question names (ADR-0007) | accepted |
-| #163 | A save marks as saved only what it has written. Text that is typed or undone while the file is being written stays unsaved, and so does another encoding that is chosen in that time. If the tab was to close after the save, the app then asks again, as it already does when quitting | accepted |
+| #163 | A save marks as saved only what it has written. What is changed while the file is being written, the text or the encoding, is unsaved when the save is done. If the tab was to close after the save, the app then asks again, as it already does when quitting | accepted |

@@ -8277,6 +8277,19 @@ mod ui_tests {
     use iced_test::runtime::user_interface::{Cache, UserInterface};
     use iced_test::{Simulator, simulator};
 
+    /// Settings that load the built-in font, which is the default for the interface. Then the
+    /// place of everything does not depend on the fonts of the machine. iced has one font
+    /// system for the whole process, so it is enough for the first `Simulator` of a test.
+    fn with_built_in_font() -> iced::Settings {
+        iced::Settings {
+            fonts: fonts::BUNDLED_FONT_FACES
+                .iter()
+                .map(|face| Cow::Borrowed(*face))
+                .collect(),
+            ..iced::Settings::default()
+        }
+    }
+
     // Each test has its own loop that gives the messages to `update`, and there is no
     // helper like `drain(&mut shell, ui)` for it. `ui` borrows `shell` through
     // `shell.view()`, so one call could not take both. `ui.into_messages()` uses up the
@@ -8480,7 +8493,7 @@ mod ui_tests {
         use iced::mouse::Button;
 
         let shell = shell_with_ten_files();
-        let mut ui = simulator(shell.view());
+        let mut ui = Simulator::with_settings(with_built_in_font(), shell.view());
         let dropdowns = [
             ("Text ops\u{2026}", dropdown_at(&mut ui, "Find")),
             ("Editor font:", dropdown_at(&mut ui, "Editor font:")),
@@ -8513,7 +8526,8 @@ mod ui_tests {
                     let messages = sent(ui);
                     assert!(
                         matches!(messages[..], [Message::NewTab]),
-                        "{dropdown} was open, then a click on {what} ({button:?}): {messages:?}"
+                        "{dropdown} was open, then a click on {what} ({button:?}) and one on New, \
+                         which should send only NewTab: {messages:?}"
                     );
                 }
             }
@@ -8529,29 +8543,35 @@ mod ui_tests {
         ui.point_at(Point::new(700.0, 600.0));
         let _ = ui.simulate([wheel(-3.0)]);
         let messages = sent(ui);
-        assert!(messages.is_empty(), "{messages:?}");
+        assert!(messages.is_empty(), "the wheel sent {messages:?}");
     }
 
-    /// It opens no list, chooses nothing and does not close the list either.
+    /// It opens no list, chooses nothing and does not close the list either. So the left button
+    /// can still choose an entry.
     #[test]
     fn a_right_click_on_a_dropdown_or_its_list_does_nothing() {
-        use iced::mouse::Button;
+        use iced::mouse::Button::{Left, Right};
 
         let (shell, _) = Shell::new();
-        let mut ui = simulator(shell.view());
-        let dropdown = dropdown_at(&mut ui, "Editor font:");
-        let first_entry = Point::new(dropdown.x, dropdown.y + 28.0);
-        for button in [Button::Right, Button::Left] {
-            click_with(&mut ui, dropdown, button);
+        for on_the_list in [false, true] {
+            let mut ui = simulator(shell.view());
+            let dropdown = dropdown_at(&mut ui, "Editor font:");
+            let first_entry = Point::new(dropdown.x, dropdown.y + 28.0);
+            let (what, clicks) = if on_the_list {
+                ("the list", [(dropdown, Left), (first_entry, Right)])
+            } else {
+                ("the dropdown", [(dropdown, Right), (dropdown, Left)])
+            };
+            for (place, button) in clicks {
+                click_with(&mut ui, place, button);
+            }
+            click_at(&mut ui, first_entry);
+            let messages = sent(ui);
+            assert!(
+                matches!(messages[..], [Message::SetEditorFont(_)]),
+                "no font was chosen after a right-click on {what}: {messages:?}"
+            );
         }
-        for button in [Button::Right, Button::Left] {
-            click_with(&mut ui, first_entry, button);
-        }
-        let messages = sent(ui);
-        assert!(
-            matches!(messages[..], [Message::SetEditorFont(_)]),
-            "{messages:?}"
-        );
     }
 
     // ---- The right-click menu and the list of tabs (#291) ----
@@ -9098,16 +9118,6 @@ mod ui_tests {
         use iced_test::selector;
 
         const BAR_PADDING_X: f32 = 8.0;
-        // Load the built-in font, which is the default for the interface. Then the
-        // widths do not depend on the fonts of the machine. iced has one font system
-        // for the whole process, so loading them for the first Simulator is enough.
-        let with_fonts = iced::Settings {
-            fonts: fonts::BUNDLED_FONT_FACES
-                .iter()
-                .map(|face| Cow::Borrowed(*face))
-                .collect(),
-            ..iced::Settings::default()
-        };
         let units_at = |shell: &mut Shell, settings: iced::Settings, width: f32| {
             let _ = shell.update(Message::WindowResized(width));
             let mut ui = Simulator::with_size(settings, Size::new(width, 768.0), shell.view());
@@ -9122,7 +9132,7 @@ mod ui_tests {
         };
 
         let (mut shell, _) = Shell::new();
-        let natural = units_at(&mut shell, with_fonts, 4000.0);
+        let natural = units_at(&mut shell, with_built_in_font(), 4000.0);
         assert!(
             natural.windows(2).all(|pair| pair[0].y == pair[1].y),
             "a wide window holds the whole bar on one row: {natural:?}"

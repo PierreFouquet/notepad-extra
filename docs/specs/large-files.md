@@ -72,6 +72,8 @@ that nobody sits in front of a frozen window and wonders why.
 - #366: a very large text from a command or a pipe, as with `notepad-extra <(some command)`, cannot
   be opened. It can be read only once, and the app has done that before it asks. A yes shows an
   error.
+- #305: a second click on `Open anyway` or `Load anyway` while the first file loads also answers for
+  the next one.
 - #343: if another program changes the file while `Open anyway` is loading it, nothing says so, and
   the next save overwrites that change.
 - #323: `Load anyway` while the tab is still being saved to the same file can read a file that is

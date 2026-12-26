@@ -441,8 +441,7 @@ enum Message {
     /// The user chose to open a large file anyway (#102). It is the first one waiting
     /// in [`Shell::confirm_large_open`]. It is read again (#210) and loads like any
     /// other file. The next one waiting then gets the bar (#148). The number is the
-    /// [`PendingLargeOpen::id`] of the file that the bar showed. So a second click, made
-    /// while a long load blocks the app, does not answer for the next file.
+    /// [`PendingLargeOpen::id`] of the file that the bar showed.
     LargeOpenConfirmed(u64),
     /// The user chose not to open a large file (#102): drop the first one waiting and
     /// leave the tabs as they are. The next one waiting then gets the bar (#148). The
@@ -726,8 +725,9 @@ const LARGE_FILE_LINE_BYTES: usize = 500_000;
 struct PendingLargeOpen {
     /// A different number for each waiting file, so that an answer only counts for the
     /// file it was given for (#148). The bar for the next file appears in the same
-    /// place with the same buttons. Without the id, a second click during the seconds
-    /// the first file takes to load would answer for a file the user never saw.
+    /// place with the same buttons. Without the id, two clicks that arrive together would
+    /// answer for two files. A click that waits while the first file loads still answers
+    /// for the next one (#305).
     id: u64,
     file: FileToRead,
     /// The size of the decoded text, for the prompt.
@@ -4683,8 +4683,8 @@ mod tests {
     // ---- Opening large files (#102) ----
     // These test that the app asks first (ADR-0048). They must never let a huge text
     // reach the editor: shaping about 200,000 lines takes about 65 s in a debug build
-    // (#102), and 50,000 lines a quarter of that. So loading is tested with a small
-    // text that waits, and asking with a big one that is only counted, never shaped.
+    // (#102), and 50,000 lines a quarter of that. So loading is tested with one long
+    // line, which is shaped quickly, and asking with many lines that are only counted.
 
     /// A text of `lines` lines, each `line_bytes` bytes long including its `\n`.
     fn lines_of(lines: usize, line_bytes: usize) -> String {
@@ -4712,7 +4712,7 @@ mod tests {
             file: FileToRead::opening("/tmp/huge.log"),
             result: Ok(big.into_bytes()),
         });
-        // The text waits for the answer. Nothing is loaded or shaped.
+        // The file waits for the answer. Nothing is loaded or shaped.
         let pending = shell
             .confirm_large_open
             .front()

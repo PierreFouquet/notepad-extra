@@ -160,15 +160,20 @@ fn swap_in(path: &Path, bytes: &[u8]) -> io::Result<bool> {
     }
 }
 
-/// The extended attributes of `file`, each with its value: access lists, tags, security
-/// labels and the like, and for root also `trusted.*`. `None` if one cannot be read, or if
-/// the file system may leave some out of its list (ADR-0235, ADR-0241).
+/// The extended attributes of a file by their names.
 #[cfg(target_os = "linux")]
-fn attributes(file: &File) -> Option<BTreeMap<Vec<u8>, Vec<u8>>> {
-    use rustix::fs::{fgetxattr, flistxattr, fstatfs};
-    // The file systems that list everything, by their numbers in `statfs`. On others, a file
-    // may have more, such as access rights from Windows (#407). Try one before you add it
-    // (ADR-0241).
+type Extended = BTreeMap<Vec<u8>, Vec<u8>>;
+
+/// Whether `file` is encrypted, and its extended attributes, each with its value: access
+/// lists, tags, security labels and the like, and for root also `trusted.*`. `None` if any of
+/// this cannot be read, or if the file system may leave some out of its list (ADR-0235,
+/// ADR-0241).
+#[cfg(target_os = "linux")]
+fn attributes(file: &File) -> Option<(bool, Extended)> {
+    use rustix::fs::{AtFlags, StatxFlags, fgetxattr, flistxattr, fstatfs, statx};
+    // The file systems that list all extended attributes, by their numbers in `statfs`. On
+    // others, a file may have more, such as access rights from Windows (#407). Try one before
+    // you add it (ADR-0241).
     const COMPLETE: [u32; 5] = [
         0xef53,      // ext2, ext3 and ext4
         0x9123_683e, // btrfs
@@ -181,16 +186,27 @@ fn attributes(file: &File) -> Option<BTreeMap<Vec<u8>, Vec<u8>>> {
     fstatfs(file)
         .ok()
         .filter(|system| COMPLETE.contains(&(system.f_type as u32)))?;
+    // Encryption is not an extended attribute (#498). The types above that can encrypt single
+    // files report the mark. Others may not, so look that up before you add one.
+    let encrypted = is_encrypted(statx(file, "", AtFlags::EMPTY_PATH, StatxFlags::empty()))?;
     let len = flistxattr(file, &mut buffer).ok()?;
     let names = buffer[..len].to_vec();
-    names
+    let list = names
         .split(|byte| *byte == 0)
         .filter(|name| !name.is_empty())
         .map(|name| {
             let len = fgetxattr(file, name, &mut buffer).ok()?;
             Some((name.to_vec(), buffer[..len].to_vec()))
         })
-        .collect()
+        .collect::<Option<_>>()?;
+    Some((encrypted, list))
+}
+
+/// Whether a file is encrypted, by the `answer` of `statx` about it. `None` if that is an error.
+#[cfg(target_os = "linux")]
+fn is_encrypted(answer: rustix::io::Result<rustix::fs::Statx>) -> Option<bool> {
+    let marks = answer.ok()?.stx_attributes;
+    Some(marks.contains(rustix::fs::StatxAttributes::ENCRYPTED))
 }
 
 /// Always `false`. On Windows and macOS a new file would lose access rights or tags, and
@@ -483,7 +499,8 @@ mod tests {
     #[cfg(target_os = "linux")]
     mod replacing {
         use super::*;
-        use rustix::fs::{OFlags, XattrFlags, getxattr, setxattr};
+        use rustix::fs::{AtFlags, OFlags, StatxAttributes, StatxFlags, XattrFlags};
+        use rustix::fs::{getxattr, setxattr, statx};
         use rustix::io::Errno;
         use std::os::fd::AsRawFd;
         use std::os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt, chown, symlink};
@@ -885,6 +902,22 @@ mod tests {
             assert_eq!(replaced(&newer), !has_lists);
             assert_eq!(attribute(&newer, LIST) == Ok(other), has_lists);
             assert_eq!(names_in(dir.path()), ["newer", "older"]);
+        }
+
+        /// Only root can switch encryption on for a drive. So this takes the answer about an
+        /// ordinary file and puts the marks into it.
+        #[test]
+        fn only_the_mark_for_encryption_makes_a_file_encrypted() {
+            const ENCRYPTED: StatxAttributes = StatxAttributes::ENCRYPTED;
+            let file = tempfile::tempfile().expect("a file");
+            let mut answer =
+                statx(&file, "", AtFlags::EMPTY_PATH, StatxFlags::empty()).expect("statx");
+            let all = StatxAttributes::all();
+            for (marks, encrypted) in [(all - ENCRYPTED, false), (ENCRYPTED, true), (all, true)] {
+                answer.stx_attributes = marks;
+                assert_eq!(is_encrypted(Ok(answer)), Some(encrypted), "{marks:?}");
+            }
+            assert_eq!(is_encrypted(Err(Errno::NOSYS)), None);
         }
 
         /// `/proc` is not on the list, and every Linux has it. This file holds the name of

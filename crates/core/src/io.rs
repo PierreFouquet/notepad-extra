@@ -589,25 +589,23 @@ mod tests {
                 (metadata.uid(), metadata.gid())
             };
             let (uid, gid) = owner(&path);
-            // Root may give the file to anyone. Others may only give it to a group they are
-            // in, so for someone who is in one group alone, nothing is checked here.
             let status = fs::read_to_string("/proc/self/status").expect("this process");
             let own_groups = status
                 .lines()
                 .find_map(|line| line.strip_prefix("Groups:"))
                 .expect("the groups of this process");
-            let mut others = vec![(uid, gid + 1), (uid + 1, gid)];
-            others.extend(
-                own_groups
-                    .split_whitespace()
-                    .map(|group| (uid, group.parse().expect("a number"))),
-            );
-            for other in others {
-                if other != (uid, gid) && chown(&path, Some(other.0), Some(other.1)).is_ok() {
-                    check_written_in_place(&path, &["a.txt"]);
-                    assert_eq!(owner(&path), other);
-                }
+            let groups = own_groups.split_whitespace().flat_map(str::parse);
+            let others = groups.chain([gid + 1]).map(|group| (uid, group));
+            for other in others.chain([(uid + 1, gid)]) {
+                // Root may give the file to anyone, others only to a group they are in. If
+                // this fails, the file keeps the owner it has.
+                let _ = chown(&path, Some(other.0), Some(other.1));
+                let (before, old) = (identity(&path), owner(&path));
+                write_file_bytes(&path, b"new").expect("save");
+                assert_eq!(owner(&path), old);
+                assert_eq!(identity(&path) != before, old == (uid, gid), "{old:?}");
             }
+            assert_eq!(names_in(dir.path()), ["a.txt"]);
         }
 
         /// The access list `user::rw-,user:root:rw-,group::---,mask::rw-,other::---`, as

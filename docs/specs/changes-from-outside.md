@@ -61,8 +61,8 @@ decision to the user.
 ### Known problems
 
 - #355: after a link is pointed at a file in another folder, changes to that file are not announced,
-  and `Save` overwrites them without asking. If a folder on the way to the file is the link, the app
-  does not even notice that it leads elsewhere.
+  and `Save` overwrites them without asking. If it is not the opened link that changes, but a folder or
+  another link on the way to the file, the app does not even notice that.
 - #278: after `Keep in editor` the announcement comes back with the next change to any file in that
   folder, and `Save` asks again.
 - #232: the announcement stays when a file is moved away and back, or is put back with its old time

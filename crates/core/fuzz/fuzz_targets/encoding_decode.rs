@@ -10,14 +10,16 @@
 //!   then read as the same text again (#425);
 //! * if the list of encodings has the label of the reported encoding, `from_label`
 //!   gives that same encoding back, so `label` and `from_label` agree;
-//! * `Decode::Keep` works with every encoding in the list.
+//! * `Decode::Keep` works with every encoding in the list;
+//! * both say that bytes were replaced exactly when "Reopen as…" would refuse them (#214).
 
 use libfuzzer_sys::fuzz_target;
 use notepad_core::encoding::{self, Decode, FileEncoding};
 
 fuzz_target!(|bytes: &[u8]| {
     // Opening: the encoding is detected.
-    let (text, enc) = encoding::decode(bytes);
+    let (text, enc, lossy) = encoding::decode(bytes);
+    assert_eq!(lossy, encoding::decode_strict(bytes, enc).is_err());
 
     // Any decoded text can be written as UTF-8, so this save is never refused for
     // losing characters (#103).
@@ -46,9 +48,10 @@ fuzz_target!(|bytes: &[u8]| {
     // without a panic, and that text can be saved as UTF-8 too.
     for &opt in encoding::options() {
         let want = FileEncoding::from_label(opt).expect("options() label must parse");
-        let (reloaded, _) = Decode::Keep(want)
+        let (reloaded, got, lossy) = Decode::Keep(want)
             .decode(bytes.to_vec())
             .expect("every file opens");
+        assert_eq!(lossy, encoding::decode_strict(bytes, got).is_err());
         assert!(
             encoding::encode_for_save(&reloaded, FileEncoding::default()).is_ok(),
             "text of a file that was in {opt} failed to re-encode as UTF-8",

@@ -50,6 +50,7 @@ fn hundreds_of_open_operations_stay_bounded() {
                 path: PathBuf::from(format!("/tmp/file{i}.txt")),
                 content: format!("contents of file {i}\n"),
                 encoding: FileEncoding::default(),
+                lossy: false,
                 disk: None,
             },
         );
@@ -178,6 +179,7 @@ fn rapid_tab_switch_storm_stays_consistent() {
                 path: PathBuf::from(format!("/tmp/tab{i}.txt")),
                 content: format!("content {i}\n"),
                 encoding: FileEncoding::default(),
+                lossy: false,
                 disk: None,
             },
         );
@@ -258,6 +260,7 @@ fn save_all_quit_across_many_tabs_exits_exactly_once() {
                 path: PathBuf::from(format!("/tmp/q{i}.txt")),
                 content: format!("base {i}\n"),
                 encoding: FileEncoding::default(),
+                lossy: false,
                 disk: None,
             },
         );
@@ -304,6 +307,7 @@ fn many_large_tabs_are_retained_then_freed() {
                 path: PathBuf::from(format!("/tmp/big{i}.txt")),
                 content: big.clone(),
                 encoding: FileEncoding::default(),
+                lossy: false,
                 disk: None,
             },
         );
@@ -422,6 +426,7 @@ fn status_on_a_huge_single_line_stays_correct() {
             path: PathBuf::from("/tmp/big.txt"),
             content: huge.clone(),
             encoding: FileEncoding::default(),
+            lossy: false,
             disk: None,
         },
     );
@@ -449,6 +454,7 @@ fn status_on_a_million_line_document_stays_correct() {
             path: PathBuf::from("/tmp/lines.txt"),
             content,
             encoding: FileEncoding::default(),
+            lossy: false,
             disk: None,
         },
     );
@@ -519,6 +525,7 @@ fn two_hundred_thousand_lines() -> State {
             path: PathBuf::from("/tmp/big.txt"),
             content: content.clone(),
             encoding: FileEncoding::default(),
+            lossy: false,
             disk: None,
         },
     );
@@ -763,7 +770,7 @@ fn a_reload_that_keeps_the_encoding_does_not_guess_it() {
     let time = |decode: Decode| {
         let bytes = bytes.clone();
         let started = Instant::now();
-        let (_, read_as) = decode.decode(bytes).unwrap();
+        let (_, read_as, _) = decode.decode(bytes).unwrap();
         assert_eq!(read_as, encoding);
         started.elapsed()
     };

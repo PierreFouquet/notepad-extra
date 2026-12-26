@@ -160,12 +160,15 @@ pub enum Decode {
 impl Decode {
     /// Decode `bytes` this way and return the text with the encoding it had. Only
     /// [`Decode::Strict`] can fail. The bytes are taken over, so valid UTF-8 becomes
-    /// the text without a copy (ADR-0145), unless the file keeps UTF-16.
-    pub fn decode(self, bytes: Vec<u8>) -> Result<(String, FileEncoding), String> {
+    /// the text without a copy (ADR-0145), unless the file keeps UTF-16. The `bool` is
+    /// that of [`decode`]. It is never `true` for [`Decode::Strict`].
+    pub fn decode(self, bytes: Vec<u8>) -> Result<(String, FileEncoding, bool), String> {
         match self {
             Decode::Detect => Ok(decode_owned(bytes, None)),
             Decode::Keep(had) => Ok(decode_owned(bytes, Some(had))),
-            Decode::Strict(encoding) => decode_strict_owned(bytes, encoding),
+            Decode::Strict(encoding) => {
+                decode_strict_owned(bytes, encoding).map(|(text, enc)| (text, enc, false))
+            }
         }
     }
 }
@@ -181,11 +184,12 @@ impl Decode {
 /// 3. The **guess of [`chardetng`]**, which always names an encoding: Windows-1252
 ///    if it recognises nothing (ADR-0144).
 ///
-/// Bytes that are not valid in that encoding become U+FFFD.
+/// Bytes that are not valid in that encoding become U+FFFD, and the `bool` is `true`.
+/// Saving the text over the file then loses those bytes (ADR-0224).
 ///
 /// This copies `bytes` once. If you already have the file as a `Vec<u8>`, use
 /// [`Decode::Detect`] (ADR-0145).
-pub fn decode(bytes: &[u8]) -> (String, FileEncoding) {
+pub fn decode(bytes: &[u8]) -> (String, FileEncoding, bool) {
     decode_owned(bytes.to_vec(), None)
 }
 
@@ -195,28 +199,30 @@ pub fn decode(bytes: &[u8]) -> (String, FileEncoding) {
 ///
 /// `had` is the encoding that the file had before, if that is known. It comes before the
 /// guess, and before UTF-8 if all bytes are ASCII ([`Decode::Keep`]).
-fn decode_owned(mut bytes: Vec<u8>, had: Option<FileEncoding>) -> (String, FileEncoding) {
+fn decode_owned(mut bytes: Vec<u8>, had: Option<FileEncoding>) -> (String, FileEncoding, bool) {
     if bytes.is_empty() {
-        return (String::new(), had.unwrap_or_default());
+        return (String::new(), had.unwrap_or_default(), false);
     }
     if let Some((enc, bom_len)) = Encoding::for_bom(&bytes) {
         let detected = FileEncoding { enc, bom: true };
         if enc == UTF_8 {
             bytes.drain(..bom_len);
-            let text = String::from_utf8(bytes).unwrap_or_else(|err| err.into_utf8_lossy());
-            return (text, detected);
+            return match String::from_utf8(bytes) {
+                Ok(text) => (text, detected, false),
+                Err(err) => (err.into_utf8_lossy(), detected, true),
+            };
         }
-        let (text, _) = enc.decode_without_bom_handling(&bytes[bom_len..]);
-        return (text.into_owned(), detected);
+        let (text, lossy) = enc.decode_without_bom_handling(&bytes[bom_len..]);
+        return (text.into_owned(), detected, lossy);
     }
     // If the BOM is gone, the encoding is not the same any more. And UTF-8 has its own
     // rules below.
     let had = had.filter(|had| !had.bom && had.enc != UTF_8);
     let bytes = match String::from_utf8(bytes) {
         Ok(text) => match had.filter(|_| text.is_ascii()) {
-            None => return (text, FileEncoding::default()),
+            None => return (text, FileEncoding::default(), false),
             // ASCII is the same in all old encodings.
-            Some(had) if had.enc.is_ascii_compatible() => return (text, had),
+            Some(had) if had.enc.is_ascii_compatible() => return (text, had, false),
             // But in UTF-16 two bytes make one letter, so the bytes have to be decoded.
             Some(_) => text.into_bytes(),
         },
@@ -225,7 +231,7 @@ fn decode_owned(mut bytes: Vec<u8>, had: Option<FileEncoding>) -> (String, FileE
             let cut_off = err.utf8_error().error_len().is_none();
             let before = &err.as_bytes()[..err.utf8_error().valid_up_to()];
             if cut_off && !before.is_ascii() {
-                return (err.into_utf8_lossy(), FileEncoding::default());
+                return (err.into_utf8_lossy(), FileEncoding::default(), true);
             }
             // Get the bytes back. Nothing was copied.
             err.into_bytes()
@@ -240,8 +246,8 @@ fn decode_owned(mut bytes: Vec<u8>, had: Option<FileEncoding>) -> (String, FileE
         let (result, _) = decoder.decode_to_string_without_replacement(&bytes, &mut text, false);
         if result == DecoderResult::InputEmpty {
             // Now it is, and it becomes U+FFFD.
-            let _ = decoder.decode_to_string(b"", &mut text, true);
-            return (text, had);
+            let (.., lossy) = decoder.decode_to_string(b"", &mut text, true);
+            return (text, had, lossy);
         }
     }
     // Both ISO-2022-JP and UTF-8 may be guessed (ADR-0248). Valid UTF-8 never gets
@@ -249,8 +255,8 @@ fn decode_owned(mut bytes: Vec<u8>, had: Option<FileEncoding>) -> (String, FileE
     let mut detector = EncodingDetector::new(Iso2022JpDetection::Allow);
     detector.feed(&bytes, true);
     let enc = detector.guess(None, Utf8Detection::Allow);
-    let (text, _) = enc.decode_without_bom_handling(&bytes);
-    (text.into_owned(), FileEncoding { enc, bom: false })
+    let (text, lossy) = enc.decode_without_bom_handling(&bytes);
+    (text.into_owned(), FileEncoding { enc, bom: false }, lossy)
 }
 
 /// Decode `bytes` as `want` for "Reopen as…". A BOM of that encoding is not part of
@@ -312,19 +318,30 @@ fn reopen_refused(body: &[u8], want: FileEncoding) -> String {
     )
 }
 
-/// How many places in `bytes` are not valid in `enc`, counted as the U+FFFD that
-/// decoding them gives. This decodes everything once more, which is fine because it
-/// only runs for an error.
-fn count_malformed(bytes: &[u8], enc: &'static Encoding) -> usize {
-    let (text, _) = enc.decode_without_bom_handling(bytes);
-    text.chars().filter(|&c| c == '\u{FFFD}').count()
+/// How many places in `bytes` are not valid in `enc`. A U+FFFD that is really in the
+/// file does not count (#214). This decodes everything once more, which is fine because
+/// it only runs for an error.
+fn count_malformed(mut bytes: &[u8], enc: &'static Encoding) -> usize {
+    let mut decoder = enc.new_decoder_without_bom_handling();
+    let mut text = [0; 1024]; // not used
+    let mut n = 0;
+    loop {
+        // This stops at each place that is not valid, and goes on after it.
+        let (result, read, _) = decoder.decode_to_utf8_without_replacement(bytes, &mut text, true);
+        bytes = &bytes[read..];
+        match result {
+            DecoderResult::InputEmpty => return n,
+            DecoderResult::OutputFull => {}
+            DecoderResult::Malformed(..) => n += 1,
+        }
+    }
 }
 
 /// Encode `text` for saving, with a BOM if the encoding has one. UTF-8 and UTF-16
 /// have every character and always work. Any other encoding returns `Err` if it
 /// lacks a character of the text, with its name and how many are missing. The
 /// caller then **must not write the file** (ADR-0036). No encoding lacks a character
-/// that a file in it can be read with, except U+FFFD (#425, ADR-0243).
+/// that a file in it can be read with (#425, ADR-0243).
 ///
 /// `encoding_rs` cannot write UTF-16, so that is done here with
 /// [`str::encode_utf16`].
@@ -408,16 +425,11 @@ fn encode_exactly(text: &str, enc: &'static Encoding) -> Result<Vec<u8>, usize> 
         return Ok(bytes);
     }
     let decoded = enc.decode_without_bom_handling(&bytes).0;
-    // GB 18030 has a code for U+FFFD, but the text may have it in the place of bytes
-    // that could not be read (#214, ADR-0243).
-    if decoded == text && !(enc == GB18030 && text.contains('\u{FFFD}')) {
+    if decoded == text {
         return Ok(bytes);
     }
     let mut decoded = decoded.chars();
-    Err(text
-        .chars()
-        .filter(|&c| decoded.next() != Some(c) || c == '\u{FFFD}')
-        .count())
+    Err(text.chars().filter(|&c| decoded.next() != Some(c)).count())
 }
 
 /// The codes of `enc` by what they are read as, for the characters that `encoding_rs`
@@ -460,10 +472,10 @@ mod tests {
     mod reference {
         use super::super::*;
 
-        pub fn decode(bytes: &[u8]) -> (String, FileEncoding) {
+        pub fn decode(bytes: &[u8]) -> (String, FileEncoding, bool) {
             if let Some((enc, bom_len)) = Encoding::for_bom(bytes) {
-                let (text, _) = enc.decode_without_bom_handling(&bytes[bom_len..]);
-                return (text.into_owned(), FileEncoding { enc, bom: true });
+                let (text, lossy) = enc.decode_without_bom_handling(&bytes[bom_len..]);
+                return (text.into_owned(), FileEncoding { enc, bom: true }, lossy);
             }
             // With `false`, a letter that is cut off at the end is no error.
             let mut text = String::with_capacity(3 * bytes.len());
@@ -473,20 +485,20 @@ mod tests {
             if result == DecoderResult::InputEmpty
                 && (text.len() == bytes.len() || !text.is_ascii())
             {
-                let (text, _) = UTF_8.decode_without_bom_handling(bytes);
-                return (text.into_owned(), FileEncoding::default());
+                let (text, lossy) = UTF_8.decode_without_bom_handling(bytes);
+                return (text.into_owned(), FileEncoding::default(), lossy);
             }
             let mut detector = EncodingDetector::new(Iso2022JpDetection::Allow);
             detector.feed(bytes, true);
             let enc = detector.guess(None, Utf8Detection::Allow);
-            let (text, _) = enc.decode_without_bom_handling(bytes);
-            (text.into_owned(), FileEncoding { enc, bom: false })
+            let (text, lossy) = enc.decode_without_bom_handling(bytes);
+            (text.into_owned(), FileEncoding { enc, bom: false }, lossy)
         }
 
         /// [`Decode::Keep`], word for word as in ADR-0247.
-        pub fn keep(bytes: &[u8], had: FileEncoding) -> (String, FileEncoding) {
+        pub fn keep(bytes: &[u8], had: FileEncoding) -> (String, FileEncoding, bool) {
             if bytes.is_empty() {
-                return (String::new(), had);
+                return (String::new(), had, false);
             }
             let recognised = decode(bytes);
             let bom = had.bom || recognised.1.bom;
@@ -499,8 +511,8 @@ mod tests {
             if bom || utf_8 || had.enc == UTF_8 || result != DecoderResult::InputEmpty {
                 return recognised;
             }
-            let (text, _) = had.enc.decode_without_bom_handling(bytes);
-            (text.into_owned(), had)
+            let (text, lossy) = had.enc.decode_without_bom_handling(bytes);
+            (text.into_owned(), had, lossy)
         }
 
         pub fn decode_strict(
@@ -559,7 +571,7 @@ mod tests {
         // No BOM and not valid UTF-8, so the encoding is guessed.
         let latin1 = b"caf\xE9 au lait".to_vec();
         assert_eq!(reference::decode(&latin1), decode(&latin1));
-        let (guessed_text, guessed) = reference::decode(&latin1);
+        let (guessed_text, guessed, _) = reference::decode(&latin1);
         assert!(!guessed.bom);
         assert_ne!(
             guessed.enc, UTF_8,
@@ -599,7 +611,7 @@ mod tests {
         let mut bytes = Vec::with_capacity(64);
         bytes.extend_from_slice("héllo 世界".as_bytes());
         let (ptr, cap) = (bytes.as_ptr(), bytes.capacity());
-        let (text, enc) = decode_owned(bytes, None);
+        let (text, enc, _) = decode_owned(bytes, None);
         assert_eq!(text, "héllo 世界");
         assert_eq!(enc, fe("UTF-8"));
         assert_eq!(text.as_ptr(), ptr, "valid UTF-8 must not be copied");
@@ -608,7 +620,7 @@ mod tests {
         let mut bytes = vec![0xEF, 0xBB, 0xBF];
         bytes.extend_from_slice(b"hi");
         let ptr = bytes.as_ptr();
-        let (text, enc) = decode_owned(bytes, None);
+        let (text, enc, _) = decode_owned(bytes, None);
         assert_eq!(text, "hi");
         assert_eq!(enc, fe("UTF-8 BOM"));
         assert_eq!(text.as_ptr(), ptr, "a BOM is stripped in place");
@@ -617,7 +629,7 @@ mod tests {
         let bytes = b"hi".to_vec();
         let ptr = bytes.as_ptr();
         let kept = decode_owned(bytes, Some(fe("Shift_JIS")));
-        assert_eq!(kept, ("hi".to_string(), fe("Shift_JIS")));
+        assert_eq!(kept, ("hi".to_string(), fe("Shift_JIS"), false));
         assert_eq!(kept.0.as_ptr(), ptr, "ASCII must not be copied");
 
         // `decode_strict_owned` must not copy either.
@@ -658,7 +670,8 @@ mod tests {
             "é😀",
         ] {
             let (last, _) = text.char_indices().last().unwrap();
-            let expected = (format!("{}\u{FFFD}", &text[..last]), fe("UTF-8"));
+            // The bytes of the cut letter are lost if the text is saved (#214).
+            let expected = (format!("{}\u{FFFD}", &text[..last]), fe("UTF-8"), true);
             for end in last + 1..text.len() {
                 let bytes = &text.as_bytes()[..end];
                 assert_eq!(decode(bytes), expected);
@@ -717,7 +730,7 @@ mod tests {
     fn each_way_to_decode_deals_with_bytes_that_do_not_fit() {
         // `é` in Windows-1252, which is not valid UTF-8.
         let bytes = || b"caf\xe9".to_vec();
-        let latin = Ok(("café".to_string(), fe("Windows-1252")));
+        let latin = Ok(("café".to_string(), fe("Windows-1252"), false));
         assert_eq!(Decode::Detect.decode(bytes()), latin);
         assert_eq!(Decode::Strict(fe("Windows-1252")).decode(bytes()), latin);
         assert_eq!(Decode::Keep(fe("UTF-8")).decode(bytes()), latin);
@@ -731,7 +744,7 @@ mod tests {
         ] {
             let bytes = b"plain".to_vec();
             let address = bytes.as_ptr();
-            let (text, _) = how.decode(bytes).expect("valid");
+            let (text, ..) = how.decode(bytes).expect("valid");
             assert_eq!(text.as_ptr(), address, "{how:?} copied the text");
         }
     }
@@ -755,14 +768,14 @@ mod tests {
 
     #[test]
     fn empty_bytes_decode_as_utf8() {
-        let (text, enc) = decode(b"");
+        let (text, enc, _) = decode(b"");
         assert_eq!(text, "");
         assert_eq!(enc, fe("UTF-8"));
     }
 
     #[test]
     fn plain_utf8_decodes_without_bom() {
-        let (text, enc) = decode("héllo 世界".as_bytes());
+        let (text, enc, _) = decode("héllo 世界".as_bytes());
         assert_eq!(text, "héllo 世界");
         assert_eq!(enc, fe("UTF-8"));
     }
@@ -771,14 +784,14 @@ mod tests {
     fn utf8_bom_is_detected_and_stripped() {
         let mut bytes = vec![0xEF, 0xBB, 0xBF];
         bytes.extend_from_slice("hi".as_bytes());
-        let (text, enc) = decode(&bytes);
+        let (text, enc, _) = decode(&bytes);
         assert_eq!(text, "hi");
         assert_eq!(enc, fe("UTF-8 BOM"));
     }
 
     #[test]
     fn bom_only_file_decodes_to_empty() {
-        let (text, enc) = decode(&[0xEF, 0xBB, 0xBF]);
+        let (text, enc, _) = decode(&[0xEF, 0xBB, 0xBF]);
         assert_eq!(text, "");
         assert_eq!(enc, fe("UTF-8 BOM"));
     }
@@ -788,7 +801,7 @@ mod tests {
         let text = "Hello, 世界! 😀";
         let bytes = encode_for_save(text, fe("UTF-16 LE")).unwrap();
         assert_eq!(&bytes[..2], &[0xFF, 0xFE]); // LE BOM
-        let (decoded, enc) = decode(&bytes);
+        let (decoded, enc, _) = decode(&bytes);
         assert_eq!(decoded, text);
         assert_eq!(enc, fe("UTF-16 LE"));
     }
@@ -798,7 +811,7 @@ mod tests {
         let text = "Hello, 世界! 😀";
         let bytes = encode_for_save(text, fe("UTF-16 BE")).unwrap();
         assert_eq!(&bytes[..2], &[0xFE, 0xFF]); // BE BOM
-        let (decoded, enc) = decode(&bytes);
+        let (decoded, enc, _) = decode(&bytes);
         assert_eq!(decoded, text);
         assert_eq!(enc, fe("UTF-16 BE"));
     }
@@ -961,7 +974,7 @@ mod tests {
             (BIG5, "這是一個用中文寫的檔案。", b"\x88\x59", 'À'),
         ] {
             let file = [&*enc.encode(text).0, code].concat();
-            let (mut text_read, encoding) = decode(&file);
+            let (mut text_read, encoding, _) = decode(&file);
             assert_eq!(text_read, format!("{text}{character}"));
             assert_eq!(encoding, FileEncoding { enc, bom: false });
 
@@ -1042,13 +1055,9 @@ mod tests {
         // (ADR-0243).
         assert_eq!(save("5€", GBK), Ok(b"5\x80".to_vec()));
         assert_eq!(save("5€😀", GBK), Ok(b"5\xA2\xE3\x94\x39\xFC\x36".to_vec()));
-        // `�` has a code there, but it may stand for bytes that could not be read (#214).
-        for text in ["�", "😀�€"] {
-            assert_eq!(
-                save(text, GBK).unwrap_err(),
-                "Cannot save as GBK: 1 character(s) not representable"
-            );
-        }
+        // `�` is a character like any other here. If it stands for bytes that could not be
+        // read, the app asks before it saves (#214).
+        assert_eq!(save("�", GBK), Ok(b"\x84\x31\xA4\x37".to_vec()));
     }
 
     #[test]
@@ -1158,6 +1167,58 @@ mod tests {
     }
 
     #[test]
+    fn a_replacement_character_in_the_file_does_not_count_as_malformed() {
+        // Regression (#214): U+FFFD can really be in a file, as EF BF BD. Only what
+        // is not valid counts.
+        let err = decode_strict(b"\xEF\xBF\xBD\xFF", fe("UTF-8")).unwrap_err();
+        assert!(err.contains(": 1 byte sequence(s)"), "{err}");
+        // The same in UTF-16, where the last byte is half a character.
+        let err = decode_strict(b"\xFD\xFF\xFD\xFF\x41", fe("UTF-16 LE")).unwrap_err();
+        assert!(err.contains(": 1 byte sequence(s)"), "{err}");
+        // A long text between two places, so that it is counted in several pieces.
+        let long = [b"\xFF", &[b'a'; 5000][..], b"\xFF"].concat();
+        let err = decode_strict(&long, fe("UTF-8")).unwrap_err();
+        assert!(err.contains(": 2 byte sequence(s)"), "{err}");
+    }
+
+    #[test]
+    fn a_decode_says_whether_it_replaced_something() {
+        // After a BOM (#214).
+        let lossy = |bytes: &[u8]| decode(bytes).2;
+        assert!(lossy(b"\xEF\xBB\xBFa\xFFb"));
+        assert!(!lossy(b"\xEF\xBB\xBFab"));
+        assert!(lossy(b"\xFF\xFEa\0b"));
+        assert!(!lossy(b"\xFF\xFEa\0b\0"));
+        // U+FFFD that is really in the file is not a loss.
+        assert!(!lossy("a\u{FFFD}b".as_bytes()));
+        assert!(!lossy("\u{FEFF}a\u{FFFD}b".as_bytes()));
+        // A guessed encoding can be right although one byte does not fit.
+        let mut korean = encoding_rs::EUC_KR
+            .encode("한국어 텍스트 파일입니다. 이것은 긴 문장입니다.")
+            .0
+            .into_owned();
+        assert!(!lossy(&korean));
+        korean.push(0xFF);
+        assert_eq!(decode(&korean).1.label(), "EUC-KR");
+        assert!(lossy(&korean));
+        // UTF-8 that ends in the middle of a letter (#387).
+        assert!(lossy(b"\xC3\xBC \xC3"));
+        // In the encoding that the file had before. A letter that is cut off does not
+        // change it (ADR-0247), but its bytes are lost.
+        let lossy = |bytes: &[u8], had| Decode::Keep(had).decode(bytes.to_vec()).unwrap().2;
+        assert!(!lossy(b"caf\xE9", fe("Windows-1252")));
+        assert!(!lossy(b"\x93\xFA", fe("Shift_JIS")));
+        assert!(lossy(b"\x93\xFA\x93", fe("Shift_JIS")));
+        let utf_16 = FileEncoding {
+            enc: UTF_16LE,
+            bom: false,
+        };
+        assert!(!lossy(b"a\0b\0", utf_16));
+        assert!(lossy(b"a\0b", utf_16));
+        assert!(!lossy(b"", utf_16));
+    }
+
+    #[test]
     fn decode_strict_blocks_odd_length_utf16() {
         // UTF-16 always has an even number of bytes, so this is refused.
         assert!(decode_strict(&[0x41, 0x00, 0x42], fe("UTF-16 LE")).is_err());
@@ -1175,7 +1236,7 @@ mod tests {
     fn arbitrary_binary_opens_without_error() {
         // Not valid UTF-8, but it must still give some text.
         let bytes: Vec<u8> = (0u8..=255).cycle().take(1024).collect();
-        let (text, _) = decode(&bytes);
+        let (text, _, _) = decode(&bytes);
         assert!(!text.is_empty());
     }
 
@@ -1230,12 +1291,30 @@ mod tests {
             }
         }
 
+        /// A decode says that it replaced something exactly when "Reopen as…" refuses
+        /// the same bytes in the same encoding (#214).
+        #[test]
+        fn a_lossy_decode_is_one_that_a_strict_decode_refuses(
+            bom in any::<bool>(),
+            body in prop::collection::vec(any::<u8>(), 0..300),
+        ) {
+            let bytes = [if bom { &b"\xEF\xBB\xBF"[..] } else { b"" }, &body].concat();
+            let (text, enc, lossy) = decode(&bytes);
+            prop_assert_eq!(decode_strict(&bytes, enc).ok(), (!lossy).then_some((text, enc)));
+            for label in options() {
+                let had = FileEncoding { bom: false, ..fe(label) };
+                let (text, enc, lossy) = Decode::Keep(had).decode(bytes.clone()).unwrap();
+                let strict = decode_strict(&bytes, enc).ok();
+                prop_assert_eq!(strict, (!lossy).then_some((text, enc)), "{}", label);
+            }
+        }
+
         /// Any valid UTF-8 without a BOM is saved again byte for byte.
         #[test]
         fn valid_utf8_round_trips_byte_identically(s in ".{0,300}") {
             prop_assume!(!s.starts_with('\u{FEFF}'));
             let bytes = s.as_bytes();
-            let (text, enc) = decode(bytes);
+            let (text, enc, _) = decode(bytes);
             prop_assert_eq!(&text, &s);
             prop_assert_eq!(enc, FileEncoding::default());
             let reencoded = encode_for_save(&text, enc).unwrap();
@@ -1261,7 +1340,7 @@ mod tests {
                     "ISO-8859-2" => "¥‾−－日ア€😀\u{E78D}\u{E000}丂ÊÀ\u{304}\u{FFFD}",
                     "ISO-8859-15" => "‾−－日ア😀\u{E78D}\u{E000}丂\u{304}\u{FFFD}",
                     "Shift_JIS" => "é¥‾−€😀\u{E78D}丂ÊÀ\u{304}\u{FFFD}",
-                    "GBK" => "\u{E78D}\u{FFFD}",
+                    "GBK" => "\u{E78D}",
                     "EUC-JP" => "¥‾−€😀\u{E78D}\u{E000}\u{304}\u{FFFD}",
                     "Big5" => "¥‾−😀\u{E78D}\u{E000}丂\u{304}\u{FFFD}",
                     _ => "", // UTF-8 and UTF-16

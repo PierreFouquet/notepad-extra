@@ -235,6 +235,7 @@ Code, scripts and rules point to a decision by its number, such as ADR-0030.
 | [0220](0220-simple-and-fast.md) | Write the simplest code that does the whole job, and make it fast | accepted |
 | [0221](0221-one-tab-per-file.md) | Opening a file that is already open goes to its tab | accepted |
 | [0223](0223-a-single-cr-ends-a-line.md) | A single `\r` ends a line everywhere | accepted |
+| [0224](0224-ask-before-saving-over-unreadable-bytes.md) | The app asks before it saves over bytes it could not read | accepted |
 | [0225](0225-a-chosen-encoding-survives-reload.md) | A chosen encoding survives Reload, a recognised one is recognised again | superseded by ADR-0247 |
 | [0226](0226-one-widget-gives-out-the-keyboard.md) | One widget around the window gives out the keyboard | accepted |
 | [0227](0227-keys-with-ctrl-or-alt-lose-their-character.md) | A key pressed with Ctrl or Alt loses its character before a widget sees it | accepted |

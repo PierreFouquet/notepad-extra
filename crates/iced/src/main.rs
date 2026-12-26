@@ -6045,33 +6045,54 @@ mod tests {
 
     proptest::proptest! {
         /// The lines of an operation are those that the editor shows for a file with
-        /// this text, whatever is selected in it (ADR-0223).
+        /// this text, whatever is selected in it. A line that is removed takes its own
+        /// ending with it (ADR-0223). The line with the `z` is never removed, so the
+        /// rules for the end of a text (ADR-0146) do not come into it.
         #[test]
-        fn a_line_operation_sees_the_lines_the_editor_shows(text in "[a-d\n\r]{0,12}") {
+        fn a_line_operation_sees_the_lines_the_editor_shows(
+            text in "[ab \n\r]{0,10}z(\n|\r|\r\n|\n\r)?",
+        ) {
+            use crate::core::textops::{TextOp, apply_to};
             let editor = text_editor::Content::<iced::Renderer>::with_text(&text);
-            let lines: Vec<_> = editor.lines().collect();
+            let lines: Vec<_> = editor.lines().map(|l| (l.text, l.ending.as_str())).collect();
             let places: Vec<Position> = (0..lines.len())
-                .flat_map(|line| (0..=lines[line].text.len()).map(move |column| Position { line, column }))
+                .flat_map(|line| (0..=lines[line].0.len()).map(move |column| Position { line, column }))
                 .collect();
             for (i, from) in places.iter().enumerate() {
                 for to in &places[i + 1..] {
-                    let mut order: Vec<usize> = (0..lines.len()).collect();
                     // Nothing is selected in a line that the selection only touches at
                     // its start (#227).
                     let end = if to.column == 0 { to.line } else { to.line + 1 };
-                    order[from.line..end].reverse();
-                    let mut want = String::new();
-                    for (place, line) in order.into_iter().enumerate() {
-                        want.push_str(&lines[line].text);
-                        want.push_str(lines[place].ending.as_str());
+                    let selected = &lines[from.line..end];
+                    let mut seen = std::collections::HashSet::new();
+                    for (op, changed) in [
+                        (
+                            TextOp::ReverseLines,
+                            selected
+                                .iter()
+                                .rev()
+                                .zip(selected)
+                                .map(|((text, _), (_, ending))| (text.clone(), *ending))
+                                .collect(),
+                        ),
+                        (
+                            TextOp::RemoveDuplicateLines,
+                            selected.iter().filter(|line| seen.insert(&line.0)).cloned().collect(),
+                        ),
+                        (
+                            TextOp::RemoveBlankLines,
+                            selected.iter().filter(|line| !line.0.trim().is_empty()).cloned().collect::<Vec<_>>(),
+                        ),
+                    ] {
+                        let want: String = [&lines[..from.line], &changed, &lines[end..]]
+                            .concat()
+                            .iter()
+                            .flat_map(|(text, ending)| [text.as_ref(), *ending])
+                            .collect();
+                        let selection = (editor.offset_of(*from), editor.offset_of(*to));
+                        let got = apply_to(&text, op, Some(selection)).content;
+                        proptest::prop_assert_eq!(got, want, "{:?} from {:?} to {:?}", op, from, to);
                     }
-                    let selection = (editor.offset_of(*from), editor.offset_of(*to));
-                    let got = core::textops::apply_to(
-                        &text,
-                        core::textops::TextOp::ReverseLines,
-                        Some(selection),
-                    );
-                    proptest::prop_assert_eq!(got.content, want, "{:?} to {:?}", from, to);
                 }
             }
         }

@@ -129,7 +129,7 @@ impl TextOp {
 /// Any range is allowed, also one that is reversed or too long, or that ends inside
 /// a character. For an operation on lines it grows to whole lines first.
 pub fn apply_to(content: &str, op: TextOp, selection: Option<(usize, usize)>) -> Applied {
-    let (start, end) = region(content, op, selection);
+    let (start, selected_end, end) = region(content, op, selection);
     let mut transformed = op.apply(&content[start..end]);
     // No line is left, so the last ending would stay behind as a blank line. Only the
     // whole text keeps it (ADR-0146).
@@ -142,7 +142,14 @@ pub fn apply_to(content: &str, op: TextOp, selection: Option<(usize, usize)>) ->
     let mut new_content = String::with_capacity(content.len() - (end - start) + transformed.len());
     new_content.push_str(&content[..start]);
     new_content.push_str(&transformed);
-    let new_end = new_content.len();
+    let mut new_end = new_content.len();
+    if selected_end < end {
+        // The last line ending was not selected, so it is not selected afterwards. To
+        // tell what is one ending, read all those at the end of the text from the first.
+        let endings = transformed.trim_end_matches(['\n', '\r']).len();
+        let last = lines(&transformed[endings..]).last();
+        new_end -= last.map_or(0, |(_, ending)| ending.len());
+    }
     new_content.push_str(&content[end..]);
     Applied {
         content: new_content,
@@ -150,10 +157,12 @@ pub fn apply_to(content: &str, op: TextOp, selection: Option<(usize, usize)>) ->
     }
 }
 
-/// The bytes `[start, end)` an operation changes: the selection, or the whole document
-/// without one. For an operation on lines, all lines with a selected character. The
-/// ending of the last one is only part of it if it is selected too.
-fn region(content: &str, op: TextOp, selection: Option<(usize, usize)>) -> (usize, usize) {
+/// The bytes an operation changes, as `(start, selected_end, end)`: the selection, or
+/// the whole document without one. For an operation on lines, all lines with a selected
+/// character. If the ending of the last one is not selected, it lies between
+/// `selected_end` and `end`. The operation needs it, because a line that is removed
+/// takes its ending with it (ADR-0223).
+fn region(content: &str, op: TextOp, selection: Option<(usize, usize)>) -> (usize, usize, usize) {
     let (a, b) = match selection {
         Some((x, y)) => {
             let lo = floor_boundary(content, x.min(y));
@@ -174,13 +183,22 @@ fn region(content: &str, op: TextOp, selection: Option<(usize, usize)>) -> (usiz
             .rfind('\r')
             .map_or(start, |i| start + i + 1);
         if content[..b].ends_with(['\n', '\r']) {
-            return (start, b); // the next line has no selected character
+            return (start, b, b); // the next line has no selected character
         }
         let end = content[b..].find('\n').map_or(content.len(), |i| b + i);
         let end = content[b..end].find('\r').map_or(end, |i| b + i);
-        (start, end)
+        (start, end, end + ending_len(&content[end..]))
     } else {
-        (a, b)
+        (a, b, b)
+    }
+}
+
+/// The length of the line ending that `text` starts with, or 0.
+fn ending_len(text: &str) -> usize {
+    if text.starts_with("\r\n") || text.starts_with("\n\r") {
+        2
+    } else {
+        usize::from(text.starts_with(['\n', '\r']))
     }
 }
 
@@ -199,8 +217,7 @@ fn lines(text: &str) -> impl Iterator<Item = (&str, &str)> {
             text.find('\n')
         };
         let (line, after) = text.split_at(found.unwrap_or(text.len()));
-        let two = after.starts_with("\r\n") || after.starts_with("\n\r");
-        let (ending, after) = after.split_at(if two { 2 } else { after.len().min(1) });
+        let (ending, after) = after.split_at(ending_len(after));
         rest = Some(after).filter(|after| !after.is_empty());
         Some((line, ending))
     })
@@ -438,9 +455,9 @@ mod tests {
     }
 
     #[test]
-    fn reorder_lines_output_is_sized_exactly() {
+    fn the_output_of_line_operations_is_sized_up_front() {
         // The new text gets its final size at once and never has to grow, with or
-        // without a `\n` at the end.
+        // without a `\n` at the end. If lines are left out, that is more than it needs.
         for text in ["b\na\nc", "b\na\nc\n", "", "\n", "single"] {
             let out = reorder_lines(text, |mut lines| {
                 lines.reverse();
@@ -458,6 +475,7 @@ mod tests {
                     lines
                 })
             );
+            assert_eq!(filter_map_lines(text, Some).capacity(), text.len());
         }
     }
 
@@ -635,6 +653,14 @@ mod tests {
         // A text that ends with a `\n` still does afterwards (ADR-0146).
         assert_eq!(remove("\n \n", Some((0, 3))).content, "\n");
         assert_eq!(remove("\n \n", None).content, "\n");
+    }
+
+    #[test]
+    fn a_line_ending_that_was_not_selected_is_not_selected_afterwards() {
+        let reverse = |text, end| apply_to(text, TextOp::ReverseLines, Some((0, end)));
+        assert_eq!(reverse("a\rb\r\nc", 3).selection, (0, 3));
+        // This gives `b\r\n\r`, which ends with a `\r` and not with a `\n\r`.
+        assert_eq!(reverse("\r\nb\rc", 3).selection, (0, 3));
     }
 
     #[test]

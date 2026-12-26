@@ -4524,6 +4524,35 @@ mod tests {
     }
 
     #[test]
+    fn a_line_removed_from_a_selection_takes_its_ending_with_it() {
+        // Regression (#235): the selection stops at the end of a line, as after
+        // Shift+End. The ending of that line stayed behind and took the place of the one
+        // before it, so the progress was written over `connected`.
+        use crate::textops::TextOp;
+        for (op, text, want, selected) in [
+            (
+                TextOp::RemoveDuplicateLines,
+                "retry\nconnected\nretry\r 10%\r100%\nsaved\n",
+                "retry\nconnected\n 10%\r100%\nsaved\n",
+                (0, 15),
+            ),
+            (
+                TextOp::RemoveBlankLines,
+                "Reading\nconnected\n   \r 10%\r100%\n",
+                "Reading\nconnected\n 10%\r100%\n",
+                (0, 17),
+            ),
+        ] {
+            let mut s = State::default();
+            update(&mut s, Message::Edited(text.into()));
+            let selection = text.find('\r').map(|end| (0, end));
+            let fx = update(&mut s, Message::TextOperation { op, selection });
+            assert_eq!(s.active_doc().content(), want, "{op:?}");
+            assert_eq!(reveal(&fx), Some(selected), "{op:?}");
+        }
+    }
+
+    #[test]
     fn a_text_operation_on_a_selection_ends_a_line_at_a_single_cr() {
         // Regression (#235): each of these selections grew to the whole text.
         use crate::textops::TextOp;

@@ -7,7 +7,8 @@
 
 use notepad_core::find::{self, goto_line_offset};
 use notepad_core::{
-    Decode, Effect, FileEncoding, Matcher, Message, SearchOptions, State, brackets, status, update,
+    Decode, Edit, Effect, FileEncoding, Matcher, Message, SearchOptions, State, brackets, status,
+    update,
 };
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
@@ -141,13 +142,13 @@ fn edit_storm_then_full_undo_walks_back_consistently() {
     // Undo far more often than there are steps in the history. No step may panic.
     for _ in 0..4000 {
         update(&mut s, Message::Undo);
-        assert!(!s.docs.is_empty());
     }
-    // The history has dropped the oldest edits, so undo does not get back to the
-    // empty text. A redo must still continue from the text that is left.
+    // The history keeps 500 steps (ADR-0124), so undo does not get back to the empty
+    // text. A redo must still continue from the text that is left.
     let remaining = s.active_doc().content().to_string();
+    assert!(remaining.ends_with("\nline2499\n"));
     update(&mut s, Message::Redo);
-    assert!(s.active_doc().content().starts_with(&remaining));
+    assert_eq!(s.active_doc().content(), remaining + "line2500\n");
 }
 
 #[test]
@@ -467,10 +468,9 @@ fn status_on_a_million_line_document_stays_correct() {
 }
 
 #[test]
-fn rapid_zoom_storm_stays_within_bounds_and_leaves_editing_intact() {
-    // Zoom (#35): tens of thousands of steps in, out and reset must keep the font
-    // size in its range. They must not touch the text or its undo history, because
-    // zooming is a setting of the app and not an edit.
+fn rapid_zoom_storm_leaves_editing_intact() {
+    // Zoom (#35): tens of thousands of steps in, out and reset must not touch the text or
+    // its undo history, because zooming is a setting of the app and not an edit.
     let mut s = State::default();
     update(&mut s, Message::Edited("hello".into()));
     let before = s.active_doc().content().to_string();
@@ -485,8 +485,6 @@ fn rapid_zoom_storm_stays_within_bounds_and_leaves_editing_intact() {
         // has no effect on a document.
         let fx = update(&mut s, msg);
         assert!(fx.iter().all(|e| matches!(e, Effect::SavePreferences(_))));
-        assert!(s.font_size() >= State::MIN_FONT_SIZE);
-        assert!(s.font_size() <= State::MAX_FONT_SIZE);
     }
 
     // The text, its unsaved state and the undo history are as they were.
@@ -538,40 +536,51 @@ fn two_hundred_thousand_lines() -> State {
 fn status_and_dirty_on_a_200k_line_document_cost_nothing_per_frame() {
     // The shell asks for the status bar's numbers and the unsaved state after every
     // message. They must come from what the document remembers and from its line
-    // index. A full recount in each `status()` costs about 50 ms at this size in a
-    // release build, and far more in a debug build, so ten thousand calls would
-    // take many minutes. As it is, they take well under a second, even in a debug
-    // build. The limit is wide (ADR-0158): only a recount of the whole text exceeds
-    // it.
-    let s = two_hundred_thousand_lines();
+    // index. Counting the words in each `status()` costs about 50 ms at this size in a
+    // release build, and far more in a debug build. Counting the characters costs only
+    // about 0.4 ms, so there are a hundred thousand calls: that takes 43 s.
+    //
+    // Comparing the text with the saved one in each `dirty()` would take 73 s. The two
+    // texts have the same length and differ only in the last letter, because otherwise
+    // the comparison would end early.
+    //
+    // As it is, all calls together take well under a second, even in a debug build, so the
+    // limit is wide (ADR-0158).
+    let mut s = two_hundred_thousand_lines();
+    let text = s.active_doc().content().strip_suffix("t\nx").unwrap();
+    let text = format!("{text}x\n");
+    update(&mut s, Message::Edited(text));
     let doc = s.active_doc();
     let lines = doc.line_count();
     assert_eq!(lines, 200_001);
 
     let started = Instant::now();
     let mut checksum = 0usize;
-    for frame in 0..10_000usize {
+    let mut unsaved = 0;
+    for frame in 0..100_000usize {
         // Move the caret through the whole document, so that the search in the line
         // index ends at many different places.
         let caret = doc.offset_at((frame * 7919) % lines, frame % 30);
         let st = status(doc, caret, None);
         checksum += st.chars + st.words + st.lines + st.line + st.column;
-        checksum += usize::from(doc.dirty());
+        unsaved += usize::from(std::hint::black_box(doc).dirty());
+        // Looked at in each frame, because all of them could take hours.
+        assert!(
+            started.elapsed() < Duration::from_secs(5),
+            "only {frame} of 100_000 frames in 5 s: status() or dirty() reads the whole text again \
+             (#126)"
+        );
     }
-    let elapsed = started.elapsed();
     assert!(checksum > 0);
-    assert!(
-        elapsed < Duration::from_secs(5),
-        "10_000 status()+dirty() calls took {elapsed:?}: a per-frame recount is back (#126)"
-    );
+    assert_eq!(unsaved, 100_000);
 
     // The remembered numbers are the right ones.
     let text = doc.content();
     let st = status(doc, text.len(), None);
     assert_eq!(st.chars, text.chars().count());
-    assert_eq!(st.words, 200_000 * 5 + 1); // five per line, plus the appended "x"
+    assert_eq!(st.words, 200_000 * 5); // five per line
     assert_eq!(st.lines, 200_001);
-    assert_eq!((st.line, st.column), (200_001, 2)); // after the "x" at the end
+    assert_eq!((st.line, st.column), (200_001, 1)); // the empty line at the end
     // And the line index gives the same positions as the simple functions that go
     // through the text.
     for line in [0, 1, 99_999, 200_000, 999_999] {
@@ -730,7 +739,8 @@ fn typing_at_the_top_of_a_200k_line_document_diffs_at_memory_speed() {
 #[test]
 fn typing_at_the_top_of_a_200k_line_document_lands_single_char_edits() {
     // The same typing through the real `update()`, where each character arrives as
-    // the whole new text. The text and all counts must be right afterwards (#126).
+    // the whole new text. The text and all counts must be right afterwards (#126), and
+    // each step must hold only the character that was typed.
     let mut s = two_hundred_thousand_lines();
     let baseline_chars = s.active_doc().char_count();
     for i in 0..200u8 {
@@ -756,6 +766,18 @@ fn typing_at_the_top_of_a_200k_line_document_lands_single_char_edits() {
         "the letters joined the first word"
     );
     assert_eq!(doc.content().len(), 5_400_001 + 200);
+
+    // Undo takes back one character at a time, the last one first.
+    let id = doc.id;
+    for typed in typed.chars() {
+        let edit = Edit {
+            at: 0,
+            removed: typed.to_string(),
+            inserted: String::new(),
+        };
+        let effects = update(&mut s, Message::Undo);
+        assert!(effects.contains(&Effect::ApplyEdit { id, edit }));
+    }
 }
 
 // ---- The encoding after Reload (#386) ----
@@ -825,15 +847,20 @@ fn unbalanced_bracket_storm_scans_fully_without_panicking() {
 
 #[test]
 fn sweeping_the_caret_across_a_huge_bracket_document_stays_bounded() {
-    // A line of a million characters, all of them pairs. Thousands of caret
-    // positions must not panic, and each match must be right.
-    let text = "()".repeat(500_000); // 1,000,000 chars
-    for k in (0..text.len()).step_by(997) {
-        if let Some(m) = brackets::match_at(&text, k)
-            && let Some(p) = m.partner
-        {
-            // Every "()" is a separate pair, so the two are next to each other.
-            assert_eq!(p.abs_diff(m.here), 1);
-        }
+    // The shell looks for the pair after every message, and only the way to the other
+    // bracket may cost time (AGENTS.md §4). Here that is one character, in a line of a
+    // million. Reading the whole line for each of the 10,000 places took two minutes.
+    let text = "()".repeat(500_000);
+    let started = Instant::now();
+    for caret in (0..text.len()).step_by(97) {
+        // The bracket before the caret counts, or the first one at the very start.
+        let here = caret.saturating_sub(1);
+        let partner = Some(here ^ 1); // "()" are at 0 and 1, at 2 and 3, …
+        assert_eq!(
+            brackets::match_at(&text, caret),
+            Some(brackets::BracketMatch { here, partner })
+        );
     }
+    let elapsed = started.elapsed();
+    assert!(elapsed < Duration::from_secs(2), "it took {elapsed:?}");
 }

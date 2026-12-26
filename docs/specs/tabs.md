@@ -114,7 +114,6 @@ belongs to its file, so switching away and back changes nothing.
 - Closing: `ui_tests::clicking_the_in_tab_close_glyph_closes_a_clean_tab`,
   `app::tests::closing_a_clean_tab_needs_no_confirmation`,
   `app::tests::closing_last_tab_leaves_a_fresh_blank`,
-  `app::tests::closing_a_tab_before_active_keeps_focus_stable`,
   `app::tests::closing_a_tab_before_a_middle_active_shifts_focus_left`,
   `tests::closing_the_active_tab_keeps_the_survivor_caret`.
 - Tabs that do not fit: `tests::tab_overflow_splits_inline_vs_dropdown_and_keeps_active_visible`,

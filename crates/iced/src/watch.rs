@@ -305,7 +305,8 @@ mod tests {
         let b = fingerprint(Path::new("/nor/this"), b"hello");
         assert_eq!(a.hash, b.hash);
         assert_eq!(a.len, 5);
-        assert_ne!(a.hash, fingerprint(Path::new("/x"), b"hello!").hash);
+        // Other content of the same length has another one.
+        assert_ne!(a.hash, fingerprint(Path::new("/x"), b"jello").hash);
     }
 
     /// A real change to a real file is reported, by the system's own watcher.

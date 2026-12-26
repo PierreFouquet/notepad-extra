@@ -197,6 +197,7 @@ decision to the user.
   `app::tests::a_deleted_file_is_marked_gone_and_keeps_the_buffer`.
 - The announcement: `tests::a_disk_change_arms_the_reload_bar_for_a_clean_tab`,
   `tests::a_deleted_file_marks_the_tab_gone_and_keeps_the_text`,
+  `tests::dialogs_writes_and_the_watcher_answer_for_their_own_tab`,
   `tests::reload_is_not_offered_while_quitting_waits_for_a_write`,
   `tests::reload_is_not_offered_while_another_tab_waits_for_its_write_to_close`,
   `tests::reload_is_not_offered_while_the_tab_is_being_saved`,
@@ -228,6 +229,7 @@ decision to the user.
   `tests::a_file_that_is_back_is_announced_although_it_goes_on_changing`,
   `ui_tests::disk_changed_bar_keep_mine_button_dismisses_it`,
   `ui_tests::deleted_file_bar_keep_in_editor_button_dismisses_it`,
+  `ui_tests::disk_changed_bar_reload_button_loads_the_file_again`,
   `ui_tests::disk_changed_bar_buttons_answer_for_the_file_that_the_bar_names`,
   `tests::reload_is_for_the_file_that_the_bar_names`,
   `tests::keep_mine_is_for_the_file_that_the_bar_names`,
@@ -249,6 +251,7 @@ decision to the user.
   `tests::saving_over_a_changed_file_raises_then_cancels_the_overwrite_bar`,
   `tests::loading_a_tab_again_withdraws_the_question_about_overwriting_its_file`,
   `ui_tests::overwrite_bar_cancel_button_abandons_the_write`,
+  `ui_tests::overwrite_bar_overwrite_button_writes_the_file`,
   `ui_tests::overwrite_bar_save_as_button_is_about_the_file_it_names`,
   `tests::save_as_in_the_overwrite_question_is_about_the_file_it_names`,
   `tests::save_as_in_the_toolbar_takes_the_place_of_the_question_about_its_tab`,
@@ -266,7 +269,6 @@ decision to the user.
 - Saving over a change when closing or quitting: see [unsaved changes](unsaved-changes.md).
 - The question: `tests::one_question_names_both_reasons_not_to_overwrite_a_file`.
 - No test: the wording of most announcements.
-- No test: `Overwrite` writes the file (#267).
 - No test: the look at all open files comes after the new watch has started, and not before. Otherwise a
   change between the two would be missed.
 - No test: while the app looks at a file on a drive that hangs, files on other drives can still be opened

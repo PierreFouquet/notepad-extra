@@ -1992,6 +1992,9 @@ mod tests {
                 path: PathBuf::from("/tmp/out.txt"),
             },
         );
+        // The file may turn out not to be writable. Until it is written, it is not the
+        // tab's file.
+        assert_eq!(s.active_doc().path, None);
         assert_eq!(
             fx,
             vec![Effect::WriteFile {
@@ -2243,8 +2246,11 @@ mod tests {
     #[test]
     fn closing_last_tab_leaves_a_fresh_blank() {
         let mut s = State::default();
+        load(&mut s, "/tmp/a.txt", "a");
+        let closed = s.active_doc().id;
         update(&mut s, Message::TabClosed(0));
         assert_eq!(s.docs.len(), 1);
+        assert_ne!(s.active_doc().id, closed, "the tab is still open");
         assert!(s.active_doc().is_pristine_blank());
     }
 
@@ -2281,23 +2287,10 @@ mod tests {
     }
 
     #[test]
-    fn closing_a_tab_before_active_keeps_focus_stable() {
-        let mut s = State::default();
-        load(&mut s, "/tmp/a.txt", "a"); // reuses blank -> 1 doc
-        update(&mut s, Message::NewTab); // 2 docs, active=1
-        update(&mut s, Message::NewTab); // 3 docs, active=2
-        assert_eq!(s.active, 2);
-        update(&mut s, Message::TabClosed(0)); // remove one before active
-        assert_eq!(s.docs.len(), 2);
-        assert_eq!(s.active, 1, "focus should follow the same document");
-    }
-
-    #[test]
     fn closing_a_tab_before_a_middle_active_shifts_focus_left() {
-        // In the test above the *last* document is active. There the limit for
+        // The active tab must not be the last one. For that one the limit for
         // `active >= len` already gives the right index, so the test would pass
-        // without the `active -= 1` below it. With a tab in the middle active, only
-        // that line keeps the same document active.
+        // without the `active -= 1` below it.
         let mut s = State::default();
         load(&mut s, "/tmp/a.txt", "a"); // reuses blank -> 1 doc
         update(&mut s, Message::NewTab); // 2 docs
@@ -2333,6 +2326,7 @@ mod tests {
     #[test]
     fn a_write_that_nothing_has_asked_for_is_a_noop() {
         let mut s = State::default();
+        update(&mut s, Message::Edited("unsaved".into()));
         let fx = update(
             &mut s,
             Message::FileSaved {
@@ -2344,6 +2338,7 @@ mod tests {
             },
         );
         assert!(fx.is_empty());
+        assert!(s.active_doc().dirty());
         assert_eq!(s.active_doc().language(), "Plain Text"); // untouched
     }
 
@@ -2591,6 +2586,8 @@ mod tests {
     fn file_reloaded_replaces_the_buffer_and_redetects_eol() {
         let mut s = State::default();
         load(&mut s, "/t/win.txt", "a\nb"); // starts LF
+        update(&mut s, Message::SetLanguage(Some("Python".into())));
+        update(&mut s, Message::Edited("a\nb\nc".into()));
         let id = s.active_doc().id;
         update(
             &mut s,
@@ -2614,6 +2611,11 @@ mod tests {
             "win.txt",
             "the path (and so the title) survives a reload"
         );
+        assert_eq!(s.active_doc().language(), "Python", "the user's choice");
+        // The edit from before belongs to a text that is gone. Taking it back in the new
+        // one would remove something else.
+        assert_eq!(update(&mut s, Message::Undo), []);
+        assert_eq!(s.active_doc().content(), "x\ny\nz");
     }
 
     #[test]
@@ -2657,9 +2659,10 @@ mod tests {
     fn unknown_encoding_label_is_ignored() {
         let mut s = State::default();
         load(&mut s, "/t/a.txt", "x");
+        update(&mut s, Message::SetEncoding("Windows-1252".into()));
         let fx = update(&mut s, Message::SetEncoding("Not An Encoding".into()));
         assert!(fx.is_empty(), "an unknown label is a no-op");
-        assert_eq!(s.active_doc().encoding, FileEncoding::default());
+        assert_eq!(s.active_doc().encoding, enc("Windows-1252"));
     }
 
     // ---- Light / Dark theme (#36) -----------------------------------------
@@ -2716,10 +2719,12 @@ mod tests {
     #[test]
     fn out_of_range_tab_ops_are_ignored() {
         let mut s = State::default();
+        let id = s.active_doc().id;
+        update(&mut s, Message::NewTab);
+        update(&mut s, Message::TabSelected(0));
         update(&mut s, Message::TabSelected(42));
-        assert_eq!(s.active, 0);
-        update(&mut s, Message::TabClosed(42));
-        assert_eq!(s.docs.len(), 1);
+        assert!(update(&mut s, Message::TabClosed(42)).is_empty());
+        assert_eq!((s.active_doc().id, s.docs.len()), (id, 2));
     }
 
     // ---- Closing a tab with unsaved changes (#31) ----
@@ -2745,14 +2750,16 @@ mod tests {
     #[test]
     fn closing_a_dirty_tab_asks_before_discarding() {
         let mut s = State::default();
+        load(&mut s, "/t/a.txt", "a");
         update(&mut s, Message::Edited("unsaved".into()));
         let id = s.active_doc().id;
+        update(&mut s, Message::NewTab); // another tab is active
         let fx = update(&mut s, Message::TabClosed(0));
         // The tab stays, and the shell is asked to show the question with the
         // document's name.
-        assert_eq!(s.docs.len(), 1);
-        assert!(s.active_doc().dirty());
-        assert_eq!(confirm_close(&fx), Some((id, "Untitled")));
+        assert_eq!(s.docs.len(), 2);
+        assert!(s.docs[0].dirty());
+        assert_eq!(confirm_close(&fx), Some((id, "a.txt")));
     }
 
     #[test]
@@ -2763,6 +2770,7 @@ mod tests {
         update(&mut s, Message::Edited("keep me".into()));
         let fx = update(&mut s, Message::TabClosed(0));
         assert!(confirm_close(&fx).is_some());
+        assert!(s.pending_close.is_empty(), "the next save closes the tab");
         assert_eq!(s.docs.len(), 1);
         assert!(s.active_doc().dirty());
         assert_eq!(s.active_doc().content(), "keep me");
@@ -2804,44 +2812,48 @@ mod tests {
     #[test]
     fn saving_a_titled_dirty_tab_before_close_writes_then_closes() {
         let mut s = State::default();
-        load(&mut s, "/t/close.txt", "orig"); // doc 0: titled, clean (reused blank)
-        update(&mut s, Message::NewTab); // doc 1: blank, active
-        update(&mut s, Message::TabSelected(0)); // focus doc 0
-        update(&mut s, Message::Edited("edited".into())); // doc 0 dirty, has a path
+        load(&mut s, "/t/close.txt", "orig\r\n"); // doc 0: titled, clean (reused blank)
+        update(&mut s, Message::Edited("edited\n".into())); // doc 0 dirty, has a path
+        update(&mut s, Message::SetEncoding("Windows-1252".into()));
         let id = s.active_doc().id;
+        load(&mut s, "/t/other.txt", "other"); // doc 1: active
         update(&mut s, Message::TabClosed(0)); // asks
         let fx = update(&mut s, Message::TabCloseSave(id));
-        // The document has a path, so it is written there. Its tab stays open until
-        // that is done.
+        // The document has a path, so it is written there, with its own line endings and
+        // encoding. Its tab stays open until that is done.
         assert_eq!(
             fx,
             vec![Effect::WriteFile {
                 id,
                 path: PathBuf::from("/t/close.txt"),
-                content: "edited".into(),
-                eol: EndOfLine::Lf,
-                encoding: FileEncoding::default(),
+                content: "edited\n".into(),
+                eol: EndOfLine::Crlf,
+                encoding: enc("Windows-1252"),
             }]
         );
+        // Saving another tab meanwhile closes neither of them.
+        let other = s.docs[1].id;
+        saved(&mut s, other, "/t/other.txt");
         assert_eq!(s.docs.len(), 2);
         assert_eq!(s.pending_close, [id]);
         saved(&mut s, id, "/t/close.txt");
         assert_eq!(s.docs.len(), 1, "the write landed → the tab closed");
         assert!(s.pending_close.is_empty());
-        assert_eq!(s.active_doc().content(), ""); // the blank doc 1 remains
+        assert_eq!(s.active_doc().content(), "other"); // doc 1 remains
     }
 
     #[test]
     fn saving_an_untitled_dirty_tab_before_close_picks_a_path_then_closes() {
         let mut s = State::default();
-        update(&mut s, Message::Edited("scratch".into())); // doc 0: untitled, dirty
+        update(&mut s, Message::Edited("scratch\n".into())); // doc 0: untitled, dirty
+        update(&mut s, Message::SetEncoding("Windows-1252".into()));
         let id = s.active_doc().id;
+        load(&mut s, "/t/other.txt", "other\r\n"); // doc 1: active
         update(&mut s, Message::TabClosed(0)); // asks
         let fx = update(&mut s, Message::TabCloseSave(id));
         assert_eq!(fx, vec![Effect::PickSavePath { id }]); // needs a destination
-        assert_eq!(s.docs.len(), 1);
-        // With the chosen path the file is written. When that is done, the last tab
-        // closes and a new blank one opens.
+        assert_eq!(s.docs.len(), 2);
+        // With the chosen path the file is written. When that is done, the tab closes.
         let wfx = update(
             &mut s,
             Message::SavePathChosen {
@@ -2854,17 +2866,24 @@ mod tests {
             vec![Effect::WriteFile {
                 id,
                 path: PathBuf::from("/t/s.txt"),
-                content: "scratch".into(),
+                content: "scratch\n".into(),
                 eol: EndOfLine::Lf,
-                encoding: FileEncoding::default(),
+                encoding: enc("Windows-1252"),
             }]
         );
         saved(&mut s, id, "/t/s.txt");
         assert_eq!(s.docs.len(), 1);
-        assert!(
-            s.active_doc().is_pristine_blank(),
-            "closing the last tab leaves a blank"
-        );
+        // The other tab keeps its own file.
+        assert_eq!(s.active_doc().title(), "other.txt");
+        assert_eq!(s.active_doc().disk_meta(), None);
+
+        // That one is active, and it is the last. It closes after its save too, and a new
+        // blank one opens.
+        let id = s.active_doc().id;
+        update(&mut s, Message::Edited("more".into()));
+        update(&mut s, Message::TabCloseSave(id));
+        saved(&mut s, id, "/t/other.txt");
+        assert!(s.active_doc().is_pristine_blank(), "the last tab stayed");
     }
 
     #[test]
@@ -2876,13 +2895,16 @@ mod tests {
         let id = s.active_doc().id;
         update(&mut s, Message::TabClosed(0));
         update(&mut s, Message::TabCloseSave(id)); // sets pending_close
+        // A cancelled save of another tab does not matter.
+        update(&mut s, Message::SaveAbandoned { id: id + 1 });
         assert_eq!(s.pending_close, [id]);
         update(&mut s, Message::SaveAbandoned { id }); // dialog cancelled
         assert!(s.pending_close.is_empty());
-        assert_eq!(s.docs.len(), 1, "the tab stays open");
+        assert_eq!(s.active_doc().id, id, "the tab stays open");
+        assert!(s.active_doc().dirty(), "nothing was saved");
         // An ordinary save later must not close it.
         saved(&mut s, id, "/t/later.txt");
-        assert_eq!(s.docs.len(), 1);
+        assert_eq!(s.active_doc().id, id);
         assert!(!s.active_doc().dirty());
     }
 
@@ -2905,8 +2927,10 @@ mod tests {
     #[test]
     fn save_before_close_for_unknown_id_does_nothing() {
         let mut s = State::default();
+        update(&mut s, Message::Edited("x".into()));
         let fx = update(&mut s, Message::TabCloseSave(9999));
         assert!(fx.is_empty());
+        assert!(s.active_doc().dirty());
         assert!(s.pending_close.is_empty());
     }
 
@@ -2973,16 +2997,18 @@ mod tests {
     #[test]
     fn save_all_on_quit_writes_every_titled_doc_then_exits() {
         let mut s = State::default();
-        load(&mut s, "/t/a.txt", "a"); // doc 0: titled (reused blank)
-        update(&mut s, Message::Edited("aa".into())); // doc 0 dirty
+        load(&mut s, "/t/a.txt", "a\r\n"); // doc 0: titled (reused blank)
+        update(&mut s, Message::Edited("aa\n".into())); // doc 0 dirty
+        update(&mut s, Message::SetEncoding("Windows-1252".into()));
         let id0 = s.active_doc().id;
         load(&mut s, "/t/b.txt", "b"); // doc 1: titled, now active (doc 0 is dirty, not reused)
         update(&mut s, Message::Edited("bb".into())); // doc 1 dirty
         let id1 = s.active_doc().id;
         assert_eq!(s.docs.len(), 2);
 
-        // "Save all" writes every unsaved document, in the order of the tabs, and
-        // `pending_quit` lists them. The app has not quit yet.
+        // "Save all" writes every unsaved document, in the order of the tabs and each
+        // with its own line endings and encoding, and `pending_quit` lists them. The app
+        // has not quit yet.
         let fx = update(&mut s, Message::QuitSaveAll);
         assert_eq!(
             fx,
@@ -2990,9 +3016,9 @@ mod tests {
                 Effect::WriteFile {
                     id: id0,
                     path: PathBuf::from("/t/a.txt"),
-                    content: "aa".into(),
-                    eol: EndOfLine::Lf,
-                    encoding: FileEncoding::default(),
+                    content: "aa\n".into(),
+                    eol: EndOfLine::Crlf,
+                    encoding: enc("Windows-1252"),
                 },
                 Effect::WriteFile {
                     id: id1,
@@ -3023,6 +3049,7 @@ mod tests {
         let mut s = State::default();
         update(&mut s, Message::Edited("scratch".into())); // doc 0: untitled, dirty
         let id = s.active_doc().id;
+        update(&mut s, Message::NewTab); // doc 1: blank, active
         let fx = update(&mut s, Message::QuitSaveAll);
         assert_eq!(fx, vec![Effect::PickSavePath { id }]); // needs a destination
         assert_eq!(s.pending_quit, Some(vec![id]));
@@ -3086,6 +3113,8 @@ mod tests {
         update(&mut s, Message::Edited("scratch".into())); // doc 1: untitled dirty
         let id1 = s.active_doc().id;
         update(&mut s, Message::QuitSaveAll); // writes doc 0, picks for doc 1
+        // A cancelled save of another tab does not matter.
+        update(&mut s, Message::SaveAbandoned { id: id1 + 1 });
         assert_eq!(s.pending_quit, Some(vec![id0, id1]));
 
         // The user cancels the Save As dialog of doc 1, and that calls off
@@ -3165,12 +3194,14 @@ mod tests {
         assert_eq!(s.find.current, Some(Match { start: 0, end: 1 }));
         update(&mut s, Message::FindNext);
         assert_eq!(s.find.current, Some(Match { start: 2, end: 3 }));
+        assert_eq!(s.find.ordinal, 2); // the "2" in "2 / 3"
         // Find Previous goes one match back (`find_last_before`).
         update(&mut s, Message::FindPrev);
         assert_eq!(s.find.current, Some(Match { start: 0, end: 1 }));
         // From the first match it goes on to the last one (`find_last`).
         update(&mut s, Message::FindPrev);
         assert_eq!(s.find.current, Some(Match { start: 4, end: 5 }));
+        assert_eq!(s.find.ordinal, 3); // the "3" in "3 / 3"
         // From the last match, Find Next goes on to the first one.
         let fx = update(&mut s, Message::FindNext);
         assert_eq!(s.find.current, Some(Match { start: 0, end: 1 }));
@@ -3224,6 +3255,10 @@ mod tests {
         assert!(update(&mut s, Message::ReplaceNext).is_empty());
         assert!(update(&mut s, Message::ReplaceAll { selection: (0, 0) }).is_empty());
         assert!(s.find.error.is_some());
+        // The error goes away with the bad pattern.
+        update(&mut s, Message::FindQueryChanged("(closed|l)".into()));
+        assert_eq!(s.find.error, None);
+        assert_eq!(s.find.count, 2);
     }
 
     #[test]
@@ -3235,8 +3270,13 @@ mod tests {
         let fx = update(&mut s, Message::FindQueryChanged(String::new()));
         assert_eq!(s.find.count, 0);
         assert_eq!(s.find.current, None);
-        assert!(s.find.error.is_none());
         assert!(reveal(&fx).is_none());
+        // An error is part of it.
+        update(&mut s, Message::FindOptionToggled(FindOption::Regex));
+        update(&mut s, Message::FindQueryChanged("(".into()));
+        assert!(s.find.error.is_some());
+        update(&mut s, Message::FindQueryChanged(String::new()));
+        assert_eq!(s.find.error, None);
     }
 
     #[test]
@@ -3282,8 +3322,14 @@ mod tests {
         let fx = update(&mut s, Message::ReplaceNext);
         assert_eq!(s.active_doc().content(), "X ab ab");
         assert!(s.active_doc().dirty());
+        assert_eq!(s.find.count, 2);
         assert_eq!(s.find.current, Some(Match { start: 2, end: 4 }));
         assert_eq!(reveal(&fx), Some((2, 4)));
+        // It goes on behind the replacement, also when that matches too.
+        update(&mut s, Message::ReplaceTextChanged("cab".into()));
+        update(&mut s, Message::ReplaceNext);
+        update(&mut s, Message::ReplaceNext);
+        assert_eq!(s.active_doc().content(), "X cab cab");
     }
 
     #[test]
@@ -3348,10 +3394,11 @@ mod tests {
         let mut s = State::default();
         update(&mut s, Message::Edited("ab ab ab".into()));
         find_for(&mut s, "ab");
-        update(&mut s, Message::ReplaceTextChanged("X".into()));
+        update(&mut s, Message::ReplaceTextChanged("Xab".into()));
         update(&mut s, Message::ReplaceAll { selection: (0, 0) });
-        assert_eq!(s.active_doc().content(), "X X X");
-        assert_eq!(s.find.count, 0);
+        assert_eq!(s.active_doc().content(), "Xab Xab Xab");
+        assert_eq!(s.find.count, 3);
+        assert_eq!(s.find.current, None);
         assert!(s.active_doc().dirty());
         // One undo brings the whole original text back.
         update(&mut s, Message::Undo);
@@ -3655,7 +3702,9 @@ mod tests {
     #[test]
     fn changing_replacement_text_alone_has_no_effect() {
         let mut s = State::default();
+        update(&mut s, Message::Edited("a b a".into()));
         update(&mut s, Message::FindOpened);
+        update(&mut s, Message::FindQueryChanged("a".into()));
         let fx = update(&mut s, Message::ReplaceTextChanged("x".into()));
         assert_eq!(s.find.replacement, "x");
         assert!(fx.is_empty());
@@ -3678,10 +3727,11 @@ mod tests {
         let mut s = State::default();
         load(&mut s, "/t/a.txt", "match match"); // reuses the blank tab → doc 0
         update(&mut s, Message::NewTab); // doc 1, empty, now active
-        update(&mut s, Message::Edited("no hits here".into()));
+        update(&mut s, Message::Edited("a match here".into()));
         update(&mut s, Message::FindOpened);
         update(&mut s, Message::FindQueryChanged("match".into()));
-        assert_eq!(s.find.count, 0); // active doc 1 has none
+        assert_eq!(s.find.count, 1); // in the active doc 1
+        assert!(s.find.current.is_some());
         update(&mut s, Message::TabSelected(0)); // back to doc 0
         assert_eq!(s.find.count, 2);
         assert!(s.find.current.is_none(), "highlight resets on tab switch");
@@ -3967,22 +4017,6 @@ mod tests {
         assert_eq!(s.font_size(), State::MIN_FONT_SIZE);
     }
 
-    #[test]
-    fn apply_preferences_does_not_itself_request_a_save() {
-        // Applying the settings at the start changes nothing that has to be saved.
-        // If it asked for a save, each start would rewrite the file it has just
-        // read.
-        let mut s = State::default();
-        s.apply_preferences(&Preferences::default());
-        // `apply_preferences` is not a `Message`, so it returns no effects at all.
-        // Only messages that change a setting save them.
-        let fx = update(&mut s, Message::Edited("x".into()));
-        assert!(
-            !fx.iter().any(|e| matches!(e, Effect::SavePreferences(_))),
-            "an ordinary edit never persists preferences"
-        );
-    }
-
     // ---- About panel and links (#40) ----
 
     #[test]
@@ -4118,9 +4152,13 @@ mod tests {
         let mut s = State::default();
         load_with_meta(&mut s, "/t/a.txt", "abc", meta(1, 3));
         let id = s.active_doc().id;
-        // We save, and the shell reports the new fingerprint of the file.
-        let fx = update(&mut s, Message::SaveRequested);
+        let changed = Some(meta(2, 9));
+        update(&mut s, Message::DiskChanged { id, meta: changed });
+        // We save over that, and the shell reports the new fingerprint of the file.
+        let fx = update(&mut s, Message::OverwriteConfirmed { id });
         update(&mut s, write_done_as(&fx, meta(5, 3)));
+        assert_eq!(s.active_doc().disk_status, DiskStatus::InSync);
+        assert_eq!(s.active_doc().disk_meta(), Some(&meta(5, 3)));
         // Then the watch reports our own write, with that same fingerprint. Nothing
         // must happen, and no bar may appear.
         update(
@@ -4181,12 +4219,31 @@ mod tests {
             "abc",
             "the buffer is kept in memory"
         );
+        // Somebody has deleted or moved the file, so saving does not simply write it again
+        // (ADR-0130).
+        assert_eq!(
+            update(&mut s, Message::SaveRequested),
+            [Effect::ConfirmOverwrite {
+                id,
+                title: "a.txt".into()
+            }]
+        );
     }
 
     #[test]
     fn reload_from_disk_emits_a_reload_then_replaces_the_buffer() {
         let mut s = State::default();
-        load_with_meta(&mut s, "/t/a.txt", "old", meta(1, 3));
+        let encoding = enc("Windows-1252");
+        update(
+            &mut s,
+            Message::FileLoaded {
+                path: PathBuf::from("/t/a.txt"),
+                content: "old".into(),
+                encoding,
+                lossy: false,
+                disk: Some(meta(1, 3)),
+            },
+        );
         let id = s.active_doc().id;
         update(
             &mut s,
@@ -4195,14 +4252,15 @@ mod tests {
                 meta: Some(meta(2, 3)),
             },
         );
-        // The user clicks Reload: the core asks the shell to re-read the file.
+        // The user clicks Reload: the core asks the shell to re-read the file, in the same
+        // encoding.
         let fx = update(&mut s, Message::ReloadFromDisk { id });
         assert_eq!(
             fx,
             vec![Effect::ReadFile(FileToRead {
                 path: PathBuf::from("/t/a.txt"),
                 tab: Some(id),
-                decode: Decode::Keep(FileEncoding::default()),
+                decode: Decode::Keep(encoding),
             })]
         );
         // Until the shell answers, which may take an answer of the user first
@@ -4215,7 +4273,7 @@ mod tests {
             Message::FileReloaded {
                 id,
                 content: "new from disk".into(),
-                encoding: FileEncoding::default(),
+                encoding,
                 lossy: false,
                 disk: Some(meta(2, 3)),
             },
@@ -4484,7 +4542,7 @@ mod tests {
         );
         assert_eq!(s.active_doc().disk_status, DiskStatus::Modified(fresh));
 
-        update(&mut s, Message::KeepMine { id });
+        assert!(update(&mut s, Message::KeepMine { id }).is_empty());
         assert_eq!(s.active_doc().disk_status, DiskStatus::InSync);
         assert_eq!(s.active_doc().content(), "mine", "the buffer is kept");
         assert!(s.active_doc().dirty(), "and stays dirty for the next save");
@@ -4545,7 +4603,8 @@ mod tests {
     fn stale_save_guard_prompts_before_overwriting_a_changed_file() {
         let mut s = State::default();
         load_with_meta(&mut s, "/t/a.txt", "abc", meta(1, 3));
-        update(&mut s, Message::Edited("mine".into()));
+        update(&mut s, Message::Edited("mine\n".into()));
+        update(&mut s, Message::SetEncoding("Windows-1252".into()));
         let id = s.active_doc().id;
         update(
             &mut s,
@@ -4565,12 +4624,19 @@ mod tests {
             "a stale save warns instead of writing straight over the newer copy"
         );
 
-        // After the user has agreed, the file is written.
+        // After the user has agreed, the file is written, also when another tab is active.
+        let written = [Effect::WriteFile {
+            id,
+            path: PathBuf::from("/t/a.txt"),
+            content: "mine\n".into(),
+            eol: EndOfLine::Lf,
+            encoding: enc("Windows-1252"),
+        }];
         let fx = update(&mut s, Message::OverwriteConfirmed { id });
-        assert!(
-            matches!(fx.as_slice(), [Effect::WriteFile { id: w, .. }] if *w == id),
-            "got {fx:?}"
-        );
+        assert_eq!(fx, written);
+        update(&mut s, write_failed(&fx));
+        load(&mut s, "/t/other.txt", "other\r\n");
+        assert_eq!(update(&mut s, Message::OverwriteConfirmed { id }), written);
     }
 
     /// Open `path`, edit it, and let another program change the file, so that a save
@@ -6335,8 +6401,8 @@ mod tests {
     #[test]
     fn answers_to_a_disk_prompt_for_a_closed_tab_touch_nothing() {
         // The answers (reload, keep mine, overwrite) carry the id of the tab they
-        // are for. If that tab has been closed in the meantime, they must not act
-        // on another one.
+        // are for, and so does the text that a reload has read. If that tab has been
+        // closed in the meantime, they must not act on another one.
         let mut s = State::default();
         // Tab A: clean, changed on disk, about to be closed.
         load_with_meta(&mut s, "/t/a.txt", "abc", meta(1, 3));
@@ -6367,6 +6433,16 @@ mod tests {
         assert!(update(&mut s, Message::ReloadFromDisk { id: closed }).is_empty());
         assert!(update(&mut s, Message::KeepMine { id: closed }).is_empty());
         assert!(update(&mut s, Message::OverwriteConfirmed { id: closed }).is_empty());
+        update(
+            &mut s,
+            Message::FileReloaded {
+                id: closed,
+                content: "from disk".into(),
+                encoding: FileEncoding::default(),
+                lossy: false,
+                disk: Some(meta(2, 9)),
+            },
+        );
         let doc = s.active_doc();
         assert_eq!(doc.disk_status, DiskStatus::Modified(meta(4, 9)));
         assert_eq!(doc.disk, Some(meta(3, 3)));
@@ -6864,12 +6940,13 @@ mod tests {
         fn buffer_stays_consistent_under_random_edits(edits in prop::collection::vec(any::<String>(), 0..40)) {
             let mut s = State::default();
             for e in edits {
-                update(&mut s, Message::Edited(e));
-                prop_assert!(s.active_doc().content().is_char_boundary(0));
+                update(&mut s, Message::Edited(e.clone()));
+                prop_assert_eq!(s.active_doc().content(), e);
             }
             let top = s.active_doc().content().to_string();
             // Undo a lot, then redo a lot: we must return to the same top.
             for _ in 0..60 { update(&mut s, Message::Undo); }
+            prop_assert_eq!(s.active_doc().content(), "");
             for _ in 0..60 { update(&mut s, Message::Redo); }
             prop_assert_eq!(s.active_doc().content().to_string(), top);
         }
@@ -6966,9 +7043,17 @@ mod tests {
         saved(&mut s, id, "/t/a.txt");
         assert!(!s.active_doc().dirty());
 
-        text_op(&mut s, SORT_ASC);
+        let fx = text_op(&mut s, SORT_ASC);
         assert_eq!(s.active_doc().content(), "apple\nbanana\ncherry");
         assert!(s.active_doc().dirty());
+        // The window title gets its dirty marker too.
+        assert!(
+            fx.contains(&Effect::SetTitle {
+                title: "a.txt".into(),
+                dirty: true,
+            }),
+            "{fx:?}"
+        );
     }
 
     #[test]

@@ -64,8 +64,8 @@ How files are opened and saved. The app changes nothing in them that the user di
 - #163: text that is typed while a save is still running is marked as saved, although it is not in
   the file.
 - #199: on Linux, a file whose name is not valid UTF-8 is shown as `Untitled`.
-- #357: a lone carriage return that ends up right before a line break becomes a Windows line ending
-  in the saved file, for example when it is pasted at the end of a line.
+- #357: in an `LF` file, a lone carriage return that ends up right before a line break is saved as a
+  Windows line ending, for example when it is pasted at the end of a line.
 - #298: nothing tells the user that a file has both kinds of line ending and that a save changes
   one of them. It should (ADR-0131).
 - #240: when several files are opened together, a file that is read without a problem

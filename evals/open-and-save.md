@@ -8,7 +8,8 @@ A folder with two small text files, `one.txt` and `two.txt`. The app is open, ne
 shows the folder. `two.txt` and the text on the clipboard have Windows line endings. To make both:
 
 - On Linux, in a terminal: `printf 'a\r\nb\r\n' > two.txt` and
-  `printf 'x\r\ny' | xclip -selection clipboard`
+  `printf 'x\r\ny' | xclip -selection clipboard`. Most systems do not come with `xclip`, so install
+  it first.
 - On macOS, in a terminal: `printf 'a\r\nb\r\n' > two.txt` and `printf 'x\r\ny' | pbcopy`
 - On Windows, in PowerShell: `Set-Content two.txt a, b` and `Set-Clipboard x, y`
 

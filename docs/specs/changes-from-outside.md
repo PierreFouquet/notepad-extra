@@ -164,4 +164,5 @@ decision to the user.
 | #213 | `Reload` does not read the file in an encoding that was only chosen for the next save | accepted |
 | #287 | `Reload` recognises the encoding again, as when a file is opened, unless the user chose it by hand | accepted |
 | #386 | `Reload` keeps the encoding of the file, whoever chose it, unless the bytes show a different one. This replaces the row of #287 (ADR-0247) | accepted |
+| #386 | `Reload` also keeps the encoding if a file in an old one, such as `Shift_JIS` or `GBK`, ends in the middle of a letter, as a log can. That letter is shown as one `�`. Without this row, such a file mostly becomes `Windows-1252` and stays that | proposed |
 | #387 | A UTF-8 file that ends in the middle of a letter is still UTF-8 after `Reload`, with one `�` at the end, if an earlier letter is not ASCII (ADR-0248) | accepted |

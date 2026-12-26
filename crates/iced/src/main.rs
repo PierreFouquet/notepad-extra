@@ -3080,11 +3080,11 @@ impl Shell {
             yes.style(theme::accent(t))
         };
         container(
-            column![
+            row![
+                // If the text took the width that is left, the answers would be at the right
+                // edge. In a low window the list of "Reopen as…" covers them there, and the
+                // second of two quick clicks in it would answer (#212).
                 text(prompt).font(ui),
-                // The answers are at the left edge. Further right, they would be under the
-                // list of "Reopen as…" in a low window, and the second of two quick clicks
-                // there would answer (#212).
                 row![
                     yes,
                     button(text("Cancel").font(ui))
@@ -3093,7 +3093,9 @@ impl Shell {
                 ]
                 .spacing(8),
             ]
-            .spacing(8),
+            .spacing(8)
+            .align_y(iced::Alignment::Center)
+            .wrap(),
         )
         .padding(10)
         .style(theme::card(t))
@@ -8605,6 +8607,19 @@ mod ui_tests {
     // `shell.view()`, so one call could not take both. `ui.into_messages()` uses up the
     // simulator. That ends the borrow, and then `shell` can be changed.
 
+    /// Settings that load the built-in font, which is the default for the interface. Then
+    /// widths do not depend on the fonts of the machine. iced has one font system for the
+    /// whole process, so a test needs this only for its first `Simulator`.
+    fn with_built_in_font() -> iced::Settings {
+        iced::Settings {
+            fonts: fonts::BUNDLED_FONT_FACES
+                .iter()
+                .map(|face| Cow::Borrowed(*face))
+                .collect(),
+            ..iced::Settings::default()
+        }
+    }
+
     #[test]
     fn clicking_new_opens_a_second_tab() {
         let (mut shell, _) = Shell::new();
@@ -8942,7 +8957,8 @@ mod ui_tests {
     fn a_double_click_in_the_list_of_reopen_as_does_not_answer_the_question() {
         // The first click picks an encoding, and the question can be there before the
         // second. In a window this low, the list reaches as high up as the answers. If
-        // they are behind the text or at the right edge, the second click loses the edits.
+        // they are at the right edge, the second click loses the edits. In a window that
+        // is only just wide enough for the question, it still does (#305).
         let click_at = |ui: &mut iced_test::Simulator<'_, Message>, at: Point| {
             ui.point_at(at);
             // A list picks what the pointer last moved over.
@@ -8953,22 +8969,24 @@ mod ui_tests {
         };
         for text in ["hello".to_string(), "a".repeat(LARGE_FILE_LINE_BYTES)] {
             let shell = shell_asking_to_reopen("/tmp/note.txt", text);
-            let window = || {
-                let size = iced::Size::new(900.0, 420.0);
-                iced_test::Simulator::with_size(iced::Settings::default(), size, shell.view())
+            let window = |settings| {
+                let size = iced::Size::new(1024.0, 420.0);
+                iced_test::Simulator::with_size(settings, size, shell.view())
             };
-            let answers = window().find("Load anyway").expect("the button").bounds();
-            for x in (750..890).step_by(20) {
+            // The width of the list and of the question depends on the font.
+            let mut ui = window(with_built_in_font());
+            let answers = ui.find("Load anyway").expect("the button").bounds();
+            for x in (880..1010).step_by(20) {
                 let entry = Point::new(x as f32, answers.center_y());
-                let mut ui = window();
-                click_at(&mut ui, Point::new(820.0, 402.0)); // opens the list
+                let mut ui = window(iced::Settings::default());
+                click_at(&mut ui, Point::new(940.0, 402.0)); // opens the list
                 click_at(&mut ui, entry);
                 assert!(
                     ui.into_messages()
                         .any(|m| matches!(m, Message::ReopenAs(_))),
                     "there is an entry at {entry:?}"
                 );
-                let mut ui = window();
+                let mut ui = window(iced::Settings::default());
                 click_at(&mut ui, entry);
                 for message in ui.into_messages() {
                     assert!(
@@ -9210,16 +9228,6 @@ mod ui_tests {
         use iced_test::{Simulator, selector};
 
         const BAR_PADDING_X: f32 = 8.0;
-        // Load the built-in font, which is the default for the interface. Then the
-        // widths do not depend on the fonts of the machine. iced has one font system
-        // for the whole process, so loading them for the first Simulator is enough.
-        let with_fonts = iced::Settings {
-            fonts: fonts::BUNDLED_FONT_FACES
-                .iter()
-                .map(|face| Cow::Borrowed(*face))
-                .collect(),
-            ..iced::Settings::default()
-        };
         let units_at = |shell: &mut Shell, settings: iced::Settings, width: f32| {
             let _ = shell.update(Message::WindowResized(width));
             let mut ui = Simulator::with_size(settings, Size::new(width, 768.0), shell.view());
@@ -9234,7 +9242,7 @@ mod ui_tests {
         };
 
         let (mut shell, _) = Shell::new();
-        let natural = units_at(&mut shell, with_fonts, 4000.0);
+        let natural = units_at(&mut shell, with_built_in_font(), 4000.0);
         assert!(
             natural.windows(2).all(|pair| pair[0].y == pair[1].y),
             "a wide window holds the whole bar on one row: {natural:?}"

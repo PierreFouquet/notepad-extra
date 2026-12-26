@@ -113,10 +113,6 @@ the fonts and the language. There is no menu bar.
 | #157 | Written down as it is today | accepted |
 | #219 | Ctrl and the mouse wheel (Cmd on a Mac) over a closed dropdown changes nothing | accepted |
 | #291 | A click anywhere outside the right-click menu or the list of tabs closes it, also on a button, a tab or a bar. That click does nothing else | accepted |
-<<<<<<< HEAD
-| #291 | While the right-click menu or the list of tabs is open, nothing beside it reacts to the pointer: no button lights up, and the wheel does not scroll the text. The menu also closes when a question or an error appears, when a file is dragged over the window, and when the window is resized | proposed |
-| #292 | The click that closes a dropdown does nothing else, wherever it lands. It presses no button, chooses no tab and opens no other dropdown, and the caret and the selection stay as they are | accepted |
-| #292 | A right-click beside an open dropdown closes it too, and does nothing else. While a dropdown is open, nothing beside it reacts to the pointer: no button lights up, and the wheel does not scroll the text | proposed |
-=======
 | #291 | While the right-click menu or the list of tabs is open, nothing beside it reacts to the pointer: no button lights up, and the wheel does not scroll the text. The menu also closes when a question or an error appears, when a file is dragged over the window, and when the window is resized | accepted |
->>>>>>> 831bfe61ee096bb879fc50e2b241f0f6db0b4ee4
+| #292 | The click that closes a dropdown does nothing else, wherever it lands. It presses no button, chooses no tab and opens no other dropdown, and the caret and the selection stay as they are | accepted |
+| #292 | A right-click beside an open dropdown closes it too, and does nothing else. While a dropdown is open, nothing beside it reacts to the pointer: no button lights up, and the wheel does not scroll the text | accepted |

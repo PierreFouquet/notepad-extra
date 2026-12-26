@@ -65,6 +65,7 @@ Every change to the text can be taken back, one step at a time, and brought back
   `tests::shift_variants_select_the_secondary_intent`.
 - Steps: `history::tests::adjacent_typing_coalesces_into_one_step`,
   `history::tests::typing_before_the_same_letters_is_one_step`,
+  `history::tests::redo_of_a_moved_step_brings_back_what_was_pasted`,
   `history::tests::typing_a_word_anywhere_is_one_step`,
   `history::tests::typing_at_another_place_is_another_step`,
   `history::tests::a_replacement_is_never_moved`,

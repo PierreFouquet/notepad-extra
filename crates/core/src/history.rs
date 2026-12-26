@@ -793,6 +793,25 @@ mod tests {
     }
 
     #[test]
+    fn redo_of_a_moved_step_brings_back_what_was_pasted() {
+        // Moving a step also turns its letters round, which one typed letter does not show.
+        for [first, second, third] in [
+            ["a", "aba", "abca"],      // the step before is moved
+            ["aba", "xaba", "xababa"], // the new edit is moved
+        ] {
+            let mut h = History::new();
+            let mut c = first.to_string();
+            type_into(&mut h, &mut c, second);
+            type_into(&mut h, &mut c, third);
+            assert_eq!(h.undo_depth(), 1, "{third:?}");
+            undo(&mut h, &mut c);
+            assert_eq!(c, first);
+            redo(&mut h, &mut c);
+            assert_eq!(c, third);
+        }
+    }
+
+    #[test]
     fn typing_at_another_place_is_another_step() {
         for (first, second) in [
             ("€aéé", "x€aéé"),   // before all of it

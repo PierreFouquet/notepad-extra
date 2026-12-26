@@ -2330,12 +2330,14 @@ impl Shell {
                 encoding,
             } => {
                 // Without an answer, the core would wait for ever.
+                let error = "Failed to save file: the save could not be started or broke off. \
+                             Try again.";
                 let failed = Message::Saved {
                     id,
                     path: path.clone(),
                     content: String::new(),
                     encoding,
-                    result: Err("Failed to save file: the app could not write it".into()),
+                    result: Err(error.into()),
                 };
                 let write = move || write_document(id, path, content, eol, encoding);
                 Task::future(on_its_own_thread(write, failed))

@@ -96,3 +96,4 @@ file is stored. An error is shown there too.
 | Issue | Change | Status |
 | --- | --- | --- |
 | #157 | Written down as it is today | accepted |
+| #155 | In text with single carriage returns, the status bar and `Go to line:` count the lines that the editor shows | accepted |

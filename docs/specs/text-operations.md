@@ -119,3 +119,4 @@ Fourteen ready-made changes to text, such as sorting lines or changing capitals,
 | --- | --- | --- |
 | #157 | Written down as it is today | accepted |
 | #227 | An operation on lines leaves out a line that the selection only touches at its start | accepted |
+| #235 | A single carriage return ends a line for the operations too, and the line endings stay as they are | accepted |

@@ -224,9 +224,12 @@ fuzz_target!(|data: &[u8]| {
             assert!(hit.end <= content.len(), "match end past buffer");
             assert!(content.is_char_boundary(hit.start) && content.is_char_boundary(hit.end));
         }
-        // An input has at most 4096 bytes, but one `ReplaceAll` can make its text up to
-        // 4096 times as long. Large texts are tested in `tests/stress.rs`.
-        if state.active_doc().content().len() > 10_000 {
+        // One `ReplaceAll` can make the text many times as long, up to about its length
+        // times that of the replacement. So an input stops when the text is too long, or
+        // when the next replacement could make it so. Large texts are tested in
+        // `tests/stress.rs`.
+        let text = state.active_doc().content().len();
+        if text > 10_000 || text * state.find.replacement.len() > 1_000_000 {
             break;
         }
     }

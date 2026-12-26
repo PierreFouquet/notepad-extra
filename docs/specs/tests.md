@@ -76,7 +76,8 @@ A change has every kind that applies to it (ADR-0103):
 - Every kind of message is among the random ones that the contract names:
   `the_random_message_stream_reaches_every_kind_of_message`,
   `the_fuzz_target_makes_every_kind_of_message`.
-- No test: the fuzz target for messages gives up an input whose text grows too long. The fuzzer has
+- No test: the fuzz target for messages gives up an input whose text grows too long, or could with
+  the next replacement. The fuzzer has
   not found one by itself.
 - No test: on macOS, `spawn_watch_reports_a_real_modification` and
   `a_write_through_a_symlink_target_still_surfaces_the_open_file` do not count a late report of an

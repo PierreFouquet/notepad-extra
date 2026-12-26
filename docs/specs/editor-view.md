@@ -46,7 +46,8 @@ The keys are in [Keyboard shortcuts](keyboard-shortcuts.md).
 
 - `#` in the toolbar turns the line numbers on and off. They are on at first, for every tab, and the
   choice is remembered.
-- They use the editor's font and size. The strip gets wider when the number needs another digit.
+- They use the editor's font and size. The strip gets wider when the number needs another digit. In a font
+  with wide digits, a long number can touch the text, but all of its digits are there.
 - A wrapped line has one number, on its first row. An empty document shows `1`.
 - The number of the line with the caret stands out from the others.
 - No part of a number is outside the editor. The number of a row that is only partly visible is cut off
@@ -171,7 +172,8 @@ The keys are in [Keyboard shortcuts](keyboard-shortcuts.md).
   `geometry::tests::gutter_grows_with_the_line_count_digits`,
   `geometry::tests::gutter_scales_with_font_size`,
   `text_editor::tests::line_numbers_are_drawn_in_their_colour_from_the_style`,
-  `text_editor::tests::a_line_number_is_cut_off_at_the_edge_of_the_text_area`.
+  `text_editor::tests::a_line_number_is_cut_off_at_the_edge_of_the_text_area`,
+  `text_editor::tests::a_line_number_has_room_for_wide_digits`.
 - Brackets: `brackets::tests::caret_before_an_opener_matches_its_closer`,
   `brackets::tests::caret_after_a_closer_matches_its_opener`,
   `brackets::tests::caret_between_two_brackets_prefers_the_one_before_it`,

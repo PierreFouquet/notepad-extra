@@ -2207,7 +2207,10 @@ where
                 renderer.fill_text(
                     Text {
                         content: label,
-                        bounds: row.size(),
+                        // NOTEPAD-EXTRA(#427)
+                        // iced breaks a text that is wider than this, whatever `wrapping`
+                        // says, and the end would be out of sight.
+                        bounds: Size::new(f32::INFINITY, line_h),
                         size: text_size,
                         line_height: self.line_height,
                         font,
@@ -2823,10 +2826,11 @@ mod tests {
         // the parts of the widget are (#228), following the caret sideways (#229), the
         // colour of the line numbers (#239), cutting them off (#283), showing the caret when
         // it has not moved (#284), the place of the bottom scrollbar (#285), a
-        // double-click on a word (#307), a click on a line number (#318), a double-click on an empty line (#322) and where the caret is
-        // (#381).
+        // double-click on a word (#307), a click on a line number (#318), a double-click on
+        // an empty line (#322), where the caret is (#381) and room for wide digits (#427).
         for expected in [
             25u32, 33, 34, 41, 79, 126, 137, 153, 228, 229, 239, 283, 284, 285, 307, 318, 322, 381,
+            427,
         ] {
             assert!(
                 issues.contains(&expected),
@@ -3973,6 +3977,32 @@ mod tests {
     }
 
     // --- The line numbers stay inside the editor (#283) ---
+
+    /// A line number has room for digits of any width. With less, iced breaks it, and the last
+    /// digit is out of sight (#427).
+    #[test]
+    fn a_line_number_has_room_for_wide_digits() {
+        let mut window = Window::new(&"x\n".repeat(12_000));
+        window.text_size = 72.0;
+        // The line numbers there have five digits.
+        window.content.perform(Action::Move(Motion::DocumentEnd));
+        window.next_frame(true);
+        let layers = window.renderer.layers();
+        let texts = layers.iter().flat_map(|layer| &layer.text);
+        let mut numbers = 0;
+        for text in texts.flat_map(|item| item.as_slice()) {
+            if let iced_graphics::Text::Cached {
+                content, bounds, ..
+            } = text
+            {
+                numbers += 1;
+                // Hardly any font has a digit wider than the text is high.
+                let wide = content.len() as f32 * 72.0;
+                assert!(bounds.width >= wide, "{content} has {} px", bounds.width);
+            }
+        }
+        assert!(numbers > 0, "no line number is drawn");
+    }
 
     /// The number of a row that is only partly visible is cut off at the edge, at the bottom
     /// and at the top (#283).

@@ -105,6 +105,9 @@ The keys are in [Keyboard shortcuts](keyboard-shortcuts.md).
   off.
 - #310: in a line that runs from right to left, the blue of a selection is drawn at the left edge and
   not at the text.
+- #453: without wrapping, the start of Hebrew and Arabic lines goes out of view when scrolling down
+  brings a wider line into view. When making the window higher does that, the text can also jump back to
+  the caret.
 - #290: without wrapping, scrolling one tab sideways scrolls the others too.
 - #291: a click on the toolbar or the status bar does not close the right-click menu. A button that
   is clicked there does its work as usual.
@@ -172,10 +175,13 @@ The keys are in [Keyboard shortcuts](keyboard-shortcuts.md).
 - Where the caret is: `text_editor::tests::the_caret_at_the_start_of_a_line_is_at_the_edge_where_it_begins`,
   `text_editor::tests::the_caret_in_a_line_of_both_directions_is_where_the_next_character_begins`,
   `text_editor::tests::the_caret_moves_on_with_every_letter`,
+  `text_editor::tests::the_caret_is_at_the_text_when_hebrew_letters_run_from_left_to_right`,
   `text_editor::tests::a_click_at_the_start_or_the_end_of_a_row_puts_the_caret_there`,
+  `text_editor::tests::between_two_dropped_blanks_the_caret_is_behind_the_last_character`,
   `text_editor::tests::the_caret_has_a_place_in_every_text`,
   `text_editor::tests::the_theme_can_change_while_the_caret_is_out_of_sight`,
   `text_editor::tests::scrolling_up_and_down_does_not_move_the_text_sideways`,
+  `text_editor::tests::a_key_right_after_the_wheel_brings_the_caret_into_view`,
   `text_editor::tests::the_caret_stays_in_view_when_the_text_around_it_changes`.
 - Caret and tabs: `tests::switching_tabs_restores_the_caret`,
   `tests::closing_the_active_tab_keeps_the_survivor_caret`.

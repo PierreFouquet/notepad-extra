@@ -3218,8 +3218,9 @@ impl Shell {
         }
 
         // The About panel (#40), in the middle of the window. The layer behind it dims
-        // the rest and closes the panel on a click beside it. The panel is not part of
-        // the column, so it covers the editor instead of pushing it down.
+        // the rest and closes the panel on a click beside it. Like the one for a menu, it
+        // hides the pointer from what is below (#388). The panel is not part of the column,
+        // so it covers the editor instead of pushing it down.
         if self.core.about_open() {
             in_front.push(
                 mouse_area(
@@ -3230,6 +3231,7 @@ impl Shell {
                 )
                 .on_press(Message::CloseAbout)
                 .on_right_press(Message::CloseAbout)
+                .interaction(iced::mouse::Interaction::Idle)
                 .into(),
             );
             in_front.push(self.about_panel());
@@ -11234,6 +11236,7 @@ mod ui_tests {
         }
     }
 
+    /// The same goes for the open About panel (#388).
     #[test]
     fn the_wheel_does_not_scroll_the_text_beside_an_open_menu() {
         let mut shell = shell_with_ten_files();
@@ -11252,11 +11255,15 @@ mod ui_tests {
             ),
             "{without_a_menu:?}"
         );
-        for open in [Message::ContextMenuOpened, Message::ToggleTabsMenu] {
+        for (open, close) in [
+            (Message::ContextMenuOpened, Message::MenusDismissed),
+            (Message::ToggleTabsMenu, Message::MenusDismissed),
+            (Message::ToggleAbout, Message::CloseAbout),
+        ] {
             let _ = shell.update(open.clone());
             let messages = sent_by_the_wheel(&shell);
             assert!(messages.is_empty(), "{open:?}: {messages:?}");
-            let _ = shell.update(Message::MenusDismissed);
+            let _ = shell.update(close);
         }
     }
 

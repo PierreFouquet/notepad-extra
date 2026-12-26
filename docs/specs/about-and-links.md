@@ -19,6 +19,8 @@ project's pages.
   does nothing.
 - While it is open, clicks, typing and shortcuts do not reach the rest of the window. So Ctrl+Q does
   nothing either.
+- Nothing behind it reacts to the pointer either: no button lights up, and the wheel does not scroll
+  the text.
 - The window can still be closed. With unsaved changes, the question about them appears behind the
   panel. The first click on it only closes the panel, and the second one answers.
 - If the find bar is open as well, the first Escape closes the panel and the second one the find
@@ -36,7 +38,6 @@ project's pages.
 
 ### Known problems
 
-- #388: the buttons behind the panel still light up under the pointer, and the wheel scrolls the text.
 - #432: while the app is busy, a key pressed right after the click that opens or closes the panel comes
   too early; see [Keyboard shortcuts](keyboard-shortcuts.md#known-problems).
 - #460: the question about quitting appears behind the open panel, and the first click on it only
@@ -60,6 +61,7 @@ project's pages.
   `keyboard::tests::typing_goes_into_the_text_once_the_about_panel_is_closed`.
 - Shortcuts while it is open: `keyboard::tests::no_shortcut_does_anything_behind_the_about_panel`,
   `keyboard::tests::keys_right_after_the_escape_that_closes_the_about_panel_are_not_lost`.
+- The wheel while it is open: `ui_tests::the_wheel_does_not_scroll_the_text_beside_an_open_menu`.
 - Closing the window while it is open, and a click outside the panel:
   `keyboard::tests::a_question_about_quitting_behind_the_about_panel_takes_a_second_click`.
 - The version: `tests::about_version_is_resolved_from_the_workspace_version`,
@@ -68,6 +70,7 @@ project's pages.
   `app::tests::open_url_drops_unsafe_links_in_the_core`, `io::tests::safe_url_accepts_https_only`,
   `io::tests::opener_argv_builds_a_command_for_safe_https`,
   `io::tests::open_external_refuses_unsafe_urls_without_spawning`.
+- No test: no button behind the panel lights up (ADR-0108).
 - No test: the panel says nothing when no browser can be started.
 - No test: a link changes nothing in the document (#267).
 - First contact: `evals/about-and-links.md`.

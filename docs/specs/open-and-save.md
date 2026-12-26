@@ -46,8 +46,9 @@ How files are opened and saved. The app changes nothing in them that the user di
   or a crash can still leave it incomplete (ADR-0236).
 - A save keeps the owner, the permissions, the access list and the tags of the file. If it was opened
   through a symbolic link, the link stays, and the file behind it is saved.
-- On Linux, a save writes into the file itself if a new one would not get the same access list or
-  tags. Then a full disk or a crash can still leave it incomplete (ADR-0235).
+- On Linux, a save also writes into the file itself if a new one would not get the same access list or
+  tags, and on drives where Linux may not show all that a file has, such as a USB stick with FAT
+  (ADR-0235).
 - After a save the tab is no longer unsaved, and Undo still works. What was changed while the file
   was being written is unsaved then; see [unsaved changes](unsaved-changes.md).
 
@@ -87,9 +88,9 @@ How files are opened and saved. The app changes nothing in them that the user di
   changes the encoding cannot be reached until the message is closed.
 - #397: on Windows and macOS, a save empties the file and then fills it. If the disk is full or the
   app is ended in the middle of it, the file can be left incomplete (ADR-0236).
-- #407: on Linux, the same can happen on every drive where Linux may not show all that a file has:
-  Windows shares, NTFS disks, USB sticks with FAT or exFAT, NFS, ZFS and everything that runs through
-  FUSE (ADR-0235).
+- #407: on Linux, the same can happen on every drive where Linux may not show all that a file has, for
+  example on Windows shares, NTFS disks, USB sticks with FAT or exFAT, NFS and everything that runs
+  through FUSE (ADR-0235).
 - #353: if a file is saved again before the first save is done, it can end up with the older text.
   Where a save empties the file first, it can even be a mix of both, and the tab counts as saved. If a
   save to the old file ends after `Save As`, the tab belongs to the old file again.
@@ -151,6 +152,7 @@ How files are opened and saved. The app changes nothing in them that the user di
 - No test: a save in which the new file is written but cannot be swapped in.
 - No test: a save to a file on which something is mounted, one to a disk with no room for even an
   empty file, and one to a drive on which a save does not swap (#407).
+- No test: which file systems a save swaps on. The tests move to `/dev/shm` where it does not.
 - No test: the system's file pickers themselves.
 - No test: a binary file that is dropped on the window opens (#267).
 - First contact: `evals/open-and-save.md`.

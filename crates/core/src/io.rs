@@ -145,11 +145,10 @@ fn attributes(file: &File) -> Option<BTreeMap<Vec<u8>, Vec<u8>>> {
     use rustix::fs::{fgetxattr, flistxattr, fstatfs};
     // The file systems that list everything, by their numbers in `statfs`. On others, a file
     // may have more, such as access rights from Windows (#407).
-    const COMPLETE: [u32; 6] = [
+    const COMPLETE: [u32; 5] = [
         0xef53,      // ext2, ext3 and ext4
         0x9123_683e, // btrfs
         0x5846_5342, // xfs
-        0xf2f5_2010, // f2fs
         0x0102_1994, // tmpfs
         0x794c_7630, // overlayfs
     ];
@@ -415,14 +414,11 @@ mod tests {
         /// new file. In a container that builds packages, the usual folder may be on another.
         /// Then this takes `/dev/shm`, which is a tmpfs.
         fn tempdir() -> io::Result<TempDir> {
-            const KNOWN: [&str; 6] = ["ext2/ext3", "btrfs", "xfs", "f2fs", "tmpfs", "overlayfs"];
-            let usual = std::env::temp_dir();
-            let stat = Command::new("stat")
-                .args(["-f", "-c", "%T"])
-                .arg(&usual)
-                .output()?;
-            let known = KNOWN.contains(&String::from_utf8_lossy(&stat.stdout).trim());
-            tempdir_in(if known { &usual } else { Path::new("/dev/shm") })
+            let usual = tempfile::tempdir()?;
+            match attributes(&File::open(&usual)?) {
+                Some(_) => Ok(usual),
+                None => tempdir_in("/dev/shm"),
+            }
         }
 
         /// What identifies the file at `path`. It is another one after it was replaced, and

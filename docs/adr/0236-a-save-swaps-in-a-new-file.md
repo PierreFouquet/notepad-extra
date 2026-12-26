@@ -38,9 +38,9 @@ if the swap fails for any other reason than the ones above, the save fails and t
 
 ## Consequences
 
-- On Linux, an ordinary file always holds the whole old text or the whole new one. After a crash, a
-  file such as `notes.txt.525d152d2504878b.tmp` can be left beside it, with all of the new text or a
-  part of it. The app does not remove it.
+- On Linux, an ordinary file always holds the whole old text or the whole new one, except on the
+  drives that ADR-0235 leaves out. After a crash, a file such as `notes.txt.525d152d2504878b.tmp` can
+  be left beside it, with all of the new text or a part of it. The app does not remove it.
 - In the cases above, so always on Windows and macOS (#397), a save can still leave a cut-off file.
 - A save needs room for the old and the new text at the same time. On a full disk, even one that
   makes the file shorter fails. The old text stays.

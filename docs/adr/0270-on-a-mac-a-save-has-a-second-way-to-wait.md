@@ -33,6 +33,10 @@ If the system does not know the ordinary wait either, the save counts as done, a
 - `EINVAL` (invalid argument) is a refusal only after the strict wait. After the ordinary one it is an error
   of the save: a WebDAV drive gives it for some answers with which its server turns the text down, and a
   Windows share if its server only says that it failed.
+- A Windows share gives the same answer if its server has taken the text but does not know how to put the
+  file on its disk when asked. Then every save there ends in an error, although the text has arrived. The
+  save cannot tell the two apart, and to miss a lost text would be worse. No report of such a server was
+  found.
 - After the strict wait, `EINVAL` can also mean that the open file was taken away from the app, for example
   after the connection to a Windows share was lost. The ordinary wait then gives a real error (`EIO`).
 - After any other error, the save does not ask again. The second wait could succeed although the text is
@@ -40,12 +44,10 @@ If the system does not know the ordinary wait either, the save counts as done, a
 - Disks with APFS, HFS+ or FAT and NFS drives know the strict wait, so nothing changes for them.
 - On the others, a save should take about as long as before, because closing the file has always sent the
   text. That was not measured.
-- If the connection to a Windows share breaks while a long text is being sent, the error can come only when
-  the file is closed. The save still misses that one.
 - `rustix` and `errno`, which it needs, are new in the Mac version. Both are pure Rust. `Cargo.lock` had them
   already, because of Linux. If the standard library asks for the ordinary wait itself one day, the Mac
   version needs neither.
 - All this comes from the source code of Rust, of macOS and of its clients for Windows shares and WebDAV.
-  SQLite and Go also ask for the ordinary wait on a Mac if the strict one is refused, and others have
-  measured on a Mac that the shared folders of virtual machines refuse only the strict one. A save to a full
-  drive was never tried on a Mac.
+  SQLite and Go also ask for the ordinary wait on a Mac if the strict one is refused, and others [have
+  measured](https://github.com/openai/tart/issues/1408) that the shared folders of virtual machines refuse
+  only the strict one. A save to a full drive was never tried on a Mac.

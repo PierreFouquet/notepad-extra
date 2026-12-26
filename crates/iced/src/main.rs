@@ -11289,6 +11289,164 @@ mod tests {
         assert_eq!(announced.collect::<Vec<_>>(), [true, false]);
     }
 
+    /// A tab with a real file that another program changes too. What the app does in the
+    /// background is done at once, but it hears of the results later. The watch reports each
+    /// change once.
+    struct SharedFile {
+        shell: Shell,
+        path: PathBuf,
+        _dir: tempfile::TempDir,
+        /// What the tab has loaded or saved last, and the time of the file then.
+        known: String,
+        known_time: std::time::SystemTime,
+        /// Whether the other program has done something that the app has not had the time to
+        /// see.
+        unseen: bool,
+        /// Whether the watch has something to report.
+        touched: bool,
+        /// What the app has not heard of yet.
+        results: Vec<Message>,
+    }
+
+    impl SharedFile {
+        fn on_disk(&self) -> Option<String> {
+            std::fs::read_to_string(&self.path).ok()
+        }
+
+        /// The app gets `message`. `agreed` is whether the user has agreed to overwrite the
+        /// file. Without that, no content may be lost that the app had the time to see.
+        fn send(&mut self, message: Message, agreed: bool) {
+            if let Message::FileRead { result, .. } = &message {
+                let (disk, bytes) = result.as_ref().expect("the bytes of the file");
+                self.known = String::from_utf8(bytes.clone()).expect("UTF-8");
+                self.known_time = disk.modified.expect("a time");
+            }
+            let before = self.on_disk();
+            let look = watch::look_of(std::fs::metadata(&self.path));
+            let results = finish(self.shell.update(message));
+            self.results.extend(results);
+            self.touched |= look != watch::look_of(std::fs::metadata(&self.path));
+            let after = self.on_disk();
+            if after != before {
+                let known = before.as_ref().is_none_or(|text| *text == self.known);
+                assert!(known || self.unseen || agreed, "{before:?} was lost");
+                self.known = after.expect("the app deletes nothing");
+                let file = std::fs::metadata(&self.path).expect("the saved file");
+                self.known_time = file.modified().expect("a time");
+            }
+        }
+
+        /// The watch looks at the file, if anything has happened to it. The app hears of that
+        /// later.
+        fn report(&mut self) {
+            if std::mem::take(&mut self.touched) {
+                self.results.push(watched(&self.path));
+            }
+        }
+
+        /// The app hears of one of the results. What was seen of the file comes in order.
+        fn hear(&mut self, index: usize) {
+            let is_look = |m: &Message| matches!(m, Message::DiskEvent(_));
+            let first = self.results.iter().position(is_look);
+            let index = match first {
+                Some(first) if is_look(&self.results[index]) => first,
+                _ => index,
+            };
+            let result = self.results.remove(index);
+            self.send(result, false);
+        }
+
+        /// The app hears of everything. Then the tab says what there is to say about the file.
+        fn catch_up(&mut self) {
+            while !self.results.is_empty() || self.touched {
+                self.report();
+                self.hear(0);
+            }
+            self.unseen = false;
+            let (doc, on_disk) = (self.shell.core.active_doc(), self.on_disk());
+            let status = doc.disk_status;
+            let Some(on_disk) = on_disk else {
+                let is_noted = matches!(status, DiskStatus::Gone { .. } | DiskStatus::Kept(_));
+                assert!(is_noted, "the file is gone, but {status:?}");
+                return;
+            };
+            let is_other = on_disk != self.known;
+            assert_eq!(status.save_asks(), is_other, "{on_disk:?}: {status:?}");
+            if !doc.dirty() && !status.is_announced() {
+                assert_eq!(doc.content(), on_disk, "the tab counts as saved");
+            }
+        }
+    }
+
+    proptest::proptest! {
+        /// The user and another program change one file, in any order, and the app hears of
+        /// everything late (#232, #278, #309, #329, #334, #384, #404).
+        #[test]
+        fn no_content_of_another_program_is_lost_in_any_order(
+            steps in proptest::collection::vec(0u8..20, 0..60),
+        ) {
+            let (shell, path, dir) = open_a_real_file();
+            let id = shell.core.active_doc().id;
+            let known_time = std::fs::metadata(&path).and_then(|file| file.modified());
+            let mut file = SharedFile {
+                shell,
+                path,
+                _dir: dir,
+                known: "hello".into(),
+                known_time: known_time.expect("a time"),
+                unseen: false,
+                touched: false,
+                results: Vec::new(),
+            };
+            for (n, step) in steps.into_iter().enumerate() {
+                let time = std::time::UNIX_EPOCH + std::time::Duration::from_secs(n as u64);
+                let is_loading = file.results.iter().any(|m| matches!(m, Message::FileRead { .. }));
+                let is_saving = file.shell.core.is_being_saved(id);
+                match step {
+                    // The other program writes something new, with the size of the known content
+                    // or with another one, or it writes the known content again.
+                    0..=3 => {
+                        let (text, time) = match step {
+                            0 => (format!("{n:0>0$}", file.known.len()), time),
+                            1 => (format!("something longer {n}"), time),
+                            2 => (file.known.clone(), time),
+                            _ => (file.known.clone(), file.known_time),
+                        };
+                        write_with_time(&file.path, &text, time);
+                        (file.unseen, file.touched) = (true, true);
+                    }
+                    4 => {
+                        let _ = std::fs::remove_file(&file.path);
+                        (file.unseen, file.touched) = (true, true);
+                    }
+                    5 | 6 => file.report(),
+                    7..=10 if !file.results.is_empty() => file.hear(n % file.results.len()),
+                    11 => file.catch_up(),
+                    12 => file.send(Message::KeepMyChanges(id), false),
+                    // Text that is typed or saved during a Reload can be lost (#323).
+                    13 if !is_loading => file.send(Message::Edit(paste("mine ")), false),
+                    14 if !is_loading => file.send(Message::Undo, false),
+                    15 if !is_loading => file.send(Message::Save, false),
+                    16 if !is_loading && overwrite_question(&file.shell).is_some() => {
+                        let choice = OverwriteChoice::Overwrite;
+                        file.send(Message::OverwriteChoiceMade { id, choice }, true);
+                    }
+                    17 => {
+                        let choice = OverwriteChoice::Cancel;
+                        file.send(Message::OverwriteChoiceMade { id, choice }, false);
+                    }
+                    18 | 19 if !is_saving && file.on_disk().is_some() => {
+                        file.send(Message::ReloadChangedFile(id), false);
+                    }
+                    _ => {}
+                }
+            }
+            file.catch_up();
+            file.send(Message::Save, false);
+            file.catch_up();
+        }
+    }
+
     /// Whether the active tab gets to `wanted` with what the watch reports, within twenty
     /// seconds. The other program does `change` again every second, because on macOS a report
     /// can still be about the file as it was before (#324).

@@ -272,6 +272,8 @@ decision to the user.
   `tests::a_file_saved_in_another_encoding_by_another_program_survives_reload_and_save`,
   `tests::a_reload_after_an_encoding_was_chosen_but_not_saved_shows_the_file`,
   `tests::a_reload_keeps_the_encoding_the_file_was_reopened_in`.
+- The user and another program change one file, in random orders:
+  `tests::no_content_of_another_program_is_lost_in_any_order`.
 - Saving over a change: `app::tests::stale_save_guard_prompts_before_overwriting_a_changed_file`,
   `app::tests::save_as_to_a_new_path_ignores_a_stale_status`,
   `tests::saving_over_a_changed_file_raises_then_cancels_the_overwrite_bar`,

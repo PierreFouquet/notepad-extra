@@ -315,12 +315,16 @@ mod tests {
     /// On macOS a new watch may still tell of writes from just before it began (#324).
     /// The folder had another name when `write` ran, and such a report has that name. So
     /// a report from this folder is about something that the test did later.
+    ///
+    /// macOS can also merge two writes to a file into one report, which then has the old name
+    /// (#512). It does not if another file is written in between, so this writes one.
     fn folder_written_before(write: impl FnOnce(&Path)) -> (tempfile::TempDir, PathBuf) {
         let parent = tempfile::tempdir().expect("tempdir");
         let (old, new) = (parent.path().join("old"), parent.path().join("new"));
         std::fs::create_dir(&old).expect("create the folder");
         write(&old);
         std::fs::rename(&old, &new).expect("rename the folder");
+        std::fs::write(parent.path().join("other"), b"other").expect("write another file");
         (parent, new)
     }
 

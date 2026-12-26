@@ -70,6 +70,8 @@ GitHub in the [spec for releases](releases.md).
 - On Windows the `.msi` is installed over the last release and over another build of the same
   version, and uninstalled.
 - A failed AppImage does not hide the result of the `.deb` and `.rpm` (ADR-0090).
+- The download of a system's image and the install are each tried up to three times, because their
+  servers can fail for a moment. The test itself is never tried again (ADR-0240).
 
 ## Out of scope
 
@@ -85,6 +87,9 @@ GitHub in the [spec for releases](releases.md).
   `packaging/smoke-macos.sh`.
 - Open from the menu of a desktop: `packaging/smoke-desktop.sh`.
 - Every supported release has its jobs: `packaging/smoke-matrix.sh --self-test`.
+- Downloads of an image: `packaging/pull-image.sh --self-test`.
+- No test: `packaging.yml` runs that self-test, downloads the image that the test uses, with the same
+  engine, and no condition in it switches a download off.
 - Libraries: `both_linux_packages_declare_every_library_opened_at_runtime`.
 - Words, licence and version: `every_package_describes_the_app_in_the_same_words`,
   `every_package_carries_the_licence`, `shipped_metadata_matches_the_crate_version`.
@@ -101,3 +106,4 @@ GitHub in the [spec for releases](releases.md).
 | Issue | Change | Status |
 | --- | --- | --- |
 | #157 | Written down as it is today | accepted |
+| #361 | The download of a system's image is tried up to three times, like the install. A check that still fails only because of a server may be started once more (ADR-0240) | accepted |

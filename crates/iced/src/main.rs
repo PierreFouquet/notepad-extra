@@ -8364,8 +8364,9 @@ mod ui_tests {
     }
 
     /// With Ctrl held, iced's `pick_list` picks the next entry when the wheel is turned
-    /// over it (#219). This goes over the whole window, so it finds a dropdown wherever
-    /// it is, also one that is added later.
+    /// over it (#219). This goes over the whole window with the find bar open, so it finds
+    /// every dropdown in the bars that is not made with `dropdown`, also one that is added
+    /// later. One in a panel needs a test of its own.
     #[test]
     fn ctrl_and_the_wheel_only_ever_scroll() {
         let (mut shell, _) = Shell::new();

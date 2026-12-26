@@ -722,6 +722,35 @@ mod tests {
     }
 
     #[test]
+    fn a_shortcut_selects_the_text_that_is_in_its_field() {
+        // Regression (#282): what was typed next was added to the old text.
+        for (key, field) in [
+            ("f", FindField::Find),
+            ("h", FindField::Replace),
+            ("g", FindField::GoTo),
+        ] {
+            let mut app = App::start();
+            app.shortcut(key);
+            app.types("old");
+            app.shortcut(key);
+            app.types("new");
+            assert_eq!(app.shell.field_text(field), "new", "in the open bar");
+            app.presses(Named::Escape);
+            app.shortcut(key);
+            app.types("newer");
+            assert_eq!(app.shell.field_text(field), "newer", "after opening it");
+        }
+        // The button does what Ctrl+F does.
+        let mut app = App::start();
+        app.types("a cat");
+        app.send(Message::ContextSelectAll);
+        app.clicks("Find");
+        app.types("dog");
+        assert_eq!(app.shell.core.find.query, "dog");
+        assert_eq!(app.text(), "a cat");
+    }
+
+    #[test]
     fn typing_does_not_reach_the_text_while_a_dropdown_is_open() {
         let mut app = App::start();
         app.types("abc");
@@ -733,7 +762,7 @@ mod tests {
         app.event(Event::InputMethod(input_method::Event::Commit("x".into())));
         assert_eq!(app.text(), "abc", "the list is open");
         app.shortcut("f");
-        app.types("b");
+        app.types("abcb");
         assert_eq!(app.shell.core.find.query, "abcb", "a shortcut still works");
         app.presses(Named::Escape);
         app.clicks_at(dropdown);

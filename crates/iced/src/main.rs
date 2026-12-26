@@ -564,8 +564,9 @@ enum Message {
     // ---- Find / Replace / Go-to-line (#33) ----
     /// Show or hide the find / replace bar.
     ToggleFind,
-    /// Open the find and replace bar and put the caret in the field that [`FindField`]
-    /// names (#39, #128). Ctrl+F, Ctrl+H and Ctrl+G all send this (ADR-0164).
+    /// Open the find and replace bar, put the caret in the field that [`FindField`] names
+    /// (#39, #128) and select its text. Ctrl+F, Ctrl+H and Ctrl+G all send this
+    /// (ADR-0164).
     ///
     /// If the bar is open already, only the caret moves: Ctrl+H goes to the replacement
     /// field, and a second Ctrl+F does not close the bar.
@@ -1813,22 +1814,22 @@ impl Shell {
                 if self.core.find.open {
                     self.apply_core(core::Message::FindClosed, Resync::No)
                 } else {
-                    Task::batch([
-                        self.open_find(),
-                        iced::widget::operation::focus(FindField::Find.id()),
-                    ])
+                    self.dispatch(Message::OpenFind(FindField::Find))
                 }
             }
             // Open the bar if it is not open yet (#39, ADR-0164), and set the focus in
             // any case (#128). The focus comes *after* the opening, because the field
-            // has to be there first.
+            // has to be there first. The text in it is selected, so typing replaces it.
             Message::OpenFind(field) => {
                 let open = if self.core.find.open {
                     Task::none()
                 } else {
                     self.open_find()
                 };
-                Task::batch([open, iced::widget::operation::focus(field.id())])
+                // The focus puts the caret at the end, so it comes before the selection.
+                let focus = iced::widget::operation::focus(field.id());
+                let select = iced::widget::operation::select_all(field.id());
+                Task::batch([open, focus.chain(select)])
             }
             Message::CloseFind => self.apply_core(core::Message::FindClosed, Resync::No),
             Message::FindQueryChanged(q) => self.typed_into(FindField::Find, q),

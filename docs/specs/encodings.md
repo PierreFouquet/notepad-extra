@@ -37,9 +37,12 @@ keeps it when the file is saved, and never loses a letter by saving in one that 
   after every `�` was removed, after Undo and after `Keep mine`.
 - After the save, the file holds what the tab holds, and the next save does not ask.
 - `Reopen as…` in an encoding that fits ends it too, and so does a `Reload` that can read everything.
-  If the question is open then, it goes away and counts as cancelled.
-- `Save As…` does not ask. The bytes stay in the old file, and for a file that exists already the
-  system's file picker asks.
+- A question that is open goes away when the file is read again, and then it counts as cancelled. It
+  also goes away when a save that was still running is done. What was typed in the meantime stays
+  unsaved.
+- `Save As…` does not ask. Under another name, the bytes stay in the old file. If the user picks the
+  same file, they are lost: the system's file picker asks whether to replace the file, but not about
+  this.
 - A `�` that is really in the file is an ordinary character. Nothing asks because of it.
 
 ### Saving in another encoding
@@ -106,7 +109,14 @@ keeps it when the file is saved, and never loses a letter by saving in one that 
   `tests::a_file_with_unreadable_bytes_says_so_and_asks_before_a_save`,
   `tests::a_large_file_with_unreadable_bytes_says_so_once_it_is_open`,
   `tests::one_question_names_both_reasons_not_to_overwrite_a_file`,
+  `tests::the_overwrite_question_says_what_is_true_of_its_own_file_and_not_of_the_active_tab`,
   `tests::reading_a_file_again_takes_back_the_question_about_overwriting_it`,
+  `tests::reading_another_file_again_leaves_the_overwrite_question`,
+  `tests::a_refused_reopen_leaves_the_overwrite_question`,
+  `tests::a_finished_save_takes_back_the_question_of_a_second_save`,
+  `tests::a_finished_save_as_takes_back_the_question_about_the_old_file`,
+  `ui_tests::a_narrow_window_shows_every_answer_of_the_overwrite_question`,
+  `ui_tests::a_long_error_leaves_room_for_its_close_button`,
   `tests::a_reload_can_find_bytes_that_the_tab_could_not_have_before`.
 - The list: `encoding::tests::options_match_table`.
 - Saving: `app::tests::set_encoding_on_a_clean_titled_tab_converts_and_dirties`,
@@ -139,4 +149,5 @@ keeps it when the file is saved, and never loses a letter by saving in one that 
 | --- | --- | --- |
 | #157 | Written down as it is today | accepted |
 | #214 | The app remembers that a file held bytes it could not read, says so, and asks before the first save, because saving would write `�` into the file. It uses the existing question card (ADR-0224). `Reopen as…` no longer counts a `�` that is really in the file as unreadable | accepted |
-| #214 | How that works in detail: the app says it where it shows errors, in place of the status bar. Only reading the file again or saving it ends the asking, not Undo, `Keep mine` or removing every `�`. `Save As…` does not ask. `Reload` and `Reopen as…` take the question away | proposed |
+| #214 | What the user sees: the message takes the place of the status bar, as errors do, and a long one leaves room for its `×`. If another program has changed the file as well, one question names both reasons. In a narrow window, the answers of this question move to a second line | proposed |
+| #214 | When the app asks: until the file is saved or read again. Undo, `Keep mine` and removing every `�` do not end it. A question that is open then goes away. `Save As…` does not ask, even if the user picks the same file and the bytes are lost | proposed |

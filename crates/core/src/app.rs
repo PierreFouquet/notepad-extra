@@ -1144,8 +1144,8 @@ pub fn update(state: &mut State, message: Message) -> Vec<Effect> {
         // Keep the text and not the changed file. Remember the file's new
         // fingerprint, so that the watch does not report the same change again, and
         // clear the status. The tab stays unsaved if it was, and the next save
-        // overwrites the file without asking. If the file is gone, only the status
-        // is cleared.
+        // overwrites the file without asking, unless some of its bytes could not be
+        // read (ADR-0224). If the file is gone, only the status is cleared.
         Message::KeepMine { id } => {
             if let Some(doc) = state.doc_mut(id) {
                 if let DiskStatus::Modified(fresh) = doc.disk_status {

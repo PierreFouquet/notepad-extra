@@ -1928,7 +1928,17 @@ where
                 },
                 faint(style.value, 0.1),
             );
+            // NOTEPAD-EXTRA(#283)
+            // Only the layer cuts off a number at the edge. The software renderer applies it
+            // only to a text whose clip rectangle reaches beyond it, so that must be the row
+            // and not `gutter`.
+            renderer.start_layer(gutter);
             for (line_i, top) in internal.editor.visible_line_tops(text_bounds.height) {
+                let row = Rectangle {
+                    y: gutter.y + top,
+                    height: line_h,
+                    ..gutter
+                };
                 let color = if line_i == active {
                     style.value
                 } else {
@@ -1945,7 +1955,7 @@ where
                 renderer.fill_text(
                     Text {
                         content: label,
-                        bounds: Size::new(gutter.width, line_h),
+                        bounds: row.size(),
                         size: text_size,
                         line_height: self.line_height,
                         font,
@@ -1954,11 +1964,12 @@ where
                         shaping: text::Shaping::Basic,
                         wrapping: Wrapping::None,
                     },
-                    Point::new(left, text_bounds.y + top),
+                    Point::new(left, row.y),
                     color,
-                    gutter,
+                    row,
                 );
             }
+            renderer.end_layer();
         }
     }
 
@@ -2542,9 +2553,10 @@ mod tests {
         // The issues with a row in VENDORED.md: the two methods that are left out (#25),
         // the selection without focus (#33), the scrollbars (#34), line numbers, the
         // caret's line and brackets (#41), the maths in the core (#79), speed in large
-        // documents (#126), `move_to` (#137), positions in text with a `\r` (#153) and
-        // where the parts of the widget are (#228).
-        for expected in [25u32, 33, 34, 41, 79, 126, 137, 153, 228, 229] {
+        // documents (#126), `move_to` (#137), positions in text with a `\r` (#153), where
+        // the parts of the widget are (#228), following the caret sideways (#229) and
+        // cutting off the line numbers (#283).
+        for expected in [25u32, 33, 34, 41, 79, 126, 137, 153, 228, 229, 283] {
             assert!(
                 issues.contains(&expected),
                 "no NOTEPAD-EXTRA(#{expected}) marker remains — a documented divergence lost its tag",
@@ -3361,6 +3373,40 @@ mod tests {
                 let moved = mouse::Event::CursorMoved { position };
                 check(&[(moved, position)], "drag", x);
             }
+        }
+    }
+
+    // --- The line numbers stay inside the editor (#283) ---
+
+    /// The number of a row that is only partly visible is cut off at the edge, at the bottom
+    /// and at the top (#283).
+    #[test]
+    fn a_line_number_is_cut_off_at_the_edge_of_the_text_area() {
+        use iced_core::renderer::Headless;
+        let mut window = Window::new(&"x\n".repeat(20));
+        // So large that three rows and a part of a fourth fit into the window.
+        window.renderer = iced::Renderer::new(iced::Font::DEFAULT, Pixels(40.0));
+
+        // The text area is 5 px away from the edges of the widget.
+        for (to, inside, outside) in [
+            (Motion::DocumentStart, 185..195, 195..199),
+            (Motion::DocumentEnd, 5..15, 1..5),
+        ] {
+            window.content.perform(Action::Move(to));
+            window.next_frame(true);
+            let size = Size::new(400, 200);
+            let picture = window.renderer.screenshot(size, 1.0, Color::WHITE);
+            let picture = picture.as_chunks::<4>().0;
+            // Whether there is anything in these rows of the strip with the line numbers.
+            let drawn = |mut rows: ops::Range<usize>| {
+                rows.any(|y| {
+                    picture[y * 400..][6..60]
+                        .iter()
+                        .any(|pixel| *pixel != [255; 4])
+                })
+            };
+            assert!(drawn(inside), "no part of the number is there, {to:?}");
+            assert!(!drawn(outside), "the number is not cut off, {to:?}");
         }
     }
 

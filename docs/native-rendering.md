@@ -82,6 +82,13 @@ drawing that is correct only after you resize the window has this problem.
    need this too. A change that sends no message, such as a button lighting up under the pointer, still
    depends on iced's rectangles.
 
+5. **`fill_text` does not cut off a text at its clip rectangle.** iced redraws only what is inside that
+   rectangle, but it draws the whole text, so the rest lands on what is next to it and can stay there
+   (#283). Only a layer cuts it off, and only a text whose clip rectangle reaches beyond the layer. So the
+   line numbers are drawn in a layer of the size of their strip, and the clip rectangle of each is its
+   whole row. Then only the first and the last row are cut off. Do not make that every number: for each
+   one, iced fills a mask as large as the window.
+
 ## Scrolling
 
 - cosmic-text stores the scroll position as a line and the pixels within that line. If you use only the

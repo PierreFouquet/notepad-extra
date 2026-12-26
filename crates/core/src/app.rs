@@ -154,6 +154,9 @@ pub struct State {
     /// does any [`Message::SaveFailed`] unless the same document has a newer save for that
     /// file. The app then stays open (ADR-0042).
     pending_quit: Option<Vec<TabId>>,
+    /// Whether that is for "Save all". Only then does the app ask about overwriting files
+    /// that have changed on disk (ADR-0171).
+    saves_all: bool,
     /// The texts that the user gave up with the last [`Message::QuitDiscardAll`]: each
     /// document and its revision. What is typed after that answer is asked about again
     /// (ADR-0171). Whoever then saves, or is asked about closing a tab, has taken the
@@ -179,6 +182,7 @@ impl Default for State {
             theme: ThemeMode::default(),
             pending_close: Vec::new(),
             pending_quit: None,
+            saves_all: false,
             discarded: Vec::new(),
             saves: Vec::new(),
             next_id: 1,
@@ -1025,6 +1029,7 @@ pub fn update(state: &mut State, message: Message) -> Vec<Effect> {
                 }
             }
             state.pending_quit = Some(pending);
+            state.saves_all = true;
             effects.extend(go_on_quitting(state));
             effects
         }
@@ -1350,17 +1355,17 @@ fn confirm_overwrite(doc: &Document) -> Effect {
 }
 
 /// The next step of quitting (#69), once nothing in `pending_quit` is being saved any
-/// more: ask about the next unsaved document whose file has changed on disk, or quit
-/// if there is none. A save is never cut off, whatever it is for (#353).
+/// more: with "Save all", ask about the next unsaved document whose file has changed on
+/// disk. Otherwise, or if there is none, quit. A save is never cut off, whatever it is for
+/// (ADR-0249).
 fn go_on_quitting(state: &mut State) -> Vec<Effect> {
-    let Some([]) = state.pending_quit.as_deref() else {
+    if state.pending_quit != Some(vec![]) || !state.saves.is_empty() {
         return vec![]; // not quitting, or a save has not ended
-    };
-    if !state.saves.is_empty() {
-        return vec![];
     }
-    let mut unsaved = state.docs.iter().filter(|d| is_unsaved(state, d));
-    if let Some(doc) = unsaved.find(|d| changed_on_disk(state, d)) {
+    let is_left = |d: &&Document| d.dirty() && changed_on_disk(state, d);
+    if state.saves_all
+        && let Some(doc) = state.docs.iter().find(is_left)
+    {
         state.pending_quit = Some(vec![doc.id]);
         return vec![confirm_overwrite(doc)];
     }
@@ -1369,18 +1374,14 @@ fn go_on_quitting(state: &mut State) -> Vec<Effect> {
     quit_or_ask(state)
 }
 
-/// Whether quitting now would lose changes in `doc` that the user has not given up.
-fn is_unsaved(state: &State, doc: &Document) -> bool {
-    doc.dirty() && !state.discarded.contains(&(doc.id, doc.revision))
-}
-
-/// Quit if nothing is unsaved, but only when every save has ended. Otherwise let the
-/// shell ask. An earlier answer no longer counts then, so that a save does not quit the
-/// app after the user cancels.
+/// Quit if nothing is unsaved but what the user has given up, and only when every save has
+/// ended. Otherwise let the shell ask. An earlier answer no longer counts then, so that a
+/// save does not quit the app after the user cancels.
 fn quit_or_ask(state: &mut State) -> Vec<Effect> {
     state.pending_quit = None;
-    if state.docs.iter().any(|d| is_unsaved(state, d)) {
-        state.discarded.clear(); // the new question is about those texts too
+    state.saves_all = false;
+    let is_given_up = |d: &Document| state.discarded.contains(&(d.id, d.revision));
+    if state.docs.iter().any(|d| d.dirty() && !is_given_up(d)) {
         let dirty = state.docs.iter().filter(|d| d.dirty()).count();
         return vec![Effect::ConfirmQuit { dirty }];
     }
@@ -1396,6 +1397,7 @@ fn quit_or_ask(state: &mut State) -> Vec<Effect> {
 /// waits for [`next_write`]. An older one of this document that still waits is dropped
 /// (#353). Why it keeps the text of this moment: ADR-0249.
 fn write(state: &mut State, id: TabId, path: PathBuf) -> Option<Effect> {
+    state.discarded.clear();
     let doc = state.docs.iter_mut().find(|d| d.id == id)?;
     let of_file_or_doc = |save: &&Save| save.path == path || save.id == Some(id);
     if let Some(newest) = state.saves.iter().rfind(of_file_or_doc)
@@ -4841,13 +4843,54 @@ mod tests {
             let fx = update(&mut s, message);
             assert_eq!((fx.len(), writes(&fx).len()), (1, 0), "a question: {fx:?}");
             let fx = update(&mut s, write_done(&save));
-            assert!(!has_quit(&fx));
-            let asks = if is_changed {
-                !asked(&fx).is_empty()
-            } else {
-                confirm_quit(&fx) == Some(1)
-            };
-            assert!(asks, "{fx:?}");
+            assert_eq!((has_quit(&fx), confirm_quit(&fx)), (false, Some(1)));
+        }
+    }
+
+    #[test]
+    fn answering_an_older_question_takes_discard_all_back_too() {
+        // The question about overwriting, or the file picker, was open before.
+        let mut s = State::default();
+        load(&mut s, "/t/c.txt", "c");
+        update(&mut s, Message::Edited("precious".into()));
+        load(&mut s, "/t/b.txt", "b");
+        let id = s.active_doc().id;
+        update(&mut s, Message::Edited("saved after all".into()));
+        load(&mut s, "/t/a.txt", "old");
+        let save = type_and_save(&mut s, "new");
+        update(&mut s, Message::QuitDiscardAll);
+        let path = PathBuf::from("/t/new.txt");
+        for answer in [
+            Message::OverwriteConfirmed { id },
+            Message::SavePathChosen { id, path },
+        ] {
+            let mut s = s.clone();
+            let second = update(&mut s, answer);
+            assert!(!has_quit(&update(&mut s, write_done(&save))));
+            let fx = update(&mut s, write_done(&second));
+            assert_eq!((has_quit(&fx), confirm_quit(&fx)), (false, Some(1)));
+        }
+    }
+
+    #[test]
+    fn only_save_all_asks_about_overwriting_before_the_app_quits() {
+        // What is typed while the app waits for a save brings the same question back
+        // (ADR-0171), also if that file has changed on disk.
+        let mut s = State::default();
+        load_with_meta(&mut s, "/t/b.txt", "b", meta(1, 1));
+        let id = s.active_doc().id;
+        let meta = Some(meta(2, 2));
+        load(&mut s, "/t/a.txt", "a");
+        let save = update(&mut s, Message::SaveRequested);
+        update(&mut s, Message::DiskChanged { id, meta });
+        update(&mut s, Message::TabSelected(0));
+        update(&mut s, Message::QuitSaveAll); // the next answer takes its place
+        for message in [Message::QuitRequested, Message::QuitDiscardAll] {
+            let mut s = s.clone();
+            assert_eq!(update(&mut s, message), []);
+            update(&mut s, Message::Edited("typed".into()));
+            let fx = update(&mut s, write_done(&save));
+            assert_eq!((asked(&fx), confirm_quit(&fx)), (vec![], Some(1)));
         }
     }
 
@@ -5164,8 +5207,10 @@ mod tests {
         /// something has happened that can call it off.
         closing: HashMap<TabId, bool>,
         quitting: Option<bool>,
-        /// The texts that "Discard all" was about. A question about one of them, or a file
-        /// picker for it, means that the user wants it after all.
+        /// Whether that is for "Save all".
+        save_all: bool,
+        /// The texts that "Discard all" was about. Whoever saves after that, or is asked about
+        /// closing a tab or quitting, has taken the answer back.
         given_up: HashMap<TabId, String>,
         has_quit: bool,
     }
@@ -5198,6 +5243,15 @@ mod tests {
                 _ => (None, false),
             };
             let saves_all = matches!(message, Message::QuitSaveAll);
+            if let Message::QuitSaveAll | Message::QuitRequested | Message::QuitDiscardAll = message
+            {
+                self.save_all = saves_all;
+            }
+            // The question about a file can still be open after its tab is closed (#218).
+            let is_open = |id| s.docs.iter().any(|d| d.id == id);
+            if saves.is_some_and(is_open) || matches!(message, Message::SaveAsRequested { .. }) {
+                self.given_up.clear();
+            }
             let discards = matches!(message, Message::TabCloseDiscard(_));
             let (before, files) = (s.docs.clone(), self.files.clone());
             let effects = update(s, message);
@@ -5236,19 +5290,17 @@ mod tests {
                         let old = self.files.insert(path.clone(), String::new());
                         self.running.push((id, path, content, old));
                     }
-                    Effect::PickSavePath { id } => {
-                        self.given_up.remove(&id);
-                        self.picking.push(id);
-                    }
+                    Effect::PickSavePath { id } => self.picking.push(id),
                     Effect::ConfirmClose { id, .. } => {
-                        self.given_up.remove(&id);
+                        self.given_up.clear();
                         prop_assert!(self.closing.remove(&id).is_some(), "nobody has closed it");
                     }
                     Effect::ConfirmQuit { .. } => {
+                        self.given_up.clear();
                         prop_assert!(self.quitting.take().is_some(), "nobody has quit");
                     }
                     Effect::ConfirmOverwrite { id, .. } => {
-                        self.given_up.remove(&id);
+                        prop_assert!(saves.is_some() || self.save_all, "nobody has saved it");
                         if let Some(old) = self.overwrite.replace(id)
                             && old != id
                         {

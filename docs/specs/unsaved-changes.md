@@ -67,9 +67,10 @@ The app shows which files have unsaved changes and asks before it throws any of 
 - The text can still be edited in the meantime. If something is unsaved when the last file is written,
   the app asks again instead of closing.
 - Quitting again before everything is saved starts over too, so that `Cancel` keeps the app open.
-- `Discard all` closes the app without saving anything more. What was saved before is still written to
-  its file first. If something is changed until then, the app asks again (ADR-0171). It also asks again
-  if the user saves in the meantime, or closes a tab with unsaved changes.
+- `Discard all` closes the app without saving anything more. What was saved before is still written
+  to its file first. That answer no longer counts if something is changed before that, if the user
+  saves, or if a tab with unsaved changes is being closed. The app then asks again if anything is
+  still unsaved (ADR-0171).
 - `Cancel` leaves everything as it was.
 
 ### Known problems
@@ -164,6 +165,8 @@ The app shows which files have unsaved changes and asks before it throws any of 
   `app::tests::quitting_waits_for_a_save_that_is_running`,
   `app::tests::what_is_typed_after_discard_all_is_asked_about`,
   `app::tests::whoever_goes_on_saving_after_discard_all_is_asked_again`,
+  `app::tests::answering_an_older_question_takes_discard_all_back_too`,
+  `app::tests::only_save_all_asks_about_overwriting_before_the_app_quits`,
   `app::tests::save_all_waits_for_a_save_that_the_user_adds`,
   `app::tests::the_save_of_another_tab_does_not_decide_for_one_that_failed`,
   `tests::the_app_closes_before_it_looks_at_the_saved_file`,

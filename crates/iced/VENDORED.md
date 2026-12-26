@@ -15,8 +15,8 @@ from, what was changed in it and why, and how to move it to a newer iced.
   stay with the code (#77), so they are at the top of `src/text_editor.rs`. The list of everything we
   have taken over from others is in `THIRD-PARTY.md`, in the root of the repository.
 
-The widget lays out its text with cosmic-text. That crate is a patched copy too, until the fix for
-#149 is released (ADR-0099): see
+The widget lays out its text with cosmic-text. That crate is a patched copy too, with
+fixes that are in no release yet (ADR-0263): see
 [`vendor/cosmic-text/VENDORED.md`](../../vendor/cosmic-text/VENDORED.md).
 
 ## Why we need a copy

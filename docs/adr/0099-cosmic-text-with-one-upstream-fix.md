@@ -1,6 +1,6 @@
 # ADR-0099: cosmic-text carries one unreleased upstream fix
 
-Status: accepted
+Status: superseded by ADR-0263
 Date: 2026-10-10
 Issue: #149
 Governs: vendor/cosmic-text, Cargo.toml

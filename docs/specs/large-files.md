@@ -69,6 +69,10 @@ that nobody sits in front of a frozen window and wonders why.
 | 50,000 | 3 MB | about 3 s | 1.9 GB more |
 | 200,000 | 12 MB | about 11 s | 7.5 GB more |
 
+- In an open file without highlighting, pasting, deleting or changing many lines at once takes a fraction
+  of a second, and so does undoing it: about 0.1 s for 50,000 lines, and 0.4 s for 200,000. With
+  highlighting, #138 comes on top.
+
 ### Known problems
 
 - #366: a very large text from a command or a pipe, as with `notepad-extra <(some command)`, cannot
@@ -81,14 +85,14 @@ that nobody sits in front of a frozen window and wonders why.
 - #323: `Load anyway` while the tab is still being saved to the same file can read a file that is
   only half written. The tab then counts as unsaved, but the next save writes that half.
 - #138: a jump far down in a file with highlighting, for example with Ctrl+End, can take very long:
-  about 40 seconds at 200,000 lines of Rust.
+  about 40 seconds at 200,000 lines of Rust. A paste of many lines is such a jump too, because the view
+  follows the caret.
 - #139: without line wrapping, changing the size of the window is slow: about half a second for each
   step at 200,000 lines.
 - #162: the time and memory that opening needs are being looked into.
-- #294: a long line of characters that no font has, such as a block of zero bytes, freezes the app
-  far below these limits: 40 KB of zeros take almost a minute.
-- #321: going back by a word in a long line of flag emoji, with Ctrl and the left arrow key, freezes
-  the app, also below these limits: 125 KB of them take several seconds.
+- #486: a line of characters that no font has freezes the app far below these limits, if each of them
+  is a word of its own, such as rare Chinese characters: 40 KB take 43 seconds with 678 fonts. One long
+  run of them, such as zero bytes, is much faster, but 200 KB can still take 13 seconds with 360 fonts.
 - #391: the question says that a file with classic Mac OS line endings is `edited as one very long
   line`. The status bar, `Go to line:` and the text operations count its lines like those of any other
   file.
@@ -133,6 +137,10 @@ that nobody sits in front of a frozen window and wonders why.
   `tests::an_answer_for_a_file_the_bar_no_longer_shows_is_ignored`,
   `ui_tests::large_file_bar_shows_the_file_its_buttons_answer_for`,
   `ui_tests::large_file_bar_offers_the_next_queued_file_after_cancel`.
+- Editing: `text_editor::tests::many_lines_go_in_and_out_at_once`,
+  `text_editor::tests::the_word_before_many_flags_is_found_quickly`.
+- Characters that no font has: `text_editor::tests::a_long_line_that_no_font_has_opens_quickly`,
+  `text_editor::tests::characters_from_another_font_stay_in_their_place`.
 - No test: a large file on the command line asks when the window opens.
 - No test: `Load anyway` is red when edits would be lost.
 - No test: the measured times and the memory for opening.
@@ -145,3 +153,6 @@ that nobody sits in front of a frozen window and wonders why.
 | #157 | Written down as it is today | accepted |
 | #236 | Open, `Reload` and `Reopen as…` read a file in one way, so the question comes before all three | accepted |
 | #210 | Only the path is kept while the question waits, and a yes reads the file as it is then | accepted |
+| #469 | Pasting, deleting, changing and undoing many lines takes a fraction of a second: 50,000 pasted lines go in at once and not one by one | accepted |
+| #321 | A double-click or Ctrl+Left in a long line of flag emoji no longer freezes the app | accepted |
+| #294 | A long run of characters that no font has, such as a block of zero bytes, no longer takes four times as long when it is twice as long. 40 KB of them open in at most a few seconds, and not in minutes | accepted |

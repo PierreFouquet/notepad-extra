@@ -1,6 +1,6 @@
 # ADR-0246: The licences of all crates are checked, but the lists are for Linux on x86_64
 
-Status: accepted
+Status: superseded by ADR-0265
 Date: 2026-12-26
 Issue: #271
 Governs: scripts/license-audit.sh, scripts/packaging-deps.sh, packaging/CRATE-LICENSES.md, packaging/deps

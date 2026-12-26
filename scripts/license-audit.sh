@@ -19,7 +19,7 @@
 #   scripts/license-audit.sh --self-test  # the script's own test, offline
 #
 # In every other mode the script also fails if a crate needs a person to look at its licence.
-# That goes for every crate in Cargo.lock, whatever system it is for: ADR-0246.
+# That goes for every crate in Cargo.lock, whatever system it is for: ADR-0265.
 #
 # Platform: the list is for Linux on x86_64, whatever machine this runs on, or for the
 # target in TARGET=<triple>. Crates that only Windows or macOS uses (windows-sys,

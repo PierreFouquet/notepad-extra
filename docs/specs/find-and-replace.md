@@ -52,6 +52,7 @@ Finding text in the active tab, replacing it, and going to a line by its number.
 - `All` replaces every match in the tab. Text that the replacement brings in is not searched again.
 - `All` leaves the caret and the selection where they are in the text. But if only a match, or a part
   of one, was selected, nothing is selected afterwards, and the caret is behind what took its place.
+  After a double-click or a triple-click, the caret goes to the end of what is selected.
 - Each `Replace`, and each `All`, is one step for Undo.
 - With `.*`, `$1` or `${name}` in the replacement stands for a group of the search text. Without it,
   `$` is an ordinary character.
@@ -133,7 +134,8 @@ Finding text in the active tab, replacing it, and going to a line by its number.
 - The caret and the selection after `All`:
   `tests::replacing_all_leaves_nothing_selected_of_the_match_that_was`,
   `tests::replacing_all_keeps_the_same_text_selected`,
-  `tests::a_selection_that_begins_inside_a_two_byte_ending_covers_it_in_both_directions`,
+  `tests::replacing_all_leaves_the_caret_at_its_end_of_a_clicked_selection`,
+  `tests::a_selection_that_begins_or_ends_inside_a_two_byte_ending_covers_it`,
   `app::tests::replace_all_reveals_the_selection_where_it_is_afterwards`,
   `find::tests::replace_all_moves_the_selection_along`,
   `find::tests::replace_all_moves_a_place_as_the_text_around_it`,

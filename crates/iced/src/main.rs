@@ -1898,14 +1898,22 @@ impl Shell {
             // selects what was selected before (#281).
             Message::ReplaceOne => self.apply_core(core::Message::ReplaceNext, Resync::No),
             Message::ReplaceAll => {
-                let selection =
-                    match caret_and_selection(self.core.active_doc(), self.active_editor()) {
-                        (caret, None) => (caret, caret),
-                        (caret, Some((start, end))) if caret == start => (end, start),
-                        // The caret goes to the end, also if a double-click has put it in
-                        // the middle (#331).
-                        (_, Some(selection)) => selection,
-                    };
+                let editor = self.active_editor();
+                let (caret, selection) = caret_and_selection(self.core.active_doc(), editor);
+                let (start, end) = selection.unwrap_or((caret, caret));
+                // The caret can be in the middle of selected words or lines (#220), so ask
+                // the editor at which end it is. After a double or triple click both ends
+                // are the clicked place, and the caret goes to the end (#331).
+                let Cursor {
+                    position: at,
+                    selection: anchor,
+                } = editor.cursor();
+                let backwards = anchor.is_some_and(|a| (at.line, at.column) < (a.line, a.column));
+                let selection = if backwards {
+                    (end, start)
+                } else {
+                    (start, end)
+                };
                 self.apply_core(core::Message::ReplaceAll { selection }, Resync::No)
             }
             Message::ToggleOption(option) => {
@@ -5595,6 +5603,42 @@ mod tests {
     }
 
     #[test]
+    fn replacing_all_leaves_the_caret_at_its_end_of_a_clicked_selection() {
+        // After a double or triple click the caret is where the user clicked, which can be
+        // the start of what is selected. That does not make the selection a backwards one.
+        use text_editor::{Action, Motion};
+        for (click, actions, caret, anchor) in [
+            ((1, 0), vec![Action::SelectLine], (1, 13), (1, 0)),
+            ((1, 0), vec![Action::SelectWord], (1, 3), (1, 0)),
+            // Whole words upwards: the caret is in the middle of the first one.
+            (
+                (2, 5),
+                vec![Action::SelectWord, Action::Select(Motion::Up)],
+                (1, 4),
+                (2, 7),
+            ),
+        ] {
+            let mut shell = shell_to_replace("foo\none two three\none two three\nfoo", "foo", "x");
+            let (line, column) = click;
+            shell.active_editor_mut().move_to(Cursor {
+                position: Position { line, column },
+                selection: None,
+            });
+            for action in &actions {
+                let _ = shell.update(Message::Edit(action.clone()));
+            }
+            let selected = shell.active_editor().selection();
+            let _ = shell.update(Message::ReplaceAll);
+            assert_eq!(shell.active_editor().selection(), selected, "{actions:?}");
+            assert_eq!(
+                caret_of(shell.active_editor()),
+                (caret, Some(anchor)),
+                "{actions:?}"
+            );
+        }
+    }
+
+    #[test]
     fn toggling_a_search_option_reaches_the_core() {
         let (mut shell, _) = Shell::new();
         let _ = shell.update(Message::Edit(paste("Foo foo")));
@@ -6300,24 +6344,28 @@ mod tests {
     }
 
     #[test]
-    fn a_selection_that_begins_inside_a_two_byte_ending_covers_it_in_both_directions() {
+    fn a_selection_that_begins_or_ends_inside_a_two_byte_ending_covers_it() {
         // Without the "X" in the middle, the `\r` and the `\n` are one line ending, and the
-        // selection begins between the two. With the caret at that end, the `\n` must not
-        // be lost.
-        for backwards in [false, true] {
-            let mut shell = shell_to_replace("X one\rX\ntwo X", "X", "");
-            let (from, to) = ((1, 1), (2, 3));
-            let (caret, anchor) = if backwards { (from, to) } else { (to, from) };
-            let at = |(line, column)| Position { line, column };
-            shell.active_editor_mut().move_to(Cursor {
-                position: at(caret),
-                selection: Some(at(anchor)),
-            });
-            let selection = |shell: &Shell| shell.active_editor().selection();
-            assert_eq!(selection(&shell).as_deref(), Some("\ntwo"));
-            let _ = shell.update(Message::ReplaceAll);
-            assert_eq!(shell.active_editor().text(), " one\r\ntwo ");
-            assert_eq!(selection(&shell).as_deref(), Some("\ntwo"), "{backwards}");
+        // selection begins or ends between the two. The ending must not be lost then, at
+        // whichever end the caret is.
+        for (from, to, selected) in [((1, 1), (2, 3), "\ntwo"), ((0, 2), (1, 0), "one\n")] {
+            for (caret, anchor) in [(from, to), (to, from)] {
+                let mut shell = shell_to_replace("X one\rX\ntwo X", "X", "");
+                let at = |(line, column)| Position { line, column };
+                shell.active_editor_mut().move_to(Cursor {
+                    position: at(caret),
+                    selection: Some(at(anchor)),
+                });
+                let selection = |shell: &Shell| shell.active_editor().selection();
+                assert_eq!(selection(&shell).as_deref(), Some(selected));
+                let _ = shell.update(Message::ReplaceAll);
+                assert_eq!(shell.active_editor().text(), " one\r\ntwo ");
+                assert_eq!(
+                    selection(&shell).as_deref(),
+                    Some(selected),
+                    "caret {caret:?}"
+                );
+            }
         }
     }
 

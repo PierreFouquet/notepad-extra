@@ -1431,8 +1431,9 @@ fn replace_current(state: &mut State) -> Vec<Effect> {
 
 /// Replace every match, as one undo step. `replace_all` goes through the text once,
 /// so it never replaces inside a replacement. `selection` is revealed where it is
-/// afterwards, so the view stays where it was (#137). The shell cannot work that out
-/// from the edit, which reaches from the first change to the last (#281, #331).
+/// afterwards, so the view stays where it was if the caret was on screen (#137). The
+/// shell cannot work that out from the edit, which reaches from the first change to the
+/// last (#281, #331).
 fn replace_all_matches(state: &mut State, mut selection: (usize, usize)) -> Vec<Effect> {
     let Some(matcher) = compile_query(&mut state.find) else {
         return vec![];

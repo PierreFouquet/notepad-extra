@@ -78,8 +78,8 @@ drawing that is correct only after you resize the window has this problem.
    centres its text vertically, but iced redraws only from the middle down. So when the language was
    detected (#32), the top halves of the old letters stayed until the pointer moved over the dropdown.
    We cannot change iced's widget, so the shell redraws the whole window after every message except
-   pointer movements and resizes. `Shell::update` flips `repaint_nudge`, and `Shell::app_style` then
-   changes the background colour by 1/255, which nobody sees (ADR-0072). Typing and scrolling on Wayland
+   pointer movements and resizes. `Shell::update` counts up `repaint_nudge`, and `Shell::app_style`
+   then changes the background colour by 1/255, which nobody sees (ADR-0072). Typing and scrolling on Wayland
    need this too. A change that sends no message, such as a button lighting up under the pointer, still
    depends on iced's rectangles.
 

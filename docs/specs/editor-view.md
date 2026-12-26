@@ -47,6 +47,7 @@ The keys are in [Keyboard shortcuts](keyboard-shortcuts.md).
   start again.
 - A row that is only partly visible is cut off at the edge of the text area. No part of the text is on
   the status bar or on the tabs.
+- With every change the whole window is drawn again, so that nothing old stays on the screen (ADR-0072).
 - Undo and redo show the place they changed, and `Replace` shows the next match. `All` and the text
   operations keep the view where it is, as long as the caret is on screen (ADR-0252).
 
@@ -244,6 +245,8 @@ The keys are in [Keyboard shortcuts](keyboard-shortcuts.md).
 - No test: dragging the scrollbar on the right, the wheel step, and when each scrollbar appears.
 - No test: how a wrapped line is broken, and the number and the band on it.
 - No test: that the letters are drawn where the selection and the caret are.
+- The whole window is drawn again: `tests::updates_count_up_the_repaint_nudge_except_cursor_tracking`,
+  `tests::several_messages_before_a_frame_still_redraw_the_whole_window`.
 - No test: that no old line number stays on screen while the text is scrolled.
 - No test: drawing the current line, and hiding it during a selection.
 - Selecting with the mouse: `text::tests::a_word_is_found_from_its_start_to_its_end`,

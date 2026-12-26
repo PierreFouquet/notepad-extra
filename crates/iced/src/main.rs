@@ -1205,10 +1205,10 @@ struct Shell {
     /// The settings to write when the running write is done, if they changed meanwhile
     /// (#96). Only the *newest* are kept (ADR-0052).
     pending_prefs: Option<core::Preferences>,
-    /// Flipped by [`Shell::update`], and read by [`Shell::app_style`] to change the
+    /// Counted up by [`Shell::update`], and read by [`Shell::app_style`] to change the
     /// background colour by 1/255. Without it, parts of the window can show old
     /// content. It looks useless and is not: ADR-0072.
-    repaint_nudge: bool,
+    repaint_nudge: u8,
     /// How many more frames redraw the whole window after a scroll (ADR-0072). Without
     /// them, the last step of the mouse wheel can leave old content on screen until
     /// something else happens. While this is not 0, [`Shell::subscription`] sends a
@@ -1316,7 +1316,7 @@ impl Shell {
                 cursor_in_editor: Point::ORIGIN,
                 prefs_writing: false,
                 pending_prefs: None,
-                repaint_nudge: false,
+                repaint_nudge: 0,
                 scroll_settle: 0,
                 // iced's default window is 1024×768. The first `Resized` event brings
                 // the real width (#70).
@@ -1335,7 +1335,7 @@ impl Shell {
     }
 
     /// Where every message from iced comes in. After [`Shell::dispatch`] has handled
-    /// it, [`Shell::repaint_nudge`] is flipped, so that the next frame redraws the
+    /// it, [`Shell::repaint_nudge`] is counted up, so that the next frame redraws the
     /// whole window (ADR-0072), and the [`Readouts`] for that frame are refreshed
     /// (#126, ADR-0162).
     ///
@@ -1347,7 +1347,7 @@ impl Shell {
     ///
     /// The scroll messages ([`Message::ScrollNudge`], [`Message::ScrollSettle`] and the
     /// widget's `Scroll` action) cannot do that either, so they do not refresh the
-    /// readouts. But they are there to redraw the window, so they do flip the nudge.
+    /// readouts. But they are there to redraw the window, so they do count.
     /// Any other message may have changed something and does both.
     fn update(&mut self, message: Message) -> Task<Message> {
         let changes_state = !matches!(
@@ -1373,7 +1373,7 @@ impl Shell {
             self.close_menus();
         }
         if changes_state {
-            self.repaint_nudge = !self.repaint_nudge;
+            self.repaint_nudge = self.repaint_nudge.wrapping_add(1);
         }
         if moves_caret_or_text {
             self.refresh_readouts();
@@ -1423,14 +1423,17 @@ impl Shell {
     }
 
     /// The background of the window, in the colour `app_bg` like the interface on it
-    /// (#70). When [`Shell::repaint_nudge`] is set, it is 1/255 off. Nobody can see
-    /// that, but it makes iced redraw the whole window (ADR-0072).
+    /// (#70). The last three bits of [`Shell::repaint_nudge`] take 1/255 off its red, green
+    /// and blue. Nobody can see that, but it makes iced redraw the whole window (ADR-0072).
     fn app_style(&self, theme: &iced::Theme) -> iced::theme::Style {
         use iced::theme::Base;
         let mut style = theme.base();
         style.background_color = self.tokens().app_bg;
-        if self.repaint_nudge {
-            style.background_color.b = (style.background_color.b - 1.0 / 255.0).max(0.0);
+        let iced::Color { r, g, b, .. } = &mut style.background_color;
+        for (bit, channel) in [r, g, b].into_iter().enumerate() {
+            if self.repaint_nudge & (1 << bit) != 0 {
+                *channel = (*channel - 1.0 / 255.0).max(0.0);
+            }
         }
         style
     }
@@ -7729,33 +7732,30 @@ mod tests {
     }
 
     #[test]
-    fn updates_flip_the_repaint_nudge_except_cursor_tracking() {
-        // Every message flips the nudge, which makes that frame redraw the whole
+    fn updates_count_up_the_repaint_nudge_except_cursor_tracking() {
+        // Every message counts up the nudge, which makes that frame redraw the whole
         // window. The exceptions are pointer movements and resizing (ADR-0072).
         let (mut shell, _) = Shell::new();
         let base = shell.repaint_nudge;
 
-        // Opening a file flips it.
+        // Opening a file counts.
         let _ = shell.update(Message::FileRead {
             file: FileToRead::opening("/tmp/x.rs"),
             result: Ok("fn main() {}\n".as_bytes().to_vec()),
         });
-        assert_ne!(
-            shell.repaint_nudge, base,
-            "opening a file must flip the nudge"
-        );
+        assert_ne!(shell.repaint_nudge, base, "opening a file must count");
         let after_open = shell.repaint_nudge;
 
         // So does a message that has nothing to do with the file or its language.
         let _ = shell.update(Message::ToggleWordWrap);
         assert_ne!(
             shell.repaint_nudge, after_open,
-            "every painting update must flip the nudge, not just language changes"
+            "every painting update must count, not just language changes"
         );
         let after_toggle = shell.repaint_nudge;
 
         // A movement of the pointer changes nothing on screen and comes all the time,
-        // so it must *not* flip the nudge (#97 item 3, ADR-0072). It cannot move the
+        // so it must *not* count (#97 item 3, ADR-0072). It cannot move the
         // caret either, so it must not refresh the readouts (ADR-0162). To show that,
         // the caret is moved first without the readouts knowing.
         let cached = shell.status().clone();
@@ -7766,7 +7766,7 @@ mod tests {
         let _ = shell.update(Message::EditorCursorMoved(Point::new(3.0, 4.0)));
         assert_eq!(
             shell.repaint_nudge, after_toggle,
-            "cursor tracking must not flip the nudge"
+            "cursor tracking must not count"
         );
         assert_eq!(
             shell.status(),
@@ -7774,7 +7774,7 @@ mod tests {
             "cursor tracking must not refresh the readouts"
         );
 
-        // Choosing a language flips the nudge again, and refreshes the readouts with
+        // Choosing a language counts again, and refreshes the readouts with
         // the caret as it is now.
         let _ = shell.update(Message::SetLanguage("Python".to_string()));
         assert_ne!(shell.repaint_nudge, after_toggle);
@@ -7783,23 +7783,24 @@ mod tests {
             (4, "Python"),
             "a painting update refreshes the readouts"
         );
+    }
 
-        // The nudged background is a different colour, so `present` in iced sees a
-        // change and redraws the whole window.
-        let plain = Shell {
-            repaint_nudge: false,
-            ..Shell::new().0
+    /// iced handles all waiting messages before it draws the next frame. That frame has another
+    /// background than the last one, so `present` in iced redraws the whole window (#412). With
+    /// the eighth message the colours start again.
+    #[test]
+    fn several_messages_before_a_frame_still_redraw_the_whole_window() {
+        let (mut shell, _) = Shell::new();
+        for theme in ["light", "dark"] {
+            let background = |shell: &Shell| shell.app_style(&shell.theme()).background_color;
+            let last_frame = background(&shell);
+            for messages in 1..8 {
+                let _ = shell.update(Message::ScrollNudge);
+                let now = background(&shell);
+                assert_ne!(now, last_frame, "{messages} messages, {theme} theme");
+            }
+            let _ = shell.update(Message::ToggleTheme);
         }
-        .app_style(&iced::Theme::Light);
-        let nudged = Shell {
-            repaint_nudge: true,
-            ..Shell::new().0
-        }
-        .app_style(&iced::Theme::Light);
-        assert_ne!(
-            plain.background_color, nudged.background_color,
-            "the nudge must change the clear colour"
-        );
     }
 
     #[test]
@@ -8753,7 +8754,7 @@ mod tests {
             Some(Message::ScrollNudge)
         ));
 
-        // `update` flips the nudge for it, so the next frame redraws the whole window.
+        // `update` counts up the nudge for it, so the next frame redraws the whole window.
         let (mut shell, _) = Shell::new();
         let before = shell.repaint_nudge;
         let _ = shell.update(Message::ScrollNudge);
@@ -8761,8 +8762,8 @@ mod tests {
         // A few more frames after the scroll do the same: while the counter is not 0,
         // `subscription` sends a `ScrollSettle` with each frame.
         assert!(shell.scroll_settle > 0, "scroll arms the settle window");
-        // Each of them flips the nudge again and counts down. At 0 the app only redraws
-        // when something happens.
+        // Each of them counts up the nudge again, and `scroll_settle` down. At 0 the app
+        // only redraws when something happens.
         let mut guard = 0;
         while shell.scroll_settle > 0 {
             let prev = shell.repaint_nudge;

@@ -15,8 +15,10 @@ outside iced.
 
 ## Decision
 
-Every message also changes the window's background colour by 1/255, back and forth. You cannot see
-it, but iced then redraws the whole window. After a scroll, three more frames are redrawn like that,
+Every message also changes the window's background colour by 1/255 in red, green or blue. You cannot see
+it, but iced then redraws the whole window. There are eight such colours, one after the other, because
+iced handles all waiting messages before it draws: with only two, a second message would take back the
+change of the first (#412). After a scroll, three more frames are redrawn like that,
 because the last step of a scroll would otherwise leave old content on screen.
 
 Two messages are exceptions. Moving the pointer over the editor changes nothing on screen and

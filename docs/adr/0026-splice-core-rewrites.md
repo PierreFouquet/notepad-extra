@@ -26,6 +26,9 @@ reloaded or reopened.
 - The view stays where it is, unless the command itself shows its result, as undo does (ADR-0025).
 - The two texts could drift apart if a change were described wrongly. A property test compares them
   after every step of random editing.
-- A selection made by double or triple click has the clicked point at both ends. It is dropped, not
-  put back, because it would come back empty, and the next Backspace would delete nothing.
+- The one change reaches from the first difference to the last, so it does not tell where a caret
+  inside it belongs. After `All`, and after a text operation that keeps all lines, the core therefore
+  says where the caret and the selection go, as after an undo (ADR-0025).
+- A selection made by double or triple click is put back from its first to its last character. The
+  caret is then at its end, and no longer at the clicked point.
 - Text holding a `\r` needs its positions from the editor's own lines (ADR-0027).

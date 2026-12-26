@@ -912,12 +912,13 @@ fn cr_edit_span(
 }
 
 /// Replace the text from `start` to `removed_end` in the buffer with `inserted`. Then
-/// put the caret and the selection back where they were in the text around it (#137,
-/// ADR-0026). After undo, redo and replacing one match, the core's
-/// [`Effect::RevealRange`] then moves the caret on purpose. Replacing all matches and
-/// text operations on the whole document send none. The view only scrolls to keep a
-/// caret in sight that has moved, so if the caret was on screen, the view stays where
-/// it is.
+/// put the caret back where it was in the text around it (#137, ADR-0026), and at the
+/// end of the inserted text if it was inside the edit. Nothing is selected afterwards.
+///
+/// Mostly the core knows better where the caret and the selection go, and says so with
+/// an [`Effect::RevealRange`] after this. It sends none after an operation on the whole
+/// text that moves or removes lines (#344). The view only scrolls to keep a caret in
+/// sight that has moved, so if the caret was on screen, the view stays where it is.
 ///
 /// Both positions are those from before the edit. `start` is the same afterwards, since
 /// nothing before it changes, and the editor leaves the caret at the end of the
@@ -928,7 +929,7 @@ fn splice_buffer(
     removed_end: Position,
     inserted: String,
 ) {
-    let before = content.cursor();
+    let caret = content.cursor().position;
     content.move_to(Cursor {
         position: removed_end,
         selection: (removed_end != start).then_some(start),
@@ -940,34 +941,24 @@ fn splice_buffer(
     }));
     let inserted_end = content.cursor().position;
     let key = |p: Position| (p.line, p.column);
-    let shift = |p: Position| {
-        if key(p) <= key(start) {
-            p // before the edit, or right at its start
-        } else if key(p) < key(removed_end) {
-            inserted_end // the caret was inside the replaced text
-        } else if p.line == removed_end.line {
-            Position {
-                line: inserted_end.line,
-                column: inserted_end.column + (p.column - removed_end.column),
-            }
-        } else {
-            Position {
-                line: p.line - removed_end.line + inserted_end.line,
-                column: p.column,
-            }
+    let position = if key(caret) <= key(start) {
+        caret // before the edit, or right at its start
+    } else if key(caret) < key(removed_end) {
+        inserted_end // inside the replaced text
+    } else if caret.line == removed_end.line {
+        Position {
+            line: inserted_end.line,
+            column: inserted_end.column + (caret.column - removed_end.column),
+        }
+    } else {
+        Position {
+            line: caret.line - removed_end.line + inserted_end.line,
+            column: caret.column,
         }
     };
-    // If a selection would now begin at the caret, drop it instead of keeping an empty
-    // one. With an empty selection the next Backspace deletes nothing. A selection from
-    // a double or triple click also ends up here, because it reports the clicked place
-    // as both ends.
-    let position = shift(before.position);
     content.move_to(Cursor {
         position,
-        selection: before
-            .selection
-            .map(shift)
-            .filter(|&anchor| anchor != position),
+        selection: None,
     });
 }
 
@@ -5817,18 +5808,12 @@ mod tests {
 
     // ---- Edits by the core, made in the buffer in place (#137) ----
 
-    /// A buffer that holds `text`, with the caret at `caret` and, if there is an
-    /// `anchor`, a selection that starts there.
-    fn buffer_at(
-        text: &str,
-        caret: (usize, usize),
-        anchor: Option<(usize, usize)>,
-    ) -> text_editor::Content {
+    /// A buffer that holds `text`, with the caret at `line` and `column`.
+    fn buffer_at(text: &str, (line, column): (usize, usize)) -> text_editor::Content {
         let mut content = text_editor::Content::with_text(text);
-        let pos = |(line, column)| Position { line, column };
         content.move_to(Cursor {
-            position: pos(caret),
-            selection: anchor.map(pos),
+            position: Position { line, column },
+            selection: None,
         });
         content
     }
@@ -5875,55 +5860,28 @@ mod tests {
 
     #[test]
     fn splicing_an_edit_keeps_the_caret_where_it_was_relative_to_the_text() {
-        // An edit somewhere else must leave the user's caret and selection at the same
-        // place in the text. Replace-all and text operations on the whole document send
-        // no reveal, so this is where the caret, and with it the view, ends up.
+        // An edit somewhere else must leave the user's caret at the same place in the
+        // text. After sorting, reversing or removing lines the core sends no reveal, so
+        // this is where the caret, and with it the view, ends up.
         let text = "abc\ndef\nghi";
         // "bc\nd" at (0, 1) becomes "XY", which gives "aXYef\nghi".
-        let check = |caret, anchor, want: ((usize, usize), Option<(usize, usize)>)| {
-            let mut content = buffer_at(text, caret, anchor);
+        let check = |caret, want| {
+            let mut content = buffer_at(text, caret);
             let at = |line, column| Position { line, column };
             splice_buffer(&mut content, at(0, 1), at(1, 1), "XY".to_string());
-            assert_eq!(
-                caret_of(&content),
-                want,
-                "caret {caret:?} anchor {anchor:?}"
-            );
+            assert_eq!(caret_of(&content), (want, None), "caret {caret:?}");
         };
         // Before the edit: nothing moves.
-        check((0, 0), None, ((0, 0), None));
-        check((0, 1), None, ((0, 1), None)); // right at its start
-        // Inside the replaced text: goes to the end of the inserted text.
-        check((0, 2), None, ((0, 3), None));
-        check((1, 0), None, ((0, 3), None));
+        check((0, 0), (0, 0));
+        check((0, 1), (0, 1)); // right at its start
+        // Inside the replaced text: goes to the end of the inserted text (#344).
+        check((0, 2), (0, 3));
+        check((1, 0), (0, 3));
         // At its end or after it on the same line: moves along with the text.
-        check((1, 1), None, ((0, 3), None)); // right at its end
-        check((1, 3), None, ((0, 5), None));
+        check((1, 1), (0, 3)); // right at its end
+        check((1, 3), (0, 5));
         // On a later line: only the line number moves.
-        check((2, 2), None, ((1, 2), None));
-        // A selection: both ends move like that.
-        check((2, 3), Some((0, 0)), ((1, 3), Some((0, 0))));
-    }
-
-    #[test]
-    fn splicing_an_edit_drops_a_word_or_line_selection_instead_of_leaving_an_empty_one() {
-        // A selection from a double or triple click reports the clicked place as both
-        // the caret and the anchor. Put back like that, it would be an empty selection,
-        // and the next Backspace would delete nothing. Replace-all and text operations
-        // on the whole document send no reveal, so the user would be left with it.
-        for select in [
-            text_editor::Action::SelectWord,
-            text_editor::Action::SelectLine,
-        ] {
-            let mut content = buffer_at("foo bar\nbaz", (0, 1), None);
-            content.perform(select.clone());
-            assert!(content.selection().is_some_and(|s| s.starts_with("foo")));
-            let at = |line, column| Position { line, column };
-            splice_buffer(&mut content, at(1, 0), at(1, 3), "BAZ".to_string());
-            assert_eq!(caret_of(&content), ((0, 1), None), "{select:?}");
-            content.perform(text_editor::Action::Edit(text_editor::Edit::Backspace));
-            assert_eq!(content.text(), "oo bar\nBAZ", "{select:?}");
-        }
+        check((2, 2), (1, 2));
     }
 
     #[test]
@@ -5962,7 +5920,7 @@ mod tests {
         // text. Enter at the start of "b" leaves `\r` and `\n` as two line endings. So
         // offset 2 begins a line here. If the buffer were built from "a\r\nb", offset 2
         // would be inside one `\r\n`.
-        let mut content = buffer_at("a\rb", (1, 0), None);
+        let mut content = buffer_at("a\rb", (1, 0));
         content.perform(text_editor::Action::Edit(text_editor::Edit::Enter));
         assert_eq!(content.text(), "a\r\nb");
         assert_eq!(content.line_count(), 3);

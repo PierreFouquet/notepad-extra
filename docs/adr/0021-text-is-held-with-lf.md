@@ -19,7 +19,7 @@ A load turns every `\r\n` into `\n` and remembers which ending the file had. The
 ## Consequences
 
 - A file whose lines all end in the same way is written back byte for byte.
-- Only loading, pasting and saving know about line endings. The rest of the app sees `\n`. A paste
+- Only loading, pasting and saving convert line endings. The rest of the core sees `\n`. A paste
   turns every `\r\n` into `\n` as a load does, before the editor gets the text.
 - A `\r` on its own, as in files from the classic Mac OS, is not converted, neither in a file nor in
   pasted text. It stays in the text, and ADR-0027 says what follows from that.

@@ -9032,24 +9032,7 @@ mod ui_tests {
 
     #[test]
     fn disk_changed_bar_buttons_answer_for_the_file_that_the_bar_names() {
-        // Each button of the three bars (#393). The file is in the second tab, and the one in
-        // the first tab has changed too.
-        let (mut shell, _) = shell_with_disk_change();
-        let _ = shell.update(Message::FileRead {
-            path: PathBuf::from("/tmp/second.txt"),
-            result: Ok(b"hello".to_vec()),
-        });
-        let id = shell.core.docs[1].id;
-        let _ = shell.update(Message::DiskChangeObserved {
-            id,
-            meta: Some(DiskMeta {
-                modified: None,
-                len: 9,
-                hash: 9,
-            }),
-        });
-        let reload = || Message::ReloadChangedFile(id);
-        let keep = || Message::KeepMyChanges(id);
+        // Every button of the three bars except `Save As…` (#447), in each of two tabs (#393).
         let answers_to = |shell: &Shell, buttons: Vec<(&str, Message)>| {
             for (label, answer) in buttons {
                 let mut ui = simulator(shell.view());
@@ -9058,14 +9041,37 @@ mod ui_tests {
                 assert_eq!(format!("{messages:?}"), format!("{:?}", [answer]));
             }
         };
-        answers_to(&shell, vec![("Reload", reload()), ("Keep mine", keep())]);
+        let (mut shell, _) = Shell::new();
+        for path in ["/tmp/first.txt", "/tmp/second.txt"] {
+            let _ = shell.update(Message::FileRead {
+                path: PathBuf::from(path),
+                result: Ok(b"hello".to_vec()),
+            });
+        }
+        for tab in [0, 1] {
+            let _ = shell.update(Message::TabSelected(tab));
+            let id = shell.core.docs[tab].id;
+            let reload = || Message::ReloadChangedFile(id);
+            let keep = || Message::KeepMyChanges(id);
 
-        let typed = text_editor::Edit::Insert('!');
-        let _ = shell.update(Message::Edit(text_editor::Action::Edit(typed)));
-        answers_to(&shell, vec![("Reload", reload()), ("Keep mine", keep())]);
+            let changed = DiskMeta {
+                modified: None,
+                len: 9,
+                hash: 9,
+            };
+            let _ = shell.update(Message::DiskChangeObserved {
+                id,
+                meta: Some(changed),
+            });
+            answers_to(&shell, vec![("Reload", reload()), ("Keep mine", keep())]);
 
-        let _ = shell.update(Message::DiskChangeObserved { id, meta: None });
-        answers_to(&shell, vec![("Keep in editor", keep())]);
+            let typed = text_editor::Edit::Insert('!');
+            let _ = shell.update(Message::Edit(text_editor::Action::Edit(typed)));
+            answers_to(&shell, vec![("Reload", reload()), ("Keep mine", keep())]);
+
+            let _ = shell.update(Message::DiskChangeObserved { id, meta: None });
+            answers_to(&shell, vec![("Keep in editor", keep())]);
+        }
     }
 
     #[test]

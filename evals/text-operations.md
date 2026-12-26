@@ -19,7 +19,7 @@ cherry
 
 1. Sort all lines in alphabetical order.
 2. Remove the empty line and the double one.
-3. Write only the word `fig` in capitals.
+3. Write only the word `fig` in capitals. Select it with a double-click.
 4. Turn the order of the first two lines around, and leave the others alone.
 5. Take everything back, step by step.
 6. Remove double lines again, and then once more.

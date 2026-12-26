@@ -53,7 +53,6 @@ file is stored. An error is shown there too.
 
 - #155: in text with carriage returns that are not part of a `CRLF` ending, the line, the column and
   the number of lines do not match what the editor shows.
-- #220: after a word or line is selected by double- or triple-click, `Sel` does not appear.
 - #219: turning the mouse wheel over the encoding while Ctrl is held picks the next
   encoding, and marks the document as unsaved. Over `Reopen as…` it reads the file again as the
   first or last encoding of the list.
@@ -75,7 +74,9 @@ file is stored. An error is shown there too.
   `status::tests::selection_length_counts_characters_and_is_order_independent`,
   `status::tests::document_length_and_line_count`, `status::tests::word_count_is_unicode_aware`,
   `status::tests::trailing_newline_counts_a_final_empty_line`,
-  `tests::status_reports_the_caret_line_and_column`, `tests::status_reports_the_selection_length`.
+  `status::tests::a_selection_around_the_caret_counts_in_full`,
+  `tests::status_reports_the_caret_line_and_column`, `tests::status_reports_the_selection_length`,
+  `tests::a_double_clicked_word_and_a_triple_clicked_line_count_in_the_status_bar`.
 - Always up to date: `tests::readouts_follow_caret_moves_edits_and_undo`,
   `tests::readouts_follow_a_tab_switch`, `tests::readouts_follow_a_find_reveal`,
   `tests::readouts_follow_language_and_encoding_changes`, `tests::status_follows_go_to_line`.

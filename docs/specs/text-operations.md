@@ -64,8 +64,6 @@ Fourteen ready-made changes to text, such as sorting lines or changing capitals,
 - #235: a file with the line endings of the classic Mac OS is one single line to these
   operations.
 - #300: the width of four cannot be changed. It should be a preference (ADR-0148).
-- #220: a word or line selected by double- or triple-click counts as nothing selected, so the whole
-  document is changed.
 
 ## Out of scope
 
@@ -84,6 +82,8 @@ Fourteen ready-made changes to text, such as sorting lines or changing capitals,
   `app::tests::a_no_op_text_operation_records_nothing`,
   `app::tests::a_text_operation_resets_the_stale_find_highlight`,
   `tests::a_text_operation_on_a_selection_in_text_with_a_cr_changes_the_selected_text`,
+  `tests::a_text_operation_changes_only_the_word_or_line_that_was_clicked`,
+  `tests::a_word_selection_made_longer_with_the_keyboard_counts_in_full`,
   `tests::splicing_an_edit_keeps_the_caret_where_it_was_relative_to_the_text`,
   `textops::tests::reversed_and_out_of_range_selection_never_panics`,
   `textops::tests::empty_document_is_left_empty`.

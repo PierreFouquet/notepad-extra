@@ -55,6 +55,8 @@ The keys are in [Keyboard shortcuts](keyboard-shortcuts.md).
 ### Selection and caret
 
 - Dragging selects text. A double-click selects a word, a triple-click the line.
+- However it was made, a selection counts everywhere: for `Cut` and `Copy`, for typing over it, for
+  the find bar, for `Sel` in the status bar and for `Text ops…`.
 - There is one selection at a time. Typing or pasting replaces it.
 - It stays visible while the search field is in use.
 - The caret blinks, half a second on and half a second off, while the cursor is in the text and the
@@ -80,9 +82,6 @@ The keys are in [Keyboard shortcuts](keyboard-shortcuts.md).
   second for each step at 200,000 lines.
 - #155: in text with carriage returns that are not part of a `CRLF` ending, the line numbers count
   more lines than the status bar does.
-- #220: a word or line selected by double- or triple-click can be copied, cut and typed
-  over, but counts as nothing selected for the status bar and for `Text ops…`, which then changes
-  the whole document.
 - #221: at the start, and after a click on a button, a dropdown or a tab, nothing you type appears
   until you click into the text. Escape has the same effect.
 - #229: without wrapping and with line numbers on, the caret can go out of sight at the
@@ -91,6 +90,9 @@ The keys are in [Keyboard shortcuts](keyboard-shortcuts.md).
   move to it.
 - #230: near the right or bottom edge of the window, part of the right-click menu is cut
   off.
+- #307: a double-click near the edge of a word selects the word next to it too.
+- #310: in a line that runs from right to left, the blue of a selection is drawn at the left edge and
+  not on the selected text.
 - #290: without wrapping, scrolling one tab sideways scrolls the others too.
 - #291: a click on the toolbar or the status bar does not close the right-click menu. A button that
   is clicked there does its work as usual.
@@ -138,6 +140,9 @@ The keys are in [Keyboard shortcuts](keyboard-shortcuts.md).
   `tests::active_bracket_highlights_the_pair_next_to_the_caret`,
   `tests::active_bracket_marks_an_unbalanced_bracket_with_no_partner`,
   `tests::active_bracket_is_none_when_the_caret_touches_no_bracket`.
+- Selection: `text_editor::tests::selection_bounds_cover_what_is_selected_and_not_where_the_click_was`,
+  `ui_tests::a_text_operation_after_a_double_or_triple_click_changes_what_is_selected`,
+  `tests::buffer_sync::the_buffer_always_holds_the_documents_text`.
 - Caret and tabs: `tests::switching_tabs_restores_the_caret`,
   `tests::closing_the_active_tab_keeps_the_survivor_caret`.
 - Right-click menu: `tests::right_click_opens_the_menu_and_every_action_closes_it`,
@@ -148,7 +153,7 @@ The keys are in [Keyboard shortcuts](keyboard-shortcuts.md).
 - No test: dragging a scrollbar, the wheel step, and when each scrollbar appears.
 - No test: how a wrapped line is broken, and the number and the band on it.
 - No test: drawing the current line, and hiding it during a selection.
-- No test: selecting with the mouse, and the blinking of the caret.
+- No test: selecting by dragging, and the blinking of the caret.
 - No test: a click elsewhere closes the right-click menu.
 - First contact: `evals/editor-view.md`.
 
@@ -157,3 +162,4 @@ The keys are in [Keyboard shortcuts](keyboard-shortcuts.md).
 | Issue | Change | Status |
 | --- | --- | --- |
 | #157 | Written down as it is today | accepted |
+| #220 | A word or line selected with a double- or triple-click counts as selected for the status bar and for `Text ops…` too | accepted |

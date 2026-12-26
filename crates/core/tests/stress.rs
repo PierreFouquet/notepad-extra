@@ -427,7 +427,7 @@ fn status_on_a_huge_single_line_stays_correct() {
     assert_eq!(st.lines, 1);
     assert_eq!(st.selection, 0);
     // With the whole line selected, all million characters are counted.
-    assert_eq!(status(doc, end, Some(0)).selection, 1_000_000);
+    assert_eq!(status(doc, end, Some((0, end))).selection, 1_000_000);
 }
 
 #[test]

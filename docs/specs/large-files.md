@@ -63,6 +63,8 @@ that nobody sits in front of a frozen window and wonders why.
 - #162: the time and memory that opening needs are being looked into.
 - #294: a long line of characters that no font has, such as a block of zero bytes, freezes the app
   far below these limits: 40 KB of zeros take almost a minute.
+- #321: a double-click in a long line of flag emoji freezes the app, also below these limits: 125 KB
+  of them take several seconds.
 
 ## Out of scope
 

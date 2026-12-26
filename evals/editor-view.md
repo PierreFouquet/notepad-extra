@@ -19,6 +19,14 @@ app.
    mouse.
 6. Change the wrapping and hide the line numbers. Close the app without saving, start it again and
    open the file again.
+7. Turn wrapping off. Move the view to the right until you see the end of the long paragraph. Then turn
+   the mouse wheel until only short lines are left, and select one word of a short line by dragging.
+8. Go back to the start of the file. Search for a word near the end of the long paragraph that is
+   nowhere else in the file, then close the search.
+9. Put the caret at the start of the long paragraph, and then at its end, using only the keyboard.
+   Double-click its last word.
+10. Make the text so large that only a few lines fit into the window. Turn the mouse wheel a few steps
+    down and then up again.
 
 ## Expected
 
@@ -31,3 +39,9 @@ app.
 5. The word is there a second time, right behind the end of the line, and the document is marked as
    unsaved.
 6. Wrapping and line numbers are as you left them.
+7. The short lines are shown from their start, and exactly the letters you dragged over are selected.
+8. You see the whole word, and it is marked.
+9. The start of the paragraph comes into view, and then its end, with the caret behind the last
+   character. The double-click marks the last word, and the text does not move.
+10. The line numbers move with the text. No number, and no part of one, is on the status bar or on the
+    tabs.

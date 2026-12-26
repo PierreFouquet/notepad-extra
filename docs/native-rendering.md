@@ -25,7 +25,8 @@ iced does not offer from the cosmic-text buffer inside the editor:
 | `scroll_top`, `content_height` | one of the two | tests |
 | `line_height` | the height of a row | dragging the vertical scrollbar |
 | `visible_line_tops` | each line on screen and where it starts | line numbers (#41) |
-| `glyph_bounds` | where a character is and how wide | the boxes around brackets (#41) |
+| `glyph_bounds` | where a character is and how wide | the boxes around brackets (#41), following a selection (#229) |
+| `visible_width` | how much width the lines on screen need, or one row of them | the bottom scrollbar, how far the text can be scrolled sideways, and whether the caret's row fits (#229) |
 | `visible_runs_include_rtl` | whether right-to-left text is on screen | the editor's width without wrapping (ADR-0071) |
 
 The scrollbars (#34), the line numbers, the band on the caret's line and the brackets (#41) are all
@@ -68,8 +69,9 @@ drawing that is correct only after you resize the window has this problem.
 3. **Do not use `buffer().layout_runs()` to find out where lines are.** It stops at the first line that
    has no layout yet. Walk through `buffer.lines` from `scroll.line` instead, and count
    `line.layout_opt().map_or(1, Vec::len)` rows for each line, as `scroll_top` does. You need
-   `layout_runs()` only for the exact place of a character, as in `glyph_bounds`. If it does not find
-   the character, that character is off screen and there is nothing to draw.
+   `layout_runs()` only for the width of the rows on screen, as in `visible_width`, and for the exact
+   place of a character, as in `glyph_bounds`. If it does not find the character, that character is off
+   screen and there is nothing to draw.
 
 4. **A text in one of iced's own widgets can change without being redrawn properly.** `pick_list`
    centres its text vertically, but iced redraws only from the middle down. So when the language was
@@ -79,6 +81,19 @@ drawing that is correct only after you resize the window has this problem.
    changes the background colour by 1/255, which nobody sees (ADR-0072). Typing and scrolling on Wayland
    need this too. A change that sends no message, such as a button lighting up under the pointer, still
    depends on iced's rectangles.
+
+5. **`fill_text` does not cut off a text at its clip rectangle.** iced redraws only what is inside that
+   rectangle, but it draws the whole text, so the rest lands on what is next to it and can stay there
+   (#283). What cuts it off is a layer, which is everything drawn between `start_layer(area)` and
+   `end_layer()`, and only if the clip rectangle reaches beyond that area. So the line numbers are drawn
+   in a layer of the size of their strip, and the clip rectangle of each is its whole row.
+
+   Cutting off takes time. For each text that it cuts off, iced first fills a mask: a picture as large as
+   the window that says which pixels may be drawn. When it draws the whole window, only the first and the
+   last number need one. When it draws a part of it, so does each number that is only partly in that part.
+   So keep the thin line beside the numbers in their layer. In the layer of the caret, iced would draw the
+   line again with every blink: it compares the rectangles of a layer by their place in a list, and the
+   caret's is missing while the caret is hidden. Every number beside the line would then need a mask.
 
 ## Scrolling
 
@@ -90,8 +105,12 @@ drawing that is correct only after you resize the window has this problem.
 - The editor scrolls up and down by whole lines (`Action::Scroll`), so dragging the scrollbar has to be
   turned into a number of lines.
 - Scrolling sideways is ours. The renderer ignores the sideways position of cosmic-text, so the widget
-  keeps its own `horizontal_offset` and shifts both the drawing and the clicks by it. It follows the
-  caret only when the caret has moved, so that you can drag the scrollbar away from it (ADR-0175).
+  keeps its own `horizontal_offset`. It follows the caret only when the caret has moved, so that you can
+  drag the scrollbar away from it (ADR-0175). After a click or a drag it does not, or the text would move
+  away under the pointer (#229).
+- Do not draw or place a click by `horizontal_offset` itself. After a long line has gone out of sight, it
+  can be more than the lines on screen need. The text is then drawn further to the right than it says.
+  Use `text_origin` from `TextEditor::geometry` (#228).
 
 ## The strip with the line numbers
 
@@ -101,10 +120,10 @@ character:
 
 - `layout` leaves it out of the width in which lines wrap. Otherwise the ends of wrapped lines are out of
   sight on the right.
-- `update` and `Update::from_event` leave it out for clicks, for dragging and for the scrollbars.
-- `input_method` and `draw` leave it out for the caret and the text.
+- `TextEditor::geometry` leaves it out for drawing, clicks, dragging, the scrollbars, following the caret
+  and the popup of an input method.
 
-All of them get the width from `geometry::gutter_width`.
+Both get the width from `TextEditor::gutter_width`.
 
 ## Colours inside the widget
 

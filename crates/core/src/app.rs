@@ -1716,12 +1716,12 @@ fn replace_current(state: &mut State, selection: (usize, usize)) -> Vec<Effect> 
     };
     let mut fx = apply_rewrite(state, rep.text);
     let content = state.docs[state.active].content();
-    let mut next = matcher.find_from(content, find::resume_after(content, rep.range));
-    // An empty match right behind the new text is the place that was just replaced, and is
-    // passed over (#497). At the end of the text there is nothing behind it.
+    // As in `replace_all`, an empty match right behind the new text does not count (#497,
+    // #514). At the end of the text there is nothing behind it.
     let end = rep.range.end;
     let same = find::Match { start: end, end };
-    if rep.was_empty && next == Some(same) {
+    let mut next = matcher.find_from(content, end);
+    if next == Some(same) {
         let past = find::resume_after(content, same);
         next = matcher.find_from(content, past).filter(|m| m.start > end);
     }
@@ -3348,18 +3348,14 @@ mod tests {
 
     #[test]
     fn replace_takes_the_empty_match_that_is_shown() {
-        // Regression (#231): it took the match that ends there instead.
-        let mut s = State::default();
-        update(&mut s, Message::Edited("aab".into()));
-        update(&mut s, Message::FindOpened);
-        update(&mut s, Message::FindOptionToggled(FindOption::Regex));
-        update(&mut s, Message::FindQueryChanged("a*".into()));
-        update(&mut s, Message::ReplaceTextChanged("a".into()));
+        // Regression (#231): it took the match that ends there instead. The `b` that comes
+        // in makes a match `bc`, and the end of the text behind it is shown.
+        let mut s = regex_replace("xc", "x|bc|$", "b");
         replace_next(&mut s);
-        assert_eq!(s.find.current, Some(Match { start: 1, end: 1 }));
+        assert_eq!(s.find.current, Some(Match { start: 2, end: 2 }));
         update(&mut s, Message::ReplaceTextChanged("X".into()));
         replace_next(&mut s);
-        assert_eq!(s.active_doc().content(), "aXb");
+        assert_eq!(s.active_doc().content(), "bcX");
     }
 
     /// A tab with `text` and the find bar open on the regex `query`, with the first
@@ -3446,6 +3442,27 @@ mod tests {
     }
 
     #[test]
+    fn replace_goes_on_right_behind_the_new_text() {
+        // Regression (#514): with an empty replacement the search went on a letter too late.
+        let mut s = regex_replace("a  b\nsee  here", " ", "");
+        let fx = replace_next(&mut s);
+        assert_eq!(s.active_doc().content(), "a b\nsee  here");
+        assert_eq!(reveal(&fx), Some((1, 2)));
+        assert_eq!((s.find.ordinal, s.find.count), (1, 3));
+    }
+
+    #[test]
+    fn replace_passes_over_an_empty_match_behind_any_match() {
+        // Regression (#514): behind a match that was not empty it was taken.
+        let mut s = regex_replace("xb", "x*", "X");
+        replace_next(&mut s);
+        assert_eq!(s.find.current, Some(Match { start: 2, end: 2 }));
+        assert_eq!((s.find.ordinal, s.find.count), (2, 2));
+        replace_next(&mut s);
+        assert_eq!(s.active_doc().content(), "XbX");
+    }
+
+    #[test]
     fn replace_gets_past_an_empty_match_after_undo() {
         let mut s = regex_replace("a\nb", "$", ";");
         replace_next(&mut s);
@@ -3458,12 +3475,14 @@ mod tests {
     }
 
     proptest! {
-        /// For a search that only finds empty places, pressing `Replace` once for each
-        /// of them gives what `Replace All` gives (#497).
+        /// Pressing `Replace` once for each match gives what `Replace All` gives (#497,
+        /// #514), for searches that the new text neither makes nor breaks.
         #[test]
-        fn replace_on_each_empty_match_is_replace_all(
+        fn replace_on_each_match_is_replace_all(
             text in "[abé \n\r]{0,12}",
-            query in prop_oneof![Just("^"), Just("$"), Just("^$"), Just(r"\b")],
+            query in prop::sample::select(vec![
+                "^", "$", "^$", r"\b", "a*", "a?", "a|$", "a|^", "a*$", "a", "ab|a",
+            ]),
             replacement in "[x; \n\r]{0,3}",
         ) {
             let mut all = regex_replace(&text, query, &replacement);

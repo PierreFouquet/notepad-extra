@@ -71,8 +71,6 @@ pub struct Replacement {
     pub text: String,
     /// The bytes the replacement takes up.
     pub range: Match,
-    /// Whether the match that was replaced is an empty one.
-    pub was_empty: bool,
 }
 
 /// A limit on the compiled pattern, so that one like `a{999999}{999999}` is refused
@@ -231,7 +229,6 @@ impl Matcher {
         let new_end = out.len();
         out.push_str(&text[end..]);
         Some(Replacement {
-            was_empty: start == end,
             text: out,
             range: Match {
                 start,

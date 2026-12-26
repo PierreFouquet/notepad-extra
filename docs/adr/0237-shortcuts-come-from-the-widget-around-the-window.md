@@ -54,7 +54,7 @@ because a change in the text or another tab would have to be taken out of that o
   document while the caret is in it.
 - While the app is busy, iced hands over several events at once, and the widgets still show the window from
   before the first one. So a key after a shortcut or a click, and a click after a key, wait in this widget
-  for the next frame (#432). What comes after them waits too, so the order stays.
+  until the window is made anew (#432). What comes after them waits too, so the order stays.
 - A key after a letter does not wait. Nor does one after zooming, `F3`, or Undo and Redo in the text: they
   leave the keyboard where it is, and while the key is held they come faster than a long text can be
   drawn. A new shortcut of that kind belongs on their list in `keyboard.rs`.

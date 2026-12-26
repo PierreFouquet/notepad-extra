@@ -68,7 +68,7 @@ pub fn keyboard<'a>(content: Element<'a, Message>, screen: Screen) -> Element<'a
 
 /// While the app is busy, iced hands over several events at once. The widgets do not show
 /// yet what the first of them did, so a letter typed right after Ctrl+F would go into the
-/// text (#432). Such events wait for the next frame, which comes with a new `Keyboard`.
+/// text (#432). Such events wait until the window is made anew, with a new `Keyboard`.
 struct Keyboard<'a> {
     content: Element<'a, Message>,
     screen: Screen,
@@ -88,7 +88,7 @@ struct State {
     list_open: bool,
     /// The screen when the keyboard was last given out.
     seen: Option<Screen>,
-    /// The events that wait for the next frame, in their order.
+    /// The events that wait until the window is made anew, in their order.
     waiting: Vec<Event>,
 }
 
@@ -247,25 +247,21 @@ impl Widget<Message, Theme, Renderer> for Keyboard<'_> {
     ) {
         self.give_out(tree, layout, renderer);
         let state = tree.state.downcast_mut::<State>();
-        let waiting = if self.keys_wait || self.clicks_wait {
-            Vec::new()
-        } else {
-            std::mem::take(&mut state.waiting)
-        };
+        let waiting = std::mem::take(&mut state.waiting);
         // An open list keeps a click for itself. Its message tells that there was one.
         if state.list_open && !shell.is_empty() {
             self.keys_wait = true;
         }
         for event in waiting.iter().chain([event]) {
-            let waiting = &mut tree.state.downcast_mut::<State>().waiting;
+            let state = tree.state.downcast_mut::<State>();
             let waits = match event {
                 Event::Keyboard(_) | Event::InputMethod(_) => self.keys_wait,
                 Event::Mouse(mouse::Event::ButtonPressed(_))
                 | Event::Touch(touch::Event::FingerPressed { .. }) => self.clicks_wait,
                 _ => false,
             };
-            if waits || !waiting.is_empty() {
-                waiting.push(event.clone());
+            if waits || !state.waiting.is_empty() {
+                state.waiting.push(event.clone());
                 continue;
             }
             // With one shell for all, a widget that keeps one event for itself would hide
@@ -275,7 +271,7 @@ impl Widget<Message, Theme, Renderer> for Keyboard<'_> {
             self.pass_on(
                 tree, event, layout, cursor, renderer, clipboard, &mut own, viewport,
             );
-            // Without a message there is no new frame to wait for.
+            // Without a message the window is not made anew.
             if !own.is_empty() {
                 match event {
                     Event::Keyboard(_) | Event::InputMethod(_) => self.clicks_wait = true,

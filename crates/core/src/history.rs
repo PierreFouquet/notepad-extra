@@ -73,6 +73,22 @@ pub fn diff(old: &str, new: &str) -> Option<Edit> {
     })
 }
 
+/// Move `edit`, which only adds text, to the left to byte `to`, if the result is the same
+/// there. `text` is the one with or without the edit.
+fn move_left(edit: &mut Edit, to: usize, text: &str) {
+    let Some(between) = text.get(to..edit.at) else {
+        return;
+    };
+    // Then `between` also stands behind the added text. This mostly ends at the first letter.
+    let added = edit.inserted.bytes().rev();
+    let mut behind = added.chain(between.bytes().rev());
+    if between.bytes().rev().all(|b| behind.next() == Some(b)) {
+        edit.at = to;
+        edit.inserted.insert_str(0, between);
+        edit.inserted.truncate(edit.inserted.len() - between.len());
+    }
+}
+
 /// Block sizes for [`common_prefix`] and [`common_suffix`]. Comparing two blocks is
 /// one `memcmp`, which is fast. The search goes in large blocks up to the first
 /// difference, then in small ones, and byte by byte only within the last 64. Why
@@ -189,6 +205,29 @@ impl History {
             None => Clean::Empty,
         };
         self.coalescible = false;
+    }
+
+    /// Like the function [`diff`], for an edit that [`History::record`] gets next.
+    /// `old` is the text after the newest step.
+    ///
+    /// If a letter is typed right before the same letter, the texts do not tell which of
+    /// the two is new, and `diff` takes the last one. So the newest step or this edit can
+    /// be too far to the right. If they meet further left, they are moved there, and all
+    /// the letters of a word join one step (#426).
+    pub fn diff(&mut self, old: &str, new: &str) -> Option<Edit> {
+        let mut edit = diff(old, new)?;
+        if self.coalescible
+            && edit.removed.is_empty()
+            && let Some(Entry { edit: top, .. }) = self.undo.back_mut()
+        {
+            let end = top.at + top.inserted.len();
+            if end <= edit.at {
+                move_left(&mut edit, end, old);
+            } else if let Some(to) = edit.at.checked_sub(top.inserted.len()) {
+                move_left(top, to, old);
+            }
+        }
+        Some(edit)
     }
 
     /// Add an edit that comes from the editor, such as a typed letter or a paste. It
@@ -650,7 +689,7 @@ mod tests {
     /// Change the text the way the core does: compare, record, and keep the new
     /// text.
     fn type_into(h: &mut History, content: &mut String, new: &str) {
-        if let Some(edit) = diff(content, new) {
+        if let Some(edit) = h.diff(content, new) {
             h.record(edit);
             *content = new.to_string();
         }
@@ -719,6 +758,53 @@ mod tests {
         assert_eq!(c, "", "a single undo removes the whole word");
     }
 
+    /// Type `word` letter by letter at byte `at` of `text`, then undo and redo it.
+    fn type_at(text: &str, at: usize, word: &str) {
+        let mut h = History::new();
+        let mut c = text.to_string();
+        for (i, letter) in word.char_indices() {
+            let mut new = c.clone();
+            new.insert(at + i, letter);
+            type_into(&mut h, &mut c, &new);
+        }
+        let typed = c.clone();
+        assert_eq!(h.undo_depth(), 1, "{word:?} at {at} of {text:?}");
+        undo(&mut h, &mut c);
+        assert_eq!(c, text);
+        redo(&mut h, &mut c);
+        assert_eq!(c, typed);
+    }
+
+    #[test]
+    fn typing_before_the_same_letters_is_one_step() {
+        // Regression (#426): the text does not tell which of two spaces side by side is
+        // the new one. The next letter then seemed to be at another place.
+        type_at("The cat sat.", 7, " quickly");
+        type_at("the cat", 0, "then ");
+        // The first letter seems to be one place further right, the second one two.
+        type_at("aba", 0, "ab");
+        type_at("-----", 0, "- -");
+        type_at("a é b", 1, " é è");
+    }
+
+    #[test]
+    fn typing_at_another_place_is_another_step() {
+        for (first, second) in [
+            ("€aéé", "x€aéé"),   // before all of it
+            ("€aéé", "€xaéé"),   // two bytes before that is the middle of the `€`
+            ("a aéé", "aéa éé"), // the same letter, but not beside it
+            ("€éa", "€éaé"),     // behind it, with another letter between them
+        ] {
+            let mut h = History::new();
+            let mut c = first.replacen('é', "", 1);
+            type_into(&mut h, &mut c, first);
+            type_into(&mut h, &mut c, second);
+            assert_eq!(h.undo_depth(), 2, "{first:?} to {second:?}");
+            undo(&mut h, &mut c);
+            assert_eq!(c, first);
+        }
+    }
+
     #[test]
     fn a_newline_breaks_the_typing_run() {
         let mut h = History::new();
@@ -769,6 +855,18 @@ mod tests {
         type_into(&mut h, &mut c, "aX"); // type something else
         assert!(!redo(&mut h, &mut c), "redo future must be gone");
         assert_eq!(c, "aX");
+    }
+
+    proptest! {
+        /// Also where the word is made of the letters around it (#426).
+        #[test]
+        fn typing_a_word_anywhere_is_one_step(
+            before in "[ab é]{0,6}",
+            word in "[ab é]{1,6}",
+            after in "[ab é]{0,6}",
+        ) {
+            type_at(&format!("{before}{after}"), before.len(), &word);
+        }
     }
 
     // ---- History: dirty tracking ----

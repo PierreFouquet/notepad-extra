@@ -344,10 +344,10 @@ impl Document {
     /// `false`, and records nothing, if the text is the same, as after a mere move of the
     /// caret.
     ///
-    /// [`crate::history::diff`] finds the one place that changed, and only the
+    /// [`crate::History::diff`] finds the one place that changed, and only the
     /// lines there are counted again. `new_content` is moved and not copied (#126).
     pub(crate) fn commit(&mut self, new_content: String) -> bool {
-        let Some(edit) = crate::history::diff(&self.content, &new_content) else {
+        let Some(edit) = self.history.diff(&self.content, &new_content) else {
             return false;
         };
         self.splice(&edit, Rewrite::Adopt(new_content));

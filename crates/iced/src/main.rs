@@ -2353,8 +2353,10 @@ impl Shell {
 
     /// Make the change of a field to `text` a step that can be undone there.
     fn record_typed(&mut self, field: FindField, text: &str) {
-        if let Some(edit) = core::diff(self.field_text(field), text) {
-            self.field_history[field as usize].record(edit);
+        let old = self.field_text(field).to_owned();
+        let history = &mut self.field_history[field as usize];
+        if let Some(edit) = history.diff(&old, text) {
+            history.record(edit);
             self.replaced = None;
         }
     }

@@ -28,7 +28,8 @@ Every change to the text can be taken back, one step at a time, and brought back
 - What was typed right before or right after a `Replace`, an `All` or a text operation is never part
   of its step, and two of them one after the other are two steps (ADR-0024).
 - A paste without a line break counts as typing, unless it replaces selected text. It belongs to the
-  same step as the typing, or another such paste, right before or after it (ADR-0024).
+  same step as the typing, or another such paste, right before or after it (ADR-0024). A single
+  carriage return, as in text from the classic Mac OS, is a line break too (ADR-0223).
 
 ### What is kept
 
@@ -41,8 +42,6 @@ Every change to the text can be taken back, one step at a time, and brought back
 
 ### Known problems
 
-- #415: a paste whose lines end in a single carriage return joins the typing right before or after it,
-  as if it had no line break.
 - #426: a word typed behind another word in the middle of a line is taken back in two steps, first the
   word and then its space.
 
@@ -66,6 +65,7 @@ Every change to the text can be taken back, one step at a time, and brought back
   `tests::shift_variants_select_the_secondary_intent`.
 - Steps: `history::tests::adjacent_typing_coalesces_into_one_step`,
   `history::tests::a_newline_breaks_the_typing_run`,
+  `history::tests::a_paste_with_a_line_break_joins_no_typing`,
   `history::tests::a_deletion_is_its_own_step_and_seals_typing`,
   `history::tests::typing_after_save_does_not_coalesce_into_the_saved_step`,
   `app::tests::replace_all_replaces_everything_in_one_undo_step`,

@@ -15,6 +15,10 @@ article into a new document. Save it, close it and open it again.
 4. Scroll to the top, delete one word there, scroll to the bottom, and take the deletion back.
 5. Save the file, and then take back one more step.
 6. Keep taking back until nothing changes any more.
+7. Copy two lines that end as on an old Mac. To do so, type
+   `printf 'one\rtwo' | xclip -selection clipboard` in a terminal, on a Mac `printf 'one\rtwo' | pbcopy`,
+   or in PowerShell ``Set-Clipboard "one`rtwo"``. Go to the end of the text, type `abc`, paste, and type
+   `xyz`. Then take back one step, and another one.
 
 ## Expected
 
@@ -27,3 +31,5 @@ article into a new document. Save it, close it and open it again.
    saved one.
 6. The text is as it was when the file was opened. Nothing else happens when there is nothing left
    to take back.
+7. The pasted text takes up two lines. The first step takes back only `xyz`, and the second one only the
+   pasted text, so that `abc` is still there.

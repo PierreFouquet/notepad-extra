@@ -155,6 +155,13 @@ open. While the About panel is open, only Escape works; see [About and links](ab
 - What was typed before it: `keyboard::tests::a_letter_typed_right_after_undo_is_not_what_it_takes_back`,
   `keyboard::tests::undo_and_redo_right_after_escape_are_for_the_text`,
   `keyboard::tests::keys_right_after_the_escape_that_closes_the_about_panel_are_not_lost`.
+- What is typed after it: `keyboard::tests::a_busy_app_does_the_same_as_an_idle_one`,
+  `keyboard::tests::what_is_typed_right_after_a_shortcut_goes_to_where_the_caret_is_then`,
+  `keyboard::tests::what_is_typed_right_after_a_click_goes_to_where_the_caret_is_then`,
+  `keyboard::tests::what_is_typed_right_after_a_click_that_does_nothing_is_typed_at_once`,
+  `keyboard::tests::two_clicks_at_once_both_go_to_what_was_there`,
+  `keyboard::tests::keys_that_wait_come_before_new_ones`,
+  `keyboard::tests::zooming_does_not_wait_for_the_step_before`.
 - Other keyboards: `tests::a_letter_that_is_not_latin_counts_as_the_place_of_its_key`,
   `tests::a_latin_letter_or_a_sign_counts_wherever_its_key_is`,
   `keyboard::tests::select_all_copy_and_paste_work_with_a_russian_keyboard`.

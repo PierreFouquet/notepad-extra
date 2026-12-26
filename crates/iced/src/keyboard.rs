@@ -58,12 +58,30 @@ pub fn in_the_text(press: KeyPress) -> Option<Binding<Message>> {
 
 /// Put the widget that gives out the keyboard around `content`, the whole window.
 pub fn keyboard<'a>(content: Element<'a, Message>, screen: Screen) -> Element<'a, Message> {
-    Element::new(Keyboard { content, screen })
+    Element::new(Keyboard {
+        content,
+        screen,
+        waits: Waits::Nothing,
+    })
 }
 
 struct Keyboard<'a> {
     content: Element<'a, Message>,
     screen: Screen,
+    waits: Waits,
+}
+
+/// What has to wait for the next frame. While the app is busy, iced hands over several
+/// events at once. The widgets do not show yet what the first of them did, so a letter
+/// typed right after Ctrl+F would go into the text (#432).
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Waits {
+    Nothing,
+    /// After a click that did something, the keys. A second click still goes to what the
+    /// user saw, and not to what has moved there.
+    Keys,
+    /// After a shortcut, keys and clicks.
+    Everything,
 }
 
 /// What is remembered from one event to the next.
@@ -75,6 +93,8 @@ struct State {
     list_open: bool,
     /// The screen when the keyboard was last given out.
     seen: Option<Screen>,
+    /// The events that wait for the next frame.
+    waiting: Vec<Event>,
 }
 
 /// Finds out who has the keyboard.
@@ -128,6 +148,32 @@ impl Widget<Message, Theme, Renderer> for Keyboard<'_> {
         viewport: &Rectangle,
     ) {
         self.give_out(tree, layout, renderer);
+        // A new frame comes with a new `Keyboard`, for which nothing waits.
+        if self.waits == Waits::Nothing {
+            for event in std::mem::take(&mut tree.state.downcast_mut::<State>().waiting) {
+                // With one shell for all, a widget that keeps this event for itself would
+                // hide the next one from the others.
+                let mut messages = Vec::new();
+                let own = &mut Shell::new(&mut messages);
+                self.update(
+                    tree, &event, layout, cursor, renderer, clipboard, own, viewport,
+                );
+                for message in messages {
+                    shell.publish(message);
+                }
+                shell.invalidate_layout();
+                shell.request_redraw();
+            }
+        }
+        let waiting = &mut tree.state.downcast_mut::<State>().waiting;
+        let waits = match event {
+            Event::Keyboard(_) | Event::InputMethod(_) => self.waits != Waits::Nothing,
+            _ => self.waits == Waits::Everything || !waiting.is_empty(),
+        };
+        if waits {
+            waiting.push(event.clone());
+            return;
+        }
         let shortcut = matches!(
             event,
             Event::Keyboard(keyboard::Event::KeyPressed { modifiers, .. })
@@ -185,8 +231,13 @@ impl Widget<Message, Theme, Renderer> for Keyboard<'_> {
             && let Some(message) = on_key(before.0.as_ref(), key, *physical_key, *modifiers)
             && (!self.screen.covered || matches!(message, Message::Escape))
         {
-            // Escape closes the panel, and the next key may come before the next frame.
-            self.screen.covered = false;
+            // Zooming moves no caret, and each size that is drawn lays out the whole text.
+            if !matches!(
+                message,
+                Message::ZoomIn | Message::ZoomOut | Message::ZoomReset
+            ) {
+                self.waits = Waits::Everything;
+            }
             shell.publish(message);
         }
         if typed && (self.screen.covered || menu_open && before.0 == Some(TEXT)) {
@@ -195,6 +246,15 @@ impl Widget<Message, Theme, Renderer> for Keyboard<'_> {
         content.update(
             inner, event, layout, cursor, renderer, clipboard, shell, viewport,
         );
+        let click = matches!(
+            event,
+            Event::Mouse(mouse::Event::ButtonPressed(_) | mouse::Event::ButtonReleased(_))
+                | Event::Touch(_)
+        );
+        // Without a message there is no new frame.
+        if click && !shell.is_empty() {
+            self.waits = Waits::Keys;
+        }
         if may_take_it {
             let mut after = Look::default();
             content.operate(inner, layout, renderer, &mut after);
@@ -327,6 +387,9 @@ mod tests {
     use iced_test::selector::{Bounded, Selector};
     use iced_test::{Simulator, simulator};
     use notepad_core::{DiskMeta, FileEncoding};
+    use proptest::collection::vec;
+    use proptest::prelude::*;
+    use proptest::sample::select;
     use std::path::PathBuf;
     use std::time::Instant;
 
@@ -371,11 +434,13 @@ mod tests {
             self.events(&[event]);
         }
 
-        /// One round of iced's own loop: the events that have arrived, their messages, and
-        /// after each message a new frame.
+        /// One round of iced's own loop: the events that have arrived, all their messages,
+        /// and then a new frame.
         fn events(&mut self, events: &[Event]) {
-            for message in self.messages(events) {
-                self.send(message);
+            let messages = self.messages(events);
+            if !messages.is_empty() {
+                self.carry_out(messages);
+                self.draws();
             }
         }
 
@@ -412,21 +477,35 @@ mod tests {
         }
 
         fn send(&mut self, message: Message) {
-            let actions = task::into_stream(self.shell.update(message));
+            self.carry_out(vec![message]);
+            self.draws();
+        }
+
+        fn carry_out(&mut self, messages: Vec<Message>) {
+            let mut operations = Vec::new();
+            for message in messages {
+                let Some(mut actions) = task::into_stream(self.shell.update(message)) else {
+                    continue;
+                };
+                while let Some(Some(action)) = actions.next().now_or_never() {
+                    if let Action::Widget(operation) = action {
+                        operations.push(operation);
+                    }
+                }
+            }
             let mut ui = UserInterface::build(
                 self.shell.view(),
                 SIZE,
                 std::mem::take(&mut self.cache),
                 &mut self.renderer,
             );
-            if let Some(mut actions) = actions {
-                while let Some(Some(action)) = actions.next().now_or_never() {
-                    if let Action::Widget(mut operation) = action {
-                        ui.operate(&self.renderer, operation.as_mut());
-                    }
-                }
+            for mut operation in operations {
+                ui.operate(&self.renderer, operation.as_mut());
             }
             self.cache = ui.into_cache();
+        }
+
+        fn draws(&mut self) {
             self.event(Event::Window(
                 window::Event::RedrawRequested(Instant::now()),
             ));
@@ -491,6 +570,13 @@ mod tests {
             self.clicks_at(place);
         }
 
+        /// Click on the widget with this text, and `events` right after that.
+        fn clicks_and(&mut self, on: &str, events: &[Event]) {
+            self.cursor = Cursor::Available(self.place_of(on));
+            let click = simulator::click().chain(events.iter().cloned());
+            self.events(&click.collect::<Vec<_>>());
+        }
+
         fn place_of<S>(&self, on: S) -> Point
         where
             S: Selector + Send,
@@ -537,6 +623,35 @@ mod tests {
             *modifiers = held;
         }
         press
+    }
+
+    const KEYS: usize = 20;
+    /// So many of them are shortcuts.
+    const SHORTCUTS: usize = 10;
+
+    /// One of [`KEYS`] events from the keyboard, most of them presses.
+    fn key(which: usize) -> Event {
+        let ctrl = |key| with(Modifiers::COMMAND, character(key));
+        let named = |key| simulator::press_key(key, None);
+        match which {
+            0 => ctrl("f"),
+            1 => ctrl("h"),
+            2 => ctrl("g"),
+            3 => ctrl("n"),
+            4 => ctrl("z"),
+            5 => ctrl("y"),
+            6 => ctrl("a"),
+            7 => named(Named::F3),
+            8 | 9 => named(Named::Escape),
+            10 => named(Named::Enter),
+            11 => named(Named::Backspace),
+            12 => named(Named::ArrowLeft),
+            13 => tab(),
+            14 => Event::InputMethod(input_method::Event::Commit("é".into())),
+            15 => character("2"),
+            16 | 17 => character("b"),
+            _ => character("a"),
+        }
     }
 
     /// Open a file, as after a choice in the file dialog.
@@ -1112,6 +1227,153 @@ mod tests {
         assert!(app.shell.core.find.open, "one Escape closes one thing");
         app.presses(Named::Escape);
         assert!(!app.shell.core.find.open);
+    }
+
+    /// #432
+    #[test]
+    fn what_is_typed_right_after_a_shortcut_goes_to_where_the_caret_is_then() {
+        let ctrl = |key| with(Modifiers::COMMAND, character(key));
+        let escape = simulator::press_key(Named::Escape, None);
+        let word = Event::InputMethod(input_method::Event::Commit("dög".into()));
+        let mut app = App::start();
+        app.types("cat");
+        app.shortcut("a");
+        app.events(&[ctrl("f"), character("a"), character("t")]);
+        assert_eq!(app.shell.core.find.query, "catat");
+        app.events(&[ctrl("h"), word]);
+        assert_eq!(app.shell.core.find.replacement, "dög");
+        app.events(&[ctrl("z"), character("x")]);
+        assert_eq!(app.shell.core.find.replacement, "x");
+        app.events(&[ctrl("g"), character("1"), ctrl("f"), character("s")]);
+        assert_eq!(app.shell.goto_input, "1");
+        assert_eq!(app.shell.core.find.query, "catats");
+        assert_eq!(app.text(), "cat");
+        app.events(&[escape, character("!")]);
+        assert_eq!(app.text(), "!");
+        app.cursor = Cursor::Available(IN_THE_TEXT);
+        let mut events = vec![ctrl("f")];
+        events.extend(simulator::click().chain([character("?")]));
+        app.events(&events);
+        assert_eq!(app.text(), "!?");
+        app.shortcut("f");
+        app.events(&[ctrl("n"), character("n")]);
+        assert_eq!(app.text(), "n");
+    }
+
+    /// #432
+    #[test]
+    fn what_is_typed_right_after_a_click_goes_to_where_the_caret_is_then() {
+        let mut app = App::start();
+        app.types("cat");
+        app.clicks_and("About", &[with(Modifiers::COMMAND, character("n"))]);
+        assert!(app.shell.core.about_open());
+        assert_eq!(app.shell.core.docs.len(), 1);
+        app.clicks_and("Close", &[character("s")]);
+        assert_eq!(app.text(), "cats");
+        let word = Event::InputMethod(input_method::Event::Commit("a".into()));
+        app.clicks_and("Find", &[word]);
+        assert_eq!(app.shell.core.find.query, "a");
+        app.clicks("Find");
+        // The second click closes the bar again, after the letter.
+        let mut events = vec![character("b")];
+        events.extend(simulator::click());
+        app.clicks_and("Find", &events);
+        assert_eq!(app.shell.core.find.query, "ab");
+        assert!(!app.shell.core.find.open);
+        assert_eq!(app.text(), "cats");
+    }
+
+    /// #432. Nothing is drawn after such a click, so the key must not wait for that.
+    #[test]
+    fn what_is_typed_right_after_a_click_that_does_nothing_is_typed_at_once() {
+        let mut app = App::start();
+        app.cursor = Cursor::Available(BESIDE_THE_BUTTONS);
+        let mut events: Vec<_> = simulator::click().collect();
+        assert!(app.messages(&events).is_empty());
+        events.push(character("a"));
+        app.events(&events);
+        assert_eq!(app.text(), "a");
+    }
+
+    /// With 20,000 lines, 100 steps took 7 s when each of them was drawn (debug build).
+    #[test]
+    fn zooming_does_not_wait_for_the_step_before() {
+        let zoom = with(Modifiers::COMMAND, character("="));
+        assert_eq!(App::start().messages(&vec![zoom; 9]).len(), 9);
+    }
+
+    /// The second click must not hit what was behind the button.
+    #[test]
+    fn two_clicks_at_once_both_go_to_what_was_there() {
+        let mut app = App::start();
+        app.types("cat");
+        app.presses(Named::Home);
+        app.clicks("About");
+        app.clicks_and("Close", &simulator::click().collect::<Vec<_>>());
+        app.types("s");
+        assert_eq!(app.text(), "scat");
+    }
+
+    /// #432. While the app draws, more keys can come.
+    #[test]
+    fn keys_that_wait_come_before_new_ones() {
+        let mut app = App::start();
+        let find = with(Modifiers::COMMAND, character("f"));
+        let messages = app.messages(&[find, character("d")]);
+        app.carry_out(messages);
+        app.types("og");
+        assert_eq!(app.shell.core.find.query, "dog");
+    }
+
+    /// All texts and what is open, and at the end a letter for whoever has the keyboard.
+    fn state_of(app: &mut App) -> String {
+        app.types("!");
+        let core = &app.shell.core;
+        let texts: Vec<_> = core.docs.iter().map(|doc| doc.content()).collect();
+        let find = &core.find;
+        format!(
+            "{texts:?} {} {} {:?} {:?} {:?} {}",
+            core.active,
+            find.open,
+            find.query,
+            find.replacement,
+            app.shell.goto_input,
+            core.about_open()
+        )
+    }
+
+    /// #432. Each group of events arrives at once in one app, and one by one in the other.
+    /// A group has at most one click, because iced knows only one place of the pointer
+    /// for all of them.
+    #[test]
+    fn a_busy_app_does_the_same_as_an_idle_one() {
+        let mut app = App::start();
+        let buttons = ["Find", "About"].map(|name| app.place_of(name));
+        app.clicks("About");
+        let close = app.place_of("Close");
+        let places = [close, IN_THE_TEXT, BESIDE_THE_BUTTONS].into_iter();
+        let places: Vec<_> = places.chain(buttons).map(Some).chain([None]).collect();
+        let keys = |until| vec(0..until, 0..5);
+        let groups = vec((keys(SHORTCUTS), select(places), keys(KEYS)), 1..6);
+        let config = ProptestConfig::with_cases(3000);
+        proptest!(config, |(groups in groups)| {
+            let mut busy = App::start();
+            let mut idle = App::start();
+            for (n, (before, place, after)) in groups.into_iter().enumerate() {
+                let mut events: Vec<_> = before.into_iter().map(key).collect();
+                if let Some(place) = place {
+                    // Two clicks at the same place could be a double-click.
+                    let place = place + Vector::new(n as f32 * 7.0 - 14.0, 0.0);
+                    busy.cursor = Cursor::Available(place);
+                    idle.cursor = busy.cursor;
+                    events.extend(simulator::click());
+                }
+                events.extend(after.into_iter().map(key));
+                busy.events(&events);
+                events.into_iter().for_each(|event| idle.event(event));
+            }
+            prop_assert_eq!(state_of(&mut busy), state_of(&mut idle));
+        });
     }
 
     /// While the app is busy, several keys arrive at once.

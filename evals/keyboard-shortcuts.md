@@ -21,7 +21,9 @@ on. Use the shortcuts you know from other programs, because the app does not lis
 8. Save the document under a name.
 9. Switch your keyboard to Russian, or to another language with letters of its own. Type a word,
    select it, search for it, close the search, and save.
-10. Switch your keyboard back. Open a new tab, and close the app.
+10. Switch your keyboard back. Select everything, copy it, and paste it again and again, until the app
+    needs a moment for it. Right after one more paste, start a search and type a word, without waiting.
+11. Save, open a new tab, and close the app.
 
 ## Expected
 
@@ -38,4 +40,5 @@ on. Use the shortcuts you know from other programs, because the app does not lis
    it is.
 8. The app asks for a name, and the tab shows it afterwards.
 9. The same shortcuts work, on the same keys as before.
-10. The app closes without asking, because everything is saved.
+10. The whole word is in the search, and no letter of it is in the text.
+11. The app closes without asking, because everything is saved.

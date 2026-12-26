@@ -52,8 +52,10 @@ because a change in the text or another tab would have to be taken out of that o
   fit the field must not end the app.
 - A new text field that should have its own Undo has to be in `FindField`. Otherwise Ctrl+Z changes the
   document while the caret is in it.
-- While the app is busy, what is typed after a shortcut still goes to where the caret was before it
-  (#432).
+- While the app is busy, iced hands over several keys at once, and the widgets still show the window from
+  before the first one. So what comes after a shortcut or a click waits in this widget for the next frame
+  (#432). Letters after letters do not wait, and zooming does not hold anything up, because each frame with
+  another size lays out the whole text.
 - If an open list or menu of iced kept key presses for itself, no shortcut would work while it is open.
   None does today, and a test presses one with a list open.
 - Each key press with Ctrl, Cmd or Alt costs one walk through the widgets on screen. Typing costs none.

@@ -1868,14 +1868,9 @@ impl Shell {
             Message::FindQueryChanged(q) => self.typed_into(FindField::Find, q),
             Message::ReplaceQueryChanged(r) => self.typed_into(FindField::Replace, r),
             Message::GoToInputChanged(s) => self.typed_into(FindField::GoTo, s),
-            // These are for the document right after a replacement, and also if Escape has
-            // closed the bar before this key while the app was busy (#432).
-            Message::UndoIn(_) if !self.core.find.open || self.next_is_replacement()[0] => {
-                self.dispatch(Message::Undo)
-            }
-            Message::RedoIn(_) if !self.core.find.open || self.next_is_replacement()[1] => {
-                self.dispatch(Message::Redo)
-            }
+            // These are for the document right after a replacement.
+            Message::UndoIn(_) if self.next_is_replacement()[0] => self.dispatch(Message::Undo),
+            Message::RedoIn(_) if self.next_is_replacement()[1] => self.dispatch(Message::Redo),
             Message::UndoIn(field) => self.step_in(field, core::History::undo),
             Message::RedoIn(field) => self.step_in(field, core::History::redo),
             Message::FindNext => self.apply_core(core::Message::FindNext, Resync::No),
@@ -8532,12 +8527,6 @@ mod ui_tests {
         assert!(!shell.core.active_doc().dirty(), "starts clean");
 
         let mut ui = simulator(shell.view());
-        // Click into the editor to give it the focus. In the default window of 1024×768
-        // the bars above it end at about 110px, and the status bar begins at about
-        // 740px, so (400, 400) is in the editor. The `mouse_area` around it has no
-        // `on_press`, so the click goes through to the editor.
-        ui.point_at(Point::new(400.0, 400.0));
-        let _ = ui.simulate(simulator::click());
         let _ = ui.typewrite("hello");
         for message in ui.into_messages() {
             let _ = shell.update(message);
@@ -8556,8 +8545,6 @@ mod ui_tests {
         // right-to-left letter after it, cosmic-text used to panic at the next layout.
         let (mut shell, _) = Shell::new();
         let mut ui = simulator(shell.view());
-        ui.point_at(Point::new(400.0, 400.0)); // focus the editor, as above
-        let _ = ui.simulate(simulator::click());
         let _ = ui.typewrite("abc\u{2029}\u{5e9}");
         for message in ui.into_messages() {
             let _ = shell.update(message);

@@ -1,0 +1,8 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+cc fd26333e7216ffd6cf3bbf4d709722d1cd268d4f2d31127960410bfcacdacd91 # shrinks to groups = [([], Some(Point { x: 400.0, y: 700.0 }), [Keyboard(KeyPressed { key: Named(Tab), modified_key: Named(Tab), physical_key: Unidentified(Unidentified), location: Standard, modifiers: Modifiers(0x0), text: Some("\t"), repeat: false })]), ([], Some(Point { x: 400.0, y: 700.0 }), [Keyboard(KeyPressed { key: Named(ArrowLeft), modified_key: Named(ArrowLeft), physical_key: Unidentified(Unidentified), location: Standard, modifiers: Modifiers(0x0), text: None, repeat: false })]), ([Keyboard(KeyPressed { key: Named(Tab), modified_key: Named(Tab), physical_key: Unidentified(Unidentified), location: Standard, modifiers: Modifiers(0x0), text: Some("\t"), repeat: false })], Some(Point { x: 826.4922, y: 431.4 }), [Keyboard(KeyPressed { key: Named(Enter), modified_key: Named(Enter), physical_key: Unidentified(Unidentified), location: Standard, modifiers: Modifiers(0x0), text: None, repeat: false })]), ([], Some(Point { x: 826.4922, y: 431.4 }), [])]
+cc 26ba149980e14908beacbf83376f9480391bd3b2488d9afc00a3e8b9071308b0 # shrinks to groups = [([], Some(Point { x: 450.71875, y: 21.4 }), [14])]

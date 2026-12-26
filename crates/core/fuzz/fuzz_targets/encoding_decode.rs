@@ -6,6 +6,8 @@
 //! because every file has to open (ADR-0034). So for any bytes:
 //!
 //! * the text they return can always be saved as UTF-8 again;
+//! * the text of `decode` can also be saved in the encoding that was detected, and is
+//!   then read as the same text again (#425);
 //! * if the list of encodings has the label of the reported encoding, `from_label`
 //!   gives that same encoding back, so `label` and `from_label` agree;
 //! * `decode_with` works with every encoding in the list.
@@ -23,6 +25,13 @@ fuzz_target!(|bytes: &[u8]| {
         encoding::encode_for_save(&text, FileEncoding::default()).is_ok(),
         "decoded text failed to re-encode as UTF-8",
     );
+
+    // What was read can be saved as it was (#425), apart from U+FFFD, which stands for
+    // bytes that are not valid. Not tried below too, because looking for rare codes is
+    // slow in this build.
+    let readable = text.replace('\u{FFFD}', "?");
+    let saved = encoding::encode_for_save(&readable, enc).expect("all of it was read");
+    assert_eq!(encoding::decode_with(&saved, enc).0, readable, "{}", enc.label());
 
     // If the list has this label, reading it back must give the same encoding. An
     // encoding that was guessed and is not in the list is unknown to `from_label`,

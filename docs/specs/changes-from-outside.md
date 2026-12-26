@@ -81,6 +81,8 @@ decision to the user.
   again and writes a second copy there.
 - #414: if the folder of an open file is deleted and made again, changes to the file are no longer
   noticed. `Save` then overwrites them without asking.
+- #431: if the file cannot be read, or the app cannot find out whether it is there, `Keep in editor`
+  holds only until the next change in its folder.
 - #211: a change is noticed a moment late, and a `Save` in that moment overwrites it without asking.
 - #207: `Save` in the question about closing a tab, and `Save all` when quitting, overwrite
   a changed file without this question.

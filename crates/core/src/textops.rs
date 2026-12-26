@@ -70,7 +70,8 @@ pub enum TextOp {
 pub struct Applied {
     /// The whole document with the change in it.
     pub content: String,
-    /// The bytes `[start, end)` that the changed part takes up now.
+    /// The bytes `[start, end)` that the changed part takes up now, without the ending
+    /// of its last line if that was not selected before.
     pub selection: (usize, usize),
 }
 
@@ -240,8 +241,8 @@ where
 }
 
 /// Put what `f` returns in place of each line, or take the line away with its ending
-/// for `None`. An ending at the very end stays, and none is added there (ADR-0146). `f`
-/// must not make a line longer.
+/// for `None`. The result ends with a line ending if `text` does, and only then
+/// (ADR-0146). `f` must not make a line longer.
 fn filter_map_lines<'a, F>(text: &'a str, mut f: F) -> String
 where
     F: FnMut(&'a str) -> Option<&'a str>,
@@ -653,6 +654,14 @@ mod tests {
         // A text that ends with a `\n` still does afterwards (ADR-0146).
         assert_eq!(remove("\n \n", Some((0, 3))).content, "\n");
         assert_eq!(remove("\n \n", None).content, "\n");
+        // The last blank line is selected without its ending, as after Shift+End (#339).
+        for (text, selection, want, caret) in
+            [("a\n  \nb", (2, 4), "a\nb", 2), (" \nb", (0, 1), "b", 0)]
+        {
+            let applied = remove(text, Some(selection));
+            assert_eq!(applied.content, want);
+            assert_eq!(applied.selection, (caret, caret));
+        }
     }
 
     #[test]

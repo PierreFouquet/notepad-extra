@@ -86,12 +86,14 @@ drawing that is correct only after you resize the window has this problem.
    rectangle, but it draws the whole text, so the rest lands on what is next to it and can stay there
    (#283). Only a layer cuts it off, and only a text whose clip rectangle reaches beyond the layer. So the
    line numbers are drawn in a layer of the size of their strip, and the clip rectangle of each is its
-   whole row. When iced draws the whole window, it then cuts off only the first and the last number. Do
-   not make that every number: for each one, iced fills a mask as large as the window. It also does so
-   for each number that is only partly in the area it redraws. That is why the thin line beside the
-   numbers is in the same layer. iced compares the rectangles of a layer by their place in a list. If the
-   line came after the caret in that list, it would count as changed with every blink, and every number
-   would get a mask, because none fits into the narrow area around the line.
+   whole row.
+
+   Cutting off takes time. For each text, iced first fills a mask, which is a picture as large as the
+   window. When it draws the whole window, only the first and the last number need one. When it draws a
+   part of it, so does each number that is only partly in that part. So keep the thin line beside the
+   numbers in their layer. In the layer of the caret, iced would draw the line again with every blink: it
+   compares the rectangles of a layer by their place in a list, and the caret's is missing while the caret
+   is hidden. Every number beside the line would then need a mask.
 
 ## Scrolling
 

@@ -21,13 +21,12 @@
 //! #29, rules WB3, WB3a and WB3b). So the words of a text are the words of its
 //! lines added up, and an edit only changes the counts of the lines it touches.
 
-use crate::app::{DiskMeta, DiskStatus, TabId};
+use crate::app::{DiskMeta, DiskStatus, Look, TabId};
 use crate::encoding::FileEncoding;
 use crate::find;
 use crate::history::{Edit, History};
 use crate::text::{self, EndOfLine};
 use std::path::PathBuf;
-use std::time::SystemTime;
 use unicode_segmentation::UnicodeSegmentation;
 
 /// One open document.
@@ -272,11 +271,13 @@ impl Document {
         }
     }
 
-    /// Whether nothing new can be in the file, so that it does not have to be read, if it has
-    /// this time and size now (ADR-0044). They are the ones that the app knows, or the file is
-    /// known to have changed and its size shows that it does not have its old content back
-    /// (#309).
-    pub fn nothing_new(&self, modified: Option<SystemTime>, len: u64) -> bool {
+    /// Whether nothing new can be in the file, so that it does not have to be read, if it looks
+    /// like this now (ADR-0044). It has the time and size that the app knows, or it is known to
+    /// have changed and its size shows that it does not have its old content back (#309).
+    pub fn nothing_new(&self, look: Look) -> bool {
+        let Ok((modified, len)) = look else {
+            return false;
+        };
         let is = |known: &DiskMeta| known.modified == modified && known.len == len;
         let has_changed = matches!(
             self.disk_status,

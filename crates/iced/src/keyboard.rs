@@ -553,7 +553,7 @@ mod tests {
             id: doc.id,
             path: doc.path.clone().expect("a file"),
             base: doc.disk_meta().copied(),
-            meta: Some(DiskMeta {
+            meta: Ok(DiskMeta {
                 modified: None,
                 len: 9,
                 hash: 9,

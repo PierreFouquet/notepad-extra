@@ -66,6 +66,10 @@ while ($true) { Get-Date >> busy.log; Start-Sleep -Milliseconds 100 }
     Then change and save `v2/text.txt` in the other program.
 19. Run the line from above again, and open `busy.log` in the app while it runs. When the app says that
     the file changed, keep the text you have. Type nothing, wait ten seconds, and close the tab.
+20. Only on Linux or macOS: run `cp busy.log locked.log`, open `locked.log` in the app, and run
+    `rm locked.log; echo secret > locked.log; chmod 000 locked.log`. When the app says that something
+    happened to the file, choose to keep the text in the editor. Let the line from above run, and wait
+    ten seconds.
 
 ## Expected
 
@@ -96,3 +100,4 @@ while ($true) { Get-Date >> busy.log; Start-Sleep -Milliseconds 100 }
 18. The app says both times that `text.txt` changed on disk.
 19. The message goes away and stays away, and the tab shows that it is unsaved. The app asks before it
     closes the tab.
+20. The message goes away and stays away.

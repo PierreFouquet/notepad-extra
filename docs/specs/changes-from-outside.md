@@ -94,6 +94,9 @@ decision to the user.
 - `Keep in editor` holds until the file is there again, whatever else happens in its folder. If the
   file then cannot be read, or has a content the tab does not know, that is announced. If it is
   deleted again, that is announced too.
+- For a file that is there but cannot be read, `Keep in editor` holds until its time or its size changes,
+  or until it can be read. If the app cannot even look at the file, for example because the drive no
+  longer answers, it holds until that changes.
 - `Save As…` shows the file picker, so that both versions are kept.
 
 ### Saving over a change
@@ -132,9 +135,6 @@ decision to the user.
   again, or when such a file was only touched or is gone. If any file is then opened or closed, or if
   the folder of one is deleted or made again, changes to files on other drives are not noticed either
   until the drive answers, and `Save` overwrites them without asking.
-- #431: if the file cannot be read, or the app cannot find out whether it is there, `Keep in editor`
-  holds only until the next change in its folder, or until any file is opened, closed or saved under a
-  new name.
 - #447: `Save As…` in the announcement saves the tab that is active when the app acts on it. That
   can be another one than the announcement names.
 - #211: a change is noticed a moment late, and a `Save` in that moment overwrites it without asking.
@@ -247,6 +247,7 @@ decision to the user.
   `app::tests::keep_mine_ends_when_the_file_and_the_text_are_the_same_again`,
   `app::tests::a_text_that_was_kept_is_unsaved`,
   `app::tests::keep_in_editor_remembers_that_the_file_is_gone`,
+  `app::tests::keep_in_editor_holds_for_a_file_that_cannot_be_read_until_it_looks_different`,
   `tests::keep_in_editor_ends_when_the_file_is_there_again`,
   `tests::a_slow_check_does_not_bring_a_deleted_file_back`,
   `tests::a_file_that_is_back_but_cannot_be_read_is_announced`,

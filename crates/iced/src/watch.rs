@@ -7,7 +7,7 @@
 //! One save sets off several events, because many programs write a temporary file first
 //! and then rename it. They are collected, so that the shell checks a file only once.
 
-use notepad_core::DiskMeta;
+use notepad_core::{DiskMeta, Look};
 use notify::{
     Config, ErrorKind, Event, EventKind, PollWatcher, RecommendedWatcher, RecursiveMode, Watcher,
 };
@@ -44,10 +44,6 @@ pub struct Watchers<W = RecommendedWatcher> {
     _poll: Option<PollWatcher>,
 }
 
-/// The time and the size of a file, or why the app cannot look at it. The time is `None`
-/// if the system gives none.
-pub type Look = Result<(Option<SystemTime>, u64), std::io::ErrorKind>;
-
 /// Look at the files at `paths`. A pipe is left out, because it cannot be read a second
 /// time. A folder is not, because then the file itself is gone.
 ///
@@ -55,11 +51,18 @@ pub type Look = Result<(Option<SystemTime>, u64), std::io::ErrorKind>;
 /// window's thread nor on one of iced's own (#424).
 pub fn look_at(paths: Vec<PathBuf>) -> HashMap<PathBuf, Look> {
     let look = |path: PathBuf| match std::fs::metadata(&path) {
-        Ok(md) if !md.is_file() && !md.is_dir() => None,
-        Ok(md) => Some((path, Ok((md.modified().ok(), md.len())))),
-        Err(e) => Some((path, Err(e.kind()))),
+        Ok(file) if !file.is_file() && !file.is_dir() => None,
+        file => Some((path, look_of(file))),
     };
     paths.into_iter().filter_map(look).collect()
+}
+
+/// The [`Look`] of a `file` that the system was asked about.
+pub fn look_of(file: std::io::Result<std::fs::Metadata>) -> Look {
+    match file {
+        Ok(file) => Ok((file.modified().ok(), file.len())),
+        Err(e) => Err(e.kind()),
+    }
 }
 
 /// What identifies a version of the file at `path`: a hash and the length of its `bytes`,

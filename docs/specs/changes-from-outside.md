@@ -30,8 +30,8 @@ decision to the user.
   new line.
 - A file counts as changed when its time or size differs and its content differs too (ADR-0044). A
   file that was only touched, or written again with the same content, is not announced. On Linux, some
-  system files such as `/proc/meminfo` have a new content each time they are read. So they are
-  announced as soon as they are opened.
+  system files such as `/proc/meminfo` have a new content each time they are read. That is mostly not
+  announced, because their time and size stay the same.
 - A save made by the app itself is not announced in the tab that was saved. If another tab has the
   same file, the save is a change from outside for that one (ADR-0221).
 - A file that is open through a symbolic link is announced when the file behind the link changes, even

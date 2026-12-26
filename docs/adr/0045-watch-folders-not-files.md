@@ -33,7 +33,9 @@ resolved, so files opened through different spellings of a folder share one watc
 - The folder of an open file can be deleted and made again, or a link can be pointed somewhere else.
   So after each report the app looks again at where the reported files are: in which folders, and with
   which name behind the links. If that has changed, a new watch starts (#355, #414). Another file can
-  have the same time and size, so the new watch reads all open files when it starts.
+  have the same time and size, so the new watch reads all open files when it starts. In a debug build
+  that took 23 ms for 200 files of 20 KB, and 0.24 s for 20 files of 8 MB. If a program makes the folder
+  of one open file again and again, the others are read each time too, also from a network drive.
 - A folder that was made again has the same name, but another number on the drive or another time at
   which it was made. On Windows only the time counts, because safe code cannot ask for the number. An
   event about the watched folder itself counts as one about its files, because there is no other if the

@@ -25,8 +25,9 @@ use crate::app::{DiskMeta, DiskStatus, TabId};
 use crate::encoding::FileEncoding;
 use crate::find;
 use crate::history::{Edit, History};
-use crate::text::{self, EndOfLine};
-use std::path::PathBuf;
+use crate::text::EndOfLine;
+use std::borrow::Cow;
+use std::path::{Path, PathBuf};
 use unicode_segmentation::UnicodeSegmentation;
 
 /// One open document.
@@ -276,15 +277,17 @@ impl Document {
     }
 
     /// The title of the tab and the window: the file name without its folder
-    /// (ADR-0040), or `Untitled`. The shell adds " — Notepad Extra".
-    pub fn title(&self) -> &str {
-        match &self.path {
-            Some(p) => {
-                let s = p.to_str().unwrap_or("");
-                let name = text::basename(s);
-                if name.is_empty() { "Untitled" } else { name }
-            }
-            None => "Untitled",
+    /// (ADR-0040), or `Untitled`. A name that is not UTF-8 has `\u{FFFD}` where it cannot
+    /// be read, and only then is it a new string. The shell adds " — Notepad Extra".
+    pub fn title(&self) -> Cow<'_, str> {
+        let path = self.path.as_deref().unwrap_or(Path::new(""));
+        let bytes = path.as_os_str().as_encoded_bytes();
+        let mut parts = bytes.rsplit(|&b| b == b'/' || b == b'\\');
+        let name = String::from_utf8_lossy(parts.next().unwrap_or(bytes));
+        if name.is_empty() {
+            Cow::Borrowed("Untitled")
+        } else {
+            name
         }
     }
 
@@ -1000,6 +1003,20 @@ mod tests {
         assert_eq!(d.title(), "Untitled", "an empty basename falls back");
         d.manual_lang = Some("Rust");
         assert_eq!(d.language(), "Rust");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_name_that_is_not_utf_8_is_shown_with_a_replacement_character() {
+        use std::ffi::OsStr;
+        use std::os::unix::ffi::OsStrExt;
+
+        let mut d = doc("");
+        d.path = Some(PathBuf::from(OsStr::from_bytes(b"/old/caf\xe9.rs")));
+        assert_eq!(d.title(), "caf\u{FFFD}.rs");
+        // Only the name counts. A folder that is not UTF-8 costs no new string (#126).
+        d.path = Some(PathBuf::from(OsStr::from_bytes(b"/caf\xe9/main.rs")));
+        assert!(matches!(d.title(), Cow::Borrowed("main.rs")));
     }
 
     proptest! {

@@ -2716,7 +2716,7 @@ impl Shell {
                 if doc.dirty() {
                     Cow::Owned(format!("{} \u{2022}", doc.title()))
                 } else {
-                    Cow::Borrowed(doc.title())
+                    doc.title()
                 }
             })
             .collect();
@@ -4019,7 +4019,7 @@ fn format_title(title: &str, dirty: bool) -> String {
 /// [`Effect::SetTitle`].
 fn window_title(core: &core::State) -> String {
     let doc = core.active_doc();
-    format_title(doc.title(), doc.dirty())
+    format_title(&doc.title(), doc.dirty())
 }
 
 async fn pick_open() -> Option<PathBuf> {
@@ -9891,7 +9891,10 @@ mod tests {
         deliver(&mut shell, results);
 
         let first = shell.core.active_doc();
-        assert_eq!((first.title(), first.content()), ("first.txt", "mine, old"));
+        assert_eq!(
+            (first.title().into_owned(), first.content()),
+            ("first.txt".into(), "mine, old")
+        );
         assert!(first.disk_status.is_announced());
         assert_eq!(shell.active_editor().text(), "mine, old");
         shell.core.docs[1].clone()

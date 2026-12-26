@@ -30,6 +30,8 @@ belongs to its file, so switching away and back changes nothing.
   edit in one of the two does not show in the other. Both are told when the app notices that the file
   has changed.
 - A tab shows the file name without its folder (ADR-0040), or `Untitled`.
+- On Linux a name can hold bytes that are not valid UTF-8. The tab and the window show each such
+  place as `�`.
 - An unsaved tab shows ` •` after the name. The window title is the name of the active file, then
   ` — Notepad Extra`, with `• ` in front while that file is unsaved.
 
@@ -74,8 +76,6 @@ belongs to its file, so switching away and back changes nothing.
 - #252: in the menu of `▾ N more`, the scroll bar covers the `×` of the entries.
 - #144: two tabs with the same language share the state of the highlighting, so an open comment in
   one can colour the text of the other.
-- #199: on Linux, a file whose name is not valid UTF-8 is shown as `Untitled`, and its language is
-  not recognised.
 - #290: without wrapping, scrolling one tab sideways scrolls the others too.
 - #356: if all tabs fit again while the menu of `▾ N more` is open, the menu goes away. When they do not
   fit any more, it opens by itself.
@@ -106,7 +106,9 @@ belongs to its file, so switching away and back changes nothing.
 - Names: `document::tests::title_is_the_basename_or_untitled`,
   `app::tests::title_is_the_basename_not_the_full_path`,
   `tests::tab_names_borrow_clean_titles_and_allocate_only_the_dirty_marker`,
-  `tests::title_keeps_dirty_marker_and_app_name_across_updates`.
+  `tests::title_keeps_dirty_marker_and_app_name_across_updates`,
+  `document::tests::a_name_that_is_not_utf_8_is_shown_with_a_replacement_character`,
+  `app::tests::a_file_whose_name_is_not_utf_8_gets_its_language`.
 - What a tab keeps: `tests::switching_tabs_swaps_the_editor_buffer`,
   `tests::switching_tabs_restores_the_caret`,
   `app::tests::language_override_is_per_tab_and_restored_on_switch`,

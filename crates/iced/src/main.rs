@@ -3988,12 +3988,13 @@ mod tests {
         let whole = std::path::absolute("Cargo.toml").expect("a working folder");
         let names = ["Cargo.toml", "build.rs", "./Cargo.toml"].map(PathBuf::from);
         let (mut shell, _) = Shell::boot_with(core::Preferences::default(), names.to_vec());
-        assert_eq!(shell.core.docs.len(), 2);
+        assert_eq!(shell.core.docs.len(), 2, "one tab per file");
         assert_eq!(shell.core.active, 0, "the last file named is active");
         let _ = shell.update(Message::TabSelected(1));
         drop_file(&mut shell, &whole);
-        assert_eq!(shell.core.docs.len(), 2);
-        assert_eq!(shell.core.active_doc().path, Some(whole));
+        assert_eq!(shell.core.docs.len(), 2, "it is the file named first");
+        let path = &shell.core.active_doc().path;
+        assert_eq!(path.as_ref(), Some(&whole), "the tab has the whole path");
     }
 
     #[test]
@@ -7475,16 +7476,15 @@ mod tests {
         let picked = Message::OpenPicked(Some(a.clone()));
         for message in [Message::FileDropped(a.clone()), picked] {
             drop_file(&mut shell, &b);
-            assert_ne!(shell.core.active_doc().id, first);
-            let _ = shell.update(message);
-            assert_eq!(shell.core.active_doc().id, first);
+            assert_ne!(shell.core.active_doc().id, first, "b.txt has its own tab");
+            let _ = shell.update(message.clone());
+            assert_eq!(shell.core.active_doc().id, first, "after {message:?}");
         }
         // It may also have been read already, because it was dropped twice in a row.
         drop_file(&mut shell, &b);
         drop_file(&mut shell, &a);
-        assert_eq!(shell.core.active_doc().id, first);
-
         assert_eq!(shell.core.docs.len(), 2, "one tab per file");
+        assert_eq!(shell.core.active_doc().id, first);
         assert_eq!(shell.core.active_doc().content(), "new, old");
         assert!(shell.core.active_doc().dirty());
         assert_eq!(shell.active_editor().text().trim_end(), "new, old");
@@ -7500,7 +7500,8 @@ mod tests {
         std::fs::write(&path, "old").expect("seed the file");
         std::fs::create_dir(dir.path().join("sub")).expect("a folder");
         let mut others = vec!["sub/../a.txt"];
-        if cfg!(any(windows, target_os = "macos")) {
+        // Many disks on Windows and macOS do not tell capital letters apart.
+        if dir.path().join("A.TXT").exists() {
             others.push("A.TXT");
         }
         #[cfg(unix)]
@@ -7521,7 +7522,7 @@ mod tests {
             assert_eq!(
                 (shell.core.docs.len(), shell.core.active),
                 (2, 0),
-                "{other}"
+                "{other} is the file in the first of two tabs"
             );
             let doc = shell.core.active_doc();
             assert_eq!(
@@ -7541,12 +7542,10 @@ mod tests {
             .and_then(|file| file.set_modified(time?))
             .expect("give it the time of the first");
         drop_file(&mut shell, &copy);
-        assert_eq!(shell.core.docs.len(), 3);
-        assert_eq!(
-            shell.core.docs[0].disk_meta(),
-            shell.core.active_doc().disk_meta()
-        );
-        assert_eq!(shell.core.active_doc().path, Some(copy));
+        assert_eq!(shell.core.docs.len(), 3, "the copy has its own tab");
+        let doc = shell.core.active_doc();
+        assert_eq!(doc.disk_meta(), shell.core.docs[0].disk_meta());
+        assert_eq!(doc.path, Some(copy));
     }
 
     #[test]
@@ -7588,7 +7587,7 @@ mod tests {
         let id = open_file(&mut shell, gone.to_str().expect("a UTF-8 path"), "text");
         let _ = shell.update(Message::NewTab);
         let _ = shell.update(Message::FileDropped(gone.to_path_buf()));
-        assert_eq!(shell.core.active_doc().id, id);
+        assert_eq!(shell.core.active_doc().id, id, "its tab is the active one");
         assert_eq!(shell.error, None);
         // If it was being read a second time, the failure changes nothing in the tab.
         drop_file(&mut shell, gone);
@@ -8390,7 +8389,7 @@ mod tests {
             .filter(|d| d.disk_status == DiskStatus::Gone)
             .map(|d| d.id)
             .collect();
-        assert_eq!(told, [first, second], "and not {other}");
+        assert_eq!(told, [first, second], "both tabs are told, and not {other}");
     }
 
     #[test]

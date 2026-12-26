@@ -4131,31 +4131,40 @@ mod tests {
         let [first, second] = two_tabs_with_one_file(&mut s);
         load_with_meta(&mut s, "/t/c.txt", "old", meta(1, 3));
         let status = |s: &State| s.docs.iter().map(|d| d.disk_status).collect::<Vec<_>>();
-        assert_eq!(status(&s), [DiskStatus::InSync; 3], "the same content");
-        let save = |s: &mut State, id, hash| {
+        assert_eq!(status(&s), [DiskStatus::InSync; 3], "nothing has changed");
+        let save = |s: &mut State, id, disk| {
             let done = Message::FileSaved {
                 id,
                 path: PathBuf::from("/t/a.txt"),
-                disk: Some(meta(hash, 4)),
+                disk,
                 content: "mine".into(),
                 encoding: FileEncoding::default(),
             };
             update(s, done);
         };
 
-        save(&mut s, first, 4);
+        save(&mut s, first, None);
+        let unknown = "without a fingerprint, nobody knows if the file changed";
+        assert_eq!(status(&s), [DiskStatus::InSync; 3], "{unknown}");
+        save(&mut s, first, Some(meta(4, 4)));
         let changed = DiskStatus::Modified(meta(4, 4));
         let in_sync = DiskStatus::InSync;
-        assert_eq!(status(&s), [in_sync, changed, in_sync]);
+        let told = [in_sync, changed, in_sync];
+        assert_eq!(status(&s), told, "only the second tab has to be told");
         update(&mut s, Message::TabSelected(1));
         let fx = update(&mut s, Message::SaveRequested);
-        assert_eq!(fx, vec![ask_to_overwrite(second, "a.txt")]);
+        let question = vec![ask_to_overwrite(second, "a.txt")];
+        assert_eq!(
+            fx, question,
+            "it would overwrite what the first tab has saved"
+        );
 
         // It works in both directions, and also if the tab is closed before its file is
         // written.
         update(&mut s, Message::TabCloseDiscard(second));
-        save(&mut s, second, 5);
-        assert_eq!(status(&s), [DiskStatus::Modified(meta(5, 4)), in_sync]);
+        save(&mut s, second, Some(meta(5, 4)));
+        let told = [DiskStatus::Modified(meta(5, 4)), in_sync];
+        assert_eq!(status(&s), told, "now the first tab has to be told");
     }
 
     #[test]
@@ -4164,7 +4173,8 @@ mod tests {
         let mut s = State::default();
         let [first, second] = two_tabs_with_one_file(&mut s);
         let fx = update(&mut s, Message::QuitSaveAll);
-        assert_eq!((written(&fx), asked(&fx)), (vec![first], vec![]));
+        assert_eq!(written(&fx), [first], "the second tab has to wait");
+        assert!(asked(&fx).is_empty(), "no question yet: {fx:?}");
         let Message::FileSaved {
             id,
             path,
@@ -4185,10 +4195,11 @@ mod tests {
                 encoding,
             },
         );
-        assert_eq!((written(&fx), asked(&fx)), (vec![], vec![second]));
+        assert!(written(&fx).is_empty(), "written without an answer: {fx:?}");
+        assert_eq!(asked(&fx), [second], "it would overwrite the first text");
         let fx = update(&mut s, Message::OverwriteConfirmed { id: second });
         assert_eq!(written(&fx), [second]);
-        assert!(has_quit(&update(&mut s, write_done(&fx))));
+        assert!(has_quit(&update(&mut s, write_done(&fx))), "all is saved");
 
         // A tab waits only for one that is being written. Tabs without a file have
         // nothing in common.
@@ -4201,7 +4212,8 @@ mod tests {
             update(&mut s, Message::Edited("new".into()));
         }
         let fx = update(&mut s, Message::QuitSaveAll);
-        assert_eq!((written(&fx), fx.len()), (vec![second], 3), "{fx:?}");
+        assert_eq!(written(&fx), [second], "nothing else writes this file");
+        assert_eq!(fx.len(), 3, "the two new tabs ask for a path: {fx:?}");
     }
 
     #[test]
@@ -4946,8 +4958,13 @@ mod tests {
                 let _ = update(&mut s, m);
                 prop_assert!(!s.docs.is_empty());
                 prop_assert!(s.active < s.docs.len());
-                prop_assert_eq!(tabs(&s), if loaded { before.max(1) } else { before });
-                prop_assert!(tabs(&s) == 0 || s.active_doc().path == opened);
+                let expected = if loaded { before.max(1) } else { before };
+                prop_assert_eq!(tabs(&s), expected, "tabs with {:?}", opened);
+                prop_assert!(
+                    tabs(&s) == 0 || s.active_doc().path == opened,
+                    "the tab with {:?} is not the active one",
+                    opened
+                );
                 // However zooming in, out and reset are mixed, the font size stays
                 // in its range (#35).
                 prop_assert!(s.font_size() >= State::MIN_FONT_SIZE);

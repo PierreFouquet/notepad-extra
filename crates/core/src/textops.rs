@@ -15,11 +15,10 @@
 //!
 //! ## Line endings
 //!
-//! A load and a paste turn every `\r\n` into `\n` (see
-//! [`crate::text::EndOfLine`]), so the operations on lines split at `\n` only.
-//! A `\r` on its own stays in the text (ADR-0021). One `\n` at the very end
-//! belongs to the last line and does not start another one (ADR-0146). So sorting
-//! `"b\na\n"` gives `"a\nb\n"`.
+//! A line ends at `\n`, at `\r` and at `\r\n`. The operations on lines move the texts
+//! of the lines, and the endings stay where they are (ADR-0223). One ending at the
+//! very end belongs to the last line and does not start another one (ADR-0146). So
+//! sorting `"b\ra\n"` gives `"a\rb\n"`.
 
 use crate::find::floor_boundary;
 use unicode_segmentation::UnicodeSegmentation;
@@ -129,9 +128,12 @@ impl TextOp {
 pub fn apply_to(content: &str, op: TextOp, selection: Option<(usize, usize)>) -> Applied {
     let (start, end) = region(content, op, selection);
     let mut transformed = op.apply(&content[start..end]);
-    // No line is left, so the last `\n` would stay behind as a blank line. Only the
+    // No line is left, so the last ending would stay behind as a blank line. Only the
     // whole text keeps it (ADR-0146).
-    if op == TextOp::RemoveBlankLines && transformed == "\n" && end - start < content.len() {
+    if op == TextOp::RemoveBlankLines
+        && transformed.trim().is_empty()
+        && end - start < content.len()
+    {
         transformed.clear();
     }
     let mut new_content = String::with_capacity(content.len() - (end - start) + transformed.len());
@@ -147,7 +149,7 @@ pub fn apply_to(content: &str, op: TextOp, selection: Option<(usize, usize)>) ->
 
 /// The bytes `[start, end)` an operation changes: the selection, or the whole document
 /// without one. For an operation on lines, all lines with a selected character. The
-/// `\n` of the last one is only part of it if it is selected too.
+/// ending of the last one is only part of it if it is selected too.
 fn region(content: &str, op: TextOp, selection: Option<(usize, usize)>) -> (usize, usize) {
     let (a, b) = match selection {
         Some((x, y)) => {
@@ -162,45 +164,61 @@ fn region(content: &str, op: TextOp, selection: Option<(usize, usize)>) -> (usiz
         None => (0, content.len()),
     };
     if op.is_line_op() {
+        // Two searches for one character each are far faster in a very long line than
+        // one search for both.
         let start = content[..a].rfind('\n').map_or(0, |i| i + 1);
-        let end = if content[..b].ends_with('\n') {
-            b // the start of the next line, which has no selected character
-        } else {
-            content[b..].find('\n').map_or(content.len(), |i| b + i)
-        };
+        let start = content[start..a]
+            .rfind('\r')
+            .map_or(start, |i| start + i + 1);
+        if content[..b].ends_with(['\n', '\r']) {
+            return (start, b); // the next line has no selected character
+        }
+        let end = content[b..].find('\n').map_or(content.len(), |i| b + i);
+        let end = content[b..end].find('\r').map_or(end, |i| b + i);
         (start, end)
     } else {
         (a, b)
     }
 }
 
-/// Split `text` into lines, change them with `f`, and join them again. One `\n` at
-/// the very end is kept aside (ADR-0146), so `f` never sees the empty line that
-/// `split('\n')` would add for it.
+/// Split `text` into lines, change them with `f`, and join them again with the endings
+/// that were there. One ending at the very end is kept aside (ADR-0146), so `f` never
+/// sees the empty line after it. `f` may leave lines out, but not make them longer.
 fn map_lines<'a, F>(text: &'a str, f: F) -> String
 where
     F: FnOnce(Vec<&'a str>) -> Vec<&'a str>,
 {
-    let (body, trailing) = match text.strip_suffix('\n') {
-        Some(body) => (body, "\n"),
-        None => (text, ""),
-    };
-    let lines = f(body.split('\n').collect());
-    // Reserve the exact size (ADR-0136). `lines.join` would do that too, but
-    // without room for the last `\n`, and adding that would copy a large document
-    // once more.
-    let total: usize = lines.iter().map(|l| l.len()).sum::<usize>()
-        + lines.len().saturating_sub(1)
-        + trailing.len();
-    let mut out = String::with_capacity(total);
-    for (i, line) in lines.iter().enumerate() {
+    let body = text.strip_suffix('\n').unwrap_or(text);
+    let body = body.strip_suffix('\r').unwrap_or(body);
+    let (lines, endings) = split_lines(body);
+    // The new text is never longer than the old one, so it never has to grow (ADR-0136).
+    let mut out = String::with_capacity(text.len());
+    for (i, line) in f(lines).into_iter().enumerate() {
         if i > 0 {
-            out.push('\n');
+            out.push_str(endings.get(i - 1).unwrap_or(&"\n"));
         }
         out.push_str(line);
     }
-    out.push_str(trailing);
+    out.push_str(&text[body.len()..]);
     out
+}
+
+/// The lines of `text` and the endings between them. If there is no `\r`, every ending
+/// is `\n`, and none is returned.
+fn split_lines(text: &str) -> (Vec<&str>, Vec<&str>) {
+    if !text.contains('\r') {
+        return (text.split('\n').collect(), Vec::new());
+    }
+    let (mut lines, mut endings) = (Vec::new(), Vec::new());
+    let mut rest = text;
+    while let Some(at) = rest.find(['\n', '\r']) {
+        let len = if rest[at..].starts_with("\r\n") { 2 } else { 1 };
+        lines.push(&rest[..at]);
+        endings.push(&rest[at..at + len]);
+        rest = &rest[at + len..];
+    }
+    lines.push(rest);
+    (lines, endings)
 }
 
 /// Sort `lines` by the Unicode numbers of their characters (ADR-0147), on request
@@ -700,6 +718,36 @@ mod tests {
                 applied.content,
                 [&text[..start], lines.as_str(), &text[end..]].concat()
             );
+        }
+
+        /// A file that ends its lines with `\r` gets from every operation what the same
+        /// file with `\n` gets, on the whole text and on a selection (#235).
+        #[test]
+        fn a_cr_file_is_treated_like_an_lf_file(
+            text in "[aB' \t\n]{0,24}",
+            selection in proptest::option::of((0usize..26, 0usize..26)),
+        ) {
+            for op in [
+                ASC,
+                DESC,
+                ASC_CI,
+                DESC_CI,
+                TextOp::ReverseLines,
+                TextOp::RemoveDuplicateLines,
+                TextOp::RemoveBlankLines,
+                TextOp::Uppercase,
+                TextOp::Lowercase,
+                TextOp::TitleCase,
+                TextOp::ToggleCase,
+                TextOp::TrimTrailingWhitespace,
+                TextOp::TabsToSpaces { width: 2 },
+                TextOp::SpacesToTabs { width: 2 },
+            ] {
+                let mut want = apply_to(&text, op, selection);
+                want.content = want.content.replace('\n', "\r");
+                let got = apply_to(&text.replace('\n', "\r"), op, selection);
+                prop_assert_eq!(got, want, "{:?}", op);
+            }
         }
 
         /// The text before and after the changed part stays the same, and no text

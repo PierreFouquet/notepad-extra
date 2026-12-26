@@ -4451,6 +4451,65 @@ mod tests {
     }
 
     #[test]
+    fn a_text_operation_ends_a_line_at_a_single_cr() {
+        // Regression (#235): only `\n` ended a line here, so a file from the classic
+        // Mac OS was one line. The endings stay where they are, whichever text comes
+        // to stand before them (ADR-0223).
+        use crate::textops::TextOp;
+        let sort_desc_ci = TextOp::SortLines {
+            descending: true,
+            case_insensitive: true,
+        };
+        let mac = "b \ra\r\rb \rC";
+        // The last line ends with a `\n`, which is not one more line (ADR-0146).
+        let mixed = "b \na\r\r\nb \rC\n";
+        for (text, op, want) in [
+            (mac, SORT_ASC, "\rC\ra\rb \rb "),
+            (mac, sort_desc_ci, "C\rb \rb \ra\r"),
+            (mac, TextOp::ReverseLines, "C\rb \r\ra\rb "),
+            (mac, TextOp::RemoveDuplicateLines, "b \ra\r\rC"),
+            (mac, TextOp::RemoveBlankLines, "b \ra\rb \rC"),
+            (mac, TextOp::TrimTrailingWhitespace, "b\ra\r\rb\rC"),
+            ("b\ra\r", SORT_ASC, "a\rb\r"),
+            (mixed, SORT_ASC, "\nC\ra\r\nb \rb \n"),
+            (mixed, sort_desc_ci, "C\nb \rb \r\na\r\n"),
+            (mixed, TextOp::ReverseLines, "C\nb \r\r\na\rb \n"),
+            (mixed, TextOp::RemoveDuplicateLines, "b \na\r\r\nC\n"),
+            (mixed, TextOp::RemoveBlankLines, "b \na\rb \r\nC\n"),
+            (mixed, TextOp::TrimTrailingWhitespace, "b\na\r\r\nb\rC\n"),
+        ] {
+            let mut s = State::default();
+            update(&mut s, Message::Edited(text.into()));
+            text_op(&mut s, op);
+            assert_eq!(s.active_doc().content(), want, "{op:?} on {text:?}");
+            update(&mut s, Message::Undo);
+            assert_eq!(s.active_doc().content(), text);
+        }
+    }
+
+    #[test]
+    fn a_text_operation_on_a_selection_ends_a_line_at_a_single_cr() {
+        // Regression (#235): each of these selections grew to the whole text.
+        use crate::textops::TextOp;
+        let text = "c\rb\ra\r\nd\r\r \re";
+        for (op, selection, want, selected) in [
+            // Two whole lines, up to the start of the third.
+            (SORT_ASC, (0, 4), "b\rc\ra\r\nd\r\r \re", (0, 4)),
+            // From inside the second line to inside the fourth.
+            (TextOp::ReverseLines, (3, 8), "c\rd\ra\r\nb\r\r \re", (2, 8)),
+            // Only blank lines, so that nothing is left of them.
+            (TextOp::RemoveBlankLines, (9, 12), "c\rb\ra\r\nd\re", (9, 9)),
+        ] {
+            let mut s = State::default();
+            update(&mut s, Message::Edited(text.into()));
+            let selection = Some(selection);
+            let fx = update(&mut s, Message::TextOperation { op, selection });
+            assert_eq!(s.active_doc().content(), want, "{op:?} on {selection:?}");
+            assert_eq!(reveal(&fx), Some(selected), "{op:?} on {selection:?}");
+        }
+    }
+
+    #[test]
     fn whole_document_text_operation_does_not_reveal_a_selection() {
         let mut s = State::default();
         update(&mut s, Message::Edited("banana\napple".into()));

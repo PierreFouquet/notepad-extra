@@ -9,10 +9,10 @@ members = ["crates/syntax", "crates/core", "crates/iced"]
 exclude = ["vendor"]
 resolver = "2"
 
-# cosmic-text 0.15.0 with one upstream commit, 1e0074c. Without it a line such as
-# "abc\u{2029}שלום" panics the text widgets on open or paste (#149). Why a patched
-# copy: ADR-0098, ADR-0099. What it changes and when to drop it:
-# vendor/cosmic-text/VENDORED.md.
+# cosmic-text 0.15.0 with one upstream commit, 1e0074c, and with tabs of four columns
+# (#470). Without the commit a line such as "abc\u{2029}שלום" panics the text widgets on
+# open or paste (#149). Why a patched copy: ADR-0098, ADR-0099, ADR-0266. What it changes
+# and when to drop it: vendor/cosmic-text/VENDORED.md.
 [patch.crates-io]
 cosmic-text = { path = "vendor/cosmic-text" }
 

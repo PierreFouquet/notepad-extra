@@ -3918,19 +3918,18 @@ mod tests {
         for (word, column) in [("word", 40 * 5 - 1), (HEB, 0)] {
             let mut window = Window::new(&long_line(word).repeat(20));
             window.line_numbers = false;
+            window.wrapping = Wrapping::Word;
             let click = Point::new(200.0, 15.0);
             window.drag(click, click);
             window.next_frame(false);
             put_caret(&mut window.content, 1, column);
             window.next_frame(false);
+            window.wrapping = Wrapping::None;
+            check(&mut window, &format!("the end of wrapping in {word:?}"));
             for size in [20.0, 28.0, 12.0] {
                 window.text_size = size;
                 check(&mut window, &format!("a change to {size} px in {word:?}"));
             }
-            window.wrapping = Wrapping::Word;
-            window.next_frame(false);
-            window.wrapping = Wrapping::None;
-            check(&mut window, &format!("wrapping {word:?}"));
 
             put_caret(&mut window.content, 0, 0);
             window.next_frame(false);

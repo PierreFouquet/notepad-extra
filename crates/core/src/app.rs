@@ -2356,6 +2356,21 @@ mod tests {
         // The other tab keeps its own file.
         assert_eq!(s.active_doc().title(), "other.txt");
         assert_eq!(s.active_doc().disk_meta(), None);
+
+        // That one is active, and it is the last. It closes after its save too, and a new
+        // blank one opens.
+        let id = s.active_doc().id;
+        update(&mut s, Message::Edited("more".into()));
+        update(&mut s, Message::TabCloseSave(id));
+        update(
+            &mut s,
+            Message::FileSaved {
+                id,
+                path: PathBuf::from("/t/other.txt"),
+                disk: None,
+            },
+        );
+        assert!(s.active_doc().is_pristine_blank(), "the last tab stayed");
     }
 
     #[test]
@@ -3821,16 +3836,15 @@ mod tests {
         );
 
         // After the user has agreed, the file is written, also when another tab is active.
+        let written = [Effect::WriteFile {
+            id,
+            path: PathBuf::from("/t/a.txt"),
+            content: "mine\n".into(),
+            encoding: enc("Windows-1252"),
+        }];
+        assert_eq!(update(&mut s, Message::OverwriteConfirmed { id }), written);
         load(&mut s, "/t/other.txt", "other\r\n");
-        assert_eq!(
-            update(&mut s, Message::OverwriteConfirmed { id }),
-            [Effect::WriteFile {
-                id,
-                path: PathBuf::from("/t/a.txt"),
-                content: "mine\n".into(),
-                encoding: enc("Windows-1252"),
-            }]
-        );
+        assert_eq!(update(&mut s, Message::OverwriteConfirmed { id }), written);
     }
 
     #[test]

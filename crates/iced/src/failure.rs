@@ -235,7 +235,9 @@ pub(crate) mod tests {
         configure(&mut child);
         let output = child.spawn().and_then(Child::wait_with_output).unwrap();
         let stdout = String::from_utf8_lossy(&output.stdout);
-        assert!(output.status.success(), "{stdout}");
+        // With `--nocapture`, a test that fails says why on stderr.
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(output.status.success(), "{stdout}{stderr}");
         assert!(stdout.contains("1 passed"), "it ran no test: {stdout}");
         output
     }

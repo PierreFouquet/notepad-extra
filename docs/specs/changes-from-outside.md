@@ -103,7 +103,8 @@ decision to the user.
   `app::tests::external_change_while_dirty_preserves_unsaved_edits`,
   `app::tests::a_deleted_file_is_marked_gone_and_keeps_the_buffer`.
 - The announcement: `tests::a_disk_change_arms_the_reload_bar_for_a_clean_tab`,
-  `tests::a_deleted_file_marks_the_tab_gone_and_keeps_the_text`.
+  `tests::a_deleted_file_marks_the_tab_gone_and_keeps_the_text`,
+  `tests::dialogs_writes_and_the_watcher_answer_for_their_own_tab`.
 - Answers: `app::tests::reload_from_disk_emits_a_reload_then_replaces_the_buffer`,
   `tests::a_reload_that_lands_after_a_tab_switch_rebuilds_the_reloaded_tabs_buffer`,
   `tests::a_reload_for_a_tab_closed_meanwhile_touches_no_buffer`,

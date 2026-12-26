@@ -167,10 +167,12 @@ fn attributes(file: &File) -> Option<BTreeMap<Vec<u8>, Vec<u8>>> {
     // The file systems that list everything, by their numbers in `statfs`. On others, a file
     // may have more, such as access rights from Windows (#407). Try one before you add it
     // (ADR-0241).
-    const COMPLETE: [u32; 5] = [
+    const COMPLETE: [u32; 7] = [
         0xef53,      // ext2, ext3 and ext4
         0x9123_683e, // btrfs
         0x5846_5342, // xfs
+        0xf2f5_2010, // f2fs
+        0xca45_1a4e, // bcachefs
         0x0102_1994, // tmpfs
         0x794c_7630, // overlayfs
     ];

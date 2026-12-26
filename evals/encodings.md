@@ -10,6 +10,12 @@ A file `cafe.txt` that holds the word `café` in the older encoding Windows-1252
 - On Windows, in PowerShell:
   `[IO.File]::WriteAllBytes("$pwd\cafe.txt", [byte[]](99, 97, 102, 233, 10))`
 
+A file `hello.txt` with a Chinese greeting and an emoji, in an encoding that is common in China:
+
+- On Linux or macOS: `printf '\304\343\272\303\224\071\374\066\n' > hello.txt`
+- On Windows, in PowerShell:
+  `[IO.File]::WriteAllBytes("$pwd\hello.txt", [byte[]](196, 227, 186, 195, 148, 57, 252, 54, 10))`
+
 ## Steps
 
 1. Open `cafe.txt` and find out which encoding it has.
@@ -23,6 +29,7 @@ A file `cafe.txt` that holds the word `café` in the older encoding Windows-1252
    lose the word you added.
 9. Tell the app once more, and give up the word this time.
 10. Make a new file with the price `5¥` in it, and save it in the encoding Shift_JIS.
+11. Open `hello.txt`, add a word and save. Close the file and open it again.
 
 ## Expected
 
@@ -37,3 +44,4 @@ A file `cafe.txt` that holds the word `café` in the older encoding Windows-1252
    the word is still there, and all letters are right.
 9. The word is gone, and the accented letters are strange characters again.
 10. The file is not saved. A message says that one character cannot be written in this encoding.
+11. The file is saved. It shows `你好😀` and the new word, and the encoding is the same as before.

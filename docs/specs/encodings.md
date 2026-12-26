@@ -35,6 +35,20 @@ keeps it when the file is saved, and never loses a letter by saving in one that 
 - Characters that the encoding would replace with others count too. `Shift_JIS`, for example, would
   turn `¥` into `\`, `‾` into `~` and the minus sign `−` into `－`.
 - UTF-8 and UTF-16 have every character, so a save in one of them is never refused for this reason.
+- `GBK`, `Shift_JIS`, `EUC-JP` and `Big5` have every character that a file in them can be read with. So
+  such a file can be saved again whatever is in it. Only a `�` is refused, because it may stand for bytes
+  that could not be read (ADR-0243).
+- If the text has a character that GBK itself lacks, such as `ö` or an emoji, a save in `GBK` writes
+  GB 18030, which is GBK with more characters. The app does not say so, and the status bar still says
+  `GBK`. This is also so if the character was just typed, or if the file had another encoding before. A
+  program that only knows GBK cannot read these characters, nor a `€` in the same file.
+- Characters that were not changed keep their bytes, unless the encoding has two codes for the same one. A
+  code is the byte or the bytes that stand for one character. The text does not show which of the two the
+  file had, so the save writes the one that ADR-0243 says. This is so for about 400 characters of
+  `Shift_JIS`, 290 of `EUC-JP`, 100 of `Big5` and 20 of `GBK`. Not every program can read the code that is
+  written then (#458).
+- `€` is one of them: it is `80` in GBK and `A2 E3` in GB 18030. A save in `GBK` writes the second code only
+  if it writes GB 18030.
 
 ### Reading the file again
 
@@ -81,10 +95,16 @@ keeps it when the file is saved, and never loses a letter by saving in one that 
   `Reload` can show wrong letters or `�`. A save after that can damage the file, and nothing says so.
 - #387: a UTF-8 file that ends in the middle of a letter, or has one broken byte, opens in a
   wrong encoding, mostly Windows-1252, where every `ü` becomes `Ã¼`. `Reopen as…` refuses to read it as UTF-8.
+- #450: a short Japanese text in `Shift_JIS`, such as `これは日本語です。`, can open as `windows-1251`, with
+  Cyrillic letters. `Reopen as…` with `Shift_JIS` shows it as it should be.
+- #451: a file in GB 18030 that has a `€`, but no character that only GB 18030 has, is saved with the `80`
+  of GBK in the place of its `A2 E3`. `iconv` and Python cannot read that as GB 18030.
+- #458: for 13 characters of `Big5` and 280 of `EUC-JP`, a save writes a code that `iconv` and Python refuse,
+  even if they could read the file before, and the app does not say so. `嘅`, the Cantonese word for "of",
+  is one of them, and so are `№` and the names `鄧` and `煜`. The app itself reads the file as before.
 - #299: a file in an encoding that is not in the list cannot be corrected if it was recognised
-  wrongly. The list is to get longer (ADR-0143).
-- #425: some characters in Japanese and Chinese files can be read but not written, such as an emoji in a
-  file that is recognised as `GBK`. A file with one of them can only be saved in another encoding.
+  wrongly. The list is to get longer (ADR-0143). `ISO-2022-JP` is read with a half-width `ｱ` that it cannot
+  save, so it needs a look before it goes in.
 
 ## Out of scope
 
@@ -110,8 +130,15 @@ keeps it when the file is saved, and never loses a letter by saving in one that 
   `encoding::tests::utf8_bom_flag_controls_the_signature`,
   `encoding::tests::windows_1252_round_trips_via_forced_decode`,
   `encoding::tests::iso_8859_variants_round_trip`, `encoding::tests::shift_jis_and_gbk_round_trip`.
+- What can be read can be saved: `encoding::tests::whatever_a_file_can_be_read_with_can_be_saved`,
+  `encoding::tests::a_file_with_a_rare_character_is_saved_with_the_bytes_it_had`,
+  `encoding::tests::a_save_writes_the_code_of_the_library_or_else_the_lowest`,
+  `encoding::tests::a_text_with_more_than_gbk_has_is_written_as_gb_18030`,
+  `encoding::tests::big5_has_codes_for_two_characters_at_once`.
 - A refused save: `encoding::tests::lossy_legacy_save_is_blocked_with_a_named_error`,
-  `encoding::tests::lossy_count_is_accurate`, `encoding::tests::unicode_targets_never_reject`,
+  `encoding::tests::lossy_count_is_accurate`,
+  `encoding::tests::a_missing_character_that_the_library_reports_as_another_one_is_counted`,
+  `encoding::tests::unicode_targets_never_reject`,
   `encoding::tests::a_save_that_would_change_a_character_is_refused`,
   `encoding::tests::a_save_reads_back_as_the_same_text_or_is_refused`,
   `encoding::tests::a_save_whose_bytes_look_like_a_bom_is_not_refused`,
@@ -139,6 +166,9 @@ keeps it when the file is saved, and never loses a letter by saving in one that 
 - No test: a refused save leaves the file on the disk as it was, through the whole app.
 - No test: a save in an encoding with one byte for each character does not decode the bytes again. That
   only saves time, about 10 ms at 12 MB.
+- No test: a save puts its bytes together in blocks of 4 KB. That only saves time too: without the blocks, a
+  text of 10 MB in `Shift_JIS` with a character in each line that the library does not write takes 4.3 s
+  instead of 0.2 s.
 - No test: choosing another encoding leaves the line endings as they are (#267).
 - No test: `Load anyway` is red.
 - First contact: `evals/encodings.md`.
@@ -153,3 +183,5 @@ keeps it when the file is saved, and never loses a letter by saving in one that 
 | #287 | `Reload` recognises the encoding again, as when a file is opened, unless the user chose it by hand | accepted |
 | #212 | `Reopen as…` asks first if the tab has unsaved changes, like closing the tab does | accepted |
 | #288 | A save is also refused if the encoding would put another character in the place of one it does not have, as `Shift_JIS` does with `¥`, `‾` and `−` | accepted |
+| #425 | Whatever a file in `GBK`, `Shift_JIS`, `EUC-JP` or `Big5` can be read with can also be saved in it | accepted |
+| #425 | If a character has several codes, a save writes the one that the library writes, or else the lowest, even if `iconv` cannot read that one. A text in `GBK` with a character that GBK lacks is written as GB 18030, without a warning. The status bar still says `GBK` then. A `�` is still refused. The reasons are in ADR-0243 | accepted |

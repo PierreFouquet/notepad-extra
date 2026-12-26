@@ -16,9 +16,10 @@
 
 use chardetng::{EncodingDetector, Iso2022JpDetection, Utf8Detection};
 use encoding_rs::{
-    Encoding, GBK, ISO_8859_2, ISO_8859_15, SHIFT_JIS, UTF_8, UTF_16BE, UTF_16LE, WINDOWS_1252,
+    EUC_JP, EncoderResult, Encoding, GB18030, GBK, ISO_8859_2, ISO_8859_15, SHIFT_JIS, UTF_8,
+    UTF_16BE, UTF_16LE, WINDOWS_1252,
 };
-use std::borrow::Cow;
+use std::collections::HashMap;
 
 /// The encoding of a document, and whether its file starts with a BOM.
 ///
@@ -325,7 +326,8 @@ fn count_malformed(bytes: &[u8], enc: &'static Encoding) -> usize {
 /// Encode `text` for saving, with a BOM if the encoding has one. UTF-8 and UTF-16
 /// have every character and always work. Any other encoding returns `Err` if it
 /// lacks a character of the text, with its name and how many are missing. The
-/// caller then **must not write the file** (ADR-0036).
+/// caller then **must not write the file** (ADR-0036). No encoding lacks a character
+/// that a file in it can be read with, except U+FFFD (#425, ADR-0243).
 ///
 /// `encoding_rs` cannot write UTF-16, so that is done here with
 /// [`str::encode_utf16`].
@@ -359,46 +361,101 @@ pub fn encode_for_save(text: &str, encoding: FileEncoding) -> Result<Vec<u8>, St
         }
         return Ok(out);
     }
-    match encode_exactly(text, enc) {
-        Some(bytes) => Ok(bytes.into_owned()),
-        None => Err(format!(
-            "Cannot save as {}: {} character(s) not representable",
-            encoding.label(),
-            count_unmappable(text, enc)
-        )),
+    encode_exactly(text, enc).map_err(|missing| {
+        format!(
+            "Cannot save as {}: {missing} character(s) not representable",
+            encoding.label()
+        )
+    })
+}
+
+/// `text` in `enc`, or how many of its characters the encoding does not have.
+fn encode_exactly(text: &str, enc: &'static Encoding) -> Result<Vec<u8>, usize> {
+    let mut encoder = enc.new_encoder();
+    // Writing straight into `bytes` would touch all of its free memory again for each
+    // character that is missing.
+    let mut block = [0; 4096];
+    let mut bytes = Vec::with_capacity(text.len());
+    let mut read = 0;
+    let mut codes = None;
+    loop {
+        let (result, more, written) =
+            encoder.encode_from_utf8_without_replacement(&text[read..], &mut block, true);
+        read += more;
+        bytes.extend_from_slice(&block[..written]);
+        match result {
+            EncoderResult::InputEmpty => break,
+            EncoderResult::OutputFull => {}
+            // GB 18030 is GBK with a code for nearly everything else (ADR-0243).
+            EncoderResult::Unmappable(_) if enc == GBK => return encode_exactly(text, GB18030),
+            EncoderResult::Unmappable(_) => {
+                let codes = codes.get_or_insert_with(|| codes_by_text(enc));
+                let start = text.floor_char_boundary(read - 1);
+                let next = text[read..].chars().next().map_or(0, char::len_utf8);
+                if let Some(code) = codes.get(&text[start..read + next]) {
+                    bytes.extend_from_slice(code);
+                    read += next;
+                } else {
+                    // A `?` for what is missing, so that the characters after it keep
+                    // their places in the comparison below.
+                    let code = codes.get(&text[start..read]);
+                    bytes.extend_from_slice(code.map_or(b"?", Vec::as_slice));
+                }
+            }
+        }
     }
+    // Some characters are replaced by others without an `Unmappable`, such as `¥` by
+    // `\` in Shift_JIS (#288). Only decoding the bytes again shows that. An encoding
+    // with one byte for each character never does it.
+    if enc.is_single_byte() && codes.is_none() {
+        return Ok(bytes);
+    }
+    let decoded = enc.decode_without_bom_handling(&bytes).0;
+    // GB 18030 has a code for U+FFFD, but the text may have it in the place of bytes
+    // that could not be read (#214, ADR-0243).
+    if decoded == text && !(enc == GB18030 && text.contains('\u{FFFD}')) {
+        return Ok(bytes);
+    }
+    let mut decoded = decoded.chars();
+    Err(text
+        .chars()
+        .filter(|&c| decoded.next() != Some(c) || c == '\u{FFFD}')
+        .count())
 }
 
-/// `text` in `enc`, or `None` if the encoding lacks any of its characters.
-fn encode_exactly<'a>(text: &'a str, enc: &'static Encoding) -> Option<Cow<'a, [u8]>> {
-    // For most characters that are missing, `encode` writes an HTML code such as
-    // `&#128512;` and sets `had_errors`. For some it writes another character and does
-    // not say so, such as `\` for `¥` in Shift_JIS (#288). Only decoding the bytes again
-    // shows that. An encoding with one byte for each character never does it.
-    let (bytes, _, had_errors) = enc.encode(text);
-    let exact =
-        !had_errors && (enc.is_single_byte() || enc.decode_without_bom_handling(&bytes).0 == text);
-    exact.then_some(bytes)
-}
-
-/// How many characters of `text` are missing in `enc`. Trying them one by one is
-/// slow, but this only runs for an error. It is right because these encodings write
-/// and read every character on its own.
-fn count_unmappable(text: &str, enc: &'static Encoding) -> usize {
-    let mut buf = [0u8; 4];
-    text.chars()
-        .filter(|c| encode_exactly(c.encode_utf8(&mut buf), enc).is_none())
-        .count()
+/// The codes of `enc` by what they are read as, for the characters that `encoding_rs`
+/// reads but never writes. If several are read as the same, it is the lowest one
+/// (ADR-0243). Four codes of Big5 are read as two characters. Two characters of one
+/// byte each are in the map as well, but nobody asks for them, because the first one is
+/// not missing. This tries every code, which takes 1 to 4 ms.
+fn codes_by_text(enc: &'static Encoding) -> HashMap<String, Vec<u8>> {
+    // In EUC-JP only the codes of three bytes are never written, and they start with 8F.
+    let start: &[u8] = if enc == EUC_JP { &[0x8F] } else { &[] };
+    let mut codes = HashMap::new();
+    for lead in 0x81..=0xFE {
+        for trail in 0x40..=0xFE {
+            let code = [start, &[lead, trail]].concat();
+            if let Some(text) = enc.decode_without_bom_handling_and_without_replacement(&code) {
+                codes.entry(text.into_owned()).or_insert(code);
+            }
+        }
+    }
+    codes
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use encoding_rs::EUC_JP;
+    use encoding_rs::{BIG5, ISO_2022_JP};
     use proptest::prelude::*;
 
     fn fe(label: &str) -> FileEncoding {
         FileEncoding::from_label(label).expect("known label")
+    }
+
+    /// `text` saved in `enc`, also if that is not in the list.
+    fn save(text: &str, enc: &'static Encoding) -> Result<Vec<u8>, String> {
+        encode_for_save(text, FileEncoding { enc, bom: false })
     }
 
     /// The simple decoders that copy, to compare the others with for any bytes
@@ -866,6 +923,143 @@ mod tests {
     }
 
     #[test]
+    fn a_file_with_a_rare_character_is_saved_with_the_bytes_it_had() {
+        // Regression (#425): the character at the end could be read, but `encoding_rs`
+        // never writes its code, so the save was refused.
+        for (enc, text, code, character) in [
+            (
+                GBK,
+                "这个文件是用中文写的，",
+                &b"\x94\x39\xFC\x36"[..],
+                '😀',
+            ),
+            (
+                SHIFT_JIS,
+                "これは日本語で書かれた普通の文章です。毎日の仕事のことを少しだけ書きます。",
+                b"\xF0\x40",
+                '\u{E000}',
+            ),
+            (EUC_JP, "これは日本語です。", b"\x8F\xB0\xA1", '丂'),
+            (BIG5, "這是一個用中文寫的檔案。", b"\x88\x59", 'À'),
+        ] {
+            let file = [&*enc.encode(text).0, code].concat();
+            let (mut text_read, encoding) = decode(&file);
+            assert_eq!(text_read, format!("{text}{character}"));
+            assert_eq!(encoding, FileEncoding { enc, bom: false });
+
+            text_read.push('a');
+            let saved = encode_for_save(&text_read, encoding);
+            assert_eq!(saved, Ok([&*file, b"a"].concat()), "{}", enc.name());
+        }
+    }
+
+    /// A file with every code of `enc` in a line of its own. Some lines are not valid.
+    fn every_code(enc: &'static Encoding) -> Vec<u8> {
+        let mut lines = Vec::new();
+        for a in 0..=0xFF {
+            lines.extend_from_slice(&[a, b'\n']);
+        }
+        for a in 0x80..=0xFF {
+            for b in 0x30..=0xFF {
+                lines.extend_from_slice(&[a, b, b'\n']);
+                for c in 0x80..=0xFF {
+                    if enc == EUC_JP && a == 0x8F {
+                        lines.extend_from_slice(&[a, b, c, b'\n']);
+                    }
+                    if enc == GBK && b <= b'9' {
+                        for d in b'0'..=b'9' {
+                            lines.extend_from_slice(&[a, b, c, d, b'\n']);
+                        }
+                    }
+                }
+            }
+        }
+        lines
+    }
+
+    #[test]
+    fn whatever_a_file_can_be_read_with_can_be_saved() {
+        // Regression (#425): the texts of 1,087,977 codes of GBK, 1,880 of Shift_JIS,
+        // 5,786 of EUC-JP and 3,851 of Big5 could not be saved.
+        for enc in [GBK, SHIFT_JIS, EUC_JP, BIG5] {
+            let encoding = FileEncoding { enc, bom: false };
+            let text = decode_with(&every_code(enc), encoding).0;
+            // Leave out what is not valid. The same sign is also what one code of GBK is
+            // read as, see `a_text_with_more_than_gbk_has_is_written_as_gb_18030`.
+            let text = text.replace('\u{FFFD}', "");
+            let saved = encode_for_save(&text, encoding).expect("all of it was read");
+            // Without `assert_eq!`, which would print a million characters.
+            assert!(decode_with(&saved, encoding).0 == text, "{}", enc.name());
+        }
+    }
+
+    #[test]
+    fn a_save_writes_the_code_of_the_library_or_else_the_lowest() {
+        // ADR-0243. In GBK no character without a code of the library has two of them.
+        for enc in [SHIFT_JIS, EUC_JP, BIG5] {
+            let file = every_code(enc);
+            let texts = enc.decode_without_bom_handling(&file).0;
+            let codes = file.split(|&b| b == b'\n').zip(texts.split('\n'));
+            let mut lowest = HashMap::new();
+            for (code, text) in codes.filter(|(_, text)| !text.contains('\u{FFFD}')) {
+                lowest.entry(text).or_insert(code);
+            }
+            let (texts, lowest): (Vec<_>, Vec<_>) = lowest.into_iter().unzip();
+            let saved = save(&texts.join("\n"), enc).expect("all of it was read");
+            for ((saved, text), lowest) in saved.split(|&b| b == b'\n').zip(texts).zip(lowest) {
+                let (library, _, missing) = enc.encode(text);
+                let expected = if missing { lowest } else { &*library };
+                assert_eq!(saved, expected, "{text:?} in {}", enc.name());
+            }
+        }
+        // The other code of each is `9F D8` and `A0 5F`.
+        assert_eq!(save("弌鍮", BIG5), Ok(b"\x93\x61\x92\xC8".to_vec()));
+    }
+
+    #[test]
+    fn a_text_with_more_than_gbk_has_is_written_as_gb_18030() {
+        // The two have different codes for `€`, and other programs know only their own
+        // (ADR-0243).
+        assert_eq!(save("5€", GBK), Ok(b"5\x80".to_vec()));
+        assert_eq!(save("5€😀", GBK), Ok(b"5\xA2\xE3\x94\x39\xFC\x36".to_vec()));
+        // `�` has a code there, but it may stand for bytes that could not be read (#214).
+        for text in ["�", "😀�€"] {
+            assert_eq!(
+                save(text, GBK).unwrap_err(),
+                "Cannot save as GBK: 1 character(s) not representable"
+            );
+        }
+    }
+
+    #[test]
+    fn big5_has_codes_for_two_characters_at_once() {
+        for (text, bytes) in [
+            ("Ê\u{304}", &b"\x88\x62"[..]),
+            ("aÊ\u{30C}ê\u{304}", b"a\x88\x64\x88\xA3"),
+            ("Ê", b"\x88\x66"),
+            ("ÊêÀ", b"\x88\x66\x88\xA7\x88\x59"),
+        ] {
+            assert_eq!(save(text, BIG5).as_deref(), Ok(bytes), "{text}");
+        }
+        // The accent has no code of its own, and the letter with another one neither.
+        for text in ["\u{304}Ê", "Ê\u{301}ê"] {
+            assert_eq!(
+                save(text, BIG5).unwrap_err(),
+                "Cannot save as Big5: 1 character(s) not representable"
+            );
+        }
+    }
+
+    #[test]
+    fn a_missing_character_that_the_library_reports_as_another_one_is_counted() {
+        // It reports the escape character as `�`, which is longer in UTF-8.
+        assert_eq!(
+            save("\u{1B}é", ISO_2022_JP).unwrap_err(),
+            "Cannot save as ISO-2022-JP: 2 character(s) not representable"
+        );
+    }
+
+    #[test]
     fn a_save_whose_bytes_look_like_a_bom_is_not_refused() {
         // In GBK these three characters have the bytes of `是` in UTF-8 with a BOM.
         assert_eq!(
@@ -886,7 +1080,8 @@ mod tests {
         {
             for c in '\0'..='\u{FFFF}' {
                 let one = &*c.encode_utf8(&mut buf);
-                if let Some(bytes) = encode_exactly(one, enc) {
+                let (bytes, _, missing) = enc.encode(one);
+                if !missing {
                     let (text, _) = enc.decode_without_bom_handling(&bytes);
                     assert_eq!(text, one, "{c:?} in {}", enc.name());
                 }
@@ -1021,18 +1216,6 @@ mod tests {
             }
         }
 
-        /// What is saved reads back as the same text, or the save is refused (ADR-0036).
-        #[test]
-        fn a_save_reads_back_as_the_same_text_or_is_refused(
-            text in "[a\\\\~é¥‾−－日ア😀\u{E78D}]{0,6}",
-        ) {
-            for label in options() {
-                if let Ok(bytes) = encode_for_save(&text, fe(label)) {
-                    prop_assert_eq!(&decode_with(&bytes, fe(label)).0, &text, "{}", label);
-                }
-            }
-        }
-
         /// Any valid UTF-8 without a BOM is saved again byte for byte.
         #[test]
         fn valid_utf8_round_trips_byte_identically(s in ".{0,300}") {
@@ -1043,6 +1226,44 @@ mod tests {
             prop_assert_eq!(enc, FileEncoding::default());
             let reencoded = encode_for_save(&text, enc).unwrap();
             prop_assert_eq!(reencoded, bytes.to_vec());
+        }
+    }
+
+    proptest! {
+        // Fewer cases than usual, because a refused save tries all codes.
+        #![proptest_config(ProptestConfig::with_cases(40))]
+
+        /// What is saved reads back as the same text. Otherwise the save is refused, and
+        /// the message has the right number of characters (ADR-0036, #425).
+        #[test]
+        fn a_save_reads_back_as_the_same_text_or_is_refused(
+            text in "[a\\\\~é¥‾−－日ア€😀\u{E78D}\u{E000}丂ÊÀ\u{304}\u{FFFD}]{0,8}",
+        ) {
+            let others = [EUC_JP, BIG5].map(|enc| FileEncoding { enc, bom: false });
+            for encoding in options().iter().map(|label| fe(label)).chain(others) {
+                let label = encoding.label();
+                let missing = match label {
+                    "Windows-1252" => "‾−－日ア😀\u{E78D}\u{E000}丂\u{304}\u{FFFD}",
+                    "ISO-8859-2" => "¥‾−－日ア€😀\u{E78D}\u{E000}丂ÊÀ\u{304}\u{FFFD}",
+                    "ISO-8859-15" => "‾−－日ア😀\u{E78D}\u{E000}丂\u{304}\u{FFFD}",
+                    "Shift_JIS" => "é¥‾−€😀\u{E78D}丂ÊÀ\u{304}\u{FFFD}",
+                    "GBK" => "\u{E78D}\u{FFFD}",
+                    "EUC-JP" => "¥‾−€😀\u{E78D}\u{E000}\u{304}\u{FFFD}",
+                    "Big5" => "¥‾−😀\u{E78D}\u{E000}丂\u{304}\u{FFFD}",
+                    _ => "", // UTF-8 and UTF-16
+                };
+                // Big5 has this letter with its accent, but not the accent alone.
+                let accent = if label == "Big5" { text.matches("Ê\u{304}").count() } else { 0 };
+                let missing = text.chars().filter(|&c| missing.contains(c)).count() - accent;
+                let read = encode_for_save(&text, encoding)
+                    .map(|bytes| decode_with(&bytes, encoding).0);
+                let expected = if missing == 0 {
+                    Ok(text.clone())
+                } else {
+                    Err(format!("Cannot save as {label}: {missing} character(s) not representable"))
+                };
+                prop_assert_eq!(read, expected);
+            }
         }
     }
 }

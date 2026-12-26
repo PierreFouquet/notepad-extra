@@ -228,3 +228,4 @@ The keys are in [Keyboard shortcuts](keyboard-shortcuts.md).
 | #284 | A key that acts at the caret brings the caret into view, also when the caret stays where it is, as with Ctrl+Home at the start of the text. `Next` does the same with a match that is still selected | accepted |
 | #365 | Delete brings the caret back into view after you have scrolled away from it, sideways or up and down | accepted |
 | #285 | The scrollbar at the bottom no longer covers the last row of the text. It lies in the empty edge below the text, like the one on the right in the edge beside it | accepted |
+| #318 | After scrolling sideways, a click on a line number puts the caret at the start of the row, and the view goes there | accepted |

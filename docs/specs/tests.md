@@ -83,4 +83,4 @@ A change has every kind that applies to it (ADR-0103):
 | Issue | Change | Status |
 | --- | --- | --- |
 | #157 | Written down as it is today | accepted |
-| #267 | The tests that the issue names, and others of the same kind, fail when the thing in their name breaks, or go where another one shows the same. `a_convert_leaves_the_eol_untouched` is left to #215 | accepted |
+| #267 | The tests that the issue names, and others of the same kind, fail when the thing in their name breaks, or go where another one shows the same. `a_convert_leaves_the_eol_untouched` is left to #215. The app function that writes the settings gets the path as an argument, so a test can run it | accepted |

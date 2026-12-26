@@ -26,7 +26,7 @@ iced does not offer from the cosmic-text buffer inside the editor:
 | `line_height` | the height of a row | dragging the vertical scrollbar |
 | `visible_line_tops` | each line on screen and where it starts | line numbers (#41) |
 | `glyph_bounds` | where a character is and how wide | the boxes around brackets (#41), following a selection (#229) |
-| `visible_width` | how much width the lines on screen need | the bottom scrollbar, and how far the text can be scrolled sideways (#229) |
+| `visible_width` | how much width the lines on screen need, or one row of them | the bottom scrollbar, how far the text can be scrolled sideways, and whether the caret's row fits (#229) |
 | `visible_runs_include_rtl` | whether right-to-left text is on screen | the editor's width without wrapping (ADR-0071) |
 
 The scrollbars (#34), the line numbers, the band on the caret's line and the brackets (#41) are all

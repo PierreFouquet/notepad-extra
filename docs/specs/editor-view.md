@@ -31,8 +31,8 @@ The keys are in [Keyboard shortcuts](keyboard-shortcuts.md).
 - What a command selects, such as a search result, comes into view in the same way. Without wrapping, a
   selection within one line is shown from end to end. If it is wider than the window, its end is shown.
 - A click or a drag in the text does not move it sideways.
-- With wrapping on, a space at the end of a full row can lie past the right edge, and so can the caret
-  behind it. The text does not move for that.
+- With wrapping on, typing in a row that fits never moves the text sideways. Only the caret in a word
+  wider than the window does.
 - The view is never further to the right than the longest line on screen and the caret behind it need.
   So when a long line goes out of sight and the lines still on screen all fit, they are shown from their
   start again.
@@ -109,6 +109,10 @@ The keys are in [Keyboard shortcuts](keyboard-shortcuts.md).
 - #285: the scrollbar at the bottom covers the last row of the text.
 - #318: after scrolling sideways, a click on a line number puts the caret at the first column still on
   screen and not at the start of the line.
+- #381: the app crashes when the caret is at the start of a line in Hebrew or Arabic that begins with a
+  number of two or more digits.
+- #382: with wrapping on, the caret is out of sight behind a space at the end of a full row, and hardly
+  visible behind a letter that ends right at the edge.
 
 ## Out of scope
 

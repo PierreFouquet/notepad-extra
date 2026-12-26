@@ -147,7 +147,10 @@ pub trait ScrollOffset {
     /// behind the last character. With wrapping on, it does not, and neither does it include
     /// a space or a tab at the end of a row, which cosmic-text lets hang over the edge when
     /// the row is full. Otherwise the text would move sideways whenever a row is full.
-    fn visible_width(&self) -> f32;
+    ///
+    /// With `row`, only the row at that y counts. Like the caret's y, it is counted from the
+    /// top of the view.
+    fn visible_width(&self, row: Option<f32>) -> f32;
     /// Whether right-to-left text is on screen (#126). cosmic-text puts it at the right
     /// edge of the width it was given, so `layout` must then not leave that width larger
     /// than what is visible (ADR-0071). It looks only at the lines on screen.
@@ -234,10 +237,11 @@ impl ScrollOffset for iced_graphics::text::Editor {
     }
 
     // NOTEPAD-EXTRA(#229)
-    fn visible_width(&self) -> f32 {
+    fn visible_width(&self, row: Option<f32>) -> f32 {
+        use iced_graphics::text::cosmic_text::{LayoutRun, Wrap};
         let buffer = self.buffer();
-        let wraps = buffer.wrap() != iced_graphics::text::cosmic_text::Wrap::None;
-        let width = |run: iced_graphics::text::cosmic_text::LayoutRun<'_>| {
+        let wraps = buffer.wrap() != Wrap::None;
+        let width = |run: LayoutRun<'_>| {
             if !wraps {
                 return run.line_w + 1.0;
             }
@@ -245,7 +249,11 @@ impl ScrollOffset for iced_graphics::text::Editor {
             let blank = last.filter(|last| run.text[last.start..last.end].trim().is_empty());
             run.line_w - blank.map_or(0.0, |blank| blank.w)
         };
-        buffer.layout_runs().map(width).fold(0.0, f32::max)
+        let counts = |run: &LayoutRun<'_>| {
+            row.is_none_or(|y| (run.line_top - y).abs() < run.line_height / 2.0)
+        };
+        let runs = buffer.layout_runs().filter(counts);
+        runs.map(width).fold(0.0, f32::max)
     }
 
     fn visible_runs_include_rtl(&self) -> bool {
@@ -529,7 +537,7 @@ where
         };
         let text_bounds = inset_left(inner, gutter.width);
         // `visible_width()` knows only the visible lines, and the scrollbar shows just that.
-        let mut content_width = editor.visible_width();
+        let mut content_width = editor.visible_width(None);
         // NOTEPAD-EXTRA(#229)
         // A line that does not fit gets room for the caret behind its last character.
         if content_width > text_bounds.width {
@@ -559,28 +567,28 @@ where
         let cursor = editor.cursor();
         // Do not ask for `selection()` here while something is selected. It would copy a
         // list of all selected rows in every frame (#325).
-        let caret_x = if cursor.selection.is_none()
+        let caret = if cursor.selection.is_none()
             && let Selection::Caret(caret) = editor.selection()
         {
-            Some(caret.x)
+            Some(caret)
         } else {
             None
         };
-        let caret = (cursor, caret_x);
-        let last = state.last_caret.replace(caret);
-        let Some((last, _)) = last.filter(|last| *last != caret) else {
+        let now = (cursor, caret.map(|caret| caret.x));
+        let last = state.last_caret.replace(now);
+        let Some((last, _)) = last.filter(|last| *last != now) else {
             return;
         };
 
         // An end of a selection is at the right edge of the character before it.
-        let x_of = |end: Position| match end.column.checked_sub(1) {
+        let place_of = |end: Position| match end.column.checked_sub(1) {
             Some(before) => {
                 let glyph = editor.glyph_bounds(end.line, before);
-                glyph.map(|(x, _, width)| x + width)
+                glyph.map(|(x, y, width)| Point::new(x + width, y))
             }
-            None => Some(0.0),
+            None => Some(Point::ORIGIN),
         };
-        let Some(caret_x) = caret_x.or_else(|| x_of(cursor.position)) else {
+        let Some(caret) = caret.or_else(|| place_of(cursor.position)) else {
             return;
         };
         let EditorGeometry {
@@ -595,11 +603,19 @@ where
         let other_x = cursor
             .selection
             .filter(|_| cursor.selection != last.selection)
-            .and_then(x_of)
-            .filter(|x| (x - caret_x).abs() + 2.0 * CARET_MARGIN <= text_bounds.width)
-            .unwrap_or(caret_x);
-        let left = caret_x.min(other_x) - CARET_MARGIN;
-        let right = caret_x.max(other_x) + CARET_MARGIN;
+            .and_then(place_of)
+            .map(|other| other.x)
+            .filter(|x| (x - caret.x).abs() + 2.0 * CARET_MARGIN <= text_bounds.width)
+            .unwrap_or(caret.x);
+        let left = caret.x.min(other_x) - CARET_MARGIN;
+        let mut right = caret.x.max(other_x) + CARET_MARGIN;
+        // With wrapping on, the view goes to the right only in a row that does not fit. A
+        // wider word elsewhere on screen would otherwise let the text move while you type.
+        if self.wrapping != Wrapping::None
+            && editor.visible_width(Some(caret.y)) <= text_bounds.width
+        {
+            right = 0.0;
+        }
 
         let offset = text_bounds.x - text_origin.x;
         let max_offset = horizontal_bar.map_or(0.0, |bar| bar.max_offset);
@@ -3239,19 +3255,29 @@ mod tests {
             window.content.perform(Action::Move(Motion::Home));
             window.next_frame(false);
         }
+
+        // Next to a longer line there is room to keep it clear of the scrollbar too, which
+        // begins 7 px before the edge of the window.
+        window.content = Content::with_text(&format!("{line}\n{line}xxx"));
+        window.width = 5.0 + line_width + 2.0 + 5.0;
+        window.content.perform(Action::Move(Motion::End));
+        let (caret, _) = window.caret_and_text();
+        assert!(caret + 1.0 <= window.width - 7.0, "the caret is at {caret}");
     }
 
     /// With wrapping on, a space or a tab at the end of a full row hangs over the edge until
-    /// the next word starts a new row. The text does not move for it. It does for a word that
-    /// is wider than the window, because such a word is not broken (#229).
+    /// the next word starts a new row. The text does not move for it, not even while a word
+    /// wider than the window is on screen. It moves for the caret in such a word, because the
+    /// word is not broken (#229).
     #[test]
     fn with_wrapping_on_only_a_word_wider_than_the_window_moves_the_text() {
         let click = Point::new(80.0, 15.0);
+        let wide = "x".repeat(100);
         for line_numbers in [true, false] {
-            for blank in [" ", "\t"] {
+            for (blank, below) in [(" ", ""), ("\t", ""), (" ", &wide), ("\t", &wide)] {
                 // Each time, the words end somewhere else in the row.
                 for shift in 0..10 {
-                    let mut window = Window::new("");
+                    let mut window = Window::new(&format!("\n{below}"));
                     window.line_numbers = line_numbers;
                     window.wrapping = Wrapping::Word;
                     window.drag(click, click);
@@ -3265,7 +3291,7 @@ mod tests {
                 }
             }
 
-            let mut window = Window::new(&format!("{} and so on", "x".repeat(100)));
+            let mut window = Window::new(&format!("{wide} and so on"));
             window.line_numbers = line_numbers;
             window.wrapping = Wrapping::Word;
             window.drag(click, click);

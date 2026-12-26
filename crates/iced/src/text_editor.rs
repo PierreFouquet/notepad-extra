@@ -3974,7 +3974,7 @@ mod tests {
                 (end, End, jump | shift),
                 (end, ArrowRight, plain),
                 // Without End before it, Down would go to the start of the line. That is a bug
-                // of cosmic-text.
+                // of cosmic-text (#499).
                 (end, End, plain),
                 (end, ArrowDown, plain),
                 (end, Delete, plain),

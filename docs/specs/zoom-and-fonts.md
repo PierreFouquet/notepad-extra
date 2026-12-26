@@ -84,3 +84,4 @@ window use.
 | --- | --- | --- |
 | #157 | Written down as it is today | accepted |
 | #253 | `A−`, the size and `A+` look like one group: a thin outline with round corners goes around all three | accepted |
+| #280 | `Iced-Icons`, a font without letters that comes with iced, is not in the lists. If the saved settings name it, the built-in font is used instead | accepted |

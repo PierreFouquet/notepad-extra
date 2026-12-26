@@ -31,10 +31,10 @@ on:
   pull_request:
   workflow_dispatch:
 
-# A newer push to a pull request replaces the run of the older one. Every other run is
-# left alone (ADR-0195).
+# A newer push to a pull request cancels its older run. Every other run has a group of
+# its own, so no other run cancels it (ADR-0244).
 concurrency:
-  group: packaging-${{ github.event.pull_request.number || github.run_id }}
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
   cancel-in-progress: true
 
 permissions:
@@ -73,6 +73,7 @@ jobs:
         id: matrix
         run: |
           bash packaging/smoke-matrix.sh --self-test
+          bash packaging/pull-image.sh --self-test
           matrix="$(bash packaging/smoke-matrix.sh)"
           printf '%s\n' "$matrix" | tee -a "$GITHUB_OUTPUT"
 
@@ -139,7 +140,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends xvfb weston x11-utils x11-apps
       - name: pull the system's image
-        run: $CONTAINER_ENGINE pull --quiet "$IMAGE"
+        run: bash packaging/pull-image.sh "$IMAGE"
       # Every format is tried, so one run tells which of them work here.
       - name: install and launch on X11 and Wayland
         run: |
@@ -164,6 +165,8 @@ jobs:
         with:
           name: linux-x86_64
           path: target
+      - name: pull the system's image
+        run: bash packaging/pull-image.sh "${{ matrix.image }}"
       - name: open the app from its menu entry
         run: bash packaging/smoke-desktop.sh "${{ matrix.image }}" "${{ matrix.desktop }}" "${{ matrix.display }}"
 

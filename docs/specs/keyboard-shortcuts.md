@@ -31,8 +31,9 @@ open. While the About panel is open, only Escape works; see [About and links](ab
 | Quit | Ctrl+Q | Cmd+Q |
 | Close About, or else the find bar | Escape | Escape |
 
-- A shortcut acts on what was typed before it, even while the app is busy. So a letter typed right after
-  Ctrl+Z is not what it takes back (ADR-0237).
+- Keys and clicks count in the order in which they come, even while the app is busy. So a letter typed
+  right after Ctrl+Z is not what it takes back (ADR-0237), and what is typed right after Ctrl+F goes into
+  the search field. The same goes for what is typed right after a click, such as the one on `About`.
 - Undo and Redo change the document, unless the cursor is in a field of the find bar (see
   [below](#in-the-find-bar)).
 - Caps Lock makes no difference. Shift matters only for S, Z and F3.
@@ -121,10 +122,6 @@ open. While the About panel is open, only Escape works; see [About and links](ab
 - #367: Ctrl+`0` does nothing on the number pad, or where a digit needs Shift, as on a French keyboard.
   Where the sign for zooming needs Shift, only the one of the number pad works. Ctrl+Q does nothing
   where the Q key types a sign, as on a Greek or a Hebrew keyboard.
-- #432: while the app is busy, what is typed right after Ctrl+F, Ctrl+H, Ctrl+G or Escape goes to where
-  the cursor was before. A letter typed right after Ctrl+Z in a field of the find bar is added to the
-  text from before, so the undo has no effect. Right after the click on `About`, letters and shortcuts
-  still go to the window behind the panel, and right after a click that closes it they are lost.
 - #289: a replacement that only adds text right behind the last typing joins that step. Then Ctrl+Z in a
   field does not take it back, and the `Undo` button takes back both. If only one of several
   selected lines is not empty, pressing Tab twice is one step.
@@ -206,3 +203,4 @@ open. While the About panel is open, only Escape works; see [About and links](ab
 | #224 | What can be undone in a field of the find bar starts anew each time the bar opens | accepted |
 | #224 | Every shortcut acts on what was typed before it, even while the app is busy. Until now, a letter typed right after Ctrl+Z could be taken back in place of the change before it | accepted |
 | #223 | Tab types a tab character; with several lines selected Tab indents them and Shift+Tab takes one level away, as in Notepad++ | accepted |
+| #432 | What is typed right after a shortcut or a click goes to where the cursor is after it, even while the app is busy | accepted |

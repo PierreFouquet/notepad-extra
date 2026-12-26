@@ -152,7 +152,6 @@ The app shows which files have unsaved changes and asks before it throws any of 
 - Many tabs: `stress::quitting_with_thousands_of_dirty_tabs_confirms_with_the_full_count`,
   `stress::save_all_quit_across_many_tabs_exits_exactly_once`.
 - No test: the wording of the two questions.
-- No test: closing a second unsaved tab replaces the question about the first.
 - First contact: `evals/unsaved-changes.md`.
 
 ## Changes

@@ -237,5 +237,5 @@ Code, scripts and rules point to a decision by its number, such as ADR-0030.
 | [0235](0235-the-core-asks-linux-for-access-lists-and-tags.md) | The core uses the rustix crate to notice access lists and tags on Linux | accepted |
 | [0236](0236-a-save-swaps-in-a-new-file.md) | A save writes a new file and swaps it in, unless that loses something | accepted |
 | [0240](0240-the-image-and-the-install-are-tried-three-times.md) | In a package test, the image and the install are tried three times | accepted |
-| [0241](0241-a-save-swaps-on-a-drive-type-once-it-was-tried.md) | A save swaps in a new file on every type of drive, once it was tried there | proposed |
+| [0241](0241-a-save-swaps-on-a-drive-type-once-it-was-tried.md) | A save swaps in a new file on every type of drive, once it was tried there | accepted |
 | [0244](0244-a-newer-push-stops-the-older-runs.md) | A newer push to a PR stops its older runs | accepted |

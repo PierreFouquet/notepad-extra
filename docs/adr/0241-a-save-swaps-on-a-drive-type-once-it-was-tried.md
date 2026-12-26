@@ -1,6 +1,6 @@
 # ADR-0241: A save swaps in a new file on every type of drive, once it was tried there
 
-Status: proposed
+Status: accepted
 Date: 2026-12-26
 Issue: #216, #407, #437
 Governs: crates/core/src/io.rs

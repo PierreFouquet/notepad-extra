@@ -74,6 +74,10 @@ decision to the user.
   seconds late.
 - #343: a change is lost if a tab is opened, closed or saved under a new name before the app has
   noticed it. `Save` then overwrites it without asking.
+- #384: a change that keeps the size of the file is never noticed if it happens while the app is
+  opening or loading the file. `Save` then overwrites it without asking.
+- #385: if the folder of an open file is renamed, the app does not notice. `Save` makes the old folder
+  again and writes a second copy there.
 - #211: a change is noticed a moment late, and a `Save` in that moment overwrites it without asking.
 - #207: `Save` in the question about closing a tab, and `Save all` when quitting, overwrite
   a changed file without this question.

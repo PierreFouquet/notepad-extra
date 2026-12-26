@@ -41,7 +41,7 @@ cover.
 - On Linux the built app opens its window, on X11 and on Wayland (ADR-0093).
 - Coverage reaches its limits, even with a single random case (ADR-0104, ADR-0105).
 - Every fuzz target builds and runs for 15 seconds without a finding (ADR-0198).
-- No dependency is copyleft-only, whatever system it is for (ADR-0097, ADR-0246).
+- No dependency is copyleft-only, whatever system it is for (ADR-0097, ADR-0265).
 - The licence list and the dependency lists for distributions match `Cargo.lock` (ADR-0205).
 - Each crate under `vendor/` is its release plus the recorded patch (ADR-0098).
 - No dependency has a known vulnerability, except the ones listed with a reason (ADR-0100). Crates
@@ -66,7 +66,8 @@ cover.
 - A run is restarted only if every job in it passed, was skipped or never had a machine, and at
   least one never had one (ADR-0111).
 - A run is left alone if a job failed or ran too long, if a person or a newer push cancelled it, or
-  if a newer run has taken its place.
+  if a newer run has taken its place. If its PR has a newer commit, no job starts to look at it,
+  except for a PR from a fork.
 - The workflow gives up on a run after 20 restarts, or when GitHub does not answer for ten minutes.
 - If a package check still fails only because a server outside failed, no workflow starts it again.
   AGENTS.md §2 rule 6 says when it may be started again by hand (ADR-0240).
@@ -88,7 +89,8 @@ cover.
 - Patched crates: `scripts/vendored-crates.sh check`, `scripts/vendored-crates.sh audit`.
 - Supported systems: `scripts/os-floors.sh --self-test`. The file agrees with its copies:
   `declared_os_floors_match_the_support_floors_file`.
-- Restarting: `scripts/restart-unstarted-jobs.sh --self-test`.
+- Restarting: `scripts/restart-unstarted-jobs.sh --self-test`. It also compares the condition of the
+  job in `restart-unstarted.yml` with the expected text.
 - No test: a package check is started again only when AGENTS.md allows it. If one was, the PR says so.
 - Docs: `scripts/planning-docs.sh --self-test`, `scripts/planning-docs.sh --check`.
 - What GitHub does with the triggers, the rights, the cancelling of older runs and the tracking issue
@@ -100,3 +102,4 @@ cover.
 | --- | --- | --- |
 | #157 | Written down as it is today | accepted |
 | #445 | A newer push to a PR also cancels the older runs of `native-ci.yml` and `audit.yml`, not only those of `packaging.yml` | accepted |
+| #446 | `restart-unstarted.yml` starts no job for a run whose PR has a newer commit | accepted |

@@ -155,4 +155,5 @@ Finding text in the active tab, replacing it, and going to a line by its number.
 | Issue | Change | Status |
 | --- | --- | --- |
 | #157 | Written down as it is today | accepted |
-| #224 | After a replacement with the cursor in a field, Ctrl+Z takes back what was typed there, and the `Undo` button takes back the replacement | proposed |
+| #224 | Ctrl+Z right after `Replace` or `All` takes the replacement back, also with the cursor in a field of the find bar | accepted |
+| #224 | "Right after" lasts until a field, the text or the tab changes, or the bar is opened anew. After several replacements in a row, each Ctrl+Z takes back one, and Redo brings them back | proposed |

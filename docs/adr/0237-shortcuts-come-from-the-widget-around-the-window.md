@@ -1,6 +1,6 @@
 # ADR-0237: The widget around the window carries out the shortcuts
 
-Status: proposed
+Status: accepted
 Date: 2026-12-26
 Issue: #224
 Governs: crates/iced/src/keyboard.rs, crates/iced/src/main.rs
@@ -39,11 +39,15 @@ in the same `History` as a document. So one step is what it is in the text (ADR-
 most 500 (ADR-0124). The shell keeps them and not the core, because the text of the line field is in the
 shell too.
 
+There is one exception: Ctrl+Z right after `Replace` or `All` takes the replacement back. How long that
+lasts is in the [spec](../specs/find-and-replace.md#replacing). The shell remembers which undo steps of
+the document these replacements are. One common order for the steps of the fields and the replacements
+would take more code, because each field undoes only its own steps, and because a change in the text or
+another tab would have to be taken out of that order.
+
 ## Consequences
 
 - The `Undo` and `Redo` buttons always change the document.
-- After a replacement with the caret in a field, Ctrl+Z takes back what was typed there and not the
-  replacement. The `Undo` button takes that back, or Ctrl+Z after Escape.
 - Whatever changes a field while the bar is open has to go through its history. A step that does not
   fit the field must not end the app.
 - A new text field that should have its own Undo has to be in `FindField`. Otherwise Ctrl+Z changes the

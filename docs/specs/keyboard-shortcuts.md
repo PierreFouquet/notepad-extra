@@ -164,6 +164,6 @@ open.
 | #157 | Written down as it is today | accepted |
 | #222 | The shortcuts also work on a keyboard whose letters are not Latin, and a key pressed together with Ctrl, Cmd or, outside a Mac, Alt never types its character, whether or not it is a shortcut. On Windows, Ctrl and Alt together go on typing, because they are AltGr there | accepted |
 | #225 | The same goes for the fields of the find bar, so zooming there no longer types the sign | accepted |
-| #224 | With the caret in a field of the find bar, the shortcuts for Undo and Redo change that field and never the document. One step is the same there as in the text | accepted |
-| #224 | What can be undone in a field of the find bar starts anew each time the bar opens | proposed |
-| #224 | Every shortcut acts on what was typed before it, even while the app is busy. Until now, a letter typed right after Ctrl+Z could be taken back in place of the change before it | proposed |
+| #224 | With the caret in a field of the find bar, the shortcuts for Undo and Redo change that field and never the document, except [right after a replacement](find-and-replace.md#replacing). One step is the same there as in the text | accepted |
+| #224 | What can be undone in a field of the find bar starts anew each time the bar opens | accepted |
+| #224 | Every shortcut acts on what was typed before it, even while the app is busy. Until now, a letter typed right after Ctrl+Z could be taken back in place of the change before it | accepted |

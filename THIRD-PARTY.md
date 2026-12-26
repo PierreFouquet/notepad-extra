@@ -7,7 +7,7 @@ from and which licence it has. It is written for the people who check licences f
 
 The other crates we use are not copied here. Cargo gets them when it builds the app, and
 [packaging/CRATE-LICENSES.md](packaging/CRATE-LICENSES.md) lists the ones in the Linux build with their
-licences. Crates that only Windows or macOS needs are not on it (ADR-0246).
+licences. Crates that only Windows or macOS needs are not on it (ADR-0265).
 [`scripts/license-audit.sh`](scripts/license-audit.sh) makes that list, and checks the licences of all
 crates, those for Windows and macOS too.
 
@@ -25,15 +25,18 @@ crates, those for Windows and macOS too.
   them are marked `// NOTEPAD-EXTRA(#NN)`.
 - **With the GPL:** MIT code may be part of a GPL program. The parts by iced keep the MIT notice.
 
-### `vendor/cosmic-text/`: cosmic-text 0.15.0 with a fix
+### `vendor/cosmic-text/`: cosmic-text 0.15.0 with four fixes
 
 - **From:** [cosmic-text](https://github.com/pop-os/cosmic-text) **0.15.0** as published on crates.io
   (`c82ee1c` in its repository). `[patch.crates-io]` in the root `Cargo.toml` makes the workspace use this
   copy.
 - **Licence:** MIT OR Apache-2.0. Both texts, `LICENSE-MIT` and `LICENSE-APACHE`, are in the folder.
-- **Our changes:** one commit by its own authors,
-  [`1e0074c`](https://github.com/pop-os/cosmic-text/commit/1e0074c83926041c16f9ee76afafe91819927013), which
-  stops a crash with text in both directions (#149). Tests, benches, fonts and screenshots are left out.
+- **Our changes:** two commits by its own authors, and two small fixes of our own for places where the app
+  froze (#469, #321).
+  [`1e0074c`](https://github.com/pop-os/cosmic-text/commit/1e0074c83926041c16f9ee76afafe91819927013) stops a
+  crash with text in both directions (#149), and
+  [`2b4c6be`](https://github.com/pop-os/cosmic-text/commit/2b4c6bee34d7636ff9253d4465aef6f377b6ba38) a freeze
+  with characters that no font has (#294). Tests, benches, fonts and screenshots are left out.
   `vendor/cosmic-text/notepad-extra.patch` has the exact difference, and CI compares the copy with the
   release plus that patch. [vendor/cosmic-text/VENDORED.md](vendor/cosmic-text/VENDORED.md) says more, and
   when the copy can go.

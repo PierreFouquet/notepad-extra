@@ -23,6 +23,7 @@ The keys are in [Keyboard shortcuts](keyboard-shortcuts.md).
 - The scrollbar on the right appears only when the text is taller than the view, the one at the
   bottom only when a line now on screen is wider than the view, or fills it so that there is no room for
   the caret behind it.
+- Both lie in the empty edge around the text and cover no letters.
 - Dragging the handle of a scrollbar moves the view and leaves the caret where it is. The pointer
   becomes a hand over the handle.
 - The handle gets shorter as the text gets longer, but never shorter than 24 pixels.
@@ -30,9 +31,8 @@ The keys are in [Keyboard shortcuts](keyboard-shortcuts.md).
 - A key that acts at the caret brings it back into view, sideways too. That goes for typing, for Delete,
   and for Ctrl+Home when the caret is already at the start. Copying does not move the view.
 - What a command selects, such as a search result, comes into view in the same way, also if it was
-  selected already. Without wrapping, a
-  selection within one line is shown from end to end. If it is wider than the window, its end is shown,
-  and as much of the rest as fits.
+  selected already. Without wrapping, a selection within one line is shown from end to end. If it is
+  wider than the window, its end is shown, and as much of the rest as fits.
 - A click with the left button or a drag in the text does not move it sideways.
 - With wrapping on, the text moves sideways only for the caret in a word wider than the window. When the
   caret goes to a row that fits, all rows are shown from their start again.
@@ -116,7 +116,6 @@ The keys are in [Keyboard shortcuts](keyboard-shortcuts.md).
 - #290: without wrapping, scrolling one tab sideways scrolls the others too.
 - #291: a click on the toolbar or the status bar does not close the right-click menu. A button that
   is clicked there does its work as usual.
-- #285: the scrollbar at the bottom covers the last row of the text.
 - #318: after scrolling sideways, a click on a line number puts the caret at the first column still on
   screen and not at the start of the line.
 - #374: a selected empty line does not look selected, and neither does a selected line break at the end of
@@ -154,7 +153,8 @@ The keys are in [Keyboard shortcuts](keyboard-shortcuts.md).
   `geometry::tests::thumb_travels_toward_the_end_as_offset_grows`,
   `geometry::tests::thumb_geometry_is_exact`,
   `geometry::tests::dragging_the_thumb_scrolls_to_where_scroll_thumb_would_put_it`,
-  `text_editor::tests::vertical_extent_matches_the_per_line_walk_in_both_wrap_modes`.
+  `text_editor::tests::vertical_extent_matches_the_per_line_walk_in_both_wrap_modes`,
+  `text_editor::tests::the_bottom_scrollbar_does_not_cover_the_last_row`.
 - The view follows the caret: `text_editor::tests::a_caret_that_has_moved_comes_into_view_sideways`,
   `text_editor::tests::the_caret_behind_a_line_that_just_fits_is_in_view`,
   `text_editor::tests::a_new_selection_comes_into_view_sideways`,

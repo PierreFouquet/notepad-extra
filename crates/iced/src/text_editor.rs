@@ -662,7 +662,7 @@ where
             gutter,
             text_bounds,
             text_origin: text_bounds.position() - Vector::new(offset, 0.0),
-            horizontal_bar: horizontal_bar(text_bounds, content_width, offset),
+            horizontal_bar: horizontal_bar(bounds, text_bounds, content_width, offset),
         }
     }
 
@@ -1209,16 +1209,24 @@ struct BarGeometry {
     max_offset: f32,
 }
 
-/// The scrollbar along the bottom of `text_bounds`, for text that is scrolled sideways
-/// by `offset`. `None` if the text fits.
-fn horizontal_bar(text_bounds: Rectangle, content_width: f32, offset: f32) -> Option<BarGeometry> {
+/// The scrollbar along the bottom edge of `bounds`, for text that is scrolled sideways by
+/// `offset`. `None` if the text fits.
+fn horizontal_bar(
+    bounds: Rectangle,
+    text_bounds: Rectangle,
+    content_width: f32,
+    offset: f32,
+) -> Option<BarGeometry> {
     if content_width <= text_bounds.width + 1.0 {
         return None;
     }
     let thickness = 6.0;
     let track = Rectangle {
         x: text_bounds.x,
-        y: text_bounds.y + text_bounds.height - thickness,
+        // NOTEPAD-EXTRA(#285)
+        // In the padding, just inside the border, like the one on the right. Further up, it
+        // would lie over the last row.
+        y: bounds.y + bounds.height - thickness - 1.0,
         width: text_bounds.width,
         height: thickness,
     };
@@ -2769,9 +2777,10 @@ mod tests {
         // documents (#126), `move_to` (#137), positions in text with a `\r` (#153), where
         // the parts of the widget are (#228), following the caret sideways (#229), the
         // colour of the line numbers (#239), cutting them off (#283), showing the caret when
-        // it has not moved (#284) and where the caret is (#381).
+        // it has not moved (#284), the place of the bottom scrollbar (#285) and where the
+        // caret is (#381).
         for expected in [
-            25u32, 33, 34, 41, 79, 126, 137, 153, 228, 229, 239, 283, 284, 381,
+            25u32, 33, 34, 41, 79, 126, 137, 153, 228, 229, 239, 283, 284, 285, 381,
         ] {
             assert!(
                 issues.contains(&expected),
@@ -3299,7 +3308,7 @@ mod tests {
 
         /// Drags the handle of the bottom scrollbar, which must be at `from`, to `to`.
         fn scroll_sideways_from(&mut self, from: f32, to: f32) {
-            let sent = self.drag(Point::new(from, 191.0), Point::new(to, 191.0));
+            let sent = self.drag(Point::new(from, 194.0), Point::new(to, 194.0));
             assert_eq!(sent, 0, "the pointer missed the handle and hit the text");
         }
 
@@ -3405,7 +3414,29 @@ mod tests {
             (48.0, mouse::Interaction::Text),
             (200.0, mouse::Interaction::Grab),
         ] {
-            assert_eq!(window.pointer_at(Point::new(x, 191.0)), pointer, "at {x}");
+            assert_eq!(window.pointer_at(Point::new(x, 194.0)), pointer, "at {x}");
+        }
+    }
+
+    /// The scrollbar at the bottom leaves the letters of the last row free. It may only touch
+    /// the gap below them (#285).
+    #[test]
+    fn the_bottom_scrollbar_does_not_cover_the_last_row() {
+        let mut window = Window::new(&("short\n".repeat(50) + &"x".repeat(2_000)));
+        let click = Point::new(80.0, 15.0);
+        window.drag(click, click);
+        window.content.perform(Action::Move(Motion::DocumentEnd));
+        window.content.perform(Action::Move(Motion::Home));
+        let caret = window.next_frame(false).expect("the editor has the focus");
+        let bottom = caret.y + caret.height;
+        assert!(bottom < 195.1, "the last row goes on to {bottom}");
+        // The handle begins right under the caret.
+        let x = caret.x + 5.0;
+        for (y, pointer) in [
+            (caret.y + 0.88 * caret.height, mouse::Interaction::Text),
+            (196.0, mouse::Interaction::Grab),
+        ] {
+            assert_eq!(window.pointer_at(Point::new(x, y)), pointer, "at {y}");
         }
     }
 

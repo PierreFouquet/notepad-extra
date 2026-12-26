@@ -48,7 +48,8 @@ line on the screen, then `12. שלום עולם`, then `last`.
 5. The word is there a second time, right behind the end of the line, and the document is marked as
    unsaved.
 6. Wrapping and line numbers are as you left them.
-7. The short lines are shown from their start, and exactly the letters you dragged over are selected.
+7. The bar at the bottom covers no text. The short lines are shown from their start, and exactly the
+   letters you dragged over are selected.
 8. You see the whole word, and it is marked.
 9. The start of the paragraph comes into view, and then its end, with the caret behind the last
    character. The double-click marks the last word, and the text does not move. Both times, the keys

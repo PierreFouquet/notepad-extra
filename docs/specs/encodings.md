@@ -117,3 +117,4 @@ keeps it when the file is saved, and never loses a letter by saving in one that 
 | #236 | `Reopen as…` asks first if the file is very large | accepted |
 | #213 | An encoding that was chosen but not saved does not change how `Reload` reads the file | accepted |
 | #287 | `Reload` recognises the encoding again, as when a file is opened, unless the user chose it by hand | accepted |
+| #212 | `Reopen as…` asks first if the tab has unsaved changes, like closing the tab does | accepted |

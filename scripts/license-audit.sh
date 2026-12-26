@@ -22,7 +22,7 @@
 #
 # Platform: the list is for Linux on x86_64, whatever machine this runs on, or for the
 # target in TARGET=<triple>. Crates that only Windows or macOS uses (windows-sys,
-# core-foundation, …) are left out: ADR-0234.
+# core-foundation, …) are left out: ADR-0246.
 #
 # cargo works offline here. With LICENSE_AUDIT_ONLINE=1, as in CI, it may first fetch the
 # registry index and the crates that it lacks. Building the app is not enough to have them

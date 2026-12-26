@@ -29,7 +29,7 @@
 #   scripts/packaging-deps.sh --self-test  # the script's own test, offline
 #
 # Platform: like the licence audit, the lists are for Linux on x86_64, whatever machine
-# this runs on, or for the target in TARGET=: ADR-0234. A packager who vendors *all*
+# this runs on, or for the target in TARGET=: ADR-0246. A packager who vendors *all*
 # platforms, as plain `cargo vendor` does, should regenerate the RPM list from the vendor
 # tree; see `vendor` below.
 #

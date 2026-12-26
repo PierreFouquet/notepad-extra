@@ -1,6 +1,6 @@
 # ADR-0234: The licence and dependency lists are for Linux on x86_64, wherever they are made
 
-Status: accepted
+Status: superseded by ADR-0246
 Date: 2026-12-25
 Issue: #272
 Governs: scripts/license-audit.sh, scripts/packaging-deps.sh, packaging/CRATE-LICENSES.md, packaging/deps

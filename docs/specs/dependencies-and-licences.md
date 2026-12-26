@@ -83,4 +83,4 @@ Which code from others the project uses, under which conditions, and how that is
 | #157 | Written down as it is today | accepted |
 | #272 | The licence and dependency checks compare the lists for Linux on x86_64 on every machine (ADR-0234), and the report for Debian says so when it cannot reach Debian | accepted |
 | #271 | The licence check reads the brackets in a licence, and asks a person to look at one that it cannot read (ADR-0097) | accepted |
-| #271 | The licence check covers the crates of all three systems. This needs a new decision in place of ADR-0234, and those crates are then no longer under `Out of scope` | proposed |
+| #271 | The licence check covers the crates of all three systems (ADR-0246, in place of ADR-0234) | accepted |

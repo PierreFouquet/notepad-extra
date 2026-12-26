@@ -338,6 +338,7 @@ async fn on_own_thread<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'sta
 /// The worker behind the watch for changes by other programs (#51). It starts the
 /// watcher ([`watch::spawn_watch`]) and looks at the files of each batch that may have
 /// changed, first of all at every file. What it sees goes out as a [`Message::DiskEvent`].
+/// When other folders have to be watched, it starts from the beginning (ADR-0045).
 /// `files` is the list to watch, and iced also tells the subscriptions apart by it.
 /// `Subscription::run_with` only takes a plain function, so the list has to come in as an
 /// argument.
@@ -356,31 +357,32 @@ fn watch_worker(
     Box::pin(iced::stream::channel(
         16,
         move |mut output: Sender<Message>| async move {
-            let watched = files.clone();
-            let watch = on_own_thread(move || watch::spawn_watch(watched)).await;
-            let Some((batches, watchers)) = watch.flatten() else {
-                // No watcher could start, neither the native one nor the poller that
-                // stands in for it (#175). Wait forever instead of ending the stream.
-                // iced would take an ended stream as done, and would not start it again
-                // until the list of files changes.
-                std::future::pending::<()>().await;
-                return;
-            };
-            // Neither this watch nor the one before it reports what happened in between, so
-            // the first batch is all files (#343).
-            let mut batches = stream::iter([files]).chain(batches);
-            while let Some(paths) = batches.next().await {
-                let looks = on_own_thread(move || watch::look_at(paths)).await;
-                let report = Message::DiskEvent(looks.unwrap_or_default());
-                if output.send(report).await.is_err() {
-                    break; // the app is gone
+            loop {
+                let watched = files.clone();
+                let watch = on_own_thread(move || watch::spawn_watch(watched)).await;
+                let Some((batches, watchers)) = watch.flatten() else {
+                    // No watcher could start, neither the native one nor the poller that
+                    // stands in for it (#175). Wait forever instead of ending the stream.
+                    // iced would take an ended stream as done, and would not start it again
+                    // until the list of files changes.
+                    std::future::pending::<()>().await;
+                    return;
+                };
+                // Neither this watch nor the one before it reports what happened in between,
+                // so the first batch is all files (#343).
+                let mut batches = stream::iter([files.clone()]).chain(batches);
+                while let Some(paths) = batches.next().await {
+                    let looks = on_own_thread(move || watch::look_at(paths)).await;
+                    let report = Message::DiskEvent(looks.unwrap_or_default());
+                    if output.send(report).await.is_err() {
+                        return; // the app is gone
+                    }
                 }
+                // The watchers have to live as long as the inner loop: the native one, if it
+                // started, and any poller (#171, #175). When they are dropped, here or because
+                // iced drops the stream, the watch ends and so do its threads.
+                drop(watchers);
             }
-            // The watchers have to live as long as the loop: the native one, if it
-            // started, and any poller (#171, #175). When they are dropped, here or
-            // because iced drops the stream, the watch ends and so does its debounce
-            // thread.
-            drop(watchers);
         },
     ))
 }
@@ -8726,25 +8728,142 @@ mod tests {
         assert_eq!(announced.collect::<Vec<_>>(), [true, false]);
     }
 
-    #[test]
-    fn a_watch_goes_on_after_its_first_look() {
-        // The other program writes again every second, because on macOS a report can still be
-        // about the file as it was when the watch started (#324).
-        let (mut shell, path, _dir) = open_a_real_file();
-        let messages = messages_of_a_new_watch(&shell);
-        let second = std::time::Duration::from_secs(1);
-        let first = messages.recv_timeout(10 * second).expect("the first look");
+    /// Whether the active tab gets to `wanted` with what the watch reports, within twenty
+    /// seconds. The other program does `change` again every second, because on macOS a report
+    /// can still be about the file as it was before (#324).
+    fn watch_until(
+        shell: &mut Shell,
+        messages: &std::sync::mpsc::Receiver<Message>,
+        change: impl Fn(),
+        wanted: impl Fn(DiskStatus) -> bool,
+    ) -> bool {
+        (0..20).any(|_| {
+            change();
+            if let Ok(message) = messages.recv_timeout(std::time::Duration::from_secs(1)) {
+                let results = finish(shell.update(message));
+                deliver(shell, results);
+            }
+            wanted(shell.core.active_doc().disk_status)
+        })
+    }
+
+    /// A watch over the files of `shell` starts, and its first look finds nothing new.
+    fn watch_in_sync(shell: &mut Shell) -> std::sync::mpsc::Receiver<Message> {
+        let messages = messages_of_a_new_watch(shell);
+        let limit = std::time::Duration::from_secs(10);
+        let first = messages.recv_timeout(limit).expect("the first look");
         let results = finish(shell.update(first));
         assert!(results.is_empty(), "nothing has changed yet");
-        let announced = (0..10).any(|_| {
-            std::fs::write(&path, "changed").expect("change the file");
-            if let Ok(message) = messages.recv_timeout(second) {
-                let results = finish(shell.update(message));
-                deliver(&mut shell, results);
+        messages
+    }
+
+    #[test]
+    fn a_watch_goes_on_after_its_first_look() {
+        let (mut shell, path, _dir) = open_a_real_file();
+        let messages = watch_in_sync(&mut shell);
+        // If the watch had ended, new ones would start all the time, each with a first look.
+        // On macOS a late event can still lead to a report (#324).
+        let second = std::time::Duration::from_secs(1);
+        let more = std::iter::from_fn(|| messages.recv_timeout(second).ok());
+        assert!(
+            more.take(10).count() < 10,
+            "nothing happens, but the app looks"
+        );
+
+        let change = || std::fs::write(&path, "changed").expect("change the file");
+        assert!(
+            watch_until(&mut shell, &messages, change, |now| now.is_announced()),
+            "a change after the first look is announced"
+        );
+    }
+
+    #[test]
+    fn a_folder_that_was_deleted_and_made_again_is_watched_again() {
+        // Regression (#414): `git checkout` of a branch without the folder, and back. The new
+        // folder was not watched, so the next change was overwritten without a question.
+        let dir = tempfile::tempdir().expect("tempdir");
+        let folder = dir.path().join("in");
+        let path = folder.join("a.txt");
+        let make = || {
+            // On Windows the old folder can stay for a moment, until its watch has ended.
+            let made = (0..100).any(|_| {
+                std::fs::create_dir(&folder).is_ok() || {
+                    std::thread::sleep(std::time::Duration::from_millis(100));
+                    false
+                }
+            });
+            assert!(made, "make the folder");
+            std::fs::write(&path, "hello").expect("write the file");
+        };
+        make();
+        // The folder is back before the app has seen that it was gone, or long after that.
+        for seen in [false, true] {
+            let (mut shell, _) = Shell::new();
+            open_file(&mut shell, path.to_str().expect("a UTF-8 path"), "hello");
+            let messages = watch_in_sync(&mut shell);
+            std::fs::remove_dir_all(&folder).expect("delete the folder");
+            if seen {
+                let gone = |now| matches!(now, DiskStatus::Gone { .. });
+                assert!(watch_until(&mut shell, &messages, || (), gone), "gone");
             }
-            shell.core.active_doc().disk_status.is_announced()
-        });
-        assert!(announced, "a change after the first look is announced");
+            make();
+            let in_sync = |now| now == DiskStatus::InSync;
+            assert!(watch_until(&mut shell, &messages, || (), in_sync), "back");
+
+            // The first change may still be found by the report that the folder was deleted.
+            for content in ["changed", "changed again"] {
+                let change = || std::fs::write(&path, content).expect("change the file");
+                assert!(
+                    watch_until(&mut shell, &messages, change, |now| now.is_announced()),
+                    "{content} (the app saw that the folder was gone: {seen})"
+                );
+                let _ = shell.update(Message::KeepMyChanges(shell.core.active_doc().id));
+            }
+            std::fs::write(&path, "hello").expect("the old content again");
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_file_that_a_link_leads_to_later_is_watched() {
+        // Regression (#355): after the link was pointed at a file in a third folder, changes to
+        // that file were not noticed. If a folder on the way was the link, not even the new
+        // file was.
+        for (open, link, rest) in [("a.txt", "a.txt", "a.txt"), ("now/a.txt", "now", "")] {
+            let dir = tempfile::tempdir().expect("tempdir");
+            let file = |folder: &str| dir.path().join(folder).join("a.txt");
+            for folder in ["home", "one", "two"] {
+                std::fs::create_dir(dir.path().join(folder)).expect("make a folder");
+            }
+            std::fs::write(file("one"), "one").expect("write a file");
+            std::fs::write(file("two"), "the second").expect("write the other file");
+            let link = dir.path().join("home").join(link);
+            let lead_to = |folder: &str| {
+                let _ = std::fs::remove_file(&link);
+                let target = Path::new("..").join(folder).join(rest);
+                std::os::unix::fs::symlink(target, &link).expect("make the link");
+            };
+
+            lead_to("one");
+            let (mut shell, _) = Shell::new();
+            let path = dir.path().join("home").join(open);
+            let id = open_file(&mut shell, path.to_str().expect("a UTF-8 path"), "one");
+            let messages = watch_in_sync(&mut shell);
+            lead_to("two");
+            assert!(
+                watch_until(&mut shell, &messages, || (), |now| now.is_announced()),
+                "{open} is another file now"
+            );
+            let reloaded = finish(shell.update(Message::ReloadChangedFile(id)));
+            deliver(&mut shell, reloaded);
+            assert_eq!(shell.core.active_doc().content(), "the second");
+
+            let change = || std::fs::write(file("two"), "changed").expect("change the file");
+            assert!(
+                watch_until(&mut shell, &messages, change, |now| now.is_announced()),
+                "a change to the new file behind {open} is announced"
+            );
+        }
     }
 
     #[test]

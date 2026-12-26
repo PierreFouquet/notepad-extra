@@ -17,6 +17,8 @@ decision to the user.
   then takes about two seconds.
 - Whenever a file is opened, closed or saved under a new name, the app looks once at all open files.
   So a change right before that, or while the file was being loaded, is announced too.
+- If the folder of an open file is missing, the app looks for it every two seconds. Once it is there
+  again, changes to the file are noticed as before (ADR-0045).
 - Where the system refuses to watch a folder, or cannot watch at all, the app looks at the files
   every two seconds instead (ADR-0046).
 - The window does not wait while the app looks at the files, even if a drive answers slowly.
@@ -26,7 +28,8 @@ decision to the user.
   announced as soon as they are opened.
 - A save made by the app itself is not announced.
 - A file that is open through a symbolic link is announced when the file behind the link changes, even
-  if that is in another folder (ADR-0045).
+  if that is in another folder. The same goes for a file whose path leads through a link to a folder.
+  If the link is pointed somewhere else, the file it now leads to counts (ADR-0045).
 - The app never changes the text in the tab without being told to (ADR-0043).
 
 ### Announcing
@@ -68,9 +71,6 @@ decision to the user.
 
 ### Known problems
 
-- #355: if a link is pointed at a file in a third folder while it is open, changes to that file are not
-  announced, and `Save` overwrites them without asking. If it is not the opened link that changes, but
-  a folder or another link on the way to the file, the app may not even notice that.
 - #328: while something keeps writing in the folder, or if another file is opened or closed during the
   save, the app now and then announces its own save, and the next `Save` can ask whether to overwrite.
   The announcement goes away when the save is done, or on a slow drive with the next change in the
@@ -82,14 +82,13 @@ decision to the user.
   seconds late.
 - #384: a change that keeps the size of the file is never noticed if it happens while the app is
   opening or loading the file. `Save` then overwrites it without asking.
-- #385: if the folder of an open file is renamed, the app does not notice. `Save` makes the old folder
-  again and writes a second copy there.
-- #414: if the folder of an open file is deleted and made again, changes to the file are no longer
-  noticed. `Save` then overwrites them without asking.
+- #385: if a folder above the one of an open file is renamed, the app does not notice. On Windows that is
+  also so for the folder of the file itself. `Save` makes the old folder again and writes a second copy
+  there.
 - #424: if a drive no longer answers, the window can stand still when a file from it is opened or loaded
-  again, or when such a file was only touched or is gone. If any file is then opened or closed, changes
-  to files on other drives are not noticed either until the drive answers, and `Save` overwrites them
-  without asking.
+  again, or when such a file was only touched or is gone. If any file is then opened or closed, or if
+  the folder of one is deleted or made again, changes to files on other drives are not noticed either
+  until the drive answers, and `Save` overwrites them without asking.
 - #209: if a file that is open already is opened a second time and changes while it is being loaded, the
   new tab is not told, and its `Save` overwrites the change without asking.
 - #431: if the file cannot be read, or the app cannot find out whether it is there, `Keep in editor`
@@ -135,6 +134,19 @@ decision to the user.
   `tests::every_changed_file_is_announced`,
   `tests::a_change_that_keeps_the_size_is_announced`.
 - The watch goes on after that look: `tests::a_watch_goes_on_after_its_first_look`.
+- A folder that is deleted and made again:
+  `tests::a_folder_that_was_deleted_and_made_again_is_watched_again`,
+  `watch::tests::a_watch_ends_when_its_folder_was_made_again`,
+  `watch::tests::a_polled_watch_ends_when_its_folder_is_deleted`,
+  `watch::tests::a_watch_ends_when_a_missing_folder_is_back`,
+  `watch::tests::a_watch_ends_when_a_folder_went_away_before_it_began`,
+  `watch::tests::a_folder_that_was_made_again_is_another_one`,
+  `watch::tests::two_folders_made_at_the_same_moment_are_not_the_same`.
+- Links on the way to a file: `tests::the_file_that_a_link_leads_to_later_is_watched`,
+  `watch::tests::a_file_behind_links_also_has_the_folder_of_each_link`,
+  `watch::tests::a_file_without_links_has_one_folder`,
+  `watch::tests::a_link_in_the_root_folder_does_not_count`,
+  `watch::tests::links_in_a_circle_come_to_an_end`.
 - The same file in two tabs: `tests::both_tabs_of_a_file_are_told_about_a_change`.
 - A slow drive does not stop the window when a change is reported:
   `tests::a_report_does_not_make_the_window_wait_for_the_drive`,
@@ -186,6 +198,8 @@ decision to the user.
   change between the two would be missed.
 - No test: while the app looks at a file on a drive that hangs, files on other drives can still be opened
   and saved. The tests have no such drive.
+- No test: while the app looks for a missing folder on a drive that takes a minute to say no, changes to
+  files on other drives are announced.
 - No test: the time of a changed file is taken before it is read. Otherwise a change during the read that
   keeps the size would be missed.
 - First contact: `evals/changes-from-outside.md`.

@@ -912,6 +912,7 @@ pub fn update(state: &mut State, message: Message) -> Vec<Effect> {
         // the same file, bytes that could not be read are lost as with "Save"
         // (ADR-0224), unless a save has replaced them already or is just doing so.
         Message::SavePathChosen { id, path } => {
+            state.discarded.clear(); // also if it only asks
             let is_lost = |doc: &&Document| doc.lossy() && doc.path.as_ref() == Some(&path);
             let is_saved = |save: &Save| save.id == Some(id) && save.path == path;
             match state.docs.iter().find(|d| d.id == id).filter(is_lost) {
@@ -5546,6 +5547,23 @@ mod tests {
             let fx = update(&mut s, write_done(&second));
             assert_eq!((has_quit(&fx), confirm_quit(&fx)), (false, Some(1)));
         }
+    }
+
+    #[test]
+    fn picking_a_file_with_unreadable_bytes_takes_discard_all_back_too() {
+        // The choice in the file picker does not save yet, but asks first (#214).
+        let mut s = State::default();
+        load_lossy(&mut s, "/t/d.txt");
+        update(&mut s, Message::Edited("precious".into()));
+        let id = s.active_doc().id;
+        load(&mut s, "/t/a.txt", "old");
+        let save = type_and_save(&mut s, "new");
+        update(&mut s, Message::QuitDiscardAll);
+        let path = PathBuf::from("/t/d.txt");
+        let fx = update(&mut s, Message::SavePathChosen { id, path });
+        assert_eq!(asked(&fx), [id]);
+        let fx = update(&mut s, write_done(&save));
+        assert_eq!((has_quit(&fx), confirm_quit(&fx)), (false, Some(1)));
     }
 
     #[test]

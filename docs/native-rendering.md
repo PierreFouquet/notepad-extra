@@ -82,6 +82,19 @@ drawing that is correct only after you resize the window has this problem.
    need this too. A change that sends no message, such as a button lighting up under the pointer, still
    depends on iced's rectangles.
 
+5. **`fill_text` does not cut off a text at its clip rectangle.** iced redraws only what is inside that
+   rectangle, but it draws the whole text, so the rest lands on what is next to it and can stay there
+   (#283). What cuts it off is a layer, which is everything drawn between `start_layer(area)` and
+   `end_layer()`, and only if the clip rectangle reaches beyond that area. So the line numbers are drawn
+   in a layer of the size of their strip, and the clip rectangle of each is its whole row.
+
+   Cutting off takes time. For each text that it cuts off, iced first fills a mask: a picture as large as
+   the window that says which pixels may be drawn. When it draws the whole window, only the first and the
+   last number need one. When it draws a part of it, so does each number that is only partly in that part.
+   So keep the thin line beside the numbers in their layer. In the layer of the caret, iced would draw the
+   line again with every blink: it compares the rectangles of a layer by their place in a list, and the
+   caret's is missing while the caret is hidden. Every number beside the line would then need a mask.
+
 ## Scrolling
 
 - cosmic-text stores the scroll position as a line and the pixels within that line. If you use only the

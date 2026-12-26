@@ -1,8 +1,8 @@
 //! Notices when another program changes a file that is open here (#51).
 //!
-//! [`spawn_watch`] tells the shell which open files may have changed, and
-//! [`fingerprint`] says how to recognise their content. What then happens is decided in
-//! [`notepad_core`].
+//! [`spawn_watch`] tells the shell which open files may have changed, [`look_at`] looks at
+//! their time and size, and [`fingerprint`] says how to recognise their content. What then
+//! happens is decided in [`notepad_core`].
 //!
 //! One save sets off several events, because many programs write a temporary file first
 //! and then rename it. They are collected, so that the shell checks a file only once.
@@ -15,16 +15,20 @@ use std::collections::{HashMap, HashSet};
 use std::hash::{Hash, Hasher};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::Sender;
-use std::time::Duration;
+use std::time::{Duration, Instant, SystemTime};
 
 /// How long all watched folders must be quiet before a change is reported. One save sets
 /// off several events, and this makes one report of them (ADR-0045).
 pub const WATCH_DEBOUNCE: Duration = Duration::from_millis(300);
 
+/// The longest we wait for that quiet, more or less. If something keeps writing in a
+/// watched folder, what has changed by then is reported all the same (ADR-0045).
+pub const WATCH_DEBOUNCE_MAX: Duration = Duration::from_secs(2);
+
 /// How often we look for changes in the folders that the system's watcher does not cover
-/// (see [`Watchers`]). A change there is reported after at most about this time plus
-/// [`WATCH_DEBOUNCE`]. Each round lists these folders and reads the metadata of every
-/// entry, on a separate thread.
+/// (see [`Watchers`]). A change there is reported up to about this much later than
+/// elsewhere. Each round lists these folders and reads the metadata of every entry, on a
+/// separate thread.
 pub const POLL_INTERVAL: Duration = Duration::from_secs(2);
 
 /// Keeps the open files watched for as long as it lives. Dropping it ends the watch.
@@ -38,6 +42,24 @@ pub const POLL_INTERVAL: Duration = Duration::from_secs(2);
 pub struct Watchers<W = RecommendedWatcher> {
     _native: Option<W>,
     _poll: Option<PollWatcher>,
+}
+
+/// The time and the size of a file, or why the app cannot look at it. The time is `None`
+/// if the system gives none.
+pub type Look = Result<(Option<SystemTime>, u64), std::io::ErrorKind>;
+
+/// Look at the files at `paths`. A pipe is left out, because it cannot be read a second
+/// time. A folder is not, because then the file itself is gone.
+///
+/// On a drive that no longer answers this can take a minute, so it must run neither on the
+/// window's thread nor on one of iced's own (#424).
+pub fn look_at(paths: Vec<PathBuf>) -> HashMap<PathBuf, Look> {
+    let look = |path: PathBuf| match std::fs::metadata(&path) {
+        Ok(md) if !md.is_file() && !md.is_dir() => None,
+        Ok(md) => Some((path, Ok((md.modified().ok(), md.len())))),
+        Err(e) => Some((path, Err(e.kind()))),
+    };
+    paths.into_iter().filter_map(look).collect()
 }
 
 /// What identifies a version of the file at `path`: a hash and the length of its `bytes`,
@@ -60,17 +82,19 @@ pub fn hash_bytes(bytes: &[u8]) -> u64 {
     h.finish()
 }
 
-/// The open files in the folders `dirs_hit`, by the paths under which they were opened.
-/// The paths in the events do not help here. They can be those of a temporary file or of
-/// a link's target (ADR-0045).
+/// The open files in the folders `dirs_hit`, each once, by the paths under which they were
+/// opened. The paths in the events do not help here. They can be those of a temporary file
+/// or of a link's target (ADR-0045).
 fn files_in_touched_dirs(
     dirs_hit: &HashSet<PathBuf>,
     by_dir: &HashMap<PathBuf, Vec<PathBuf>>,
 ) -> Vec<PathBuf> {
-    dirs_hit
+    let files: HashSet<&PathBuf> = dirs_hit
         .iter()
-        .flat_map(|d| by_dir.get(d).into_iter().flatten().cloned())
-        .collect()
+        .filter_map(|d| by_dir.get(d))
+        .flatten()
+        .collect();
+    files.into_iter().cloned().collect()
 }
 
 /// The folder of `p` with all links resolved, or as it is written if that fails, for
@@ -154,7 +178,8 @@ fn poll_dirs(dirs: &[PathBuf], raw_tx: Sender<Vec<PathBuf>>) -> Option<PollWatch
 ///
 /// The receiver gets lists of files that **may** have changed, by the paths given here.
 /// A list holds every file of a folder in which something happened, so the caller has to
-/// check them itself (ADR-0045). Files that were only read do not appear.
+/// check them itself (ADR-0045). Files that were only read do not appear. A link also
+/// counts as a file of the folder it led to when the watch started.
 ///
 /// The caller must keep the [`Watchers`] for as long as it wants to hear of changes. The
 /// result is `None` only if neither the system's watcher nor polling could start (#175).
@@ -180,7 +205,15 @@ fn spawn_watch_with<W: Watcher>(
     // which they were opened, because the shell knows them by those.
     let mut by_dir: HashMap<PathBuf, Vec<PathBuf>> = HashMap::new();
     for f in &files {
-        if let Some(dir) = canonical_parent(f) {
+        let own_dir = canonical_parent(f);
+        // If `f` is a link, other programs write the file behind it. That can be in
+        // another folder, which is then watched as well (#277).
+        let target_dir = f
+            .canonicalize()
+            .ok()
+            .and_then(|target| target.parent().map(Path::to_path_buf))
+            .filter(|target_dir| own_dir.as_ref() != Some(target_dir));
+        for dir in own_dir.into_iter().chain(target_dir) {
             by_dir.entry(dir).or_default().push(f.clone());
         }
     }
@@ -199,16 +232,20 @@ fn spawn_watch_with<W: Watcher>(
         return None;
     }
 
-    // This thread collects the events until it is quiet, and then sends the files they
-    // may concern. It ends when the `Watchers` or the receiver are dropped.
+    // This thread collects the events until it is quiet, or until it has waited long
+    // enough, and then sends the files they may concern. It ends when the `Watchers` or
+    // the receiver are dropped.
     let (batch_tx, batch_rx) = iced::futures::channel::mpsc::unbounded::<Vec<PathBuf>>();
     std::thread::spawn(move || {
         while let Ok(first) = raw_rx.recv() {
+            let started = Instant::now();
             let mut dirs_hit = HashSet::new();
             note_touched_dirs(&mut dirs_hit, first, &by_dir);
-            // This stops when nothing happens for `WATCH_DEBOUNCE`, or when the watchers
-            // are gone.
-            while let Ok(more) = raw_rx.recv_timeout(WATCH_DEBOUNCE) {
+            // This stops when nothing happens for `WATCH_DEBOUNCE`, when it has gone on
+            // for `WATCH_DEBOUNCE_MAX`, or when the watchers are gone.
+            while started.elapsed() < WATCH_DEBOUNCE_MAX
+                && let Ok(more) = raw_rx.recv_timeout(WATCH_DEBOUNCE)
+            {
                 note_touched_dirs(&mut dirs_hit, more, &by_dir);
             }
             let hits = files_in_touched_dirs(&dirs_hit, &by_dir);
@@ -310,43 +347,43 @@ mod tests {
         );
     }
 
-    /// The open file is a link (`link.md` to `real.md`) and another program writes
-    /// `real.md`. The event names `real.md`, but the change has to be reported for
-    /// `link.md`.
+    /// The open file is a link (`link.md` to `real.md`) and another program writes `real.md`,
+    /// in the same folder or in another one (#277). The event names `real.md`, but the change
+    /// has to be reported for `link.md`.
     #[cfg(unix)]
     #[test]
     fn a_write_through_a_symlink_target_still_surfaces_the_open_file() {
-        let dir = tempfile::tempdir().expect("tempdir");
-        let real = dir.path().join("real.md");
-        let link = dir.path().join("link.md");
-        std::fs::write(&real, b"initial").expect("seed the real file");
-        std::os::unix::fs::symlink(&real, &link).expect("symlink link.md -> real.md");
+        for other_folder in [false, true] {
+            let dirs = [(); 2].map(|()| tempfile::tempdir().expect("tempdir"));
+            let link = dirs[0].path().join("link.md");
+            let real = dirs[usize::from(other_folder)].path().join("real.md");
+            std::fs::write(&real, b"initial").expect("seed the real file");
+            std::os::unix::fs::symlink(&real, &link).expect("symlink link.md -> real.md");
 
-        // The link is what is open.
-        let (mut rx, _watcher) = spawn_watch(vec![link.clone()]).expect("a watcher");
+            // The link is open, and so is a file beside it. What happens in their folder is
+            // reported for both. So a report for the link alone is about the other folder,
+            // and not about making the link, which macOS may report late (#324).
+            let beside = dirs[0].path().join("beside.md");
+            let (mut rx, _watcher) =
+                spawn_watch(vec![link.clone(), beside.clone()]).expect("a watcher");
 
-        // The other program writes the target.
-        std::fs::write(&real, b"initial + external edit").expect("write the target");
-
-        use iced::futures::channel::mpsc::TryRecvError;
-        let deadline = std::time::Instant::now() + Duration::from_secs(10);
-        let mut seen = false;
-        while std::time::Instant::now() < deadline {
-            match rx.try_recv() {
-                // The path of the link, because the shell knows the tab by that.
-                Ok(paths) if paths.contains(&link) => {
-                    seen = true;
-                    break;
-                }
-                Ok(_) => {}
-                Err(TryRecvError::Empty) => std::thread::sleep(Duration::from_millis(50)),
-                Err(TryRecvError::Closed) => break,
+            // The other program writes the target. It does so again every second, in case a
+            // late event and the first write end up in one report.
+            let deadline = Instant::now() + Duration::from_secs(10);
+            let mut seen = false;
+            while !seen && Instant::now() < deadline {
+                std::fs::write(&real, b"initial + external edit").expect("write the target");
+                seen = batch_where(&mut rx, Duration::from_secs(1), |paths| {
+                    // The path of the link, because the shell knows the tab by that.
+                    paths.contains(&link) && paths.contains(&beside) != other_folder
+                });
             }
+            assert!(
+                seen,
+                "editing a symlink's target must surface the opened symlink path \
+                 (target in another folder: {other_folder})"
+            );
         }
-        assert!(
-            seen,
-            "editing a symlink's target must surface the opened symlink path"
-        );
     }
 
     /// Stands in for a system's watcher that has reached its limit and refuses every
@@ -421,23 +458,145 @@ mod tests {
         }
     }
 
-    /// Whether a change of `path` arrives on `rx` within `wait`.
-    fn batch_names(
+    /// Whether a report that `wanted` accepts arrives on `rx` within `wait`.
+    fn batch_where(
         rx: &mut iced::futures::channel::mpsc::UnboundedReceiver<Vec<PathBuf>>,
-        path: &Path,
         wait: Duration,
+        wanted: impl Fn(&[PathBuf]) -> bool,
     ) -> bool {
         use iced::futures::channel::mpsc::TryRecvError;
         let deadline = std::time::Instant::now() + wait;
         while std::time::Instant::now() < deadline {
             match rx.try_recv() {
-                Ok(paths) if paths.iter().any(|p| p == path) => return true,
+                Ok(paths) if wanted(&paths) => return true,
                 Ok(_) => {}
                 Err(TryRecvError::Empty) => std::thread::sleep(Duration::from_millis(50)),
                 Err(TryRecvError::Closed) => return false,
             }
         }
         false
+    }
+
+    /// Whether a change of `path` arrives on `rx` within `wait`.
+    fn batch_names(
+        rx: &mut iced::futures::channel::mpsc::UnboundedReceiver<Vec<PathBuf>>,
+        path: &Path,
+        wait: Duration,
+    ) -> bool {
+        batch_where(rx, wait, |paths| paths.iter().any(|p| p == path))
+    }
+
+    /// Stands in for a system's watcher in whose folders something happens when the test
+    /// says so.
+    struct ByHand(Box<dyn notify::EventHandler>);
+
+    impl ByHand {
+        /// Something happened to `path`.
+        fn event_for(&mut self, path: &Path) {
+            let event = Event::new(EventKind::Any).add_path(path.to_path_buf());
+            self.0.handle_event(Ok(event));
+        }
+    }
+
+    impl Watcher for ByHand {
+        fn new<F: notify::EventHandler>(handler: F, _: Config) -> notify::Result<Self> {
+            Ok(Self(Box::new(handler)))
+        }
+        fn watch(&mut self, _: &Path, _: RecursiveMode) -> notify::Result<()> {
+            Ok(())
+        }
+        fn unwatch(&mut self, _: &Path) -> notify::Result<()> {
+            Ok(())
+        }
+        fn kind() -> notify::WatcherKind {
+            notify::WatcherKind::NullWatcher
+        }
+    }
+
+    /// If something never stops writing in a watched folder, a change is reported all the
+    /// same, both in that folder and in another one (#286).
+    #[test]
+    fn a_change_is_reported_while_a_folder_is_never_quiet() {
+        let dirs = [
+            tempfile::tempdir().expect("tempdir"),
+            tempfile::tempdir().expect("tempdir"),
+        ];
+        let (files, _) = seed_files(&dirs);
+        for busy in &dirs {
+            let log = busy.path().join("busy.log");
+            let (mut rx, mut watchers) =
+                spawn_watch_with::<ByHand>(files.clone()).expect("the watchers");
+            let native = watchers._native.as_mut().expect("the native watcher");
+
+            native.event_for(&files[0]);
+            // The log is written again after each short look, long before
+            // `WATCH_DEBOUNCE` is over. The limit is much longer than needed, for slow
+            // machines.
+            let deadline = Instant::now() + WATCH_DEBOUNCE_MAX * 10;
+            let mut seen = false;
+            while !seen && Instant::now() < deadline {
+                native.event_for(&log);
+                seen = batch_names(&mut rx, &files[0], Duration::from_millis(20));
+            }
+            assert!(
+                seen,
+                "a change should surface while {} is written all the time",
+                log.display()
+            );
+        }
+    }
+
+    /// The open file is a link to a file in another folder (#277). An event in the folder of
+    /// the link is still reported, and one that concerns both folders makes one report that
+    /// names the link once.
+    #[cfg(unix)]
+    #[test]
+    fn a_link_is_reported_once_for_events_in_its_own_and_its_targets_folder() {
+        use iced::futures::{StreamExt, executor::block_on};
+        let dirs = [(); 2].map(|()| tempfile::tempdir().expect("tempdir"));
+        let link = dirs[0].path().join("link.md");
+        let target = dirs[1].path().join("target.md");
+        std::fs::write(&target, b"initial").expect("seed the target");
+        std::os::unix::fs::symlink(&target, &link).expect("symlink link.md -> target.md");
+
+        let own = Event::new(EventKind::Any).add_path(link.clone());
+        let both = own.clone().add_path(target);
+        for event in [own, both] {
+            let (rx, mut watchers) =
+                spawn_watch_with::<ByHand>(vec![link.clone()]).expect("the watchers");
+            let native = watchers._native.as_mut().expect("the native watcher");
+            native.0.handle_event(Ok(event.clone()));
+            // Without the watchers the channel closes, after the report still to come.
+            drop(watchers);
+            let reports: Vec<_> = block_on(rx.collect());
+            assert_eq!(reports, [[link.clone()]], "after {event:?}");
+        }
+    }
+
+    /// The events of one save make one report, and it does not wait for
+    /// `WATCH_DEBOUNCE_MAX`.
+    #[test]
+    fn a_save_is_reported_once_and_soon() {
+        let dirs = [tempfile::tempdir().expect("tempdir")];
+        let (files, _) = seed_files(&dirs);
+        // A slow machine can stretch any pause, so one good try is enough.
+        let once_and_soon = (0..10).any(|_| {
+            let (mut rx, mut watchers) =
+                spawn_watch_with::<ByHand>(files.clone()).expect("the watchers");
+            let native = watchers._native.as_mut().expect("the native watcher");
+            for _ in 0..20 {
+                native.event_for(&files[0]);
+            }
+            let soon = batch_names(&mut rx, &files[0], WATCH_DEBOUNCE_MAX);
+            // Without the watchers the channel closes, after any reports still to come.
+            drop(watchers);
+            let again = batch_names(&mut rx, &files[0], WATCH_DEBOUNCE_MAX);
+            soon && !again
+        });
+        assert!(
+            once_and_soon,
+            "twenty events in a row should make one report, soon after the last one"
+        );
     }
 
     /// Only the folders that the system's watcher refuses because of its limit are

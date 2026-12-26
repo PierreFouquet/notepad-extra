@@ -59,8 +59,8 @@ How files are opened and saved. The app changes nothing in them that the user di
 
 ### Known problems
 
-- #211: if another program changed the file less than about a second ago, `Save` overwrites the
-  change without asking.
+- #211: if another program changed the file a moment ago, `Save` overwrites the change
+  without asking.
 - #163: text that is typed while a save is still running is marked as saved, although it is not in
   the file.
 - #199: on Linux, a file whose name is not valid UTF-8 is shown as `Untitled`.

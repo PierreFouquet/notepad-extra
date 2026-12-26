@@ -1370,9 +1370,10 @@ mod tests {
         assert!(column > 200, "scrolled to the end of the line");
 
         let question = changed_on_disk(&app);
+        let id = app.shell.core.active_doc().id;
         for (what, message) in [
             ("a question", question),
-            ("no question", Message::KeepMyChanges),
+            ("no question", Message::KeepMyChanges(id)),
             ("the find bar", Message::ToggleFind),
             ("no find bar", Message::ToggleFind),
             ("the right-click menu", Message::ContextMenuOpened),

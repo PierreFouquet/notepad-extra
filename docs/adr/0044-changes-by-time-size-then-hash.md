@@ -3,7 +3,7 @@
 Status: accepted
 Date: 2026-07-19
 Issue: #51
-Governs: crates/core/src/app.rs, crates/iced/src/watch.rs, crates/iced/src/main.rs
+Governs: crates/core/src/app.rs, crates/core/src/document.rs, crates/iced/src/watch.rs, crates/iced/src/main.rs
 
 ## Context
 
@@ -23,6 +23,15 @@ the file is read and hashed, and only a different content is announced.
   is remembered, so it is not read again.
 - The hash costs no extra read on load and save, because the bytes are already there.
 - A program that writes different content of the same size and restores the old time is not noticed.
+- While a change is announced, a report is compared with the announced version. So a file that no longer
+  changes is not read again once the result is there. A file that was gone is read as soon as it is there
+  again. So a file that gets its old time and size back is read too, and the announcement goes away if its
+  content is the old one (#232). If the announced version had that same time and size, this is not noticed,
+  and the app asks once too often.
+- A file can change again while it is read. So an announcement goes away only if the file still has the
+  time from before the read and the size of what was read. Otherwise the newer change has a check of its
+  own, and until that is done the app goes on asking (#232). For the same reason, a file that the app
+  knows to be gone does not count as there again if it is gone once more when the result arrives (#278).
 - The hash is the one in Rust's standard library. It is not meant for security. Two contents with
   the same hash would at worst hide a change; they could not damage a file.
 - Where the system gives no time for a file, only the size is compared first. A change that keeps

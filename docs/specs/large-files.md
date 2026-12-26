@@ -75,8 +75,6 @@ that nobody sits in front of a frozen window and wonders why.
   error.
 - #305: a second click on `Open anyway` or `Load anyway` while the first file loads also answers for
   the next one.
-- #343: if another program changes the file while `Open anyway` is loading it, nothing says so, and
-  the next save overwrites that change.
 - #323: `Load anyway` while the tab is still being saved to the same file can read a file that is
   only half written. The tab then counts as saved, and the next save writes that half.
 - #138: a jump far down in a file with highlighting, for example with Ctrl+End, can take very long:

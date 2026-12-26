@@ -7,6 +7,21 @@ Spec: docs/specs/changes-from-outside.md
 A small text file `notes.txt`, open in the app and also in another text editor, such as the one that
 came with the system.
 
+For step 11, a terminal in the folder of `notes.txt`, with one of these lines ready to run. It writes to
+a second file there ten times a second, until it is stopped with Ctrl+C.
+
+On Linux or macOS:
+
+```bash
+while sleep 0.1; do date >> busy.log; done
+```
+
+On Windows, in PowerShell:
+
+```powershell
+while ($true) { Get-Date >> busy.log; Start-Sleep -Milliseconds 100 }
+```
+
 ## Steps
 
 1. Add a line in the other program and save it there. Look at the app.
@@ -25,6 +40,20 @@ came with the system.
 9. Choose UTF-8 as the encoding and save. Then let the older program write the file once more, with
    the same command as before, and take over the new text.
 10. Delete or rename the file outside the app, and find out what happened to your text.
+11. Save your text as `notes.txt` again. Run the line from above, and while it runs, change and save
+    `notes.txt` in the other program.
+12. Only on Linux or macOS, because Windows does not let everyone make links: stop the line, and run
+    `mkdir other; echo one > other/real.txt; ln -s other/real.txt link.txt` in the same folder. Open
+    `link.txt` in the app, and change and save `other/real.txt` in the other program.
+13. On every system again: stop the line if it still runs, go back to `notes.txt` and take over its new
+    text. Rename the file outside the app, and wait until the app says so. Then give the file its old
+    name back, wait a few seconds, add a word in the app and save.
+14. Delete the file outside the app. When the app says so, choose to keep the text in the editor. Make a
+    new file with any other name in the same folder, and wait a few seconds. Then save in the app.
+15. Make a new folder with a text file in it, and open that file in the app. Run the line from above in
+    the new folder, so that it writes next to that file and not next to `notes.txt`. While it runs,
+    change and save `notes.txt` in the other program, and within a second open any other file in the
+    app. Then go back to `notes.txt`.
 
 ## Expected
 
@@ -41,3 +70,10 @@ came with the system.
 9. The text is `café` again, with an `é` and no strange character. The app names the older encoding.
 10. The app says that the file was deleted or moved and that the text is kept. It offers to save it
     somewhere else.
+11. Within a few seconds the app says that the file changed on disk, although the line still runs.
+12. Within a few seconds the app says that `link.txt` changed on disk.
+13. When the file has its old name back, the message that it was deleted or moved goes away. The save
+    asks nothing.
+14. The message goes away and stays away. The save asks nothing, and the file is there again with the
+    text from the app.
+15. The app says that `notes.txt` changed on disk.

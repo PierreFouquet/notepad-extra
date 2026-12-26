@@ -39,11 +39,11 @@ decision to the user.
 
 ### Answering
 
+- `Reload`, `Keep mine` and `Keep in editor` are for the file that the announcement names, even if
+  another tab becomes active before the app has acted on them or has read the file.
 - `Reload` replaces the text with the file from the disk. Unsaved edits and the undo history are
   gone, and the caret is at the start. A language chosen by hand stays. The file is read in the
   encoding the tab has; it is not recognised again.
-- `Reload` works on the tab it was pressed in, even if another tab is selected before the file is
-  read.
 - `Keep mine` and `Keep in editor` leave the text alone and remove the announcement. The same change
   is not announced again, and the next `Save` writes without asking. A later, different change is
   announced again.
@@ -83,6 +83,8 @@ decision to the user.
   noticed. `Save` then overwrites them without asking.
 - #431: if the file cannot be read, or the app cannot find out whether it is there, `Keep in editor`
   holds only until the next change in its folder.
+- #447: `Save As…` in the announcement saves the tab that is active when the app acts on it. That
+  can be another one than the announcement names.
 - #211: a change is noticed a moment late, and a `Save` in that moment overwrites it without asking.
 - #207: `Save` in the question about closing a tab, and `Save all` when quitting, overwrite
   a changed file without this question.
@@ -144,7 +146,10 @@ decision to the user.
   `tests::a_file_that_is_back_is_announced_although_it_goes_on_changing`,
   `ui_tests::disk_changed_bar_keep_mine_button_dismisses_it`,
   `ui_tests::deleted_file_bar_keep_in_editor_button_dismisses_it`,
-  `ui_tests::disk_changed_bar_reload_button_is_wired`.
+  `ui_tests::disk_changed_bar_buttons_answer_for_the_file_that_the_bar_names`,
+  `tests::reload_is_for_the_file_that_the_bar_names`,
+  `tests::keep_mine_is_for_the_file_that_the_bar_names`,
+  `app::tests::answers_to_a_disk_prompt_for_a_closed_tab_touch_nothing`.
 - Saving over a change: `app::tests::stale_save_guard_prompts_before_overwriting_a_changed_file`,
   `app::tests::save_as_to_a_new_path_ignores_a_stale_status`,
   `tests::saving_over_a_changed_file_raises_then_cancels_the_overwrite_bar`,
@@ -163,3 +168,4 @@ decision to the user.
 | #277 | A change to the file behind a symbolic link is reported even if that file is in another folder | accepted |
 | #232 | The announcement also goes away when the file comes back with its old time and size | accepted |
 | #278 | `Keep in editor` is remembered until the file is there again. Until then the announcement does not come back, and `Save` does not ask | accepted |
+| #393 | `Reload`, `Keep mine` and `Keep in editor` are for the file that the announcement names, even if another tab has become active | accepted |

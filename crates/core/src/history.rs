@@ -135,7 +135,8 @@ enum Clean {
     Gone,
 }
 
-/// The undo and redo steps of one [`crate::Document`]. [`History::dirty`] only
+/// The undo and redo steps of one [`crate::Document`], or of one field of the find
+/// bar (#224), which has no saved state. [`History::dirty`] only
 /// knows whether the saved step is on top. The "•" of a tab comes from
 /// [`crate::Document::dirty`], which compares the text (ADR-0019), so typing
 /// something and deleting it again counts as saved there.
@@ -149,7 +150,7 @@ pub struct History {
     clean: Clean,
     next_id: u64,
     /// Whether typing right behind the newest step may join it. An undo, a redo, a
-    /// save, a deletion or a new line ends that (ADR-0024).
+    /// save, a deletion, a new line or a change by the core ends that (ADR-0024).
     coalescible: bool,
 }
 
@@ -180,8 +181,8 @@ impl History {
         }
     }
 
-    /// The current text was saved. Undoing back to this step later counts as saved
-    /// again.
+    /// The current text is being saved. Undoing back to this step later counts as
+    /// saved again.
     pub fn mark_saved(&mut self) {
         self.clean = match self.undo.back() {
             Some(e) => Clean::At(e.id),
@@ -190,28 +191,34 @@ impl History {
         self.coalescible = false;
     }
 
-    /// Add a new edit. It clears the redo steps, joins the last step if it is more
-    /// of the same typing (ADR-0024), and drops the oldest step when there are too
-    /// many.
+    /// Add an edit that comes from the editor, such as a typed letter or a paste. It
+    /// joins the last step if it is more of the same typing (ADR-0024), and is a new
+    /// step otherwise.
     pub fn record(&mut self, edit: Edit) {
-        self.redo.clear();
-
         // Only added text without a line break can start or continue a run of
         // typing.
         let typing = edit.removed.is_empty() && !edit.inserted.contains('\n');
         match self.coalescible_top(&edit, typing) {
             // More of the same typing: add the new text to the step, without
-            // copying it.
+            // copying it. There is nothing to redo, because an undo ends the run.
             Some(top) => top.edit.inserted.push_str(&edit.inserted),
-            // A new step. More typing can join it only if it is typing itself.
             None => {
-                let id = self.next_id;
-                self.next_id += 1;
+                self.record_alone(edit);
+                // More typing can join it only if it is typing itself.
                 self.coalescible = typing;
-                self.undo.push_back(Entry { edit, id });
             }
         }
+    }
 
+    /// Add an edit that is not typing, such as a replacement. It is always a new step,
+    /// and no typing joins it (ADR-0024). Like every new step, it clears the redo steps,
+    /// and drops the oldest step when there are too many.
+    pub fn record_alone(&mut self, edit: Edit) {
+        self.redo.clear();
+        let id = self.next_id;
+        self.next_id += 1;
+        self.undo.push_back(Entry { edit, id });
+        self.coalescible = false;
         self.enforce_cap();
     }
 
@@ -233,6 +240,12 @@ impl History {
         self.undo.push_back(entry);
         self.coalescible = false;
         Some(forward)
+    }
+
+    /// The number of the step that the next undo takes back, and of the one that the next
+    /// redo brings back.
+    pub fn next_steps(&self) -> [Option<u64>; 2] {
+        [self.undo.back(), self.redo.last()].map(|entry| entry.map(|entry| entry.id))
     }
 
     /// The step that `edit` should join, or `None` if it becomes a new one. Both
@@ -724,6 +737,25 @@ mod tests {
         type_into(&mut h, &mut c, "ab"); // delete 'c'
         type_into(&mut h, &mut c, "abd"); // typing again starts a new step
         assert_eq!(h.undo_depth(), 3);
+        // Also when what is deleted comes right behind what was typed.
+        type_into(&mut h, &mut c, "Xabd");
+        type_into(&mut h, &mut c, "Xbd");
+        assert_eq!(h.undo_depth(), 5);
+    }
+
+    #[test]
+    fn typing_after_an_undo_or_a_redo_is_a_new_step() {
+        let mut h = History::new();
+        let mut c = String::new();
+        type_into(&mut h, &mut c, "\n");
+        type_into(&mut h, &mut c, "\na");
+        undo(&mut h, &mut c);
+        type_into(&mut h, &mut c, "\nb");
+        assert_eq!(h.undo_depth(), 2, "the \"b\" joined the line break");
+        undo(&mut h, &mut c);
+        redo(&mut h, &mut c);
+        type_into(&mut h, &mut c, "\nbc");
+        assert_eq!(h.undo_depth(), 3, "the \"c\" joined the \"b\"");
     }
 
     #[test]

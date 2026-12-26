@@ -23,3 +23,6 @@ characters do not fit.
 - To save anyway, the user removes the characters or picks another encoding. UTF-8 and UTF-16 hold
   every character, so they never refuse.
 - The message counts the characters but does not say where they are.
+- The library does not report every character that it replaces: for `Shift_JIS` it writes `\` in place
+  of `¥` and says nothing (#288). So the app decodes the bytes again before it writes them and compares
+  the text. UTF-8, UTF-16 and encodings with one byte for each character do not need this.

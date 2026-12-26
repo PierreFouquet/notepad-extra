@@ -15,7 +15,7 @@ and letting the encodings deal with them.
 ## Decision
 
 - Opening a file never fails because of what is in it. The bytes are decoded with the encoding that
-  fits best (ADR-0035), and a sequence that is not valid in it becomes the replacement character
+  fits best (ADR-0248), and a sequence that is not valid in it becomes the replacement character
   U+FFFD.
 - There is no hex view. Bytes that are not text are shown through the chosen encoding.
 
@@ -25,4 +25,4 @@ and letting the encodings deal with them.
 - No bytes may crash the decoder. A fuzz target feeds it arbitrary ones.
 - A binary file looks like nonsense, and the app does not say why.
 - A file that was opened with replacement characters and is then saved has lost the bytes behind
-  them.
+  them. So the app asks before the first save (ADR-0224).

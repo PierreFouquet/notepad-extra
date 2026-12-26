@@ -5,6 +5,9 @@
 //! (ADR-0004). The shell only turns its cursor into byte offsets and draws the
 //! [`StatusBar`] it gets back.
 //!
+//! If the text holds a `\r`, only the editor knows its lines. The shell then puts the
+//! editor's numbers in place of the line, the column and the number of lines (ADR-0223).
+//!
 //! Columns and lengths are counted in **characters**, not bytes, so an emoji is one
 //! column (ADR-0126).
 //!
@@ -42,19 +45,20 @@ pub struct StatusBar {
     pub language: &'static str,
 }
 
-/// The [`StatusBar`] for `doc`, with the caret at byte `caret` and the other end of
-/// the selection, if there is one, at byte `anchor`.
+/// The [`StatusBar`] for `doc`, with the caret at byte `caret` and the bytes between the
+/// two ends of `selection` selected. The caret can be anywhere, because a double-click
+/// selects the word around it (#220).
 ///
 /// Any offsets are allowed: they are moved to a character boundary inside the text,
-/// so this never panics. `anchor == Some(caret)` is an empty selection and gives
-/// `selection: 0`.
-pub fn status(doc: &Document, caret: usize, anchor: Option<usize>) -> StatusBar {
+/// so this never panics. If both ends of the selection are the same, it is empty and
+/// gives `selection: 0`.
+pub fn status(doc: &Document, caret: usize, selection: Option<(usize, usize)>) -> StatusBar {
     let text = doc.content();
     let (line, column) = char_position(doc, caret);
     StatusBar {
         line: line + 1,
         column: column + 1,
-        selection: anchor.map_or(0, |a| char_span(text, a, caret)),
+        selection: selection.map_or(0, |(a, b)| char_span(text, a, b)),
         chars: doc.char_count(),
         words: doc.word_count(),
         lines: doc.line_count(),
@@ -97,7 +101,13 @@ mod tests {
 
     fn doc_with(content: &str, eol: EndOfLine, language: &'static str) -> Document {
         let mut d = Document::blank(1);
-        d.load(content.to_string(), eol, FileEncoding::default(), None);
+        d.load(
+            content.to_string(),
+            eol,
+            FileEncoding::default(),
+            false,
+            None,
+        );
         d.detected_lang = language;
         d
     }
@@ -138,13 +148,24 @@ mod tests {
     fn selection_length_counts_characters_and_is_order_independent() {
         let text = "héllo"; // 5 characters, 6 bytes: 'é' has two
         let end = text.len();
-        assert_eq!(status(&doc(text), end, Some(0)).selection, 5);
+        assert_eq!(status(&doc(text), end, Some((0, end))).selection, 5);
         // The other way round it is just as long.
-        assert_eq!(status(&doc(text), 0, Some(end)).selection, 5);
+        assert_eq!(status(&doc(text), 0, Some((end, 0))).selection, 5);
         // An empty selection counts nothing.
-        assert_eq!(status(&doc(text), 3, Some(3)).selection, 0);
+        assert_eq!(status(&doc(text), 3, Some((3, 3))).selection, 0);
         // No selection at all.
         assert_eq!(status(&doc(text), 3, None).selection, 0);
+    }
+
+    #[test]
+    fn a_selection_around_the_caret_counts_in_full() {
+        // After a double-click on "wörter" the caret is inside the word (#220).
+        let text = "zwölf wörter hier";
+        let word = (7, 14);
+        assert_eq!(&text[word.0..word.1], "wörter");
+        let s = status(&doc(text), 8, Some(word));
+        assert_eq!(s.selection, 6);
+        assert_eq!((s.line, s.column), (1, 8));
     }
 
     #[test]
@@ -186,19 +207,28 @@ mod tests {
         assert_eq!(s.eol, "CRLF");
         assert_eq!(s.language, "Rust");
         assert_eq!(s.encoding, "UTF-8");
+
+        // A chosen language counts before the one that was found.
+        let mut d = doc_with("x", EndOfLine::Lf, "Rust");
+        d.manual_lang = Some("Python");
+        d.encoding = FileEncoding::from_label("Windows-1252").unwrap();
+        let s = status(&d, 0, None);
+        assert_eq!(s.eol, "LF");
+        assert_eq!(s.language, "Python");
+        assert_eq!(s.encoding, "Windows-1252");
     }
 
     #[test]
     fn out_of_range_and_mid_char_offsets_are_clamped_never_panic() {
         let text = "abé"; // 'é' is bytes 2..4
         // A caret far past the end goes to the end of the text.
-        let s = status(&doc(text), 999, Some(999));
+        let s = status(&doc(text), 999, Some((999, 1000)));
         assert_eq!(s.column, 4); // after 3 characters
         assert_eq!(s.selection, 0); // both ends are in the same place
         // Inside 'é' the caret goes to its start: column 3, and no panic.
         assert_eq!(status(&doc(text), 3, None).column, 3);
         // Inside 'é' the end of a selection goes to its start too.
-        assert_eq!(status(&doc(text), 3, Some(0)).selection, 2);
+        assert_eq!(status(&doc(text), 3, Some((0, 3))).selection, 2);
     }
 
     proptest! {
@@ -209,10 +239,10 @@ mod tests {
         fn status_is_always_sane(
             text in ".{0,300}",
             caret in 0usize..400,
-            anchor in proptest::option::of(0usize..400),
+            selection in proptest::option::of((0usize..400, 0usize..400)),
         ) {
             let d = doc(&text);
-            let s = status(&d, caret, anchor);
+            let s = status(&d, caret, selection);
             prop_assert!(s.line >= 1);
             prop_assert!(s.column >= 1);
             prop_assert_eq!(s.chars, text.chars().count());

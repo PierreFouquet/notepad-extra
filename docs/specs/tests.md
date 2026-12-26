@@ -96,6 +96,11 @@ A change has every kind that applies to it (ADR-0103):
 | --- | --- | --- |
 | #157 | Written down as it is today | accepted |
 | #268 | The random streams of messages and the fuzz target `update_sequence` contain every kind of message, and a test notices when one is missing | accepted |
+| #324 | The test for the end of the file watch waits until the watch has closed its channel, so a late report of an earlier write does not fail it | accepted |
+| #267 | The tests that the issue names, and others of the same kind, fail when the thing in their name breaks, or go where another one shows the same. `a_convert_leaves_the_eol_untouched` is left to #215 | accepted |
+| #267 | The app function that writes the settings gets the path as an argument, so that a test can run it. The app does the same as before | accepted |
+| #406 | The tests that the issue names fail when the thing in their name breaks, get an honest name, or go where another one shows the same. So do older tests that nobody had tried like this before | accepted |
+| #392 | The two tests that open a file which is not UTF-8 compare the exact text, or go where another one does that | accepted |
 | #398 | The time limit for finding what a keystroke changed is a multiple of a plain comparison in the same test, so it does not fail on a busy machine | accepted |
 | #364 | The fuzz target `update_sequence` gives up an input once its text is too long, so a text cannot grow until the run is stopped | accepted |
 | #327 | On macOS, two tests of the file watch no longer pass because of a late report of what they wrote before the watch began | accepted |

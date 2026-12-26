@@ -14,15 +14,17 @@ The app has a light and a dark look, and one button to change between them.
   bar and About.
 - The colours of highlighted code change with it. Each theme has its own set, made for its
   background. All text can be read in both.
+- Selected text, and so the match of a search, has a blue background: a pale one in the light theme, a
+  dark one in the dark theme. It is easy to see, and the text on it is easy to read.
 - It changes nothing in a document: not the text, the unsaved mark, the caret or what Undo does.
 - The theme is remembered and used at the next start.
 - A preferences file from before there were themes starts in the light one.
 
 ### Known problems
 
-- #237: selected text, and so the match of a search, is hard to read.
-- #238: white text on red and on blue buttons is too faint.
-- #239: the line numbers are too faint in the light theme.
+- #362: comments in highlighted code are faint, with a contrast of 2.9 to 1 in the light theme and 3.0 in
+  the dark one. In the light theme they are fainter still while they are selected, with 2.2, and so are
+  HTML tags and lists in Markdown, with 2.3 and 2.4. The rule for selected code is 3.
 
 ## Out of scope
 
@@ -46,7 +48,14 @@ The app has a light and a dark look, and one button to change between them.
   `tests::paired_highlight_themes_load_and_differ`, `tests::paired_themes_have_readable_contrast`,
   `highlight::tests::theme_mode_changes_the_palette`.
 - No test: the wording of the button.
-- No test: every part of the window follows the theme, and its text can be read in both.
+- Text that can be read: `theme::tests::the_text_of_every_style_stands_out_from_its_background`, for
+  the editor with its line numbers, buttons, fields, dropdowns, cards, pills and the status bar, and for
+  selected text in the editor and in fields. For selected code, and for the selection itself in the
+  editor: `theme::tests::a_selection_can_be_seen_and_code_on_it_can_be_read`.
+- No test: every part of the window follows the theme.
+- No test: a selection in a text field is easy to see.
+- No test: the names of tabs, the labels in the controls bar and the message for dropped files can be
+  read.
 - First contact: `evals/themes.md`.
 
 ## Changes
@@ -54,3 +63,6 @@ The app has a light and a dark look, and one button to change between them.
 | Issue | Change | Status |
 | --- | --- | --- |
 | #157 | Written down as it is today | accepted |
+| #238 | The text on red and on blue buttons has a contrast of at least 4.5 to 1, in both themes and in every state | accepted |
+| #239 | The line numbers have a contrast of at least 4.5 to 1, in both themes | accepted |
+| #237 | Selected text has a background of its own, pale blue in the light theme and dark blue in the dark one. Plain text has a contrast of at least 4.5 to 1 with it, in the editor and in text fields. Highlighted code keeps its own colours, and some of them have less | accepted |

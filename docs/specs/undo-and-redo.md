@@ -10,6 +10,9 @@ Every change to the text can be taken back, one step at a time, and brought back
 ### Using it
 
 - `Undo`, or Ctrl+Z, takes back the last step. `Redo`, or Ctrl+Shift+Z or Ctrl+Y, brings it back.
+- With the cursor in a field of the find bar, the shortcuts change that field and not the text, except
+  right after a replacement (see [keyboard shortcuts](keyboard-shortcuts.md#in-the-find-bar)). The
+  buttons always change the text.
 - With nothing to undo or redo, nothing happens.
 - The caret goes to the end of the text that changed, and the view scrolls only as far as needed to
   show it (ADR-0025).
@@ -25,8 +28,10 @@ Every change to the text can be taken back, one step at a time, and brought back
   letters after it are the next step.
 - A paste, a `Replace`, an `All` with every match it changed, and a text operation are one step
   each, however large they are.
-- A paste without a line break belongs to the same step as the typing right before or after it
-  (ADR-0024).
+- What was typed right before or right after a `Replace`, an `All` or a text operation is never part
+  of its step, and two of them one after the other are two steps (ADR-0024).
+- A paste without a line break counts as typing, unless it replaces selected text. It belongs to the
+  same step as the typing, or another such paste, right before or after it (ADR-0024).
 
 ### What is kept
 
@@ -39,8 +44,10 @@ Every change to the text can be taken back, one step at a time, and brought back
 
 ### Known problems
 
-- #289: a `Replace` or an `All` that only adds text right behind the last typing, or behind the last
-  replacement, joins that step. One Undo then takes back both.
+- #415: a paste whose lines end in a single carriage return joins the typing right before or after it,
+  as if it had no line break.
+- #426: a word typed behind another word in the middle of a line is taken back in two steps, first the
+  word and then its space.
 
 ## Out of scope
 
@@ -64,17 +71,19 @@ Every change to the text can be taken back, one step at a time, and brought back
   `history::tests::a_newline_breaks_the_typing_run`,
   `history::tests::a_deletion_is_its_own_step_and_seals_typing`,
   `history::tests::typing_after_save_does_not_coalesce_into_the_saved_step`,
+  `history::tests::typing_after_an_undo_or_a_redo_is_a_new_step`,
   `app::tests::replace_all_replaces_everything_in_one_undo_step`,
+  `app::tests::a_replacement_joins_neither_the_typing_around_it_nor_another_replacement`,
   `app::tests::text_operation_is_a_single_undo_step_that_restores_exactly`,
   `stress::million_line_paste_is_a_single_undo_step`.
 - What is kept: `history::tests::depth_cap_bounds_the_undo_stack`,
   `history::tests::a_new_edit_after_undo_clears_the_redo_future`,
   `history::tests::undo_and_redo_on_empty_stacks_are_noops`,
+  `app::tests::file_reloaded_replaces_the_buffer_and_redetects_eol`,
   `document::tests::undo_and_redo_apply_in_place_and_track_the_dirty_flag`.
 - Long documents: `stress::edit_storm_then_full_undo_walks_back_consistently`,
   `tests::undo_redo_on_a_large_document_does_not_rebuild_the_buffer`.
 - No test: each tab keeps its own steps when another tab is selected.
-- No test: `Reload` and `Reopen as…` empty the steps.
 - First contact: `evals/undo-and-redo.md`.
 
 ## Changes
@@ -82,3 +91,4 @@ Every change to the text can be taken back, one step at a time, and brought back
 | Issue | Change | Status |
 | --- | --- | --- |
 | #157 | Written down as it is today | accepted |
+| #289 | A replacement always starts a new step, as undo and redo do | accepted |

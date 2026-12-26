@@ -131,6 +131,7 @@ keeps it when the file is saved, and never loses a letter by saving in one that 
 - No test: a file recognised as an encoding outside the list shows that one's name.
 - No test: a refused save leaves the file on the disk as it was, through the whole app.
 - No test: choosing another encoding leaves the line endings as they are (#267).
+- No test: `Load anyway` is red.
 - First contact: `evals/encodings.md`.
 
 ## Changes

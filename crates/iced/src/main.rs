@@ -1119,10 +1119,10 @@ struct Shell {
     /// [`Effect::ConfirmQuit`], and [`Shell::view`] shows the bar for it.
     confirm_quit: Option<usize>,
     /// Large files that wait for the user's answer (#102), the oldest first. In front of
-    /// them are those that "Reopen as…" wants to load into a tab with unsaved changes
-    /// (#212), because the user has just asked for them. [`Shell::view`] shows the bar for
-    /// the first one. There can be several, from one drop or from the command line (#148,
-    /// ADR-0048). An answer takes the first one out, and the next one gets the bar.
+    /// them are the others, which "Reopen as…" wants to load into a tab with unsaved
+    /// changes (#212), because the user has just asked for them. [`Shell::view`] shows the
+    /// bar for the first one. There can be several, from one drop or from the command line
+    /// (#148, ADR-0048). An answer takes the first one out, and the next one gets the bar.
     confirm_load: VecDeque<PendingLoad>,
     /// The id for the next file in [`Shell::confirm_load`] (#148).
     next_load_id: u64,
@@ -1917,9 +1917,9 @@ impl Shell {
             }
         };
         self.error = None;
-        // Ask about a large file, behind those already waiting (#148), or in front of
-        // them about unsaved changes (#212). The text is dropped, and
-        // `LoadConfirmed` reads the file again (#210).
+        // Ask first. A large file goes behind those already waiting (#148), any other
+        // one in front of them (#212). The text is dropped, and `LoadConfirmed` reads the
+        // file again (#210).
         if !agreed {
             let scan = large_file_scan(&content);
             // Only "Reopen as…" decodes strictly. The bar with "Reload" has already said
@@ -8927,8 +8927,9 @@ mod ui_tests {
             let mut ui = simulator(shell.view());
             let prompt = "\u{201c}note.txt\u{201d} has unsaved changes. Loading it again will \
                           lose them.";
-            assert!(ui.find(prompt).is_ok(), "the question is shown");
-            ui.click(answer).expect("the button");
+            let question = ui.find(prompt).expect("the question").bounds();
+            let button = ui.click(answer).expect("the button").bounds();
+            assert_eq!(button.y, question.y, "it is beside the text");
             for message in ui.into_messages() {
                 let _ = shell.update(message);
             }

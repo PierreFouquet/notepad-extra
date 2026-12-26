@@ -52,6 +52,7 @@ The app shows which files have unsaved changes and asks before it throws any of 
   file that another program has changed; see [changes from outside](changes-from-outside.md).
 - #208: a tab whose file was deleted by another program is not unsaved, so it closes without asking,
   although its text exists nowhere else. It should count as unsaved (ADR-0133).
+- #404: a text that was kept with `Keep mine` does not count as unsaved, so its tab closes without asking.
 - #233: with several `Untitled` tabs, `Save all` asks for all places at once, and nothing
   says which file picker belongs to which tab.
 - #244: in a narrow window, `Don’t Save` and `Cancel` can be cut off.

@@ -1,8 +1,8 @@
 //! Notices when another program changes a file that is open here (#51).
 //!
-//! [`spawn_watch`] tells the shell which open files may have changed, and
-//! [`fingerprint`] says how to recognise their content. What then happens is decided in
-//! [`notepad_core`].
+//! [`spawn_watch`] tells the shell which open files may have changed, [`look_at`] looks at
+//! their time and size, and [`fingerprint`] says how to recognise their content. What then
+//! happens is decided in [`notepad_core`].
 //!
 //! One save sets off several events, because many programs write a temporary file first
 //! and then rename it. They are collected, so that the shell checks a file only once.
@@ -42,31 +42,24 @@ pub const POLL_INTERVAL: Duration = Duration::from_secs(2);
 pub struct Watchers<W = RecommendedWatcher> {
     _native: Option<W>,
     _poll: Option<PollWatcher>,
-    files: Vec<PathBuf>,
 }
 
-/// The time and the size of a file, the time only if the system gives one. `None` if the
-/// file is gone or the app cannot tell.
-pub type Look = Option<(Option<SystemTime>, u64)>;
+/// The time and the size of a file, or why the app cannot look at it. The time is `None`
+/// if the system gives none.
+pub type Look = Result<(Option<SystemTime>, u64), std::io::ErrorKind>;
 
-impl<W> Watchers<W> {
-    /// Look at every watched file. What happens to one after that is reported, because the
-    /// watch already runs. A pipe is left out, because it cannot be read a second time.
-    ///
-    /// On a slow drive this takes long, so it must not run on the window's thread.
-    pub fn look_at_files(&self) -> HashMap<PathBuf, Look> {
-        self.files
-            .iter()
-            .filter_map(|path| {
-                let look = match std::fs::metadata(path) {
-                    Ok(md) if !md.is_file() => return None,
-                    Ok(md) => Some((md.modified().ok(), md.len())),
-                    Err(_) => None,
-                };
-                Some((path.clone(), look))
-            })
-            .collect()
-    }
+/// Look at the files at `paths`. A pipe is left out, because it cannot be read a second
+/// time. A folder is not, because then the file itself is gone.
+///
+/// On a drive that no longer answers this can take a minute, so it must not run on the
+/// window's thread (#424).
+pub fn look_at(paths: Vec<PathBuf>) -> HashMap<PathBuf, Look> {
+    let look = |path: PathBuf| match std::fs::metadata(&path) {
+        Ok(md) if !md.is_file() && !md.is_dir() => None,
+        Ok(md) => Some((path, Ok((md.modified().ok(), md.len())))),
+        Err(e) => Some((path, Err(e.kind()))),
+    };
+    paths.into_iter().filter_map(look).collect()
 }
 
 /// What identifies a version of the file at `path`: a hash and the length of its `bytes`,
@@ -267,7 +260,6 @@ fn spawn_watch_with<W: Watcher>(
         Watchers {
             _native: native,
             _poll: poll,
-            files,
         },
     ))
 }

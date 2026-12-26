@@ -71,7 +71,8 @@ decision to the user.
 - #328: while something keeps writing in the folder, or if another file is opened or closed during the
   save, the app now and then announces its own save, and the next `Save` can ask whether to overwrite.
   The announcement goes away when the save is done, or on a slow drive with the next change in the
-  folder.
+  folder. If the file was gone and the save makes it again, the app can say for a moment that it was
+  deleted.
 - #329: after `Keep mine` on a log that is still being written, the announcement comes back about two
   seconds later, each time.
 - #330: with tens of thousands of writes a second in a watched folder, a change can be noticed several
@@ -83,7 +84,8 @@ decision to the user.
 - #414: if the folder of an open file is deleted and made again, changes to the file are no longer
   noticed. `Save` then overwrites them without asking.
 - #431: if the file cannot be read, or the app cannot find out whether it is there, `Keep in editor`
-  holds only until the next change in its folder.
+  holds only until the next change in its folder, or until any file is opened, closed or saved under a
+  new name.
 - #447: `Save As…` in the announcement saves the tab that is active when the app acts on it. That
   can be another one than the announcement names.
 - #211: a change is noticed a moment late, and a `Save` in that moment overwrites it without asking.
@@ -122,8 +124,11 @@ decision to the user.
 - The look at all open files: `tests::a_change_right_before_a_new_watch_is_announced`,
   `tests::a_change_while_the_file_is_loaded_is_announced`,
   `tests::save_as_onto_a_link_is_announced_for_the_file_behind_it`,
-  `tests::a_new_watch_does_not_make_the_window_wait_for_the_files`,
-  `tests::a_new_watch_does_not_make_the_window_wait_for_a_changed_file`.
+  `tests::every_changed_file_is_announced`,
+  `tests::a_change_that_keeps_the_size_is_announced`.
+- A slow drive does not stop the window when a change is reported:
+  `tests::a_report_does_not_make_the_window_wait_for_the_drive`,
+  `tests::a_report_does_not_make_the_window_wait_for_a_changed_file`.
 - What is not announced: `app::tests::our_own_write_is_not_seen_as_an_external_change`,
   `app::tests::a_touch_with_no_content_change_does_not_prompt`,
   `tests::a_file_is_not_read_again_until_it_changes_again`,
@@ -142,7 +147,8 @@ decision to the user.
   `tests::a_change_during_a_reload_stays_announced`,
   `tests::a_slow_check_does_not_take_back_a_newer_announcement`,
   `tests::an_announcement_stays_if_the_file_is_gone_before_the_check_ends`,
-  `tests::our_own_save_is_not_announced_beyond_the_next_check`.
+  `tests::our_own_save_is_not_announced_beyond_the_next_check`,
+  `tests::a_save_after_the_look_ends_the_message_that_the_file_is_gone`.
 - Answers: `app::tests::reload_from_disk_emits_a_reload_then_replaces_the_buffer`,
   `tests::a_reload_that_lands_after_a_tab_switch_rebuilds_the_reloaded_tabs_buffer`,
   `tests::a_reload_for_a_tab_closed_meanwhile_touches_no_buffer`,
@@ -166,8 +172,8 @@ decision to the user.
   `app::tests::answers_to_a_disk_prompt_for_a_closed_tab_touch_nothing`.
 - No test: the wording of the announcements and of the question.
 - No test: `Overwrite` writes the file (#267).
-- No test: the app looks at the files only when the new watch already runs. The code cannot do it
-  earlier, because it has to ask the watch for it (`Watchers::look_at_files`).
+- No test: the look at all open files comes after the new watch has started, and not before. Otherwise a
+  change between the two would be missed.
 - First contact: `evals/changes-from-outside.md`.
 
 ## Changes

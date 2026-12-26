@@ -3013,7 +3013,9 @@ impl Shell {
         //
         // Without a menu, `content` is in a `column`, which to iced is the same as a
         // `stack`. If it stood there alone, the find bar would forget which field has the
-        // keyboard when a menu opens or closes.
+        // keyboard when a menu opens or closes. It is not a `stack`, because that asks for
+        // the shape of the pointer once more per frame, and with wrapping on, the editor
+        // walks all its lines for that.
         let content: Element<'_, Message> = if menu_open {
             stack![
                 content,

@@ -37,7 +37,6 @@ cover.
 - The code is formatted, and clippy gives no warnings.
 - All tests pass on Linux, Windows and macOS, on both chips of each (ADR-0110).
 - On Linux the built app opens its window, on X11 and on Wayland (ADR-0093).
-- A download of a system's image that fails is tried again as ADR-0240 says.
 - Coverage reaches its limits, even with a single random case (ADR-0104, ADR-0105).
 - Every fuzz target builds and runs for 15 seconds without a finding (ADR-0198).
 - No dependency of the Linux build is copyleft-only (ADR-0097, ADR-0203).
@@ -66,8 +65,8 @@ cover.
 - A run is left alone if a job failed or ran too long, if a person or a newer push cancelled it, or
   if a newer run has taken its place.
 - The workflow gives up on a run after 20 restarts, or when GitHub does not answer for ten minutes.
-- A package check that failed only because of a server outside is not restarted by a workflow. Whoever
-  looks after the PR may start it again, once for a run (ADR-0240, AGENTS.md §2 rule 6).
+- No workflow restarts a package check that still fails, only because a server outside failed. AGENTS.md
+  §2 rule 6 says when it may be started again by hand (ADR-0240).
 
 ## Out of scope
 
@@ -86,7 +85,6 @@ cover.
 - Supported systems: `scripts/os-floors.sh --self-test`. The file agrees with its copies:
   `declared_os_floors_match_the_support_floors_file`.
 - Restarting: `scripts/restart-unstarted-jobs.sh --self-test`.
-- Downloads of an image: `packaging/pull-image.sh --self-test`.
 - No test: a package check is started again only when AGENTS.md allows it. The PR says when it was.
 - Docs: `scripts/planning-docs.sh --self-test`, `scripts/planning-docs.sh --check`.
 - What GitHub does with the triggers, the rights and the tracking issue has no test. A run shows it.

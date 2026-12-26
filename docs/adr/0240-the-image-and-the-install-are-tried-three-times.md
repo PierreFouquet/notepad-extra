@@ -21,23 +21,21 @@ openSUSE lacked files for longer than that. Nothing was wrong with the packages.
 
 This replaces ADR-0185. Two things are tried up to three times:
 
-- the download of the system's image, after pauses of 15 seconds and one minute. If the registry says
-  that it has no such image, it is not asked again.
+- the download of the system's image, after pauses of 15 seconds and one minute.
 - the install, after pauses of one and four minutes. Every try fetches the index of the distribution
   again.
 
-If a check still fails, and its log shows that only a server outside failed, it may be started again
+The test itself, which starts the app and looks for its window, is never tried again.
+
+A check that still fails after these tries, only because a server outside failed, may be started again
 without asking the maintainer, once for a run. AGENTS.md §2 rule 6 has the conditions.
 
 ## Consequences
 
-- A package that cannot be installed still fails, with the reason. It takes at least five minutes
-  longer.
-- Starting the app and looking for its window is never tried again.
+- A package that cannot be installed still fails, with the reason, but at least five minutes later.
+  An image that cannot be downloaded fails at least 75 seconds later.
 - zypper and dnf have to be told to fetch the index, because they would otherwise keep the one they
   have.
-- docker and podman tell a missing image from a broken server only in words. If they change those
-  words, a missing image is asked for three times as well, and the check fails about a minute later.
 - Whoever starts a check once more has to read its log first. `restart-unstarted.yml` cannot do that,
   so it still leaves a run alone in which something failed (ADR-0111).
 - On your own machine, `docker run` downloads an image that is missing, in one try.

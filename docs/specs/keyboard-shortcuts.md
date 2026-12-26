@@ -177,3 +177,4 @@ open. While the About panel is open, only Escape works; see [About and links](ab
 | #224 | With the caret in a field of the find bar, the shortcuts for Undo and Redo change that field and never the document, except [right after a replacement](find-and-replace.md#replacing). One step is the same there as in the text | accepted |
 | #224 | What can be undone in a field of the find bar starts anew each time the bar opens | accepted |
 | #224 | Every shortcut acts on what was typed before it, even while the app is busy. Until now, a letter typed right after Ctrl+Z could be taken back in place of the change before it | accepted |
+| #311 | After a double-click, Shift and an arrow key change the selection by one letter, from the end of the word. Shift and Ctrl with an arrow key go by whole words | accepted |

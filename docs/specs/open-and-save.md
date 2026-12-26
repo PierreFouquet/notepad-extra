@@ -37,8 +37,8 @@ How files are opened and saved. The app changes nothing in them that the user di
   the disk is full, or the app or the computer stops in the middle of a save, the old text is still
   there. After such a stop, a file like `notes.txt.525d152d2504878b.tmp` can be left beside it. It has
   all of the new text or a part of it, and can be deleted.
-- A save keeps the owner and the permissions of the file. If it was opened through a symbolic link,
-  the link stays, and the file behind it is saved.
+- A save keeps the owner, the permissions, the access list and the tags of the file. If it was opened
+  through a symbolic link, the link stays, and the file behind it is saved.
 - After a save the tab is no longer unsaved, and Undo still works. What was changed while the file
   was being written is unsaved then; see [unsaved changes](unsaved-changes.md).
 
@@ -78,9 +78,9 @@ How files are opened and saved. The app changes nothing in them that the user di
   changes the encoding cannot be reached until the message is closed.
 - #397: on Windows and macOS, a save empties the file and then fills it. If the disk is full or the
   app is ended in the middle of it, the file can be left incomplete. On Linux this holds only for a
-  file with a second name (a hard link), with another owner or group than a new file would get, or in
-  a folder in which the user may not write (ADR-0236).
-- #216, too: on Linux, a save removes an access list or a tag that was given to the file itself.
+  file with a second name (a hard link), with another owner, group, access list or tag than a new
+  file would get, in a folder in which the user may not write (ADR-0236), or on a Windows share, an
+  NTFS disk or a FUSE file system (ADR-0235).
 - #353: if a file is saved again before the first save is done, it can end up with the older text.
   Where a save empties the file first, it can even be a mix of both, and the tab counts as saved. If a
   save to the old file ends after `Save As`, the tab belongs to the old file again.
@@ -118,6 +118,8 @@ How files are opened and saved. The app changes nothing in them that the user di
   `io::tests::replacing::a_link_stays_and_the_file_behind_it_is_replaced`,
   `io::tests::replacing::a_file_with_two_names_keeps_both`,
   `io::tests::replacing::a_file_of_another_owner_or_group_keeps_it`,
+  `io::tests::replacing::a_file_with_an_access_list_or_a_tag_keeps_it`,
+  `io::tests::replacing::a_file_is_replaced_only_if_a_new_one_gets_the_same_access_list`,
   `io::tests::replacing::a_file_is_saved_where_no_other_can_be_made_beside_it`,
   `io::tests::replacing::a_file_in_a_folder_without_the_right_to_write_is_saved`,
   `io::tests::replacing::a_read_only_file_is_not_replaced`,
@@ -135,8 +137,8 @@ How files are opened and saved. The app changes nothing in them that the user di
 - Keys: `tests::command_char_accelerators_map_to_their_intents`,
   `tests::shift_variants_select_the_secondary_intent`.
 - No test: a failed save leaves the tab unsaved and shows the message.
-- No test: a save to a file on which something is mounted, and one to a disk with no room for even an
-  empty file.
+- No test: a save to a file on which something is mounted, one to a disk with no room for even an
+  empty file, and one to a Windows share, an NTFS disk or a FUSE file system.
 - No test: the system's file pickers themselves.
 - No test: a binary file that is dropped on the window opens (#267).
 - First contact: `evals/open-and-save.md`.
@@ -148,3 +150,4 @@ How files are opened and saved. The app changes nothing in them that the user di
 | #157 | Written down as it is today | accepted |
 | #163 | A save marks as saved only what it has written. What is changed while the file is being written, the text or the encoding, is unsaved when the save is done. If the tab was to close after the save, the app then asks again, as it already does when quitting | accepted |
 | #216 | On Linux, a full disk or a crash during a save leaves the old file whole. The save writes a new file beside it and then swaps it in, with the same permissions, and links stay. Where that would lose something, it writes into the file as before (ADR-0236) | accepted |
+| #216 | On Linux, a save also keeps an access list, a tag or a security label that was given to the file itself. The core notices them through the `rustix` crate (ADR-0235) | proposed |

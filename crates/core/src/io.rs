@@ -1,6 +1,8 @@
 //! Reading and writing files, and opening links. The shell calls these to carry out
 //! an [`crate::Effect`]; `update` itself never does.
 
+#[cfg(target_os = "linux")]
+use std::collections::BTreeMap;
 use std::fs::{self, File, OpenOptions};
 use std::hash::{BuildHasher, RandomState};
 use std::io::{self, Write};
@@ -107,7 +109,7 @@ fn replacement_for(path: &Path) -> io::Result<Option<(TempFile, File)>> {
     }
     // Replacing a file does not need the right to write to it. Without this line, a
     // read-only file would be replaced.
-    File::options().write(true).open(path)?;
+    let old_file = File::options().write(true).open(path)?;
     // With `mode`, nobody can open the new file who may not open the old one, not even for
     // the moment until it has the same permissions.
     let (temp, file) = match new_file_beside(path, File::options().mode(old.mode())) {
@@ -119,8 +121,34 @@ fn replacement_for(path: &Path) -> io::Result<Option<(TempFile, File)>> {
     };
     let new = file.metadata()?;
     let same = (new.uid(), new.gid()) == (old.uid(), old.gid())
-        && file.set_permissions(old.permissions()).is_ok();
+        && file.set_permissions(old.permissions()).is_ok()
+        && attributes(&file).is_some_and(|new| Some(new) == attributes(&old_file));
     Ok(same.then_some((temp, file)))
+}
+
+/// The extended attributes of `file`, each with its value: access lists, tags, security
+/// labels and the like. `None` if it may have some that cannot be read (ADR-0235).
+#[cfg(target_os = "linux")]
+fn attributes(file: &File) -> Option<BTreeMap<Vec<u8>, Vec<u8>>> {
+    use rustix::fs::{fgetxattr, flistxattr, fstatfs};
+    // SMB (two versions), NTFS, and FUSE, through which some programs show those two. What a
+    // file has on Windows, such as access rights, is not in their lists.
+    const INCOMPLETE: [u32; 4] = [0xff53_4d42, 0xfe53_4d42, 0x7366_746e, 0x6573_5546];
+
+    let mut buffer = vec![0; 65536]; // Linux allows no longer list and no longer value
+    fstatfs(file)
+        .ok()
+        .filter(|system| !INCOMPLETE.contains(&(system.f_type as u32)))?;
+    let len = flistxattr(file, &mut buffer).ok()?;
+    let names = buffer[..len].to_vec();
+    names
+        .split(|byte| *byte == 0)
+        .filter(|name| !name.is_empty())
+        .map(|name| {
+            let len = fgetxattr(file, name, &mut buffer).ok()?;
+            Some((name.to_vec(), buffer[..len].to_vec()))
+        })
+        .collect()
 }
 
 /// Always `None`. On Windows and macOS a new file would lose access rights or tags, and
@@ -358,6 +386,8 @@ mod tests {
     #[cfg(target_os = "linux")]
     mod replacing {
         use super::*;
+        use rustix::fs::{XattrFlags, getxattr, setxattr};
+        use rustix::io::Errno;
         use std::os::unix::fs::{MetadataExt, PermissionsExt, chown, symlink};
         use std::process::Command;
 
@@ -538,6 +568,87 @@ mod tests {
                     check_written_in_place(&path, &["a.txt"]);
                     assert_eq!(owner(&path), other);
                 }
+            }
+        }
+
+        /// The access list `user::rw-,user:root:rw-,group::---,mask::rw-,other::---`, as
+        /// Linux keeps it. Each entry is a kind, the rights and a user. The permissions of
+        /// a file with this list are 0660, so without the list its group could read it.
+        fn access_list() -> Vec<u8> {
+            const NOBODY: u32 = u32::MAX;
+            let mut list = 2_u32.to_le_bytes().to_vec(); // the version
+            for (kind, rights, user) in [
+                (1_u16, 6_u16, NOBODY),
+                (2, 6, 0),
+                (4, 0, NOBODY),
+                (16, 6, NOBODY),
+                (32, 0, NOBODY),
+            ] {
+                list.extend(kind.to_le_bytes());
+                list.extend(rights.to_le_bytes());
+                list.extend(user.to_le_bytes());
+            }
+            list
+        }
+
+        /// Give `path` the attribute `name`. The answer is `false` where the file system has
+        /// no such thing, as on an older tmpfs. Then a save cannot lose it either.
+        /// `--nocapture` shows whether that was so.
+        fn set_attribute(path: &Path, name: &str, value: &[u8]) -> bool {
+            let result = setxattr(path, name, value, XattrFlags::empty());
+            println!("set {name}: {result:?}");
+            assert!(matches!(result, Ok(()) | Err(Errno::OPNOTSUPP)));
+            result.is_ok()
+        }
+
+        fn attribute(path: &Path, name: &str) -> Result<Vec<u8>, Errno> {
+            let mut value = vec![0; 100];
+            let len = getxattr(path, name, &mut value)?;
+            value.truncate(len);
+            Ok(value)
+        }
+
+        #[test]
+        fn a_file_with_an_access_list_or_a_tag_keeps_it() {
+            for (name, value) in [
+                ("system.posix_acl_access", access_list()),
+                ("user.xdg.tags", b"important".to_vec()),
+            ] {
+                let dir = tempdir().expect("tempdir");
+                let path = dir.path().join("a.txt");
+                let _old = seed(&path);
+                let has_it = set_attribute(&path, name, &value);
+                let before = identity(&path);
+                write_file_bytes(&path, b"new").expect("save");
+                assert_eq!(identity(&path) == before, has_it);
+                assert_eq!(attribute(&path, name) == Ok(value), has_it);
+            }
+        }
+
+        /// A folder can have an access list that every new file in it gets.
+        #[test]
+        fn a_file_is_replaced_only_if_a_new_one_gets_the_same_access_list() {
+            const LIST: &str = "system.posix_acl_access";
+            let dir = tempdir().expect("tempdir");
+            let (older, newer) = (dir.path().join("older"), dir.path().join("newer"));
+            let _old = seed(&older);
+            if set_attribute(dir.path(), "system.posix_acl_default", &access_list()) {
+                // The file has no list, and a save must not give it one.
+                check_written_in_place(&older, &["older"]);
+                assert_eq!(attribute(&older, LIST), Err(Errno::NODATA));
+
+                let _old = seed(&newer);
+                let (before, list) = (identity(&newer), attribute(&newer, LIST));
+                assert!(list.is_ok());
+                write_file_bytes(&newer, b"new").expect("save");
+                assert_ne!(identity(&newer), before);
+                assert_eq!(attribute(&newer, LIST), list);
+
+                let mut other = access_list();
+                other[14] = 4; // root may only read
+                set_attribute(&newer, LIST, &other);
+                check_written_in_place(&newer, &["newer", "older"]);
+                assert_eq!(attribute(&newer, LIST), Ok(other));
             }
         }
 

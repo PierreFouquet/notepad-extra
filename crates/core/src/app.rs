@@ -1201,10 +1201,9 @@ fn title_effect(state: &State) -> Vec<Effect> {
 fn lossy_effect(doc: &Document) -> Option<Effect> {
     doc.lossy().then(|| {
         Effect::ShowError(format!(
-            "Parts of \u{201c}{}\u{201d} could not be read as {} and show as \u{FFFD}. \
-             If that is the wrong encoding, close this and use \u{201c}Reopen as\u{2026}\u{201d}.",
-            doc.title(),
-            doc.encoding.label()
+            "Parts of \u{201c}{}\u{201d} could not be read and show as \u{FFFD}. If the encoding \
+             is wrong, close this and use \u{201c}Reopen as\u{2026}\u{201d}.",
+            doc.title()
         ))
     })
 }
@@ -4192,8 +4191,8 @@ mod tests {
         assert_eq!(
             errors(&fx),
             [
-                "Parts of \u{201c}old.txt\u{201d} could not be read as UTF-8 BOM and show as \u{FFFD}. \
-                 If that is the wrong encoding, close this and use \u{201c}Reopen as\u{2026}\u{201d}."
+                "Parts of \u{201c}old.txt\u{201d} could not be read and show as \u{FFFD}. If the \
+                 encoding is wrong, close this and use \u{201c}Reopen as\u{2026}\u{201d}."
             ]
         );
         // The message names the file that was read, also if another tab is active.
@@ -4201,10 +4200,7 @@ mod tests {
         assert!(errors(&load(&mut s, "/t/fine.txt", "fine")).is_empty());
         let fx = read_again(&mut s, id, true);
         assert_eq!(errors(&fx).len(), 1);
-        assert!(
-            errors(&fx)[0]
-                .starts_with("Parts of \u{201c}old.txt\u{201d} could not be read as Shift_JIS ")
-        );
+        assert!(errors(&fx)[0].starts_with("Parts of \u{201c}old.txt\u{201d} could not be read "));
         assert!(errors(&read_again(&mut s, id, false)).is_empty());
     }
 

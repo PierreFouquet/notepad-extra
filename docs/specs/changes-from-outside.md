@@ -56,6 +56,7 @@ decision to the user.
   `Cancel`. `Save` in the question about closing a tab and `Save all` when quitting ask the same.
 - If parts of the file could not be read, the question says that as well; see
   [encodings](encodings.md).
+- The question goes away when the file is read again, or when a save that was still running is done.
 - Each answer is about the tab the question names, even if another one is active. `Overwrite` writes
   its text, and `Save As…` shows the file picker for it.
 - `Cancel` writes nothing, and the announcement is shown again.
@@ -79,7 +80,8 @@ decision to the user.
   and size.
 - #211: a change is noticed a moment late, and a `Save` in that moment overwrites it without asking.
 - #218: the question about overwriting stays when another tab is selected or when its own
-  tab is closed. For a file that was deleted it also says that it changed.
+  tab is closed. For a file that was deleted it also says that it changed. If parts of that file could
+  not be read, the app asks about overwriting it even after `Keep in editor`.
 - #305: a double click on `Overwrite` while quitting also answers the question about the next file,
   which appears between the two clicks.
 - #305, too: when the tab that is being closed is not the active one, a double click on `Overwrite`
@@ -98,7 +100,7 @@ decision to the user.
   encoding and not in the one it is written in.
 - #287: if the other program saved the file in a different encoding, `Reload` shows `�` for the
   letters it cannot read. A message says so, and the next save asks first.
-- #244: in a narrow window, `Save As…` and `Cancel` can be cut off.
+- #244: in a narrow window, `Save As…` in the announcement can be cut off.
 
 ## Out of scope
 

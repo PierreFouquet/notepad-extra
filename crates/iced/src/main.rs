@@ -2257,10 +2257,7 @@ impl Shell {
                 content,
                 eol,
                 encoding,
-            } => Task::perform(
-                async move { write_document(id, path, content, eol, encoding) },
-                std::convert::identity,
-            ),
+            } => Task::future(async move { write_document(id, path, content, eol, encoding) }),
             Effect::ApplyEdit { id, edit } => {
                 self.apply_edit_to_buffer(id, edit);
                 Task::none()

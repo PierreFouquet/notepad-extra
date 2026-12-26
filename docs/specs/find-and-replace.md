@@ -72,8 +72,6 @@ Finding text in the active tab, replacing it, and going to a line by its number.
 - #241: the message for an invalid regular expression covers several lines and shows `(?:`
   and `)` around the search text, which the user did not type.
 - #231: Ctrl+F while the bar is open does not take over newly selected text.
-- #289: a `Replace` or an `All` that only adds text right behind the last typing, or behind the last
-  replacement, joins that step. One Undo then takes back both.
 - #281: after `All`, everything from the first to the last changed place is selected.
 - #282: Ctrl+F does not select the old search text, so what is typed is added to it.
 - #244: in a narrow window, `Go` and `×` are cut off.
@@ -123,6 +121,7 @@ Finding text in the active tab, replacing it, and going to a line by its number.
   `find::tests::replace_next_wraps_to_the_top`,
   `app::tests::replacing_the_only_match_reveals_the_replacement`,
   `app::tests::replace_all_replaces_everything_in_one_undo_step`,
+  `app::tests::a_replacement_joins_neither_the_typing_around_it_nor_another_replacement`,
   `app::tests::regex_replace_all_expands_capture_groups`,
   `find::tests::literal_replace_does_not_expand_dollar`,
   `app::tests::replace_next_with_no_match_is_a_noop`,

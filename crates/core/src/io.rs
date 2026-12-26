@@ -115,6 +115,10 @@ fn replacement_for(path: &Path, old: &fs::Metadata) -> io::Result<Option<(TempFi
     // Replacing a file does not need the right to write to it. Without this line, a
     // read-only file would be replaced.
     let old_file = File::options().write(true).open(path)?;
+    // On a drive where a save never swaps, it needs no new file, nor the room for one.
+    let Some(old_attributes) = attributes(&old_file) else {
+        return Ok(None);
+    };
     // With `mode`, nobody can open the new file who may not open the old one, not even for
     // the moment until it has the same permissions.
     let (temp, file) = match new_file_beside(path, File::options().mode(old.mode())) {
@@ -129,7 +133,7 @@ fn replacement_for(path: &Path, old: &fs::Metadata) -> io::Result<Option<(TempFi
     let same = (opened.dev(), opened.ino()) == (old.dev(), old.ino())
         && (new.uid(), new.gid()) == (old.uid(), old.gid())
         && file.set_permissions(old.permissions()).is_ok()
-        && attributes(&file).is_some_and(|new| Some(new) == attributes(&old_file));
+        && attributes(&file) == Some(old_attributes);
     Ok(same.then_some((temp, file)))
 }
 

@@ -214,9 +214,9 @@ fn request_exit() -> Task<Message> {
 ///   is open.
 /// * Ctrl or Cmd with another key: see [`command_shortcut`].
 ///
-/// Shortcuts are carried out from here only (ADR-0160). This cannot keep the editor,
-/// when it has the focus, from also typing the character: Ctrl+= would type "=".
-/// [`editor_key_binding`] prevents that.
+/// Shortcuts are carried out from here only (ADR-0160). This cannot keep the widget that
+/// has the focus from also typing the character: Ctrl+= would type "=".
+/// [`keyboard::keyboard`] prevents that (ADR-0227).
 fn on_key(
     key: &iced::keyboard::Key,
     physical_key: iced::keyboard::key::Physical,
@@ -240,8 +240,7 @@ fn on_key(
 }
 
 /// The shortcuts made of Ctrl or Cmd and a character (#39). [`on_key`] carries them
-/// out. [`editor_key_binding`] looks at the same table to keep the editor from typing
-/// the character.
+/// out.
 ///
 /// * **Ctrl/Cmd+N / O / S**: new, open, save. **Shift** with `S` is save as.
 /// * **Ctrl/Cmd+Z / Ctrl/Cmd+Shift+Z / Ctrl/Cmd+Y**: undo, redo, redo.
@@ -260,7 +259,7 @@ fn command_shortcut(
     physical_key: iced::keyboard::key::Physical,
     modifiers: iced::keyboard::Modifiers,
 ) -> Option<Message> {
-    if !modifiers.command() {
+    if !modifiers.command() || keyboard::types(modifiers, std::env::consts::OS) {
         return None;
     }
     match key.to_latin(physical_key)?.to_ascii_lowercase() {
@@ -289,22 +288,6 @@ fn command_shortcut(
         'q' => Some(Message::QuitRequested),
         _ => None,
     }
-}
-
-/// What a key press does in the editor (#39). We only change one thing: the editor must
-/// not type the character of a shortcut, because [`on_key`] already sends that
-/// shortcut's message (ADR-0160). For such a key ([`command_shortcut`]) this returns an
-/// empty `Binding::Sequence`, so the widget takes the key and does nothing with it. All
-/// other keys do what they always do in the widget: typing, moving, copy and paste
-/// ([`text_editor::Binding::from_key_press`]).
-fn editor_key_binding(key_press: text_editor::KeyPress) -> Option<text_editor::Binding<Message>> {
-    if matches!(key_press.status, text_editor::Status::Focused { .. })
-        && command_shortcut(&key_press.key, key_press.physical_key, key_press.modifiers).is_some()
-    {
-        // Take the key and do nothing. `on_key` sends the message.
-        return Some(text_editor::Binding::Sequence(Vec::new()));
-    }
-    text_editor::Binding::from_key_press(key_press)
 }
 
 /// Turn an event into a message, if the shell has one for it. Key presses go to
@@ -2702,9 +2685,6 @@ impl Shell {
         let editor = text_editor(self.active_editor())
             .id(keyboard::TEXT)
             .on_action(Message::Edit)
-            // Keeps the editor from typing the character of a shortcut. `on_key`
-            // carries the shortcut out (ADR-0160).
-            .key_binding(editor_key_binding)
             .font(fonts::resolve(self.core.editor_font()))
             .size(f32::from(self.core.font_size()))
             .wrapping(if self.core.word_wrap() {
@@ -6984,32 +6964,6 @@ mod tests {
         Modifiers::COMMAND
     }
 
-    /// A [`text_editor::KeyPress`] with `key` and `modifiers`, as the widget gives it
-    /// to [`editor_key_binding`]. `focused` says whether the editor has the focus,
-    /// which that function looks at.
-    fn key_press(key: Key, modifiers: Modifiers, focused: bool) -> text_editor::KeyPress {
-        // When a character is really typed, `text` holds it, and the widget makes its
-        // `Insert` from that. So fill it in here too.
-        let text = match &key {
-            Key::Character(c) => Some(c.clone()),
-            _ => None,
-        };
-        text_editor::KeyPress {
-            key: key.clone(),
-            modified_key: key,
-            physical_key: iced::keyboard::key::Physical::Unidentified(
-                iced::keyboard::key::NativeCode::Unidentified,
-            ),
-            modifiers,
-            text,
-            status: if focused {
-                text_editor::Status::Focused { is_hovered: false }
-            } else {
-                text_editor::Status::Active
-            },
-        }
-    }
-
     /// [`super::on_key`] for a key whose place on the keyboard does not matter.
     fn on_key(key: Key, modifiers: Modifiers) -> Option<Message> {
         let nowhere = Physical::Unidentified(NativeCode::Unidentified);
@@ -7116,46 +7070,6 @@ mod tests {
         assert!(on_key(Key::Named(Named::Enter), Modifiers::empty()).is_none());
     }
 
-    #[test]
-    fn editor_key_binding_suppresses_accelerator_insertion_only_while_focused() {
-        use text_editor::Binding;
-
-        // For the key of a shortcut (Ctrl+=, Ctrl+S, …), an editor with the focus gives
-        // an empty `Sequence`. The widget *takes* the key, so nothing is typed (#39),
-        // and does nothing with it. `on_key` sends the message (ADR-0160).
-        for c in ["=", "s", "n", "0"] {
-            match editor_key_binding(key_press(ch(c), cmd(), true)) {
-                Some(Binding::Sequence(seq)) => assert!(
-                    seq.is_empty(),
-                    "Ctrl+{c} must be a no-op consume, not run sub-bindings"
-                ),
-                other => {
-                    panic!("Ctrl+{c} should be suppressed by an empty Sequence, got {other:?}")
-                }
-            }
-        }
-
-        // Without the focus it takes no key. It returns what the widget does by
-        // default, and that is nothing without the focus. So the key is left for the
-        // widget that *does* have the focus.
-        assert!(!matches!(
-            editor_key_binding(key_press(ch("="), cmd(), false)),
-            Some(Binding::Sequence(_))
-        ));
-
-        // Plain typing goes to the default, an `Insert`, and is never held back.
-        assert!(matches!(
-            editor_key_binding(key_press(ch("a"), Modifiers::empty(), true)),
-            Some(Binding::Insert('a'))
-        ));
-
-        // Ctrl+C is the editor's own: the default, `Copy`, applies.
-        assert!(matches!(
-            editor_key_binding(key_press(ch("c"), cmd(), true)),
-            Some(Binding::Copy)
-        ));
-    }
-
     /// What Ctrl or Cmd does together with the key at `place` if that key types `c`.
     fn command_at(place: Code, c: &str) -> String {
         format!("{:?}", super::on_key(&ch(c), Physical::Code(place), cmd()))
@@ -7207,6 +7121,13 @@ mod tests {
         ] {
             assert_eq!(command_at(place, c), wanted, "{keyboard} {c}");
         }
+    }
+
+    #[test]
+    fn ctrl_and_alt_together_are_no_shortcut_on_windows() {
+        // They are AltGr there, and with Q a German keyboard types `@`.
+        let quit = on_key(ch("q"), cmd() | Modifiers::ALT);
+        assert_eq!(quit.is_none(), cfg!(target_os = "windows"));
     }
 
     #[test]

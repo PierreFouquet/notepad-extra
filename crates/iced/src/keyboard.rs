@@ -2,15 +2,17 @@
 //!
 //! In iced the text loses the keyboard with every click beside it and with Escape, and it
 //! does not have it at the start. The widget here is around the whole window and gives it
-//! back. Why not a `focus` after each message: ADR-0226.
+//! back. Why not a `focus` after each message: ADR-0226. It also keeps a key pressed with
+//! Ctrl or Alt from typing (ADR-0227).
 
 use iced::advanced::widget::operation::{Focusable, focusable::focus};
 use iced::advanced::widget::{Id, Operation, Tree, tree};
 use iced::advanced::{Clipboard, Layout, Shell, Widget};
 use iced::advanced::{input_method, layout, mouse, overlay, renderer};
-use iced::keyboard::{self, Key, key::Named};
+use iced::keyboard::{self, Key, Modifiers, key::Named};
 use iced::{Element, Event, Length, Rectangle, Renderer, Size, Theme, Vector, touch};
 use notepad_core::TabId;
+use std::env::consts::OS;
 
 /// The id of the text.
 pub const TEXT: Id = Id::new("text");
@@ -26,6 +28,17 @@ pub struct Screen {
     pub menu_open: bool,
     /// The About panel covers everything else. What is typed reaches nothing.
     pub covered: bool,
+}
+
+/// Whether a key types its character while `held` is held down (ADR-0227). If it does,
+/// it is no shortcut. `system` is what [`std::env::consts::OS`] says.
+pub fn types(held: Modifiers, system: &str) -> bool {
+    match system {
+        "macos" => !held.intersects(Modifiers::CTRL | Modifiers::LOGO),
+        // Ctrl and Alt together are AltGr there.
+        "windows" => held.control() == held.alt(),
+        _ => !held.intersects(Modifiers::CTRL | Modifiers::ALT),
+    }
 }
 
 /// Put the widget that gives out the keyboard around `content`, the whole window.
@@ -103,6 +116,24 @@ impl<Message> Widget<Message, Theme, Renderer> for Keyboard<'_, Message> {
         viewport: &Rectangle,
     ) {
         self.give_out(tree, layout, renderer);
+        // A key that must not type gets an empty text. With none at all, the editor would
+        // take the 4 of the number pad for an arrow. A control character stays, because
+        // the editor knows Delete by it.
+        let mut silent;
+        let event = match event {
+            Event::Keyboard(keyboard::Event::KeyPressed {
+                text: Some(typed),
+                modifiers,
+                ..
+            }) if !types(*modifiers, OS) && !typed.starts_with(char::is_control) => {
+                silent = event.clone();
+                if let Event::Keyboard(keyboard::Event::KeyPressed { text, .. }) = &mut silent {
+                    *text = Some(Default::default());
+                }
+                &silent
+            }
+            _ => event,
+        };
         let menu_open = self.screen.menu_open || tree.state.downcast_ref::<State>().list_open;
         // Of an input method only the finished word is typed. The rest goes through, or
         // the unfinished one would stay on the screen.
@@ -250,11 +281,13 @@ impl<Message> Widget<Message, Theme, Renderer> for Keyboard<'_, Message> {
 
 #[cfg(test)]
 mod tests {
+    use super::types;
     use crate::{FindField, Message, Shell, on_event};
     use iced::advanced::renderer::Headless;
-    use iced::advanced::{clipboard, input_method};
+    use iced::advanced::{Clipboard, clipboard, input_method};
     use iced::event::Status;
-    use iced::keyboard::{Event as KeyEvent, Key, Modifiers, key::Named};
+    use iced::keyboard::key::{Code, Named, Physical};
+    use iced::keyboard::{Event as KeyEvent, Key, Modifiers};
     use iced::mouse::Cursor;
     use iced::{Event, Font, Pixels, Point, Settings, Size, Vector};
     use iced::{touch, window};
@@ -283,6 +316,7 @@ mod tests {
         cache: Cache,
         renderer: iced::Renderer,
         cursor: Cursor,
+        clipboard: Copied,
     }
 
     impl App {
@@ -297,6 +331,7 @@ mod tests {
                 cache: Cache::default(),
                 renderer: renderer.expect("the software renderer"),
                 cursor: Cursor::Unavailable,
+                clipboard: Copied::default(),
             };
             app.send(Message::WindowResized(SIZE.width));
             app
@@ -324,7 +359,7 @@ mod tests {
                 std::slice::from_ref(event),
                 self.cursor,
                 &mut self.renderer,
-                &mut clipboard::Null,
+                &mut self.clipboard,
                 messages,
             );
             self.cache = ui.into_cache();
@@ -369,13 +404,29 @@ mod tests {
             simulator::tap_key(key, None).for_each(|event| self.event(event));
         }
 
+        /// The key press `press` while `held` is held down.
+        fn holds(&mut self, held: Modifiers, mut press: Event) {
+            if let Event::Keyboard(KeyEvent::KeyPressed { modifiers, .. }) = &mut press {
+                *modifiers = held;
+            }
+            self.event(Event::Keyboard(KeyEvent::ModifiersChanged(held)));
+            self.event(press);
+            let none = Modifiers::NONE;
+            self.event(Event::Keyboard(KeyEvent::ModifiersChanged(none)));
+        }
+
         /// Ctrl, or Cmd on macOS, together with `key`.
         fn shortcut(&mut self, key: &str) {
-            let mut event = simulator::press_key(Key::Character(key.into()), None);
-            if let Event::Keyboard(KeyEvent::KeyPressed { modifiers, .. }) = &mut event {
-                *modifiers = Modifiers::COMMAND;
+            self.holds(Modifiers::COMMAND, character(key));
+        }
+
+        /// The same with the key at `place`, which types `letter`.
+        fn shortcut_at(&mut self, place: Code, letter: &str) {
+            let mut press = character(letter);
+            if let Event::Keyboard(KeyEvent::KeyPressed { physical_key, .. }) = &mut press {
+                *physical_key = Physical::Code(place);
             }
-            self.event(event);
+            self.holds(Modifiers::COMMAND, press);
         }
 
         fn clicks_at(&mut self, place: Point) {
@@ -409,6 +460,26 @@ mod tests {
             self.shell.core.active_doc().content()
         }
     }
+
+    /// A clipboard for one test.
+    #[derive(Default)]
+    struct Copied(String);
+
+    impl Clipboard for Copied {
+        fn read(&self, _: clipboard::Kind) -> Option<String> {
+            Some(self.0.clone())
+        }
+
+        fn write(&mut self, _: clipboard::Kind, contents: String) {
+            self.0 = contents;
+        }
+    }
+
+    /// The press of a key that types `c`.
+    fn character(c: &str) -> Event {
+        simulator::press_key(Key::Character(c.into()), Some(c.into()))
+    }
+
     /// Open a file, as after a choice in the file dialog.
     fn opened(path: &str, text: &str) -> Message {
         Message::FileRead {
@@ -679,6 +750,93 @@ mod tests {
         assert_eq!(app.next_redraw(), window::RedrawRequest::Wait);
         app.event(Event::Window(window::Event::Focused));
         assert_ne!(app.next_redraw(), window::RedrawRequest::Wait);
+    }
+
+    /// #222
+    #[test]
+    fn a_key_with_ctrl_cmd_or_alt_types_nothing_in_the_text() {
+        let mut app = App::start();
+        app.types("a");
+        for key in ["1", ".", "="] {
+            app.shortcut(key);
+        }
+        // A letter that is no shortcut, on a Russian keyboard.
+        app.shortcut_at(Code::KeyE, "у");
+        assert_eq!(app.text(), "a");
+        app.holds(Modifiers::ALT, character("f"));
+        // Option on a Mac types.
+        let typed = if cfg!(target_os = "macos") { "af" } else { "a" };
+        assert_eq!(app.text(), typed);
+    }
+
+    /// #225
+    #[test]
+    fn a_shortcut_types_nothing_into_a_field_of_the_find_bar() {
+        let mut app = App::start();
+        for field in ["f", "h", "g"] {
+            app.shortcut(field);
+            app.types("7");
+            for key in ["=", "-", field, "1", "."] {
+                app.shortcut(key);
+            }
+        }
+        assert_eq!(app.shell.core.find.query, "7");
+        assert_eq!(app.shell.core.find.replacement, "7");
+        assert_eq!(app.shell.goto_input, "7");
+        assert_eq!(app.text(), "");
+    }
+
+    #[test]
+    fn select_all_copy_and_paste_work_with_a_russian_keyboard() {
+        let mut app = App::start();
+        app.types("cat ");
+        app.shortcut_at(Code::KeyA, "ф");
+        app.shortcut_at(Code::KeyC, "с");
+        app.presses(Named::End);
+        app.shortcut_at(Code::KeyV, "м");
+        assert_eq!(app.text(), "cat cat ");
+        app.shortcut_at(Code::KeyF, "а");
+        app.types("dog");
+        app.shortcut_at(Code::KeyA, "ф");
+        app.shortcut_at(Code::KeyV, "м");
+        assert_eq!(app.shell.core.find.query, "cat ");
+    }
+
+    #[test]
+    fn a_key_that_is_no_character_keeps_its_meaning_with_ctrl_or_cmd() {
+        let mut app = App::start();
+        app.types("abc");
+        // With Num Lock on, iced reports this key as an arrow that types a `4`.
+        let number_pad_4 = simulator::press_key(Named::ArrowLeft, Some("4".into()));
+        app.holds(Modifiers::COMMAND, number_pad_4);
+        app.types("d");
+        assert_eq!(app.text(), "abcd", "the caret has not moved");
+        app.shortcut("a");
+        let delete = simulator::press_key(Named::Delete, Some("\u{7f}".into()));
+        app.holds(Modifiers::COMMAND, delete);
+        assert_eq!(app.text(), "");
+    }
+
+    #[test]
+    fn which_keys_type_depends_on_the_system() {
+        const CTRL: Modifiers = Modifiers::CTRL;
+        const ALT: Modifiers = Modifiers::ALT;
+        for (held, linux, windows, macos) in [
+            (Modifiers::NONE, true, true, true),
+            (Modifiers::SHIFT, true, true, true),
+            (CTRL, false, false, false),
+            // Option on a Mac.
+            (ALT, false, false, true),
+            // The same as AltGr on Windows.
+            (CTRL | ALT, false, true, false),
+        ] {
+            for held in [held, held | Modifiers::SHIFT] {
+                assert_eq!(types(held, "linux"), linux, "{held:?} on Linux");
+                assert_eq!(types(held, "windows"), windows, "{held:?} on Windows");
+                assert_eq!(types(held, "macos"), macos, "{held:?} on a Mac");
+            }
+        }
+        assert!(!types(Modifiers::LOGO, "macos"), "Cmd on a Mac");
     }
 
     /// The editor widget itself remembers how far the text is scrolled sideways, what the

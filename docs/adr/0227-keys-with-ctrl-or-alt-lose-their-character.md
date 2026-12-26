@@ -21,8 +21,8 @@ the rest, so the arrow keys, Ctrl+C and the others work as before.
 Which keys these are depends on the system:
 
 - On Linux: with Ctrl, with Alt, or with both.
-- On Windows: with Ctrl or with Alt. With both a key types, because that is how AltGr arrives there,
-  and for that reason it is no shortcut then.
+- On Windows: with Ctrl or with Alt. The two together are AltGr there, so with both a key types, and
+  then it is no shortcut.
 - On a Mac: with Ctrl or with Cmd. Option types characters there.
 
 This replaces the last sentence of the decision in ADR-0160: the editor no longer looks at the table.
@@ -31,7 +31,9 @@ The rest of it stands. There is still one listener and one table.
 ## Consequences
 
 - A new shortcut or a new text field needs nothing for this.
-- AltGr on Linux is a key of its own there and not Alt, so it goes on typing.
+- AltGr goes on typing. On Linux it is a key of its own and not Alt. On Windows, winit, the library
+  below iced, reports it as no Ctrl and no Alt at all.
+- On Windows, Ctrl and Alt pressed by hand count as AltGr too. With Q they type `@` on a German
+  keyboard, where they used to quit. For the same reason Ctrl+Alt+S no longer saves there.
 - What an input method has put together is not a key press, so it is not affected.
-- On Windows, Ctrl and Alt on the left together type `@` with a German keyboard and no longer ask to
-  quit. On the other hand, Ctrl+Alt+S no longer saves there.
+- What Windows and a Mac do is read from the code of winit and iced and has not been tried.

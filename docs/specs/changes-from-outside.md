@@ -139,3 +139,5 @@ decision to the user.
 | #157 | Written down as it is today | accepted |
 | #236 | `Reload` asks first if the file is very large | accepted |
 | #210 | `Load anyway` reads the file again, so a change made while the question waited is not lost | accepted |
+| #213 | `Reload` does not read the file in an encoding that was only chosen for the next save | accepted |
+| #287 | `Reload` recognises the encoding again, as when a file is opened, unless the user chose it by hand | accepted |

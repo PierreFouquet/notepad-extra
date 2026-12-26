@@ -1700,6 +1700,8 @@ impl Shell {
                         Ok((modified, _)) => Task::perform(
                             async move {
                                 std::fs::read(&path).ok().map(|bytes| DiskMeta {
+                                    // From before the read. If the file changes while it is
+                                    // read, the next look then sees another time.
                                     modified,
                                     // Of what was read. The app itself may have saved the
                                     // file since the look, and for files such as
@@ -8880,7 +8882,7 @@ mod tests {
 
     #[cfg(target_os = "linux")]
     #[test]
-    fn a_new_watch_announces_nothing_for_a_pipe_or_a_system_file() {
+    fn a_new_watch_announces_nothing_for_a_pipe_or_a_system_file_that_stays_the_same() {
         // `notepad-extra <(git diff)` opens a pipe, which is empty once it has been read. The
         // size of a file such as `/proc/version` is 0, whatever is in it.
         use std::io::Write;

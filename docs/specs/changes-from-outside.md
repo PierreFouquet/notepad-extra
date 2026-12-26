@@ -19,8 +19,11 @@ decision to the user.
   So a change right before that, or while the file was being loaded, is announced too.
 - Where the system refuses to watch a folder, or cannot watch at all, the app looks at the files
   every two seconds instead (ADR-0046).
+- The window does not wait while the app looks at the files, even if a drive answers slowly.
 - A file counts as changed when its time or size differs and its content differs too (ADR-0044). A
-  file that was only touched, or written again with the same content, is not announced.
+  file that was only touched, or written again with the same content, is not announced. On Linux, some
+  system files such as `/proc/meminfo` have a new content each time they are read. So they are
+  announced as soon as they are opened.
 - A save made by the app itself is not announced.
 - A file that is open through a symbolic link is announced when the file behind the link changes, even
   if that is in another folder (ADR-0045).
@@ -83,6 +86,8 @@ decision to the user.
   again and writes a second copy there.
 - #414: if the folder of an open file is deleted and made again, changes to the file are no longer
   noticed. `Save` then overwrites them without asking.
+- #424: if a drive no longer answers, the window can stand still when a file from it is opened or loaded
+  again, or when such a file was only touched or is gone.
 - #431: if the file cannot be read, or the app cannot find out whether it is there, `Keep in editor`
   holds only until the next change in its folder, or until any file is opened, closed or saved under a
   new name.
@@ -136,7 +141,7 @@ decision to the user.
   `tests::our_own_save_is_not_mistaken_for_an_external_change`,
   `tests::a_new_watch_does_not_announce_our_own_save`,
   `tests::a_new_watch_does_not_repeat_what_was_answered`,
-  `tests::a_new_watch_announces_nothing_for_a_pipe_or_a_system_file`.
+  `tests::a_new_watch_announces_nothing_for_a_pipe_or_a_system_file_that_stays_the_same`.
 - The text stays: `app::tests::watch_verdicts_never_touch_the_buffer`,
   `app::tests::external_change_while_clean_marks_modified_without_touching_the_buffer`,
   `app::tests::external_change_while_dirty_preserves_unsaved_edits`,
@@ -177,6 +182,8 @@ decision to the user.
   change between the two would be missed.
 - No test: while the app looks at a file on a drive that hangs, files on other drives can still be opened
   and saved. The tests have no such drive.
+- No test: the time of a changed file is taken before it is read. Otherwise a change during the read that
+  keeps the size would be missed.
 - First contact: `evals/changes-from-outside.md`.
 
 ## Changes

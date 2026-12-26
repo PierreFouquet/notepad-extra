@@ -326,7 +326,7 @@ mod tests {
     use iced_test::runtime::{Action, task};
     use iced_test::selector::{Bounded, Selector};
     use iced_test::{Simulator, simulator};
-    use notepad_core::{DiskMeta, FileEncoding};
+    use notepad_core::{DiskMeta, FileToRead};
     use std::path::PathBuf;
     use std::time::Instant;
 
@@ -506,6 +506,27 @@ mod tests {
         fn text(&self) -> &str {
             self.shell.core.active_doc().content()
         }
+
+        /// The text is saved to `path`, as after a choice in the file dialog. The task that
+        /// would write the file is dropped.
+        fn saves_as(&mut self, path: &str) {
+            let doc = self.shell.core.active_doc();
+            let (id, path) = (doc.id, PathBuf::from(path));
+            let done = Message::Saved {
+                id,
+                path: path.clone(),
+                content: doc.content().to_string(),
+                encoding: doc.encoding,
+                result: Ok(DiskMeta {
+                    modified: None,
+                    len: 5,
+                    hash: 5,
+                }),
+            };
+            let path = Some(path);
+            let _ = self.shell.update(Message::SavePicked { id, path });
+            self.send(done);
+        }
     }
 
     /// A clipboard for one test.
@@ -542,15 +563,17 @@ mod tests {
     /// Open a file, as after a choice in the file dialog.
     fn opened(path: &str, text: &str) -> Message {
         Message::FileRead {
-            path: PathBuf::from(path),
+            file: FileToRead::opening(path),
             result: Ok(text.as_bytes().to_vec()),
         }
     }
 
     /// Another program has written to the file of the active tab, so a question appears.
     fn changed_on_disk(app: &App) -> Message {
+        let doc = app.shell.core.active_doc();
         Message::DiskChangeObserved {
-            id: app.shell.core.active_doc().id,
+            id: doc.id,
+            base: doc.disk_meta().copied(),
             meta: Some(DiskMeta {
                 modified: None,
                 len: 9,
@@ -719,15 +742,7 @@ mod tests {
         app.types("a cat");
         app.shortcut("f");
         app.types("c");
-        app.send(Message::Saved {
-            id: app.shell.core.active_doc().id,
-            path: PathBuf::from("/tmp/notes.txt"),
-            result: Ok(DiskMeta {
-                modified: None,
-                len: 5,
-                hash: 5,
-            }),
-        });
+        app.saves_as("/tmp/notes.txt");
         app.types("at");
         assert_eq!(app.shell.core.find.query, "cat");
         assert_eq!(app.text(), "a cat");
@@ -770,7 +785,7 @@ mod tests {
     #[test]
     fn typing_does_not_reach_the_text_while_a_menu_is_open() {
         for (open, close) in [
-            (Message::ContextMenuOpened, Message::ContextMenuDismissed),
+            (Message::ContextMenuOpened, Message::MenusDismissed),
             (Message::ToggleTabsMenu, Message::ToggleTabsMenu),
         ] {
             let mut app = App::start();
@@ -1101,7 +1116,7 @@ mod tests {
         app.clicks_at(dropdown);
         app.send(Message::ContextMenuOpened);
         zooms(&mut app, "with a menu open");
-        app.send(Message::ContextMenuDismissed);
+        app.send(Message::MenusDismissed);
         app.shortcut("f");
         zooms(&mut app, "in a field");
         app.send(changed_on_disk(&app));
@@ -1282,9 +1297,11 @@ mod tests {
             }),
             // The numbers of the steps start anew, so this one has that of the replacement.
             ("a reload and a text operation", |app| {
-                app.send(Message::DiskReloaded {
-                    id: app.shell.core.active_doc().id,
-                    encoding: FileEncoding::default(),
+                app.send(Message::FileRead {
+                    file: FileToRead {
+                        tab: Some(app.shell.core.active_doc().id),
+                        ..FileToRead::opening("/tmp/notes.txt")
+                    },
                     result: Ok(b"a fox".to_vec()),
                 });
                 assert_eq!(app.text(), "a fox");
@@ -1300,7 +1317,6 @@ mod tests {
             app.shortcut("f");
             app.types("cat");
             app.shortcut("h");
-            // This only adds text, so typing behind it joins its step (#289).
             app.types("cats");
             app.presses(Named::Enter);
             assert_eq!(app.text(), "a cats");
@@ -1323,15 +1339,7 @@ mod tests {
         assert_eq!(app.text(), "cat cat", "after the next match");
         app.presses(Named::Enter);
         assert_eq!(app.text(), "dog cat");
-        app.send(Message::Saved {
-            id: app.shell.core.active_doc().id,
-            path: PathBuf::from("/tmp/cats.txt"),
-            result: Ok(DiskMeta {
-                modified: None,
-                len: 7,
-                hash: 7,
-            }),
-        });
+        app.saves_as("/tmp/cats.txt");
         app.shortcut("z");
         assert_eq!(app.text(), "cat cat", "after a save");
     }
@@ -1351,7 +1359,6 @@ mod tests {
         assert_eq!(app.shell.core.find.replacement, "");
     }
 
-    /// The replacement and the typing before it are one step (#289).
     #[test]
     fn undo_right_after_a_replacement_leaves_the_typing_before_it_alone() {
         let mut app = App::start();
@@ -1540,13 +1547,14 @@ mod tests {
         assert!(column > 200, "scrolled to the end of the line");
 
         let question = changed_on_disk(&app);
+        let id = app.shell.core.active_doc().id;
         for (what, message) in [
             ("a question", question),
-            ("no question", Message::KeepMyChanges),
+            ("no question", Message::KeepMyChanges(id)),
             ("the find bar", Message::ToggleFind),
             ("no find bar", Message::ToggleFind),
             ("the right-click menu", Message::ContextMenuOpened),
-            ("no right-click menu", Message::ContextMenuDismissed),
+            ("no right-click menu", Message::MenusDismissed),
             ("the list of tabs", Message::ToggleTabsMenu),
             ("no list of tabs", Message::ToggleTabsMenu),
             ("the About panel", Message::ToggleAbout),

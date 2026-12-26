@@ -357,16 +357,17 @@ mod tests {
     // --- Checkpoints (#126) ---
 
     /// `n` lines of Rust with comments and raw strings that run over several lines. If
-    /// the highlighter goes on from a wrong state, these lines get wrong colours.
+    /// the highlighter goes on from a wrong state, these lines get wrong colours. The
+    /// first checkpoint, at line 32, is inside a comment.
     fn stateful_corpus(n: usize) -> Vec<String> {
         (0..n)
             .map(|i| match i % 9 {
                 0 => format!("/// doc comment {i}"),
                 1 => format!("fn f{i}(x: &str) -> Option<u32> {{"),
-                2 => "    let s = \"a string with {} braces\"; /* open".to_string(),
-                3 => "       still in the block comment */".to_string(),
-                4 => format!("    if x.len() > {i} {{ return Some({i}); }}"),
-                5 => "    // trailing comment".to_string(),
+                2 => format!("    if x.len() > {i} {{ return Some({i}); }}"),
+                3 => "    // trailing comment".to_string(),
+                4 => "    let s = \"a string with {} braces\"; /* open".to_string(),
+                5 => "       still in the block comment */".to_string(),
                 6 => "    let raw = r#\"raw string".to_string(),
                 7 => "    continues\"#;".to_string(),
                 _ => "}".to_string(),
@@ -394,9 +395,11 @@ mod tests {
     fn resuming_from_a_checkpoint_reproduces_a_fresh_run_for_every_line() {
         let lines = stateful_corpus(3 * CHECKPOINT_INTERVAL + 7);
         let fresh = fresh_run(&lines);
-        assert!(
-            fresh.iter().any(|spans| spans.len() > 1),
-            "the corpus must actually produce multi-span lines"
+        let mut hl = SyntectHighlighter::new(&settings("Rust"));
+        assert_ne!(
+            fresh[CHECKPOINT_INTERVAL],
+            spans_of(&mut hl, &lines[CHECKPOINT_INTERVAL]),
+            "a line inside a comment has the same colours as on its own"
         );
 
         let mut hl = SyntectHighlighter::new(&settings("Rust"));

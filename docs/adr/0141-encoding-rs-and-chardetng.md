@@ -15,7 +15,7 @@ ADR-0002), and distributions have to be able to package what it uses.
 
 `encoding_rs` converts between bytes and text. It follows the WHATWG Encoding Standard, the one web
 browsers use. `chardetng`, made to go with it, guesses the encoding of files that do not say
-(ADR-0035).
+(ADR-0248).
 
 ## Consequences
 

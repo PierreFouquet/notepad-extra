@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Checks the licences of all our dependencies and lists them (#17).
+# Checks the licences of all our dependencies and lists the ones in the Linux build (#17).
 #
 # The list is for the people who package the app for the distributions that build from
 # source (Debian #7, Fedora/RHEL #8, openSUSE #12, Gentoo #13). It is made from what
@@ -19,14 +19,15 @@
 #   scripts/license-audit.sh --self-test  # the script's own test, offline
 #
 # In every other mode the script also fails if a crate needs a person to look at its licence.
+# That goes for every crate in Cargo.lock, whatever system it is for: ADR-0246.
 #
 # Platform: the list is for Linux on x86_64, whatever machine this runs on, or for the
 # target in TARGET=<triple>. Crates that only Windows or macOS uses (windows-sys,
-# core-foundation, …) are left out: ADR-0234.
+# core-foundation, …) are not on it.
 #
 # cargo works offline here. With LICENSE_AUDIT_ONLINE=1, as in CI, it may first fetch the
 # registry index and the crates that it lacks. Building the app is not enough to have them
-# all, because the ones that only the tests use are listed too.
+# all, because the ones that only the tests or another system use are checked too.
 #
 # Requires: cargo, jq.
 set -euo pipefail
@@ -54,7 +55,7 @@ ALLOWED='{
 command -v jq >/dev/null || { echo "error: jq is required" >&2; exit 2; }
 
 self_test() {
-  local dir list
+  local dir list review lacking
   dir="$(mktemp -d)"
   # A Mac, on which cargo knows one crate. Its name is the target that cargo is asked for.
   cat >"$dir/rustc" <<'EOF'
@@ -73,11 +74,65 @@ EOF
   chmod +x "$dir"/*
   list="$(PATH="$dir:$PATH" TARGET='' bash scripts/license-audit.sh
     PATH="$dir:$PATH" TARGET=x86_64-pc-windows-msvc bash scripts/license-audit.sh)"
+  # Now cargo knows a crate for each of these lines, but only an optional feature uses them,
+  # and not on Linux. The empty line is one without a licence.
+  cat >"$dir/cargo" <<'EOF'
+#!/usr/bin/env bash
+[[ $* == *--all-features* && $* != *--filter-platform* ]] ||
+  { echo '{"workspace_members": [], "packages": []}'; exit; }
+jq -Rn '{workspace_members: [], packages: [inputs | {id: ., name: "crate", version: "1.0.0", license: (if . == "" then null else . end)}]}' <<'LICENCES'
+MIT OR GPL-2.0-only
+GPL-2.0-only/MIT
+GPL-2.0-only / MIT
+MIT OR Zlib AND GPL-2.0-only
+GPL-2.0-only OR Apache-2.0 WITH LLVM-exception
+(MIT OR GPL-2.0-only) AND Zlib
+Zlib AND (GPL-2.0-only OR MIT)
+GPL-2.0-only OR ((GPL-2.0-only OR MIT) AND Zlib)
+(MIT OR Apache-2.0) AND GPL-2.0-only
+GPL-2.0-only AND (MIT OR Apache-2.0)
+GPL-2.0-only OR ((MIT OR Zlib) AND GPL-2.0-only)
+MIT/Apache-2.0 AND GPL-2.0-only
+MIT WITH LLVM-exception
+(MIT OR Zlib
+MIT OR Zlib)
+MIT OR OR WITH Zlib
+MIT OR Zlib WITH WITH
+MIT or Zlib
+
+LICENCES
+EOF
+  review="$(PATH="$dir:$PATH" bash scripts/license-audit.sh 2>&1 >/dev/null || echo "exit status $?")"
+  # Now cargo lacks a crate, but none that Linux uses. The second run may use the network.
+  cat >"$dir/cargo" <<'EOF'
+#!/usr/bin/env bash
+case "$*" in *--filter-platform*) echo '{"workspace_members": [], "packages": []}' ;; *) exit 101 ;; esac
+EOF
+  lacking="$(for online in '' 1; do
+    PATH="$dir:$PATH" LICENSE_AUDIT_ONLINE=$online bash scripts/license-audit.sh 2>&1 >/dev/null || echo "exit status $?"
+  done)"
   rm -r "$dir"
   diff <(grep ' 1\.0\.0 ' <<<"$list") - <<'EOF' || { echo "self-test: the lists differ (>: expected)" >&2; exit 1; }
 | x86_64-unknown-linux-gnu | 1.0.0 | MIT |
 | x86_64-pc-windows-msvc | 1.0.0 | MIT |
 EOF
+  diff <(grep . <<<"$review") - <<'EOF' || { echo "self-test: not the licences that need a review (>: expected)" >&2; exit 1; }
+error: 11 crate(s) need a manual licence review:
+  crate 1.0.0 — (MIT OR Apache-2.0) AND GPL-2.0-only
+  crate 1.0.0 — (MIT OR Zlib
+  crate 1.0.0 — GPL-2.0-only AND (MIT OR Apache-2.0)
+  crate 1.0.0 — GPL-2.0-only OR ((MIT OR Zlib) AND GPL-2.0-only)
+  crate 1.0.0 — MIT OR OR WITH Zlib
+  crate 1.0.0 — MIT OR Zlib WITH WITH
+  crate 1.0.0 — MIT OR Zlib)
+  crate 1.0.0 — MIT WITH LLVM-exception
+  crate 1.0.0 — MIT or Zlib
+  crate 1.0.0 — MIT/Apache-2.0 AND GPL-2.0-only
+  crate 1.0.0 — NONE
+exit status 1
+EOF
+  [[ $lacking == *LICENSE_AUDIT_ONLINE=1*"exit status 1"$'\n'"exit status 1" ]] ||
+    { echo "self-test: cargo lacked a crate, but the script did not fail twice, first with a hint: $lacking" >&2; exit 1; }
   echo "self-test: ok"
 }
 if [ "${1:-}" = --self-test ]; then
@@ -86,30 +141,47 @@ if [ "${1:-}" = --self-test ]; then
 fi
 
 [ -n "${LICENSE_AUDIT_ONLINE:-}" ] || export CARGO_NET_OFFLINE=true
-meta="$(cargo metadata --format-version 1 --filter-platform "$TARGET")"
 
-# Prints one line for each crate that is not ours:
-# status<TAB>name<TAB>version<TAB>license, where the status is OK or REVIEW.
 JQ='
   def allowed: '"$ALLOWED"';
-  # an OR-group passes if every AND-ed token in it is allowed
-  def group_ok($g): ($g | split(" AND ") | map(gsub("^ +| +$";""))
-                       | all(. as $t | allowed[$t] != null));
-  def classify($lic):
-    (($lic // "") | gsub("[()]";" ") | gsub("  +";" ") | gsub("^ +| +$";"")
-       | [splits(" OR |/")] | map(gsub("^ +| +$";""))) as $groups
-    | if ($groups | any(group_ok(.))) then "OK" else "REVIEW" end;
+  # Whether we may use a crate under this SPDX expression. Each licence becomes 1 if it is
+  # allowed and 0 if not. Then the innermost brackets become one digit, again and again,
+  # until only the answer is left. An expression that cannot be read never ends as 1.
+  def digit(f): if f then "1" else "0" end;
+  def work_out:
+    # AND comes before OR, so a bracket is 1 if one of the parts between its ORs has no 0.
+    sub("\\((?<e>[01]( (AND|OR) [01])*)\\)";
+        .e | digit(any(splits(" OR "); contains("0") | not))) as $shorter
+    | if $shorter == . then . else $shorter | work_out end;
+  def passes:
+    gsub("(?<l>[A-Za-z0-9.+-]+( WITH [A-Za-z0-9.+-]+)?)";
+         .l | if IN(split(" ")[0, 2]; "AND", "OR", "WITH") then . else digit(allowed[.]) end)
+    # The old way to write a choice, MIT/Zlib. Before AND, because that is stricter.
+    | gsub("(?<c>[01]( ?/ ?[01])+)"; .c | digit(contains("1")))
+    | "(\(.))" | work_out == "1";
   (.workspace_members) as $ws
   | .packages[]
   | select(.id as $id | ($ws | index($id)) | not)
-  | [classify(.license), .name, (.version), (.license // "NONE")]
+  | (.license // "NONE") as $license
+  | [($license | if passes then "OK" else "REVIEW" end), .name, .version, $license]
   | @tsv
 '
 
-# jq for Windows ends its lines with CR and LF.
-rows="$(jq -r "$JQ" <<<"$meta" | tr -d '\r' | sort -t$'\t' -k2,2)"
+# Prints one line for each crate that is not ours, sorted by name:
+# status<TAB>name<TAB>version<TAB>license, where the status is OK or REVIEW.
+# The options go to `cargo metadata` and choose the crates.
+crates() {
+  # jq for Windows ends its lines with CR and LF.
+  cargo metadata --format-version 1 "$@" | jq -r "$JQ" | tr -d '\r' | sort -t$'\t' -k2,2 || {
+    [ -n "${LICENSE_AUDIT_ONLINE:-}" ] ||
+      echo "If cargo lacks a crate, run this again with LICENSE_AUDIT_ONLINE=1 to download it." >&2
+    return 1
+  }
+}
 
-review="$(awk -F'\t' '$1=="REVIEW"' <<<"$rows" || true)"
+rows="$(crates --filter-platform "$TARGET")"
+# Without --all-features, cargo leaves out the crates that only an optional feature uses.
+review="$(crates --all-features | awk -F'\t' '$1=="REVIEW"')"
 total="$(wc -l <<<"$rows" | tr -d ' ')"
 
 # Build the Markdown report to stdout.

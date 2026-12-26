@@ -21,6 +21,7 @@ already asked about overwriting, and the report is about the old file and not th
 ## Consequences
 
 - The user can overwrite, save under another name, or cancel. Nothing is written until they answer.
+  The same holds for a save that closes a tab or quits the app.
 - The check needs no access to the disk, so it stays in the core and is tested there (ADR-0004).
 - A change is overwritten without a question if the save comes before the watch has reported it
-  (#211). The same happens when the user chooses to save while closing a tab or quitting (#207).
+  (#211).

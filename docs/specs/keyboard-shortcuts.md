@@ -122,12 +122,17 @@ open. While the About panel is open, only Escape works; see [About and links](ab
 - #367: Ctrl+`0` does nothing on the number pad, or where a digit needs Shift, as on a French keyboard.
   Where the sign for zooming needs Shift, only the one of the number pad works. Ctrl+Q does nothing
   where the Q key types a sign, as on a Greek or a Hebrew keyboard.
-- #289: a replacement that only adds text right behind the last typing joins that step. Then Ctrl+Z in a
-  field does not take it back, and the `Undo` button takes back both. If only one of several
-  selected lines is not empty, pressing Tab twice is one step.
 - #300: how many spaces Shift+Tab takes for one level cannot be changed.
+- #311: after a double-click, Shift with an arrow key goes on by whole words, so the selection stays
+  as it is until the caret reaches the end of the word.
+- #322: after a double-click or a triple-click on an empty line, Ctrl+C and Ctrl+X empty the
+  clipboard, and the first Backspace does nothing.
+- #358: on Windows, copied text has no Windows line endings, so an older program may show it all on
+  one line.
 - #282: Ctrl+F does not select the old search text, so what is typed is added to it.
 - #284: Ctrl+Home does not scroll to the top when the caret is already there.
+- #443: in some lines with Hebrew or Arabic, Home does not reach the start of the row, or End not its
+  end. Ctrl+Home, Ctrl+End and the arrow keys do.
 
 ## Out of scope
 

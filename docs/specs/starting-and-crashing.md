@@ -11,7 +11,7 @@ the app has to end.
 ### Starting
 
 - Started without a file, the app shows one empty `Untitled` tab.
-- Started with files, it opens each in its own tab, in the order they were given, and the last one
+- Started with files, it opens one tab for each file, in the order they were given, and the last one
   is active. They are read before the window appears (ADR-0047).
 - A file that cannot be read is left out, and the others open. If none can be read, the app starts
   with an empty tab and shows the error.

@@ -15,7 +15,7 @@ Which code from others the project uses, under which conditions, and how that is
 - When `Cargo.lock` changes, these change with it: the lockfile of the fuzz crate,
   `packaging/CRATE-LICENSES.md` and the lists in `packaging/deps/`.
 - The licence list and the lists in `packaging/deps/` are for Linux on x86_64, whatever machine makes
-  or checks them (ADR-0234).
+  or checks them (ADR-0246).
 - The report on what Debian lacks (ADR-0205) calls a crate missing only if Debian says so. Without
   an answer it says so and fails.
 - A library that a crate opens at run time is named in the `.deb`, in the `.rpm` and in the README
@@ -24,8 +24,12 @@ Which code from others the project uses, under which conditions, and how that is
 ### Licences
 
 - The app is GPL-3.0-or-later (ADR-0016).
-- No crate in the Linux build is copyleft-only (ADR-0097, ADR-0234).
-- `packaging/CRATE-LICENSES.md` lists every one of those crates with its licence.
+- No crate in `Cargo.lock` is copyleft-only, whatever system it is for (ADR-0097, ADR-0246).
+- `packaging/CRATE-LICENSES.md` lists every crate of the Linux build with its licence.
+- The check reads AND, OR and brackets in the licence of a crate, and `/`, the old way to write a
+  choice. It reads `MIT/Zlib AND ISC` as `(MIT OR Zlib) AND ISC`, because that is stricter. If a crate
+  names no licence, or one that the check cannot read, it fails until a person has looked at it
+  (ADR-0097).
 - `THIRD-PARTY.md` lists code and fonts that are copied into this repository, with where they come
   from, their licence and what was changed.
 
@@ -59,7 +63,6 @@ Which code from others the project uses, under which conditions, and how that is
 
 - How the distributions package the crates for themselves.
 - The licence texts of the crates and the font inside our own packages (#204).
-- The licences of crates that only Windows or macOS uses. The check does not see them (ADR-0234).
 
 ## Acceptance
 
@@ -78,3 +81,5 @@ Which code from others the project uses, under which conditions, and how that is
 | --- | --- | --- |
 | #157 | Written down as it is today | accepted |
 | #272 | The licence and dependency checks compare the lists for Linux on x86_64 on every machine (ADR-0234), and the report for Debian says so when it cannot reach Debian | accepted |
+| #271 | The licence check reads the brackets in a licence, and asks a person to look at one that it cannot read (ADR-0097) | accepted |
+| #271 | The licence check covers the crates of all three systems (ADR-0246, in place of ADR-0234) | accepted |

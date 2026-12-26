@@ -484,9 +484,11 @@ enum Message {
     DiskEvent(Vec<PathBuf>),
     /// A changed file has been read and hashed in the background. `meta` is its new
     /// fingerprint, or `None` if it is gone or cannot be read. The core decides what
-    /// that means: our own write, only a new time, or a real change.
+    /// that means: our own write, only a new time, or a real change. `base` is what the
+    /// tab remembered when the check began.
     DiskChangeObserved {
         id: TabId,
+        base: Option<DiskMeta>,
         meta: Option<DiskMeta>,
     },
     /// The file of document `id` was read again because it changed on disk
@@ -1659,16 +1661,26 @@ impl Shell {
                 // another program (ADR-0044).
                 Ok(disk) => {
                     self.error = None;
-                    self.apply_core(
-                        core::Message::FileSaved {
-                            id,
-                            path,
-                            disk: Some(disk),
-                            content,
-                            encoding,
-                        },
-                        Resync::No,
-                    )
+                    // A change that was noticed during the save was most likely our own
+                    // half-written file, but another program can have written there too.
+                    // So the file is looked at once more (#334).
+                    let is_changed =
+                        |d: &core::Document| d.id == id && d.disk_status != DiskStatus::InSync;
+                    let look_again = self.core.docs.iter().any(is_changed);
+                    let saved = core::Message::FileSaved {
+                        id,
+                        path: path.clone(),
+                        disk: Some(disk),
+                        content,
+                        encoding,
+                    };
+                    let task = self.apply_core(saved, Resync::No);
+                    if look_again {
+                        // Not `Task::batch`, for the reason given in `Shell::open`.
+                        self.dispatch(Message::DiskEvent(vec![path])).chain(task)
+                    } else {
+                        task
+                    }
                 }
                 Err(e) => {
                     self.error = Some(e);
@@ -1725,15 +1737,28 @@ impl Shell {
                                         hash: watch::hash_bytes(&bytes),
                                     })
                                 },
-                                move |meta| Message::DiskChangeObserved { id, meta },
+                                move |meta| Message::DiskChangeObserved {
+                                    id,
+                                    base: baseline,
+                                    meta,
+                                },
                             ));
                         }
                     }
                 }
                 Task::batch(tasks)
             }
-            Message::DiskChangeObserved { id, meta } => {
-                self.apply_core(core::Message::DiskChanged { id, meta }, Resync::No)
+            Message::DiskChangeObserved { id, base, meta } => {
+                // If the tab was saved or loaded during the check, that may have read our
+                // own half-written file. So the file is looked at once more (#334).
+                let doc = self.core.docs.iter().find(|d| d.id == id);
+                match doc.filter(|d| d.disk_meta() != base.as_ref()) {
+                    Some(doc) => {
+                        let path = doc.path.clone();
+                        self.dispatch(Message::DiskEvent(Vec::from_iter(path)))
+                    }
+                    None => self.apply_core(core::Message::DiskChanged { id, meta }, Resync::No),
+                }
             }
             // "Reload" on the disk-changed bar: lose the edits and take the file from
             // disk.
@@ -3053,12 +3078,14 @@ impl Shell {
         }
         // The bars for files that changed on disk (#51). The question about a save over
         // a changed file takes the place of the bar for the active tab. It can be about
-        // another tab (#218). The bar for the active tab is not shown while a tab or the
-        // app waits for a save to close: the second click of a double click on
-        // "Overwrite" would press its "Reload" (#207).
+        // another tab (#218). The bar for the active tab is not shown while the tab is
+        // being saved, or while a tab or the app waits for a save to close: the second
+        // click of a double click on "Overwrite" would press its "Reload" (#207, #334).
+        let doc = self.core.active_doc();
         if self.confirm_overwrite.is_some() {
             layout = layout.push(self.overwrite_confirm_bar());
-        } else if self.core.active_doc().disk_status != DiskStatus::InSync
+        } else if doc.disk_status != DiskStatus::InSync
+            && !self.core.is_being_saved(doc.id)
             && !self.core.closing_waits_for_save()
         {
             layout = layout.push(self.disk_change_bar());
@@ -8542,6 +8569,22 @@ mod tests {
         }
     }
 
+    /// The fingerprint of a file that is being written.
+    fn half_written() -> DiskMeta {
+        DiskMeta {
+            len: 1,
+            ..changed_meta()
+        }
+    }
+
+    /// The file of document `id` was checked after a report of the watch, and `meta` is
+    /// its fingerprint.
+    fn checked(shell: &mut Shell, id: TabId, meta: Option<DiskMeta>) {
+        let doc = shell.core.docs.iter().find(|d| d.id == id);
+        let base = doc.and_then(|doc| doc.disk_meta().copied());
+        let _ = shell.update(Message::DiskChangeObserved { id, base, meta });
+    }
+
     /// Send `message`, do the work it starts in the background, such as reading a file,
     /// and send the results.
     fn update_and_finish(shell: &mut Shell, message: Message) {
@@ -8563,10 +8606,7 @@ mod tests {
         let id = open_file(&mut shell, "/tmp/note.txt", "hello");
         assert_eq!(shell.core.active_doc().disk_status, DiskStatus::InSync);
         // The file has been read and hashed, and this is the result.
-        let _ = shell.update(Message::DiskChangeObserved {
-            id,
-            meta: Some(changed_meta()),
-        });
+        checked(&mut shell, id, Some(changed_meta()));
         assert!(matches!(
             shell.core.active_doc().disk_status,
             DiskStatus::Modified(_)
@@ -8578,7 +8618,7 @@ mod tests {
     fn a_deleted_file_marks_the_tab_gone_and_keeps_the_text() {
         let (mut shell, _) = Shell::new();
         let id = open_file(&mut shell, "/tmp/note.txt", "hello");
-        let _ = shell.update(Message::DiskChangeObserved { id, meta: None });
+        checked(&mut shell, id, None);
         assert_eq!(shell.core.active_doc().disk_status, DiskStatus::Gone);
         assert_eq!(
             shell.active_editor().text().trim_end(),
@@ -8623,10 +8663,7 @@ mod tests {
     fn keep_mine_dismisses_the_disk_changed_bar() {
         let (mut shell, _) = Shell::new();
         let id = open_file(&mut shell, "/tmp/note.txt", "hello");
-        let _ = shell.update(Message::DiskChangeObserved {
-            id,
-            meta: Some(changed_meta()),
-        });
+        checked(&mut shell, id, Some(changed_meta()));
         let _ = shell.update(Message::KeepMyChanges);
         assert_eq!(shell.core.active_doc().disk_status, DiskStatus::InSync);
     }
@@ -8644,10 +8681,7 @@ mod tests {
         saved(&mut shell, id, "/tmp/note.txt", written);
         // ...and then the watcher reports our own write, with that same fingerprint.
         // That must change nothing and show no bar.
-        let _ = shell.update(Message::DiskChangeObserved {
-            id,
-            meta: Some(written),
-        });
+        checked(&mut shell, id, Some(written));
         assert_eq!(shell.core.active_doc().disk_status, DiskStatus::InSync);
     }
 
@@ -8658,10 +8692,7 @@ mod tests {
         // The user has unsaved edits, and then the file changes on disk.
         let _ = shell.update(Message::Edit(paste(" world")));
         assert!(shell.core.active_doc().dirty());
-        let _ = shell.update(Message::DiskChangeObserved {
-            id,
-            meta: Some(changed_meta()),
-        });
+        checked(&mut shell, id, Some(changed_meta()));
         // Ctrl+S now asks before it writes over the newer file.
         let _ = shell.update(Message::Save);
         assert!(
@@ -8683,10 +8714,7 @@ mod tests {
         let (mut shell, _) = Shell::new();
         let id = open_file(&mut shell, "/tmp/note.txt", "hello");
         let _ = shell.update(Message::Edit(paste("!")));
-        let _ = shell.update(Message::DiskChangeObserved {
-            id,
-            meta: Some(changed_meta()),
-        });
+        checked(&mut shell, id, Some(changed_meta()));
         let _ = shell.update(Message::Save);
         assert!(shell.confirm_overwrite.is_some());
         let _ = answer_overwrite(&mut shell, OverwriteChoice::Overwrite);
@@ -8700,10 +8728,7 @@ mod tests {
     fn open_edited_and_changed(shell: &mut Shell, path: &str) -> TabId {
         let id = open_file(shell, path, "hello");
         let _ = shell.update(Message::Edit(paste("!")));
-        let _ = shell.update(Message::DiskChangeObserved {
-            id,
-            meta: Some(changed_meta()),
-        });
+        checked(shell, id, Some(changed_meta()));
         id
     }
 
@@ -8783,6 +8808,77 @@ mod tests {
         assert!(!offers_reload(&shell));
         let _ = shell.update(Message::SavePicked { id, path: None });
         assert!(offers_reload(&shell));
+    }
+
+    #[test]
+    fn reload_is_not_offered_while_the_tab_is_being_saved() {
+        // Regression (#334): the second click of a double click on Overwrite pressed
+        // Reload, and what the user had saved was in neither the tab nor the file.
+        let (mut shell, _) = Shell::new();
+        let id = open_edited_and_changed(&mut shell, "/tmp/note.txt");
+        let _ = shell.update(Message::NewTab);
+        let second = shell.core.active_doc().id;
+        saved(&mut shell, second, "/tmp/note.txt", changed_meta());
+        let _ = shell.update(Message::TabSelected(0));
+        assert!(offers_reload(&shell));
+        let _ = shell.update(Message::Save);
+        let _ = answer_overwrite(&mut shell, OverwriteChoice::Overwrite);
+        assert!(!offers_reload(&shell));
+        // Another tab with the file does hear of the change.
+        let _ = shell.update(Message::TabSelected(1));
+        assert!(!offers_reload(&shell));
+        checked(&mut shell, second, Some(half_written()));
+        assert!(offers_reload(&shell));
+        // If the write fails, the file can be anything, and the bar is back.
+        let _ = shell.update(Message::TabSelected(0));
+        write_failed(&mut shell, id);
+        assert!(offers_reload(&shell));
+    }
+
+    #[test]
+    fn what_another_program_writes_during_a_save_is_announced_after_it() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let path = dir.path().join("a.txt");
+        for (on_disk, is_change) in [("two one", false), ("from another program", true)] {
+            let (mut shell, _) = Shell::new();
+            let id = open_file(&mut shell, path.to_str().unwrap(), "one");
+            let _ = shell.update(Message::Edit(paste("two ")));
+            let _ = shell.update(Message::Save);
+            // The watch has seen that the file is not as it was.
+            checked(&mut shell, id, Some(half_written()));
+            std::fs::write(&path, on_disk).expect("a file");
+            let done = Message::Saved {
+                id,
+                path: path.clone(),
+                content: "two one".into(),
+                encoding: core::FileEncoding::default(),
+                result: Ok(DiskMeta {
+                    modified: None,
+                    ..watch::fingerprint(&path, b"two one")
+                }),
+            };
+            update_and_finish(&mut shell, done);
+            assert_eq!(offers_reload(&shell), is_change);
+        }
+    }
+
+    #[test]
+    fn a_check_that_ends_after_a_save_does_not_announce_it() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let path = dir.path().join("a.txt");
+        for (on_disk, is_change) in [("one", false), ("from another program", true)] {
+            let (mut shell, _) = Shell::new();
+            let id = open_file(&mut shell, path.to_str().unwrap(), "one");
+            // The check began during the save, with what the tab remembered then.
+            let base = shell.core.active_doc().disk_meta().copied();
+            std::fs::write(&path, "one").expect("a file");
+            let disk = watch::fingerprint(&path, b"one");
+            saved(&mut shell, id, path.to_str().unwrap(), disk);
+            std::fs::write(&path, on_disk).expect("a file");
+            let meta = Some(half_written());
+            update_and_finish(&mut shell, Message::DiskChangeObserved { id, base, meta });
+            assert_eq!(offers_reload(&shell), is_change);
+        }
     }
 
     #[test]
@@ -9250,8 +9346,10 @@ mod ui_tests {
             result: Ok(b"hello".to_vec()),
         });
         let id = shell.core.active_doc().id;
+        let base = shell.core.active_doc().disk_meta().copied();
         let _ = shell.update(Message::DiskChangeObserved {
             id,
+            base,
             meta: Some(DiskMeta {
                 modified: None,
                 len: 9,

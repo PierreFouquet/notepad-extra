@@ -27,8 +27,9 @@ decision to the user.
 
 - The announcement is shown under the tabs while the tab it belongs to is active. For another tab it
   appears when that tab is selected.
-- It is not shown while the app asks about overwriting a file, or while a tab or the app waits for a
-  save before it closes. It comes back afterwards.
+- It is not shown while the tab itself is being saved, while the app asks about overwriting a file, or
+  while a tab or the app waits for a save before it closes. It comes back afterwards, but not for what
+  the tab has saved itself.
 - A changed file, with nothing unsaved in the tab: `“name” changed on disk.` with `Reload` and
   `Keep mine`.
 - A changed file, with unsaved edits in the tab:
@@ -89,9 +90,6 @@ decision to the user.
   which appears between the two clicks.
 - #305, too: when the tab that is being closed is not the active one, a double click on `Overwrite`
   can press `Reload` in the announcement for the active tab. Its unsaved text is then gone.
-- #334: after an ordinary `Save`, `Reload` is offered until the file is written. Pressing it can put
-  the other program's text into the tab. The tab then counts as unsaved, but the next `Save` overwrites
-  the user's own text.
 - #319: an Arabic or Hebrew file name turns the whole question around.
 - #314: if two open files have the same name, the question about overwriting does not say which one
   it is about.
@@ -132,6 +130,9 @@ decision to the user.
   `tests::a_deleted_file_marks_the_tab_gone_and_keeps_the_text`,
   `tests::reload_is_not_offered_while_quitting_waits_for_a_write`,
   `tests::reload_is_not_offered_while_another_tab_waits_for_its_write_to_close`,
+  `tests::reload_is_not_offered_while_the_tab_is_being_saved`,
+  `tests::what_another_program_writes_during_a_save_is_announced_after_it`,
+  `tests::a_check_that_ends_after_a_save_does_not_announce_it`,
   `app::tests::closing_waits_for_a_save_until_it_is_done_or_called_off`.
 - Two tabs with one file: `tests::every_tab_with_the_file_is_told_about_a_change`,
   `app::tests::what_one_tab_saves_has_changed_on_disk_for_another_with_the_same_file`.

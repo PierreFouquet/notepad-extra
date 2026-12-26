@@ -1916,7 +1916,14 @@ where
         if gutter.width > 0.0 {
             let active = internal.editor.cursor().position.line;
             let right = gutter.x + gutter.width - geometry::GUTTER_PAD;
-            // A thin line between the numbers and the text.
+            // NOTEPAD-EXTRA(#283)
+            // Only the layer cuts off a number at the edge. The software renderer applies it
+            // only to a text whose clip rectangle reaches beyond it, so that must be the row
+            // and not `gutter`.
+            renderer.start_layer(gutter);
+            // A thin line between the numbers and the text. It must be in the layer too.
+            // Outside it, iced would redraw it, and every number beside it, whenever the
+            // caret blinks.
             renderer.fill_quad(
                 renderer::Quad {
                     bounds: Rectangle {
@@ -1928,11 +1935,6 @@ where
                 },
                 faint(style.value, 0.1),
             );
-            // NOTEPAD-EXTRA(#283)
-            // Only the layer cuts off a number at the edge. The software renderer applies it
-            // only to a text whose clip rectangle reaches beyond it, so that must be the row
-            // and not `gutter`.
-            renderer.start_layer(gutter);
             for (line_i, top) in internal.editor.visible_line_tops(text_bounds.height) {
                 let row = Rectangle {
                     y: gutter.y + top,

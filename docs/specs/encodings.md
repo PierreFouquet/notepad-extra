@@ -47,8 +47,10 @@ keeps it when the file is saved, and never loses a letter by saving in one that 
 - If the tab has [unsaved changes](unsaved-changes.md), it asks first:
   `“name” has unsaved changes. Loading it again will lose them.` with `Load anyway`, in red, and
   `Cancel`. There is no `Save`, because that could write wrongly read letters into the file.
+- It asks once the file has been read. On a slow drive the question takes that long to appear.
 - `Load anyway` reads the file once more and replaces the text of the tab that the question names,
-  even if another tab is selected. `Cancel` changes nothing.
+  even if another tab is selected. The window does not react until the file is read (ADR-0048).
+  `Cancel` changes nothing.
 - If the reopening is refused, it does not ask, because nothing is lost.
 - If the file is very large, it asks too; see [large files](large-files.md). That question also says
   that unsaved edits will be lost, so there is only one.
@@ -63,6 +65,8 @@ keeps it when the file is saved, and never loses a letter by saving in one that 
 
 - #323: if the tab is saved to the same file while `Reopen as…` reads it, the text that was just
   saved is replaced by the older text from the disk, and nothing says so.
+- #305: in a window that is lower than about 520 px and only just wide enough for the question, a
+  double click on an entry of `Reopen as…` also answers it, and the changes are lost.
 - #338: after Undo has taken the changes back, the question before `Reopen as…` stays and still says
   that there are unsaved ones.
 - #214: a file with a BOM that has invalid bytes shows them as `�`, and saving it writes the `�` in
@@ -70,8 +74,7 @@ keeps it when the file is saved, and never loses a letter by saving in one that 
 - #386: if the user chose the encoding of a file and another program saves it in a different one,
   `Reload` can show wrong letters or `�`. A save after that can damage the file, and nothing says so.
 - #387: a UTF-8 file that ends in the middle of a letter, or has one broken byte, opens in a
-  wrong encoding, mostly Windows-1252, where every `ü` becomes `Ã¼`. `Reopen as…` refuses to read it
-  as UTF-8.
+  wrong encoding, mostly Windows-1252, where every `ü` becomes `Ã¼`. `Reopen as…` refuses to read it as UTF-8.
 - #299: a file in an encoding that is not in the list cannot be corrected if it was recognised
   wrongly. The list is to get longer (ADR-0143).
 - #288: a save as `Shift_JIS` writes `¥` as `\`, `‾` as `~` and `−` as `－`, and says nothing.

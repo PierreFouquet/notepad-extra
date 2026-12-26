@@ -156,8 +156,8 @@ mod tests {
         ) {
             return;
         }
-        // A computer that has the regular and the bold face of one family, and nothing
-        // else. Many have the bundled family too, and then the list would have it anyway.
+        // A computer that has two faces of one family, and nothing else. Many have the
+        // bundled family too, and then the list would have it anyway.
         let mut system = iced_graphics::text::font_system().write().unwrap();
         let db = system.raw().db_mut();
         db.load_font_data(BUNDLED_FONT_FACES[0].to_vec());

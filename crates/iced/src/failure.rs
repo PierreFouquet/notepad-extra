@@ -157,7 +157,7 @@ fn run_first_working(commands: impl IntoIterator<Item = Command>, at_once: Durat
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use std::process::{Child, Command, Output, Stdio};
 
@@ -221,13 +221,14 @@ mod tests {
         check(|| panic::panic_any(7_u8), "unknown error");
     }
 
-    /// Run the test `name` of this module again in a separate process and return what it
-    /// wrote. This is for tests that need their own stderr or environment. `configure`
-    /// sets those up. The test can tell by `IN_CHILD` that it is in the new process.
-    fn run_in_child(name: &str, configure: impl FnOnce(&mut Command)) -> Output {
+    /// Run the test `name`, given with its modules, again in a separate process and return
+    /// what it wrote. This is for tests that need their own stderr or environment.
+    /// `configure` sets those up. The test can tell by `IN_CHILD` that it is in the new
+    /// process.
+    pub(crate) fn run_in_child(name: &str, configure: impl FnOnce(&mut Command)) -> Output {
         let mut child = Command::new(std::env::current_exe().unwrap());
         child
-            .args([&format!("failure::tests::{name}"), "--exact", "--nocapture"])
+            .args([name, "--exact", "--nocapture"])
             .env(IN_CHILD, "1")
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
@@ -239,15 +240,14 @@ mod tests {
         output
     }
 
-    const IN_CHILD: &str = "NOTEPAD_EXTRA_TEST_IN_CHILD";
+    pub(crate) const IN_CHILD: &str = "NOTEPAD_EXTRA_TEST_IN_CHILD";
 
     /// The reason goes to stderr too, where a terminal, the journal and the packaging
     /// tests find it. `eprintln!` would panic if nobody reads stderr any more, and the
     /// app would end without its dialog.
     #[test]
     fn an_error_return_is_written_to_stderr_and_reported_even_if_that_is_closed() {
-        const NAME: &str =
-            "an_error_return_is_written_to_stderr_and_reported_even_if_that_is_closed";
+        const NAME: &str = "failure::tests::an_error_return_is_written_to_stderr_and_reported_even_if_that_is_closed";
         if std::env::var_os(IN_CHILD).is_some() {
             assert_eq!(outcome(no_threads).1.len(), 1);
             return;
@@ -343,9 +343,12 @@ mod tests {
         let mut shell = Command::new("sh");
         let written = shell.args(["-c", script]).current_dir(&dir).status();
         assert!(written.unwrap().success());
-        let output = run_in_child("a_failing_zenity_is_followed_by_kdialog", |child| {
-            child.env("PATH", dir.path());
-        });
+        let output = run_in_child(
+            "failure::tests::a_failing_zenity_is_followed_by_kdialog",
+            |child| {
+                child.env("PATH", dir.path());
+            },
+        );
         let stdout = String::from_utf8_lossy(&output.stdout);
         let shown = "kdialog shows: --title Notepad Extra --error Notepad Extra has to close";
         assert!(stdout.contains(shown), "{stdout}");

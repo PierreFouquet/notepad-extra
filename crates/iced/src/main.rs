@@ -3885,19 +3885,14 @@ mod tests {
     /// Run the test `name` again in a process of its own, where the folders of the user are
     /// temporary ones, and check that it passes. `true` means: this is that process.
     pub(crate) fn alone(name: &str) -> bool {
-        const ALONE: &str = "NOTEPAD_EXTRA_TEST_ALONE";
-        if std::env::var_os(ALONE).is_some() {
+        use crate::failure::tests::{IN_CHILD, run_in_child};
+        if std::env::var_os(IN_CHILD).is_some() {
             return true;
         }
         let home = tempfile::tempdir().unwrap();
-        let child = std::process::Command::new(std::env::current_exe().unwrap())
-            .args([name, "--exact"])
-            .envs([ALONE, "HOME", "XDG_CONFIG_HOME", "APPDATA"].map(|v| (v, home.path())))
-            .output()
-            .unwrap();
-        let output = String::from_utf8_lossy(&child.stdout);
-        assert!(child.status.success(), "{output}");
-        assert!(output.contains("1 passed"), "it ran no test: {output}");
+        run_in_child(name, |child| {
+            child.envs(["HOME", "XDG_CONFIG_HOME", "APPDATA"].map(|v| (v, home.path())));
+        });
         false
     }
 

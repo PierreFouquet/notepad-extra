@@ -608,8 +608,11 @@ mod tests {
                 }
             };
             while_saving(change_link, || {
+                // Linux itself sometimes gives this answer while a link is replaced (#491).
+                let refused = Err(save_failed(Errno::ISDIR.into()));
                 for _ in 0..5_000 {
-                    write_file_bytes(&link, b"").expect("save");
+                    let saved = write_file_bytes(&link, b"");
+                    assert!(saved.is_ok() || saved == refused, "save: {saved:?}");
                 }
             });
         }

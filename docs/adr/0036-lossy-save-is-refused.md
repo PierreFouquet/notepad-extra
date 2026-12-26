@@ -25,4 +25,4 @@ characters do not fit.
 - The message counts the characters but does not say where they are.
 - The library does not report every character that it replaces: for `Shift_JIS` it writes `\` in place
   of `¥` and says nothing (#288). So the app decodes the bytes again before it writes them and compares
-  the text. Encodings with one byte for each character do not need this.
+  the text. UTF-8, UTF-16 and encodings with one byte for each character do not need this.

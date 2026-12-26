@@ -372,6 +372,8 @@ pub fn encode_for_save(text: &str, encoding: FileEncoding) -> Result<Vec<u8>, St
 /// `text` in `enc`, or how many of its characters the encoding does not have.
 fn encode_exactly(text: &str, enc: &'static Encoding) -> Result<Vec<u8>, usize> {
     let mut encoder = enc.new_encoder();
+    // Writing straight into `bytes` would touch all of its free memory again for each
+    // character that is missing.
     let mut block = [0; 4096];
     let mut bytes = Vec::with_capacity(text.len());
     let mut read = 0;
@@ -422,23 +424,17 @@ fn encode_exactly(text: &str, enc: &'static Encoding) -> Result<Vec<u8>, usize> 
 
 /// The codes of `enc` by what they are read as, for the characters that `encoding_rs`
 /// reads but never writes. If several are read as the same, it is the lowest one
-/// (ADR-0243). Four codes of Big5 are read as two characters, all others as one.
-/// This tries every code, which takes 1 to 4 ms.
+/// (ADR-0243). Four codes of Big5 are read as two characters. Two characters of one
+/// byte each are in the map as well, but nobody asks for them, because the first one is
+/// not missing. This tries every code, which takes 1 to 4 ms.
 fn codes_by_text(enc: &'static Encoding) -> HashMap<(Option<char>, Option<char>), Vec<u8>> {
-    let read = |code: &[u8]| {
-        enc.decode_without_bom_handling_and_without_replacement(code)
-            .map(|text| text.into_owned())
-    };
     // In EUC-JP only the codes of three bytes are never written, and they start with 8F.
     let start: &[u8] = if enc == EUC_JP { &[0x8F] } else { &[] };
     let mut codes = HashMap::new();
     for lead in 0x81..=0xFE {
-        if read(&[start, &[lead]].concat()).is_some() {
-            continue; // this byte is a character by itself
-        }
         for trail in 0x40..=0xFE {
             let code = [start, &[lead, trail]].concat();
-            if let Some(text) = read(&code) {
+            if let Some(text) = enc.decode_without_bom_handling_and_without_replacement(&code) {
                 let mut chars = text.chars();
                 codes.entry((chars.next(), chars.next())).or_insert(code);
             }

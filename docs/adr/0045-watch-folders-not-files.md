@@ -35,6 +35,12 @@ resolved, so files opened through different spellings of a folder share one watc
   300 ms, so the app checks once per save. If something keeps writing in one of them, such as a log
   file, the app checks after about two seconds all the same (#286). Waiting for each folder
   separately would not help an open file in the same folder as the log.
+- When a file is opened, closed or saved under a new name, a new watch replaces the old one. What the
+  old one had not reported yet is lost, so the new one first has all open files checked (#343). That
+  costs one look at the time and the size of each.
+- The watch starts and looks on threads of its own. iced has only as many as the processor has cores,
+  and it also opens and saves files on them. So a drive that hangs does not hold up saving a file on
+  another drive. The price: each new watch leaves one thread waiting until the drive answers (#343).
 - A check in a busy folder can fall into the middle of a save. The rest of that save sets off more
   events, and they lead to another check. If it is the app's own save, the app can say that the file
   changed (#328).

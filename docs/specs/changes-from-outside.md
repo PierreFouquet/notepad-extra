@@ -15,10 +15,15 @@ decision to the user.
 - A change is noticed about a third of a second after the other program stops writing. If something
   keeps writing in the folder of an open file, such as a log, the app does not wait for it to stop. It
   then takes about two seconds.
+- Whenever a file is opened, closed or saved under a new name, the app looks once at all open files.
+  So a change right before that, or while the file was being loaded, is announced too.
 - Where the system refuses to watch a folder, or cannot watch at all, the app looks at the files
   every two seconds instead (ADR-0046).
+- The window does not wait while the app looks at the files, even if a drive answers slowly.
 - A file counts as changed when its time or size differs and its content differs too (ADR-0044). A
-  file that was only touched, or written again with the same content, is not announced.
+  file that was only touched, or written again with the same content, is not announced. On Linux, some
+  system files such as `/proc/meminfo` have a new content each time they are read. So they are
+  announced as soon as they are opened.
 - A save made by the app itself is not announced.
 - A file that is open through a symbolic link is announced when the file behind the link changes, even
   if that is in another folder (ADR-0045).
@@ -66,23 +71,30 @@ decision to the user.
 - #355: if a link is pointed at a file in a third folder while it is open, changes to that file are not
   announced, and `Save` overwrites them without asking. If it is not the opened link that changes, but
   a folder or another link on the way to the file, the app may not even notice that.
-- #328: while something keeps writing in the folder, the app now and then announces its own save, and
-  the next `Save` can ask whether to overwrite. The announcement goes away when the save is done, or
-  on a slow drive with the next change in the folder.
+- #328: while something keeps writing in the folder, or if another file is opened or closed during the
+  save, the app now and then announces its own save, and the next `Save` can ask whether to overwrite.
+  The announcement goes away when the save is done, or on a slow drive with the next change in the
+  folder. If the file was gone and the save makes it again, the app can say for a moment that it was
+  deleted.
 - #329: after `Keep mine` on a log that is still being written, the announcement comes back about two
   seconds later, each time.
 - #330: with tens of thousands of writes a second in a watched folder, a change can be noticed several
   seconds late.
-- #343: a change is lost if a tab is opened, closed or saved under a new name before the app has
-  noticed it. `Save` then overwrites it without asking.
 - #384: a change that keeps the size of the file is never noticed if it happens while the app is
   opening or loading the file. `Save` then overwrites it without asking.
 - #385: if the folder of an open file is renamed, the app does not notice. `Save` makes the old folder
   again and writes a second copy there.
 - #414: if the folder of an open file is deleted and made again, changes to the file are no longer
   noticed. `Save` then overwrites them without asking.
+- #424: if a drive no longer answers, the window can stand still when a file from it is opened or loaded
+  again, or when such a file was only touched or is gone. If any file is then opened or closed, changes
+  to files on other drives are not noticed either until the drive answers, and `Save` overwrites them
+  without asking.
+- #209: if a file that is open already is opened a second time and changes while it is being loaded, the
+  new tab is not told, and its `Save` overwrites the change without asking.
 - #431: if the file cannot be read, or the app cannot find out whether it is there, `Keep in editor`
-  holds only until the next change in its folder.
+  holds only until the next change in its folder, or until any file is opened, closed or saved under a
+  new name.
 - #447: `Save As…` in the announcement saves the tab that is active when the app acts on it. That
   can be another one than the announcement names.
 - #211: a change is noticed a moment late, and a `Save` in that moment overwrites it without asking.
@@ -94,7 +106,6 @@ decision to the user.
 - #250: nothing marks a tab whose file changed until that tab is selected.
 - #208: a tab whose file was deleted is not unsaved, so it closes without asking, although its text
   exists nowhere else. It should count as unsaved (ADR-0133).
-- #209: if the same file is open in two tabs, only one of them is told about a change.
 - #213: after another encoding was chosen but not saved, `Reload` reads the file in the new
   encoding and not in the one it is written in.
 - #287: if the other program saved the file in a different encoding, `Reload` shows `�` for the
@@ -118,10 +129,23 @@ decision to the user.
   `watch::tests::a_change_surfaces_by_polling_when_the_native_watcher_cannot_start`,
   `watch::tests::every_directory_is_polled_when_the_native_watcher_cannot_start`,
   `tests::the_watch_set_tracks_open_titled_tabs`.
+- The look at all open files: `tests::a_change_right_before_a_new_watch_is_announced`,
+  `tests::a_change_while_the_file_is_loaded_is_announced`,
+  `tests::save_as_onto_a_link_is_announced_for_the_file_behind_it`,
+  `tests::every_changed_file_is_announced`,
+  `tests::a_change_that_keeps_the_size_is_announced`.
+- The watch goes on after that look: `tests::a_watch_goes_on_after_its_first_look`.
+- The same file in two tabs: `tests::both_tabs_of_a_file_are_told_about_a_change`.
+- A slow drive does not stop the window when a change is reported:
+  `tests::a_report_does_not_make_the_window_wait_for_the_drive`,
+  `tests::a_report_does_not_make_the_window_wait_for_a_changed_file`.
 - What is not announced: `app::tests::our_own_write_is_not_seen_as_an_external_change`,
   `app::tests::a_touch_with_no_content_change_does_not_prompt`,
   `tests::a_file_is_not_read_again_until_it_changes_again`,
-  `tests::our_own_save_is_not_mistaken_for_an_external_change`.
+  `tests::our_own_save_is_not_mistaken_for_an_external_change`,
+  `tests::a_new_watch_does_not_announce_our_own_save`,
+  `tests::a_new_watch_does_not_repeat_what_was_answered`,
+  `tests::a_new_watch_announces_nothing_for_a_pipe_or_a_system_file_that_stays_the_same`.
 - The text stays: `app::tests::watch_verdicts_never_touch_the_buffer`,
   `app::tests::external_change_while_clean_marks_modified_without_touching_the_buffer`,
   `app::tests::external_change_while_dirty_preserves_unsaved_edits`,
@@ -133,7 +157,8 @@ decision to the user.
   `tests::a_change_during_a_reload_stays_announced`,
   `tests::a_slow_check_does_not_take_back_a_newer_announcement`,
   `tests::an_announcement_stays_if_the_file_is_gone_before_the_check_ends`,
-  `tests::our_own_save_is_not_announced_beyond_the_next_check`.
+  `tests::our_own_save_is_not_announced_beyond_the_next_check`,
+  `tests::a_save_after_the_look_ends_the_message_that_the_file_is_gone`.
 - Answers: `app::tests::reload_from_disk_emits_a_reload_then_replaces_the_buffer`,
   `tests::a_reload_that_lands_after_a_tab_switch_rebuilds_the_reloaded_tabs_buffer`,
   `tests::a_reload_for_a_tab_closed_meanwhile_touches_no_buffer`,
@@ -157,6 +182,12 @@ decision to the user.
   `app::tests::answers_to_a_disk_prompt_for_a_closed_tab_touch_nothing`.
 - No test: the wording of the announcements and of the question.
 - No test: `Overwrite` writes the file (#267).
+- No test: the look at all open files comes after the new watch has started, and not before. Otherwise a
+  change between the two would be missed.
+- No test: while the app looks at a file on a drive that hangs, files on other drives can still be opened
+  and saved. The tests have no such drive.
+- No test: the time of a changed file is taken before it is read. Otherwise a change during the read that
+  keeps the size would be missed.
 - First contact: `evals/changes-from-outside.md`.
 
 ## Changes
@@ -169,3 +200,4 @@ decision to the user.
 | #232 | The announcement also goes away when the file comes back with its old time and size | accepted |
 | #278 | `Keep in editor` is remembered until the file is there again. Until then the announcement does not come back, and `Save` does not ask | accepted |
 | #393 | `Reload`, `Keep mine` and `Keep in editor` are for the file that the announcement names, even if another tab has become active | accepted |
+| #343 | Whenever a file is opened, closed or saved under a new name, the app looks once at all open files, so that a change is announced even if it happened right before that or while the file was being loaded | accepted |

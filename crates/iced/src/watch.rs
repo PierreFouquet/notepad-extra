@@ -1,8 +1,8 @@
 //! Notices when another program changes a file that is open here (#51).
 //!
-//! [`spawn_watch`] tells the shell which open files may have changed, and
-//! [`fingerprint`] says how to recognise their content. What then happens is decided in
-//! [`notepad_core`].
+//! [`spawn_watch`] tells the shell which open files may have changed, [`look_at`] looks at
+//! their time and size, and [`fingerprint`] says how to recognise their content. What then
+//! happens is decided in [`notepad_core`].
 //!
 //! One save sets off several events, because many programs write a temporary file first
 //! and then rename it. They are collected, so that the shell checks a file only once.
@@ -15,7 +15,7 @@ use std::collections::{HashMap, HashSet};
 use std::hash::{Hash, Hasher};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::Sender;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 
 /// How long all watched folders must be quiet before a change is reported. One save sets
 /// off several events, and this makes one report of them (ADR-0045).
@@ -42,6 +42,24 @@ pub const POLL_INTERVAL: Duration = Duration::from_secs(2);
 pub struct Watchers<W = RecommendedWatcher> {
     _native: Option<W>,
     _poll: Option<PollWatcher>,
+}
+
+/// The time and the size of a file, or why the app cannot look at it. The time is `None`
+/// if the system gives none.
+pub type Look = Result<(Option<SystemTime>, u64), std::io::ErrorKind>;
+
+/// Look at the files at `paths`. A pipe is left out, because it cannot be read a second
+/// time. A folder is not, because then the file itself is gone.
+///
+/// On a drive that no longer answers this can take a minute, so it must run neither on the
+/// window's thread nor on one of iced's own (#424).
+pub fn look_at(paths: Vec<PathBuf>) -> HashMap<PathBuf, Look> {
+    let look = |path: PathBuf| match std::fs::metadata(&path) {
+        Ok(md) if !md.is_file() && !md.is_dir() => None,
+        Ok(md) => Some((path, Ok((md.modified().ok(), md.len())))),
+        Err(e) => Some((path, Err(e.kind()))),
+    };
+    paths.into_iter().filter_map(look).collect()
 }
 
 /// What identifies a version of the file at `path`: a hash and the length of its `bytes`,

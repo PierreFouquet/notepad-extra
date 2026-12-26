@@ -7,7 +7,7 @@ Governs: crates/core/src/encoding.rs
 
 ## Context
 
-When the detection guessed wrong (ADR-0035), the user reopens the file in the encoding they name.
+When the detection guessed wrong (ADR-0248), the user reopens the file in the encoding they name.
 That choice can be wrong too. Decoding anyway would fill the tab with replacement characters, and a
 save afterwards would write them over the real text.
 

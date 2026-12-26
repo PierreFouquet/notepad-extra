@@ -15,7 +15,8 @@ belongs to its file, so switching away and back changes nothing.
 - An opened file gets a tab at the right end, and the app switches to it.
 - If the only tab is an untouched `Untitled` one, the opened file takes its place (ADR-0039).
   Untouched means: no file, no text and nothing unsaved. Text that was typed and deleted again
-  counts as untouched. A changed encoding does not.
+  counts as untouched. A changed encoding does not. If the file picker for saving the empty tab is
+  still open then, the name chosen there does nothing.
 - Several files opened together get one tab each.
 - Opening a file that is already open gives a second tab. The two tabs are separate: an edit in one
   does not show in the other.
@@ -49,7 +50,9 @@ belongs to its file, so switching away and back changes nothing.
   menu instead.
 - The button opens a menu with the tabs that are left out. Each entry shows the name, the ` •` if it
   is unsaved, and a `×`.
-- Choosing an entry switches to that tab and closes the menu. A click in the text closes it.
+- Choosing an entry switches to that tab and closes the menu. A click anywhere outside the menu closes
+  it too, and does nothing else. So a click on another tab does not switch to it yet.
+- The `×` of an entry leaves the menu open, unless the app has to ask about unsaved changes.
 - The menu scrolls when it has more entries than fit.
 
 ### Known problems
@@ -60,10 +63,9 @@ belongs to its file, so switching away and back changes nothing.
   one can colour the text of the other.
 - #199: on Linux, a file whose name is not valid UTF-8 is shown as `Untitled`, and its language is
   not recognised.
-- #221: after a click on `New`, nothing you type appears until you click into the text.
 - #290: without wrapping, scrolling one tab sideways scrolls the others too.
-- #291: a click on the toolbar or the status bar does not close the menu of `▾ N more`. A button
-  that is clicked there does its work as usual.
+- #356: if all tabs fit again while the menu of `▾ N more` is open, the menu goes away. When they do not
+  fit any more, it opens by itself.
 
 ## Out of scope
 
@@ -76,6 +78,7 @@ belongs to its file, so switching away and back changes nothing.
 - Start, new and opened files: `app::tests::starts_with_one_blank_untitled_tab`,
   `tests::new_tab_adds_and_focuses_a_blank_buffer`, `ui_tests::clicking_new_opens_a_second_tab`,
   `app::tests::opening_into_pristine_blank_reuses_the_tab`,
+  `app::tests::a_save_of_the_blank_tab_does_not_reach_the_file_that_took_its_place`,
   `app::tests::opening_after_edit_adds_a_tab`,
   `app::tests::dropping_many_files_reuses_the_blank_once_then_appends`,
   `app::tests::a_blank_tab_whose_encoding_was_picked_is_not_pristine`.
@@ -93,10 +96,14 @@ belongs to its file, so switching away and back changes nothing.
   `app::tests::closing_a_tab_before_active_keeps_focus_stable`,
   `app::tests::closing_a_tab_before_a_middle_active_shifts_focus_left`,
   `tests::closing_the_active_tab_keeps_the_survivor_caret`.
-- Tabs that do not fit: `tests::tab_overflow_splits_inline_vs_dropdown_and_keeps_active_visible`.
+- Tabs that do not fit: `tests::tab_overflow_splits_inline_vs_dropdown_and_keeps_active_visible`,
+  `ui_tests::a_click_on_an_entry_of_an_open_menu_chooses_it`,
+  `ui_tests::a_click_beside_an_open_menu_only_closes_it`,
+  `ui_tests::the_wheel_scrolls_a_long_list_of_tabs`,
+  `ui_tests::closing_a_saved_tab_in_the_list_leaves_the_list_open`,
+  `ui_tests::a_question_an_error_a_drag_or_a_resize_closes_an_open_menu`.
 - Many tabs: `stress::hundreds_of_open_operations_stay_bounded`.
 - No test: the tab on the right becomes active when the active tab in the middle closes.
-- No test: the menu of `▾ N more`, that is its entries, its `×`, and how it closes.
 - No test: the same file opened twice gives two tabs.
 - First contact: `evals/tabs.md`.
 
@@ -105,3 +112,4 @@ belongs to its file, so switching away and back changes nothing.
 | Issue | Change | Status |
 | --- | --- | --- |
 | #157 | Written down as it is today | accepted |
+| #350 | A name chosen for the empty tab no longer reaches a file that has taken its place | accepted |

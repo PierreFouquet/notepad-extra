@@ -1,17 +1,19 @@
 #![no_main]
 //! Fuzz decoding (#50, with #59 and #103). When a file is opened, `decode` gets its
 //! raw bytes, whatever they are: text, an old code page, UTF-16 or a binary file.
-//! When another program changed an open file, `decode_with` gets the new bytes and
-//! the tab's encoding. Neither may panic or fail, because every file has to open
+//! When another program changed an open file, `Decode::Keep` gets the new bytes and the
+//! encoding that the file had. Neither may panic or fail, because every file has to open
 //! (ADR-0034). So for any bytes:
 //!
 //! * the text they return can always be saved as UTF-8 again;
+//! * the text of `decode` can also be saved in the encoding that was detected, and is
+//!   then read as the same text again (#425);
 //! * if the list of encodings has the label of the reported encoding, `from_label`
 //!   gives that same encoding back, so `label` and `from_label` agree;
-//! * `decode_with` works with every encoding in the list.
+//! * `Decode::Keep` works with every encoding in the list.
 
 use libfuzzer_sys::fuzz_target;
-use notepad_core::encoding::{self, FileEncoding};
+use notepad_core::encoding::{self, Decode, FileEncoding};
 
 fuzz_target!(|bytes: &[u8]| {
     // Opening: the encoding is detected.
@@ -24,6 +26,14 @@ fuzz_target!(|bytes: &[u8]| {
         "decoded text failed to re-encode as UTF-8",
     );
 
+    // What was read can be saved as it was (#425), apart from U+FFFD, which stands for
+    // bytes that are not valid. Not tried below too, because looking for the codes that
+    // the library never writes is slow in this build.
+    let readable = text.replace('\u{FFFD}', "?");
+    let saved = encoding::encode_for_save(&readable, enc).expect("all of it was read");
+    let read = encoding::decode_strict(&saved, enc).expect("just saved in it");
+    assert_eq!(read.0, readable, "{}", enc.label());
+
     // If the list has this label, reading it back must give the same encoding. An
     // encoding that was guessed and is not in the list is unknown to `from_label`,
     // which is fine.
@@ -32,14 +42,16 @@ fuzz_target!(|bytes: &[u8]| {
         assert_eq!(parsed, enc, "label {label:?} round-trips to a different encoding");
     }
 
-    // Reloading a changed file: every encoding in the list decodes any bytes
+    // Reloading a changed file that had any encoding of the list: any bytes are read
     // without a panic, and that text can be saved as UTF-8 too.
     for &opt in encoding::options() {
         let want = FileEncoding::from_label(opt).expect("options() label must parse");
-        let (forced, _got) = encoding::decode_with(bytes, want);
+        let (reloaded, _) = Decode::Keep(want)
+            .decode(bytes.to_vec())
+            .expect("every file opens");
         assert!(
-            encoding::encode_for_save(&forced, FileEncoding::default()).is_ok(),
-            "force-decoded text ({opt}) failed to re-encode as UTF-8",
+            encoding::encode_for_save(&reloaded, FileEncoding::default()).is_ok(),
+            "text of a file that was in {opt} failed to re-encode as UTF-8",
         );
 
         // Reopening in another encoding (#50): either text or an error, never a

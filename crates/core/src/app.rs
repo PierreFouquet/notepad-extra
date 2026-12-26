@@ -5,7 +5,7 @@
 //! [`Message`]s. The same messages always give the same state, and nothing here
 //! needs a window, so tests can drive all of it (ADR-0004).
 
-use crate::encoding::FileEncoding;
+use crate::encoding::{Decode, FileEncoding};
 use crate::find::{self, Match, Matcher, SearchError, SearchOptions};
 use crate::prefs::Preferences;
 use crate::text::EndOfLine;
@@ -38,13 +38,13 @@ pub struct DiskMeta {
 impl DiskMeta {
     /// Whether both are of the same *content*: the same hash and length. The time
     /// does not count, so a file that was only touched is unchanged here.
-    fn same_content(&self, other: &DiskMeta) -> bool {
+    pub(crate) fn same_content(&self, other: &DiskMeta) -> bool {
         self.hash == other.hash && self.len == other.len
     }
 }
 
-/// How a document relates to its file on disk (#51). The shell shows a bar for it,
-/// and none for `InSync`. Why a change is only marked: ADR-0043.
+/// How a document relates to its file on disk (#51). The shell shows a bar for what is
+/// [announced](DiskStatus::is_announced). Why a change is only marked: ADR-0043.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum DiskStatus {
     /// Nothing to report: the file is as we know it, or the tab has no file.
@@ -56,9 +56,24 @@ pub enum DiskStatus {
     /// ([`Message::KeepMine`]) can remember it and the same change is not reported
     /// again.
     Modified(DiskMeta),
-    /// The file was deleted or renamed. The text stays in memory, and the tab does
-    /// not count as unsaved yet, though it should (#208, ADR-0133).
-    Gone,
+    /// The file was deleted or renamed, or it cannot be read. The text stays in memory,
+    /// and the tab does not count as unsaved yet, though it should (#208, ADR-0133).
+    Gone {
+        /// Whether the user has answered "Keep in editor" ([`Message::KeepMine`]).
+        /// That holds until the file is there again.
+        answered: bool,
+    },
+}
+
+impl DiskStatus {
+    /// Whether the file was changed or is gone, and the user has not answered that yet.
+    /// Then a save has to ask before it writes (ADR-0130).
+    pub fn is_announced(&self) -> bool {
+        matches!(
+            self,
+            DiskStatus::Modified(_) | DiskStatus::Gone { answered: false }
+        )
+    }
 }
 
 // `Document` has its own module. It keeps the counts, the line index and the
@@ -513,12 +528,12 @@ pub enum Message {
     SetEncoding(String),
 
     /// Read the active tab's file again and decode it with an encoding the user
-    /// chose, to correct a wrongly detected one. [`Effect::ReadFileAs`] decodes
-    /// *strictly* ([`crate::encoding::decode_strict`]): if the bytes are not valid
-    /// in that encoding, the text stays as it is, just as a save is refused when it
-    /// would lose characters. An unknown label
-    /// ([`crate::encoding::FileEncoding::from_label`]) is ignored, and so is a tab
-    /// without a path, because it has no file to read.
+    /// chose, to correct a wrongly detected one. It is decoded *strictly*
+    /// ([`Decode::Strict`]): if the bytes are not valid in that encoding, the text
+    /// stays as it is, just as a save is refused when it would lose characters. If the
+    /// tab has unsaved changes, the shell asks before it loads the text (#212). An
+    /// unknown label ([`crate::encoding::FileEncoding::from_label`]) is ignored, and
+    /// so is a tab without a path, because it has no file to read.
     ReopenAs(String),
 
     // ---- Files changed by another program (#51) ----
@@ -526,20 +541,23 @@ pub enum Message {
     /// only *marks* the tab and never changes its text.
     ///
     /// * `Some` is the file's new fingerprint, to compare with the remembered one.
-    ///   If both are equal, it was our own write and nothing happens. If the
-    ///   content is the same, only the new time is remembered. If the content is
-    ///   different, the status becomes [`DiskStatus::Modified`].
-    /// * `None` means that the file was deleted or renamed: [`DiskStatus::Gone`].
+    ///   If both are equal, it was our own write or the file is back. If the
+    ///   content is the same, only the new time is remembered. In both cases the
+    ///   status becomes [`DiskStatus::InSync`]. If the content is different, it
+    ///   becomes [`DiskStatus::Modified`].
+    /// * `None` means that the file was deleted or renamed, or that it is there but
+    ///   cannot be read: [`DiskStatus::Gone`]. This is always announced, even after the
+    ///   user has answered it. So do not send it again for a file that is still not there.
     DiskChanged { id: TabId, meta: Option<DiskMeta> },
     /// The user wants to load the file of document `id` again after it changed on
-    /// disk, and to drop unsaved edits. [`Effect::ReloadFile`] reads it, and
-    /// [`Message::FileReloaded`] brings the text. Nothing happens for a tab without
-    /// a path.
+    /// disk, and to drop unsaved edits. [`Effect::ReadFile`] reads it, and
+    /// [`Message::FileReloaded`] brings the text. Until then the text and the
+    /// reported change stay. Nothing happens for a tab without a path.
     ReloadFromDisk { id: TabId },
-    /// The user wants to keep the text of document `id` and not the changed file.
-    /// The file's new fingerprint is remembered, so that the same change is not
-    /// reported again, and the status is cleared. The text stays, and it is still
-    /// unsaved if it was before. The next save overwrites the file.
+    /// The user wants to keep the text of document `id`, whose file was changed or is
+    /// gone. This is remembered, so that the same change is not announced again. The
+    /// text stays, and it is still unsaved if it was before. The next save writes the
+    /// file without asking.
     KeepMine { id: TabId },
     /// The user agreed to overwrite the changed file of document `id` (see
     /// [`Effect::ConfirmOverwrite`]). The [`Effect::WriteFile`] that was held back
@@ -557,34 +575,40 @@ pub enum Message {
     OpenUrl(String),
 }
 
+/// A file that the shell has to read.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FileToRead {
+    pub path: PathBuf,
+    /// The open document whose text is replaced with the file's
+    /// ([`Message::FileReloaded`]), or `None` to open the file as a new one
+    /// ([`Message::FileLoaded`]).
+    pub tab: Option<TabId>,
+    pub decode: Decode,
+}
+
+impl FileToRead {
+    /// The file at `path`, to be opened as a new document.
+    pub fn opening(path: impl Into<PathBuf>) -> Self {
+        FileToRead {
+            path: path.into(),
+            tab: None,
+            decode: Decode::Detect,
+        }
+    }
+}
+
 /// Something the shell has to do. `update` returns these and does no I/O itself
 /// (ADR-0004).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Effect {
     /// Show the system's dialog for opening a file.
     PickOpenPath,
-    /// Read this file and report it with [`Message::FileLoaded`]. The shell detects
-    /// the encoding from the bytes ([`crate::encoding::decode`]).
-    ReadFile(PathBuf),
-    /// Read the file of document `id` again, decode it *strictly* as `encoding`
-    /// ([`crate::encoding::decode_strict`]) and report it with
-    /// [`Message::FileReloaded`]. This is for [`Message::ReopenAs`]. If the bytes
-    /// are not valid in that encoding, the shell shows the error and the text stays
-    /// as it is.
-    ReadFileAs {
-        id: TabId,
-        path: PathBuf,
-        encoding: FileEncoding,
-    },
-    /// Read the file of document `id` again because it changed on disk (#51), for
-    /// [`Message::ReloadFromDisk`]. It is decoded as `encoding`, as tolerantly as
-    /// when a file is opened and *not* as strictly as in [`Effect::ReadFileAs`].
-    /// The shell reports it with [`Message::FileReloaded`] and a new [`DiskMeta`].
-    ReloadFile {
-        id: TabId,
-        path: PathBuf,
-        encoding: FileEncoding,
-    },
+    /// Read this file, decode it and report it with the message that
+    /// [`FileToRead::tab`] names. If that fails, the shell shows the error instead.
+    /// Nothing follows if the user decides not to load a very large file (ADR-0048) or to
+    /// keep the unsaved changes of the tab ([`Message::ReopenAs`]), or if the tab was
+    /// closed or belongs to another file by then.
+    ReadFile(FileToRead),
     /// Show the system's save dialog for document `id`.
     PickSavePath { id: TabId },
     /// Encode `content` as `encoding` ([`crate::encoding::encode_for_save`]), write
@@ -669,25 +693,19 @@ pub fn update(state: &mut State, message: Message) -> Vec<Effect> {
             let (eol, normalized) = EndOfLine::normalize(content);
             let language = notepad_syntax::detect(path.to_str().unwrap_or(""));
 
-            let reuse = state.docs.len() == 1 && state.docs[0].is_pristine_blank();
-            if reuse {
-                // Use the untouched blank tab for the file (ADR-0039). A language
-                // picked on it is dropped, and the file gets its own (ADR-0132).
-                let doc = &mut state.docs[0];
-                doc.path = Some(path);
-                doc.detected_lang = language;
-                doc.manual_lang = None;
-                doc.load(normalized, eol, encoding, disk);
-                state.active = 0;
-            } else {
-                let id = state.alloc_id();
-                let mut doc = Document::blank(id);
-                doc.path = Some(path);
-                doc.detected_lang = language;
-                doc.load(normalized, eol, encoding, disk);
-                state.docs.push(doc);
-                state.active = state.docs.len() - 1;
+            if state.docs.len() == 1 && state.docs[0].is_pristine_blank() {
+                // The file takes the place of the untouched blank tab (ADR-0039), and a
+                // language picked there is dropped (ADR-0132). The file still gets an id
+                // of its own: a save dialog may be open for the blank tab.
+                state.docs.clear();
             }
+            let id = state.alloc_id();
+            let mut doc = Document::blank(id);
+            doc.path = Some(path);
+            doc.detected_lang = language;
+            doc.load(normalized, eol, encoding, disk);
+            state.docs.push(doc);
+            state.active = state.docs.len() - 1;
             resync_find_after_doc_change(state);
             title_effect(state)
         }
@@ -762,7 +780,7 @@ pub fn update(state: &mut State, message: Message) -> Vec<Effect> {
                 // The watch has reported a change to the file since we loaded or
                 // saved it. Ask before overwriting it (ADR-0130).
                 // `OverwriteConfirmed` then writes it in the same way.
-                Some(_) if doc.disk_status != DiskStatus::InSync => {
+                Some(_) if doc.disk_status.is_announced() => {
                     vec![Effect::ConfirmOverwrite {
                         id: doc.id,
                         title: doc.title().to_string(),
@@ -1097,84 +1115,57 @@ pub fn update(state: &mut State, message: Message) -> Vec<Effect> {
             let Some(encoding) = FileEncoding::from_label(&label) else {
                 return vec![];
             };
-            let doc = &state.docs[state.active];
-            match &doc.path {
-                Some(path) => vec![Effect::ReadFileAs {
-                    id: doc.id,
-                    path: path.clone(),
-                    encoding,
-                }],
-                None => vec![],
-            }
+            read_again(state.active_doc(), Decode::Strict(encoding))
         }
 
         // ---- Files changed by another program (#51) ----
         // The watch reports the file's new fingerprint, or `None` if the file was
-        // deleted or renamed. Compare it with the remembered one (ADR-0044) and
+        // deleted, renamed or cannot be read. Compare it with the remembered one (ADR-0044) and
         // only *mark* the tab. Never touch the text here (ADR-0043).
         Message::DiskChanged { id, meta } => {
             let Some(doc) = state.doc_mut(id) else {
                 return vec![]; // the tab was closed before the event arrived
             };
             match meta {
-                // The file was deleted or renamed. The text stays in memory, and
-                // the shell offers Save As. The tab should count as unsaved then,
-                // but does not yet (#208, ADR-0133).
-                None => doc.disk_status = DiskStatus::Gone,
-                Some(fresh) => match doc.disk {
-                    // There is no fingerprint from the load, because the shell
-                    // could not get one then. So nothing shows that the content has
-                    // changed: just remember this one (ADR-0044).
-                    None => {
-                        doc.disk = Some(fresh);
-                        doc.disk_status = DiskStatus::InSync;
-                    }
-                    // The same as the remembered one: it was our own write, or the
-                    // same file is back after it was deleted. Clear any status.
-                    Some(base) if fresh == base => doc.disk_status = DiskStatus::InSync,
-                    // The same content, only the time is new (`touch`). Remember
-                    // the new time, so that the shell's quick check matches next
-                    // time, and tell the user nothing.
-                    Some(base) if fresh.same_content(&base) => {
-                        doc.disk = Some(fresh);
-                        doc.disk_status = DiskStatus::InSync;
-                    }
-                    // The content is different. Mark the tab, and keep the new
-                    // fingerprint for "Keep mine". The text is not touched, so
-                    // unsaved edits stay, and the shell shows the bar that asks
-                    // what to do.
-                    Some(_) => doc.disk_status = DiskStatus::Modified(fresh),
-                },
+                // The text stays in memory, and the shell offers Save As. The tab
+                // should count as unsaved then, but does not yet (#208, ADR-0133).
+                None => doc.disk_status = DiskStatus::Gone { answered: false },
+                // Our own write, a file that is back, or only a new time (`touch`).
+                // Clear any status and tell the user nothing. The time is remembered,
+                // so that the shell's quick check matches next time.
+                Some(fresh) if doc.file_is_unchanged(&fresh) => {
+                    doc.disk = Some(fresh);
+                    doc.disk_status = DiskStatus::InSync;
+                }
+                // The content is different. Mark the tab, and keep the new fingerprint
+                // for "Keep mine". The text is not touched, so unsaved edits stay, and
+                // the shell shows the bar that asks what to do.
+                Some(fresh) => doc.disk_status = DiskStatus::Modified(fresh),
             }
             vec![] // the bar is derived from `disk_status` in the shell's view
         }
 
-        // Load the file again and drop unsaved edits. The shell answers
-        // `ReloadFile` with `FileReloaded`, which replaces the text and clears the
-        // status. A tab without a path has no file to load.
+        // Load the file again and drop unsaved edits. The shell answers with
+        // `FileReloaded`, which replaces the text and clears the status.
         Message::ReloadFromDisk { id } => match state.doc_mut(id) {
-            Some(doc) => match &doc.path {
-                Some(path) => vec![Effect::ReloadFile {
-                    id,
-                    path: path.clone(),
-                    encoding: doc.encoding,
-                }],
-                None => vec![],
-            },
+            Some(doc) => read_again(doc, Decode::Keep(doc.file_encoding())),
             None => vec![],
         },
 
         // Keep the text and not the changed file. Remember the file's new
-        // fingerprint, so that the watch does not report the same change again, and
-        // clear the status. The tab stays unsaved if it was, and the next save
-        // overwrites the file without asking. If the file is gone, only the status
-        // is cleared.
+        // fingerprint, or that it is gone, so that the same change is not announced
+        // again. The tab stays unsaved if it was, and the next save writes the file
+        // without asking.
         Message::KeepMine { id } => {
             if let Some(doc) = state.doc_mut(id) {
-                if let DiskStatus::Modified(fresh) = doc.disk_status {
-                    doc.disk = Some(fresh);
+                match &mut doc.disk_status {
+                    DiskStatus::Modified(fresh) => {
+                        doc.disk = Some(*fresh);
+                        doc.disk_status = DiskStatus::InSync;
+                    }
+                    DiskStatus::Gone { answered } => *answered = true,
+                    DiskStatus::InSync => {}
                 }
-                doc.disk_status = DiskStatus::InSync;
             }
             vec![]
         }
@@ -1217,6 +1208,19 @@ fn title_effect(state: &State) -> Vec<Effect> {
         title: doc.title().to_string(),
         dirty: doc.dirty(),
     }]
+}
+
+/// The [`Effect::ReadFile`] that reads the file of `doc` again, or nothing if it has
+/// no file.
+fn read_again(doc: &Document, decode: Decode) -> Vec<Effect> {
+    let Some(path) = doc.path.clone() else {
+        return vec![];
+    };
+    vec![Effect::ReadFile(FileToRead {
+        path,
+        tab: Some(doc.id),
+        decode,
+    })]
 }
 
 /// The [`Effect::WriteFile`] that saves `doc` to `path` with its current line
@@ -1536,6 +1540,29 @@ mod tests {
         assert_eq!(s.active_doc().title(), "hello.rs");
         assert_eq!(s.active_doc().language(), "Rust");
         assert!(!s.active_doc().dirty());
+    }
+
+    #[test]
+    fn a_save_of_the_blank_tab_does_not_reach_the_file_that_took_its_place() {
+        let mut s = State::default();
+        let blank = s.active_doc().id;
+        update(&mut s, Message::SaveRequested);
+        load(&mut s, "/tmp/a.txt", "a");
+        let path = PathBuf::from("/tmp/note.txt");
+        let chosen = Message::SavePathChosen {
+            id: blank,
+            path: path.clone(),
+        };
+        assert_eq!(update(&mut s, chosen), vec![], "nothing is written");
+        // The file may also come later, while the empty text is being written.
+        let saved = Message::FileSaved {
+            id: blank,
+            path,
+            disk: None,
+        };
+        update(&mut s, saved);
+        assert_eq!(s.docs.len(), 1);
+        assert_eq!(s.active_doc().title(), "a.txt");
     }
 
     #[test]
@@ -2013,11 +2040,11 @@ mod tests {
         let fx = update(&mut s, Message::ReopenAs("Windows-1252".into()));
         assert_eq!(
             fx,
-            vec![Effect::ReadFileAs {
-                id,
+            vec![Effect::ReadFile(FileToRead {
                 path: PathBuf::from("/t/mojibake.txt"),
-                encoding: enc("Windows-1252"),
-            }],
+                tab: Some(id),
+                decode: Decode::Strict(enc("Windows-1252")),
+            })],
             "a titled tab re-reads its bytes to re-decode"
         );
         assert_eq!(s.active_doc().encoding, FileEncoding::default());
@@ -3612,6 +3639,7 @@ mod tests {
             "marking is pure state — the bar is derived in view"
         );
         assert_eq!(s.active_doc().disk_status, DiskStatus::Modified(meta(2, 4)));
+        assert_eq!(s.active_doc().disk_meta(), Some(&meta(2, 4)));
         assert_eq!(
             s.active_doc().content(),
             "abc",
@@ -3708,7 +3736,11 @@ mod tests {
         load_with_meta(&mut s, "/t/a.txt", "abc", meta(1, 3));
         let id = s.active_doc().id;
         update(&mut s, Message::DiskChanged { id, meta: None });
-        assert_eq!(s.active_doc().disk_status, DiskStatus::Gone);
+        assert_eq!(
+            s.active_doc().disk_status,
+            DiskStatus::Gone { answered: false }
+        );
+        assert_eq!(s.active_doc().disk_meta(), None);
         assert_eq!(
             s.active_doc().content(),
             "abc",
@@ -3732,12 +3764,16 @@ mod tests {
         let fx = update(&mut s, Message::ReloadFromDisk { id });
         assert_eq!(
             fx,
-            vec![Effect::ReloadFile {
-                id,
+            vec![Effect::ReadFile(FileToRead {
                 path: PathBuf::from("/t/a.txt"),
-                encoding: FileEncoding::default(),
-            }]
+                tab: Some(id),
+                decode: Decode::Keep(FileEncoding::default()),
+            })]
         );
+        // Until the shell answers, which may take an answer of the user first
+        // (ADR-0048), the text and the reported change stay.
+        assert_eq!(s.active_doc().content(), "old");
+        assert_eq!(s.active_doc().disk_status, DiskStatus::Modified(meta(2, 3)));
         // The shell sends back the new text and the new fingerprint.
         update(
             &mut s,
@@ -3755,6 +3791,247 @@ mod tests {
             !s.active_doc().dirty(),
             "a reload is a fresh clean baseline"
         );
+    }
+
+    /// Read `file`, whose bytes are `bytes`, and report it, as the shell does.
+    fn read(s: &mut State, file: FileToRead, bytes: &[u8]) {
+        let (content, encoding) = file.decode.decode(bytes.to_vec()).expect("valid bytes");
+        let disk = None;
+        let message = match file.tab {
+            None => Message::FileLoaded {
+                path: file.path,
+                content,
+                encoding,
+                disk,
+            },
+            Some(id) => Message::FileReloaded {
+                id,
+                content,
+                encoding,
+                disk,
+            },
+        };
+        update(s, message);
+    }
+
+    /// A tab for a file with these bytes.
+    fn opened(bytes: &[u8]) -> State {
+        let mut s = State::default();
+        read(&mut s, FileToRead::opening("/t/a.txt"), bytes);
+        s
+    }
+
+    /// Send `message`, which reads the active tab's file again. By now the file has
+    /// these bytes. Returns the new text and the name of its encoding.
+    fn read_again_after(s: &mut State, message: Message, bytes: &[u8]) -> (String, &'static str) {
+        let mut fx = update(s, message);
+        let Some(Effect::ReadFile(file)) = fx.pop() else {
+            panic!("nothing is read");
+        };
+        read(s, file, bytes);
+        let doc = s.active_doc();
+        assert!(!doc.dirty(), "the tab has the text of the file");
+        (doc.content().to_string(), doc.encoding.label())
+    }
+
+    fn reload(s: &mut State, bytes: &[u8]) -> (String, &'static str) {
+        let id = s.active_doc().id;
+        read_again_after(s, Message::ReloadFromDisk { id }, bytes)
+    }
+
+    /// The active tab was saved.
+    fn saved(s: &mut State) {
+        let id = s.active_doc().id;
+        update(
+            s,
+            Message::FileSaved {
+                id,
+                path: PathBuf::from("/t/a.txt"),
+                disk: None,
+            },
+        );
+    }
+
+    /// Pick an encoding in the list and save the file in it.
+    fn convert(s: &mut State, label: &str) {
+        update(s, Message::SetEncoding(label.into()));
+        saved(s);
+    }
+
+    fn bytes_in(label: &str, text: &str) -> Vec<u8> {
+        crate::encoding::encode_for_save(text, enc(label)).expect("has these characters")
+    }
+
+    #[test]
+    fn a_reload_recognises_the_encoding_again_if_the_bytes_show_a_different_one() {
+        // Regression (#287, #386): the file was read in the encoding it had before.
+        for (had, now, text) in [
+            // Some bytes are not valid in the old encoding.
+            ("UTF-8", "Windows-1252", "café crème"),
+            ("Shift_JIS", "Windows-1252", "café crème"),
+            ("GBK", "ISO-8859-2", "Zażółć gęślą jaźń."),
+            // Valid UTF-8 with a letter that is not ASCII.
+            ("Windows-1252", "UTF-8", "café"),
+            ("Shift_JIS", "UTF-8", "日本"),
+            // There is a BOM.
+            ("UTF-8", "UTF-8 BOM", "plain"),
+            ("Windows-1252", "UTF-8 BOM", "café crème"),
+            ("ISO-8859-2", "UTF-16 LE", "café"),
+            // The BOM is gone. These four bytes are also valid in UTF-16.
+            ("UTF-8 BOM", "UTF-8", "abcd"),
+            ("UTF-16 LE", "UTF-8", "abcd"),
+            ("UTF-16 BE", "Windows-1252", "café crème"),
+        ] {
+            let mut s = opened(b"");
+            convert(&mut s, had);
+            let got = reload(&mut s, &bytes_in(now, text));
+            assert_eq!(got, (text.to_string(), now), "it was in {had}");
+        }
+    }
+
+    #[test]
+    fn a_reload_does_not_use_an_encoding_that_was_not_saved() {
+        // Regression (#213): the file was read in the encoding chosen for the next
+        // save, which it does not have.
+        let mut s = opened(b"abc");
+        update(&mut s, Message::SetEncoding("UTF-16 LE".into()));
+        assert_eq!(reload(&mut s, b"abcd"), ("abcd".to_string(), "UTF-8"));
+
+        // Nor does such a choice take the place of one that was saved.
+        convert(&mut s, "ISO-8859-2");
+        update(&mut s, Message::SetEncoding("UTF-16 LE".into()));
+        let polish = bytes_in("ISO-8859-2", "żółw");
+        assert_eq!(reload(&mut s, &polish), ("żółw".to_string(), "ISO-8859-2"));
+    }
+
+    #[test]
+    fn a_reload_keeps_the_encoding_if_the_bytes_show_no_other() {
+        // Recognising these files again would give another encoding: ASCII looks like
+        // UTF-8, and so does UTF-16 without a BOM, and a short text is easily taken for
+        // something else. It makes no difference how the tab got its encoding.
+        for (label, long, short) in [
+            ("ISO-8859-2", "Zażółć gęślą jaźń.", "żółw"),
+            ("Shift_JIS", "日本語のテキストです。", "これは日本語です。"),
+            ("GBK", "中文文本", "你好"),
+            ("Windows-1252", "café crème", "“€€€€€€€€”"),
+        ] {
+            let recognised = opened(&bytes_in(label, long));
+            let mut reopened = opened(b"plain");
+            read_again_after(&mut reopened, Message::ReopenAs(label.into()), b"plain");
+            let mut converted = opened(b"plain");
+            convert(&mut converted, label);
+            for mut s in [recognised, reopened, converted] {
+                for text in ["", "plain.", short, "", short] {
+                    let got = reload(&mut s, &bytes_in(label, text));
+                    assert_eq!(got, (text.to_string(), label));
+                }
+            }
+        }
+
+        // An empty file keeps its BOM too.
+        for label in ["UTF-8 BOM", "UTF-16 LE", "UTF-16 BE"] {
+            let mut s = opened(&bytes_in(label, "é"));
+            assert_eq!(reload(&mut s, b""), (String::new(), label));
+        }
+
+        let bare = |text| bytes_in("UTF-16 LE", text)[2..].to_vec();
+        let mut s = opened(&bare("a"));
+        read_again_after(&mut s, Message::ReopenAs("UTF-16 LE".into()), &bare("a"));
+        for text in ["ab", "abc", "日本"] {
+            assert_eq!(reload(&mut s, &bare(text)), (text.to_string(), "UTF-16LE"));
+        }
+    }
+
+    #[test]
+    fn a_reload_cannot_see_every_new_encoding() {
+        // The price of ADR-0247: these files are read in a wrong encoding.
+        for (had, now, shown) in [
+            // Every byte is valid in Windows-1252.
+            ("Windows-1252", bytes_in("Shift_JIS", "日本"), "“ú–{"),
+            ("Windows-1252", bytes_in("ISO-8859-2", "żółw"), "¿ó³w"),
+            // One letter in GBK that is also one in UTF-8.
+            ("GBK", bytes_in("GBK", "一"), "һ"),
+            // In Windows-1252 this is "café", but the last byte can be half a letter in GBK.
+            ("GBK", b"caf\xe9".to_vec(), "caf\u{FFFD}"),
+            // UTF-16 without the BOM it had.
+            ("UTF-16 LE", b"a\0b\0".to_vec(), "a\0b\0"),
+        ] {
+            let mut s = opened(b"");
+            convert(&mut s, had);
+            assert_eq!(reload(&mut s, &now).0, shown);
+        }
+
+        // ASCII in a file that never had a BOM and was reopened as UTF-16.
+        let mut s = opened(b"a\0");
+        read_again_after(&mut s, Message::ReopenAs("UTF-16 LE".into()), b"a\0");
+        assert_eq!(reload(&mut s, b"abcd").0, "扡摣");
+        assert_eq!(reload(&mut s, b"abc").0, "扡�");
+    }
+
+    #[test]
+    fn a_growing_log_in_an_old_encoding_keeps_it_wherever_it_was_cut_off() {
+        for (label, encoding, text) in [
+            ("Shift_JIS", encoding_rs::SHIFT_JIS, "日本語"),
+            ("GBK", encoding_rs::GBK, "中文文本"),
+            ("UTF-16 LE", encoding_rs::UTF_16LE, "log 日😀"),
+        ] {
+            let log = bytes_in(label, text);
+            // UTF-16 without its BOM.
+            let log = log.strip_prefix(b"\xFF\xFE").unwrap_or(&log);
+            for end in 0..=log.len() {
+                let mut s = opened(b"");
+                read_again_after(&mut s, Message::ReopenAs(label.into()), b"");
+                let (expected, _) = encoding.decode_without_bom_handling(&log[..end]);
+                assert_eq!(reload(&mut s, &log[..end]).0, expected);
+                assert_eq!(reload(&mut s, log).0, text);
+            }
+        }
+    }
+
+    #[test]
+    fn one_byte_that_does_not_fit_makes_a_reload_guess() {
+        // Also the price of ADR-0247: the guess is mostly Windows-1252, and "Reopen as…"
+        // refuses the right encoding then.
+        let damaged = |bytes: &[u8]| [&bytes[..4], b"\xFF", &bytes[5..]].concat();
+        let log = "Der Dienst läuft, geprüft.".as_bytes();
+        let japanese = &bytes_in("Shift_JIS", "日本語のテキストです。")[..];
+        for (label, good, bad, shown) in [
+            ("UTF-8", log, damaged(log), "Der ÿienst lÃ¤uft"),
+            ("Shift_JIS", japanese, damaged(japanese), "“ú–{ÿê"),
+        ] {
+            let mut s = opened(b"");
+            read_again_after(&mut s, Message::ReopenAs(label.into()), good);
+            let (text, now) = reload(&mut s, &bad);
+            assert!(text.starts_with(shown), "{text}");
+            assert_eq!(now, "Windows-1252");
+            assert!(Decode::Strict(enc(label)).decode(bad).is_err());
+
+            // When the bytes are right again, only UTF-8 is recognised. In Windows-1252
+            // every byte is valid, so the others stay that.
+            let utf_8 = reload(&mut s, good).1 == "UTF-8";
+            assert_eq!(utf_8, label == "UTF-8");
+        }
+    }
+
+    #[test]
+    fn a_growing_log_ends_up_right_wherever_it_was_cut_off() {
+        // Regression (#387): if the last letter was cut off, all of the text turned into
+        // wrong letters. That still happens if there is no other letter that is not
+        // ASCII, but only until the next `Reload`.
+        let log = "log: ü läuft 日本 😀\n".as_bytes();
+        let only_letter = log.iter().position(|b| !b.is_ascii()).unwrap() + 1;
+        for first in 0..=log.len() {
+            for next in first..=log.len() {
+                let mut s = opened(&log[..first]);
+                let (text, label) = reload(&mut s, &log[..next]);
+                if next == only_letter {
+                    assert_ne!(label, "UTF-8");
+                } else {
+                    let expected = String::from_utf8_lossy(&log[..next]);
+                    assert_eq!((&*text, label), (&*expected, "UTF-8"));
+                }
+            }
+        }
     }
 
     #[test]
@@ -3797,6 +4074,38 @@ mod tests {
             },
         );
         assert_eq!(s.active_doc().disk_status, DiskStatus::InSync);
+    }
+
+    #[test]
+    fn keep_in_editor_remembers_that_the_file_is_gone() {
+        // Regression (#278): the answer cleared the status, so the next report about the
+        // missing file looked like news.
+        let mut s = State::default();
+        let known = meta(1, 3);
+        load_with_meta(&mut s, "/t/a.txt", "abc", known);
+        let id = s.active_doc().id;
+        let save_asks = |s: &mut State| match update(s, Message::SaveRequested).as_slice() {
+            [Effect::ConfirmOverwrite { .. }] => true,
+            [Effect::WriteFile { .. }] => false,
+            fx => panic!("a save asks or writes: {fx:?}"),
+        };
+
+        // It is deleted again after it was back with the content we know, and again after
+        // it was back with another one.
+        for back in [known, meta(2, 9)] {
+            update(&mut s, Message::DiskChanged { id, meta: None });
+            assert!(save_asks(&mut s), "gone, before the answer");
+            update(&mut s, Message::KeepMine { id });
+            let answered = DiskStatus::Gone { answered: true };
+            assert_eq!(s.active_doc().disk_status, answered);
+            assert!(!save_asks(&mut s), "gone, after the answer");
+
+            let meta = Some(back);
+            update(&mut s, Message::DiskChanged { id, meta });
+            assert_eq!(save_asks(&mut s), back != known, "back as {back:?}");
+        }
+        update(&mut s, Message::DiskChanged { id, meta: None });
+        assert!(save_asks(&mut s), "gone once more");
     }
 
     #[test]
@@ -3975,7 +4284,7 @@ mod tests {
         assert!(update(&mut s, Message::OverwriteConfirmed { id: closed }).is_empty());
         let doc = s.active_doc();
         assert_eq!(doc.disk_status, DiskStatus::Modified(meta(4, 9)));
-        assert_eq!(doc.disk_meta(), Some(&meta(3, 3)));
+        assert_eq!(doc.disk, Some(meta(3, 3)));
         assert_eq!(doc.content(), "mine");
     }
 

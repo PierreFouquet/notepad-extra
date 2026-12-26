@@ -19,6 +19,8 @@ both the same way. Only the user changes the encoding.
 ## Consequences
 
 - A UTF-8 file that is opened and saved unchanged is the same, byte for byte.
+- "Read in" means the last time the file was read. Only `Reload`, which the user clicks, can change
+  the encoding without the user picking one (ADR-0247).
 - UTF-16 that came without a BOM is saved without one, although UTF-16 chosen by hand has one
   (ADR-0142).
 - Line endings are kept in the same spirit, but separately (ADR-0021).

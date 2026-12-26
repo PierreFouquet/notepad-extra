@@ -53,10 +53,10 @@ pub struct Document {
     /// which uses [`Document::detected_lang`]. Loading and saving leave it alone,
     /// so it lasts as long as the tab (ADR-0065).
     pub manual_lang: Option<&'static str>,
-    /// The encoding of the file (#50, #59, #103): detected when it is opened,
-    /// changed in the status bar ([`crate::Message::SetEncoding`]), and used when
-    /// it is saved. The text in memory is always UTF-8. The line ending
-    /// ([`Document::eol`]) is separate.
+    /// The encoding of the next save (#50, #59, #103). It is the one the file has,
+    /// until another is picked in the status bar ([`crate::Message::SetEncoding`]).
+    /// The text in memory is always UTF-8. The line ending ([`Document::eol`]) is
+    /// separate.
     pub encoding: FileEncoding,
     /// The undo and redo steps. Private, because a step that is taken from here must
     /// also be made in the text. [`Document::undo`] and [`Document::redo`] do both.
@@ -120,8 +120,9 @@ struct Baseline {
     totals: Totals,
     /// The number of lines of the saved text, for the same quick check.
     lines: usize,
-    /// The encoding at the last load or save. Choosing another one makes an
-    /// unchanged document unsaved, so that the next save converts the file.
+    /// The encoding at the last load or save, which the file has. Choosing another
+    /// one makes an unchanged document unsaved, so that the next save converts the
+    /// file.
     encoding: FileEncoding,
 }
 
@@ -155,6 +156,13 @@ impl Document {
     /// The text, with `\n` line endings only.
     pub fn content(&self) -> &str {
         &self.content
+    }
+
+    /// The number of the step that the next undo takes back, and of the one that the next
+    /// redo brings back. A step keeps its number, and no other step gets it until a new
+    /// text is loaded.
+    pub fn next_steps(&self) -> [Option<u64>; 2] {
+        self.history.next_steps()
     }
 
     /// Number of characters in the document (#37). O(1) (#126).
@@ -224,6 +232,12 @@ impl Document {
         self.saved.text.is_some() || self.encoding != self.saved.encoding
     }
 
+    /// The encoding that the file had when it was last loaded or saved. Another one may
+    /// be chosen for the next save ([`Document::encoding`]).
+    pub(crate) fn file_encoding(&self) -> FileEncoding {
+        self.saved.encoding
+    }
+
     /// The language in use: the one chosen by hand, or else the one found from the
     /// file name. The status bar shows it, and the shell colours the text with it
     /// (#32).
@@ -231,11 +245,24 @@ impl Document {
         self.manual_lang.unwrap_or(self.detected_lang)
     }
 
-    /// What the file looked like at the last load or save (#51), or `None` if there
-    /// was none. When the file may have changed, the shell first compares its time
-    /// and size with this, and reads the file only if they differ.
+    /// The file as the app last saw it (#51): the changed version while a change is
+    /// announced, and otherwise the one of the last load, save or `Keep mine`. `None` if
+    /// the file is gone or was never seen. When the file may have changed, the shell first
+    /// compares its time and size with this, and reads the file only if they differ
+    /// (ADR-0044).
     pub fn disk_meta(&self) -> Option<&DiskMeta> {
-        self.disk.as_ref()
+        match &self.disk_status {
+            DiskStatus::InSync => self.disk.as_ref(),
+            DiskStatus::Modified(announced) => Some(announced),
+            DiskStatus::Gone { .. } => None,
+        }
+    }
+
+    /// Whether the file still has the content of the last load, save or `Keep mine`, if
+    /// `fresh` is what it looks like now (#51). Without a fingerprint from then, nothing
+    /// shows that the content has changed, so this is `true` (ADR-0044).
+    pub fn file_is_unchanged(&self, fresh: &DiskMeta) -> bool {
+        self.disk.is_none_or(|known| fresh.same_content(&known))
     }
 
     /// The title of the tab and the window: the file name without its folder
@@ -695,6 +722,28 @@ mod tests {
     }
 
     #[test]
+    fn an_undo_step_keeps_its_number() {
+        let mut d = doc("a");
+        assert_eq!(d.next_steps(), [None, None]);
+        d.commit("ab".into());
+        let [first, _] = d.next_steps();
+        d.commit("b".into());
+        let [second, redo] = d.next_steps();
+        assert!(first.is_some() && second.is_some() && first != second);
+        assert_eq!(redo, None);
+        d.undo();
+        assert_eq!(d.next_steps(), [first, second]);
+        d.undo();
+        assert_eq!(d.next_steps(), [None, first]);
+        d.redo();
+        assert_eq!(d.next_steps(), [first, second]);
+        // A new step does not get the number of the one that is gone.
+        d.commit("b".into());
+        let [third, _] = d.next_steps();
+        assert!(third != first && third != second);
+    }
+
+    #[test]
     fn undo_and_redo_apply_in_place_and_track_the_dirty_flag() {
         let mut d = doc("one\ntwo");
         assert!(d.commit("one\ntwo\nthree".into()));
@@ -776,7 +825,7 @@ mod tests {
         // edit keeps that memory as the saved text (#140). So the load must give
         // back what is not needed.
         let cp1252 = FileEncoding::from_label("Windows-1252").unwrap();
-        let (text, encoding) = crate::encoding::decode_with_owned(b"caf\xe9".to_vec(), cp1252);
+        let (text, encoding) = crate::encoding::decode_strict(b"caf\xe9", cp1252).unwrap();
         assert!(
             text.capacity() > text.len(),
             "the decode leaves slack to trim"

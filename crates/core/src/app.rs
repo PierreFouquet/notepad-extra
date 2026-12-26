@@ -3295,6 +3295,16 @@ mod tests {
     }
 
     #[test]
+    fn replace_goes_on_at_the_top() {
+        let mut s = State::default();
+        update(&mut s, Message::Edited("foo bar".into()));
+        update(&mut s, Message::FindOpenedWith("foo".into()));
+        update(&mut s, Message::ReplaceTextChanged("X".into()));
+        update(&mut s, Message::ReplaceNext { selection: (7, 7) });
+        assert_eq!(s.active_doc().content(), "X bar");
+    }
+
+    #[test]
     fn a_search_never_takes_a_part_of_a_match() {
         // Regression (#231): with the caret inside a match, `Next` selected the rest of
         // it, and `Replace` changed only that.

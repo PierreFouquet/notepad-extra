@@ -132,6 +132,7 @@ Finding text in the active tab, replacing it, and going to a line by its number.
   `app::tests::find_next_and_prev_cycle_with_wraparound`,
   `app::tests::a_search_starts_at_the_selection_or_the_caret`,
   `app::tests::a_search_never_takes_a_part_of_a_match`,
+  `app::tests::replace_goes_on_at_the_top`,
   `app::tests::replace_takes_the_empty_match_that_is_shown`,
   `keyboard::tests::next_and_replace_start_at_the_caret`,
   `app::tests::zero_width_matches_navigate_and_wrap`,

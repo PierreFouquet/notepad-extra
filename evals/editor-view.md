@@ -8,6 +8,9 @@ Make a text file `view.txt` with one very long paragraph, longer than a line on 
 below it at least 100 short lines. One of the short lines is `total = (1 + (2 * 3))`. Open it in the
 app.
 
+For step 10, make another file `starts.txt`. Its lines are `first`, then a tab and a word longer than a
+line on the screen, then `12. שלום עולם`, then `last`.
+
 ## Steps
 
 1. Read the long paragraph to its end without changing the text.
@@ -25,6 +28,10 @@ app.
    nowhere else in the file, then close the search.
 9. Put the caret at the start of the long paragraph, and then at its end, using only the keyboard.
    Double-click its last word.
+10. Open `starts.txt` and turn wrapping on. Press End and then the right arrow key, so that the caret goes
+    to the start of the next line. Type a letter there. Get to the Hebrew line in the same way, and walk
+    through it with the left arrow key. Then go to the start of `view.txt`, turn the mouse wheel until you
+    cannot see the caret any more, switch to the other theme, and scroll back up.
 
 ## Expected
 
@@ -41,3 +48,6 @@ app.
 8. You see the whole word, and it is marked.
 9. The start of the paragraph comes into view, and then its end, with the caret behind the last
    character. The double-click marks the last word, and the text does not move.
+10. The app stays open. In `starts.txt` you can see the caret all the time, and the letter appears where
+    it was. In the Hebrew line the caret begins at the right edge of the window and goes to the left. In
+    `view.txt` the caret is still at the start.

@@ -93,6 +93,8 @@ use std::ops;
 use std::ops::DerefMut;
 use std::sync::Arc;
 
+// NOTEPAD-EXTRA(#381)
+use iced_graphics::text::cosmic_text::{LayoutGlyph, LayoutLine};
 // NOTEPAD-EXTRA(#79)
 use notepad_core::geometry;
 
@@ -137,7 +139,7 @@ pub trait ScrollOffset {
     /// The lines on screen, each with its index and the y of its top. Like the caret's
     /// y, it is counted from the top of the view, which is `viewport_height` high. A
     /// wrapped line appears once, with its first row, so it gets one number (#41).
-    fn visible_line_tops(&self, viewport_height: f32) -> Vec<(usize, f32)>;
+    fn visible_line_tops(&self, viewport_height: f32) -> impl Iterator<Item = (usize, f32)>;
     /// Where the character at byte `byte_col` of `line` is, as `(x, y, width)`, for the
     /// box around a bracket (#41). The y is counted from the top of the view. `None` if
     /// the character is not on screen, or if the line ends there.
@@ -155,6 +157,13 @@ pub trait ScrollOffset {
     /// edge of the width it was given, so `layout` must then not leave that width larger
     /// than what is visible (ADR-0071). It looks only at the lines on screen.
     fn visible_runs_include_rtl(&self) -> bool;
+    // NOTEPAD-EXTRA(#381)
+    /// What is selected, or else where the caret is. `None` if the caret is in a line that is
+    /// not on screen. The y is counted from the top of the view.
+    ///
+    /// Use this instead of iced's `selection()`. That one panics when the caret is before the
+    /// first character of its first row, or in a line that is not laid out.
+    fn caret_or_selection(&self) -> Option<Selection>;
 }
 
 /// What the vertical scrollbar needs to know (#34), from
@@ -214,7 +223,7 @@ impl ScrollOffset for iced_graphics::text::Editor {
         self.buffer().metrics().line_height
     }
 
-    fn visible_line_tops(&self, viewport_height: f32) -> Vec<(usize, f32)> {
+    fn visible_line_tops(&self, viewport_height: f32) -> impl Iterator<Item = (usize, f32)> {
         let buffer = self.buffer();
         let line_height = buffer.metrics().line_height;
         let scroll = buffer.scroll();
@@ -224,16 +233,15 @@ impl ScrollOffset for iced_graphics::text::Editor {
         //
         // Do not use `layout_runs` for this. It stops at the first line that is not laid
         // out yet, so the line numbers would lag behind an edit or a scroll.
-        let mut tops = Vec::new();
         let mut y = -scroll.vertical;
-        for (i, line) in buffer.lines.iter().enumerate().skip(scroll.line) {
-            if y > viewport_height {
-                break;
-            }
-            tops.push((i, y));
-            y += line.layout_opt().map_or(1, Vec::len) as f32 * line_height;
-        }
-        tops
+        let lines = buffer.lines.iter().enumerate().skip(scroll.line);
+        lines
+            .map(move |(i, line)| {
+                let top = y;
+                y += line.layout_opt().map_or(1, Vec::len) as f32 * line_height;
+                (i, top)
+            })
+            .take_while(move |(_, top)| *top <= viewport_height)
     }
 
     // NOTEPAD-EXTRA(#229)
@@ -273,6 +281,109 @@ impl ScrollOffset for iced_graphics::text::Editor {
             }
         }
         None
+    }
+
+    // NOTEPAD-EXTRA(#381)
+    fn caret_or_selection(&self) -> Option<Selection> {
+        let cursor = self.cursor();
+        if cursor.selection.is_some() {
+            return Some(self.selection());
+        }
+        let Position { line, column } = cursor.position;
+        let mut tops = self.visible_line_tops(self.bounds().height);
+        let (_, top) = tops.find(|(i, _)| *i == line)?;
+        let line = &self.buffer().lines[line];
+        let (shape, rows) = (line.shape_opt()?, line.layout_opt()?);
+
+        // In a line that runs from left to right throughout, what follows this block would give
+        // the same place. But iced keeps its result, and we would read a long line again in every
+        // frame. Do not ask iced for the caret before a blank at which the line wraps. That blank
+        // is in no row, and iced panics.
+        if !shape.rtl && shape.spans.iter().all(|span| span.level.is_ltr()) {
+            let first = rows.first()?.glyphs.first();
+            if first.is_none_or(|first| first.start <= column) {
+                return Some(self.selection());
+            }
+            return Some(Selection::Caret(Point::new(0.0, top)));
+        }
+
+        // The rows follow each other in the text, so the caret is in the last one that has a
+        // character before or at it, or else in the first one.
+        let begins = |row: &LayoutLine| row.glyphs.iter().any(|glyph| glyph.start <= column);
+        let mut row = rows.partition_point(begins).saturating_sub(1);
+        // Where a row ends without a blank, such as after a hyphen, the caret can be at its
+        // end or at the start of the next one. iced does not say which, but its own x does:
+        // it is 0 at the start of a row. In text that runs against its line it says nothing.
+        // There the caret is before the next character, also after a click behind the last one.
+        if let Some(above) = row.checked_sub(1)
+            && rows[above]
+                .glyphs
+                .last()
+                .is_some_and(|last| last.end == column)
+            && matches!(self.selection(), Selection::Caret(caret) if caret.x > 0.0)
+        {
+            row = above;
+        }
+
+        Some(Selection::Caret(Point::new(
+            caret_x(&rows[row].glyphs, shape.rtl, column, line.text().len()),
+            top + row as f32 * self.line_height(),
+        )))
+    }
+}
+
+// NOTEPAD-EXTRA(#381)
+/// The x of the caret before byte `column` in a row with these `glyphs`, of a line that ends
+/// at `line_end`. At the start and the end of the line it is the edge of the row, which is on
+/// the right at the start if the line runs from right to left (`rtl`). Anywhere else, it is
+/// where the next character begins, so before a letter that is read from right to left it is
+/// on the letter's right. If that character is in the next row, it is behind the one before.
+fn caret_x(glyphs: &[LayoutGlyph], rtl: bool, column: usize, line_end: usize) -> f32 {
+    /// The width of the caret. On the right of a letter it is drawn inside the letter, or it
+    /// would be outside the text area at the start of a line.
+    const CARET_WIDTH: f32 = 1.0;
+
+    let (Some(first), Some(last)) = (glyphs.first(), glyphs.last()) else {
+        return 0.0;
+    };
+    let next = |glyph: &LayoutGlyph| (glyph.start..glyph.end).contains(&column);
+    // Between this character and the caret there can be blanks that were dropped at the wrap.
+    let before = || {
+        let ends = glyphs.iter().map(|glyph| glyph.end);
+        let last = ends.filter(|end| *end <= column).max()?;
+        glyphs.iter().position(|glyph| glyph.end == last)
+    };
+    // Do not search at the ends of the line. A line without wrapping can be very long.
+    let found = if column == 0 || column == line_end {
+        None
+    } else {
+        glyphs.iter().position(next).or_else(before)
+    };
+    let Some(found) = found else {
+        // Behind a blank that was dropped at the start of the line, it is the edge too.
+        let at_start = column != line_end;
+        return match (at_start, rtl) {
+            (true, true) => first.x + first.w - CARET_WIDTH,
+            (true, false) => first.x,
+            (false, true) => last.x,
+            (false, false) => last.x + last.w,
+        };
+    };
+    // A character can have more than one glyph, such as a letter and its accent.
+    let glyph = &glyphs[found];
+    let same = glyphs[found..]
+        .iter()
+        .take_while(|other| other.start == glyph.start);
+    let (left, right) = same.fold((f32::MAX, f32::MIN), |(left, right), glyph| {
+        (left.min(glyph.x), right.max(glyph.x + glyph.w))
+    });
+    // One glyph can also stand for several characters, such as the Arabic lam and alef, with
+    // the caret between them.
+    let passed = (column.min(glyph.end) - glyph.start) as f32 / (glyph.end - glyph.start) as f32;
+    if glyph.level.is_rtl() {
+        (right - (right - left) * passed - CARET_WIDTH).max(left)
+    } else {
+        left + (right - left) * passed
     }
 }
 
@@ -566,20 +677,27 @@ where
     {
         let editor = &self.content.0.borrow().editor;
         let cursor = editor.cursor();
-        // Do not ask for `selection()` here while something is selected. It would copy a
-        // list of all selected rows in every frame (#325).
+        // Do not ask for the caret here while something is selected. It would copy a list of
+        // all selected rows in every frame (#325).
         let caret = if cursor.selection.is_none()
-            && let Selection::Caret(caret) = editor.selection()
+            && let Some(Selection::Caret(caret)) = editor.caret_or_selection()
         {
             Some(caret)
         } else {
             None
         };
-        let now = (cursor, caret.map(|caret| caret.x));
-        let last = state.last_caret.replace(now);
-        let Some((last, _)) = last.filter(|last| *last != now) else {
+        // NOTEPAD-EXTRA(#381)
+        // Out of sight, the caret keeps its last x. Otherwise the text would move sideways
+        // when you scroll down and back up.
+        let last_x = state.last_caret.and_then(|(_, x)| x);
+        let x = caret.map(|caret| caret.x).or(last_x);
+        let scrolled = std::mem::take(&mut state.scrolled);
+        let Some((last, _)) = state.last_caret.replace((cursor, x)) else {
             return;
         };
+        if last == cursor && (last_x == x || scrolled) {
+            return;
+        }
 
         // An end of a selection is at the right edge of the character before it.
         let place_of = |end: Position| match end.column.checked_sub(1) {
@@ -717,7 +835,10 @@ where
         state: &'b State<Highlighter>,
         renderer: &Renderer,
         text_origin: Point,
-    ) -> InputMethod<&'b str> {
+    ) -> InputMethod<&'b str>
+    where
+        Renderer::Editor: ScrollOffset,
+    {
         let Some(Focus {
             is_window_focused: true,
             ..
@@ -731,9 +852,13 @@ where
         // NOTEPAD-EXTRA(#228)
         let translation = text_origin - Point::ORIGIN;
 
-        let cursor = match internal.editor.selection() {
-            Selection::Caret(position) => position,
-            Selection::Range(ranges) => ranges.first().cloned().unwrap_or_default().position(),
+        // NOTEPAD-EXTRA(#381)
+        let cursor = match internal.editor.caret_or_selection() {
+            Some(Selection::Caret(position)) => position,
+            Some(Selection::Range(ranges)) => {
+                ranges.first().cloned().unwrap_or_default().position()
+            }
+            None => Point::ORIGIN,
         };
 
         let line_height = self
@@ -1014,13 +1139,19 @@ pub struct State<Highlighter: text::Highlighter> {
     /// The scrollbar thumb that is being dragged, if any.
     thumb_drag: Option<ThumbDrag>,
     // NOTEPAD-EXTRA(#229)
-    /// The caret in the last frame, and its x if nothing was selected. If one of them has
-    /// changed, the view follows the caret sideways. Otherwise it stays, so that you can
-    /// drag the scrollbar away from the caret (#34). The x is there because the text size
-    /// and the wrapping change it too. `None` after a click or a drag: the text under the
-    /// pointer must not move. It does not begin as `None`, but as the start of the text, so
-    /// that the caret comes back into view when iced has thrown this state away (#395).
+    /// The caret in the last frame, and the last x it had while nothing was selected and it
+    /// was on screen. If one of them has changed, the view follows the caret sideways.
+    /// Otherwise it stays, so that you can drag the scrollbar away from the caret (#34). The
+    /// x is there because the text size and the wrapping change it too. `None` after a click
+    /// or a drag: the text under the pointer must not move. It does not begin as `None`, but
+    /// as the start of the text, so that the caret comes back into view when iced has thrown
+    /// this state away (#395).
     last_caret: Option<(Cursor, Option<f32>)>,
+    // NOTEPAD-EXTRA(#381)
+    /// Whether the text was scrolled up or down after the last frame. When that brings a wider
+    /// line into view, a line that runs from right to left moves to the right, and the caret
+    /// with it. The view does not follow the caret for that.
+    scrolled: bool,
     last_theme: RefCell<Option<String>>,
     highlighter: RefCell<Highlighter>,
     highlighter_settings: Highlighter::Settings,
@@ -1194,6 +1325,7 @@ where
                 },
                 Some(0.0),
             )),
+            scrolled: false,
             last_theme: RefCell::default(),
             highlighter: RefCell::new(Highlighter::new(&self.highlighter_settings)),
             highlighter_settings: self.highlighter_settings.clone(),
@@ -1464,6 +1596,8 @@ where
                                 let delta_lines =
                                     ((desired - extent.scroll_top) / line_height).round() as i32;
                                 if delta_lines != 0 {
+                                    // NOTEPAD-EXTRA(#381)
+                                    state.scrolled = true;
                                     shell.publish(on_edit(Action::Scroll { lines: delta_lines }));
                                 }
                                 shell.request_redraw();
@@ -1520,6 +1654,8 @@ where
 
                     let lines = lines + state.partial_scroll;
                     state.partial_scroll = lines.fract();
+                    // NOTEPAD-EXTRA(#381)
+                    state.scrolled = true;
 
                     shell.publish(on_edit(Action::Scroll {
                         lines: lines as i32,
@@ -1719,11 +1855,14 @@ where
         let line_h = f32::from(self.line_height.to_absolute(text_size));
         let translation = text_origin - Point::ORIGIN;
 
+        // NOTEPAD-EXTRA(#381)
+        let selection = internal.editor.caret_or_selection();
+
         // --- The caret's line (#41), behind the text ---
         // A faint band across the text area. There is none while text is selected,
         // because the selection has its own colour.
         if self.active_line
-            && let Selection::Caret(caret) = internal.editor.selection()
+            && let Some(Selection::Caret(caret)) = &selection
         {
             let band = Rectangle {
                 x: text_bounds.x,
@@ -1810,8 +1949,8 @@ where
         // The selection must be drawn without focus too. A match of the search is a
         // selection, and it would vanish while you type in the find field. The caret is
         // drawn only with focus, and blinks.
-        match internal.editor.selection() {
-            Selection::Range(ranges) => {
+        match selection {
+            Some(Selection::Range(ranges)) => {
                 for range in ranges
                     .into_iter()
                     .filter_map(|range| text_bounds.intersection(&(range + translation)))
@@ -1825,7 +1964,7 @@ where
                     );
                 }
             }
-            Selection::Caret(position) => {
+            Some(Selection::Caret(position)) => {
                 if let Some(focus) = state.focus.as_ref()
                     && focus.is_cursor_visible()
                 {
@@ -1852,6 +1991,7 @@ where
                     }
                 }
             }
+            None => {}
         }
 
         // --- Vertical scrollbar (#34) ---
@@ -2489,7 +2629,7 @@ mod tests {
         // An issue and the first line of something changed for it. The nearest marker
         // above that line must have the number of the issue.
         let anchors: &[(u32, &str)] = &[
-            (33, "Selection::Range(ranges) => {"),
+            (33, "for range in ranges"),
             (34, "pub trait ScrollOffset {"),
             (34, "impl ScrollOffset for iced_graphics::text::Editor {"),
             (34, "struct BarGeometry {"),
@@ -2516,6 +2656,14 @@ mod tests {
                 "    pub fn position_of(&self, offset: usize) -> (Position, usize) {",
             ),
             (153, "fn separator(ending: LineEnding) -> &'static str {"),
+            (
+                381,
+                "    fn caret_or_selection(&self) -> Option<Selection>;",
+            ),
+            (
+                381,
+                "fn caret_x(glyphs: &[LayoutGlyph], rtl: bool, column: usize, line_end: usize) -> f32 {",
+            ),
         ];
         for &(issue, anchor) in anchors {
             let idx = lines
@@ -2542,9 +2690,10 @@ mod tests {
         // The issues with a row in VENDORED.md: the two methods that are left out (#25),
         // the selection without focus (#33), the scrollbars (#34), line numbers, the
         // caret's line and brackets (#41), the maths in the core (#79), speed in large
-        // documents (#126), `move_to` (#137), positions in text with a `\r` (#153) and
-        // where the parts of the widget are (#228).
-        for expected in [25u32, 33, 34, 41, 79, 126, 137, 153, 228, 229] {
+        // documents (#126), `move_to` (#137), positions in text with a `\r` (#153), where
+        // the parts of the widget are (#228), following the caret sideways (#229) and where
+        // the caret is (#381).
+        for expected in [25u32, 33, 34, 41, 79, 126, 137, 153, 228, 229, 381] {
             assert!(
                 issues.contains(&expected),
                 "no NOTEPAD-EXTRA(#{expected}) marker remains — a documented divergence lost its tag",
@@ -2879,15 +3028,18 @@ mod tests {
 
     // --- Where the text is after scrolling sideways (#228) ---
 
-    /// The widget in a window 200 px high, whose state is kept from one step to the
+    /// The widget in a window, whose state is kept from one step to the
     /// next, as in the app. How far it is scrolled sideways is part of that state, and a
     /// new simulator for each step would start at the left again.
     struct Window {
         content: Content<iced::Renderer>,
         /// 400 px, unless a test changes it. No more than that is in the picture.
         width: f32,
+        /// 200 px, unless a test changes it. No more than that is in the picture.
+        height: f32,
         line_numbers: bool,
         wrapping: Wrapping,
+        text_size: f32,
         cache: iced_test::runtime::user_interface::Cache,
         renderer: iced::Renderer,
     }
@@ -2899,8 +3051,10 @@ mod tests {
             Self {
                 content: Content::with_text(text),
                 width: 400.0,
+                height: 200.0,
                 line_numbers: true,
                 wrapping: Wrapping::None,
+                text_size: 16.0,
                 cache: Default::default(),
                 renderer: iced::Renderer::new(iced::Font::DEFAULT, Pixels(16.0)),
             }
@@ -2920,6 +3074,7 @@ mod tests {
                 text_editor(&self.content)
                     .line_numbers(self.line_numbers)
                     .wrapping(self.wrapping)
+                    .size(self.text_size)
                     .height(Length::Fill)
                     .on_action(|action| action)
                     .style(|theme, status| Style {
@@ -2929,7 +3084,7 @@ mod tests {
                     .into();
             let mut ui = iced_test::runtime::UserInterface::build(
                 element,
-                Size::new(self.width, 200.0),
+                Size::new(self.width, self.height),
                 std::mem::take(&mut self.cache),
                 &mut self.renderer,
             );
@@ -2980,6 +3135,13 @@ mod tests {
                 }
             });
             pointer
+        }
+
+        /// Turns the wheel down by `steps` of four lines each, or up if `steps` is negative.
+        fn wheel(&mut self, steps: f32) {
+            let delta = mouse::ScrollDelta::Lines { x: 0.0, y: -steps };
+            let wheel = mouse::Event::WheelScrolled { delta };
+            self.mouse(&[(wheel, Point::new(200.0, 20.0))]);
         }
 
         /// Drags the handle of the bottom scrollbar from the left end until the pointer is
@@ -3035,13 +3197,15 @@ mod tests {
         }
 
         /// In the next frame: where the caret, or the start of the selection, is in the
-        /// window, and where the text begins. The editor needs the focus.
+        /// window, and where the text begins. The editor needs the focus. While the caret is
+        /// out of sight, both are where the text begins, because the popup opens there.
         fn caret_and_text(&mut self) -> (f32, f32) {
             let popup = self.next_frame(false);
             let popup = popup.expect("the editor has the focus");
-            let in_text = match self.content.0.borrow().editor.selection() {
-                Selection::Caret(caret) => caret.x,
-                Selection::Range(ranges) => ranges[0].x,
+            let in_text = match self.content.0.borrow().editor.caret_or_selection() {
+                Some(Selection::Caret(caret)) => caret.x,
+                Some(Selection::Range(ranges)) => ranges[0].x,
+                None => 0.0,
             };
             (popup.x, popup.x - in_text)
         }
@@ -3125,6 +3289,11 @@ mod tests {
 
     // --- Following the caret sideways (#229) ---
 
+    /// Whether the text begins at `x`, up to a rounding error, which depends on the fonts.
+    fn begins_at(text: f32, x: f32) -> bool {
+        (text - x).abs() < 0.1
+    }
+
     /// Without wrapping, the view follows the caret when it moves, with and without line
     /// numbers, and leaves room to see it behind the last character. When only the
     /// scrollbar moves, the view stays (#229).
@@ -3163,7 +3332,7 @@ mod tests {
 
             window.content.perform(Action::Move(Motion::Home));
             let (_, text) = window.caret_and_text();
-            assert_eq!(text, unscrolled, "Home shows the line from its start");
+            assert!(begins_at(text, unscrolled), "after Home it is at {text}");
 
             // Unwrapped, the same place in the text is much further to the right.
             window.wrapping = Wrapping::Word;
@@ -3257,10 +3426,16 @@ mod tests {
                 "{spare} px to spare: the caret is at {caret}, the edge at {edge}"
             );
             if spare > 1.0 {
-                assert_eq!(text, unscrolled, "{spare} px to spare are enough");
+                assert!(
+                    begins_at(text, unscrolled),
+                    "{spare} px to spare are enough"
+                );
                 window.content.perform(Action::Scroll { lines: 60 });
                 let (_, text) = window.caret_and_text();
-                assert_eq!(text, unscrolled, "{spare} px to spare: nobody scrolled");
+                assert!(
+                    begins_at(text, unscrolled),
+                    "{spare} px to spare: nobody scrolled"
+                );
             }
             window.content.perform(Action::Move(Motion::Home));
             window.next_frame(false);
@@ -3296,7 +3471,10 @@ mod tests {
                     for c in text.chars() {
                         window.content.perform(Action::Edit(Edit::Insert(c)));
                         let (_, now) = window.caret_and_text();
-                        assert_eq!(now, start, "the text moved at {c:?}, {shift} letters first");
+                        assert!(
+                            begins_at(now, start),
+                            "the text moved to {now} at {c:?}, {shift} letters first"
+                        );
                     }
                 }
             }
@@ -3324,7 +3502,8 @@ mod tests {
             assert!(text < 0.0 && caret < 392.0, "the caret is at {caret}");
             // The rows around it fit, so they are shown from their start.
             window.content.perform(Action::Move(Motion::Down));
-            assert_eq!(window.caret_and_text().1, start, "in the row below");
+            let (_, text) = window.caret_and_text();
+            assert!(begins_at(text, start), "in the row below it is at {text}");
         }
     }
 
@@ -3361,6 +3540,480 @@ mod tests {
                 let moved = mouse::Event::CursorMoved { position };
                 check(&[(moved, position)], "drag", x);
             }
+        }
+    }
+
+    // --- Where the caret is (#381) ---
+
+    /// Puts the caret at `column` of `line`, with nothing selected.
+    fn put_caret(content: &mut Content<iced::Renderer>, line: usize, column: usize) {
+        content.move_to(Cursor {
+            position: Position { line, column },
+            selection: None,
+        });
+    }
+
+    /// At the start of a line the caret is at the edge where the line begins, also before a
+    /// blank at which the line wraps, or before a number in Hebrew or Arabic. The app used to
+    /// crash at both (#381).
+    #[test]
+    fn the_caret_at_the_start_of_a_line_is_at_the_edge_where_it_begins() {
+        let caret_at = |column, line: &str, wrapping| {
+            let mut window = Window::new(&format!("above\n{line}"));
+            window.wrapping = wrapping;
+            let click = Point::new(80.0, 15.0);
+            window.drag(click, click);
+            put_caret(&mut window.content, 1, column);
+            let (_, popup) = window.frame();
+            popup.expect("the editor has the focus").x
+        };
+        let wide = "x".repeat(100);
+        for wrapping in [Wrapping::None, Wrapping::Word] {
+            let left = caret_at(0, "x", wrapping);
+            for blank in [" ", "\t"] {
+                let x = caret_at(0, &format!("{blank}{wide}"), wrapping);
+                assert_eq!(x, left, "{blank:?} and a wide word, {wrapping:?}");
+            }
+            for start in ["", "1 ", "12. ", "2026-12-26 "] {
+                for word in [HEB, ARABIC] {
+                    let x = caret_at(0, &format!("{start}{word}"), wrapping);
+                    // The window is 400 px wide, its padding 5 px and the caret 1 px.
+                    assert!(
+                        (x - 394.0).abs() < 0.1,
+                        "{start:?} and {word}, {wrapping:?}: the caret is at {x}"
+                    );
+                }
+            }
+        }
+    }
+
+    /// In a line of both directions, the caret is where the next character begins, which is on
+    /// the right of a Hebrew letter. At the start and the end of the line it is at the edge
+    /// (#381).
+    #[test]
+    fn the_caret_in_a_line_of_both_directions_is_where_the_next_character_begins() {
+        for (line, rtl) in [
+            (format!("12. {HEB} abc {HEB} 34"), true),
+            (format!("abc {HEB} 12 def {HEB}"), false),
+        ] {
+            let mut window = Window::new(&line);
+            window.next_frame(false);
+            let mut caret_at = |column| {
+                put_caret(&mut window.content, 0, column);
+                let editor = &window.content.0.borrow().editor;
+                match editor.caret_or_selection() {
+                    Some(Selection::Caret(caret)) => (caret.x, editor.glyph_bounds(0, column)),
+                    other => panic!("{other:?} at {column} of {line:?}"),
+                }
+            };
+            for (column, c) in line.char_indices().skip(1) {
+                if !c.is_alphanumeric() {
+                    continue;
+                }
+                let (x, next) = caret_at(column);
+                let (left, _, width) = next.expect("the line is on screen");
+                let begins = if c.is_ascii() {
+                    left
+                } else {
+                    left + width - 1.0
+                };
+                assert!(
+                    (x - begins).abs() < 0.1,
+                    "{column} of {line:?}: the caret is at {x}, and {c:?} begins at {begins}"
+                );
+            }
+            let (start, _) = caret_at(0);
+            let (end, _) = caret_at(line.len());
+            let editor = &window.content.0.borrow().editor;
+            let (view, width) = (editor.bounds().width, editor.min_bounds().width);
+            let edges = if rtl {
+                (view - 1.0, view - width)
+            } else {
+                (0.0, width)
+            };
+            assert!(
+                (start - edges.0).abs() < 0.1 && (end - edges.1).abs() < 0.1,
+                "{line:?} goes from {edges:?}, but the caret from {start} to {end}"
+            );
+        }
+    }
+
+    /// A text, laid out in a window `width` wide and high enough for all of it.
+    fn lay_out_at(width: f32, wrapping: Wrapping, text: &str) -> Content<iced::Renderer> {
+        let mut content = Content::<iced::Renderer>::with_text(text);
+        content.0.get_mut().editor.update(
+            Size::new(width, 1_000.0),
+            iced::Font::DEFAULT,
+            Pixels(16.0),
+            LineHeight::default(),
+            wrapping,
+            &mut highlighter::PlainText,
+        );
+        content
+    }
+
+    /// Whatever a text is made of and wherever it wraps, the caret is in the row of the
+    /// character before or after it, and nothing crashes (#381).
+    #[test]
+    fn the_caret_has_a_place_in_every_text() {
+        const PARTS: [&str; 9] = [
+            "word",
+            " ",
+            "\t",
+            "12",
+            "a-b-c-d-e",
+            HEB,
+            // Arabic lam and alef, which are drawn as one.
+            "\u{644}\u{627}",
+            // An emoji of three characters.
+            "\u{1f468}\u{200d}\u{1f469}",
+            "\r",
+        ];
+        for i in 0..PARTS.len().pow(3) {
+            let text = [i / 81, i / 9 % 9, i % 9].map(|part| PARTS[part]).concat();
+            for wrapping in [Wrapping::None, Wrapping::Word] {
+                let mut content = lay_out_at(40.0, wrapping, &text);
+                for line in 0..content.line_count() {
+                    let line_text = content.line(line).expect("a line").text.into_owned();
+                    let ends = line_text.char_indices().map(|(i, c)| i + c.len_utf8());
+                    for column in std::iter::once(0).chain(ends) {
+                        let at = format!("{column} of line {line} in {text:?}, {wrapping:?}");
+                        put_caret(&mut content, line, column);
+                        check_the_row_of_the_caret(&content, &at);
+                        // Coming from the right, the caret is on the other side of a wrap.
+                        content.perform(Action::Move(Motion::Right));
+                        content.perform(Action::Move(Motion::Left));
+                        check_the_row_of_the_caret(&content, &at);
+
+                        content.move_to(Cursor {
+                            position: Position { line, column },
+                            selection: Some(Position { line: 0, column: 0 }),
+                        });
+                        let selection = content.0.borrow().editor.caret_or_selection();
+                        assert!(matches!(selection, Some(Selection::Range(_))), "{at}");
+                    }
+                }
+            }
+        }
+    }
+
+    /// Checks that the caret is in the row of the character before or after it, and inside
+    /// that row. `at` is for the message.
+    fn check_the_row_of_the_caret(content: &Content<iced::Renderer>, at: &str) {
+        use iced_graphics::text::cosmic_text::LayoutRun;
+        let editor = &content.0.borrow().editor;
+        let Some(Selection::Caret(caret)) = editor.caret_or_selection() else {
+            panic!("no caret at {at}");
+        };
+        let Position { line, column } = editor.cursor().position;
+        let mut rows = editor.buffer().layout_runs();
+        let row = rows
+            .find(|row| row.line_i == line && (row.line_top - caret.y).abs() < 0.1)
+            .unwrap_or_else(|| panic!("{at}: there is no row at {caret:?}"));
+        let lefts = row.glyphs.iter().map(|glyph| glyph.x);
+        let rights = row.glyphs.iter().map(|glyph| glyph.x + glyph.w);
+        let (left, right) = (lefts.fold(caret.x, f32::min), rights.fold(0.0, f32::max));
+        assert!(
+            caret.x >= left && caret.x <= right + 0.1,
+            "{at}: {caret:?} is not in its row"
+        );
+        // Beside a blank that was dropped before the row. The caret is 1 px wide.
+        if row.rtl && row.glyphs.iter().all(|glyph| glyph.start > column) {
+            assert!(
+                caret.x > right - 1.1,
+                "{at}: {caret:?} is not at the start of its row"
+            );
+        }
+        // A blank that was dropped where the line wraps is in no row.
+        let touches = |row: &LayoutRun<'_>| {
+            let mut glyphs = row.glyphs.iter();
+            glyphs.any(|glyph| glyph.start <= column && column <= glyph.end)
+        };
+        let rows = editor.buffer().layout_runs();
+        assert!(
+            touches(&row)
+                || !rows
+                    .filter(|row| row.line_i == line)
+                    .any(|row| touches(&row)),
+            "{at}: {caret:?} is in the wrong row"
+        );
+    }
+
+    /// The theme can change while the caret is out of sight above. All lines get new colours,
+    /// but only those on screen are laid out again, so the caret has no place. The app used to
+    /// crash in the next frame (#381).
+    #[test]
+    fn the_theme_can_change_while_the_caret_is_out_of_sight() {
+        use crate::highlight::{Settings, SyntectHighlighter, to_format};
+        use notepad_syntax::ThemeMode;
+        let mut content = Content::<iced::Renderer>::with_text(&"fn main() {}\n".repeat(200));
+        for theme in [ThemeMode::Light, ThemeMode::Dark, ThemeMode::Dark] {
+            let syntax = "Rust";
+            let element: Element<'_, (), iced::Theme, iced::Renderer> = text_editor(&content)
+                .active_line(true)
+                .height(Length::Fill)
+                .highlight_with::<SyntectHighlighter>(Settings { syntax, theme }, to_format)
+                .into();
+            let mut ui = iced_test::simulator(element);
+            let _ = ui.snapshot(&iced::Theme::Light).expect("a picture");
+            drop(ui);
+            if content.0.borrow().editor.scroll_top() == 0.0 {
+                content.perform(Action::Scroll { lines: 100 });
+            }
+        }
+        assert!(content.0.borrow().editor.scroll_top() > 0.0);
+    }
+
+    /// A click beside the first or the last character of a row puts the caret there, also where
+    /// the row begins or ends inside text that runs against its line, such as an English
+    /// sentence in a Hebrew line (#381).
+    #[test]
+    fn a_click_at_the_start_or_the_end_of_a_row_puts_the_caret_there() {
+        let hyphens = [ARABIC; 30].join("-");
+        for (text, both_ends) in [
+            (
+                format!("{HEB} {}", ["the quick brown fox"; 8].join(" ")),
+                true,
+            ),
+            (format!("see {} end", [HEB; 30].join(" ")), true),
+            ([HEB; 30].join(" "), true),
+            // Here the end of a row and the start of the next one are the same column.
+            (hyphens.clone(), true),
+            // In an English line, iced does not say which of the two it is. A click on the
+            // left, at the end of the row, puts the caret at the start of the next one.
+            (format!("see {hyphens} end"), false),
+        ] {
+            let mut content = lay_out_at(200.0, Wrapping::Word, &text);
+            let rows: Vec<_> = {
+                let editor = &content.0.borrow().editor;
+                let runs = editor.buffer().layout_runs();
+                runs.map(|row| {
+                    let left = row.glyphs.iter().map(|glyph| glyph.x);
+                    let left = left.fold(f32::MAX, f32::min);
+                    (row.line_top, left, left + row.line_w)
+                })
+                .collect()
+            };
+            assert!(rows.len() > 3, "{text:?} has only {} rows", rows.len());
+            // The first and the last row touch an end of the line, where the caret is at the
+            // edge of the row.
+            for &(top, left, right) in &rows[1..rows.len() - 1] {
+                let xs = [right - 1.0, left + 1.0];
+                for x in xs.into_iter().take(if both_ends { 2 } else { 1 }) {
+                    content.perform(Action::Click(Point::new(x, top + 5.0)));
+                    let caret = content.0.borrow().editor.caret_or_selection();
+                    let Some(Selection::Caret(caret)) = caret else {
+                        panic!("{caret:?} after a click at {x}, {top} in {text:?}");
+                    };
+                    assert!(
+                        // Left of the row, it would be outside the text area.
+                        caret.x > left - 0.1
+                            && (caret.x - x).abs() < 3.0
+                            && (caret.y - top).abs() < 0.1,
+                        "a click at {x}, {top} in {text:?} puts the caret at {caret:?}"
+                    );
+                }
+            }
+        }
+    }
+
+    /// Each letter moves the caret on, also one with a mark, which can be two glyphs, and the
+    /// Arabic lam and alef, which are drawn as one (#381).
+    #[test]
+    fn the_caret_moves_on_with_every_letter() {
+        for (text, columns) in [
+            (format!("ab \u{5e9}\u{5b8}{HEB} c"), [3, 7, 9, 11]),
+            ("ab \u{645}\u{644}\u{627}\u{645} c".to_owned(), [3, 5, 7, 9]),
+        ] {
+            let mut content = lay_out_at(400.0, Wrapping::None, &text);
+            let xs = columns.map(|column| {
+                put_caret(&mut content, 0, column);
+                match content.0.borrow().editor.caret_or_selection() {
+                    Some(Selection::Caret(caret)) => caret.x,
+                    other => panic!("{other:?} at {column} of {text:?}"),
+                }
+            });
+            assert!(
+                xs.windows(2).all(|x| x[0] > x[1] + 1.0),
+                "{text:?}: the caret is at {xs:?}"
+            );
+        }
+    }
+
+    /// U+202D makes Hebrew letters run from left to right. The line is still at the right edge,
+    /// and so is the caret (#381).
+    #[test]
+    fn the_caret_is_at_the_text_when_hebrew_letters_run_from_left_to_right() {
+        let text = format!("12\u{202d}{HEB}");
+        let mut content = lay_out_at(400.0, Wrapping::None, &text);
+        put_caret(&mut content, 0, 7);
+        let editor = &content.0.borrow().editor;
+        let (left, ..) = editor.glyph_bounds(0, 7).expect("the line is on screen");
+        let caret = editor.caret_or_selection();
+        assert!(
+            matches!(caret, Some(Selection::Caret(caret)) if (caret.x - left).abs() < 0.1),
+            "{caret:?}, and the letter begins at {left}"
+        );
+    }
+
+    /// Between two blanks that are both dropped where the line wraps, the caret is behind the
+    /// last character of the row, also in text that runs against its line (#381).
+    #[test]
+    fn between_two_dropped_blanks_the_caret_is_behind_the_last_character() {
+        for (start, word) in [("see", HEB), (HEB, "word")] {
+            let text = format!("{start}{}", format!("  {word}").repeat(12));
+            let mut dropped = 0;
+            for width in 60..200 {
+                let mut content = lay_out_at(width as f32, Wrapping::Word, &text);
+                for column in text.match_indices("  ").map(|(blank, _)| blank + 1) {
+                    put_caret(&mut content, 0, column);
+                    let editor = &content.0.borrow().editor;
+                    let glyphs = || editor.buffer().layout_runs().flat_map(|row| row.glyphs);
+                    if glyphs().any(|glyph| glyph.start <= column && column <= glyph.end) {
+                        continue;
+                    }
+                    dropped += 1;
+                    let before = glyphs().filter(|glyph| glyph.end < column);
+                    let last = before.max_by_key(|glyph| glyph.end).expect("a word");
+                    let behind = if last.level.is_rtl() {
+                        last.x
+                    } else {
+                        last.x + last.w
+                    };
+                    let caret = editor.caret_or_selection();
+                    assert!(
+                        matches!(caret, Some(Selection::Caret(caret)) if (caret.x - behind).abs() < 0.1),
+                        "{column} of {text:?} at {width} px: {caret:?}, not {behind}"
+                    );
+                }
+            }
+            assert!(dropped > 0, "no two blanks were dropped in {text:?}");
+        }
+    }
+
+    /// When a key moves the caret just after the wheel, before the next frame, the view goes to
+    /// it (#381).
+    #[test]
+    fn a_key_right_after_the_wheel_brings_the_caret_into_view() {
+        let mut window = Window::new(&long_line("word").repeat(100));
+        let click = Point::new(200.0, 15.0);
+        window.drag(click, click);
+        window.next_frame(false);
+        window.wheel(1.0);
+        window.content.perform(Action::Move(Motion::End));
+        let (caret, _) = window.caret_and_text();
+        assert!(
+            (0.0..395.0).contains(&caret),
+            "after End the caret is at {caret}"
+        );
+    }
+
+    /// Forty words, so a line wider than the window.
+    fn long_line(word: &str) -> String {
+        [word; 40].join(" ") + "\n"
+    }
+
+    /// The text stays where the scrollbar has put it when the caret goes out of sight and comes
+    /// back, and when a Hebrew line moves to the right because a wider one comes into view. In
+    /// none of these cases has the caret moved (#381).
+    #[test]
+    fn scrolling_up_and_down_does_not_move_the_text_sideways() {
+        let mut window = Window::new(&long_line("word").repeat(100));
+        let click = Point::new(200.0, 15.0);
+        window.drag(click, click);
+        window.next_frame(false);
+        window.scroll_sideways(200.0);
+        let (_, text) = window.caret_and_text();
+        let caret_in_view = |window: &Window| {
+            let editor = &window.content.0.borrow().editor;
+            editor.caret_or_selection().is_some()
+        };
+        window.wheel(15.0);
+        window.next_frame(false);
+        assert!(!caret_in_view(&window), "after turning the wheel");
+        window.wheel(-15.0);
+        let (_, now) = window.caret_and_text();
+        assert!(
+            begins_at(now, text),
+            "the wheel has moved the text to {now}"
+        );
+        put_caret(&mut window.content, 6, 0);
+        window.next_frame(false);
+        window.scroll_sideways(200.0);
+        let (_, text) = window.caret_and_text();
+        window.height = 100.0;
+        window.next_frame(false);
+        assert!(!caret_in_view(&window), "in a lower window");
+        window.height = 200.0;
+        let (_, now) = window.caret_and_text();
+        assert!(
+            begins_at(now, text),
+            "a lower window has moved the text to {now}"
+        );
+
+        let lines = long_line(HEB);
+        let wider = lines.replace('\n', HEB) + "\n";
+        for with_the_wheel in [true, false] {
+            let mut window = Window::new(&(lines.repeat(11) + &wider + &lines.repeat(40)));
+            window.line_numbers = false;
+            window.drag(click, click);
+            window.next_frame(false);
+            put_caret(&mut window.content, 5, 0);
+            window.next_frame(false);
+            window.scroll_sideways_from(350.0, 5.0);
+            let (caret, text) = window.caret_and_text();
+            assert!(caret > 400.0, "the caret is still in view, at {caret}");
+            if with_the_wheel {
+                window.wheel(1.0);
+            } else {
+                window.drag(Point::new(396.0, 10.0), Point::new(396.0, 25.0));
+            }
+            let (now, text_now) = window.caret_and_text();
+            assert!(
+                now - text_now > caret - text + 1.0,
+                "no wider line has come into view"
+            );
+            assert!(
+                begins_at(text_now, text),
+                "the text is at {text_now}, with the wheel: {with_the_wheel}"
+            );
+        }
+    }
+
+    /// The view goes to the caret when another text size, the end of wrapping or another text
+    /// puts it somewhere else, also if its column stays the same. In a Hebrew line the caret
+    /// is then as far from the edge at which the line begins as before (#381).
+    #[test]
+    fn the_caret_stays_in_view_when_the_text_around_it_changes() {
+        let check = |window: &mut Window, after: &str| {
+            let (caret, _) = window.caret_and_text();
+            assert!(
+                (5.0..395.0).contains(&caret),
+                "after {after} the caret is at {caret}"
+            );
+        };
+        for (word, column) in [("word", 40 * 5 - 1), (HEB, 0)] {
+            let mut window = Window::new(&long_line(word).repeat(20));
+            window.line_numbers = false;
+            window.wrapping = Wrapping::Word;
+            let click = Point::new(200.0, 15.0);
+            window.drag(click, click);
+            window.next_frame(false);
+            put_caret(&mut window.content, 1, column);
+            window.next_frame(false);
+            window.wrapping = Wrapping::None;
+            check(&mut window, &format!("the end of wrapping in {word:?}"));
+            for size in [20.0, 28.0, 12.0] {
+                window.text_size = size;
+                check(&mut window, &format!("a change to {size} px in {word:?}"));
+            }
+
+            put_caret(&mut window.content, 0, 0);
+            window.next_frame(false);
+            window.wheel(3.0);
+            window.next_frame(false);
+            window.content = Content::with_text(&long_line(&HEB.repeat(2)));
+            check(&mut window, &format!("a Hebrew text in place of {word:?}"));
         }
     }
 
@@ -3668,6 +4321,7 @@ mod tests {
 
     /// The Hebrew word "shalom", four letters written from right to left.
     const HEB: &str = "\u{5e9}\u{5dc}\u{5d5}\u{5dd}";
+    const ARABIC: &str = "\u{645}\u{631}\u{62d}\u{628}\u{627}";
 
     /// Lines that hold several paragraphs of different directions, each with a name and
     /// whether its first paragraph runs from right to left. cosmic-text breaks lines only

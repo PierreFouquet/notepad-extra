@@ -24,10 +24,11 @@ iced does not offer from the cosmic-text buffer inside the editor:
 | `vertical_extent` | the height of the whole text and how far it is scrolled, together | the vertical scrollbar |
 | `scroll_top`, `content_height` | one of the two | tests |
 | `line_height` | the height of a row | dragging the vertical scrollbar |
-| `visible_line_tops` | each line on screen and where it starts | line numbers (#41) |
+| `visible_line_tops` | each line on screen and where it starts | line numbers (#41), finding the caret (#381) |
 | `glyph_bounds` | where a character is and how wide | the boxes around brackets (#41), following a selection (#229) |
 | `visible_width` | how much width the lines on screen need, or one row of them | the bottom scrollbar, how far the text can be scrolled sideways, and whether the caret's row fits (#229) |
 | `visible_runs_include_rtl` | whether right-to-left text is on screen | the editor's width without wrapping (ADR-0071) |
+| `caret_or_selection` | what is selected, or else where the caret is | drawing the two, the band on the caret's line, following the caret, the popup of an input method (#381) |
 
 The scrollbars (#34), the line numbers, the band on the caret's line and the brackets (#41) are all
 drawn in the widget's `draw`. `iced_core` and `iced_graphics` are pinned to the versions iced itself

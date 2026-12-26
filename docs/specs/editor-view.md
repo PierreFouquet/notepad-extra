@@ -73,6 +73,11 @@ The keys are in [Keyboard shortcuts](keyboard-shortcuts.md).
   the left end of that row.
 - However far the text is scrolled sideways, clicking and dragging take the character under the pointer.
   An input method, with which you write Chinese or Japanese for example, opens its popup at the caret.
+- In a line that runs from right to left, as in Hebrew or Arabic, the caret is at the right edge at the
+  start of the line and to the left of the text at its end, also if a number stands there. In between it
+  is where the next character begins: on the right of a Hebrew letter, on the left of a digit. The same
+  goes for a Hebrew or Arabic word in an English line. At the end of a wrapped row it is behind the last
+  character.
 - Each tab keeps its own caret, selection and scroll position (ADR-0041).
 
 ### Right-click menu
@@ -98,9 +103,11 @@ The keys are in [Keyboard shortcuts](keyboard-shortcuts.md).
   until you click into the text. Escape has the same effect.
 - #230: near the right or bottom edge of the window, part of the right-click menu is cut
   off.
-- #310: in a line that runs from right to left, the blue of a selection and the caret are drawn at the
-  left edge and not at the text. Without wrapping, the view follows the caret there, so the text can be
-  out of sight.
+- #310: in a line that runs from right to left, the blue of a selection is drawn at the left edge and
+  not at the text.
+- #453: without wrapping, the start of Hebrew and Arabic lines goes out of view when scrolling down
+  brings a wider line into view. When making the window higher does that, the text can also jump back to
+  the caret.
 - #290: without wrapping, scrolling one tab sideways scrolls the others too.
 - #291: a click on the toolbar or the status bar does not close the right-click menu. A button that
   is clicked there does its work as usual.
@@ -112,9 +119,10 @@ The keys are in [Keyboard shortcuts](keyboard-shortcuts.md).
   screen and not at the start of the line.
 - #365: Delete does not bring the caret back into view after you have scrolled away from it.
 - #395: after scrolling sideways, a right-click in the text moves it sideways.
-- #381: the app crashes when the caret is at the start of a line in Hebrew or Arabic that begins with a
-  number of two or more digits. With wrapping on, it also does so at the start of a line with one space
-  or tab before a word wider than the window.
+- #383: with wrapping on, the end of a Hebrew or Arabic word that is wider than the window is out of
+  sight at the left edge, and the view cannot go there.
+- #456: without wrapping, a search result at the start of a long Hebrew or Arabic line is cut off at the
+  right edge.
 - #382: with wrapping on, the caret is out of sight behind a space at the end of a full row, and hardly
   visible behind a letter that ends right at the edge.
 
@@ -168,6 +176,17 @@ The keys are in [Keyboard shortcuts](keyboard-shortcuts.md).
   `text_editor::tests::dragging_after_scrolling_sideways_selects_what_is_drawn_under_the_pointer`,
   `text_editor::tests::the_input_method_opens_at_the_caret_after_scrolling_sideways`,
   `text_editor::tests::the_pointer_is_a_hand_over_the_handle_of_the_bottom_scrollbar`.
+- Where the caret is: `text_editor::tests::the_caret_at_the_start_of_a_line_is_at_the_edge_where_it_begins`,
+  `text_editor::tests::the_caret_in_a_line_of_both_directions_is_where_the_next_character_begins`,
+  `text_editor::tests::the_caret_moves_on_with_every_letter`,
+  `text_editor::tests::the_caret_is_at_the_text_when_hebrew_letters_run_from_left_to_right`,
+  `text_editor::tests::a_click_at_the_start_or_the_end_of_a_row_puts_the_caret_there`,
+  `text_editor::tests::between_two_dropped_blanks_the_caret_is_behind_the_last_character`,
+  `text_editor::tests::the_caret_has_a_place_in_every_text`,
+  `text_editor::tests::the_theme_can_change_while_the_caret_is_out_of_sight`,
+  `text_editor::tests::scrolling_up_and_down_does_not_move_the_text_sideways`,
+  `text_editor::tests::a_key_right_after_the_wheel_brings_the_caret_into_view`,
+  `text_editor::tests::the_caret_stays_in_view_when_the_text_around_it_changes`.
 - Caret and tabs: `tests::switching_tabs_restores_the_caret`,
   `tests::closing_the_active_tab_keeps_the_survivor_caret`.
 - Right-click menu: `tests::right_click_opens_the_menu_and_every_action_closes_it`,
@@ -191,3 +210,4 @@ The keys are in [Keyboard shortcuts](keyboard-shortcuts.md).
 | #228 | After scrolling sideways, clicks, dragging to select and the popup of an input method go by where the text is drawn. Where the parts of the editor are is worked out in one place | accepted |
 | #229 | Without wrapping, the caret and a selection made by a command, such as a search result, come into view sideways too, also with line numbers on. A click or a drag in the text no longer moves it sideways | accepted |
 | #229 | With wrapping on, the text moves sideways only for the caret in a word wider than the window, and all rows are shown from their start again when the caret goes to a row that fits | accepted |
+| #381 | The app no longer crashes when the caret is at the start of a Hebrew or Arabic line that begins with a number, or, with wrapping on, of a line with one space or tab before a word wider than the window. Nor does it when the theme or the language changes while the caret is out of sight above. It finds the place of the caret itself, and in a line that runs from right to left the caret is drawn at the text | accepted |

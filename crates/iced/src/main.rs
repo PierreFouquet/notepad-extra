@@ -8555,21 +8555,23 @@ mod ui_tests {
         let (shell, _) = Shell::new();
         for on_the_list in [false, true] {
             let mut ui = simulator(shell.view());
-            let dropdown = dropdown_at(&mut ui, "Editor font:");
-            let first_entry = Point::new(dropdown.x, dropdown.y + 28.0);
+            let dropdown = dropdown_at(&mut ui, "Language:");
+            // Without the list, this is the text, and a click there sends a message too.
+            let entry = Point::new(dropdown.x, dropdown.y + 200.0);
             let (what, clicks) = if on_the_list {
-                ("the list", [(dropdown, Left), (first_entry, Right)])
+                ("the list", [(dropdown, Left), (entry, Right)])
             } else {
                 ("the dropdown", [(dropdown, Right), (dropdown, Left)])
             };
             for (place, button) in clicks {
                 click_with(&mut ui, place, button);
             }
-            click_at(&mut ui, first_entry);
+            click_at(&mut ui, entry);
             let messages = sent(ui);
             assert!(
-                matches!(messages[..], [Message::SetEditorFont(_)]),
-                "no font was chosen after a right-click on {what}: {messages:?}"
+                matches!(messages[..], [Message::SetLanguage(_)]),
+                "a right-click on {what}, and only the left click after it should choose a \
+                 language: {messages:?}"
             );
         }
     }

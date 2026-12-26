@@ -39,7 +39,7 @@ the file is read and hashed, and only a different content is announced.
   later, and a change in between that kept the size was never noticed (#384).
 - The clock for the times moves in steps: of two seconds on FAT, of one second on an ext4 with inodes of
   128 bytes, and of a few milliseconds on most others. A change that keeps the size and comes in the same
-  step as the version that the app knows is not noticed.
+  step as the version that the app knows is not noticed (#505).
 - After a file was loaded again, the app looks at it once more, because reports that came during the read
   were compared with the old text (#384).
 - A file can change again while it is read. So an announcement goes away only if the file still has the

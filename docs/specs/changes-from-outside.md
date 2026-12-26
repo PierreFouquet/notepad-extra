@@ -137,9 +137,12 @@ decision to the user.
   opening any file can do the same. If any file is then opened or closed, or if the folder of one is
   deleted or made again, changes to files on other drives are not noticed either until the drive answers,
   and `Save` overwrites them without asking.
-- #384: on a drive that only knows the time to the second or to two seconds, such as FAT, a change is
+- #505: on a drive that only knows the time to the second or to two seconds, such as FAT, a change is
   never noticed if it keeps the size of the file and comes within that time after the version that the
   app has read or saved. `Save` then overwrites it without asking.
+- #513: if a link is pointed at another file with the same time and size, the app can miss that. It
+  happens if a tab is opened or closed within the next two seconds, or if the file is just being checked
+  or saved. `Save` then overwrites the other file without asking.
 - #211: a change is noticed a moment late, and a `Save` in that moment overwrites it without asking.
 - #465: if two tabs have one file through hard links in two folders, what one of them saves is
   not announced in the other, and `Save` there overwrites it without asking.

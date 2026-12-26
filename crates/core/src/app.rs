@@ -3280,6 +3280,13 @@ mod tests {
             update(&mut s, Message::ReplaceNext { selection });
             assert_eq!(s.active_doc().content(), replaced, "{selection:?}");
         }
+
+        // The current match right behind the caret is not selected, so it is the next one.
+        let mut s = State::default();
+        update(&mut s, Message::Edited("foo foo foo".into()));
+        find_for(&mut s, "foo");
+        let fx = update(&mut s, Message::FindNext { selection: (0, 0) });
+        assert_eq!(reveal(&fx), Some((0, 3)));
     }
 
     #[test]

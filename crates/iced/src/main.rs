@@ -209,8 +209,9 @@ fn request_exit() -> Task<Message> {
 
 /// Turn a key press into a [`Message`] for the keyboard shortcuts (#39), whatever has
 /// the focus. `at` is the widget that has it, which matters only for Undo and Redo: in a
-/// field of the find bar they are for that field (#224). For a key without Ctrl, Cmd or
-/// Alt it can be `None` although something has the focus, because nobody has looked.
+/// field of the find bar they become [`Message::UndoIn`] and [`Message::RedoIn`] (#224).
+/// For a key without Ctrl, Cmd or Alt it can be `None` although something has the focus,
+/// because nobody has looked.
 ///
 /// * **F3 / Shift+F3**: find the next / previous match.
 /// * **Escape**: close the About panel or the find bar. [`Shell::dispatch`] looks which
@@ -2226,9 +2227,11 @@ impl Shell {
     /// [`Shell::replaced`].
     fn replace(&mut self, message: core::Message) -> Task<Message> {
         let [before, _] = self.core.active_doc().next_steps();
+        // `apply_core` clears `replaced`, because the new step is not in it yet.
         let row = self.replaced.clone();
         let task = self.apply_core(message, Resync::No);
         let doc = self.core.active_doc();
+        // Without a match there is no new step.
         if let [Some(step), _] = doc.next_steps()
             && before != Some(step)
         {

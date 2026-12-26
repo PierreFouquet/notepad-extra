@@ -59,10 +59,11 @@ Finding text in the active tab, replacing it, and going to a line by its number.
   row, each Ctrl+Z takes back one. Once all of them are taken back, Ctrl+Z goes on with what was typed
   in the field. After that, Redo in a field is only for that field too, and the replacements come back
   with the `Redo` button, or with Ctrl+Y in the text.
-- This ends when a field, the text or the tab changes, or when the bar is opened anew. Going to the next
-  match or saving does not end it. From then on, Ctrl+Z in a field is only for what was typed there (see
+- "Right after" ends when a field, the text or the tab changes, or when the bar is opened anew. From then
+  on, Ctrl+Z in a field is only for what was typed there (see
   [keyboard shortcuts](keyboard-shortcuts.md#in-the-find-bar)). The `Undo` button still takes back the
-  replacement, and so does Ctrl+Z after Escape or a click in the text.
+  replacement, and so does Ctrl+Z after Escape or a click in the text. Going to the next match or saving
+  does not end it.
 - With `.*`, `$1` or `${name}` in the replacement stands for a group of the search text. Without it,
   `$` is an ordinary character.
 - Without a match, nothing changes and the tab does not become unsaved. The same is true when the

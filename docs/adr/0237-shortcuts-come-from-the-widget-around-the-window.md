@@ -40,10 +40,10 @@ most 500 (ADR-0124). The shell keeps them and not the core, because the text of 
 shell too.
 
 There is one exception: Ctrl+Z right after `Replace` or `All` takes the replacement back. How long that
-lasts is in the [spec](../specs/find-and-replace.md#replacing). The shell remembers which undo steps of
-the document these replacements are. One common order for the steps of the fields and the replacements
-would take more code, because each field undoes only its own steps, and because a change in the text or
-another tab would have to be taken out of that order.
+lasts, and what Redo does then, is in the [spec](../specs/find-and-replace.md#replacing). The shell
+remembers which undo steps of the document these replacements are. One common order for the steps of the
+fields and the replacements would take more code, because each field undoes only its own steps, and
+because a change in the text or another tab would have to be taken out of that order.
 
 ## Consequences
 

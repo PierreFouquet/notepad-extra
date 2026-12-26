@@ -1039,6 +1039,7 @@ mod tests {
                     encoding: FileEncoding::default(),
                     result: Ok(b"a fox".to_vec()),
                 });
+                assert_eq!(app.text(), "a fox");
                 app.send(Message::SelectTextOp("UPPERCASE".into()));
             }),
             ("a new find bar", |app| app.presses(Named::Escape)),
@@ -1073,6 +1074,7 @@ mod tests {
         app.shortcut("z");
         assert_eq!(app.text(), "cat cat", "after the next match");
         app.presses(Named::Enter);
+        assert_eq!(app.text(), "dog cat");
         app.send(Message::Saved {
             id: app.shell.core.active_doc().id,
             path: PathBuf::from("/tmp/cats.txt"),

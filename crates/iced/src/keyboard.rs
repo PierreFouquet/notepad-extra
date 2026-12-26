@@ -876,6 +876,27 @@ mod tests {
         assert_eq!(app.text(), "y");
     }
 
+    /// The same with Escape: it closes the find bar, so Undo and Redo are for the text.
+    #[test]
+    fn undo_and_redo_right_after_escape_are_for_the_text() {
+        let escape = simulator::press_key(Named::Escape, None);
+        let mut app = App::start();
+        app.types("cat cat");
+        app.shortcut("f");
+        app.types("cat");
+        app.shortcut("h");
+        app.types("dog");
+        app.clicks("All");
+        assert_eq!(app.text(), "dog dog");
+        for (key, text) in [("z", "cat cat"), ("y", "dog dog")] {
+            app.shortcut("h");
+            let press = with(Modifiers::COMMAND, character(key));
+            app.events(&[escape.clone(), press]);
+            assert_eq!(app.text(), text);
+            assert_eq!(app.shell.core.find.replacement, "dog");
+        }
+    }
+
     /// #224
     #[test]
     fn undo_and_redo_change_the_field_with_the_caret_and_nothing_else() {

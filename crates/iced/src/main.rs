@@ -1852,6 +1852,10 @@ impl Shell {
             Message::FindQueryChanged(q) => self.typed_into(FindField::Find, q),
             Message::ReplaceQueryChanged(r) => self.typed_into(FindField::Replace, r),
             Message::GoToInputChanged(s) => self.typed_into(FindField::GoTo, s),
+            // While the app was busy, Escape may have closed the bar before this key (#432).
+            // Then it is for the document.
+            Message::UndoIn(_) if !self.core.find.open => self.dispatch(Message::Undo),
+            Message::RedoIn(_) if !self.core.find.open => self.dispatch(Message::Redo),
             Message::UndoIn(field) => self.step_in(field, core::History::undo),
             Message::RedoIn(field) => self.step_in(field, core::History::redo),
             Message::FindNext => self.apply_core(core::Message::FindNext, Resync::No),

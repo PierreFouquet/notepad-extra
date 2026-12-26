@@ -100,6 +100,9 @@ open.
 - #367: Ctrl+`0` does nothing on the number pad, or where a digit needs Shift, as on a French keyboard.
   Where the sign for zooming needs Shift, only the one of the number pad works. Ctrl+Q does nothing
   where the Q key types a sign, as on a Greek or a Hebrew keyboard.
+- #432: while the app is busy, what is typed right after Ctrl+F, Ctrl+H, Ctrl+G or Escape goes to where
+  the cursor was before. A letter typed right after Ctrl+Z in a field of the find bar is added to the
+  text from before, so the undo has no effect.
 - #223: Tab types nothing in the text, so a tab can only be pasted.
 - #282: Ctrl+F does not select the old search text, so what is typed is added to it.
 - #284: Ctrl+Home does not scroll to the top when the caret is already there.
@@ -125,7 +128,8 @@ open.
   `tests::plain_keys_and_unbound_accelerators_are_left_alone`,
   `tests::on_event_passes_window_events_on_and_leaves_key_presses_alone`,
   `keyboard::tests::a_shortcut_works_once_whatever_is_open`.
-- What was typed before it: `keyboard::tests::a_letter_typed_right_after_undo_is_not_what_it_takes_back`.
+- What was typed before it: `keyboard::tests::a_letter_typed_right_after_undo_is_not_what_it_takes_back`,
+  `keyboard::tests::undo_and_redo_right_after_escape_are_for_the_text`.
 - Other keyboards: `tests::a_letter_that_is_not_latin_counts_as_the_place_of_its_key`,
   `tests::a_latin_letter_or_a_sign_counts_wherever_its_key_is`,
   `keyboard::tests::select_all_copy_and_paste_work_with_a_russian_keyboard`.

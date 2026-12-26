@@ -229,8 +229,9 @@ How files are opened and saved. The app changes nothing in them that the user di
   Windows share in a virtual machine (#490).
 - No test: that a save swaps on each of the file systems in ADR-0241. If the usual folder for tests is
   on another one, the tests use `/dev/shm`.
-- Only if the program with the tests is on a disk and not in memory: a save that does not swap waits. In CI,
-  the test fails if it is not.
+- Only if the program with the tests is on a disk and not in memory, and waiting is not switched off, as some
+  builds of packages do: a save that does not swap waits, and an error that comes meanwhile is one of the
+  save. Elsewhere the tests say that they see nothing. On GitHub they fail then.
 - Only if root runs the tests: a file of another owner keeps it. Only if an ordinary user runs them, as
   in CI: a read-only file is not replaced, and a tag that may not be read stays.
 - No test: the system's file pickers themselves.

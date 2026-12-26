@@ -947,29 +947,46 @@ mod tests {
                 .map_or(0, |bytes| bytes.parse().expect("a number"))
         }
 
+        /// Some builds of packages switch waiting off or keep the test program in memory. A
+        /// test of the waiting is blind there. It says so and passes, but not on GitHub, where
+        /// changes are checked.
+        fn check_that_waiting_shows(shows: bool) {
+            println!("this test can see whether a save waits: {shows}");
+            let may_be_blind = std::env::var_os("GITHUB_ACTIONS").is_none();
+            assert!(shows || may_be_blind, "this test sees nothing here");
+        }
+
         /// There is no old file here, so the save writes into `path` itself.
         #[test]
         fn a_save_that_does_not_swap_waits_for_the_disk() {
+            // The usual folder for tests can be in memory, where there is no disk to wait for.
+            // The folder of the test program hardly ever is.
+            let program = std::env::current_exe().expect("the test program");
+            let dir = tempdir_in(program.parent().expect("a folder")).expect("tempdir");
+            let path = dir.path().join("a.txt");
             let text = [b'a'; 100_000];
-            let not_on_the_disk_after = |save: &dyn Fn(&Path)| {
-                // The usual folder for tests can be in memory, where there is no disk to wait
-                // for. The folder of the test program hardly ever is.
-                let program = std::env::current_exe().expect("the test program");
-                let dir = tempdir_in(program.parent().expect("a folder")).expect("tempdir");
-                let path = dir.path().join("a.txt");
-                save(&path);
-                let before = thrown_away();
-                fs::remove_file(&path).expect("delete the file");
-                thrown_away() - before
+            let not_on_the_disk_after = |save: &dyn Fn()| {
+                // One count can miss them: Linux may have written them already, or a program
+                // that another test starts still holds the file. So take the largest of many.
+                let counts = (0..20).map(|_| {
+                    save();
+                    let before = thrown_away();
+                    fs::remove_file(&path).expect("delete the file");
+                    thrown_away() - before
+                });
+                counts.max().expect("20 counts")
             };
-            // Where this is 0, the test cannot see anything. That is all right on a computer
-            // that keeps the test program in memory, but not where a change is checked.
-            let without = not_on_the_disk_after(&|path| fs::write(path, text).expect("write"));
-            println!("without waiting, {without} bytes are not on the disk");
-            let must_see = std::env::var_os("CI").is_some(); // GitHub sets it
-            assert!(without > 0 || !must_see, "this test sees nothing here");
-            let save = |path: &Path| write_file_bytes(path, &text).expect("save");
-            assert_eq!(not_on_the_disk_after(&save), 0);
+            let write = || fs::write(&path, text).expect("write");
+            let write_and_wait = || {
+                write();
+                let file = File::open(&path).expect("open it");
+                file.sync_all().expect("wait");
+            };
+            let without = not_on_the_disk_after(&write);
+            let with = not_on_the_disk_after(&write_and_wait);
+            check_that_waiting_shows(without > with);
+            let save = || write_file_bytes(&path, &text).expect("save");
+            assert_eq!(not_on_the_disk_after(&save), with);
         }
 
         /// Linux has this file so that programs can try what they do when a drive is full.
@@ -989,8 +1006,10 @@ mod tests {
                 .read(true)
                 .custom_flags(OFlags::PATH.bits() as i32);
             let file = only_named.open(dir.path()).expect("open the folder");
-            let error = write_to_disk(file, b"").expect_err("nothing to wait for");
-            assert_eq!(error.raw_os_error(), Some(Errno::BADF.raw_os_error()));
+            let waited = file.sync_all().map_err(|e| e.raw_os_error());
+            check_that_waiting_shows(waited.is_err());
+            let saved = write_to_disk(file, b"").map_err(|e| e.raw_os_error());
+            assert_eq!(saved, waited);
         }
 
         #[test]

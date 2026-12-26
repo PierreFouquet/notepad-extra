@@ -502,6 +502,9 @@ mod tests {
     fn whole_word_only_matches_bounded_words() {
         let m = Matcher::new("cat", opts(false, true, false)).unwrap();
         assert_eq!(m.count("cat category concat cat!"), 2); // "cat" and "cat!"
+        // Both ends count for every choice in a regex.
+        let m = Matcher::new("cat|dog", opts(false, true, true)).unwrap();
+        assert_eq!(m.count("cat category hotdog dog"), 2);
     }
 
     #[test]

@@ -155,8 +155,8 @@ keeps it when the file is saved, and never loses a letter by saving in one that 
   `encoding::tests::utf16_le_round_trips_with_bom`,
   `encoding::tests::utf16_be_round_trips_with_bom`,
   `tests::opening_utf16_le_bom_bytes_decodes_and_status_names_the_encoding`.
-- Every file opens: `encoding::tests::arbitrary_binary_opens_without_error`,
-  `encoding::tests::decode_never_panics`,
+- Every file opens: `encoding::tests::decode_never_panics`,
+  `tests::dropping_a_binary_file_opens_it`,
   `tests::opening_non_utf8_bytes_opens_lossily_without_error`.
 - Bytes that cannot be read: `encoding::tests::a_decode_says_whether_it_replaced_something`,
   `encoding::tests::a_lossy_decode_is_one_that_a_strict_decode_refuses`,
@@ -182,6 +182,7 @@ keeps it when the file is saved, and never loses a letter by saving in one that 
   `app::tests::set_encoding_on_a_dirty_tab_converts_and_threads_into_the_next_save`,
   `app::tests::set_encoding_on_an_untitled_buffer_converts`,
   `app::tests::convert_then_save_clears_the_dirty_marker`,
+  `app::tests::a_convert_leaves_the_eol_untouched`,
   `encoding::tests::utf8_bom_flag_controls_the_signature`,
   `encoding::tests::windows_1252_round_trips_via_forced_decode`,
   `encoding::tests::iso_8859_variants_round_trip`, `encoding::tests::shift_jis_and_gbk_round_trip`.
@@ -227,7 +228,6 @@ keeps it when the file is saved, and never loses a letter by saving in one that 
 - No test: a save puts its bytes together in blocks of 4 KB. That only saves time too: without the blocks, a
   text of 10 MB in `Shift_JIS` with a character in each line that the library does not write takes 4.3 s
   instead of 0.2 s.
-- No test: choosing another encoding leaves the line endings as they are (#267).
 - No test: `Load anyway` is red.
 - First contact: `evals/encodings.md`.
 

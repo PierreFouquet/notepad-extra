@@ -1232,14 +1232,6 @@ mod tests {
         assert!(decode_strict(&bytes, fe("Windows-1252")).is_ok());
     }
 
-    #[test]
-    fn arbitrary_binary_opens_without_error() {
-        // Not valid UTF-8, but it must still give some text.
-        let bytes: Vec<u8> = (0u8..=255).cycle().take(1024).collect();
-        let (text, _, _) = decode(&bytes);
-        assert!(!text.is_empty());
-    }
-
     proptest! {
         /// `decode` never panics, whatever the bytes.
         #[test]

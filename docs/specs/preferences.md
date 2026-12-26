@@ -73,8 +73,8 @@ button to save them: a setting is changed where it is used, and kept from then o
   `app::tests::preferences_snapshot_reflects_the_live_prefs`,
   `app::tests::apply_preferences_restores_zoom_and_wrap`,
   `app::tests::apply_preferences_restores_theme`,
-  `app::tests::apply_preferences_does_not_itself_request_a_save`,
-  `tests::preferences_persist_across_a_simulated_restart` (only the reading, #267).
+  `tests::boot_with_no_files_keeps_the_single_untitled_tab`,
+  `tests::preferences_persist_across_a_simulated_restart`.
 - The file: `tests::config_path_lands_in_a_per_user_notepad_extra_dir`,
   `tests::a_missing_config_loads_defaults_like_first_run`,
   `io::tests::atomic_write_then_read_roundtrip_and_creates_dirs`.
@@ -87,6 +87,7 @@ button to save them: a setting is changed where it is used, and kept from then o
   `tests::a_corrupt_config_loads_defaults_without_panicking`.
 - Saving safely: `io::tests::atomic_write_overwrites_and_leaves_no_temp`,
   `io::tests::replacing::a_save_that_ends_halfway_leaves_the_old_file_whole` (only on Linux),
+  `io::tests::atomic_write_replaces_the_old_file_and_never_writes_into_it`,
   `tests::concurrent_pref_writes_coalesce_to_the_latest_snapshot`.
 - No test: the exact folder on each system.
 - No test: the app goes on working when the settings cannot be saved.

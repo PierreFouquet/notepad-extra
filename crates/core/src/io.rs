@@ -329,6 +329,20 @@ mod tests {
     }
 
     #[test]
+    fn atomic_write_replaces_the_old_file_and_never_writes_into_it() {
+        // Writing into the old file would leave half a file after a crash (#96). A
+        // second name for it shows that it still holds the old content.
+        let dir = tempdir().expect("tempdir");
+        let path = dir.path().join("preferences.json");
+        let old = dir.path().join("old.json");
+        fs::write(&path, "old").expect("seed file");
+        fs::hard_link(&path, &old).expect("second name");
+        write_file_atomic(&path, "new").expect("write");
+        assert_eq!(read_file(&path).expect("read"), "new");
+        assert_eq!(read_file(&old).expect("read"), "old");
+    }
+
+    #[test]
     fn atomic_write_over_a_directory_errors_and_keeps_no_temp() {
         // A folder at `path` makes the rename fail. That must give an error, no
         // panic, and leave no temporary file.
@@ -378,7 +392,7 @@ mod tests {
     fn write_file_bytes_roundtrips_and_creates_dirs() {
         let dir = tempdir().expect("tempdir");
         let path = dir.path().join("nested").join("doc.txt");
-        let bytes = [0xEF, 0xBB, 0xBF, b'h', b'i']; // UTF-8 BOM + "hi"
+        let bytes = *b"\xEF\xBB\xBFhi\r\n\xFF"; // UTF-8 BOM + "hi" + a Windows line ending + junk
         write_file_bytes(&path, &bytes).expect("write");
         assert_eq!(fs::read(&path).expect("raw"), bytes);
     }
@@ -907,7 +921,7 @@ mod tests {
         assert!(!is_safe_external_url("javascript:alert(1)"));
         assert!(!is_safe_external_url("https://")); // no host
         assert!(!is_safe_external_url("https://exa mple.com")); // whitespace
-        assert!(!is_safe_external_url("https://example.com\n")); // control
+        assert!(!is_safe_external_url("https://example.com\u{7}")); // control
         assert!(!is_safe_external_url("")); // empty
         // A name before `@` hides the real host behind it, so both forms are
         // refused: a plain `user@host`, and `trusted.com@evil.com`.
@@ -951,9 +965,13 @@ mod tests {
     #[test]
     fn open_external_refuses_unsafe_urls_without_spawning() {
         // An unsafe URL gives an error, and no program is started.
-        assert!(open_external("javascript:alert(1)").is_err());
-        assert!(open_external("http://example.com").is_err());
-        assert!(open_external("").is_err());
+        // Without `xdg-open` there would be an error too, but another one.
+        for url in ["javascript:alert(1)", "http://example.com", ""] {
+            assert_eq!(
+                open_external(url),
+                Err(format!("Refusing to open unsafe URL: {url}"))
+            );
+        }
     }
 
     #[test]
@@ -997,13 +1015,21 @@ mod tests {
 
     #[test]
     fn spawn_detached_launches_a_harmless_command() {
-        // Really start a command, one that does nothing. This returns without
+        // Really start a command, one that makes a folder. This returns without
         // waiting for it.
+        let dir = tempdir().expect("tempdir");
+        let made = dir.path().join("made");
+        let path = made.to_str().unwrap().to_string();
         #[cfg(windows)]
-        let (program, args) = ("cmd", vec!["/C".to_string(), "exit".to_string()]);
+        let (program, args) = ("cmd", vec!["/C".to_string(), "mkdir".to_string(), path]);
         #[cfg(not(windows))]
-        let (program, args) = ("true", Vec::<String>::new());
-        assert!(spawn_detached(program, &args).is_ok());
+        let (program, args) = ("mkdir", vec![path]);
+        assert_eq!(spawn_detached(program, &args), Ok(()));
+        let appeared = (0..3000).any(|_| {
+            std::thread::sleep(std::time::Duration::from_millis(10));
+            made.is_dir()
+        });
+        assert!(appeared, "the command did not run: there is no folder");
     }
 
     #[test]

@@ -53,7 +53,7 @@ the other encoding.
 - This was so before, but only if the library had a code for all other characters of the text. It has none
   for `哋`, for example. So a file from Hong Kong with `嘅` and `哋` could not be saved, and it stayed whole.
   Now it is written without a word, and `iconv` and Python stop at the first `嘅`. The app still reads it,
-  and so does every program that follows the same standard. #NNN is about writing the other code.
+  and so does every program that follows the same standard. #458 is about writing the other code.
 - Always writing GB 18030 would be simpler, but it would change every `€` in a GBK file. As it is, a file
   in GB 18030 that has a `€` but no code of four bytes gets `80` for it, as before (#451). The app cannot
   tell the two files apart by their text.

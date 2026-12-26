@@ -46,7 +46,7 @@ keeps it when the file is saved, and never loses a letter by saving in one that 
   code is the byte or the bytes that stand for one character. The text does not show which of the two the
   file had, so the save writes the one that ADR-0243 says. This is so for about 400 characters of
   `Shift_JIS`, 290 of `EUC-JP`, 100 of `Big5` and 20 of `GBK`. Not every program can read the code that is
-  written then (#NNN).
+  written then (#458).
 - `€` is one of them: it is `80` in GBK and `A2 E3` in GB 18030. A save in `GBK` writes the second code only
   if it writes GB 18030.
 
@@ -99,7 +99,7 @@ keeps it when the file is saved, and never loses a letter by saving in one that 
   Cyrillic letters. `Reopen as…` with `Shift_JIS` shows it as it should be.
 - #451: a file in GB 18030 that has a `€`, but no character that only GB 18030 has, is saved with the `80`
   of GBK in the place of its `A2 E3`. `iconv` and Python cannot read that as GB 18030.
-- #NNN: for 13 characters of `Big5` and 280 of `EUC-JP`, a save writes a code that `iconv` and Python refuse,
+- #458: for 13 characters of `Big5` and 280 of `EUC-JP`, a save writes a code that `iconv` and Python refuse,
   even if they could read the file before, and the app does not say so. `嘅`, the Cantonese word for "of",
   is one of them, and so are `№` and the names `鄧` and `煜`. The app itself reads the file as before.
 - #299: a file in an encoding that is not in the list cannot be corrected if it was recognised

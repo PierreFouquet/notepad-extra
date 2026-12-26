@@ -399,7 +399,7 @@ pub enum Message {
     /// not take our own save for a change by another program. `content` and `encoding`
     /// come back just as they were in the [`Effect::WriteFile`]. The document may have
     /// changed since then, and what is not in the file stays unsaved (#163). The line
-    /// ending does not come back, because the user cannot change it.
+    /// ending does not come back, because it does not count for that.
     FileSaved {
         id: TabId,
         path: PathBuf,

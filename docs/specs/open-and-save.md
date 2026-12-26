@@ -72,6 +72,8 @@ How files are opened and saved. The app changes nothing in them that the user di
   changes the encoding cannot be reached until the message is closed.
 - #216: a save writes into the existing file. If the disk is full or the app is ended in the
   middle of it, the file can be left incomplete.
+- #353: if a file is saved again before the first save is done, it can end up with a mix of both
+  texts, and the tab counts as saved.
 - #295: `Save As` offers neither the name of the file nor its folder.
 
 ## Out of scope

@@ -1682,14 +1682,15 @@ impl Shell {
             Message::DiskEvent(paths) => {
                 // Find the tabs first and copy what is needed from them. `self.core`
                 // must not be borrowed any more when `apply_core` is called below.
-                let targets: Vec<(TabId, Option<DiskMeta>, PathBuf)> = paths
-                    .into_iter()
-                    .filter_map(|path| {
-                        self.core
-                            .docs
-                            .iter()
-                            .find(|d| d.path.as_deref() == Some(path.as_path()))
-                            .map(|d| (d.id, d.disk_meta().copied(), path))
+                // Two tabs can have the same file, and both are told (ADR-0221).
+                let paths: HashSet<PathBuf> = paths.into_iter().collect();
+                let targets: Vec<(TabId, Option<DiskMeta>, PathBuf)> = self
+                    .core
+                    .docs
+                    .iter()
+                    .filter_map(|d| {
+                        let path = d.path.as_ref().filter(|path| paths.contains(*path))?;
+                        Some((d.id, d.disk_meta().copied(), path.clone()))
                     })
                     .collect();
                 let mut tasks = Vec::new();
@@ -8249,6 +8250,37 @@ mod tests {
             "the buffer is kept in memory when the source file is gone"
         );
         let _ = shell.view(); // the bar for a deleted file can be built
+    }
+
+    #[test]
+    fn every_tab_with_the_file_is_told_about_a_change() {
+        // Regression (#209): the search stopped at the first tab with that path, and the
+        // other one overwrote the change without asking. Two tabs get the same file by
+        // `Save As`.
+        let dir = tempfile::tempdir().expect("tempdir");
+        let path = dir.path().join("a.txt");
+        let name = path.to_str().expect("a UTF-8 path");
+        let (mut shell, _) = Shell::new();
+        let first = open_file(&mut shell, name, "hello");
+        let other = open_file(&mut shell, "/tmp/other.txt", "hello");
+        let _ = shell.update(Message::NewTab);
+        let second = shell.core.active_doc().id;
+        let disk = shell.core.docs[0]
+            .disk_meta()
+            .copied()
+            .expect("a fingerprint");
+        saved(&mut shell, second, name, disk);
+
+        // The file is not there, so the check needs no work in the background.
+        let _ = shell.update(Message::DiskEvent(vec![path]));
+        let told: Vec<TabId> = shell
+            .core
+            .docs
+            .iter()
+            .filter(|d| d.disk_status == DiskStatus::Gone)
+            .map(|d| d.id)
+            .collect();
+        assert_eq!(told, [first, second], "and not {other}");
     }
 
     #[test]

@@ -17,7 +17,8 @@ decision to the user.
   every two seconds instead (ADR-0046).
 - A file counts as changed when its time or size differs and its content differs too (ADR-0044). A
   file that was only touched, or written again with the same content, is not announced.
-- A save made by the app itself is not announced.
+- A save made by the app itself is not announced in the tab that was saved. If another tab has the
+  same file, the save is a change from outside for that one (ADR-0221).
 - A file that is open through a symbolic link is announced when the file behind the link changes, if
   both are in the same folder (ADR-0045).
 - The app never changes the text in the tab without being told to (ADR-0043).
@@ -36,6 +37,7 @@ decision to the user.
   `“name” was deleted or moved on disk. Your text is kept here.` with `Save As…` and
   `Keep in editor`.
 - If the file gets its old content back, the announcement goes away.
+- If several tabs have the file, each of them shows the announcement and is answered on its own.
 
 ### Answering
 
@@ -91,7 +93,6 @@ decision to the user.
 - #250: nothing marks a tab whose file changed until that tab is selected.
 - #208: a tab whose file was deleted is not unsaved, so it closes without asking, although its text
   exists nowhere else. It should count as unsaved (ADR-0133).
-- #209: if the same file is open in two tabs, only one of them is told about a change.
 - #213: after another encoding was chosen but not saved, `Reload` reads the file in the new
   encoding and not in the one it is written in.
 - #287: if the other program saved the file in a different encoding, `Reload` shows `�` for the
@@ -124,6 +125,8 @@ decision to the user.
   `tests::reload_is_not_offered_while_quitting_waits_for_a_write`,
   `tests::reload_is_not_offered_while_another_tab_waits_for_its_write_to_close`,
   `app::tests::closing_waits_for_a_save_until_it_is_done_or_called_off`.
+- Two tabs with one file: `tests::every_tab_with_the_file_is_told_about_a_change`,
+  `app::tests::what_one_tab_saves_has_changed_on_disk_for_another_with_the_same_file`.
 - Answers: `app::tests::reload_from_disk_emits_a_reload_then_replaces_the_buffer`,
   `tests::a_reload_that_lands_after_a_tab_switch_rebuilds_the_reloaded_tabs_buffer`,
   `tests::a_reload_for_a_tab_closed_meanwhile_touches_no_buffer`,

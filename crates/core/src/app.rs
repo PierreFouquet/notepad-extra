@@ -3856,9 +3856,9 @@ mod tests {
 
     #[test]
     fn a_reload_shows_a_file_that_does_not_fit_the_chosen_encoding() {
-        // Every file must be shown (ADR-0037), so U+FFFD stands for what is not
-        // valid. In an encoding with a character for every byte, nothing is lost. For
-        // UTF-8, this is what the spec asks for today, and #386 is about it.
+        // Every file must be shown (ADR-0037): with U+FFFD for what is not valid, or
+        // with wrong letters in an encoding that has a character for every byte. This
+        // is what the spec asks for today, and #386 is about it.
         let mut s = opened(b"abc");
         convert(&mut s, "UTF-8 BOM");
         let got = reload(&mut s, b"caf\xe9 cr\xe8me");

@@ -17,9 +17,10 @@ came with the system.
 6. Do not overwrite the file.
 7. In the app, choose UTF-16 LE as the encoding of the file, and do not save.
 8. Close the file in the other program. Now a program that uses the older encoding Windows-1252
-   writes to it. On Linux or macOS, in a terminal: `printf 'caf\351\n' > notes.txt`. On Windows, in
-   PowerShell: `[IO.File]::WriteAllBytes("$pwd\notes.txt", [byte[]](99, 97, 102, 233, 10))`. Take
-   over the new text.
+   writes to it. For that, open a terminal in the folder of the file. On Linux or macOS, enter
+   `printf 'caf\351\n' > notes.txt`. On Windows, in PowerShell, enter
+   `[IO.File]::WriteAllBytes("$pwd\notes.txt", [byte[]](99, 97, 102, 233, 10))`. Take over the new
+   text.
 9. Delete or rename the file outside the app, and find out what happened to your text.
 
 ## Expected

@@ -916,6 +916,20 @@ where
     pub fn perform(&mut self, action: Action) {
         let internal = self.0.get_mut();
 
+        // NOTEPAD-EXTRA(#322)
+        // In an empty line there is nothing to select. The editor would keep an empty
+        // selection, and Copy would then empty the clipboard.
+        if matches!(action, Action::SelectWord | Action::SelectLine) {
+            let line = internal.editor.cursor().position.line;
+            if internal
+                .editor
+                .line(line)
+                .is_none_or(|line| line.text.is_empty())
+            {
+                return;
+            }
+        }
+
         internal.editor.perform(action);
     }
 
@@ -2795,9 +2809,10 @@ mod tests {
         // the parts of the widget are (#228), following the caret sideways (#229), the
         // colour of the line numbers (#239), cutting them off (#283), showing the caret when
         // it has not moved (#284), the place of the bottom scrollbar (#285), a click on
-        // a line number (#318) and where the caret is (#381).
+        // a line number (#318), a double-click on an empty line (#322) and where the caret is
+        // (#381).
         for expected in [
-            25u32, 33, 34, 41, 79, 126, 137, 153, 228, 229, 239, 283, 284, 285, 318, 381,
+            25u32, 33, 34, 41, 79, 126, 137, 153, 228, 229, 239, 283, 284, 285, 318, 322, 381,
         ] {
             assert!(
                 issues.contains(&expected),
@@ -3508,6 +3523,23 @@ mod tests {
         window.drag(click, click);
         let column = window.content.cursor().position.column;
         assert!(column > 100, "the click went to column {column}");
+    }
+
+    // --- Selecting a word or a line with the mouse (#322) ---
+
+    /// A double or triple click on an empty line selects nothing. With an empty selection,
+    /// Ctrl+C would empty the clipboard, and the next Backspace would delete nothing (#322).
+    #[test]
+    fn a_double_click_on_an_empty_line_selects_nothing() {
+        for select in [Action::SelectWord, Action::SelectLine] {
+            let mut content = Content::<iced::Renderer>::with_text("one\n\ntwo");
+            put_caret(&mut content, 1, 0);
+            content.perform(select.clone());
+            assert_eq!(content.selection(), None, "{select:?}");
+            assert_eq!(content.cursor().selection, None, "{select:?}");
+            content.perform(Action::Edit(Edit::Backspace));
+            assert_eq!(content.text(), "one\ntwo", "{select:?}");
+        }
     }
 
     // --- A key shows the caret (#284, #365) ---

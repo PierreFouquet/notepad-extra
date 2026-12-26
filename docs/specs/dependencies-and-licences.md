@@ -85,3 +85,4 @@ Which code from others the project uses, under which conditions, and how that is
 | #271 | The licence check reads the brackets in a licence, and asks a person to look at one that it cannot read (ADR-0097) | accepted |
 | #271 | The licence check covers the crates of all three systems (ADR-0246, in place of ADR-0234) | accepted |
 | #469 | Our copy of cosmic-text may also carry small fixes of our own (ADR-0263) | accepted |
+| #473 | The crates are on their newest releases, `notify` 9.0.1 among them (ADR-0214) | accepted |

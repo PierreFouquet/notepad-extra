@@ -11212,16 +11212,22 @@ mod tests {
         let made = std::process::Command::new("mkfifo").arg(&slow).status();
         assert!(made.expect("mkfifo").success());
 
-        let task = shell.update(report);
-        let (sender, ends) = std::sync::mpsc::channel();
-        let reads = std::thread::spawn(move || results(task).for_each(|m| sender.send(m).unwrap()));
-        let first = ends.recv_timeout(std::time::Duration::from_secs(10));
-        std::fs::write(&slow, "at last").expect("let the read end");
-        reads.join().expect("both reads end");
-        let Ok(Message::DiskChangeObserved { path, .. }) = first else {
-            panic!("the other file waits: {first:?}");
+        // The slow read ends after ten seconds at the latest, so a failure is no hang.
+        let (done, wait) = std::sync::mpsc::channel::<()>();
+        let end_of_the_read = std::thread::spawn(move || {
+            let _ = wait.recv_timeout(std::time::Duration::from_secs(10));
+            std::fs::write(&slow, "at last").expect("let the read end");
+        });
+        // Like iced's window, this thread starts the reads and asks for what they found.
+        let mut found = results(shell.update(report));
+        let first = found.next();
+        drop(done);
+        assert_eq!(found.count(), 1, "the slow one");
+        end_of_the_read.join().expect("write into the pipe");
+        let Some(Message::DiskChangeObserved { path, .. }) = first else {
+            panic!("no result: {first:?}");
         };
-        assert_eq!(path, other);
+        assert_eq!(path, other, "the other file waits");
     }
 
     #[test]
@@ -11856,22 +11862,6 @@ mod tests {
         std::fs::write(&path, "hello").expect("the file is back");
         let _ = shell.update(gone);
         assert!(shell.core.active_doc().disk_status.is_announced());
-    }
-
-    #[test]
-    fn a_report_does_not_make_the_window_wait_for_a_changed_file() {
-        // iced asks a task for its result once on the window's thread. The file must not be
-        // read then, even if the next one is gone and leaves nothing to read.
-        use iced::futures::{FutureExt, StreamExt};
-        let (mut shell, changed, dir) = open_a_real_file();
-        std::fs::write(&changed, "changed").expect("change the file");
-        let gone = dir.path().join("gone.txt");
-        open_file(&mut shell, gone.to_str().expect("a UTF-8 path"), "hello");
-
-        let first = first_message_of_a_new_watch(&shell);
-        let task = shell.update(first);
-        let mut results = iced_test::runtime::task::into_stream(task).expect("a check");
-        assert!(results.next().now_or_never().is_none(), "read at once");
     }
 
     #[cfg(target_os = "linux")]

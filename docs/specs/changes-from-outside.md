@@ -208,9 +208,8 @@ decision to the user.
   `watch::tests::a_link_in_the_root_folder_does_not_count`,
   `watch::tests::links_in_a_circle_come_to_an_end`.
 - A slow drive does not stop the window when a change is reported:
-  `tests::a_report_does_not_make_the_window_wait_for_the_drive`,
-  `tests::a_report_does_not_make_the_window_wait_for_a_changed_file`.
-- A slow drive does not hold up other files:
+  `tests::a_report_does_not_make_the_window_wait_for_the_drive`.
+- A slow drive holds up neither the window nor other files while a file is read:
   `tests::a_file_that_cannot_be_read_yet_does_not_hold_up_the_others`,
   `tests::a_file_that_is_being_read_is_looked_at_again_only_after_that`,
   `tests::a_read_that_never_ends_is_no_obstacle_for_the_next_file_of_the_tab`.

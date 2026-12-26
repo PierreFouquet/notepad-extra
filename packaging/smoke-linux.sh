@@ -137,6 +137,7 @@ launch() {
 # show a dialog, so that a developer's own desktop does not.
 lose_wayland() {
   local code=0
+  : >"$WORK/app.log" # the window of the start before is in it
   env XDG_RUNTIME_DIR="$WORK" WAYLAND_DISPLAY="$WAYLAND_SOCKET_NAME" WAYLAND_DEBUG=1 \
     DISPLAY= DBUS_SESSION_BUS_ADDRESS= timeout 30 "$1" >"$WORK/app.log" 2>&1 &
   local app=$!

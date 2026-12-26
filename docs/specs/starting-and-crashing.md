@@ -94,6 +94,8 @@ the app has to end.
 - The window appears on every supported system: `packaging/smoke-linux.sh`,
   `packaging/smoke-desktop.sh`, `packaging/smoke-windows.ps1`, `packaging/smoke-macos.sh`.
 - No test: a second start opens a second window.
+- No test: `packaging/smoke-linux.sh` empties the log before it takes the display away. Without that
+  it fails only when the app starts slowly.
 - First contact: `evals/starting-and-crashing.md`.
 
 ## Changes

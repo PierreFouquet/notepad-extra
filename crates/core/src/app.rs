@@ -156,7 +156,8 @@ pub struct State {
     pending_quit: Option<Vec<TabId>>,
     /// The texts that the user gave up with the last [`Message::QuitDiscardAll`]: each
     /// document and its revision. What is typed after that answer is asked about again
-    /// (ADR-0171).
+    /// (ADR-0171). Whoever then saves, or is asked about closing a tab, has taken the
+    /// answer back, and the list is empty.
     discarded: Vec<(TabId, u64)>,
     /// The saves that have not ended, oldest first (#353).
     saves: Vec<Save>,
@@ -854,7 +855,10 @@ pub fn update(state: &mut State, message: Message) -> Vec<Effect> {
         Message::SaveRequested => Vec::from_iter(save(state, state.active_doc().id)),
 
         Message::SaveAsRequested { id } => match state.doc_mut(id) {
-            Some(_) => vec![Effect::PickSavePath { id }],
+            Some(_) => {
+                state.discarded.clear();
+                vec![Effect::PickSavePath { id }]
+            }
             None => vec![],
         },
 
@@ -1309,6 +1313,7 @@ fn title_effect(state: &State) -> Vec<Effect> {
 /// and quitting all start here, so none of them overwrites another version without a
 /// question.
 fn save(state: &mut State, id: TabId) -> Option<Effect> {
+    state.discarded.clear();
     let doc = state.docs.iter().find(|d| d.id == id)?;
     if changed_on_disk(state, doc) {
         return Some(confirm_overwrite(doc));
@@ -1432,6 +1437,7 @@ fn close_or_ask(state: &mut State, index: usize) -> Option<Effect> {
     let doc = &state.docs[index];
     state.pending_close.retain(|&pending| pending != doc.id);
     if doc.dirty() {
+        state.discarded.clear();
         return Some(Effect::ConfirmClose {
             id: doc.id,
             title: doc.title().to_string(),
@@ -4771,7 +4777,7 @@ mod tests {
 
     #[test]
     fn what_is_typed_after_discard_all_is_asked_about() {
-        // The window stays open until the file is written, and nothing says why (#353).
+        // The window stays open until the file is written, and nothing says why (#452).
         let mut s = State::default();
         load(&mut s, "/t/b.txt", "b");
         update(&mut s, Message::Edited("given up".into()));
@@ -4787,8 +4793,18 @@ mod tests {
         let mut other = s.clone();
         let id = other.docs[0].id;
         update(&mut other, Message::DiskChanged { id, meta: None });
+        let mut both_changed = other.clone();
         let fx = update(&mut other, Message::QuitSaveAll);
         assert_eq!(asked(&update(&mut other, write_done(&fx))), [id]);
+        // If both have changed, the first question is about the one given up before.
+        let second = both_changed.docs[1].id;
+        let gone = Message::DiskChanged {
+            id: second,
+            meta: None,
+        };
+        update(&mut both_changed, gone);
+        let fx = update(&mut both_changed, Message::QuitSaveAll);
+        assert_eq!(asked(&fx), [id]);
         // The next answer counts for the sentence too.
         assert!(has_quit(&update(&mut s, Message::QuitDiscardAll)));
 
@@ -4798,6 +4814,41 @@ mod tests {
         update(&mut s, Message::SetEncoding("Windows-1252".into()));
         let fx = update(&mut s, write_done(&save));
         assert_eq!((has_quit(&fx), confirm_quit(&fx)), (false, Some(2)));
+    }
+
+    #[test]
+    fn whoever_goes_on_saving_after_discard_all_is_asked_again() {
+        // The app closed with the first save that ended, although a file picker or a
+        // question about another tab was open. Its text was gone.
+        let mut s = State::default();
+        load_with_meta(&mut s, "/t/b.txt", "b", meta(1, 1));
+        update(&mut s, Message::Edited("precious".into()));
+        let b = s.active_doc().id;
+        load(&mut s, "/t/a.txt", "old");
+        let save = type_and_save(&mut s, "new");
+        update(&mut s, Message::TabSelected(0));
+        for (message, is_changed) in [
+            (Message::SaveAsRequested { id: b }, false),
+            (Message::SaveRequested, true),
+            (Message::TabClosed(0), false),
+        ] {
+            let mut s = s.clone();
+            update(&mut s, Message::QuitDiscardAll);
+            if is_changed {
+                let meta = Some(meta(2, 2));
+                update(&mut s, Message::DiskChanged { id: b, meta });
+            }
+            let fx = update(&mut s, message);
+            assert_eq!((fx.len(), writes(&fx).len()), (1, 0), "a question: {fx:?}");
+            let fx = update(&mut s, write_done(&save));
+            assert!(!has_quit(&fx));
+            let asks = if is_changed {
+                !asked(&fx).is_empty()
+            } else {
+                confirm_quit(&fx) == Some(1)
+            };
+            assert!(asks, "{fx:?}");
+        }
     }
 
     #[test]
@@ -5091,7 +5142,8 @@ mod tests {
         /// something has happened that can call it off.
         closing: HashMap<TabId, bool>,
         quitting: Option<bool>,
-        /// The texts that "Discard all" was about.
+        /// The texts that "Discard all" was about. A question about one of them, or a file
+        /// picker for it, means that the user wants it after all.
         given_up: HashMap<TabId, String>,
         has_quit: bool,
     }
@@ -5162,14 +5214,19 @@ mod tests {
                         let old = self.files.insert(path.clone(), String::new());
                         self.running.push((id, path, content, old));
                     }
-                    Effect::PickSavePath { id } => self.picking.push(id),
+                    Effect::PickSavePath { id } => {
+                        self.given_up.remove(&id);
+                        self.picking.push(id);
+                    }
                     Effect::ConfirmClose { id, .. } => {
+                        self.given_up.remove(&id);
                         prop_assert!(self.closing.remove(&id).is_some(), "nobody has closed it");
                     }
                     Effect::ConfirmQuit { .. } => {
                         prop_assert!(self.quitting.take().is_some(), "nobody has quit");
                     }
                     Effect::ConfirmOverwrite { id, .. } => {
+                        self.given_up.remove(&id);
                         if let Some(old) = self.overwrite.replace(id)
                             && old != id
                         {
@@ -5331,7 +5388,7 @@ mod tests {
 
     /// What the user, the drives and other programs do, one after the other, for [`play`].
     fn steps() -> impl Strategy<Value = Vec<(u8, usize)>> {
-        prop::collection::vec((0u8..27, 0usize..4), 0..60)
+        prop::collection::vec((0u8..28, 0usize..4), 0..60)
     }
 
     /// Play these steps with three tabs, and let every write end after that.
@@ -5360,6 +5417,7 @@ mod tests {
                 4 => w.send(&mut s, Message::TabSelected(index))?,
                 5..=7 => w.send(&mut s, Message::SaveRequested)?,
                 8 | 9 => w.pick(&mut s, id, PATHS[tab])?,
+                27 => w.send(&mut s, Message::SaveAsRequested { id })?,
                 10 => {
                     w.closing.insert(id, true);
                     w.send(&mut s, Message::TabCloseSave(id))?;

@@ -68,7 +68,8 @@ The app shows which files have unsaved changes and asks before it throws any of 
   the app asks again instead of closing.
 - Quitting again before everything is saved starts over too, so that `Cancel` keeps the app open.
 - `Discard all` closes the app without saving anything more. What was saved before is still written to
-  its file first. If something is changed until then, the app asks again (ADR-0171).
+  its file first. If something is changed until then, the app asks again (ADR-0171). It also asks again
+  if the user saves in the meantime, or closes a tab with unsaved changes.
 - `Cancel` leaves everything as it was.
 
 ### Known problems
@@ -93,6 +94,8 @@ The app shows which files have unsaved changes and asks before it throws any of 
   always loses one of the two texts. If the two writes overlap, the file ends up with a mix of both.
 - #240: if one of several saves fails, the message about it goes away as soon as another file is
   written. Its tab stays open, but nothing says why.
+- #452: nothing says that the app or a tab waits for a save before it closes. If the drive never
+  answers, the app can only be ended from outside.
 - #217: on a Mac, the system may end the app on Cmd+Q before the question can be asked.
 - #208: a tab whose file was deleted by another program is not unsaved, so it closes without asking,
   although its text exists nowhere else. It should count as unsaved (ADR-0133).
@@ -160,6 +163,10 @@ The app shows which files have unsaved changes and asks before it throws any of 
   `app::tests::a_waiting_question_does_not_end_quitting_when_it_is_abandoned`,
   `app::tests::quitting_waits_for_a_save_that_is_running`,
   `app::tests::what_is_typed_after_discard_all_is_asked_about`,
+  `app::tests::whoever_goes_on_saving_after_discard_all_is_asked_again`,
+  `app::tests::save_all_waits_for_a_save_that_the_user_adds`,
+  `app::tests::the_save_of_another_tab_does_not_decide_for_one_that_failed`,
+  `tests::the_app_closes_before_it_looks_at_the_saved_file`,
   `app::tests::save_all_asks_one_question_at_a_time_when_pairs_of_tabs_have_one_file`,
   `app::tests::a_save_that_has_waited_and_fails_calls_save_all_off`,
   `app::tests::a_save_that_fails_keeps_the_app_open_even_if_nothing_is_unsaved`,

@@ -4577,7 +4577,8 @@ mod tests {
 
     #[test]
     fn keep_mine_ends_when_the_file_and_the_text_are_the_same_again() {
-        let ends: [(&str, fn(TabId) -> Message); 3] = [
+        type End = fn(TabId) -> Message;
+        let ends: [(&str, End); 3] = [
             ("saved", |id| Message::OverwriteConfirmed { id }),
             ("loaded again", |id| Message::FileReloaded {
                 id,

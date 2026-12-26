@@ -840,8 +840,13 @@ mod tests {
                 app.text().to_owned(),
             ]
         };
+        // There is something to undo and to redo in the document too.
         let mut app = App::start();
-        app.types("a cat");
+        app.types("a");
+        app.presses(Named::Enter);
+        app.types("cat");
+        app.shortcut("z");
+        assert_eq!(app.text(), "a\n");
         for (field, shortcut) in ["f", "h", "g"].into_iter().enumerate() {
             app.shortcut(shortcut);
             app.types("ca");
@@ -881,6 +886,23 @@ mod tests {
         app.clicks_at(IN_THE_TEXT);
         app.shortcut("z");
         assert_eq!(app.text(), "", "now the text has it");
+    }
+
+    #[test]
+    fn after_a_replacement_undo_is_for_the_field_until_the_text_has_the_caret() {
+        let mut app = App::start();
+        app.types("cat cat");
+        app.shortcut("f");
+        app.types("cat");
+        app.shortcut("h");
+        app.types("dog");
+        app.presses(Named::Enter);
+        app.shortcut("z");
+        assert_eq!(app.text(), "dog cat");
+        assert_eq!(app.shell.core.find.replacement, "");
+        app.presses(Named::Escape);
+        app.shortcut("z");
+        assert_eq!(app.text(), "cat cat");
     }
 
     #[test]
@@ -932,10 +954,36 @@ mod tests {
         app.shortcut("z");
         assert_eq!(app.shell.core.find.query, "cat", "the selected text");
         app.types("s");
+        app.shortcut("f");
         app.shortcut("z");
+        assert_eq!(app.shell.core.find.query, "cat", "the bar was open already");
         app.shortcut("z");
         assert_eq!(app.shell.core.find.query, "cat");
         assert_eq!(app.text(), "cat");
+    }
+
+    #[test]
+    fn undo_in_a_field_works_with_a_russian_keyboard() {
+        let mut app = App::start();
+        app.types("cat");
+        app.shortcut("f");
+        app.types("dog");
+        app.shortcut_at(Code::KeyZ, "я");
+        assert_eq!(app.shell.core.find.query, "");
+        assert_eq!(app.text(), "cat");
+    }
+
+    /// The app would end, and unsaved text with it.
+    #[test]
+    fn a_step_that_does_not_fit_the_field_does_nothing() {
+        let mut app = App::start();
+        app.shortcut("f");
+        app.types("dog");
+        // Nothing in the shell does this while the bar is open.
+        let other = notepad_core::Message::FindOpenedWith("é".into());
+        let _ = notepad_core::update(&mut app.shell.core, other);
+        app.shortcut("z");
+        assert_eq!(app.shell.core.find.query, "é");
     }
 
     #[test]

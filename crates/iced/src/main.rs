@@ -2225,7 +2225,8 @@ impl Shell {
     }
 
     /// Undo or redo one step in a field of the find bar (#224). `step` says which. The
-    /// caret goes behind what changed, as in the text (ADR-0025).
+    /// caret goes behind what changed, as in the text (ADR-0025). A step made in another
+    /// text than the one in the field does nothing.
     fn step_in(
         &mut self,
         field: FindField,
@@ -2235,6 +2236,9 @@ impl Shell {
             return Task::none();
         };
         let mut text = self.field_text(field).to_owned();
+        if text.get(edit.at..edit.at + edit.removed.len()) != Some(&edit.removed) {
+            return Task::none();
+        }
         edit.apply(&mut text);
         // The field counts what a reader would call characters, and not bytes.
         let caret = text_input::Value::new(&text[..edit.at + edit.inserted.len()]).len();

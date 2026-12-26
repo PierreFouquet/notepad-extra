@@ -2747,8 +2747,13 @@ impl Shell {
 
         // A right-click on the editor opens a cut/copy/paste/select-all menu (#97 item
         // 3, ADR-0161). The editor widget ignores the right button, so the `mouse_area`
-        // around it can catch the click.
-        let mut editor = mouse_area(editor).on_right_press(Message::ContextMenuOpened);
+        // around it can catch the click. The menu opens where the pointer is, so follow it,
+        // also while a menu is open. iced reports each place only once, so the next
+        // right-click could otherwise open the menu at an old one. `update` does not
+        // repaint for this.
+        let editor = mouse_area(editor)
+            .on_right_press(Message::ContextMenuOpened)
+            .on_move(Message::EditorCursorMoved);
         // A menu lies on a see-through layer that covers the editor. A click beside the
         // menu lands on that layer and closes the menu. The layer keeps the click to
         // itself, so the caret in the editor stays where it is.
@@ -2762,10 +2767,6 @@ impl Shell {
         if let Some(anchor) = self.context_menu {
             menus.push(beside(Message::ContextMenuDismissed));
             menus.push(self.context_menu_card(ui, anchor));
-        } else {
-            // Follow the pointer, so that the next right-click knows where to open the
-            // menu. `update` does not repaint for this.
-            editor = editor.on_move(Message::EditorCursorMoved);
         }
         // The tab overflow menu, while it is open (#70, ADR-0055). It floats over the
         // top right corner of the editor. The editor begins right under the tab strip,

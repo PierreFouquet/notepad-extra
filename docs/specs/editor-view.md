@@ -159,6 +159,7 @@ The keys are in [Keyboard shortcuts](keyboard-shortcuts.md).
   `keyboard::tests::typing_does_not_reach_the_text_while_a_menu_is_open`.
 - Right-click menu: `tests::right_click_opens_the_menu_and_every_action_closes_it`,
   `tests::right_click_opens_the_menu_at_the_tracked_cursor`,
+  `keyboard::tests::a_right_click_right_after_closing_the_menu_opens_it_at_the_pointer`,
   `tests::context_select_all_selects_the_whole_buffer`,
   `tests::context_paste_inserts_the_clipboard_through_the_core_edit_path`,
   `tests::context_cut_deletes_the_selection_while_copy_leaves_it`.

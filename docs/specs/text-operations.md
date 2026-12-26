@@ -41,6 +41,10 @@ Fourteen ready-made changes to text, such as sorting lines or changing capitals,
 - `(ignore case)` only affects the order. The lines keep their capitals.
 - If the text ends with a line ending, it still does afterwards. That last line ending does not
   count as an empty line.
+- A single carriage return ends a line too, as in files from the classic Mac OS. The lines are those
+  that the editor shows when the file is opened (ADR-0223).
+- No line ending is converted. When lines change places, the line endings stay where they are. A line
+  that is removed takes its own line ending with it.
 - `Remove Duplicate Lines` keeps the first of each and leaves the order as it was. Lines are the
   same only if every character is, including capitals and spaces.
 - `Remove Blank Lines` removes lines that are empty or hold only whitespace.
@@ -62,14 +66,15 @@ Fourteen ready-made changes to text, such as sorting lines or changing capitals,
 
 ### Known problems
 
-- #235: a file with the line endings of the classic Mac OS is one single line to these
-  operations.
 - #300: the width of four cannot be changed. It should be a preference (ADR-0148).
-- #339: if only blank lines are selected, and the last one without its line ending,
+- #339: if a text has no final line ending and only the blank lines at its end are selected,
   `Remove Blank Lines` leaves an empty line behind.
 - #340: if the last line is selected without its line ending and an operation puts an empty line in
   its place, the next operation leaves that one out. So `Reverse Lines` twice does not bring the old
   order back.
+- #357: in a text with both kinds of line endings, an operation can put an empty line between a
+  carriage return and a line break. That line is gone when the file is saved and opened again. An
+  `LF` file then also counts as `CRLF`, so the next save changes every line ending.
 - #344: without a selection, an operation that changes something above and below the caret moves the
   caret and the view to the last change.
 
@@ -105,6 +110,14 @@ Fourteen ready-made changes to text, such as sorting lines or changing capitals,
   `textops::tests::remove_duplicate_lines_keeps_first_occurrence_and_order`,
   `textops::tests::remove_blank_lines_drops_empty_and_whitespace_only`,
   `textops::tests::removing_only_blank_lines_leaves_none_of_them_behind`.
+- Lines that end in a carriage return: `app::tests::a_text_operation_ends_a_line_at_a_single_cr`,
+  `app::tests::a_text_operation_on_a_selection_ends_a_line_at_a_single_cr`,
+  `app::tests::removing_lines_leaves_the_endings_of_the_others_alone`,
+  `app::tests::a_line_removed_from_a_selection_takes_its_ending_with_it`,
+  `textops::tests::a_line_ending_that_was_not_selected_is_not_selected_afterwards`,
+  `textops::tests::a_cr_file_is_treated_like_an_lf_file`,
+  `tests::a_line_operation_sees_the_lines_the_editor_shows`,
+  `tests::buffer_sync::the_buffer_always_holds_the_documents_text`.
 - Case: `textops::tests::case_conversions`, `textops::tests::title_case_uses_word_boundaries`,
   `textops::tests::toggle_case_handles_multi_char_mappings`.
 - Whitespace: `textops::tests::trim_trailing_whitespace_per_line`,
@@ -119,3 +132,4 @@ Fourteen ready-made changes to text, such as sorting lines or changing capitals,
 | --- | --- | --- |
 | #157 | Written down as it is today | accepted |
 | #227 | An operation on lines leaves out a line that the selection only touches at its start | accepted |
+| #235 | A single carriage return ends a line for the operations too, and the line endings stay as they are | accepted |

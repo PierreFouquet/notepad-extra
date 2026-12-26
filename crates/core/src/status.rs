@@ -5,6 +5,9 @@
 //! (ADR-0004). The shell only turns its cursor into byte offsets and draws the
 //! [`StatusBar`] it gets back.
 //!
+//! If the text holds a `\r`, only the editor knows its lines. The shell then puts the
+//! editor's numbers in place of the line, the column and the number of lines (ADR-0223).
+//!
 //! Columns and lengths are counted in **characters**, not bytes, so an emoji is one
 //! column (ADR-0126).
 //!

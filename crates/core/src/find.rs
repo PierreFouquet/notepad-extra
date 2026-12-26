@@ -276,8 +276,8 @@ pub fn resume_after(text: &str, m: Match) -> usize {
 /// go there.
 ///
 /// The app itself reads the count from [`crate::Document::line_count`] (#126). This
-/// one counts from scratch: when a document is loaded, and in the tests and fuzz
-/// targets.
+/// one counts from scratch: when a document is loaded, to reserve memory in
+/// `Remove Duplicate Lines`, and in the tests and fuzz targets.
 pub fn line_count(text: &str) -> usize {
     count_newlines(text.as_bytes()) + 1
 }

@@ -65,6 +65,9 @@ that nobody sits in front of a frozen window and wonders why.
   far below these limits: 40 KB of zeros take almost a minute.
 - #321: a double-click in a long line of flag emoji freezes the app, also below these limits: 125 KB
   of them take several seconds.
+- #391: the question says that a file with classic Mac OS line endings is `edited as one very long
+  line`. The status bar, `Go to line:` and the text operations count its lines like those of any other
+  file.
 
 ## Out of scope
 

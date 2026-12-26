@@ -8,7 +8,8 @@ from and which licence it has. It is written for the people who check licences f
 The other crates we use are not copied here. Cargo gets them when it builds the app, and
 [packaging/CRATE-LICENSES.md](packaging/CRATE-LICENSES.md) lists the ones in the Linux build with their
 licences. Crates that only Windows or macOS needs are not on it (ADR-0246).
-[`scripts/license-audit.sh`](scripts/license-audit.sh) makes that list.
+[`scripts/license-audit.sh`](scripts/license-audit.sh) makes that list, and checks the licences of all
+crates, those for Windows and macOS too.
 
 ## Code
 

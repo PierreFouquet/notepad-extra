@@ -19,14 +19,15 @@
 #   scripts/license-audit.sh --self-test  # the script's own test, offline
 #
 # In every other mode the script also fails if a crate needs a person to look at its licence.
+# That goes for every crate in Cargo.lock, whatever system it is for: ADR-0246.
 #
 # Platform: the list is for Linux on x86_64, whatever machine this runs on, or for the
 # target in TARGET=<triple>. Crates that only Windows or macOS uses (windows-sys,
-# core-foundation, …) are left out: ADR-0246.
+# core-foundation, …) are not on it.
 #
 # cargo works offline here. With LICENSE_AUDIT_ONLINE=1, as in CI, it may first fetch the
 # registry index and the crates that it lacks. Building the app is not enough to have them
-# all, because the ones that only the tests use are listed too.
+# all, because the ones that only the tests or another system use are checked too.
 #
 # Requires: cargo, jq.
 set -euo pipefail
@@ -73,9 +74,11 @@ EOF
   chmod +x "$dir"/*
   list="$(PATH="$dir:$PATH" TARGET='' bash scripts/license-audit.sh
     PATH="$dir:$PATH" TARGET=x86_64-pc-windows-msvc bash scripts/license-audit.sh)"
-  # Now cargo knows a crate for each of these lines. The empty line is one without a licence.
+  # Now cargo knows a crate for each of these lines, but none that Linux uses. The empty line
+  # is one without a licence.
   cat >"$dir/cargo" <<'EOF'
 #!/usr/bin/env bash
+case "$*" in *--filter-platform*) echo '{"workspace_members": [], "packages": []}'; exit ;; esac
 jq -Rn '{workspace_members: [], packages: [inputs | {id: ., name: "crate", version: "1.0.0", license: (if . == "" then null else . end)}]}' <<'LICENCES'
 MIT OR GPL-2.0-only
 GPL-2.0-only/MIT
@@ -127,10 +130,7 @@ if [ "${1:-}" = --self-test ]; then
 fi
 
 [ -n "${LICENSE_AUDIT_ONLINE:-}" ] || export CARGO_NET_OFFLINE=true
-meta="$(cargo metadata --format-version 1 --filter-platform "$TARGET")"
 
-# Prints one line for each crate that is not ours:
-# status<TAB>name<TAB>version<TAB>license, where the status is OK or REVIEW.
 JQ='
   def allowed: '"$ALLOWED"';
   # Whether we may use a crate under this SPDX expression. Each licence becomes 1 if it is
@@ -156,10 +156,16 @@ JQ='
   | @tsv
 '
 
-# jq for Windows ends its lines with CR and LF.
-rows="$(jq -r "$JQ" <<<"$meta" | tr -d '\r' | sort -t$'\t' -k2,2)"
+# Prints one line for each crate in Cargo.lock that is not ours, sorted by name:
+# status<TAB>name<TAB>version<TAB>license, where the status is OK or REVIEW.
+# With `--filter-platform TRIPLE` it leaves out the crates which that target does not use.
+crates() {
+  # jq for Windows ends its lines with CR and LF.
+  cargo metadata --format-version 1 "$@" | jq -r "$JQ" | tr -d '\r' | sort -t$'\t' -k2,2
+}
 
-review="$(awk -F'\t' '$1=="REVIEW"' <<<"$rows" || true)"
+rows="$(crates --filter-platform "$TARGET")"
+review="$(crates | awk -F'\t' '$1=="REVIEW"')"
 total="$(wc -l <<<"$rows" | tr -d ' ')"
 
 # Build the Markdown report to stdout.

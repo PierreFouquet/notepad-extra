@@ -4435,12 +4435,12 @@ mod tests {
     }
 
     /// The text is cut off a pixel before its left edge, because a letter can reach a little
-    /// over it, as this one does with its hook. Scrolled sideways, it is cut off right at the
+    /// over it, as this one does with its accent. Scrolled sideways, it is cut off right at the
     /// edge, or a strip of the letter before would be there (#411).
     #[test]
     fn a_letter_may_reach_a_pixel_over_the_left_edge() {
         use iced_core::renderer::Headless;
-        let mut window = Window::new(&format!("\u{272}{}", "m".repeat(500)));
+        let mut window = Window::new(&format!("î{}", "m".repeat(500)));
         window.line_numbers = false;
         window.text_size = 40.0;
         // Whether there is anything of the row in these columns.
@@ -4454,7 +4454,7 @@ mod tests {
         };
         // The text area begins at 5.
         assert!(!drawn(&mut window, 2..4), "too much of the letter");
-        assert!(drawn(&mut window, 4..5), "the hook is cut off");
+        assert!(drawn(&mut window, 4..5), "the accent is cut off");
         window.scroll_sideways_from(10.0, 100.0);
         assert!(!drawn(&mut window, 2..5), "a strip of the letter before");
         assert!(drawn(&mut window, 5..30), "no text");

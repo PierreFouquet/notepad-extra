@@ -67,6 +67,8 @@ Every change to the text can be taken back, one step at a time, and brought back
   `history::tests::typing_before_the_same_letters_is_one_step`,
   `history::tests::typing_a_word_anywhere_is_one_step`,
   `history::tests::typing_at_another_place_is_another_step`,
+  `history::tests::a_replacement_is_never_moved`,
+  `tests::a_word_typed_in_a_field_before_the_same_letters_is_one_step`,
   `history::tests::a_newline_breaks_the_typing_run`,
   `history::tests::a_paste_with_a_line_break_joins_no_typing`,
   `history::tests::a_deletion_is_its_own_step_and_seals_typing`,

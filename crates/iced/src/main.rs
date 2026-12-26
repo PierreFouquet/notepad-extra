@@ -6151,6 +6151,20 @@ mod tests {
         assert_eq!(shell.core.find.current.map(|m| m.start), Some(8));
     }
 
+    /// A field of the find bar makes the same steps as the text (#426).
+    #[test]
+    fn a_word_typed_in_a_field_before_the_same_letters_is_one_step() {
+        let (mut shell, _) = Shell::new();
+        let _ = shell.update(Message::OpenFind(FindField::Find));
+        let _ = shell.update(Message::FindQueryChanged("The cat sat.".into()));
+        // The space of ` so` goes in front of the space that is there.
+        for typed in ["The cat  sat.", "The cat s sat.", "The cat so sat."] {
+            let _ = shell.update(Message::FindQueryChanged(typed.into()));
+        }
+        let _ = shell.update(Message::UndoIn(FindField::Find));
+        assert_eq!(shell.core.find.query, "The cat sat.");
+    }
+
     /// The caret cannot be inside a `\r\n`, so by the selection alone `Prev` found the same
     /// match there again and again (#231).
     #[test]

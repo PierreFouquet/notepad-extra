@@ -805,6 +805,27 @@ mod tests {
         }
     }
 
+    /// Only added text is moved (#426). A replacement moved left would take out other
+    /// text than it did.
+    #[test]
+    fn a_replacement_is_never_moved() {
+        for texts in [
+            // The new step is a replacement, behind a typed letter.
+            ["aZ", "baZ", "baa"],
+            // The step before is one, behind the typed letter.
+            ["aZ", "aa", "aba"],
+        ] {
+            let mut h = History::new();
+            let mut c = texts[0].to_string();
+            type_into(&mut h, &mut c, texts[1]);
+            type_into(&mut h, &mut c, texts[2]);
+            for want in [texts[1], texts[0]] {
+                assert!(undo(&mut h, &mut c));
+                assert_eq!(c, want, "{texts:?}");
+            }
+        }
+    }
+
     #[test]
     fn a_newline_breaks_the_typing_run() {
         let mut h = History::new();

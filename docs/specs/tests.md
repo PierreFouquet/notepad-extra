@@ -78,6 +78,9 @@ A change has every kind that applies to it (ADR-0103):
   `the_fuzz_target_makes_every_kind_of_message`.
 - No test: the fuzz target for messages gives up an input whose text grows too long. The fuzzer has
   not found one by itself.
+- No test: on macOS, `spawn_watch_reports_a_real_modification` and
+  `a_write_through_a_symlink_target_still_surfaces_the_open_file` do not count a late report of an
+  earlier write. When such a report comes is up to macOS.
 - Against a fresh count, on random input: `incremental_splices_match_a_full_recount`,
   `cached_totals_match_a_recount_after_every_rewrite_path`.
 - Interface: `clicking_new_opens_a_second_tab`, `find_button_reveals_the_find_bar`.

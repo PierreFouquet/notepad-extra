@@ -271,13 +271,29 @@ mod tests {
         assert_ne!(a.hash, fingerprint(Path::new("/x"), b"hello!").hash);
     }
 
+    /// A folder with the files that `write` puts into it, and its parent, which deletes
+    /// both when it is dropped.
+    ///
+    /// On macOS a new watch may still tell of writes from just before it began (#324).
+    /// The folder had another name when `write` ran, and such a report has that name. So
+    /// a report from this folder is about something that the test did later.
+    fn folder_written_before(write: impl FnOnce(&Path)) -> (tempfile::TempDir, PathBuf) {
+        let parent = tempfile::tempdir().expect("tempdir");
+        let (old, new) = (parent.path().join("old"), parent.path().join("new"));
+        std::fs::create_dir(&old).expect("create the folder");
+        write(&old);
+        std::fs::rename(&old, &new).expect("rename the folder");
+        (parent, new)
+    }
+
     /// A real change to a real file is reported, by the system's own watcher.
     #[test]
     fn spawn_watch_reports_a_real_modification() {
         use std::io::Write;
-        let dir = tempfile::tempdir().expect("tempdir");
-        let path = dir.path().join("watched.txt");
-        std::fs::write(&path, b"initial").expect("seed the file");
+        let (_parent, dir) = folder_written_before(|dir| {
+            std::fs::write(dir.join("watched.txt"), b"initial").expect("seed the file");
+        });
+        let path = dir.join("watched.txt");
 
         // The watch starts after the file was written, so it sees only the change below.
         let (mut rx, _watcher) = spawn_watch(vec![path.clone()]).expect("a watcher");
@@ -316,11 +332,12 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn a_write_through_a_symlink_target_still_surfaces_the_open_file() {
-        let dir = tempfile::tempdir().expect("tempdir");
-        let real = dir.path().join("real.md");
-        let link = dir.path().join("link.md");
-        std::fs::write(&real, b"initial").expect("seed the real file");
-        std::os::unix::fs::symlink(&real, &link).expect("symlink link.md -> real.md");
+        let (_parent, dir) = folder_written_before(|dir| {
+            std::fs::write(dir.join("real.md"), b"initial").expect("seed the real file");
+            std::os::unix::fs::symlink("real.md", dir.join("link.md"))
+                .expect("symlink link.md -> real.md");
+        });
+        let (real, link) = (dir.join("real.md"), dir.join("link.md"));
 
         // The link is what is open.
         let (mut rx, _watcher) = spawn_watch(vec![link.clone()]).expect("a watcher");

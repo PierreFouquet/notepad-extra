@@ -19,4 +19,5 @@ the very first thing in the file.
 
 - There is no switch for it in the find bar. To search for the start or end of the whole text, write
   `\A` or `\z`.
-- Only `\n` counts as the end of a line, and text is held that way (ADR-0021).
+- A line ends where it does in the rest of the app (ADR-0223): at `\n`, at `\r` and at `\r\n`. The
+  `regex` crate has no way to take `\n\r` as one ending, so there it sees two.

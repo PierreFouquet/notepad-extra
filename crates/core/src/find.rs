@@ -108,8 +108,10 @@ impl Matcher {
         };
         let re = RegexBuilder::new(&full)
             .case_insensitive(!options.case_sensitive)
-            // `^` and `$` match at every line (ADR-0134).
+            // `^` and `$` match at every line (ADR-0134), and a `\r` ends one
+            // too, also for `.` (ADR-0223).
             .multi_line(true)
+            .crlf(true)
             .size_limit(COMPILE_SIZE_LIMIT)
             .build()
             .map_err(|e| SearchError::InvalidRegex(e.to_string()))?;
@@ -659,6 +661,22 @@ mod tests {
             m.find_all("a\nb\nb"),
             vec![Match { start: 2, end: 3 }, Match { start: 4, end: 5 },]
         );
+    }
+
+    #[test]
+    fn a_single_cr_ends_a_line_in_a_regex() {
+        let find = |pattern, text| {
+            let m = Matcher::new(pattern, opts(false, false, true)).unwrap();
+            let hits = m.find_all(text);
+            hits.iter().map(|h| (h.start, h.end)).collect::<Vec<_>>()
+        };
+        let cr = "one\rtwo\rthree";
+        assert_eq!(find("^two", cr), [(4, 7)]);
+        assert_eq!(find("one$", cr), [(0, 3)]);
+        assert_eq!(find("o.*", cr), [(0, 3), (6, 7)]);
+        // `\r\n` is one ending: nothing is between the two.
+        assert_eq!(find("one$", "one\r\ntwo"), [(0, 3)]);
+        assert_eq!(find("^|$", "a\r\nb"), [(0, 0), (1, 1), (3, 3), (4, 4)]);
     }
 
     #[test]

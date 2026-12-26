@@ -47,7 +47,8 @@ Finding text in the active tab, replacing it, and going to a line by its number.
 - With `Aa`, `Cat` does not find `cat`.
 - With `W`, only whole words are found.
 - With `.*`, the search text is a regular expression. `^` and `$` stand for the start and the end of
-  a line.
+  a line, and `.` stands for any character but those that end one. A line ends at `\n`, at `\r` and
+  at `\r\n` (ADR-0223).
 - Each option can be combined with the others, and a change searches again at once.
 - A regular expression that is not valid shows `⚠` and the reason in place of the count. Nothing is
   found or replaced, and the text stays.
@@ -94,8 +95,8 @@ Finding text in the active tab, replacing it, and going to a line by its number.
 - #284: `Next` does not scroll back to a match that is still selected, if it is the only one.
 - #244: in a narrow window, `Go` and `×` are cut off.
 - #245: one match reads `1 matches`.
-- #379: in a regular expression, `^` and `$` do not match at a single carriage return, although it
-  ends a line everywhere else.
+- In a regular expression, `\n\r` counts as two line endings, so `^$` finds an empty line between
+  the two. Elsewhere it is one ending (ADR-0223).
 
 ## Out of scope
 
@@ -139,6 +140,7 @@ Finding text in the active tab, replacing it, and going to a line by its number.
 - Options: `find::tests::case_insensitive_is_the_default`,
   `find::tests::whole_word_only_matches_bounded_words`,
   `find::tests::literal_mode_escapes_metacharacters`, `find::tests::regex_anchors_are_per_line`,
+  `find::tests::a_single_cr_ends_a_line_in_a_regex`,
   `app::tests::case_sensitivity_toggle_changes_match_count`,
   `app::tests::whole_word_toggle_restricts_matches`,
   `app::tests::regex_toggle_enables_pattern_matching`,

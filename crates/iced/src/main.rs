@@ -10447,12 +10447,22 @@ mod tests {
 
     #[test]
     fn one_question_names_both_reasons_not_to_overwrite_a_file() {
+        for kept in [false, true] {
+            both_reasons_in_one_question(kept);
+        }
+    }
+
+    /// `kept` is whether the user answers "Keep mine" before the save.
+    fn both_reasons_in_one_question(kept: bool) {
         let (mut shell, _) = Shell::new();
         let id = open_unreadable(&mut shell, "/tmp/old.txt");
         checked(&mut shell, id, Some(changed_meta()));
         // The message about the bytes does not take the place of this one.
         assert!(shell.error.is_some());
         assert!(shows(&shell, "\u{201c}old.txt\u{201d} changed on disk."));
+        if kept {
+            let _ = shell.update(Message::KeepMyChanges(id));
+        }
         let _ = shell.update(Message::Save);
         assert!(shows(
             &shell,
@@ -11045,6 +11055,25 @@ mod tests {
         announced_once_if_it_cannot_be_read(|path| {
             std::fs::create_dir(path).expect("something that cannot be read");
         });
+    }
+
+    #[test]
+    fn another_file_that_cannot_be_read_either_is_announced_again() {
+        // The answer is about the file that was there then (#431). A folder of that name stands
+        // in for a file that cannot be read, and its time changes with what is put into it.
+        let (mut shell, path, _dir) = open_a_real_file();
+        std::fs::remove_file(&path).expect("delete the file");
+        std::fs::create_dir(&path).expect("something that cannot be read");
+        check_file(&mut shell, &path);
+        let _ = shell.update(Message::KeepMyChanges(shell.core.active_doc().id));
+        check_file(&mut shell, &path);
+        assert!(!shell.core.active_doc().disk_status.is_announced());
+
+        // The clock for the time of a folder can stand still for up to 16 ms.
+        std::thread::sleep(std::time::Duration::from_millis(50));
+        std::fs::write(path.join("b.txt"), "b").expect("change its time");
+        check_file(&mut shell, &path);
+        assert!(shell.core.active_doc().disk_status.is_announced());
     }
 
     #[test]

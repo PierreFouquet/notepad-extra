@@ -181,6 +181,7 @@ decision to the user.
   `tests::a_change_while_the_file_is_loaded_is_announced`,
   `tests::a_change_that_keeps_the_size_is_announced_even_if_the_file_is_just_being_loaded`,
   `io::tests::a_file_is_read_with_its_own_time_although_another_takes_its_place_all_the_time`,
+  `io::tests::the_size_of_a_file_is_the_one_from_before_the_read`,
   `tests::save_as_onto_a_link_is_announced_for_the_file_behind_it`,
   `tests::every_changed_file_is_announced`,
   `tests::a_change_that_keeps_the_size_is_announced`.
@@ -189,6 +190,7 @@ decision to the user.
   `tests::a_folder_that_was_deleted_and_made_again_is_watched_again`,
   `watch::tests::a_watch_ends_when_its_folder_was_made_again`,
   `watch::tests::a_watch_ends_when_its_folder_is_deleted`,
+  `watch::tests::nobody_looks_for_a_missing_folder_after_the_watch`,
   `watch::tests::a_polled_watch_ends_when_its_folder_is_deleted`,
   `watch::tests::a_watch_ends_when_a_missing_folder_is_back`,
   `watch::tests::a_watch_ends_when_a_folder_went_away_before_it_began`,
@@ -260,6 +262,7 @@ decision to the user.
   `tests::a_file_that_is_back_only_while_it_is_read_stays_gone`,
   `tests::a_file_that_is_back_is_announced_although_the_drive_fails_after_that`,
   `tests::a_file_that_is_back_but_cannot_be_read_is_announced`,
+  `tests::another_file_that_cannot_be_read_either_is_announced_again`,
   `tests::a_file_that_cannot_be_looked_at_is_announced`,
   `tests::a_file_that_is_back_is_announced_although_it_goes_on_changing`,
   `ui_tests::disk_changed_bar_keep_mine_button_dismisses_it`,

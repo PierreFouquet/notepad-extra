@@ -958,6 +958,29 @@ mod tests {
         assert!(closes_within(POLL_INTERVAL * 5), "it is back");
     }
 
+    /// While a folder is missing, a thread looks for it. It ends with the watch. Otherwise
+    /// each new watch would leave one behind that looks for ever.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn nobody_looks_for_a_missing_folder_after_the_watch() {
+        let name = "watch::tests::nobody_looks_for_a_missing_folder_after_the_watch";
+        if !crate::tests::alone(name) {
+            return; // it counts the threads, so no other test may run
+        }
+        let threads = || std::fs::read_dir("/proc/self/task").expect("the threads");
+        let before = threads().count();
+        let dir = tempfile::tempdir().expect("tempdir");
+        let files = vec![dir.path().join("missing/a.txt")];
+        let watch = spawn_watch_with::<ByHand>(files).expect("a watch");
+        assert!(threads().count() > before);
+        drop(watch);
+        let deadline = Instant::now() + POLL_INTERVAL * 5;
+        while threads().count() > before {
+            assert!(Instant::now() < deadline, "a thread goes on");
+            std::thread::sleep(Duration::from_millis(50));
+        }
+    }
+
     /// Stands in for a system's watcher whose folders are deleted right before it can watch
     /// them.
     struct TooLate(#[expect(dead_code)] ByHand);

@@ -45,6 +45,14 @@ while ($true) { Get-Date >> busy.log; Start-Sleep -Milliseconds 100 }
     the new folder, so that it writes next to that file and not next to `notes.txt`. While it runs,
     change and save `notes.txt` in the other program, and within a second open any other file in the
     app. Then go back to `notes.txt`.
+13. Stop the line. Make a new folder with a small text file in it, and open that file in the app. Delete
+    the whole folder outside the app, and wait until the app says so. Make the folder and the file again
+    with the same names and the same text, and wait a few seconds. Then change and save the file in the
+    other program.
+14. Only on Linux or macOS: run
+    `mkdir v1 v2; echo one > v1/text.txt; echo two > v2/text.txt; ln -s v1 now` and open `now/text.txt`
+    in the app. Run `ln -sfn v2 now`, and take over the new text when the app says that the file changed.
+    Then change and save `v2/text.txt` in the other program.
 
 ## Expected
 
@@ -64,3 +72,6 @@ while ($true) { Get-Date >> busy.log; Start-Sleep -Milliseconds 100 }
 11. The message goes away and stays away. The save asks nothing, and the file is there again with the
     text from the app.
 12. The app says that `notes.txt` changed on disk.
+13. The message that the file was deleted goes away by itself when the folder is back. After the change
+    the app says that the file changed on disk.
+14. The app says both times that `text.txt` changed on disk.

@@ -55,6 +55,10 @@ How files are opened and saved. The app changes nothing in them that the user di
   name (a hard link), if a new one would get another owner, group, access list, tag or label (ADR-0235),
   if the user may not write in the folder, and on drives such as a USB stick with FAT or a Windows share
   (ADR-0241, #407).
+- A save is done only when the text is on the drive, so a network drive that is full gives an error too. Its
+  file can be cut off then, but the text is still in the tab, which stays unsaved. The system cannot wait
+  for everything, for example not for a pipe, and on macOS not for most Windows shares and WebDAV drives.
+  There, a save is done once the system has taken the text (ADR-0236).
 - After a save the tab is no longer unsaved, and Undo still works. What was changed while the file
   was being written is unsaved then; see [unsaved changes](unsaved-changes.md).
 - Only one save of a file runs at a time, also if two tabs have the file by the same path. A save that
@@ -172,6 +176,10 @@ How files are opened and saved. The app changes nothing in them that the user di
   `io::tests::replacing::a_file_in_a_folder_without_the_right_to_write_is_saved`,
   `io::tests::replacing::a_read_only_file_is_not_replaced`,
   `io::tests::replacing::a_pipe_is_written_to_and_stays`.
+- Waiting for the drive: `io::tests::replacing::a_save_that_does_not_swap_waits_for_the_disk`,
+  `io::tests::replacing::an_error_that_comes_while_waiting_is_an_error_of_the_save`,
+  `io::tests::a_save_fails_unless_the_system_only_cannot_wait`, and for what cannot be waited for also the
+  tests above with `/proc` and a pipe.
 - One save at a time: `app::tests::a_second_save_waits_and_then_only_the_newest_text_is_written`,
   `app::tests::a_save_is_not_taken_for_an_older_one_with_another_text`,
   `app::tests::what_was_saved_to_the_old_file_gets_there_after_save_as`,
@@ -214,9 +222,11 @@ How files are opened and saved. The app changes nothing in them that the user di
 - No test: something is already there under the name of the new file. The name is random, so a test
   cannot put anything there.
 - No test: a save to a disk with no room for even an empty file, and one to a drive that is full and on
-  which a save does not swap (#407).
+  which a save does not swap (#407). The second was tried by hand with the app, on NFS and on a Windows
+  share in a virtual machine (#490).
 - No test: that a save swaps on each of the file systems in ADR-0241. If the usual folder for tests is
   on another one, the tests use `/dev/shm`.
+- Only if the program with the tests is on a disk and not in memory: a save that does not swap waits.
 - Only if root runs the tests: a file of another owner keeps it. Only if an ordinary user runs them, as
   in CI: a read-only file is not replaced, and a tag that may not be read stays.
 - No test: the system's file pickers themselves.

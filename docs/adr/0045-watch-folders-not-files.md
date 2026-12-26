@@ -38,6 +38,9 @@ resolved, so files opened through different spellings of a folder share one watc
   which it was made. On Windows only the time counts, because safe code cannot ask for the number. An
   event about the watched folder itself counts as one about its files, because there is no other if the
   folder was already empty.
+- Some drives on Linux give the old number again and do not know when a folder was made, for example an
+  ext4 with inodes of 128 bytes. So there a new watch also starts when the system says that a watched
+  folder was deleted (#414).
 - Nothing reports that a missing folder is there again. The app looks for it every two seconds, on a
   thread of its own. That thread also looks at all folders once, two seconds after a watch starts,
   because one can go away just before that. If none is missing then, it ends.

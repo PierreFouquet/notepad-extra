@@ -320,16 +320,26 @@ fn spawn_watch_with<W: Watcher>(
         while let Ok(first) = raw_rx.recv() {
             let started = Instant::now();
             let mut dirs_hit = HashSet::new();
-            note_touched_dirs(&mut dirs_hit, first, &by_dir);
+            let mut is_over = false;
+            let mut note = |event: Event| {
+                // The deleted folder can be there again and look the same, because some drives
+                // give it the old number and do not know when it was made. On macOS such an
+                // event can be from before the watch (#324), but the drives there know the time.
+                is_over |= cfg!(target_os = "linux")
+                    && event.kind.is_remove()
+                    && event.paths.iter().any(|path| by_dir.contains_key(path));
+                note_touched_dirs(&mut dirs_hit, event, &by_dir);
+            };
+            note(first);
             // This stops when nothing happens for `WATCH_DEBOUNCE`, when it has gone on
             // for `WATCH_DEBOUNCE_MAX`, or when the watchers are gone.
             while started.elapsed() < WATCH_DEBOUNCE_MAX
                 && let Ok(more) = raw_rx.recv_timeout(WATCH_DEBOUNCE)
             {
-                note_touched_dirs(&mut dirs_hit, more, &by_dir);
+                note(more);
             }
             let hits = files_in_touched_dirs(&dirs_hit, &by_dir);
-            if hits.iter().any(|file| place_of(file) != places[file]) {
+            if is_over || hits.iter().any(|file| place_of(file) != places[file]) {
                 break;
             }
             if !hits.is_empty() && batch_tx.unbounded_send(hits).is_err() {
@@ -817,6 +827,9 @@ mod tests {
 
     /// A folder that was deleted and made again is another one, although it has the same name
     /// (#414). The time has to say so alone, because on ext4 the number can be the same too.
+    ///
+    /// The drive with the temporary folders has to know when a folder was made. An ext4 with
+    /// inodes of 128 bytes does not, and `a_watch_ends_when_its_folder_is_deleted` covers it.
     #[test]
     fn a_folder_that_was_made_again_is_another_one() {
         let dir = tempfile::tempdir().expect("tempdir");
@@ -874,6 +887,8 @@ mod tests {
     /// The watch ends when its folder was deleted and made again, even if the only event is
     /// one about the folder itself, because its files had been deleted before (#414). Without
     /// an event, nobody looks at a folder that is there.
+    ///
+    /// This too needs a drive that knows when a folder was made.
     #[test]
     fn a_watch_ends_when_its_folder_was_made_again() {
         // A slow machine can stretch any pause, so one good try is enough.
@@ -888,6 +903,26 @@ mod tests {
             quiet
         });
         assert!(quiet_before_the_event);
+    }
+
+    /// The watch ends when its folder is deleted, even if the one that is there after that
+    /// looks the same (#414). A deleted file in it does not end the watch.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_watch_ends_when_its_folder_is_deleted() {
+        let dirs = [tempfile::tempdir().expect("tempdir")];
+        let (files, canonical) = seed_files(&dirs);
+        let (file, folder) = (canonical[0].join("a.log"), canonical[0].clone());
+        for (deleted, ends) in [(vec![file.clone()], false), (vec![file, folder], true)] {
+            let (mut rx, mut watchers) =
+                spawn_watch_with::<ByHand>(files.clone()).expect("the watchers");
+            let native = watchers._native.as_mut().expect("the native watcher");
+            for path in &deleted {
+                let event = Event::new(EventKind::Remove(notify::event::RemoveKind::Any));
+                native.0.handle_event(Ok(event.add_path(path.clone())));
+            }
+            assert_eq!(closes(&mut rx, POLL_INTERVAL * 3 / 2), ends, "{deleted:?}");
+        }
     }
 
     /// The watch also ends if its folder is polled, because the system's watcher cannot start.

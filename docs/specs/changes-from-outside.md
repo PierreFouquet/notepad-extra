@@ -184,6 +184,7 @@ decision to the user.
 - A folder that is deleted and made again:
   `tests::a_folder_that_was_deleted_and_made_again_is_watched_again`,
   `watch::tests::a_watch_ends_when_its_folder_was_made_again`,
+  `watch::tests::a_watch_ends_when_its_folder_is_deleted`,
   `watch::tests::a_polled_watch_ends_when_its_folder_is_deleted`,
   `watch::tests::a_watch_ends_when_a_missing_folder_is_back`,
   `watch::tests::a_watch_ends_when_a_folder_went_away_before_it_began`,

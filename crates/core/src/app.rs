@@ -3870,17 +3870,33 @@ mod tests {
         let mut s = opened(b"a\0");
         read_again_after(&mut s, Message::ReopenAs("UTF-16 LE".into()), b"a\0");
         assert_eq!(reload(&mut s, b"abcd").0, "扡摣");
+    }
 
-        // One damaged byte is enough to recognise the encoding again, which mostly gives
-        // Windows-1252. That stays, because every byte is valid there.
-        let good = bytes_in("Shift_JIS", "日本語のテキストです。");
-        let mut damaged = good.clone();
-        damaged[4] = 0xFF;
-        let mut s = opened(&good);
-        for bytes in [damaged, good] {
-            let (text, label) = reload(&mut s, &bytes);
-            assert!(text.starts_with("“ú–{"), "{text}");
-            assert_eq!(label, "Windows-1252");
+    #[test]
+    fn one_byte_that_does_not_fit_makes_a_reload_guess() {
+        // Also the price of ADR-0247: the guess is mostly Windows-1252, and "Reopen as…"
+        // refuses the right encoding then.
+        let damaged = |bytes: &[u8]| [&bytes[..4], b"\xFF", &bytes[5..]].concat();
+        let log = "Der Dienst läuft, geprüft.".as_bytes();
+        let japanese = &bytes_in("Shift_JIS", "日本語のテキストです。")[..];
+        let utf_16 = &bytes_in("UTF-16 LE", "日本")[2..];
+        for (label, good, bad, shown) in [
+            ("UTF-8", log, damaged(log), "Der ÿienst lÃ¤uft"),
+            ("Shift_JIS", japanese, damaged(japanese), "“ú–{ÿê"),
+            ("Shift_JIS", japanese, japanese[..21].to_vec(), "“ú–{Œê"),
+            ("UTF-16 LE", utf_16, utf_16[..3].to_vec(), "åe,"),
+        ] {
+            let mut s = opened(b"");
+            read_again_after(&mut s, Message::ReopenAs(label.into()), good);
+            let (text, now) = reload(&mut s, &bad);
+            assert!(text.starts_with(shown), "{text}");
+            assert_eq!(now, "Windows-1252");
+            assert!(Decode::Strict(enc(label)).decode(bad).is_err());
+
+            // When the bytes are right again, only UTF-8 is recognised. In Windows-1252
+            // every byte is valid, so the others stay that.
+            let utf_8 = reload(&mut s, good).1 == "UTF-8";
+            assert_eq!(utf_8, label == "UTF-8");
         }
     }
 

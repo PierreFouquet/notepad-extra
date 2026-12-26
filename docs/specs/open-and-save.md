@@ -44,6 +44,8 @@ How files are opened and saved. The app changes nothing in them that the user di
 - `Save As` does not wait for a save to the old file. The tab belongs to the new file, whichever of
   the two ends last. A save that was still waiting for the old file is not done any more.
 - `Reload` takes the place of a save that is still waiting.
+- A drive that is slow or hangs holds up only the saves of its own files. The window and all other
+  saves go on.
 
 ### Line endings
 
@@ -118,7 +120,8 @@ How files are opened and saved. The app changes nothing in them that the user di
   `app::tests::a_write_that_nothing_has_asked_for_is_a_noop`,
   `app::tests::a_tab_closes_and_the_app_quits_only_while_the_files_hold_the_text`,
   `app::tests::no_text_is_lost_in_the_same_random_saves_as_every_time`,
-  `tests::a_save_that_waits_for_another_is_written_even_if_that_one_fails`.
+  `tests::a_save_that_waits_for_another_is_written_even_if_that_one_fails`,
+  `tests::a_drive_that_hangs_holds_up_neither_the_window_nor_other_files`.
 - The same bytes: `app::tests::load_then_save_round_trips_bytes`,
   `encoding::tests::valid_utf8_round_trips_byte_identically`.
 - Line endings: `text::tests::detect_prefers_crlf_when_present`,

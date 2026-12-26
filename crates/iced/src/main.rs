@@ -2304,7 +2304,15 @@ impl Shell {
                 content,
                 eol,
                 encoding,
-            } => Task::future(async move { write_document(id, path, content, eol, encoding) }),
+            } => Task::future(async move {
+                // On a thread of its own. On the one that polls this, a drive that hangs
+                // would hold up the window or the saves of other files (#353).
+                let (done, written) = iced::futures::channel::oneshot::channel();
+                std::thread::spawn(move || {
+                    done.send(write_document(id, path, content, eol, encoding))
+                });
+                written.await.expect("a write that always gives a result")
+            }),
             Effect::ApplyEdit { id, edit } => {
                 self.apply_edit_to_buffer(id, edit);
                 Task::none()
@@ -4700,6 +4708,44 @@ mod tests {
         assert_eq!(std::fs::read_to_string(&path).unwrap(), "two three one");
         assert!(!shell.core.active_doc().dirty());
         assert_eq!(shell.error, None);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_drive_that_hangs_holds_up_neither_the_window_nor_other_files() {
+        // iced polls a task on the window's thread first and then on a few others, which
+        // everything in the background shares. A pipe that nobody reads hangs just like
+        // such a drive.
+        use iced_test::futures::futures::{FutureExt, StreamExt};
+        use iced_test::runtime::task::into_stream;
+        let dir = tempfile::tempdir().expect("tempdir");
+        let pipe = dir.path().join("pipe");
+        let made = std::process::Command::new("mkfifo").arg(&pipe).status();
+        assert!(made.expect("mkfifo").success());
+        let (mut shell, _) = Shell::new();
+        let id = open_file(&mut shell, pipe.to_str().unwrap(), "one");
+        let _ = shell.update(Message::Save);
+        let _ = shell.update(Message::Edit(paste("two ")));
+        let _ = shell.update(Message::Save);
+        let first = Message::Saved {
+            id,
+            path: pipe.clone(),
+            content: "one".into(),
+            encoding: core::FileEncoding::default(),
+            result: Ok(changed_meta()),
+        };
+        // This starts the second write, together with other work.
+        let mut work = into_stream(shell.update(first)).expect("a file to write");
+        let (done, polled) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            for _ in 0..100 {
+                let _ = work.next().now_or_never();
+            }
+            let _ = done.send(());
+        });
+        let polled = polled.recv_timeout(std::time::Duration::from_secs(10));
+        assert!(polled.is_ok(), "the write runs on the thread that polls it");
+        assert_eq!(std::fs::read(&pipe).unwrap(), b"two one");
     }
 
     #[test]

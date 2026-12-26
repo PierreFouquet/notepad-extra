@@ -221,13 +221,16 @@ fn request_exit() -> Task<Message> {
 /// * **F3 / Shift+F3**: find the next / previous match.
 /// * **Escape**: close the About panel or the find bar. [`Shell::dispatch`] looks which
 ///   is open.
-/// * Ctrl or Cmd with another key: see [`command_shortcut`].
+/// * Ctrl or Cmd with another key: see [`command_shortcut`]. If `key` is no shortcut,
+///   `modified_key` counts, which is what it types with Shift and Num Lock (#367). A
+///   French keyboard types 0 only with Shift.
 ///
 /// Shortcuts are carried out from here only (ADR-0160). [`keyboard::keyboard`] calls this
 /// for every key press (ADR-0237).
 fn on_key(
     at: Option<&iced::advanced::widget::Id>,
     key: &iced::keyboard::Key,
+    modified_key: &iced::keyboard::Key,
     physical_key: iced::keyboard::key::Physical,
     modifiers: iced::keyboard::Modifiers,
 ) -> Option<Message> {
@@ -245,7 +248,8 @@ fn on_key(
         Key::Named(Named::Escape) => return Some(Message::Escape),
         _ => {}
     }
-    let message = command_shortcut(key, physical_key, modifiers)?;
+    let message = command_shortcut(key, physical_key, modifiers)
+        .or_else(|| command_shortcut(modified_key, physical_key, modifiers))?;
     let field = FindField::ALL
         .into_iter()
         .find(|field| at == Some(&field.id()));
@@ -267,9 +271,8 @@ fn on_key(
 /// * **Ctrl/Cmd+Q**: quit, but ask about unsaved changes first (#69).
 ///
 /// [`iced::keyboard::Modifiers::command`] is Cmd (⌘) on macOS and Ctrl elsewhere, so
-/// one table is enough. `key` is the key as it is without Shift, not iced's
-/// `modified_key`. If it types a letter that is not Latin, `physical_key` counts, the
-/// place of the key on an English keyboard (#222). Everything else gives `None`:
+/// one table is enough. If `key` types a letter that is not Latin, `physical_key` counts,
+/// the place of the key on an English keyboard (#222). Everything else gives `None`:
 /// ordinary typing, and the editor's own Ctrl+C/V/X/A.
 fn command_shortcut(
     key: &iced::keyboard::Key,
@@ -8427,7 +8430,7 @@ mod tests {
     /// [`super::on_key`] for a key whose place on the keyboard does not matter.
     fn on_key(key: Key, modifiers: Modifiers) -> Option<Message> {
         let nowhere = Physical::Unidentified(NativeCode::Unidentified);
-        super::on_key(None, &key, nowhere, modifiers)
+        super::on_key(None, &key, &key, nowhere, modifiers)
     }
 
     #[test]
@@ -8532,10 +8535,13 @@ mod tests {
 
     /// What Ctrl or Cmd does together with the key at `place` if that key types `c`.
     fn command_at(place: Code, c: &str) -> String {
-        format!(
-            "{:?}",
-            super::on_key(None, &ch(c), Physical::Code(place), cmd())
-        )
+        command_with(place, ch(c), ch(c))
+    }
+
+    /// The same for a key that types something else with Shift or Num Lock.
+    fn command_with(place: Code, key: Key, modified: Key) -> String {
+        let place = Physical::Code(place);
+        format!("{:?}", super::on_key(None, &key, &modified, place, cmd()))
     }
 
     /// #389. Of several shortcuts for the same thing, one is enough.
@@ -8589,7 +8595,8 @@ mod tests {
         // A Thai keyboard has a letter in the place of the 0.
         assert_eq!(command_at(Code::Digit0, "จ"), "Some(ZoomReset)");
         let place = Physical::Code(Code::KeyS);
-        let save_as = super::on_key(None, &ch("ы"), place, cmd() | Modifiers::SHIFT);
+        let (key, held) = (ch("ы"), cmd() | Modifiers::SHIFT);
+        let save_as = super::on_key(None, &key, &key, place, held);
         assert!(matches!(save_as, Some(Message::SaveAs)));
     }
 
@@ -8608,6 +8615,36 @@ mod tests {
             ("Turkish", Code::KeyI, "ı", "None"),
         ] {
             assert_eq!(command_at(place, c), wanted, "{keyboard} {c}");
+        }
+    }
+
+    /// #367
+    #[test]
+    fn a_digit_or_sign_that_needs_shift_or_num_lock_counts_with_it() {
+        let insert = || Key::Named(Named::Insert);
+        for (keyboard, place, key, modified, wanted) in [
+            ("French", Code::Digit0, ch("à"), ch("0"), "Some(ZoomReset)"),
+            ("Czech", Code::Digit0, ch("é"), ch("0"), "Some(ZoomReset)"),
+            ("Hungarian", Code::Digit7, ch("7"), ch("="), "Some(ZoomIn)"),
+            ("Turkish", Code::Digit4, ch("4"), ch("+"), "Some(ZoomIn)"),
+            (
+                "number pad",
+                Code::Numpad0,
+                insert(),
+                ch("0"),
+                "Some(ZoomReset)",
+            ),
+            // Without Shift or Num Lock it is not that character.
+            ("French", Code::Digit0, ch("à"), ch("à"), "None"),
+            ("number pad", Code::Numpad0, insert(), insert(), "None"),
+            // If the key is a shortcut without Shift, that one counts.
+            ("French", Code::Digit6, ch("-"), ch("6"), "Some(ZoomOut)"),
+            ("German", Code::Digit0, ch("0"), ch("="), "Some(ZoomReset)"),
+            // The letters a, c, v and x with Shift are not for the table either.
+            ("English", Code::KeyC, ch("c"), ch("C"), "None"),
+        ] {
+            let got = command_with(place, key.clone(), modified);
+            assert_eq!(got, wanted, "{keyboard} {key:?}");
         }
     }
 

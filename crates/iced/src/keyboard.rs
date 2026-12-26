@@ -192,11 +192,13 @@ impl Keyboard<'_> {
         // (ADR-0237).
         if let Event::Keyboard(keyboard::Event::KeyPressed {
             key,
+            modified_key,
             physical_key,
             modifiers,
             ..
         }) = event
-            && let Some(message) = on_key(before.0.as_ref(), key, *physical_key, *modifiers)
+            && let at = before.0.as_ref()
+            && let Some(message) = on_key(at, key, modified_key, *physical_key, *modifiers)
             && (!self.screen.covered || matches!(message, Message::Escape))
         {
             // These leave the keyboard where it is. They also come many times a second while
@@ -1283,6 +1285,29 @@ mod tests {
         assert!(app.shell.core.find.open, "one Escape closes one thing");
         app.presses(Named::Escape);
         assert!(!app.shell.core.find.open);
+    }
+
+    /// #367. With Num Lock on, iced hands over Insert as the key and 0 as what it types.
+    #[test]
+    fn ctrl_and_0_on_the_number_pad_bring_the_normal_size_back() {
+        let mut app = App::start();
+        let size = app.shell.core.font_size();
+        app.shortcut("=");
+        assert_ne!(app.shell.core.font_size(), size);
+        app.holds(
+            Modifiers::COMMAND,
+            Event::Keyboard(KeyEvent::KeyPressed {
+                key: Key::Named(Named::Insert),
+                modified_key: Key::Character("0".into()),
+                physical_key: Physical::Code(Code::Numpad0),
+                location: iced::keyboard::Location::Numpad,
+                modifiers: Modifiers::NONE,
+                text: Some("0".into()),
+                repeat: false,
+            }),
+        );
+        assert_eq!(app.shell.core.font_size(), size);
+        assert_eq!(app.text(), "");
     }
 
     /// #432

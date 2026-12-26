@@ -173,6 +173,8 @@ open. While the About panel is open, only Escape works; see [About and links](ab
   `keyboard::tests::a_shortcut_that_is_held_does_not_wait_for_each_step_to_be_drawn`.
 - Other keyboards: `tests::a_letter_that_is_not_latin_counts_as_the_place_of_its_key`,
   `tests::a_latin_letter_or_a_sign_counts_wherever_its_key_is`,
+  `tests::a_digit_or_sign_that_needs_shift_or_num_lock_counts_with_it`,
+  `keyboard::tests::ctrl_and_0_on_the_number_pad_bring_the_normal_size_back`,
   `keyboard::tests::select_all_copy_and_paste_work_with_a_russian_keyboard`.
 - Nothing is typed: `keyboard::tests::a_key_with_ctrl_cmd_or_alt_types_nothing_in_the_text`,
   `keyboard::tests::a_shortcut_types_nothing_into_a_field_of_the_find_bar`,

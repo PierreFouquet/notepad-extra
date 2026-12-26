@@ -19,8 +19,9 @@ widget only a view of the laid-out text that cannot change it.
 
 A tab goes to the next multiple of four columns, so it looks as wide as it counts.
 
-Our copy of cosmic-text starts with four instead of eight. This is an exception to ADR-0099, which allows
-only a fix by its authors there.
+Our copy of cosmic-text starts with four instead of eight. This is an exception to the rule that the copy
+holds only fixes and nothing that is merely nicer (ADR-0099). It stays one if that rule comes to allow
+small fixes of our own.
 
 ## Consequences
 

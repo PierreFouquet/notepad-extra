@@ -475,8 +475,9 @@ enum Message {
     // ---- External-change watch (#51) ----
     /// The watcher ([`watch`]) reports that these open files may have changed on disk.
     /// It waits a moment, so that a burst of changes gives one report. A file whose
-    /// time and size are still those its tab remembers is not read. One that has
-    /// changed is read, and [`Message::DiskChangeObserved`] has the result.
+    /// time and size are still those its tab remembers is left alone, unless the tab
+    /// says that it was changed or is gone. Any other is read, and
+    /// [`Message::DiskChangeObserved`] has the result.
     DiskEvent(Vec<PathBuf>),
     /// A changed file has been read and hashed in the background. `meta` is its new
     /// fingerprint, or `None` if it is gone or cannot be read. The core decides what
@@ -1671,21 +1672,16 @@ impl Shell {
                         Ok(md) => {
                             let len = md.len();
                             let modified = md.modified().ok();
-                            // Same time and same size: this is the file the tab knows
-                            // (ADR-0044). It may be large, so it is not read. If the
-                            // tab still says that it was gone or changed, the core
-                            // takes that back (#232). Only then, because `apply_core`
-                            // goes through all tabs.
-                            if baseline.is_some_and(|b| b.len == len && b.modified == modified) {
-                                if status != DiskStatus::InSync {
-                                    tasks.push(self.apply_core(
-                                        core::Message::DiskChanged { id, meta: baseline },
-                                        Resync::No,
-                                    ));
-                                }
+                            // Same time and same size: nothing has happened (ADR-0044),
+                            // and the file, which may be large, does not have to be
+                            // read. But if the tab says that the file was changed or
+                            // is gone, only the content shows whether it is back (#232).
+                            if status == DiskStatus::InSync
+                                && baseline.is_some_and(|b| b.len == len && b.modified == modified)
+                            {
                                 continue;
                             }
-                            // Changed, or nothing to compare with: hash it in the
+                            // Changed, back, or nothing to compare with: hash it in the
                             // background, then report.
                             let p = path.clone();
                             tasks.push(Task::perform(
@@ -8240,14 +8236,19 @@ mod tests {
     }
 
     #[test]
-    fn a_change_is_no_longer_announced_when_the_file_has_its_old_content_back() {
+    fn an_announcement_goes_away_only_when_the_file_has_its_old_content_back() {
+        // Regression (#232). The time and the size alone do not tell: `jello` has those of
+        // `hello`, and the next save would overwrite it without asking.
         let old_time = std::time::SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(1000);
         let new_time = old_time + std::time::Duration::from_secs(60);
-        for (content, time, still_announced) in [
-            ("hello", old_time, false), // regression (#232)
-            ("hello", new_time, false),
-            ("jello", new_time, true),
-        ] {
+        for (deleted, content, time) in [false, true].into_iter().flat_map(|deleted| {
+            [
+                (deleted, "hello", old_time),
+                (deleted, "hello", new_time),
+                (deleted, "jello", old_time),
+                (deleted, "jello", new_time),
+            ]
+        }) {
             let dir = tempfile::tempdir().expect("tempdir");
             let path = dir.path().join("a.txt");
             write_with_time(&path, "hello", old_time);
@@ -8257,19 +8258,50 @@ mod tests {
             let _ = shell.update(Message::Edit(paste("mine, ")));
             let _ = shell.update(Message::NewTab);
 
-            write_with_time(&path, "changed", new_time);
+            if deleted {
+                std::fs::remove_file(&path).expect("delete the file");
+            } else {
+                write_with_time(&path, "changed", new_time);
+            }
             check_file(&mut shell, &path);
             assert_ne!(shell.core.docs[0].disk_status, DiskStatus::InSync);
 
             write_with_time(&path, content, time);
             check_file(&mut shell, &path);
             assert_eq!(
-                shell.core.docs[0].disk_status != DiskStatus::InSync,
-                still_announced,
-                "put back with {content:?} and the time {time:?}"
+                shell.core.docs[0].disk_status == DiskStatus::InSync,
+                content == "hello",
+                "deleted before: {deleted}, now {content:?} with the time {time:?}"
             );
             assert_eq!(shell.core.docs[0].content(), "mine, hello");
         }
+    }
+
+    #[test]
+    fn a_change_during_a_reload_stays_announced() {
+        // The file changes again after `Reload` has read it, but before the app has the
+        // text. The tab then remembers the time of `count 3` with the hash of `count 2`, so
+        // time and size say that nothing has happened (#232).
+        let time = |s| std::time::SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(s);
+        let dir = tempfile::tempdir().expect("tempdir");
+        let path = dir.path().join("a.txt");
+        write_with_time(&path, "count 1", time(1000));
+        let (mut shell, _) = Shell::new();
+        open_file(&mut shell, path.to_str().expect("a UTF-8 path"), "count 1");
+        write_with_time(&path, "count 2", time(1060));
+        check_file(&mut shell, &path);
+
+        let reloaded = finish(shell.update(Message::ReloadChangedFile));
+        write_with_time(&path, "count 3", time(1120));
+        let checked = finish(shell.update(Message::DiskEvent(vec![path.clone()])));
+        for message in reloaded.into_iter().chain(checked) {
+            let _ = shell.update(message);
+        }
+        assert_eq!(shell.core.active_doc().content(), "count 2");
+        assert_ne!(shell.core.active_doc().disk_status, DiskStatus::InSync);
+
+        check_file(&mut shell, &path);
+        assert_ne!(shell.core.active_doc().disk_status, DiskStatus::InSync);
     }
 
     #[test]
@@ -8292,6 +8324,7 @@ mod tests {
             let _ = shell.update(message);
         }
         assert!(!shell.core.active_doc().dirty(), "the save is done");
+        // This announcement is a mistake (#328). Once that is fixed, this test can go.
         assert_ne!(shell.core.active_doc().disk_status, DiskStatus::InSync);
 
         check_file(&mut shell, &path);

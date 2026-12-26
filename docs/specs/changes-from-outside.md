@@ -117,7 +117,8 @@ decision to the user.
 - The announcement: `tests::a_disk_change_arms_the_reload_bar_for_a_clean_tab`,
   `tests::a_deleted_file_marks_the_tab_gone_and_keeps_the_text`.
 - The announcement goes away: `tests::a_file_moved_away_and_back_is_no_longer_announced`,
-  `tests::a_change_is_no_longer_announced_when_the_file_has_its_old_content_back`,
+  `tests::an_announcement_goes_away_only_when_the_file_has_its_old_content_back`,
+  `tests::a_change_during_a_reload_stays_announced`,
   `tests::our_own_save_is_not_announced_beyond_the_next_check`.
 - Answers: `app::tests::reload_from_disk_emits_a_reload_then_replaces_the_buffer`,
   `tests::a_reload_that_lands_after_a_tab_switch_rebuilds_the_reloaded_tabs_buffer`,

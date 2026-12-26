@@ -233,7 +233,8 @@ impl Document {
 
     /// What the file looked like at the last load or save (#51), or `None` if there
     /// was none. When the file may have changed, the shell first compares its time
-    /// and size with this, and reads the file only if they differ.
+    /// and size with this. It reads the file only if they differ, or if
+    /// [`Document::disk_status`] says that the file was changed or is gone.
     pub fn disk_meta(&self) -> Option<&DiskMeta> {
         self.disk.as_ref()
     }

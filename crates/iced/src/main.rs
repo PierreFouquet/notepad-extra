@@ -366,6 +366,15 @@ fn watch_worker(
     ))
 }
 
+/// Whether the file of `doc` is still not there, and the tab knows that already. Then
+/// nothing has happened, and the core is not told again, so that an answer to it holds
+/// (#278). A file that is there but cannot be read is another matter: a save would
+/// overwrite it.
+fn is_still_gone(doc: &core::Document) -> bool {
+    matches!(doc.disk_status, DiskStatus::Gone { .. })
+        && matches!(doc.path.as_deref().map(Path::try_exists), Some(Ok(false)))
+}
+
 /// The icon of the window and the taskbar (#66).
 ///
 /// `icons/icon.png` is built into the program, so no file is needed at run time.
@@ -1654,6 +1663,7 @@ impl Shell {
                             .docs
                             .iter()
                             .find(|d| d.path.as_deref() == Some(path.as_path()))
+                            .filter(|d| !is_still_gone(d))
                             .map(|d| (d.id, d.disk_meta().copied(), path))
                     })
                     .collect();
@@ -1700,16 +1710,15 @@ impl Shell {
                 // a check of its own, which may already be done. So this result must not say
                 // that the file is as the tab knows it when it no longer is (ADR-0044), nor
                 // that it is there when the tab knows that it is gone.
-                if let Some(read) = meta
-                    && let Some(doc) = self.core.docs.iter().find(|d| d.id == id)
+                if let Some(doc) = self.core.docs.iter().find(|d| d.id == id)
                     && let Some(path) = &doc.path
-                    && match std::fs::metadata(path) {
-                        Ok(now) => {
+                    && (is_still_gone(doc)
+                        || meta.is_some_and(|read| {
                             doc.file_is_unchanged(&read)
-                                && (now.len() != read.len || now.modified().ok() != read.modified)
-                        }
-                        Err(_) => doc.file_is_unchanged(&read) || doc.disk_meta().is_none(),
-                    }
+                                && !std::fs::metadata(path).is_ok_and(|now| {
+                                    now.len() == read.len && now.modified().ok() == read.modified
+                                })
+                        }))
                 {
                     return Task::none();
                 }
@@ -8377,16 +8386,21 @@ mod tests {
         }
     }
 
-    #[test]
-    fn a_slow_check_does_not_bring_a_deleted_file_back() {
-        // The file is changed and then deleted while the app still reads it. When the result
-        // is there at last, the user has long answered that the file is gone (#278).
+    /// A tab with a file that holds `hello`. The file is deleted with the `TempDir`.
+    fn open_a_real_file() -> (Shell, PathBuf, tempfile::TempDir) {
         let dir = tempfile::tempdir().expect("tempdir");
         let path = dir.path().join("a.txt");
         std::fs::write(&path, "hello").expect("seed the file");
         let (mut shell, _) = Shell::new();
         open_file(&mut shell, path.to_str().expect("a UTF-8 path"), "hello");
+        (shell, path, dir)
+    }
 
+    #[test]
+    fn a_slow_check_does_not_bring_a_deleted_file_back() {
+        // The file is changed and then deleted while the app still reads it. When the result
+        // is there at last, the user has long answered that the file is gone (#278).
+        let (mut shell, path, _dir) = open_a_real_file();
         std::fs::write(&path, "changed").expect("change the file");
         let slow = start_check(&mut shell, &path);
         std::fs::remove_file(&path).expect("delete the file");
@@ -8395,6 +8409,20 @@ mod tests {
         deliver(&mut shell, slow);
         let gone = DiskStatus::Gone { answered: true };
         assert_eq!(shell.core.active_doc().disk_status, gone);
+    }
+
+    #[test]
+    fn a_file_that_is_back_but_cannot_be_read_is_announced() {
+        // A save would overwrite it (#278). A folder of that name stands in for such a file:
+        // it is there, and reading it fails, even for root.
+        let (mut shell, path, _dir) = open_a_real_file();
+        std::fs::remove_file(&path).expect("delete the file");
+        check_file(&mut shell, &path);
+        let _ = shell.update(Message::KeepMyChanges);
+
+        std::fs::create_dir(&path).expect("something that cannot be read");
+        check_file(&mut shell, &path);
+        assert!(shell.core.active_doc().disk_status.is_announced());
     }
 
     #[test]

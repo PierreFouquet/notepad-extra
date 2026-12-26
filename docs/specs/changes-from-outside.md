@@ -48,8 +48,8 @@ decision to the user.
   is not announced again, and the next `Save` writes without asking. A later, different change is
   announced again.
 - `Keep in editor` holds until the file is there again, whatever else happens in its folder. If the
-  file then has a content the tab does not know, that is announced. If it is deleted again, that is
-  announced too.
+  file then cannot be read, or has a content the tab does not know, that is announced. If it is
+  deleted again, that is announced too.
 - `Save As…` shows the file picker, so that both versions are kept.
 
 ### Saving over a change
@@ -131,9 +131,10 @@ decision to the user.
   `tests::a_reload_that_lands_after_a_tab_switch_rebuilds_the_reloaded_tabs_buffer`,
   `tests::a_reload_for_a_tab_closed_meanwhile_touches_no_buffer`,
   `app::tests::keep_mine_adopts_the_disk_baseline_and_stops_re_prompting`,
-  `app::tests::keep_in_editor_holds_until_the_file_is_there_again`,
+  `app::tests::keep_in_editor_remembers_that_the_file_is_gone`,
   `tests::keep_in_editor_ends_when_the_file_is_there_again`,
   `tests::a_slow_check_does_not_bring_a_deleted_file_back`,
+  `tests::a_file_that_is_back_but_cannot_be_read_is_announced`,
   `ui_tests::disk_changed_bar_keep_mine_button_dismisses_it`,
   `ui_tests::deleted_file_bar_keep_in_editor_button_dismisses_it`,
   `ui_tests::disk_changed_bar_reload_button_is_wired`.

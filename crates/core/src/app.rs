@@ -541,8 +541,9 @@ pub enum Message {
     ///   content is the same, only the new time is remembered. In both cases the
     ///   status becomes [`DiskStatus::InSync`]. If the content is different, it
     ///   becomes [`DiskStatus::Modified`].
-    /// * `None` means that the file was deleted or renamed: [`DiskStatus::Gone`]. If it
-    ///   was gone before, the user's answer to that stays.
+    /// * `None` means that the file was deleted or renamed, or that it is there but
+    ///   cannot be read: [`DiskStatus::Gone`]. This is always announced, even after the
+    ///   user has answered it. So do not send it again for a file that is still not there.
     DiskChanged { id: TabId, meta: Option<DiskMeta> },
     /// The user wants to load the file of document `id` again after it changed on
     /// disk, and to drop unsaved edits. [`Effect::ReloadFile`] reads it, and
@@ -1129,8 +1130,6 @@ pub fn update(state: &mut State, message: Message) -> Vec<Effect> {
                 return vec![]; // the tab was closed before the event arrived
             };
             match meta {
-                // The file was gone before, so an answer to that still holds.
-                None if matches!(doc.disk_status, DiskStatus::Gone { .. }) => {}
                 // The file was deleted or renamed. The text stays in memory, and
                 // the shell offers Save As. The tab should count as unsaved then,
                 // but does not yet (#208, ADR-0133).
@@ -3754,9 +3753,9 @@ mod tests {
     }
 
     #[test]
-    fn keep_in_editor_holds_until_the_file_is_there_again() {
-        // Regression (#278): the next report announced the missing file again, and the
-        // next save asked whether to overwrite it.
+    fn keep_in_editor_remembers_that_the_file_is_gone() {
+        // Regression (#278): the answer cleared the status, so the next report about the
+        // missing file looked like news.
         let mut s = State::default();
         let known = meta(1, 3);
         load_with_meta(&mut s, "/t/a.txt", "abc", known);
@@ -3773,9 +3772,9 @@ mod tests {
             update(&mut s, Message::DiskChanged { id, meta: None });
             assert!(save_asks(&mut s), "gone, before the answer");
             update(&mut s, Message::KeepMine { id });
+            let answered = DiskStatus::Gone { answered: true };
+            assert_eq!(s.active_doc().disk_status, answered);
             assert!(!save_asks(&mut s), "gone, after the answer");
-            update(&mut s, Message::DiskChanged { id, meta: None });
-            assert!(!save_asks(&mut s), "still gone");
 
             let meta = Some(back);
             update(&mut s, Message::DiskChanged { id, meta });

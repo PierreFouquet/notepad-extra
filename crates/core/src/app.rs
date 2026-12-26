@@ -604,7 +604,7 @@ pub enum Effect {
     },
     /// Show the system's save dialog for document `id`.
     PickSavePath { id: TabId },
-    /// Give `content` the line ending `eol` ([`EndOfLine::join_cow`]), encode it as
+    /// Give `content` the line ending `eol` ([`EndOfLine::join`]), encode it as
     /// `encoding` ([`crate::encoding::encode_for_save`]), write the bytes to `path` and
     /// report [`Message::FileSaved`]. If the encoding has no way to write one of the
     /// characters, nothing is written: the shell shows the error and sends
@@ -4721,7 +4721,7 @@ mod tests {
             load(&mut s, "/t/f.txt", &original);
             let fx = update(&mut s, Message::SaveRequested);
             let written = match fx.first() {
-                Some(Effect::WriteFile { content, eol, .. }) => eol.join(content),
+                Some(Effect::WriteFile { content, eol, .. }) => eol.join(content).into_owned(),
                 other => panic!("expected WriteFile, got {other:?}"),
             };
             prop_assert_eq!(written, original);

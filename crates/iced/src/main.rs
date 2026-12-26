@@ -3779,7 +3779,7 @@ fn write_document(
     eol: core::EndOfLine,
     encoding: core::FileEncoding,
 ) -> Result<DiskMeta, String> {
-    let bytes = core::encoding::encode_for_save(&eol.join_cow(content), encoding)?;
+    let bytes = core::encoding::encode_for_save(&eol.join(content), encoding)?;
     core::io::write_file_bytes(path, &bytes)?;
     Ok(watch::fingerprint(path, &bytes))
 }

@@ -14,8 +14,10 @@ Which code from others the project uses, under which conditions, and how that is
 - Every dependency stays on the newest release that the others allow (ADR-0214).
 - When `Cargo.lock` changes, these change with it: the lockfile of the fuzz crate,
   `packaging/CRATE-LICENSES.md` and the lists in `packaging/deps/`.
-- The licence list and the lists in `packaging/deps/` are for Linux on x86_64, whatever machine makes
-  or checks them (ADR-0265).
+- The licence list and the RPM list are for Linux on x86_64, whatever machine makes or checks them
+  (ADR-0265).
+- `gentoo-crates.txt` names every crate from crates.io in `Cargo.lock`, whatever system it is for,
+  because cargo does not build without one of them.
 - `rpm-bundled-provides.txt` names only the crates that the release build uses: the normal and
   build dependencies of `notepad-iced`.
 - Git writes every text file with LF line endings, on Windows too (`.gitattributes`), so the checks

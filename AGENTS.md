@@ -321,10 +321,10 @@ avoided. None is a bug to fix in passing. A change to one of them is a separate 
   about half of that (#220). The selection of a text operation takes 3 ms at 200,000 lines. Without a `\r`
   it is 0.2 µs, and whether there is one is remembered.
 - After a text operation without a selection, the caret's line is looked for from the top, in the old and in
-  the new text (#344): 10 ms with the caret at the end of 200,000 lines, and 30 ms if they end in `\r`. An
-  operation that is not on lines also runs a second time on what is before the caret in its line. That takes at
-  most as long as the operation itself. The slowest is `Title Case`: 4 ms in a single line of 500 KB, and
-  0.1 s in one of 12 MB. The same question before opening limits this.
+  the new text (#344): 10 ms with the caret at the end of 200,000 lines, and 30 ms if they end in `\r`. In the
+  caret's own line, an operation on lines counts the letters, and any other one runs a second time on what is
+  before the caret. Both take up to 5 ms in a single line of 500 KB, and about 0.1 s in one of 12 MB. The same
+  question before opening limits this.
 - Saving copies the text once, because `Effect::WriteFile` holds its own `String` (ADR-0004): 1 ms at 12 MB,
   little beside the writing itself. #147 is about removing it.
 

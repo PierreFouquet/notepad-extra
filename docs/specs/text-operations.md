@@ -28,8 +28,10 @@ Fourteen ready-made changes to text, such as sorting lines or changing capitals,
 - All others change exactly the selected characters.
 - Afterwards the changed text is selected.
 - If nothing was selected, nothing is selected afterwards. The caret stays in the line with the same
-  number, at the same place in that line. If the line is shorter now, the caret is at its end. If
-  there are fewer lines now, the caret is in the last one.
+  number, at the same place in that line (ADR-0252). If the line is shorter now, the caret is at its
+  end. If there are fewer lines now, the caret is in the last one.
+- That place is counted in letters, as the arrow keys count them. So the caret is never inside an
+  emoji, or between a letter and its accent.
 - So after sorting or reversing lines, the caret can be beside other text. The same is true if lines
   above it are removed. All lines below them move up, but the caret keeps its line number. It is then
   beside text that was further down before.

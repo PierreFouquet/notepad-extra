@@ -64,14 +64,14 @@ pub enum TextOp {
     SpacesToTabs { width: usize },
 }
 
-/// What [`apply_to`] returns: the new text, and the range that was changed, so that
-/// the shell can select it again.
+/// What [`apply_to`] returns: the new text, and what the shell selects in it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Applied {
     /// The whole document with the change in it.
     pub content: String,
     /// The bytes `[start, end)` that the changed part takes up now, without the ending
-    /// of its last line if that was not selected before.
+    /// of its last line if that was not selected before. Without a selection, both are
+    /// where the caret goes.
     pub selection: (usize, usize),
 }
 
@@ -181,9 +181,12 @@ fn caret_after(op: TextOp, old: &str, new: &str, caret: usize) -> usize {
     let start = line_start(new, lengths.take(above.count()).sum());
     let rest = &new[start..];
     if op.is_line_op() {
-        // The line can hold another text now, so count characters, as the status bar does.
+        // The line can hold another text now, so count letters, as the arrow keys do. An
+        // emoji can have several characters, and the caret must not land inside it.
         let (line, _) = lines(rest).next().unwrap_or_default();
-        let place = line.char_indices().nth(before.chars().count());
+        let place = line
+            .grapheme_indices(true)
+            .nth(before.graphemes(true).count());
         start + place.map_or(line.len(), |(at, _)| at)
     } else {
         let before = op.apply(before);
@@ -744,10 +747,17 @@ mod tests {
         let trim = TextOp::TrimTrailingWhitespace;
         let to_tabs = TextOp::SpacesToTabs { width: 4 };
         for (op, before, after) in [
-            // The place is counted in characters: "é" has two bytes.
+            // The place is not counted in bytes: "é" has two.
             (ASC, "d\né|c\nbbb\na", "a\nb|bb\nd\néc"),
             (TextOp::ReverseLines, "éa\nb|b", "bb\né|a"),
             (TextOp::ReverseLines, "a|b\ncd", "c|d\nab"),
+            // A letter can have several characters, and the caret is never inside one.
+            (
+                TextOp::ReverseLines,
+                "a|b\n\u{1f44d}\u{1f3fd}c",
+                "\u{1f44d}\u{1f3fd}|c\nab",
+            ),
+            (ASC, "z|b\ne\u{301}t", "e\u{301}|t\nzb"),
             // The line is shorter now, so the caret goes to its end.
             (TextOp::ReverseLines, "a\r\nbc|d\re\nf", "f\r\ne|\rbcd\na"),
             // The text beside the caret has moved up, but the caret has not.

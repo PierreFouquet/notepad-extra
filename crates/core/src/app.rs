@@ -4352,6 +4352,7 @@ mod tests {
                         prop_assert!(mine.is_empty(), "an edit for an unchanged document");
                     } else if !rebuilt_by_the_shell {
                         prop_assert_eq!(mine.len(), 1, "a rewrite with no edit for the shell");
+                        prop_assert!(reveal(&fx).is_some(), "an edit with no place for the caret");
                         let mut replayed = old.clone();
                         mine[0].1.apply(&mut replayed);
                         prop_assert_eq!(&replayed, doc.content());

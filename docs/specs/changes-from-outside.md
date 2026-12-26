@@ -56,7 +56,9 @@ decision to the user.
   `Cancel`. `Save` in the question about closing a tab and `Save all` when quitting ask the same.
 - If parts of the file could not be read, the question says that as well; see
   [encodings](encodings.md).
-- The question goes away when the file is read again, or when a save that was still running is done.
+- The question goes away when the file is read again, and then it counts as cancelled. It also goes
+  away when a save of the file that was still running is done. What was typed since that save began
+  stays unsaved.
 - Each answer is about the tab the question names, even if another one is active. `Overwrite` writes
   its text, and `Save As…` shows the file picker for it.
 - `Cancel` writes nothing, and the announcement is shown again.
@@ -159,3 +161,4 @@ decision to the user.
 | #157 | Written down as it is today | accepted |
 | #207 | `Save` in the question about closing a tab, and `Save all` when quitting, ask before they overwrite a file that another program has changed. `Save all` asks about one file after the other. Every answer, `Save As…` too, is about the file that the question names (ADR-0007) | accepted |
 | #214 | If parts of a file could not be read, the app asks before the first save over it. This also holds for closing and quitting (ADR-0224); see [encodings](encodings.md) | accepted |
+| #214 | An open question about overwriting a file goes away by itself when the file is read again or an earlier save of it is done. This holds for a file that changed on disk and for one with parts that could not be read. What was typed since that save began stays unsaved | proposed |

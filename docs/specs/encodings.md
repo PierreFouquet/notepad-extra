@@ -37,9 +37,8 @@ keeps it when the file is saved, and never loses a letter by saving in one that 
   after every `�` was removed, after Undo and after `Keep mine`.
 - After the save, the file holds what the tab holds, and the next save does not ask.
 - `Reopen as…` in an encoding that fits ends it too, and so does a `Reload` that can read everything.
-- A question that is open goes away when the file is read again, and then it counts as cancelled. It
-  also goes away when a save that was still running is done. What was typed in the meantime stays
-  unsaved.
+- An open question goes away when the file is read again or an earlier save of it is done; see
+  [changes from outside](changes-from-outside.md).
 - `Save As…` under another name does not ask, because the bytes stay in the old file. If the user picks
   the same file, the app asks as for `Save`, also when the file was picked by another path, for example
   through a link. Only a hard link, a second name of the same file, is not recognised.
@@ -152,5 +151,5 @@ keeps it when the file is saved, and never loses a letter by saving in one that 
 | #157 | Written down as it is today | accepted |
 | #214 | The app remembers that a file held bytes it could not read, says so, and asks before the first save, because saving would write `�` into the file. It uses the existing question card (ADR-0224). `Reopen as…` no longer counts a `�` that is really in the file as unreadable | accepted |
 | #214 | What the user sees: the message takes the place of the status bar, as errors do, and a long one leaves room for its `×`. If another program has changed the file as well, one question names both reasons. In a narrow window, the answers of this question move to a second line | proposed |
-| #214 | When the app asks: until the file is saved or read again. Undo, `Keep mine` and removing every `�` do not end it. A question that is open then goes away | proposed |
+| #214 | The app goes on asking until the file is saved or read again. Undo, `Keep mine` and removing every `�` do not end it | proposed |
 | #214 | `Save As…` onto the same file asks too before bytes that could not be read are lost (ADR-0224) | accepted |

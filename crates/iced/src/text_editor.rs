@@ -3243,6 +3243,11 @@ mod tests {
 
     // --- Following the caret sideways (#229) ---
 
+    /// Whether the text begins at `x`, up to a rounding error, which depends on the fonts.
+    fn begins_at(text: f32, x: f32) -> bool {
+        (text - x).abs() < 0.1
+    }
+
     /// Without wrapping, the view follows the caret when it moves, with and without line
     /// numbers, and leaves room to see it behind the last character. When only the
     /// scrollbar moves, the view stays (#229).
@@ -3281,7 +3286,7 @@ mod tests {
 
             window.content.perform(Action::Move(Motion::Home));
             let (_, text) = window.caret_and_text();
-            assert_eq!(text, unscrolled, "Home shows the line from its start");
+            assert!(begins_at(text, unscrolled), "after Home it is at {text}");
 
             // Unwrapped, the same place in the text is much further to the right.
             window.wrapping = Wrapping::Word;
@@ -3375,10 +3380,16 @@ mod tests {
                 "{spare} px to spare: the caret is at {caret}, the edge at {edge}"
             );
             if spare > 1.0 {
-                assert_eq!(text, unscrolled, "{spare} px to spare are enough");
+                assert!(
+                    begins_at(text, unscrolled),
+                    "{spare} px to spare are enough"
+                );
                 window.content.perform(Action::Scroll { lines: 60 });
                 let (_, text) = window.caret_and_text();
-                assert_eq!(text, unscrolled, "{spare} px to spare: nobody scrolled");
+                assert!(
+                    begins_at(text, unscrolled),
+                    "{spare} px to spare: nobody scrolled"
+                );
             }
             window.content.perform(Action::Move(Motion::Home));
             window.next_frame(false);
@@ -3414,7 +3425,10 @@ mod tests {
                     for c in text.chars() {
                         window.content.perform(Action::Edit(Edit::Insert(c)));
                         let (_, now) = window.caret_and_text();
-                        assert_eq!(now, start, "the text moved at {c:?}, {shift} letters first");
+                        assert!(
+                            begins_at(now, start),
+                            "the text moved to {now} at {c:?}, {shift} letters first"
+                        );
                     }
                 }
             }
@@ -3442,7 +3456,8 @@ mod tests {
             assert!(text < 0.0 && caret < 392.0, "the caret is at {caret}");
             // The rows around it fit, so they are shown from their start.
             window.content.perform(Action::Move(Motion::Down));
-            assert_eq!(window.caret_and_text().1, start, "in the row below");
+            let (_, text) = window.caret_and_text();
+            assert!(begins_at(text, start), "in the row below it is at {text}");
         }
     }
 

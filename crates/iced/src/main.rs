@@ -127,7 +127,7 @@ fn run() -> iced::Result {
     // picked later shows at once.
     let prefs = load_preferences();
     let ui_default = fonts::resolve(&prefs.ui_font);
-    // Each file named on the command line opens in its own tab (#92). The
+    // The files named on the command line open, with one tab for each file (#92). The
     // `.desktop` entry's `Exec=notepad-extra %F` and the man page promise that.
     // `boot_with` opens them, so that a test can pass it any list.
     let files: Vec<PathBuf> = std::env::args_os().skip(1).map(PathBuf::from).collect();
@@ -1223,8 +1223,8 @@ impl Shell {
         (shell, Task::batch([task, open]))
     }
 
-    /// Open the files from the command line, one tab each (#92). The `.desktop` entry's
-    /// `Exec=notepad-extra %F` and the man page's `FILE…` promise it. Each file goes
+    /// Open the files from the command line, one tab for each file (#92). The `.desktop`
+    /// entry's `Exec=notepad-extra %F` and the man page's `FILE…` promise it. Each goes
     /// through [`Message::FileRead`], like one that is dropped (#42). So a path that
     /// cannot be read (missing, a folder, no permission) opens no tab, and the status
     /// bar shows the error. An empty argument, or one that begins with `-`, is left out
@@ -1493,14 +1493,14 @@ impl Shell {
             Message::FileRead { path, result } => match result {
                 Ok(bytes) => {
                     self.error = None;
+                    if let Some(open) = self.open_path_of(&path) {
+                        return self.open(open);
+                    }
                     // Take the fingerprint now, while the bytes are here. So the tab
                     // knows from the start what to compare a change on disk with (#51),
                     // and the file is read only once. This has to come first, because
                     // the decoding below uses up the bytes.
                     let disk = Some(watch::fingerprint(&path, &bytes));
-                    if let Some(open) = self.open_path_of(&path, disk.as_ref()) {
-                        return self.apply_core(core::Message::OpenPathChosen(open), Resync::No);
-                    }
                     // Detect the encoding from the bytes (#50). A file that is binary
                     // or not UTF-8 opens too (#59, ADR-0034). The bytes are handed
                     // over, so valid UTF-8, the usual case, becomes the text without
@@ -1542,15 +1542,21 @@ impl Shell {
             // like that of any other file. This is the first one waiting, and only if
             // the answer was meant for it. The others keep their turn.
             Message::LargeOpenConfirmed(id) => match self.take_large_open(id) {
-                Some(pending) => self.apply_core(
-                    core::Message::FileLoaded {
-                        path: pending.path,
-                        content: pending.content,
-                        encoding: pending.encoding,
-                        disk: pending.disk,
-                    },
-                    Resync::Active,
-                ),
+                Some(pending) => {
+                    // It may have got a tab since the question came up.
+                    if let Some(open) = self.open_path_of(&pending.path) {
+                        return self.open(open);
+                    }
+                    self.apply_core(
+                        core::Message::FileLoaded {
+                            path: pending.path,
+                            content: pending.content,
+                            encoding: pending.encoding,
+                            disk: pending.disk,
+                        },
+                        Resync::Active,
+                    )
+                }
                 None => Task::none(),
             },
 
@@ -2013,22 +2019,26 @@ impl Shell {
     /// not see every change, so the file of that tab is checked now, as if the watch had
     /// reported it. Otherwise the tab could show an older text without saying so.
     fn open(&mut self, path: PathBuf) -> Task<Message> {
-        let mut check = Task::none();
-        if self.core.tab_of(&path).is_some() {
-            self.error = None;
-            check = self.dispatch(Message::DiskEvent(vec![path.clone()]));
-        }
+        self.error = None;
+        let check = self.dispatch(Message::DiskEvent(vec![path.clone()]));
         let open = self.apply_core(core::Message::OpenPathChosen(path), Resync::No);
         Task::batch([open, check])
     }
 
-    /// The path of the tab that has the file at `path`, which has just been read and has
-    /// the fingerprint `disk`. The tab may have opened it by another path, for example
-    /// through a link. Only a tab with this fingerprint can have the file, so the disk is
-    /// asked for the real paths only if there is one (ADR-0221).
-    fn open_path_of(&self, path: &Path, disk: Option<&DiskMeta>) -> Option<PathBuf> {
-        let docs = self.core.docs.iter().filter(|d| d.disk_meta() == disk);
-        let mut same = docs.filter_map(|d| d.path.as_ref()).peekable();
+    /// The path of the tab that has the file at `path`. The tab may have opened it by
+    /// another path, for example through a link. The disk is asked for the real paths only
+    /// if the file has the time and size that a tab knows of its own (ADR-0221).
+    fn open_path_of(&self, path: &Path) -> Option<PathBuf> {
+        if self.core.tab_of(path).is_some() {
+            return Some(path.to_path_buf());
+        }
+        let now = std::fs::metadata(path).ok()?;
+        let known = |m: &DiskMeta| m.len == now.len() && m.modified == now.modified().ok();
+        let docs = self.core.docs.iter();
+        let mut same = docs
+            .filter(|d| d.disk_meta().is_some_and(known))
+            .filter_map(|d| d.path.as_ref())
+            .peekable();
         same.peek()?;
         let file = path.canonicalize().ok()?;
         same.find(|open| open.canonicalize().is_ok_and(|open| open == file))
@@ -7552,32 +7562,89 @@ mod tests {
     fn opening_a_file_that_is_open_checks_it_on_the_disk() {
         // The watch does not see every change. Without this check the tab showed the old
         // text, and the next save wrote it over the newer one (#209).
-        use iced_test::futures::futures::executor::block_on_stream;
-        use iced_test::runtime::{Action, task::into_stream};
+        let dir = tempfile::tempdir().expect("tempdir");
+        let path = dir.path().join("a.txt");
+        // The last one was dropped twice, and the second read is done after the change.
+        let read_before = Message::FileRead {
+            path: path.clone(),
+            result: Ok(b"old".to_vec()),
+        };
+        for message in [
+            Message::FileDropped(path.clone()),
+            Message::OpenPicked(Some(path.clone())),
+            read_before,
+        ] {
+            std::fs::write(&path, "old").expect("seed the file");
+            let (mut shell, _) = Shell::new();
+            drop_file(&mut shell, &path);
+            drop_file(&mut shell, dir.path());
+            assert!(shell.error.is_some(), "a folder cannot be opened");
+
+            std::fs::write(&path, "from another program").expect("change the file");
+            update_and_finish(&mut shell, message.clone());
+            assert_eq!(shell.error, None, "the error was not about this file");
+            assert_eq!(shell.core.docs.len(), 1, "one tab after {message:?}");
+            let doc = shell.core.active_doc();
+            assert_eq!(doc.content(), "old", "the user decides");
+            assert!(
+                matches!(doc.disk_status, DiskStatus::Modified(_)),
+                "the tab has to say that the file changed, not {:?}, after {message:?}",
+                doc.disk_status
+            );
+        }
+
+        let (mut shell, _) = Shell::new();
+        drop_file(&mut shell, &path);
+        std::fs::remove_file(&path).expect("delete the file");
+        let _ = shell.update(Message::FileDropped(path));
+        assert_eq!(shell.core.active_doc().disk_status, DiskStatus::Gone);
+        assert_eq!(shell.core.docs.len(), 1);
+    }
+
+    #[test]
+    fn a_large_file_that_is_opened_twice_gets_one_tab() {
+        // The app asks once for each time (#410). What was read before the question says
+        // nothing about the file as it is after the answer. Taking it for that hid a
+        // change by another program, and the next save overwrote it (#209).
         let dir = tempfile::tempdir().expect("tempdir");
         let path = dir.path().join("a.txt");
         std::fs::write(&path, "old").expect("seed the file");
+        std::fs::create_dir(dir.path().join("sub")).expect("a folder");
         let (mut shell, _) = Shell::new();
-        drop_file(&mut shell, &path);
-        drop_file(&mut shell, dir.path());
-        assert!(shell.error.is_some(), "a folder cannot be opened");
+        for (id, name) in (0..).zip(["a.txt", "a.txt", "sub/../a.txt"]) {
+            let path = dir.path().join(name);
+            shell.confirm_large_open.push_back(PendingLargeOpen {
+                id,
+                disk: Some(watch::fingerprint(&path, b"old")),
+                path,
+                content: "old".to_string(),
+                encoding: core::FileEncoding::default(),
+                scan: scan(LARGE_FILE_LINES),
+            });
+        }
+        let _ = shell.update(Message::LargeOpenConfirmed(0));
+        let _ = shell.update(Message::Edit(paste("mine, ")));
+        let caret = shell.active_editor().cursor();
 
         std::fs::write(&path, "from another program").expect("change the file");
-        let task = shell.update(Message::FileDropped(path.clone()));
-        assert_eq!(shell.error, None, "it was not about this file");
-        for action in into_stream(task).into_iter().flat_map(block_on_stream) {
-            if let Action::Output(result) = action {
-                let _ = shell.update(result);
-            }
-        }
+        update_and_finish(&mut shell, Message::LargeOpenConfirmed(1));
+        assert_eq!(shell.core.docs.len(), 1, "one tab for the file");
         let doc = shell.core.active_doc();
-        assert_eq!(doc.content(), "old", "the user decides");
-        assert!(matches!(doc.disk_status, DiskStatus::Modified(_)));
+        assert_eq!(doc.content(), "mine, old");
+        assert!(
+            matches!(doc.disk_status, DiskStatus::Modified(_)),
+            "the tab has to say that the file changed, not {:?}",
+            doc.disk_status
+        );
+        assert_eq!(shell.active_editor().cursor(), caret, "the caret stays");
 
-        std::fs::remove_file(&path).expect("delete the file");
-        let _ = shell.update(Message::OpenPicked(Some(path)));
-        assert_eq!(shell.core.active_doc().disk_status, DiskStatus::Gone);
-        assert_eq!(shell.core.docs.len(), 1);
+        // Now the tab knows the file as it is, and the last question is from before that.
+        let _ = shell.update(Message::KeepMyChanges);
+        update_and_finish(&mut shell, Message::LargeOpenConfirmed(2));
+        assert_eq!(shell.core.docs.len(), 1, "it is open by another path");
+        let doc = shell.core.active_doc();
+        assert_eq!(doc.content(), "mine, old");
+        assert_eq!(doc.disk_status, DiskStatus::InSync, "no change since then");
     }
 
     #[test]
@@ -8327,6 +8394,21 @@ mod tests {
             modified: None,
             len: 4242,
             hash: 0xDEAD_BEEF,
+        }
+    }
+
+    /// Send `message`, do the work it starts in the background, such as reading a file,
+    /// and send the results.
+    fn update_and_finish(shell: &mut Shell, message: Message) {
+        use iced_test::futures::futures::executor::block_on_stream;
+        use iced_test::runtime::{Action, task::into_stream};
+        for action in into_stream(shell.update(message))
+            .into_iter()
+            .flat_map(block_on_stream)
+        {
+            if let Action::Output(result) = action {
+                let _ = shell.update(result);
+            }
         }
     }
 

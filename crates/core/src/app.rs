@@ -1704,11 +1704,10 @@ fn replace_current(state: &mut State, selection: (usize, usize)) -> Vec<Effect> 
                 let at = if here.is_empty() { m.end } else { m.start };
                 at >= here.start
             };
-            let hit = matcher.matches(content).find(wanted);
-            // Without one, the first in the text. Without any, `replace_next` would look
-            // through all of it twice more.
-            hit.or_else(|| matcher.find_from(content, 0))
-                .map(|m| m.start)
+            let mut matches = matcher.matches(content).peekable();
+            // Without one, the first in the text.
+            let first = matches.peek().copied();
+            matches.find(wanted).or(first).map(|m| m.start)
         };
         from.and_then(|from| matcher.replace_next(content, from, &state.find.replacement))
     };

@@ -24,7 +24,8 @@ unless the bytes show a different one:
 
 - The file starts with a BOM, or it had one and has none now.
 - It is UTF-8 and has a letter that is not ASCII, such as `é` or `日`.
-- Some of its bytes are not valid in the encoding it had.
+- Some of its bytes are not valid in the encoding it had. If that is not UTF-8, half a letter at the end
+  does not count. It is shown as one `�`. For UTF-8, ADR-0248 has the rule.
 
 Then the encoding is recognised again, as when a file is opened. It does not matter who chose the old
 one, so the tab does not remember that. An encoding that was only picked in the list and not saved does
@@ -49,12 +50,15 @@ Like ADR-0225, this narrows ADR-0139, which says that only the user changes the 
     beside each letter. And a file that never had one, but was reopened as UTF-16, can show Chinese
     letters if it is in ASCII or an old encoding now.
   - A few very short texts in `GBK` that are also valid UTF-8, such as the single letter `一`.
-- One byte that does not fit is enough for the encoding to be guessed, and the guess is mostly
-  Windows-1252. "Reopen as…" does not help then, because it refuses the right encoding (ADR-0037):
+  - A file in `Shift_JIS` or `GBK` that is turned into Windows-1252 and ends in a letter like `é`, without a
+    line break. The `é` looks like the first half of a letter, so `café` is shown as `caf�`.
+- One damaged byte is enough for the encoding to be guessed, and the guess is mostly Windows-1252. "Reopen
+  as…" does not help then, because it refuses the right encoding (ADR-0037):
   - A UTF-8 file with a damaged byte, such as a log into which an older program wrote one line. Every `ü`
     is shown as `Ã¼`. If the byte is put right, `Reload` finds UTF-8 again.
-  - A file in `Shift_JIS` or `GBK` with a damaged byte, or read while its last letter is only half
-    written. When the bytes are right again, it stays Windows-1252, and "Reopen as…" corrects it.
-  - UTF-16 without a BOM, if the file ends in the middle of a letter. It stays wrong in the same way.
+  - A file in `Shift_JIS` or `GBK` with a damaged byte. When the byte is right again, it stays
+    Windows-1252, and "Reopen as…" corrects it.
+- In UTF-16 without a BOM, a save writes the `�` of a cut letter into the file, as in UTF-8 (#214). In
+  `Shift_JIS`, `GBK` and the like it is refused (ADR-0243).
 - An encoding that was guessed wrong when the file was opened is kept too, as for some Japanese texts
   (#450). With ADR-0225 the next `Reload` could correct it, once the text had grown.

@@ -94,7 +94,8 @@ keeps it when the file is saved, and never loses a letter by saving in one that 
 - #338: after Undo has taken the changes back, the question before `Reopen as…` stays and still says
   that there are unsaved ones.
 - #214: a file with a BOM that has invalid bytes shows them as `�`, and so does a UTF-8 file with the
-  letter that is cut off at its end. Saving it writes the `�` in their place and says nothing.
+  letter that is cut off at its end, or after `Reload` a file in UTF-16 without a BOM. Saving it writes the
+  `�` in their place and says nothing.
 - #450: a short Japanese text in `Shift_JIS`, such as `これは日本語です。`, can open as `windows-1251`, with
   Cyrillic letters. `Reopen as…` with `Shift_JIS` shows it as it should be.
 - #462: a UTF-8 file in which one byte does not fit opens in a wrong encoding, mostly `Windows-1252`, where

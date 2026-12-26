@@ -45,13 +45,13 @@ decision to the user.
   - starts with a mark (a BOM), or had one and has none now, as when it is empty;
   - is UTF-8 and has a letter that is not ASCII, such as `é` or `日`. Its last letter may be cut off
     after that, as in a log that is still being written (ADR-0248);
-  - has bytes that are not valid in the encoding it had.
+  - has bytes that are not valid in the encoding it had. If that is not UTF-8, half a letter at the end does
+    not count. It is shown as one `�`.
 - Sometimes the bytes do not show it, for example if another program turns the file from one old encoding
   (any but UTF-8 and UTF-16) into another. Then the letters are wrong, and nothing says so. `Reopen as…`
   corrects that if the list has the right encoding (#299). ADR-0247 names all the cases.
-- One damaged byte is enough for the encoding to be guessed, mostly as `Windows-1252`, and so is half a
-  letter at the end of a file in an old encoding. The letters are wrong then, and `Reopen as…` refuses the
-  right encoding until the bytes are right again (ADR-0037, ADR-0247).
+- One damaged byte is enough for the encoding to be guessed, mostly as `Windows-1252`. The letters are wrong
+  then, and `Reopen as…` refuses the right encoding until the byte is right again (ADR-0037, ADR-0247).
 - An encoding that was picked in the list but not saved is gone after `Reload`, like the unsaved
   edits.
 - `Reload` works on the tab it was pressed in, even if another tab is selected before the file is
@@ -140,8 +140,8 @@ decision to the user.
   `app::tests::a_reload_cannot_see_every_new_encoding`,
   `app::tests::one_byte_that_does_not_fit_makes_a_reload_guess`,
   `app::tests::a_growing_log_ends_up_right_wherever_it_was_cut_off`,
+  `app::tests::a_growing_log_in_an_old_encoding_keeps_it_wherever_it_was_cut_off`,
   `encoding::tests::owned_and_borrowed_decoders_agree`,
-  `encoding::tests::a_file_that_does_not_fit_its_old_encoding_is_read_as_when_it_is_opened`,
   `stress::a_reload_that_keeps_the_encoding_does_not_guess_it`,
   `tests::a_file_saved_in_another_encoding_by_another_program_survives_reload_and_save`,
   `tests::a_reload_after_an_encoding_was_chosen_but_not_saved_shows_the_file`,

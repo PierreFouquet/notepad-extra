@@ -16,8 +16,8 @@
 
 use chardetng::{EncodingDetector, Iso2022JpDetection, Utf8Detection};
 use encoding_rs::{
-    EUC_JP, EncoderResult, Encoding, GB18030, GBK, ISO_8859_2, ISO_8859_15, SHIFT_JIS, UTF_8,
-    UTF_16BE, UTF_16LE, WINDOWS_1252,
+    DecoderResult, EUC_JP, EncoderResult, Encoding, GB18030, GBK, ISO_8859_2, ISO_8859_15,
+    SHIFT_JIS, UTF_8, UTF_16BE, UTF_16LE, WINDOWS_1252,
 };
 use std::collections::HashMap;
 
@@ -206,8 +206,8 @@ fn decode_owned(mut bytes: Vec<u8>, had: Option<FileEncoding>) -> (String, FileE
         let (text, _) = enc.decode_without_bom_handling(&bytes[bom_len..]);
         return (text.into_owned(), detected);
     }
-    // If the BOM is gone, the encoding is not the same any more. And UTF-8 is tried
-    // first anyway.
+    // If the BOM is gone, the encoding is not the same any more. And UTF-8 has its own
+    // rules below.
     let had = had.filter(|had| !had.bom && had.enc != UTF_8);
     let bytes = match String::from_utf8(bytes) {
         Ok(text) => match had.filter(|_| text.is_ascii()) {
@@ -229,17 +229,19 @@ fn decode_owned(mut bytes: Vec<u8>, had: Option<FileEncoding>) -> (String, FileE
         }
     };
     if let Some(had) = had {
-        if let Some(text) = had
-            .enc
-            .decode_without_bom_handling_and_without_replacement(&bytes)
-        {
-            return (text.into_owned(), had);
+        let mut decoder = had.enc.new_decoder_without_bom_handling();
+        // No byte becomes more than three, and the U+FFFD needs three more.
+        let mut text = String::with_capacity(3 * bytes.len() + 3);
+        // With `false`, a letter that is cut off at the end is no error.
+        let (result, _) = decoder.decode_to_string_without_replacement(&bytes, &mut text, false);
+        if result == DecoderResult::InputEmpty {
+            // Now it is, and it becomes U+FFFD.
+            let _ = decoder.decode_to_string(b"", &mut text, true);
+            return (text, had);
         }
-        // UTF-8 is asked again, because the bytes may all be ASCII.
-        return decode_owned(bytes, None);
     }
     // Both ISO-2022-JP and UTF-8 may be guessed (ADR-0248). Valid UTF-8 never gets
-    // here.
+    // here, because ASCII always fits UTF-16.
     let mut detector = EncodingDetector::new(Iso2022JpDetection::Allow);
     detector.feed(&bytes, true);
     let enc = detector.guess(None, Utf8Detection::Allow);
@@ -453,7 +455,6 @@ mod tests {
     /// (ADR-0137).
     mod reference {
         use super::super::*;
-        use encoding_rs::DecoderResult;
 
         pub fn decode(bytes: &[u8]) -> (String, FileEncoding) {
             if let Some((enc, bom_len)) = Encoding::for_bom(bytes) {
@@ -483,10 +484,16 @@ mod tests {
             let recognised = decode(bytes);
             let bom = had.bom || recognised.1.bom;
             let utf_8 = recognised.1.enc == UTF_8 && !bytes.is_ascii();
-            match decode_strict(bytes, had) {
-                Ok(kept) if !bom && !utf_8 => kept,
-                _ => recognised,
+            let mut text = String::with_capacity(3 * bytes.len() + 3);
+            let (result, _) = had
+                .enc
+                .new_decoder_without_bom_handling()
+                .decode_to_string_without_replacement(bytes, &mut text, false);
+            if bom || utf_8 || had.enc == UTF_8 || result != DecoderResult::InputEmpty {
+                return recognised;
             }
+            let (text, _) = had.enc.decode_without_bom_handling(bytes);
+            (text.into_owned(), had)
         }
 
         pub fn decode_strict(
@@ -668,19 +675,6 @@ mod tests {
         ] {
             assert_ne!(decode(bytes).1, fe("UTF-8"), "{bytes:x?}");
         }
-    }
-
-    #[test]
-    fn a_file_that_does_not_fit_its_old_encoding_is_read_as_when_it_is_opened() {
-        // An odd number of bytes does not fit UTF-16. They are all ASCII, so this is UTF-8,
-        // although a guess would say ISO-2022-JP.
-        let had = FileEncoding {
-            enc: UTF_16LE,
-            bom: false,
-        };
-        let bytes = b"\x1b$BF|K\\\x1b(Ba";
-        assert_eq!(decode_owned(bytes.to_vec(), Some(had)), decode(bytes));
-        assert_eq!(decode(bytes).1, fe("UTF-8"));
     }
 
     #[test]

@@ -3858,6 +3858,8 @@ mod tests {
             ("Windows-1252", bytes_in("ISO-8859-2", "żółw"), "¿ó³w"),
             // One letter in GBK that is also one in UTF-8.
             ("GBK", bytes_in("GBK", "一"), "һ"),
+            // In Windows-1252 this is "café", but the last byte can be half a letter in GBK.
+            ("GBK", b"caf\xe9".to_vec(), "caf\u{FFFD}"),
             // UTF-16 without the BOM it had.
             ("UTF-16 LE", b"a\0b\0".to_vec(), "a\0b\0"),
         ] {
@@ -3870,6 +3872,27 @@ mod tests {
         let mut s = opened(b"a\0");
         read_again_after(&mut s, Message::ReopenAs("UTF-16 LE".into()), b"a\0");
         assert_eq!(reload(&mut s, b"abcd").0, "扡摣");
+        assert_eq!(reload(&mut s, b"abc").0, "扡�");
+    }
+
+    #[test]
+    fn a_growing_log_in_an_old_encoding_keeps_it_wherever_it_was_cut_off() {
+        for (label, encoding, text) in [
+            ("Shift_JIS", encoding_rs::SHIFT_JIS, "日本語"),
+            ("GBK", encoding_rs::GBK, "中文文本"),
+            ("UTF-16 LE", encoding_rs::UTF_16LE, "log 日😀"),
+        ] {
+            let log = bytes_in(label, text);
+            // UTF-16 without its BOM.
+            let log = log.strip_prefix(b"\xFF\xFE").unwrap_or(&log);
+            for end in 0..=log.len() {
+                let mut s = opened(b"");
+                read_again_after(&mut s, Message::ReopenAs(label.into()), b"");
+                let (expected, _) = encoding.decode_without_bom_handling(&log[..end]);
+                assert_eq!(reload(&mut s, &log[..end]).0, expected);
+                assert_eq!(reload(&mut s, log).0, text);
+            }
+        }
     }
 
     #[test]
@@ -3879,12 +3902,9 @@ mod tests {
         let damaged = |bytes: &[u8]| [&bytes[..4], b"\xFF", &bytes[5..]].concat();
         let log = "Der Dienst läuft, geprüft.".as_bytes();
         let japanese = &bytes_in("Shift_JIS", "日本語のテキストです。")[..];
-        let utf_16 = &bytes_in("UTF-16 LE", "日本")[2..];
         for (label, good, bad, shown) in [
             ("UTF-8", log, damaged(log), "Der ÿienst lÃ¤uft"),
             ("Shift_JIS", japanese, damaged(japanese), "“ú–{ÿê"),
-            ("Shift_JIS", japanese, japanese[..21].to_vec(), "“ú–{Œê"),
-            ("UTF-16 LE", utf_16, utf_16[..3].to_vec(), "åe,"),
         ] {
             let mut s = opened(b"");
             read_again_after(&mut s, Message::ReopenAs(label.into()), good);

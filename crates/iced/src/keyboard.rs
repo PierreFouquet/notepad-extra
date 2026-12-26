@@ -28,7 +28,7 @@ pub struct Screen {
     pub find_open: bool,
     /// A menu is open. What is typed does not reach the text.
     pub menu_open: bool,
-    /// The About panel covers everything else. What is typed reaches nothing.
+    /// The About panel covers everything else. Of all keys only Escape does something.
     pub covered: bool,
 }
 
@@ -170,7 +170,10 @@ impl Widget<Message, Theme, Renderer> for Keyboard<'_> {
             ..
         }) = event
             && let Some(message) = on_key(before.0.as_ref(), key, *physical_key, *modifiers)
+            && (!self.screen.covered || matches!(message, Message::Escape))
         {
+            // Escape closes the panel, and the next key may come before the next frame.
+            self.screen.covered = false;
             shell.publish(message);
         }
         if typed && (self.screen.covered || menu_open && before.0 == Some(TEXT)) {
@@ -355,18 +358,22 @@ mod tests {
             self.events(&[event]);
         }
 
-        /// One round of iced's own loop: the events that have arrived, the messages of
-        /// the widgets, then those of the shell's subscription, and after each message a
-        /// new frame.
+        /// One round of iced's own loop: the events that have arrived, their messages, and
+        /// after each message a new frame.
         fn events(&mut self, events: &[Event]) {
+            for message in self.messages(events) {
+                self.send(message);
+            }
+        }
+
+        /// The messages of the widgets, then those of the shell's subscription.
+        fn messages(&mut self, events: &[Event]) -> Vec<Message> {
             let mut messages = Vec::new();
             let (_, statuses) = self.widgets(events, &mut messages);
             for (event, status) in events.iter().zip(statuses) {
                 messages.extend(on_event(event.clone(), status, window::Id::unique()));
             }
-            for message in messages {
-                self.send(message);
-            }
+            messages
         }
 
         fn widgets(
@@ -783,12 +790,83 @@ mod tests {
         app.types("cat");
         app.shortcut("f");
         app.types("cat");
-        app.clicks("About");
         app.shortcut("h");
+        app.clicks("About");
         app.types("dog");
         app.presses(Named::Enter);
         assert_eq!(app.shell.core.find.replacement, "");
         assert_eq!(app.text(), "cat");
+    }
+
+    /// #226
+    #[test]
+    fn no_shortcut_does_anything_behind_the_about_panel() {
+        const COMMAND: Modifiers = Modifiers::COMMAND;
+        let held = [
+            Modifiers::NONE,
+            Modifiers::SHIFT,
+            Modifiers::CTRL,
+            Modifiers::ALT,
+            Modifiers::LOGO,
+            COMMAND | Modifiers::SHIFT,
+            COMMAND | Modifiers::ALT,
+        ];
+        let named = [
+            Named::F1,
+            Named::F2,
+            Named::F3,
+            Named::F5,
+            Named::Enter,
+            Named::Tab,
+            Named::Insert,
+            Named::Delete,
+            Named::PageDown,
+        ];
+        let presses: Vec<_> = (' '..='~')
+            .map(|c| character(&c.to_string()))
+            .chain(named.map(|key| simulator::press_key(key, None)))
+            .flat_map(|press| held.map(|held| with(held, press.clone())))
+            .collect();
+        let mut app = App::start();
+        app.types("cat");
+        // Without the panel the same presses do something, so they do arrive.
+        for covered in [false, true] {
+            if covered {
+                app.clicks("About");
+            }
+            let messages = app.messages(&presses);
+            assert_eq!(messages.is_empty(), covered, "{messages:?}");
+        }
+    }
+
+    /// While the app is busy, several keys arrive at once.
+    #[test]
+    fn keys_right_after_the_escape_that_closes_the_about_panel_are_not_lost() {
+        let mut app = App::start();
+        app.types("cat");
+        app.clicks("About");
+        let escape = simulator::press_key(Named::Escape, None);
+        let undo = with(Modifiers::COMMAND, character("z"));
+        app.events(&[escape, undo, character("y")]);
+        assert!(!app.shell.core.about_open());
+        assert_eq!(app.text(), "y");
+    }
+
+    /// #460 may change this.
+    #[test]
+    fn a_question_about_quitting_behind_the_about_panel_takes_a_second_click() {
+        let mut app = App::start();
+        app.types("cat");
+        app.clicks("About");
+        app.event(Event::Window(window::Event::CloseRequested));
+        app.clicks("Cancel");
+        assert!(!app.shell.core.about_open());
+        assert!(
+            app.shell.confirm_quit.is_some(),
+            "the click was for the panel"
+        );
+        app.clicks("Cancel");
+        assert!(app.shell.confirm_quit.is_none());
     }
 
     #[test]

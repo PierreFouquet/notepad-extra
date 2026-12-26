@@ -75,7 +75,7 @@ The keys are in [Keyboard shortcuts](keyboard-shortcuts.md).
 - The caret blinks, half a second on and half a second off, while the cursor is in the text and the
   window is in front.
 - A click in the text puts the caret there, and you can type. A click on a line number puts it at
-  the left end of that row.
+  the left end of that row, and the view goes there if it was scrolled sideways.
 - However far the text is scrolled sideways, clicking and dragging take the character under the pointer.
   An input method, with which you write Chinese or Japanese for example, opens its popup at the caret.
 - In a line that runs from right to left, as in Hebrew or Arabic, the caret is at the right edge at the
@@ -116,8 +116,6 @@ The keys are in [Keyboard shortcuts](keyboard-shortcuts.md).
 - #290: without wrapping, scrolling one tab sideways scrolls the others too.
 - #291: a click on the toolbar or the status bar does not close the right-click menu. A button that
   is clicked there does its work as usual.
-- #318: after scrolling sideways, a click on a line number puts the caret at the first column still on
-  screen and not at the start of the line.
 - #374: a selected empty line does not look selected, and neither does a selected line break at the end of
   a line.
 - #382: with wrapping on, the caret is out of sight behind a space at the end of a full row, and hardly
@@ -183,7 +181,7 @@ The keys are in [Keyboard shortcuts](keyboard-shortcuts.md).
   `tests::active_bracket_marks_an_unbalanced_bracket_with_no_partner`,
   `tests::active_bracket_is_none_when_the_caret_touches_no_bracket`,
   `tests::active_bracket_is_none_while_something_is_selected`.
-- Scrolled sideways:
+- Scrolled sideways: `text_editor::tests::a_click_on_a_line_number_goes_to_the_start_of_the_row`,
   `text_editor::tests::dragging_after_scrolling_sideways_selects_what_is_drawn_under_the_pointer`,
   `text_editor::tests::the_input_method_opens_at_the_caret_after_scrolling_sideways`,
   `text_editor::tests::the_pointer_is_a_hand_over_the_handle_of_the_bottom_scrollbar`.

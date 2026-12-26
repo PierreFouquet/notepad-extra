@@ -1666,6 +1666,23 @@ where
             }
         }
 
+        // NOTEPAD-EXTRA(#318)
+        // A line number stands for the start of its row, so a click on one scrolls there first.
+        let is_on_a_number = self.line_numbers
+            && matches!(
+                event,
+                Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left))
+            )
+            && cursor
+                .position_over(bounds)
+                .is_some_and(|at| at.x < text_bounds.x);
+        let text_origin = if is_on_a_number {
+            state.horizontal_offset = 0.0;
+            text_bounds.position()
+        } else {
+            text_origin
+        };
+
         // NOTEPAD-EXTRA(#228)
         if let Some(update) = Update::from_event(
             event,
@@ -2777,10 +2794,10 @@ mod tests {
         // documents (#126), `move_to` (#137), positions in text with a `\r` (#153), where
         // the parts of the widget are (#228), following the caret sideways (#229), the
         // colour of the line numbers (#239), cutting them off (#283), showing the caret when
-        // it has not moved (#284), the place of the bottom scrollbar (#285) and where the
-        // caret is (#381).
+        // it has not moved (#284), the place of the bottom scrollbar (#285), a click on
+        // a line number (#318) and where the caret is (#381).
         for expected in [
-            25u32, 33, 34, 41, 79, 126, 137, 153, 228, 229, 239, 283, 284, 285, 381,
+            25u32, 33, 34, 41, 79, 126, 137, 153, 228, 229, 239, 283, 284, 285, 318, 381,
         ] {
             assert!(
                 issues.contains(&expected),
@@ -3463,6 +3480,34 @@ mod tests {
             (0.0..60.0).contains(&x),
             "the caret is at the start of the line, but the popup is at {x}"
         );
+    }
+
+    /// After scrolling sideways, a click on a line number goes to the start of the row and
+    /// shows it, also if the hand moves a little. At the edge of the text, when there are no
+    /// line numbers, a click takes the character there (#318).
+    #[test]
+    fn a_click_on_a_line_number_goes_to_the_start_of_the_row() {
+        for moved_by in [0.0, 2.0] {
+            let mut window = Window::new(&"x".repeat(2_000));
+            let click = Point::new(180.0, 15.0);
+            window.drag(click, click);
+            let (_, start) = window.caret_and_text();
+            window.scroll_sideways(200.0);
+            window.drag(Point::new(10.0, 15.0), Point::new(10.0 + moved_by, 15.0));
+            let cursor = window.content.cursor();
+            assert_eq!((cursor.position.line, cursor.position.column), (0, 0));
+            assert_eq!(window.content.selection(), None, "moved by {moved_by}");
+            let (_, text) = window.caret_and_text();
+            assert!(begins_at(text, start), "the text begins at {text}");
+        }
+
+        let mut window = Window::new(&"x".repeat(2_000));
+        window.line_numbers = false;
+        window.scroll_sideways_from(10.0, 100.0);
+        let click = Point::new(3.0, 15.0);
+        window.drag(click, click);
+        let column = window.content.cursor().position.column;
+        assert!(column > 100, "the click went to column {column}");
     }
 
     // --- A key shows the caret (#284, #365) ---

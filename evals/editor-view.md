@@ -23,7 +23,8 @@ line on the screen, then `12. שלום עולם`, then `last`.
 6. Change the wrapping and hide the line numbers. Close the app without saving, start it again and
    open the file again.
 7. Turn wrapping off. Move the view to the right until you see the end of the long paragraph. Then turn
-   the mouse wheel until only short lines are left, and select one word of a short line by dragging.
+   the mouse wheel until only short lines are left, and select one word of a short line by dragging. Go
+   back to the end of the long paragraph, and click on its line number.
 8. Go back to the start of the file. Search for a word near the end of the long paragraph that is
    nowhere else in the file, then close the search.
 9. Put the caret at the start of the long paragraph, and then at its end, using only the keyboard.
@@ -49,7 +50,8 @@ line on the screen, then `12. שלום עולם`, then `last`.
    unsaved.
 6. Wrapping and line numbers are as you left them.
 7. The bar at the bottom covers no text. The short lines are shown from their start, and exactly the
-   letters you dragged over are selected.
+   letters you dragged over are selected. After the click on the number, you see the start of the
+   paragraph, with the caret in front of its first letter.
 8. You see the whole word, and it is marked.
 9. The start of the paragraph comes into view, and then its end, with the caret behind the last
    character. The double-click marks the last word, and the text does not move. Both times, the keys

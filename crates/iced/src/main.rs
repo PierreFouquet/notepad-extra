@@ -34,6 +34,7 @@ use notepad_core as core;
 use notepad_core::{DiskMeta, DiskStatus, Effect, FindOption, TabId};
 use std::borrow::Cow;
 use std::collections::{HashMap, HashSet, VecDeque};
+use std::ops::RangeInclusive;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -207,17 +208,20 @@ fn request_exit() -> Task<Message> {
 }
 
 /// Turn a key press into a [`Message`] for the keyboard shortcuts (#39), whatever has
-/// the focus.
+/// the focus. `at` is the widget that has it, which matters only for Undo and Redo: in a
+/// field of the find bar they become [`Message::UndoIn`] and [`Message::RedoIn`] (#224).
+/// For a key without Ctrl, Cmd or Alt it can be `None` although something has the focus,
+/// because nobody has looked.
 ///
 /// * **F3 / Shift+F3**: find the next / previous match.
 /// * **Escape**: close the About panel or the find bar. [`Shell::dispatch`] looks which
 ///   is open.
 /// * Ctrl or Cmd with another key: see [`command_shortcut`].
 ///
-/// Shortcuts are carried out from here only (ADR-0160). This cannot keep the widget that
-/// has the focus from also typing the character: Ctrl+= would type "=".
-/// [`keyboard::keyboard`] prevents that (ADR-0227).
+/// Shortcuts are carried out from here only (ADR-0160). [`keyboard::keyboard`] calls this
+/// for every key press (ADR-0237).
 fn on_key(
+    at: Option<&iced::advanced::widget::Id>,
     key: &iced::keyboard::Key,
     physical_key: iced::keyboard::key::Physical,
     modifiers: iced::keyboard::Modifiers,
@@ -236,7 +240,15 @@ fn on_key(
         Key::Named(Named::Escape) => return Some(Message::Escape),
         _ => {}
     }
-    command_shortcut(key, physical_key, modifiers)
+    let message = command_shortcut(key, physical_key, modifiers)?;
+    let field = FindField::ALL
+        .into_iter()
+        .find(|field| at == Some(&field.id()));
+    Some(match (message, field) {
+        (Message::Undo, Some(field)) => Message::UndoIn(field),
+        (Message::Redo, Some(field)) => Message::RedoIn(field),
+        (message, _) => message,
+    })
 }
 
 /// The shortcuts made of Ctrl or Cmd and a character (#39). [`on_key`] carries them
@@ -290,22 +302,16 @@ fn command_shortcut(
     }
 }
 
-/// Turn an event into a message, if the shell has one for it. Key presses go to
-/// [`on_key`] (#39), the mouse wheel becomes [`Message::ScrollNudge`], and the rest
-/// goes to [`on_window_event`] (#42, #69, #70). This is a function and not a closure
-/// because `iced::event::listen_with` only takes a plain function.
+/// Turn an event into a message, if the shell has one for it. The mouse wheel becomes
+/// [`Message::ScrollNudge`], and the rest goes to [`on_window_event`] (#42, #69, #70).
+/// Key presses go to [`on_key`] instead. This is a function and not a closure because
+/// `iced::event::listen_with` only takes a plain function.
 fn on_event(
     event: iced::Event,
     status: iced::event::Status,
     id: iced::window::Id,
 ) -> Option<Message> {
     match &event {
-        iced::Event::Keyboard(iced::keyboard::Event::KeyPressed {
-            key,
-            physical_key,
-            modifiers,
-            ..
-        }) => on_key(key, *physical_key, *modifiers),
         // An open dropdown sends no message when it is scrolled, so `update` would not
         // run and old rows would stay on screen (ADR-0072). Turn every wheel scroll
         // into a message.
@@ -566,6 +572,10 @@ enum Message {
     FindQueryChanged(String),
     /// The replacement input changed.
     ReplaceQueryChanged(String),
+    /// Undo or redo the last step in one field of the bar (#224). It is the last step in
+    /// the document right after a replacement, or if the bar is closed by then.
+    UndoIn(FindField),
+    RedoIn(FindField),
     /// Select the next / previous match.
     FindNext,
     FindPrev,
@@ -671,6 +681,8 @@ enum FindField {
 }
 
 impl FindField {
+    const ALL: [FindField; 3] = [FindField::Find, FindField::Replace, FindField::GoTo];
+
     /// The widget id of this field. [`Shell::find_bar`] puts it on the `text_input`,
     /// and `dispatch` sets the focus with it. Both take it from here, so they cannot
     /// differ.
@@ -1106,6 +1118,14 @@ struct Shell {
     /// The text of the go-to-line field. It becomes a number only when it is submitted.
     /// Everything else about finding is in the core.
     goto_input: String,
+    /// What can be undone in each field of the find bar (#224), in the order of
+    /// [`FindField`]. Every change of a field after the bar has opened must be in here,
+    /// because a step only fits the text it was made in.
+    field_history: [core::History; 3],
+    /// The replacements that Undo and Redo in a field of the find bar are for (#224):
+    /// their tab, and the numbers of their undo steps. They were made one after the
+    /// other, and nothing else has changed that text or a field since.
+    replaced: Option<(TabId, RangeInclusive<u64>)>,
     /// The tab that waits for an answer before it closes, if any (#31). [`Shell::view`]
     /// shows the bar for it.
     confirm_close: Option<PendingClose>,
@@ -1241,6 +1261,8 @@ impl Shell {
                 title,
                 error: None,
                 goto_input: String::new(),
+                field_history: Default::default(),
+                replaced: None,
                 confirm_close: None,
                 confirm_quit: None,
                 confirm_large_open: VecDeque::new(),
@@ -1373,7 +1395,7 @@ impl Shell {
             // Undo and redo change the text in the core. It returns the exact edit
             // (`Effect::ApplyEdit`), and the shell makes the same edit in the buffer
             // (#137). The toolbar sends these, and Ctrl+Z / Ctrl+Shift+Z / Ctrl+Y
-            // (#39).
+            // (#39), unless the caret is in a field of the find bar (#224).
             Message::Undo => self.apply_core(core::Message::Undo, Resync::No),
             Message::Redo => self.apply_core(core::Message::Redo, Resync::No),
             // `Resync::No`: this tab's buffer is kept, so its caret and its scroll
@@ -1426,6 +1448,8 @@ impl Shell {
                     // A real edit closes the error banner, and the status bar (Ln/Col,
                     // …) is back (#97 item 7, ADR-0166).
                     self.error = None;
+                    // Typing can still join the step of a replacement (#289).
+                    self.replaced = None;
                     let text = self.active_editor().text();
                     // This text comes from the editor, so its buffer must not be built
                     // again.
@@ -1835,25 +1859,28 @@ impl Shell {
                 Task::batch([open, iced::widget::operation::focus(field.id())])
             }
             Message::CloseFind => self.apply_core(core::Message::FindClosed, Resync::No),
-            Message::FindQueryChanged(q) => {
-                self.apply_core(core::Message::FindQueryChanged(q), Resync::No)
+            Message::FindQueryChanged(q) => self.typed_into(FindField::Find, q),
+            Message::ReplaceQueryChanged(r) => self.typed_into(FindField::Replace, r),
+            Message::GoToInputChanged(s) => self.typed_into(FindField::GoTo, s),
+            // These are for the document right after a replacement, and also if Escape has
+            // closed the bar before this key while the app was busy (#432).
+            Message::UndoIn(_) if !self.core.find.open || self.next_is_replacement()[0] => {
+                self.dispatch(Message::Undo)
             }
-            Message::ReplaceQueryChanged(r) => {
-                self.apply_core(core::Message::ReplaceTextChanged(r), Resync::No)
+            Message::RedoIn(_) if !self.core.find.open || self.next_is_replacement()[1] => {
+                self.dispatch(Message::Redo)
             }
+            Message::UndoIn(field) => self.step_in(field, core::History::undo),
+            Message::RedoIn(field) => self.step_in(field, core::History::redo),
             Message::FindNext => self.apply_core(core::Message::FindNext, Resync::No),
             Message::FindPrev => self.apply_core(core::Message::FindPrev, Resync::No),
             // The core replaces the text. Its `ApplyEdit` makes the same change in the
             // buffer (#137). After a single replace, its `RevealRange` then selects the
             // next match, or the new text if there is none.
-            Message::ReplaceOne => self.apply_core(core::Message::ReplaceNext, Resync::No),
-            Message::ReplaceAll => self.apply_core(core::Message::ReplaceAll, Resync::No),
+            Message::ReplaceOne => self.replace(core::Message::ReplaceNext),
+            Message::ReplaceAll => self.replace(core::Message::ReplaceAll),
             Message::ToggleOption(option) => {
                 self.apply_core(core::Message::FindOptionToggled(option), Resync::No)
-            }
-            Message::GoToInputChanged(s) => {
-                self.goto_input = s;
-                Task::none()
             }
             Message::GoToSubmit => match self.goto_input.trim().parse::<usize>() {
                 Ok(line) => self.apply_core(core::Message::GoToLine(line), Resync::No),
@@ -1978,9 +2005,9 @@ impl Shell {
         )
     }
 
-    /// What the shell listens to all the time. All events of the window and the
-    /// keyboard, for the shortcuts (#39) and for dropped files (#42), become messages
-    /// in [`on_event`]. The watch reports open files that change on disk (#51).
+    /// What the shell listens to all the time. Dropped files (#42) and other events of
+    /// the window become messages in [`on_event`]. The watch reports open files that
+    /// change on disk (#51).
     fn subscription(&self) -> Subscription<Message> {
         let mut subs = vec![
             iced::event::listen_with(on_event),
@@ -2051,6 +2078,9 @@ impl Shell {
     /// it.
     fn apply_core(&mut self, msg: core::Message, resync: Resync) -> Task<Message> {
         let effects = core::update(&mut self.core, msg);
+        if self.next_is_replacement() == [false, false] {
+            self.replaced = None;
+        }
         self.sync_editor_cache(resync);
         self.refresh_watched();
         let tasks: Vec<Task<Message>> = effects.into_iter().map(|e| self.run_effect(e)).collect();
@@ -2145,7 +2175,10 @@ impl Shell {
     /// Open the find bar. If text within one line is selected, it becomes the search
     /// text (#97 item 1). A selection over several lines, or none, leaves the field as
     /// it is. Opening the bar never moves the caret in the editor (item 2, ADR-0129).
+    /// What was typed into the fields before can no longer be undone (#224).
     fn open_find(&mut self) -> Task<Message> {
+        self.field_history = Default::default();
+        self.replaced = None;
         let msg = match self
             .active_editor()
             .selection()
@@ -2155,6 +2188,91 @@ impl Shell {
             None => core::Message::FindOpened,
         };
         self.apply_core(msg, Resync::No)
+    }
+
+    /// The text in a field of the find bar.
+    fn field_text(&self, field: FindField) -> &str {
+        match field {
+            FindField::Find => &self.core.find.query,
+            FindField::Replace => &self.core.find.replacement,
+            FindField::GoTo => &self.goto_input,
+        }
+    }
+
+    /// Put `text` into a field of the find bar. A new search text is searched for.
+    fn set_field(&mut self, field: FindField, text: String) -> Task<Message> {
+        self.replaced = None;
+        match field {
+            FindField::Find => self.apply_core(core::Message::FindQueryChanged(text), Resync::No),
+            FindField::Replace => {
+                self.apply_core(core::Message::ReplaceTextChanged(text), Resync::No)
+            }
+            FindField::GoTo => {
+                self.goto_input = text;
+                Task::none()
+            }
+        }
+    }
+
+    /// The user has changed a field of the find bar to `text`. This can be undone there
+    /// (#224).
+    fn typed_into(&mut self, field: FindField, text: String) -> Task<Message> {
+        if let Some(edit) = core::diff(self.field_text(field), &text) {
+            self.field_history[field as usize].record(edit);
+        }
+        self.set_field(field, text)
+    }
+
+    /// Replace one match or all, as `message` says, and add the step to
+    /// [`Shell::replaced`].
+    fn replace(&mut self, message: core::Message) -> Task<Message> {
+        let [before, _] = self.core.active_doc().next_steps();
+        // `apply_core` clears `replaced`, because the new step is not in it yet.
+        let row = self.replaced.clone();
+        let task = self.apply_core(message, Resync::No);
+        let doc = self.core.active_doc();
+        // Without a match there is no new step.
+        if let [Some(step), _] = doc.next_steps()
+            && before != Some(step)
+        {
+            let first = row.map_or(step, |(_, steps)| *steps.start());
+            self.replaced = Some((doc.id, first..=step));
+        }
+        task
+    }
+
+    /// Whether the next undo and the next redo in the document are for a replacement in
+    /// [`Shell::replaced`].
+    fn next_is_replacement(&self) -> [bool; 2] {
+        let doc = self.core.active_doc();
+        doc.next_steps().map(|next| match (&self.replaced, next) {
+            (Some((tab, steps)), Some(step)) => *tab == doc.id && steps.contains(&step),
+            _ => false,
+        })
+    }
+
+    /// Undo or redo one step in a field of the find bar (#224). `step` says which. The
+    /// caret goes behind what changed, as in the text (ADR-0025).
+    fn step_in(
+        &mut self,
+        field: FindField,
+        step: fn(&mut core::History) -> Option<core::Edit>,
+    ) -> Task<Message> {
+        let Some(edit) = step(&mut self.field_history[field as usize]) else {
+            return Task::none();
+        };
+        let mut text = self.field_text(field).to_owned();
+        // A step that does not fit must not end the app.
+        if text.get(edit.at..edit.at + edit.removed.len()) != Some(&edit.removed) {
+            return Task::none();
+        }
+        edit.apply(&mut text);
+        // The field counts what a reader would call characters, and not bytes.
+        let caret = text_input::Value::new(&text[..edit.at + edit.inserted.len()]).len();
+        Task::batch([
+            self.set_field(field, text),
+            iced::widget::operation::move_cursor_to(field.id(), caret),
+        ])
     }
 
     /// Write the settings to disk, never more than one write at a time (#96, ADR-0052).
@@ -6968,7 +7086,7 @@ mod tests {
     /// [`super::on_key`] for a key whose place on the keyboard does not matter.
     fn on_key(key: Key, modifiers: Modifiers) -> Option<Message> {
         let nowhere = Physical::Unidentified(NativeCode::Unidentified);
-        super::on_key(&key, nowhere, modifiers)
+        super::on_key(None, &key, nowhere, modifiers)
     }
 
     #[test]
@@ -7073,7 +7191,10 @@ mod tests {
 
     /// What Ctrl or Cmd does together with the key at `place` if that key types `c`.
     fn command_at(place: Code, c: &str) -> String {
-        format!("{:?}", super::on_key(&ch(c), Physical::Code(place), cmd()))
+        format!(
+            "{:?}",
+            super::on_key(None, &ch(c), Physical::Code(place), cmd())
+        )
     }
 
     #[test]
@@ -7101,7 +7222,7 @@ mod tests {
         // A Thai keyboard has a letter in the place of the 0.
         assert_eq!(command_at(Code::Digit0, "จ"), "Some(ZoomReset)");
         let place = Physical::Code(Code::KeyS);
-        let save_as = super::on_key(&ch("ы"), place, cmd() | Modifiers::SHIFT);
+        let save_as = super::on_key(None, &ch("ы"), place, cmd() | Modifiers::SHIFT);
         assert!(matches!(save_as, Some(Message::SaveAs)));
     }
 
@@ -7131,11 +7252,11 @@ mod tests {
     }
 
     #[test]
-    fn on_event_routes_key_presses_and_falls_back_to_window_events() {
+    fn on_event_passes_window_events_on_and_leaves_key_presses_alone() {
         let id = iced::window::Id::unique();
         let status = iced::event::Status::Ignored;
 
-        // A key press goes through the table of shortcuts (Ctrl+S is Save).
+        // `on_key` has carried out a shortcut (Ctrl+S) already. Here it would run twice.
         let key = iced::Event::Keyboard(iced::keyboard::Event::KeyPressed {
             key: ch("s"),
             modified_key: ch("s"),
@@ -7147,7 +7268,7 @@ mod tests {
             text: None,
             repeat: false,
         });
-        assert!(matches!(on_event(key, status, id), Some(Message::Save)));
+        assert!(on_event(key, status, id).is_none());
 
         // An event that is not from the keyboard still reaches `on_window_event`, here
         // a dropped file.

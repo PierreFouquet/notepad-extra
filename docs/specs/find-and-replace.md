@@ -54,7 +54,16 @@ Finding text in the active tab, replacing it, and going to a line by its number.
 
 - `Replace`, or Enter in `Replace with`, replaces the selected match and selects the next one.
 - `All` replaces every match in the tab. Text that the replacement brings in is not searched again.
-- Each `Replace`, and each `All`, is one step for Undo.
+- Each `Replace`, and each `All`, is one step for Undo. Right after it, Ctrl+Z takes it back and Redo
+  brings it back, also while the cursor is in a field of the find bar. After several replacements in a
+  row, each Ctrl+Z takes back one. Once all of them are taken back, Ctrl+Z goes on with what was typed
+  in the field. After that, Redo in a field is only for that field too, and the replacements come back
+  with the `Redo` button, or with Ctrl+Y in the text.
+- "Right after" ends when a field, the text or the tab changes, or when the bar is opened anew. From then
+  on, Ctrl+Z in a field is only for what was typed there (see
+  [keyboard shortcuts](keyboard-shortcuts.md#in-the-find-bar)). The `Undo` button still takes back the
+  replacement, and so does Ctrl+Z after Escape or a click in the text. Going to the next match or saving
+  does not end it.
 - With `.*`, `$1` or `${name}` in the replacement stands for a group of the search text. Without it,
   `$` is an ordinary character.
 - Without a match, nothing changes and the tab does not become unsaved. The same is true when the
@@ -138,7 +147,15 @@ Finding text in the active tab, replacing it, and going to a line by its number.
   `app::tests::replace_all_with_no_match_is_a_noop`,
   `app::tests::identity_replacement_reveals_but_does_not_dirty`,
   `tests::replace_one_rewrites_the_buffer_and_reselects`, `tests::replace_all_rewrites_every_match`,
-  `stress::replace_all_on_a_huge_document_is_bounded_and_undoable`.
+  `stress::replace_all_on_a_huge_document_is_bounded_and_undoable`,
+  `keyboard::tests::undo_and_redo_right_after_a_replacement_are_for_the_replacement`,
+  `keyboard::tests::undo_does_not_go_on_from_one_replacement_to_an_older_one`,
+  `keyboard::tests::after_a_change_undo_in_a_field_is_no_longer_for_the_replacement`,
+  `keyboard::tests::undo_right_after_the_next_match_or_a_save_is_still_for_the_replacement`,
+  `keyboard::tests::undo_after_a_replacement_without_a_match_leaves_the_typing_before_it_alone`,
+  `keyboard::tests::undo_right_after_a_replacement_leaves_the_typing_before_it_alone`,
+  `keyboard::tests::escape_and_a_click_in_the_text_give_undo_to_the_text`,
+  `document::tests::an_undo_step_keeps_its_number`.
 - Going to a line: `app::tests::go_to_line_reveals_a_clamped_caret_without_opening_the_bar`,
   `find::tests::goto_line_clamps_both_ends`, `tests::go_to_line_moves_the_editor_cursor`,
   `tests::non_numeric_go_to_input_is_ignored`.
@@ -152,3 +169,5 @@ Finding text in the active tab, replacing it, and going to a line by its number.
 | Issue | Change | Status |
 | --- | --- | --- |
 | #157 | Written down as it is today | accepted |
+| #224 | Ctrl+Z right after `Replace` or `All` takes the replacement back, also with the cursor in a field of the find bar | accepted |
+| #224 | "Right after" lasts until a field, the text or the tab changes, or the bar is opened anew. After several replacements in a row, each Ctrl+Z takes back one, and Redo brings them back. One Ctrl+Z more goes on with what was typed in the field, and from then on Redo there is for the field | accepted |

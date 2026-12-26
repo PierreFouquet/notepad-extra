@@ -31,6 +31,10 @@ open.
 | Quit | Ctrl+Q | Cmd+Q |
 | Close About, or else the find bar | Escape | Escape |
 
+- A shortcut acts on what was typed before it, even while the app is busy. So a letter typed right after
+  Ctrl+Z is not what it takes back (ADR-0237).
+- Undo and Redo change the document, unless the cursor is in a field of the find bar (see
+  [below](#in-the-find-bar)).
 - Caps Lock makes no difference. Shift matters only for S, Z and F3.
 - A Latin letter counts wherever its key is, so on a French keyboard Undo is Ctrl and the key marked Z.
 - On a keyboard whose letters are not Latin, a key counts as the letter or digit that an English
@@ -79,6 +83,12 @@ open.
 - Enter in the search field goes to the next match, in the replacement field it replaces one match,
   and in the line field it goes to that line.
 - Copy, cut, paste, select all, the arrow keys, Home and End work inside each field.
+- Undo and Redo change only the field with the cursor, and never the document, even with nothing left
+  to take back. The one exception is [right after a replacement](find-and-replace.md#replacing): then
+  they take back or bring back that replacement.
+- One step in a field is the same as [in the text](undo-and-redo.md#what-one-step-is), and the cursor
+  goes to the end of what changed. A search text that comes back is searched for at once.
+- The steps start anew each time the bar opens, so a word that was filled in from the text stays.
 
 ### Known problems
 
@@ -92,8 +102,12 @@ open.
 - #367: Ctrl+`0` does nothing on the number pad, or where a digit needs Shift, as on a French keyboard.
   Where the sign for zooming needs Shift, only the one of the number pad works. Ctrl+Q does nothing
   where the Q key types a sign, as on a Greek or a Hebrew keyboard.
+- #432: while the app is busy, what is typed right after Ctrl+F, Ctrl+H, Ctrl+G or Escape goes to where
+  the cursor was before. A letter typed right after Ctrl+Z in a field of the find bar is added to the
+  text from before, so the undo has no effect.
+- #289: a replacement that only adds text right behind the last typing joins that step. Then Ctrl+Z in a
+  field does not take it back, and the `Undo` button takes back both.
 - #223: Tab types nothing in the text, so a tab can only be pasted.
-- #224: Undo and Redo change the document even while the user types in the find bar.
 - #282: Ctrl+F does not select the old search text, so what is typed is added to it.
 - #284: Ctrl+Home does not scroll to the top when the caret is already there.
 
@@ -116,7 +130,10 @@ open.
   `tests::f3_and_escape_fire_without_the_command_modifier`,
   `tests::accelerators_ignore_the_letter_case_of_the_key`,
   `tests::plain_keys_and_unbound_accelerators_are_left_alone`,
-  `tests::on_event_routes_key_presses_and_falls_back_to_window_events`.
+  `tests::on_event_passes_window_events_on_and_leaves_key_presses_alone`,
+  `keyboard::tests::a_shortcut_works_once_whatever_is_open`.
+- What was typed before it: `keyboard::tests::a_letter_typed_right_after_undo_is_not_what_it_takes_back`,
+  `keyboard::tests::undo_and_redo_right_after_escape_are_for_the_text`.
 - Other keyboards: `tests::a_letter_that_is_not_latin_counts_as_the_place_of_its_key`,
   `tests::a_latin_letter_or_a_sign_counts_wherever_its_key_is`,
   `keyboard::tests::select_all_copy_and_paste_work_with_a_russian_keyboard`.
@@ -129,6 +146,14 @@ open.
   `ui_tests::find_bar_inputs_carry_the_ids_the_accelerators_focus`,
   `ui_tests::each_find_field_has_its_own_id`,
   `tests::opening_find_prefills_from_a_single_line_selection`.
+- Undo and Redo in the find bar:
+  `keyboard::tests::undo_and_redo_change_the_field_with_the_caret_and_nothing_else`,
+  `keyboard::tests::the_undo_button_changes_the_document_while_the_caret_is_in_a_field`,
+  `keyboard::tests::undo_in_a_field_puts_the_caret_behind_what_changed`,
+  `keyboard::tests::an_undone_search_text_is_searched_for_like_a_typed_one`,
+  `keyboard::tests::what_can_be_undone_in_a_field_starts_anew_when_the_bar_opens`,
+  `keyboard::tests::undo_in_a_field_works_with_a_russian_keyboard`,
+  `keyboard::tests::a_step_that_does_not_fit_the_field_does_nothing`.
 - Escape and Quit: `tests::escape_dismisses_about_then_find_then_is_inert`,
   `tests::close_request_and_ctrl_q_route_to_the_quit_guard`.
 - No test: F3 with the bar closed, and the second table, apart from the presses these tests use along the way.
@@ -143,3 +168,6 @@ open.
 | #157 | Written down as it is today | accepted |
 | #222 | The shortcuts also work on a keyboard whose letters are not Latin, and a key pressed together with Ctrl, Cmd or, outside a Mac, Alt never types its character, whether or not it is a shortcut. On Windows, Ctrl and Alt together go on typing, because they are AltGr there | accepted |
 | #225 | The same goes for the fields of the find bar, so zooming there no longer types the sign | accepted |
+| #224 | With the caret in a field of the find bar, the shortcuts for Undo and Redo change that field and never the document, except [right after a replacement](find-and-replace.md#replacing). One step is the same there as in the text | accepted |
+| #224 | What can be undone in a field of the find bar starts anew each time the bar opens | accepted |
+| #224 | Every shortcut acts on what was typed before it, even while the app is busy. Until now, a letter typed right after Ctrl+Z could be taken back in place of the change before it | accepted |

@@ -1,6 +1,6 @@
 # ADR-0235: The core uses the rustix crate to notice access lists and tags on Linux
 
-Status: proposed
+Status: accepted
 Date: 2026-12-26
 Issue: #216
 Governs: crates/core/Cargo.toml, crates/core/src/io.rs
@@ -23,11 +23,11 @@ On Linux, `notepad-core` uses `rustix` to read the extended attributes of the ol
 new one that is to take its place. If they differ or cannot be read, the save writes into the old
 file.
 
-On some file systems the list is not complete, and Linux does not say so. On a Windows share, an NTFS
-disk or a USB stick with FAT, a file can have access rights or a hidden attribute from Windows that
-the list does not show. So a save swaps only on file systems where this was tried and the list was
-complete: ext2, ext3, ext4, btrfs, xfs, tmpfs and overlayfs. Everywhere else it writes into the old
-file (#407).
+This last part is only proposed so far, and has a row of its own in the spec: on some file systems the
+list is not complete, and Linux does not say so. On a Windows share, an NTFS disk or a USB stick with
+FAT, a file can have access rights or a hidden attribute from Windows that the list does not show. So
+a save swaps only on file systems where this was tried and the list was complete: ext2, ext3, ext4,
+btrfs, xfs, tmpfs and overlayfs. Everywhere else it writes into the old file (#407).
 
 ## Consequences
 

@@ -6233,6 +6233,11 @@ mod tests {
             let doc = &shell.core.docs[0];
             assert_eq!(doc.id, id);
             assert!(doc.content() == newer, "disk = {disk}");
+            assert_eq!(
+                doc.disk_meta(),
+                Some(&watch::fingerprint(&path, newer.as_bytes())),
+                "the next change is compared with the text in the tab (disk = {disk})"
+            );
             assert_eq!(shell.editors[&id].text(), doc.content());
             assert_eq!(shell.core.active_doc().content(), "");
         }

@@ -29,6 +29,8 @@ cherry
    save. Then look at the file with `od -c mac.txt`, or `Format-Hex mac.txt` in PowerShell.
 8. Click into the middle of the first line, and write the whole text in capitals. Then turn the order
    of all lines around.
+9. Go to the end of the text, start a new line and type two spaces into it. Select only these two
+   spaces, and remove the empty lines.
 
 ## Expected
 
@@ -43,3 +45,4 @@ cherry
    `apple`, `fig`, `pear`. In the file there is still a single `\r` (`0D`) between them.
 8. Both times the caret is still in the first line, after as many letters as before, and nothing is
    selected. After turning the lines around, that line is `PEAR`.
+9. The new line is gone, and its line number too. The text ends as it did before.

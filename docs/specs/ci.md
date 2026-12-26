@@ -85,7 +85,7 @@ cover.
 - Supported systems: `scripts/os-floors.sh --self-test`. The file agrees with its copies:
   `declared_os_floors_match_the_support_floors_file`.
 - Restarting: `scripts/restart-unstarted-jobs.sh --self-test`.
-- No test: a package check is started again only when AGENTS.md allows it. The PR says when it was.
+- No test: a package check is started again only when AGENTS.md allows it. If one was, the PR says so.
 - Docs: `scripts/planning-docs.sh --self-test`, `scripts/planning-docs.sh --check`.
 - What GitHub does with the triggers, the rights and the tracking issue has no test. A run shows it.
 

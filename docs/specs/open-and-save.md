@@ -167,6 +167,7 @@ How files are opened and saved. The app changes nothing in them that the user di
   `io::tests::replacing::a_file_with_an_access_list_or_a_tag_keeps_it`,
   `io::tests::replacing::a_file_with_a_tag_that_may_not_be_read_keeps_it`,
   `io::tests::replacing::a_file_is_replaced_only_if_a_new_one_gets_the_same_access_list`,
+  `io::tests::replacing::only_the_mark_for_encryption_makes_a_file_encrypted`,
   `io::tests::replacing::a_file_is_written_into_where_linux_may_not_show_all_it_has`,
   `io::tests::replacing::a_file_is_saved_where_no_other_can_be_made_beside_it`,
   `io::tests::replacing::a_file_in_a_folder_without_the_right_to_write_is_saved`,
@@ -217,10 +218,12 @@ How files are opened and saved. The app changes nothing in them that the user di
   which a save does not swap (#407).
 - No test: that a save swaps on each of the file systems in ADR-0241. If the usual folder for tests is
   on another one, the tests use `/dev/shm`.
-- No test: a file that was moved out of an encrypted folder stays encrypted (#498). Encrypted folders
-  have to be switched on for the whole drive first, which takes root and a drive that a test may change.
-  It was tried by hand in a virtual machine, on ext4 and through overlayfs. On f2fs, a save writes into
-  the old file in any case (#407), so there it was tried with a copy of the code that swaps on f2fs too.
+- No test: a save of a file that was moved out of an encrypted folder leaves it encrypted (#498).
+  Encrypted folders have to be switched on for the whole drive first, which takes root and a drive that a
+  test may change. A test covers only how the app reads the mark from the answer of Linux, and clippy
+  fails if the save does not ask for it any more. The save itself was tried by hand in a virtual machine,
+  on ext4 and through overlayfs. On f2fs, a save writes into the old file in any case (#407), so there it
+  was tried with a copy of the code that swaps on f2fs too.
 - Only if root runs the tests: a file of another owner keeps it. Only if an ordinary user runs them, as
   in CI: a read-only file is not replaced, and a tag that may not be read stays.
 - No test: the system's file pickers themselves.

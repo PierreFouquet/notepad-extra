@@ -91,24 +91,20 @@ fn files_in_touched_dirs(
 ) -> Vec<PathBuf> {
     let files: HashSet<&PathBuf> = dirs_hit
         .iter()
-        .filter_map(|d| by_dir.get(d))
+        .filter_map(|dir| by_dir.get(&canonical(dir)))
         .flatten()
         .collect();
     files.into_iter().cloned().collect()
 }
 
-/// The folder of `p` with all links resolved, or as it is written if that fails, for
-/// example because it no longer exists.
+/// `dir` with all links resolved, or as it is written if that fails, for example because it
+/// no longer exists.
 ///
 /// One folder can be written in different ways: through a link, with `..`, or on macOS as
-/// `/var` and `/private/var`. Both the open files and the events go through this
-/// function, so the same folder always has the same name.
-fn canonical_parent(p: &Path) -> Option<PathBuf> {
-    p.parent().map(|parent| {
-        parent
-            .canonicalize()
-            .unwrap_or_else(|_| parent.to_path_buf())
-    })
+/// `/var` and `/private/var`. The folders of the open files and those of the events both go
+/// through this function, so the same folder always has the same name.
+fn canonical(dir: &Path) -> PathBuf {
+    dir.canonicalize().unwrap_or_else(|_| dir.to_path_buf())
 }
 
 /// Tells a folder from another one that has the same name later: its number on the drive
@@ -145,10 +141,14 @@ fn folders_of(path: &Path) -> Vec<(Option<FolderId>, PathBuf)> {
             .ancestors()
             .filter_map(|part| Some((part, part.read_link().ok()?)));
         let Some((link, target)) = links.last() else {
-            dirs.extend(canonical_parent(&path));
+            dirs.extend(path.parent().map(canonical));
             break;
         };
-        dirs.extend(canonical_parent(link).filter(|dir| dir.parent().is_some()));
+        dirs.extend(
+            link.parent()
+                .map(canonical)
+                .filter(|dir| dir.parent().is_some()),
+        );
         let rest = path.components().skip(link.components().count());
         let led_to = link.with_file_name(target);
         path = led_to.components().chain(rest).collect();
@@ -157,8 +157,12 @@ fn folders_of(path: &Path) -> Vec<(Option<FolderId>, PathBuf)> {
     dirs.into_iter().map(with_id).collect()
 }
 
-/// Add the watched folders that `event` is about to `dirs_hit`: those that hold one of its
-/// paths, or are one. If the system has lost events, that can be any folder (#402).
+/// Add the folders that `event` is about to `dirs_hit`, as they are written there: those that
+/// hold one of its paths, and the watched ones among these paths. If the system has lost
+/// events, that can be any watched folder (#402).
+///
+/// This runs for every write in a watched folder, which can be hundreds of thousands a
+/// second. So it must not ask the disk about the folder (#330).
 fn note_touched_dirs(
     dirs_hit: &mut HashSet<PathBuf>,
     event: Event,
@@ -167,11 +171,14 @@ fn note_touched_dirs(
     if event.need_rescan() {
         dirs_hit.extend(by_dir.keys().cloned());
     }
-    for p in event.paths {
-        for dir in canonical_parent(&p).into_iter().chain([p]) {
-            if by_dir.contains_key(&dir) {
-                dirs_hit.insert(dir);
-            }
+    for path in event.paths {
+        if let Some(dir) = path.parent()
+            && !dirs_hit.contains(dir)
+        {
+            dirs_hit.insert(dir.to_path_buf());
+        }
+        if by_dir.contains_key(&path) {
+            dirs_hit.insert(path);
         }
     }
 }
@@ -255,7 +262,7 @@ fn spawn_watch_with<W: Watcher>(
     Watchers<W>,
 )> {
     // Where the open files are now. The folders have their links resolved, so that events
-    // can be compared with them (see [`canonical_parent`]). The files keep the paths under
+    // can be compared with them (see [`canonical`]). The files keep the paths under
     // which they were opened, because the shell knows them by those.
     let mut folders = HashMap::new();
     let mut by_dir: HashMap<PathBuf, Vec<PathBuf>> = HashMap::new();
@@ -356,7 +363,6 @@ mod tests {
         // An event in a folder that is not watched does not count.
         note_touched_dirs(&mut dirs_hit, event_for("/elsewhere/x.txt"), &by_dir);
 
-        assert_eq!(dirs_hit, [PathBuf::from("/t")].into_iter().collect());
         // The result is the file that is open, not the one in the event.
         assert_eq!(
             files_in_touched_dirs(&dirs_hit, &by_dir),
@@ -647,6 +653,27 @@ mod tests {
             });
             assert!(seen, "after {event:?}");
         }
+    }
+
+    /// An event does not make the app ask the disk what its folder is called, because there
+    /// can be hundreds of thousands a second (#330). The folder stays as the event writes it,
+    /// here through a link, and is looked up for the report.
+    #[cfg(unix)]
+    #[test]
+    fn a_folder_is_looked_up_for_the_report_and_not_for_each_event() {
+        let dirs = [(); 2].map(|()| tempfile::tempdir().expect("tempdir"));
+        let link = dirs[1].path().join("link");
+        std::os::unix::fs::symlink(dirs[0].path(), &link).expect("a link to the folder");
+        let open = dirs[0].path().join("a.txt");
+        let by_dir = HashMap::from([(canonical(dirs[0].path()), vec![open.clone()])]);
+
+        let mut dirs_hit = HashSet::new();
+        for name in ["one.log", "two.log"] {
+            let event = Event::new(EventKind::Any).add_path(link.join(name));
+            note_touched_dirs(&mut dirs_hit, event, &by_dir);
+        }
+        assert_eq!(dirs_hit, HashSet::from([link]));
+        assert_eq!(files_in_touched_dirs(&dirs_hit, &by_dir), [open]);
     }
 
     /// If something never stops writing in a watched folder, a change is reported all the
@@ -990,7 +1017,7 @@ mod tests {
             .collect();
         let mut canonical: Vec<PathBuf> = files
             .iter()
-            .map(|f| canonical_parent(f).expect("a parent"))
+            .map(|f| canonical(f.parent().expect("a parent")))
             .collect();
         canonical.sort();
         (files, canonical)

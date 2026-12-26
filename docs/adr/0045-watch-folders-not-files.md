@@ -43,6 +43,8 @@ resolved, so files opened through different spellings of a folder share one watc
   a millisecond when a watch starts, and 20 µs for a report about one of them.
 - If a folder further up is renamed, the system reports nothing about the watched folder, and the app
   does not notice (#385).
+- A program can write hundreds of thousands of times a second in a watched folder. So the app only notes
+  the folder of each event, and asks the disk for its real name once per report (#330).
 - If too much happens at once, the system throws events away and says so, but not which. Then the app
   checks all open files (#402).
 - A change to an unrelated file in the folder causes a check too. It ends quickly, because the time

@@ -284,6 +284,7 @@ n is the length of the document.
 | Loading copies as little as possible. `EndOfLine::normalize` returns LF text in the same memory, `decode_owned` does the same for UTF-8, and `Document::load` gives back what it does not need, so that the first edit does not keep it (#140). | `text.rs`, `encoding.rs`, `document.rs` | `normalize_returns_an_lf_buffer_untouched_without_copying`, `owned_decode_of_valid_utf8_reuses_the_buffer`, `owned_and_borrowed_decoders_agree`, `a_load_trims_the_decode_slack_the_first_edit_would_keep` |
 | The find bar's `3 / 10` takes one pass (`count_and_ordinal`), and replacing all matches writes straight into the new text. | `find.rs` | `count_and_ordinal_matches_the_two_pass_form`, `replace_all_matches_a_per_match_splice` |
 | Dropping the oldest undo step is O(1) (`VecDeque::pop_front`). No test measures this. | `history.rs` | the tests of the limit check *which* steps go and how `Clean` changes; `coalescing_appends_in_place_and_keeps_the_step_id` checks that typing extends the last step in place |
+| An event of the file watch costs one or two look-ups in a hash table and never asks the disk, because there can be hundreds of thousands a second (#330). Only a report asks for the folders of its files, about 20 µs for each file. | `watch.rs` | `a_folder_is_looked_up_for_the_report_and_not_for_each_event` |
 | Finding the language is a look-up in a hash table and does not walk through all languages. | `syntax/lib.rs` | `indexed_detection_matches_syntects_scans_for_every_known_token` |
 
 ### Known costs, accepted

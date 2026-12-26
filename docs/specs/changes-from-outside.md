@@ -79,8 +79,6 @@ decision to the user.
   deleted.
 - #329: after `Keep mine` on a log that is still being written, the announcement comes back about two
   seconds later, each time.
-- #330: with tens of thousands of writes a second in a watched folder, a change can be noticed several
-  seconds late.
 - #384: a change that keeps the size of the file is never noticed if it happens while the app is
   opening or loading the file. `Save` then overwrites it without asking.
 - #385: if a folder above the one of an open file is renamed, the app does not notice. On Windows that is
@@ -143,6 +141,8 @@ decision to the user.
   `watch::tests::a_watch_ends_when_a_folder_went_away_before_it_began`,
   `watch::tests::a_folder_that_was_made_again_is_another_one`,
   `watch::tests::two_folders_made_at_the_same_moment_are_not_the_same`.
+- A folder with very many events a second:
+  `watch::tests::a_folder_is_looked_up_for_the_report_and_not_for_each_event`.
 - Lost file events: `watch::tests::lost_events_lead_to_a_report_of_every_file`.
 - Links on the way to a file: `tests::the_file_that_a_link_leads_to_later_is_watched`,
   `watch::tests::a_file_behind_links_also_has_the_folder_of_each_link`,

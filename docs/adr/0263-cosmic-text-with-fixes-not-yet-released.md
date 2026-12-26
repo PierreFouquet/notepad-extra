@@ -9,7 +9,7 @@ Governs: vendor/cosmic-text, Cargo.toml
 
 The copy of cosmic-text held one fix by its authors and nothing else (ADR-0099). But cosmic-text freezes
 the app in two more places, and there its authors have no fix. A paste of 50,000 lines took about 13
-seconds, because every line is put in by itself (#469). A double-click in a long line of flag emoji took
+seconds, because every line is put in by itself (#469). Ctrl+Left in a long line of flag emoji took
 seconds as well, because the words are counted from the wrong end (#321).
 
 Both can only be cured inside cosmic-text, with a few lines each. Without a fix there, the app would have

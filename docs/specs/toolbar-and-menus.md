@@ -44,10 +44,13 @@ the fonts and the language. There is no menu bar.
 ### Other menus
 
 - When the tabs do not fit, `▾ N more` at their end opens a list of the ones that are not shown
-  (ADR-0055). Choosing one goes to it. A click in the text, or on the button again, closes the list.
+  (ADR-0055). Choosing one goes to it.
 - A long list scrolls. This holds for the tabs and for every dropdown.
 - Over a closed dropdown the mouse wheel does nothing, even while Ctrl (Cmd on a Mac) is held.
 - A right-click in the text opens a menu for cutting, copying, pasting and selecting all.
+- A click anywhere outside the right-click menu or the list of tabs closes it, with the left or the
+  right button of the mouse. That click does nothing else, wherever it lands: no button is pressed, no
+  tab is chosen, no dropdown opens, and the caret and the selection stay as they are.
 - Clicking outside an open dropdown closes it.
 
 ### Narrow windows
@@ -57,8 +60,6 @@ the fonts and the language. There is no menu bar.
 
 ### Known problems
 
-- #291: a click on the toolbar or the status bar does not close the right-click menu or the list of
-  tabs. A button that is clicked there does its work as usual.
 - #292: the click that closes a dropdown also reaches what is under it, in the text and on every
   button to the left of the dropdown. A click in the text drops the selection.
 - #354: when an open dropdown is scrolled, the entry at the upper edge of its list is drawn over the
@@ -89,8 +90,10 @@ the fonts and the language. There is no menu bar.
   `ui_tests::a_click_on_a_button_closes_an_open_dropdown`,
   `ui_tests::a_click_on_another_dropdown_opens_that_one`.
 - The list of tabs: `tests::tab_overflow_splits_inline_vs_dropdown_and_keeps_active_visible`.
+- The right-click menu and the list of tabs: `ui_tests::a_click_beside_an_open_menu_only_closes_it`,
+  `ui_tests::a_click_on_an_entry_of_an_open_menu_chooses_it`,
+  `ui_tests::a_field_keeps_the_keyboard_when_a_menu_opens_and_closes`.
 - No test: the toolbar goes on in more rows in a narrow window.
-- No test: closing the list of tabs with a click elsewhere.
 - No test: which buttons look pressed.
 - First contact: `evals/toolbar-and-menus.md`.
 

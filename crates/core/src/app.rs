@@ -4143,6 +4143,7 @@ mod tests {
 
             fn kind(message: &Message) -> &'static str {
                 match message {
+                    // A new kind goes into the list below, not here.
                     $(Message::$name { .. } => stringify!($name),)*
                 }
             }
@@ -4245,9 +4246,10 @@ mod tests {
         // hand (ADR-0107), so this looks for their names in its source.
         let source = include_str!("../fuzz/fuzz_targets/update_sequence.rs");
         let made = source
-            .split("Ok(Message::")
-            .skip(1)
-            .filter_map(|rest| rest.split(|c: char| !c.is_alphanumeric()).next())
+            .lines()
+            .filter(|line| !line.trim_start().starts_with("//"))
+            .filter_map(|line| line.split_once("Ok(Message::"))
+            .filter_map(|(_, rest)| rest.split(|c: char| !c.is_alphanumeric()).next())
             .collect();
         assert_eq!(missing_kinds(&made), [""; 0]);
     }

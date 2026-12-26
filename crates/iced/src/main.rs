@@ -640,9 +640,9 @@ enum Message {
     /// nothing. The operation changes the selection, or the whole document if there is
     /// none, and is one step to undo.
     SelectTextOp(String),
-    /// Tab was pressed in the text, or Shift+Tab (#223). If several lines are selected,
-    /// the core indents them or takes a level away. Otherwise Tab types a tab, and
-    /// Shift+Tab does nothing.
+    /// Tab was pressed in the text, or Shift+Tab (#223). Tab types a tab, or indents the
+    /// selected lines if there are several. Shift+Tab takes a level away from the
+    /// selected lines, or from the line of the caret (ADR-0261).
     TabKeyPressed {
         shift: bool,
     },
@@ -1927,22 +1927,7 @@ impl Shell {
             // selects what was selected before (#281).
             Message::ReplaceOne => self.replace(core::Message::ReplaceNext),
             Message::ReplaceAll => {
-                let editor = self.active_editor();
-                let (caret, selection) = caret_and_selection(self.core.active_doc(), editor);
-                let (start, end) = selection.unwrap_or((caret, caret));
-                // The caret can be in the middle of selected words or lines (#220), so ask
-                // the editor at which end it is. After a double or triple click both ends
-                // are the clicked place, and the caret goes to the end (#331).
-                let Cursor {
-                    position: at,
-                    selection: anchor,
-                } = editor.cursor();
-                let backwards = anchor.is_some_and(|a| (at.line, at.column) < (a.line, a.column));
-                let selection = if backwards {
-                    (end, start)
-                } else {
-                    (start, end)
-                };
+                let selection = self.selection();
                 self.replace(core::Message::ReplaceAll { selection })
             }
             Message::ToggleOption(option) => {
@@ -2006,21 +1991,19 @@ impl Shell {
             },
             // What is selected is looked up here and not when the key is pressed, because
             // the app may be busy, and an older key may still change it.
-            Message::TabKeyPressed { shift } => {
+            Message::TabKeyPressed { shift: true } => self.text_operation(core::TextOp::Unindent {
+                width: core::textops::DEFAULT_TAB_WIDTH,
+            }),
+            Message::TabKeyPressed { shift: false } => {
                 let Cursor {
                     position,
                     selection,
                 } = self.active_editor().cursor();
-                let several_lines = selection.is_some_and(|end| end.line != position.line);
-                match (several_lines, shift) {
-                    (true, false) => self.text_operation(core::TextOp::Indent),
-                    (true, true) => self.text_operation(core::TextOp::Unindent {
-                        width: core::textops::DEFAULT_TAB_WIDTH,
-                    }),
-                    (false, false) => self.dispatch(Message::Edit(text_editor::Action::Edit(
-                        text_editor::Edit::Insert('\t'),
-                    ))),
-                    (false, true) => Task::none(),
+                if selection.is_some_and(|end| end.line != position.line) {
+                    self.text_operation(core::TextOp::Indent)
+                } else {
+                    let tab = text_editor::Edit::Insert('\t');
+                    self.dispatch(Message::Edit(text_editor::Action::Edit(tab)))
                 }
             }
 
@@ -2619,11 +2602,32 @@ impl Shell {
         &self.readouts.status
     }
 
-    /// Run `op` on what is selected in the editor, or on the whole document (#54).
+    /// Run `op` on what is selected in the editor. What it changes if nothing is, the core
+    /// decides (#54).
     fn text_operation(&mut self, op: core::TextOp) -> Task<Message> {
-        let (caret, selection) = caret_and_selection(self.core.active_doc(), self.active_editor());
-        let selection = selection.unwrap_or((caret, caret));
+        let selection = self.selection();
         self.apply_core(core::Message::TextOperation { op, selection }, Resync::No)
+    }
+
+    /// The two ends of what is selected in the editor, as byte offsets, with the one that
+    /// has the caret last. If nothing is selected, both are the caret.
+    fn selection(&self) -> (usize, usize) {
+        let editor = self.active_editor();
+        let (caret, selection) = caret_and_selection(self.core.active_doc(), editor);
+        let (start, end) = selection.unwrap_or((caret, caret));
+        // The caret can be in the middle of selected words or lines (#220), so ask the
+        // editor at which end it is. After a double or triple click both ends are the
+        // clicked place, and the caret goes to the end (#331).
+        let Cursor {
+            position: at,
+            selection: anchor,
+        } = editor.cursor();
+        let backwards = anchor.is_some_and(|a| (at.line, at.column) < (a.line, a.column));
+        if backwards {
+            (end, start)
+        } else {
+            (start, end)
+        }
     }
 
     /// The pair of brackets to highlight in the active document (#41). This too only

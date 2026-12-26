@@ -171,13 +171,17 @@ open. While the About panel is open, only Escape works; see [About and links](ab
   `tests::ctrl_and_alt_together_are_no_shortcut_on_windows`.
 - Tab: `keyboard::tests::tab_types_a_tab_as_any_key_types_its_letter`,
   `keyboard::tests::tab_and_shift_tab_move_the_selected_lines_and_can_be_pressed_again`,
+  `keyboard::tests::shift_tab_in_one_line_takes_a_level_from_that_line`,
   `keyboard::tests::tab_right_after_select_all_indents_all_lines`,
   `keyboard::tests::tab_does_nothing_to_the_text_when_it_is_not_for_the_text`,
   `keyboard::tests::tab_types_a_tab_while_a_question_is_shown`,
   `textops::tests::indenting_puts_a_tab_in_front_of_each_line_with_selected_text`,
   `textops::tests::unindenting_takes_one_level_from_the_start_of_each_line`,
   `textops::tests::unindenting_takes_back_indenting`,
-  `app::tests::indenting_and_unindenting_keep_the_lines_selected_and_are_one_undo_step_each`.
+  `textops::tests::unindenting_in_one_line_leaves_the_caret_and_the_selection_at_the_same_text`,
+  `app::tests::indenting_and_unindenting_keep_the_lines_selected_and_are_one_undo_step_each`,
+  `app::tests::unindenting_the_line_of_the_caret_is_one_undo_step`,
+  `app::tests::indenting_twice_is_two_steps_even_if_only_one_line_gets_a_tab`.
 - No test: while an input method puts a word together, it gets Tab first, like every other key.
 - Find bar: `tests::open_find_is_idempotent`,
   `ui_tests::find_bar_inputs_carry_the_ids_the_accelerators_focus`,

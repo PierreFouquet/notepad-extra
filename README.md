@@ -81,7 +81,7 @@ prints: `notepad-extra` for an installed package, `./notepad-extra-*.AppImage` f
 | Find next / previous | `F3` / `Shift + F3` |
 | Go to line | `Ctrl/Cmd + G` |
 | Zoom in / out / reset | `Ctrl/Cmd + +` / `-` / `0` |
-| Indent the selected lines / take one level away | `Tab` / `Shift + Tab` |
+| Indent the selected lines / take one level away, also from the caret's line | `Tab` / `Shift + Tab` |
 | Close find bar / About panel | `Esc` |
 | Quit | `Ctrl/Cmd + Q` |
 

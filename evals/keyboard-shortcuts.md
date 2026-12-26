@@ -18,6 +18,7 @@ on. Use the shortcuts you know from other programs, because the app does not lis
 6. Close the search, and type a letter.
 7. Type a heading and three short lines under it, as for a list. Put wide space between two words with a
    single key. Then move all three lines to the right at once, further to the right, and back a little.
+   Move only the last of them back to the left edge, with the caret at its end.
 8. Save the document under a name.
 9. Switch your keyboard to Russian, or to another language with letters of its own. Type a word,
    select it, search for it, close the search, and save.
@@ -35,7 +36,7 @@ on. Use the shortcuts you know from other programs, because the app does not lis
 6. The search is gone, and the letter is in the text. If the word you found was still selected, the
    letter takes its place.
 7. Tab does all of it, and Shift+Tab moves the lines back. They stay selected, and the heading stays where
-   it is.
+   it is. Shift+Tab also moves the single line back, and the caret is still at its end.
 8. The app asks for a name, and the tab shows it afterwards.
 9. The same shortcuts work, on the same keys as before.
 10. The app closes without asking, because everything is saved.

@@ -963,17 +963,36 @@ mod tests {
                 simulator::press_key(Named::ArrowLeft, None),
             );
         }
-        app.presses_tab(Modifiers::SHIFT);
-        assert_eq!(
-            app.text(),
-            "a\tb\ncat",
-            "Shift+Tab does nothing in one line"
-        );
         app.presses_tab(Modifiers::NONE);
         assert_eq!(app.text(), "a\tb\nc\t");
-        app.types("d");
+    }
+
+    /// #223
+    #[test]
+    fn shift_tab_in_one_line_takes_a_level_from_that_line() {
+        let mut app = App::start();
+        let selected = |app: &App| app.shell.active_editor().selection();
+        app.send(opened("/tmp/notes.txt", "\tone\n\t    two\n\tsix"));
+        app.presses(Named::ArrowDown);
+        app.presses(Named::End);
         app.presses_tab(Modifiers::SHIFT);
-        assert_eq!(app.text(), "a\tb\nc\td", "nor with nothing selected");
+        assert_eq!(app.text(), "\tone\n    two\n\tsix");
+        // The caret is still behind the word, and the selection stays with its text.
+        let select = simulator::press_key(Named::ArrowLeft, None);
+        app.holds(Modifiers::SHIFT, select.clone());
+        app.presses_tab(Modifiers::SHIFT);
+        assert_eq!(app.text(), "\tone\ntwo\n\tsix");
+        assert_eq!(selected(&app).as_deref(), Some("o"));
+        app.presses_tab(Modifiers::SHIFT);
+        assert_eq!(app.text(), "\tone\ntwo\n\tsix", "nothing is left to take");
+        app.holds(Modifiers::SHIFT, select);
+        assert_eq!(selected(&app).as_deref(), Some("wo"));
+        app.shortcut("z");
+        assert_eq!(
+            app.text(),
+            "\tone\n    two\n\tsix",
+            "each press is one step"
+        );
     }
 
     /// #223
@@ -1048,9 +1067,10 @@ mod tests {
                     app.send(Message::ContextSelectAll);
                 }
                 go(&mut app);
-                app.presses_tab(Modifiers::NONE);
-                app.presses_tab(Modifiers::SHIFT);
-                assert_eq!(app.text(), "\tone\n\ttwo", "{place}");
+                for held in [Modifiers::NONE, Modifiers::SHIFT] {
+                    app.presses_tab(held);
+                    assert_eq!(app.text(), "\tone\n\ttwo", "{place}");
+                }
                 assert!(!app.shell.core.find.query.contains('\t'), "{place}");
                 assert!(!app.shell.core.find.replacement.contains('\t'), "{place}");
                 assert_eq!(app.shell.goto_input, "", "{place}");
@@ -1064,9 +1084,10 @@ mod tests {
                 app.send(Message::ContextSelectAll);
             }
             for held in [Modifiers::CTRL, Modifiers::ALT, Modifiers::LOGO] {
-                app.presses_tab(held);
-                app.presses_tab(held | Modifiers::SHIFT);
-                assert_eq!(app.text(), "\tone\n\ttwo", "with {held:?}");
+                for held in [held, held | Modifiers::SHIFT] {
+                    app.presses_tab(held);
+                    assert_eq!(app.text(), "\tone\n\ttwo", "with {held:?}");
+                }
             }
         }
     }

@@ -50,8 +50,9 @@ A change has every kind that applies to it (ADR-0103):
 ### Scripts
 
 - `scripts/os-floors.sh`, `scripts/restart-unstarted-jobs.sh`, `scripts/planning-docs.sh`,
-  `packaging/smoke-matrix.sh` and `packaging/pull-image.sh` have a `--self-test`. It runs offline and
-  tries the script's decisions on recorded or made-up input.
+  `scripts/license-audit.sh`, `scripts/packaging-deps.sh`, `packaging/smoke-matrix.sh` and
+  `packaging/pull-image.sh` have a `--self-test`. It runs offline and tries the script's decisions on
+  recorded or made-up input.
 
 ## Out of scope
 
@@ -79,7 +80,8 @@ A change has every kind that applies to it (ADR-0103):
 - Interface: `clicking_new_opens_a_second_tab`, `find_button_reveals_the_find_bar`.
 - Window: `packaging/smoke-linux.sh binary target/debug/notepad-extra`.
 - Scripts: `scripts/os-floors.sh --self-test`, `scripts/restart-unstarted-jobs.sh --self-test`,
-  `scripts/planning-docs.sh --self-test`, `packaging/smoke-matrix.sh --self-test`,
+  `scripts/planning-docs.sh --self-test`, `scripts/license-audit.sh --self-test`,
+  `scripts/packaging-deps.sh --self-test`, `packaging/smoke-matrix.sh --self-test`,
   `packaging/pull-image.sh --self-test`.
 
 ## Changes

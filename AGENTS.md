@@ -403,6 +403,8 @@ cargo metadata --locked --format-version 1 --manifest-path crates/core/fuzz/Carg
 cargo check --locked --manifest-path crates/core/fuzz/Cargo.toml   # fuzz targets still compile against the core API (running them needs nightly + cargo-fuzz)
 LICENSE_AUDIT_ONLINE=1 bash scripts/license-audit.sh --check       # no copyleft-only dependency; packaging/CRATE-LICENSES.md matches Cargo.lock
 PACKAGING_DEPS_ONLINE=1 bash scripts/packaging-deps.sh --check     # packaging/deps/* match Cargo.lock
+bash scripts/license-audit.sh --self-test     # that script's own test, offline (needs jq)
+bash scripts/packaging-deps.sh --self-test    # the same for the dependency lists and the Debian report
 cargo audit                                   # RustSec advisories (needs cargo-audit); .cargo/audit.toml holds the assessed ignores
 bash scripts/vendored-crates.sh check         # each vendor/<crate> == its crates.io release (sha256-checked) + its notepad-extra.patch
 bash scripts/vendored-crates.sh audit         # cargo audit with vendored crates checked as the crates.io release they came from
@@ -428,7 +430,9 @@ OS_FLOORS_ONLINE=1 bash scripts/os-floors.sh  # exit status sums 1 (a floor is d
   regenerate the detached fuzz
   lockfile (`cargo generate-lockfile --manifest-path crates/core/fuzz/Cargo.toml`),
   refresh `packaging/CRATE-LICENSES.md` and the distro dependency lists
-  (`scripts/license-audit.sh`, `scripts/packaging-deps.sh`), and keep
+  (`LICENSE_AUDIT_ONLINE=1 scripts/license-audit.sh --write`,
+  `PACKAGING_DEPS_ONLINE=1 scripts/packaging-deps.sh`; without the variables cargo
+  stays offline and stops if it lacks a crate), and keep
   `cargo audit` clean (`.cargo/audit.toml` lists the assessed ignores, ADR-0100). Prefer
   promoting a crate already in `Cargo.lock`. A crate that `dlopen`s a system
   library at runtime (as `rfd` does `libdbus-1`, and winit the X11 / Wayland /

@@ -16,15 +16,17 @@
 #   scripts/license-audit.sh              # print the inventory + summary to stdout
 #   scripts/license-audit.sh --write      # (re)generate packaging/CRATE-LICENSES.md
 #   scripts/license-audit.sh --check      # for CI: fail if that file is out of date
+#   scripts/license-audit.sh --self-test  # the script's own test, offline
 #
-# In every mode the script also fails if a crate needs a person to look at its licence.
+# In every other mode the script also fails if a crate needs a person to look at its licence.
 #
-# Platform: the list is for one target, this machine's or the one in TARGET=<triple>. On
-# Linux, crates that only Windows or macOS uses (windows-sys, core-foundation, …) are
-# left out: ADR-0203.
+# Platform: the list is for Linux on x86_64, whatever machine this runs on, or for the
+# target in TARGET=<triple>. Crates that only Windows or macOS uses (windows-sys,
+# core-foundation, …) are left out: ADR-0234.
 #
-# cargo works offline here. With LICENSE_AUDIT_ONLINE=1 it may fetch the registry index
-# first. CI needs that, because it starts without one.
+# cargo works offline here. With LICENSE_AUDIT_ONLINE=1, as in CI, it may first fetch the
+# registry index and the crates that it lacks. Building the app is not enough to have them
+# all, because the ones that only the tests use are listed too.
 #
 # Requires: cargo, jq.
 set -euo pipefail
@@ -37,7 +39,7 @@ cd "$(dirname "$0")/.."
 # tinystr).
 export LC_ALL=C
 
-TARGET="${TARGET:-$(rustc -vV | sed -n 's/^host: //p')}"
+TARGET="${TARGET:-x86_64-unknown-linux-gnu}"
 OUT="packaging/CRATE-LICENSES.md"
 
 # Licences that are compatible with GPL-3.0-or-later and accepted by Debian and Fedora.
@@ -51,9 +53,40 @@ ALLOWED='{
 
 command -v jq >/dev/null || { echo "error: jq is required" >&2; exit 2; }
 
-offline_flag=(--offline)
-[ -n "${LICENSE_AUDIT_ONLINE:-}" ] && offline_flag=()
-meta="$(cargo metadata --format-version 1 "${offline_flag[@]}" --filter-platform "$TARGET")"
+self_test() {
+  local dir list
+  dir="$(mktemp -d)"
+  # A Mac, on which cargo knows one crate. Its name is the target that cargo is asked for.
+  cat >"$dir/rustc" <<'EOF'
+#!/usr/bin/env bash
+echo 'host: aarch64-apple-darwin'
+EOF
+  cat >"$dir/cargo" <<'EOF'
+#!/usr/bin/env bash
+printf '{"workspace_members": [], "packages": [{"id": "1", "name": "%s", "version": "1.0.0", "license": "MIT"}]}' "${!#}"
+EOF
+  # jq for Windows ends its lines with CR and LF.
+  cat >"$dir/jq" <<EOF
+#!/usr/bin/env bash
+"$(command -v jq)" "\$@" | awk '{ printf "%s\r\n", \$0 }'
+EOF
+  chmod +x "$dir"/*
+  list="$(PATH="$dir:$PATH" TARGET='' bash scripts/license-audit.sh
+    PATH="$dir:$PATH" TARGET=x86_64-pc-windows-msvc bash scripts/license-audit.sh)"
+  rm -r "$dir"
+  diff <(grep ' 1\.0\.0 ' <<<"$list") - <<'EOF' || { echo "self-test: the lists differ (>: expected)" >&2; exit 1; }
+| x86_64-unknown-linux-gnu | 1.0.0 | MIT |
+| x86_64-pc-windows-msvc | 1.0.0 | MIT |
+EOF
+  echo "self-test: ok"
+}
+if [ "${1:-}" = --self-test ]; then
+  self_test
+  exit
+fi
+
+[ -n "${LICENSE_AUDIT_ONLINE:-}" ] || export CARGO_NET_OFFLINE=true
+meta="$(cargo metadata --format-version 1 --filter-platform "$TARGET")"
 
 # Prints one line for each crate that is not ours:
 # status<TAB>name<TAB>version<TAB>license, where the status is OK or REVIEW.
@@ -73,7 +106,8 @@ JQ='
   | @tsv
 '
 
-rows="$(jq -r "$JQ" <<<"$meta" | sort -t$'\t' -k2,2)"
+# jq for Windows ends its lines with CR and LF.
+rows="$(jq -r "$JQ" <<<"$meta" | tr -d '\r' | sort -t$'\t' -k2,2)"
 
 review="$(awk -F'\t' '$1=="REVIEW"' <<<"$rows" || true)"
 total="$(wc -l <<<"$rows" | tr -d ' ')"
@@ -134,7 +168,7 @@ case "${1:-}" in
     render
     ;;
   *)
-    echo "usage: $0 [--print | --write | --check]" >&2
+    echo "usage: $0 [--print | --write | --check | --self-test]" >&2
     exit 2
     ;;
 esac

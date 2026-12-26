@@ -54,7 +54,7 @@ mod fonts;
 mod highlight;
 use highlight::SyntectHighlighter;
 
-// The app's own look (#70, ADR-0053): the colours, and the styles of the buttons,
+// The app's own look (#70, ADR-0233): the colours, and the styles of the buttons,
 // panels, inputs and dropdowns that `view` draws.
 mod theme;
 

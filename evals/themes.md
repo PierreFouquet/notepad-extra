@@ -12,13 +12,17 @@ light first.
 1. Make the app dark.
 2. Read the text, the buttons, the tabs and the line at the bottom.
 3. Open the search and the information about the app, and look at both.
-4. Close the app, start it again and open the file again.
-5. Make the app light again.
+4. Change the text and begin to close the file. Point at each answer and at the `×` of the tab without
+   clicking. Then keep the file open and take the change back.
+5. Close the app, start it again and open the file again.
+6. Make the app light again, and repeat step 4.
 
 ## Expected
 
 1. The whole window turns dark at once. No part of it stays light.
 2. Everything can be read without effort.
 3. Both are dark as well, and can be read without effort.
-4. The app starts dark.
-5. The whole window is light again. The text did not change in any of the steps.
+4. What is written on red and on blue is easy to read, also on the button you point at.
+5. The app starts dark.
+6. The whole window is light again, and the red and blue buttons are as easy to read as in the dark. The
+   theme never changed the text.

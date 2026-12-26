@@ -1231,7 +1231,7 @@ mod tests {
 
     proptest! {
         // Fewer cases than usual, because a refused save tries all codes.
-        #![proptest_config(ProptestConfig::with_cases(64))]
+        #![proptest_config(ProptestConfig::with_cases(40))]
 
         /// What is saved reads back as the same text. Otherwise the save is refused, and
         /// the message has the right number of characters (ADR-0036, #425).

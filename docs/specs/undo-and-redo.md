@@ -27,8 +27,8 @@ Every change to the text can be taken back, one step at a time, and brought back
   each, however large they are.
 - What was typed right before or right after a `Replace`, an `All` or a text operation is never part
   of its step, and two of them one after the other are two steps (ADR-0024).
-- A paste without a line break belongs to the same step as the typing or the paste right before or
-  after it (ADR-0024).
+- A paste without a line break counts as typing, unless it replaces selected text. It belongs to the
+  same step as the typing, or another such paste, right before or after it (ADR-0024).
 
 ### What is kept
 

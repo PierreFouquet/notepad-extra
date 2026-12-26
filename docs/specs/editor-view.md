@@ -128,7 +128,8 @@ The keys are in [Keyboard shortcuts](keyboard-shortcuts.md).
   `tests::line_numbers_toggle_flips_core_state_and_the_view_still_builds`,
   `geometry::tests::gutter_is_zero_when_disabled`,
   `geometry::tests::gutter_grows_with_the_line_count_digits`,
-  `geometry::tests::gutter_scales_with_font_size`.
+  `geometry::tests::gutter_scales_with_font_size`,
+  `text_editor::tests::line_numbers_are_drawn_in_their_colour_from_the_style`.
 - Brackets: `brackets::tests::caret_before_an_opener_matches_its_closer`,
   `brackets::tests::caret_after_a_closer_matches_its_opener`,
   `brackets::tests::caret_between_two_brackets_prefers_the_one_before_it`,

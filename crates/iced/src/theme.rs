@@ -3,6 +3,7 @@
 //! styles its buttons, bars and cards from [`Tokens`]. The [`iced::Theme`] built
 //! from the same colours in `main.rs` covers the rest, such as the boxes around
 //! matching brackets in the editor.
+use crate::text_editor;
 use iced::widget::{button, container, text_input};
 use iced::{Background, Border, Color, Shadow, border};
 
@@ -359,6 +360,22 @@ pub fn status_bar(t: Tokens) -> impl Fn(&iced::Theme) -> container::Style {
 
 // ---- Inputs & pickers -----------------------------------------------------
 
+/// The editor. Where the highlighter gives a colour, that is used instead of `value`.
+/// The tint of the current line is mixed from `value`.
+///
+/// It must not have a border: a line along its top edge would separate it from the
+/// active tab, which is `app_bg` too (ADR-0054).
+pub fn editor(t: Tokens) -> impl Fn(&iced::Theme, text_editor::Status) -> text_editor::Style {
+    move |_, _status| text_editor::Style {
+        background: Background::Color(t.app_bg),
+        border: Border::default(),
+        placeholder: t.text_muted,
+        value: t.text,
+        selection: t.accent,
+        line_number: t.text_muted,
+    }
+}
+
 /// A text field. Its outline turns to the accent colour while it has the focus.
 pub fn input(t: Tokens) -> impl Fn(&iced::Theme, text_input::Status) -> text_input::Style {
     move |_, status| {
@@ -458,8 +475,8 @@ mod tests {
     /// and in every state (`docs/design/app.md`). A new style with text, or a new fill
     /// behind text, needs a line here. Another value for a colour does not.
     ///
-    /// Not here: selected text (#237), line numbers (#239), and text that gets its colour
-    /// in `main.rs`, such as that of a [`tab_label`].
+    /// Not here: selected text (#237), and text that gets its colour in `main.rs`, such as
+    /// that of a [`tab_label`].
     #[test]
     fn the_text_of_every_style_stands_out_from_its_background() {
         let any = &iced::Theme::Light; // our styles do not look at it
@@ -514,6 +531,10 @@ mod tests {
             ] {
                 check(what, style.text_color.unwrap(), style.background.unwrap());
             }
+            // The editor looks the same in every state.
+            let editor = editor(t)(any, text_editor::Status::Active);
+            check("editor", editor.value, editor.background);
+            check("line numbers", editor.line_number, editor.background);
             // The state of a text field or a dropdown changes only its outline.
             let input = input(t)(any, text_input::Status::Active);
             check("input", input.value, input.background);

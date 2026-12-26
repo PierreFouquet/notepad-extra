@@ -111,8 +111,8 @@ All of them get the width from `geometry::gutter_width`.
 `draw` works with any theme, so it knows only `theme.palette()`, not the `extended_palette()` of
 `iced::Theme`. Take the colour of a matched or unmatched bracket from `success` and `danger` there, and
 have another one ready for a theme without a palette. `theme.style(&self.class, status)` gives the
-background, text and selection. `faint(color, alpha)` makes a pale version of the text colour, which fits
-light and dark themes.
+background, text, line numbers and selection. `faint(color, alpha)` makes a pale version of the text
+colour, which fits light and dark themes. Do not use it for text, which would be too hard to read (#239).
 
 ## The light and the dark theme
 

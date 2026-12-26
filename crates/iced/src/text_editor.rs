@@ -266,9 +266,10 @@ fn inset_left(rect: Rectangle, gutter: f32) -> Rectangle {
     }
 }
 
-/// `color`, but partly transparent. For the line numbers, the band on the caret's line
-/// and the boxes around brackets (#41), which must not distract from the text. Made from
-/// the theme's own colours, it fits light and dark themes.
+/// `color`, but partly transparent. For the band on the caret's line, the thin line beside
+/// the line numbers and the boxes around brackets (#41), which must not distract from the
+/// text. Made from the theme's own colours, it fits light and dark themes. Text would be
+/// too hard to read in it (#239).
 fn faint(color: Color, alpha: f32) -> Color {
     Color { a: alpha, ..color }
 }
@@ -1801,7 +1802,7 @@ where
 
         // --- Line numbers (#41) ---
         // One number per line, aligned to the right. A wrapped line has it at its first
-        // row. The caret's line has the full text colour, the others a faint one.
+        // row. The caret's line has the full text colour, the others a quieter one.
         if gutter > 0.0 {
             let active = internal.editor.cursor().position.line;
             let right = base.x + gutter - geometry::GUTTER_PAD;
@@ -1828,7 +1829,8 @@ where
                 let color = if line_i == active {
                     style.value
                 } else {
-                    faint(style.value, 0.5)
+                    // NOTEPAD-EXTRA(#239)
+                    style.line_number
                 };
                 let label = (line_i + 1).to_string();
                 // Do not use `Alignment::Right`. iced would draw the number to the left
@@ -2256,6 +2258,10 @@ pub struct Style {
     pub value: Color,
     /// The [`Color`] of the selection of the text input.
     pub selection: Color,
+    // NOTEPAD-EXTRA(#239)
+    /// The [`Color`] of the line numbers. Only the number of the caret's line is drawn in
+    /// that of the value.
+    pub line_number: Color,
 }
 
 /// The theme catalog of a [`TextEditor`].
@@ -2299,6 +2305,8 @@ pub fn default(theme: &Theme, status: Status) -> Style {
         placeholder: palette.secondary.base.color,
         value: palette.background.base.text,
         selection: palette.primary.weak.color,
+        // NOTEPAD-EXTRA(#239)
+        line_number: palette.secondary.base.color,
     };
 
     match status {
@@ -2458,8 +2466,9 @@ mod tests {
         // The issues with a row in VENDORED.md: the two methods that are left out (#25),
         // the selection without focus (#33), the scrollbars (#34), line numbers, the
         // caret's line and brackets (#41), the maths in the core (#79), speed in large
-        // documents (#126), `move_to` (#137) and positions in text with a `\r` (#153).
-        for expected in [25u32, 33, 34, 41, 79, 126, 137, 153] {
+        // documents (#126), `move_to` (#137), positions in text with a `\r` (#153) and
+        // the colour of the line numbers (#239).
+        for expected in [25u32, 33, 34, 41, 79, 126, 137, 153, 239] {
             assert!(
                 issues.contains(&expected),
                 "no NOTEPAD-EXTRA(#{expected}) marker remains — a documented divergence lost its tag",
@@ -2482,6 +2491,57 @@ mod tests {
                  NOTEPAD-EXTRA(#{issue}) markers in text_editor.rs"
             );
         }
+    }
+
+    /// The line numbers have the colour that the style gives them (#239). The one of the
+    /// caret's line has that of the text, so that it stands out.
+    #[test]
+    fn line_numbers_are_drawn_in_their_colour_from_the_style() {
+        let text = Color::from_rgb8(1, 2, 3);
+        let muted = Color::from_rgb8(4, 5, 6);
+        let mut content = Content::<iced::Renderer>::with_text("a\nb\nc");
+        content.perform(Action::Move(Motion::Down));
+        let mut element: Element<'_, (), iced::Theme, iced::Renderer> = text_editor(&content)
+            .line_numbers(true)
+            .style(move |theme, status| Style {
+                value: text,
+                line_number: muted,
+                ..default(theme, status)
+            })
+            .into();
+
+        let mut renderer = iced::Renderer::new(iced::Font::MONOSPACE, 16.0.into());
+        let mut tree = widget::Tree::new(&element);
+        let window = Size::new(400.0, 200.0);
+        let node = element.as_widget_mut().layout(
+            &mut tree,
+            &renderer,
+            &layout::Limits::new(Size::ZERO, window),
+        );
+        element.as_widget().draw(
+            &tree,
+            &mut renderer,
+            &iced::Theme::Light,
+            &renderer::Style { text_color: text },
+            Layout::new(&node),
+            mouse::Cursor::Unavailable,
+            &Rectangle::with_size(window),
+        );
+
+        // The text of the document is a `Text::Editor`.
+        let numbers: Vec<_> = renderer
+            .layers()
+            .iter()
+            .flat_map(|layer| &layer.text)
+            .flat_map(|item| item.as_slice())
+            .filter_map(|drawn| match drawn {
+                iced_graphics::Text::Cached { content, color, .. } => {
+                    Some((content.as_str(), *color))
+                }
+                _ => None,
+            })
+            .collect();
+        assert_eq!(numbers, [("1", muted), ("2", text), ("3", muted)]);
     }
 
     #[test]

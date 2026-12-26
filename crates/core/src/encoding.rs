@@ -860,6 +860,8 @@ mod tests {
             encode_for_save("5\\ ~ －", fe("Shift_JIS")).unwrap(),
             b"5\\ ~ \x81\x7C"
         );
+        // An encoding that has the character still saves it.
+        assert_eq!(encode_for_save("5¥", fe("Windows-1252")).unwrap(), b"5\xA5");
     }
 
     #[test]

@@ -2392,7 +2392,7 @@ mod tests {
         update(&mut s, Message::Edited("x".into()));
         let fx = update(&mut s, Message::TabCloseSave(9999));
         assert!(fx.is_empty());
-        assert_eq!(s.active_doc().content(), "x");
+        assert!(s.active_doc().dirty());
         assert_eq!(s.pending_close, None);
     }
 

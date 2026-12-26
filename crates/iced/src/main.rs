@@ -4444,7 +4444,7 @@ mod tests {
 
         // With a selection, Copy leaves the text as it is.
         let _ = shell.update(Message::Edit(text_editor::Action::SelectAll));
-        let _ = shell.update(Message::ContextCopy);
+        assert_eq!(shell.update(Message::ContextCopy).units(), 1, "copy copies");
         assert_eq!(
             shell.active_editor().text().trim_end(),
             "keepcut",
@@ -5381,6 +5381,7 @@ mod tests {
         let _ = shell.update(Message::QuitChoiceMade(QuitChoice::SaveAll)); // → save picker
         let cancel = Message::SavePicked { id, path: None };
         assert!(!update_and_finish(&mut shell, cancel), "the app stays open");
+        assert!(shell.confirm_quit.is_none(), "the question is answered");
         assert_eq!(shell.core.docs.len(), 1, "still open");
         assert!(shell.core.active_doc().dirty(), "the changes are kept");
         // A later save of the same tab must not end the app by surprise.

@@ -51,8 +51,8 @@ names, and a custom `iced::Theme` made of the same colours covers what it does n
 - Black on `danger` has 4.7 in the dark theme while the button is pointed at, close to the limit. White
   there would need a darker red and a colour name of its own.
 - Highlighted code is easier to read on the dark selection than without it: comments have 3.8 to 1 there.
-  A night light, which takes the blue out of the screen, does not hide that selection. But it is a little
-  harder to see than a lighter blue on a screen with glare, for people who cannot see blue, and in text
-  fields.
+  A night light, which takes the blue out of the screen, does not hide that selection. But the
+  selection is a little harder to see than a lighter blue would be on a screen with glare, for people who
+  cannot see blue, and in text fields.
 - This is to replace ADR-0053. When it is accepted, the status of ADR-0053 becomes `superseded by
   ADR-0233`, and `theme.rs`, `main.rs` and `docs/native-rendering.md` point here instead.

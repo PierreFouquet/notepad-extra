@@ -36,6 +36,8 @@ The keys are in [Keyboard shortcuts](keyboard-shortcuts.md).
   choice is remembered.
 - They use the editor's font and size. The strip gets wider when the number needs another digit.
 - A wrapped line has one number, on its first row. An empty document shows `1`.
+- The status bar and `Go to line:` use the same numbers. A single carriage return ends a line, as in
+  files from the classic Mac OS (ADR-0223).
 - The number of the line with the caret stands out from the others.
 
 ### Current line
@@ -80,8 +82,6 @@ The keys are in [Keyboard shortcuts](keyboard-shortcuts.md).
 - #228: after scrolling sideways, a click can put the caret into the wrong column.
 - #139: without wrapping, changing the window's size is slow in a very long document, about half a
   second for each step at 200,000 lines.
-- #155: in text with carriage returns that are not part of a `CRLF` ending, the line numbers count
-  more lines than the status bar does.
 - #221: at the start, and after a click on a button, a dropdown or a tab, nothing you type appears
   until you click into the text. Escape has the same effect.
 - #229: without wrapping and with line numbers on, the caret can go out of sight at the
@@ -130,7 +130,8 @@ The keys are in [Keyboard shortcuts](keyboard-shortcuts.md).
   `tests::line_numbers_toggle_flips_core_state_and_the_view_still_builds`,
   `geometry::tests::gutter_is_zero_when_disabled`,
   `geometry::tests::gutter_grows_with_the_line_count_digits`,
-  `geometry::tests::gutter_scales_with_font_size`.
+  `geometry::tests::gutter_scales_with_font_size`,
+  `tests::the_status_bar_and_go_to_line_count_the_editors_lines_in_text_with_a_cr`.
 - Brackets: `brackets::tests::caret_before_an_opener_matches_its_closer`,
   `brackets::tests::caret_after_a_closer_matches_its_opener`,
   `brackets::tests::caret_between_two_brackets_prefers_the_one_before_it`,

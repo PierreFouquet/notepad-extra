@@ -149,7 +149,7 @@ pub struct History {
     clean: Clean,
     next_id: u64,
     /// Whether typing right behind the newest step may join it. An undo, a redo, a
-    /// save, a deletion or a new line ends that (ADR-0024).
+    /// save, a deletion, a new line or a change by the core ends that (ADR-0024).
     coalescible: bool,
 }
 
@@ -190,28 +190,34 @@ impl History {
         self.coalescible = false;
     }
 
-    /// Add a new edit. It clears the redo steps, joins the last step if it is more
-    /// of the same typing (ADR-0024), and drops the oldest step when there are too
-    /// many.
+    /// Add an edit that comes from the editor, such as a typed letter or a paste. It
+    /// joins the last step if it is more of the same typing (ADR-0024), and is a new
+    /// step otherwise.
     pub fn record(&mut self, edit: Edit) {
-        self.redo.clear();
-
         // Only added text without a line break can start or continue a run of
         // typing.
         let typing = edit.removed.is_empty() && !edit.inserted.contains('\n');
         match self.coalescible_top(&edit, typing) {
             // More of the same typing: add the new text to the step, without
-            // copying it.
+            // copying it. There is nothing to redo, because an undo ends the run.
             Some(top) => top.edit.inserted.push_str(&edit.inserted),
-            // A new step. More typing can join it only if it is typing itself.
             None => {
-                let id = self.next_id;
-                self.next_id += 1;
+                self.record_alone(edit);
+                // More typing can join it only if it is typing itself.
                 self.coalescible = typing;
-                self.undo.push_back(Entry { edit, id });
             }
         }
+    }
 
+    /// Add an edit that is not typing, such as a replacement. It is always a new step,
+    /// and no typing joins it (ADR-0024). As every new step, it clears the redo steps,
+    /// and drops the oldest step when there are too many.
+    pub fn record_alone(&mut self, edit: Edit) {
+        self.redo.clear();
+        let id = self.next_id;
+        self.next_id += 1;
+        self.undo.push_back(Entry { edit, id });
+        self.coalescible = false;
         self.enforce_cap();
     }
 

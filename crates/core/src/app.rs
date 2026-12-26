@@ -2874,6 +2874,31 @@ mod tests {
     }
 
     #[test]
+    fn a_replacement_joins_neither_the_typing_around_it_nor_another_replacement() {
+        // Regression (#289): each change here only adds text right behind the one
+        // before it, as typing does. One Undo then took back all of them.
+        for replace in [Message::ReplaceNext, Message::ReplaceAll] {
+            let mut s = State::default();
+            update(&mut s, Message::Edited("foo".into()));
+            find_for(&mut s, "foo");
+            update(&mut s, Message::ReplaceTextChanged("foobar".into()));
+            update(&mut s, replace.clone());
+            update(&mut s, replace.clone());
+            update(&mut s, Message::Edited("foobarbar!".into()));
+            update(&mut s, Message::Edited("foobarbar!?".into()));
+
+            for want in ["foobarbar", "foobar", "foo", ""] {
+                update(&mut s, Message::Undo);
+                assert_eq!(s.active_doc().content(), want, "undoing {replace:?}");
+            }
+            for want in ["foo", "foobar", "foobarbar", "foobarbar!?"] {
+                update(&mut s, Message::Redo);
+                assert_eq!(s.active_doc().content(), want, "redoing {replace:?}");
+            }
+        }
+    }
+
+    #[test]
     fn undo_and_redo_reveal_the_edit_site() {
         let mut s = State::default();
         update(&mut s, Message::Edited("hello world".into()));

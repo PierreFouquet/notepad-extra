@@ -311,10 +311,10 @@ impl Document {
         self.history.mark_saved();
     }
 
-    /// Make `new_content` the text, as one undo step. Every change of the whole
-    /// text comes through here or through [`Document::commit_rewrite`]. Returns
-    /// `false`, and records nothing, if the text is the same, as after a mere move
-    /// of the caret.
+    /// Make `new_content`, which comes from the editor, the text. More of the same
+    /// typing joins the last undo step (ADR-0024). Every change of the whole text comes
+    /// through here or through [`Document::commit_rewrite`]. Returns `false`, and
+    /// records nothing, if the text is the same, as after a mere move of the caret.
     ///
     /// [`crate::history::diff`] finds the one place that changed, and only the
     /// lines there are counted again. `new_content` is moved and not copied (#126).
@@ -322,26 +322,20 @@ impl Document {
         let Some(edit) = crate::history::diff(&self.content, &new_content) else {
             return false;
         };
-        self.record(edit, new_content);
+        self.splice(&edit, Rewrite::Adopt(new_content));
+        self.history.record(edit);
         true
     }
 
     /// Like [`Document::commit`], for a change the core makes itself: replace next,
-    /// replace all, and the text operations (#54). Returns the [`Edit`], which the
-    /// shell also makes in its editor (ADR-0026). A keystroke goes through
-    /// `commit`, because the editor already has that text.
+    /// replace all, and the text operations (#54). It is always an undo step of its
+    /// own. Returns the [`Edit`], which the shell also makes in its editor (ADR-0026). A
+    /// keystroke goes through `commit`, because the editor already has that text.
     pub(crate) fn commit_rewrite(&mut self, new_content: String) -> Option<Edit> {
         let edit = crate::history::diff(&self.content, &new_content)?;
-        let applied = edit.clone();
-        self.record(edit, new_content);
-        Some(applied)
-    }
-
-    /// Make `new_content` the text and add `edit` to the history. `edit` must be
-    /// what turns the old text into `new_content`.
-    fn record(&mut self, edit: Edit, new_content: String) {
         self.splice(&edit, Rewrite::Adopt(new_content));
-        self.history.record(edit);
+        self.history.record_alone(edit.clone());
+        Some(edit)
     }
 
     /// Take back the newest step in the text. Returns the [`Edit`], so that the

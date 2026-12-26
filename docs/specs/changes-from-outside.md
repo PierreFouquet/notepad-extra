@@ -114,10 +114,10 @@ decision to the user.
   `app::tests::save_as_to_a_new_path_ignores_a_stale_status`,
   `tests::saving_over_a_changed_file_raises_then_cancels_the_overwrite_bar`,
   `ui_tests::overwrite_bar_cancel_button_abandons_the_write`,
+  `ui_tests::overwrite_bar_overwrite_button_writes_the_file`,
   `app::tests::answers_to_a_disk_prompt_for_a_closed_tab_touch_nothing`.
 - No test: the wording of the announcements and of the question.
 - No test: the announcement goes away when the file gets its old content back.
-- No test: `Overwrite` writes the file (#267).
 - First contact: `evals/changes-from-outside.md`.
 
 ## Changes

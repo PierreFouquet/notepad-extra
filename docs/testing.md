@@ -131,7 +131,9 @@ The shell draws the state and carries out the effects (ADR-0004). Its tests open
 
 - **`mod tests`** sends messages to `Shell::update` and checks the state and the text in the editor. For
   example, typing marks the file as changed, and a file that cannot be read gives an error and leaves
-  the tabs alone.
+  the tabs alone. What `update` returns is a task that nobody runs in a test. Where it matters, send the
+  message with `play_out`. It runs the task as iced would, so the test can look at the file that was
+  written, or see that the window closes (#267).
 - **`mod ui_tests`** uses the `Simulator` of [`iced_test`] (#70, ADR-0108). It builds the real widgets,
   finds one by its visible text, clicks it or types into it, and passes the messages on to
   `Shell::update`. So a test fails if a button is missing or does the wrong thing. A click on **New**

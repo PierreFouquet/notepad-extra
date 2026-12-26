@@ -3842,6 +3842,32 @@ mod tests {
     //! state.
     use super::*;
 
+    /// Hands `message` to the shell and does everything that follows from it, as iced
+    /// would: tasks are run, and what they send back goes to the shell too. Returns
+    /// whether the app has closed its window, which ends it.
+    ///
+    /// The files are really read and written. Do not use this for a message that opens
+    /// a file picker or a browser, or that saves the settings of the user.
+    pub(super) fn play_out(shell: &mut Shell, message: Message) -> bool {
+        use iced_test::futures::futures::executor::block_on_stream;
+        use iced_test::runtime::{Action, task, window};
+        let Some(actions) = task::into_stream(shell.update(message)) else {
+            return false;
+        };
+        let mut closed = false;
+        for action in block_on_stream(actions) {
+            match action {
+                Action::Output(message) => closed |= play_out(shell, message),
+                Action::Window(window::Action::GetLatest(answer)) => {
+                    let _ = answer.send(Some(iced::window::Id::unique()));
+                }
+                Action::Window(window::Action::Close(_)) => closed = true,
+                _ => {}
+            }
+        }
+        closed
+    }
+
     fn paste(s: &str) -> text_editor::Action {
         text_editor::Action::Edit(text_editor::Edit::Paste(Arc::new(s.to_string())))
     }
@@ -4258,7 +4284,7 @@ mod tests {
             path: PathBuf::from("/tmp/nope"),
             result: Err("boom".to_string()),
         });
-        assert_eq!(shell.core.docs.len(), 1);
+        assert_eq!(shell.core.active_doc().title(), "Untitled");
         assert_eq!(shell.error.as_deref(), Some("boom"));
     }
 
@@ -4598,7 +4624,7 @@ mod tests {
         assert!(shell.core.active_doc().dirty());
         let _ = shell.update(Message::TabClosed(0));
         // The tab is still there, and the bar asks first.
-        assert_eq!(shell.core.docs.len(), 1);
+        assert!(shell.core.active_doc().dirty());
         assert!(shell.confirm_close.is_some());
     }
 
@@ -4721,7 +4747,7 @@ mod tests {
             choice: CloseChoice::Save,
         }); // → save picker
         let _ = shell.update(Message::SavePicked { id, path: None }); // user cancels
-        assert_eq!(shell.core.docs.len(), 1); // still open
+        assert_eq!(shell.core.active_doc().id, id); // still open
         // A later save of the same tab must not close it by surprise.
         let _ = shell.update(Message::Saved {
             id,
@@ -4732,7 +4758,7 @@ mod tests {
                 hash: 0,
             }),
         });
-        assert_eq!(shell.core.docs.len(), 1);
+        assert_eq!(shell.core.active_doc().id, id);
     }
 
     // ---- Opening large files (#102) ----
@@ -5252,8 +5278,11 @@ mod tests {
         let (mut shell, _) = Shell::new();
         let _ = shell.update(Message::Edit(paste("unsaved")));
         assert!(shell.core.active_doc().dirty());
-        let _ = shell.update(Message::QuitRequested);
-        // The app stays open. The quit bar shows, with the number of unsaved documents.
+        assert!(
+            !play_out(&mut shell, Message::QuitRequested),
+            "the app stays open"
+        );
+        // The quit bar shows, with the number of unsaved documents.
         assert_eq!(shell.confirm_quit, Some(1));
         assert_eq!(shell.core.docs.len(), 1);
         let _ = shell.view(); // the quit bar can be built
@@ -5261,17 +5290,18 @@ mod tests {
 
     #[test]
     fn quitting_clean_exits_without_a_prompt() {
-        // Without unsaved changes, the app quits at once and shows no bar. The core
-        // returns `Quit`, and `run_effect` closes the window. A test without a window
-        // cannot see that, so this checks that nothing *asks*, which is the difference
-        // between a clean tab and a changed one.
         let (mut shell, _) = Shell::new();
         assert!(!shell.core.active_doc().dirty());
-        let _ = shell.update(Message::QuitRequested);
+        assert!(
+            play_out(&mut shell, Message::QuitRequested),
+            "the app exits"
+        );
         assert!(
             shell.confirm_quit.is_none(),
             "a clean quit raises no prompt"
         );
+        // Without this, `run` would take the end for a lost connection (#187).
+        assert!(EXIT_REQUESTED.load(Ordering::Relaxed));
     }
 
     #[test]
@@ -5291,7 +5321,8 @@ mod tests {
         let _ = shell.update(Message::Edit(paste("stay")));
         let _ = shell.update(Message::QuitRequested);
         assert!(shell.confirm_quit.is_some());
-        let _ = shell.update(Message::QuitChoiceMade(QuitChoice::Cancel));
+        let cancel = Message::QuitChoiceMade(QuitChoice::Cancel);
+        assert!(!play_out(&mut shell, cancel), "the app stays open");
         assert!(shell.confirm_quit.is_none());
         assert_eq!(shell.core.docs.len(), 1);
         assert!(shell.core.active_doc().dirty(), "the doc keeps its changes");
@@ -5299,51 +5330,30 @@ mod tests {
     }
 
     #[test]
-    fn discarding_all_on_quit_dismisses_the_prompt() {
-        // Discard all closes the bar and sends the core a `QuitDiscardAll`. It returns
-        // `Quit`, which closes the window. A test without a window cannot see that, so
-        // this checks that the bar is gone and that nothing panics on the way.
+    fn discarding_all_on_quit_exits() {
         let (mut shell, _) = Shell::new();
         let _ = shell.update(Message::Edit(paste("throwaway")));
         let _ = shell.update(Message::QuitRequested);
         assert!(shell.confirm_quit.is_some());
-        let _ = shell.update(Message::QuitChoiceMade(QuitChoice::DiscardAll));
-        assert!(shell.confirm_quit.is_none());
+        let discard_all = Message::QuitChoiceMade(QuitChoice::DiscardAll);
+        assert!(play_out(&mut shell, discard_all), "the app exits");
     }
 
     #[test]
     fn saving_all_on_quit_writes_each_dirty_doc() {
-        // Save all closes the bar and starts the writes. When a write is done, which
-        // the test has to report itself, the document counts as saved. The core's tests
-        // cover the `Quit` at the end.
+        let dir = tempfile::tempdir().expect("tempdir");
+        let files = ["a.txt", "b.txt"].map(|name| dir.path().join(name));
         let (mut shell, _) = Shell::new();
-        let _ = shell.update(Message::FileRead {
-            path: PathBuf::from("/tmp/doc.txt"),
-            result: Ok("orig".as_bytes().to_vec()),
-        }); // doc 0: clean, titled
-        let _ = shell.update(Message::Edit(paste("edited"))); // doc 0 dirty
-        let id = shell.core.active_doc().id;
-
-        let _ = shell.update(Message::QuitRequested);
-        assert_eq!(shell.confirm_quit, Some(1));
-        let _ = shell.update(Message::QuitChoiceMade(QuitChoice::SaveAll));
-        assert!(shell.confirm_quit.is_none());
-
-        // No write runs in this test, so report its result here, as the app would get
-        // it.
-        let _ = shell.update(Message::Saved {
-            id,
-            path: PathBuf::from("/tmp/doc.txt"),
-            result: Ok(DiskMeta {
-                modified: None,
-                len: 0,
-                hash: 0,
-            }),
-        });
-        assert!(
-            !shell.core.active_doc().dirty(),
-            "the save-all write landed and cleaned the doc"
-        );
+        for path in &files {
+            std::fs::write(path, "orig").expect("seed file");
+            drop_file(&mut shell, path);
+            let _ = shell.update(Message::Edit(paste("edited ")));
+        }
+        let save_all = Message::QuitChoiceMade(QuitChoice::SaveAll);
+        assert!(play_out(&mut shell, save_all), "the app exits after that");
+        for path in &files {
+            assert_eq!(std::fs::read_to_string(path).unwrap(), "edited orig");
+        }
     }
 
     #[test]
@@ -5355,11 +5365,12 @@ mod tests {
         let id = shell.core.active_doc().id;
         let _ = shell.update(Message::QuitRequested);
         let _ = shell.update(Message::QuitChoiceMade(QuitChoice::SaveAll)); // → save picker
-        let _ = shell.update(Message::SavePicked { id, path: None }); // user cancels
+        let cancel = Message::SavePicked { id, path: None };
+        assert!(!play_out(&mut shell, cancel), "the app stays open");
         assert_eq!(shell.core.docs.len(), 1, "still open");
         assert!(shell.core.active_doc().dirty(), "the changes are kept");
         // A later save of the same tab must not end the app by surprise.
-        let _ = shell.update(Message::Saved {
+        let saved = Message::Saved {
             id,
             path: PathBuf::from("/tmp/x.txt"),
             result: Ok(DiskMeta {
@@ -5367,19 +5378,8 @@ mod tests {
                 len: 0,
                 hash: 0,
             }),
-        });
-        assert_eq!(shell.core.docs.len(), 1);
-    }
-
-    #[test]
-    fn the_quit_effect_issues_an_exit_without_panicking() {
-        // The `Quit` effect returns the task that closes the window. That task cannot
-        // run without a window, but this at least runs the code that makes it
-        // (`request_exit`).
-        let (mut shell, _) = Shell::new();
-        let _ = shell.run_effect(Effect::Quit);
-        // Without this, `run` would take the end for a lost connection (#187).
-        assert!(EXIT_REQUESTED.load(Ordering::Relaxed));
+        };
+        assert!(!play_out(&mut shell, saved), "the app stays open");
     }
 
     // ---- Find / Replace / Go-to-line (#33) ----
@@ -5426,7 +5426,7 @@ mod tests {
         let _ = shell.update(Message::Edit(paste("a\nb")));
         let _ = shell.update(Message::GoToInputChanged("not-a-number".into()));
         let _ = shell.update(Message::GoToSubmit); // must not panic
-        assert_eq!(shell.core.active_doc().content(), "a\nb");
+        assert_eq!(caret_of(shell.active_editor()), ((1, 1), None));
     }
 
     #[test]
@@ -7211,19 +7211,9 @@ mod tests {
 
     // ---- Dropping files onto the window (#42) ----
 
-    /// Drops the file at `path` onto the shell. In the app, `Message::FileDropped`
-    /// calls `read_into_tab`, which reads the file in the background and sends a
-    /// `FileRead`. Nothing runs in the background here, so this reads the file with the
-    /// same `read_file_bytes` and sends the `FileRead` itself.
+    /// Drops the file at `path` onto the shell, which reads it.
     fn drop_file(shell: &mut Shell, path: &Path) {
-        // The drop message itself has to work without a panic. The task it returns
-        // cannot run here, so send the bytes by hand.
-        let _ = shell.update(Message::FileDropped(path.to_path_buf()));
-        let result = core::io::read_file_bytes(path);
-        let _ = shell.update(Message::FileRead {
-            path: path.to_path_buf(),
-            result,
-        });
+        play_out(shell, Message::FileDropped(path.to_path_buf()));
     }
 
     #[test]
@@ -7349,20 +7339,16 @@ mod tests {
     }
 
     #[test]
-    fn dropping_missing_or_binary_files_is_skipped() {
-        // A path that does not exist opens no tab and shows an error (#42). A binary
-        // file does open (ADR-0034). It takes the blank tab, so there is still one tab.
+    fn dropping_a_binary_file_opens_it() {
+        // Every file opens, also one that holds no text (ADR-0034).
         let dir = tempfile::tempdir().expect("tempdir");
+        let path = dir.path().join("program");
+        std::fs::write(&path, b"\x7FELF\0\xFF").expect("write bytes");
         let (mut shell, _) = Shell::new();
-
-        drop_file(&mut shell, &dir.path().join("gone.txt")); // does not exist
-        assert_eq!(shell.core.docs.len(), 1);
-        assert!(shell.error.is_some());
-
-        let binary = dir.path().join("blob.bin");
-        std::fs::write(&binary, [0xFF, 0xFE, 0x00, 0x01]).expect("write bytes");
-        drop_file(&mut shell, &binary);
-        assert_eq!(shell.core.docs.len(), 1, "binary never becomes a tab");
+        drop_file(&mut shell, &path);
+        assert!(shell.error.is_none());
+        assert_eq!(shell.core.active_doc().title(), "program");
+        assert!(shell.active_editor().text().starts_with("\x7FELF\0"));
     }
 
     #[test]
@@ -7398,18 +7384,17 @@ mod tests {
     }
 
     #[test]
-    fn opening_a_link_is_harmless_to_the_document() {
-        // A link must never change the text or the tabs, whatever its URL is. The core
-        // checks the URL and the shell only passes it on. This tries the links of the
-        // app and one that is not safe. No browser starts in a test.
+    fn a_link_is_opened_or_refused_and_leaves_the_document_alone() {
+        // The browser would start when the task is run. This only looks whether there
+        // is one, so nothing opens in a test.
         let (mut shell, _) = Shell::new();
         let _ = shell.update(Message::Edit(paste("body")));
         for url in [HOMEPAGE_URL, LICENSE_URL, ISSUES_URL] {
-            // Every link in the About panel is an https URL that the core accepts.
-            assert!(core::io::is_safe_external_url(url), "safe link: {url}");
-            let _ = shell.update(Message::OpenLink(url.to_string()));
+            let task = shell.update(Message::OpenLink(url.to_string()));
+            assert_eq!(task.units(), 1, "opens {url}");
         }
-        let _ = shell.update(Message::OpenLink("javascript:alert(1)".to_string()));
+        let task = shell.update(Message::OpenLink("javascript:alert(1)".to_string()));
+        assert_eq!(task.units(), 0, "refuses an unsafe link");
         let _ = shell.update(Message::LinkOpened);
         assert_eq!(shell.core.docs.len(), 1);
         assert_eq!(shell.core.active_doc().content().trim_end(), "body");
@@ -8146,24 +8131,6 @@ mod tests {
     }
 
     #[test]
-    fn confirming_the_overwrite_clears_the_bar() {
-        let (mut shell, _) = Shell::new();
-        let id = open_file(&mut shell, "/tmp/note.txt", "hello");
-        let _ = shell.update(Message::Edit(paste("!")));
-        let _ = shell.update(Message::DiskChangeObserved {
-            id,
-            meta: Some(changed_meta()),
-        });
-        let _ = shell.update(Message::Save);
-        assert!(shell.confirm_overwrite.is_some());
-        let _ = shell.update(Message::OverwriteConfirmed);
-        assert!(
-            shell.confirm_overwrite.is_none(),
-            "confirming clears the bar and issues the write"
-        );
-    }
-
-    #[test]
     fn an_in_sync_save_never_raises_the_overwrite_bar() {
         // A save must not ask anything if the file has not changed on disk.
         let (mut shell, _) = Shell::new();
@@ -8241,6 +8208,7 @@ mod tests {
 /// sends the wrong message or none, nothing changes, and the check after it fails.
 #[cfg(test)]
 mod ui_tests {
+    use super::tests::play_out;
     use super::*;
     use iced_test::simulator;
 
@@ -8592,49 +8560,48 @@ mod ui_tests {
         );
     }
 
-    #[test]
-    fn overwrite_bar_cancel_button_abandons_the_write() {
+    /// A shell that asks whether to write "ours" over the file at `path`, in which
+    /// another program has put "theirs".
+    fn shell_with_overwrite_question(path: &Path) -> Shell {
+        std::fs::write(path, "ours").expect("seed file");
         let (mut shell, _) = Shell::new();
-        let id = shell.core.active_doc().id;
-        // Make the bar appear as `Effect::ConfirmOverwrite` would.
-        shell.confirm_overwrite = Some(PendingOverwrite {
-            id,
-            title: "note.txt".into(),
+        play_out(&mut shell, Message::FileDropped(path.to_path_buf()));
+        std::fs::write(path, "theirs").expect("change the file");
+        let _ = shell.update(Message::DiskChangeObserved {
+            id: shell.core.active_doc().id,
+            meta: Some(watch::fingerprint(path, b"theirs")),
         });
-
-        let mut ui = simulator(shell.view());
-        assert!(
-            ui.find("Overwrite").is_ok(),
-            "the stale-save bar offers Overwrite"
-        );
-        ui.click("Cancel").expect("the overwrite Cancel button");
-        for message in ui.into_messages() {
-            let _ = shell.update(message);
-        }
-        assert!(
-            shell.confirm_overwrite.is_none(),
-            "Cancel abandoned the write and cleared the bar"
-        );
+        play_out(&mut shell, Message::Save);
+        assert_eq!(std::fs::read_to_string(path).unwrap(), "theirs");
+        shell
     }
 
     #[test]
-    fn overwrite_bar_overwrite_button_clears_the_bar() {
-        let (mut shell, _) = Shell::new();
-        let id = shell.core.active_doc().id;
-        shell.confirm_overwrite = Some(PendingOverwrite {
-            id,
-            title: "note.txt".into(),
-        });
+    fn overwrite_bar_cancel_button_abandons_the_write() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let path = dir.path().join("note.txt");
+        let mut shell = shell_with_overwrite_question(&path);
+        let mut ui = simulator(shell.view());
+        ui.click("Cancel").expect("the overwrite Cancel button");
+        for message in ui.into_messages() {
+            play_out(&mut shell, message);
+        }
+        assert!(shell.confirm_overwrite.is_none());
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "theirs");
+    }
 
+    #[test]
+    fn overwrite_bar_overwrite_button_writes_the_file() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let path = dir.path().join("note.txt");
+        let mut shell = shell_with_overwrite_question(&path);
         let mut ui = simulator(shell.view());
         ui.click("Overwrite").expect("the Overwrite button");
         for message in ui.into_messages() {
-            let _ = shell.update(message);
+            play_out(&mut shell, message);
         }
-        assert!(
-            shell.confirm_overwrite.is_none(),
-            "Overwrite issued the write and cleared the bar"
-        );
+        assert!(shell.confirm_overwrite.is_none());
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "ours");
     }
 
     #[test]

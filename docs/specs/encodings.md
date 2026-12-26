@@ -94,7 +94,7 @@ keeps it when the file is saved, and never loses a letter by saving in one that 
   Windows-1252), `encoding::tests::utf16_reopened_without_a_bom_saves_without_adding_one`.
 - No test: a file recognised as an encoding outside the list shows that one's name.
 - No test: a refused save leaves the file on the disk as it was, through the whole app.
-- No test: choosing another encoding leaves the line endings as they are (#267).
+- No test: choosing another encoding leaves the line endings as they are (#215).
 - First contact: `evals/encodings.md`.
 
 ## Changes

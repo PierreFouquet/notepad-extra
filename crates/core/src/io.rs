@@ -93,48 +93,67 @@ fn save_failed(e: io::Error) -> String {
 /// still whole, and nothing may be written into it.
 #[cfg(target_os = "linux")]
 fn swap_in(path: &Path, bytes: &[u8]) -> io::Result<bool> {
-    use std::io::ErrorKind::{PermissionDenied, QuotaExceeded, ResourceBusy, StorageFull};
+    use io::ErrorKind::{InvalidFilename, PermissionDenied, ReadOnlyFilesystem, ResourceBusy};
     use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
 
-    // `metadata` also fails for a link that the system refuses to follow, such as one that
-    // another user has put into `/tmp`. `canonicalize` would only read that link.
-    let (Ok(old), Ok(path)) = (path.metadata(), path.canonicalize()) else {
-        return Ok(false);
+    // Only a new file is refused with these, and the old one can still be written into: the
+    // folder is protected, the longer name is too long, or something is mounted on the file
+    // itself, as in a container. After any other error, such as a full or a failing disk,
+    // the old text must not be emptied.
+    const NO_NEW_FILE: [io::ErrorKind; 4] = [
+        PermissionDenied,
+        ReadOnlyFilesystem,
+        InvalidFilename,
+        ResourceBusy,
+    ];
+
+    // Another save can put its file here between these steps, or a link can be changed. Then
+    // the opened file is not the one that was looked at, so look again. If a program replaces
+    // the file all the time, this ends after 100 looks, and the save fails.
+    let mut looks = 0;
+    let (old, target, old_file) = loop {
+        // `metadata` also fails for a link that the system refuses to follow, such as one
+        // that another user has put into `/tmp`. `canonicalize` reads links itself, so it
+        // would get past that refusal.
+        let (Ok(old), Ok(target)) = (path.metadata(), path.canonicalize()) else {
+            return Ok(false);
+        };
+        // A device or a pipe, or a file with a second name (a hard link).
+        if !old.is_file() || old.nlink() > 1 {
+            return Ok(false);
+        }
+        // Replacing a file does not need the right to write to it. Without this line, a
+        // read-only file would be replaced.
+        let old_file = File::options().write(true).open(&target)?;
+        let opened = old_file.metadata()?;
+        if (opened.dev(), opened.ino()) == (old.dev(), old.ino()) {
+            break (old, target, old_file);
+        }
+        looks += 1;
+        if looks == 100 {
+            return Err(io::Error::other("another program keeps replacing it"));
+        }
     };
-    // A device or a pipe, or a file with a second name (a hard link).
-    if !old.is_file() || old.nlink() > 1 {
-        return Ok(false);
-    }
-    // Replacing a file does not need the right to write to it. Without this line, a
-    // read-only file would be replaced.
-    let old_file = File::options().write(true).open(&path)?;
     // On a drive where a save never swaps, it needs no new file, nor the room for one.
     let Some(old_attributes) = attributes(&old_file) else {
         return Ok(false);
     };
-    // With `mode`, nobody can open the new file who may not open the old one, not even for
-    // the moment until it has the same permissions.
-    let (temp, file) = match new_file_beside(&path, File::options().mode(old.mode())) {
-        Ok(created) => created,
-        // Writing into the old file would first empty it, and might then fail as well.
-        Err(e) if matches!(e.kind(), StorageFull | QuotaExceeded) => return Err(e),
-        // Mostly because there is no right to write in the folder.
-        Err(_) => return Ok(false),
+    // Without `mode`, somebody who may not read the old file could open the new one now and
+    // read the text as soon as it is there.
+    let (temp, file) = match new_file_beside(&target, File::options().mode(old.mode())) {
+        Err(e) if NO_NEW_FILE.contains(&e.kind()) => return Ok(false),
+        created => created?,
     };
-    let (new, opened) = (file.metadata()?, old_file.metadata()?);
-    // If a link was changed meanwhile, the opened file is not the one that `old` is about.
-    if (opened.dev(), opened.ino()) != (old.dev(), old.ino())
-        || (new.uid(), new.gid()) != (old.uid(), old.gid())
+    let new = file.metadata()?;
+    if (new.uid(), new.gid()) != (old.uid(), old.gid())
         || file.set_permissions(old.permissions()).is_err()
         || attributes(&file) != Some(old_attributes)
     {
         return Ok(false);
     }
     write_to_disk(file, bytes)?;
-    match fs::rename(&temp.0, &path) {
-        // Something is mounted on the file itself, as in a container, or files in this
-        // folder may not be renamed.
-        Err(e) if matches!(e.kind(), ResourceBusy | PermissionDenied) => Ok(false),
+    match fs::rename(&temp.0, &target) {
+        Err(e) if NO_NEW_FILE.contains(&e.kind()) => Ok(false),
         renamed => renamed.map(|()| true),
     }
 }
@@ -408,8 +427,9 @@ mod tests {
         use super::*;
         use rustix::fs::{XattrFlags, getxattr, setxattr};
         use rustix::io::Errno;
+        use std::os::fd::AsRawFd;
         use std::os::unix::fs::{MetadataExt, PermissionsExt, chown, symlink};
-        use std::process::Command;
+        use std::process::{Command, Output};
         use tempfile::{TempDir, tempdir_in};
 
         /// Like the usual `tempdir`, but always on a file system where a save can swap in a
@@ -434,15 +454,28 @@ mod tests {
             File::open(path).expect("open it")
         }
 
+        /// Where a test that was started by [`run_again`] saves to.
+        const SAVE_TO: &str = "NOTEPAD_EXTRA_TEST_SAVE_TO";
+
+        /// Run the test `name` again with a `limit`, which only a new process can have. A
+        /// shell sets it first.
+        fn run_again(name: &str, limit: &str, path: &Path) -> Output {
+            let run = format!("{limit}; exec \"$0\" --exact io::tests::replacing::{name}");
+            Command::new("sh")
+                .arg("-c")
+                .arg(run)
+                .arg(std::env::current_exe().expect("the test program"))
+                .env(SAVE_TO, path)
+                .output()
+                .expect("run the test again")
+        }
+
         /// The disk is full, or the app is ended, in the middle of a save. A limit on the
         /// size of a file stands in for both: the system refuses the rest, or ends the
-        /// program. Only a new process can have such a limit, so a shell sets it and runs
-        /// this test again.
+        /// program.
         #[test]
         fn a_save_that_ends_halfway_leaves_the_old_file_whole() {
-            const NAME: &str =
-                "io::tests::replacing::a_save_that_ends_halfway_leaves_the_old_file_whole";
-            const FILE: &str = "NOTEPAD_EXTRA_TEST_SAVE_TO";
+            const NAME: &str = "a_save_that_ends_halfway_leaves_the_old_file_whole";
             const REFUSED: &str = "trap '' XFSZ";
             const ENDED: &str = "ulimit -c 0"; // and no core dump
             let save = |path: &Path, text: &str| {
@@ -452,7 +485,7 @@ mod tests {
                     write_file_atomic(path, text)
                 }
             };
-            if let Some(path) = std::env::var_os(FILE).map(PathBuf::from) {
+            if let Some(path) = std::env::var_os(SAVE_TO).map(PathBuf::from) {
                 let text = "new text\n".repeat(1_500_000); // 13.5 MB
                 let error = save(&path, &text).expect_err("the file is larger than allowed");
                 assert!(error.starts_with("Failed to save file: "), "{error}");
@@ -464,16 +497,8 @@ mod tests {
                     let dir = tempdir().expect("tempdir");
                     let path = dir.path().join(name);
                     fs::write(&path, "the old text").expect("seed the file");
-                    let output = Command::new("sh")
-                        .arg("-c")
-                        // 8 MB, in blocks of 512 bytes.
-                        .arg(format!(
-                            "{limit}; ulimit -f 16384; exec \"$0\" --exact {NAME}"
-                        ))
-                        .arg(std::env::current_exe().expect("the test program"))
-                        .env(FILE, &path)
-                        .output()
-                        .expect("run the test again");
+                    // 8 MB, in blocks of 512 bytes.
+                    let output = run_again(NAME, &format!("{limit}; ulimit -f 16384"), &path);
                     let stdout = String::from_utf8_lossy(&output.stdout);
                     assert_eq!(output.status.success(), limit == REFUSED, "{stdout}");
                     let old_text_left = fs::read(&path).expect("read") == b"the old text";
@@ -491,24 +516,103 @@ mod tests {
             }
         }
 
+        /// A program may only open so many files at once. At that limit, no new file can be
+        /// made. This stands in for a disk that fails.
+        #[test]
+        fn a_save_that_cannot_make_a_new_file_leaves_the_old_text() {
+            const NAME: &str = "a_save_that_cannot_make_a_new_file_leaves_the_old_text";
+            if let Some(path) = std::env::var_os(SAVE_TO) {
+                let mut files: Vec<File> =
+                    std::iter::from_fn(|| File::open("/dev/null").ok()).collect();
+                files.pop(); // the old file can still be opened, but then no other
+                let saved = write_file_bytes(Path::new(&path), b"new");
+                drop(files);
+                assert!(saved.is_err());
+                return;
+            }
+
+            let dir = tempdir().expect("tempdir");
+            let path = dir.path().join("a.txt");
+            fs::write(&path, "old").expect("seed the file");
+            let output = run_again(NAME, "ulimit -n 50", &path);
+            let stdout = String::from_utf8_lossy(&output.stdout);
+            assert!(stdout.contains("1 passed"), "{stdout}");
+            assert_eq!(fs::read(&path).expect("read"), b"old");
+        }
+
+        /// Run `other` again and again until `saves`, in a second thread, is done.
+        fn while_saving(other: impl Fn(), saves: impl FnOnce() + Send) {
+            std::thread::scope(|scope| {
+                let saving = scope.spawn(saves);
+                while !saving.is_finished() {
+                    other();
+                }
+            });
+        }
+
         #[test]
         fn two_saves_at_once_do_not_mix() {
             let dir = tempdir().expect("tempdir");
             let path = dir.path().join("a.txt");
             let texts = ["a".repeat(1_000_000), "b".repeat(500_000)];
             fs::write(&path, &texts[0]).expect("seed the file");
-            let save_and_read = |text: &str| {
-                for _ in 0..20 {
-                    write_file_bytes(&path, text.as_bytes()).expect("save");
-                    let read = fs::read_to_string(&path).expect("read");
-                    assert!(texts.contains(&read), "a mix, or only a part");
-                }
+            let save = |text: &str| write_file_bytes(&path, text.as_bytes()).expect("save");
+            let read = || {
+                let read = fs::read_to_string(&path).expect("read");
+                assert!(texts.contains(&read), "a mix, or only a part");
             };
-            std::thread::scope(|scope| {
-                scope.spawn(|| save_and_read(&texts[0]));
-                scope.spawn(|| save_and_read(&texts[1]));
+            while_saving(read, || {
+                while_saving(
+                    || save(&texts[0]),
+                    || (0..100).for_each(|_| save(&texts[1])),
+                );
             });
             assert_eq!(names_in(dir.path()), ["a.txt"]);
+        }
+
+        #[test]
+        fn a_save_looks_again_if_a_link_is_changed_meanwhile() {
+            // The system needs a moment for each of the folders, and the link is changed
+            // meanwhile. No name can be longer than these two, so no new file can be made
+            // beside them, which makes the saves quick.
+            let names = ["a", "b"].map(|letter| letter.repeat(255));
+            let dir = tempdir().expect("tempdir");
+            let folder = dir.path().join("folder/".repeat(50));
+            fs::create_dir_all(&folder).expect("create the folders");
+            for name in &names {
+                File::create(folder.join(name)).expect("create the file");
+            }
+            let (link, other) = (folder.join("link"), folder.join("other"));
+            symlink(&names[0], &link).expect("link to a file");
+            let change_link = || {
+                for name in &names {
+                    symlink(name, &other).expect("link to a file");
+                    fs::rename(&other, &link).expect("change the link");
+                }
+            };
+            while_saving(change_link, || {
+                for _ in 0..5_000 {
+                    write_file_bytes(&link, b"").expect("save");
+                }
+            });
+        }
+
+        /// `/proc/self/fd` leads to a file that is deleted, and names the path at which there
+        /// is another one by now. So each time a save looks, it finds the one and opens the
+        /// other.
+        #[test]
+        fn a_save_ends_if_it_finds_another_file_each_time_it_looks() {
+            let dir = tempdir().expect("tempdir");
+            let path = dir.path().join("a.txt");
+            let deleted = seed(&path);
+            fs::remove_file(&path).expect("delete the file");
+            let other = dir.path().join("a.txt (deleted)");
+            fs::write(&other, "old").expect("seed the other file");
+            let path = PathBuf::from(format!("/proc/self/fd/{}", deleted.as_raw_fd()));
+            assert!(write_file_bytes(&path, b"new").is_err());
+            for path in [path, other] {
+                assert_eq!(fs::read(path).expect("read"), b"old");
+            }
         }
 
         #[test]
@@ -596,7 +700,8 @@ mod tests {
             let others = groups.chain([gid + 1]).map(|group| (uid, group));
             for other in others.chain([(uid + 1, gid)]) {
                 // Root may give the file to anyone, others only to a group they are in. If
-                // this fails, the file keeps the owner it has.
+                // this fails, the file keeps the owner it has. So only root checks that a
+                // file of another owner is not replaced.
                 let _ = chown(&path, Some(other.0), Some(other.1));
                 let (before, old) = (identity(&path), owner(&path));
                 write_file_bytes(&path, b"new").expect("save");
@@ -658,6 +763,20 @@ mod tests {
                 assert_eq!(identity(&path) == before, has_it);
                 assert_eq!(attribute(&path, name) == Ok(value), has_it);
             }
+        }
+
+        #[test]
+        fn a_file_with_a_tag_that_may_not_be_read_keeps_it() {
+            let dir = tempdir().expect("tempdir");
+            let path = dir.path().join("a.txt");
+            let _old = seed(&path);
+            let has_it = set_attribute(&path, "user.xdg.tags", b"important");
+            let may =
+                |mode| fs::set_permissions(&path, fs::Permissions::from_mode(mode)).expect("chmod");
+            may(0o200); // write but not read, which root may do all the same
+            write_file_bytes(&path, b"new").expect("save");
+            may(0o600);
+            assert_eq!(attribute(&path, "user.xdg.tags").is_ok(), has_it);
         }
 
         /// A folder can have an access list that every new file in it gets.

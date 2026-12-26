@@ -40,12 +40,10 @@ decision to the user.
 ### Answering
 
 - `Reload`, `Keep mine` and `Keep in editor` are for the file that the announcement names, even if
-  another tab has become active by the time the app acts on them.
+  another tab becomes active before the app has acted on them or has read the file.
 - `Reload` replaces the text with the file from the disk. Unsaved edits and the undo history are
   gone, and the caret is at the start. A language chosen by hand stays. The file is read in the
   encoding the tab has; it is not recognised again.
-- `Reload` works on the tab it was pressed in, even if another tab is selected before the file is
-  read.
 - `Keep mine` and `Keep in editor` leave the text alone and remove the announcement. The same change
   is not announced again, and the next `Save` writes without asking. A later, different change is
   announced again.

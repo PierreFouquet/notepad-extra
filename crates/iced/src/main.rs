@@ -4146,7 +4146,7 @@ mod tests {
 
         // The write is done. Now the one that was kept is written, and nothing waits
         // any more.
-        let _ = shell.update(Message::PreferencesSaved);
+        assert_eq!(shell.update(Message::PreferencesSaved).units(), 1);
         assert!(shell.prefs_writing);
         assert!(shell.pending_prefs.is_none());
 
@@ -4428,10 +4428,9 @@ mod tests {
 
     #[test]
     fn context_cut_deletes_the_selection_while_copy_leaves_it() {
-        // Cut deletes the selected text. (It also copies it, but the clipboard is a
-        // `Task` that cannot be checked here.) Copy leaves the text alone. If nothing
-        // is selected, Cut must do nothing. Above all it must not delete the character
-        // at the caret.
+        // Cut copies the selected text and deletes it. Copy leaves the text alone. If
+        // nothing is selected, Cut must do nothing. Above all it must not delete the
+        // character at the caret.
         let (mut shell, _) = Shell::new();
         let _ = shell.update(Message::Edit(paste("keepcut")));
 
@@ -4454,7 +4453,7 @@ mod tests {
 
         // With a selection, Cut removes it.
         let _ = shell.update(Message::Edit(text_editor::Action::SelectAll));
-        let _ = shell.update(Message::ContextCut);
+        assert_eq!(shell.update(Message::ContextCut).units(), 1, "cut copies");
         assert_eq!(
             shell.active_editor().text().trim_end(),
             "",
@@ -6281,9 +6280,9 @@ mod tests {
     #[test]
     fn set_encoding_with_an_unknown_label_is_ignored() {
         let (mut shell, _) = Shell::new();
+        let _ = shell.update(Message::SetEncoding("UTF-16 LE".to_string()));
         let _ = shell.update(Message::SetEncoding("nonsense".to_string()));
-        assert_eq!(shell.status().encoding, "UTF-8");
-        assert!(!shell.core.active_doc().dirty());
+        assert_eq!(shell.status().encoding, "UTF-16 LE");
     }
 
     // ---- Language selection (#32) ----
@@ -8567,9 +8566,8 @@ mod ui_tests {
 
     #[test]
     fn disk_changed_bar_reload_button_is_wired() {
-        // Without unsaved edits, Reload loads the active tab's file again. The file is
-        // read in the background, which does not happen in a test. So this checks that
-        // the button is there and sends the reload message, and not what is loaded.
+        // Without unsaved edits, Reload loads the active tab's file again. This checks
+        // that the button is there and sends the reload message, and not what is loaded.
         let (shell, _) = shell_with_disk_change();
         let mut ui = simulator(shell.view());
         ui.click("Reload").expect("the Reload button");

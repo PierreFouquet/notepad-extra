@@ -1776,6 +1776,7 @@ mod tests {
     #[test]
     fn file_saved_for_unknown_id_refreshes_title_only() {
         let mut s = State::default();
+        update(&mut s, Message::Edited("unsaved".into()));
         let fx = update(
             &mut s,
             Message::FileSaved {
@@ -1788,7 +1789,7 @@ mod tests {
             fx,
             vec![Effect::SetTitle {
                 title: "Untitled".into(),
-                dirty: false, // the active blank was never touched
+                dirty: true, // the active tab is another one
             }]
         );
         assert_eq!(s.active_doc().language(), "Plain Text"); // untouched
@@ -2118,9 +2119,10 @@ mod tests {
     fn unknown_encoding_label_is_ignored() {
         let mut s = State::default();
         load(&mut s, "/t/a.txt", "x");
+        update(&mut s, Message::SetEncoding("Windows-1252".into()));
         let fx = update(&mut s, Message::SetEncoding("Not An Encoding".into()));
         assert!(fx.is_empty(), "an unknown label is a no-op");
-        assert_eq!(s.active_doc().encoding, FileEncoding::default());
+        assert_eq!(s.active_doc().encoding, enc("Windows-1252"));
     }
 
     // ---- Light / Dark theme (#36) -----------------------------------------
@@ -2177,11 +2179,12 @@ mod tests {
     #[test]
     fn out_of_range_tab_ops_are_ignored() {
         let mut s = State::default();
-        update(&mut s, Message::TabSelected(42));
-        assert_eq!(s.active, 0);
         let id = s.active_doc().id;
+        update(&mut s, Message::NewTab);
+        update(&mut s, Message::TabSelected(0));
+        update(&mut s, Message::TabSelected(42));
         assert!(update(&mut s, Message::TabClosed(42)).is_empty());
-        assert_eq!(s.active_doc().id, id);
+        assert_eq!((s.active_doc().id, s.docs.len()), (id, 2));
     }
 
     // ---- Closing a tab with unsaved changes (#31) ----
@@ -2353,7 +2356,7 @@ mod tests {
         assert_eq!(s.pending_close, Some(id));
         update(&mut s, Message::SaveAbandoned { id }); // dialog cancelled or write failed
         assert_eq!(s.pending_close, None);
-        assert_eq!(s.docs.len(), 1, "the tab stays open");
+        assert_eq!(s.active_doc().id, id, "the tab stays open");
         // An ordinary save later must not close it.
         update(
             &mut s,
@@ -2363,7 +2366,7 @@ mod tests {
                 disk: None,
             },
         );
-        assert_eq!(s.docs.len(), 1);
+        assert_eq!(s.active_doc().id, id);
         assert!(!s.active_doc().dirty());
     }
 
@@ -2386,8 +2389,10 @@ mod tests {
     #[test]
     fn save_before_close_for_unknown_id_does_nothing() {
         let mut s = State::default();
+        update(&mut s, Message::Edited("x".into()));
         let fx = update(&mut s, Message::TabCloseSave(9999));
         assert!(fx.is_empty());
+        assert_eq!(s.active_doc().content(), "x");
         assert_eq!(s.pending_close, None);
     }
 
@@ -3722,7 +3727,7 @@ mod tests {
         );
         assert_eq!(s.active_doc().disk_status, DiskStatus::Modified(fresh));
 
-        update(&mut s, Message::KeepMine { id });
+        assert!(update(&mut s, Message::KeepMine { id }).is_empty());
         assert_eq!(s.active_doc().disk_status, DiskStatus::InSync);
         assert_eq!(s.active_doc().content(), "mine", "the buffer is kept");
         assert!(s.active_doc().dirty(), "and stays dirty for the next save");

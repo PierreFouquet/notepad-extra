@@ -2083,22 +2083,27 @@ impl Shell {
     }
 
     /// Bring the editor buffers in line with the core's documents (#94, ADR-0041), in
-    /// three steps. The first two are skipped if there is already one buffer for each
-    /// document (#126).
+    /// two steps. Both are skipped if there is already one buffer for each document
+    /// (#126).
     ///
     /// 1. **Remove** the buffers of closed tabs, so that they do not pile up.
     /// 2. **Create** a buffer for each tab that has none, from its document's text: a
     ///    new tab, an opened file, the first document. A tab that has a buffer keeps
     ///    it, with its caret and scroll position, even when it becomes the active one.
-    /// 3. **Build again** the buffer that `resync` names, because the core has replaced
-    ///    that document's text (a reload or a reopen). It names the document, because
-    ///    its file may arrive after the user has switched to another tab. If the active
-    ///    buffer were built instead, the reloaded tab would keep its old text (#143).
     ///
-    /// Undo, redo, replace and the text operations need no step 3. They reach the
-    /// buffer as an exact edit ([`Shell::apply_edit_to_buffer`], #137). Neither does
-    /// `Edited`, whose text *came from* the editor.
+    /// If the core has replaced the text of a document (a reload or a reopen), `resync`
+    /// names it. Its buffer is dropped first, so step 2 builds it again. It need not be
+    /// the active one, because its file may arrive after the user has switched to
+    /// another tab (#143).
+    ///
+    /// Undo, redo, replace and the text operations need no new buffer. They reach it as
+    /// an exact edit ([`Shell::apply_edit_to_buffer`], #137). Neither does `Edited`,
+    /// whose text *came from* the editor.
     fn sync_editor_cache(&mut self, resync: Resync) {
+        if let Resync::Doc(id) = resync {
+            self.editors.remove(&id);
+        }
+
         // The usual case (#126): as many buffers as documents, and every document has
         // one. The ids are unique, so nothing is missing and nothing is left over. That
         // is so for every message that opens or closes no tab. This runs for *every*
@@ -2121,17 +2126,6 @@ impl Shell {
                     .entry(doc.id)
                     .or_insert_with(|| text_editor::Content::with_text(doc.content()));
             }
-        }
-
-        // 3. Build the buffer again for the document whose text was replaced, if it is
-        //    still open. A reload may arrive after its tab was closed.
-        let target = match resync {
-            Resync::No => None,
-            Resync::Doc(id) => Some(id),
-        };
-        if let Some(doc) = target.and_then(|id| self.core.docs.iter().find(|d| d.id == id)) {
-            self.editors
-                .insert(doc.id, text_editor::Content::with_text(doc.content()));
         }
     }
 

@@ -65,7 +65,8 @@ the fonts and the language. There is no menu bar.
 ### Known problems
 
 - #292: the click that closes a dropdown also reaches what is under it, in the text and on every
-  button to the left of the dropdown. A click in the text drops the selection.
+  button to the left of the dropdown. A click in the text drops the selection. A right-click there
+  opens the menu and leaves the dropdown open, and its entries can still be chosen beside the menu.
 - #354: when an open dropdown is scrolled, the entry at the upper edge of its list is drawn over the
   dropdown itself.
 

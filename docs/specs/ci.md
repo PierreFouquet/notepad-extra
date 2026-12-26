@@ -100,3 +100,4 @@ cover.
 | --- | --- | --- |
 | #157 | Written down as it is today | accepted |
 | #445 | A newer push to a PR also cancels the older runs of `native-ci.yml` and `audit.yml`, not only those of `packaging.yml` | accepted |
+| #446 | `restart-unstarted.yml` starts no job for a run whose PR has a newer commit | accepted |

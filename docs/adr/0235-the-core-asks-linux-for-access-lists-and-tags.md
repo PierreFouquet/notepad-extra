@@ -2,7 +2,7 @@
 
 Status: accepted
 Date: 2026-12-26
-Issue: #216
+Issue: #216, #498
 Governs: crates/core/Cargo.toml, crates/core/src/io.rs
 
 ## Context
@@ -37,5 +37,8 @@ file.
   before, and a full disk can still cut it off.
 - A file with a list or a tag of its own can still be cut off, for example one that is tagged in
   the file manager or carries the address it was downloaded from.
+- ext4, for example, can encrypt single folders, and a file that is moved out of one stays encrypted.
+  That is not among the extended attributes. So the core also asks `statx`, through `rustix` too, whether
+  the two files are encrypted, and treats a difference like the others (#498).
 - On some drives, Linux does not show all that a file has. ADR-0241 is about those.
 - Reading the attributes of both files takes less than 0.03 ms.

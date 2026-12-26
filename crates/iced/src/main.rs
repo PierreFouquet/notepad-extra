@@ -8926,8 +8926,9 @@ mod tests {
     #[test]
     fn a_check_that_ends_after_a_save_does_not_announce_it() {
         let dir = tempfile::tempdir().expect("tempdir");
-        let path = dir.path().join("a.txt");
         for (on_disk, is_change) in [("one", false), ("from another program", true)] {
+            // A file that is not there yet, so that `base` and `disk` always differ.
+            let path = dir.path().join(format!("{is_change}.txt"));
             let (mut shell, _) = Shell::new();
             let id = open_file(&mut shell, path.to_str().unwrap(), "one");
             // The check began during the save, with what the tab remembered then.

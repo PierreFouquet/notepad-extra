@@ -1,6 +1,6 @@
 # ADR-0243: A save finds the codes that the library only reads
 
-Status: proposed
+Status: accepted
 Date: 2026-12-26
 Issue: #425
 Governs: crates/core/src/encoding.rs

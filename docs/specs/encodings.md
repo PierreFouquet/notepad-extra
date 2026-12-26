@@ -184,4 +184,4 @@ keeps it when the file is saved, and never loses a letter by saving in one that 
 | #212 | `Reopen as…` asks first if the tab has unsaved changes, like closing the tab does | accepted |
 | #288 | A save is also refused if the encoding would put another character in the place of one it does not have, as `Shift_JIS` does with `¥`, `‾` and `−` | accepted |
 | #425 | Whatever a file in `GBK`, `Shift_JIS`, `EUC-JP` or `Big5` can be read with can also be saved in it | accepted |
-| #425 | If a character has several codes, a save writes the one that the library writes, or else the lowest, even if `iconv` cannot read that one. A text in `GBK` with a character that GBK lacks is written as GB 18030, without a warning. The status bar still says `GBK` then. A `�` is still refused. The reasons are in ADR-0243 | proposed |
+| #425 | If a character has several codes, a save writes the one that the library writes, or else the lowest, even if `iconv` cannot read that one. A text in `GBK` with a character that GBK lacks is written as GB 18030, without a warning. The status bar still says `GBK` then. A `�` is still refused. The reasons are in ADR-0243 | accepted |

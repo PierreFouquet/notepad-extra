@@ -333,7 +333,7 @@ mod tests {
         });
         let path = dir.join("watched.txt");
 
-        // The watch starts after the file was written, so it sees only the change below.
+        // Only the change below counts: see `folder_written_before`.
         let (mut rx, _watcher) = spawn_watch(vec![path.clone()]).expect("a watcher");
 
         std::fs::OpenOptions::new()

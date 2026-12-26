@@ -36,9 +36,10 @@
 #   debian-gap  every crate that building and testing the app uses
 #
 # The last two are for Linux on x86_64, whatever machine this runs on, or for the target
-# in TARGET=, which matters for the RPM list on ppc64le and s390x: there the program has
-# `errno` too. A packager who vendors *all* platforms, as plain `cargo vendor` does, should
-# regenerate the RPM list from the vendor tree; see `vendor` below.
+# in TARGET=, which matters for the RPM list on some processors, such as ppc64le, s390x and
+# loong64: there the program has `errno` too. A packager who vendors *all* platforms, as
+# plain `cargo vendor` does, should regenerate the RPM list from the vendor tree; see
+# `vendor` below.
 #
 # cargo works offline here. With PACKAGING_DEPS_ONLINE=1, as in CI, it may first fetch the
 # registry index and the crates that it lacks. Building the app is not enough to have them
@@ -85,7 +86,7 @@ bundled_rows() {
     --prefix none --format '{p}')" || return
   # cargo writes "name v1.0.0", and more behind it for some.
   awk 'NR == FNR { built[$1 "\t" substr($2, 2)]; next } ($1 "\t" $2) in built' \
-    <(echo "$built") FS='\t' <(echo "$rows")
+    <(echo "$built") <(echo "$rows")
 }
 
 # Every crate from crates.io in Cargo.lock, as sorted "name<TAB>version". A copy under

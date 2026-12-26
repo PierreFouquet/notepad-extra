@@ -9369,8 +9369,8 @@ mod tests {
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("..")
             .join("..");
-        // One check below spans two lines, so it also fails if Git for Windows writes the
-        // files with CRLF (`.gitattributes`, #308).
+        // Two checks below include a line end, so they also fail if Git for Windows has
+        // written the files with CRLF (`.gitattributes`, #308; how to cure that: AGENTS.md §6).
         let read = |rel: &str| {
             std::fs::read_to_string(root.join(rel)).unwrap_or_else(|e| panic!("read {rel}: {e}"))
         };

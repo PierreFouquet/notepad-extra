@@ -408,8 +408,10 @@ installs `dtolnay/rust-toolchain@stable`, so `rustup update stable` first. A
 clippy or coverage pass on an older toolchain is not evidence (ADR-0206). Never add
 a `schedule` trigger to a workflow that gates PRs; scheduled work gets its own
 workflow file (ADR-0109). `audit.yml` still has one, until #301 moves it out.
-On macOS, install a newer bash first (`brew install bash`): some of the scripts need
-bash 4.4, and macOS has 3.2.
+On macOS, install a newer bash and GNU sed first (`brew install bash gnu-sed`, and put the
+`gnubin` folder that brew names into `PATH`): some of the scripts need bash 4.4, and macOS
+has 3.2. A clone made on Windows before #308 keeps CRLF line endings, and some checks fail
+there. Commit your changes, then run `git rm -rq --cached . && git reset --hard` once.
 
 ```bash
 rustup update stable                          # CI runs the newest stable; match it before trusting any result below
@@ -431,7 +433,7 @@ bash scripts/vendored-crates.sh check         # each vendor/<crate> == its crate
 bash scripts/vendored-crates.sh audit         # cargo audit with vendored crates checked as the crates.io release they came from
 bash scripts/os-floors.sh --self-test         # the floor check's own tests, offline (needs jq)
 bash packaging/smoke-matrix.sh --self-test    # every supported system leads to its CI jobs (needs jq)
-bash packaging/try-again.sh --self-test       # what a package check downloads is tried three times
+bash packaging/try-again.sh --self-test       # a system's image and the installs in it are tried three times
 bash scripts/restart-unstarted-jobs.sh --self-test   # which runs restart-unstarted.yml may restart (needs jq)
 bash scripts/planning-docs.sh --check         # decision pointers, statuses, personas, design list and indexes (--write regenerates the indexes)
 bash scripts/planning-docs.sh --self-test     # that check's own tests, offline

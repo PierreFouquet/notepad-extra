@@ -60,4 +60,5 @@ For whoever changes the app:
 - A tooltip would count as an open list, because iced draws both in the same way. Nothing typed would
   reach the text while it is shown, so a tooltip needs a way around this.
 - A click or Escape costs up to three walks through the widgets on screen, a change of what is shown up
-  to two, and a key while a menu or a list is open one. Any other key costs none.
+  to two, and a key while a menu or a list is open one. Any other key costs none, unless it is pressed
+  with Ctrl or Alt (ADR-0237).

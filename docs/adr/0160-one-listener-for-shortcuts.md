@@ -20,7 +20,8 @@ acting on it.
 
 ## Consequences
 
-- Each shortcut is defined and carried out in one place, and cannot run twice.
+- Each shortcut is defined and carried out in one place, and cannot run twice. For Undo and Redo in
+  the find bar see ADR-0237.
 - A new shortcut is one row in the table. Nothing else is needed to keep its letter from
   being typed (ADR-0227).
 - The editor's own keys, such as Ctrl+C, Ctrl+V, Ctrl+X and Ctrl+A, are not in the table and stay

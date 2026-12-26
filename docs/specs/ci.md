@@ -37,6 +37,7 @@ cover.
 - The code is formatted, and clippy gives no warnings.
 - All tests pass on Linux, Windows and macOS, on both chips of each (ADR-0110).
 - On Linux the built app opens its window, on X11 and on Wayland (ADR-0093).
+- A download of a system's image that fails is tried again as ADR-0240 says.
 - Coverage reaches its limits, even with a single random case (ADR-0104, ADR-0105).
 - Every fuzz target builds and runs for 15 seconds without a finding (ADR-0198).
 - No dependency of the Linux build is copyleft-only (ADR-0097, ADR-0203).
@@ -83,6 +84,7 @@ cover.
 - Supported systems: `scripts/os-floors.sh --self-test`. The file agrees with its copies:
   `declared_os_floors_match_the_support_floors_file`.
 - Restarting: `scripts/restart-unstarted-jobs.sh --self-test`.
+- Downloads of an image: `packaging/pull-image.sh --self-test`.
 - Docs: `scripts/planning-docs.sh --self-test`, `scripts/planning-docs.sh --check`.
 - What GitHub does with the triggers, the rights and the tracking issue has no test. A run shows it.
 

@@ -3,7 +3,7 @@
 Status: accepted
 Date: 2026-12-26
 Issue: #361
-Governs: packaging/smoke-linux.sh, packaging/smoke-desktop.sh, .github/workflows/packaging.yml, AGENTS.md
+Governs: packaging/pull-image.sh, packaging/smoke-linux.sh, packaging/smoke-desktop.sh, .github/workflows/packaging.yml, AGENTS.md
 
 ## Context
 
@@ -26,8 +26,8 @@ This replaces ADR-0185. Two things are tried up to three times:
 - the install, after pauses of one and four minutes. Every try fetches the index of the distribution
   again.
 
-If a check still fails, and its log shows that only a server outside failed, it may be started once
-more without asking the maintainer. AGENTS.md §2 rule 6 has the conditions.
+If a check still fails, and its log shows that only a server outside failed, it may be started again
+without asking the maintainer, once for a run. AGENTS.md §2 rule 6 has the conditions.
 
 ## Consequences
 

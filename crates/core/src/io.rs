@@ -44,7 +44,8 @@ pub fn read_file(path: &Path) -> Result<String, String> {
 /// permission.
 ///
 /// The [`DiskMeta`] has the time and the size that the same file had before it was read. So
-/// whatever changes it after that, a later look finds another time or size (#384).
+/// after a later change, a look finds another time or size (#384), unless the clock for the
+/// times has not moved on and the size is the same (ADR-0044).
 pub fn read_file_bytes(path: &Path) -> Result<(DiskMeta, Vec<u8>), String> {
     let read = || {
         let mut file = File::open(path)?;

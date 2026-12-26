@@ -1399,16 +1399,17 @@ fn quit_or_ask(state: &mut State) -> Vec<Effect> {
 fn write(state: &mut State, id: TabId, path: PathBuf) -> Option<Effect> {
     state.discarded.clear();
     let doc = state.docs.iter_mut().find(|d| d.id == id)?;
+    // The newest one of the document counts too: after "Save As" it can have to come back
+    // to `path`, although that file is just getting this very text.
     let of_file_or_doc = |save: &&Save| save.path == path || save.id == Some(id);
     if let Some(newest) = state.saves.iter().rfind(of_file_or_doc)
         && (&newest.path, newest.id, newest.revision) == (&path, Some(id), doc.revision)
     {
         return None; // it has this very text already
     }
-    state.saves.retain(|save| {
-        let is_older = save.path == path && save.id == Some(id) && save.waiting.is_some();
-        !is_older
-    });
+    state
+        .saves
+        .retain(|save| save.waiting.is_none() || save.path != path || save.id != Some(id));
     state.saves.push(Save {
         id: Some(id),
         path: path.clone(),

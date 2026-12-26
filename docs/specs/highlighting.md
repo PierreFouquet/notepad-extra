@@ -12,7 +12,8 @@ name, and the user can choose another one.
 
 - The language comes from the file name alone. What is inside the file is never looked at
   (ADR-0064).
-- A name that is not valid UTF-8 (on Linux) counts too: each such place is read as `�`.
+- A name that is not valid UTF-8 (on Linux) counts too, with `�` where it cannot be read. For some
+  names in old encodings this does not work yet (#515).
 - The extension is tried first, in upper or lower case: `script.PY` is Python.
 - If the extension is missing or unknown, the whole file name is tried: `Dockerfile`, `Makefile`,
   `.gitignore`, `.bashrc`, `.zshrc` and `.profile` are all recognised.
@@ -61,6 +62,8 @@ name, and the user can choose another one.
 - #144: two tabs of the same language share their state, so an open comment in one can colour the
   other. Two long files can even lose their colours after a change of tab, until the text is
   clicked.
+- #515: on Linux, some Japanese and Chinese names that are not UTF-8 are cut off in the middle of a
+  letter, and the file gets no language.
 - #138: a jump over many lines that were not shown yet, such as to the end of a very long file,
   waits for all of them. At 200,000 lines of Rust that is about 40 seconds.
 

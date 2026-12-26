@@ -2711,8 +2711,8 @@ impl Shell {
             .docs
             .iter()
             .map(|doc| {
-                // `dirty()` only reads a flag (#126). Only the marker needs a new
-                // string.
+                // `dirty()` only reads a flag (#126). Only the marker, and a name that
+                // is not UTF-8, need a new string.
                 if doc.dirty() {
                     Cow::Owned(format!("{} \u{2022}", doc.title()))
                 } else {
@@ -2752,7 +2752,8 @@ impl Shell {
         let mut tabs = row![].spacing(0);
         for &i in &split.visible {
             // Cloning a borrowed name only copies a pointer. Only the name of a tab
-            // with unsaved changes is a real `String` clone (#126).
+            // with unsaved changes, or one that is not UTF-8, is a real `String` clone
+            // (#126).
             tabs = tabs.push(Self::tab_widget(
                 i,
                 split.names[i].clone(),

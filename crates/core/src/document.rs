@@ -25,9 +25,9 @@ use crate::app::{DiskMeta, DiskStatus, TabId};
 use crate::encoding::FileEncoding;
 use crate::find;
 use crate::history::{Edit, History};
-use crate::text::EndOfLine;
+use crate::text::{self, EndOfLine};
 use std::borrow::Cow;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use unicode_segmentation::UnicodeSegmentation;
 
 /// One open document.
@@ -280,10 +280,7 @@ impl Document {
     /// (ADR-0040), or `Untitled`. A name that is not UTF-8 has `\u{FFFD}` where it cannot
     /// be read, and only then is it a new string. The shell adds " — Notepad Extra".
     pub fn title(&self) -> Cow<'_, str> {
-        let path = self.path.as_deref().unwrap_or(Path::new(""));
-        let bytes = path.as_os_str().as_encoded_bytes();
-        let mut parts = bytes.rsplit(|&b| b == b'/' || b == b'\\');
-        let name = String::from_utf8_lossy(parts.next().unwrap_or(bytes));
+        let name = self.path.as_deref().map(text::basename).unwrap_or_default();
         if name.is_empty() {
             Cow::Borrowed("Untitled")
         } else {

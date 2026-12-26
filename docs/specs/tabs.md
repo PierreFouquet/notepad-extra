@@ -30,8 +30,8 @@ belongs to its file, so switching away and back changes nothing.
   edit in one of the two does not show in the other. Both are told when the app notices that the file
   has changed.
 - A tab shows the file name without its folder (ADR-0040), or `Untitled`.
-- On Linux a name can hold bytes that are not valid UTF-8. The tab and the window show each such
-  place as `�`.
+- On Linux a name can hold bytes that are not valid UTF-8. The tab and the window show `�` where
+  it cannot be read. Some names in old encodings are also cut short (#515).
 - An unsaved tab shows ` •` after the name. The window title is the name of the active file, then
   ` — Notepad Extra`, with `• ` in front while that file is unsaved.
 
@@ -74,6 +74,8 @@ belongs to its file, so switching away and back changes nothing.
   says that the file on the disk has a different text.
 - #244: in a narrow window the `×` of the active tab can be cut off.
 - #252: in the menu of `▾ N more`, the scroll bar covers the `×` of the entries.
+- #515: on Linux, some Japanese and Chinese names that are not UTF-8 are cut off in the middle of a
+  letter, and the file gets no language.
 - #144: two tabs with the same language share the state of the highlighting, so an open comment in
   one can colour the text of the other.
 - #290: without wrapping, scrolling one tab sideways scrolls the others too.

@@ -34,6 +34,7 @@ use notepad_core as core;
 use notepad_core::{DiskMeta, DiskStatus, Effect, FindOption, TabId};
 use std::borrow::Cow;
 use std::collections::{HashMap, HashSet, VecDeque};
+use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -364,15 +365,6 @@ fn watch_worker(
             drop(watchers);
         },
     ))
-}
-
-/// Whether the file of `doc` is still not there, and the tab knows that already. Then
-/// nothing has happened, and the core is not told again, so that an answer to it holds
-/// (#278). A file that is there but cannot be read is another matter: a save would
-/// overwrite it.
-fn is_still_gone(doc: &core::Document) -> bool {
-    matches!(doc.disk_status, DiskStatus::Gone { .. })
-        && matches!(doc.path.as_deref().map(Path::try_exists), Some(Ok(false)))
 }
 
 /// The icon of the window and the taskbar (#66).
@@ -1652,25 +1644,34 @@ impl Shell {
             // ---- External-change watch (#51) ----
             // The watcher reports these open files. First compare their time and size
             // with what the tab remembers, which is cheap. If they differ, or if the
-            // file is gone, the core gets a `core::Message::DiskChanged`.
+            // file is gone and the tab does not know that yet, the core gets a
+            // `core::Message::DiskChanged`.
             Message::DiskEvent(paths) => {
                 // Find the tabs first and copy what is needed from them. `self.core`
                 // must not be borrowed any more when `apply_core` is called below.
-                let targets: Vec<(TabId, Option<DiskMeta>, PathBuf)> = paths
+                let targets: Vec<(TabId, bool, Option<DiskMeta>, PathBuf)> = paths
                     .into_iter()
                     .filter_map(|path| {
                         self.core
                             .docs
                             .iter()
                             .find(|d| d.path.as_deref() == Some(path.as_path()))
-                            .filter(|d| !is_still_gone(d))
-                            .map(|d| (d.id, d.disk_meta().copied(), path))
+                            .map(|d| {
+                                let known_gone = matches!(d.disk_status, DiskStatus::Gone { .. });
+                                (d.id, known_gone, d.disk_meta().copied(), path)
+                            })
                     })
                     .collect();
                 let mut tasks = Vec::new();
-                for (id, baseline, path) in targets {
+                for (id, known_gone, baseline, path) in targets {
+                    // Only one look, because on a drive that no longer answers it can take
+                    // a minute (#424).
                     match std::fs::metadata(&path) {
-                        // Gone, or not readable. There is nothing to hash, so report it
+                        // Still not there, and the tab knows that already. Nothing has
+                        // happened, so an answer to it holds (#278).
+                        Err(e) if known_gone && e.kind() == ErrorKind::NotFound => {}
+                        // Gone, or the app cannot tell. Then the file may be there, and a
+                        // save would overwrite it. There is nothing to hash, so report it
                         // at once.
                         Err(_) => {
                             tasks.push(self.apply_core(
@@ -1709,16 +1710,20 @@ impl Shell {
                 // The file can have changed again since the check began. That newer change has
                 // a check of its own, which may already be done. So this result must not say
                 // that the file is as the tab knows it when it no longer is (ADR-0044), nor
-                // that it is there when the tab knows that it is gone.
+                // that it is there when the tab knows that it is gone (#278). As above, only
+                // one look at the file.
                 if let Some(doc) = self.core.docs.iter().find(|d| d.id == id)
                     && let Some(path) = &doc.path
-                    && (is_still_gone(doc)
-                        || meta.is_some_and(|read| {
-                            doc.file_is_unchanged(&read)
-                                && !std::fs::metadata(path).is_ok_and(|now| {
-                                    now.len() == read.len && now.modified().ok() == read.modified
-                                })
-                        }))
+                    && match meta.filter(|read| doc.file_is_unchanged(read)) {
+                        Some(read) => !std::fs::metadata(path).is_ok_and(|now| {
+                            now.len() == read.len && now.modified().ok() == read.modified
+                        }),
+                        None => {
+                            matches!(doc.disk_status, DiskStatus::Gone { .. })
+                                && std::fs::metadata(path)
+                                    .is_err_and(|e| e.kind() == ErrorKind::NotFound)
+                        }
+                    }
                 {
                     return Task::none();
                 }

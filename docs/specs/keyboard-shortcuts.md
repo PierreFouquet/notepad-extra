@@ -45,8 +45,8 @@ open. While the About panel is open, only Escape works; see [About and links](ab
   the find bar, whether or not it is a shortcut (ADR-0227). There are two exceptions: Option on a Mac,
   and Ctrl and Alt together on Windows, which are AltGr there. They type, and are no shortcut of the
   table above. For A, C and X, see #375 below.
-- Find, Replace and Go to line open the same bar, each with its own field ready for typing. Pressing
-  one again never closes the bar.
+- Find, Replace and Go to line open the same bar, each with its own field ready for typing. The old text
+  there is selected, so typing replaces it. Pressing one again never closes the bar.
 - Text selected on one line is put into the search field when the bar opens.
 - F3 and Shift+F3 also work while the find bar is closed, with the last search text.
 - Quit asks about unsaved changes first, like closing the window.
@@ -113,7 +113,6 @@ open. While the About panel is open, only Escape works; see [About and links](ab
   clipboard, and the first Backspace does nothing.
 - #358: on Windows, copied text has no Windows line endings, so an older program may show it all on
   one line.
-- #282: Ctrl+F does not select the old search text, so what is typed is added to it.
 - #284: Ctrl+Home does not scroll to the top when the caret is already there.
 - #443: in some lines with Hebrew or Arabic, Home does not reach the start of the row, or End not its
   end. Ctrl+Home, Ctrl+End and the arrow keys do.

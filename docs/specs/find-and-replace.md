@@ -12,6 +12,8 @@ Finding text in the active tab, replacing it, and going to a line by its number.
 - `Find` opens the bar with the cursor in the `Find` field, and closes it again.
 - Ctrl+F opens it at `Find`, Ctrl+H at `Replace with`, and Ctrl+G at `Go to line:`. If the bar is
   already open, they only move the cursor to that field.
+- The text that is already in that field is selected, so that typing replaces it. The `Find` button does
+  the same when it opens the bar.
 - `×` closes the bar. So does Escape, unless the About panel is open, which then closes first.
 - If text within one line is selected when the bar opens, it is filled into `Find`. A selection over
   several lines is not.
@@ -89,7 +91,6 @@ Finding text in the active tab, replacing it, and going to a line by its number.
   and `)` around the search text, which the user did not type.
 - #231: Ctrl+F while the bar is open does not take over newly selected text.
 - #284: `Next` does not scroll back to a match that is still selected, if it is the only one.
-- #282: Ctrl+F does not select the old search text, so what is typed is added to it.
 - #244: in a narrow window, `Go` and `×` are cut off.
 - #245: one match reads `1 matches`.
 - #379: in a regular expression, `^` and `$` do not match at a single carriage return, although it
@@ -106,6 +107,7 @@ Finding text in the active tab, replacing it, and going to a line by its number.
 - The bar: `tests::toggling_find_opens_and_closes_the_bar`,
   `ui_tests::find_button_reveals_the_find_bar`, `tests::open_find_is_idempotent`,
   `ui_tests::find_bar_inputs_carry_the_ids_the_accelerators_focus`,
+  `keyboard::tests::a_shortcut_selects_the_text_that_is_in_its_field`,
   `tests::escape_dismisses_about_then_find_then_is_inert`,
   `tests::opening_find_prefills_from_a_single_line_selection`,
   `tests::opening_find_takes_over_a_double_clicked_word`,

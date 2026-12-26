@@ -30,6 +30,7 @@ Price: 25 euro
 9. Type `tea` on a new line at the end. Replace it with `teapot`, and take the replacement back.
 10. Search for `Price`, with `Cost` as the replacement. Now select the word `naps` in the text with a
     double-click, and then replace all.
+11. Press Ctrl+F and type `mat` straight away.
 
 ## Expected
 
@@ -47,3 +48,4 @@ Price: 25 euro
 8. The app says that there are no matches, and the text stays as it is.
 9. The last line says `tea` again.
 10. Two lines begin with `Cost`, and `naps` is still selected.
+11. The app searches for `mat` and finds it once. What was in the field before is gone.

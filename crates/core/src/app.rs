@@ -4095,7 +4095,7 @@ mod tests {
 
     #[test]
     fn each_tab_closed_with_save_waits_for_its_own_file() {
-        // The user closes three tabs with "Save" before the first file is written.
+        // The user closes three tabs with "Save", and the last file is written first.
         let mut s = State::default();
         let ids = ["/t/a.txt", "/t/b.txt", "/t/c.txt"].map(|path| {
             load(&mut s, path, "old");
@@ -4104,14 +4104,14 @@ mod tests {
         });
         let [a_saved, _, c_saved] =
             ids.map(|id| write_done(&update(&mut s, Message::TabCloseSave(id))));
-        let [_, b, c] = ids;
+        let [a, b, _] = ids;
         let open = |s: &State| s.docs.iter().map(|d| d.id).collect::<Vec<_>>();
 
-        update(&mut s, a_saved);
-        assert_eq!(open(&s), [b, c]);
+        update(&mut s, c_saved);
+        assert_eq!(open(&s), [a, b]);
         // The second file cannot be written. Its tab stays, and only that one.
         update(&mut s, Message::SaveAbandoned { id: b });
-        update(&mut s, c_saved);
+        update(&mut s, a_saved);
         assert_eq!(open(&s), [b]);
         saved(&mut s, b, "/t/b.txt");
         assert_eq!(open(&s), [b], "a later save closes nothing");
@@ -4204,11 +4204,11 @@ mod tests {
     proptest! {
         /// Whatever is typed or undone while files are being written, and in whatever
         /// order the writes end or fail: when "Save" closes a tab or "Save all" quits,
-        /// the text is in its file at that moment (#163). A tab closes with its write
-        /// exactly if the user chose "Save" for it, nothing has called that off, and the
-        /// text is in the file, however many tabs are waiting (#234). The test keeps what
-        /// is in the files itself and does not ask `dirty()`. It does not look at what a
-        /// write that is still running does to the file later (#353).
+        /// the text is in its file at that moment (#163). However many tabs are waiting, a
+        /// write closes no tab but its own, and that one exactly if the user chose "Save"
+        /// for it, nothing has called that off, and the text is in the file (#234). The
+        /// test keeps what is in the files itself and does not ask `dirty()`. It does not
+        /// look at what a write that is still running does to the file later (#353).
         #[test]
         fn a_tab_closes_and_the_app_quits_only_while_the_files_hold_the_text(
             steps in prop::collection::vec((0u8..11, 0usize..3), 0..60),
@@ -4269,6 +4269,7 @@ mod tests {
                     if closed || has_quit(&fx) {
                         prop_assert_eq!(doc.content(), saved);
                     }
+                    prop_assert!(!closed || written == Some(doc.id) || kind == 8);
                     if written == Some(doc.id) {
                         let closes = to_close.remove(&doc.id) && doc.content() == saved;
                         prop_assert_eq!(closed, closes);

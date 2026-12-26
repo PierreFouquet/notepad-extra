@@ -123,3 +123,4 @@ How files are opened and saved. The app changes nothing in them that the user di
 | --- | --- | --- |
 | #157 | Written down as it is today | accepted |
 | #163 | A save marks as saved only what it has written. What is changed while the file is being written, the text or the encoding, is unsaved when the save is done. If the tab was to close after the save, the app then asks again, as it already does when quitting | accepted |
+| #216 | On Linux, a full disk or a crash during a save leaves the old file whole. The save writes a new file beside it and then swaps it in, with the same permissions, and links stay. Where that would lose something, it writes into the file as before (ADR-0236) | accepted |

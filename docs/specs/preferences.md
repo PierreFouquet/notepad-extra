@@ -43,12 +43,17 @@ button to save them: a setting is changed where it is used, and kept from then o
 - If the file is damaged, or one setting holds the wrong kind of value, all settings start at their
   first values. The next change writes a good file over it.
 - A crash or power cut while saving leaves the old file or the new one, never half of one
-  (ADR-0052). After it, and if the app is closed at that moment, a file like
+  (ADR-0052). After that, or if the app is closed while it saves, a file like
   `preferences.json.525d152d2504878b.tmp` can be left beside it. It can be deleted (ADR-0236).
 - When many changes come quickly, such as several zoom steps, the last state is the one that is
   kept.
 - If the settings cannot be saved, the app says nothing and goes on working (ADR-0051). They last
   until it is closed.
+
+### Known problems
+
+- #423: if `preferences.json` is a symbolic link, the first change of a setting puts an ordinary file in
+  its place. The file behind the link keeps the old settings.
 
 ## Out of scope
 

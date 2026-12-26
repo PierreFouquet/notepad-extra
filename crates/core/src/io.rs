@@ -48,9 +48,10 @@ pub fn read_file_bytes(path: &Path) -> Result<Vec<u8>, String> {
 /// `encoding::encode_for_save`, which adds the BOM and refuses to lose characters. The
 /// line endings must be put back before that (#50).
 ///
-/// If there is a file at `path` and nothing is lost by it, a new file takes its place.
-/// Then a full disk or a crash leaves the old one whole (ADR-0236). A link stays, and
-/// the file behind it is saved.
+/// On Linux, a new file takes the place of the one at `path`, so a full disk or a crash
+/// leaves the old text whole. Where that would lose something, and on other systems, the
+/// `bytes` are written into the old file (ADR-0236). A link stays, and the file behind it
+/// is saved.
 pub fn write_file_bytes(path: &Path, bytes: &[u8]) -> Result<(), String> {
     create_parent(path)?;
     let write = || {

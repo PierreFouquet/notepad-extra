@@ -33,22 +33,26 @@ How files are opened and saved. The app changes nothing in them that the user di
 - Folders in the chosen path that do not exist are created.
 - If the file was changed by another program, `Save` asks before it overwrites it; see [changes from
   outside](changes-from-outside.md).
-- On Linux, the file holds the whole old text until all of the new one is on the disk (ADR-0236). If
-  the disk is full, or the app or the computer stops in the middle of a save, the old text is still
-  there. After such a stop, a file like `notes.txt.525d152d2504878b.tmp` can be left beside it. It has
-  all of the new text or a part of it, and can be deleted. The disk needs room for both texts, so on a
-  full one, even a save that makes the file shorter fails.
+- On Linux, the old text stays in the file until all of the new one is on the disk (ADR-0236). So if the
+  disk is full, or the app or the computer stops in the middle of a save, the old text is still there.
+  The new text goes into a second file first, so the disk needs room for both. On a full one, even a
+  save that makes the file shorter fails.
+- After a crash, that second file can be left beside the first, under a name like
+  `notes.txt.525d152d2504878b.tmp`. It can hold the last changes, which are nowhere else, so look into
+  it before you delete it.
 - After such a save, another program that still has the file open goes on with the old one, and what it
-  writes there is lost, for example more lines of a log. A container into which the file itself is
-  mounted also keeps the old text, until it is started again (ADR-0236).
-- On Linux, a save writes into the file itself if the file has a second name (a hard link), if a new
-  file would get another owner or group, or if the user may not write in the folder. Then a full disk
-  or a crash can still leave it incomplete (ADR-0236).
-- A save keeps the owner, the permissions, the access list and the tags of the file. If it was opened
-  through a symbolic link, the link stays, and the file behind it is saved.
-- On Linux, a save also writes into the file itself if a new one would not get the same access list or
-  tags, and on drives where Linux may not show all that a file has, such as a USB stick with FAT
-  (ADR-0241).
+  writes there is lost, for example more lines of a log. If the file itself, and not its folder, is
+  shared with a container such as Docker's, the container keeps the old text until it is started again
+  (ADR-0236).
+- A save keeps the owner, the permissions, the access list (rights for single users and groups), the
+  tags (notes that a file manager or another program has put on the file) and the security label (used
+  by SELinux). If the file was opened through a symbolic link, the link stays, and the file behind it is
+  saved.
+- On Linux, the text goes straight into the old file if a new one would lose something or may not be
+  made. Then a full disk or a crash can still leave it incomplete. That is so if the file has a second
+  name (a hard link), if a new one would get another owner, group, access list, tag or label (ADR-0235),
+  if the user may not write in the folder, and on drives such as a USB stick with FAT or a Windows share
+  (ADR-0241, #407).
 - After a save the tab is no longer unsaved, and Undo still works. What was changed while the file
   was being written is unsaved then; see [unsaved changes](unsaved-changes.md).
 
@@ -89,8 +93,8 @@ How files are opened and saved. The app changes nothing in them that the user di
 - #397: on Windows and macOS, a save empties the file and then fills it. If the disk is full or the
   app is ended in the middle of it, the file can be left incomplete (ADR-0236).
 - #407: on Linux, the same can happen on every drive where Linux may not show all that a file has, for
-  example on Windows shares, NTFS disks, USB sticks with FAT or exFAT, NFS and everything that runs
-  through FUSE (ADR-0241).
+  example on Windows shares, NTFS disks, USB sticks with FAT or exFAT, NFS and drives that a program
+  provides instead of the system (FUSE), such as sshfs (ADR-0241).
 - #353: if a file is saved again before the first save is done, it can end up with the older text.
   Where a save empties the file first, it can even be a mix of both, and the tab counts as saved. If a
   save to the old file ends after `Save As`, the tab belongs to the old file again.
@@ -122,13 +126,17 @@ How files are opened and saved. The app changes nothing in them that the user di
   `io::tests::saving_over_a_file_leaves_only_the_new_text`.
 - The old text or the new one:
   `io::tests::replacing::a_save_that_ends_halfway_leaves_the_old_file_whole`,
-  `io::tests::replacing::two_saves_at_once_do_not_mix`.
+  `io::tests::replacing::a_save_that_cannot_make_a_new_file_leaves_the_old_text`,
+  `io::tests::replacing::two_saves_at_once_do_not_mix`,
+  `io::tests::replacing::a_save_looks_again_if_a_link_is_changed_meanwhile`,
+  `io::tests::replacing::a_save_ends_if_it_finds_another_file_each_time_it_looks`.
 - What a save keeps:
   `io::tests::replacing::a_new_file_with_the_old_permissions_takes_the_place_of_the_old_one`,
   `io::tests::replacing::a_link_stays_and_the_file_behind_it_is_replaced`,
   `io::tests::replacing::a_file_with_two_names_keeps_both`,
   `io::tests::replacing::a_file_of_another_owner_or_group_keeps_it`,
   `io::tests::replacing::a_file_with_an_access_list_or_a_tag_keeps_it`,
+  `io::tests::replacing::a_file_with_a_tag_that_may_not_be_read_keeps_it`,
   `io::tests::replacing::a_file_is_replaced_only_if_a_new_one_gets_the_same_access_list`,
   `io::tests::replacing::a_file_is_written_into_where_linux_may_not_show_all_it_has`,
   `io::tests::replacing::a_file_is_saved_where_no_other_can_be_made_beside_it`,
@@ -150,13 +158,19 @@ How files are opened and saved. The app changes nothing in them that the user di
 - No test: a failed save leaves the tab unsaved and shows the message.
 - No test: a save through a link of another user in `/tmp`, which needs a second user and a setting of
   the system.
-- No test: a save in which the new file is written but cannot be swapped in.
+- No test: a save in which the new file cannot get the old permissions, or cannot be swapped in, for
+  example because something is mounted on the old one. The same goes for a file that can be written in a
+  folder that is read-only.
 - No test: the new file has the permissions of the old one from the start, and the text is on the disk
   before the swap.
-- No test: a save to a file on which something is mounted, one to a disk with no room for even an
-  empty file, and one to a drive that is full and on which a save does not swap (#407).
+- No test: something is already there under the name of the new file. The name is random, so a test
+  cannot put anything there.
+- No test: a save to a disk with no room for even an empty file, and one to a drive that is full and on
+  which a save does not swap (#407).
 - No test: that a save swaps on each of the file systems in ADR-0241. If the usual folder for tests is
   on another one, the tests use `/dev/shm`.
+- Only if root runs the tests: a file of another owner keeps it. Only if an ordinary user runs them, as
+  in CI: a read-only file is not replaced, and a tag that may not be read stays.
 - No test: the system's file pickers themselves.
 - No test: a binary file that is dropped on the window opens (#267).
 - First contact: `evals/open-and-save.md`.

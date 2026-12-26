@@ -8,9 +8,10 @@ Governs: crates/core/Cargo.toml, crates/core/src/io.rs
 ## Context
 
 On Linux, a save swaps in a new file unless that would lose something (ADR-0236). Besides its owner
-and its permissions, a file can have an access list, tags and a security label, which Linux calls
-extended attributes. A new file does not get them from the old one. It gets the ones that its
-folder gives to every new file.
+and its permissions, a file can have an access list (rights for single users and groups), tags (notes
+that a file manager or another program has put on it) and a security label (used by SELinux). Linux
+calls them extended attributes. A new file does not get them from the old one. It gets the ones that
+its folder gives to every new file.
 
 So a save could remove an access list, and a group that it had shut out could then read and write
 the file. Rust's standard library does not show these attributes, and our code may not use

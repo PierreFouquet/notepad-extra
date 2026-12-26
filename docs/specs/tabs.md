@@ -108,4 +108,4 @@ belongs to its file, so switching away and back changes nothing.
 | Issue | Change | Status |
 | --- | --- | --- |
 | #157 | Written down as it is today | accepted |
-| #350 | A name chosen for the empty tab no longer reaches a file that has taken its place | proposed |
+| #350 | A name chosen for the empty tab no longer reaches a file that has taken its place | accepted |

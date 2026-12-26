@@ -196,7 +196,7 @@ impl History {
     pub fn record(&mut self, edit: Edit) {
         // Only added text without a line break can start or continue a run of
         // typing.
-        let typing = edit.removed.is_empty() && !edit.inserted.contains('\n');
+        let typing = edit.removed.is_empty() && !edit.inserted.contains(['\n', '\r']);
         match self.coalescible_top(&edit, typing) {
             // More of the same typing: add the new text to the step, without
             // copying it. There is nothing to redo, because an undo ends the run.
@@ -720,6 +720,24 @@ mod tests {
         type_into(&mut h, &mut c, "hi\n"); // the new line ends the run
         type_into(&mut h, &mut c, "hi\nx");
         assert_eq!(h.undo_depth(), 3);
+    }
+
+    #[test]
+    fn a_paste_with_a_line_break_joins_no_typing() {
+        // Regression (#415): a single `\r` did not count as a line break, so one Undo
+        // took back such a paste and the typing on both sides of it.
+        for paste in ["one\ntwo", "one\rtwo", "\r"] {
+            let mut h = History::new();
+            let mut c = String::new();
+            for typed in ["a", "b", paste, "c", "d"] {
+                let next = format!("{c}{typed}");
+                type_into(&mut h, &mut c, &next);
+            }
+            for want in [format!("ab{paste}"), "ab".into(), String::new()] {
+                assert!(undo(&mut h, &mut c));
+                assert_eq!(c, want, "{paste:?}");
+            }
+        }
     }
 
     #[test]

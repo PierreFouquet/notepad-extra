@@ -267,3 +267,4 @@ The keys are in [Keyboard shortcuts](keyboard-shortcuts.md).
 | #307 | A double-click at the edge of a word selects only that word. The caret goes to its end, as it does after dragging over the word | accepted |
 | #427 | A line number is shown in full with fonts whose digits are wide, also at the largest text size | accepted |
 | #411 | The text of a row that is only partly visible is cut off at the edge of the text area, and no part of it is on the status bar or on the tabs | accepted |
+| #470 | A tab is drawn four columns wide, as wide as `Tabs → Spaces` and `Spaces → Tabs` count it (ADR-0266) | accepted |

@@ -182,21 +182,15 @@ fi'
 
 # start_container <what> <install command> [docker option...]
 start_container() {
-  local what="$1" install="$2" attempt=1
+  local what="$1" install="$2"
   shift 2
   # label=disable: SELinux, where the host has it, would keep the mounts from the container.
   CONTAINER="$("${ENGINE[@]}" run -d --rm --security-opt label=disable "$@" \
     -v /tmp/.X11-unix:/tmp/.X11-unix -v "$WORK:/run/smoke" "$IMAGE" sleep 1800)"
-  # Three tries, because a distribution's mirrors can be in the middle of an update (#200,
-  # ADR-0240). Every try has to fetch the index again, which zypper and dnf do only when
-  # told to.
-  until "${ENGINE[@]}" exec "$CONTAINER" sh -c "$install" >"$WORK/install.log" 2>&1; do
-    [ "$attempt" -lt 3 ] || fail "$what did not install in $IMAGE" "$WORK/install.log"
-    echo "$what did not install in $IMAGE, trying again in $((attempt * attempt)) min:" >&2
-    tail -n 3 "$WORK/install.log" >&2
-    sleep $((60 * attempt * attempt))
-    attempt=$((attempt + 1))
-  done
+  # A distribution's mirrors can be in the middle of an update (#200). Every try has to
+  # fetch the index again, which zypper and dnf do only when told to.
+  "$ROOT/packaging/try-again.sh" 60 "${ENGINE[@]}" exec "$CONTAINER" sh -c "$install" ||
+    fail "$what did not install in $IMAGE"
   # A normal user, written by hand because not every image has useradd.
   "${ENGINE[@]}" exec "$CONTAINER" sh -c 'echo "smoke:x:1234:1234::/tmp/smoke:/bin/sh" >>/etc/passwd
     echo "smoke:x:1234:" >>/etc/group; mkdir -m 755 /tmp/smoke && chown 1234:1234 /tmp/smoke'

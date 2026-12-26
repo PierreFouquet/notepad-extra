@@ -414,7 +414,7 @@ bash scripts/vendored-crates.sh check         # each vendor/<crate> == its crate
 bash scripts/vendored-crates.sh audit         # cargo audit with vendored crates checked as the crates.io release they came from
 bash scripts/os-floors.sh --self-test         # the floor check's own tests, offline (needs jq)
 bash packaging/smoke-matrix.sh --self-test    # every supported system leads to its CI jobs (needs jq)
-bash packaging/pull-image.sh --self-test      # a system's image is tried three times, and each job downloads it that way
+bash packaging/try-again.sh --self-test       # what a package check downloads is tried three times
 bash scripts/restart-unstarted-jobs.sh --self-test   # which runs restart-unstarted.yml may restart (needs jq)
 bash scripts/planning-docs.sh --check         # decision pointers, statuses, personas, design list and indexes (--write regenerates the indexes)
 bash scripts/planning-docs.sh --self-test     # that check's own tests, offline

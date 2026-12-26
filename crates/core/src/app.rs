@@ -3825,7 +3825,7 @@ mod tests {
             ("ISO-8859-2", "Zażółć gęślą jaźń.", "żółw"),
             ("Shift_JIS", "日本語のテキストです。", "これは日本語です。"),
             ("GBK", "中文文本", "你好"),
-            ("Windows-1252", "café crème", "10 £"),
+            ("Windows-1252", "café crème", "“€€€€€€€€”"),
         ] {
             let recognised = opened(&bytes_in(label, long));
             let mut reopened = opened(b"plain");

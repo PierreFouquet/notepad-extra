@@ -233,7 +233,8 @@ fn decode_owned(mut bytes: Vec<u8>, had: Option<FileEncoding>) -> (String, FileE
     };
     if let Some(had) = had {
         let mut decoder = had.enc.new_decoder_without_bom_handling();
-        // No byte becomes more than three, and the U+FFFD needs three more.
+        // No byte becomes more than three, and `encoding_rs` wants a few more to be free
+        // than it writes.
         let mut text = String::with_capacity(3 * bytes.len() + 3);
         // With `false`, a letter that is cut off at the end is no error.
         let (result, _) = decoder.decode_to_string_without_replacement(&bytes, &mut text, false);

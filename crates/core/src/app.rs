@@ -1207,7 +1207,8 @@ fn lossy_effect(doc: &Document) -> Option<Effect> {
     doc.lossy().then(|| {
         Effect::ShowError(format!(
             "Parts of \u{201c}{}\u{201d} could not be read and show as \u{FFFD}. If the encoding \
-             is wrong, close this and use \u{201c}Reopen as\u{2026}\u{201d}.",
+             is wrong, close this message and choose another one under \
+             \u{201c}Reopen as\u{2026}\u{201d}.",
             doc.title()
         ))
     })
@@ -4200,7 +4201,8 @@ mod tests {
             errors(&fx),
             [
                 "Parts of \u{201c}old.txt\u{201d} could not be read and show as \u{FFFD}. If the \
-                 encoding is wrong, close this and use \u{201c}Reopen as\u{2026}\u{201d}."
+                 encoding is wrong, close this message and choose another one under \
+                 \u{201c}Reopen as\u{2026}\u{201d}."
             ]
         );
         // The message names the file that was read, also if another tab is active.

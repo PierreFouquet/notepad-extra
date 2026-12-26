@@ -8491,7 +8491,8 @@ mod tests {
         assert!(shows(
             &shell,
             "Error: Parts of \u{201c}old.txt\u{201d} could not be read and show as \u{FFFD}. If the \
-             encoding is wrong, close this and use \u{201c}Reopen as\u{2026}\u{201d}."
+             encoding is wrong, close this message and choose another one under \
+             \u{201c}Reopen as\u{2026}\u{201d}."
         ));
         let _ = shell.update(Message::Save);
         assert!(shows(

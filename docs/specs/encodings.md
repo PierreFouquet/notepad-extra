@@ -25,7 +25,7 @@ keeps it when the file is saved, and never loses a letter by saving in one that 
 
 - When a file with such bytes is read, a message says so in place of the status bar, for example
   `Error: Parts of “notes.txt” could not be read and show as �. If the encoding is wrong, close this
-  and use “Reopen as…”.` This also holds for `Reload`.
+  message and choose another one under “Reopen as…”.` This also holds for `Reload`.
 - A save would write the `�` into the file, and the bytes would be lost. So the first save asks:
   `Parts of “notes.txt” could not be read. Overwrite it and lose them?` with `Overwrite`,
   `Save As…` and `Cancel` (ADR-0224). `Save` in the question about closing a tab and `Save all` when

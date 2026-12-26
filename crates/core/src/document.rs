@@ -117,6 +117,8 @@ struct Baseline {
     /// The encoding at the last load or save. Choosing another one makes an
     /// unchanged document unsaved, so that the next save converts the file.
     encoding: FileEncoding,
+    /// See [`Document::lossy`].
+    lossy: bool,
 }
 
 impl Document {
@@ -138,6 +140,7 @@ impl Document {
             saved: Baseline {
                 text: None,
                 encoding: FileEncoding::default(),
+                lossy: false,
             },
         }
     }
@@ -216,6 +219,13 @@ impl Document {
         self.saved.text.is_some() || self.encoding != self.saved.encoding
     }
 
+    /// Whether the file held bytes that are not valid in its encoding when it was last
+    /// read, and no save has replaced them since. The text had U+FFFD in their place,
+    /// so a save over the file loses them and has to ask first (#214, ADR-0224).
+    pub fn lossy(&self) -> bool {
+        self.saved.lossy
+    }
+
     /// The language in use: the one chosen by hand, or else the one found from the
     /// file name. The status bar shows it, and the shell colours the text with it
     /// (#32).
@@ -269,6 +279,7 @@ impl Document {
         mut text: String,
         eol: EndOfLine,
         encoding: FileEncoding,
+        lossy: bool,
         disk: Option<DiskMeta>,
     ) {
         // Decoding reserves memory for the worst case, about three times the text
@@ -281,6 +292,7 @@ impl Document {
         self.saved = Baseline {
             text: None, // the same as the content (#140)
             encoding,
+            lossy,
         };
         self.content = text;
         self.eol = eol;
@@ -306,6 +318,7 @@ impl Document {
         self.saved = Baseline {
             text: Some(text),
             encoding,
+            lossy: false,
         };
         self.refresh_dirty();
     }
@@ -553,6 +566,7 @@ mod tests {
             text.to_string(),
             EndOfLine::Lf,
             FileEncoding::default(),
+            false,
             None,
         );
         d
@@ -652,7 +666,13 @@ mod tests {
         assert!(d.has_cr());
         d.assert_derived_data_matches_recount();
         // A reload counts from scratch.
-        d.load("plain".into(), EndOfLine::Lf, FileEncoding::default(), None);
+        d.load(
+            "plain".into(),
+            EndOfLine::Lf,
+            FileEncoding::default(),
+            false,
+            None,
+        );
         assert!(!d.has_cr());
         d.assert_derived_data_matches_recount();
     }
@@ -763,6 +783,7 @@ mod tests {
             "on disk".into(),
             EndOfLine::Lf,
             FileEncoding::default(),
+            false,
             None,
         );
         assert_eq!(d.saved.text, None);
@@ -795,13 +816,14 @@ mod tests {
         // edit keeps that memory as the saved text (#140). So the load must give
         // back what is not needed.
         let cp1252 = FileEncoding::from_label("Windows-1252").unwrap();
-        let (text, encoding) = crate::encoding::decode_with_owned(b"caf\xe9".to_vec(), cp1252);
+        let (text, encoding, lossy) =
+            crate::encoding::decode_with_owned(b"caf\xe9".to_vec(), cp1252);
         assert!(
             text.capacity() > text.len(),
             "the decode leaves slack to trim"
         );
         let mut d = Document::blank(1);
-        d.load(text, EndOfLine::Lf, encoding, None);
+        d.load(text, EndOfLine::Lf, encoding, lossy, None);
         assert_eq!(d.content.capacity(), d.content.len());
         assert!(d.commit("café!".into()));
         let saved = d

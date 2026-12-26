@@ -505,8 +505,9 @@ enum Message {
     /// text and close the bar. The tab now remembers the file as it is on disk, so the
     /// same change is not reported again.
     KeepMyChanges,
-    /// The user answered the bar for a save over a changed file (#51). `id` is the
-    /// document that the bar names, which need not be the active one.
+    /// The user answered the bar for a save over a file that has changed or has bytes
+    /// that could not be read (#51, #214). `id` is the document that the bar names,
+    /// which need not be the active one.
     OverwriteChoiceMade {
         id: TabId,
         choice: OverwriteChoice,
@@ -719,10 +720,11 @@ enum QuitChoice {
     Cancel,
 }
 
-/// The user's answer to the question before a save over a changed file (#51).
+/// The user's answer to the question before a save over a file that has changed or has
+/// bytes that could not be read (#51, #214).
 #[derive(Debug, Clone, Copy)]
 enum OverwriteChoice {
-    /// Write over the newer file after all.
+    /// Write over the file after all.
     Overwrite,
     /// Save under another name, so that both versions are kept.
     SaveAs,
@@ -766,6 +768,8 @@ struct PendingLargeOpen {
     path: PathBuf,
     content: String,
     encoding: core::FileEncoding,
+    /// Whether some bytes could not be read (#214).
+    lossy: bool,
     /// What was measured: the number of lines for the prompt, and whether lone `\r`s
     /// are what made the long line (#148).
     scan: LargeFileScan,
@@ -961,9 +965,10 @@ fn splice_buffer(
     });
 }
 
-/// A document whose save waits for an answer (#51, ADR-0130). The file has changed on
-/// disk since we loaded or saved it, so the core sent [`Effect::ConfirmOverwrite`]
-/// instead of writing. The question is a bar in the window, like [`PendingClose`].
+/// A document whose save waits for an answer. The file has changed on disk since we
+/// loaded or saved it (#51, ADR-0130), or some of its bytes could not be read (#214,
+/// ADR-0224), so the core sent [`Effect::ConfirmOverwrite`] instead of writing. The
+/// question is a bar in the window, like [`PendingClose`].
 #[derive(Debug, Clone)]
 struct PendingOverwrite {
     id: TabId,
@@ -1147,8 +1152,7 @@ struct Shell {
     confirm_large_open: VecDeque<PendingLargeOpen>,
     /// The id for the next file in [`Shell::confirm_large_open`] (#148).
     next_large_open_id: u64,
-    /// The save that waits for an answer because the file has changed on disk, if any
-    /// (#51). The core sent [`Effect::ConfirmOverwrite`] instead of writing, and
+    /// The save that waits for an answer, if any (see [`PendingOverwrite`]).
     /// [`Shell::view`] shows the bar for it.
     confirm_overwrite: Option<PendingOverwrite>,
     /// Whether a dragged file is over the window (#42). [`Shell::view`] then shows the
@@ -1391,8 +1395,9 @@ impl Shell {
             Message::Open => self.apply_core(core::Message::OpenRequested, Resync::No),
             Message::Save => self.apply_core(core::Message::SaveRequested, Resync::No),
             Message::SaveAs => {
-                // Save As writes to another path, so a question about overwriting this
-                // tab's old file no longer matters (#51). One about another tab stays.
+                // The file picker takes the place of a question about overwriting this
+                // tab's file (#51). If the user picks the same file, the core asks again
+                // if it has to (#214). A question about another tab stays.
                 let id = self.core.active_doc().id;
                 self.confirm_overwrite.take_if(|pending| pending.id == id);
                 self.apply_core(core::Message::SaveAsRequested { id }, Resync::No)
@@ -1497,7 +1502,7 @@ impl Shell {
                     // or not UTF-8 opens too (#59, ADR-0034). The bytes are handed
                     // over, so valid UTF-8, the usual case, becomes the text without
                     // being copied (#126).
-                    let (content, encoding) = core::encoding::decode_owned(bytes);
+                    let (content, encoding, lossy) = core::encoding::decode_owned(bytes);
                     // A large file (#102, ADR-0048): put the decoded text aside and ask
                     // first. `LargeOpenConfirmed` then loads it. It waits behind those
                     // already there (#148).
@@ -1509,6 +1514,7 @@ impl Shell {
                             path,
                             content,
                             encoding,
+                            lossy,
                             scan,
                             disk,
                         });
@@ -1519,6 +1525,7 @@ impl Shell {
                             path,
                             content,
                             encoding,
+                            lossy,
                             disk,
                         },
                         Resync::Active,
@@ -1539,6 +1546,7 @@ impl Shell {
                         path: pending.path,
                         content: pending.content,
                         encoding: pending.encoding,
+                        lossy: pending.lossy,
                         disk: pending.disk,
                     },
                     Resync::Active,
@@ -1569,15 +1577,19 @@ impl Shell {
                     match core::encoding::decode_strict_owned(bytes, encoding) {
                         Ok((content, encoding)) => {
                             self.error = None;
-                            self.apply_core(
-                                core::Message::FileReloaded {
-                                    id,
-                                    content,
-                                    encoding,
-                                    disk,
-                                },
-                                Resync::Doc(id),
-                            )
+                            Task::batch([
+                                self.withdraw_overwrite_question(id),
+                                self.apply_core(
+                                    core::Message::FileReloaded {
+                                        id,
+                                        content,
+                                        encoding,
+                                        lossy: false,
+                                        disk,
+                                    },
+                                    Resync::Doc(id),
+                                ),
+                            ])
                         }
                         Err(e) => {
                             self.error = Some(e);
@@ -1604,16 +1616,21 @@ impl Shell {
                     // The fingerprint first (#51), because the decoding takes the bytes
                     // over, so that UTF-8 is not copied (#126).
                     let disk = self.disk_fingerprint(id, &bytes);
-                    let (content, encoding) = core::encoding::decode_with_owned(bytes, encoding);
-                    self.apply_core(
-                        core::Message::FileReloaded {
-                            id,
-                            content,
-                            encoding,
-                            disk,
-                        },
-                        Resync::Doc(id),
-                    )
+                    let (content, encoding, lossy) =
+                        core::encoding::decode_with_owned(bytes, encoding);
+                    Task::batch([
+                        self.withdraw_overwrite_question(id),
+                        self.apply_core(
+                            core::Message::FileReloaded {
+                                id,
+                                content,
+                                encoding,
+                                lossy,
+                                disk,
+                            },
+                            Resync::Doc(id),
+                        ),
+                    ])
                 }
                 Err(e) => {
                     self.error = Some(e);
@@ -1624,7 +1641,20 @@ impl Shell {
             Message::SavePicked {
                 id,
                 path: Some(path),
-            } => self.apply_core(core::Message::SavePathChosen { id, path }, Resync::No),
+            } => {
+                // The tab can have the same file by another path, for example through a
+                // link. Then give the core that one, so that it asks before bytes that
+                // could not be read are lost (#214). No other save needs this. The picked
+                // path comes first: for a new file, the app then does not wait for the
+                // old one, which can be on a drive that no longer answers.
+                let doc = self.core.docs.iter().find(|d| d.id == id && d.lossy());
+                let own = doc.and_then(|d| d.path.clone()).filter(|own| {
+                    let real = path.canonicalize().ok();
+                    real.is_some() && real == own.canonicalize().ok()
+                });
+                let path = own.unwrap_or(path);
+                self.apply_core(core::Message::SavePathChosen { id, path }, Resync::No)
+            }
             // The save dialog was cancelled. The core has to know, so that it forgets a
             // "save before closing". Otherwise a later, unrelated save would close the
             // tab (#31).
@@ -1644,6 +1674,9 @@ impl Shell {
                 // another program (ADR-0044).
                 Ok(disk) => {
                     self.error = None;
+                    // A question about overwriting this file is no longer true (#214).
+                    // The core ends what waited for the save itself.
+                    self.confirm_overwrite.take_if(|pending| pending.id == id);
                     self.apply_core(
                         core::Message::FileSaved {
                             id,
@@ -2096,6 +2129,16 @@ impl Shell {
         Task::batch(tasks)
     }
 
+    /// Close the question about overwriting the file of document `id`, if it is open,
+    /// because the file has been read again and the question was about the file as it was
+    /// before (#214). That counts as cancelled, so nothing waits any longer for this save.
+    fn withdraw_overwrite_question(&mut self, id: TabId) -> Task<Message> {
+        match self.confirm_overwrite.take_if(|pending| pending.id == id) {
+            Some(_) => self.apply_core(core::Message::SaveAbandoned { id }, Resync::No),
+            None => Task::none(),
+        }
+    }
+
     /// Take the first waiting large file, if `id` is its id (#148, ADR-0048). The bar
     /// only ever shows the first one, so an answer with another id is an old one: a
     /// click from before the bar moved on, most likely while the file before it was
@@ -2279,6 +2322,10 @@ impl Shell {
                 self.active_editor_mut().move_to(cursor);
                 Task::none()
             }
+            Effect::ShowError(message) => {
+                self.error = Some(message);
+                Task::none()
+            }
             // Ask about unsaved changes with a bar in the window (see
             // [`PendingClose`]). Its buttons send a [`Message::CloseChoiceMade`].
             Effect::ConfirmClose { id, title } => {
@@ -2291,8 +2338,8 @@ impl Shell {
                 self.confirm_quit = Some(dirty);
                 Task::none()
             }
-            // Ask before writing over a changed file, with a bar in the window (#51,
-            // ADR-0130).
+            // Ask before writing over a file, with a bar in the window (see
+            // [`PendingOverwrite`]).
             Effect::ConfirmOverwrite { id, title } => {
                 // There is one bar. A question about another document gives way, and
                 // that counts as cancelled. Otherwise a tab or the app that waited for
@@ -2812,8 +2859,7 @@ impl Shell {
             // close it (#97 item 7, ADR-0166). An edit closes it too (see
             // `Message::Edit` in `dispatch`).
             Some(e) => row![
-                text(format!("Error: {e}")).font(ui),
-                Space::new().width(Fill),
+                text(format!("Error: {e}")).font(ui).width(Fill),
                 button(text("\u{00d7}").font(ui))
                     .style(theme::ghost(t))
                     .on_press(Message::DismissError),
@@ -2994,7 +3040,7 @@ impl Shell {
             layout = layout.push(self.large_open_confirm_bar());
         }
         // The bars for files that changed on disk (#51). The question about a save over
-        // a changed file takes the place of the bar for the active tab. It can be about
+        // a file takes the place of the bar for the active tab. It can be about
         // another tab (#218). The bar for the active tab is not shown while a tab or the
         // app waits for a save to close: the second click of a double click on
         // "Overwrite" would press its "Reload" (#207).
@@ -3207,20 +3253,29 @@ impl Shell {
             .into()
     }
 
-    /// The bar that asks before a save writes over a file that has changed on disk
-    /// since we loaded or saved it (#51, ADR-0130). Overwrite writes anyway, Save As
-    /// writes to another file, and Cancel does not write.
+    /// The bar that asks before a save writes over a file (see [`PendingOverwrite`]) and
+    /// says why. Overwrite writes anyway, Save As writes to another file, and Cancel does
+    /// not write.
     fn overwrite_confirm_bar(&self) -> Element<'_, Message> {
         let Some(pending) = &self.confirm_overwrite else {
             return row![].into(); // `view` only calls this while the question is open
         };
         let ui = self.ui_font();
         let t = self.tokens();
-        let prompt = format!(
-            "\u{201c}{}\u{201d} changed on disk since you opened it. Overwrite it?",
-            pending.title
-        );
         let id = pending.id;
+        // Read when the bar is drawn, because the file can also change while it is open.
+        let doc = self.core.docs.iter().find(|doc| doc.id == id);
+        let name = format!("\u{201c}{}\u{201d}", pending.title);
+        let prompt = match doc {
+            Some(doc) if doc.lossy() && doc.disk_status == DiskStatus::InSync => {
+                format!("Parts of {name} could not be read. Overwrite it and lose them?")
+            }
+            Some(doc) if doc.lossy() => format!(
+                "{name} changed on disk since you opened it, and parts of it could not be \
+                 read. Overwrite it?"
+            ),
+            _ => format!("{name} changed on disk since you opened it. Overwrite it?"),
+        };
         let answer = move |choice| Message::OverwriteChoiceMade { id, choice };
         container(
             row![
@@ -3236,7 +3291,8 @@ impl Shell {
                     .on_press(answer(OverwriteChoice::Cancel)),
             ]
             .spacing(8)
-            .align_y(iced::Alignment::Center),
+            .align_y(iced::Alignment::Center)
+            .wrap(),
         )
         .padding(10)
         .style(theme::card(t))
@@ -4979,6 +5035,7 @@ mod tests {
             path: PathBuf::from("/tmp/huge.log"),
             content: "loaded at last".to_string(),
             encoding: core::FileEncoding::default(),
+            lossy: false,
             scan: scan(LARGE_FILE_LINES),
             disk: None,
         });
@@ -4992,6 +5049,23 @@ mod tests {
     }
 
     #[test]
+    fn a_large_file_with_unreadable_bytes_says_so_once_it_is_open() {
+        let (mut shell, _) = Shell::new();
+        // One line over the limit is quicker to shape than many lines.
+        let bytes = [b"\xEF\xBB\xBF\xFF", &[b'a'; LARGE_FILE_LINE_BYTES][..]].concat();
+        let _ = shell.update(Message::FileRead {
+            path: PathBuf::from("/tmp/huge.log"),
+            result: Ok(bytes),
+        });
+        assert_eq!(shell.confirm_large_open.len(), 1);
+        assert!(shell.error.is_none(), "nothing is open yet");
+        shell.confirm_large_open[0].content.truncate(10);
+        let _ = shell.update(Message::LargeOpenConfirmed(front_id(&shell)));
+        assert!(shell.error.is_some());
+        assert!(shell.core.active_doc().lossy());
+    }
+
+    #[test]
     fn cancelling_a_large_open_loads_nothing() {
         let (mut shell, _) = Shell::new();
         shell.confirm_large_open.push_back(PendingLargeOpen {
@@ -4999,6 +5073,7 @@ mod tests {
             path: PathBuf::from("/tmp/huge.log"),
             content: "never loaded".to_string(),
             encoding: core::FileEncoding::default(),
+            lossy: false,
             scan: scan(LARGE_FILE_LINES),
             disk: None,
         });
@@ -5206,6 +5281,7 @@ mod tests {
             path: PathBuf::from("/tmp/huge.log"),
             content: String::new(),
             encoding: core::FileEncoding::default(),
+            lossy: false,
             scan: scan(LARGE_FILE_LINES),
             disk: None,
         };
@@ -8399,6 +8475,324 @@ mod tests {
         assert_eq!(overwrite_question(&shell), None);
     }
 
+    /// Opens a file with a BOM and a byte that is not valid UTF-8 (#214).
+    fn open_unreadable(shell: &mut Shell, path: &str) -> TabId {
+        let _ = shell.update(Message::FileRead {
+            path: PathBuf::from(path),
+            result: Ok(b"\xEF\xBB\xBFa\xFFb\n".to_vec()),
+        });
+        shell.core.active_doc().id
+    }
+
+    /// Whether the window shows exactly this text somewhere.
+    fn shows(shell: &Shell, text: &str) -> bool {
+        iced_test::simulator(shell.view()).find(text).is_ok()
+    }
+
+    #[test]
+    fn a_file_with_unreadable_bytes_says_so_and_asks_before_a_save() {
+        let (mut shell, _) = Shell::new();
+        let id = open_unreadable(&mut shell, "/tmp/old.txt");
+        assert!(shows(
+            &shell,
+            "Error: Parts of \u{201c}old.txt\u{201d} could not be read and show as \u{FFFD}. If the \
+             encoding is wrong, close this message and choose another one under \
+             \u{201c}Reopen as\u{2026}\u{201d}."
+        ));
+        let _ = shell.update(Message::Save);
+        assert!(shows(
+            &shell,
+            "Parts of \u{201c}old.txt\u{201d} could not be read. Overwrite it and lose them?"
+        ));
+        let task = answer_overwrite(&mut shell, OverwriteChoice::Cancel);
+        assert_eq!(task.units(), 0, "nothing is written");
+        let _ = shell.update(Message::Save);
+        assert_eq!(overwrite_question(&shell), Some(id));
+        let task = answer_overwrite(&mut shell, OverwriteChoice::Overwrite);
+        assert_eq!(task.units(), 1, "the file is written");
+        written(&mut shell, id);
+        assert_eq!(shell.update(Message::Save).units(), 1, "and again");
+        assert_eq!(overwrite_question(&shell), None);
+    }
+
+    #[test]
+    fn one_question_names_both_reasons_not_to_overwrite_a_file() {
+        let (mut shell, _) = Shell::new();
+        let id = open_unreadable(&mut shell, "/tmp/old.txt");
+        let _ = shell.update(Message::DiskChangeObserved {
+            id,
+            meta: Some(changed_meta()),
+        });
+        // The message about the bytes does not take the place of this one.
+        assert!(shell.error.is_some());
+        assert!(shows(&shell, "\u{201c}old.txt\u{201d} changed on disk."));
+        let _ = shell.update(Message::Save);
+        assert!(shows(
+            &shell,
+            "\u{201c}old.txt\u{201d} changed on disk since you opened it, and parts of it could \
+             not be read. Overwrite it?"
+        ));
+        let task = answer_overwrite(&mut shell, OverwriteChoice::Overwrite);
+        assert_eq!(task.units(), 1, "one answer is enough");
+        // Only the change on disk is left when all bytes could be read.
+        let _ = shell.update(reload_result(id, "ab", true));
+        let _ = shell.update(Message::DiskChangeObserved {
+            id,
+            meta: Some(changed_meta()),
+        });
+        let _ = shell.update(Message::Save);
+        assert!(shows(
+            &shell,
+            "\u{201c}old.txt\u{201d} changed on disk since you opened it. Overwrite it?"
+        ));
+    }
+
+    #[test]
+    fn reading_a_file_again_takes_back_the_question_about_overwriting_it() {
+        for disk in [true, false] {
+            for open in [open_unreadable, open_edited_and_changed] {
+                let (mut shell, _) = Shell::new();
+                let id = open(&mut shell, "/tmp/old.txt");
+                let lossy = shell.core.active_doc().lossy();
+                let step = format!("disk = {disk}, lossy = {lossy}");
+                let _ = shell.update(Message::Edit(paste("!")));
+                let choice = CloseChoice::Save;
+                let _ = shell.update(Message::CloseChoiceMade { id, choice });
+                assert_eq!(overwrite_question(&shell), Some(id), "{step}");
+                // Another file that is read does not matter.
+                open_file(&mut shell, "/tmp/other.txt", "other");
+                assert_eq!(overwrite_question(&shell), Some(id), "{step}");
+                let _ = shell.update(reload_result(id, "all of it", disk));
+                assert_eq!(overwrite_question(&shell), None, "{step}");
+                // The tab no longer waits for a save to close.
+                written(&mut shell, id);
+                assert!(is_open(&shell, id), "{step}");
+            }
+        }
+    }
+
+    #[test]
+    fn reading_another_file_again_leaves_the_overwrite_question() {
+        let (mut shell, _) = Shell::new();
+        let other = open_file(&mut shell, "/tmp/other.txt", "other");
+        let id = open_unreadable(&mut shell, "/tmp/old.txt");
+        let _ = shell.update(Message::Save);
+        for disk in [true, false] {
+            let _ = shell.update(reload_result(other, "other again", disk));
+            assert_eq!(overwrite_question(&shell), Some(id), "disk = {disk}");
+        }
+    }
+
+    #[test]
+    fn a_refused_reopen_leaves_the_overwrite_question() {
+        let (mut shell, _) = Shell::new();
+        let id = open_unreadable(&mut shell, "/tmp/old.txt");
+        let _ = shell.update(Message::Save);
+        let _ = shell.update(Message::FileReloaded {
+            id,
+            encoding: core::FileEncoding::default(),
+            result: Ok(b"a\xFFb".to_vec()),
+        });
+        assert_eq!(overwrite_question(&shell), Some(id));
+    }
+
+    #[test]
+    fn the_overwrite_question_says_what_is_true_of_its_own_file_and_not_of_the_active_tab() {
+        let (mut shell, _) = Shell::new();
+        open_unreadable(&mut shell, "/tmp/old.txt");
+        let _ = shell.update(Message::Save);
+        open_file(&mut shell, "/tmp/active.txt", "another tab");
+        assert!(shows(
+            &shell,
+            "Parts of \u{201c}old.txt\u{201d} could not be read. Overwrite it and lose them?"
+        ));
+    }
+
+    #[test]
+    fn a_finished_save_takes_back_the_question_of_a_second_save() {
+        // The second Ctrl+S comes while the first save is still writing. The question
+        // must not stay and say that another program has changed the file.
+        for open in [open_unreadable, open_edited_and_changed] {
+            let (mut shell, _) = Shell::new();
+            let id = open(&mut shell, "/tmp/old.txt");
+            let lossy = shell.core.active_doc().lossy();
+            let other = open_file(&mut shell, "/tmp/other.txt", "other");
+            let _ = shell.update(Message::TabSelected(0));
+            let _ = shell.update(Message::Save);
+            let _ = answer_overwrite(&mut shell, OverwriteChoice::Overwrite);
+            let _ = shell.update(Message::Save);
+            assert_eq!(overwrite_question(&shell), Some(id), "lossy = {lossy}");
+            // The save of another file has nothing to do with it.
+            written(&mut shell, other);
+            assert_eq!(overwrite_question(&shell), Some(id), "lossy = {lossy}");
+            written(&mut shell, id);
+            assert_eq!(overwrite_question(&shell), None, "lossy = {lossy}");
+        }
+    }
+
+    #[test]
+    fn a_finished_save_as_takes_back_the_question_about_the_old_file() {
+        let (mut shell, _) = Shell::new();
+        let id = open_unreadable(&mut shell, "/tmp/old.txt");
+        let _ = shell.update(Message::SaveAs);
+        let path = Some(PathBuf::from("/tmp/new.txt"));
+        let _ = shell.update(Message::SavePicked { id, path });
+        let _ = shell.update(Message::Save);
+        assert_eq!(overwrite_question(&shell), Some(id));
+        saved(&mut shell, id, "/tmp/new.txt", changed_meta());
+        assert_eq!(overwrite_question(&shell), None);
+    }
+
+    #[test]
+    fn a_close_or_quit_goes_on_when_a_finished_save_takes_back_its_question() {
+        // The user closes the tab or quits while the first save is still writing, and is
+        // asked about overwriting. Without newer text the tab closes when the write is
+        // done. With newer text the app asks about that.
+        for quit in [false, true] {
+            for newer in [false, true] {
+                let (mut shell, _) = Shell::new();
+                let id = open_unreadable(&mut shell, "/tmp/old.txt");
+                let _ = shell.update(Message::Edit(paste("first ")));
+                let content = shell.core.active_doc().content().to_string();
+                let _ = shell.update(Message::Save);
+                let _ = answer_overwrite(&mut shell, OverwriteChoice::Overwrite);
+                if newer {
+                    let _ = shell.update(Message::Edit(paste("second ")));
+                }
+                let _ = shell.update(if quit {
+                    Message::QuitChoiceMade(QuitChoice::SaveAll)
+                } else {
+                    let choice = CloseChoice::Save;
+                    Message::CloseChoiceMade { id, choice }
+                });
+                assert_eq!(overwrite_question(&shell), Some(id));
+                let task = shell.update(Message::Saved {
+                    id,
+                    path: PathBuf::from("/tmp/old.txt"),
+                    content,
+                    encoding: shell.core.active_doc().encoding,
+                    result: Ok(changed_meta()),
+                });
+                let step = format!("quit = {quit}, newer = {newer}");
+                assert_eq!(overwrite_question(&shell), None, "{step}");
+                assert_eq!(shell.confirm_quit.is_some(), quit && newer, "{step}");
+                assert_eq!(shell.confirm_close.is_some(), !quit && newer, "{step}");
+                assert_eq!(is_open(&shell, id), quit || newer, "{step}");
+                // Quitting closes the window, which is a task.
+                assert_eq!(task.units() > 0, quit && !newer, "{step}");
+            }
+        }
+    }
+
+    #[test]
+    fn save_as_onto_the_same_file_by_another_path_asks_too() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let path = dir.path().join("old.txt");
+        std::fs::write(&path, b"\xEF\xBB\xBFa\xFFb").expect("seed the file");
+        std::fs::create_dir(dir.path().join("sub")).expect("a folder");
+        let mut others = vec!["old.txt", "sub/../old.txt"];
+        #[cfg(unix)]
+        std::os::unix::fs::symlink("old.txt", dir.path().join("link.txt")).expect("a link");
+        if cfg!(unix) {
+            others.push("link.txt");
+        }
+        let (mut shell, _) = Shell::new();
+        // The picker never gives this path. A start from a terminal, with only the name
+        // of the file, has the same effect.
+        let own = dir.path().join("sub/../sub/../old.txt");
+        let id = open_unreadable(&mut shell, own.to_str().expect("UTF-8"));
+        for other in others {
+            let picked = Some(dir.path().join(other));
+            let task = shell.update(Message::SavePicked { id, path: picked });
+            assert_eq!(task.units(), 0, "{other}: nothing is written");
+            assert_eq!(overwrite_question(&shell), Some(id), "{other}");
+            let _ = answer_overwrite(&mut shell, OverwriteChoice::Cancel);
+        }
+        // Other files are written at once: a new one, and one with the same bytes.
+        std::fs::copy(&path, dir.path().join("copy.txt")).expect("a copy");
+        for other in ["new.txt", "copy.txt"] {
+            let picked = Some(dir.path().join(other));
+            let task = shell.update(Message::SavePicked { id, path: picked });
+            assert_eq!(task.units(), 1, "{other} is written");
+            assert_eq!(overwrite_question(&shell), None, "{other}");
+        }
+        // Also when the tab's own file is gone and the new one does not exist yet.
+        std::fs::remove_file(&path).expect("delete the file");
+        let picked = Some(dir.path().join("rescued.txt"));
+        let task = shell.update(Message::SavePicked { id, path: picked });
+        assert_eq!(task.units(), 1, "the new file is written");
+        assert_eq!(overwrite_question(&shell), None);
+    }
+
+    #[test]
+    fn save_as_compares_only_with_the_file_of_its_own_tab() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        std::fs::create_dir(dir.path().join("sub")).expect("a folder");
+        let (mut shell, _) = Shell::new();
+        let [a, b] = ["a.txt", "b.txt"].map(|name| {
+            let path = dir.path().join(name);
+            std::fs::write(&path, b"\xEF\xBB\xBFa\xFFb").expect("seed the file");
+            open_unreadable(&mut shell, path.to_str().expect("UTF-8"))
+        });
+        // Neither of them is active, as when their tab waits to close or the app to quit.
+        open_file(&mut shell, "/tmp/active.txt", "another tab");
+        for (id, name) in [(a, "a.txt"), (b, "b.txt")] {
+            let path = Some(dir.path().join("sub/..").join(name));
+            let _ = shell.update(Message::SavePicked { id, path });
+            assert_eq!(overwrite_question(&shell), Some(id), "{name}");
+            let _ = answer_overwrite(&mut shell, OverwriteChoice::Cancel);
+        }
+    }
+
+    #[test]
+    fn save_as_gives_a_file_that_could_be_read_the_name_that_was_picked() {
+        use iced_test::futures::futures::{StreamExt, executor::block_on};
+        let dir = tempfile::tempdir().expect("tempdir");
+        std::fs::create_dir(dir.path().join("sub")).expect("a folder");
+        let own = dir.path().join("note.txt");
+        std::fs::write(&own, "text").expect("seed the file");
+        let (mut shell, _) = Shell::new();
+        let id = open_file(&mut shell, own.to_str().expect("UTF-8"), "text");
+        let picked = dir.path().join("sub/../note.txt");
+        let task = shell.update(Message::SavePicked {
+            id,
+            path: Some(picked.clone()),
+        });
+        let mut stream = iced_test::runtime::task::into_stream(task).expect("a write");
+        let Some(iced_test::runtime::Action::Output(done)) = block_on(stream.next()) else {
+            panic!("the write reports back");
+        };
+        let _ = shell.update(done);
+        assert_eq!(shell.core.active_doc().path, Some(picked));
+    }
+
+    #[test]
+    fn a_reload_can_find_bytes_that_the_tab_could_not_have_before() {
+        // Another program has saved the file in another encoding (#386).
+        let (mut shell, _) = Shell::new();
+        let id = open_file(&mut shell, "/tmp/note.txt", "caf\u{e9}");
+        assert!(shell.error.is_none());
+        let _ = shell.update(Message::DiskReloaded {
+            id,
+            encoding: core::FileEncoding::default(),
+            result: Ok(b"caf\xE9".to_vec()),
+        });
+        assert_eq!(shell.core.active_doc().content(), "caf\u{FFFD}");
+        assert!(shell.error.is_some());
+        let _ = shell.update(Message::Save);
+        assert_eq!(overwrite_question(&shell), Some(id));
+        // "Reopen as…" with the right encoding ends it.
+        let _ = shell.update(Message::FileReloaded {
+            id,
+            encoding: core::FileEncoding::from_label("Windows-1252").unwrap(),
+            result: Ok(b"caf\xE9".to_vec()),
+        });
+        assert_eq!(shell.core.active_doc().content(), "caf\u{e9}");
+        assert!(shell.error.is_none());
+        assert_eq!(shell.update(Message::Save).units(), 1);
+        assert_eq!(overwrite_question(&shell), None);
+    }
+
     #[test]
     fn an_in_sync_save_never_raises_the_overwrite_bar() {
         // A save must not ask anything if the file has not changed on disk.
@@ -8897,6 +9291,64 @@ mod ui_tests {
         );
     }
 
+    /// Settings that load the built-in font, which is the default for the interface.
+    /// Then the widths do not depend on the fonts of the machine. iced has one font
+    /// system for the whole process, so loading them for the first Simulator is enough.
+    fn with_built_in_fonts() -> iced::Settings {
+        iced::Settings {
+            fonts: fonts::BUNDLED_FONT_FACES
+                .iter()
+                .map(|face| Cow::Borrowed(*face))
+                .collect(),
+            ..iced::Settings::default()
+        }
+    }
+
+    #[test]
+    fn a_narrow_window_shows_every_answer_of_the_overwrite_question() {
+        // The answers used to be squeezed or pushed over the edge (#214).
+        let (mut shell, _) = Shell::new();
+        let id = shell.core.active_doc().id;
+        shell.confirm_overwrite = Some(PendingOverwrite {
+            id,
+            title: "a file with quite a long name, as they often are.txt".into(),
+        });
+        let bounds = |width: f32, answer: &str| {
+            let size = iced::Size::new(width, 700.0);
+            let mut ui = iced_test::Simulator::with_size(with_built_in_fonts(), size, shell.view());
+            ui.find(answer).expect("the answer").bounds()
+        };
+        for answer in ["Overwrite", "Save As\u{2026}", "Cancel"] {
+            let natural = bounds(4000.0, answer).width;
+            let narrow = bounds(600.0, answer);
+            assert!(
+                (narrow.width - natural).abs() < 0.5 && narrow.x + narrow.width < 600.0,
+                "{answer} needs {natural} px and is at {narrow:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_long_error_leaves_room_for_its_close_button() {
+        // The text used to take the place of the `×` (#214).
+        let (mut shell, _) = Shell::new();
+        // Short words fill each line nearly to its end.
+        let error = "a ".repeat(200);
+        shell.error = Some(error.clone());
+        let size = iced::Size::new(600.0, 700.0);
+        let mut ui = iced_test::Simulator::with_size(with_built_in_fonts(), size, shell.view());
+        let shown = format!("Error: {error}");
+        let text = ui.find(shown.as_str()).expect("the error").bounds();
+        // The middle of the `×`: 12 px of padding, and half of the button.
+        ui.point_at(iced::Point::new(600.0 - 12.0 - 15.0, text.center_y()));
+        let _ = ui.simulate(iced_test::simulator::click());
+        let messages: Vec<Message> = ui.into_messages().collect();
+        assert!(
+            matches!(messages[..], [Message::DismissError]),
+            "a click on the `×` closes the error, got {messages:?}"
+        );
+    }
+
     #[test]
     fn the_controls_bar_wraps_a_picker_instead_of_squeezing_it_off_the_edge() {
         // The controls bar used to wrap by estimated widths, which were too small
@@ -8909,16 +9361,6 @@ mod ui_tests {
         use iced_test::{Simulator, selector};
 
         const BAR_PADDING_X: f32 = 8.0;
-        // Load the built-in font, which is the default for the interface. Then the
-        // widths do not depend on the fonts of the machine. iced has one font system
-        // for the whole process, so loading them for the first Simulator is enough.
-        let with_fonts = iced::Settings {
-            fonts: fonts::BUNDLED_FONT_FACES
-                .iter()
-                .map(|face| Cow::Borrowed(*face))
-                .collect(),
-            ..iced::Settings::default()
-        };
         let units_at = |shell: &mut Shell, settings: iced::Settings, width: f32| {
             let _ = shell.update(Message::WindowResized(width));
             let mut ui = Simulator::with_size(settings, Size::new(width, 768.0), shell.view());
@@ -8933,7 +9375,7 @@ mod ui_tests {
         };
 
         let (mut shell, _) = Shell::new();
-        let natural = units_at(&mut shell, with_fonts, 4000.0);
+        let natural = units_at(&mut shell, with_built_in_fonts(), 4000.0);
         assert!(
             natural.windows(2).all(|pair| pair[0].y == pair[1].y),
             "a wide window holds the whole bar on one row: {natural:?}"

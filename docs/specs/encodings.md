@@ -21,6 +21,33 @@ keeps it when the file is saved, and never loses a letter by saving in one that 
   `ISO-8859-2`, `ISO-8859-15`, `Shift_JIS` and `GBK`. A file recognised as another encoding shows
   that one's name. A UTF-16 file without a BOM that was reopened shows `UTF-16LE` or `UTF-16BE`.
 
+### Bytes that cannot be read
+
+- When a file with such bytes is read, a message says so in place of the status bar, for example
+  `Error: Parts of “notes.txt” could not be read and show as �. If the encoding is wrong, close this
+  message and choose another one under “Reopen as…”.` This also holds for `Reload`.
+- A save would write the `�` into the file, and the bytes would be lost. So the first save asks:
+  `Parts of “notes.txt” could not be read. Overwrite it and lose them?` with `Overwrite`,
+  `Save As…` and `Cancel` (ADR-0224). `Save` in the question about closing a tab and `Save all` when
+  quitting ask the same.
+- If another program has changed the file as well, there is still one question, and it names both:
+  `“notes.txt” changed on disk since you opened it, and parts of it could not be read. Overwrite
+  it?`
+- The bytes are in the file and not in the text. So the app asks even if nothing was edited, and also
+  after every `�` was removed, after Undo and after `Keep mine`.
+- After the save, the file holds what the tab holds, and the next save does not ask.
+- `Reopen as…` in an encoding that fits ends it too, and so does a `Reload` that can read everything.
+- An open question goes away when the file is read again or an earlier save of it is done; see
+  [changes from outside](changes-from-outside.md).
+- `Save As`, from the toolbar or from the question, does not ask under another name, because the bytes
+  stay in the old file. If the user picks the same file, the app asks as for `Save`, also when the file
+  was picked by another path, for example through a link. It does not notice a second name that is not a
+  link, for example a hard link or a folder that is mounted twice, and then the bytes are lost without
+  a question.
+- In a narrow window, the answers of the question move to a second line, and a long message leaves room
+  for its `×`, so that nothing is cut off ([layout](../design/app.md#layout)).
+- A `�` that is really in the file is an ordinary character. Nothing asks because of it.
+
 ### Saving in another encoding
 
 - Choosing an encoding in the list changes how the file is saved next time. The text, the line
@@ -51,8 +78,9 @@ keeps it when the file is saved, and never loses a letter by saving in one that 
 
 - #212: `Reopen as…` in a tab with unsaved edits throws them away without asking, and Undo does not
   bring them back.
-- #214: a file with a BOM that has invalid bytes shows them as `�`, and saving it writes the `�` in
-  their place and says nothing.
+- #240: the message about bytes that could not be read goes away when the next file is opened. If
+  several files are opened together, only the last one can show it. The question before the save comes
+  all the same.
 - #299: a file in an encoding that is not in the list cannot be corrected if it was recognised
   wrongly. The list is to get longer (ADR-0143).
 - #288: a save as `Shift_JIS` writes `¥` as `\`, `‾` as `~` and `−` as `－`, and says nothing.
@@ -73,6 +101,25 @@ keeps it when the file is saved, and never loses a letter by saving in one that 
 - Every file opens: `encoding::tests::arbitrary_binary_opens_without_error`,
   `encoding::tests::decode_never_panics`,
   `tests::opening_non_utf8_bytes_opens_lossily_without_error`.
+- Bytes that cannot be read: `encoding::tests::a_decode_says_whether_it_replaced_something`,
+  `encoding::tests::a_lossy_decode_is_one_that_a_strict_decode_refuses`,
+  `app::tests::a_file_with_unreadable_bytes_says_so_when_it_is_read`,
+  `app::tests::saving_over_unreadable_bytes_asks_first_and_only_once`,
+  `app::tests::closing_and_quitting_ask_before_they_save_over_unreadable_bytes`,
+  `app::tests::only_a_save_or_reading_the_file_again_ends_the_asking`,
+  `app::tests::save_as_asks_about_unreadable_bytes_only_for_the_same_file`,
+  `tests::save_as_onto_the_same_file_by_another_path_asks_too`,
+  `tests::save_as_compares_only_with_the_file_of_its_own_tab`,
+  `tests::save_as_gives_a_file_that_could_be_read_the_name_that_was_picked`,
+  `app::tests::a_changed_file_is_never_overwritten_without_an_answer`,
+  `tests::a_file_with_unreadable_bytes_says_so_and_asks_before_a_save`,
+  `tests::a_large_file_with_unreadable_bytes_says_so_once_it_is_open`,
+  `tests::one_question_names_both_reasons_not_to_overwrite_a_file`,
+  `tests::the_overwrite_question_says_what_is_true_of_its_own_file_and_not_of_the_active_tab`,
+  `ui_tests::a_narrow_window_shows_every_answer_of_the_overwrite_question`,
+  `ui_tests::a_long_error_leaves_room_for_its_close_button`,
+  `tests::a_reload_can_find_bytes_that_the_tab_could_not_have_before`. For an open question that goes
+  away, see [changes from outside](changes-from-outside.md).
 - The list: `encoding::tests::options_match_table`.
 - Saving: `app::tests::set_encoding_on_a_clean_titled_tab_converts_and_dirties`,
   `app::tests::set_encoding_on_a_dirty_tab_converts_and_threads_into_the_next_save`,
@@ -89,10 +136,13 @@ keeps it when the file is saved, and never loses a letter by saving in one that 
   `tests::reloading_bytes_invalid_in_the_chosen_encoding_is_blocked`,
   `encoding::tests::decode_strict_accepts_valid_bytes_and_strips_bom`,
   `encoding::tests::decode_strict_blocks_invalid_utf8`,
+  `encoding::tests::a_replacement_character_in_the_file_does_not_count_as_malformed`,
   `encoding::tests::decode_strict_blocks_odd_length_utf16`,
   `encoding::tests::decode_strict_never_blocks_a_total_single_byte_code_page` (only for
   Windows-1252), `encoding::tests::utf16_reopened_without_a_bom_saves_without_adding_one`.
 - No test: a file recognised as an encoding outside the list shows that one's name.
+- No test: `Save As` to a new file does not wait for the drive of the old one. A test would need a drive
+  that does not answer.
 - No test: a refused save leaves the file on the disk as it was, through the whole app.
 - No test: choosing another encoding leaves the line endings as they are (#267).
 - First contact: `evals/encodings.md`.
@@ -102,3 +152,7 @@ keeps it when the file is saved, and never loses a letter by saving in one that 
 | Issue | Change | Status |
 | --- | --- | --- |
 | #157 | Written down as it is today | accepted |
+| #214 | The app remembers that a file held bytes it could not read, says so, and asks before the first save, because saving would write `�` into the file. It uses the existing question card (ADR-0224). `Reopen as…` no longer counts a `�` that is really in the file as unreadable | accepted |
+| #214 | If another program has changed the file as well, there is one question, and it names both reasons | accepted |
+| #214 | The app goes on asking until the file is saved, or read again without such bytes. Undo, `Keep mine` and removing every `�` do not end it | accepted |
+| #214 | `Save As` onto the same file asks too before bytes that could not be read are lost (ADR-0224) | accepted |

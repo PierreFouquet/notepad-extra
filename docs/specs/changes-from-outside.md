@@ -45,8 +45,8 @@ decision to the user.
 - `Reload` works on the tab it was pressed in, even if another tab is selected before the file is
   read.
 - `Keep mine` and `Keep in editor` leave the text alone and remove the announcement. The same change
-  is not announced again, and the next `Save` writes without asking. A later, different change is
-  announced again.
+  is not announced again, and the next `Save` writes without asking, unless parts of the file could
+  not be read; see [encodings](encodings.md). A later, different change is announced again.
 - `Save As…` shows the file picker, so that both versions are kept.
 
 ### Saving over a change
@@ -54,6 +54,11 @@ decision to the user.
 - `Save`, while a change is announced, asks first:
   `“name” changed on disk since you opened it. Overwrite it?` with `Overwrite`, `Save As…` and
   `Cancel`. `Save` in the question about closing a tab and `Save all` when quitting ask the same.
+- If parts of the file could not be read, the question says that as well; see
+  [encodings](encodings.md).
+- The question goes away when the file is read again, and then it counts as cancelled. It also goes
+  away when a save of the file that was still running is done, and then closing or quitting goes on.
+  What was typed since that save began stays unsaved.
 - Each answer is about the tab the question names, even if another one is active. `Overwrite` writes
   its text, and `Save As…` shows the file picker for it.
 - `Cancel` writes nothing, and the announcement is shown again.
@@ -77,7 +82,8 @@ decision to the user.
   and size.
 - #211: a change is noticed a moment late, and a `Save` in that moment overwrites it without asking.
 - #218: the question about overwriting stays when another tab is selected or when its own
-  tab is closed. For a file that was deleted it also says that it changed.
+  tab is closed. For a file that was deleted it also says that it changed. If parts of that file could
+  not be read, the app asks about overwriting it even after `Keep in editor`.
 - #305: a double click on `Overwrite` while quitting also answers the question about the next file,
   which appears between the two clicks.
 - #305, too: when the tab that is being closed is not the active one, a double click on `Overwrite`
@@ -95,8 +101,8 @@ decision to the user.
 - #213: after another encoding was chosen but not saved, `Reload` reads the file in the new
   encoding and not in the one it is written in.
 - #287: if the other program saved the file in a different encoding, `Reload` shows `�` for the
-  letters it cannot read, and the next save writes them into the file.
-- #244: in a narrow window, `Save As…` and `Cancel` can be cut off.
+  letters it cannot read. A message says so, and the next save asks first.
+- #244: in a narrow window, `Save As…` in the announcement can be cut off.
 
 ## Out of scope
 
@@ -141,8 +147,16 @@ decision to the user.
   `tests::an_answer_to_a_question_that_is_gone_does_nothing`,
   `app::tests::a_changed_file_is_never_overwritten_without_an_answer`,
   `app::tests::answers_to_a_disk_prompt_for_a_closed_tab_touch_nothing`.
+- A question that goes away:
+  `tests::reading_a_file_again_takes_back_the_question_about_overwriting_it`,
+  `tests::reading_another_file_again_leaves_the_overwrite_question`,
+  `tests::a_refused_reopen_leaves_the_overwrite_question`,
+  `tests::a_finished_save_takes_back_the_question_of_a_second_save`,
+  `tests::a_finished_save_as_takes_back_the_question_about_the_old_file`,
+  `tests::a_close_or_quit_goes_on_when_a_finished_save_takes_back_its_question`.
 - Saving over a change when closing or quitting: see [unsaved changes](unsaved-changes.md).
-- No test: the wording of the announcements and of the question.
+- The question: `tests::one_question_names_both_reasons_not_to_overwrite_a_file`.
+- No test: the wording of most announcements.
 - No test: the announcement goes away when the file gets its old content back.
 - No test: `Overwrite` writes the file (#267).
 - First contact: `evals/changes-from-outside.md`.
@@ -153,3 +167,5 @@ decision to the user.
 | --- | --- | --- |
 | #157 | Written down as it is today | accepted |
 | #207 | `Save` in the question about closing a tab, and `Save all` when quitting, ask before they overwrite a file that another program has changed. `Save all` asks about one file after the other. Every answer, `Save As…` too, is about the file that the question names (ADR-0007) | accepted |
+| #214 | If parts of a file could not be read, the app asks before the first save over it. This also holds for closing and quitting (ADR-0224); see [encodings](encodings.md) | accepted |
+| #214 | An open question about overwriting a file goes away by itself when the file is read again or an earlier save of it is done. This holds for a file that changed on disk and for one with parts that could not be read. Reading it again also calls off a close or a quit that waited for the answer | accepted |

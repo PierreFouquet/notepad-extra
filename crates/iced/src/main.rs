@@ -6915,7 +6915,7 @@ mod tests {
             core::State::DEFAULT_FONT_SIZE,
             "zoom actually moved"
         );
-        core::io::write_file(&path, &session1.core.preferences().to_json())
+        core::io::write_file_atomic(&path, &session1.core.preferences().to_json())
             .expect("persist preferences");
 
         // Session 2, after the "restart": a new shell loads that file as `boot_with`
@@ -6976,7 +6976,7 @@ mod tests {
         // app from starting. It starts with the defaults.
         let dir = tempfile::tempdir().expect("tempdir");
         let path = dir.path().join("preferences.json");
-        core::io::write_file(&path, "{ this is not valid json").expect("write junk");
+        std::fs::write(&path, "{ this is not valid json").expect("write junk");
 
         let (mut shell, _) = Shell::new();
         shell.core.apply_preferences(&load_preferences_from(&path));
@@ -7377,7 +7377,7 @@ mod tests {
         let (mut shell, _) = Shell::new();
         for (name, body) in files {
             let path = dir.path().join(name);
-            core::io::write_file(&path, body).expect("seed file");
+            std::fs::write(&path, body).expect("seed file");
             drop_file(&mut shell, &path);
         }
         assert_eq!(shell.core.docs.len(), files.len());
@@ -7423,7 +7423,7 @@ mod tests {
         let (mut shell, _) = Shell::new();
         for i in 0..40 {
             let path = dir.path().join(format!("f{i}.txt"));
-            core::io::write_file(&path, &format!("line {i}\n")).expect("seed");
+            std::fs::write(&path, format!("line {i}\n")).expect("seed");
             drop_file(&mut shell, &path);
         }
         assert_eq!(shell.core.docs.len(), 40);

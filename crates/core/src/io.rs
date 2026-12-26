@@ -45,25 +45,14 @@ pub fn read_file_bytes(path: &Path) -> Result<Vec<u8>, String> {
 /// from `encoding::encode_for_save`, which adds the BOM and refuses to lose
 /// characters. The line endings must be put back before that (#50).
 pub fn write_file_bytes(path: &Path, bytes: &[u8]) -> Result<(), String> {
-    if let Some(parent) = path.parent()
-        && !parent.as_os_str().is_empty()
-        && !parent.exists()
-    {
-        fs::create_dir_all(parent).map_err(|e| format!("Failed to create dir: {e}"))?;
-    }
+    create_parent(path)?;
     fs::write(path, bytes).map_err(|e| format!("Failed to save file: {e}"))
 }
 
-/// Write `content` to `path` as it is, and create missing folders. Line endings
-/// must already be put back (see [`crate::EndOfLine::join`]).
-pub fn write_file(path: &Path, content: &str) -> Result<(), String> {
-    if let Some(parent) = path.parent()
-        && !parent.as_os_str().is_empty()
-        && !parent.exists()
-    {
-        fs::create_dir_all(parent).map_err(|e| format!("Failed to create dir: {e}"))?;
-    }
-    fs::write(path, content).map_err(|e| format!("Failed to save file: {e}"))
+fn create_parent(path: &Path) -> Result<(), String> {
+    path.parent()
+        .map_or(Ok(()), fs::create_dir_all)
+        .map_err(|e| format!("Failed to create dir: {e}"))
 }
 
 /// The temporary file for [`write_file_atomic`]: `preferences.json.tmp` for
@@ -86,12 +75,7 @@ fn tmp_sibling(path: &Path) -> PathBuf {
 /// either the whole old content or the whole new one, never half of it. Used for
 /// the preferences (ADR-0052). If the rename fails, the temporary file is removed.
 pub fn write_file_atomic(path: &Path, content: &str) -> Result<(), String> {
-    if let Some(parent) = path.parent()
-        && !parent.as_os_str().is_empty()
-        && !parent.exists()
-    {
-        fs::create_dir_all(parent).map_err(|e| format!("Failed to create dir: {e}"))?;
-    }
+    create_parent(path)?;
     let tmp = tmp_sibling(path);
     // Without the `sync_all`, the rename could reach the disk before the content
     // does.
@@ -185,54 +169,9 @@ mod tests {
     use tempfile::tempdir;
 
     #[test]
-    fn write_then_read_roundtrip() {
-        let dir = tempdir().expect("tempdir");
-        let path = dir.path().join("subdir").join("test.txt");
-        write_file(&path, "hello world").expect("write");
-        assert!(path.exists());
-        assert_eq!(read_file(&path).expect("read"), "hello world");
-    }
-
-    #[test]
-    fn write_creates_nested_dirs() {
-        let dir = tempdir().expect("tempdir");
-        let path = dir.path().join("a").join("b").join("c.txt");
-        assert!(!path.parent().unwrap().exists());
-        write_file(&path, "nested").expect("write");
-        assert_eq!(read_file(&path).expect("read"), "nested");
-    }
-
-    #[test]
-    fn write_overwrites() {
-        let dir = tempdir().expect("tempdir");
-        let path = dir.path().join("over.txt");
-        write_file(&path, "first").expect("w1");
-        write_file(&path, "second").expect("w2");
-        assert_eq!(read_file(&path).expect("read"), "second");
-    }
-
-    #[test]
-    fn crlf_bytes_preserved_exactly() {
-        let dir = tempdir().expect("tempdir");
-        let path = dir.path().join("crlf.txt");
-        let content = "line1\r\nline2\r\n";
-        write_file(&path, content).expect("write");
-        assert_eq!(fs::read(&path).expect("raw"), content.as_bytes());
-    }
-
-    #[test]
     fn tmp_sibling_uses_the_current_dir_when_path_has_no_parent() {
         let path = PathBuf::from("preferences.json");
         assert_eq!(tmp_sibling(&path), PathBuf::from("preferences.json.tmp"));
-    }
-
-    #[test]
-    fn write_reports_an_error_when_a_parent_cannot_be_created() {
-        let dir = tempdir().expect("tempdir");
-        let blocked = dir.path().join("blocked");
-        fs::write(&blocked, "x").expect("seed a file");
-        let path = blocked.join("nested").join("child.txt");
-        assert!(write_file(&path, "data").is_err());
     }
 
     #[test]
@@ -348,6 +287,15 @@ mod tests {
     }
 
     #[test]
+    fn saving_over_a_file_leaves_only_the_new_text() {
+        let dir = tempdir().expect("tempdir");
+        let path = dir.path().join("a.txt");
+        fs::write(&path, "a long old text").expect("seed the file");
+        write_file_bytes(&path, b"new\r\n").expect("save");
+        assert_eq!(fs::read(&path).expect("read"), b"new\r\n");
+    }
+
+    #[test]
     fn safe_url_accepts_https_only() {
         assert!(is_safe_external_url(
             "https://github.com/PierreFouquet/notepad-extra"
@@ -367,16 +315,6 @@ mod tests {
         ));
         // An `@` in the path is fine, the host is still github.com.
         assert!(is_safe_external_url("https://github.com/sponsors/@user"));
-    }
-
-    #[test]
-    fn write_through_a_file_as_directory_errors() {
-        let dir = tempdir().expect("tempdir");
-        let file = dir.path().join("iamafile");
-        fs::write(&file, "x").expect("seed file");
-        // A file cannot hold a folder. That must give an error, not a panic.
-        let nested = file.join("sub").join("child.txt");
-        assert!(write_file(&nested, "data").is_err());
     }
 
     #[test]

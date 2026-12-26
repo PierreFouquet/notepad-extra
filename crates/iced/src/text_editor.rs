@@ -2955,6 +2955,28 @@ mod tests {
         );
     }
 
+    /// Lines that are pasted before others, or deleted, are all moved at once and not one by
+    /// one (#469). One by one, this takes 25 s in a release build and not 0.1 s.
+    #[test]
+    fn many_lines_go_in_and_out_at_once() {
+        let half = "let value = 0;\n".repeat(25_000);
+        let paste = || Action::Edit(Edit::Paste(Arc::new(half.clone())));
+        let mut content = Content::<iced::Renderer>::with_text("last");
+        let started = Instant::now();
+        content.perform(Action::Move(Motion::DocumentStart));
+        content.perform(paste());
+        content.perform(Action::Move(Motion::DocumentStart));
+        content.perform(paste());
+        assert_eq!(content.line_count(), 50_001);
+        assert!(content.text() == format!("{half}{half}last"));
+
+        content.perform(Action::SelectAll);
+        content.perform(Action::Edit(Edit::Delete));
+        assert_eq!(content.text(), "");
+        let elapsed = started.elapsed();
+        assert!(elapsed < Duration::from_secs(5), "it took {elapsed:?}");
+    }
+
     /// Replacing, undoing and redoing something on screen does not move the view
     /// (#137). If the shell rebuilt the editor's text instead of changing it in place,
     /// the view would jump to the top.

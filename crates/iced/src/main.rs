@@ -438,16 +438,15 @@ enum Message {
         file: FileToRead,
         result: Result<Vec<u8>, String>,
     },
-    /// The user chose to open a large file anyway (#102), or to lose the unsaved changes
-    /// of its tab (#212). It is the first one waiting in [`Shell::confirm_large_open`].
-    /// It is read again (#210) and loads like any other file. The next one waiting then
-    /// gets the bar (#148). The number is the [`PendingLargeOpen::id`] of the file that
-    /// the bar showed.
-    LargeOpenConfirmed(u64),
-    /// The user chose not to load the file: drop the first one waiting and
-    /// leave the tabs as they are. The next one waiting then gets the bar (#148). The
-    /// number is the id of the file that the bar showed, as above.
-    LargeOpenCancelled(u64),
+    /// The user said yes to loading the first file that waits in [`Shell::confirm_load`]
+    /// (#102, #212). It is read again (#210) and loads like any other file. The next one
+    /// waiting then gets the bar (#148). The number is the [`PendingLoad::id`] of the file
+    /// that the bar showed.
+    LoadConfirmed(u64),
+    /// The user said no: drop the first file that waits and leave the tabs as they are.
+    /// The next one waiting then gets the bar (#148). The number is the id of the file
+    /// that the bar showed, as above.
+    LoadCancelled(u64),
     /// The "save as" dialog for document `id` was closed (`None` = cancelled).
     SavePicked {
         id: TabId,
@@ -720,13 +719,12 @@ const LARGE_FILE_BYTES: usize = 8 * 1024 * 1024;
 /// the line is measured that way too, and a lone `\r` does not make it shorter (#148).
 const LARGE_FILE_LINE_BYTES: usize = 500_000;
 
-/// A file that waits for the user's answer to "this file is large, open it anyway?"
-/// (#102), or load it again (#236). A file that is not large waits here too, if "Reopen
-/// as…" would throw away the unsaved changes of its tab (#212). It does not hold the
-/// text, because a yes loads what is in the file by then (#210). The question is a bar
-/// in the window (ADR-0007).
+/// A file that is loaded only if the user says yes, because it is large (#102, #236) or
+/// because "Reopen as…" would throw away the unsaved changes of its tab (#212). It does
+/// not hold the text, because a yes loads what is in the file by then (#210). The
+/// question is a bar in the window (ADR-0007).
 #[derive(Debug, Clone)]
-struct PendingLargeOpen {
+struct PendingLoad {
     /// A different number for each waiting file, so that an answer only counts for the
     /// file it was given for (#148). The bar for the next file appears in the same
     /// place with the same buttons. Without the id, two clicks that arrive together would
@@ -734,16 +732,15 @@ struct PendingLargeOpen {
     /// for the next one (#305).
     id: u64,
     file: FileToRead,
-    /// The size of the decoded text, for the prompt.
-    bytes: usize,
-    /// What was measured: the number of lines for the prompt, and whether lone `\r`s
-    /// are what made the long line (#148). `None` if the file is not large.
+    /// What was measured, for the prompt. `None` if the file is not large.
     scan: Option<LargeFileScan>,
 }
 
 /// What [`large_file_scan`] measured in a text that is over one of the limits.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct LargeFileScan {
+    /// The size of the decoded text.
+    bytes: usize,
     /// The lines the editor will show. A line ends at `\n`, at `\r\n` or at a lone
     /// `\r`, because cosmic-text ends a line there too. So a file from classic Mac OS
     /// (CR only) counts with its real number of lines, not as one (#148).
@@ -978,6 +975,7 @@ fn large_file_scan(content: &str) -> Option<LargeFileScan> {
     let long_line = longest >= LARGE_FILE_LINE_BYTES;
     (lines >= LARGE_FILE_LINES || long_line || content.len() >= LARGE_FILE_BYTES).then_some(
         LargeFileScan {
+            bytes: content.len(),
             lines,
             cr_joined: long_line && longest_shown < LARGE_FILE_LINE_BYTES,
         },
@@ -992,7 +990,7 @@ fn large_file_scan(content: &str) -> Option<LargeFileScan> {
 /// because the line endings are lone `\r`s, the text says so, whichever limit the file
 /// is over (#148). `loses_edits` says whether a yes throws away unsaved edits, and
 /// `waiting` is the number of large files that come after this one.
-fn large_open_prompt(pending: &PendingLargeOpen, loses_edits: bool, waiting: usize) -> String {
+fn load_prompt(pending: &PendingLoad, loses_edits: bool, waiting: usize) -> String {
     let path = &pending.file.path;
     let name = path.file_name().map_or_else(
         || path.display().to_string(),
@@ -1003,15 +1001,14 @@ fn large_open_prompt(pending: &PendingLargeOpen, loses_edits: bool, waiting: usi
             "\u{201c}{name}\u{201d} has unsaved changes. Loading it again will lose them."
         );
     };
-    let bytes = pending.bytes;
     // In MiB, like the limit `LARGE_FILE_BYTES`.
-    let size = format!("{:.1} MiB", bytes as f64 / (1024.0 * 1024.0));
+    let size = format!("{:.1} MiB", scan.bytes as f64 / (1024.0 * 1024.0));
     // On screen this is many short lines. Only the core has one long one.
     const CR: &str =
         "uses classic Mac OS (CR) line endings, which are edited as one very long line";
     let scale = if scan.lines >= LARGE_FILE_LINES {
         format!("has {} lines ({size})", scan.lines)
-    } else if bytes >= LARGE_FILE_BYTES {
+    } else if scan.bytes >= LARGE_FILE_BYTES {
         format!("is {size}")
     } else if scan.cr_joined {
         CR.to_string()
@@ -1126,9 +1123,9 @@ struct Shell {
     /// (#212), because the user has just asked for them. [`Shell::view`] shows the bar for
     /// the first one. There can be several, from one drop or from the command line (#148,
     /// ADR-0048). An answer takes the first one out, and the next one gets the bar.
-    confirm_large_open: VecDeque<PendingLargeOpen>,
-    /// The id for the next file in [`Shell::confirm_large_open`] (#148).
-    next_large_open_id: u64,
+    confirm_load: VecDeque<PendingLoad>,
+    /// The id for the next file in [`Shell::confirm_load`] (#148).
+    next_load_id: u64,
     /// The save that waits for an answer because the file has changed on disk, if any
     /// (#51). The core sent [`Effect::ConfirmOverwrite`] instead of writing, and
     /// [`Shell::view`] shows the bar for it.
@@ -1252,8 +1249,8 @@ impl Shell {
                 goto_input: String::new(),
                 confirm_close: None,
                 confirm_quit: None,
-                confirm_large_open: VecDeque::new(),
-                next_large_open_id: 0,
+                confirm_load: VecDeque::new(),
+                next_load_id: 0,
                 confirm_overwrite: None,
                 drag_hover: false,
                 context_menu: None,
@@ -1469,10 +1466,10 @@ impl Shell {
 
             Message::FileRead { file, result } => self.load_file(file, result, false),
 
-            // The user wants the large file (#102). This is the first one waiting, and
-            // only if the answer was meant for it. The others keep their turn. The file
-            // is read here and not in the background (ADR-0048).
-            Message::LargeOpenConfirmed(id) => match self.take_large_open(id) {
+            // Load the first file that waits, but only if the answer was meant for it. The
+            // others keep their turn. The file is read here and not in the background
+            // (ADR-0048).
+            Message::LoadConfirmed(id) => match self.take_load(id) {
                 Some(p) => {
                     let path = &p.file.path;
                     // A pipe gives its text only once, and reading it again can hang the
@@ -1491,10 +1488,10 @@ impl Shell {
                 None => Task::none(),
             },
 
-            // The user does not want the large file (#102): drop it and open nothing.
-            // The user is still asked about the others that wait (#148).
-            Message::LargeOpenCancelled(id) => {
-                self.take_large_open(id);
+            // Drop the file and load nothing. The user is still asked about the others
+            // that wait (#148).
+            Message::LoadCancelled(id) => {
+                self.take_load(id);
                 Task::none()
             }
 
@@ -1517,7 +1514,7 @@ impl Shell {
                     self.error = None;
                     // The file now has the text of the tab, so the question whether to
                     // load it again has no point any more.
-                    self.confirm_large_open.retain(|p| p.file.tab != Some(id));
+                    self.confirm_load.retain(|p| p.file.tab != Some(id));
                     self.apply_core(
                         core::Message::FileSaved {
                             id,
@@ -1902,7 +1899,7 @@ impl Shell {
                 return Task::none();
             }
             // Only what was read last for a tab counts, so an older question goes.
-            self.confirm_large_open.retain(|p| p.file.tab != Some(id));
+            self.confirm_load.retain(|p| p.file.tab != Some(id));
         }
         // Take the fingerprint first, while the bytes are here, so that the file is read
         // only once (#51). The decoding then takes the bytes over, so that valid UTF-8,
@@ -1922,22 +1919,21 @@ impl Shell {
         self.error = None;
         // Ask about a large file, behind those already waiting (#148), or in front of
         // them about unsaved changes (#212). The text is dropped, and
-        // `LargeOpenConfirmed` reads the file again (#210).
+        // `LoadConfirmed` reads the file again (#210).
         if !agreed {
             let scan = large_file_scan(&content);
             // Only "Reopen as…" decodes strictly. The bar with "Reload" has already said
             // that there are unsaved edits.
             let reopened = matches!(file.decode, core::Decode::Strict(_));
             if scan.is_some() || (reopened && self.loses_edits(&file)) {
-                let place = scan.map_or(0, |_| self.confirm_large_open.len());
-                let pending = PendingLargeOpen {
-                    id: self.next_large_open_id,
+                let place = scan.map_or(0, |_| self.confirm_load.len());
+                let pending = PendingLoad {
+                    id: self.next_load_id,
                     file,
-                    bytes: content.len(),
                     scan,
                 };
-                self.next_large_open_id += 1;
-                self.confirm_large_open.insert(place, pending);
+                self.next_load_id += 1;
+                self.confirm_load.insert(place, pending);
                 return Task::none();
             }
         }
@@ -2043,13 +2039,13 @@ impl Shell {
         docs.iter().any(|d| Some(d.id) == file.tab && d.dirty())
     }
 
-    /// Take the first waiting large file, if `id` is its id (#148, ADR-0048). The bar
-    /// only ever shows the first one, so an answer with another id is an old one, such
+    /// Take the first file that waits, if `id` is its id (#148, ADR-0048). The bar only
+    /// ever shows the first one, so an answer with another id is an old one, such
     /// as the second of two clicks that arrived together. It is ignored. A click that
     /// waited while a file loaded has the new id (#305).
-    fn take_large_open(&mut self, id: u64) -> Option<PendingLargeOpen> {
-        if self.confirm_large_open.front()?.id == id {
-            self.confirm_large_open.pop_front()
+    fn take_load(&mut self, id: u64) -> Option<PendingLoad> {
+        if self.confirm_load.front()?.id == id {
+            self.confirm_load.pop_front()
         } else {
             None
         }
@@ -2089,7 +2085,7 @@ impl Shell {
             // 1. Remove the buffers of closed tabs, and the questions about them.
             let live: HashSet<TabId> = self.core.docs.iter().map(|d| d.id).collect();
             self.editors.retain(|id, _| live.contains(id));
-            self.confirm_large_open
+            self.confirm_load
                 .retain(|p| p.file.tab.is_none_or(|id| live.contains(&id)));
 
             // 2. Create a buffer for each tab that has none.
@@ -2928,8 +2924,8 @@ impl Shell {
         if self.confirm_quit.is_some() {
             layout = layout.push(self.quit_confirm_bar());
         }
-        if !self.confirm_large_open.is_empty() {
-            layout = layout.push(self.large_open_confirm_bar());
+        if !self.confirm_load.is_empty() {
+            layout = layout.push(self.load_confirm_bar());
         }
         // The bars for files that changed on disk (#51). The question about a save over
         // a changed file takes the place of the bar for the active tab, and so does the
@@ -2937,7 +2933,7 @@ impl Shell {
         // The first of them can be about another tab (#218).
         let doc = self.core.active_doc();
         let asks_to_reload = self
-            .confirm_large_open
+            .confirm_load
             .front()
             .is_some_and(|p| p.file.tab == Some(doc.id));
         if self.confirm_overwrite.is_some() {
@@ -3058,22 +3054,22 @@ impl Shell {
         .into()
     }
 
-    /// The bar for the first file of [`Shell::confirm_large_open`]. If a yes loses unsaved
+    /// The bar for the first file of [`Shell::confirm_load`]. If a yes loses unsaved
     /// edits, it says so, and the button is red.
-    fn large_open_confirm_bar(&self) -> Element<'_, Message> {
-        let Some(pending) = self.confirm_large_open.front() else {
+    fn load_confirm_bar(&self) -> Element<'_, Message> {
+        let Some(pending) = self.confirm_load.front() else {
             return row![].into(); // `view` only calls this while a file waits
         };
         let ui = self.ui_font();
         let t = self.tokens();
         let loses_edits = self.loses_edits(&pending.file);
-        let prompt = large_open_prompt(pending, loses_edits, self.confirm_large_open.len() - 1);
+        let prompt = load_prompt(pending, loses_edits, self.confirm_load.len() - 1);
         let label = if pending.file.tab.is_none() {
             "Open anyway"
         } else {
             "Load anyway"
         };
-        let yes = button(text(label).font(ui)).on_press(Message::LargeOpenConfirmed(pending.id));
+        let yes = button(text(label).font(ui)).on_press(Message::LoadConfirmed(pending.id));
         let yes = if loses_edits {
             yes.style(theme::danger(t))
         } else {
@@ -3089,7 +3085,7 @@ impl Shell {
                     yes,
                     button(text("Cancel").font(ui))
                         .style(theme::ghost(t))
-                        .on_press(Message::LargeOpenCancelled(pending.id)),
+                        .on_press(Message::LoadCancelled(pending.id)),
                 ]
                 .spacing(8),
             ]
@@ -4719,10 +4715,11 @@ mod tests {
         format!("{}\n", "a".repeat(line_bytes - 1)).repeat(lines)
     }
 
-    /// What the scan returns for a text of `lines` lines, if no line is long only
-    /// because of `\r`.
-    fn scan(lines: usize) -> LargeFileScan {
+    /// What the scan returns for `text` if it is large and has `lines` lines, none of
+    /// them long only because of `\r`.
+    fn scan(text: &str, lines: usize) -> LargeFileScan {
         LargeFileScan {
+            bytes: text.len(),
             lines,
             cr_joined: false,
         }
@@ -4742,12 +4739,12 @@ mod tests {
         });
         // The file waits for the answer. Nothing is loaded or shaped.
         let pending = shell
-            .confirm_large_open
+            .confirm_load
             .front()
             .expect("a many-line file arms the confirm bar");
         assert_eq!(pending.scan.unwrap().lines, LARGE_FILE_LINES);
         assert_eq!(
-            large_open_prompt(pending, false, 0),
+            load_prompt(pending, false, 0),
             "\u{201c}huge.log\u{201d} has 50000 lines (0.1 MiB). Opening it may take a while \
              and, for the largest files, use several GB of memory."
         );
@@ -4769,7 +4766,7 @@ mod tests {
             result: Ok(wide.into_bytes()),
         });
         let pending = shell
-            .confirm_large_open
+            .confirm_load
             .front()
             .expect("a many-megabyte file arms the confirm bar");
         assert_eq!(pending.scan.unwrap().lines, 40_000);
@@ -4778,7 +4775,7 @@ mod tests {
             "the line gate did not trip"
         );
         assert_eq!(
-            large_open_prompt(pending, false, 0),
+            load_prompt(pending, false, 0),
             "\u{201c}wide.csv\u{201d} is 9.8 MiB. Opening it may take a while and, for the \
              largest files, use several GB of memory."
         );
@@ -4800,12 +4797,12 @@ mod tests {
             result: Ok(long.into_bytes()),
         });
         let pending = shell
-            .confirm_large_open
+            .confirm_load
             .front()
             .expect("an enormous single line arms the confirm bar");
         assert_eq!(pending.scan.unwrap().lines, 1);
         assert_eq!(
-            large_open_prompt(pending, false, 0),
+            load_prompt(pending, false, 0),
             "\u{201c}oneline.txt\u{201d} has a very long line. Opening it may take a while \
              and, for the largest files, use several GB of memory."
         );
@@ -4832,7 +4829,7 @@ mod tests {
         assert!(one_more_line.len() < LARGE_FILE_BYTES);
         assert_eq!(
             large_file_scan(&one_more_line),
-            Some(scan(LARGE_FILE_LINES))
+            Some(scan(&one_more_line, LARGE_FILE_LINES))
         );
 
         // The missing bytes on the last line, which is still short, and as many lines
@@ -4842,7 +4839,7 @@ mod tests {
         let heavier = format!("{}{}\n", &under[..under.len() - 1], "b".repeat(pad));
         assert_eq!(heavier.len(), LARGE_FILE_BYTES);
         assert_eq!(heavier.lines().count(), under_lines);
-        assert_eq!(large_file_scan(&heavier), Some(scan(under_lines)));
+        assert_eq!(large_file_scan(&heavier), Some(scan(&heavier, under_lines)));
 
         // One line as long as the limit for a single line, in place of the last 3,000
         // short ones. That is fewer lines and fewer bytes than `under`, so only this
@@ -4854,7 +4851,10 @@ mod tests {
         );
         assert!(stretched.len() < under.len());
         assert_eq!(stretched.lines().count(), under_lines - 2_999);
-        assert_eq!(large_file_scan(&stretched), Some(scan(under_lines - 2_999)));
+        assert_eq!(
+            large_file_scan(&stretched),
+            Some(scan(&stretched, under_lines - 2_999))
+        );
     }
 
     #[test]
@@ -4864,10 +4864,7 @@ mod tests {
             file: FileToRead::opening("/tmp/small.txt"),
             result: Ok("just a few lines\nnothing huge\n".as_bytes().to_vec()),
         });
-        assert!(
-            shell.confirm_large_open.is_empty(),
-            "no prompt for a small file"
-        );
+        assert!(shell.confirm_load.is_empty(), "no prompt for a small file");
         assert_eq!(
             shell.active_editor().text().trim_end(),
             "just a few lines\nnothing huge"
@@ -4887,8 +4884,8 @@ mod tests {
         let newer = "b".repeat(LARGE_FILE_LINE_BYTES + 1);
         std::fs::write(&path, &newer).expect("change the file");
 
-        let _ = shell.update(Message::LargeOpenConfirmed(front_id(&shell)));
-        assert!(shell.confirm_large_open.is_empty(), "nothing asks again");
+        let _ = shell.update(Message::LoadConfirmed(front_id(&shell)));
+        assert!(shell.confirm_load.is_empty(), "nothing asks again");
         let doc = shell.core.active_doc();
         assert_eq!(doc.title(), "oneline.txt");
         assert!(doc.content() == newer, "the tab has the newer text");
@@ -4908,8 +4905,8 @@ mod tests {
         let (mut shell, _) = Shell::new();
         let path = ask_about_long_line(&mut shell, dir.path(), "oneline.txt");
         std::fs::remove_file(&path).expect("delete the file");
-        let _ = shell.update(Message::LargeOpenConfirmed(front_id(&shell)));
-        assert!(shell.confirm_large_open.is_empty());
+        let _ = shell.update(Message::LoadConfirmed(front_id(&shell)));
+        assert!(shell.confirm_load.is_empty());
         assert!(shell.error.is_some(), "the error is shown");
         assert_eq!(shell.core.docs.len(), 1);
         assert_eq!(shell.core.active_doc().title(), "Untitled");
@@ -4919,8 +4916,8 @@ mod tests {
         let path = dir.path().join("grown.log");
         let (mut shell, id) = asking_to_load_again(path.to_str().unwrap(), false);
         std::fs::write(&path, [0xFF]).expect("change the file");
-        let _ = shell.update(Message::LargeOpenConfirmed(front_id(&shell)));
-        assert!(shell.confirm_large_open.is_empty());
+        let _ = shell.update(Message::LoadConfirmed(front_id(&shell)));
+        assert!(shell.confirm_load.is_empty());
         assert!(shell.error.is_some(), "the refusal is shown");
         assert_eq!(shell.core.docs[0].content(), "small");
         assert_eq!(shell.editors[&id].text(), "small");
@@ -4934,8 +4931,8 @@ mod tests {
         // this fails without the check, where a pipe would hang the test.
         let (mut shell, _) = Shell::new();
         read_gated(&mut shell, "/dev/null", "a".repeat(LARGE_FILE_LINE_BYTES));
-        let _ = shell.update(Message::LargeOpenConfirmed(front_id(&shell)));
-        assert!(shell.confirm_large_open.is_empty());
+        let _ = shell.update(Message::LoadConfirmed(front_id(&shell)));
+        assert!(shell.confirm_load.is_empty());
         assert!(shell.error.is_some(), "the error is shown");
         assert_eq!(shell.core.docs.len(), 1);
         assert_eq!(shell.core.active_doc().title(), "Untitled");
@@ -4944,17 +4941,13 @@ mod tests {
     #[test]
     fn cancelling_a_large_open_loads_nothing() {
         let (mut shell, _) = Shell::new();
-        shell.confirm_large_open.push_back(PendingLargeOpen {
+        shell.confirm_load.push_back(PendingLoad {
             id: 0,
             file: FileToRead::opening("/tmp/huge.log"),
-            bytes: LARGE_FILE_BYTES,
-            scan: Some(scan(LARGE_FILE_LINES)),
+            scan: Some(scan("", LARGE_FILE_LINES)),
         });
-        let _ = shell.update(Message::LargeOpenCancelled(front_id(&shell)));
-        assert!(
-            shell.confirm_large_open.is_empty(),
-            "cancelling clears the bar"
-        );
+        let _ = shell.update(Message::LoadCancelled(front_id(&shell)));
+        assert!(shell.confirm_load.is_empty(), "cancelling clears the bar");
         assert_eq!(shell.core.docs.len(), 1);
         assert_eq!(
             shell.active_editor().text().trim_end(),
@@ -4981,20 +4974,15 @@ mod tests {
         path
     }
 
-    /// The id of the file that the large-file bar shows, which is the one its buttons
-    /// answer for.
+    /// The id of the file that the bar shows, which is the one its buttons answer for.
     fn front_id(shell: &Shell) -> u64 {
-        shell
-            .confirm_large_open
-            .front()
-            .expect("a file is waiting")
-            .id
+        shell.confirm_load.front().expect("a file is waiting").id
     }
 
     /// The files that wait for an answer, in their order.
     fn queued(shell: &Shell) -> Vec<&Path> {
         shell
-            .confirm_large_open
+            .confirm_load
             .iter()
             .map(|p| p.file.path.as_path())
             .collect()
@@ -5012,14 +5000,14 @@ mod tests {
         assert_eq!(queued(&shell), [Path::new("/tmp/many.log"), &wide]);
 
         // Cancel drops only the first file. The second one gets the bar.
-        let _ = shell.update(Message::LargeOpenCancelled(front_id(&shell)));
+        let _ = shell.update(Message::LoadCancelled(front_id(&shell)));
         assert_eq!(queued(&shell), [&wide]);
         assert_eq!(shell.core.docs.len(), 1, "nothing was opened");
         let _ = shell.view(); // the bar can be built for the second file
 
         // Now the second file is opened. The first was never loaded.
-        let _ = shell.update(Message::LargeOpenConfirmed(front_id(&shell)));
-        assert!(shell.confirm_large_open.is_empty());
+        let _ = shell.update(Message::LoadConfirmed(front_id(&shell)));
+        assert!(shell.confirm_load.is_empty());
         assert_eq!(shell.core.active_doc().title(), "wide.txt");
         assert_eq!(shell.core.docs.len(), 1, "it reused the blank tab");
     }
@@ -5030,15 +5018,15 @@ mod tests {
         let (mut shell, _) = Shell::new();
         ask_about_long_line(&mut shell, dir.path(), "wide.txt");
         read_gated(&mut shell, "/tmp/many.log", "x\n".repeat(LARGE_FILE_LINES));
-        let _ = shell.update(Message::LargeOpenConfirmed(front_id(&shell)));
+        let _ = shell.update(Message::LoadConfirmed(front_id(&shell)));
         assert_eq!(shell.core.active_doc().title(), "wide.txt");
         assert_eq!(
             queued(&shell),
             [Path::new("/tmp/many.log")],
             "the second file is still offered after the first opens"
         );
-        let _ = shell.update(Message::LargeOpenCancelled(front_id(&shell)));
-        assert!(shell.confirm_large_open.is_empty());
+        let _ = shell.update(Message::LoadCancelled(front_id(&shell)));
+        assert!(shell.confirm_load.is_empty());
         assert_eq!(shell.core.docs.len(), 1);
     }
 
@@ -5050,14 +5038,16 @@ mod tests {
         // off by one gives another result.
         for ending in ["\n", "\r\n", "\r"] {
             let line = format!("x{ending}");
+            let ended = line.repeat(LARGE_FILE_LINES);
             assert_eq!(
-                large_file_scan(&line.repeat(LARGE_FILE_LINES)),
-                Some(scan(LARGE_FILE_LINES)),
+                large_file_scan(&ended),
+                Some(scan(&ended, LARGE_FILE_LINES)),
                 "{ending:?}: a final line ending does not start another line"
             );
+            let open = format!("{}x", line.repeat(LARGE_FILE_LINES - 1));
             assert_eq!(
-                large_file_scan(&format!("{}x", line.repeat(LARGE_FILE_LINES - 1))),
-                Some(scan(LARGE_FILE_LINES)),
+                large_file_scan(&open),
+                Some(scan(&open, LARGE_FILE_LINES)),
                 "{ending:?}: an unterminated last line counts"
             );
             assert_eq!(
@@ -5069,9 +5059,10 @@ mod tests {
         // A lone `\r` right before a `\r\n` ends a line too: first "x", then an empty
         // line.
         let pair = "x\r\r\n";
+        let pairs = pair.repeat(LARGE_FILE_LINES / 2);
         assert_eq!(
-            large_file_scan(&pair.repeat(LARGE_FILE_LINES / 2)),
-            Some(scan(LARGE_FILE_LINES))
+            large_file_scan(&pairs),
+            Some(scan(&pairs, LARGE_FILE_LINES))
         );
         assert_eq!(
             large_file_scan(&pair.repeat(LARGE_FILE_LINES / 2 - 1)),
@@ -5088,10 +5079,10 @@ mod tests {
         let mac = "abcdefghijk\r".repeat(LARGE_FILE_LINES);
         assert_eq!(mac.len(), 600_000);
         read_gated(&mut shell, "/tmp/mac.txt", mac);
-        let pending = shell.confirm_large_open.front().expect("gated");
+        let pending = shell.confirm_load.front().expect("gated");
         assert_eq!(pending.scan.unwrap().lines, LARGE_FILE_LINES);
         assert_eq!(
-            large_open_prompt(pending, false, 0),
+            load_prompt(pending, false, 0),
             "\u{201c}mac.txt\u{201d} has 50000 lines (0.6 MiB) and uses classic Mac OS (CR) \
              line endings, which are edited as one very long line. Opening it may take a \
              while and, for the largest files, use several GB of memory."
@@ -5109,11 +5100,11 @@ mod tests {
         let (mut shell, _) = Shell::new();
         let mac = "abcdefghijk\r".repeat(45_000);
         read_gated(&mut shell, "/tmp/mac.txt", mac);
-        let pending = shell.confirm_large_open.front().expect("gated");
+        let pending = shell.confirm_load.front().expect("gated");
         assert_eq!(pending.scan.unwrap().lines, 45_000);
         assert!(pending.scan.unwrap().cr_joined);
         assert_eq!(
-            large_open_prompt(pending, false, 0),
+            load_prompt(pending, false, 0),
             "\u{201c}mac.txt\u{201d} uses classic Mac OS (CR) line endings, which are edited \
              as one very long line. Opening it may take a while and, for the largest files, \
              use several GB of memory."
@@ -5131,58 +5122,56 @@ mod tests {
         ask_about_long_line(&mut shell, dir.path(), "first.txt");
         let second = ask_about_long_line(&mut shell, dir.path(), "second.txt");
         let first = front_id(&shell);
-        let _ = shell.update(Message::LargeOpenConfirmed(first));
+        let _ = shell.update(Message::LoadConfirmed(first));
         assert_eq!(shell.core.active_doc().title(), "first.txt");
 
         // The same click again, and then a late Cancel. Both name the first file.
-        let _ = shell.update(Message::LargeOpenConfirmed(first));
-        let _ = shell.update(Message::LargeOpenCancelled(first));
+        let _ = shell.update(Message::LoadConfirmed(first));
+        let _ = shell.update(Message::LoadCancelled(first));
         assert_eq!(queued(&shell), [&second]);
         assert_eq!(shell.core.docs.len(), 1, "the second file was not opened");
 
-        let _ = shell.update(Message::LargeOpenCancelled(front_id(&shell)));
-        assert!(shell.confirm_large_open.is_empty());
+        let _ = shell.update(Message::LoadCancelled(front_id(&shell)));
+        assert!(shell.confirm_load.is_empty());
     }
 
     #[test]
     fn the_prompt_says_how_many_more_large_files_are_waiting() {
         // The bar comes back for each waiting file. The first one says so, so that this
         // surprises nobody (#148).
-        let pending = PendingLargeOpen {
+        let pending = PendingLoad {
             id: 0,
             file: FileToRead::opening("/tmp/huge.log"),
-            bytes: 0,
-            scan: Some(scan(LARGE_FILE_LINES)),
+            scan: Some(scan("", LARGE_FILE_LINES)),
         };
         let base = "\u{201c}huge.log\u{201d} has 50000 lines (0.0 MiB). Opening it may take a \
                     while and, for the largest files, use several GB of memory.";
-        assert_eq!(large_open_prompt(&pending, false, 0), base);
+        assert_eq!(load_prompt(&pending, false, 0), base);
         assert_eq!(
-            large_open_prompt(&pending, false, 1),
+            load_prompt(&pending, false, 1),
             format!("{base} 1 more large file is waiting.")
         );
         assert_eq!(
-            large_open_prompt(&pending, false, 2),
+            load_prompt(&pending, false, 2),
             format!("{base} 2 more large files are waiting.")
         );
     }
 
     #[test]
     fn the_prompt_fits_a_file_that_is_already_open() {
-        let pending = PendingLargeOpen {
+        let pending = PendingLoad {
             id: 0,
             file: FileToRead {
                 tab: Some(1),
                 ..FileToRead::opening("/tmp/huge.log")
             },
-            bytes: 0,
-            scan: Some(scan(LARGE_FILE_LINES)),
+            scan: Some(scan("", LARGE_FILE_LINES)),
         };
         let base = "\u{201c}huge.log\u{201d} has 50000 lines (0.0 MiB). Loading it again may \
                     take a while and, for the largest files, use several GB of memory.";
-        assert_eq!(large_open_prompt(&pending, false, 0), base);
+        assert_eq!(load_prompt(&pending, false, 0), base);
         assert_eq!(
-            large_open_prompt(&pending, true, 1),
+            load_prompt(&pending, true, 1),
             format!("{base} Your unsaved edits will be lost. 1 more large file is waiting.")
         );
     }
@@ -5199,10 +5188,10 @@ mod tests {
             "/tmp/mac.txt",
             format!("{}\r", "a".repeat(199)).repeat(42_000),
         );
-        let pending = shell.confirm_large_open.front().expect("gated");
+        let pending = shell.confirm_load.front().expect("gated");
         assert_eq!(pending.scan.unwrap().lines, 42_000);
         assert_eq!(
-            large_open_prompt(pending, false, 0),
+            load_prompt(pending, false, 0),
             "\u{201c}mac.txt\u{201d} is 8.0 MiB and uses classic Mac OS (CR) line endings, \
              which are edited as one very long line. Opening it may take a while and, for \
              the largest files, use several GB of memory."
@@ -5217,6 +5206,7 @@ mod tests {
         assert_eq!(
             large_file_scan(&format!("{half}\r{half}")),
             Some(LargeFileScan {
+                bytes: LARGE_FILE_LINE_BYTES + 1,
                 lines: 2,
                 cr_joined: true,
             })
@@ -5224,8 +5214,10 @@ mod tests {
         // A line that is long on screen as well stays "a very long line", even if there
         // are lone `\r`s elsewhere in the file.
         let long = "c".repeat(LARGE_FILE_LINE_BYTES);
-        assert_eq!(large_file_scan(&format!("a\rb\n{long}")), Some(scan(3)));
-        assert_eq!(large_file_scan(&format!("a\r{long}")), Some(scan(2)));
+        for (start, lines) in [("a\rb\n", 3), ("a\r", 2)] {
+            let text = format!("{start}{long}");
+            assert_eq!(large_file_scan(&text), Some(scan(&text, lines)));
+        }
     }
 
     // ---- Quitting and closing the window (#69) ----
@@ -6278,8 +6270,8 @@ mod tests {
             assert_eq!(queued(&shell), [path.as_path()], "disk = {disk}");
             assert_eq!(shell.core.docs[0].content(), "small", "disk = {disk}");
 
-            let _ = shell.update(Message::LargeOpenConfirmed(front_id(&shell)));
-            assert!(shell.confirm_large_open.is_empty());
+            let _ = shell.update(Message::LoadConfirmed(front_id(&shell)));
+            assert!(shell.confirm_load.is_empty());
             assert_eq!(shell.core.docs.len(), 2, "disk = {disk}");
             let doc = &shell.core.docs[0];
             assert_eq!(doc.id, id);
@@ -6320,7 +6312,7 @@ mod tests {
                 "saved to {path}: only the question about the other file stays"
             );
             // A late click on the question changes nothing either.
-            let _ = shell.update(Message::LargeOpenConfirmed(question));
+            let _ = shell.update(Message::LoadConfirmed(question));
             assert_eq!(shell.core.active_doc().content(), "mine small");
         }
     }
@@ -6338,7 +6330,7 @@ mod tests {
         });
         for text in ["old".to_string(), "a".repeat(LARGE_FILE_LINE_BYTES)] {
             let _ = shell.update(reload_result("/tmp/a.txt", id, &text, true));
-            assert!(shell.confirm_large_open.is_empty());
+            assert!(shell.confirm_load.is_empty());
             assert_eq!(shell.core.active_doc().content(), "mine");
         }
     }
@@ -6360,7 +6352,7 @@ mod tests {
 
         let _ = shell.update(reload_result("/tmp/other.txt", other, "newer", true));
         assert!(shell.confirm_overwrite.is_some(), "that was another tab");
-        let _ = shell.update(Message::LargeOpenConfirmed(front_id(&shell)));
+        let _ = shell.update(Message::LoadConfirmed(front_id(&shell)));
         assert!(shell.confirm_overwrite.is_none());
     }
 
@@ -6386,10 +6378,10 @@ mod tests {
         let old = front_id(&shell);
         let big = "b".repeat(LARGE_FILE_LINE_BYTES);
         let _ = shell.update(reload_result("/tmp/grown.log", id, &big, false));
-        assert_eq!(shell.confirm_large_open.len(), 1);
+        assert_eq!(shell.confirm_load.len(), 1);
         assert_ne!(front_id(&shell), old);
         let _ = shell.update(reload_result("/tmp/grown.log", id, "cut", true));
-        assert!(shell.confirm_large_open.is_empty());
+        assert!(shell.confirm_load.is_empty());
         assert_eq!(shell.core.docs[0].content(), "cut");
 
         let (mut shell, id) = asking_to_load_again("/tmp/grown.log", false);
@@ -6400,7 +6392,7 @@ mod tests {
             },
             result: Err("gone".to_string()),
         });
-        assert!(shell.confirm_large_open.is_empty());
+        assert!(shell.confirm_load.is_empty());
         assert_eq!(shell.error.as_deref(), Some("gone"));
     }
 
@@ -6423,8 +6415,8 @@ mod tests {
         let reopen = Message::ReopenAs("ISO-8859-2".to_string());
         update_and_finish(&mut shell, reopen.clone());
         assert_eq!(shell.core.active_doc().content(), "mine café");
-        let _ = shell.update(Message::LargeOpenCancelled(front_id(&shell)));
-        assert!(shell.confirm_large_open.is_empty());
+        let _ = shell.update(Message::LoadCancelled(front_id(&shell)));
+        assert!(shell.confirm_load.is_empty());
         let doc = shell.core.active_doc();
         assert_eq!((doc.content(), doc.dirty()), ("mine café", true));
         assert_eq!(shell.status().encoding, "Windows-1252");
@@ -6433,8 +6425,8 @@ mod tests {
         update_and_finish(&mut shell, reopen);
         let _ = shell.update(Message::NewTab);
         std::fs::write(&path, b"\xe9t\xe9").expect("change the file");
-        let _ = shell.update(Message::LargeOpenConfirmed(front_id(&shell)));
-        assert!(shell.confirm_large_open.is_empty(), "nothing asks again");
+        let _ = shell.update(Message::LoadConfirmed(front_id(&shell)));
+        assert!(shell.confirm_load.is_empty(), "nothing asks again");
         assert_eq!(shell.core.active_doc().content(), "");
         let doc = &shell.core.docs[0];
         assert_eq!((doc.content(), doc.dirty()), ("été", false));
@@ -6463,7 +6455,7 @@ mod tests {
         let mut shell = edited_file(&path, b"caf\xe9");
         let reopen = Message::ReopenAs("UTF-8".to_string());
         update_and_finish(&mut shell, reopen.clone());
-        assert!(shell.confirm_large_open.is_empty());
+        assert!(shell.confirm_load.is_empty());
         assert!(shell.error.is_some(), "the refusal is shown");
         assert_eq!(shell.core.active_doc().content(), "mine café");
 
@@ -6472,7 +6464,7 @@ mod tests {
         update_and_finish(&mut shell, reopen);
         assert!(shell.error.is_none());
         std::fs::write(&path, b"caf\xe9").expect("change the file");
-        let _ = shell.update(Message::LargeOpenConfirmed(front_id(&shell)));
+        let _ = shell.update(Message::LoadConfirmed(front_id(&shell)));
         assert!(shell.error.is_some(), "the refusal is shown");
         assert_eq!(shell.core.active_doc().content(), "mine café");
     }
@@ -6486,11 +6478,11 @@ mod tests {
         update_and_finish(&mut shell, Message::ReopenAs("UTF-8".to_string()));
         assert_eq!(queued(&shell), [path.as_path()]);
         assert!(
-            shell.confirm_large_open[0].scan.is_some(),
+            shell.confirm_load[0].scan.is_some(),
             "it says that the file is large"
         );
-        let _ = shell.update(Message::LargeOpenConfirmed(front_id(&shell)));
-        assert!(shell.confirm_large_open.is_empty(), "nothing asks again");
+        let _ = shell.update(Message::LoadConfirmed(front_id(&shell)));
+        assert!(shell.confirm_load.is_empty(), "nothing asks again");
         assert_eq!(shell.core.active_doc().char_count(), LARGE_FILE_LINE_BYTES);
     }
 
@@ -6506,7 +6498,7 @@ mod tests {
             update_and_finish(&mut shell, Message::ReopenAs(encoding.to_string()));
             assert_eq!(queued(&shell), [&path, Path::new("/tmp/many.log")]);
         }
-        let _ = shell.update(Message::LargeOpenConfirmed(front_id(&shell)));
+        let _ = shell.update(Message::LoadConfirmed(front_id(&shell)));
         assert_eq!(shell.status().encoding, "ISO-8859-15");
         assert_eq!(queued(&shell), [Path::new("/tmp/many.log")]);
     }
@@ -8365,7 +8357,7 @@ mod tests {
             std::fs::write(&path, &latin).expect("change the file");
             update_and_finish(&mut shell, Message::ReloadChangedFile);
             if !tail.is_empty() {
-                let _ = shell.update(Message::LargeOpenConfirmed(front_id(&shell)));
+                let _ = shell.update(Message::LoadConfirmed(front_id(&shell)));
             }
             assert!(shell.core.active_doc().content() == format!("café crème{tail}"));
             assert_eq!(shell.status().encoding, "Windows-1252");
@@ -8780,10 +8772,7 @@ mod ui_tests {
             file: FileToRead::opening("/tmp/huge.log"),
             result: Ok(big.into_bytes()),
         });
-        assert!(
-            !shell.confirm_large_open.is_empty(),
-            "the big file armed the bar"
-        );
+        assert!(!shell.confirm_load.is_empty(), "the big file armed the bar");
 
         let mut ui = simulator(shell.view());
         // Both buttons have to be there.
@@ -8796,10 +8785,7 @@ mod ui_tests {
             let _ = shell.update(message);
         }
 
-        assert!(
-            shell.confirm_large_open.is_empty(),
-            "Cancel dismissed the bar"
-        );
+        assert!(shell.confirm_load.is_empty(), "Cancel dismissed the bar");
         assert_eq!(shell.core.docs.len(), 1, "nothing was opened");
         assert_eq!(
             shell.active_editor().text().trim_end(),
@@ -8823,7 +8809,7 @@ mod ui_tests {
             result: Ok(long.into_bytes()),
         });
         assert!(
-            !shell.confirm_large_open.is_empty(),
+            !shell.confirm_load.is_empty(),
             "the long line armed the bar"
         );
 
@@ -8835,7 +8821,7 @@ mod ui_tests {
         }
 
         assert!(
-            shell.confirm_large_open.is_empty(),
+            shell.confirm_load.is_empty(),
             "Open anyway dismissed the bar"
         );
         assert_eq!(
@@ -8859,8 +8845,8 @@ mod ui_tests {
                 result: Ok(big.into_bytes()),
             });
         }
-        let front = large_open_prompt(&shell.confirm_large_open[0], false, 1);
-        let back = large_open_prompt(&shell.confirm_large_open[1], false, 1);
+        let front = load_prompt(&shell.confirm_load[0], false, 1);
+        let back = load_prompt(&shell.confirm_load[1], false, 1);
         let mut ui = simulator(shell.view());
         assert!(
             ui.find(front.as_str()).is_ok(),
@@ -8902,7 +8888,7 @@ mod ui_tests {
         for message in ui.into_messages() {
             let _ = shell.update(message);
         }
-        assert!(shell.confirm_large_open.is_empty(), "nothing left waiting");
+        assert!(shell.confirm_load.is_empty(), "nothing left waiting");
         assert_eq!(shell.core.active_doc().title(), "oneline.txt");
     }
 
@@ -8992,7 +8978,7 @@ mod ui_tests {
                     assert!(
                         !matches!(
                             message,
-                            Message::LargeOpenConfirmed(_) | Message::LargeOpenCancelled(_)
+                            Message::LoadConfirmed(_) | Message::LoadCancelled(_)
                         ),
                         "the second click at {entry:?} answers: {message:?}"
                     );
@@ -9154,7 +9140,7 @@ mod ui_tests {
             meta: None,
         });
         let warns = |shell: &Shell| {
-            let prompt = large_open_prompt(&shell.confirm_large_open[0], true, 0);
+            let prompt = load_prompt(&shell.confirm_load[0], true, 0);
             simulator(shell.view()).find(prompt.as_str()).is_ok()
         };
         assert!(!warns(&shell), "nothing would be lost yet");

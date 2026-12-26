@@ -29,7 +29,7 @@ use iced::widget::{
     Column, Row, Space, button, column, container, mouse_area, pick_list, row, scrollable, stack,
     text, text_input,
 };
-use iced::{Element, Fill, Length, Point, Subscription, Task};
+use iced::{Element, Fill, Length, Point, Subscription, Task, Vector};
 use notepad_core as core;
 use notepad_core::{DiskMeta, DiskStatus, Effect, FindOption, TabId};
 use std::borrow::Cow;
@@ -547,8 +547,9 @@ enum Message {
     /// Right-click on the editor: open the cut/copy/paste/select-all menu (ADR-0161) at
     /// the last known position of the pointer.
     ContextMenuOpened,
-    /// Close the context menu, because the user clicked somewhere else.
-    ContextMenuDismissed,
+    /// Close the context menu or the menu behind `▾ N more`, because the user clicked
+    /// beside it.
+    MenusDismissed,
     /// Copy the selection to the clipboard and close the menu. Without a selection,
     /// only close it.
     ContextCopy,
@@ -1292,8 +1293,9 @@ impl Shell {
     ///
     /// Two messages get neither. [`Message::EditorCursorMoved`] comes with *every*
     /// movement of the pointer over the editor and only notes where it is (#97 item 3).
-    /// [`Message::WindowResized`] only notes the width, and iced redraws the window
-    /// after a resize anyway. Neither can move the caret or change a document.
+    /// [`Message::WindowResized`] only notes the width and closes an open menu, and iced
+    /// redraws the window after a resize anyway. Neither can move the caret or change a
+    /// document.
     ///
     /// The scroll messages ([`Message::ScrollNudge`], [`Message::ScrollSettle`] and the
     /// widget's `Scroll` action) cannot do that either, so they do not refresh the
@@ -1315,7 +1317,13 @@ impl Shell {
                     | Message::ScrollSettle
                     | Message::Edit(text_editor::Action::Scroll { .. })
             );
+        let notices = self.notices();
         let task = self.dispatch(message);
+        // A question that appears closes an open menu. Otherwise the first click on an
+        // answer would only do that (#291).
+        if self.notices() != notices {
+            self.close_menus();
+        }
         if changes_state {
             self.repaint_nudge = !self.repaint_nudge;
         }
@@ -1323,6 +1331,27 @@ impl Shell {
             self.refresh_readouts();
         }
         task
+    }
+
+    /// Close the right-click menu and the list of tabs.
+    fn close_menus(&mut self) {
+        self.context_menu = None;
+        self.tabs_menu_open = false;
+    }
+
+    /// Which questions the window asks, and whether it shows an error or "Drop files to
+    /// open". It is only there to be compared with an earlier one, so that a new question
+    /// is noticed.
+    fn notices(&self) -> impl PartialEq + use<> {
+        (
+            self.confirm_close.as_ref().map(|close| close.id),
+            self.confirm_quit,
+            self.confirm_large_open.front().map(|large| large.id),
+            self.confirm_overwrite.as_ref().map(|save| save.id),
+            self.core.active_doc().disk_status == DiskStatus::InSync,
+            self.error.is_some(),
+            self.drag_hover,
+        )
     }
 
     /// The colours of the interface (#70) for the current [`core::ThemeMode`].
@@ -1750,10 +1779,12 @@ impl Shell {
                 Task::none()
             }
 
-            // The tab strip needs the width to know which tabs fit (#70). Nothing else
-            // to do, because iced redraws the window after a resize anyway.
+            // The tab strip needs the width to know which tabs fit (#70). An open menu could
+            // now be out of sight and still take the next click, so it closes. iced redraws
+            // the window after a resize anyway.
             Message::WindowResized(width) => {
                 self.window_width = width;
+                self.close_menus();
                 Task::none()
             }
 
@@ -1777,8 +1808,8 @@ impl Shell {
                 self.context_menu = Some(self.cursor_in_editor);
                 Task::none()
             }
-            Message::ContextMenuDismissed => {
-                self.context_menu = None;
+            Message::MenusDismissed => {
+                self.close_menus();
                 Task::none()
             }
             // Copy the selection to the clipboard. If nothing is selected, only close
@@ -2511,18 +2542,13 @@ impl Shell {
     /// The menu with the tabs that do not fit on the strip (#70, ADR-0055), each with a
     /// button to choose it and a `×` to close it. `view` floats this card over the top
     /// right corner of the editor, so that it hangs below the `▾ N more` button. The
-    /// card has a fixed width and cuts off longer names. If all tabs fit, this returns
-    /// an empty element: after the window was made wider, the menu can still count as
-    /// open.
+    /// card has a fixed width and cuts off longer names.
     fn tabs_overflow_menu<'a>(
         &'a self,
         ui: iced::Font,
         t: theme::Tokens,
         split: &TabSplit<'a>,
     ) -> Element<'a, Message> {
-        if split.overflow.is_empty() {
-            return Space::new().into();
-        }
         let mut list = column![].spacing(2);
         for &i in &split.overflow {
             list = list.push(
@@ -2549,21 +2575,12 @@ impl Shell {
             .width(Length::Fixed(260.0))
             .clip(true)
             .style(theme::card(t));
-        // Fill the whole area of the editor and put the card in its top right corner, a
-        // few pixels in, so that it hangs below the `▾ N more` button. The area around
-        // the card is see-through and takes no clicks. So a click beside the card
-        // reaches the layer behind it, which closes the menu.
-        container(card)
+        // Put the card in the top right corner of the editor, a few pixels in, so that it
+        // hangs below the `▾ N more` button.
+        container(lifted(card, Vector::new(-8.0, 0.0)))
             .width(Fill)
-            .height(Fill)
             .align_x(iced::alignment::Horizontal::Right)
-            .align_y(iced::alignment::Vertical::Top)
-            .padding(iced::Padding {
-                top: 4.0,
-                right: 8.0,
-                bottom: 0.0,
-                left: 0.0,
-            })
+            .padding(iced::padding::top(4))
             .into()
     }
 
@@ -2757,42 +2774,30 @@ impl Shell {
 
         // A right-click on the editor opens a cut/copy/paste/select-all menu (#97 item
         // 3, ADR-0161). The editor widget ignores the right button, so the `mouse_area`
-        // around it can catch the click.
-        let editor = mouse_area(editor).on_right_press(Message::ContextMenuOpened);
-        let editor: Element<'_, Message> = match self.context_menu {
-            // The menu is open: float it over a see-through layer that covers the
-            // editor. A click beside the menu lands on that layer and closes the menu.
-            // The layer keeps the click to itself, so the caret in the editor stays
-            // where it is. While the menu is open nobody needs to know where the
-            // pointer is, so there is no `on_move` here.
-            Some(anchor) => stack![
-                editor,
-                mouse_area(container(text("")).width(Fill).height(Fill))
-                    .on_press(Message::ContextMenuDismissed)
-                    .on_right_press(Message::ContextMenuDismissed),
-                self.context_menu_card(ui, anchor),
-            ]
-            .into(),
-            // The menu is closed: follow the pointer, so that the next right-click
-            // knows where to open it. `update` does not repaint for this.
-            None => editor.on_move(Message::EditorCursorMoved).into(),
-        };
-        // The tab overflow menu, while it is open (#70, ADR-0055). It floats over the
-        // top right corner of the editor. The editor begins right under the tab strip,
-        // unless a bar is open between them, so this corner is just below the
-        // `▾ N more` button and no offset has to be worked out. As with the context
-        // menu, a see-through layer behind the menu closes it on a click beside it.
-        let editor: Element<'_, Message> = if self.tabs_menu_open && !split.overflow.is_empty() {
-            stack![
-                editor,
-                mouse_area(container(text("")).width(Fill).height(Fill))
-                    .on_press(Message::ToggleTabsMenu)
-                    .on_right_press(Message::ToggleTabsMenu),
-                self.tabs_overflow_menu(ui, t, &split),
-            ]
-            .into()
+        // around it can catch the click. The menu opens where the pointer is, so follow
+        // it. `update` does not repaint for this.
+        let editor = mouse_area(editor)
+            .on_right_press(Message::ContextMenuOpened)
+            .on_move(Message::EditorCursorMoved);
+        // The menu that is open, if any.
+        let menu = if let Some(anchor) = self.context_menu {
+            Some(self.context_menu_card(ui, anchor))
+        } else if self.tabs_menu_open && !split.overflow.is_empty() {
+            // After tabs were closed in it, the menu can still count as open although all
+            // tabs fit. Then there is nothing to show, and nothing may take a click.
+            //
+            // It hangs from the top right corner of the editor (#70, ADR-0055). The
+            // editor begins right under the tab strip, unless a bar is open between
+            // them, so this corner is just below the `▾ N more` button and no offset
+            // has to be worked out.
+            Some(self.tabs_overflow_menu(ui, t, &split))
         } else {
-            editor
+            None
+        };
+        let menu_open = menu.is_some();
+        let editor: Element<'_, Message> = match menu {
+            Some(menu) => stack![editor, menu].into(),
+            None => editor.into(),
         };
 
         let status: Element<'_, Message> = match &self.error {
@@ -2999,6 +3004,30 @@ impl Shell {
                 .style(theme::status_bar(t)),
         );
 
+        // While a menu is open, a see-through layer covers the whole window, and only the
+        // menu is above it. A click beside the menu lands on that layer, which closes the
+        // menu and keeps the click to itself (#291). Because the layer has a shape for the
+        // pointer, iced hides the pointer from what is below: no button lights up, and the
+        // wheel does not scroll the text.
+        //
+        // Without a menu, `content` is in a `column`, which to iced is the same as a
+        // `stack`. If it stood there alone, the find bar would forget which field has the
+        // keyboard when a menu opens or closes. It is not a `stack`, because that asks for
+        // the shape of the pointer once more per frame, and with wrapping on, the editor
+        // walks all its lines for that.
+        let content: Element<'_, Message> = if menu_open {
+            stack![
+                content,
+                mouse_area(Space::new().width(Fill).height(Fill))
+                    .on_press(Message::MenusDismissed)
+                    .on_right_press(Message::MenusDismissed)
+                    .interaction(iced::mouse::Interaction::Idle),
+            ]
+            .into()
+        } else {
+            column![content].into()
+        };
+
         // The About panel (#40), in the middle of the window. The layer behind it dims
         // the rest and closes the panel on a click beside it. The panel is not part of
         // the column, so it covers the editor instead of pushing it down.
@@ -3017,7 +3046,7 @@ impl Shell {
             ]
             .into()
         } else {
-            content.into()
+            content
         };
 
         // While a file is dragged over the window, show the "drop to open" overlay on
@@ -3250,9 +3279,7 @@ impl Shell {
 
     /// The right-click menu of the editor (#97 item 3, ADR-0161): a card with cut,
     /// copy, paste and select all. `anchor` is where the click was, counted from the
-    /// editor's top left corner. Each button does its action and closes the menu. A
-    /// `stack` puts all layers in the same top left corner, so padding moves the card
-    /// to its place.
+    /// editor's top left corner. Each button does its action and closes the menu.
     fn context_menu_card(&self, ui: iced::Font, anchor: Point) -> Element<'_, Message> {
         let t = self.tokens();
         let item = |label: &'static str, msg: Message| {
@@ -3273,17 +3300,9 @@ impl Shell {
         .padding(4)
         .width(Length::Fixed(160.0))
         .style(theme::card(t));
-        // Move the card to the pointer with padding at the top and on the left.
-        // `on_move` reports a place inside the editor, so neither is negative. After a
-        // click close to the right or the bottom edge, the card can reach beyond it.
-        container(card)
-            .padding(iced::Padding {
-                top: anchor.y,
-                left: anchor.x,
-                right: 0.0,
-                bottom: 0.0,
-            })
-            .into()
+        // After a click close to the right or the bottom edge, the card can reach beyond
+        // it (#230).
+        lifted(card, anchor - Point::ORIGIN)
     }
 
     /// The About panel (#40): the name and version of the app, its licence and the
@@ -3527,6 +3546,19 @@ const CONTROLS_UNIT_IDS: [&str; 3] = [
     "controls-ui-font",
     "controls-language",
 ];
+
+/// Move the card of a menu `by` so much, and lift it above the whole window. There it is
+/// drawn last and gets the clicks first, also before the layer in [`Shell::view`] that
+/// closes it.
+fn lifted<'a>(card: impl Into<Element<'a, Message>>, by: Vector) -> Element<'a, Message> {
+    // iced only lifts what it moves.
+    let by = if by == Vector::ZERO {
+        Vector::new(1.0, 0.0)
+    } else {
+        by
+    };
+    iced::widget::float(card).translate(move |_, _| by).into()
+}
 
 /// Put the controls of the toolbar into as many rows as `available` makes necessary,
 /// each filled from the left (ADR-0056). Each item comes with an *estimate* of its
@@ -4320,7 +4352,7 @@ mod tests {
         let (mut shell, _) = Shell::new();
         assert!(shell.context_menu.is_none(), "the menu starts hidden");
         for action in [
-            Message::ContextMenuDismissed,
+            Message::MenusDismissed,
             Message::ContextCopy,
             Message::ContextCut,
             Message::ContextPaste,
@@ -4344,7 +4376,7 @@ mod tests {
 
         // While the menu is closed, the position goes on following the pointer. So the
         // next time the menu opens at the newer place.
-        let _ = shell.update(Message::ContextMenuDismissed);
+        let _ = shell.update(Message::MenusDismissed);
         let _ = shell.update(Message::EditorCursorMoved(Point::new(5.0, 90.0)));
         let _ = shell.update(Message::ContextMenuOpened);
         assert_eq!(shell.context_menu, Some(Point::new(5.0, 90.0)));
@@ -8242,6 +8274,7 @@ mod tests {
 #[cfg(test)]
 mod ui_tests {
     use super::*;
+    use iced_test::runtime::user_interface::{Cache, UserInterface};
     use iced_test::{Simulator, simulator};
 
     // Each test has its own loop that gives the messages to `update`, and there is no
@@ -8475,6 +8508,252 @@ mod ui_tests {
                 })
                 .collect();
             assert_eq!(picked, [second], "only that list was open");
+        }
+    }
+
+    // ---- The right-click menu and the list of tabs (#291) ----
+
+    /// Ten files, so that some are only in the list of tabs, and the find bar.
+    fn shell_with_ten_files() -> Shell {
+        let (mut shell, _) = Shell::new();
+        for i in 0..10 {
+            let _ = shell.update(Message::FileRead {
+                path: PathBuf::from(format!("/tmp/file-{i}.txt")),
+                result: Ok(b"text".to_vec()),
+            });
+        }
+        let _ = shell.update(Message::OpenFind(FindField::Find));
+        shell
+    }
+
+    /// What was sent, without the place of the pointer over the text.
+    fn sent(ui: Simulator<'_, Message>) -> Vec<Message> {
+        ui.into_messages()
+            .filter(|message| !matches!(message, Message::EditorCursorMoved(_)))
+            .collect()
+    }
+
+    /// Whatever is under the pointer does not get the click, with either button. On a busy
+    /// machine two clicks can come in one go, before the menu is gone. It stays closed.
+    #[test]
+    fn a_click_beside_an_open_menu_only_closes_it() {
+        use iced::mouse::{Button, Event::ButtonPressed, Event::ButtonReleased};
+
+        let mut shell = shell_with_ten_files();
+        let more = format!("\u{25be} {} more", shell.tab_split().overflow.len());
+        let mut ui = simulator(shell.view());
+        let mut places = Vec::new();
+        for label in ["New", "Wrap", "file-0.txt", "\u{00d7}", "Next", "LF", &more] {
+            places.push((label, ui.find(label).expect(label).bounds().center()));
+        }
+        places.push(("a dropdown", dropdown_at(&mut ui, "Language:")));
+        places.push(("the text", Point::new(400.0, 600.0)));
+        drop(ui);
+        let clicks = [Button::Left, Button::Right]
+            .map(|button| [ButtonPressed(button), ButtonReleased(button)].map(iced::Event::Mouse));
+
+        for open in [Message::ContextMenuOpened, Message::ToggleTabsMenu] {
+            for &(what, place) in &places {
+                let _ = shell.update(open.clone());
+                let mut ui = simulator(shell.view());
+                ui.point_at(place);
+                let _ = ui.simulate(clicks.concat());
+                let messages = sent(ui);
+                let context = format!("{open:?}, then two clicks on {what}: {messages:?}");
+                assert!(
+                    matches!(
+                        messages[..],
+                        [Message::MenusDismissed, Message::MenusDismissed]
+                    ),
+                    "{context}"
+                );
+                for message in messages {
+                    let _ = shell.update(message);
+                }
+                assert!(
+                    shell.context_menu.is_none() && !shell.tabs_menu_open,
+                    "{context}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn the_wheel_does_not_scroll_the_text_beside_an_open_menu() {
+        let mut shell = shell_with_ten_files();
+        let sent_by_the_wheel = |shell: &Shell| {
+            let mut ui = simulator(shell.view());
+            ui.point_at(Point::new(400.0, 600.0));
+            let _ = ui.simulate([wheel(-3.0)]);
+            sent(ui)
+        };
+
+        let without_a_menu = sent_by_the_wheel(&shell);
+        assert!(
+            matches!(
+                without_a_menu[..],
+                [Message::Edit(text_editor::Action::Scroll { .. })]
+            ),
+            "{without_a_menu:?}"
+        );
+        for open in [Message::ContextMenuOpened, Message::ToggleTabsMenu] {
+            let _ = shell.update(open.clone());
+            let messages = sent_by_the_wheel(&shell);
+            assert!(messages.is_empty(), "{open:?}: {messages:?}");
+            let _ = shell.update(Message::MenusDismissed);
+        }
+    }
+
+    #[test]
+    fn the_wheel_scrolls_a_long_list_of_tabs() {
+        let mut shell = shell_with_ten_files();
+        for _ in 0..10 {
+            let _ = shell.update(Message::NewTab);
+        }
+        let hidden = shell.tab_split().overflow[0];
+        let _ = shell.update(Message::ToggleTabsMenu);
+        // Choose what is at the place of the first entry after the `events`.
+        let chosen_after = |events: Vec<iced::Event>| {
+            let mut ui = simulator(shell.view());
+            let name = format!("file-{hidden}.txt");
+            let entry = ui.find(name.as_str()).expect("the entry").bounds();
+            ui.point_at(entry.center());
+            let _ = ui.simulate(events);
+            click_at(&mut ui, entry.center());
+            match sent(ui)[..] {
+                [Message::TabSelected(tab)] => tab,
+                ref other => panic!("{other:?}"),
+            }
+        };
+        assert_eq!(chosen_after(vec![]), hidden);
+        assert!(chosen_after(vec![wheel(-3.0)]) > hidden);
+    }
+
+    /// The entries are above the layer that closes the menu, also when the menu opens in
+    /// the very corner of the text.
+    #[test]
+    fn a_click_on_an_entry_of_an_open_menu_chooses_it() {
+        let mut shell = shell_with_ten_files();
+        for pointer in [Point::ORIGIN, Point::new(300.0, 200.0)] {
+            let _ = shell.update(Message::EditorCursorMoved(pointer));
+            let _ = shell.update(Message::ContextMenuOpened);
+            let mut ui = simulator(shell.view());
+            // `find` says where the entry was before the menu was moved to the pointer.
+            let entry = ui.find("Select All").expect("the entry").bounds();
+            click_at(&mut ui, entry.center() + (pointer - Point::ORIGIN));
+            let messages = sent(ui);
+            assert!(
+                matches!(messages[..], [Message::ContextSelectAll]),
+                "{pointer:?}: {messages:?}"
+            );
+            let _ = shell.update(Message::ContextSelectAll);
+        }
+
+        let hidden = shell.tab_split().overflow[0];
+        let _ = shell.update(Message::ToggleTabsMenu);
+        let mut ui = simulator(shell.view());
+        let name = format!("file-{hidden}.txt");
+        let entry = ui.find(name.as_str()).expect("the entry").bounds();
+        click_at(&mut ui, entry.center());
+        // The `×` is at the right end of the list, which is 260 px wide and ends 8 px
+        // before the window does.
+        click_at(&mut ui, Point::new(1024.0 - 8.0 - 20.0, entry.center_y()));
+        let messages = sent(ui);
+        let [Message::TabSelected(chosen), Message::TabClosed(closed)] = messages[..] else {
+            panic!("{messages:?}");
+        };
+        assert_eq!([chosen, closed], [hidden, hidden]);
+    }
+
+    /// Otherwise the menu would take the first click on an answer, lie on top of a file that
+    /// was dropped, or be out of sight in a smaller window and still take a click.
+    #[test]
+    fn a_question_an_error_a_drag_or_a_resize_closes_an_open_menu() {
+        let read = |result| Message::FileRead {
+            path: PathBuf::from("/tmp/other.txt"),
+            result,
+        };
+        for open in [Message::ContextMenuOpened, Message::ToggleTabsMenu] {
+            let mut shell = shell_with_ten_files();
+            let unsaved = shell.tab_split().overflow[0];
+            let _ = shell.update(Message::TabSelected(unsaved));
+            let _ = shell.update(Message::Edit(text_editor::Action::Edit(
+                text_editor::Edit::Insert('x'),
+            )));
+            let _ = shell.update(Message::TabSelected(9));
+
+            for (what, message) in [
+                ("closing a tab", Message::TabClosed(unsaved)),
+                ("quitting", Message::QuitRequested),
+                (
+                    "another program",
+                    Message::DiskChangeObserved {
+                        id: shell.core.active_doc().id,
+                        meta: None,
+                    },
+                ),
+                ("overwriting", Message::Save),
+                (
+                    "a large file",
+                    read(Ok("x\n".repeat(LARGE_FILE_LINES).into_bytes())),
+                ),
+                ("an error", read(Err("it is gone".into()))),
+                ("a file dragged over the window", Message::FilesHovered),
+                ("a new size of the window", Message::WindowResized(640.0)),
+            ] {
+                let _ = shell.update(open.clone());
+                let _ = shell.update(message);
+                assert!(
+                    shell.context_menu.is_none() && !shell.tabs_menu_open,
+                    "{open:?}, then {what}"
+                );
+            }
+        }
+    }
+
+    /// So that several tabs can be closed one after the other. When the last one is gone, no
+    /// list is left that could take a click.
+    #[test]
+    fn closing_a_saved_tab_in_the_list_leaves_the_list_open() {
+        let mut shell = shell_with_ten_files();
+        let _ = shell.update(Message::ToggleTabsMenu);
+        while let Some(&hidden) = shell.tab_split().overflow.first() {
+            assert!(shell.tabs_menu_open);
+            let _ = shell.update(Message::TabClosed(hidden));
+        }
+
+        let mut ui = simulator(shell.view());
+        let _ = ui.click("New").expect("New");
+        let messages = sent(ui);
+        assert!(matches!(messages[..], [Message::NewTab]), "{messages:?}");
+    }
+
+    /// iced forgets the state of a widget that gets another place in the tree of widgets.
+    #[test]
+    fn a_field_keeps_the_keyboard_when_a_menu_opens_and_closes() {
+        use iced::advanced::widget::operation::{Operation, Outcome, black_box, focusable};
+
+        let (mut shell, _) = Shell::new();
+        let _ = shell.update(Message::OpenFind(FindField::Find));
+        let mut renderer = iced::Renderer::new(iced::Font::MONOSPACE, iced::Pixels(16.0));
+        let mut cache = Cache::default();
+        let mut operate = |shell: &Shell, operation: &mut dyn Operation| {
+            let mut ui = UserInterface::build(
+                shell.view(),
+                iced::Size::new(1024.0, 768.0),
+                std::mem::take(&mut cache),
+                &mut renderer,
+            );
+            ui.operate(&renderer, operation);
+            cache = ui.into_cache();
+        };
+
+        operate(&shell, &mut focusable::focus(FindField::Find.id()));
+        for message in [Message::ContextMenuOpened, Message::MenusDismissed] {
+            let _ = shell.update(message.clone());
+            let mut look = focusable::is_focused(FindField::Find.id());
+            operate(&shell, &mut black_box(&mut look));
+            assert!(matches!(look.finish(), Outcome::Some(true)), "{message:?}");
         }
     }
 

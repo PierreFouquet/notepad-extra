@@ -25,7 +25,8 @@ The keys are in [Keyboard shortcuts](keyboard-shortcuts.md).
 - Dragging the handle of a scrollbar moves the view and leaves the caret where it is. The pointer
   becomes a hand over the handle.
 - The handle gets shorter as the text gets longer, but never shorter than 24 pixels.
-- The mouse wheel moves the view by four rows for each step.
+- The mouse wheel moves the view by four rows for each step, except while the right-click menu or the
+  list of tabs is open.
 - Moving the caret or typing brings the caret back into view.
 - Undo, redo, replacing and the text operations keep the view where it is, unless the place they
   changed is out of sight (ADR-0026).
@@ -71,7 +72,8 @@ The keys are in [Keyboard shortcuts](keyboard-shortcuts.md).
   holds no text.
 - Cutting and pasting can be undone in one step each. A paste without a line break belongs to the same
   step as the typing right before or after it (ADR-0024).
-- Every choice closes the menu. So does a click in the text, which then does nothing else.
+- Every choice closes the menu. So does a click anywhere outside it, in the text or on a button, a tab
+  or a bar. That click then does nothing else.
 
 ### Known problems
 
@@ -92,8 +94,6 @@ The keys are in [Keyboard shortcuts](keyboard-shortcuts.md).
 - #230: near the right or bottom edge of the window, part of the right-click menu is cut
   off.
 - #290: without wrapping, scrolling one tab sideways scrolls the others too.
-- #291: a click on the toolbar or the status bar does not close the right-click menu. A button that
-  is clicked there does its work as usual.
 - #283: line numbers can be drawn over the status bar and the tabs.
 - #284: Ctrl+Home does not scroll to the top when the caret is already there.
 - #285: the scrollbar at the bottom covers the last row of the text.
@@ -144,12 +144,13 @@ The keys are in [Keyboard shortcuts](keyboard-shortcuts.md).
   `tests::right_click_opens_the_menu_at_the_tracked_cursor`,
   `tests::context_select_all_selects_the_whole_buffer`,
   `tests::context_paste_inserts_the_clipboard_through_the_core_edit_path`,
-  `tests::context_cut_deletes_the_selection_while_copy_leaves_it`.
+  `tests::context_cut_deletes_the_selection_while_copy_leaves_it`,
+  `ui_tests::a_click_beside_an_open_menu_only_closes_it`,
+  `ui_tests::a_click_on_an_entry_of_an_open_menu_chooses_it`.
 - No test: dragging a scrollbar, the wheel step, and when each scrollbar appears.
 - No test: how a wrapped line is broken, and the number and the band on it.
 - No test: drawing the current line, and hiding it during a selection.
 - No test: selecting with the mouse, and the blinking of the caret.
-- No test: a click elsewhere closes the right-click menu.
 - First contact: `evals/editor-view.md`.
 
 ## Changes

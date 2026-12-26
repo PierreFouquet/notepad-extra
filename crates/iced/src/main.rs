@@ -8172,9 +8172,11 @@ mod tests {
         let (mut shell, _) = Shell::new();
         update_and_finish(&mut shell, Message::FileDropped(path.clone()));
         let _ = shell.update(Message::Edit(paste("oh ")));
+        // In this encoding the file has other bytes than the text in the app.
+        let _ = shell.update(Message::SetEncoding("UTF-16 LE".into()));
         // The write is done, and the tab remembers the file as it is now...
         update_and_finish(&mut shell, Message::Save);
-        let saved = watch::fingerprint(&path, b"oh hello");
+        let saved = watch::fingerprint(&path, &std::fs::read(&path).unwrap());
         assert_eq!(shell.core.active_doc().disk_meta(), Some(&saved));
         // ...and then the watcher reports our own write. That must change nothing and
         // show no bar.

@@ -25,7 +25,9 @@ requests. Every other run is left alone: those on `main`, the weekly ones and th
 - An older commit of a pull request may have no result. Only the newest one counts for merging.
 - If you push again before a run has ended, you do not learn what it would have found. The new run
   normally finds it too, unless the push has fixed it. Only the tests with random input can miss it.
-- If somebody starts an older run of a pull request again, it cancels the newest one.
+- If somebody starts an older run of a pull request again, it cancels the newest one if that has not
+  ended yet.
 - Every push to `main` gets a complete result.
 - A new workflow that runs on pull requests needs the same three lines. They can be copied as they are,
-  because the name of the workflow is part of the group.
+  because the name of the workflow is part of the group. Only a workflow that another one calls must not
+  have them: GitHub gives it the name of its caller there, so it would cancel its caller.

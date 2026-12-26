@@ -32,7 +32,7 @@ on:
   workflow_dispatch:
 
 # A newer push to a pull request cancels its older run. Every other run has a group of
-# its own, so nothing cancels it (ADR-0244).
+# its own, so no other run cancels it (ADR-0244).
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
   cancel-in-progress: true

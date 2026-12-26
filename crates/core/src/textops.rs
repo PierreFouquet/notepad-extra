@@ -549,6 +549,9 @@ mod tests {
         // A reversed selection that ends far outside the text is fine.
         let applied = apply_to(text, TextOp::Uppercase, Some((999, 0)));
         assert_eq!(applied.content, "ABÉ");
+        // Nothing is selected between two equal offsets, so the whole text changes.
+        let applied = apply_to(text, TextOp::Uppercase, Some((3, 3)));
+        assert_eq!(applied.content, "ABÉ");
         // An offset inside a character is moved to its start, and does not panic.
         let applied = apply_to(text, TextOp::Uppercase, Some((0, 3)));
         assert_eq!(applied.content, "ABé");

@@ -549,14 +549,15 @@ fn status_and_dirty_on_a_200k_line_document_cost_nothing_per_frame() {
         let st = status(doc, caret, None);
         checksum += st.chars + st.words + st.lines + st.line + st.column;
         unsaved += usize::from(std::hint::black_box(doc).dirty());
+        // Looked at in each frame, because all of them could take hours.
+        assert!(
+            started.elapsed() < Duration::from_secs(5),
+            "only {frame} of 100_000 frames in 5 s: status() or dirty() reads the whole text again \
+             (#126)"
+        );
     }
-    let elapsed = started.elapsed();
     assert!(checksum > 0);
     assert_eq!(unsaved, 100_000);
-    assert!(
-        elapsed < Duration::from_secs(5),
-        "100_000 frames took {elapsed:?}: status() or dirty() reads the whole text again (#126)"
-    );
 
     // The remembered numbers are the right ones.
     let text = doc.content();

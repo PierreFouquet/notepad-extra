@@ -53,7 +53,7 @@ panic, and its state must still be right.
 
 One of them searches with a pattern that would hang many regex engines
 (`catastrophic_regex_pattern_stays_linear`, ADR-0030). Others make sure that something fast stays fast.
-For example, `status()` is called ten thousand times on a text of 200,000 lines. Counting the words each
+For example, `status()` is called a hundred thousand times on a text of 200,000 lines. Counting the words each
 time would take far longer than the test allows (#126, ADR-0158).
 
 ## Fuzzing

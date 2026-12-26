@@ -40,6 +40,8 @@ The keys are in [Keyboard shortcuts](keyboard-shortcuts.md).
 - The view is never further to the right than the longest line on screen and the caret behind it need.
   So when a long line goes out of sight and the lines still on screen all fit, they are shown from their
   start again.
+- A row that is only partly visible is cut off at the edge of the text area. No part of the text is on
+  the status bar or on the tabs.
 - Undo and redo show the place they changed, and `Replace` shows the next match. `All` and the text
   operations keep the view where it is, as long as the caret is on screen (ADR-0252).
 
@@ -131,8 +133,6 @@ The keys are in [Keyboard shortcuts](keyboard-shortcuts.md).
   visible behind a letter that ends right at the edge.
 - #383: with wrapping on, the end of a Hebrew or Arabic word that is wider than the window is out of
   sight at the left edge, and the view cannot go there.
-- #411: the text of a row that is only partly visible can be drawn over the status bar or the tabs, mostly
-  with wrapping on.
 - #420: with every blink of the caret, the scrollbar and the status bar are drawn again too. On a large
   screen that is a lot of work for an app that nobody is using.
 - #461: with wrapping, the handle of the scrollbar can jump and get longer after a change to many
@@ -175,6 +175,7 @@ The keys are in [Keyboard shortcuts](keyboard-shortcuts.md).
   `text_editor::tests::the_mouse_does_not_move_the_text_sideways`.
 - The view stays put: `text_editor::tests::rewrites_in_place_keep_the_scroll_position`,
   `tests::undo_then_redo_reveals_the_edit_site_not_the_top`.
+- The text stays inside: `text_editor::tests::a_row_of_text_is_cut_off_at_the_edge_of_the_text_area`.
 - Line numbers: `app::tests::line_numbers_are_on_by_default`,
   `app::tests::toggle_line_numbers_flips_and_persists`,
   `tests::line_numbers_toggle_flips_core_state_and_the_view_still_builds`,

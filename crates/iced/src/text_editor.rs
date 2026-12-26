@@ -2142,8 +2142,14 @@ where
                 );
             }
         } else {
+            // NOTEPAD-EXTRA(#411)
+            // Without a hair less height, the software renderer would not cut off the text.
+            let clip_bounds = Rectangle {
+                height: text_bounds.height - 0.01,
+                ..text_bounds
+            };
             // NOTEPAD-EXTRA(#228)
-            renderer.fill_editor(&internal.editor, text_origin, style.value, text_bounds);
+            renderer.fill_editor(&internal.editor, text_origin, style.value, clip_bounds);
         }
 
         // NOTEPAD-EXTRA(#33)
@@ -2929,10 +2935,10 @@ mod tests {
         // them off (#283), showing the caret when it has not moved (#284), the place of the
         // bottom scrollbar (#285), a double-click on a word (#307), a click on a line number
         // (#318), a double-click on an empty line (#322), where the caret is (#381) and room
-        // for wide digits (#427).
+        // for wide digits (#427), and cutting off the text (#411).
         for expected in [
             25u32, 33, 34, 41, 79, 126, 137, 153, 220, 228, 229, 239, 283, 284, 285, 307, 318, 322,
-            381, 427,
+            381, 411, 427,
         ] {
             assert!(
                 issues.contains(&expected),
@@ -4144,6 +4150,38 @@ mod tests {
             };
             assert!(drawn(inside), "no part of the number is there, {to:?}");
             assert!(!drawn(outside), "the number is not cut off, {to:?}");
+        }
+    }
+
+    /// A row of text that is only partly visible is cut off at the edge of the text area, at
+    /// the bottom and at the top (#411).
+    #[test]
+    fn a_row_of_text_is_cut_off_at_the_edge_of_the_text_area() {
+        use iced_core::renderer::Headless;
+        for wrapping in [Wrapping::Word, Wrapping::None] {
+            let mut window = Window::new(["x"; 20].join("\n").as_str());
+            window.line_numbers = false;
+            window.wrapping = wrapping;
+            // So large that three rows and a part of a fourth fit into the window.
+            window.text_size = 40.0;
+
+            // The text area is 5 px away from the edges of the widget.
+            for (to, inside, outside) in [
+                (Motion::DocumentStart, 190..195, 195..199),
+                (Motion::DocumentEnd, 5..15, 1..5),
+            ] {
+                window.content.perform(Action::Move(to));
+                window.next_frame(true);
+                let size = Size::new(400, 200);
+                let picture = window.renderer.screenshot(size, 1.0, Color::WHITE);
+                let picture = picture.as_chunks::<4>().0;
+                let drawn = |mut rows: ops::Range<usize>| {
+                    rows.any(|y| picture[y * 400..][6..60].iter().any(|p| *p != [255; 4]))
+                };
+                let what = format!("{to:?}, wrapping {wrapping:?}");
+                assert!(drawn(inside), "no part of the row is there, {what}");
+                assert!(!drawn(outside), "the row is not cut off, {what}");
+            }
         }
     }
 

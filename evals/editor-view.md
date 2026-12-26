@@ -35,7 +35,7 @@ line on the screen, then `12. שלום עולם`, then `last`.
     through it with the left arrow key. Then go to the start of `view.txt`, turn the mouse wheel until you
     cannot see the caret any more, switch to the other theme, and scroll back up.
 11. Make the text so large that only a few lines fit into the window. Turn the mouse wheel a few steps
-    down and then up again.
+    down and then up again, once with wrapping and once without.
 
 ## Expected
 
@@ -59,5 +59,5 @@ line on the screen, then `12. שלום עולם`, then `last`.
 10. The app stays open. In `starts.txt` you can see the caret all the time, and the letter appears where
     it was. In the Hebrew line the caret begins at the right edge of the window and goes to the left. In
     `view.txt` the caret is still at the start.
-11. The line numbers move with the text. No number, and no part of one, is on the status bar or on the
-    tabs.
+11. The line numbers move with the text. No text, no number, and no part of one, is on the status bar or
+    on the tabs.

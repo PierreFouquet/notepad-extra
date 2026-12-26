@@ -96,6 +96,11 @@ drawing that is correct only after you resize the window has this problem.
    line again with every blink: it compares the rectangles of a layer by their place in a list, and the
    caret's is missing while the caret is hidden. Every number beside the line would then need a mask.
 
+   The text of the editor is cut off at the clip rectangle that `fill_editor` gets, but only if the
+   editor is larger than that rectangle. That is not so when both have the size of the text area, although
+   cosmic-text also lays out the rows that are only partly visible. So `draw` takes a hundredth of a pixel
+   off the height of the rectangle (#411). This needs one mask for each redraw.
+
 ## Scrolling
 
 - cosmic-text stores the scroll position as a line and the pixels within that line. If you use only the

@@ -16,7 +16,8 @@
 
 use chardetng::{EncodingDetector, Iso2022JpDetection, Utf8Detection};
 use encoding_rs::{
-    Encoding, GBK, ISO_8859_2, ISO_8859_15, SHIFT_JIS, UTF_8, UTF_16BE, UTF_16LE, WINDOWS_1252,
+    DecoderResult, Encoding, GBK, ISO_8859_2, ISO_8859_15, SHIFT_JIS, UTF_8, UTF_16BE, UTF_16LE,
+    WINDOWS_1252,
 };
 
 /// The encoding of a document, and whether its file starts with a BOM.
@@ -289,12 +290,23 @@ fn reopen_refused(body: &[u8], want: FileEncoding) -> String {
     )
 }
 
-/// How many places in `bytes` are not valid in `enc`, counted as the U+FFFD that
-/// decoding them gives. This decodes everything once more, which is fine because it
-/// only runs for an error.
-fn count_malformed(bytes: &[u8], enc: &'static Encoding) -> usize {
-    let (text, _) = enc.decode_without_bom_handling(bytes);
-    text.chars().filter(|&c| c == '\u{FFFD}').count()
+/// How many places in `bytes` are not valid in `enc`. A U+FFFD that is really in the
+/// file does not count (#214). This decodes everything once more, which is fine because
+/// it only runs for an error.
+fn count_malformed(mut bytes: &[u8], enc: &'static Encoding) -> usize {
+    let mut decoder = enc.new_decoder_without_bom_handling();
+    let mut text = [0; 1024]; // not used
+    let mut n = 0;
+    loop {
+        // This stops at each place that is not valid, and goes on after it.
+        let (result, read, _) = decoder.decode_to_utf8_without_replacement(bytes, &mut text, true);
+        bytes = &bytes[read..];
+        match result {
+            DecoderResult::InputEmpty => return n,
+            DecoderResult::OutputFull => {}
+            DecoderResult::Malformed(..) => n += 1,
+        }
+    }
 }
 
 /// Encode `text` for saving, with a BOM if the encoding has one. UTF-8 and UTF-16
@@ -825,6 +837,21 @@ mod tests {
             err2.contains("2 byte sequence(s)"),
             "error counts both bad sequences: {err2}"
         );
+    }
+
+    #[test]
+    fn a_replacement_character_in_the_file_does_not_count_as_malformed() {
+        // Regression (#214): U+FFFD can really be in a file, as EF BF BD. Only what
+        // is not valid counts.
+        let err = decode_strict(b"\xEF\xBF\xBD\xFF", fe("UTF-8")).unwrap_err();
+        assert!(err.contains(": 1 byte sequence(s)"), "{err}");
+        // The same in UTF-16, where the last byte is half a character.
+        let err = decode_strict(b"\xFD\xFF\xFD\xFF\x41", fe("UTF-16 LE")).unwrap_err();
+        assert!(err.contains(": 1 byte sequence(s)"), "{err}");
+        // A long text between two places, so that it is counted in several pieces.
+        let long = [b"\xFF", &[b'a'; 5000][..], b"\xFF"].concat();
+        let err = decode_strict(&long, fe("UTF-8")).unwrap_err();
+        assert!(err.contains(": 2 byte sequence(s)"), "{err}");
     }
 
     #[test]

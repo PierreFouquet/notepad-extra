@@ -224,3 +224,4 @@ The keys are in [Keyboard shortcuts](keyboard-shortcuts.md).
 | #381 | The app no longer crashes when the caret is at the start of a Hebrew or Arabic line that begins with a number, or, with wrapping on, of a line with one space or tab before a word wider than the window. Nor does it when the theme or the language changes while the caret is out of sight above. It finds the place of the caret itself, and in a line that runs from right to left the caret is drawn at the text | accepted |
 | #363 | No bracket is marked while something is selected, so a mark no longer looks like part of the selection beside it | accepted |
 | #284 | A key that acts at the caret brings the caret into view, also when the caret stays where it is, as with Ctrl+Home at the start of the text. `Next` does the same with a match that is still selected | accepted |
+| #365 | Delete brings the caret back into view after you have scrolled away from it, sideways or up and down | accepted |

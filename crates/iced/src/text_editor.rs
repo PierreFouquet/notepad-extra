@@ -3128,12 +3128,18 @@ mod tests {
         assert!(elapsed < Duration::from_secs(5), "it took {elapsed:?}");
     }
 
-    /// Lays `text` out in the font of this name. The app's own fonts are there too.
-    fn laid_out(text: &str, font: &'static str) -> Content<iced::Renderer> {
+    /// Loads the app's own fonts. Nothing else does that in a test, and the computer may not
+    /// have them.
+    fn load_own_fonts() {
         for face in crate::fonts::BUNDLED_FONT_FACES {
             let mut fonts = iced_graphics::text::font_system().write().unwrap();
             fonts.load_font((*face).into());
         }
+    }
+
+    /// Lays `text` out in the font of this name. The app's own fonts are there too.
+    fn laid_out(text: &str, font: &'static str) -> Content<iced::Renderer> {
+        load_own_fonts();
         let mut content = Content::<iced::Renderer>::with_text(text);
         content.0.get_mut().editor.update(
             Size::new(500.0, 200.0),
@@ -4564,12 +4570,15 @@ mod tests {
     }
 
     /// The text is cut off a pixel before its left edge, because a letter can reach a little
-    /// over it, as this one does with its accent. Scrolled sideways, it is cut off right at the
-    /// edge, or a strip of the letter before would be there (#411).
+    /// over it, as this one does with its accent in the app's own font. Scrolled sideways, it is
+    /// cut off right at the edge, or a strip of the letter before would be there (#411).
     #[test]
     fn a_letter_may_reach_a_pixel_over_the_left_edge() {
         use iced_core::renderer::Headless;
-        let mut window = Window::new(&format!("î{}", "m".repeat(500)));
+        load_own_fonts();
+        let mut window = Window::new(&format!("\u{38e}{}", "m".repeat(500)));
+        let font = iced::Font::with_name(crate::fonts::BUNDLED_FAMILY);
+        window.renderer = iced::Renderer::new(font, Pixels(16.0));
         window.line_numbers = false;
         window.text_size = 40.0;
         // Whether there is anything of the row in these columns.

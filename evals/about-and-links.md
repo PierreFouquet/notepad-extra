@@ -8,7 +8,7 @@ The app is open with a line of text in it. The computer has a web browser and is
 
 ## Steps
 
-1. Find out which version of the app this is, and under which licence.
+1. Find out which version of the app this is, and under which licence. Click once on its number.
 2. Find the page of the project.
 3. Find where to report a problem.
 4. With the panel still open, press the shortcuts for a new tab and for undo.
@@ -17,7 +17,8 @@ The app is open with a line of text in it. The computer has a web browser and is
 
 ## Expected
 
-1. A panel in the middle of the window shows both. The text behind it is dimmed.
+1. A panel in the middle of the window shows both. The text behind it is dimmed. The panel stays open
+   when it is clicked.
 2. The project's page opens in the browser, not in the app. The panel is still there.
 3. The project's list of issues opens in the browser.
 4. Nothing happens, not even behind the panel.

@@ -26,8 +26,8 @@
 
 use iced::widget::text::Wrapping;
 use iced::widget::{
-    Column, Row, Space, button, column, container, mouse_area, pick_list, row, scrollable, stack,
-    text, text_input,
+    Column, Row, Space, button, column, container, mouse_area, opaque, pick_list, row, scrollable,
+    stack, text, text_input,
 };
 use iced::{Element, Fill, Length, Point, Subscription, Task, Vector, border};
 use notepad_core as core;
@@ -3552,8 +3552,9 @@ impl Shell {
         .padding(16)
         .style(theme::card(t));
         // In the middle of the window. `view` puts a layer behind it that dims the rest
-        // and closes the panel on a click beside it (#40).
-        container(card).center(Fill).into()
+        // and closes the panel on a click beside it (#40). `opaque` keeps a click on the
+        // panel from getting there (#293).
+        container(opaque(card)).center(Fill).into()
     }
 
     /// The bar for find, replace and go to line, shown while `find.open`. Everything it
@@ -10907,6 +10908,34 @@ mod ui_tests {
         assert!(
             ui.find("Homepage").is_ok(),
             "the About modal should be visible once open"
+        );
+    }
+
+    /// So that the version can be pointed at, and a click that misses a button does no harm.
+    #[test]
+    fn a_click_on_the_about_panel_leaves_it_open() {
+        use iced::mouse::Button;
+
+        let (mut shell, _) = Shell::new();
+        let _ = shell.update(Message::ToggleAbout);
+        let mut ui = simulator(shell.view());
+        let licence = ui.find(LICENSE).expect("the licence").bounds();
+        let close = ui.find("Close").expect("Close").bounds();
+        for button in [Button::Left, Button::Right] {
+            // The empty space is to the right of the licence, which is a short line.
+            for place in [licence.center(), Point::new(close.x, licence.center_y())] {
+                click_with(&mut ui, place, button);
+            }
+        }
+        let messages = sent(ui);
+        assert!(messages.is_empty(), "a click on the panel: {messages:?}");
+
+        let mut ui = simulator(shell.view());
+        click_at(&mut ui, Point::new(close.x + close.width + 40.0, close.y));
+        let messages = sent(ui);
+        assert!(
+            matches!(messages[..], [Message::CloseAbout]),
+            "a click beside the panel: {messages:?}"
         );
     }
 

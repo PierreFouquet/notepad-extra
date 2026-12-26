@@ -15,7 +15,8 @@ project's pages.
   `GPL-3.0-or-later`.
 - The version is that of the installed release.
 - Its buttons are `Homepage`, `License`, `Report an issue` and `Close`.
-- `Close`, Escape, or a click outside the panel closes it.
+- `Close`, Escape, or a click outside the panel closes it. A click on its text or its empty space
+  does nothing.
 - While it is open, clicks, typing and shortcuts do not reach the rest of the window. So Ctrl+Q does
   nothing either.
 - The window can still be closed. With unsaved changes, the question about them appears behind the
@@ -35,7 +36,6 @@ project's pages.
 
 ### Known problems
 
-- #293: a click on the text or the empty space of the panel closes it too.
 - #388: the buttons behind the panel still light up under the pointer, and the wheel scrolls the text.
 - #432: while the app is busy, a key pressed right after the click that opens or closes the panel comes
   too early; see [Keyboard shortcuts](keyboard-shortcuts.md#known-problems).
@@ -54,7 +54,8 @@ project's pages.
 - The panel: `app::tests::about_panel_opens_and_closes_without_side_effects`,
   `app::tests::about_panel_does_not_disturb_the_buffer`, `tests::about_button_toggles_the_panel`,
   `ui_tests::clicking_about_opens_the_centred_modal`,
-  `tests::escape_dismisses_about_then_find_then_is_inert`.
+  `tests::escape_dismisses_about_then_find_then_is_inert`,
+  `ui_tests::a_click_on_the_about_panel_leaves_it_open`.
 - Typing while it is open: `keyboard::tests::typing_does_not_reach_a_field_behind_the_about_panel`,
   `keyboard::tests::typing_goes_into_the_text_once_the_about_panel_is_closed`.
 - Shortcuts while it is open: `keyboard::tests::no_shortcut_does_anything_behind_the_about_panel`,

@@ -6,6 +6,7 @@
 //! back. Why not a `focus` after each message: ADR-0226. It also keeps a key pressed with
 //! Ctrl or Alt from typing (ADR-0227).
 
+use crate::text_editor::{Binding, KeyPress, Status};
 use crate::{Message, on_key};
 use iced::advanced::widget::operation::{Focusable, focusable::focus};
 use iced::advanced::widget::{Id, Operation, Tree, tree};
@@ -41,6 +42,18 @@ pub fn types(held: Modifiers, system: &str) -> bool {
         "windows" => held.control() == held.alt(),
         _ => !held.intersects(Modifiers::CTRL | Modifiers::ALT),
     }
+}
+
+/// What a key does in the text: the same as in every editor of iced, and Tab (#223). With
+/// another key than Shift held down, Tab is not for the text.
+pub fn in_the_text(press: KeyPress) -> Option<Binding<Message>> {
+    if press.key != Key::Named(Named::Tab) {
+        return Binding::from_key_press(press);
+    }
+    let shift = press.modifiers.shift();
+    let for_the_text = matches!(press.status, Status::Focused { .. })
+        && (press.modifiers - Modifiers::SHIFT).is_empty();
+    for_the_text.then_some(Binding::Custom(Message::TabKeyPressed { shift }))
 }
 
 /// Put the widget that gives out the keyboard around `content`, the whole window.
@@ -432,6 +445,11 @@ mod tests {
             simulator::typewrite(text).for_each(|event| self.event(event));
         }
 
+        /// Tab, alone or with `held`. Like a letter it comes with a text.
+        fn presses_tab(&mut self, held: Modifiers) {
+            self.holds(held, tab());
+        }
+
         fn presses(&mut self, key: Named) {
             simulator::tap_key(key, None).for_each(|event| self.event(event));
         }
@@ -507,6 +525,10 @@ mod tests {
     /// The press of a key that types `c`.
     fn character(c: &str) -> Event {
         simulator::press_key(Key::Character(c.into()), Some(c.into()))
+    }
+
+    fn tab() -> Event {
+        simulator::press_key(Named::Tab, Some("\t".into()))
     }
 
     /// The key press `press` with `held` held down.
@@ -894,6 +916,144 @@ mod tests {
         // Option on a Mac types.
         let typed = if cfg!(target_os = "macos") { "af" } else { "a" };
         assert_eq!(app.text(), typed);
+    }
+
+    /// #223
+    #[test]
+    fn tab_types_a_tab_as_any_key_types_its_letter() {
+        let mut app = App::start();
+        app.types("a");
+        app.presses_tab(Modifiers::NONE);
+        app.types("b");
+        assert_eq!(app.text(), "a\tb");
+        app.shortcut("z");
+        assert_eq!(app.text(), "", "it is all one step");
+        app.shortcut("y");
+        // In place of a selection in one line.
+        app.presses(Named::Enter);
+        app.types("cat");
+        for _ in 0..2 {
+            app.holds(
+                Modifiers::SHIFT,
+                simulator::press_key(Named::ArrowLeft, None),
+            );
+        }
+        app.presses_tab(Modifiers::SHIFT);
+        assert_eq!(
+            app.text(),
+            "a\tb\ncat",
+            "Shift+Tab does nothing in one line"
+        );
+        app.presses_tab(Modifiers::NONE);
+        assert_eq!(app.text(), "a\tb\nc\t");
+        app.types("d");
+        app.presses_tab(Modifiers::SHIFT);
+        assert_eq!(app.text(), "a\tb\nc\td", "nor with nothing selected");
+    }
+
+    /// #223
+    #[test]
+    fn tab_and_shift_tab_move_the_selected_lines_and_can_be_pressed_again() {
+        // The editor ends a line at a single `\r` too, and an empty line gets no tab.
+        for end in ["\n", "\r"] {
+            let text = |tabs: &str| format!("{tabs}one{end}{end}{tabs}two{end}six");
+            let mut app = App::start();
+            app.send(opened("/tmp/notes.txt", &text("")));
+            // From inside the first line to the start of the last, which stays.
+            app.presses(Named::ArrowRight);
+            let down = Named::ArrowDown;
+            for key in [down, down, down, Named::Home] {
+                app.holds(Modifiers::SHIFT, simulator::press_key(key, None));
+            }
+            for (held, tabs) in [
+                (Modifiers::NONE, "\t"),
+                (Modifiers::NONE, "\t\t"),
+                (Modifiers::SHIFT, "\t"),
+                (Modifiers::SHIFT, ""),
+                (Modifiers::SHIFT, ""),
+            ] {
+                app.presses_tab(held);
+                assert_eq!(app.text(), text(tabs), "after Tab with {held:?}");
+                assert_eq!(app.shell.active_editor().text(), app.text());
+                // The selection comes with `\n` in place of each `\r`.
+                let lines = app.text().strip_suffix("six").unwrap().replace('\r', "\n");
+                assert_eq!(app.shell.active_editor().selection(), Some(lines));
+            }
+            app.shortcut("z");
+            assert_eq!(app.text(), text("\t"), "one Undo takes back one press");
+        }
+    }
+
+    /// While the app is busy, several keys arrive at once.
+    #[test]
+    fn tab_right_after_select_all_indents_all_lines() {
+        let mut app = App::start();
+        app.send(opened("/tmp/notes.txt", "one\ntwo"));
+        app.events(&[with(Modifiers::COMMAND, character("a")), tab()]);
+        assert_eq!(app.text(), "\tone\n\ttwo");
+    }
+
+    /// #223
+    #[test]
+    fn tab_does_nothing_to_the_text_when_it_is_not_for_the_text() {
+        type Change = fn(&mut App);
+        let open_list: Change = |app| {
+            let dropdown = app.place_of("Language:") + Vector::new(80.0, 0.0);
+            app.clicks_at(dropdown);
+        };
+        let places: [(&str, Change); 7] = [
+            ("the search field", |app| app.shortcut("f")),
+            ("the replacement field", |app| app.shortcut("h")),
+            ("the line field", |app| app.shortcut("g")),
+            ("the right-click menu", |app| {
+                app.send(Message::ContextMenuOpened)
+            }),
+            ("the list of tabs", |app| app.send(Message::ToggleTabsMenu)),
+            ("an open list", open_list),
+            ("the About panel", |app| app.clicks("About")),
+        ];
+        for (place, go) in places {
+            for select_all in [false, true] {
+                let mut app = App::start();
+                // Only with many tabs there is a list of them.
+                for i in 0..if place == "the list of tabs" { 30 } else { 1 } {
+                    app.send(opened(&format!("/tmp/{i}.txt"), "\tone\n\ttwo"));
+                }
+                if select_all {
+                    app.send(Message::ContextSelectAll);
+                }
+                go(&mut app);
+                app.presses_tab(Modifiers::NONE);
+                app.presses_tab(Modifiers::SHIFT);
+                assert_eq!(app.text(), "\tone\n\ttwo", "{place}");
+                assert!(!app.shell.core.find.query.contains('\t'), "{place}");
+                assert!(!app.shell.core.find.replacement.contains('\t'), "{place}");
+                assert_eq!(app.shell.goto_input, "", "{place}");
+            }
+        }
+        // Ctrl+Tab, Alt+Tab and the like are for the system or for #248.
+        let mut app = App::start();
+        app.send(opened("/tmp/notes.txt", "\tone\n\ttwo"));
+        for select_all in [false, true] {
+            if select_all {
+                app.send(Message::ContextSelectAll);
+            }
+            for held in [Modifiers::CTRL, Modifiers::ALT, Modifiers::LOGO] {
+                app.presses_tab(held);
+                app.presses_tab(held | Modifiers::SHIFT);
+                assert_eq!(app.text(), "\tone\n\ttwo", "with {held:?}");
+            }
+        }
+    }
+
+    /// The text can still be edited while a question is shown.
+    #[test]
+    fn tab_types_a_tab_while_a_question_is_shown() {
+        let mut app = App::start();
+        app.send(opened("/tmp/notes.txt", "a"));
+        app.send(changed_on_disk(&app));
+        app.presses_tab(Modifiers::NONE);
+        assert_eq!(app.text(), "\ta");
     }
 
     /// #225

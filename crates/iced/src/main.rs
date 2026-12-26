@@ -629,6 +629,12 @@ enum Message {
     /// nothing. The operation changes the selection, or the whole document if there is
     /// none, and is one step to undo.
     SelectTextOp(String),
+    /// Tab was pressed in the text, or Shift+Tab (#223). If several lines are selected,
+    /// the core indents them or takes a level away. Otherwise Tab types a tab, and
+    /// Shift+Tab does nothing.
+    TabKeyPressed {
+        shift: bool,
+    },
 
     // ---- Character encoding selection (#50/#59/#103) ----
     /// The encoding picker in the status bar chose a label. That always *converts*
@@ -1925,15 +1931,28 @@ impl Shell {
             // none. Its `ApplyEdit` makes the same change in the buffer (#137), and a
             // real selection is selected again afterwards.
             Message::SelectTextOp(label) => match textop_from_label(&label) {
-                Some(op) => self.apply_core(
-                    core::Message::TextOperation {
-                        op,
-                        selection: self.selection_range(),
-                    },
-                    Resync::No,
-                ),
+                Some(op) => self.text_operation(op),
                 None => Task::none(),
             },
+            // What is selected is looked up here and not when the key is pressed, because
+            // the app may be busy, and an older key may still change it.
+            Message::TabKeyPressed { shift } => {
+                let Cursor {
+                    position,
+                    selection,
+                } = self.active_editor().cursor();
+                let several_lines = selection.is_some_and(|end| end.line != position.line);
+                match (several_lines, shift) {
+                    (true, false) => self.text_operation(core::TextOp::Indent),
+                    (true, true) => self.text_operation(core::TextOp::Unindent {
+                        width: core::textops::DEFAULT_TAB_WIDTH,
+                    }),
+                    (false, false) => self.dispatch(Message::Edit(text_editor::Action::Edit(
+                        text_editor::Edit::Insert('\t'),
+                    ))),
+                    (false, true) => Task::none(),
+                }
+            }
 
             // The encoding picker (#50, #59, #103) always *converts* (ADR-0038): the
             // tab counts as changed, and the next save writes the new encoding, unless
@@ -2414,6 +2433,12 @@ impl Shell {
         &self.readouts.status
     }
 
+    /// Run `op` on what is selected in the editor, or on the whole document (#54).
+    fn text_operation(&mut self, op: core::TextOp) -> Task<Message> {
+        let selection = self.selection_range();
+        self.apply_core(core::Message::TextOperation { op, selection }, Resync::No)
+    }
+
     /// The two ends of the selection in the editor as byte offsets, first the anchor
     /// and then the caret, or `None` if nothing is selected. A text operation (#54)
     /// works on this range. The core puts the ends in order, and widens the range or
@@ -2803,6 +2828,7 @@ impl Shell {
         let editor = text_editor(self.active_editor())
             .id(keyboard::TEXT)
             .on_action(Message::Edit)
+            .key_binding(keyboard::in_the_text)
             .font(fonts::resolve(self.core.editor_font()))
             .size(f32::from(self.core.font_size()))
             .wrapping(if self.core.word_wrap() {
@@ -6128,6 +6154,8 @@ mod tests {
             FindNext(String),
             GoTo(usize),
             Transform(&'static str),
+            /// Tab, or Shift+Tab for `true`.
+            TabKey(bool),
         }
 
         fn motion() -> impl Strategy<Value = text_editor::Motion> {
@@ -6176,6 +6204,7 @@ mod tests {
                     Just("Trim Trailing Whitespace"),
                 ]
                 .prop_map(Op::Transform),
+                any::<bool>().prop_map(Op::TabKey),
             ]
         }
 
@@ -6211,6 +6240,7 @@ mod tests {
                     Message::GoToSubmit,
                 ],
                 Op::Transform(label) => vec![Message::SelectTextOp(label.to_string())],
+                Op::TabKey(shift) => vec![Message::TabKeyPressed { shift }],
             };
             for message in messages {
                 let _ = shell.update(message);

@@ -3891,8 +3891,8 @@ mod tests {
         }
     }
 
-    /// The view goes to the caret when it moves right after the wheel, before the next frame
-    /// (#381).
+    /// When a key moves the caret just after the wheel, before the next frame, the view goes to
+    /// it (#381).
     #[test]
     fn a_key_right_after_the_wheel_brings_the_caret_into_view() {
         let mut window = Window::new(&long_line("word").repeat(100));

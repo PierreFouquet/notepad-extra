@@ -119,6 +119,10 @@ The keys are in [Keyboard shortcuts](keyboard-shortcuts.md).
   screen and not at the start of the line.
 - #365: Delete does not bring the caret back into view after you have scrolled away from it.
 - #395: after scrolling sideways, a right-click in the text moves it sideways.
+- #383: with wrapping on, the end of a Hebrew or Arabic word that is wider than the window is out of
+  sight at the left edge, and the view cannot go there.
+- #456: without wrapping, a search result at the start of a long Hebrew or Arabic line is cut off at the
+  right edge.
 - #382: with wrapping on, the caret is out of sight behind a space at the end of a full row, and hardly
   visible behind a letter that ends right at the edge.
 

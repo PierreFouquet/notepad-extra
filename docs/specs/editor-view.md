@@ -110,7 +110,8 @@ The keys are in [Keyboard shortcuts](keyboard-shortcuts.md).
 - #318: after scrolling sideways, a click on a line number puts the caret at the first column still on
   screen and not at the start of the line.
 - #381: the app crashes when the caret is at the start of a line in Hebrew or Arabic that begins with a
-  number of two or more digits.
+  number of two or more digits. With wrapping on, it also does so at the start of a line with one space
+  or tab before a word wider than the window.
 - #382: with wrapping on, the caret is out of sight behind a space at the end of a full row, and hardly
   visible behind a letter that ends right at the edge.
 

@@ -74,7 +74,7 @@ The keys are in [Keyboard shortcuts](keyboard-shortcuts.md).
 - `Cut` and `Copy` do nothing when nothing is selected. `Paste` does nothing when the clipboard
   holds no text.
 - Cutting and pasting can be undone in one step each. A paste without a line break belongs to the same
-  step as the typing right before or after it (ADR-0024).
+  step as the typing or the paste right before or after it (ADR-0024).
 - Every choice closes the menu. So does a click in the text, which then does nothing else.
 
 ### Known problems

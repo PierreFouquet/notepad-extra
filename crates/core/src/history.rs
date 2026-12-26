@@ -210,7 +210,7 @@ impl History {
     }
 
     /// Add an edit that is not typing, such as a replacement. It is always a new step,
-    /// and no typing joins it (ADR-0024). As every new step, it clears the redo steps,
+    /// and no typing joins it (ADR-0024). Like every new step, it clears the redo steps,
     /// and drops the oldest step when there are too many.
     pub fn record_alone(&mut self, edit: Edit) {
         self.redo.clear();

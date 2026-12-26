@@ -31,8 +31,9 @@ real partition and a real memory stick (#437).
   goes for Windows shares, NTFS disks, USB sticks with FAT or exFAT, NFS, ZFS and drives that a program
   provides instead of the system (FUSE), such as sshfs.
 - On a drive that nobody thought of, nothing is lost that was not lost before.
-- f2fs and bcachefs are on since #407. They were tried in a virtual machine with virtual sticks. A real
-  stick is still to be tried (#437).
+- f2fs and bcachefs were tried for #407, but in a virtual machine with virtual sticks and not on real
+  ones. The maintainer has yet to say whether that is enough to switch them on, and whether a save there
+  may lose what the next point names (#437).
 - A swap loses more there than ADR-0236 names, and Linux lists none of it. On f2fs it loses the project
   number, by which a drive can limit how much room a group of files takes. So it does on ext4 and xfs,
   which are on since #216, but not on bcachefs, where the save then writes into the old file. On f2fs two

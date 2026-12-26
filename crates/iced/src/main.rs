@@ -325,6 +325,15 @@ fn on_event(
     }
 }
 
+/// Do `work` on a thread of its own. Those of iced are only as many as the processor has
+/// cores. A drive that hangs would hold them up, and then no other file could be opened or
+/// saved. `None` if `work` panics.
+async fn on_own_thread<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> Option<T> {
+    let (done, result) = iced::futures::channel::oneshot::channel();
+    std::thread::spawn(move || done.send(work()));
+    result.await.ok()
+}
+
 /// The worker behind the watch for changes by other programs (#51). It starts the
 /// watcher ([`watch::spawn_watch`]) and looks at the files of each batch that may have
 /// changed, first of all at every file. What it sees goes out as a [`Message::DiskEvent`].
@@ -346,7 +355,9 @@ fn watch_worker(
     Box::pin(iced::stream::channel(
         16,
         move |mut output: Sender<Message>| async move {
-            let Some((batches, watchers)) = watch::spawn_watch(files.clone()) else {
+            let watched = files.clone();
+            let watch = on_own_thread(move || watch::spawn_watch(watched)).await;
+            let Some((batches, watchers)) = watch.flatten() else {
                 // No watcher could start, neither the native one nor the poller that
                 // stands in for it (#175). Wait forever instead of ending the stream.
                 // iced would take an ended stream as done, and would not start it again
@@ -358,8 +369,9 @@ fn watch_worker(
             // the first batch is all files (#343).
             let mut batches = stream::iter([files]).chain(batches);
             while let Some(paths) = batches.next().await {
-                let looks = watch::look_at(paths);
-                if output.send(Message::DiskEvent(looks)).await.is_err() {
+                let looks = on_own_thread(move || watch::look_at(paths)).await;
+                let report = Message::DiskEvent(looks.unwrap_or_default());
+                if output.send(report).await.is_err() {
                     break; // the app is gone
                 }
             }
@@ -8602,15 +8614,20 @@ mod tests {
         assert_eq!(shell.core.active_doc().disk_status, DiskStatus::InSync);
     }
 
-    /// A watch over the files of `shell` starts. Returns its first message, which has to
-    /// come without any event: the worker does not wait for anything before it.
+    /// A watch over the files of `shell` starts. Its messages arrive in the channel.
+    fn messages_of_a_new_watch(shell: &Shell) -> std::sync::mpsc::Receiver<Message> {
+        use iced::futures::executor::block_on_stream;
+        let worker = watch_worker(&shell.watched);
+        let (sender, messages) = std::sync::mpsc::channel();
+        std::thread::spawn(move || block_on_stream(worker).try_for_each(|m| sender.send(m)));
+        messages
+    }
+
+    /// The first message of a new watch over the files of `shell`. Nothing has to happen to
+    /// them for it. The limit is much longer than needed, for slow machines.
     fn first_message_of_a_new_watch(shell: &Shell) -> Message {
-        use iced::futures::{FutureExt, StreamExt};
-        let mut worker = watch_worker(&shell.watched);
-        // The first time it is asked, the worker runs. The second time it has the message.
-        (0..2)
-            .find_map(|_| worker.next().now_or_never())
-            .flatten()
+        messages_of_a_new_watch(shell)
+            .recv_timeout(std::time::Duration::from_secs(10))
             .expect("a new watch reports something at once")
     }
 

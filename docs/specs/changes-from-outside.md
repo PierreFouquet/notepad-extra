@@ -174,6 +174,8 @@ decision to the user.
 - No test: `Overwrite` writes the file (#267).
 - No test: the look at all open files comes after the new watch has started, and not before. Otherwise a
   change between the two would be missed.
+- No test: while the app looks at a file on a drive that hangs, files on other drives can still be opened
+  and saved. The tests have no such drive.
 - First contact: `evals/changes-from-outside.md`.
 
 ## Changes

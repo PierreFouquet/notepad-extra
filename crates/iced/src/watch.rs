@@ -51,8 +51,8 @@ pub type Look = Result<(Option<SystemTime>, u64), std::io::ErrorKind>;
 /// Look at the files at `paths`. A pipe is left out, because it cannot be read a second
 /// time. A folder is not, because then the file itself is gone.
 ///
-/// On a drive that no longer answers this can take a minute, so it must not run on the
-/// window's thread (#424).
+/// On a drive that no longer answers this can take a minute, so it must run neither on the
+/// window's thread nor on one of iced's own (#424).
 pub fn look_at(paths: Vec<PathBuf>) -> HashMap<PathBuf, Look> {
     let look = |path: PathBuf| match std::fs::metadata(&path) {
         Ok(md) if !md.is_file() && !md.is_dir() => None,

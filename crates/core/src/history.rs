@@ -73,6 +73,11 @@ pub fn diff(old: &str, new: &str) -> Option<Edit> {
     })
 }
 
+/// Only added text without a line break can start or continue a run of typing.
+fn is_typing(edit: &Edit) -> bool {
+    edit.removed.is_empty() && !edit.inserted.contains(['\n', '\r'])
+}
+
 /// Move `edit`, which only adds text, to the left to byte `to`, if the result is the same
 /// there. `text` is the one with or without the edit.
 fn move_left(edit: &mut Edit, to: usize, text: &str) {
@@ -216,8 +221,10 @@ impl History {
     /// the letters of a word join one step (#426).
     pub fn diff(&mut self, old: &str, new: &str) -> Option<Edit> {
         let mut edit = diff(old, new)?;
+        // Only typing is moved: Undo of anything else goes to where it was made
+        // (ADR-0025).
         if self.coalescible
-            && edit.removed.is_empty()
+            && is_typing(&edit)
             && let Some(Entry { edit: top, .. }) = self.undo.back_mut()
         {
             let end = top.at + top.inserted.len();
@@ -234,9 +241,7 @@ impl History {
     /// joins the last step if it is more of the same typing (ADR-0024), and is a new
     /// step otherwise.
     pub fn record(&mut self, edit: Edit) {
-        // Only added text without a line break can start or continue a run of
-        // typing.
-        let typing = edit.removed.is_empty() && !edit.inserted.contains(['\n', '\r']);
+        let typing = is_typing(&edit);
         match self.coalescible_top(&edit, typing) {
             // More of the same typing: add the new text to the step, without
             // copying it. There is nothing to redo, because an undo ends the run.
@@ -824,6 +829,17 @@ mod tests {
                 assert_eq!(c, want, "{texts:?}");
             }
         }
+    }
+
+    #[test]
+    fn a_new_line_stays_where_it_was_put() {
+        // Regression (#426): Undo of it went back to the last typed letter, across all
+        // the blank lines in between.
+        let mut h = History::new();
+        let mut c = "a\n\n\n".to_string();
+        type_into(&mut h, &mut c, "as\n\n\n");
+        type_into(&mut h, &mut c, "as\n\n\n\n");
+        assert_eq!(h.undo().map(|edit| edit.at), Some(5));
     }
 
     #[test]

@@ -44,7 +44,8 @@ if the swap fails for any other reason than the ones above, the save fails and t
 - In the cases above, so always on Windows and macOS (#397), a save can still leave a cut-off file.
 - A save needs room for the old and the new text at the same time.
 - On Linux, the standard library does not show access lists, tags and security labels either.
-  ADR-0235 says how a save notices them. Without it, a save removes them from the file.
+  ADR-0235 says how a save notices them. Without it, a save removes them from the file, and on a
+  drive that Windows uses as well it also removes the access rights and the hidden attribute.
 - Waiting for the disk costs little. On ext4, a save of 100 KB takes 4 ms as before, and one of 12 MB
   takes 13 ms instead of 7. It runs in the background.
 - A program that keeps the old file open, such as `tail -f`, goes on reading the old text.

@@ -23,9 +23,10 @@ On Linux, `notepad-core` uses `rustix` to read the extended attributes of the ol
 new one that is to take its place. If they differ or cannot be read, the save writes into the old
 file.
 
-It also does so on a Windows share (SMB), on an NTFS disk and on every FUSE file system, through
-which some programs show those two. There, the access rights that a file has on Windows are missing
-from the list.
+On some file systems the list is not complete, and Linux does not say so. On a Windows share, an NTFS
+disk or a USB stick with FAT, a file can have access rights or a hidden attribute from Windows that
+the list does not show. So a save swaps only where the list is known to be complete: on ext2, ext3,
+ext4, btrfs, xfs, f2fs, tmpfs and overlayfs. Everywhere else it writes into the old file (#407).
 
 ## Consequences
 
@@ -39,5 +40,8 @@ from the list.
   one gets another, the save writes into the old file, which loses nothing.
 - A file with a list or a tag of its own can still be cut off, for example one that is tagged in
   the file manager or carries the address it was downloaded from. The same goes for every file on
-  SMB, NTFS and FUSE.
+  another file system than those above.
+- A file system that nobody thought of is saved to as before and loses nothing. NFS is not on the
+  list because it was not tried, and ZFS because it can hold access lists from FreeBSD that Linux
+  does not show.
 - Reading the attributes of both files takes less than 0.03 ms.

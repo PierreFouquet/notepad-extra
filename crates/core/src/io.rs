@@ -134,18 +134,26 @@ fn replacement_for(path: &Path, old: &fs::Metadata) -> io::Result<Option<(TempFi
 }
 
 /// The extended attributes of `file`, each with its value: access lists, tags, security
-/// labels and the like. `None` if it may have some that cannot be read (ADR-0235).
+/// labels and the like, and for root also `trusted.*`. `None` if one cannot be read, or if
+/// the file system may leave some out of its list (ADR-0235).
 #[cfg(target_os = "linux")]
 fn attributes(file: &File) -> Option<BTreeMap<Vec<u8>, Vec<u8>>> {
     use rustix::fs::{fgetxattr, flistxattr, fstatfs};
-    // SMB (two versions), NTFS, and FUSE, through which some programs show those two. What a
-    // file has on Windows, such as access rights, is not in their lists.
-    const INCOMPLETE: [u32; 4] = [0xff53_4d42, 0xfe53_4d42, 0x7366_746e, 0x6573_5546];
+    // The file systems that list everything, by their numbers in `statfs`. On others, a file
+    // may have more, such as access rights from Windows (#407).
+    const COMPLETE: [u32; 6] = [
+        0xef53,      // ext2, ext3 and ext4
+        0x9123_683e, // btrfs
+        0x5846_5342, // xfs
+        0xf2f5_2010, // f2fs
+        0x0102_1994, // tmpfs
+        0x794c_7630, // overlayfs
+    ];
 
     let mut buffer = vec![0; 65536]; // Linux allows no longer list and no longer value
     fstatfs(file)
         .ok()
-        .filter(|system| !INCOMPLETE.contains(&(system.f_type as u32)))?;
+        .filter(|system| COMPLETE.contains(&(system.f_type as u32)))?;
     let len = flistxattr(file, &mut buffer).ok()?;
     let names = buffer[..len].to_vec();
     names
@@ -397,6 +405,21 @@ mod tests {
         use rustix::io::Errno;
         use std::os::unix::fs::{MetadataExt, PermissionsExt, chown, symlink};
         use std::process::Command;
+        use tempfile::{TempDir, tempdir_in};
+
+        /// Like the usual `tempdir`, but always on a file system where a save can swap in a
+        /// new file. In a container that builds packages, the usual folder may be on another.
+        /// Then this takes `/dev/shm`, which is a tmpfs.
+        fn tempdir() -> io::Result<TempDir> {
+            const KNOWN: [&str; 6] = ["ext2/ext3", "btrfs", "xfs", "f2fs", "tmpfs", "overlayfs"];
+            let usual = std::env::temp_dir();
+            let stat = Command::new("stat")
+                .args(["-f", "-c", "%T"])
+                .arg(&usual)
+                .output()?;
+            let known = KNOWN.contains(&String::from_utf8_lossy(&stat.stdout).trim());
+            tempdir_in(if known { &usual } else { Path::new("/dev/shm") })
+        }
 
         /// What identifies the file at `path`. It is another one after it was replaced, and
         /// the same if the text was written into it.

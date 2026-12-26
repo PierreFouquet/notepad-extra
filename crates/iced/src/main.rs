@@ -7107,27 +7107,30 @@ mod tests {
 
     #[test]
     fn undo_redo_on_a_large_document_does_not_rebuild_the_buffer() {
-        // Cost pin (#137). When the buffer is built again, cosmic-text shapes every
-        // line for each undo. That took about 1.1 s per Ctrl+Z, for 20,000 lines in a
-        // release build and for 10,000 lines in this debug one. The 200 steps below
-        // took 218 s that way and take about 1.3 s in place. The bound is about ten
-        // times away from both.
+        // Cost pin (#137). If the editor's text were built again, cosmic-text would shape
+        // every line for each undo, as it does once while the file loads: over a second in
+        // a debug build. In place, an undo and a redo take less than a millisecond. Other
+        // programs can slow them down, so the fastest round counts, and loading on the same
+        // machine is the measure (#474).
         let text: String = (0..10_000).map(|i| format!("line number {i}\n")).collect();
         let (mut shell, _) = Shell::new();
+        let started = std::time::Instant::now();
         let _ = shell.update(Message::FileRead {
             file: FileToRead::opening("/tmp/ten-thousand.txt"),
             result: Ok(text.into_bytes()),
         });
+        let loading = started.elapsed();
         let _ = shell.update(Message::Edit(paste("edited ")));
-        let started = std::time::Instant::now();
-        for _ in 0..100 {
+        let rounds = (0..10).map(|_| {
+            let started = std::time::Instant::now();
             let _ = shell.update(Message::Undo);
             let _ = shell.update(Message::Redo);
-        }
-        let elapsed = started.elapsed();
+            started.elapsed()
+        });
+        let fastest = rounds.min().expect("ten rounds");
         assert!(
-            elapsed < std::time::Duration::from_secs(20),
-            "100 undo/redo round trips took {elapsed:?}"
+            fastest * 100 < loading,
+            "an undo and a redo took {fastest:?}, and loading the text {loading:?}"
         );
         assert_eq!(
             shell.active_editor().text(),
@@ -9456,12 +9459,10 @@ mod tests {
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("..")
             .join("..");
-        // Git gives text files CRLF line endings on Windows, and one check below spans
-        // two lines.
+        // Two checks below include a line end, so they also fail if Git for Windows has
+        // written the files with CRLF (`.gitattributes`, #308; how to cure that: AGENTS.md §6).
         let read = |rel: &str| {
-            std::fs::read_to_string(root.join(rel))
-                .unwrap_or_else(|e| panic!("read {rel}: {e}"))
-                .replace("\r\n", "\n")
+            std::fs::read_to_string(root.join(rel)).unwrap_or_else(|e| panic!("read {rel}: {e}"))
         };
 
         let floors_file = read("packaging/support-floors.toml");

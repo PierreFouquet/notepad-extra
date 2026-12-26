@@ -2542,17 +2542,13 @@ impl Shell {
     /// The menu with the tabs that do not fit on the strip (#70, ADR-0055), each with a
     /// button to choose it and a `×` to close it. `view` floats this card over the top
     /// right corner of the editor, so that it hangs below the `▾ N more` button. The
-    /// card has a fixed width and cuts off longer names. If all tabs fit, this returns
-    /// an empty element: after tabs were closed in it, the menu can still count as open.
+    /// card has a fixed width and cuts off longer names.
     fn tabs_overflow_menu<'a>(
         &'a self,
         ui: iced::Font,
         t: theme::Tokens,
         split: &TabSplit<'a>,
     ) -> Element<'a, Message> {
-        if split.overflow.is_empty() {
-            return Space::new().into();
-        }
         let mut list = column![].spacing(2);
         for &i in &split.overflow {
             list = list.push(
@@ -2787,6 +2783,9 @@ impl Shell {
         let menu = if let Some(anchor) = self.context_menu {
             Some(self.context_menu_card(ui, anchor))
         } else if self.tabs_menu_open && !split.overflow.is_empty() {
+            // After tabs were closed in it, the menu can still count as open although all
+            // tabs fit. Then there is nothing to show, and nothing may take a click.
+            //
             // It hangs from the top right corner of the editor (#70, ADR-0055). The
             // editor begins right under the tab strip, unless a bar is open between
             // them, so this corner is just below the `▾ N more` button and no offset
@@ -8712,14 +8711,21 @@ mod ui_tests {
         }
     }
 
-    /// So that several tabs can be closed one after the other.
+    /// So that several tabs can be closed one after the other. When the last one is gone, no
+    /// list is left that could take a click.
     #[test]
     fn closing_a_saved_tab_in_the_list_leaves_the_list_open() {
         let mut shell = shell_with_ten_files();
         let _ = shell.update(Message::ToggleTabsMenu);
-        let _ = shell.update(Message::TabClosed(shell.tab_split().overflow[0]));
-        assert_eq!(shell.core.docs.len(), 9);
-        assert!(shell.tabs_menu_open);
+        while let Some(&hidden) = shell.tab_split().overflow.first() {
+            assert!(shell.tabs_menu_open);
+            let _ = shell.update(Message::TabClosed(hidden));
+        }
+
+        let mut ui = simulator(shell.view());
+        let _ = ui.click("New").expect("New");
+        let messages = sent(ui);
+        assert!(matches!(messages[..], [Message::NewTab]), "{messages:?}");
     }
 
     /// iced forgets the state of a widget that gets another place in the tree of widgets.

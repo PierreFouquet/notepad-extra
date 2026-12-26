@@ -541,15 +541,18 @@ mod tests {
     }
 
     /// macOS knows the ordinary wait for files, but not for pipes. For a pipe, `sync_all` would
-    /// give another error.
+    /// give another error than these two.
     #[cfg(target_os = "macos")]
     #[test]
     fn the_ordinary_wait_asks_the_system() {
+        use io::ErrorKind::{InvalidInput, Unsupported};
         let wait = |file| ordinary_wait(&file).map_err(|e| e.kind());
         assert_eq!(wait(tempfile::tempfile().expect("a file")), Ok(()));
         let (_reader, writer) = io::pipe().expect("a pipe");
-        let pipe = File::from(std::os::fd::OwnedFd::from(writer));
-        assert_eq!(wait(pipe), Err(io::ErrorKind::Unsupported));
+        let answer = wait(File::from(std::os::fd::OwnedFd::from(writer)));
+        // The first one until macOS 26.3, the second one since 26.4.
+        let expected = [Err(Unsupported), Err(InvalidInput)];
+        assert!(expected.contains(&answer), "{answer:?}");
     }
 
     /// How a save keeps what belongs to the old file (#216, ADR-0236). A new file takes

@@ -1696,16 +1696,20 @@ impl Shell {
                 Task::batch(tasks)
             }
             Message::DiskChangeObserved { id, meta } => {
-                // The file is as the tab knows it, so an announcement would go now. But if
-                // it has changed again since the check began, this result is out of date. The
-                // newer change has a check of its own, which may already be done (ADR-0044).
+                // The file can have changed again since the check began. That newer change has
+                // a check of its own, which may already be done. So this result must not say
+                // that the file is as the tab knows it when it no longer is (ADR-0044), nor
+                // that it is there when the tab knows that it is gone.
                 if let Some(read) = meta
                     && let Some(doc) = self.core.docs.iter().find(|d| d.id == id)
-                    && doc.file_is_unchanged(&read)
                     && let Some(path) = &doc.path
-                    && !std::fs::metadata(path).is_ok_and(|now| {
-                        now.len() == read.len && now.modified().ok() == read.modified
-                    })
+                    && match std::fs::metadata(path) {
+                        Ok(now) => {
+                            doc.file_is_unchanged(&read)
+                                && (now.len() != read.len || now.modified().ok() != read.modified)
+                        }
+                        Err(_) => doc.file_is_unchanged(&read) || doc.disk_meta().is_none(),
+                    }
                 {
                     return Task::none();
                 }
@@ -8371,6 +8375,26 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn a_slow_check_does_not_bring_a_deleted_file_back() {
+        // The file is changed and then deleted while the app still reads it. When the result
+        // is there at last, the user has long answered that the file is gone (#278).
+        let dir = tempfile::tempdir().expect("tempdir");
+        let path = dir.path().join("a.txt");
+        std::fs::write(&path, "hello").expect("seed the file");
+        let (mut shell, _) = Shell::new();
+        open_file(&mut shell, path.to_str().expect("a UTF-8 path"), "hello");
+
+        std::fs::write(&path, "changed").expect("change the file");
+        let slow = start_check(&mut shell, &path);
+        std::fs::remove_file(&path).expect("delete the file");
+        check_file(&mut shell, &path);
+        let _ = shell.update(Message::KeepMyChanges);
+        deliver(&mut shell, slow);
+        let gone = DiskStatus::Gone { answered: true };
+        assert_eq!(shell.core.active_doc().disk_status, gone);
     }
 
     #[test]

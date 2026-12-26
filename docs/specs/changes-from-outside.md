@@ -133,6 +133,7 @@ decision to the user.
   `app::tests::keep_mine_adopts_the_disk_baseline_and_stops_re_prompting`,
   `app::tests::keep_in_editor_holds_until_the_file_is_there_again`,
   `tests::keep_in_editor_ends_when_the_file_is_there_again`,
+  `tests::a_slow_check_does_not_bring_a_deleted_file_back`,
   `ui_tests::disk_changed_bar_keep_mine_button_dismisses_it`,
   `ui_tests::deleted_file_bar_keep_in_editor_button_dismisses_it`,
   `ui_tests::disk_changed_bar_reload_button_is_wired`.

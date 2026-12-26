@@ -42,11 +42,17 @@ if the swap fails for any other reason than the ones above, the save fails and t
   file such as `notes.txt.525d152d2504878b.tmp` can be left beside it, with all of the new text or a
   part of it. The app does not remove it.
 - In the cases above, so always on Windows and macOS (#397), a save can still leave a cut-off file.
-- A save needs room for the old and the new text at the same time.
+- A save needs room for the old and the new text at the same time. On a full disk, even one that
+  makes the file shorter fails. The old text stays.
+- Another program that has the file open keeps the old one. It goes on reading the old text, and what
+  it writes after the save is lost, such as the next lines of `program >> notes.log`. A container into
+  which the file itself is mounted also keeps the old text until it is started again. A save cannot
+  notice either of them.
+- The flags that `chattr` sets on a file are lost, and so are its `trusted.*` attributes, which Linux
+  shows only to root.
 - On Linux, the standard library does not show access lists, tags and security labels either.
   ADR-0235 says how a save notices them. Without it, a save removes them from the file, and on a
   drive that Windows uses as well it also removes the access rights and the hidden attribute.
-- Waiting for the disk costs little. On ext4, a save of 100 KB takes 4 ms as before, and one of 12 MB
-  takes 13 ms instead of 7. It runs in the background.
-- A program that keeps the old file open, such as `tail -f`, goes on reading the old text.
+- A save waits for the disk, in the background. On a virtual machine it took 0.3 ms longer for 100 KB
+  and 5 to 10 ms longer for 12 MB, but its disk does not wait for a real one. A hard disk takes longer.
 - Preferences are written in the same way (ADR-0052), but always, on every system.

@@ -36,7 +36,14 @@ How files are opened and saved. The app changes nothing in them that the user di
 - On Linux, the file holds the whole old text until all of the new one is on the disk (ADR-0236). If
   the disk is full, or the app or the computer stops in the middle of a save, the old text is still
   there. After such a stop, a file like `notes.txt.525d152d2504878b.tmp` can be left beside it. It has
-  all of the new text or a part of it, and can be deleted.
+  all of the new text or a part of it, and can be deleted. The disk needs room for both texts, so on a
+  full one, even a save that makes the file shorter fails.
+- After such a save, another program that still has the file open goes on with the old one, and what it
+  writes there is lost, for example more lines of a log. A container into which the file itself is
+  mounted also keeps the old text, until it is started again (ADR-0236).
+- On Linux, a save writes into the file itself if the file has a second name (a hard link), if a new
+  file would get another owner or group, or if the user may not write in the folder. Then a full disk
+  or a crash can still leave it incomplete (ADR-0236).
 - A save keeps the owner, the permissions, the access list and the tags of the file. If it was opened
   through a symbolic link, the link stays, and the file behind it is saved.
 - On Linux, a save writes into the file itself if a new one would not get the same access list or
@@ -79,9 +86,7 @@ How files are opened and saved. The app changes nothing in them that the user di
   It also hides the status bar, so after a save was refused because of the encoding, the list that
   changes the encoding cannot be reached until the message is closed.
 - #397: on Windows and macOS, a save empties the file and then fills it. If the disk is full or the
-  app is ended in the middle of it, the file can be left incomplete. On Linux this holds only for a
-  file with a second name (a hard link), with another owner or group than a new file would get, or in
-  a folder in which the user may not write (ADR-0236).
+  app is ended in the middle of it, the file can be left incomplete (ADR-0236).
 - #407: on Linux, the same can happen on every drive where Linux may not show all that a file has:
   Windows shares, NTFS disks, USB sticks with FAT or exFAT, NFS, ZFS and everything that runs through
   FUSE (ADR-0235).

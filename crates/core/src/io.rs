@@ -119,7 +119,7 @@ fn replacement_for(path: &Path, old: &fs::Metadata) -> io::Result<Option<(TempFi
     // the moment until it has the same permissions.
     let (temp, file) = match new_file_beside(path, File::options().mode(old.mode())) {
         Ok(created) => created,
-        // Writing into the old file would first empty it and then fail as well.
+        // Writing into the old file would first empty it, and might then fail as well.
         Err(e) if matches!(e.kind(), StorageFull | QuotaExceeded) => return Err(e),
         // Mostly because there is no right to write in the folder.
         Err(_) => return Ok(None),

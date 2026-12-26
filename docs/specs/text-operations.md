@@ -23,10 +23,13 @@ Fourteen ready-made changes to text, such as sorting lines or changing capitals,
 - With a selection, an operation changes the selection. Without one, it changes the whole text
   (ADR-0029).
 - The operations on lines, which are those under Sort and Lines and `Trim Trailing Whitespace`,
-  always work on whole lines. A line that is partly selected counts as selected.
+  always work on whole lines. A line that is partly selected counts as selected. If the selection
+  ends at the start of a line, as after Shift+Down, that line does not count.
 - All others change exactly the selected characters.
 - Afterwards the changed text is selected. If nothing was selected, nothing is selected afterwards
   and the caret stays where it was.
+- If nothing is left to select, as when `Remove Blank Lines` removes all selected lines, nothing is
+  selected, and the next operation works on the whole text.
 - Each operation is one step for Undo.
 - An operation that finds nothing to change does not add a step and does not make the tab unsaved.
 - The count in the find bar follows the changed text.
@@ -59,11 +62,16 @@ Fourteen ready-made changes to text, such as sorting lines or changing capitals,
 
 ### Known problems
 
-- #227: when whole lines are selected with the line ending of the last one, so that the
-  selection ends at the start of a line, an operation on lines changes that next line too.
 - #235: a file with the line endings of the classic Mac OS is one single line to these
   operations.
 - #300: the width of four cannot be changed. It should be a preference (ADR-0148).
+- #339: if only blank lines are selected, and the last one without its line ending,
+  `Remove Blank Lines` leaves an empty line behind.
+- #340: if the last line is selected without its line ending and an operation puts an empty line in
+  its place, the next operation leaves that one out. So `Reverse Lines` twice does not bring the old
+  order back.
+- #344: without a selection, an operation that changes something above and below the caret moves the
+  caret and the view to the last change.
 
 ## Out of scope
 
@@ -74,6 +82,8 @@ Fourteen ready-made changes to text, such as sorting lines or changing capitals,
 
 - The list: `tests::every_textop_label_maps_and_headers_stay_inert`.
 - What it changes: `textops::tests::selection_scopes_the_op_and_line_ops_widen_to_whole_lines`,
+  `textops::tests::a_line_op_leaves_out_a_line_the_selection_ends_at_the_start_of`,
+  `textops::tests::line_ops_change_exactly_the_lines_with_a_selected_character`,
   `textops::tests::character_op_touches_exactly_the_selection`,
   `app::tests::text_operation_rewrites_the_whole_document_and_marks_it_dirty`,
   `app::tests::text_operation_on_a_selection_reveals_the_transformed_span`,
@@ -83,6 +93,7 @@ Fourteen ready-made changes to text, such as sorting lines or changing capitals,
   `app::tests::a_text_operation_resets_the_stale_find_highlight`,
   `tests::a_text_operation_on_a_selection_in_text_with_a_cr_changes_the_selected_text`,
   `tests::a_text_operation_changes_only_the_word_or_line_that_was_clicked`,
+  `tests::a_line_operation_keeps_whole_lines_selected_for_the_next_one`,
   `tests::a_word_selection_made_longer_with_the_keyboard_counts_in_full`,
   `tests::splicing_an_edit_keeps_the_caret_where_it_was_relative_to_the_text`,
   `textops::tests::reversed_and_out_of_range_selection_never_panics`,
@@ -92,7 +103,8 @@ Fourteen ready-made changes to text, such as sorting lines or changing capitals,
   `textops::tests::case_insensitive_sort_folds_case_but_keeps_original_casing`,
   `textops::tests::reverse_lines`,
   `textops::tests::remove_duplicate_lines_keeps_first_occurrence_and_order`,
-  `textops::tests::remove_blank_lines_drops_empty_and_whitespace_only`.
+  `textops::tests::remove_blank_lines_drops_empty_and_whitespace_only`,
+  `textops::tests::removing_only_blank_lines_leaves_none_of_them_behind`.
 - Case: `textops::tests::case_conversions`, `textops::tests::title_case_uses_word_boundaries`,
   `textops::tests::toggle_case_handles_multi_char_mappings`.
 - Whitespace: `textops::tests::trim_trailing_whitespace_per_line`,
@@ -106,3 +118,4 @@ Fourteen ready-made changes to text, such as sorting lines or changing capitals,
 | Issue | Change | Status |
 | --- | --- | --- |
 | #157 | Written down as it is today | accepted |
+| #227 | An operation on lines leaves out a line that the selection only touches at its start | accepted |

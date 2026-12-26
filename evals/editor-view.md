@@ -38,6 +38,7 @@ line on the screen, then `12. שלום עולם`, then `last`.
     down and then up again, once with wrapping and once without.
 12. Put an empty line between two of the short lines. Select that empty line and nothing else, using only
     the keyboard.
+13. Click with the right button of the mouse in the bottom right corner of the text.
 
 ## Expected
 
@@ -64,3 +65,4 @@ line on the screen, then `12. שלום עולם`, then `last`.
 11. The line numbers move with the text. No text, no number, and no part of one, is on the status bar or
     on the tabs.
 12. A narrow block shows that the empty line is selected.
+13. A menu opens beside the pointer, and all of its entries can be read.

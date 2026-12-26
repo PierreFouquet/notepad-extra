@@ -26,8 +26,8 @@
 
 use iced::widget::text::Wrapping;
 use iced::widget::{
-    Column, Row, Space, button, column, container, mouse_area, pick_list, row, scrollable, stack,
-    text, text_input,
+    Column, Row, Space, button, column, container, mouse_area, opaque, pick_list, row, scrollable,
+    stack, text, text_input,
 };
 use iced::{Element, Fill, Length, Point, Subscription, Task, Vector, border};
 use notepad_core as core;
@@ -3254,8 +3254,9 @@ impl Shell {
         }
 
         // The About panel (#40), in the middle of the window. The layer behind it dims
-        // the rest and closes the panel on a click beside it. The panel is not part of
-        // the column, so it covers the editor instead of pushing it down.
+        // the rest and closes the panel on a click beside it. Like the one for a menu, it
+        // hides the pointer from what is below (#388). The panel is not part of the column,
+        // so it covers the editor instead of pushing it down.
         if self.core.about_open() {
             in_front.push(
                 mouse_area(
@@ -3266,6 +3267,7 @@ impl Shell {
                 )
                 .on_press(Message::CloseAbout)
                 .on_right_press(Message::CloseAbout)
+                .interaction(iced::mouse::Interaction::Idle)
                 .into(),
             );
             in_front.push(self.about_panel());
@@ -3544,7 +3546,8 @@ impl Shell {
                 .width(Fill)
                 .on_press(msg)
         };
-        let card = container(
+        // In a low window the card gets less room than it needs, and the entries scroll.
+        let card = container(scrollable(
             column![
                 item("Cut", Message::ContextCut),
                 item("Copy", Message::ContextCopy),
@@ -3552,12 +3555,10 @@ impl Shell {
                 item("Select All", Message::ContextSelectAll),
             ]
             .spacing(2),
-        )
+        ))
         .padding(4)
         .width(Length::Fixed(160.0))
         .style(theme::card(t));
-        // After a click close to the right or the bottom edge, the card can reach beyond
-        // it (#230).
         lifted(card, anchor - Point::ORIGIN)
     }
 
@@ -3598,8 +3599,9 @@ impl Shell {
         .padding(16)
         .style(theme::card(t));
         // In the middle of the window. `view` puts a layer behind it that dims the rest
-        // and closes the panel on a click beside it (#40).
-        container(card).center(Fill).into()
+        // and closes the panel on a click beside it (#40). `opaque` keeps a click on the
+        // panel from getting there (#293).
+        container(opaque(card)).center(Fill).into()
     }
 
     /// The bar for find, replace and go to line, shown while `find.open`. Everything it
@@ -3805,15 +3807,31 @@ const CONTROLS_UNIT_IDS: [&str; 3] = [
 
 /// Move the card of a menu `by` so much, and lift it above the whole window. There it is
 /// drawn last and gets the clicks first, also before the layer in [`Shell::view`] that
-/// closes it.
+/// closes it. If it would reach past the right or the bottom edge of the window, it ends
+/// where it would have begun (#230).
 fn lifted<'a>(card: impl Into<Element<'a, Message>>, by: Vector) -> Element<'a, Message> {
-    // iced only lifts what it moves.
-    let by = if by == Vector::ZERO {
-        Vector::new(1.0, 0.0)
-    } else {
-        by
+    // Where the card begins, along one side of the window.
+    let begin = |at: f32, length: f32, window: f32| {
+        if at + length <= window {
+            at
+        } else {
+            (at - length).max(0.0)
+        }
     };
-    iced::widget::float(card).translate(move |_, _| by).into()
+    iced::widget::float(card)
+        .translate(move |card, window| {
+            let by = Vector::new(
+                begin(card.x + by.x, card.width, window.width) - card.x,
+                begin(card.y + by.y, card.height, window.height) - card.y,
+            );
+            // iced only lifts what it moves.
+            if by == Vector::ZERO {
+                Vector::new(1.0, 0.0)
+            } else {
+                by
+            }
+        })
+        .into()
 }
 
 /// Put `over` on top of `under`. `under` keeps its place in the tree of widgets, and with
@@ -4138,10 +4156,17 @@ fn load_preferences() -> core::Preferences {
 /// [`load_preferences`] so that a test can save and load a temporary file and never
 /// touches the real settings.
 fn load_preferences_from(path: &Path) -> core::Preferences {
-    match core::io::read_file(path) {
-        Ok(text) => core::Preferences::from_json(&text),
-        Err(_) => core::Preferences::default(),
+    let Ok(text) = core::io::read_file(path) else {
+        return core::Preferences::default();
+    };
+    let mut prefs = core::Preferences::from_json(&text);
+    // Version 0.6.1 and older offered this font. In it no label can be read (#280).
+    for font in [&mut prefs.editor_font, &mut prefs.ui_font] {
+        if font == fonts::SYMBOL_FAMILY {
+            *font = fonts::BUNDLED_FAMILY.to_string();
+        }
     }
+    prefs
 }
 
 /// The file with the settings: `notepad-extra/preferences.json` in the user's folder
@@ -8319,6 +8344,26 @@ mod tests {
         assert_eq!(load_preferences_from(&old), core::Preferences::default());
     }
 
+    /// Version 0.6.1 could save it (#280).
+    #[test]
+    fn saved_settings_with_the_font_for_iceds_symbols_get_the_built_in_one() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let path = dir.path().join("preferences.json");
+        let load = |editor: &str, ui: &str| {
+            let saved = core::Preferences {
+                editor_font: editor.to_string(),
+                ui_font: ui.to_string(),
+                ..core::Preferences::default()
+            };
+            std::fs::write(&path, saved.to_json()).expect("write the settings");
+            let loaded = load_preferences_from(&path);
+            [loaded.editor_font, loaded.ui_font]
+        };
+        let built_in = fonts::BUNDLED_FAMILY;
+        assert_eq!(load("Iced-Icons", "Inter"), [built_in, "Inter"]);
+        assert_eq!(load("Inter", "Iced-Icons"), ["Inter", built_in]);
+    }
+
     #[test]
     fn font_pickers_change_the_core_fonts_independently() {
         // Each picker changes its own setting and leaves the other alone. Both start
@@ -11508,6 +11553,34 @@ mod ui_tests {
         );
     }
 
+    /// So that the version can be pointed at, and a click that misses a button does no harm.
+    #[test]
+    fn a_click_on_the_about_panel_leaves_it_open() {
+        use iced::mouse::Button;
+
+        let (mut shell, _) = Shell::new();
+        let _ = shell.update(Message::ToggleAbout);
+        let mut ui = simulator(shell.view());
+        let licence = ui.find(LICENSE).expect("the licence").bounds();
+        let close = ui.find("Close").expect("Close").bounds();
+        for button in [Button::Left, Button::Right] {
+            // The empty space is to the right of the licence, which is a short line.
+            for place in [licence.center(), Point::new(close.x, licence.center_y())] {
+                click_with(&mut ui, place, button);
+            }
+        }
+        let messages = sent(ui);
+        assert!(messages.is_empty(), "a click on the panel: {messages:?}");
+
+        let mut ui = simulator(shell.view());
+        click_at(&mut ui, Point::new(close.x + close.width + 40.0, close.y));
+        let messages = sent(ui);
+        assert!(
+            matches!(messages[..], [Message::CloseAbout]),
+            "a click beside the panel: {messages:?}"
+        );
+    }
+
     fn wheel(y: f32) -> iced::Event {
         iced::Event::Mouse(iced::mouse::Event::WheelScrolled {
             delta: iced::mouse::ScrollDelta::Lines { x: 0.0, y },
@@ -11803,6 +11876,7 @@ mod ui_tests {
         }
     }
 
+    /// The same goes for the open About panel (#388).
     #[test]
     fn the_wheel_does_not_scroll_the_text_beside_an_open_menu() {
         let mut shell = shell_with_ten_files();
@@ -11821,11 +11895,15 @@ mod ui_tests {
             ),
             "{without_a_menu:?}"
         );
-        for open in [Message::ContextMenuOpened, Message::ToggleTabsMenu] {
+        for (open, close) in [
+            (Message::ContextMenuOpened, Message::MenusDismissed),
+            (Message::ToggleTabsMenu, Message::MenusDismissed),
+            (Message::ToggleAbout, Message::CloseAbout),
+        ] {
             let _ = shell.update(open.clone());
             let messages = sent_by_the_wheel(&shell);
             assert!(messages.is_empty(), "{open:?}: {messages:?}");
-            let _ = shell.update(Message::MenusDismissed);
+            let _ = shell.update(close);
         }
     }
 
@@ -11888,6 +11966,82 @@ mod ui_tests {
             panic!("{messages:?}");
         };
         assert_eq!([chosen, closed], [hidden, hidden]);
+    }
+
+    /// It begins at the pointer. If there is not enough room, it ends there, and if there is
+    /// not enough on that side either, it begins at the edge of the window (#230).
+    #[test]
+    fn the_right_click_menu_is_not_cut_off_at_the_edge_of_the_window() {
+        use iced::Size;
+
+        fn window(shell: &Shell, width: f32) -> Simulator<'_, Message> {
+            let size = Size::new(width, 768.0);
+            Simulator::with_size(with_built_in_font(), size, shell.view())
+        }
+
+        let (mut shell, _) = Shell::new();
+        // The width of the window, the pointer in it, and where a menu of this size begins.
+        type Begins = fn(Size) -> (f32, f32);
+        let cases: [(f32, (f32, f32), Begins); 5] = [
+            (1024.0, (400.0, 300.0), |_| (400.0, 300.0)),
+            (1024.0, (1000.0, 300.0), |menu| (1000.0 - menu.width, 300.0)),
+            (1024.0, (400.0, 700.0), |menu| (400.0, 700.0 - menu.height)),
+            (1024.0, (1000.0, 700.0), |menu| {
+                (1000.0 - menu.width, 700.0 - menu.height)
+            }),
+            (300.0, (150.0, 600.0), |_| (0.0, 600.0)),
+        ];
+        for (width, pointer, begins) in cases {
+            let _ = shell.update(Message::WindowResized(width));
+            let text = window(&shell, width)
+                .find(iced_test::selector::id(keyboard::TEXT))
+                .expect("the text")
+                .bounds();
+            let in_the_text = Point::new(pointer.0 - text.x, pointer.1 - text.y);
+            let _ = shell.update(Message::EditorCursorMoved(in_the_text));
+            let _ = shell.update(Message::ContextMenuOpened);
+
+            let mut ui = window(&shell, width);
+            // `find` says where the entries were before the menu was moved, in the corner of
+            // the text. The menu goes on below the last one as far as above the first one.
+            let [first, last] =
+                ["Cut", "Select All"].map(|entry| ui.find(entry).expect(entry).bounds());
+            let margin = first.y - text.y;
+            let menu = Size::new(160.0, last.y + last.height + margin - text.y);
+            let (x, y) = begins(menu);
+            // The entries end 4 px from the edge of the menu.
+            click_at(&mut ui, Point::new(x, y) + Vector::new(5.0, 5.0));
+            let end = Point::new(x, y) + Vector::new(menu.width, menu.height);
+            click_at(&mut ui, end - Vector::new(5.0, 5.0));
+            let messages = sent(ui);
+            assert!(
+                matches!(
+                    messages[..],
+                    [Message::ContextCut, Message::ContextSelectAll]
+                ),
+                "the pointer at {pointer:?} in a window {width} wide: {messages:?}"
+            );
+            let _ = shell.update(Message::MenusDismissed);
+        }
+    }
+
+    /// The menu is never higher than the text area (#230).
+    #[test]
+    fn the_right_click_menu_scrolls_in_a_low_window() {
+        let (mut shell, _) = Shell::new();
+        let _ = shell.update(Message::ContextMenuOpened);
+        // Room for about two of the four entries.
+        let low = iced::Size::new(1024.0, 300.0);
+        let mut ui = Simulator::with_size(with_built_in_font(), low, shell.view());
+        let first = ui.find("Cut").expect("Cut").bounds().center();
+        ui.point_at(first);
+        let _ = ui.simulate([wheel(-9.0)]);
+        click_at(&mut ui, first + Vector::new(0.0, 40.0));
+        let messages = sent(ui);
+        assert!(
+            matches!(messages[..], [Message::ContextSelectAll]),
+            "{messages:?}"
+        );
     }
 
     /// Otherwise the menu would take the first click on an answer, lie on top of a file that

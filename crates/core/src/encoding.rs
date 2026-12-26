@@ -388,16 +388,17 @@ fn encode_exactly(text: &str, enc: &'static Encoding) -> Result<Vec<u8>, usize> 
             EncoderResult::OutputFull => {}
             // GB 18030 is GBK with a code for nearly everything else (ADR-0243).
             EncoderResult::Unmappable(_) if enc == GBK => return encode_exactly(text, GB18030),
-            EncoderResult::Unmappable(c) => {
+            EncoderResult::Unmappable(_) => {
                 let codes = codes.get_or_insert_with(|| codes_by_text(enc));
-                let next = text[read..].chars().next();
-                if let Some(code) = codes.get(&(Some(c), next)) {
+                let start = text.floor_char_boundary(read - 1);
+                let next = text[read..].chars().next().map_or(0, char::len_utf8);
+                if let Some(code) = codes.get(&text[start..read + next]) {
                     bytes.extend_from_slice(code);
-                    read += next.map_or(0, char::len_utf8);
+                    read += next;
                 } else {
                     // A `?` for what is missing, so that the characters after it keep
                     // their places in the comparison below.
-                    let code = codes.get(&(Some(c), None));
+                    let code = codes.get(&text[start..read]);
                     bytes.extend_from_slice(code.map_or(b"?", Vec::as_slice));
                 }
             }
@@ -427,7 +428,7 @@ fn encode_exactly(text: &str, enc: &'static Encoding) -> Result<Vec<u8>, usize> 
 /// (ADR-0243). Four codes of Big5 are read as two characters. Two characters of one
 /// byte each are in the map as well, but nobody asks for them, because the first one is
 /// not missing. This tries every code, which takes 1 to 4 ms.
-fn codes_by_text(enc: &'static Encoding) -> HashMap<(Option<char>, Option<char>), Vec<u8>> {
+fn codes_by_text(enc: &'static Encoding) -> HashMap<String, Vec<u8>> {
     // In EUC-JP only the codes of three bytes are never written, and they start with 8F.
     let start: &[u8] = if enc == EUC_JP { &[0x8F] } else { &[] };
     let mut codes = HashMap::new();
@@ -435,8 +436,7 @@ fn codes_by_text(enc: &'static Encoding) -> HashMap<(Option<char>, Option<char>)
         for trail in 0x40..=0xFE {
             let code = [start, &[lead, trail]].concat();
             if let Some(text) = enc.decode_without_bom_handling_and_without_replacement(&code) {
-                let mut chars = text.chars();
-                codes.entry((chars.next(), chars.next())).or_insert(code);
+                codes.entry(text.into_owned()).or_insert(code);
             }
         }
     }
@@ -446,7 +446,7 @@ fn codes_by_text(enc: &'static Encoding) -> HashMap<(Option<char>, Option<char>)
 #[cfg(test)]
 mod tests {
     use super::*;
-    use encoding_rs::BIG5;
+    use encoding_rs::{BIG5, ISO_2022_JP};
     use proptest::prelude::*;
 
     fn fe(label: &str) -> FileEncoding {
@@ -1048,6 +1048,15 @@ mod tests {
                 "Cannot save as Big5: 1 character(s) not representable"
             );
         }
+    }
+
+    #[test]
+    fn a_missing_character_that_the_library_reports_as_another_one_is_counted() {
+        // It reports the escape character as `�`, which is longer in UTF-8.
+        assert_eq!(
+            save("\u{1B}é", ISO_2022_JP).unwrap_err(),
+            "Cannot save as ISO-2022-JP: 2 character(s) not representable"
+        );
     }
 
     #[test]

@@ -85,3 +85,5 @@ A change has every kind that applies to it (ADR-0103):
 | #157 | Written down as it is today | accepted |
 | #267 | The tests that the issue names, and others of the same kind, fail when the thing in their name breaks, or go where another one shows the same. `a_convert_leaves_the_eol_untouched` is left to #215 | accepted |
 | #267 | The app function that writes the settings gets the path as an argument, so that a test can run it. The app does the same as before | proposed |
+| #406 | The tests that the issue names fail when the thing in their name breaks, get an honest name, or go where another one shows the same. So do older tests that nobody had tried like this before | accepted |
+| #392 | The two tests that open a file which is not UTF-8 compare the exact text, or go where another one does that | accepted |

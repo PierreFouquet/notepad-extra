@@ -1716,10 +1716,16 @@ fn replace_current(state: &mut State, selection: (usize, usize)) -> Vec<Effect> 
     };
     let mut fx = apply_rewrite(state, rep.text);
     let content = state.docs[state.active].content();
-    let after = find::resume_after(content, rep.range);
-    let next = matcher
-        .find_from(content, after)
-        .or_else(|| matcher.find_from(content, 0));
+    let mut next = matcher.find_from(content, find::resume_after(content, rep.range));
+    // An empty match right behind the new text is the place that was just replaced, and is
+    // passed over (#497). At the end of the text there is nothing behind it.
+    let end = rep.range.end;
+    let same = find::Match { start: end, end };
+    if rep.was_empty && next == Some(same) {
+        let past = find::resume_after(content, same);
+        next = matcher.find_from(content, past).filter(|m| m.start > end);
+    }
+    let next = next.or_else(|| matcher.find_from(content, 0));
     // One pass for the count and the ordinal (#126); see `refresh_find`.
     let (count, ordinal) = matcher.count_and_ordinal(content, next.map(|h| h.start));
     state.find.count = count;
@@ -3354,6 +3360,119 @@ mod tests {
         update(&mut s, Message::ReplaceTextChanged("X".into()));
         replace_next(&mut s);
         assert_eq!(s.active_doc().content(), "aXb");
+    }
+
+    /// A tab with `text` and the find bar open on the regex `query`, with the first
+    /// match selected.
+    fn regex_replace(text: &str, query: &str, replacement: &str) -> State {
+        let mut s = State::default();
+        update(&mut s, Message::Edited(text.into()));
+        update(&mut s, Message::FindOpened);
+        update(&mut s, Message::FindOptionToggled(FindOption::Regex));
+        update(&mut s, Message::FindQueryChanged(query.into()));
+        update(&mut s, Message::ReplaceTextChanged(replacement.into()));
+        s
+    }
+
+    #[test]
+    fn replace_gets_past_an_empty_match() {
+        // Regression (#497): the empty match right behind the new text was the next one.
+        // Each list is the text after one press more; the last one is back at the top.
+        for (text, query, replacement, presses) in [
+            (
+                "a\nb\nc",
+                "$",
+                ";",
+                &["a;\nb\nc", "a;\nb;\nc", "a;\nb;\nc;", "a;;\nb;\nc;"][..],
+            ),
+            (
+                "a\n\nb",
+                "$",
+                ";",
+                &["a;\n\nb", "a;\n;\nb", "a;\n;\nb;"][..],
+            ),
+            (
+                "a\r\nb\rc",
+                "$",
+                ";",
+                &["a;\r\nb\rc", "a;\r\nb;\rc", "a;\r\nb;\rc;"][..],
+            ),
+            ("a\nb", "$", "\n", &["a\n\nb", "a\n\nb\n"][..]),
+            ("a\nb", "^", "\n", &["\na\nb", "\na\n\nb"][..]),
+            ("ab", "x*", "-", &["-ab", "-a-b", "-a-b-", "--a-b-"][..]),
+        ] {
+            let mut s = regex_replace(text, query, replacement);
+            for want in presses {
+                replace_next(&mut s);
+                assert_eq!(s.active_doc().content(), *want, "{text:?} {query}");
+            }
+        }
+    }
+
+    #[test]
+    fn replace_goes_on_at_the_top_from_an_empty_match_at_the_end() {
+        // With an empty replacement the end of the text stays where the match was.
+        let mut s = regex_replace("a\nb", "$", "");
+        for want in [3, 1, 3] {
+            replace_next(&mut s);
+            assert_eq!(
+                s.find.current,
+                Some(Match {
+                    start: want,
+                    end: want
+                })
+            );
+            assert_eq!(s.active_doc().content(), "a\nb");
+        }
+
+        // The end of the only line is the only match, so it is also the next one.
+        let mut s = regex_replace("a", "$", ";");
+        let fx = replace_next(&mut s);
+        assert_eq!(reveal(&fx), Some((2, 2)));
+        assert_eq!((s.find.ordinal, s.find.count), (1, 1));
+        replace_next(&mut s);
+        assert_eq!(s.active_doc().content(), "a;;");
+    }
+
+    #[test]
+    fn replace_finds_a_match_that_is_not_empty_behind_an_empty_one() {
+        let mut s = regex_replace("a", "^|a", ";");
+        replace_next(&mut s);
+        assert_eq!(s.find.current, Some(Match { start: 1, end: 2 }));
+        replace_next(&mut s);
+        assert_eq!(s.active_doc().content(), ";;");
+    }
+
+    #[test]
+    fn replace_gets_past_an_empty_match_after_undo() {
+        let mut s = regex_replace("a\nb", "$", ";");
+        replace_next(&mut s);
+        update(&mut s, Message::Undo);
+        // The caret is where the change was taken back.
+        update(&mut s, Message::ReplaceNext { selection: (1, 1) });
+        assert_eq!(s.active_doc().content(), "a;\nb");
+        replace_next(&mut s);
+        assert_eq!(s.active_doc().content(), "a;\nb;");
+    }
+
+    proptest! {
+        /// For a search that only finds empty places, pressing `Replace` once for each
+        /// of them gives what `Replace All` gives (#497).
+        #[test]
+        fn replace_on_each_empty_match_is_replace_all(
+            text in "[ab \n\r]{0,12}",
+            query in prop_oneof![Just("^"), Just("$"), Just("^$"), Just(r"\b")],
+            replacement in "[x; \n\r]{0,3}",
+        ) {
+            let mut all = regex_replace(&text, query, &replacement);
+            let presses = all.find.count;
+            update(&mut all, Message::ReplaceAll { selection: (0, 0) });
+            let mut one = regex_replace(&text, query, &replacement);
+            for _ in 0..presses {
+                replace_next(&mut one);
+            }
+            prop_assert_eq!(one.active_doc().content(), all.active_doc().content());
+        }
     }
 
     #[test]

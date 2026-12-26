@@ -11,8 +11,9 @@ How files are opened and saved. The app changes nothing in them that the user di
 
 - `Open`, or Ctrl+O, shows the system's own file picker (ADR-0008). It lists every kind of file, and
   one file is chosen at a time.
-- Files dragged onto the window open when they are dropped, one tab each. While they are held over
-  the window, it says `Drop files to open`.
+- Files dragged onto the window open when they are dropped, one tab for each file. While they are held
+  over the window, it says `Drop files to open`.
+- A file that is already open is not opened again. The app goes to its tab; see [tabs](tabs.md).
 - Files dropped together are read independently, so the order of their tabs can differ.
 - Files named on the command line open at the start; see [starting and
   crashing](starting-and-crashing.md).

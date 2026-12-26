@@ -77,11 +77,11 @@ The app shows which files have unsaved changes and asks before it throws any of 
   or quitting then asks nothing, and the text is lost.
 - #353, too: if a tab is saved and then closed with `Save` before the first save is done, the app can
   ask again although the second save is just writing the text.
-- #353, too: if two tabs have the same file, one does not know that the other is being saved. If both
-  are saved at almost the same moment, or closed with `Save` right after each other on a slow drive,
-  one text can be written over the other without asking, and one of them is lost. If the two writes
-  overlap, the file ends up with a mix of both. `Save all` always does this if the two tabs have the
-  file by different paths, for example through a link.
+- #353, too: if two tabs have the same file, one does not know that the other is being saved. If the
+  second is saved before the app has noticed the first save, one text is written over the other
+  without asking and is lost. If the two writes overlap, the file ends up with a mix of both.
+  `Save all` always does this if the two tabs have the file by different paths, which happens with
+  hard links or after `Save As` onto a link to an open file.
 - #313: if the user is quitting and closes the tab that the app asks about, the app stays open and
   does not ask about the other files.
 - #211, #277, #286: a change by another program is sometimes noticed late or not at all. Saving on

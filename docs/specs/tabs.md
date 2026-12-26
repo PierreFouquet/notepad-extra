@@ -16,14 +16,15 @@ belongs to its file, so switching away and back changes nothing.
 - If the only tab is an untouched `Untitled` one, the opened file takes its place (ADR-0039).
   Untouched means: no file, no text and nothing unsaved. Text that was typed and deleted again
   counts as untouched. A changed encoding does not.
-- Several files opened together get one tab each.
+- Several files opened together get one tab for each file.
 - Opening a file that is already open goes to its tab (ADR-0221), whether the file is picked, dropped
-  or named on the command line. Nothing in the tab changes: its text, unsaved edits and undo steps
-  stay.
-- A file is recognised by its full path. So two tabs can still have one file: after `Save As` onto a
-  file that is open in another tab, or if it is opened by another path, for example through a link.
-  An edit in one of them does not show in the other. Both are told when the file changes; see
-  [changes from outside](changes-from-outside.md).
+  or named on the command line. The text, unsaved edits and undo steps stay. If another program has
+  changed the file, the tab says so; see [changes from outside](changes-from-outside.md).
+- This also holds for another path to the file: through a link to it or to its folder, with `..`, or
+  with other capital letters on Windows and macOS. The tab keeps its name.
+- Two tabs can still have one file: after `Save As` onto a file that is open in another tab, if the
+  file has hard links, or if it is opened by another path after another program has changed it. An
+  edit in one of the two does not show in the other. Both are told when the file changes.
 - A tab shows the file name without its folder (ADR-0040), or `Untitled`.
 - An unsaved tab shows ` •` after the name. The window title is the name of the active file, then
   ` — Notepad Extra`, with `• ` in front while that file is unsaved.
@@ -59,6 +60,8 @@ belongs to its file, so switching away and back changes nothing.
 
 ### Known problems
 
+- #409: if a file is opened again while its tab waits for a save to close, the app goes to the tab,
+  which then closes. The text is saved.
 - #244: in a narrow window the `×` of the active tab can be cut off.
 - #252: in the menu of `▾ N more`, the scroll bar covers the `×` of the entries.
 - #144: two tabs with the same language share the state of the highlighting, so an open comment in
@@ -87,6 +90,8 @@ belongs to its file, so switching away and back changes nothing.
 - A file that is already open: `app::tests::a_file_that_is_open_is_not_opened_again`,
   `app::tests::active_index_and_nonempty_invariants_hold`,
   `tests::opening_a_file_that_is_open_goes_to_its_tab`,
+  `tests::opening_a_file_that_is_open_checks_it_on_the_disk`,
+  `tests::a_file_that_is_open_by_another_path_is_found_too`,
   `tests::a_file_that_is_open_but_can_no_longer_be_read_goes_to_its_tab_too`,
   `tests::boot_opens_a_file_that_is_named_twice_once`.
 - Names: `document::tests::title_is_the_basename_or_untitled`,

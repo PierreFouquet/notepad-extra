@@ -16,7 +16,8 @@ that nobody sits in front of a frozen window and wonders why.
   - a single line of 500,000 bytes or more.
 - A Windows line ending, a Unix one and that of the classic Mac OS each end one line. An empty line
   at the very end is not counted here, although the editor and the status bar do count it.
-- It asks in the same way for a file that was picked, dropped or named on the command line.
+- It asks in the same way for a file that was picked, dropped or named on the command line. If the
+  file is already open, the app goes to its tab and does not ask; see [tabs](tabs.md).
 - A file below all three limits opens without asking.
 
 ### What it says
@@ -56,6 +57,8 @@ that nobody sits in front of a frozen window and wonders why.
 
 - #210: `Open anyway` opens the text the file had when the question came up. If the file changed in
   the meantime, saving can overwrite the newer content.
+- #410: a large file that is opened again before its question is answered is asked about twice. The
+  second `Open anyway` goes to its tab, but takes as long as the first and moves the caret to the top.
 - #138: a jump far down in a file with highlighting, for example with Ctrl+End, can take very long:
   about 40 seconds at 200,000 lines of Rust.
 - #139: without line wrapping, changing the size of the window is slow: about half a second for each

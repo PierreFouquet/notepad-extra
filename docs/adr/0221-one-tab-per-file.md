@@ -19,11 +19,17 @@ one file, both are told about changes.
 ## Consequences
 
 - This holds for the file picker, for files dropped on the window and for the command line.
-- Going to the tab changes nothing in it (ADR-0043). Its text, unsaved edits and undo steps stay, and
-  the file is not read again. If the file has changed on the disk, the announcement in the tab says so.
-- A file is recognised by its full path, so two different files never count as one. A file that is
-  opened again by another path gets a second tab: through a link, through a folder written as `..`,
-  or with other capital letters on Windows and macOS.
-- Two tabs also have one file after `Save As` onto a file that is open in another tab.
+- Going to the tab changes nothing in it (ADR-0043). Its text, unsaved edits and undo steps stay. The
+  watch does not see every change, so the app looks at the file again at that moment. If it has
+  changed on the disk, the announcement in the tab says so.
+- The file is also found by another path: through a link to it or to its folder, with `..`, or with
+  other capital letters on Windows and macOS. The tab keeps the path and the name it has. So opening
+  `CLAUDE.md`, a link to `AGENTS.md`, goes to the tab `AGENTS.md`.
+- For this the app reads the file first and then asks the system for the real paths, but only of tabs
+  whose file has the same time and content. So opening many files stays fast. Two different files
+  never count as one, not even a file and its copy. The window waits for the answer, which can take
+  long if the file of such a tab is on a network drive that no longer answers.
+- Two tabs can still have one file: after `Save As` onto a file that is open in another tab, if the
+  file has hard links, or if it is opened by another path after another program has changed it.
 - What one of two such tabs saves is a change from outside for the other. `Save` there asks before it
   overwrites the file (ADR-0130).

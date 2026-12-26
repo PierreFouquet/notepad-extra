@@ -29,7 +29,7 @@ use iced::widget::{
     Column, Row, Space, button, column, container, mouse_area, pick_list, row, scrollable, stack,
     text, text_input,
 };
-use iced::{Element, Fill, Length, Point, Subscription, Task};
+use iced::{Element, Fill, Length, Point, Subscription, Task, border};
 use notepad_core as core;
 use notepad_core::{DiskMeta, DiskStatus, Effect, FindOption, TabId};
 use std::borrow::Cow;
@@ -54,7 +54,7 @@ mod fonts;
 mod highlight;
 use highlight::SyntectHighlighter;
 
-// The app's own look (#70, ADR-0053): the colours, and the styles of the buttons,
+// The app's own look (#70, ADR-0233): the colours, and the styles of the buttons,
 // panels, inputs and dropdowns that `view` draws.
 mod theme;
 
@@ -2363,20 +2363,24 @@ impl Shell {
     /// side within one rounded border ([`theme::segment_group`]). The middle one shows
     /// the font size. A click on it sets the normal size again, like Ctrl+0 (#39).
     fn zoom_group(&self, ui: iced::Font, t: theme::Tokens) -> Element<'_, Message> {
-        let seg = |label: String, msg: Message| {
+        let seg = |label: String, msg: Message, corners: border::Radius| {
             button(text(label).font(ui))
-                .style(theme::segment(t))
+                .style(theme::segment(t, corners))
                 .padding([4, 9])
                 .on_press(msg)
         };
+        let size = format!("{} pt", self.core.font_size());
+        let left = border::left(theme::SEGMENT_CORNER);
+        let right = border::right(theme::SEGMENT_CORNER);
         container(
             row![
-                seg("A\u{2212}".to_owned(), Message::ZoomOut),
-                seg(format!("{} pt", self.core.font_size()), Message::ZoomReset),
-                seg("A+".to_owned(), Message::ZoomIn),
+                seg("A\u{2212}".to_owned(), Message::ZoomOut, left),
+                seg(size, Message::ZoomReset, 0.into()),
+                seg("A+".to_owned(), Message::ZoomIn, right),
             ]
             .spacing(0),
         )
+        .padding(1)
         .style(theme::segment_group(t))
         .clip(true)
         .into()
@@ -2734,22 +2738,7 @@ impl Shell {
                 },
                 highlight::to_format,
             )
-            // The editor itself is in the colours of the interface too (#70). It has no
-            // border, because a line along its top edge would separate it from the
-            // active tab, which is `app_bg` too (ADR-0054). Where the highlighter gives
-            // a colour, that is used instead of `value`. The line numbers and the tint
-            // of the current line are mixed from `value`.
-            .style(move |_theme, _status| text_editor::Style {
-                background: iced::Background::Color(t.app_bg),
-                border: iced::Border {
-                    color: iced::Color::TRANSPARENT,
-                    width: 0.0,
-                    radius: 0.0.into(),
-                },
-                placeholder: t.text_muted,
-                value: t.text,
-                selection: t.accent,
-            })
+            .style(theme::editor(t))
             .height(Fill);
 
         // A right-click on the editor opens a cut/copy/paste/select-all menu (#97 item
@@ -8632,6 +8621,35 @@ mod ui_tests {
             shell.confirm_overwrite.is_none(),
             "Overwrite issued the write and cleared the bar"
         );
+    }
+
+    /// The zoom buttons start inside the outline around them, and the ones at its ends
+    /// follow its round corners. Otherwise they cover it (#253).
+    #[test]
+    fn the_zoom_buttons_leave_their_outline_visible() {
+        use iced::widget::button::Status;
+        use iced_test::selector::Candidate;
+
+        let t = theme::LIGHT;
+        let outline = theme::segment_group(t)(&iced::Theme::Light).border;
+
+        // Goes through all widgets and keeps the boxes: the outline is the first one, and
+        // the row of buttons in it the second.
+        let mut boxes = Vec::new();
+        let (shell, _) = Shell::new();
+        let _ = simulator(shell.zoom_group(shell.ui_font(), t)).find(|found: Candidate<'_>| {
+            if let Candidate::Container { bounds, .. } = found {
+                boxes.push(bounds);
+            }
+            None::<()>
+        });
+        let inset = boxes[1].position() - boxes[0].position();
+        assert_eq!(inset, iced::Vector::new(outline.width, outline.width));
+
+        let corners = border::left(theme::SEGMENT_CORNER);
+        let button = theme::segment(t, corners)(&iced::Theme::Light, Status::Active);
+        let inside = border::left(outline.radius.top_left - outline.width);
+        assert_eq!(button.border.radius, inside);
     }
 
     #[test]

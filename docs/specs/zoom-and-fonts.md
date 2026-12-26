@@ -12,6 +12,8 @@ window use.
 
 - The toolbar shows `A−`, the current size such as `14 pt`, and `A+`. `A−` makes the text one step
   smaller, `A+` one step larger, and the size in the middle goes back to 14.
+- The three look like one group. A thin outline with round corners goes around them, also while one of
+  them is pointed at or pressed.
 - Ctrl+`=` or Ctrl+`+`, Ctrl+`-` and Ctrl+`0` do the same (Cmd on a Mac), wherever the cursor is.
 - The size runs from 6 to 96 in steps of 1 (ADR-0058). At either end, going further does nothing.
 - The size is the same in every tab. It changes the text in the editor and the line numbers, not the
@@ -58,6 +60,9 @@ window use.
   `app::tests::zoom_stays_in_range_and_reset_is_exact`,
   `tests::zoom_messages_change_the_core_font_size_without_touching_the_buffer`,
   `tests::zoom_accelerators_cover_both_glyphs_of_each_key`.
+- The outline: `ui_tests::the_zoom_buttons_leave_their_outline_visible`.
+- No test: the outline looks whole on screen and the buttons in it touch each other, also while one is
+  pointed at or pressed.
 - Choosing fonts: `app::tests::default_fonts_are_the_bundled_defaults`,
   `app::tests::set_editor_and_ui_fonts_change_independently_and_persist`,
   `tests::font_pickers_change_the_core_fonts_independently`,
@@ -78,3 +83,4 @@ window use.
 | Issue | Change | Status |
 | --- | --- | --- |
 | #157 | Written down as it is today | accepted |
+| #253 | `A−`, the size and `A+` look like one group: a thin outline with round corners goes around all three | accepted |

@@ -111,13 +111,13 @@ All of them get the width from `geometry::gutter_width`.
 `draw` works with any theme, so it knows only `theme.palette()`, not the `extended_palette()` of
 `iced::Theme`. Take the colour of a matched or unmatched bracket from `success` and `danger` there, and
 have another one ready for a theme without a palette. `theme.style(&self.class, status)` gives the
-background, text and selection. `faint(color, alpha)` makes a pale version of the text colour, which fits
-light and dark themes.
+background, text, line numbers and selection. `faint(color, alpha)` makes a pale version of the text
+colour, which fits light and dark themes. Do not use it for text, which would be too hard to read (#239).
 
 ## The light and the dark theme
 
 The core holds one `ThemeMode` for the whole app (#36). It is saved, and light is the default (ADR-0060).
-The shell takes two things from it: the colours of the interface (`theme.rs`, ADR-0053), and the colours
+The shell takes two things from it: the colours of the interface (`theme.rs`, ADR-0233), and the colours
 for code. Those are InspiredGitHub in the light theme and Monokai Extended in the dark one (ADR-0153).
 
 When the theme changes, the widget sees that the highlighter's `Settings` are different and highlights

@@ -97,6 +97,10 @@ The keys are in [Keyboard shortcuts](keyboard-shortcuts.md).
 - #283: line numbers can be drawn over the status bar and the tabs.
 - #284: Ctrl+Home does not scroll to the top when the caret is already there.
 - #285: the scrollbar at the bottom covers the last row of the text.
+- #363: in the light theme, a marked bracket right beside a selection looks selected too, because its
+  mark has nearly the same colour.
+- #374: a selected empty line does not look selected, and neither does a selected line break at the end of
+  a line.
 
 ## Out of scope
 
@@ -128,7 +132,8 @@ The keys are in [Keyboard shortcuts](keyboard-shortcuts.md).
   `tests::line_numbers_toggle_flips_core_state_and_the_view_still_builds`,
   `geometry::tests::gutter_is_zero_when_disabled`,
   `geometry::tests::gutter_grows_with_the_line_count_digits`,
-  `geometry::tests::gutter_scales_with_font_size`.
+  `geometry::tests::gutter_scales_with_font_size`,
+  `text_editor::tests::line_numbers_are_drawn_in_their_colour_from_the_style`.
 - Brackets: `brackets::tests::caret_before_an_opener_matches_its_closer`,
   `brackets::tests::caret_after_a_closer_matches_its_opener`,
   `brackets::tests::caret_between_two_brackets_prefers_the_one_before_it`,

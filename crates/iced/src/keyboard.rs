@@ -3,7 +3,8 @@
 //! In iced the text loses the keyboard with every click beside it and with Escape, and it
 //! does not have it at the start. The widget here is around the whole window and gives it
 //! back. Why not a `focus` after each message: ADR-0226. It also keeps a key pressed with
-//! Ctrl or Alt from typing (ADR-0227).
+//! Ctrl or Alt from typing (ADR-0227), and gives Undo and Redo to the field with the
+//! caret (ADR-0237).
 
 use iced::advanced::widget::operation::{Focusable, focusable::focus};
 use iced::advanced::widget::{Id, Operation, Tree, tree};
@@ -42,16 +43,26 @@ pub fn types(held: Modifiers, system: &str) -> bool {
 }
 
 /// Put the widget that gives out the keyboard around `content`, the whole window.
+///
+/// Before anything gets a key pressed with Ctrl or Alt, `in_field` is asked what it means
+/// in the widget that has the keyboard. If it returns a message, the key means only that:
+/// the message is sent, except behind the About panel, and the event is captured.
 pub fn keyboard<'a, Message: 'a>(
     content: Element<'a, Message>,
     screen: Screen,
+    in_field: fn(&Id, &Event) -> Option<Message>,
 ) -> Element<'a, Message> {
-    Element::new(Keyboard { content, screen })
+    Element::new(Keyboard {
+        content,
+        screen,
+        in_field,
+    })
 }
 
 struct Keyboard<'a, Message> {
     content: Element<'a, Message>,
     screen: Screen,
+    in_field: fn(&Id, &Event) -> Option<Message>,
 }
 
 /// What is remembered from one event to the next.
@@ -116,16 +127,19 @@ impl<Message> Widget<Message, Theme, Renderer> for Keyboard<'_, Message> {
         viewport: &Rectangle,
     ) {
         self.give_out(tree, layout, renderer);
+        let shortcut = matches!(
+            event,
+            Event::Keyboard(keyboard::Event::KeyPressed { modifiers, .. })
+                if !types(*modifiers, OS)
+        );
         // A key that must not type gets an empty text. With none at all, the editor would
         // take the 4 of the number pad for an arrow. A control character stays, because
         // the editor knows Delete by it.
         let mut silent;
         let event = match event {
             Event::Keyboard(keyboard::Event::KeyPressed {
-                text: Some(typed),
-                modifiers,
-                ..
-            }) if !types(*modifiers, OS) && !typed.starts_with(char::is_control) => {
+                text: Some(typed), ..
+            }) if shortcut && !typed.starts_with(char::is_control) => {
                 silent = event.clone();
                 if let Event::Keyboard(keyboard::Event::KeyPressed { text, .. }) = &mut silent {
                     *text = Some(Default::default());
@@ -142,8 +156,8 @@ impl<Message> Widget<Message, Theme, Renderer> for Keyboard<'_, Message> {
             Event::Keyboard(keyboard::Event::KeyPressed { .. })
                 | Event::InputMethod(input_method::Event::Commit(_))
         );
-        // Only a click or Escape can take the keyboard away. Every other event, and so
-        // every other key, goes straight through if no menu is open.
+        // Only a click or Escape can take the keyboard away. Every other event goes
+        // straight through, and so does a key without Ctrl or Alt if no menu is open.
         let may_take_it = matches!(
             event,
             Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left))
@@ -156,8 +170,17 @@ impl<Message> Widget<Message, Theme, Renderer> for Keyboard<'_, Message> {
         let content = self.content.as_widget_mut();
         let inner = &mut tree.children[0];
         let mut before = Look::default();
-        if may_take_it || typed && menu_open {
+        if may_take_it || shortcut || typed && menu_open {
             content.operate(inner, layout, renderer, &mut before);
+        }
+        if let Some(at) = &before.0
+            && let Some(message) = (self.in_field)(at, event)
+        {
+            if !self.screen.covered {
+                shell.publish(message);
+            }
+            shell.capture_event();
+            return;
         }
         if typed && (self.screen.covered || menu_open && before.0 == Some(TEXT)) {
             return;
@@ -803,6 +826,128 @@ mod tests {
         assert_eq!(app.shell.core.find.replacement, "7");
         assert_eq!(app.shell.goto_input, "7");
         assert_eq!(app.text(), "");
+    }
+
+    /// #224
+    #[test]
+    fn undo_and_redo_change_the_field_with_the_caret_and_nothing_else() {
+        let texts = |app: &App| {
+            let find = &app.shell.core.find;
+            [
+                find.query.clone(),
+                find.replacement.clone(),
+                app.shell.goto_input.clone(),
+                app.text().to_owned(),
+            ]
+        };
+        let mut app = App::start();
+        app.types("a cat");
+        for (field, shortcut) in ["f", "h", "g"].into_iter().enumerate() {
+            app.shortcut(shortcut);
+            app.types("ca");
+            app.presses(Named::Backspace);
+            let mut expected = texts(&app);
+            assert_eq!(expected[field], "c");
+            let shift = Modifiers::COMMAND | Modifiers::SHIFT;
+            for (held, key, text) in [
+                (Modifiers::COMMAND, "z", "ca"),
+                (Modifiers::COMMAND, "z", ""),
+                (Modifiers::COMMAND, "z", ""),
+                (Modifiers::COMMAND, "y", "ca"),
+                (shift, "z", "c"),
+                (shift, "z", "c"),
+            ] {
+                app.holds(held, character(key));
+                expected[field] = text.to_owned();
+                assert_eq!(texts(&app), expected, "after {held:?} and {key}");
+            }
+        }
+    }
+
+    #[test]
+    fn the_undo_button_changes_the_document_while_the_caret_is_in_a_field() {
+        let mut app = App::start();
+        app.types("a cat");
+        app.shortcut("f");
+        app.types("dog");
+        app.clicks("Undo");
+        assert_eq!(app.text(), "");
+        assert_eq!(app.shell.core.find.query, "dog");
+        app.clicks("Redo");
+        assert_eq!(app.text(), "a cat");
+        app.shortcut("z");
+        assert_eq!(app.text(), "a cat", "the field still has the caret");
+        assert_eq!(app.shell.core.find.query, "");
+        app.clicks_at(IN_THE_TEXT);
+        app.shortcut("z");
+        assert_eq!(app.text(), "", "now the text has it");
+    }
+
+    #[test]
+    fn undo_in_a_field_puts_the_caret_behind_what_changed() {
+        let mut app = App::start();
+        app.shortcut("f");
+        app.types("née cat");
+        app.shortcut("a");
+        app.presses(Named::Backspace);
+        app.shortcut("z");
+        app.types("s");
+        assert_eq!(app.shell.core.find.query, "née cats");
+        for _ in 0..5 {
+            app.presses(Named::ArrowLeft);
+        }
+        app.presses(Named::Backspace);
+        app.presses(Named::End);
+        app.shortcut("z");
+        app.types("!");
+        assert_eq!(app.shell.core.find.query, "née! cats");
+    }
+
+    #[test]
+    fn an_undone_search_text_is_searched_for_like_a_typed_one() {
+        let mut app = App::start();
+        app.send(opened("/tmp/notes.txt", "a cat, a car"));
+        app.shortcut("f");
+        app.types("ca");
+        app.presses(Named::Backspace);
+        app.types("ar");
+        assert_eq!(app.shell.core.find.count, 1);
+        app.shortcut("z");
+        app.shortcut("z");
+        assert_eq!(app.shell.core.find.query, "ca");
+        assert_eq!(app.shell.core.find.count, 2);
+        let selected = app.shell.active_editor().selection();
+        assert_eq!(selected.as_deref(), Some("ca"));
+    }
+
+    #[test]
+    fn what_can_be_undone_in_a_field_starts_anew_when_the_bar_opens() {
+        let mut app = App::start();
+        app.types("cat");
+        app.shortcut("f");
+        app.types("dog");
+        app.presses(Named::Escape);
+        app.shortcut("a");
+        app.shortcut("f");
+        app.shortcut("z");
+        assert_eq!(app.shell.core.find.query, "cat", "the selected text");
+        app.types("s");
+        app.shortcut("z");
+        app.shortcut("z");
+        assert_eq!(app.shell.core.find.query, "cat");
+        assert_eq!(app.text(), "cat");
+    }
+
+    #[test]
+    fn undo_with_the_caret_in_a_field_behind_the_about_panel_does_nothing() {
+        let mut app = App::start();
+        app.types("cat");
+        app.shortcut("f");
+        app.types("dog");
+        app.clicks("About");
+        app.shortcut("z");
+        assert_eq!(app.shell.core.find.query, "dog");
+        assert_eq!(app.text(), "cat");
     }
 
     #[test]

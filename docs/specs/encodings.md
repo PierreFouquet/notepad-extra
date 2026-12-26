@@ -102,3 +102,5 @@ keeps it when the file is saved, and never loses a letter by saving in one that 
 | Issue | Change | Status |
 | --- | --- | --- |
 | #157 | Written down as it is today | accepted |
+| #214 | The app remembers that a file held bytes it could not read, says so, and asks before the first save, because saving would write `�` into the file. It uses the existing question card (ADR-0224). `Reopen as…` no longer counts a `�` that is really in the file as unreadable | accepted |
+| #214 | How that works in detail: the app says it where it shows errors, in place of the status bar. Only reading the file again or saving it ends the asking, not Undo, `Keep mine` or removing every `�`. `Save As…` does not ask. `Reload` and `Reopen as…` take the question away | proposed |

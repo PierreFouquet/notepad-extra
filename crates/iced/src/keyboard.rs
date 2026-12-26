@@ -28,7 +28,7 @@ pub struct Screen {
     pub find_open: bool,
     /// A menu is open. What is typed does not reach the text.
     pub menu_open: bool,
-    /// The About panel covers everything else. What is typed reaches nothing.
+    /// The About panel covers everything else. Of all keys only Escape does something.
     pub covered: bool,
 }
 
@@ -170,7 +170,10 @@ impl Widget<Message, Theme, Renderer> for Keyboard<'_> {
             ..
         }) = event
             && let Some(message) = on_key(before.0.as_ref(), key, *physical_key, *modifiers)
+            && (!self.screen.covered || matches!(message, Message::Escape))
         {
+            // Escape closes the panel, and the next key may come before the next frame.
+            self.screen.covered = false;
             shell.publish(message);
         }
         if typed && (self.screen.covered || menu_open && before.0 == Some(TEXT)) {
@@ -783,12 +786,66 @@ mod tests {
         app.types("cat");
         app.shortcut("f");
         app.types("cat");
-        app.clicks("About");
         app.shortcut("h");
+        app.clicks("About");
         app.types("dog");
         app.presses(Named::Enter);
         assert_eq!(app.shell.core.find.replacement, "");
         assert_eq!(app.text(), "cat");
+    }
+
+    /// #226
+    #[test]
+    fn no_shortcut_does_anything_behind_the_about_panel() {
+        let mut app = App::start();
+        app.types("cat");
+        let f3 = simulator::press_key(Named::F3, None);
+        let shift = Modifiers::COMMAND | Modifiers::SHIFT;
+        let mut presses = vec![
+            f3.clone(),
+            with(Modifiers::SHIFT, f3),
+            with(shift, character("s")),
+            with(shift, character("z")),
+            simulator::press_key(Named::PageDown, None),
+        ];
+        for key in "noszyfhg=-0qav".chars() {
+            presses.push(with(Modifiers::COMMAND, character(&key.to_string())));
+        }
+        for covered in [false, true] {
+            if covered {
+                app.clicks("About");
+            }
+            for press in &presses {
+                let mut messages = Vec::new();
+                app.widgets(std::slice::from_ref(press), &mut messages);
+                assert_eq!(messages.is_empty(), covered, "{press:?}: {messages:?}");
+            }
+        }
+    }
+
+    /// While the app is busy, several keys arrive at once.
+    #[test]
+    fn keys_right_after_the_escape_that_closes_the_about_panel_are_not_lost() {
+        let mut app = App::start();
+        app.types("cat");
+        app.clicks("About");
+        let escape = simulator::press_key(Named::Escape, None);
+        let undo = with(Modifiers::COMMAND, character("z"));
+        app.events(&[escape, undo, character("y")]);
+        assert!(!app.shell.core.about_open());
+        assert_eq!(app.text(), "y");
+    }
+
+    #[test]
+    fn a_question_about_quitting_behind_the_about_panel_can_be_answered() {
+        let mut app = App::start();
+        app.types("cat");
+        app.clicks("About");
+        app.event(Event::Window(window::Event::CloseRequested));
+        assert!(app.shell.confirm_quit.is_some());
+        app.presses(Named::Escape);
+        app.clicks("Cancel");
+        assert!(app.shell.confirm_quit.is_none());
     }
 
     #[test]

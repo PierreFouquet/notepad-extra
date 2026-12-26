@@ -11,7 +11,7 @@ except where the tables say otherwise.
 ### Everywhere in the window
 
 These work wherever the cursor is, in the text or in the find bar, and also while a menu or a list is
-open.
+open. While the About panel is open, only Escape works; see [About and links](about-and-links.md).
 
 | Action | Windows and Linux | Mac |
 | --- | --- | --- |
@@ -131,9 +131,11 @@ open.
   `tests::accelerators_ignore_the_letter_case_of_the_key`,
   `tests::plain_keys_and_unbound_accelerators_are_left_alone`,
   `tests::on_event_passes_window_events_on_and_leaves_key_presses_alone`,
-  `keyboard::tests::a_shortcut_works_once_whatever_is_open`.
+  `keyboard::tests::a_shortcut_works_once_whatever_is_open`,
+  `keyboard::tests::no_shortcut_does_anything_behind_the_about_panel`.
 - What was typed before it: `keyboard::tests::a_letter_typed_right_after_undo_is_not_what_it_takes_back`,
-  `keyboard::tests::undo_and_redo_right_after_escape_are_for_the_text`.
+  `keyboard::tests::undo_and_redo_right_after_escape_are_for_the_text`,
+  `keyboard::tests::keys_right_after_the_escape_that_closes_the_about_panel_are_not_lost`.
 - Other keyboards: `tests::a_letter_that_is_not_latin_counts_as_the_place_of_its_key`,
   `tests::a_latin_letter_or_a_sign_counts_wherever_its_key_is`,
   `keyboard::tests::select_all_copy_and_paste_work_with_a_russian_keyboard`.

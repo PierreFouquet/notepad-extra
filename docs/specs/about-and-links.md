@@ -16,7 +16,8 @@ project's pages.
 - The version is that of the installed release.
 - Its buttons are `Homepage`, `License`, `Report an issue` and `Close`.
 - `Close`, Escape, or a click outside the panel closes it.
-- While it is open, clicks and typing do not reach the rest of the window.
+- While it is open, clicks, typing and shortcuts do not reach the rest of the window. So Ctrl+Q does
+  nothing either, but closing the window works as always.
 - If the find bar is open as well, the first Escape closes the panel and the second one the find
   bar.
 - Opening and closing it changes nothing in the documents or in the preferences.
@@ -32,8 +33,6 @@ project's pages.
 
 ### Known problems
 
-- #226: the app's shortcuts still act on the window behind the panel. Ctrl+N opens a tab
-  there, and Ctrl+Z changes the text.
 - #293: a click on the text or the empty space of the panel closes it too.
 
 ## Out of scope
@@ -51,6 +50,10 @@ project's pages.
   `tests::escape_dismisses_about_then_find_then_is_inert`.
 - Typing while it is open: `keyboard::tests::typing_does_not_reach_a_field_behind_the_about_panel`,
   `keyboard::tests::typing_goes_into_the_text_once_the_about_panel_is_closed`.
+- Shortcuts while it is open: `keyboard::tests::no_shortcut_does_anything_behind_the_about_panel`,
+  `keyboard::tests::keys_right_after_the_escape_that_closes_the_about_panel_are_not_lost`.
+- Closing the window while it is open:
+  `keyboard::tests::a_question_about_quitting_behind_the_about_panel_can_be_answered`.
 - The version: `tests::about_version_is_resolved_from_the_workspace_version`,
   `tests::shipped_metadata_matches_the_crate_version`.
 - The links: `app::tests::open_url_emits_an_effect_only_for_a_safe_https_link`,

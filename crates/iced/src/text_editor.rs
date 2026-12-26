@@ -667,15 +667,17 @@ where
     }
 
     // NOTEPAD-EXTRA(#229)
-    /// If the caret has moved since the last frame, scrolls sideways (#34), just far enough
-    /// to show it. Of a new selection, such as a search result, it shows both ends if they
-    /// fit, and otherwise the caret and as much of the rest as fits. cosmic-text does not
-    /// follow the caret sideways, because `layout` gives it the full width of the text
-    /// (ADR-0175).
+    /// If the caret has moved since the last frame, or [`Content::show_caret`] asks for it,
+    /// scrolls sideways (#34), just far enough to show it. Of a new selection, such as a
+    /// search result, it shows both ends if they fit, and otherwise the caret and as much of
+    /// the rest as fits. cosmic-text does not follow the caret sideways, because `layout`
+    /// gives it the full width of the text (ADR-0175).
     fn follow_caret(&self, renderer: &Renderer, bounds: Rectangle, state: &mut State<Highlighter>)
     where
         Renderer::Editor: ScrollOffset,
     {
+        // NOTEPAD-EXTRA(#284)
+        let show_caret = std::mem::take(&mut self.content.0.borrow_mut().show_caret);
         let editor = &self.content.0.borrow().editor;
         let cursor = editor.cursor();
         // Do not ask for the caret here while something is selected. It would copy a list of
@@ -696,7 +698,8 @@ where
         let Some((last, _)) = state.last_caret.replace((cursor, x)) else {
             return;
         };
-        if last == cursor && (last_x == x || scrolled) {
+        let has_moved = last != cursor;
+        if !has_moved && !show_caret && (last_x == x || scrolled) {
             return;
         }
 
@@ -734,10 +737,10 @@ where
                 .min(x - CARET_MARGIN)
         };
         let mut offset = text_bounds.x - text_origin.x;
-        // The other end counts only when it is new. If it did while a selection shrinks,
-        // the view would jump back to it as soon as both ends fit. The caret comes last, so
-        // that it is in view if they do not.
-        if cursor.selection != last.selection
+        // The other end counts only when it is new, or when nothing has moved. If it did while
+        // a selection shrinks, the view would jump back to it as soon as both ends fit. The
+        // caret comes last, so that it is in view if they do not.
+        if (cursor.selection != last.selection || !has_moved)
             && let Some(other) = cursor.selection.and_then(place_of)
         {
             offset = show(offset, other.x);
@@ -886,6 +889,9 @@ where
     R: text::Renderer,
 {
     editor: R::Editor,
+    // NOTEPAD-EXTRA(#284)
+    /// Set by [`Content::show_caret`] until the next frame.
+    show_caret: bool,
 }
 
 impl<R> Content<R>
@@ -901,6 +907,8 @@ where
     pub fn with_text(text: &str) -> Self {
         Self(RefCell::new(Internal {
             editor: R::Editor::with_text(text),
+            // NOTEPAD-EXTRA(#284)
+            show_caret: false,
         }))
     }
 
@@ -925,6 +933,13 @@ where
         }
 
         internal.editor.move_to(cursor);
+    }
+
+    // NOTEPAD-EXTRA(#284)
+    /// Makes the next frame show the caret, or what is selected, also if the caret stays where
+    /// it is. When the caret moves, the view follows it anyway.
+    pub fn show_caret(&self) {
+        self.0.borrow_mut().show_caret = true;
     }
 
     /// Returns the current cursor position of the [`Content`].
@@ -1406,6 +1421,37 @@ where
             state.highlighter.borrow_mut().deref_mut(),
         );
 
+        // NOTEPAD-EXTRA(#284)
+        // cosmic-text scrolls up or down to the caret only after it has moved. If it has not,
+        // and is out of view, take it one place further and back. In view, leave it alone: at
+        // the start of a wrapped row, it would go to the end of the row above.
+        let cursor = internal.editor.cursor();
+        if internal.show_caret && state.last_caret.is_some_and(|(last, _)| last == cursor) {
+            let lowest = viewport.height - internal.editor.line_height();
+            let is_in_view = match internal.editor.caret_or_selection() {
+                Some(Selection::Caret(caret)) => (-1.0..=lowest + 1.0).contains(&caret.y),
+                _ => false,
+            };
+            if !is_in_view {
+                let Position { line, column } = cursor.position;
+                for column in [column + 1, column] {
+                    internal.editor.move_to(Cursor {
+                        position: Position { line, column },
+                        // This keeps the selection, if there is one.
+                        selection: None,
+                    });
+                }
+                internal.editor.update(
+                    Size::new(bounds_width, viewport.height),
+                    font,
+                    text_size,
+                    self.line_height,
+                    self.wrapping,
+                    state.highlighter.borrow_mut().deref_mut(),
+                );
+            }
+        }
+
         if self.wrapping == Wrapping::None {
             let content_width = internal.editor.min_bounds().width;
             let visible_extent = viewport.width.max(content_width);
@@ -1691,7 +1737,16 @@ where
                         clipboard: &mut dyn Clipboard,
                         shell: &mut Shell<'_, Message>,
                     ) {
-                        let mut publish = |action| shell.publish(on_edit(action));
+                        let mut publish = |action| {
+                            // NOTEPAD-EXTRA(#284)
+                            if matches!(
+                                action,
+                                Action::Move(_) | Action::Select(_) | Action::Edit(_)
+                            ) {
+                                content.show_caret();
+                            }
+                            shell.publish(on_edit(action));
+                        };
 
                         match binding {
                             Binding::Unfocus => {
@@ -2713,10 +2768,10 @@ mod tests {
         // caret's line and brackets (#41), the maths in the core (#79), speed in large
         // documents (#126), `move_to` (#137), positions in text with a `\r` (#153), where
         // the parts of the widget are (#228), following the caret sideways (#229), the
-        // colour of the line numbers (#239), cutting them off (#283) and where the caret
-        // is (#381).
+        // colour of the line numbers (#239), cutting them off (#283), showing the caret when
+        // it has not moved (#284) and where the caret is (#381).
         for expected in [
-            25u32, 33, 34, 41, 79, 126, 137, 153, 228, 229, 239, 283, 381,
+            25u32, 33, 34, 41, 79, 126, 137, 153, 228, 229, 239, 283, 284, 381,
         ] {
             assert!(
                 issues.contains(&expected),
@@ -3195,6 +3250,23 @@ mod tests {
             ])
         }
 
+        /// Presses a key that types nothing.
+        fn press(&mut self, key: keyboard::Key, modifiers: keyboard::Modifiers) {
+            let pressed = Event::Keyboard(keyboard::Event::KeyPressed {
+                modified_key: key.clone(),
+                key,
+                physical_key: key::Physical::Unidentified(key::NativeCode::Unidentified),
+                location: keyboard::Location::Standard,
+                modifiers,
+                text: None,
+                repeat: false,
+            });
+            self.run(|ui, renderer, actions| {
+                let cursor = mouse::Cursor::Unavailable;
+                let _ = ui.update(&[pressed], cursor, renderer, &mut clipboard::Null, actions);
+            });
+        }
+
         /// What the pointer looks like at `position`.
         fn pointer_at(&mut self, position: Point) -> mouse::Interaction {
             let mut pointer = mouse::Interaction::None;
@@ -3362,6 +3434,131 @@ mod tests {
         );
     }
 
+    // --- A key shows the caret (#284, #365) ---
+
+    /// A key that acts at the caret brings it back into view, up and down and sideways, also
+    /// if the caret cannot go any further, or if Delete leaves it where it is (#284, #365).
+    /// Copying does not.
+    #[test]
+    fn a_key_that_does_not_move_the_caret_brings_it_into_view_too() {
+        use key::Named::{ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Backspace, Delete, End, Home};
+        use keyboard::{Key, Modifiers};
+        let (start, end) = (Motion::DocumentStart, Motion::DocumentEnd);
+        let (plain, shift) = (Modifiers::empty(), Modifiers::SHIFT);
+        let jump = if cfg!(target_os = "macos") {
+            Modifiers::ALT
+        } else {
+            Modifiers::CTRL
+        };
+        for line_numbers in [true, false] {
+            let mut window = Window::new(long_line("word").repeat(100).trim_end());
+            window.line_numbers = line_numbers;
+            let click = Point::new(80.0, 15.0);
+            window.drag(click, click);
+            let (_, edge) = window.caret_and_text();
+            // Whether the caret is in view, also while something is selected.
+            let in_view = |window: &mut Window| {
+                let (_, text) = window.caret_and_text();
+                let editor = &window.content.0.borrow().editor;
+                let Position { line, column } = editor.cursor().position;
+                let place = match column.checked_sub(1) {
+                    Some(before) => {
+                        let glyph = editor.glyph_bounds(line, before);
+                        glyph.map(|(x, y, width)| (x + width, y))
+                    }
+                    None => editor.glyph_bounds(line, column).map(|(x, y, _)| (x, y)),
+                };
+                // The text area is 5 px away from the edges of the window.
+                let height = 200.0 - 10.0 - editor.line_height();
+                place.is_some_and(|(x, y)| {
+                    (edge - 0.1..392.0).contains(&(text + x)) && (-0.1..=height + 0.1).contains(&y)
+                })
+            };
+            for (at, key, modifiers) in [
+                (start, Home, jump),
+                (start, Home, jump | shift),
+                (start, ArrowLeft, plain),
+                (start, ArrowUp, plain),
+                (start, Backspace, plain),
+                (start, Delete, plain),
+                (end, End, jump),
+                (end, End, jump | shift),
+                (end, ArrowRight, plain),
+                (end, ArrowDown, plain),
+                (end, Delete, plain),
+            ] {
+                let what = format!("{key:?} with {modifiers:?}, line numbers: {line_numbers}");
+                let (other, wheel, handle) = match at {
+                    Motion::DocumentStart => (end, 10.0, (60.0, 300.0)),
+                    _ => (start, -10.0, (380.0, 150.0)),
+                };
+                window.content.perform(Action::Move(other));
+                window.content.perform(if modifiers.shift() {
+                    Action::Select(at)
+                } else {
+                    Action::Move(at)
+                });
+                let caret = window.content.cursor();
+                for (up_and_down, sideways) in [(true, false), (false, true)] {
+                    assert!(in_view(&mut window), "before {what}");
+                    if up_and_down {
+                        window.wheel(wheel);
+                    }
+                    if sideways {
+                        window.scroll_sideways_from(handle.0, handle.1);
+                    }
+                    window.press(Key::Character("c".into()), Modifiers::COMMAND);
+                    assert!(!in_view(&mut window), "{what}: Ctrl+C has scrolled back");
+                    window.press(Key::Named(key), modifiers);
+                    assert!(in_view(&mut window), "after {what}, sideways: {sideways}");
+                    assert_eq!(window.content.cursor(), caret, "{what} moved the caret");
+                }
+            }
+        }
+    }
+
+    /// A key puts the caret on no other row than the one it goes to. This is about rows that
+    /// end without a blank, where the end of one and the start of the next are the same place
+    /// in the text (#284).
+    #[test]
+    fn showing_the_caret_does_not_take_it_to_another_row() {
+        use key::Named::{ArrowDown, Home};
+        use keyboard::{Key, Modifiers};
+        let row_of_the_caret = |window: &Window| {
+            let editor = &window.content.0.borrow().editor;
+            match editor.caret_or_selection() {
+                Some(Selection::Caret(caret)) => caret.y,
+                other => panic!("no caret: {other:?}"),
+            }
+        };
+        for modifiers in [Modifiers::empty(), Modifiers::SHIFT] {
+            let mut window = Window::new(&"ab-".repeat(1_000));
+            window.wrapping = Wrapping::Word;
+            let click = Point::new(80.0, 15.0);
+            window.drag(click, click);
+            window.next_frame(false);
+            window.press(Key::Named(Home), Modifiers::empty());
+            window.next_frame(false);
+            // Far beyond the last row that is in view at first.
+            for row in 1..=30 {
+                let before = window.content.cursor().position.column;
+                window.press(Key::Named(ArrowDown), modifiers);
+                window.next_frame(false);
+                let after = window.content.cursor().position.column;
+                assert!(
+                    after > before,
+                    "stuck at {before} in row {row}, {modifiers:?}"
+                );
+            }
+            if modifiers.is_empty() {
+                let row = row_of_the_caret(&window);
+                window.press(Key::Named(Home), modifiers);
+                window.next_frame(false);
+                assert_eq!(row_of_the_caret(&window), row, "Home left the row");
+            }
+        }
+    }
+
     // --- Following the caret sideways (#229) ---
 
     /// Whether the text begins at `x`, up to a rounding error, which depends on the fonts.
@@ -3474,6 +3671,18 @@ mod tests {
         assert!(
             (right - shrunk - 30.0 * char_width).abs() < 2.0,
             "the view jumped: the caret went from {right} to {shrunk}"
+        );
+
+        // Selected once more by `Next`, it comes back from end to end (#284).
+        select(0, 1_000..1_010);
+        window.scroll_sideways_from(210.0, 380.0);
+        assert_eq!(window.frame().0, None, "it is still in view");
+        window.content.show_caret();
+        let (selection, _) = window.frame();
+        let (left, right) = selection.expect("the selection is in view again");
+        assert!(
+            ((right - left) as f32 + 1.0 - 10.0 * char_width).abs() < 2.0,
+            "it is only in view from {left} to {right}"
         );
     }
 

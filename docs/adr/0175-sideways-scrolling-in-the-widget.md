@@ -23,7 +23,7 @@ not the width of the window. iced then repaints everything that a shift can brin
 ## Consequences
 
 - cosmic-text now believes that everything fits, and no longer moves sideways to follow the caret.
-  The widget does that as well. It follows only when the caret itself has moved, so you can drag the
-  scrollbar away from the caret and it stays there.
+  The widget does that as well. It follows only when the caret itself has moved or a key acts at it
+  (#284), so you can drag the scrollbar away from the caret and it stays there.
 - The scrollbar shows how far the widest visible line reaches, not the widest line of the document.
 - What the full width costs in a long document is dealt with in ADR-0071.

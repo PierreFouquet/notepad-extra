@@ -2266,7 +2266,7 @@ impl Shell {
             // the editor holds. `editor_position` turns the offsets into the widget's
             // lines and columns. It uses the line index and does not read the text
             // (#126), but if the text holds a `\r`, it goes through the buffer's own
-            // lines (#153).
+            // lines (#153). The range is shown also if it is already selected (#284).
             Effect::RevealRange { start, end } => {
                 let doc = self.core.active_doc();
                 let editor = self.active_editor();
@@ -2276,6 +2276,7 @@ impl Shell {
                         .then(|| editor_position(doc, editor, start, Round::Back)),
                 };
                 self.active_editor_mut().move_to(cursor);
+                self.active_editor().show_caret();
                 Task::none()
             }
             // Ask about unsaved changes with a bar in the window (see
@@ -5399,6 +5400,49 @@ mod tests {
         let _ = shell.update(Message::FindNext);
         assert_eq!(shell.active_editor().selection().as_deref(), Some("foo"));
         assert_eq!(shell.core.find.current.map(|m| m.start), Some(8));
+    }
+
+    /// `Next` scrolls back to a match that is still selected, if it is the only one (#284).
+    #[test]
+    fn find_next_scrolls_back_to_the_only_match() {
+        use iced_test::runtime::user_interface::{Cache, UserInterface};
+        let (mut shell, _) = Shell::new();
+        let text = format!("needle\n{}", "short\n".repeat(200));
+        let _ = shell.update(Message::Edit(paste(&text)));
+        let _ = shell.update(Message::ToggleFind);
+        let _ = shell.update(Message::FindQueryChanged("needle".into()));
+
+        // The state of the widgets is kept from one frame to the next, as in the app.
+        let mut cache = Cache::default();
+        let mut renderer = iced::Renderer::new(iced::Font::DEFAULT, iced::Pixels(16.0));
+        let mut next_frame = |shell: &Shell| {
+            let window = iced::Size::new(1024.0, 768.0);
+            let built = std::mem::take(&mut cache);
+            let mut ui = UserInterface::build(shell.view(), window, built, &mut renderer);
+            let now = std::time::Instant::now();
+            let _ = ui.update(
+                &[iced::Event::Window(iced::window::Event::RedrawRequested(
+                    now,
+                ))],
+                iced::mouse::Cursor::Unavailable,
+                &mut renderer,
+                &mut iced::advanced::clipboard::Null,
+                &mut Vec::new(),
+            );
+            cache = ui.into_cache();
+        };
+        next_frame(&shell);
+        let scroll = text_editor::Action::Scroll { lines: 100 };
+        let _ = shell.update(Message::Edit(scroll));
+        next_frame(&shell);
+        let _ = shell.update(Message::FindNext);
+        next_frame(&shell);
+
+        // A click at the top of the view puts the caret into the first line that is there.
+        shell
+            .active_editor_mut()
+            .perform(text_editor::Action::Click(Point::new(5.0, 5.0)));
+        assert_eq!(shell.active_editor().cursor().position.line, 0);
     }
 
     #[test]

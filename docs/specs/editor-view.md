@@ -27,8 +27,10 @@ The keys are in [Keyboard shortcuts](keyboard-shortcuts.md).
   becomes a hand over the handle.
 - The handle gets shorter as the text gets longer, but never shorter than 24 pixels.
 - The mouse wheel moves the view by four rows for each step.
-- Moving the caret with a key or typing brings the caret back into view, sideways too.
-- What a command selects, such as a search result, comes into view in the same way. Without wrapping, a
+- A key that acts at the caret brings it back into view, sideways too. That goes for typing, for Delete,
+  and for Ctrl+Home when the caret is already at the start. Copying does not move the view.
+- What a command selects, such as a search result, comes into view in the same way, also if it was
+  selected already. Without wrapping, a
   selection within one line is shown from end to end. If it is wider than the window, its end is shown,
   and as much of the rest as fits.
 - A click with the left button or a drag in the text does not move it sideways.
@@ -114,12 +116,9 @@ The keys are in [Keyboard shortcuts](keyboard-shortcuts.md).
 - #290: without wrapping, scrolling one tab sideways scrolls the others too.
 - #291: a click on the toolbar or the status bar does not close the right-click menu. A button that
   is clicked there does its work as usual.
-- #284: Ctrl+Home does not scroll to the top when the caret is already there. `Next` does not scroll
-  back to a match that is still selected, if it is the only one.
 - #285: the scrollbar at the bottom covers the last row of the text.
 - #318: after scrolling sideways, a click on a line number puts the caret at the first column still on
   screen and not at the start of the line.
-- #365: Delete does not bring the caret back into view after you have scrolled away from it.
 - #374: a selected empty line does not look selected, and neither does a selected line break at the end of
   a line.
 - #382: with wrapping on, the caret is out of sight behind a space at the end of a full row, and hardly
@@ -159,6 +158,9 @@ The keys are in [Keyboard shortcuts](keyboard-shortcuts.md).
 - The view follows the caret: `text_editor::tests::a_caret_that_has_moved_comes_into_view_sideways`,
   `text_editor::tests::the_caret_behind_a_line_that_just_fits_is_in_view`,
   `text_editor::tests::a_new_selection_comes_into_view_sideways`,
+  `text_editor::tests::a_key_that_does_not_move_the_caret_brings_it_into_view_too`,
+  `text_editor::tests::showing_the_caret_does_not_take_it_to_another_row`,
+  `tests::find_next_scrolls_back_to_the_only_match`,
   `text_editor::tests::with_wrapping_on_only_a_word_wider_than_the_window_moves_the_text`,
   `text_editor::tests::the_mouse_does_not_move_the_text_sideways`.
 - The view stays put: `text_editor::tests::rewrites_in_place_keep_the_scroll_position`,

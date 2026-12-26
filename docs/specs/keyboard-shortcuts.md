@@ -84,7 +84,6 @@ These work wherever the cursor is: in the text, in the find bar, or nowhere at a
   types `f`.
 - #224: Undo and Redo change the document even while the user types in the find bar.
 - #282: Ctrl+F does not select the old search text, so what is typed is added to it.
-- #284: Ctrl+Home does not scroll to the top when the caret is already there.
 - #443: in some lines with Hebrew or Arabic, Home does not reach the start of the row, or End not its
   end. Ctrl+Home, Ctrl+End and the arrow keys do.
 

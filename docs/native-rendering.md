@@ -107,7 +107,8 @@ drawing that is correct only after you resize the window has this problem.
   turned into a number of lines.
 - Scrolling sideways is ours. The renderer ignores the sideways position of cosmic-text, so the widget
   keeps its own `horizontal_offset`. It follows the caret only when the caret has moved, so that you can
-  drag the scrollbar away from it (ADR-0175). After a click or a drag it does not, or the text would move
+  drag the scrollbar away from it (ADR-0175), or when a key or a command asks for it with
+  `Content::show_caret` (#284). After a click or a drag it does not, or the text would move
   away under the pointer (#229).
 - Do not draw or place a click by `horizontal_offset` itself. After a long line has gone out of sight, it
   can be more than the lines on screen need. The text is then drawn further to the right than it says.

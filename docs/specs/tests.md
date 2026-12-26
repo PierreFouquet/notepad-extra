@@ -90,3 +90,4 @@ A change has every kind that applies to it (ADR-0103):
 | --- | --- | --- |
 | #157 | Written down as it is today | accepted |
 | #268 | The random streams of messages and the fuzz target `update_sequence` contain every kind of message, and a test notices when one is missing | accepted |
+| #324 | The test for the end of the file watch waits until the watch has closed its channel, so a late report of an earlier write does not fail it | accepted |

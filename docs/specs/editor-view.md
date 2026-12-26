@@ -278,3 +278,4 @@ The keys are in [Keyboard shortcuts](keyboard-shortcuts.md).
 | #411 | The text of a row that is only partly visible is cut off at the edge of the text area, and no part of it is on the status bar or on the tabs | accepted |
 | #470 | A tab is drawn four columns wide, as wide as `Tabs → Spaces` and `Spaces → Tabs` count it (ADR-0266) | accepted |
 | #412 | The whole window is also drawn again when several messages come in between two frames, as with a step of the mouse wheel or while typing fast (ADR-0072) | accepted |
+| #374 | A selected line break shows as a narrow block at the end of its line, so a selected empty line looks selected too | accepted |

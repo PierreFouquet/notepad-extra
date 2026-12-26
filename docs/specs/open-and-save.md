@@ -32,8 +32,8 @@ How files are opened and saved. The app changes nothing in them that the user di
 - Closing the file picker without a choice changes nothing, and the tab stays unsaved.
 - Folders in the chosen path that do not exist are created.
 - If the file was changed by another program, `Save` asks before it overwrites it; see [changes from
-  outside](changes-from-outside.md). It also asks if parts of the file could not be read; see
-  [encodings](encodings.md).
+  outside](changes-from-outside.md). It also asks if parts of the file could not be read, and so does
+  `Save As` onto the same file; see [encodings](encodings.md).
 - After a save the tab is no longer unsaved, and Undo still works. What was changed while the file
   was being written is unsaved then; see [unsaved changes](unsaved-changes.md).
 

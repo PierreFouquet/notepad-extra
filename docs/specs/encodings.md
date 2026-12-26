@@ -39,9 +39,13 @@ keeps it when the file is saved, and never loses a letter by saving in one that 
 - `Reopen as…` in an encoding that fits ends it too, and so does a `Reload` that can read everything.
 - An open question goes away when the file is read again or an earlier save of it is done; see
   [changes from outside](changes-from-outside.md).
-- `Save As…` under another name does not ask, because the bytes stay in the old file. If the user picks
-  the same file, the app asks as for `Save`, also when the file was picked by another path, for example
-  through a link. Only a hard link, a second name of the same file, is not recognised.
+- `Save As`, from the toolbar or from the question, does not ask under another name, because the bytes
+  stay in the old file. If the user picks the same file, the app asks as for `Save`, also when the file
+  was picked by another path, for example through a link. It does not notice a second name that is not a
+  link, for example a hard link or a folder that is mounted twice, and then the bytes are lost without
+  a question.
+- In a narrow window, the answers of the question move to a second line, and a long message leaves room
+  for its `×`, so that nothing is cut off ([layout](../design/app.md#layout)).
 - A `�` that is really in the file is an ordinary character. Nothing asks because of it.
 
 ### Saving in another encoding
@@ -112,15 +116,10 @@ keeps it when the file is saved, and never loses a letter by saving in one that 
   `tests::a_large_file_with_unreadable_bytes_says_so_once_it_is_open`,
   `tests::one_question_names_both_reasons_not_to_overwrite_a_file`,
   `tests::the_overwrite_question_says_what_is_true_of_its_own_file_and_not_of_the_active_tab`,
-  `tests::reading_a_file_again_takes_back_the_question_about_overwriting_it`,
-  `tests::reading_another_file_again_leaves_the_overwrite_question`,
-  `tests::a_refused_reopen_leaves_the_overwrite_question`,
-  `tests::a_finished_save_takes_back_the_question_of_a_second_save`,
-  `tests::a_finished_save_as_takes_back_the_question_about_the_old_file`,
-  `tests::a_close_or_quit_goes_on_when_a_finished_save_takes_back_its_question`,
   `ui_tests::a_narrow_window_shows_every_answer_of_the_overwrite_question`,
   `ui_tests::a_long_error_leaves_room_for_its_close_button`,
-  `tests::a_reload_can_find_bytes_that_the_tab_could_not_have_before`.
+  `tests::a_reload_can_find_bytes_that_the_tab_could_not_have_before`. For an open question that goes
+  away, see [changes from outside](changes-from-outside.md).
 - The list: `encoding::tests::options_match_table`.
 - Saving: `app::tests::set_encoding_on_a_clean_titled_tab_converts_and_dirties`,
   `app::tests::set_encoding_on_a_dirty_tab_converts_and_threads_into_the_next_save`,
@@ -154,6 +153,6 @@ keeps it when the file is saved, and never loses a letter by saving in one that 
 | --- | --- | --- |
 | #157 | Written down as it is today | accepted |
 | #214 | The app remembers that a file held bytes it could not read, says so, and asks before the first save, because saving would write `�` into the file. It uses the existing question card (ADR-0224). `Reopen as…` no longer counts a `�` that is really in the file as unreadable | accepted |
-| #214 | What the user sees: the message takes the place of the status bar, as errors do, and a long one leaves room for its `×`. If another program has changed the file as well, one question names both reasons. In a narrow window, the answers of this question move to a second line | proposed |
-| #214 | The app goes on asking until the file is saved or read again. Undo, `Keep mine` and removing every `�` do not end it | proposed |
-| #214 | `Save As…` onto the same file asks too before bytes that could not be read are lost (ADR-0224) | accepted |
+| #214 | If another program has changed the file as well, there is one question, and it names both reasons | proposed |
+| #214 | The app goes on asking until the file is saved, or read again without such bytes. Undo, `Keep mine` and removing every `�` do not end it | proposed |
+| #214 | `Save As` onto the same file asks too before bytes that could not be read are lost (ADR-0224) | accepted |

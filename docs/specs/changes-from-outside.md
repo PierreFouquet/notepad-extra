@@ -57,8 +57,8 @@ decision to the user.
 - If parts of the file could not be read, the question says that as well; see
   [encodings](encodings.md).
 - The question goes away when the file is read again, and then it counts as cancelled. It also goes
-  away when a save of the file that was still running is done. What was typed since that save began
-  stays unsaved.
+  away when a save of the file that was still running is done, and then closing or quitting goes on.
+  What was typed since that save began stays unsaved.
 - Each answer is about the tab the question names, even if another one is active. `Overwrite` writes
   its text, and `Save As…` shows the file picker for it.
 - `Cancel` writes nothing, and the announcement is shown again.
@@ -147,6 +147,13 @@ decision to the user.
   `tests::an_answer_to_a_question_that_is_gone_does_nothing`,
   `app::tests::a_changed_file_is_never_overwritten_without_an_answer`,
   `app::tests::answers_to_a_disk_prompt_for_a_closed_tab_touch_nothing`.
+- A question that goes away:
+  `tests::reading_a_file_again_takes_back_the_question_about_overwriting_it`,
+  `tests::reading_another_file_again_leaves_the_overwrite_question`,
+  `tests::a_refused_reopen_leaves_the_overwrite_question`,
+  `tests::a_finished_save_takes_back_the_question_of_a_second_save`,
+  `tests::a_finished_save_as_takes_back_the_question_about_the_old_file`,
+  `tests::a_close_or_quit_goes_on_when_a_finished_save_takes_back_its_question`.
 - Saving over a change when closing or quitting: see [unsaved changes](unsaved-changes.md).
 - The question: `tests::one_question_names_both_reasons_not_to_overwrite_a_file`.
 - No test: the wording of most announcements.
@@ -161,4 +168,4 @@ decision to the user.
 | #157 | Written down as it is today | accepted |
 | #207 | `Save` in the question about closing a tab, and `Save all` when quitting, ask before they overwrite a file that another program has changed. `Save all` asks about one file after the other. Every answer, `Save As…` too, is about the file that the question names (ADR-0007) | accepted |
 | #214 | If parts of a file could not be read, the app asks before the first save over it. This also holds for closing and quitting (ADR-0224); see [encodings](encodings.md) | accepted |
-| #214 | An open question about overwriting a file goes away by itself when the file is read again or an earlier save of it is done. This holds for a file that changed on disk and for one with parts that could not be read. What was typed since that save began stays unsaved | proposed |
+| #214 | An open question about overwriting a file goes away by itself when the file is read again or an earlier save of it is done. This holds for a file that changed on disk and for one with parts that could not be read. Reading it again also calls off a close or a quit that waited for the answer | proposed |

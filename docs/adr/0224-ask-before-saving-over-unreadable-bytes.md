@@ -3,7 +3,7 @@
 Status: accepted
 Date: 2026-12-26
 Issue: #214
-Governs: crates/core/src/document.rs, crates/core/src/app.rs, crates/iced/src/main.rs
+Governs: crates/core/src/encoding.rs, crates/core/src/document.rs, crates/core/src/app.rs, crates/iced/src/main.rs
 
 ## Context
 
@@ -23,11 +23,12 @@ It uses the question that already exists for a file that another program has cha
 
 ## Consequences
 
-- Nobody loses these bytes without a question. The user can overwrite the file, save under another
-  name, or cancel.
-- `Save As…` asks too if the user picks the same file, because that is a save over it. The system's
+- A save asks before these bytes are lost. The user can overwrite the file, save under another name, or
+  cancel.
+- `Save As` asks too if the user picks the same file, because that is a save over it. The system's
   file picker asks only whether to replace the file. Under another name, nothing is lost, and nothing
-  asks.
+  asks. The app does not notice a second name that is not a link, for example a hard link or a folder
+  that is mounted twice, and then the bytes are lost without this question.
 - After the save, the file holds the same as the tab, so the next one does not ask.
 - The core remembers it next to the saved text, because both change at the same moments: when a file
   is read and when it is written.

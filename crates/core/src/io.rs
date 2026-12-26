@@ -52,25 +52,12 @@ pub fn read_file_bytes(path: &Path) -> Result<Vec<u8>, String> {
 /// Then a full disk or a crash leaves the old one whole (ADR-0236). A link stays, and
 /// the file behind it is saved.
 pub fn write_file_bytes(path: &Path, bytes: &[u8]) -> Result<(), String> {
-    use io::ErrorKind::{PermissionDenied, ResourceBusy};
     create_parent(path)?;
     let write = || {
-        // `metadata` fails if there is no file yet, and then there is nothing to keep whole.
-        // It also fails for a link that the system refuses to follow, such as one that
-        // another user has put into `/tmp`. `canonicalize` would only read that link.
-        if let (Ok(metadata), Ok(old)) = (path.metadata(), path.canonicalize())
-            && let Some((temp, file)) = replacement_for(&old, &metadata)?
-        {
-            write_to_disk(file, bytes)?;
-            match fs::rename(&temp.0, &old) {
-                // Something is mounted on the file itself, as in a container, or files in this
-                // folder may not be renamed.
-                Err(e) if matches!(e.kind(), ResourceBusy | PermissionDenied) => {}
-                // After any other error the old text is still whole, so it stays.
-                renamed => return renamed,
-            }
+        if !swap_in(path, bytes)? {
+            fs::write(path, bytes)?;
         }
-        fs::write(path, bytes)
+        Ok(())
     };
     write().map_err(save_failed)
 }
@@ -100,41 +87,56 @@ fn save_failed(e: io::Error) -> String {
     format!("Failed to save file: {e}")
 }
 
-/// An empty file that can take the place of the one at `path` without losing anything, or
-/// `None` if the text has to be written into the old file itself (ADR-0236). An error
-/// means that it cannot be saved at all.
+/// Put a new file with `bytes` in the place of the one at `path`. `false` means that nothing
+/// has changed, because there is no file yet or because a new one would lose something. Then
+/// `bytes` have to be written into `path` itself (ADR-0236). After an error the old file is
+/// still whole, and nothing may be written into it.
 #[cfg(target_os = "linux")]
-fn replacement_for(path: &Path, old: &fs::Metadata) -> io::Result<Option<(TempFile, File)>> {
-    use std::io::ErrorKind::{QuotaExceeded, StorageFull};
+fn swap_in(path: &Path, bytes: &[u8]) -> io::Result<bool> {
+    use std::io::ErrorKind::{PermissionDenied, QuotaExceeded, ResourceBusy, StorageFull};
     use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
 
+    // `metadata` also fails for a link that the system refuses to follow, such as one that
+    // another user has put into `/tmp`. `canonicalize` would only read that link.
+    let (Ok(old), Ok(path)) = (path.metadata(), path.canonicalize()) else {
+        return Ok(false);
+    };
     // A device or a pipe, or a file with a second name (a hard link).
     if !old.is_file() || old.nlink() > 1 {
-        return Ok(None);
+        return Ok(false);
     }
     // Replacing a file does not need the right to write to it. Without this line, a
     // read-only file would be replaced.
-    let old_file = File::options().write(true).open(path)?;
+    let old_file = File::options().write(true).open(&path)?;
     // On a drive where a save never swaps, it needs no new file, nor the room for one.
     let Some(old_attributes) = attributes(&old_file) else {
-        return Ok(None);
+        return Ok(false);
     };
     // With `mode`, nobody can open the new file who may not open the old one, not even for
     // the moment until it has the same permissions.
-    let (temp, file) = match new_file_beside(path, File::options().mode(old.mode())) {
+    let (temp, file) = match new_file_beside(&path, File::options().mode(old.mode())) {
         Ok(created) => created,
         // Writing into the old file would first empty it, and might then fail as well.
         Err(e) if matches!(e.kind(), StorageFull | QuotaExceeded) => return Err(e),
         // Mostly because there is no right to write in the folder.
-        Err(_) => return Ok(None),
+        Err(_) => return Ok(false),
     };
     let (new, opened) = (file.metadata()?, old_file.metadata()?);
     // If a link was changed meanwhile, the opened file is not the one that `old` is about.
-    let same = (opened.dev(), opened.ino()) == (old.dev(), old.ino())
-        && (new.uid(), new.gid()) == (old.uid(), old.gid())
-        && file.set_permissions(old.permissions()).is_ok()
-        && attributes(&file) == Some(old_attributes);
-    Ok(same.then_some((temp, file)))
+    if (opened.dev(), opened.ino()) != (old.dev(), old.ino())
+        || (new.uid(), new.gid()) != (old.uid(), old.gid())
+        || file.set_permissions(old.permissions()).is_err()
+        || attributes(&file) != Some(old_attributes)
+    {
+        return Ok(false);
+    }
+    write_to_disk(file, bytes)?;
+    match fs::rename(&temp.0, &path) {
+        // Something is mounted on the file itself, as in a container, or files in this
+        // folder may not be renamed.
+        Err(e) if matches!(e.kind(), ResourceBusy | PermissionDenied) => Ok(false),
+        renamed => renamed.map(|()| true),
+    }
 }
 
 /// The extended attributes of `file`, each with its value: access lists, tags, security
@@ -169,11 +171,11 @@ fn attributes(file: &File) -> Option<BTreeMap<Vec<u8>, Vec<u8>>> {
         .collect()
 }
 
-/// Always `None`. On Windows and macOS a new file would lose access rights or tags, and
+/// Always `false`. On Windows and macOS a new file would lose access rights or tags, and
 /// the standard library does not show them (ADR-0236).
 #[cfg(not(target_os = "linux"))]
-fn replacement_for(_path: &Path, _old: &fs::Metadata) -> io::Result<Option<(TempFile, File)>> {
-    Ok(None)
+fn swap_in(_path: &Path, _bytes: &[u8]) -> io::Result<bool> {
+    Ok(false)
 }
 
 /// The path of a file that is removed when this goes out of scope. After it was renamed,

@@ -28,12 +28,13 @@ Where that would lose something, the save writes into the old file as before:
 - The file has a second name (a hard link), or it is a device or a pipe.
 - The new file would have another owner or another group.
 - No new file can be made in the folder, mostly because the user may not write there. Or it cannot
-  take the old one's place, because something is mounted on that file.
+  take the old one's place, because something is mounted on that file or because files in the folder
+  may not be renamed.
 - The system is Windows or macOS. Access rights, tags and the like would be lost there, and Rust's
   standard library does not show them. On Windows it does not show hard links and owners either.
 
-A file that the user may not write to is not replaced. If the disk has no room for the new file, the
-save fails and the old one stays.
+A file that the user may not write to is not replaced. If the disk has no room for the new file, or
+if the swap fails for any other reason than the ones above, the save fails and the old file stays.
 
 ## Consequences
 

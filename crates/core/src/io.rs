@@ -52,6 +52,7 @@ pub fn read_file_bytes(path: &Path) -> Result<Vec<u8>, String> {
 /// Then a full disk or a crash leaves the old one whole (ADR-0236). A link stays, and
 /// the file behind it is saved.
 pub fn write_file_bytes(path: &Path, bytes: &[u8]) -> Result<(), String> {
+    use io::ErrorKind::{PermissionDenied, ResourceBusy};
     create_parent(path)?;
     let write = || {
         // `metadata` fails if there is no file yet, and then there is nothing to keep whole.
@@ -61,9 +62,12 @@ pub fn write_file_bytes(path: &Path, bytes: &[u8]) -> Result<(), String> {
             && let Some((temp, file)) = replacement_for(&old, &metadata)?
         {
             write_to_disk(file, bytes)?;
-            // This fails if something is mounted on the file itself, as in a container.
-            if fs::rename(&temp.0, &old).is_ok() {
-                return Ok(());
+            match fs::rename(&temp.0, &old) {
+                // Something is mounted on the file itself, as in a container, or files in this
+                // folder may not be renamed.
+                Err(e) if matches!(e.kind(), ResourceBusy | PermissionDenied) => {}
+                // After any other error the old text is still whole, so it stays.
+                renamed => return renamed,
             }
         }
         fs::write(path, bytes)

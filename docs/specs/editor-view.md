@@ -29,10 +29,11 @@ The keys are in [Keyboard shortcuts](keyboard-shortcuts.md).
 - The mouse wheel moves the view by four rows for each step.
 - Moving the caret with a key or typing brings the caret back into view, sideways too.
 - What a command selects, such as a search result, comes into view in the same way. Without wrapping, a
-  selection within one line is shown from end to end. If it is wider than the window, its end is shown.
+  selection within one line is shown from end to end. If it is wider than the window, its end is shown,
+  and as much of the rest as fits.
 - A click or a drag in the text does not move it sideways.
-- With wrapping on, typing in a row that fits never moves the text sideways. Only the caret in a word
-  wider than the window does.
+- With wrapping on, the text moves sideways only for the caret in a word wider than the window. When the
+  caret goes to a row that fits, all rows are shown from their start again.
 - The view is never further to the right than the longest line on screen and the caret behind it need.
   So when a long line goes out of sight and the lines still on screen all fit, they are shown from their
   start again.

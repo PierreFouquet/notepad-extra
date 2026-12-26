@@ -556,9 +556,10 @@ where
 
     // NOTEPAD-EXTRA(#229)
     /// If the caret has moved since the last frame, scrolls sideways (#34), just far enough
-    /// to show it. A new selection, such as a search result, is shown from end to end if it
-    /// fits. cosmic-text does not follow the caret sideways, because `layout` gives it the
-    /// full width of the text (ADR-0175).
+    /// to show it. Of a new selection, such as a search result, it shows both ends if they
+    /// fit, and otherwise the caret and as much of the rest as fits. cosmic-text does not
+    /// follow the caret sideways, because `layout` gives it the full width of the text
+    /// (ADR-0175).
     fn follow_caret(&self, renderer: &Renderer, bounds: Rectangle, state: &mut State<Highlighter>)
     where
         Renderer::Editor: ScrollOffset,
@@ -598,31 +599,32 @@ where
             ..
         } = self.geometry(editor, renderer, bounds, state);
 
-        // The other end counts only when it is new. If it did while a selection shrinks,
-        // the view would jump back to it as soon as both ends fit.
-        let other_x = cursor
-            .selection
-            .filter(|_| cursor.selection != last.selection)
-            .and_then(place_of)
-            .map(|other| other.x)
-            .filter(|x| (x - caret.x).abs() + 2.0 * CARET_MARGIN <= text_bounds.width)
-            .unwrap_or(caret.x);
-        let left = caret.x.min(other_x) - CARET_MARGIN;
-        let mut right = caret.x.max(other_x) + CARET_MARGIN;
-        // With wrapping on, the view goes to the right only in a row that does not fit. A
-        // wider word elsewhere on screen would otherwise let the text move while you type.
+        // With wrapping on, a row that fits is shown from its start. Only the caret in a word
+        // wider than the window needs scrolling.
         if self.wrapping != Wrapping::None
             && editor.visible_width(Some(caret.y)) <= text_bounds.width
         {
-            right = 0.0;
+            state.horizontal_offset = 0.0;
+            return;
         }
 
-        let offset = text_bounds.x - text_origin.x;
+        // Scrolls from `offset` just far enough to show `x`.
+        let show = |offset: f32, x: f32| {
+            offset
+                .max(x + CARET_MARGIN - text_bounds.width)
+                .min(x - CARET_MARGIN)
+        };
+        let mut offset = text_bounds.x - text_origin.x;
+        // The other end counts only when it is new. If it did while a selection shrinks,
+        // the view would jump back to it as soon as both ends fit. The caret comes last, so
+        // that it is in view if they do not.
+        if cursor.selection != last.selection
+            && let Some(other) = cursor.selection.and_then(place_of)
+        {
+            offset = show(offset, other.x);
+        }
         let max_offset = horizontal_bar.map_or(0.0, |bar| bar.max_offset);
-        state.horizontal_offset = offset
-            .max(right - text_bounds.width)
-            .min(left)
-            .clamp(0.0, max_offset);
+        state.horizontal_offset = show(offset, caret.x).clamp(0.0, max_offset);
     }
 
     /// Highlights the [`TextEditor`] using the given syntax and theme.
@@ -1016,7 +1018,8 @@ pub struct State<Highlighter: text::Highlighter> {
     /// changed, the view follows the caret sideways. Otherwise it stays, so that you can
     /// drag the scrollbar away from the caret (#34). The x is there because the text size
     /// and the wrapping change it too. `None` after a click or a drag: the text under the
-    /// pointer must not move.
+    /// pointer must not move. It does not begin as `None`, but as the start of the text, so
+    /// that the caret comes back into view when iced has thrown this state away (#395).
     last_caret: Option<(Cursor, Option<f32>)>,
     last_theme: RefCell<Option<String>>,
     highlighter: RefCell<Highlighter>,
@@ -3212,9 +3215,16 @@ mod tests {
             );
         }
 
-        // Too wide for the window.
-        let (_, right) = select(0, 1_000..1_060);
-        assert!((380.0..392.0).contains(&right), "the caret is at {right}");
+        // Too wide for the window. The end with the caret is shown, and as much of the rest
+        // as fits, wherever the view was before.
+        let mut right = 0.0;
+        for before in [0..10, 1_990..2_000] {
+            select(1, before);
+            let (left, caret) = select(0, 1_000..1_060);
+            assert!(left < 28.0, "the selection is only in view from {left}");
+            assert!((380.0..392.0).contains(&caret), "the caret is at {caret}");
+            right = caret;
+        }
         // It shrinks, and now both ends would fit. The caret is in view, so nothing moves.
         let (_, shrunk) = select(0, 1_000..1_030);
         assert!(
@@ -3268,7 +3278,7 @@ mod tests {
     /// With wrapping on, a space or a tab at the end of a full row hangs over the edge until
     /// the next word starts a new row. The text does not move for it, not even while a word
     /// wider than the window is on screen. It moves for the caret in such a word, because the
-    /// word is not broken (#229).
+    /// word is not broken, and back to its start when the caret leaves the word (#229).
     #[test]
     fn with_wrapping_on_only_a_word_wider_than_the_window_moves_the_text() {
         let click = Point::new(80.0, 15.0);
@@ -3291,14 +3301,30 @@ mod tests {
                 }
             }
 
-            let mut window = Window::new(&format!("{wide} and so on"));
+            let mut window = Window::new(&format!("above\n{wide} and so on"));
             window.line_numbers = line_numbers;
             window.wrapping = Wrapping::Word;
             window.drag(click, click);
-            window.next_frame(false);
+            let (_, start) = window.caret_and_text();
+            // A search result in the wide word.
+            window.content.move_to(Cursor {
+                position: Position {
+                    line: 1,
+                    column: 70,
+                },
+                selection: Some(Position {
+                    line: 1,
+                    column: 60,
+                }),
+            });
+            let (left, text) = window.caret_and_text();
+            assert!(text < start && left < 392.0, "the result is at {left}");
             window.content.perform(Action::Move(Motion::End));
             let (caret, text) = window.caret_and_text();
             assert!(text < 0.0 && caret < 392.0, "the caret is at {caret}");
+            // The rows around it fit, so they are shown from their start.
+            window.content.perform(Action::Move(Motion::Down));
+            assert_eq!(window.caret_and_text().1, start, "in the row below");
         }
     }
 

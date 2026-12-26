@@ -47,6 +47,9 @@ decision to the user.
 - `Keep mine` and `Keep in editor` leave the text alone and remove the announcement. The same change
   is not announced again, and the next `Save` writes without asking. A later, different change is
   announced again.
+- `Keep in editor` holds until the file is there again, whatever else happens in its folder. If the
+  file then has a content the tab does not know, that is announced. If it is deleted again, that is
+  announced too.
 - `Save As…` shows the file picker, so that both versions are kept.
 
 ### Saving over a change
@@ -63,8 +66,6 @@ decision to the user.
 - #355: if a link is pointed at a file in a third folder while it is open, changes to that file are not
   announced, and `Save` overwrites them without asking. If it is not the opened link that changes, but
   a folder or another link on the way to the file, the app may not even notice that.
-- #278: after `Keep in editor` the announcement comes back with the next change to any file in that
-  folder, and `Save` asks again.
 - #328: while something keeps writing in the folder, the app now and then announces its own save, and
   the next `Save` can ask whether to overwrite. The announcement goes away when the save is done, or
   on a slow drive with the next change in the folder.
@@ -130,7 +131,10 @@ decision to the user.
   `tests::a_reload_that_lands_after_a_tab_switch_rebuilds_the_reloaded_tabs_buffer`,
   `tests::a_reload_for_a_tab_closed_meanwhile_touches_no_buffer`,
   `app::tests::keep_mine_adopts_the_disk_baseline_and_stops_re_prompting`,
+  `app::tests::keep_in_editor_holds_until_the_file_is_there_again`,
+  `tests::keep_in_editor_ends_when_the_file_is_there_again`,
   `ui_tests::disk_changed_bar_keep_mine_button_dismisses_it`,
+  `ui_tests::deleted_file_bar_keep_in_editor_button_dismisses_it`,
   `ui_tests::disk_changed_bar_reload_button_is_wired`.
 - Saving over a change: `app::tests::stale_save_guard_prompts_before_overwriting_a_changed_file`,
   `app::tests::save_as_to_a_new_path_ignores_a_stale_status`,

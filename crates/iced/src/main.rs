@@ -2996,7 +2996,7 @@ impl Shell {
         // another tab (#218).
         if self.confirm_overwrite.is_some() {
             layout = layout.push(self.overwrite_confirm_bar());
-        } else if self.core.active_doc().disk_status != DiskStatus::InSync {
+        } else if self.core.active_doc().disk_status.is_announced() {
             layout = layout.push(self.disk_change_bar());
         }
         if self.core.find.open {
@@ -3153,9 +3153,9 @@ impl Shell {
         let t = self.tokens();
         let name = doc.title();
         let inner = match doc.disk_status {
-            // `view` only calls this after a change.
-            DiskStatus::InSync => return row![].into(),
-            DiskStatus::Gone => row![
+            // `view` only calls this while something is announced.
+            DiskStatus::InSync | DiskStatus::Gone { answered: true } => return row![].into(),
+            DiskStatus::Gone { answered: false } => row![
                 text(format!(
                     "\u{201c}{name}\u{201d} was deleted or moved on disk. Your text is kept here."
                 ))
@@ -8083,7 +8083,8 @@ mod tests {
         let (mut shell, _) = Shell::new();
         let id = open_file(&mut shell, "/tmp/note.txt", "hello");
         let _ = shell.update(Message::DiskChangeObserved { id, meta: None });
-        assert_eq!(shell.core.active_doc().disk_status, DiskStatus::Gone);
+        let gone = DiskStatus::Gone { answered: false };
+        assert_eq!(shell.core.active_doc().disk_status, gone);
         assert_eq!(
             shell.active_editor().text().trim_end(),
             "hello",
@@ -8244,7 +8245,8 @@ mod tests {
 
         std::fs::rename(&path, &elsewhere).expect("move it away");
         check_file(&mut shell, &path);
-        assert_eq!(shell.core.active_doc().disk_status, DiskStatus::Gone);
+        let gone = DiskStatus::Gone { answered: false };
+        assert_eq!(shell.core.active_doc().disk_status, gone);
 
         std::fs::rename(&elsewhere, &path).expect("move it back");
         check_file(&mut shell, &path);
@@ -8253,6 +8255,34 @@ mod tests {
         let _ = shell.update(Message::Edit(paste("!")));
         let _ = shell.update(Message::Save);
         assert!(shell.confirm_overwrite.is_none(), "the save asks nothing");
+    }
+
+    #[test]
+    fn keep_in_editor_ends_when_the_file_is_there_again() {
+        // The file gets its old time and size back (#278), so only its content shows
+        // whether there is something to announce. If it is then deleted again, that is new.
+        let old_time = std::time::SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(1000);
+        for (content, different) in [("hello", false), ("jello", true)] {
+            let dir = tempfile::tempdir().expect("tempdir");
+            let path = dir.path().join("a.txt");
+            write_with_time(&path, "hello", old_time);
+            let (mut shell, _) = Shell::new();
+            open_file(&mut shell, path.to_str().expect("a UTF-8 path"), "hello");
+            let announced_by_check = |shell: &mut Shell| {
+                check_file(shell, &path);
+                shell.core.active_doc().disk_status.is_announced()
+            };
+
+            std::fs::remove_file(&path).expect("delete the file");
+            assert!(announced_by_check(&mut shell));
+            let _ = shell.update(Message::KeepMyChanges);
+            assert!(!announced_by_check(&mut shell), "still gone");
+
+            write_with_time(&path, content, old_time);
+            assert_eq!(announced_by_check(&mut shell), different, "{content}");
+            std::fs::remove_file(&path).expect("delete it again");
+            assert!(announced_by_check(&mut shell), "gone again after {content}");
+        }
     }
 
     #[test]
@@ -8809,6 +8839,26 @@ mod ui_tests {
             DiskStatus::InSync,
             "Keep mine dismissed the bar"
         );
+    }
+
+    #[test]
+    fn deleted_file_bar_keep_in_editor_button_dismisses_it() {
+        // Regression (#278): the bar came back with the next change in the folder.
+        let (mut shell, id) = shell_with_disk_change();
+        let gone = || Message::DiskChangeObserved { id, meta: None };
+        let _ = shell.update(gone());
+
+        let mut ui = simulator(shell.view());
+        ui.click("Keep in editor")
+            .expect("the Keep in editor button");
+        for message in ui.into_messages() {
+            let _ = shell.update(message);
+        }
+        let _ = shell.update(gone());
+        assert!(simulator(shell.view()).find("Keep in editor").is_err());
+
+        let _ = shell.update(Message::Save);
+        assert!(shell.confirm_overwrite.is_none(), "the save asks nothing");
     }
 
     #[test]

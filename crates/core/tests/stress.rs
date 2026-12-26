@@ -713,7 +713,9 @@ fn typing_at_the_top_of_a_200k_line_document_diffs_at_memory_speed() {
     // With 5.4 MB in a debug build, that takes about 0.3 ms in blocks (ADR-0125), as
     // long as a plain comparison of the two texts. Byte by byte it takes 25 times as
     // long, and character by character 300 times. Other programs on the machine can
-    // interrupt any of the rounds, so the fastest one of each kind counts.
+    // interrupt any of the rounds, so the fastest one of each kind counts. The limit of 5
+    // times is made for a debug build, as CI runs it: in a release build a byte by byte
+    // search is only about 5 times as slow, so it can pass there.
     let text = "lorem ipsum dolor sit amet\n".repeat(200_000);
     let next = format!("x{text}");
     let (mut diffing, mut comparing) = (Duration::MAX, Duration::MAX);

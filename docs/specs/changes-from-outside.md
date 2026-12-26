@@ -79,6 +79,8 @@ decision to the user.
   opening or loading the file. `Save` then overwrites it without asking.
 - #385: if the folder of an open file is renamed, the app does not notice. `Save` makes the old folder
   again and writes a second copy there.
+- #414: if the folder of an open file is deleted and made again, changes to the file are no longer
+  noticed. `Save` then overwrites them without asking.
 - #211: a change is noticed a moment late, and a `Save` in that moment overwrites it without asking.
 - #207: `Save` in the question about closing a tab, and `Save all` when quitting, overwrite
   a changed file without this question.

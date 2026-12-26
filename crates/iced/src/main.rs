@@ -1696,12 +1696,11 @@ impl Shell {
                 Task::batch(tasks)
             }
             Message::DiskChangeObserved { id, meta } => {
-                // The file is back, so its announcement could go. But if it has changed
-                // again since it was read, the announcement stays. That change has a check
-                // of its own, which may already be done (#232).
+                // The file is as the tab knows it, so an announcement would go now. But if
+                // it has changed again since the check began, this result is out of date. The
+                // newer change has a check of its own, which may already be done (ADR-0044).
                 if let Some(read) = meta
                     && let Some(doc) = self.core.docs.iter().find(|d| d.id == id)
-                    && doc.disk_status != DiskStatus::InSync
                     && doc.file_is_unchanged(&read)
                     && let Some(path) = &doc.path
                     && !std::fs::metadata(path).is_ok_and(|now| {
@@ -8301,7 +8300,7 @@ mod tests {
     #[test]
     fn a_slow_check_does_not_take_back_a_newer_announcement() {
         // The file is back, and the app reads it. That takes so long that the file changes
-        // again before the result is there. In no moment may a save overwrite the change
+        // again before the result is there. At no moment may a save overwrite the change
         // without asking, whichever of the two checks ends first.
         let time = |s| std::time::SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(s);
         for (back_at, deleted, newer_first) in [
@@ -8325,7 +8324,7 @@ mod tests {
             if deleted {
                 std::fs::remove_file(&path).expect("delete it again");
             } else {
-                write_with_time(&path, "changed", time(1120));
+                write_with_time(&path, "jello", time(1120));
             }
             let newer = start_check(&mut shell, &path);
             let results = if newer_first {

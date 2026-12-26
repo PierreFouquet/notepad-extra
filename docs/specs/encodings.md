@@ -53,7 +53,7 @@ keeps it when the file is saved, and never loses a letter by saving in one that 
 - If the file is very large, it asks too; see [large files](large-files.md). That question also says
   that unsaved edits will be lost, so there is only one.
 - The question about unsaved changes goes away in the same cases as the one about a large file. If
-  other large files are waiting for an answer, it comes before them.
+  large files are waiting for an answer, it comes before them.
 - Afterwards the tab is not unsaved, and its undo history is empty.
 - In an `Untitled` tab it does nothing.
 - `Reload`, after another program changed the file, recognises the encoding again unless the user
@@ -63,6 +63,8 @@ keeps it when the file is saved, and never loses a letter by saving in one that 
 
 - #323: if the tab is saved to the same file while `Reopen as…` reads it, the text that was just
   saved is replaced by the older text from the disk, and nothing says so.
+- #338: after Undo has taken the changes back, the question before `Reopen as…` stays and still says
+  that there are unsaved ones.
 - #214: a file with a BOM that has invalid bytes shows them as `�`, and saving it writes the `�` in
   their place and says nothing.
 - #386: if the user chose the encoding of a file and another program saves it in a different one,

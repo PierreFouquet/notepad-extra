@@ -2571,7 +2571,7 @@ impl Shell {
             .style(theme::card(t));
         // Put the card in the top right corner of the editor, a few pixels in, so that it
         // hangs below the `▾ N more` button.
-        container(floating(card, Vector::new(-8.0, 0.0)))
+        container(lifted(card, Vector::new(-8.0, 0.0)))
             .width(Fill)
             .align_x(iced::alignment::Horizontal::Right)
             .padding(iced::padding::top(4))
@@ -3292,7 +3292,7 @@ impl Shell {
         .style(theme::card(t));
         // After a click close to the right or the bottom edge, the card can reach beyond
         // it (#230).
-        floating(card, anchor - Point::ORIGIN)
+        lifted(card, anchor - Point::ORIGIN)
     }
 
     /// The About panel (#40): the name and version of the app, its licence and the
@@ -3540,7 +3540,7 @@ const CONTROLS_UNIT_IDS: [&str; 3] = [
 /// Move the card of a menu `by` so much, and lift it above the whole window. There it is
 /// drawn last and gets the clicks first, also before the layer in [`Shell::view`] that
 /// closes it.
-fn floating<'a>(card: impl Into<Element<'a, Message>>, by: Vector) -> Element<'a, Message> {
+fn lifted<'a>(card: impl Into<Element<'a, Message>>, by: Vector) -> Element<'a, Message> {
     // iced only lifts what it moves.
     let by = if by == Vector::ZERO {
         Vector::new(1.0, 0.0)

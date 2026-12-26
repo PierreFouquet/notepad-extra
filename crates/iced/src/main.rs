@@ -438,12 +438,13 @@ enum Message {
         file: FileToRead,
         result: Result<Vec<u8>, String>,
     },
-    /// The user chose to open a large file anyway (#102). It is the first one waiting
-    /// in [`Shell::confirm_large_open`]. It is read again (#210) and loads like any
-    /// other file. The next one waiting then gets the bar (#148). The number is the
-    /// [`PendingLargeOpen::id`] of the file that the bar showed.
+    /// The user chose to open a large file anyway (#102), or to lose the unsaved changes
+    /// of its tab (#212). It is the first one waiting in [`Shell::confirm_large_open`].
+    /// It is read again (#210) and loads like any other file. The next one waiting then
+    /// gets the bar (#148). The number is the [`PendingLargeOpen::id`] of the file that
+    /// the bar showed.
     LargeOpenConfirmed(u64),
-    /// The user chose not to open a large file (#102): drop the first one waiting and
+    /// The user chose not to load the file: drop the first one waiting and
     /// leave the tabs as they are. The next one waiting then gets the bar (#148). The
     /// number is the id of the file that the bar showed, as above.
     LargeOpenCancelled(u64),
@@ -617,8 +618,9 @@ enum Message {
     SetEncoding(String),
     /// The "Reopen as…" picker chose a label: read the active tab's file again in that
     /// encoding, because the detected one was wrong. The bytes have to be valid in it
-    /// ([`core::Message::ReopenAs`]). The core ignores this for a tab without a file, and
-    /// a label it does not know.
+    /// ([`core::Message::ReopenAs`]). If the tab has unsaved changes, a question comes
+    /// before they are lost (#212). The core ignores this for a tab without a file, and a
+    /// label it does not know.
     ReopenAs(String),
 
     // ---- Preferences persistence (#38) ----
@@ -719,8 +721,10 @@ const LARGE_FILE_BYTES: usize = 8 * 1024 * 1024;
 const LARGE_FILE_LINE_BYTES: usize = 500_000;
 
 /// A file that waits for the user's answer to "this file is large, open it anyway?"
-/// (#102), or load it again (#236). It does not hold the text, because a yes loads what
-/// is in the file by then (#210). The question is a bar in the window (ADR-0007).
+/// (#102), or load it again (#236). A file that is not large waits here too, if "Reopen
+/// as…" would throw away the unsaved changes of its tab (#212). It does not hold the
+/// text, because a yes loads what is in the file by then (#210). The question is a bar
+/// in the window (ADR-0007).
 #[derive(Debug, Clone)]
 struct PendingLargeOpen {
     /// A different number for each waiting file, so that an answer only counts for the
@@ -733,8 +737,8 @@ struct PendingLargeOpen {
     /// The size of the decoded text, for the prompt.
     bytes: usize,
     /// What was measured: the number of lines for the prompt, and whether lone `\r`s
-    /// are what made the long line (#148).
-    scan: LargeFileScan,
+    /// are what made the long line (#148). `None` if the file is not large.
+    scan: Option<LargeFileScan>,
 }
 
 /// What [`large_file_scan`] measured in a text that is over one of the limits.
@@ -980,7 +984,8 @@ fn large_file_scan(content: &str) -> Option<LargeFileScan> {
     )
 }
 
-/// What the bar for a large file says (#102, ADR-0048): which limit the file is over,
+/// What the bar for a waiting file says. If the file is not large, that is only what a
+/// yes loses (#212). For a large one (#102, ADR-0048) it is which limit the file is over,
 /// in words the user knows, and what opening it costs. With many lines it gives the
 /// lines and the size, and if only the size is over the limit, the size. One huge line
 /// is called that, because "1 lines" would mislead. If the core sees a huge line only
@@ -993,10 +998,14 @@ fn large_open_prompt(pending: &PendingLargeOpen, loses_edits: bool, waiting: usi
         || path.display().to_string(),
         |n| n.to_string_lossy().into_owned(),
     );
+    let Some(scan) = pending.scan else {
+        return format!(
+            "\u{201c}{name}\u{201d} has unsaved changes. Loading it again will lose them."
+        );
+    };
     let bytes = pending.bytes;
     // In MiB, like the limit `LARGE_FILE_BYTES`.
     let size = format!("{:.1} MiB", bytes as f64 / (1024.0 * 1024.0));
-    let scan = pending.scan;
     // On screen this is many short lines. Only the core has one long one.
     const CR: &str =
         "uses classic Mac OS (CR) line endings, which are edited as one very long line";
@@ -1112,10 +1121,11 @@ struct Shell {
     /// `None` if nobody wants to quit. The number comes from the core's
     /// [`Effect::ConfirmQuit`], and [`Shell::view`] shows the bar for it.
     confirm_quit: Option<usize>,
-    /// Large files that wait for the user's answer (#102), the oldest first.
-    /// [`Shell::view`] shows the bar for the first one. There can be several, from one
-    /// drop or from the command line (#148, ADR-0048). An answer takes the first one out,
-    /// and the next one gets the bar.
+    /// Large files that wait for the user's answer (#102), the oldest first. In front of
+    /// them are those that "Reopen as…" wants to load into a tab with unsaved changes
+    /// (#212), because the user has just asked for them. [`Shell::view`] shows the bar for
+    /// the first one. There can be several, from one drop or from the command line (#148,
+    /// ADR-0048). An answer takes the first one out, and the next one gets the bar.
     confirm_large_open: VecDeque<PendingLargeOpen>,
     /// The id for the next file in [`Shell::confirm_large_open`] (#148).
     next_large_open_id: u64,
@@ -1874,7 +1884,8 @@ impl Shell {
     /// Take in the bytes of a file that was read. Every file comes through here (#236).
     /// Its text goes to the core, for a new tab or in place of the text of
     /// [`FileToRead::tab`], and the editor buffer it belongs to is built. If the file is
-    /// large, this only asks (#102, ADR-0048), unless the user has already `agreed`.
+    /// large (#102, ADR-0048), or if "Reopen as…" would lose unsaved changes (#212), this
+    /// only asks, unless the user has already `agreed`.
     fn load_file(
         &mut self,
         file: FileToRead,
@@ -1909,18 +1920,26 @@ impl Shell {
             }
         };
         self.error = None;
-        // Ask about a large file, behind those already waiting (#148). The text is
-        // dropped, and `LargeOpenConfirmed` reads the file again (#210).
-        if !agreed && let Some(scan) = large_file_scan(&content) {
-            let id = self.next_large_open_id;
-            self.next_large_open_id += 1;
-            self.confirm_large_open.push_back(PendingLargeOpen {
-                id,
-                file,
-                bytes: content.len(),
-                scan,
-            });
-            return Task::none();
+        // Ask about a large file, behind those already waiting (#148), or in front of
+        // them about unsaved changes (#212). The text is dropped, and
+        // `LargeOpenConfirmed` reads the file again (#210).
+        if !agreed {
+            let scan = large_file_scan(&content);
+            // Only "Reopen as…" decodes strictly. The bar with "Reload" has already said
+            // that there are unsaved edits.
+            let reopened = matches!(file.decode, core::Decode::Strict(_));
+            if scan.is_some() || (reopened && self.loses_edits(&file)) {
+                let place = scan.map_or(0, |_| self.confirm_large_open.len());
+                let pending = PendingLargeOpen {
+                    id: self.next_large_open_id,
+                    file,
+                    bytes: content.len(),
+                    scan,
+                };
+                self.next_large_open_id += 1;
+                self.confirm_large_open.insert(place, pending);
+                return Task::none();
+            }
         }
         match file.tab {
             None => self.apply_core(
@@ -2015,6 +2034,13 @@ impl Shell {
         self.refresh_watched();
         let tasks: Vec<Task<Message>> = effects.into_iter().map(|e| self.run_effect(e)).collect();
         Task::batch(tasks)
+    }
+
+    /// Whether loading `file` throws away unsaved changes, because it replaces the text
+    /// of a tab that has some.
+    fn loses_edits(&self, file: &FileToRead) -> bool {
+        let docs = &self.core.docs;
+        docs.iter().any(|d| Some(d.id) == file.tab && d.dirty())
     }
 
     /// Take the first waiting large file, if `id` is its id (#148, ADR-0048). The bar
@@ -2907,7 +2933,7 @@ impl Shell {
         }
         // The bars for files that changed on disk (#51). The question about a save over
         // a changed file takes the place of the bar for the active tab, and so does the
-        // question whether to load that tab's file again although it is large (#236).
+        // question whether to load that tab's file again (#236).
         // The first of them can be about another tab (#218).
         let doc = self.core.active_doc();
         let asks_to_reload = self
@@ -3032,18 +3058,15 @@ impl Shell {
         .into()
     }
 
-    /// The bar that asks "this file is large, open it anyway?" (#102, ADR-0048), or load
-    /// it again (#236). If that loses unsaved edits, it says so, and the button is red.
+    /// The bar for the first file of [`Shell::confirm_large_open`]. If a yes loses unsaved
+    /// edits, it says so, and the button is red.
     fn large_open_confirm_bar(&self) -> Element<'_, Message> {
         let Some(pending) = self.confirm_large_open.front() else {
             return row![].into(); // `view` only calls this while a file waits
         };
         let ui = self.ui_font();
         let t = self.tokens();
-        let docs = &self.core.docs;
-        let loses_edits = docs
-            .iter()
-            .any(|d| Some(d.id) == pending.file.tab && d.dirty());
+        let loses_edits = self.loses_edits(&pending.file);
         let prompt = large_open_prompt(pending, loses_edits, self.confirm_large_open.len() - 1);
         let label = if pending.file.tab.is_none() {
             "Open anyway"
@@ -3057,18 +3080,20 @@ impl Shell {
             yes.style(theme::accent(t))
         };
         container(
-            row![
-                // This text is longer than in the other bars, because it names the
-                // limit and the cost. It gets the rest of the width and wraps, so that
-                // it does not push the buttons out of the window.
-                text(prompt).font(ui).width(Fill),
-                yes,
-                button(text("Cancel").font(ui))
-                    .style(theme::ghost(t))
-                    .on_press(Message::LargeOpenCancelled(pending.id)),
+            column![
+                text(prompt).font(ui),
+                // The answers are at the left edge. Further right, they would be under the
+                // list of "Reopen as…" in a low window, and the second of two quick clicks
+                // there would answer (#212).
+                row![
+                    yes,
+                    button(text("Cancel").font(ui))
+                        .style(theme::ghost(t))
+                        .on_press(Message::LargeOpenCancelled(pending.id)),
+                ]
+                .spacing(8),
             ]
-            .spacing(8)
-            .align_y(iced::Alignment::Center),
+            .spacing(8),
         )
         .padding(10)
         .style(theme::card(t))
@@ -4718,7 +4743,7 @@ mod tests {
             .confirm_large_open
             .front()
             .expect("a many-line file arms the confirm bar");
-        assert_eq!(pending.scan.lines, LARGE_FILE_LINES);
+        assert_eq!(pending.scan.unwrap().lines, LARGE_FILE_LINES);
         assert_eq!(
             large_open_prompt(pending, false, 0),
             "\u{201c}huge.log\u{201d} has 50000 lines (0.1 MiB). Opening it may take a while \
@@ -4745,9 +4770,9 @@ mod tests {
             .confirm_large_open
             .front()
             .expect("a many-megabyte file arms the confirm bar");
-        assert_eq!(pending.scan.lines, 40_000);
+        assert_eq!(pending.scan.unwrap().lines, 40_000);
         assert!(
-            pending.scan.lines < LARGE_FILE_LINES,
+            pending.scan.unwrap().lines < LARGE_FILE_LINES,
             "the line gate did not trip"
         );
         assert_eq!(
@@ -4776,7 +4801,7 @@ mod tests {
             .confirm_large_open
             .front()
             .expect("an enormous single line arms the confirm bar");
-        assert_eq!(pending.scan.lines, 1);
+        assert_eq!(pending.scan.unwrap().lines, 1);
         assert_eq!(
             large_open_prompt(pending, false, 0),
             "\u{201c}oneline.txt\u{201d} has a very long line. Opening it may take a while \
@@ -4921,7 +4946,7 @@ mod tests {
             id: 0,
             file: FileToRead::opening("/tmp/huge.log"),
             bytes: LARGE_FILE_BYTES,
-            scan: scan(LARGE_FILE_LINES),
+            scan: Some(scan(LARGE_FILE_LINES)),
         });
         let _ = shell.update(Message::LargeOpenCancelled(front_id(&shell)));
         assert!(
@@ -5062,7 +5087,7 @@ mod tests {
         assert_eq!(mac.len(), 600_000);
         read_gated(&mut shell, "/tmp/mac.txt", mac);
         let pending = shell.confirm_large_open.front().expect("gated");
-        assert_eq!(pending.scan.lines, LARGE_FILE_LINES);
+        assert_eq!(pending.scan.unwrap().lines, LARGE_FILE_LINES);
         assert_eq!(
             large_open_prompt(pending, false, 0),
             "\u{201c}mac.txt\u{201d} has 50000 lines (0.6 MiB) and uses classic Mac OS (CR) \
@@ -5083,8 +5108,8 @@ mod tests {
         let mac = "abcdefghijk\r".repeat(45_000);
         read_gated(&mut shell, "/tmp/mac.txt", mac);
         let pending = shell.confirm_large_open.front().expect("gated");
-        assert_eq!(pending.scan.lines, 45_000);
-        assert!(pending.scan.cr_joined);
+        assert_eq!(pending.scan.unwrap().lines, 45_000);
+        assert!(pending.scan.unwrap().cr_joined);
         assert_eq!(
             large_open_prompt(pending, false, 0),
             "\u{201c}mac.txt\u{201d} uses classic Mac OS (CR) line endings, which are edited \
@@ -5125,7 +5150,7 @@ mod tests {
             id: 0,
             file: FileToRead::opening("/tmp/huge.log"),
             bytes: 0,
-            scan: scan(LARGE_FILE_LINES),
+            scan: Some(scan(LARGE_FILE_LINES)),
         };
         let base = "\u{201c}huge.log\u{201d} has 50000 lines (0.0 MiB). Opening it may take a \
                     while and, for the largest files, use several GB of memory.";
@@ -5149,7 +5174,7 @@ mod tests {
                 ..FileToRead::opening("/tmp/huge.log")
             },
             bytes: 0,
-            scan: scan(LARGE_FILE_LINES),
+            scan: Some(scan(LARGE_FILE_LINES)),
         };
         let base = "\u{201c}huge.log\u{201d} has 50000 lines (0.0 MiB). Loading it again may \
                     take a while and, for the largest files, use several GB of memory.";
@@ -5173,7 +5198,7 @@ mod tests {
             format!("{}\r", "a".repeat(199)).repeat(42_000),
         );
         let pending = shell.confirm_large_open.front().expect("gated");
-        assert_eq!(pending.scan.lines, 42_000);
+        assert_eq!(pending.scan.unwrap().lines, 42_000);
         assert_eq!(
             large_open_prompt(pending, false, 0),
             "\u{201c}mac.txt\u{201d} is 8.0 MiB and uses classic Mac OS (CR) line endings, \
@@ -6375,6 +6400,113 @@ mod tests {
         });
         assert!(shell.confirm_large_open.is_empty());
         assert_eq!(shell.error.as_deref(), Some("gone"));
+    }
+
+    /// A shell whose only tab has a file at `path` that holds `bytes`. The word "mine" was
+    /// typed in front of its text and is not saved.
+    fn edited_file(path: &Path, bytes: &[u8]) -> Shell {
+        std::fs::write(path, bytes).expect("write the file");
+        let (mut shell, _) = Shell::new();
+        drop_file(&mut shell, path);
+        let _ = shell.update(Message::Edit(paste("mine ")));
+        shell
+    }
+
+    #[test]
+    fn reopening_asks_before_it_loses_unsaved_changes() {
+        // Regression (#212): the typed word was gone, and Undo did not bring it back.
+        let dir = tempfile::tempdir().expect("tempdir");
+        let path = dir.path().join("cafe.txt");
+        let mut shell = edited_file(&path, b"caf\xe9");
+        let reopen = Message::ReopenAs("ISO-8859-2".to_string());
+        update_and_finish(&mut shell, reopen.clone());
+        assert_eq!(shell.core.active_doc().content(), "mine café");
+        let _ = shell.update(Message::LargeOpenCancelled(front_id(&shell)));
+        assert!(shell.confirm_large_open.is_empty());
+        let doc = shell.core.active_doc();
+        assert_eq!((doc.content(), doc.dirty()), ("mine café", true));
+        assert_eq!(shell.status().encoding, "Windows-1252");
+
+        // This time a yes, from another tab. It loads what is in the file by then.
+        update_and_finish(&mut shell, reopen);
+        let _ = shell.update(Message::NewTab);
+        std::fs::write(&path, b"\xe9t\xe9").expect("change the file");
+        let _ = shell.update(Message::LargeOpenConfirmed(front_id(&shell)));
+        assert!(shell.confirm_large_open.is_empty(), "nothing asks again");
+        assert_eq!(shell.core.active_doc().content(), "");
+        let doc = &shell.core.docs[0];
+        assert_eq!((doc.content(), doc.dirty()), ("été", false));
+        assert_eq!(doc.encoding.label(), "ISO-8859-2");
+        assert_eq!(shell.editors[&doc.id].text(), "été");
+    }
+
+    #[test]
+    fn reopening_asks_about_an_encoding_that_was_picked_and_not_saved() {
+        // That makes a tab unsaved without an edit, and closing the tab asks too.
+        let dir = tempfile::tempdir().expect("tempdir");
+        let path = dir.path().join("abc.txt");
+        std::fs::write(&path, "abc").expect("write the file");
+        let (mut shell, _) = Shell::new();
+        drop_file(&mut shell, &path);
+        let _ = shell.update(Message::SetEncoding("UTF-16 LE".to_string()));
+        update_and_finish(&mut shell, Message::ReopenAs("Windows-1252".to_string()));
+        assert_eq!(shell.status().encoding, "UTF-16 LE");
+        assert_eq!(queued(&shell), [path.as_path()]);
+    }
+
+    #[test]
+    fn a_refused_reopening_does_not_ask_and_keeps_the_changes() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let path = dir.path().join("cafe.txt");
+        let mut shell = edited_file(&path, b"caf\xe9");
+        let reopen = Message::ReopenAs("UTF-8".to_string());
+        update_and_finish(&mut shell, reopen.clone());
+        assert!(shell.confirm_large_open.is_empty());
+        assert!(shell.error.is_some(), "the refusal is shown");
+        assert_eq!(shell.core.active_doc().content(), "mine café");
+
+        // The bytes fit, but not any more when the user says yes.
+        std::fs::write(&path, "café").expect("change the file");
+        update_and_finish(&mut shell, reopen);
+        assert!(shell.error.is_none());
+        std::fs::write(&path, b"caf\xe9").expect("change the file");
+        let _ = shell.update(Message::LargeOpenConfirmed(front_id(&shell)));
+        assert!(shell.error.is_some(), "the refusal is shown");
+        assert_eq!(shell.core.active_doc().content(), "mine café");
+    }
+
+    #[test]
+    fn reopening_a_large_file_with_unsaved_changes_asks_once() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let path = dir.path().join("grown.txt");
+        let mut shell = edited_file(&path, b"small");
+        std::fs::write(&path, "a".repeat(LARGE_FILE_LINE_BYTES)).expect("change the file");
+        update_and_finish(&mut shell, Message::ReopenAs("UTF-8".to_string()));
+        assert_eq!(queued(&shell), [path.as_path()]);
+        assert!(
+            shell.confirm_large_open[0].scan.is_some(),
+            "it says that the file is large"
+        );
+        let _ = shell.update(Message::LargeOpenConfirmed(front_id(&shell)));
+        assert!(shell.confirm_large_open.is_empty(), "nothing asks again");
+        assert_eq!(shell.core.active_doc().char_count(), LARGE_FILE_LINE_BYTES);
+    }
+
+    #[test]
+    fn the_question_about_unsaved_changes_comes_before_those_about_large_files() {
+        // The user has just picked the encoding, so the answer to that cannot wait.
+        let dir = tempfile::tempdir().expect("tempdir");
+        let path = dir.path().join("cafe.txt");
+        let mut shell = edited_file(&path, b"caf\xe9");
+        read_gated(&mut shell, "/tmp/many.log", "x\n".repeat(LARGE_FILE_LINES));
+        // The second pick takes the place of the first.
+        for encoding in ["ISO-8859-2", "ISO-8859-15"] {
+            update_and_finish(&mut shell, Message::ReopenAs(encoding.to_string()));
+            assert_eq!(queued(&shell), [&path, Path::new("/tmp/many.log")]);
+        }
+        let _ = shell.update(Message::LargeOpenConfirmed(front_id(&shell)));
+        assert_eq!(shell.status().encoding, "ISO-8859-15");
+        assert_eq!(queued(&shell), [Path::new("/tmp/many.log")]);
     }
 
     #[test]
@@ -8757,6 +8889,98 @@ mod ui_tests {
         }
         assert!(shell.confirm_large_open.is_empty(), "nothing left waiting");
         assert_eq!(shell.core.active_doc().title(), "oneline.txt");
+    }
+
+    // ---- "Reopen as…" with unsaved changes (#212) ----
+
+    /// A shell with an unsaved edit in its only tab, after "Reopen as…" has read its file
+    /// again and found `text` in it.
+    fn shell_asking_to_reopen(path: &str, text: String) -> Shell {
+        let (mut shell, _) = Shell::new();
+        let file = FileToRead::opening(path);
+        let _ = shell.update(Message::FileRead {
+            file: file.clone(),
+            result: Ok(b"hello".to_vec()),
+        });
+        let _ = shell.update(Message::Edit(text_editor::Action::Edit(
+            text_editor::Edit::Insert('x'),
+        )));
+        let _ = shell.update(Message::FileRead {
+            file: FileToRead {
+                tab: Some(shell.core.active_doc().id),
+                decode: core::Decode::Strict(core::FileEncoding::default()),
+                ..file
+            },
+            result: Ok(text.into_bytes()),
+        });
+        shell
+    }
+
+    #[test]
+    fn the_question_before_reopening_says_what_is_lost_and_its_buttons_answer() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let path = dir.path().join("note.txt");
+        std::fs::write(&path, "hello").expect("write the file");
+        for (answer, text) in [("Cancel", "xhello"), ("Load anyway", "hello")] {
+            let mut shell = shell_asking_to_reopen(path.to_str().unwrap(), "hello".to_string());
+            let mut ui = simulator(shell.view());
+            let prompt = "\u{201c}note.txt\u{201d} has unsaved changes. Loading it again will \
+                          lose them.";
+            assert!(ui.find(prompt).is_ok(), "the question is shown");
+            ui.click(answer).expect("the button");
+            for message in ui.into_messages() {
+                let _ = shell.update(message);
+            }
+            assert_eq!(shell.core.active_doc().content(), text, "{answer}");
+            assert_eq!(shell.active_editor().text(), text, "{answer}");
+            let mut ui = simulator(shell.view());
+            assert!(ui.find("Load anyway").is_err(), "the question is gone");
+        }
+    }
+
+    #[test]
+    fn a_double_click_in_the_list_of_reopen_as_does_not_answer_the_question() {
+        // The first click picks an encoding, and the question can be there before the
+        // second. In a window this low, the list reaches as high up as the answers. If
+        // they are behind the text or at the right edge, the second click loses the edits.
+        let click_at = |ui: &mut iced_test::Simulator<'_, Message>, at: Point| {
+            ui.point_at(at);
+            // A list picks what the pointer last moved over.
+            let _ = ui.simulate([iced::Event::Mouse(iced::mouse::Event::CursorMoved {
+                position: at,
+            })]);
+            let _ = ui.simulate(simulator::click());
+        };
+        for text in ["hello".to_string(), "a".repeat(LARGE_FILE_LINE_BYTES)] {
+            let shell = shell_asking_to_reopen("/tmp/note.txt", text);
+            let window = || {
+                let size = iced::Size::new(900.0, 420.0);
+                iced_test::Simulator::with_size(iced::Settings::default(), size, shell.view())
+            };
+            let answers = window().find("Load anyway").expect("the button").bounds();
+            for x in (750..890).step_by(20) {
+                let entry = Point::new(x as f32, answers.center_y());
+                let mut ui = window();
+                click_at(&mut ui, Point::new(820.0, 402.0)); // opens the list
+                click_at(&mut ui, entry);
+                assert!(
+                    ui.into_messages()
+                        .any(|m| matches!(m, Message::ReopenAs(_))),
+                    "there is an entry at {entry:?}"
+                );
+                let mut ui = window();
+                click_at(&mut ui, entry);
+                for message in ui.into_messages() {
+                    assert!(
+                        !matches!(
+                            message,
+                            Message::LargeOpenConfirmed(_) | Message::LargeOpenCancelled(_)
+                        ),
+                        "the second click at {entry:?} answers: {message:?}"
+                    );
+                }
+            }
+        }
     }
 
     // ---- External-change watch (#51) ----

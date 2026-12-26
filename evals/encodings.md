@@ -19,6 +19,9 @@ A file `cafe.txt` that holds the word `café` in the older encoding Windows-1252
 5. Close the file and open it again.
 6. Tell the app that it recognised the encoding wrongly, and that the file is Windows-1252.
 7. Go back to the right encoding.
+8. Add a word and do not save it. Tell the app again that the file is Windows-1252, but keep your
+   word when the app asks.
+9. Tell the app once more, and give up the word this time.
 
 ## Expected
 
@@ -29,3 +32,6 @@ A file `cafe.txt` that holds the word `café` in the older encoding Windows-1252
 5. All letters are right, and the encoding is UTF-8.
 6. The accented letters turn into strange characters. The file on the disk is not changed.
 7. All letters are right again.
+8. A question says that the file has unsaved changes and that they will be lost. After cancelling,
+   the word is still there, and all letters are right.
+9. The word is gone, and the accented letters are strange characters again.

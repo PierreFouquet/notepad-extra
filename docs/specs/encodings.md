@@ -44,7 +44,16 @@ keeps it when the file is saved, and never loses a letter by saving in one that 
   `Error: Cannot reopen as UTF-8: 1 byte sequence(s) not valid UTF-8`.
 - `Windows-1252`, `ISO-8859-2` and `ISO-8859-15` have a meaning for every byte, so they are never
   refused.
-- If the file is very large, it asks first; see [large files](large-files.md).
+- If the tab has [unsaved changes](unsaved-changes.md), it asks first:
+  `“name” has unsaved changes. Loading it again will lose them.` with `Load anyway`, in red, and
+  `Cancel`. There is no `Save`, because that could write wrongly read letters into the file.
+- `Load anyway` reads the file once more and replaces the text of the tab that the question names,
+  even if another tab is selected. `Cancel` changes nothing.
+- If the reopening is refused, it does not ask, because nothing is lost.
+- If the file is very large, it asks too; see [large files](large-files.md). That question also says
+  that unsaved edits will be lost, so there is only one.
+- The question about unsaved changes goes away in the same cases as the one about a large file. If
+  other large files are waiting for an answer, it comes before them.
 - Afterwards the tab is not unsaved, and its undo history is empty.
 - In an `Untitled` tab it does nothing.
 - `Reload`, after another program changed the file, recognises the encoding again unless the user
@@ -52,16 +61,15 @@ keeps it when the file is saved, and never loses a letter by saving in one that 
 
 ### Known problems
 
-- #212: `Reopen as…` in a tab with unsaved edits throws them away without asking, and Undo does not
-  bring them back. Only a very large file asks first, and says that they will be lost.
-- #323: text that is typed, or saved to the same file, while `Reopen as…` reads the file is replaced
-  by the text from the disk, and nothing says so.
+- #323: if the tab is saved to the same file while `Reopen as…` reads it, the text that was just
+  saved is replaced by the older text from the disk, and nothing says so.
 - #214: a file with a BOM that has invalid bytes shows them as `�`, and saving it writes the `�` in
   their place and says nothing.
 - #386: if the user chose the encoding of a file and another program saves it in a different one,
   `Reload` can show wrong letters or `�`. A save after that can damage the file, and nothing says so.
 - #387: a UTF-8 file that ends in the middle of a letter, or has one broken byte, opens in a
-  wrong encoding, mostly Windows-1252, where every `ü` becomes `Ã¼`. `Reopen as…` refuses to read it as UTF-8.
+  wrong encoding, mostly Windows-1252, where every `ü` becomes `Ã¼`. `Reopen as…` refuses to read it
+  as UTF-8.
 - #299: a file in an encoding that is not in the list cannot be corrected if it was recognised
   wrongly. The list is to get longer (ADR-0143).
 - #288: a save as `Shift_JIS` writes `¥` as `\`, `‾` as `~` and `−` as `－`, and says nothing.
@@ -103,6 +111,13 @@ keeps it when the file is saved, and never loses a letter by saving in one that 
   `encoding::tests::decode_strict_blocks_odd_length_utf16`,
   `encoding::tests::decode_strict_never_blocks_a_total_single_byte_code_page` (only for
   Windows-1252), `encoding::tests::utf16_reopened_without_a_bom_saves_without_adding_one`.
+- Unsaved changes: `tests::reopening_asks_before_it_loses_unsaved_changes`,
+  `tests::reopening_asks_about_an_encoding_that_was_picked_and_not_saved`,
+  `tests::a_refused_reopening_does_not_ask_and_keeps_the_changes`,
+  `tests::reopening_a_large_file_with_unsaved_changes_asks_once`,
+  `tests::the_question_about_unsaved_changes_comes_before_those_about_large_files`,
+  `ui_tests::the_question_before_reopening_says_what_is_lost_and_its_buttons_answer`,
+  `ui_tests::a_double_click_in_the_list_of_reopen_as_does_not_answer_the_question`.
 - `Reload`: the tests are in the spec for changes from outside.
 - No test: a file recognised as an encoding outside the list shows that one's name.
 - No test: a refused save leaves the file on the disk as it was, through the whole app.

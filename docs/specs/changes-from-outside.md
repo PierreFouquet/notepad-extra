@@ -75,8 +75,8 @@ decision to the user.
   files are not announced either, and `Save` overwrites them without asking.
 - #278: after `Keep in editor` the announcement comes back with the next change to any file in that
   folder, and `Save` asks again.
-- #323: text that is typed, or saved to the same file, while `Reload` or `Reopen as…` reads the file
-  is replaced by the older text from the disk, and nothing says so.
+- #323: text that is typed while `Reload` reads the file, or saved to the same file while `Reload`
+  or `Reopen as…` reads it, is replaced by the older text from the disk, and nothing says so.
 - #232: the announcement stays when a file is moved away and back, or is put back with its old time
   and size.
 - #211: a change is noticed a moment late, and a `Save` in that moment overwrites it without asking.

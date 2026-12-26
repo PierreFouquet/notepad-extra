@@ -326,7 +326,6 @@ fn spawn_detached(program: &str, args: &[String]) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::sync::atomic::{AtomicBool, Ordering};
     use std::time::{Duration, SystemTime};
     use tempfile::tempdir;
 
@@ -433,15 +432,13 @@ mod tests {
             fs::rename(&new, &path).expect("put it in place");
         };
         swap_in(0);
-        let is_done = AtomicBool::new(false);
         std::thread::scope(|scope| {
-            scope.spawn(|| {
+            let writer = scope.spawn(|| {
                 for version in 0..3000 {
                     swap_in(version % 2);
                 }
-                is_done.store(true, Ordering::Relaxed);
             });
-            while !is_done.load(Ordering::Relaxed) {
+            while !writer.is_finished() {
                 let (disk, bytes) = read_file_bytes(&path).expect("read a version");
                 let time = disk
                     .modified
@@ -451,6 +448,16 @@ mod tests {
                 assert_eq!((disk.len, disk.hash), (7, hash_bytes(&bytes)));
             }
         });
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn the_size_of_a_file_is_the_one_from_before_the_read() {
+        // A line can be added while the file is read, and the time need not change with it. If
+        // the size counted that line, a later look would find nothing new. The system says 0
+        // for this file, so the two sizes differ here without another program.
+        let (disk, bytes) = read_file_bytes(Path::new("/proc/version")).expect("read it");
+        assert_eq!((disk.len, bytes.is_empty()), (0, false));
     }
 
     #[test]

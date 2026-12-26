@@ -903,6 +903,15 @@ mod tests {
         app.presses(Named::Escape);
         app.shortcut("z");
         assert_eq!(app.text(), "cat cat");
+        // `All` leaves the caret in the text.
+        app.shortcut("h");
+        app.types("dog");
+        app.clicks_at(IN_THE_TEXT);
+        app.clicks("All");
+        assert_eq!(app.text(), "dog dog");
+        app.shortcut("z");
+        assert_eq!(app.text(), "cat cat");
+        assert_eq!(app.shell.core.find.replacement, "dog");
     }
 
     #[test]
@@ -949,17 +958,14 @@ mod tests {
         app.shortcut("f");
         app.types("dog");
         app.presses(Named::Escape);
-        app.shortcut("a");
         app.shortcut("f");
         app.shortcut("z");
-        assert_eq!(app.shell.core.find.query, "cat", "the selected text");
+        assert_eq!(app.shell.core.find.query, "dog");
+        assert_eq!(app.text(), "cat");
         app.types("s");
         app.shortcut("f");
         app.shortcut("z");
-        assert_eq!(app.shell.core.find.query, "cat", "the bar was open already");
-        app.shortcut("z");
-        assert_eq!(app.shell.core.find.query, "cat");
-        assert_eq!(app.text(), "cat");
+        assert_eq!(app.shell.core.find.query, "dog", "the bar was open already");
     }
 
     #[test]

@@ -54,8 +54,8 @@ Finding text in the active tab, replacing it, and going to a line by its number.
 
 - `Replace`, or Enter in `Replace with`, replaces the selected match and selects the next one.
 - `All` replaces every match in the tab. Text that the replacement brings in is not searched again.
-- Each `Replace`, and each `All`, is one step for Undo. The cursor is still in the field afterwards,
-  so Ctrl+Z takes back what was typed there (see [keyboard shortcuts](keyboard-shortcuts.md#in-the-find-bar)).
+- Each `Replace`, and each `All`, is one step for Undo. But while the cursor is in a field, Ctrl+Z
+  takes back what was typed there (see [keyboard shortcuts](keyboard-shortcuts.md#in-the-find-bar)).
   The `Undo` button takes back the replacement, and so does Ctrl+Z after Escape or a click in the text.
 - With `.*`, `$1` or `${name}` in the replacement stands for a group of the search text. Without it,
   `$` is an ordinary character.
@@ -155,4 +155,4 @@ Finding text in the active tab, replacing it, and going to a line by its number.
 | Issue | Change | Status |
 | --- | --- | --- |
 | #157 | Written down as it is today | accepted |
-| #224 | After a replacement, Ctrl+Z takes back what was typed into the field, because the cursor is still there. The `Undo` button takes back the replacement | proposed |
+| #224 | After a replacement with the cursor in a field, Ctrl+Z takes back what was typed there, and the `Undo` button takes back the replacement | proposed |

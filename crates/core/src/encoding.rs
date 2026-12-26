@@ -373,7 +373,7 @@ pub fn encode_for_save(text: &str, encoding: FileEncoding) -> Result<Vec<u8>, St
 fn encode_exactly<'a>(text: &'a str, enc: &'static Encoding) -> Option<Cow<'a, [u8]>> {
     // For most characters that are missing, `encode` writes an HTML code such as
     // `&#128512;` and sets `had_errors`. For some it writes another character and does
-    // not say so, as Shift_JIS has `\` for `¥` (#288). Only decoding the bytes again
+    // not say so, such as `\` for `¥` in Shift_JIS (#288). Only decoding the bytes again
     // shows that. An encoding with one byte for each character never does it.
     let (bytes, _, had_errors) = enc.encode(text);
     let exact =
@@ -832,7 +832,8 @@ mod tests {
         for (enc, text) in [
             (SHIFT_JIS, "¥‾−"),
             (EUC_JP, "¥‾−"),
-            // All 18 private ones that older programs used for others, such as `︐`.
+            // All 18 characters from Unicode's private area that GBK would change, such as
+            // U+E78D into `︐`.
             (
                 GBK,
                 "\u{E78D}\u{E78E}\u{E78F}\u{E790}\u{E791}\u{E792}\u{E793}\u{E794}\u{E795}\

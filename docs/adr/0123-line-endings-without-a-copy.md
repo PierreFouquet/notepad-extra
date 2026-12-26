@@ -26,6 +26,6 @@ new one only for `\r\n`.
 - Looking for `\r\n` and putting it back use the standard library. We also tried our own loops, and
   they were not faster. For finding `\r\n` in a text full of single `\r`, the library was four times
   as fast.
-- The forms that only borrow their input still exist, and cost one copy.
+- For loading there is still a form that only borrows its input. It costs one copy.
 - A save still copies the text once, because of how the core hands over its effects (ADR-0004,
   #147).

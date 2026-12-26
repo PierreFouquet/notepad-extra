@@ -13,19 +13,38 @@ The app shows which files have unsaved changes and asks before it throws any of 
   another encoding was chosen for the next save.
 - The comparison is exact (ADR-0019): typing something and taking it away again, by hand or with
   Undo, makes the tab saved again. This also holds for a new, empty tab.
+- Only what a save has written counts as saved. What is changed while the file is still being
+  written, the text or the encoding, is unsaved when the save is done.
+- While unsaved changes are being written, the tab stays unsaved, even if Undo brings back the text
+  that was saved before. The file is about to get the other one.
+- After a save that failed, the tab is unsaved until a save or `Reload` works; see [opening and
+  saving](open-and-save.md).
 - Changing the language, the zoom or any other setting does not make a tab unsaved.
 - An unsaved tab has ` •` after its name, and the window title has `• ` in front of it.
 
 ### Closing a tab
 
+- A tab without unsaved changes closes at once. If its file is just being written, it closes when that
+  is done, and stays open if the save fails.
 - Closing an unsaved tab asks `“name” has unsaved changes.` with the answers `Save`, `Don’t Save`
   and `Cancel`. The question is in the window (ADR-0007).
-- `Save` saves the file and then closes the tab. An `Untitled` tab asks for a place first.
-- If the file picker is closed without a choice or the save fails, the tab stays open and unsaved. A
-  later save does not close it.
+- `Save` saves the file and then closes the tab. An `Untitled` tab asks for a place first. If
+  another program has changed the file, the app asks before it overwrites it; see [changes from
+  outside](changes-from-outside.md).
+- The tab stays open and unsaved if the file picker is closed without a choice, if the question about
+  overwriting is cancelled, or if the save fails. A later save does not close it.
+- Several tabs can be closed with `Save` one right after the other. Each one closes when its own file
+  is written, and a save that is cancelled or fails keeps only its own tab open.
+- The text can still be edited while the file is being written. If the tab is unsaved when that is
+  done, the app asks again instead of closing it.
+- If the file is being written already, `Save` waits for that and then writes the text of the tab. The
+  app does not ask in between.
+- Closing the tab again before it is saved starts over: the question comes back, and the earlier
+  answer no longer closes the tab.
 - `Don’t Save` closes the tab and throws the changes away.
 - `Cancel` leaves everything as it was.
-- The question is about the tab it names, even if another tab was selected in the meantime.
+- The question is about the tab it names, even if another tab was selected in the meantime. The answer
+  is for that tab too. If the app has just asked about another tab, that question stays open.
 - The text can still be edited while the question is shown. Closing another unsaved tab replaces the
   question.
 
@@ -33,24 +52,50 @@ The app shows which files have unsaved changes and asks before it throws any of 
 
 - Closing the window, Alt+F4 and Ctrl+Q (Cmd+Q on a Mac) all quit in the same way. Only while the About
   panel is open, Ctrl+Q does nothing; see [About and links](about-and-links.md).
-- With nothing unsaved, the app closes at once.
+- With nothing unsaved, the app closes at once. If a file is still being written, it closes when that
+  is done, and stays open if the save fails. It never cuts a save off, not even for a tab that is
+  already closed (ADR-0249).
 - Otherwise it asks `1 unsaved document.` or `N unsaved documents.` with the answers `Save all`,
   `Discard all` and `Cancel`. Only unsaved tabs are counted.
 - `Save all` saves every unsaved tab, asks for a place for each `Untitled` one, and closes the app
   after the last file is written.
-- If one of the file pickers is closed without a choice or one save fails, the app stays open
-  (ADR-0042). Files that were already written stay saved.
-- `Discard all` closes the app without saving anything.
+- Files that another program has changed come last. The app asks about them one after the other, and
+  overwrites none without an answer.
+- If two unsaved tabs have the same file, the app writes the first one and then asks before it
+  overwrites that with the text of the second (ADR-0221).
+- The app stays open (ADR-0042) if one of the file pickers is closed without a choice, if a question
+  about overwriting is cancelled, or if one save fails. Files that were already written stay saved.
+- The text can still be edited in the meantime. If something is unsaved when the last file is written,
+  the app asks again instead of closing.
+- Quitting again before everything is saved starts over too, so that `Cancel` keeps the app open.
+- `Discard all` closes the app without saving anything more. What was saved before is still written
+  to its file first. That answer no longer counts if something is changed before that, if the user
+  saves, or if a tab with unsaved changes is being closed. The app then asks again if anything is
+  still unsaved (ADR-0171).
 - `Cancel` leaves everything as it was.
 
 ### Known problems
 
-- #234: `Save` in the questions about two tabs, one right after the other, leaves the first tab open.
+- #305: a double click on `Overwrite` while quitting also answers the question about the next file,
+  which appears between the two clicks.
+- #305, too: when the tab that is being closed is not the active one, a double click on `Overwrite`
+  can press `Reload` in the announcement for the active tab. Its unsaved text is then gone.
+- #305, too: a tab that was edited while it was saved for closing is asked about again as soon as the
+  file is written. This question takes the place of one about another tab, and pushes every other
+  question down, so that `Don’t Save` can be where another button was. A click that was meant for the
+  other question can then close the tab and lose the last changes.
+- #313: if the user is quitting and closes the tab that the app asks about, the app stays open and
+  does not ask about the other files.
+- #211: a change by another program is noticed a moment late. Saving on closing or quitting in that
+  moment overwrites it without asking; see [changes from outside](changes-from-outside.md).
+- #465: if two tabs have the same file by different paths, which happens with hard links or after
+  `Save As` onto a link to an open file, one does not know that the other is being saved. `Save all`
+  always loses one of the two texts. If the two writes overlap, the file ends up with a mix of both.
+- #240: if one of several saves fails, the message about it goes away as soon as another file is
+  written. Its tab stays open, but nothing says why.
+- #452: nothing says that the app or a tab waits for a save before it closes. If the drive never
+  answers, the app can only be ended from outside.
 - #217: on a Mac, the system may end the app on Cmd+Q before the question can be asked.
-- #163: text that is typed while a save is still running is marked as saved, so closing does not ask
-  about it.
-- #207: `Save` in the question about a tab and `Save all` do not ask before they overwrite a
-  file that another program has changed; see [changes from outside](changes-from-outside.md).
 - #208: a tab whose file was deleted by another program is not unsaved, so it closes without asking,
   although its text exists nowhere else. It should count as unsaved (ADR-0133).
 - #404: a text that was kept with `Keep mine` does not count as unsaved, so its tab closes without asking.
@@ -72,6 +117,16 @@ The app shows which files have unsaved changes and asks before it throws any of 
   `tests::reverting_a_saved_doc_to_its_baseline_clears_the_dirty_dot`,
   `app::tests::set_encoding_on_a_clean_titled_tab_converts_and_dirties`,
   `document::tests::mark_saved_adopts_the_text_and_encoding_as_the_baseline`.
+- Changes during a save: `app::tests::an_edit_during_a_save_stays_unsaved_until_it_is_undone`,
+  `app::tests::an_encoding_chosen_during_a_save_stays_unsaved`,
+  `app::tests::after_a_save_an_undo_during_it_is_compared_with_the_written_text`,
+  `app::tests::a_reload_during_a_save_is_compared_with_the_written_text`,
+  `app::tests::a_tab_that_was_changed_during_its_save_is_unsaved_whatever_its_text_is`,
+  `app::tests::after_a_save_that_failed_no_text_counts_as_saved`,
+  `app::tests::closing_asks_again_about_what_was_typed_during_its_save`,
+  `app::tests::quitting_asks_again_about_what_was_typed_during_the_last_save`,
+  `app::tests::a_tab_closes_and_the_app_quits_only_while_the_files_hold_the_text`,
+  `tests::an_edit_during_a_write_keeps_the_dot_and_the_tab`.
 - The marker: `ui_tests::typing_in_the_editor_marks_the_document_dirty`,
   `tests::title_keeps_dirty_marker_and_app_name_across_updates`.
 - Closing a tab: `app::tests::closing_a_dirty_tab_asks_before_discarding`,
@@ -81,6 +136,15 @@ The app shows which files have unsaved changes and asks before it throws any of 
   `app::tests::saving_a_titled_dirty_tab_before_close_writes_then_closes`,
   `app::tests::saving_an_untitled_dirty_tab_before_close_picks_a_path_then_closes`,
   `app::tests::abandoning_the_save_during_close_keeps_the_tab`,
+  `app::tests::saving_before_close_asks_before_overwriting_a_changed_file`,
+  `app::tests::cancelling_the_overwrite_during_close_keeps_the_tab`,
+  `app::tests::saving_a_changed_file_elsewhere_during_close_closes_the_tab_once_it_is_written`,
+  `tests::cancelling_the_overwrite_question_calls_off_the_close_that_waits_for_it`,
+  `tests::saving_the_file_that_is_being_asked_about_does_not_call_off_its_close`,
+  `app::tests::closing_another_unsaved_tab_does_not_call_off_the_first_close`,
+  `app::tests::each_tab_closed_with_save_waits_for_its_own_file`,
+  `app::tests::closing_with_save_during_a_save_asks_nothing_more`,
+  `tests::an_answer_about_one_tab_leaves_the_question_about_another_open`,
   `tests::cancelling_the_save_picker_during_close_does_not_close_later`,
   `tests::saving_via_the_shell_closes_the_tab_after_the_write_lands`.
 - Quitting: `app::tests::quit_exits_iff_nothing_is_dirty`,
@@ -90,13 +154,32 @@ The app shows which files have unsaved changes and asks before it throws any of 
   `app::tests::save_all_on_quit_picks_a_path_for_an_untitled_doc_then_exits`,
   `app::tests::save_all_fires_only_for_dirty_docs`,
   `app::tests::abandoning_a_save_during_quit_aborts_the_whole_quit`,
+  `app::tests::save_all_on_quit_asks_about_one_changed_file_after_the_other`,
+  `app::tests::save_all_on_quit_asks_before_one_tab_overwrites_what_another_has_saved`,
+  `app::tests::cancelling_an_overwrite_on_quit_keeps_the_app_open`,
+  `app::tests::quitting_leaves_out_a_waiting_file_that_was_closed_or_saved_in_the_meantime`,
+  `app::tests::quitting_asks_again_about_what_was_typed_while_a_question_was_open`,
+  `app::tests::asking_again_to_close_or_quit_starts_over`,
+  `app::tests::a_waiting_question_does_not_end_quitting_when_it_is_abandoned`,
+  `app::tests::quitting_waits_for_a_save_that_is_running`,
+  `app::tests::what_is_typed_after_discard_all_is_asked_about`,
+  `app::tests::whoever_goes_on_saving_after_discard_all_is_asked_again`,
+  `app::tests::answering_an_older_question_takes_discard_all_back_too`,
+  `app::tests::only_save_all_asks_about_overwriting_before_the_app_quits`,
+  `app::tests::save_all_waits_for_a_save_that_the_user_adds`,
+  `app::tests::the_save_of_another_tab_does_not_decide_for_one_that_failed`,
+  `tests::the_app_closes_before_it_looks_at_the_saved_file`,
+  `app::tests::save_all_asks_one_question_at_a_time_when_pairs_of_tabs_have_one_file`,
+  `app::tests::a_save_that_has_waited_and_fails_calls_save_all_off`,
+  `app::tests::a_save_that_fails_keeps_the_app_open_even_if_nothing_is_unsaved`,
+  `app::tests::after_discard_all_was_called_off_by_a_failed_save_the_app_asks_as_before`,
+  `tests::an_answer_to_a_question_that_is_gone_does_nothing`,
   `tests::the_window_holds_the_close_request_for_the_quit_guard`,
   `tests::close_request_and_ctrl_q_route_to_the_quit_guard`,
   `tests::cancelling_quit_keeps_the_app_and_clears_the_prompt`.
 - Many tabs: `stress::quitting_with_thousands_of_dirty_tabs_confirms_with_the_full_count`,
   `stress::save_all_quit_across_many_tabs_exits_exactly_once`.
 - No test: the wording of the two questions.
-- No test: closing a second unsaved tab replaces the question about the first.
 - First contact: `evals/unsaved-changes.md`.
 
 ## Changes
@@ -104,3 +187,8 @@ The app shows which files have unsaved changes and asks before it throws any of 
 | Issue | Change | Status |
 | --- | --- | --- |
 | #157 | Written down as it is today | accepted |
+| #207 | `Save` in the question about closing a tab, and `Save all` when quitting, ask before they overwrite a file that another program has changed. `Save all` asks about one file after the other. Every answer, `Save As…` too, is about the file that the question names (ADR-0007) | accepted |
+| #163 | A save marks as saved only what it has written. What is changed while the file is being written, the text or the encoding, is unsaved when the save is done. If the tab was to close after the save, the app then asks again, as it already does when quitting | accepted |
+| #234 | Several tabs can wait for their saves at once. Each one that was closed with `Save` closes when its own file is written. A save that is cancelled or fails keeps only its own tab open (ADR-0042), and an answer to the question about one tab leaves a question about another tab open (ADR-0007) | accepted |
+| #209 | If two tabs have the same file, `Save all` asks before it writes the text of one over what the other has just saved (ADR-0221) | accepted |
+| #353 | Only one save of a file runs at a time. A save that comes while the file is being written waits, and then only the newest text is written, or nothing if nothing has changed since. After `Save As` the tab belongs to the new file, whichever save ends last. While a save is running, a tab that was changed since it started counts as unsaved, and quitting waits for the save | accepted |

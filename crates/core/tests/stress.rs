@@ -20,6 +20,26 @@ fn regex_opts() -> SearchOptions {
     }
 }
 
+/// The message that the file of an [`Effect::WriteFile`] is written.
+fn write_done(effect: Effect) -> Message {
+    match effect {
+        Effect::WriteFile {
+            id,
+            path,
+            content,
+            encoding,
+            ..
+        } => Message::FileSaved {
+            id,
+            path,
+            disk: None,
+            content,
+            encoding,
+        },
+        other => panic!("expected WriteFile, got {other:?}"),
+    }
+}
+
 #[test]
 fn hundreds_of_open_operations_stay_bounded() {
     let mut s = State::default();
@@ -244,7 +264,6 @@ fn save_all_quit_across_many_tabs_exits_exactly_once() {
         update(&mut s, Message::Edited(format!("edit {i}"))); // the active tab is unsaved now
     }
     assert_eq!(s.docs.len(), n);
-    let ids: Vec<_> = s.docs.iter().map(|d| d.id).collect();
 
     // One write for each unsaved tab, and no `Quit` yet.
     let fx = update(&mut s, Message::QuitSaveAll);
@@ -253,29 +272,17 @@ fn save_all_quit_across_many_tabs_exits_exactly_once() {
     assert!(!fx.iter().any(|e| matches!(e, Effect::Quit)));
 
     // All writes but the last are done. The app must not quit during that.
-    for &id in &ids[..n - 1] {
-        let step = update(
-            &mut s,
-            Message::FileSaved {
-                id,
-                path: PathBuf::from("/tmp/q.txt"),
-                disk: None,
-            },
-        );
+    let mut done: Vec<_> = fx.into_iter().map(write_done).collect();
+    let last = done.pop().unwrap();
+    for message in done {
+        let step = update(&mut s, message);
         assert!(
             !step.iter().any(|e| matches!(e, Effect::Quit)),
             "must not exit while saves are still outstanding"
         );
     }
     // The last write empties the list, and there is one `Quit`.
-    let last = update(
-        &mut s,
-        Message::FileSaved {
-            id: *ids.last().unwrap(),
-            path: PathBuf::from("/tmp/q.txt"),
-            disk: None,
-        },
-    );
+    let last = update(&mut s, last);
     assert_eq!(
         last.iter().filter(|e| matches!(e, Effect::Quit)).count(),
         1,

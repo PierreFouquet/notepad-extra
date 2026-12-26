@@ -11,8 +11,9 @@ How files are opened and saved. The app changes nothing in them that the user di
 
 - `Open`, or Ctrl+O, shows the system's own file picker (ADR-0008). It lists every kind of file, and
   one file is chosen at a time.
-- Files dragged onto the window open when they are dropped, one tab each. While they are held over
-  the window, it says `Drop files to open`.
+- Files dragged onto the window open when they are dropped, one tab for each file. While they are held
+  over the window, it says `Drop files to open`.
+- A file that is already open is not opened again. The app goes to its tab; see [tabs](tabs.md).
 - Files dropped together are read independently, so the order of their tabs can differ.
 - Files named on the command line open at the start; see [starting and
   crashing](starting-and-crashing.md).
@@ -33,7 +34,20 @@ How files are opened and saved. The app changes nothing in them that the user di
 - Folders in the chosen path that do not exist are created.
 - If the file was changed by another program, `Save` asks before it overwrites it; see [changes from
   outside](changes-from-outside.md).
-- After a save the tab is no longer unsaved, and Undo still works.
+- After a save the tab is no longer unsaved, and Undo still works. What was changed while the file
+  was being written is unsaved then; see [unsaved changes](unsaved-changes.md).
+- Only one save of a file runs at a time, also if two tabs have the file by the same path. A save that
+  comes while the file is being written waits. If several wait in one tab, only the last one is done,
+  with the text as it was at that `Save` (ADR-0249). If nothing was changed since the save that is just
+  running, nothing more is done.
+- What was saved gets to the file even if the tab is closed with `Don’t Save`, loaded again or saved
+  under another name in the meantime.
+- If two tabs have the file by the same path, the second one asks before it overwrites what the first
+  one has saved or is just saving (ADR-0221).
+- `Save As` does not wait for a save to the old file. The tab belongs to the new file, whichever of
+  the two ends last.
+- While a drive is slow or hangs, the user can go on working, and files on other drives are saved as
+  usual.
 
 ### Line endings
 
@@ -53,16 +67,18 @@ How files are opened and saved. The app changes nothing in them that the user di
 - A failed read or save takes the place of the status bar, as `Error: ` and what went wrong, for
   example `Error: Failed to read file: …` or `Error: Failed to save file: …`.
 - The message goes away with its `×`, with the next typing in the text, or with the next file that is
-  read or saved without a problem. Moving the caret does not remove it.
-- When a save fails, the text stays in the tab and the tab stays unsaved.
+  opened, or saved without a problem. Moving the caret does not remove it.
+- When a save fails, the text stays in the tab. The tab is unsaved until a save or `Reload` works, also
+  if nothing was changed before or Undo brings the older text back, because the file can be empty or
+  cut off now. If another save of the same file was waiting, that one is done now.
+- If a failed save has left something else in the file, the app says that the file has changed; see
+  [changes from outside](changes-from-outside.md).
 - When one of several files cannot be read, the others still open.
 
 ### Known problems
 
 - #211: if another program changed the file a moment ago, `Save` overwrites the change
   without asking.
-- #163: text that is typed while a save is still running is marked as saved, although it is not in
-  the file.
 - #199: on Linux, a file whose name is not valid UTF-8 is shown as `Untitled`.
 - #357: in an `LF` file, a lone carriage return that ends up right before a line break is saved as a
   Windows line ending, for example when it is pasted at the end of a line.
@@ -76,6 +92,13 @@ How files are opened and saved. The app changes nothing in them that the user di
   changes the encoding cannot be reached until the message is closed.
 - #216: a save writes into the existing file. If the disk is full or the app is ended in the
   middle of it, the file can be left incomplete.
+- #465: if two tabs have one file under different names, for example through a hard link, neither knows
+  that the other is saving it; see [unsaved changes](unsaved-changes.md).
+- #424: if a file is on a drive that hangs, the window can stand still; see [changes from
+  outside](changes-from-outside.md).
+- #396: if as many files are being read from a slow drive as the computer has processors, the
+  keyboard shortcuts do nothing until one of them is read.
+- #452: nothing says that a tab or the app waits for a save before it closes.
 - #295: `Save As` offers neither the name of the file nor its folder.
 - #337: letters that are typed before the file picker has appeared go into the text.
 
@@ -92,16 +115,31 @@ How files are opened and saved. The app changes nothing in them that the user di
 - Opening: `app::tests::open_requested_only_asks_the_shell_for_a_path`,
   `tests::cancelling_the_open_dialog_leaves_everything_untouched`,
   `tests::on_window_event_maps_each_drag_phase`, `tests::the_drop_overlay_tracks_the_drag_phases`,
-  `tests::dropping_files_opens_a_tab_each`, `tests::rapid_repeated_drops_stay_well_behaved`.
+  `tests::dropping_files_opens_a_tab_each`, `tests::rapid_repeated_drops_stay_well_behaved`,
+  `tests::opening_a_file_does_not_hold_up_the_window`.
 - What cannot be opened: `io::tests::read_file_bytes_still_errors_on_io_failure`,
   `tests::dropping_a_directory_is_skipped_not_opened`,
   `tests::a_failed_read_surfaces_an_error_without_touching_docs`.
 - Saving: `app::tests::save_without_path_asks_for_one_then_writes`,
-  `app::tests::save_as_asks_for_a_path_for_the_active_tab_even_when_titled`,
+  `app::tests::save_as_asks_for_a_path_for_the_named_tab_even_when_titled`,
   `app::tests::file_saved_clears_dirty_and_updates_language`,
   `app::tests::manual_override_survives_edits_and_save_as`,
   `app::tests::an_in_sync_save_writes_directly_without_a_prompt`,
   `io::tests::write_file_bytes_roundtrips_and_creates_dirs`.
+- One save at a time: `app::tests::a_second_save_waits_and_then_only_the_newest_text_is_written`,
+  `app::tests::a_save_is_not_taken_for_an_older_one_with_another_text`,
+  `app::tests::what_was_saved_to_the_old_file_gets_there_after_save_as`,
+  `app::tests::after_save_as_the_tab_belongs_to_the_new_file_whichever_save_ends_last`,
+  `app::tests::two_tabs_with_one_file_never_write_it_at_once`,
+  `app::tests::what_was_saved_gets_to_the_file_even_if_the_tab_is_loaded_again`,
+  `app::tests::a_save_that_has_waited_is_tried_even_if_the_one_before_fails`,
+  `app::tests::overwrite_is_for_the_new_file_while_save_as_is_on_its_way`,
+  `app::tests::a_file_does_not_open_in_a_blank_tab_that_is_being_saved`,
+  `app::tests::a_write_that_nothing_has_asked_for_is_a_noop`,
+  `app::tests::a_tab_closes_and_the_app_quits_only_while_the_files_hold_the_text`,
+  `app::tests::no_text_is_lost_in_the_same_random_saves_as_every_time`,
+  `tests::a_save_that_waits_for_another_is_written_even_if_that_one_fails`,
+  `tests::a_drive_that_hangs_holds_up_neither_the_window_nor_other_files`.
 - The same bytes: `app::tests::load_then_save_round_trips_bytes`,
   `encoding::tests::valid_utf8_round_trips_byte_identically`.
 - Line endings: `text::tests::detect_prefers_crlf_when_present`,
@@ -109,13 +147,17 @@ How files are opened and saved. The app changes nothing in them that the user di
   `app::tests::crlf_document_is_written_back_with_crlf`,
   `tests::text_pasted_with_windows_line_endings_is_saved_with_the_files_own`,
   `tests::a_paste_with_windows_line_endings_over_a_selection_is_one_step`,
+  `tests::a_document_is_written_with_its_line_ending_and_encoding`,
   `tests::status_reflects_language_eol_and_encoding_after_load`.
 - Messages: `tests::a_real_edit_clears_the_error_banner_but_a_cursor_move_does_not`,
   `tests::dismissing_the_error_restores_the_status_row_without_touching_the_doc`,
   `io::tests::write_file_bytes_reports_an_error_when_the_write_itself_fails`.
 - Keys: `tests::command_char_accelerators_map_to_their_intents`,
   `tests::shift_variants_select_the_secondary_intent`.
-- No test: a failed save leaves the tab unsaved and shows the message.
+- A failed save: `app::tests::after_a_save_that_failed_no_text_counts_as_saved`,
+  `tests::a_write_that_panics_has_failed`.
+- No test: a failed save shows its message.
+- No test: a save fails with a message if the system has no thread for it.
 - No test: the system's file pickers themselves.
 - No test: a binary file that is dropped on the window opens (#267).
 - First contact: `evals/open-and-save.md`.
@@ -126,3 +168,6 @@ How files are opened and saved. The app changes nothing in them that the user di
 | --- | --- | --- |
 | #157 | Written down as it is today | accepted |
 | #215 | Text pasted with Windows line endings gets the file's own ending on every line when it is saved | accepted |
+| #163 | A save marks as saved only what it has written. What is changed while the file is being written, the text or the encoding, is unsaved when the save is done. If the tab was to close after the save, the app then asks again, as it already does when quitting | accepted |
+| #353 | Only one save of a file runs at a time. A save that comes while the file is being written waits, and then only the newest text is written, or nothing if nothing has changed since. After `Save As` the tab belongs to the new file, whichever save ends last. While a save is running, a tab that was changed since it started counts as unsaved, and quitting waits for the save | accepted |
+| #353 | The newest text in the row above is the one that was saved last: a save that waits writes the text as it was when the user saved, not what was typed later, and keeps a copy of it until then. The app closes only when every save has ended, and never cuts one off (ADR-0249) | accepted |

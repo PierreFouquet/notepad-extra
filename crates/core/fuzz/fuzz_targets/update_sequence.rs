@@ -23,7 +23,7 @@ const MESSAGES: &[Make] = &[
     |_| Ok(Message::NewTab),
     |_| Ok(Message::OpenRequested),
     |_| Ok(Message::SaveRequested),
-    |_| Ok(Message::SaveAsRequested),
+    |u| Ok(Message::SaveAsRequested { id: arb_id(u)? }),
     |u| Ok(Message::Edited(String::arbitrary(u)?)),
     |_| Ok(Message::Undo),
     |_| Ok(Message::Redo),
@@ -31,7 +31,7 @@ const MESSAGES: &[Make] = &[
     |u| Ok(Message::TabClosed(u.int_in_range(0usize..=8)?)),
     |u| {
         Ok(Message::FileLoaded {
-            path: PathBuf::from(String::arbitrary(u)?),
+            path: arb_path(u)?,
             content: String::arbitrary(u)?,
             encoding: FileEncoding::default(),
             disk: None,
@@ -48,14 +48,22 @@ const MESSAGES: &[Make] = &[
     |u| {
         Ok(Message::SavePathChosen {
             id: arb_id(u)?,
-            path: PathBuf::from(String::arbitrary(u)?),
+            path: arb_path(u)?,
         })
     },
     |u| {
         Ok(Message::FileSaved {
             id: arb_id(u)?,
-            path: PathBuf::from(String::arbitrary(u)?),
+            path: arb_path(u)?,
             disk: None,
+            content: String::arbitrary(u)?,
+            encoding: FileEncoding::default(),
+        })
+    },
+    |u| {
+        Ok(Message::SaveFailed {
+            id: arb_id(u)?,
+            path: arb_path(u)?,
         })
     },
     // Find, Replace and Go to line (#33). The check of `find.current` below
@@ -136,6 +144,8 @@ const MESSAGES: &[Make] = &[
     |u| Ok(Message::ReloadFromDisk { id: arb_id(u)? }),
     |u| Ok(Message::KeepMine { id: arb_id(u)? }),
     |u| Ok(Message::OverwriteConfirmed { id: arb_id(u)? }),
+    // A file to open, which may be open already (#209).
+    |u| Ok(Message::OpenPathChosen(arb_path(u)?)),
     // The About panel (#40).
     |_| Ok(Message::AboutOpened),
     |_| Ok(Message::AboutClosed),
@@ -145,6 +155,13 @@ const MESSAGES: &[Make] = &[
 /// The id of an open document, or of none.
 fn arb_id(u: &mut Unstructured) -> arbitrary::Result<TabId> {
     u.int_in_range(0..=8)
+}
+
+/// One of a few paths, so that a file to open can be open already (#209), and the end of a
+/// write belongs to one that is running (#353).
+fn arb_path(u: &mut Unstructured) -> arbitrary::Result<PathBuf> {
+    let n = u.int_in_range(0u8..=3)?;
+    Ok(PathBuf::from(format!("/t/{n}.txt")))
 }
 
 /// One of the `known` names, or any other text, which the core must ignore. Random

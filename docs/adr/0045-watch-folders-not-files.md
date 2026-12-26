@@ -42,7 +42,7 @@ resolved, so files opened through different spellings of a folder share one watc
   and it also opens and saves files on them. So a drive that hangs does not hold up saving a file on
   another drive. The price: each new watch leaves one thread waiting until the drive answers (#343).
 - A check in a busy folder can fall into the middle of a save. The rest of that save sets off more
-  events, and they lead to another check. If it is the app's own save, the app can say that the file
-  changed (#328).
+  events, and they lead to another check. A file that the app itself is saving is only looked at when
+  that save has ended (#334).
 - If the busy file is open itself, each check reads all of it, because its time and size have changed
   (ADR-0044, #309). That takes about 25 ms of processor time for 8 MB.

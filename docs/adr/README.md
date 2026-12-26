@@ -233,6 +233,7 @@ Code, scripts and rules point to a decision by its number, such as ADR-0030.
 | [0218](0218-releases-are-built-with-a-fixed-rust-version.md) | Releases are built with a fixed Rust version | accepted |
 | [0219](0219-everything-we-write-is-simple-and-clear.md) | Everything we write is simple, clear and sounds human | accepted |
 | [0220](0220-simple-and-fast.md) | Write the simplest code that does the whole job, and make it fast | accepted |
+| [0221](0221-one-tab-per-file.md) | Opening a file that is already open goes to its tab | accepted |
 | [0223](0223-a-single-cr-ends-a-line.md) | A single `\r` ends a line everywhere | accepted |
 | [0225](0225-a-chosen-encoding-survives-reload.md) | A chosen encoding survives Reload, a recognised one is recognised again | superseded by ADR-0247 |
 | [0226](0226-one-widget-gives-out-the-keyboard.md) | One widget around the window gives out the keyboard | accepted |
@@ -246,4 +247,5 @@ Code, scripts and rules point to a decision by its number, such as ADR-0030.
 | [0246](0246-licences-of-every-crate-are-checked.md) | The licences of all crates are checked, but the lists are for Linux on x86_64 | accepted |
 | [0247](0247-reload-keeps-the-encoding.md) | Reload keeps the encoding unless the bytes show a different one | accepted |
 | [0248](0248-a-cut-off-letter-is-still-utf-8.md) | Encoding is detected by BOM, then UTF-8, even if cut off, then a guess | accepted |
+| [0249](0249-a-waiting-save-keeps-its-own-text.md) | A waiting save writes the text as it was when the user saved, and no save is cut off | accepted |
 | [0252](0252-the-core-says-where-the-caret-goes.md) | A change by the core is made in the editor's copy, and the core says where the caret goes | accepted |

@@ -17,7 +17,8 @@ that nobody sits in front of a frozen window and wonders why.
 - A Windows line ending, a Unix one and that of the classic Mac OS each end one line. An empty line
   at the very end is not counted here, although the editor and the status bar do count it.
 - It asks in the same way for a file that was picked, dropped or named on the command line, and for
-  an open file that is read again with `Reload` or `Reopen as…`.
+  an open file that is read again with `Reload` or `Reopen as…`. If a file is opened that is already
+  open, the app goes to its tab and does not ask; see [tabs](tabs.md).
 - A file below all three limits opens without asking.
 
 ### What it says
@@ -73,10 +74,12 @@ that nobody sits in front of a frozen window and wonders why.
 - #366: a very large text from a command or a pipe, as with `notepad-extra <(some command)`, cannot
   be opened. It can be read only once, and the app has done that before it asks. A yes shows an
   error.
+- #410: a large file that is opened again before its question is answered is asked about twice. The
+  second `Open anyway` only goes to its tab.
 - #305: a second click on `Open anyway` or `Load anyway` while the first file loads also answers for
   the next one.
 - #323: `Load anyway` while the tab is still being saved to the same file can read a file that is
-  only half written. The tab then counts as saved, and the next save writes that half.
+  only half written. The tab then counts as unsaved, but the next save writes that half.
 - #138: a jump far down in a file with highlighting, for example with Ctrl+End, can take very long:
   about 40 seconds at 200,000 lines of Rust.
 - #139: without line wrapping, changing the size of the window is slow: about half a second for each

@@ -488,6 +488,27 @@ mod tests {
         fn text(&self) -> &str {
             self.shell.core.active_doc().content()
         }
+
+        /// The text is saved to `path`, as after a choice in the file dialog. The task that
+        /// would write the file is dropped.
+        fn saves_as(&mut self, path: &str) {
+            let doc = self.shell.core.active_doc();
+            let (id, path) = (doc.id, PathBuf::from(path));
+            let done = Message::Saved {
+                id,
+                path: path.clone(),
+                content: doc.content().to_string(),
+                encoding: doc.encoding,
+                result: Ok(DiskMeta {
+                    modified: None,
+                    len: 5,
+                    hash: 5,
+                }),
+            };
+            let path = Some(path);
+            let _ = self.shell.update(Message::SavePicked { id, path });
+            self.send(done);
+        }
     }
 
     /// A clipboard for one test.
@@ -527,8 +548,10 @@ mod tests {
 
     /// Another program has written to the file of the active tab, so a question appears.
     fn changed_on_disk(app: &App) -> Message {
+        let doc = app.shell.core.active_doc();
         Message::DiskChangeObserved {
-            id: app.shell.core.active_doc().id,
+            id: doc.id,
+            base: doc.disk_meta().copied(),
             meta: Some(DiskMeta {
                 modified: None,
                 len: 9,
@@ -697,15 +720,7 @@ mod tests {
         app.types("a cat");
         app.shortcut("f");
         app.types("c");
-        app.send(Message::Saved {
-            id: app.shell.core.active_doc().id,
-            path: PathBuf::from("/tmp/notes.txt"),
-            result: Ok(DiskMeta {
-                modified: None,
-                len: 5,
-                hash: 5,
-            }),
-        });
+        app.saves_as("/tmp/notes.txt");
         app.types("at");
         assert_eq!(app.shell.core.find.query, "cat");
         assert_eq!(app.text(), "a cat");
@@ -1154,15 +1169,7 @@ mod tests {
         assert_eq!(app.text(), "cat cat", "after the next match");
         app.presses(Named::Enter);
         assert_eq!(app.text(), "dog cat");
-        app.send(Message::Saved {
-            id: app.shell.core.active_doc().id,
-            path: PathBuf::from("/tmp/cats.txt"),
-            result: Ok(DiskMeta {
-                modified: None,
-                len: 7,
-                hash: 7,
-            }),
-        });
+        app.saves_as("/tmp/cats.txt");
         app.shortcut("z");
         assert_eq!(app.text(), "cat cat", "after a save");
     }

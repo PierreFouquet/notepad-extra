@@ -219,7 +219,8 @@ How files are opened and saved. The app changes nothing in them that the user di
   on another one, the tests use `/dev/shm`.
 - No test: a file that was moved out of an encrypted folder stays encrypted (#498). Encrypted folders
   have to be switched on for the whole drive first, which takes root and a drive that a test may change.
-  It was tried by hand in a virtual machine, on ext4 and f2fs and through overlayfs.
+  It was tried by hand in a virtual machine, on ext4 and through overlayfs. On f2fs, a save writes into
+  the old file in any case (#407), so there it was tried with a copy of the code that swaps on f2fs too.
 - Only if root runs the tests: a file of another owner keeps it. Only if an ordinary user runs them, as
   in CI: a read-only file is not replaced, and a tag that may not be read stays.
 - No test: the system's file pickers themselves.

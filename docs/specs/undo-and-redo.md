@@ -82,3 +82,4 @@ Every change to the text can be taken back, one step at a time, and brought back
 | Issue | Change | Status |
 | --- | --- | --- |
 | #157 | Written down as it is today | accepted |
+| #289 | A replacement always starts a new step, as undo and redo do | accepted |

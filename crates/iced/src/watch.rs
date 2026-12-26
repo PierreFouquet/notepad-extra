@@ -64,17 +64,19 @@ pub fn hash_bytes(bytes: &[u8]) -> u64 {
     h.finish()
 }
 
-/// The open files in the folders `dirs_hit`, by the paths under which they were opened.
-/// The paths in the events do not help here. They can be those of a temporary file or of
-/// a link's target (ADR-0045).
+/// The open files in the folders `dirs_hit`, each once, by the paths under which they were
+/// opened. The paths in the events do not help here. They can be those of a temporary file
+/// or of a link's target (ADR-0045).
 fn files_in_touched_dirs(
     dirs_hit: &HashSet<PathBuf>,
     by_dir: &HashMap<PathBuf, Vec<PathBuf>>,
 ) -> Vec<PathBuf> {
-    dirs_hit
+    let files: HashSet<&PathBuf> = dirs_hit
         .iter()
-        .flat_map(|d| by_dir.get(d).into_iter().flatten().cloned())
-        .collect()
+        .filter_map(|d| by_dir.get(d))
+        .flatten()
+        .collect();
+    files.into_iter().cloned().collect()
 }
 
 /// The folder of `p` with all links resolved, or as it is written if that fails, for
@@ -158,7 +160,8 @@ fn poll_dirs(dirs: &[PathBuf], raw_tx: Sender<Vec<PathBuf>>) -> Option<PollWatch
 ///
 /// The receiver gets lists of files that **may** have changed, by the paths given here.
 /// A list holds every file of a folder in which something happened, so the caller has to
-/// check them itself (ADR-0045). Files that were only read do not appear.
+/// check them itself (ADR-0045). Files that were only read do not appear. A link also
+/// counts as a file of the folder it led to when the watch started.
 ///
 /// The caller must keep the [`Watchers`] for as long as it wants to hear of changes. The
 /// result is `None` only if neither the system's watcher nor polling could start (#175).
@@ -184,7 +187,15 @@ fn spawn_watch_with<W: Watcher>(
     // which they were opened, because the shell knows them by those.
     let mut by_dir: HashMap<PathBuf, Vec<PathBuf>> = HashMap::new();
     for f in &files {
-        if let Some(dir) = canonical_parent(f) {
+        let own_dir = canonical_parent(f);
+        // If `f` is a link, other programs write the file behind it. That can be in
+        // another folder, which is then watched as well (#277).
+        let target_dir = f
+            .canonicalize()
+            .ok()
+            .and_then(|target| target.parent().map(Path::to_path_buf))
+            .filter(|target_dir| own_dir.as_ref() != Some(target_dir));
+        for dir in own_dir.into_iter().chain(target_dir) {
             by_dir.entry(dir).or_default().push(f.clone());
         }
     }
@@ -318,43 +329,43 @@ mod tests {
         );
     }
 
-    /// The open file is a link (`link.md` to `real.md`) and another program writes
-    /// `real.md`. The event names `real.md`, but the change has to be reported for
-    /// `link.md`.
+    /// The open file is a link (`link.md` to `real.md`) and another program writes `real.md`,
+    /// in the same folder or in another one (#277). The event names `real.md`, but the change
+    /// has to be reported for `link.md`.
     #[cfg(unix)]
     #[test]
     fn a_write_through_a_symlink_target_still_surfaces_the_open_file() {
-        let dir = tempfile::tempdir().expect("tempdir");
-        let real = dir.path().join("real.md");
-        let link = dir.path().join("link.md");
-        std::fs::write(&real, b"initial").expect("seed the real file");
-        std::os::unix::fs::symlink(&real, &link).expect("symlink link.md -> real.md");
+        for other_folder in [false, true] {
+            let dirs = [(); 2].map(|()| tempfile::tempdir().expect("tempdir"));
+            let link = dirs[0].path().join("link.md");
+            let real = dirs[usize::from(other_folder)].path().join("real.md");
+            std::fs::write(&real, b"initial").expect("seed the real file");
+            std::os::unix::fs::symlink(&real, &link).expect("symlink link.md -> real.md");
 
-        // The link is what is open.
-        let (mut rx, _watcher) = spawn_watch(vec![link.clone()]).expect("a watcher");
+            // The link is open, and so is a file beside it. What happens in their folder is
+            // reported for both. So a report for the link alone is about the other folder,
+            // and not about making the link, which macOS may report late (#324).
+            let beside = dirs[0].path().join("beside.md");
+            let (mut rx, _watcher) =
+                spawn_watch(vec![link.clone(), beside.clone()]).expect("a watcher");
 
-        // The other program writes the target.
-        std::fs::write(&real, b"initial + external edit").expect("write the target");
-
-        use iced::futures::channel::mpsc::TryRecvError;
-        let deadline = std::time::Instant::now() + Duration::from_secs(10);
-        let mut seen = false;
-        while std::time::Instant::now() < deadline {
-            match rx.try_recv() {
-                // The path of the link, because the shell knows the tab by that.
-                Ok(paths) if paths.contains(&link) => {
-                    seen = true;
-                    break;
-                }
-                Ok(_) => {}
-                Err(TryRecvError::Empty) => std::thread::sleep(Duration::from_millis(50)),
-                Err(TryRecvError::Closed) => break,
+            // The other program writes the target. It does so again every second, in case a
+            // late event and the first write end up in one report.
+            let deadline = Instant::now() + Duration::from_secs(10);
+            let mut seen = false;
+            while !seen && Instant::now() < deadline {
+                std::fs::write(&real, b"initial + external edit").expect("write the target");
+                seen = batch_where(&mut rx, Duration::from_secs(1), |paths| {
+                    // The path of the link, because the shell knows the tab by that.
+                    paths.contains(&link) && paths.contains(&beside) != other_folder
+                });
             }
+            assert!(
+                seen,
+                "editing a symlink's target must surface the opened symlink path \
+                 (target in another folder: {other_folder})"
+            );
         }
-        assert!(
-            seen,
-            "editing a symlink's target must surface the opened symlink path"
-        );
     }
 
     /// After the watcher is dropped, no change is reported any more.
@@ -463,23 +474,32 @@ mod tests {
         }
     }
 
-    /// Whether a change of `path` arrives on `rx` within `wait`.
-    fn batch_names(
+    /// Whether a report that `wanted` accepts arrives on `rx` within `wait`.
+    fn batch_where(
         rx: &mut iced::futures::channel::mpsc::UnboundedReceiver<Vec<PathBuf>>,
-        path: &Path,
         wait: Duration,
+        wanted: impl Fn(&[PathBuf]) -> bool,
     ) -> bool {
         use iced::futures::channel::mpsc::TryRecvError;
         let deadline = std::time::Instant::now() + wait;
         while std::time::Instant::now() < deadline {
             match rx.try_recv() {
-                Ok(paths) if paths.iter().any(|p| p == path) => return true,
+                Ok(paths) if wanted(&paths) => return true,
                 Ok(_) => {}
                 Err(TryRecvError::Empty) => std::thread::sleep(Duration::from_millis(50)),
                 Err(TryRecvError::Closed) => return false,
             }
         }
         false
+    }
+
+    /// Whether a change of `path` arrives on `rx` within `wait`.
+    fn batch_names(
+        rx: &mut iced::futures::channel::mpsc::UnboundedReceiver<Vec<PathBuf>>,
+        path: &Path,
+        wait: Duration,
+    ) -> bool {
+        batch_where(rx, wait, |paths| paths.iter().any(|p| p == path))
     }
 
     /// Stands in for a system's watcher in whose folders something happens when the test
@@ -539,6 +559,33 @@ mod tests {
                 "a change should surface while {} is written all the time",
                 log.display()
             );
+        }
+    }
+
+    /// The open file is a link to a file in another folder (#277). An event in the folder of
+    /// the link is still reported, and one that concerns both folders makes one report that
+    /// names the link once.
+    #[cfg(unix)]
+    #[test]
+    fn a_link_is_reported_once_for_events_in_its_own_and_its_targets_folder() {
+        use iced::futures::{StreamExt, executor::block_on};
+        let dirs = [(); 2].map(|()| tempfile::tempdir().expect("tempdir"));
+        let link = dirs[0].path().join("link.md");
+        let target = dirs[1].path().join("target.md");
+        std::fs::write(&target, b"initial").expect("seed the target");
+        std::os::unix::fs::symlink(&target, &link).expect("symlink link.md -> target.md");
+
+        let own = Event::new(EventKind::Any).add_path(link.clone());
+        let both = own.clone().add_path(target);
+        for event in [own, both] {
+            let (rx, mut watchers) =
+                spawn_watch_with::<ByHand>(vec![link.clone()]).expect("the watchers");
+            let native = watchers._native.as_mut().expect("the native watcher");
+            native.0.handle_event(Ok(event.clone()));
+            // Without the watchers the channel closes, after the report still to come.
+            drop(watchers);
+            let reports: Vec<_> = block_on(rx.collect());
+            assert_eq!(reports, [[link.clone()]], "after {event:?}");
         }
     }
 

@@ -33,6 +33,9 @@ while ($true) { Get-Date >> busy.log; Start-Sleep -Milliseconds 100 }
 7. Delete or rename the file outside the app, and find out what happened to your text.
 8. Save your text as `notes.txt` again. Run the line from above, and while it runs, change and save
    `notes.txt` in the other program.
+9. Only on Linux or macOS, because Windows does not let everyone make links: stop the line, and run
+   `mkdir other; echo one > other/real.txt; ln -s other/real.txt link.txt` in the same folder. Open
+   `link.txt` in the app, and change and save `other/real.txt` in the other program.
 
 ## Expected
 
@@ -46,3 +49,4 @@ while ($true) { Get-Date >> busy.log; Start-Sleep -Milliseconds 100 }
 7. The app says that the file was deleted or moved and that the text is kept. It offers to save it
    somewhere else.
 8. Within a few seconds the app says that the file changed on disk, although the line still runs.
+9. Within a few seconds the app says that `link.txt` changed on disk.

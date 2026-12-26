@@ -20,8 +20,8 @@ decision to the user.
 - A file counts as changed when its time or size differs and its content differs too (ADR-0044). A
   file that was only touched, or written again with the same content, is not announced.
 - A save made by the app itself is not announced.
-- A file that is open through a symbolic link is announced when the file behind the link changes, if
-  both are in the same folder (ADR-0045).
+- A file that is open through a symbolic link is announced when the file behind the link changes, even
+  if that is in another folder (ADR-0045).
 - The app never changes the text in the tab without being told to (ADR-0043).
 
 ### Announcing
@@ -60,8 +60,9 @@ decision to the user.
 
 ### Known problems
 
-- #277: a file that is open through a link to another folder is not watched. A change is not
-  announced, and `Save` overwrites it without asking.
+- #355: if a link is pointed at a file in a third folder while it is open, changes to that file are not
+  announced, and `Save` overwrites them without asking. If it is not the opened link that changes, but
+  a folder or another link on the way to the file, the app may not even notice that.
 - #278: after `Keep in editor` the announcement comes back with the next change to any file in that
   folder, and `Save` asks again.
 - #232: the announcement stays when a file is moved away and back, or is put back with its old time
@@ -101,6 +102,7 @@ decision to the user.
   `watch::tests::a_change_is_reported_while_a_folder_is_never_quiet`,
   `watch::tests::a_sibling_change_maps_back_to_the_open_file_in_that_dir`,
   `watch::tests::a_write_through_a_symlink_target_still_surfaces_the_open_file`,
+  `watch::tests::a_link_is_reported_once_for_events_in_its_own_and_its_targets_folder`,
   `watch::tests::a_directory_refused_at_the_native_watch_limit_is_polled_instead`,
   `watch::tests::a_change_surfaces_by_polling_when_the_native_watcher_cannot_start`,
   `watch::tests::every_directory_is_polled_when_the_native_watcher_cannot_start`,
@@ -136,3 +138,4 @@ decision to the user.
 | --- | --- | --- |
 | #157 | Written down as it is today | accepted |
 | #286 | A change is reported after about two seconds at the latest, even if something keeps writing in a watched folder | accepted |
+| #277 | A change to the file behind a symbolic link is reported even if that file is in another folder | accepted |

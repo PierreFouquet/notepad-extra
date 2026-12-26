@@ -230,9 +230,14 @@ impl Document {
     /// Whether there are unsaved changes, which the tab shows as "•": the text
     /// differs from the saved one, or another encoding was chosen and the file is
     /// not converted yet. Changing the text back clears it (ADR-0019), but not while the
-    /// changes are being saved, nor after a save that failed (#353). O(1) (#126, #140).
+    /// changes are being saved, nor after a save that failed (#353). A text that was kept
+    /// with "Keep mine" is unsaved as well, because the file has another one (ADR-0250).
+    /// O(1) (#126, #140).
     pub fn dirty(&self) -> bool {
-        self.saved.text.is_some() || self.encoding != self.saved.encoding || self.outdated
+        self.saved.text.is_some()
+            || self.encoding != self.saved.encoding
+            || self.outdated
+            || matches!(self.disk_status, DiskStatus::Kept(_))
     }
 
     /// The encoding that the file had when it was last loaded or saved. Another one may
@@ -255,22 +260,21 @@ impl Document {
         self.manual_lang.unwrap_or(self.detected_lang)
     }
 
-    /// The file as the app last saw it (#51): the changed version while a change is
-    /// announced, and otherwise the one of the last load, save or `Keep mine`. `None` if
-    /// the file is gone or was never seen. When the file may have changed, the shell first
-    /// compares its time and size with this, and reads the file only if they differ
-    /// (ADR-0044).
+    /// The file as the app last saw it (#51): the changed version after a change by another
+    /// program, and otherwise the one of the last load or save. `None` if the file is gone
+    /// or was never seen. When the file may have changed, the shell first compares its time
+    /// and size with this, and reads the file only if they differ (ADR-0044).
     pub fn disk_meta(&self) -> Option<&DiskMeta> {
         match &self.disk_status {
             DiskStatus::InSync => self.disk.as_ref(),
-            DiskStatus::Modified(announced) => Some(announced),
+            DiskStatus::Modified(file) | DiskStatus::Kept(file) => Some(file),
             DiskStatus::Gone { .. } => None,
         }
     }
 
-    /// Whether the file still has the content of the last load, save or `Keep mine`, if
-    /// `fresh` is what it looks like now (#51). Without a fingerprint from then, nothing
-    /// shows that the content has changed, so this is `true` (ADR-0044).
+    /// Whether the file still has the content of the last load or save, if `fresh` is what
+    /// it looks like now (#51). Without a fingerprint from then, nothing shows that the
+    /// content has changed, so this is `true` (ADR-0044).
     pub fn file_is_unchanged(&self, fresh: &DiskMeta) -> bool {
         self.disk.is_none_or(|known| fresh.same_content(&known))
     }

@@ -81,9 +81,13 @@ decision to the user.
   question is shown, the announcement is hidden. It comes back after `Cancel`, or if the file cannot
   be loaded after a yes. If another large file is asked about first, the announcement stays until it
   is this one's turn.
-- `Keep mine` and `Keep in editor` leave the text alone and remove the announcement. The same change
-  is not announced again, and the next `Save` writes without asking, unless parts of the file could
-  not be read; see [encodings](encodings.md). A later, different change is announced again.
+- `Keep mine` and `Keep in editor` leave the text alone and remove the announcement.
+- `Keep mine` holds until the text is saved or the file is loaded again. Until then no further change to
+  the file is announced, not even that it was deleted. The tab counts as unsaved, and `Save` asks before
+  it overwrites the file (ADR-0250). If the file gets its old content back, the tab is as it was before
+  the change, and the next change is announced.
+- After `Keep in editor`, the next `Save` writes without asking, unless parts of the file could not be
+  read; see [encodings](encodings.md).
 - `Keep in editor` holds until the file is there again, whatever else happens in its folder. If the
   file then cannot be read, or has a content the tab does not know, that is announced. If it is
   deleted again, that is announced too.
@@ -91,7 +95,7 @@ decision to the user.
 
 ### Saving over a change
 
-- `Save`, while a change is announced, asks first:
+- `Save`, while a change is announced or after `Keep mine`, asks first:
   `“name” changed on disk since you opened it. Overwrite it?` with `Overwrite`, `Save As…` and
   `Cancel`. `Save` in the question about closing a tab and `Save all` when quitting ask the same.
 - If parts of the file could not be read, the question says that as well; see
@@ -116,8 +120,6 @@ decision to the user.
 - #323: text that is typed while `Reload` reads the file, or saved to the same file while `Reload`
   or `Reopen as…` reads it, is replaced by the older text from the disk, and nothing says so.
 - #328: if a file was gone and a save makes it again, the app can say for a moment that it was deleted.
-- #329: after `Keep mine` on a log that is still being written, the announcement comes back about two
-  seconds later, each time.
 - #384: a change that keeps the size of the file is never noticed if it happens while the app is
   opening or loading the file. `Save` then overwrites it without asking.
 - #385: if a folder above the one of an open file is renamed, the app does not notice. On Windows that is
@@ -149,7 +151,6 @@ decision to the user.
 - #250: nothing marks a tab whose file changed until that tab is selected.
 - #208: a tab whose file was deleted is not unsaved, so it closes without asking, although its text
   exists nowhere else. It should count as unsaved (ADR-0133).
-- #404: a text that was kept with `Keep mine` does not count as unsaved, so its tab closes without asking.
 - #462: if one byte that does not fit gets into a UTF-8 file, `Reload` shows wrong letters, and
   `Reopen as…` refuses `UTF-8`.
 - #244: in a narrow window, `Save As…` in the announcement can be cut off.
@@ -234,7 +235,9 @@ decision to the user.
   `ui_tests::cancelling_the_reload_of_a_large_file_keeps_the_text_and_the_announcement`,
   `ui_tests::the_question_about_another_tab_warns_about_its_edits_and_hides_no_announcement`,
   `ui_tests::load_anyway_for_a_deleted_file_shows_the_error_and_the_announcement`,
-  `app::tests::keep_mine_adopts_the_disk_baseline_and_stops_re_prompting`,
+  `app::tests::after_keep_mine_nothing_is_announced_but_a_save_asks`,
+  `app::tests::keep_mine_ends_when_the_file_and_the_text_are_the_same_again`,
+  `app::tests::a_text_that_was_kept_is_unsaved`,
   `app::tests::keep_in_editor_remembers_that_the_file_is_gone`,
   `tests::keep_in_editor_ends_when_the_file_is_there_again`,
   `tests::a_slow_check_does_not_bring_a_deleted_file_back`,

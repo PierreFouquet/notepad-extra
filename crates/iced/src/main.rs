@@ -506,8 +506,7 @@ enum Message {
     /// this document again and lose its unsaved edits.
     ReloadChangedFile(TabId),
     /// "Keep mine" or "Keep in editor" on the same bar (#51): keep the text of this
-    /// document and close the bar. The tab now remembers the file as it is on disk, so
-    /// the same change is not reported again.
+    /// document and close the bar. How long that holds: [`core::Message::KeepMine`].
     KeepMyChanges(TabId),
     /// The user answered the bar for a save over a file that has changed or has bytes
     /// that could not be read (#51, #214). `id` is the document that the bar names,
@@ -1755,8 +1754,8 @@ impl Shell {
             Message::ReloadChangedFile(id) => {
                 self.apply_core(core::Message::ReloadFromDisk { id }, Resync::No)
             }
-            // "Keep mine" or "Keep in editor" on the same bar: keep the text, close the
-            // bar and remember the file as it is on disk now.
+            // "Keep mine" or "Keep in editor" on the same bar: keep the text and close the
+            // bar.
             Message::KeepMyChanges(id) => {
                 self.apply_core(core::Message::KeepMine { id }, Resync::No)
             }
@@ -3416,7 +3415,9 @@ impl Shell {
         let name = doc.title();
         let inner = match doc.disk_status {
             // `view` only calls this while something is announced.
-            DiskStatus::InSync | DiskStatus::Gone { answered: true } => return row![].into(),
+            DiskStatus::InSync | DiskStatus::Kept(_) | DiskStatus::Gone { answered: true } => {
+                return row![].into();
+            }
             DiskStatus::Gone { answered: false } => row![
                 text(format!(
                     "\u{201c}{name}\u{201d} was deleted or moved on disk. Your text is kept here."
@@ -3477,7 +3478,7 @@ impl Shell {
         let doc = self.core.docs.iter().find(|doc| doc.id == id);
         let name = format!("\u{201c}{}\u{201d}", pending.title);
         let prompt = match doc {
-            Some(doc) if doc.lossy() && !doc.disk_status.is_announced() => {
+            Some(doc) if doc.lossy() && !doc.disk_status.save_asks() => {
                 format!("Parts of {name} could not be read. Overwrite it and lose them?")
             }
             Some(doc) if doc.lossy() => format!(
@@ -7513,6 +7514,19 @@ mod tests {
     }
 
     #[test]
+    fn reopening_asks_before_it_loses_a_text_that_was_kept() {
+        // Regression (#404): the text was gone, and it was nowhere else.
+        let (mut shell, path, _dir) = open_a_real_file();
+        std::fs::write(&path, "theirs").expect("change the file");
+        update_and_finish(&mut shell, watched(&path));
+        let id = shell.core.active_doc().id;
+        let _ = shell.update(Message::KeepMyChanges(id));
+        update_and_finish(&mut shell, Message::ReopenAs("Windows-1252".to_string()));
+        assert_eq!(shell.core.active_doc().content(), "hello");
+        assert_eq!(queued(&shell), [path.as_path()]);
+    }
+
+    #[test]
     fn a_refused_reopening_does_not_ask_and_keeps_the_changes() {
         let dir = tempfile::tempdir().expect("tempdir");
         let path = dir.path().join("cafe.txt");
@@ -8979,7 +8993,7 @@ mod tests {
         assert_eq!(shell.core.docs.len(), 1, "it is open by another path");
         let doc = shell.core.active_doc();
         assert_eq!(doc.content(), "mine, old");
-        assert_eq!(doc.disk_status, DiskStatus::InSync, "no change since then");
+        assert!(!doc.disk_status.is_announced(), "no change since then");
     }
 
     #[test]
@@ -9867,7 +9881,7 @@ mod tests {
         let id = open_file(&mut shell, "/tmp/note.txt", "hello");
         checked(&mut shell, id, Some(changed_meta()));
         let _ = shell.update(Message::KeepMyChanges(id));
-        assert_eq!(shell.core.active_doc().disk_status, DiskStatus::InSync);
+        assert!(!shell.announces_disk_change());
     }
 
     /// `first.txt` and `second.txt` have unsaved edits, and another program has changed
@@ -11162,7 +11176,8 @@ mod tests {
                     watch_until(&mut shell, &messages, change, |now| now.is_announced()),
                     "{content} (the app saw that the folder was gone: {seen})"
                 );
-                let _ = shell.update(Message::KeepMyChanges(shell.core.active_doc().id));
+                let id = shell.core.active_doc().id;
+                update_and_finish(&mut shell, Message::ReloadChangedFile(id));
             }
             std::fs::write(&path, "hello").expect("the old content again");
         }
@@ -12361,12 +12376,8 @@ mod ui_tests {
 
     #[test]
     fn disk_changed_bar_keep_mine_button_dismisses_it() {
-        let (mut shell, _) = shell_with_disk_change("/tmp/note.txt");
-        assert!(matches!(
-            shell.core.active_doc().disk_status,
-            DiskStatus::Modified(_)
-        ));
-
+        // Regression (#329): the bar came back with the next line in a log.
+        let (mut shell, _) = shell_with_disk_change("/tmp/note.log");
         let mut ui = simulator(shell.view());
         // The bar has to be there, with both choices.
         assert!(
@@ -12377,11 +12388,18 @@ mod ui_tests {
         for message in ui.into_messages() {
             let _ = shell.update(message);
         }
-        assert_eq!(
-            shell.core.active_doc().disk_status,
-            DiskStatus::InSync,
-            "Keep mine dismissed the bar"
-        );
+        for len in [9, 10, 11] {
+            let grown = DiskMeta {
+                modified: None,
+                len,
+                hash: len,
+            };
+            let _ = shell.update(checked(&shell, Some(grown)));
+            assert!(simulator(shell.view()).find("Reload").is_err());
+        }
+
+        let _ = shell.update(Message::Save);
+        assert!(shell.confirm_overwrite.is_some(), "the save asks");
     }
 
     #[test]

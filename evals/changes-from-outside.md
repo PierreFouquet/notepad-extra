@@ -32,7 +32,7 @@ while ($true) { Get-Date >> busy.log; Start-Sleep -Milliseconds 100 }
 5. Change and save the file in the other program once more, and then save in the app.
 6. Do not overwrite the file.
 7. Close the file and choose to save it, but do not overwrite the version of the other program. Then
-   try the same by quitting the app.
+   try the same by quitting the app. After that, save and overwrite it.
 8. In the app, choose UTF-16 LE as the encoding of the file, and do not save.
 9. Close the file in the other program. Now a program that uses the older encoding Windows-1252
    writes to it. For that, open a terminal in the folder of the file. On Linux or macOS, enter
@@ -64,6 +64,8 @@ while ($true) { Get-Date >> busy.log; Start-Sleep -Milliseconds 100 }
     `mkdir v1 v2; echo one > v1/text.txt; echo two > v2/text.txt; ln -s v1 now` and open `now/text.txt`
     in the app. Run `ln -sfn v2 now`, and take over the new text when the app says that the file changed.
     Then change and save `v2/text.txt` in the other program.
+19. Run the line from above again, and open `busy.log` in the app while it runs. When the app says that
+    the file changed, keep the text you have. Type nothing, wait ten seconds, and close the tab.
 
 ## Expected
 
@@ -71,11 +73,11 @@ while ($true) { Get-Date >> busy.log; Start-Sleep -Milliseconds 100 }
    old one.
 2. The text in the app is the one from the other program, and the message is gone.
 3. The message now also says that there are unsaved edits. Both words are there.
-4. The message goes away, and the text stays as it was.
+4. The message goes away, and the text stays as it was. The tab still shows that it is unsaved.
 5. A question says that the file changed and asks whether to overwrite it.
 6. The file still has the text of the other program, and the app still has yours.
 7. Both times the question from step 5 comes before anything is written. The file and the app stay
-   open, with your text, and the text of the other program is still in the file.
+   open, with your text, and the text of the other program is still in the file until you overwrite it.
 8. The app names the new encoding, and your text has not changed.
 9. The text is `café`, with an `é` and no strange character. The app names the encoding that the file
    has now, and nothing is unsaved.
@@ -92,3 +94,5 @@ while ($true) { Get-Date >> busy.log; Start-Sleep -Milliseconds 100 }
 17. The message that the file was deleted goes away by itself when the folder is back. After the change
     the app says that the file changed on disk.
 18. The app says both times that `text.txt` changed on disk.
+19. The message goes away and stays away, and the tab shows that it is unsaved. The app asks before it
+    closes the tab.

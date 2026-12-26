@@ -52,10 +52,13 @@ pub enum DiskStatus {
     InSync,
     /// The file has changed on disk since we loaded or saved it. The text stays as
     /// it is, and the shell offers to load the file again or to keep the text. This
-    /// holds the file's new fingerprint, so that "Keep mine"
-    /// ([`Message::KeepMine`]) can remember it and the same change is not reported
-    /// again.
+    /// holds the file's new fingerprint.
     Modified(DiskMeta),
+    /// The file has changed, and the user has answered "Keep mine"
+    /// ([`Message::KeepMine`]). That holds until the text is saved or the file is loaded
+    /// again, whatever else happens to the file (ADR-0250). This holds its fingerprint as
+    /// it was seen last.
+    Kept(DiskMeta),
     /// The file was deleted or renamed, or it cannot be read. The text stays in memory,
     /// and the tab does not count as unsaved yet, though it should (#208, ADR-0133).
     Gone {
@@ -67,12 +70,18 @@ pub enum DiskStatus {
 
 impl DiskStatus {
     /// Whether the file was changed or is gone, and the user has not answered that yet.
-    /// Then a save has to ask before it writes (ADR-0130).
     pub fn is_announced(&self) -> bool {
         matches!(
             self,
             DiskStatus::Modified(_) | DiskStatus::Gone { answered: false }
         )
+    }
+
+    /// Whether a save has to ask before it writes over the file (ADR-0130). It still does
+    /// after "Keep mine" (ADR-0250), but not after "Keep in editor", because then there is
+    /// no file that could be lost.
+    pub fn save_asks(&self) -> bool {
+        self.is_announced() || matches!(self, DiskStatus::Kept(_))
     }
 }
 
@@ -636,10 +645,10 @@ pub enum Message {
     ///   If both are equal, it was our own write or the file is back. If the
     ///   content is the same, only the new time is remembered. In both cases the
     ///   status becomes [`DiskStatus::InSync`]. If the content is different, it
-    ///   becomes [`DiskStatus::Modified`].
+    ///   becomes [`DiskStatus::Modified`], or stays [`DiskStatus::Kept`].
     /// * `None` means that the file was deleted or renamed, or that it is there but
-    ///   cannot be read: [`DiskStatus::Gone`]. This is always announced, even after the
-    ///   user has answered it. So do not send it again for a file that is still not there.
+    ///   cannot be read: [`DiskStatus::Gone`]. This is announced again even after "Keep in
+    ///   editor". So do not send it again for a file that is still not there.
     DiskChanged { id: TabId, meta: Option<DiskMeta> },
     /// The user wants to load the file of document `id` again after it changed on
     /// disk, and to drop unsaved edits. [`Effect::ReadFile`] reads it, and
@@ -647,9 +656,9 @@ pub enum Message {
     /// reported change stay. Nothing happens for a tab without a path.
     ReloadFromDisk { id: TabId },
     /// The user wants to keep the text of document `id`, whose file was changed or is
-    /// gone. This is remembered, so that the same change is not announced again. The
-    /// text stays, and it is still unsaved if it was before. The next save writes the
-    /// file without asking, unless some of its bytes could not be read (ADR-0224).
+    /// gone. The text stays, and nothing more is announced: for a changed file until it is
+    /// saved or loaded again (ADR-0250), for a missing one until it is there again. The
+    /// text counts as unsaved, because it is in no file.
     KeepMine { id: TabId },
     /// The user agreed to overwrite the file of document `id` (see
     /// [`Effect::ConfirmOverwrite`]). The [`Effect::WriteFile`] that was held back
@@ -1252,7 +1261,10 @@ pub fn update(state: &mut State, message: Message) -> Vec<Effect> {
             let Some(doc) = state.doc_mut(id) else {
                 return vec![]; // the tab was closed before the event arrived
             };
+            let was_dirty = doc.dirty();
+            let kept = matches!(doc.disk_status, DiskStatus::Kept(_));
             match meta {
+                None if kept => {}
                 // The text stays in memory, and the shell offers Save As. The tab
                 // should count as unsaved then, but does not yet (#208, ADR-0133).
                 None => doc.disk_status = DiskStatus::Gone { answered: false },
@@ -1263,12 +1275,17 @@ pub fn update(state: &mut State, message: Message) -> Vec<Effect> {
                     doc.disk = Some(fresh);
                     doc.disk_status = DiskStatus::InSync;
                 }
-                // The content is different. Mark the tab, and keep the new fingerprint
-                // for "Keep mine". The text is not touched, so unsaved edits stay, and
-                // the shell shows the bar that asks what to do.
+                // After "Keep mine" nothing more is announced (ADR-0250).
+                Some(fresh) if kept => doc.disk_status = DiskStatus::Kept(fresh),
+                // The content is different. Mark the tab. The text is not touched, so
+                // unsaved edits stay, and the shell shows the bar that asks what to do.
                 Some(fresh) => doc.disk_status = DiskStatus::Modified(fresh),
             }
-            vec![] // the bar is derived from `disk_status` in the shell's view
+            // The shell's view derives the bar from `disk_status`.
+            if doc.dirty() != was_dirty {
+                return title_effect(state);
+            }
+            vec![]
         }
 
         // Load the file again and drop unsaved edits. The shell answers with
@@ -1278,22 +1295,18 @@ pub fn update(state: &mut State, message: Message) -> Vec<Effect> {
             None => vec![],
         },
 
-        // Keep the text and not the changed file. Remember the file's new
-        // fingerprint, or that it is gone, so that the same change is not announced
-        // again. The tab stays unsaved if it was, and the next save writes the file
-        // without asking, unless some of its bytes could not be read (ADR-0224).
+        // Keep the text and not the changed file, and announce nothing more. The tab is
+        // unsaved from now on (ADR-0250).
         Message::KeepMine { id } => {
-            if let Some(doc) = state.doc_mut(id) {
-                match &mut doc.disk_status {
-                    DiskStatus::Modified(fresh) => {
-                        doc.disk = Some(*fresh);
-                        doc.disk_status = DiskStatus::InSync;
-                    }
-                    DiskStatus::Gone { answered } => *answered = true,
-                    DiskStatus::InSync => {}
-                }
+            let Some(doc) = state.doc_mut(id) else {
+                return vec![];
+            };
+            match &mut doc.disk_status {
+                DiskStatus::Modified(file) => doc.disk_status = DiskStatus::Kept(*file),
+                DiskStatus::Gone { answered } => *answered = true,
+                DiskStatus::InSync | DiskStatus::Kept(_) => {}
             }
-            vec![]
+            title_effect(state)
         }
 
         // The user agreed to overwrite the file (#51, #214), so write it now.
@@ -1383,8 +1396,8 @@ fn file_of<'a>(state: &'a State, doc: &'a Document) -> Option<&'a PathBuf> {
     state.saving_to(doc.id).or(doc.path.as_ref())
 }
 
-/// Whether a save has to ask before it overwrites the file of `doc`: the watch has
-/// reported a change to it (ADR-0130), it has bytes that could not be read (ADR-0224), or
+/// Whether a save has to ask before it overwrites the file of `doc`: another program has
+/// changed it ([`DiskStatus::save_asks`]), it has bytes that could not be read (ADR-0224), or
 /// another tab is saving to it (ADR-0221). While `doc` itself is being saved, a reported
 /// change can be that save, and the bytes are replaced already.
 fn needs_an_answer(state: &State, doc: &Document) -> bool {
@@ -1393,7 +1406,7 @@ fn needs_an_answer(state: &State, doc: &Document) -> bool {
     };
     match state.saves.iter().rfind(|save| save.path == *path) {
         Some(newest) => newest.id != Some(doc.id),
-        None => doc.disk_status.is_announced() || doc.lossy(),
+        None => doc.disk_status.save_asks() || doc.lossy(),
     }
 }
 
@@ -4526,38 +4539,100 @@ mod tests {
         assert!(update(&mut s, Message::ReloadFromDisk { id }).is_empty());
     }
 
-    #[test]
-    fn keep_mine_adopts_the_disk_baseline_and_stops_re_prompting() {
-        let mut s = State::default();
-        load_with_meta(&mut s, "/t/a.txt", "abc", meta(1, 3));
-        update(&mut s, Message::Edited("mine".into()));
+    /// A clean tab with the file `/t/a.txt`, which another program has changed, and the
+    /// answer "Keep mine". Returns the id of the document.
+    fn kept_mine(s: &mut State) -> TabId {
+        load_with_meta(s, "/t/a.txt", "abc", meta(1, 3));
         let id = s.active_doc().id;
-        let fresh = meta(2, 9);
-        update(
-            &mut s,
-            Message::DiskChanged {
-                id,
-                meta: Some(fresh),
-            },
-        );
-        assert_eq!(s.active_doc().disk_status, DiskStatus::Modified(fresh));
+        let changed = Some(meta(2, 9));
+        update(s, Message::DiskChanged { id, meta: changed });
+        assert!(s.active_doc().disk_status.is_announced());
+        assert!(!s.active_doc().dirty(), "nothing was edited or answered");
+        let fx = update(s, Message::KeepMine { id });
+        let title = "a.txt".into();
+        assert_eq!(fx, [Effect::SetTitle { title, dirty: true }]);
+        id
+    }
 
-        assert!(update(&mut s, Message::KeepMine { id }).is_empty());
-        assert_eq!(s.active_doc().disk_status, DiskStatus::InSync);
-        assert_eq!(s.active_doc().content(), "mine", "the buffer is kept");
-        assert!(s.active_doc().dirty(), "and stays dirty for the next save");
-        assert_eq!(s.active_doc().disk_meta(), Some(&fresh), "baseline adopted");
+    #[test]
+    fn after_keep_mine_nothing_is_announced_but_a_save_asks() {
+        // Regression (#329): each new line in a log brought the message back.
+        let mut s = State::default();
+        let id = kept_mine(&mut s);
+        for file in [
+            Some(meta(2, 9)),
+            Some(meta(3, 12)),
+            None,
+            Some(meta(4, 5)),
+            None,
+        ] {
+            update(&mut s, Message::DiskChanged { id, meta: file });
+            let doc = s.active_doc();
+            assert!(!doc.disk_status.is_announced(), "the file is now {file:?}");
+            assert_eq!((doc.content(), doc.dirty()), ("abc", true));
+            let fx = update(&mut s, Message::SaveRequested);
+            assert_eq!(fx, [ask_to_overwrite(id, "a.txt")], "{file:?}");
+        }
+    }
 
-        // When the watch reports the same state again, the user must not be asked
-        // again.
-        update(
-            &mut s,
-            Message::DiskChanged {
+    #[test]
+    fn keep_mine_ends_when_the_file_and_the_text_are_the_same_again() {
+        let ends: [(&str, fn(TabId) -> Message); 3] = [
+            ("saved", |id| Message::OverwriteConfirmed { id }),
+            ("loaded again", |id| Message::FileReloaded {
                 id,
-                meta: Some(fresh),
-            },
-        );
-        assert_eq!(s.active_doc().disk_status, DiskStatus::InSync);
+                content: "new".into(),
+                encoding: FileEncoding::default(),
+                lossy: false,
+                disk: Some(meta(2, 9)),
+            }),
+            ("has its old content back", |id| Message::DiskChanged {
+                id,
+                meta: Some(meta(1, 3)),
+            }),
+        ];
+        for (what, end) in ends {
+            let mut s = State::default();
+            let id = kept_mine(&mut s);
+            let mut fx = update(&mut s, end(id));
+            if !writes(&fx).is_empty() {
+                fx = update(&mut s, write_done(&fx));
+            }
+            let title = "a.txt".into();
+            assert_eq!(
+                fx,
+                [Effect::SetTitle {
+                    title,
+                    dirty: false
+                }],
+                "{what}"
+            );
+            let doc = s.active_doc();
+            let now = (doc.disk_status, doc.dirty());
+            assert_eq!(now, (DiskStatus::InSync, false), "{what}");
+            let changed = Some(meta(7, 7));
+            update(&mut s, Message::DiskChanged { id, meta: changed });
+            assert!(s.active_doc().disk_status.is_announced(), "{what}");
+        }
+    }
+
+    #[test]
+    fn a_text_that_was_kept_is_unsaved() {
+        // Regression (#404): closing the tab or quitting asked nothing, and the text was gone,
+        // because the file has the one of the other program.
+        let mut s = State::default();
+        let id = kept_mine(&mut s);
+        let fx = update(&mut s, Message::TabClosed(0));
+        assert!(matches!(fx.as_slice(), [Effect::ConfirmClose { id: asked, .. }] if *asked == id));
+        let fx = update(&mut s, Message::QuitRequested);
+        assert_eq!(fx, [Effect::ConfirmQuit { dirty: 1 }]);
+        // An edit that is taken back does not make it a saved one either.
+        update(&mut s, Message::Edited("abcd".into()));
+        update(&mut s, Message::Undo);
+        assert!(s.active_doc().dirty());
+        // "Save all" does not overwrite the file without asking.
+        let fx = update(&mut s, Message::QuitSaveAll);
+        assert_eq!(fx, [ask_to_overwrite(id, "a.txt")]);
     }
 
     #[test]
@@ -5584,8 +5659,9 @@ mod tests {
         for index in 0..4 {
             update(&mut s, Message::TabSelected(index));
             update(&mut s, Message::Edited(format!("text {index}")));
-            let id = s.active_doc().id;
-            update(&mut s, Message::KeepMine { id });
+            // Each tab knows its file as it is now.
+            let (id, meta) = (s.active_doc().id, s.active_doc().disk);
+            update(&mut s, Message::DiskChanged { id, meta });
         }
         let fx = update(&mut s, Message::QuitSaveAll);
         assert_eq!(

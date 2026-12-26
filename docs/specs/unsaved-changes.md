@@ -19,6 +19,8 @@ The app shows which files have unsaved changes and asks before it throws any of 
   that was saved before. The file is about to get the other one.
 - After a save that failed, the tab is unsaved until a save or `Reload` works; see [opening and
   saving](open-and-save.md).
+- After `Keep mine`, for a file that another program has changed, the tab is unsaved until it is saved or
+  loaded again, because its text is in no file (ADR-0250).
 - Changing the language, the zoom or any other setting does not make a tab unsaved.
 - An unsaved tab has ` •` after its name, and the window title has `• ` in front of it.
 
@@ -98,7 +100,6 @@ The app shows which files have unsaved changes and asks before it throws any of 
 - #217: on a Mac, the system may end the app on Cmd+Q before the question can be asked.
 - #208: a tab whose file was deleted by another program is not unsaved, so it closes without asking,
   although its text exists nowhere else. It should count as unsaved (ADR-0133).
-- #404: a text that was kept with `Keep mine` does not count as unsaved, so its tab closes without asking.
 - #233: with several `Untitled` tabs, `Save all` asks for all places at once, and nothing
   says which file picker belongs to which tab.
 - #244: in a narrow window, `Don’t Save` and `Cancel` can be cut off.
@@ -184,6 +185,8 @@ The app shows which files have unsaved changes and asks before it throws any of 
   `tests::cancelling_a_save_picker_during_quit_keeps_the_app`.
 - Many tabs: `stress::quitting_with_thousands_of_dirty_tabs_confirms_with_the_full_count`,
   `stress::save_all_quit_across_many_tabs_exits_exactly_once`.
+- A text that was kept with `Keep mine`: `app::tests::a_text_that_was_kept_is_unsaved`,
+  `tests::reopening_asks_before_it_loses_a_text_that_was_kept`.
 - No test: the wording of the two questions.
 - First contact: `evals/unsaved-changes.md`.
 

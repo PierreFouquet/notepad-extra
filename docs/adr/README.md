@@ -255,3 +255,4 @@ Code, scripts and rules point to a decision by its number, such as ADR-0030.
 | [0252](0252-the-core-says-where-the-caret-goes.md) | A change by the core is made in the editor's copy, and the core says where the caret goes | accepted |
 | [0265](0265-each-dependency-list-holds-what-its-reader-needs.md) | Each dependency list holds the crates that its reader needs | accepted |
 | [0269](0269-a-save-is-done-when-the-text-is-on-the-drive.md) | A save is done when the text is on the drive | accepted |
+| [0270](0270-on-a-mac-a-save-has-a-second-way-to-wait.md) | On a Mac, a save asks for the ordinary wait if the strict one is refused | accepted |

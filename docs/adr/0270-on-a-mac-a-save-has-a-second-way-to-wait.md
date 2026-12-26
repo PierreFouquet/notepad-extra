@@ -1,0 +1,51 @@
+# ADR-0270: On a Mac, a save asks for the ordinary wait if the strict one is refused
+
+Status: accepted
+Date: 2026-12-26
+Issue: #502
+Governs: crates/core/Cargo.toml, crates/core/src/io.rs
+
+## Context
+
+A save is done when the text is on the drive (ADR-0269). On a Mac, Rust's standard library knows only the
+strictest way to wait for that (`F_FULLFSYNC`), after which not even a power cut loses the text. Most
+Windows shares, all WebDAV drives and the shared folders of virtual machines refuse it at once. The save
+then counted as done. If the drive was full, the error came when the file was closed, and Rust drops it
+there.
+
+macOS also has an ordinary wait (`fsync`), and these drives know it. It sends the text to the server and
+gives back the error of a full drive. The standard library does not offer it on a Mac, and calling it
+ourselves takes `unsafe`, which the core may not use. So it takes a crate. The file could also be opened so
+that each write waits (`O_SYNC`), which needs none. But a WebDAV drive then waits only for its own copy on
+the Mac.
+
+## Decision
+
+On a Mac, a save asks for the strict wait first. If the system refuses it, the save asks for the ordinary
+one, and that answer counts. `notepad-core` uses `rustix` for this on macOS too, and not only on Linux
+(ADR-0235).
+
+If the system does not know the ordinary wait either, the save counts as done, as in ADR-0269.
+
+## Consequences
+
+- If a Windows share or a WebDAV drive is full, a save on a Mac fails, and the tab stays unsaved.
+- `EINVAL` (invalid argument) is a refusal only after the strict wait. After the ordinary one it is an error
+  of the save: a WebDAV drive gives it for some answers with which its server turns the text down, and a
+  Windows share if its server only says that it failed.
+- After the strict wait, `EINVAL` can also mean that the open file was taken away from the app, for example
+  after the connection to a Windows share was lost. The ordinary wait then gives a real error (`EIO`).
+- After any other error, the save does not ask again. The second wait could succeed although the text is
+  lost. A WebDAV drive, for example, tries to send a text only once.
+- Disks with APFS, HFS+ or FAT and NFS drives know the strict wait, so nothing changes for them.
+- On the others, a save should take about as long as before, because closing the file has always sent the
+  text. That was not measured.
+- If the connection to a Windows share breaks while a long text is being sent, the error can come only when
+  the file is closed. The save still misses that one.
+- `rustix` and `errno`, which it needs, are new in the Mac version. Both are pure Rust. `Cargo.lock` had them
+  already, because of Linux. If the standard library asks for the ordinary wait itself one day, the Mac
+  version needs neither.
+- All this comes from the source code of Rust, of macOS and of its clients for Windows shares and WebDAV.
+  SQLite and Go also ask for the ordinary wait on a Mac if the strict one is refused, and others have
+  measured on a Mac that the shared folders of virtual machines refuse only the strict one. A save to a full
+  drive was never tried on a Mac.

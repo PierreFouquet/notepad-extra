@@ -298,27 +298,22 @@ fn spawn_watch_with<W: Watcher>(
 
     let (batch_tx, batch_rx) = iced::futures::channel::mpsc::unbounded::<Vec<PathBuf>>();
 
-    // Nothing reports that a missing folder is there again, that one went away just before its
-    // watch began, or that a drive was mounted on a folder that stays. So this thread looks at
-    // all files again after a moment, and then goes on only for those that were missing. It is
-    // not the thread below, because a drive that is gone can take a minute to say so, and the
-    // reports must not wait for that.
-    let missing: HashSet<PathBuf> = places
-        .keys()
-        .filter(|file| !file.exists())
-        .cloned()
-        .collect();
-    let mut unsure = places.clone();
+    // Nothing reports that a missing folder is there again, or that a drive was mounted on a
+    // folder that stays. So this thread looks for the files that are missing now. If one went
+    // away right before the watch began, it is among them. It is not the thread below, because
+    // a drive that is gone can take a minute to say so, and the reports must not wait for that.
+    let mut missing = places.clone();
+    missing.retain(|file, _| !file.exists());
     let lookout = batch_tx.clone();
     std::thread::spawn(move || {
-        while !unsure.is_empty() && !lookout.is_closed() {
+        while !missing.is_empty() && !lookout.is_closed() {
             std::thread::sleep(POLL_INTERVAL);
-            if unsure.iter().any(|(file, then)| {
-                place_of(file) != *then || missing.contains(file) && file.exists()
-            }) {
+            if missing
+                .iter()
+                .any(|(file, then)| file.exists() || place_of(file) != *then)
+            {
                 lookout.close_channel();
             }
-            unsure.retain(|file, _| missing.contains(file));
         }
     });
 
@@ -881,7 +876,7 @@ mod tests {
     }
 
     /// A watch over a file in the returned folder and one in a folder that stays missing. It
-    /// has gone on for long enough to have looked again at the folders that are there.
+    /// has gone on for long enough to have looked for the missing one.
     fn watch_for_a_while<W: Watcher>() -> (
         tempfile::TempDir,
         PathBuf,

@@ -64,6 +64,11 @@ decision to the user.
 - Every button is for the file that the announcement names, even if another tab becomes active before
   the app has acted on it or has read the file. If the tab with that file is closed before that, nothing
   happens. Nor does anything if it was saved under another name, except that `Save As…` still asks for one.
+- No button does anything until the announcement has been on the screen for half a second. That time begins
+  again when it says something else, but not when the file changes once more (ADR-0273). It is the same for
+  the question about overwriting.
+- `Keep mine` and `Keep in editor` do nothing if the file was deleted, or came back, just before the app
+  acts on them. The new announcement stays.
 - `Reload` replaces the text with the file from the disk. Unsaved edits and the undo history are
   gone, and the caret is at the start. A language chosen by hand stays.
 - `Reload` keeps the [encoding](encodings.md) of the file, whoever chose it, unless the bytes show a
@@ -163,10 +168,6 @@ decision to the user.
   deleted it also says that it changed. It also stays when the file gets its old content back. If
   parts of the file could not be read, the app asks about overwriting it even after `Keep in
   editor`.
-- #305: a double click on `Overwrite` while quitting also answers the question about the next file,
-  which appears between the two clicks.
-- #305, too: when the tab that is being closed is not the active one, a double click on `Overwrite`
-  can press `Reload` in the announcement for the active tab. Its unsaved text is then gone.
 - #319: an Arabic or Hebrew file name turns the whole question around.
 - #314: if two open files have the same name, the question about overwriting does not say which one
   it is about.
@@ -292,8 +293,11 @@ decision to the user.
   `ui_tests::disk_changed_bar_buttons_answer_for_the_file_that_the_bar_names`,
   `tests::reload_is_for_the_file_that_the_bar_names`,
   `tests::keep_mine_is_for_the_file_that_the_bar_names`,
+  `tests::keep_mine_is_for_what_the_bar_said`,
   `tests::save_as_in_the_bar_is_for_the_file_that_the_bar_names`,
   `app::tests::answers_to_a_disk_prompt_for_a_closed_tab_touch_nothing`.
+- Half a second before an answer: most of the tests are in the spec for [unsaved changes](unsaved-changes.md).
+  `pause::tests::an_announcement_that_said_something_else_in_between_has_a_new_pause`.
 - The encoding after `Reload`: `app::tests::a_reload_recognises_the_encoding_again_if_the_bytes_show_a_different_one`,
   `app::tests::a_reload_does_not_use_an_encoding_that_was_not_saved`,
   `app::tests::a_reload_keeps_the_encoding_if_the_bytes_show_no_other`,

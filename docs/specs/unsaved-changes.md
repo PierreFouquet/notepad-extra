@@ -44,6 +44,8 @@ The app shows which files have unsaved changes and asks before it throws any of 
   app does not ask in between.
 - Closing the tab again before it is saved starts over: the question comes back, and the earlier
   answer no longer closes the tab.
+- No answer counts until the question has been on the screen for half a second. So a double click on
+  one question does not answer the next (ADR-0273).
 - `Don’t Save` closes the tab and throws the changes away.
 - `Cancel` leaves everything as it was.
 - The question is about the tab it names, even if another tab was selected in the meantime. The answer
@@ -63,6 +65,7 @@ The app shows which files have unsaved changes and asks before it throws any of 
   `Discard all` and `Cancel`. Only unsaved tabs are counted.
 - The text can still be edited while the question is shown, and the number follows. When nothing is
   unsaved any more, the question goes away and the app stays open.
+- This question can also be answered only after half a second, and again after each new number.
 - `Save all` saves every unsaved tab, asks for a place for each `Untitled` one, and closes the app
   after the last file is written.
 - Files that another program has changed, or with parts that could not be read, come last. The app
@@ -89,17 +92,9 @@ The app shows which files have unsaved changes and asks before it throws any of 
 
 - #516: a file that is opened while the app waits for a save before it closes goes away with the
   app.
-- #305: a double click on `Overwrite` while quitting also answers the question about the next file,
-  which appears between the two clicks.
-- #305, too: a double click on `Don’t Save` for the tab that quitting asks about can do the same. The
-  next question takes its place, and with a long file name and then a short one, `Overwrite` is where
-  `Don’t Save` was. What another program wrote to the next file is then lost.
-- #305, too: when the tab that is being closed is not the active one, a double click on `Overwrite`
-  can press `Reload` in the announcement for the active tab. Its unsaved text is then gone.
-- #305, too: a tab that was edited while it was saved for closing is asked about again as soon as the
-  file is written. This question takes the place of one about another tab, and pushes every other
-  question down, so that `Don’t Save` can be where another button was. A click that was meant for the
-  other question can then close the tab and lose the last changes.
+- #305: a tab that was edited while it was saved for closing is asked about again as soon as the file is
+  written. This question takes the place of one about another tab, which then goes away without an
+  answer. That tab stays open and unsaved, and has to be closed again.
 - #211: a change by another program is noticed a moment late. Saving on closing or quitting in that
   moment overwrites it without asking; see [changes from outside](changes-from-outside.md).
 - #465: if two tabs have the same file by different paths, which happens with hard links or after
@@ -208,6 +203,14 @@ The app shows which files have unsaved changes and asks before it throws any of 
   `tests::quitting_clean_exits_without_a_prompt`, `tests::discarding_all_on_quit_exits`,
   `tests::saving_all_on_quit_writes_each_dirty_doc`,
   `tests::cancelling_a_save_picker_during_quit_keeps_the_app`.
+- Half a second before an answer: `pause::tests::no_button_does_anything_before_the_pause_is_over`,
+  `pause::tests::what_takes_the_place_of_a_question_has_a_pause_of_its_own`,
+  `pause::tests::a_question_with_the_same_words_can_be_another_one`,
+  `pause::tests::a_question_that_is_pushed_down_has_a_new_pause`,
+  `pause::tests::what_leaves_the_question_as_it_is_does_not_begin_the_pause_again`,
+  `pause::tests::a_click_that_waited_while_the_app_was_busy_does_nothing`,
+  `pause::tests::a_button_that_is_held_down_since_before_the_question_does_nothing`,
+  `pause::tests::the_button_looks_the_same_during_the_pause`.
 - Many tabs: `stress::quitting_with_thousands_of_dirty_tabs_confirms_with_the_full_count`,
   `stress::save_all_quit_across_many_tabs_exits_exactly_once`.
 - A text that was kept with `Keep mine`: `app::tests::a_text_that_was_kept_is_unsaved`,

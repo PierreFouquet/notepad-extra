@@ -38,7 +38,7 @@ KB or more. The question says which of these it was and what opening will cost.
   lines.
 - Several large files at once wait in a queue, and the question says how many are left. Each answer
   belongs to the file it was shown for, so that a second click during a long load does not open a
-  file you were never asked about. That does not work yet (#305).
+  file you were never asked about. ADR-0273 sees to that.
 - Lines are counted as the editor shows them, so a lone `\r` ends one. The longest line is measured
   as the core sees it, which breaks only at `\n`, because the core counts the words of the whole
   touched line at every keystroke. The question says so when that is the reason.

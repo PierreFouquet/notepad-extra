@@ -56,8 +56,9 @@ that nobody sits in front of a frozen window and wonders why.
   changed.
 - Several large files wait in a row. The question says `1 more large file is waiting.` or
   `N more large files are waiting.`, and the next one is asked about after each answer.
-- An answer counts only for the file that was shown when it was given. A second, late click does not
-  answer for the next file.
+- An answer counts only for the file that was shown when it was given, and only when the question has been
+  on the screen for half a second. So a second click while the first file loads does not answer for the
+  next one (ADR-0273).
 - The question about an open file goes away if its tab is closed or saved, or if its file is read
   once more.
 
@@ -81,8 +82,6 @@ that nobody sits in front of a frozen window and wonders why.
 - #366: a very large text from a command or a pipe, as with `notepad-extra <(some command)`, cannot
   be opened. It can be read only once, and the app has done that before it asks. A yes shows an
   error.
-- #305: a second click on `Open anyway` or `Load anyway` while the first file loads also answers for
-  the next one.
 - #323: `Load anyway` while the tab is still being saved to the same file can read a file that is
   only half written. The tab then counts as unsaved, but the next save writes that half.
 - #138: a jump far down in a file with highlighting, for example with Ctrl+End, can take very long:
@@ -133,6 +132,7 @@ that nobody sits in front of a frozen window and wonders why.
   `tests::saving_a_tab_withdraws_the_question_about_loading_it_again`,
   `tests::a_file_that_arrives_after_its_tab_was_saved_under_another_name_is_ignored`,
   `tests::a_question_about_loading_again_goes_when_its_tab_has_no_use_for_it`.
+- Half a second before an answer: the tests are in the spec for [unsaved changes](unsaved-changes.md).
 - Several files: `tests::a_second_gated_file_waits_behind_the_first_instead_of_replacing_it`,
   `tests::opening_one_gated_file_still_offers_the_next`,
   `tests::an_answer_for_a_file_the_bar_no_longer_shows_is_ignored`,

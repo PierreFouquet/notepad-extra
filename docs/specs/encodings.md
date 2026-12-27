@@ -99,7 +99,8 @@ keeps it when the file is saved, and never loses a letter by saving in one that 
 - If the tab has [unsaved changes](unsaved-changes.md), it asks first:
   `“name” has unsaved changes. Loading it again will lose them.` with `Load anyway`, in red, and
   `Cancel`. There is no `Save`, because that could write wrongly read letters into the file.
-- The question comes after the file has been read, so on a slow drive it takes that long to appear.
+- The question comes after the file has been read, so on a slow drive it takes that long to appear. It can
+  be answered after half a second, so a double click in the list does not answer it (ADR-0273).
 - `Load anyway` reads the file once more and replaces the text of the tab that the question names,
   even if another tab is selected. The window does not react until the file is read (ADR-0048).
   `Cancel` changes nothing.
@@ -120,8 +121,6 @@ keeps it when the file is saved, and never loses a letter by saving in one that 
   saved is replaced by the older text from the disk, and nothing says so. `Load anyway` while the tab is
   still being saved can read a file that is only half written. The tab then counts as unsaved, but the
   next save writes that half.
-- #305: in a window that is lower than about 520 px and only just wide enough for the question, a
-  double click on an entry of `Reopen as…` also answers it, and the changes are lost.
 - #450: a short Japanese text in `Shift_JIS`, such as `これは日本語です。`, can open as `windows-1251`, with
   Cyrillic letters. `Reopen as…` with `Shift_JIS` shows it as it should be.
 - #468: a log in `Shift_JIS`, `GBK` or the like that is opened while its last letter is only half written
@@ -229,6 +228,7 @@ keeps it when the file is saved, and never loses a letter by saving in one that 
   `tests::the_question_about_unsaved_changes_comes_before_those_about_large_files`,
   `ui_tests::the_question_before_reopening_says_what_is_lost_and_its_buttons_answer`,
   `ui_tests::a_double_click_in_the_list_of_reopen_as_does_not_answer_the_question`.
+- Half a second before an answer: the tests are in the spec for [unsaved changes](unsaved-changes.md).
 - `Reload`: the tests are in the spec for changes from outside.
 - No test: a file recognised as an encoding outside the list shows that one's name.
 - No test: `Save As` to a new file does not wait for the drive of the old one. A test would need a drive

@@ -70,6 +70,9 @@ while ($true) { Get-Date >> busy.log; Start-Sleep -Milliseconds 100 }
     `rm locked.log; echo secret > locked.log; chmod 200 locked.log`. When the app says that something
     happened to the file, choose to keep the text in the editor. Let the line from above run, and wait
     ten seconds. Then save.
+21. Stop the line. Open two other small text files in the app and add a word to each. Then change and save
+    both in the other program. Quit the app and choose to save everything. When the app asks about the
+    first file, double-click the button that overwrites it.
 
 ## Expected
 
@@ -101,3 +104,5 @@ while ($true) { Get-Date >> busy.log; Start-Sleep -Milliseconds 100 }
 19. The message goes away and stays away, and the tab shows that it is unsaved. The app asks before it
     closes the tab.
 20. The message goes away and stays away. The save asks before it writes over the file.
+21. The first file has your text. The app is still open and asks about the second file, which still has
+    the text of the other program.

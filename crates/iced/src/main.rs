@@ -10006,7 +10006,7 @@ mod tests {
         let workflows =
             std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../.github/workflows");
         let build_job = |file: &str, job: &str| {
-            let yaml = std::fs::read_to_string(workflows.join(file)).unwrap();
+            let yaml = without_comments(&std::fs::read_to_string(workflows.join(file)).unwrap());
             let mut machines = std::collections::BTreeSet::new();
             let mut time_limit = None;
             // The lines of the job, up to the next key that is indented as little as its name.
@@ -10014,13 +10014,7 @@ mod tests {
                 .lines()
                 .skip_while(|line| *line != format!("  {job}:"))
                 .skip(1)
-                .map(str::trim_end)
-                .take_while(|line| {
-                    line.is_empty() || line.starts_with("   ") || line.starts_with("  #")
-                })
-                .filter(|line| !line.trim_start().starts_with('#'))
-                // Without the comment at the end of a line.
-                .map(|line| line.split(" #").next().unwrap_or(line))
+                .take_while(|line| line.is_empty() || line.starts_with("   "))
             {
                 // Four spaces in front: the limit of the job, not the one of a step.
                 if let Some(minutes) = line.strip_prefix("    timeout-minutes:") {
@@ -10039,7 +10033,7 @@ mod tests {
             assert_eq!(
                 machines.len(),
                 2,
-                "{file}, {job}: one machine for each chip"
+                "{file}, {job}: one machine for each chip, not {machines:?}"
             );
             assert!(time_limit.is_some(), "{file}, {job}: no time limit");
             (machines, time_limit)

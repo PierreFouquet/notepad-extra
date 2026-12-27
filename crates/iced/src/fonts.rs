@@ -89,15 +89,21 @@ pub fn available_families() -> &'static [String] {
     })
 }
 
-/// Give iced the fonts of [`BUNDLED_FAMILY`], as `run` does in the app. A test needs that
-/// before its first text, because the computer may have no fonts at all (#504).
+/// Give iced the fonts of [`BUNDLED_FAMILY`], also as its default font and its monospace one. A
+/// test needs that before its first text, because the computer may have other fonts or none at
+/// all (#504).
 #[cfg(test)]
 pub fn load_bundled() {
-    let mut system = iced_graphics::text::font_system().write().unwrap();
-    for face in BUNDLED_FONT_FACES {
-        // iced leaves out a font that it has already got.
-        system.load_font((*face).into());
-    }
+    static ONCE: std::sync::Once = std::sync::Once::new();
+    ONCE.call_once(|| {
+        let mut system = iced_graphics::text::font_system().write().unwrap();
+        for face in BUNDLED_FONT_FACES {
+            system.load_font((*face).into());
+        }
+        let fonts = system.raw().db_mut();
+        fonts.set_sans_serif_family(BUNDLED_FAMILY);
+        fonts.set_monospace_family(BUNDLED_FAMILY);
+    });
 }
 
 #[cfg(test)]

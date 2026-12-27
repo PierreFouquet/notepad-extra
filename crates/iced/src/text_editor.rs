@@ -3570,8 +3570,6 @@ mod tests {
 
     impl Window {
         const SELECTION: Color = Color::from_rgb(1.0, 0.0, 0.0);
-        /// The app's own font, so that it does not matter which ones the computer has (#504).
-        const FONT: iced::Font = iced::Font::with_name(crate::fonts::BUNDLED_FAMILY);
 
         fn new(text: &str) -> Self {
             Self {
@@ -3582,7 +3580,7 @@ mod tests {
                 wrapping: Wrapping::None,
                 text_size: 16.0,
                 cache: Default::default(),
-                renderer: iced::Renderer::new(Self::FONT, Pixels(16.0)),
+                renderer: iced::Renderer::new(iced::Font::DEFAULT, Pixels(16.0)),
             }
         }
 
@@ -4276,7 +4274,7 @@ mod tests {
                 window.wheel(steps);
                 window.next_frame(false);
                 if new_font {
-                    for font in [iced::Font::MONOSPACE, Window::FONT] {
+                    for font in [iced::Font::MONOSPACE, iced::Font::DEFAULT] {
                         window.renderer = iced::Renderer::new(font, Pixels(16.0));
                         window.next_frame(false);
                     }
@@ -4307,7 +4305,7 @@ mod tests {
         window.next_frame(false);
         window.wheel(50.0);
         window.next_frame(false);
-        for font in [iced::Font::MONOSPACE, Window::FONT] {
+        for font in [iced::Font::MONOSPACE, iced::Font::DEFAULT] {
             window.renderer = iced::Renderer::new(font, Pixels(16.0));
             window.next_frame(false);
         }
@@ -4454,7 +4452,7 @@ mod tests {
             for _ in 0..40 {
                 let motion = [Motion::DocumentStart, Motion::DocumentEnd][random(2)];
                 let lines = [-500, -60, -9, 9, 60, 500][random(6)];
-                let font = [iced::Font::MONOSPACE, Window::FONT][random(2)];
+                let font = [iced::Font::MONOSPACE, iced::Font::DEFAULT][random(2)];
                 let action = match random(12) {
                     0 | 1 => Some(Action::Scroll { lines }),
                     2 | 3 => Some(Action::Edit(Edit::Delete)),

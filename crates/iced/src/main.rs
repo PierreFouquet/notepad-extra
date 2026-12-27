@@ -1312,7 +1312,7 @@ impl Shell {
     }
 
     fn new() -> (Self, Task<Message>) {
-        // In the app, `run` has done it.
+        // In the app, iced does it later, when it opens the window.
         #[cfg(test)]
         fonts::load_bundled();
         let core = core::State::default();

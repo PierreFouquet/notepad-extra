@@ -139,10 +139,11 @@ The shell draws the state and carries out the effects (ADR-0004). Its tests open
   `Shell::update`. So a test fails if a button is missing or does the wrong thing. A click on **New**
   opens a second tab, a click on **About** opens the panel. These tests run on all systems (ADR-0110).
 
-Both have the font that the app brings, because `Shell::new` loads it in a test. A test that needs only an
-editor makes one with `content_of`, which does the same. So the tests also pass on a computer without fonts,
-such as a bare container (#504). On Linux you can try that with `bwrap`. Leave out the folders that you do not
-have:
+Both draw in the font that the app brings, because `Shell::new` loads it in a test and makes it iced's default
+font. A test that needs only an editor makes one with `content_of`, which does the same. Letters that this font
+does not have, such as Hebrew ones, still come from the computer if it has them. So the tests also pass on a
+computer without fonts, such as a bare container (#504). On Linux you can try that with `bwrap`. Leave out the
+folders that you do not have:
 
 ```sh
 bwrap --dev-bind / / --tmpfs /usr/share/fonts --tmpfs /usr/local/share/fonts \

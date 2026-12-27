@@ -47,15 +47,9 @@ impl Edit {
 /// before them: the first one already finds that out.
 pub fn diff(old: &str, new: &str) -> Option<Edit> {
     let (ob, nb) = (old.as_bytes(), new.as_bytes());
-
-    // The shared start, in bytes, moved back to a character boundary.
-    let max_pre = ob.len().min(nb.len());
-    let mut p = common_prefix(&ob[..max_pre], &nb[..max_pre]);
-    if p == max_pre && ob.len() == nb.len() {
+    let p = shared_start(old, new);
+    if p == ob.len() && p == nb.len() {
         return None;
-    }
-    while p > 0 && !old.is_char_boundary(p) {
-        p -= 1;
     }
 
     // The shared end, without the part that already belongs to the shared start. It
@@ -71,6 +65,16 @@ pub fn diff(old: &str, new: &str) -> Option<Edit> {
         removed: old[p..old.len() - s].to_string(),
         inserted: new[p..new.len() - s].to_string(),
     })
+}
+
+/// How many bytes `old` and `new` share at the start. It never splits a character.
+pub(crate) fn shared_start(old: &str, new: &str) -> usize {
+    let len = old.len().min(new.len());
+    let mut shared = common_prefix(&old.as_bytes()[..len], &new.as_bytes()[..len]);
+    while !old.is_char_boundary(shared) {
+        shared -= 1;
+    }
+    shared
 }
 
 /// Only added text without a line break can start or continue a run of typing.

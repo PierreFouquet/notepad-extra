@@ -9,7 +9,7 @@
 
 use regex::{Regex, RegexBuilder, Replacer};
 
-use crate::history::Edit;
+use crate::history::{Edit, shared_start};
 
 /// The byte range `[start, end)` of a match in the text (ADR-0138). Both ends are
 /// always on UTF-8 character boundaries.
@@ -73,7 +73,8 @@ pub struct Replacement {
     pub text: String,
     /// The bytes the replacement takes up.
     pub range: Match,
-    /// The one change: the match, and what has taken its place. They can be equal.
+    /// The change: the match and what has taken its place, both without the start that they
+    /// share. If they are equal, nothing is left of either.
     pub edit: Edit,
 }
 
@@ -232,10 +233,13 @@ impl Matcher {
         self.expand_into(&caps, replacement, &mut out);
         let new_end = out.len();
         out.push_str(&text[end..]);
+        // Without the start they share, `$0;` for a match over many lines changes only its
+        // end. A shared end has to stay, because Undo puts the caret behind it (#520).
+        let at = start + shared_start(&text[start..end], &out[start..new_end]);
         let edit = Edit {
-            at: start,
-            removed: text[start..end].to_string(),
-            inserted: out[start..new_end].to_string(),
+            at,
+            removed: text[at..end].to_string(),
+            inserted: out[at..new_end].to_string(),
         };
         Some(Replacement {
             edit,
@@ -747,6 +751,27 @@ mod tests {
         // Going on from the reported range finds the second one.
         let r2 = m.replace_next(&r.text, r.range.end, "Z").unwrap();
         assert_eq!(r2.text, "Z_Z");
+    }
+
+    #[test]
+    fn replace_next_leaves_out_only_the_start_that_the_replacement_shares() {
+        // A match over many lines must not be coloured and stored anew for one letter at its
+        // end (#520). What the ends share stays, and no character is split.
+        for (text, query, replacement, at, removed, inserted) in [
+            ("a\nb\n", "(?s).+", "$0;", 4, "", ";"),
+            ("a\nb", "(?s).+", ";$0", 0, "a\nb", ";a\nb"),
+            ("xab", "(a)(b)", "$1$1", 2, "b", "a"),
+            ("xé", "é", "è", 1, "é", "è"),
+            ("xab", "ab", "$0", 3, "", ""),
+        ] {
+            let m = Matcher::new(query, opts(true, false, true)).unwrap();
+            let edit = m.replace_next(text, 0, replacement).unwrap().edit;
+            assert_eq!(
+                (edit.at, &*edit.removed, &*edit.inserted),
+                (at, removed, inserted),
+                "{text:?} {query} {replacement}"
+            );
+        }
     }
 
     #[test]

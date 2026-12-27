@@ -177,6 +177,7 @@ Finding text in the active tab, replacing it, and going to a line by its number.
   `app::tests::replace_passes_over_an_empty_match_behind_any_match`,
   `app::tests::replace_after_undo_takes_the_match_that_came_back`,
   `app::tests::replace_undo_replace_is_replace`,
+  `find::tests::replace_next_leaves_out_only_the_start_that_the_replacement_shares`,
   `app::tests::identity_replacement_reveals_but_does_not_dirty`,
   `tests::replace_one_rewrites_the_buffer_and_reselects`, `tests::replace_all_rewrites_every_match`,
   `stress::replace_all_on_a_huge_document_is_bounded_and_undoable`,

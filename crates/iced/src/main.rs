@@ -1708,16 +1708,10 @@ impl Shell {
                         path,
                         found,
                         content,
-                        encoding,
                     },
                     Err(NotSaved::Failed(e)) => {
                         self.error = Some(e);
-                        core::Message::SaveFailed {
-                            id,
-                            path,
-                            content,
-                            encoding,
-                        }
+                        core::Message::SaveFailed { id, path, content }
                     }
                 };
                 let next = self.apply_core(ended, Resync::No);

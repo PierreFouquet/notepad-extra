@@ -68,7 +68,6 @@ const MESSAGES: &[Make] = &[
             id: arb_id(u)?,
             path: arb_path(u)?,
             content: String::arbitrary(u)?,
-            encoding: FileEncoding::default(),
         })
     },
     // Find, Replace and Go to line (#33). The check of `find.current` below
@@ -157,7 +156,6 @@ const MESSAGES: &[Make] = &[
             path: arb_path(u)?,
             found: arb_file(u)?,
             content: String::arbitrary(u)?,
-            encoding: FileEncoding::default(),
         })
     },
     |u| Ok(Message::ReloadFromDisk { id: arb_id(u)? }),

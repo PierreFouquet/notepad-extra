@@ -450,8 +450,11 @@ struct Save {
     path: PathBuf,
     /// The [`Document::revision`] that it has.
     revision: u64,
-    /// The line ending that it has. The text and the encoding come back from the shell.
+    /// The line ending and the encoding that it has. The text comes back from the shell.
     eol: EndOfLine,
+    encoding: FileEncoding,
+    /// Whether the document has got this text or a newer one into a file since.
+    is_safe: bool,
     /// The [`Effect::WriteFile`] for the shell, with the text of the moment when the user
     /// saved. `None` once the shell has it.
     waiting: Option<Effect>,
@@ -546,13 +549,12 @@ pub enum Message {
     /// after this save, that is called off (#31, #69), unless a second save of the document
     /// has waited for this one. That one is tried now, and decides (#353).
     ///
-    /// `content` and `encoding` come back as in [`Message::FileSaved`]. If no tab has that text
-    /// any more, it gets a new one (ADR-0249). `content` is empty if the shell has lost it.
+    /// `content` comes back as in [`Message::FileSaved`]. If the tab was closed or loaded again,
+    /// it gets a new one (ADR-0274). `content` is empty if the shell has lost it.
     SaveFailed {
         id: TabId,
         path: PathBuf,
         content: String,
-        encoding: FileEncoding,
     },
     /// The shell has not written document `id` to `path`, because the file is not the one that
     /// the [`Effect::WriteFile`] expected there. `found` is what it is now, as for
@@ -560,15 +562,14 @@ pub enum Message {
     /// close or the app to quit after this save, that waits for the answer. If the tab is closed,
     /// has gone to another file or was loaded again meanwhile, the user is only told, and closing
     /// and quitting are called off. If a second save of the document waits for the same file, that
-    /// one asks if it has to. But it is dropped if the tab has bytes that could not be read,
-    /// because it has not asked about those (ADR-0224). `content` and `encoding` are as in
+    /// one asks if it has to. But if the tab has bytes that could not be read, the second save is
+    /// held back too, because it has not asked about those (ADR-0224). `content` is as in
     /// [`Message::SaveFailed`].
     SaveHeldBack {
         id: TabId,
         path: PathBuf,
         found: Result<DiskMeta, Look>,
         content: String,
-        encoding: FileEncoding,
     },
     /// The user cancelled the save of document `id`, in the dialog or in the question
     /// about overwriting. If the tab was going to close or the app to quit after this
@@ -1038,17 +1039,20 @@ pub fn update(state: &mut State, message: Message) -> Vec<Effect> {
                 }
             }
             let mut question = None;
-            let saved = state.saves.remove(index).id;
+            let saved = state.saves.remove(index);
             // What has waited for this save may write over it.
             for save in state.saves.iter_mut().filter(|save| save.path == path) {
                 if let Some(Effect::WriteFile { expected, .. }) = &mut save.waiting {
                     *expected = expected.and(disk).map(Expected::from);
                 }
             }
-            if saved == Some(id) {
-                // The older saves went to a file that the tab leaves now.
-                for older in &mut state.saves[..index] {
-                    older.id.take_if(|doc| *doc == id);
+            if saved.id == Some(id) {
+                let others = state.saves.iter_mut().enumerate();
+                for (at, other) in others.filter(|(_, other)| other.id == Some(id)) {
+                    other.is_safe |= other.revision <= saved.revision;
+                    if at < index {
+                        other.id = None; // it went to a file that the tab leaves now
+                    }
                 }
                 let is_saving = state.is_being_saved(id);
                 if let Some(doc) = state.doc_mut(id) {
@@ -1085,12 +1089,7 @@ pub fn update(state: &mut State, message: Message) -> Vec<Effect> {
             fx
         }
 
-        Message::SaveFailed {
-            id,
-            path,
-            content,
-            encoding,
-        } => {
+        Message::SaveFailed { id, path, content } => {
             let Some(index) = state.saves.iter().position(|save| save.path == path) else {
                 return vec![]; // nothing has asked for this write
             };
@@ -1107,7 +1106,7 @@ pub fn update(state: &mut State, message: Message) -> Vec<Effect> {
                 state.pending_close.retain(|&pending| pending != id);
                 state.pending_quit = None;
             }
-            bring_back(state, id, &failed, content, encoding);
+            bring_back(state, id, &failed, content);
             let mut fx = title_effect(state);
             fx.extend(next_write(state, &path));
             fx
@@ -1117,13 +1116,12 @@ pub fn update(state: &mut State, message: Message) -> Vec<Effect> {
             id,
             path,
             found,
-            content,
-            encoding,
+            mut content,
         } => {
             let Some(index) = state.saves.iter().position(|save| save.path == path) else {
                 return vec![]; // nothing has asked for this write
             };
-            let held_back = state.saves.remove(index);
+            let mut held_back = state.saves.remove(index);
             // The tab can be closed by now or have gone to another file.
             let is_its_file = |d: &&Document| d.id == id && d.path.as_ref() == Some(&path);
             let mut fx = vec![];
@@ -1131,10 +1129,15 @@ pub fn update(state: &mut State, message: Message) -> Vec<Effect> {
                 fx = update(state, Message::DiskChanged { id, meta: found });
             }
             let is_newer = |save: &Save| save.id == Some(id) && save.path == path;
-            if state.docs.iter().any(|d| is_its_file(&d) && d.lossy()) {
+            if state.docs.iter().any(|d| is_its_file(&d) && d.lossy())
+                && let Some(newer) = state.saves.iter().position(is_newer)
+            {
                 // The bytes that could not be read are still in the file, and the newer save has
-                // not asked about them (ADR-0224).
-                state.saves.retain(|save| !is_newer(save));
+                // not asked about them (ADR-0224). So that one is held back too.
+                held_back = state.saves.remove(newer);
+                if let Some(Effect::WriteFile { content: newer, .. }) = held_back.waiting.take() {
+                    content = newer;
+                }
             }
             let has_newer = state.saves.iter().any(is_newer);
             fx.extend(next_write(state, &path));
@@ -1150,7 +1153,7 @@ pub fn update(state: &mut State, message: Message) -> Vec<Effect> {
                 // it, and nothing closes, as after a save that failed.
                 state.pending_close.retain(|&pending| pending != id);
                 state.pending_quit = None;
-                bring_back(state, id, &held_back, content, encoding);
+                bring_back(state, id, &held_back, content);
                 fx.push(Effect::ShowError(format!(
                     "Failed to save file: another program has changed {}",
                     path.display()
@@ -1594,17 +1597,18 @@ fn needs_an_answer(state: &State, doc: &Document) -> bool {
     }
 }
 
-/// Put the text of `save`, which did not get into its file, into a new unsaved tab if no tab has
-/// it any more: tab `id` was closed or loaded again since. A newer save of that tab takes its
-/// place. The new tab has no file and is not selected (ADR-0249).
-fn bring_back(state: &mut State, id: TabId, save: &Save, content: String, encoding: FileEncoding) {
-    let has_it = |doc: &Document| doc.id == id && doc.loaded <= save.revision;
-    let is_newer = |other: &Save| other.id == Some(id) && other.path == save.path;
-    if content.is_empty() || state.docs.iter().any(has_it) || state.saves.iter().any(is_newer) {
+/// Put the text of `save`, which did not get into its file, into a new unsaved tab, if tab `id`
+/// was closed or loaded again since. That is not needed if the tab has saved this text or a newer
+/// one to any file, or is just doing so. The new tab has no file and is not selected (ADR-0274).
+fn bring_back(state: &mut State, id: TabId, save: &Save, content: String) {
+    let is_open = |doc: &Document| doc.id == id && doc.loaded <= save.revision;
+    let has_it = |other: &Save| other.id == Some(id) && other.revision >= save.revision;
+    let is_safe = save.is_safe || state.docs.iter().any(is_open) || state.saves.iter().any(has_it);
+    if is_safe || content.is_empty() {
         return;
     }
     let mut doc = Document::blank(state.alloc_id());
-    doc.load(content, save.eol, encoding, false, None);
+    doc.load(content, save.eol, save.encoding, false, None);
     doc.outdated = true; // no file has this text
     state.docs.push(doc);
 }
@@ -1683,6 +1687,8 @@ fn write(
         path: path.clone(),
         revision: doc.revision,
         eol: doc.eol,
+        encoding: doc.encoding,
+        is_safe: false,
         waiting: Some(Effect::WriteFile {
             id,
             path: path.clone(),
@@ -2372,17 +2378,8 @@ mod tests {
     fn write_failed(fx: &[Effect]) -> Message {
         match write_done(fx) {
             Message::FileSaved {
-                id,
-                path,
-                content,
-                encoding,
-                ..
-            } => Message::SaveFailed {
-                id,
-                path,
-                content,
-                encoding,
-            },
+                id, path, content, ..
+            } => Message::SaveFailed { id, path, content },
             _ => unreachable!("write_done gives a FileSaved"),
         }
     }
@@ -2392,17 +2389,12 @@ mod tests {
     fn held_back(fx: &[Effect], found: Result<DiskMeta, Look>) -> Message {
         match write_done(fx) {
             Message::FileSaved {
-                id,
-                path,
-                content,
-                encoding,
-                ..
+                id, path, content, ..
             } => Message::SaveHeldBack {
                 id,
                 path,
                 found,
                 content,
-                encoding,
             },
             _ => unreachable!("write_done gives a FileSaved"),
         }
@@ -5655,7 +5647,7 @@ mod tests {
     #[test]
     fn a_save_that_was_held_back_writes_nothing_that_was_never_saved() {
         // The user has loaded the file again during the save, and types. The text that was saved
-        // is in no tab any more (ADR-0249). A question would be about the wrong text, also if
+        // is in no tab any more (ADR-0274). A question would be about the wrong text, also if
         // parts of the file could not be read (ADR-0224), or if it has changed after it was loaded.
         for (lossy, found) in [(false, 2), (true, 2), (false, 3)] {
             let mut s = State::default();
@@ -5745,7 +5737,10 @@ mod tests {
         let mut s = State::default();
         load(&mut s, "/t/a.txt", "old");
         let id = s.active_doc().id;
-        // The tab still has it.
+        // The tab still has it, whether something was typed or not.
+        let save = update(&mut s, Message::SaveRequested);
+        update(&mut s, write_failed(&save));
+        assert_eq!(s.docs.len(), 1);
         let save = type_and_save(&mut s, "mine");
         update(&mut s, write_failed(&save));
         assert_eq!(s.docs.len(), 1);
@@ -5777,6 +5772,69 @@ mod tests {
     }
 
     #[test]
+    fn a_saved_text_does_not_come_back_if_the_tab_has_saved_it_to_any_file() {
+        // The drive hangs, so the user saves the text somewhere else and closes the tab.
+        for is_done in [false, true] {
+            let mut s = State::default();
+            load(&mut s, "/t/a.txt", "old");
+            let id = s.active_doc().id;
+            let first = type_and_save(&mut s, "first");
+            type_and_save(&mut s, "second");
+            let moved = save_as(&mut s, id, "/t/b.txt");
+            if is_done {
+                update(&mut s, write_done(&moved));
+            }
+            update(&mut s, Message::TabCloseDiscard(id));
+            let second = update(&mut s, write_failed(&first));
+            update(&mut s, write_failed(&second));
+            assert_eq!(s.docs.len(), 1, "is_done = {is_done}");
+            if !is_done {
+                // That does not work either.
+                update(&mut s, write_failed(&moved));
+                let last = s.docs.last().expect("a tab");
+                assert_eq!((s.docs.len(), last.content()), (2, "second"));
+            }
+        }
+        // The old file gets its text, and the new one does not. Then only a newer text is lost,
+        // whichever of the two saves ends first.
+        for (newest, tabs) in [("first", 1), ("second", 2)] {
+            for old_ends_first in [true, false] {
+                let mut s = State::default();
+                load(&mut s, "/t/a.txt", "old");
+                let id = s.active_doc().id;
+                let first = type_and_save(&mut s, "first");
+                update(&mut s, Message::Edited(newest.into()));
+                let moved = save_as(&mut s, id, "/t/b.txt");
+                update(&mut s, Message::TabCloseDiscard(id));
+                let mut ends = [write_done(&first), write_failed(&moved)];
+                if !old_ends_first {
+                    ends.reverse();
+                }
+                for end in ends {
+                    update(&mut s, end);
+                }
+                let last = s.docs.last().expect("a tab").content();
+                assert_eq!((s.docs.len(), last == newest), (tabs, tabs == 2));
+            }
+        }
+    }
+
+    #[test]
+    fn of_two_saves_that_are_given_up_the_newer_text_comes_back() {
+        // The second one has not asked about bytes that could not be read.
+        let mut s = State::default();
+        load(&mut s, "/t/a.txt", "old");
+        let id = s.active_doc().id;
+        let save = type_and_save(&mut s, "first");
+        type_and_save(&mut s, "second");
+        read_again(&mut s, id, true);
+        update(&mut s, held_back(&save, Ok(meta(2, 9))));
+        let texts: Vec<_> = s.docs.iter().map(Document::content).collect();
+        assert_eq!(texts, ["read again", "second"]);
+        assert!(s.saves.is_empty());
+    }
+
+    #[test]
     fn a_save_that_has_waited_asks_before_bytes_that_could_not_be_read_are_lost() {
         // They were loaded while the save before it was running, and that one was held back.
         let mut s = State::default();
@@ -5794,7 +5852,7 @@ mod tests {
         type_and_save(&mut s, "theirs \u{FFFD} and mine");
         let with_another_tab = s.clone();
         let fx = update(&mut s, held_back(&save, Ok(meta(2, 8))));
-        assert_eq!(writes(&fx), []);
+        assert_eq!((writes(&fx), asked(&fx)), (vec![], vec![id]));
         assert!(s.active_doc().dirty());
         assert_eq!(asked(&update(&mut s, Message::SaveRequested)), [id]);
 
@@ -7301,6 +7359,8 @@ mod tests {
         texts: HashSet<(TabId, String)>,
         /// Those of them that are not in that tab any more, because it was loaded again.
         replaced: HashSet<(TabId, String)>,
+        /// The newest [`Document::revision`] of each tab that a save has put into a file.
+        saved: HashMap<TabId, u64>,
     }
 
     /// A write that has not ended.
@@ -7571,17 +7631,16 @@ mod tests {
                 // is asked.
                 self.may_stay_open(id);
             }
-            let (file, content, encoding) = (path.clone(), write.text, FileEncoding::default());
-            let text = content.clone();
+            let content = write.text;
+            let (save, text) = (held_back.cloned(), content.clone());
             let held_back = Message::SaveHeldBack {
                 id,
                 path,
                 found,
                 content,
-                encoding,
             };
             self.send(s, held_back)?;
-            self.stays(s, id, &file, &text)?;
+            self.stays(s, id, save, &text)?;
             Ok(false)
         }
 
@@ -7613,6 +7672,10 @@ mod tests {
                         self.learn(s, id, &path, there.clone());
                     }
                 }
+                let done = s.saves.iter().find(|save| save.path == path);
+                let revision = done.expect("the save of this write").revision;
+                let newest = self.saved.entry(id).or_default();
+                *newest = revision.max(*newest);
                 let (disk, file) = (Some(file_with(&content)), path.clone());
                 let encoding = FileEncoding::default();
                 let done = Message::FileSaved {
@@ -7646,34 +7709,34 @@ mod tests {
             if self.newest.get(&path) == Some(&(Some(id), content.clone())) {
                 self.newest.remove(&path);
             }
-            let (file, text, encoding) = (path.clone(), content.clone(), FileEncoding::default());
+            let save = s.saves.iter().find(|save| save.path == path).cloned();
+            let text = content.clone();
             self.may_stay_open(id);
-            let failed = Message::SaveFailed {
-                id,
-                path,
-                content,
-                encoding,
-            };
+            let failed = Message::SaveFailed { id, path, content };
             self.send(s, failed)?;
-            self.stays(s, id, &file, &text)
+            self.stays(s, id, save, &text)
         }
 
-        /// A save of `text` from tab `id` to `path` was not done, so the tab stays where it was,
-        /// unless a newer save goes on. Then or in some tab, the text must still be there.
+        /// The `save` of `text` from tab `id` was not done, so the tab stays where it was,
+        /// unless a newer save goes on. If no newer one has worked either, the text must still be
+        /// in some tab.
         fn stays(
             &mut self,
             s: &State,
             id: TabId,
-            path: &PathBuf,
+            save: Option<Save>,
             text: &str,
         ) -> Result<(), TestCaseError> {
+            let save = save.expect("the save of this write");
+            let path = &save.path;
             let is_replaced = self.replaced.contains(&(id, text.to_string()));
             let has_it = |d: &Document| {
                 d.id == id && !is_replaced || d.path.is_none() && d.dirty() && d.content() == text
             };
-            let is_newer = |save: &Save| save.id == Some(id) && save.path == *path;
-            let is_kept = s.docs.iter().any(has_it) || s.saves.iter().any(is_newer);
-            prop_assert!(is_kept || text.is_empty(), "a saved text is lost");
+            let is_saved = self.saved.get(&id) >= Some(&save.revision);
+            let is_newer = |other: &Save| other.id == Some(id) && other.revision >= save.revision;
+            let has_it = is_saved || s.docs.iter().any(has_it) || s.saves.iter().any(is_newer);
+            prop_assert!(has_it || text.is_empty(), "a saved text is lost");
             if self.place.get(&id) == Some(path)
                 && s.saving_to(id) != Some(path)
                 && let Some(doc) = s.docs.iter().find(|d| d.id == id)
@@ -8128,21 +8191,19 @@ mod tests {
             // some of the ends belong to a write that is running.
             (r"/t/[a-c]\.txt", 0u64..8, any::<String>(), 0u8..4).prop_map(|(path, id, c, kind)| {
                 let path = PathBuf::from(path);
-                let (found, encoding) = (GONE, FileEncoding::default());
+                let found = GONE;
                 match kind {
                     0 => Message::SavePathChosen { id, path },
                     1 => Message::SaveFailed {
                         id,
                         path,
                         content: c,
-                        encoding,
                     },
                     2 => Message::SaveHeldBack {
                         id,
                         path,
                         found,
                         content: c,
-                        encoding,
                     },
                     _ => Message::FileSaved {
                         id,

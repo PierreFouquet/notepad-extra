@@ -227,6 +227,8 @@ How files are opened and saved. The app changes nothing in them that the user di
 - A text that comes back:
   `app::tests::a_saved_text_that_no_tab_has_any_more_comes_back_as_an_unsaved_tab`,
   `app::tests::a_saved_text_comes_back_only_if_it_would_be_lost`,
+  `app::tests::a_saved_text_does_not_come_back_if_the_tab_has_saved_it_to_any_file`,
+  `app::tests::of_two_saves_that_are_given_up_the_newer_text_comes_back`,
   `app::tests::a_tab_closes_and_the_app_quits_only_while_the_files_hold_the_text`,
   `tests::a_saved_text_whose_tab_is_closed_is_shown_in_a_new_tab`.
 - No test: a failed save shows its message.

@@ -9998,6 +9998,63 @@ mod tests {
         assert!(scheduled > 0, "no weekly workflow was looked at");
     }
 
+    /// What users download has to come from the machines on which pull requests test the
+    /// packages (#275, ADR-0182). For each system this compares every machine that the two
+    /// build jobs name, and their time limits.
+    #[test]
+    fn both_workflows_build_on_the_same_machines() {
+        let workflows =
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../.github/workflows");
+        let build_job = |file: &str, job: &str| {
+            let yaml = std::fs::read_to_string(workflows.join(file)).unwrap();
+            let mut machines = std::collections::BTreeSet::new();
+            let mut time_limit = None;
+            // The lines of the job, up to the next key that is indented as little as its name.
+            for line in yaml
+                .lines()
+                .skip_while(|line| *line != format!("  {job}:"))
+                .skip(1)
+                .map(str::trim_end)
+                .take_while(|line| {
+                    line.is_empty() || line.starts_with("   ") || line.starts_with("  #")
+                })
+                .map(str::trim_start)
+                .filter(|line| !line.starts_with('#'))
+            {
+                if let Some(minutes) = line.strip_prefix("timeout-minutes:") {
+                    time_limit = minutes.split_whitespace().next().map(str::to_owned);
+                }
+                // A machine is named like `ubuntu-22.04-arm` or `macos-latest`.
+                for word in line.split(|c: char| !(c.is_ascii_alphanumeric() || ".-".contains(c))) {
+                    let named = ["ubuntu-", "windows-", "macos-"]
+                        .iter()
+                        .any(|system| word.len() > system.len() && word.starts_with(system));
+                    if named {
+                        machines.insert(word.to_owned());
+                    }
+                }
+            }
+            assert_eq!(
+                machines.len(),
+                2,
+                "{file}, {job}: one machine for each chip"
+            );
+            assert!(time_limit.is_some(), "{file}, {job}: no time limit");
+            (machines, time_limit)
+        };
+        for (released, tested) in [
+            ("publish-linux", "linux-build"),
+            ("publish-macos", "macos-build"),
+            ("publish-windows", "windows-build"),
+        ] {
+            assert_eq!(
+                build_job("release.yml", released),
+                build_job("packaging.yml", tested),
+                "{released} in release.yml and {tested} in packaging.yml differ"
+            );
+        }
+    }
+
     /// The released exe must start on a Windows without the Visual C++ Redistributable
     /// (#184, ADR-0074). The setting for that is in `.cargo/config.toml`. A `RUSTFLAGS`
     /// variable, or moving the file, turns it off without any message.

@@ -260,6 +260,11 @@ The app shows which files have unsaved changes and asks before it throws any of 
   `stress::save_all_quit_across_many_tabs_exits_exactly_once`.
 - A text that was kept with `Keep mine`: `app::tests::a_text_that_was_kept_is_unsaved`,
   `tests::reopening_asks_before_it_loses_a_text_that_was_kept`.
+- The buttons of the two questions, clicked in the window:
+  `ui_tests::save_in_the_question_about_closing_writes_the_file_and_closes_the_tab`,
+  `ui_tests::cancel_in_the_question_about_closing_keeps_the_tab_and_its_text`,
+  `ui_tests::save_all_in_the_question_about_quitting_writes_the_file_and_quits`,
+  `ui_tests::cancel_in_the_question_about_quitting_keeps_the_app_and_the_text`.
 - No test: the wording of the question about closing a tab.
 - First contact: `evals/unsaved-changes.md`.
 

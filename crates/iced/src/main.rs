@@ -173,6 +173,7 @@ static EXIT_REQUESTED: AtomicBool = AtomicBool::new(false);
 
 /// Turn a window event into a message: files dragged onto the window (#42), a request
 /// to close the window (#69), and a new size (#70). Any other event gives `None`.
+/// [`keyboard::keyboard`] calls this for every event, in its order (ADR-0237).
 ///
 /// A drag reports that files are over the window, that they left it again, or that they
 /// were dropped. Hovering and dropping are reported **once per file**, so several files
@@ -180,26 +181,19 @@ static EXIT_REQUESTED: AtomicBool = AtomicBool::new(false);
 ///
 /// A [`Message::QuitRequested`] does not close the window yet, because
 /// [`window_settings`] sets `exit_on_close_request` to `false`. The core first looks
-/// for unsaved changes. `_status` and `_id` do not matter: no widget takes a drag, and
-/// there is only one window.
-fn on_window_event(
-    event: iced::Event,
-    _status: iced::event::Status,
-    _id: iced::window::Id,
-) -> Option<Message> {
+/// for unsaved changes.
+fn on_window_event(event: &iced::Event) -> Option<Message> {
+    use iced::window::Event;
+    let iced::Event::Window(event) = event else {
+        return None;
+    };
     match event {
-        iced::Event::Window(iced::window::Event::FileHovered(_)) => Some(Message::FilesHovered),
-        iced::Event::Window(iced::window::Event::FilesHoveredLeft) => {
-            Some(Message::FilesHoveredLeft)
-        }
-        iced::Event::Window(iced::window::Event::FileDropped(path)) => {
-            Some(Message::FileDropped(path))
-        }
-        iced::Event::Window(iced::window::Event::CloseRequested) => Some(Message::QuitRequested),
+        Event::FileHovered(_) => Some(Message::FilesHovered),
+        Event::FilesHoveredLeft => Some(Message::FilesHoveredLeft),
+        Event::FileDropped(path) => Some(Message::FileDropped(path.clone())),
+        Event::CloseRequested => Some(Message::QuitRequested),
         // The tab strip needs the width to know which tabs fit (#70).
-        iced::Event::Window(iced::window::Event::Resized(size)) => {
-            Some(Message::WindowResized(size.width))
-        }
+        Event::Resized(size) => Some(Message::WindowResized(size.width)),
         _ => None,
     }
 }
@@ -221,13 +215,16 @@ fn request_exit() -> Task<Message> {
 /// * **F3 / Shift+F3**: find the next / previous match.
 /// * **Escape**: close the About panel or the find bar. [`Shell::dispatch`] looks which
 ///   is open.
-/// * Ctrl or Cmd with another key: see [`command_shortcut`].
+/// * Ctrl or Cmd with another key: see [`command_shortcut`]. If `key` is no shortcut,
+///   `modified_key` counts, which is what it types with Shift and Num Lock (#367). A
+///   French keyboard types 0 only with Shift.
 ///
 /// Shortcuts are carried out from here only (ADR-0160). [`keyboard::keyboard`] calls this
 /// for every key press (ADR-0237).
 fn on_key(
     at: Option<&iced::advanced::widget::Id>,
     key: &iced::keyboard::Key,
+    modified_key: &iced::keyboard::Key,
     physical_key: iced::keyboard::key::Physical,
     modifiers: iced::keyboard::Modifiers,
 ) -> Option<Message> {
@@ -245,7 +242,8 @@ fn on_key(
         Key::Named(Named::Escape) => return Some(Message::Escape),
         _ => {}
     }
-    let message = command_shortcut(key, physical_key, modifiers)?;
+    let message = command_shortcut(key, physical_key, modifiers)
+        .or_else(|| command_shortcut(modified_key, physical_key, modifiers))?;
     let field = FindField::ALL
         .into_iter()
         .find(|field| at == Some(&field.id()));
@@ -268,9 +266,8 @@ fn on_key(
 /// * **Ctrl/Cmd+Q**: quit, but ask about unsaved changes first (#69).
 ///
 /// [`iced::keyboard::Modifiers::command`] is Cmd (⌘) on macOS and Ctrl elsewhere, so
-/// one table is enough. `key` is the key as it is without Shift, not iced's
-/// `modified_key`. If it types a letter that is not Latin, `physical_key` counts, the
-/// place of the key on an English keyboard (#222). Everything else gives `None`:
+/// one table is enough. If `key` types a letter that is not Latin, `physical_key` counts,
+/// the place of the key on an English keyboard (#222). Everything else gives `None`:
 /// ordinary typing, and the editor's own Ctrl+C/V/X/A.
 fn command_shortcut(
     key: &iced::keyboard::Key,
@@ -308,22 +305,18 @@ fn command_shortcut(
     }
 }
 
-/// Turn an event into a message, if the shell has one for it. The mouse wheel becomes
-/// [`Message::ScrollNudge`], and the rest goes to [`on_window_event`] (#42, #69, #70).
-/// Key presses go to [`on_key`] instead. This is a function and not a closure because
+/// Turn every step of the mouse wheel into a [`Message::ScrollNudge`]. An open dropdown
+/// keeps the wheel for itself and sends no message when it is scrolled, so `update` would
+/// not run and old rows would stay on screen (ADR-0072). Every other event goes through
+/// [`keyboard::keyboard`]. This is a function and not a closure because
 /// `iced::event::listen_with` only takes a plain function.
 fn on_event(
     event: iced::Event,
-    status: iced::event::Status,
-    id: iced::window::Id,
+    _status: iced::event::Status,
+    _id: iced::window::Id,
 ) -> Option<Message> {
-    match &event {
-        // An open dropdown sends no message when it is scrolled, so `update` would not
-        // run and old rows would stay on screen (ADR-0072). Turn every wheel scroll
-        // into a message.
-        iced::Event::Mouse(iced::mouse::Event::WheelScrolled { .. }) => Some(Message::ScrollNudge),
-        _ => on_window_event(event, status, id),
-    }
+    use iced::mouse::Event::WheelScrolled;
+    matches!(event, iced::Event::Mouse(WheelScrolled { .. })).then_some(Message::ScrollNudge)
 }
 
 /// Do `work` on a thread of its own (ADR-0045). iced has only as many as the processor has
@@ -660,6 +653,12 @@ enum Message {
     /// nothing. The operation changes the selection, or the whole document if there is
     /// none, and is one step to undo.
     SelectTextOp(String),
+    /// Tab was pressed in the text, or Shift+Tab (#223). Tab types a tab, or indents the
+    /// selected lines if there are several. Shift+Tab takes a level away from the
+    /// selected lines, or from the line of the caret (ADR-0261).
+    TabKeyPressed {
+        shift: bool,
+    },
 
     // ---- Character encoding selection (#50/#59/#103) ----
     /// The encoding picker in the status bar chose a label. That always *converts*
@@ -1957,14 +1956,9 @@ impl Shell {
             Message::FindQueryChanged(q) => self.typed_into(FindField::Find, q),
             Message::ReplaceQueryChanged(r) => self.typed_into(FindField::Replace, r),
             Message::GoToInputChanged(s) => self.typed_into(FindField::GoTo, s),
-            // These are for the document right after a replacement, and also if Escape has
-            // closed the bar before this key while the app was busy (#432).
-            Message::UndoIn(_) if !self.core.find.open || self.next_is_replacement()[0] => {
-                self.dispatch(Message::Undo)
-            }
-            Message::RedoIn(_) if !self.core.find.open || self.next_is_replacement()[1] => {
-                self.dispatch(Message::Redo)
-            }
+            // These are for the document right after a replacement.
+            Message::UndoIn(_) if self.next_is_replacement()[0] => self.dispatch(Message::Undo),
+            Message::RedoIn(_) if self.next_is_replacement()[1] => self.dispatch(Message::Redo),
             Message::UndoIn(field) => self.step_in(field, core::History::undo),
             Message::RedoIn(field) => self.step_in(field, core::History::redo),
             Message::FindNext => {
@@ -2043,12 +2037,26 @@ impl Shell {
             // none. Its `ApplyEdit` makes the same change in the buffer (#137). Its
             // `RevealRange` then selects the changed text, or only moves the caret (#344).
             Message::SelectTextOp(label) => match textop_from_label(&label) {
-                Some(op) => {
-                    let selection = self.selection();
-                    self.apply_core(core::Message::TextOperation { op, selection }, Resync::No)
-                }
+                Some(op) => self.text_operation(op),
                 None => Task::none(),
             },
+            // What is selected is looked up here and not when the key is pressed, because
+            // the app may be busy, and an older key may still change it.
+            Message::TabKeyPressed { shift: true } => self.text_operation(core::TextOp::Unindent {
+                width: core::textops::DEFAULT_TAB_WIDTH,
+            }),
+            Message::TabKeyPressed { shift: false } => {
+                let Cursor {
+                    position,
+                    selection,
+                } = self.active_editor().cursor();
+                if selection.is_some_and(|end| end.line != position.line) {
+                    self.text_operation(core::TextOp::Indent)
+                } else {
+                    let tab = text_editor::Edit::Insert('\t');
+                    self.dispatch(Message::Edit(text_editor::Action::Edit(tab)))
+                }
+            }
 
             // The encoding picker (#50, #59, #103) always *converts* (ADR-0038): the
             // tab counts as changed, and the next save writes the new encoding, unless
@@ -2718,6 +2726,13 @@ impl Shell {
         &self.readouts.status
     }
 
+    /// Run `op` on what is selected in the editor. What it changes if nothing is, the core
+    /// decides (#54).
+    fn text_operation(&mut self, op: core::TextOp) -> Task<Message> {
+        let selection = self.selection();
+        self.apply_core(core::Message::TextOperation { op, selection }, Resync::No)
+    }
+
     /// The pair of brackets to highlight in the active document (#41). This too only
     /// reads what has been worked out before, like [`Shell::status`] (#126).
     fn active_bracket(&self) -> Option<BracketHighlight> {
@@ -3083,6 +3098,7 @@ impl Shell {
         let editor = text_editor(self.active_editor())
             .id(keyboard::TEXT)
             .on_action(Message::Edit)
+            .key_binding(keyboard::in_the_text)
             .font(fonts::resolve(self.core.editor_font()))
             .size(f32::from(self.core.font_size()))
             .wrapping(if self.core.word_wrap() {
@@ -3398,7 +3414,6 @@ impl Shell {
         let screen = keyboard::Screen {
             document: self.core.active_doc().id,
             find_open: self.core.find.open,
-            menu_open,
             covered: self.core.about_open(),
         };
         keyboard::keyboard(float(content.into(), in_front), screen)
@@ -6097,11 +6112,9 @@ mod tests {
     fn close_request_and_ctrl_q_route_to_the_quit_guard() {
         // Closing the window (✕, Alt+F4) and Ctrl/⌘+Q both go through the check for
         // unsaved changes. They never end the app directly (#69).
-        let id = iced::window::Id::unique();
-        let status = iced::event::Status::Ignored;
         let close = iced::Event::Window(iced::window::Event::CloseRequested);
         assert!(matches!(
-            on_window_event(close, status, id),
+            on_window_event(&close),
             Some(Message::QuitRequested)
         ));
         // Ctrl/⌘+Q, whether the key arrives as "q" or as "Q".
@@ -7403,6 +7416,8 @@ mod tests {
             FindNext(String),
             GoTo(usize),
             Transform(&'static str),
+            /// Tab, or Shift+Tab for `true`.
+            TabKey(bool),
         }
 
         fn motion() -> impl Strategy<Value = text_editor::Motion> {
@@ -7454,6 +7469,7 @@ mod tests {
                     Just("Trim Trailing Whitespace"),
                 ]
                 .prop_map(Op::Transform),
+                any::<bool>().prop_map(Op::TabKey),
             ]
         }
 
@@ -7492,6 +7508,7 @@ mod tests {
                     Message::GoToSubmit,
                 ],
                 Op::Transform(label) => vec![Message::SelectTextOp(label.to_string())],
+                Op::TabKey(shift) => vec![Message::TabKeyPressed { shift }],
             };
             for message in messages {
                 let _ = shell.update(message);
@@ -8778,7 +8795,7 @@ mod tests {
     /// [`super::on_key`] for a key whose place on the keyboard does not matter.
     fn on_key(key: Key, modifiers: Modifiers) -> Option<Message> {
         let nowhere = Physical::Unidentified(NativeCode::Unidentified);
-        super::on_key(None, &key, nowhere, modifiers)
+        super::on_key(None, &key, &key, nowhere, modifiers)
     }
 
     #[test]
@@ -8883,10 +8900,39 @@ mod tests {
 
     /// What Ctrl or Cmd does together with the key at `place` if that key types `c`.
     fn command_at(place: Code, c: &str) -> String {
-        format!(
-            "{:?}",
-            super::on_key(None, &ch(c), Physical::Code(place), cmd())
-        )
+        command_with(place, ch(c), ch(c))
+    }
+
+    /// The same for a key that types something else with Shift or Num Lock.
+    fn command_with(place: Code, key: Key, modified: Key) -> String {
+        let place = Physical::Code(place);
+        format!("{:?}", super::on_key(None, &key, &modified, place, cmd()))
+    }
+
+    /// #389. Of several shortcuts for the same thing, one is enough.
+    #[test]
+    fn the_man_page_names_every_shortcut() {
+        let man = include_str!("../../../packaging/linux/notepad-extra.1");
+        let names = |shortcut: &str| {
+            man.split_whitespace()
+                .any(|word| word.trim_matches('"') == shortcut)
+        };
+        let mut found = std::collections::BTreeMap::<String, bool>::new();
+        for (held, prefix) in [(cmd(), "Ctrl+"), (cmd() | Modifiers::SHIFT, "Ctrl+Shift+")] {
+            for key in ' '..='~' {
+                let key = key.to_ascii_uppercase().to_string();
+                if let Some(message) = on_key(ch(&key), held) {
+                    *found.entry(format!("{message:?}")).or_default() |=
+                        names(&format!("{prefix}{key}"));
+                }
+            }
+        }
+        assert!(found.contains_key("QuitRequested"));
+        let missing: Vec<_> = found.iter().filter(|(_, named)| !**named).collect();
+        assert!(missing.is_empty(), "{missing:?}");
+        for shortcut in ["F3", "Shift+F3", "Esc", "Tab", "Shift+Tab"] {
+            assert!(names(shortcut), "{shortcut}");
+        }
     }
 
     #[test]
@@ -8914,7 +8960,8 @@ mod tests {
         // A Thai keyboard has a letter in the place of the 0.
         assert_eq!(command_at(Code::Digit0, "จ"), "Some(ZoomReset)");
         let place = Physical::Code(Code::KeyS);
-        let save_as = super::on_key(None, &ch("ы"), place, cmd() | Modifiers::SHIFT);
+        let (key, held) = (ch("ы"), cmd() | Modifiers::SHIFT);
+        let save_as = super::on_key(None, &key, &key, place, held);
         assert!(matches!(save_as, Some(Message::SaveAs)));
     }
 
@@ -8936,6 +8983,36 @@ mod tests {
         }
     }
 
+    /// #367
+    #[test]
+    fn a_digit_or_sign_that_needs_shift_or_num_lock_counts_with_it() {
+        let insert = || Key::Named(Named::Insert);
+        for (keyboard, place, key, modified, wanted) in [
+            ("French", Code::Digit0, ch("à"), ch("0"), "Some(ZoomReset)"),
+            ("Czech", Code::Digit0, ch("é"), ch("0"), "Some(ZoomReset)"),
+            ("Hungarian", Code::Digit7, ch("7"), ch("="), "Some(ZoomIn)"),
+            ("Turkish", Code::Digit4, ch("4"), ch("+"), "Some(ZoomIn)"),
+            (
+                "number pad",
+                Code::Numpad0,
+                insert(),
+                ch("0"),
+                "Some(ZoomReset)",
+            ),
+            // Without Shift or Num Lock it is not that character.
+            ("French", Code::Digit0, ch("à"), ch("à"), "None"),
+            ("number pad", Code::Numpad0, insert(), insert(), "None"),
+            // If the key is a shortcut without Shift, that one counts.
+            ("French", Code::Digit6, ch("-"), ch("6"), "Some(ZoomOut)"),
+            ("German", Code::Digit0, ch("0"), ch("="), "Some(ZoomReset)"),
+            // The letters a, c, v and x with Shift are not for the table either.
+            ("English", Code::KeyC, ch("c"), ch("C"), "None"),
+        ] {
+            let got = command_with(place, key.clone(), modified);
+            assert_eq!(got, wanted, "{keyboard} {key:?}");
+        }
+    }
+
     #[test]
     fn ctrl_and_alt_together_are_no_shortcut_on_windows() {
         // They are AltGr there, and with Q a German keyboard types `@`.
@@ -8944,11 +9021,12 @@ mod tests {
     }
 
     #[test]
-    fn on_event_passes_window_events_on_and_leaves_key_presses_alone() {
+    fn on_event_leaves_keys_and_window_events_alone() {
         let id = iced::window::Id::unique();
         let status = iced::event::Status::Ignored;
 
-        // `on_key` has carried out a shortcut (Ctrl+S) already. Here it would run twice.
+        // The widget around the window has carried them out already. Here they would run
+        // twice, and too early (#432).
         let key = iced::Event::Keyboard(iced::keyboard::Event::KeyPressed {
             key: ch("s"),
             modified_key: ch("s"),
@@ -8962,13 +9040,8 @@ mod tests {
         });
         assert!(on_event(key, status, id).is_none());
 
-        // An event that is not from the keyboard still reaches `on_window_event`, here
-        // a dropped file.
-        let dropped = iced::Event::Window(iced::window::Event::FileDropped("/tmp/x.txt".into()));
-        assert!(matches!(
-            on_event(dropped, status, id),
-            Some(Message::FileDropped(_))
-        ));
+        let close = iced::Event::Window(iced::window::Event::CloseRequested);
+        assert!(on_event(close, status, id).is_none());
 
         // Letting go of a key is no shortcut and gives nothing.
         let released = iced::Event::Keyboard(iced::keyboard::Event::KeyReleased {
@@ -9032,27 +9105,24 @@ mod tests {
         // Each part of a drag gives its own message: a file is over the window, the
         // drag has left it, a file was dropped. Window events that do not matter give
         // nothing.
-        let id = iced::window::Id::unique();
-        let status = iced::event::Status::Ignored;
-
         let hovered = iced::Event::Window(iced::window::Event::FileHovered("/tmp/x.txt".into()));
         assert!(matches!(
-            on_window_event(hovered, status, id),
+            on_window_event(&hovered),
             Some(Message::FilesHovered)
         ));
         let left = iced::Event::Window(iced::window::Event::FilesHoveredLeft);
         assert!(matches!(
-            on_window_event(left, status, id),
+            on_window_event(&left),
             Some(Message::FilesHoveredLeft)
         ));
         let dropped = iced::Event::Window(iced::window::Event::FileDropped("/tmp/x.txt".into()));
         assert!(matches!(
-            on_window_event(dropped, status, id),
+            on_window_event(&dropped),
             Some(Message::FileDropped(p)) if p == Path::new("/tmp/x.txt")
         ));
         // A window event that does not matter gives nothing.
         let other = iced::Event::Window(iced::window::Event::Unfocused);
-        assert!(on_window_event(other, status, id).is_none());
+        assert!(on_window_event(&other).is_none());
     }
 
     #[test]
@@ -12542,16 +12612,22 @@ mod ui_tests {
         Point::new(label.x + label.width + 40.0, label.center_y())
     }
 
+    /// The window follows the pointer itself, so [`Simulator::point_at`] is not enough.
+    fn move_to(ui: &mut Simulator<'_, Message>, at: Point) {
+        ui.point_at(at);
+        let moved = iced::mouse::Event::CursorMoved { position: at };
+        let _ = ui.simulate([iced::Event::Mouse(moved)]);
+    }
+
     /// Move the pointer to `at` and click. A list picks what was last moved over.
     fn click_at(ui: &mut Simulator<'_, Message>, at: Point) {
         click_with(ui, at, iced::mouse::Button::Left);
     }
 
     fn click_with(ui: &mut Simulator<'_, Message>, at: Point, button: iced::mouse::Button) {
-        use iced::mouse::Event::{ButtonPressed, ButtonReleased, CursorMoved};
+        use iced::mouse::Event::{ButtonPressed, ButtonReleased};
 
-        ui.point_at(at);
-        let _ = ui.simulate([iced::Event::Mouse(CursorMoved { position: at })]);
+        move_to(ui, at);
         let _ =
             ui.simulate([ButtonPressed(button), ButtonReleased(button)].map(iced::Event::Mouse));
     }
@@ -12568,10 +12644,10 @@ mod ui_tests {
             let dropdown = dropdown_at(&mut ui, "Language:");
             click_at(&mut ui, dropdown);
             let in_the_list = Point::new(dropdown.x, dropdown.y + 200.0);
-            ui.point_at(in_the_list);
+            move_to(&mut ui, in_the_list);
             let _ = ui.simulate(events);
             click_at(&mut ui, in_the_list);
-            match ui.into_messages().last() {
+            match sent(ui).pop() {
                 Some(Message::SetLanguage(name)) => name,
                 other => panic!("nothing was picked from the list: {other:?}"),
             }
@@ -12585,7 +12661,8 @@ mod ui_tests {
     }
 
     /// Whatever is under the pointer does not get the click that closes the list, with either
-    /// button (#292). The next click, on `New`, is an ordinary one again.
+    /// button (#292). The next click, on `New`, is an ordinary one again. After one on the
+    /// text, it waits for the text's report of where the pointer is, so it sends nothing here.
     #[test]
     fn a_click_beside_an_open_dropdown_only_closes_it() {
         use iced::mouse::Button;
@@ -12613,6 +12690,7 @@ mod ui_tests {
         for label in ["New", "Wrap", "file-0.txt"] {
             places.push((label, ui.find(label).expect(label).bounds().center()));
         }
+        let new = ui.find("New").expect("New").bounds().center();
 
         for (dropdown, on_it) in dropdowns {
             for &(what, place) in &places {
@@ -12620,10 +12698,15 @@ mod ui_tests {
                     let mut ui = simulator(shell.view());
                     click_at(&mut ui, on_it);
                     click_with(&mut ui, place, button);
-                    let _ = ui.click("New").expect("New");
+                    click_at(&mut ui, new);
                     let messages = sent(ui);
+                    let expected = match messages[..] {
+                        [Message::NewTab] => what != "the text",
+                        [] => what == "the text",
+                        _ => false,
+                    };
                     assert!(
-                        matches!(messages[..], [Message::NewTab]),
+                        expected,
                         "{dropdown} was open, then a click on {what} ({button:?}) and one on New, \
                          which should send only NewTab: {messages:?}"
                     );
@@ -12638,7 +12721,7 @@ mod ui_tests {
         let mut ui = simulator(shell.view());
         let dropdown = dropdown_at(&mut ui, "Editor font:");
         click_at(&mut ui, dropdown);
-        ui.point_at(Point::new(700.0, 600.0));
+        move_to(&mut ui, Point::new(700.0, 600.0));
         let _ = ui.simulate([wheel(-3.0)]);
         let messages = sent(ui);
         assert!(messages.is_empty(), "the wheel sent {messages:?}");
@@ -12715,6 +12798,7 @@ mod ui_tests {
             Interaction::Text,
             "closed"
         );
+        pointer_after(moved(dropdown), dropdown);
         pointer_after(Event::ButtonPressed(Left), dropdown);
         assert_eq!(
             [first_entry, text].map(|at| pointer_after(moved(at), at)),
@@ -12761,31 +12845,33 @@ mod ui_tests {
         places.push(("a dropdown", dropdown_at(&mut ui, "Language:")));
         places.push(("the text", Point::new(400.0, 600.0)));
         drop(ui);
-        let clicks = [Button::Left, Button::Right]
-            .map(|button| [ButtonPressed(button), ButtonReleased(button)].map(iced::Event::Mouse));
-
         for open in [Message::ContextMenuOpened, Message::ToggleTabsMenu] {
             for &(what, place) in &places {
-                let _ = shell.update(open.clone());
-                let mut ui = simulator(shell.view());
-                ui.point_at(place);
-                let _ = ui.simulate(clicks.concat());
-                let messages = sent(ui);
-                let context = format!("{open:?}, then two clicks on {what}: {messages:?}");
-                assert!(
-                    matches!(
-                        messages[..],
-                        [Message::MenusDismissed, Message::MenusDismissed]
-                    ),
-                    "{context}"
-                );
-                for message in messages {
-                    let _ = shell.update(message);
+                for button in [Button::Left, Button::Right] {
+                    let _ = shell.update(open.clone());
+                    let mut ui = simulator(shell.view());
+                    move_to(&mut ui, place);
+                    let click = [ButtonPressed(button), ButtonReleased(button)];
+                    let _ =
+                        ui.simulate([click, click].concat().into_iter().map(iced::Event::Mouse));
+                    let messages = sent(ui);
+                    let context =
+                        format!("{open:?}, then two clicks on {what} ({button:?}): {messages:?}");
+                    assert!(
+                        matches!(
+                            messages[..],
+                            [Message::MenusDismissed, Message::MenusDismissed]
+                        ),
+                        "{context}"
+                    );
+                    for message in messages {
+                        let _ = shell.update(message);
+                    }
+                    assert!(
+                        shell.context_menu.is_none() && !shell.tabs_menu_open,
+                        "{context}"
+                    );
                 }
-                assert!(
-                    shell.context_menu.is_none() && !shell.tabs_menu_open,
-                    "{context}"
-                );
             }
         }
     }
@@ -12796,7 +12882,7 @@ mod ui_tests {
         let mut shell = shell_with_ten_files();
         let sent_by_the_wheel = |shell: &Shell| {
             let mut ui = simulator(shell.view());
-            ui.point_at(Point::new(400.0, 600.0));
+            move_to(&mut ui, Point::new(400.0, 600.0));
             let _ = ui.simulate([wheel(-3.0)]);
             sent(ui)
         };
@@ -12834,7 +12920,7 @@ mod ui_tests {
             let mut ui = simulator(shell.view());
             let name = format!("file-{hidden}.txt");
             let entry = ui.find(name.as_str()).expect("the entry").bounds();
-            ui.point_at(entry.center());
+            move_to(&mut ui, entry.center());
             let _ = ui.simulate(events);
             click_at(&mut ui, entry.center());
             match sent(ui)[..] {
@@ -12868,18 +12954,26 @@ mod ui_tests {
 
         let hidden = shell.tab_split().overflow[0];
         let _ = shell.update(Message::ToggleTabsMenu);
-        let mut ui = simulator(shell.view());
         let name = format!("file-{hidden}.txt");
-        let entry = ui.find(name.as_str()).expect("the entry").bounds();
-        click_at(&mut ui, entry.center());
+        let entry = simulator(shell.view()).find(name.as_str());
+        let entry = entry.expect("the entry").bounds();
+        let after_a_click_at = |place| {
+            let mut ui = simulator(shell.view());
+            click_at(&mut ui, place);
+            sent(ui)
+        };
+        let messages = after_a_click_at(entry.center());
+        assert!(
+            matches!(messages[..], [Message::TabSelected(tab)] if tab == hidden),
+            "{messages:?}"
+        );
         // The `×` is at the right end of the list, which is 260 px wide and ends 8 px
         // before the window does.
-        click_at(&mut ui, Point::new(1024.0 - 8.0 - 20.0, entry.center_y()));
-        let messages = sent(ui);
-        let [Message::TabSelected(chosen), Message::TabClosed(closed)] = messages[..] else {
-            panic!("{messages:?}");
-        };
-        assert_eq!([chosen, closed], [hidden, hidden]);
+        let messages = after_a_click_at(Point::new(1024.0 - 8.0 - 20.0, entry.center_y()));
+        assert!(
+            matches!(messages[..], [Message::TabClosed(tab)] if tab == hidden),
+            "{messages:?}"
+        );
     }
 
     /// It begins at the pointer. If there is not enough room, it ends there, and if there is
@@ -12915,23 +13009,27 @@ mod ui_tests {
             let _ = shell.update(Message::EditorCursorMoved(in_the_text));
             let _ = shell.update(Message::ContextMenuOpened);
 
-            let mut ui = window(&shell, width);
             // `find` says where the entries were before the menu was moved, in the corner of
             // the text. The menu goes on below the last one as far as above the first one.
-            let [first, last] =
-                ["Cut", "Select All"].map(|entry| ui.find(entry).expect(entry).bounds());
+            let [first, last] = ["Cut", "Select All"].map(|entry| {
+                let mut ui = window(&shell, width);
+                ui.find(entry).expect(entry).bounds()
+            });
             let margin = first.y - text.y;
             let menu = Size::new(160.0, last.y + last.height + margin - text.y);
             let (x, y) = begins(menu);
-            // The entries end 4 px from the edge of the menu.
-            click_at(&mut ui, Point::new(x, y) + Vector::new(5.0, 5.0));
             let end = Point::new(x, y) + Vector::new(menu.width, menu.height);
-            click_at(&mut ui, end - Vector::new(5.0, 5.0));
-            let messages = sent(ui);
+            // The entries end 4 px from the edge of the menu.
+            let corner = Vector::new(5.0, 5.0);
+            let messages = [Point::new(x, y) + corner, end - corner].map(|place| {
+                let mut ui = window(&shell, width);
+                click_at(&mut ui, place);
+                sent(ui)
+            });
             assert!(
                 matches!(
-                    messages[..],
-                    [Message::ContextCut, Message::ContextSelectAll]
+                    [&messages[0][..], &messages[1][..]],
+                    [[Message::ContextCut], [Message::ContextSelectAll]]
                 ),
                 "the pointer at {pointer:?} in a window {width} wide: {messages:?}"
             );
@@ -12948,7 +13046,7 @@ mod ui_tests {
         let low = iced::Size::new(1024.0, 300.0);
         let mut ui = Simulator::with_size(with_built_in_font(), low, shell.view());
         let first = ui.find("Cut").expect("Cut").bounds().center();
-        ui.point_at(first);
+        move_to(&mut ui, first);
         let _ = ui.simulate([wheel(-9.0)]);
         click_at(&mut ui, first + Vector::new(0.0, 40.0));
         let messages = sent(ui);
@@ -13062,12 +13160,6 @@ mod ui_tests {
         assert!(!shell.core.active_doc().dirty(), "starts clean");
 
         let mut ui = simulator(shell.view());
-        // Click into the editor to give it the focus. In the default window of 1024×768
-        // the bars above it end at about 110px, and the status bar begins at about
-        // 740px, so (400, 400) is in the editor. The `mouse_area` around it has no
-        // `on_press`, so the click goes through to the editor.
-        ui.point_at(Point::new(400.0, 400.0));
-        let _ = ui.simulate(simulator::click());
         let _ = ui.typewrite("hello");
         for message in ui.into_messages() {
             let _ = shell.update(message);
@@ -13108,8 +13200,6 @@ mod ui_tests {
         // right-to-left letter after it, cosmic-text used to panic at the next layout.
         let (mut shell, _) = Shell::new();
         let mut ui = simulator(shell.view());
-        ui.point_at(Point::new(400.0, 400.0)); // focus the editor, as above
-        let _ = ui.simulate(simulator::click());
         let _ = ui.typewrite("abc\u{2029}\u{5e9}");
         for message in ui.into_messages() {
             let _ = shell.update(message);

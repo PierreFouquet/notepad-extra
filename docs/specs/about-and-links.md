@@ -21,8 +21,9 @@ project's pages.
   nothing either.
 - Nothing behind it reacts to the pointer either: no button lights up, and the wheel does not scroll
   the text.
-- The window can still be closed. With unsaved changes, the question about them appears behind the
-  panel. The first click on it only closes the panel, and the second one answers.
+- Closing the window closes the panel too, so that the question about unsaved changes is in front
+  ([Unsaved changes](unsaved-changes.md#quitting)). A question that comes by itself, such as the one
+  about a file that another program has changed, waits behind the panel.
 - If the find bar is open as well, the first Escape closes the panel and the second one the find
   bar.
 - Opening and closing it changes nothing in the documents or in the preferences.
@@ -35,13 +36,6 @@ project's pages.
 - The app itself does not go online for this, or for anything else (ADR-0001).
 - Only `https` addresses are ever handed to the browser. Anything else is ignored.
 - If no browser can be started, nothing happens, and the app goes on working.
-
-### Known problems
-
-- #432: while the app is busy, a key pressed right after the click that opens or closes the panel comes
-  too early; see [Keyboard shortcuts](keyboard-shortcuts.md#known-problems).
-- #460: the question about quitting appears behind the open panel, and the first click on it only
-  closes the panel.
 
 ## Out of scope
 
@@ -62,8 +56,9 @@ project's pages.
 - Shortcuts while it is open: `keyboard::tests::no_shortcut_does_anything_behind_the_about_panel`,
   `keyboard::tests::keys_right_after_the_escape_that_closes_the_about_panel_are_not_lost`.
 - The wheel while it is open: `ui_tests::the_wheel_does_not_scroll_the_text_beside_an_open_menu`.
-- Closing the window while it is open, and a click outside the panel:
-  `keyboard::tests::a_question_about_quitting_behind_the_about_panel_takes_a_second_click`.
+- Closing the window while it is open: `app::tests::quitting_closes_the_about_panel`,
+  `keyboard::tests::the_question_about_quitting_is_not_behind_the_about_panel`.
+- A click outside the panel: `keyboard::tests::a_click_beside_the_about_panel_only_closes_it`.
 - The version: `tests::about_version_is_resolved_from_the_workspace_version`,
   `tests::shipped_metadata_matches_the_crate_version`.
 - The links: `app::tests::open_url_emits_an_effect_only_for_a_safe_https_link`,
@@ -84,3 +79,4 @@ project's pages.
 | #226 | While the panel is open, the shortcuts do nothing. Only Escape still works, and closes it | accepted |
 | #293 | A click on the text or the empty space of the panel does nothing. Only `Close`, Escape and a click outside the panel close it | accepted |
 | #388 | While the panel is open, nothing behind it reacts to the pointer: no button lights up, and the wheel does not scroll the text | accepted |
+| #460 | Closing the window while the panel is open closes the panel too, so the question about unsaved changes is in front | accepted |

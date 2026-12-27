@@ -40,8 +40,8 @@ window use.
 
 - #245: the size says `pt`, but the number is used as pixels, so 14 is smaller than 14 pt in
   a word processor.
-- #367: Ctrl+`0` and Ctrl+`=` do nothing on some keyboards, see
-  [Keyboard shortcuts](keyboard-shortcuts.md).
+- #367: on a few keyboards, Ctrl+`=` and Ctrl+`-` only work on the number pad, see
+  [Keyboard shortcuts](keyboard-shortcuts.md#known-problems).
 
 ## Out of scope
 

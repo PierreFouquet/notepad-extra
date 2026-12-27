@@ -3262,9 +3262,9 @@ mod tests {
         assert_eq!(starts, [13, 10, 9, 8, 5, 4, 3]);
     }
 
-    /// A double-click and Ctrl+Left look for the word from the start of the line (#321). From
-    /// its end, Ctrl+Left in this line takes seconds and not 0.02 s.
-    /// Other tests can hold the fonts for a while, so the fastest of three tries counts.
+    /// Ctrl+Left looks for the word from the start of the line (#321). From its end, it takes
+    /// 14 s in this line and not 0.02 s, but on a busy computer 0.5 s were seen (#524). Other
+    /// tests can hold the fonts for a while, so the fastest of three tries counts.
     #[test]
     fn the_word_before_many_flags_is_found_quickly() {
         let text = format!("one two {}", "\u{1F1EC}\u{1F1E7}".repeat(6_000));
@@ -3280,7 +3280,7 @@ mod tests {
             started.elapsed()
         });
         let fastest = tries.min().unwrap();
-        assert!(fastest < Duration::from_secs(1), "it took {fastest:?}");
+        assert!(fastest < Duration::from_secs(5), "it took {fastest:?}");
     }
 
     /// Replacing, undoing and redoing something on screen does not move the view

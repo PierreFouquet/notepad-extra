@@ -31,11 +31,21 @@ open. While the About panel is open, only Escape works; see [About and links](ab
 | Quit | Ctrl+Q | Cmd+Q |
 | Close About, or else the find bar | Escape | Escape |
 
-- A shortcut acts on what was typed before it, even while the app is busy. So a letter typed right after
-  Ctrl+Z is not what it takes back (ADR-0237).
+- Keys and clicks count in the order in which they come, even while the app is busy, and a click counts where
+  it was made. So a letter typed right after Ctrl+Z is not what it takes back (ADR-0237), what is typed right
+  after Ctrl+F goes into the search field, and Ctrl+X right after Ctrl+A cuts everything. The same goes for
+  what is typed right after a click, such as the one on `About` or on a dropdown.
+- While the app is busy, the second click of a double-click goes to what the first one was on, and not to
+  what has come to that place. After a choice in an open list or menu it goes to what was behind that. On
+  the `×` of a tab it closes one tab too many; see [tabs](tabs.md#known-problems).
+- Closing the window or dropping a file onto it keeps its place in this order too, so the app asks about what
+  was typed right before.
+- A file opens as soon as it has been read. What is typed at that moment goes into its tab.
 - Undo and Redo change the document, unless the cursor is in a field of the find bar (see
   [below](#in-the-find-bar)).
-- Caps Lock makes no difference. Shift matters only for S, Z and F3.
+- Caps Lock makes no difference. Shift matters only for S, Z and F3, and for a digit or a sign that a key
+  types only with Shift. So on a French keyboard the normal size is Ctrl, Shift and the key marked 0. The
+  `0` of the number pad needs Num Lock.
 - A Latin letter counts wherever its key is, so on a French keyboard Undo is Ctrl and the key marked Z.
 - On a keyboard whose letters are not Latin, a key counts as the letter or digit that an English
   keyboard has in its place. On a Russian one, Ctrl and the key for F open the find bar. Copy, cut,
@@ -68,6 +78,8 @@ open. While the About panel is open, only Escape works; see [About and links](ab
 | Delete before the caret | Backspace | Backspace, or Ctrl+H |
 | Delete after the caret | Delete | Delete, or Ctrl+D |
 | New line | Enter | Enter |
+| Tab character, or indent the selected lines | Tab | Tab |
+| Take one level away from the selected lines, or from the line of the caret | Shift+Tab | Shift+Tab |
 
 - Shift with any key that moves the caret selects the text it moves over. After a double-click, it goes
   on from the end of the word.
@@ -79,6 +91,24 @@ open. While the About panel is open, only Escape works; see [About and links](ab
 - Enter starts the new line at the left edge.
 - Backspace and Delete remove one character, even with Ctrl held. If a symbol is made of several
   characters, such as a flag, Delete removes all of it and Backspace only the last part.
+
+### Tab and Shift+Tab
+
+- Tab types a tab character. It is like a letter: it takes the place of text that is selected within one
+  line, and it belongs to the same step for Undo as the letters around it.
+- If the selection goes over several lines, Tab puts a tab in front of each of them, as in Notepad++. An
+  empty line gets none.
+- Shift+Tab takes one level away from the start of each selected line: a tab, or up to four spaces. If
+  a tab comes right after fewer than four spaces, they are one level together. A line that starts with
+  neither stays as it is.
+- If the selection of several lines ends right at the start of a line, neither key changes that line.
+- Afterwards the same lines are selected from start to end, so the key can be pressed again.
+- If nothing is selected, or only something within one line, Shift+Tab does the same to the line with the
+  caret, wherever the caret is in it. The caret and the selection stay beside the same text (ADR-0261).
+- Each press is one step for Undo, and one that changes nothing is none.
+- A line is what the editor shows as one, also in a file with the line endings of the classic Mac OS.
+- Tab does nothing in a field of the find bar, while a menu or a list is open, or together with Ctrl,
+  Alt, Cmd or the Windows key.
 
 ### In the find bar
 
@@ -101,15 +131,11 @@ open. While the About panel is open, only Escape works; see [About and links](ab
 - #378: with a layout that is not Latin on a keyboard that is not printed like an English one, the
   shortcuts are in the wrong places. With Arabic on a French keyboard, Ctrl and the key for A quit
   instead of selecting everything.
-- #367: Ctrl+`0` does nothing on the number pad, or where a digit needs Shift, as on a French keyboard.
-  Where the sign for zooming needs Shift, only the one of the number pad works. Ctrl+Q does nothing
-  where the Q key types a sign, as on a Greek or a Hebrew keyboard.
-- #432: while the app is busy, what is typed right after Ctrl+F, Ctrl+H, Ctrl+G or Escape goes to where
-  the cursor was before. A letter typed right after Ctrl+Z in a field of the find bar is added to the
-  text from before, so the undo has no effect. A letter typed right after Ctrl+F in a field of the bar
-  is selected with the rest, so the next letter replaces it. Right after the click on `About`, letters and shortcuts
-  still go to the window behind the panel, and right after a click that closes it they are lost.
-- #223: Tab types nothing in the text, so a tab can only be pasted.
+- #367: Ctrl+Q does nothing where the Q key types a sign, as on a Greek keyboard. On a few keyboards, such
+  as the Armenian one, only the number pad has the signs for zooming.
+- #525: while the app is busy, what is typed right after `Paste` in the right-click menu can end up in
+  front of the pasted text.
+- #300: how many spaces Shift+Tab takes for one level cannot be changed.
 - #358: on Windows, copied text has no Windows line endings, so an older program may show it all on
   one line.
 - #443: in some lines with Hebrew or Arabic, Home does not reach the start of the row, or End not its
@@ -123,7 +149,8 @@ open. While the About panel is open, only Escape works; see [About and links](ab
 - Reaching buttons, dropdowns, tabs and questions with the keyboard (#82, #242).
 - Shift+Insert, Ctrl+Insert and Shift+Delete for the clipboard, and deleting a whole word in the
   text (#249).
-- Moving, copying or commenting out lines, and indenting several lines at once.
+- Moving, copying or commenting out lines.
+- Typing spaces for Tab.
 - Changing the shortcuts, and a list of them inside the app.
 
 ## Acceptance
@@ -134,20 +161,59 @@ open. While the About panel is open, only Escape works; see [About and links](ab
   `tests::f3_and_escape_fire_without_the_command_modifier`,
   `tests::accelerators_ignore_the_letter_case_of_the_key`,
   `tests::plain_keys_and_unbound_accelerators_are_left_alone`,
-  `tests::on_event_passes_window_events_on_and_leaves_key_presses_alone`,
+  `tests::on_event_leaves_keys_and_window_events_alone`,
   `keyboard::tests::a_shortcut_works_once_whatever_is_open`,
   `keyboard::tests::no_shortcut_does_anything_behind_the_about_panel`.
 - What was typed before it: `keyboard::tests::a_letter_typed_right_after_undo_is_not_what_it_takes_back`,
   `keyboard::tests::undo_and_redo_right_after_escape_are_for_the_text`,
   `keyboard::tests::keys_right_after_the_escape_that_closes_the_about_panel_are_not_lost`.
+- What is typed after it: `keyboard::tests::a_busy_app_does_the_same_as_an_idle_one`,
+  `keyboard::tests::what_is_typed_right_after_a_shortcut_goes_to_where_the_caret_is_then`,
+  `keyboard::tests::what_is_typed_right_after_a_click_goes_to_where_the_caret_is_then`,
+  `keyboard::tests::what_is_typed_right_after_a_choice_from_a_list_goes_into_the_text`,
+  `keyboard::tests::what_is_typed_right_after_a_click_that_does_nothing_is_typed_at_once`,
+  `keyboard::tests::what_is_typed_right_after_a_click_on_a_dropdown_goes_where_it_does_later`,
+  `keyboard::tests::a_click_right_after_a_key_goes_to_the_place_that_the_key_has_left`,
+  `keyboard::tests::a_click_or_a_drag_counts_where_it_was_made`,
+  `keyboard::tests::ctrl_c_and_ctrl_x_take_what_the_keys_before_them_have_selected`,
+  `keyboard::tests::closing_the_window_asks_about_what_was_typed_right_before`,
+  `keyboard::tests::what_the_window_reports_keeps_its_place_between_the_keys`,
+  `keyboard::tests::a_double_click_goes_to_what_was_there`,
+  `keyboard::tests::a_click_right_after_another_one_goes_to_what_is_there_then`,
+  `keyboard::tests::a_click_in_an_open_menu_keeps_its_place_and_its_turn`,
+  `keyboard::tests::a_click_on_a_tab_is_none_on_the_one_that_the_pointer_goes_to`,
+  `keyboard::tests::the_pointer_is_where_the_finger_is`,
+  `keyboard::tests::an_open_menu_stays_on_the_screen_after_a_click_in_it_has_waited`,
+  `keyboard::tests::what_comes_right_after_the_wheel_is_for_the_view_that_it_leaves`,
+  `keyboard::tests::typing_goes_where_it_should_after_a_double_click_on_find`,
+  `keyboard::tests::an_input_method_stays_on_while_keys_wait`,
+  `keyboard::tests::many_moves_behind_a_click_that_waits_cost_little`,
+  `keyboard::tests::keys_that_wait_come_before_new_ones`,
+  `keyboard::tests::a_shortcut_that_is_held_does_not_wait_for_each_step_to_be_drawn`.
 - Other keyboards: `tests::a_letter_that_is_not_latin_counts_as_the_place_of_its_key`,
   `tests::a_latin_letter_or_a_sign_counts_wherever_its_key_is`,
+  `tests::a_digit_or_sign_that_needs_shift_or_num_lock_counts_with_it`,
+  `keyboard::tests::ctrl_and_0_on_the_number_pad_bring_the_normal_size_back`,
   `keyboard::tests::select_all_copy_and_paste_work_with_a_russian_keyboard`.
 - Nothing is typed: `keyboard::tests::a_key_with_ctrl_cmd_or_alt_types_nothing_in_the_text`,
   `keyboard::tests::a_shortcut_types_nothing_into_a_field_of_the_find_bar`,
   `keyboard::tests::a_key_that_is_no_character_keeps_its_meaning_with_ctrl_or_cmd`,
   `keyboard::tests::which_keys_type_depends_on_the_system`,
   `tests::ctrl_and_alt_together_are_no_shortcut_on_windows`.
+- Tab: `keyboard::tests::tab_types_a_tab_as_any_key_types_its_letter`,
+  `keyboard::tests::tab_and_shift_tab_move_the_selected_lines_and_can_be_pressed_again`,
+  `keyboard::tests::shift_tab_in_one_line_takes_a_level_from_that_line`,
+  `keyboard::tests::tab_right_after_select_all_indents_all_lines`,
+  `keyboard::tests::tab_does_nothing_to_the_text_when_it_is_not_for_the_text`,
+  `keyboard::tests::tab_types_a_tab_while_a_question_is_shown`,
+  `textops::tests::indenting_puts_a_tab_in_front_of_each_line_with_selected_text`,
+  `textops::tests::unindenting_takes_one_level_from_the_start_of_each_line`,
+  `textops::tests::unindenting_takes_back_indenting`,
+  `textops::tests::unindenting_in_one_line_leaves_the_caret_and_the_selection_at_the_same_text`,
+  `app::tests::indenting_and_unindenting_keep_the_lines_selected_and_are_one_undo_step_each`,
+  `app::tests::unindenting_the_line_of_the_caret_is_one_undo_step`,
+  `app::tests::indenting_twice_is_two_steps_even_if_only_one_line_gets_a_tab`.
+- No test: while an input method puts a word together, it gets Tab first, like every other key.
 - Find bar: `tests::open_find_is_idempotent`,
   `ui_tests::find_bar_inputs_carry_the_ids_the_accelerators_focus`,
   `ui_tests::each_find_field_has_its_own_id`,
@@ -178,3 +244,10 @@ open. While the About panel is open, only Escape works; see [About and links](ab
 | #224 | What can be undone in a field of the find bar starts anew each time the bar opens | accepted |
 | #224 | Every shortcut acts on what was typed before it, even while the app is busy. Until now, a letter typed right after Ctrl+Z could be taken back in place of the change before it | accepted |
 | #311 | After a double-click, Shift and an arrow key change the selection by one letter, from the end of the word. Shift and Ctrl with an arrow key go by whole words | accepted |
+| #223 | Tab types a tab character; with several lines selected Tab indents them and Shift+Tab takes one level away, as in Notepad++ | accepted |
+| #223 | Shift+Tab with nothing selected, or with a selection within one line, takes one level away from the caret's line | accepted |
+| #432 | What is typed right after a shortcut or a click goes to where the cursor is after it, even while the app is busy | accepted |
+| #335 | On a busy computer, a quick drag starts at the letter on which the button was pressed, and a click counts on what was under the pointer when it was made | accepted |
+| #527 | A letter typed right after scrolling brings the caret back into view, even while the app is busy | accepted |
+| #526 | What is typed after a double-click on `Find` goes into the text, even if the app was busy at the double-click | accepted |
+| #367 | A digit or a sign that a key types only with Shift counts in a shortcut while Shift is held, such as the `0` for Ctrl+`0` on a French keyboard. The `0` of the number pad counts with Num Lock on | accepted |

@@ -2136,7 +2136,7 @@ mod tests {
             // The first `×` is the one of `one.txt`, and the names are equally long.
             let close = app.place_of("\u{00d7}") + (app.place_of(name) - app.place_of("one.txt"));
             let clicks: Vec<_> = click_at(close).chain(simulator::click()).collect();
-            app.events(&clicks);
+            app.arrives(&clicks);
             let open = app.shell.core.docs.iter().map(|doc| doc.title());
             let mut left = names.to_vec();
             left.remove(n);

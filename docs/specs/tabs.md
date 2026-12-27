@@ -71,7 +71,8 @@ belongs to its file, so switching away and back changes nothing.
 - #409: if a file is opened again while its tab waits for a save to close, the app goes to the tab,
   which then closes. The text is saved.
 - #542: a double-click on the `×` of a tab also closes the next one if that brings its `×` under the
-  pointer: on the strip if the names are equally long, and in the menu of `▾ N more`.
+  pointer: in the menu of `▾ N more`, and on the strip if the names are equally long and the app is not
+  busy.
 - #244: in a narrow window the `×` of the active tab can be cut off.
 - #252: in the menu of `▾ N more`, the scroll bar covers the `×` of the entries.
 - #144: two tabs with the same language share the state of the highlighting, so an open comment in

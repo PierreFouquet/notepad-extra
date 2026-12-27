@@ -8,6 +8,7 @@ use core::fmt;
 use core::ops::{Deref, DerefMut};
 use fontdb::Query;
 use skrifa::raw::{ReadError, TableProvider as _};
+use unicode_script::Script;
 
 // re-export fontdb and harfrust
 pub use fontdb;
@@ -82,9 +83,10 @@ impl FontCachedCodepointSupportInfo {
 }
 
 // NOTEPAD-EXTRA(#486)
-/// The clusters that no font has. The key is what the fonts to try are chosen by, and whether the
-/// text runs from right to left.
-pub(crate) type ClustersWithoutFont = HashMap<(FontMatchAttrs, bool), HashSet<String>>;
+/// The clusters that no font has. The key is what the fonts to try are chosen by, and the script of
+/// the word and whether it runs from right to left, which decide how it is laid out.
+pub(crate) type ClustersWithoutFont =
+    HashMap<(FontMatchAttrs, Option<Script>, bool), HashSet<String>>;
 
 /// Access to the system fonts.
 pub struct FontSystem {

@@ -6122,14 +6122,16 @@ mod tests {
                 fonts.load_font_source(fontdb::Source::Binary(face.clone()));
             }
             let mut fonts = with_only(fonts);
-            // Alone, before a blank, inside a word, with a mark, and a Thai letter that is drawn
-            // as two.
-            let text = format!("{RARE}{RARE} {UNKNOWN} a{RARE}c {RARE}\u{301} \u{e33} ");
+            // Alone, before a blank, inside a word, with a mark, both at once, a sign of which the
+            // font has only one part, and a Thai letter that is drawn as two.
+            let text = format!(
+                "{RARE}{RARE} {UNKNOWN} a{RARE}c {RARE}\u{301} a{UNKNOWN}\u{301}c a\u{2226}c \u{e33} "
+            );
             let started = Instant::now();
             let boxes = boxes(&mut fonts, &text.repeat(500), &ICONS);
             let elapsed = started.elapsed();
             assert!(
-                boxes >= 3_500,
+                boxes >= 4_500,
                 "only {boxes} boxes, so a font has some of them"
             );
             assert!(elapsed < Duration::from_secs(4), "it took {elapsed:?}");
@@ -6144,9 +6146,14 @@ mod tests {
         fn a_character_that_was_missing_once_is_drawn_where_a_font_has_it() {
             let letter = "\u{634}";
             // The mirror image of U+2215, which DejaVu Sans Mono has.
-            let (slash, mirrored) = ("\u{29f5}", "\u{634}\u{29f5}\u{634}");
+            let (slash, mirrored) = ("\u{29f5}", "\u{202e}\u{29f5}");
             // The font does not have this letter, but it has an O with a macron and the accent.
             let (composed, in_a_word) = ("\u{1e52}", "\u{1e52}\u{378}");
+            // Behind two marks it is drawn as one with them, and U+0659 is in no font.
+            let (behind_one, behind_two) = ("\u{659}\u{1e52}", "\u{64b}\u{659}\u{1e52}");
+            // The font has this Greek letter only in one piece, and the rules for Korean words
+            // do not put the two parts together.
+            let (in_parts, after_korean) = ("(\u{3b1}\u{345}", "(\u{ac00},\u{3b1}\u{345}");
             // The mark behind the pawn is in no font.
             let (marked, after_a_mark) = ("\u{265f}\u{659}", "\u{61a}\u{265f}\u{659}");
             let normal = &ICONS;
@@ -6165,6 +6172,10 @@ mod tests {
                 (true, mirrored, normal, 0),
                 (true, in_a_word, normal, 1),
                 (true, composed, normal, 0),
+                (true, behind_two, normal, 3),
+                (true, behind_one, normal, 1),
+                (true, after_korean, normal, 3),
+                (true, in_parts, normal, 0),
                 (true, marked, normal, 2),
                 (true, after_a_mark, normal, 2),
             ] {
@@ -6188,19 +6199,27 @@ mod tests {
             assert_eq!(boxes, [1, 0]);
         }
 
-        /// The mark at the start of each word takes the one behind the pawn, and that one is in
-        /// no font. The first one is there, so it is drawn when it is alone, also with a joiner,
-        /// which no font here has and nobody would see.
+        /// The mark at the start of each word takes the one behind the pawn. In the first word that
+        /// one is in no font. In the second it is, so the first mark is drawn there too, also with
+        /// a character that nobody sees and that is not in both fonts.
         #[test]
         fn a_character_is_not_missing_because_of_its_neighbour() {
             let picked = Attrs::new().family(Family::Name("Fira Sans"));
-            for alone in ["\u{64b}", "\u{64b}\u{200d}"] {
-                let mut fonts = only("Fira Sans");
-                fonts.load_font_data(crate::fonts::BUNDLED_FONT_FACES[0].to_vec());
-                let mut fonts = with_only(fonts);
-                let word = format!("{alone}\u{2659}\u{659}");
-                let boxes = [&word, alone].map(|text| boxes(&mut fonts, text, &picked));
-                assert_eq!(boxes, [2, 0], "{alone:?}");
+            let mut both = only("Fira Sans");
+            both.load_font_data(crate::fonts::BUNDLED_FONT_FACES[0].to_vec());
+            for hidden in [
+                "",
+                "\u{200d}",
+                "\u{34f}",
+                "\u{fe00}",
+                "\u{e0067}",
+                "\u{e0100}",
+            ] {
+                let mut fonts = with_only(both.clone());
+                let words =
+                    ["\u{659}", "\u{65a}"].map(|mark| format!("\u{64b}{hidden}\u{2659}{mark}"));
+                let boxes = words.map(|word| boxes(&mut fonts, &word, &picked));
+                assert_eq!(boxes, [2, 0], "{hidden:?}");
             }
         }
 

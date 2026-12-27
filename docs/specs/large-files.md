@@ -80,6 +80,8 @@ that nobody sits in front of a frozen window and wonders why.
   different ones still takes some seconds. One long run of zero bytes can take that long too: 200 KB about
   7 seconds with 334 fonts that all lack them. After that both are fast, until a font is loaded, another one
   is picked, or there have been more than 10,000 different ones.
+- One case stays as slow as the first time: a letter that a font draws as one with its accent, with a second
+  mark on it that no font has. It is looked for in all fonts each time, which takes about 2 ms with 576 fonts.
 
 ### Known problems
 
@@ -154,8 +156,11 @@ that nobody sits in front of a frozen window and wonders why.
   `text_editor::tests::without_a_font::a_character_is_not_missing_because_of_its_neighbour`,
   `text_editor::tests::without_a_font::a_word_whose_parts_are_out_of_order_is_laid_out`,
   `text_editor::tests::without_a_font::what_is_remembered_changes_no_text`.
-- No test: how much of this is remembered at most, because only cosmic-text itself can see that. And that a
-  word of one character is not checked for neighbours. That changes only the time, by up to a tenth.
+- No test: how much of this is remembered at most, because only cosmic-text itself can see that.
+- No test: a word of one character is not checked for neighbours, and nothing is looked up for a word that
+  lacks nothing. Both only save time, up to a tenth.
+- No test: that some more characters that nobody sees, such as U+200C, do not count as missing. It shows only
+  with fonts that the app does not bring.
 - No test: a large file on the command line asks when the window opens.
 - No test: `Load anyway` is red when edits would be lost.
 - No test: the measured times and the memory for opening.

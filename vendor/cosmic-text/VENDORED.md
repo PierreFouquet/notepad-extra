@@ -91,21 +91,28 @@ The authors' cure is
   its own, took 27 to 31 s in a release build. It now takes 0.03 s.
   `FontSystem` remembers what no font has. That is kept by cluster, which is a character with the marks on it,
   because the marks have to be in the same font. The family, the style, the stretch and the weight of the text are
-  kept with it, because the fonts to try are chosen by them, and so is its direction, because it decides whether
-  a bracket is mirrored. All of it is forgotten when a font is loaded, and after 10,000 clusters.
+  kept with it, because the fonts to try are chosen by them. So are the direction and the script of the word. They
+  decide whether a bracket is mirrored, and whether a letter is put together from its parts or taken apart: in a
+  word that starts with a Korean letter, harfrust does not put a letter and its accent together. All of it is
+  forgotten when a font is loaded. After 10,000 clusters, those of the same font, direction and script are.
   A cluster can also be missing because of its neighbours. In Devanagari, for example, a syllable is drawn as
   one, so if a font lacks one letter of it, the others are missing too. So a cluster counts only if each font
   lacks one of its characters. If not, `क्षि` turns into boxes after a syllable with a letter that no font has.
-  Joiners and variation selectors do not count there: nobody sees them, and many fonts do not list them.
+  A font also has a character if it has all its parts, because harfrust then draws it from them: U+212A, the sign
+  for Kelvin, is a K. swash knows the parts, so without the feature `swash` this is not looked at.
+  Joiners, variation selectors and all other characters that harfrust hides do not count as missing: nobody sees
+  them, and many fonts do not list them. The list is the one of `is_default_ignorable` in harfrust.
   Three things about clusters are easy to get wrong. If a word begins with a mark, harfrust puts later marks into
-  that first cluster. So a cluster with fewer glyphs than characters is left out. One with more is not, because the
-  Thai letter U+0E33 is drawn as two. And in some Tamil, Malayalam and Gurmukhi words the clusters are not in order,
-  so that one ends before it starts.
-  The first time takes about as long as before, and up to an eighth longer for a word of many characters that no
+  that first cluster. So a cluster with fewer glyphs than characters is left out. That also leaves out a letter
+  that is drawn as one with its accent and has a second mark that no font has: it is looked for each time, as
+  before. A cluster with more glyphs is not left out, because the Thai letter U+0E33 is drawn as two. And in some
+  Tamil, Malayalam and Gurmukhi words the clusters are not in order, so that one ends before it starts.
+  The first time takes about as long as before, and up to a fifth longer for a word of many characters that no
   font has. So 2,000 different ones still take 4 to 6 s, and one run of 200,000 zero bytes 7 s with 334 fonts that
   all lack them.
-  The picture stays the same. It was so in 19 million random texts with two fonts at a time, and in 316,000 with
-  the words of 261 languages and all 678 fonts. Each of these fonts was also the one that is asked for.
+  The picture stays the same, except in very rare texts. With the font of the app and two others at a time, 30
+  million random texts that mix scripts were the same. Without the font of the app, 2 of 110 million had one box
+  more. [The second review](../../docs/critiques/2026-12-27-486-full-2.md) says which.
 
 On the main branch of cosmic-text (`f9a7e68`, 2026-12-15) none of the five is fixed. None has been offered
 to its authors yet. All five changes also fit there.

@@ -160,7 +160,8 @@ fn rapid_tab_churn_never_underflows() {
     // Close the first tab far more often than there are tabs. There must always be
     // at least one document, and `active` must stay inside the list.
     for _ in 0..5000 {
-        update(&mut s, Message::TabClosed(0));
+        let first = s.docs[0].id;
+        update(&mut s, Message::TabClosed(first));
         assert!(!s.docs.is_empty());
         assert!(s.active < s.docs.len());
     }
@@ -212,8 +213,7 @@ fn closing_thousands_of_dirty_tabs_via_discard_is_bounded() {
     for _ in 0..5000 {
         let id = s.active_doc().id;
         let dirty = s.active_doc().dirty();
-        let active = s.active;
-        let fx = update(&mut s, Message::TabClosed(active));
+        let fx = update(&mut s, Message::TabClosed(id));
         if dirty {
             assert!(
                 matches!(fx.first(), Some(Effect::ConfirmClose { .. })),
@@ -319,7 +319,8 @@ fn many_large_tabs_are_retained_then_freed() {
     }
     // Freshly loaded tabs are clean, so each one closes without a question.
     for _ in 0..250 {
-        update(&mut s, Message::TabClosed(0));
+        let first = s.docs[0].id;
+        update(&mut s, Message::TabClosed(first));
         assert!(!s.docs.is_empty());
     }
     assert_eq!(s.docs.len(), 1);

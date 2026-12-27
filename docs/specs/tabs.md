@@ -44,7 +44,9 @@ belongs to its file, so switching away and back changes nothing.
 
 ### Closing
 
-- Every tab has a `×`. It closes that tab, active or not.
+- Every tab has a `×`. It closes that tab, active or not. A busy app can get both clicks of a
+  double-click on a `×` of the strip before it draws again. Only that tab closes then, and not the one
+  that takes its place.
 - A tab without unsaved changes closes at once, or as soon as its file is written. One with unsaved
   changes asks first; see [unsaved changes](unsaved-changes.md).
 - When the active tab closes, the tab on its right becomes active, or the last tab if there is none.
@@ -68,7 +70,6 @@ belongs to its file, so switching away and back changes nothing.
 
 - #409: if a file is opened again while its tab waits for a save to close, the app goes to the tab,
   which then closes. The text is saved.
-- #529: a double-click on the `×` of a tab while the app is busy also closes the tab that takes its place.
 - #244: in a narrow window the `×` of the active tab can be cut off.
 - #252: in the menu of `▾ N more`, the scroll bar covers the `×` of the entries.
 - #144: two tabs with the same language share the state of the highlighting, so an open comment in
@@ -114,7 +115,9 @@ belongs to its file, so switching away and back changes nothing.
   `app::tests::closing_a_clean_tab_needs_no_confirmation`,
   `app::tests::closing_last_tab_leaves_a_fresh_blank`,
   `app::tests::closing_a_tab_before_a_middle_active_shifts_focus_left`,
-  `tests::closing_the_active_tab_keeps_the_survivor_caret`.
+  `tests::closing_the_active_tab_keeps_the_survivor_caret`,
+  `app::tests::a_second_close_of_the_same_tab_closes_nothing`,
+  `ui_tests::two_clicks_on_one_close_button_close_one_tab`.
 - Tabs that do not fit: `tests::tab_overflow_splits_inline_vs_dropdown_and_keeps_active_visible`,
   `ui_tests::a_click_on_an_entry_of_an_open_menu_chooses_it`,
   `ui_tests::a_click_beside_an_open_menu_only_closes_it`,

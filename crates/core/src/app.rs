@@ -523,12 +523,14 @@ pub enum Message {
     SaveAbandoned { id: TabId },
     /// Focus the tab at `index` (ignored if out of range).
     TabSelected(usize),
-    /// Close the tab at `index`. A clean tab closes at once, or when its save is done if
+    /// Close the tab of document `id` (ignored if there is none). The place would not
+    /// do: a busy app gets two clicks on one `×` at once, and by the second one another
+    /// tab is at that place (#529). A clean tab closes at once, or when its save is done if
     /// one is running (#353). For a tab with unsaved changes, [`Effect::ConfirmClose`]
     /// lets the shell ask the user first, and the answer is one of the two messages
     /// below. An earlier [`Message::TabCloseSave`] for that tab no longer counts then.
     /// After the last tab closes, a blank one opens.
-    TabClosed(usize),
+    TabClosed(TabId),
     /// The user chose not to save an unsaved tab: close it now (#31).
     TabCloseDiscard(TabId),
     /// The user chose to save an unsaved tab before closing it (#31). Its tab
@@ -1056,10 +1058,10 @@ pub fn update(state: &mut State, message: Message) -> Vec<Effect> {
             title_effect(state)
         }
 
-        Message::TabClosed(index) => {
-            if index >= state.docs.len() {
-                return vec![]; // out of range: nothing to close
-            }
+        Message::TabClosed(id) => {
+            let Some(index) = state.docs.iter().position(|d| d.id == id) else {
+                return vec![]; // closed already
+            };
             match close_or_ask(state, index) {
                 Some(question) => vec![question],
                 None => title_effect(state),
@@ -2256,7 +2258,7 @@ mod tests {
         update(&mut s, Message::Undo);
         assert_eq!(s.active_doc().content(), "old");
         assert!(s.active_doc().dirty(), "the file can be empty");
-        assert!(confirm_close(&update(&mut s, Message::TabClosed(0))).is_some());
+        assert!(confirm_close(&close_tab(&mut s, 0)).is_some());
         // The next save that works ends that.
         saved(&mut s, id, "/t/a.txt");
         assert!(!s.active_doc().dirty());
@@ -2330,7 +2332,7 @@ mod tests {
         let mut s = State::default();
         load(&mut s, "/tmp/a.txt", "a");
         let closed = s.active_doc().id;
-        update(&mut s, Message::TabClosed(0));
+        close_tab(&mut s, 0);
         assert_eq!(s.docs.len(), 1);
         assert_ne!(s.active_doc().id, closed, "the tab is still open");
         assert!(s.active_doc().is_pristine_blank());
@@ -2382,7 +2384,7 @@ mod tests {
         assert_eq!(s.active, 2);
         let focused = s.active_doc().id;
 
-        update(&mut s, Message::TabClosed(0)); // remove one before active
+        close_tab(&mut s, 0); // remove one before active
         assert_eq!(s.docs.len(), 3);
         assert_eq!(s.active, 1, "focus shifts left with the closed tab");
         assert_eq!(
@@ -2809,7 +2811,26 @@ mod tests {
         assert_eq!((s.active_doc().id, s.docs.len()), (id, 2));
     }
 
+    #[test]
+    fn a_second_close_of_the_same_tab_closes_nothing() {
+        // Regression (#529): it closed the tab that had taken the place.
+        let mut s = State::default();
+        for path in ["/t/a.txt", "/t/b.txt", "/t/c.txt"] {
+            load(&mut s, path, path);
+        }
+        let ids: Vec<TabId> = s.docs.iter().map(|d| d.id).collect();
+        update(&mut s, Message::TabClosed(ids[0]));
+        assert!(update(&mut s, Message::TabClosed(ids[0])).is_empty());
+        assert!(s.docs.iter().map(|d| d.id).eq(ids[1..].iter().copied()));
+    }
+
     // ---- Closing a tab with unsaved changes (#31) ----
+
+    /// What a click on the `×` of the tab at `index` does.
+    fn close_tab(s: &mut State, index: usize) -> Vec<Effect> {
+        let id = s.docs[index].id;
+        update(s, Message::TabClosed(id))
+    }
 
     /// The `(id, title)` of the `ConfirmClose` among the effects, if there is one.
     fn confirm_close(fx: &[Effect]) -> Option<(TabId, &str)> {
@@ -2824,7 +2845,7 @@ mod tests {
         let mut s = State::default();
         load(&mut s, "/t/a.txt", "hello"); // reuses the blank → one clean doc
         update(&mut s, Message::NewTab); // a second, pristine blank tab
-        let fx = update(&mut s, Message::TabClosed(0)); // close the clean loaded tab
+        let fx = close_tab(&mut s, 0); // close the clean loaded tab
         assert!(confirm_close(&fx).is_none(), "a clean tab closes at once");
         assert_eq!(s.docs.len(), 1);
     }
@@ -2836,7 +2857,7 @@ mod tests {
         update(&mut s, Message::Edited("unsaved".into()));
         let id = s.active_doc().id;
         update(&mut s, Message::NewTab); // another tab is active
-        let fx = update(&mut s, Message::TabClosed(0));
+        let fx = close_tab(&mut s, 0);
         // The tab stays, and the shell is asked to show the question with the
         // document's name.
         assert_eq!(s.docs.len(), 2);
@@ -2850,7 +2871,7 @@ mod tests {
         // yet, so the tab is still open and still unsaved.
         let mut s = State::default();
         update(&mut s, Message::Edited("keep me".into()));
-        let fx = update(&mut s, Message::TabClosed(0));
+        let fx = close_tab(&mut s, 0);
         assert!(confirm_close(&fx).is_some());
         assert!(s.pending_close.is_empty(), "the next save closes the tab");
         assert_eq!(s.docs.len(), 1);
@@ -2865,7 +2886,7 @@ mod tests {
         update(&mut s, Message::NewTab); // doc 1
         update(&mut s, Message::Edited("dirty".into())); // doc 1 dirty
         let id = s.active_doc().id;
-        update(&mut s, Message::TabClosed(1)); // asks (dirty)
+        close_tab(&mut s, 1); // asks (dirty)
         update(&mut s, Message::TabCloseDiscard(id)); // user chose "Don't Save"
         assert_eq!(s.docs.len(), 1);
         assert_eq!(s.active_doc().content(), "a"); // doc 0 is active now
@@ -2884,7 +2905,7 @@ mod tests {
         update(&mut s, Message::Edited("ccc".into()));
         let active_id = s.active_doc().id;
         assert_eq!(s.docs.len(), 3);
-        update(&mut s, Message::TabClosed(1)); // ask about doc 1
+        close_tab(&mut s, 1); // ask about doc 1
         update(&mut s, Message::TabCloseDiscard(dirty_id));
         assert_eq!(s.docs.len(), 2);
         assert_eq!(s.active_doc().id, active_id, "focus stays on the same doc");
@@ -2899,7 +2920,7 @@ mod tests {
         update(&mut s, Message::SetEncoding("Windows-1252".into()));
         let id = s.active_doc().id;
         load(&mut s, "/t/other.txt", "other"); // doc 1: active
-        update(&mut s, Message::TabClosed(0)); // asks
+        close_tab(&mut s, 0); // asks
         let fx = update(&mut s, Message::TabCloseSave(id));
         // The document has a path, so it is written there, with its own line endings and
         // encoding. Its tab stays open until that is done.
@@ -2931,7 +2952,7 @@ mod tests {
         update(&mut s, Message::SetEncoding("Windows-1252".into()));
         let id = s.active_doc().id;
         load(&mut s, "/t/other.txt", "other\r\n"); // doc 1: active
-        update(&mut s, Message::TabClosed(0)); // asks
+        close_tab(&mut s, 0); // asks
         let fx = update(&mut s, Message::TabCloseSave(id));
         assert_eq!(fx, vec![Effect::PickSavePath { id }]); // needs a destination
         assert_eq!(s.docs.len(), 2);
@@ -2975,7 +2996,7 @@ mod tests {
         let mut s = State::default();
         update(&mut s, Message::Edited("scratch".into()));
         let id = s.active_doc().id;
-        update(&mut s, Message::TabClosed(0));
+        close_tab(&mut s, 0);
         update(&mut s, Message::TabCloseSave(id)); // sets pending_close
         // A cancelled save of another tab does not matter.
         update(&mut s, Message::SaveAbandoned { id: id + 1 });
@@ -4872,7 +4893,7 @@ mod tests {
         // because the file has the one of the other program.
         let mut s = State::default();
         let id = kept_mine(&mut s);
-        let fx = update(&mut s, Message::TabClosed(0));
+        let fx = close_tab(&mut s, 0);
         assert!(matches!(fx.as_slice(), [Effect::ConfirmClose { id: asked, .. }] if *asked == id));
         let fx = update(&mut s, Message::QuitRequested);
         assert_eq!(fx, [Effect::ConfirmQuit { dirty: 1 }]);
@@ -5045,7 +5066,7 @@ mod tests {
     fn saving_before_close_asks_before_overwriting_a_changed_file() {
         let mut s = State::default();
         let id = edited_and_changed_on_disk(&mut s, "/t/a.txt");
-        update(&mut s, Message::TabClosed(0));
+        close_tab(&mut s, 0);
         let fx = update(&mut s, Message::TabCloseSave(id));
         assert_eq!(fx, vec![ask_to_overwrite(id, "a.txt")]);
         // "Overwrite" writes the file, and then the tab closes.
@@ -5261,7 +5282,7 @@ mod tests {
         let mut s = State::default();
         let id = edited_and_changed_on_disk(&mut s, "/t/a.txt");
         update(&mut s, Message::TabCloseSave(id));
-        assert!(confirm_close(&update(&mut s, Message::TabClosed(0))).is_some());
+        assert!(confirm_close(&close_tab(&mut s, 0)).is_some());
         saved(&mut s, id, "/t/a.txt");
         assert_eq!(s.active_doc().id, id, "the tab stays open");
 
@@ -5280,7 +5301,7 @@ mod tests {
         let a = edited_and_changed_on_disk(&mut s, "/t/a.txt");
         edited_and_changed_on_disk(&mut s, "/t/b.txt");
         update(&mut s, Message::TabCloseSave(a));
-        assert!(confirm_close(&update(&mut s, Message::TabClosed(1))).is_some());
+        assert!(confirm_close(&close_tab(&mut s, 1)).is_some());
         saved(&mut s, a, "/t/a.txt");
         assert!(s.docs.iter().all(|d| d.id != a), "the first tab is closed");
     }
@@ -5743,7 +5764,7 @@ mod tests {
         update(&mut s, Message::Undo);
         assert_eq!(s.active_doc().content(), "old");
         assert!(s.active_doc().dirty(), "the file will hold \"new\"");
-        assert!(confirm_close(&update(&mut s, Message::TabClosed(0))).is_some());
+        assert!(confirm_close(&close_tab(&mut s, 0)).is_some());
         let fx = update(&mut s, Message::QuitRequested);
         assert_eq!(confirm_quit(&fx), Some(1));
         update(&mut s, write_done(&save));
@@ -5887,7 +5908,7 @@ mod tests {
         for (message, is_changed) in [
             (Message::SaveAsRequested { id: b }, false),
             (Message::SaveRequested, true),
-            (Message::TabClosed(0), false),
+            (Message::TabClosed(s.docs[0].id), false),
         ] {
             let mut s = s.clone();
             update(&mut s, Message::QuitDiscardAll);
@@ -6149,7 +6170,7 @@ mod tests {
         let id = s.active_doc().id;
         let save = update(&mut s, Message::SaveRequested);
         update(&mut s, Message::QuitRequested);
-        assert_eq!(update(&mut s, Message::TabClosed(0)), title_effect(&s));
+        assert_eq!(close_tab(&mut s, 0), title_effect(&s));
         assert_eq!(s.active_doc().id, id, "the tab waits too");
         assert!(!has_quit(&update(&mut s, write_failed(&save))));
         // A later save closes neither the tab nor the app.
@@ -6175,7 +6196,7 @@ mod tests {
     fn after_discard_all_was_called_off_by_a_failed_save_the_app_asks_as_before() {
         // Regression (#353): the app closed by itself with a much later save, and dropped
         // what was unsaved then.
-        for later in [Message::TabClosed(0), Message::QuitRequested] {
+        for closes in [true, false] {
             let mut s = State::default();
             load_with_meta(&mut s, "/t/a.txt", "a", meta(1, 1));
             let id = s.active_doc().id;
@@ -6198,6 +6219,11 @@ mod tests {
             assert_eq!(saved(&mut s, other, "/t/other.txt"), title_effect(&s));
             assert_eq!(s.docs.len(), 2);
             // The old answer does not count for a new question.
+            let later = if closes {
+                Message::TabClosed(id)
+            } else {
+                Message::QuitRequested
+            };
             let fx = update(&mut s, later);
             assert!(confirm_close(&fx).is_some() || confirm_quit(&fx) == Some(1));
         }
@@ -6576,7 +6602,7 @@ mod tests {
                 11 => {
                     w.may_stay_open(id); // quitting can be waiting for this tab (#313)
                     w.closing.insert(id, true);
-                    w.send(&mut s, Message::TabClosed(index))?;
+                    w.send(&mut s, Message::TabClosed(id))?;
                 }
                 12 => {
                     w.may_stay_open(id);
@@ -6747,7 +6773,7 @@ mod tests {
             vec![Effect::PickSavePath { id }]
         );
         // For a tab that has been closed there is nothing to save.
-        update(&mut s, Message::TabClosed(1));
+        close_tab(&mut s, 1);
         assert!(update(&mut s, Message::SaveAsRequested { id }).is_empty());
     }
 
@@ -6827,7 +6853,7 @@ mod tests {
                 meta: Ok(meta(4, 9)),
             },
         );
-        update(&mut s, Message::TabClosed(0)); // A is clean: it closes at once
+        close_tab(&mut s, 0); // A is clean: it closes at once
         assert_eq!(s.docs.len(), 1);
         assert_eq!(s.active_doc().id, open);
 
@@ -6913,7 +6939,7 @@ mod tests {
             Just(Message::Undo),
             Just(Message::Redo),
             (0usize..6).prop_map(Message::TabSelected),
-            (0usize..6).prop_map(Message::TabClosed),
+            (0u64..8).prop_map(Message::TabClosed),
             // Closing a tab with unsaved changes (#31). The ids are small, so that
             // they often belong to a real document and both answers get tested.
             (0u64..8).prop_map(Message::TabCloseDiscard),

@@ -330,18 +330,20 @@ fn swap_in_with(
 /// its place would lose something, or if this cannot be found out (ADR-0262).
 #[cfg(windows)]
 fn replaceable(path: &Path) -> Option<(String, u32)> {
-    use co::{DISPOSITION, DRIVE, FILE_ATTRIBUTE, GENERIC};
+    use co::{DISPOSITION, DRIVE, FILE_ATTRIBUTE, FILE_VOL, GENERIC};
     use std::os::windows::fs::OpenOptionsExt;
 
     let target = path.canonicalize().ok()?.into_os_string();
     let target = target.into_string().ok()?;
     let root = winsafe::GetVolumePathName(&target).ok()?;
-    let mut file_system = String::new();
-    let name = Some(&mut file_system);
-    winsafe::GetVolumeInformation(Some(&root), None, None, None, None, name).ok()?;
-    // A server can call its drive NTFS too, even one that runs Linux.
-    let drive = winsafe::GetDriveType(Some(&root));
-    if file_system != "NTFS" || ![DRIVE::FIXED, DRIVE::REMOVABLE].contains(&drive) {
+    let (mut name, mut marks) = (String::new(), FILE_VOL::default());
+    let root = Some(root.as_str());
+    winsafe::GetVolumeInformation(root, None, None, None, Some(&mut marks), Some(&mut name))
+        .ok()?;
+    // A server can call its drive NTFS too, even one that runs Linux. So can a program that
+    // provides a drive, but it has no journal of all changes, as NTFS has.
+    let is_ntfs = name == "NTFS" && marks.has(FILE_VOL::SUPPORTS_USN_JOURNAL);
+    if !is_ntfs || ![DRIVE::FIXED, DRIVE::REMOVABLE].contains(&winsafe::GetDriveType(root)) {
         return None;
     }
     // Where the user may not delete files, Windows does not swap them, and the new one could

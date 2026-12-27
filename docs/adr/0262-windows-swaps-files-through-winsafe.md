@@ -32,7 +32,9 @@ A save swaps only where nothing is known to get lost. In all other cases it writ
 before:
 
 - The drive does not have the file system NTFS, or it is not in or at this computer. A server can call
-  its drive NTFS too, so the kind of drive counts as well.
+  its drive NTFS too, so the kind of drive counts as well. So can a program that provides a drive, for
+  example one made with Dokany. By default such a drive has no journal of all changes, as NTFS has, so a
+  save looks for that mark too. Nobody has tried such a drive.
 - The file has a second name (a hard link).
 - Another program has the file open, whatever it does with it. After a swap it would go on with the old
   one.

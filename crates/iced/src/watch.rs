@@ -44,25 +44,13 @@ pub struct Watchers<W = RecommendedWatcher> {
     _poll: Option<PollWatcher>,
 }
 
-/// Look at the files at `paths`. A pipe is left out, because it cannot be read a second
-/// time. A folder is not, because then the file itself is gone.
+/// Look at the files at `paths`, without pipes and devices ([`core::io::look_at`]).
 ///
 /// On a drive that no longer answers this can take a minute, so it must run neither on the
 /// window's thread nor on one of iced's own (#424).
 pub fn look_at(paths: Vec<PathBuf>) -> HashMap<PathBuf, Look> {
-    let look = |path: PathBuf| match std::fs::metadata(&path) {
-        Ok(file) if !file.is_file() && !file.is_dir() => None,
-        file => Some((path, look_of(file))),
-    };
+    let look = |path: PathBuf| core::io::look_at(&path).map(|look| (path, look));
     paths.into_iter().filter_map(look).collect()
-}
-
-/// The [`Look`] of a `file` that the system was asked about.
-pub fn look_of(file: std::io::Result<std::fs::Metadata>) -> Look {
-    match file {
-        Ok(file) => Ok((file.modified().ok(), file.len())),
-        Err(e) => Err(e.kind()),
-    }
 }
 
 /// What identifies the version of the file at `path` that was just written there: a hash and the

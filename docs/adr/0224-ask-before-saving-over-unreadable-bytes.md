@@ -19,7 +19,7 @@ through every edit which `�` stands for which bytes.
 ## Decision
 
 The app remembers that a file held bytes it could not read, says so, and asks before the first save.
-It uses the question that already exists for a file that another program has changed (ADR-0130).
+It uses the question that already exists for a file that another program has changed (ADR-0271).
 
 ## Consequences
 

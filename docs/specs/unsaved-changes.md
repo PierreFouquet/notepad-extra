@@ -91,6 +91,9 @@ The app shows which files have unsaved changes and asks before it throws any of 
   app.
 - #305: a double click on `Overwrite` while quitting also answers the question about the next file,
   which appears between the two clicks.
+- #305, too: a double click on `Don’t Save` for the tab that quitting asks about can do the same. The
+  next question takes its place, and with a long file name and then a short one, `Overwrite` is where
+  `Don’t Save` was. What another program wrote to the next file is then lost.
 - #305, too: when the tab that is being closed is not the active one, a double click on `Overwrite`
   can press `Reload` in the announcement for the active tab. Its unsaved text is then gone.
 - #305, too: a tab that was edited while it was saved for closing is asked about again as soon as the

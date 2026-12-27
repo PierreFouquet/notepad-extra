@@ -76,9 +76,9 @@ that nobody sits in front of a frozen window and wonders why.
   of a second, and so does undoing it: about 0.1 s for 50,000 lines, and 0.4 s for 200,000. With
   highlighting, #138 comes on top.
 - A character that no font has, such as a rare Chinese one, is looked for in all fonts of the computer when
-  it is laid out for the first time. That takes about 5 ms with 678 fonts, so a line with thousands of
+  it is laid out for the first time. That takes 3 to 5 ms with 678 fonts, so a line with thousands of
   different ones still takes some seconds. One long run of zero bytes can take that long too: 200 KB about
-  8 seconds with 334 fonts that all lack them. After that, until a font is loaded, both are fast.
+  7 seconds with 334 fonts that all lack them. After that, until a font is loaded, both are fast.
 
 ### Known problems
 

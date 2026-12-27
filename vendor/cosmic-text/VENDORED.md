@@ -94,8 +94,8 @@ The authors' cure is
   turned into boxes after a syllable with a letter that no font has. And if a run begins with a mark, harfrust
   puts later marks into that first cluster. So a cluster is left out if it does not have one glyph for each
   of its characters.
-  The first time takes about a tenth longer than before. So 2,000 different characters still take 6 to 10 s,
-  and one run of 200,000 zero bytes 8 s with 334 fonts that all lack them.
+  The first time takes up to a tenth longer than before. So 2,000 different characters still take about 6 s,
+  and one run of 200,000 zero bytes 7 s with 334 fonts that all lack them.
   The picture stays the same. It was so in 87,060 words of 261 languages, each upright and in italics, and in
   68,386 random texts with 678 fonts, and in 8.4 million with only the app's own fonts.
 

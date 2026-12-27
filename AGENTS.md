@@ -336,8 +336,8 @@ avoided. None is a bug to fix in passing. A change to one of them is a separate 
   question before opening limits this.
 - If some bytes of a file are not valid in the encoding that its first part shows, the encoding is guessed from
   more of it, up to the whole file, at up to 0.17 s per MB (ADR-0259).
-- A character that no font has is looked for in all fonts of the computer once (#486): about 5 ms with 678
-  fonts, and 8 s for one run of 200 KB of zero bytes with 334 fonts that lack them.
+- A character that no font has is looked for in all fonts of the computer once (#486): 3 to 5 ms with 678
+  fonts, and 7 s for one run of 200 KB of zero bytes with 334 fonts that lack them.
 - Saving copies the text once, because `Effect::WriteFile` holds its own `String` (ADR-0004): 1 ms at 12 MB,
   little beside the writing itself. #147 is about removing it. A save that waits for an earlier
   one to the same file keeps its copy until its turn (ADR-0249).

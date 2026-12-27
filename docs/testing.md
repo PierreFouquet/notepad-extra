@@ -139,6 +139,19 @@ The shell draws the state and carries out the effects (ADR-0004). Its tests open
   `Shell::update`. So a test fails if a button is missing or does the wrong thing. A click on **New**
   opens a second tab, a click on **About** opens the panel. These tests run on all systems (ADR-0110).
 
+Both draw in the font that the app brings, because `Shell::new` loads it in a test and makes it iced's default
+font. A test that needs only an editor makes one with `content_of`, which does the same. If it then puts the
+editor into a `Simulator` and sets no font, the text is in Fira Sans, which `iced_test` brings. Letters that
+these fonts do not have, such as Hebrew ones, still come from the computer. If it does not have them either,
+they are boxes, and the tests pass all the same. So they also run in a bare container (#504). On Linux you can
+try that with `bwrap`. Leave out the folders that you do not have:
+
+```sh
+bwrap --dev-bind / / --tmpfs /usr/share/fonts --tmpfs /usr/local/share/fonts \
+  --tmpfs ~/.fonts --tmpfs ~/.local/share/fonts \
+  cargo test --locked --package notepad-iced
+```
+
 Neither of them notices when the real window does not open. So CI also starts the built app on Linux and
 waits for its window, on X11 and on Wayland, with `packaging/smoke-linux.sh` (ADR-0093). Then it
 ends the Wayland display, and the app has to say so instead of vanishing (#187).

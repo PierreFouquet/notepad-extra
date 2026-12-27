@@ -287,14 +287,15 @@ fn swap_in(
         renamed => renamed?,
     }
     // Without these waits, a power cut right after the save can bring the old text back. They come
-    // in this order and while `old_file` is still open (ADR-0264).
-    if let Some(folder) = target.parent() {
-        match File::open(folder) {
-            Err(e) if e.kind() == PermissionDenied => {} // the user may not list the folder
-            folder => wait(&folder?)?,
-        }
-    }
+    // in this order and while `old_file` is still open. The file is waited for even if that fails
+    // for the folder, or FAT could lose both texts (ADR-0264).
+    let folder_waited = match target.parent().map(File::open) {
+        Some(Ok(folder)) => wait(&folder),
+        Some(Err(e)) if e.kind() != PermissionDenied => Err(e),
+        _ => Ok(()), // the user may not list the folder
+    };
     wait(&file)?;
+    folder_waited?;
     Ok(true)
 }
 
@@ -963,27 +964,32 @@ mod tests {
         }
 
         /// A program may only open so many files at once. At that limit, no new file can be
-        /// made. This stands in for a disk that fails.
+        /// made, or the folder cannot be opened after the swap. This stands in for a disk that
+        /// fails.
         #[test]
-        fn a_save_that_cannot_make_a_new_file_leaves_the_old_text() {
-            const NAME: &str = "a_save_that_cannot_make_a_new_file_leaves_the_old_text";
-            if let Some(path) = std::env::var_os(SAVE_TO) {
+        fn a_save_that_cannot_open_a_file_fails_and_leaves_a_whole_text() {
+            const NAME: &str = "a_save_that_cannot_open_a_file_fails_and_leaves_a_whole_text";
+            if let Some(path) = std::env::var_os(SAVE_TO).map(PathBuf::from) {
                 let mut files: Vec<File> =
                     std::iter::from_fn(|| File::open("/dev/null").ok()).collect();
-                files.pop(); // the old file can still be opened, but then no other
-                let saved = write_file_bytes(Path::new(&path), b"new");
+                // The old file can still be opened, and in the second case the new one too.
+                let more = if path.ends_with("old") { 1 } else { 2 };
+                files.truncate(files.len() - more);
+                let saved = write_file_bytes(&path, b"new");
                 drop(files);
                 assert!(saved.is_err());
                 return;
             }
 
-            let dir = tempdir().expect("tempdir");
-            let path = dir.path().join("a.txt");
-            fs::write(&path, "old").expect("seed the file");
-            let output = run_again(NAME, "ulimit -n 50", &path);
-            let stdout = String::from_utf8_lossy(&output.stdout);
-            assert!(stdout.contains("1 passed"), "{stdout}");
-            assert_eq!(fs::read(&path).expect("read"), b"old");
+            for text_left in ["old", "new"] {
+                let dir = tempdir().expect("tempdir");
+                let path = dir.path().join(text_left);
+                fs::write(&path, "old").expect("seed the file");
+                let output = run_again(NAME, "ulimit -n 50", &path);
+                let stdout = String::from_utf8_lossy(&output.stdout);
+                assert!(stdout.contains("1 passed"), "{stdout}");
+                assert_eq!(fs::read_to_string(&path).expect("read"), text_left);
+            }
         }
 
         /// Run `other` again and again until `saves`, in a second thread, is done.
@@ -1405,7 +1411,8 @@ mod tests {
 
         #[test]
         fn an_error_of_any_wait_is_an_error_of_the_save_and_leaves_a_whole_text() {
-            for (failing, text_left) in [(1, "old"), (2, "new"), (3, "new")] {
+            // If the wait for the folder fails, the save still waits for the file.
+            for (failing, all_waits, text_left) in [(1, 1, "old"), (2, 3, "new"), (3, 3, "new")] {
                 let dir = tempdir().expect("tempdir");
                 let path = dir.path().join("a.txt");
                 fs::write(&path, "old").expect("seed the file");
@@ -1419,6 +1426,7 @@ mod tests {
                 };
                 let failed = Err(io::Error::from(Errno::IO).into());
                 assert_eq!(swap_in(&path, b"new", None, wait), failed, "{failing}");
+                assert_eq!(waits.get(), all_waits, "{failing}");
                 assert_eq!(fs::read_to_string(&path).expect("read"), text_left);
                 assert_eq!(names_in(dir.path()), ["a.txt"]);
             }

@@ -183,7 +183,7 @@ How files are opened and saved. The app changes nothing in them that the user di
   `io::tests::saving_over_a_file_leaves_only_the_new_text`.
 - The old text or the new one:
   `io::tests::replacing::a_save_that_ends_halfway_leaves_the_old_file_whole`,
-  `io::tests::replacing::a_save_that_cannot_make_a_new_file_leaves_the_old_text`,
+  `io::tests::replacing::a_save_that_cannot_open_a_file_fails_and_leaves_a_whole_text`,
   `io::tests::replacing::a_save_that_swaps_leaves_the_old_file_alone`,
   `io::tests::replacing::two_saves_at_once_do_not_mix`,
   `io::tests::replacing::a_save_looks_again_if_a_link_is_changed_meanwhile`,

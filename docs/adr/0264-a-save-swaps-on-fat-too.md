@@ -53,7 +53,11 @@ takes its place.
   types the order made no difference.
 - A save takes longer, in the background. On a laptop with an SSD and ext4 it took 2.2 ms instead of 1.3 ms
   for 1 KB, and 2.6 ms instead of 1.7 ms for 100 KB. For 12 MB, 35 instead of 34 ms, it hardly shows. The
-  order of the two waits makes no difference there. A stick or a hard disk takes longer.
+  order of the two waits makes no difference there. On a virtual stick that writes 20 MB a second, the first of
+  the two took 1 to 9 ms. A real stick or a hard disk takes longer.
+- If the wait for the folder fails, the save still waits for the file. On FAT, only that writes down where the
+  new text is, and the old text is free as soon as the save ends. When it was left out, the file could not be
+  read at 116 of 262 moments after such a save, and with it at none of 259.
 - If one of the two waits fails, the save fails although the new text is in the file. The tab stays unsaved,
   and the next save asks first, as after any save that has failed (ADR-0271). If the tab is gone by then, the
   text comes back as a new one (ADR-0274).
@@ -62,6 +66,8 @@ takes its place.
 - Desktops mount FAT in a way that shows only `.bat`, `.com` and `.exe` files as executable (`showexec`). After
   a save, such a file is no longer that, because Linux goes by the `.tmp` name that it had at first, and does
   not say that it refuses the old permissions. It is executable again when the drive is plugged in again.
+- The app looks at the time of the new file only after the two waits. What another program writes meanwhile is
+  not noticed if the size stays the same. That moment was very short before (#500).
 - A folder that the user may not list cannot be waited for. The save counts as done then.
 - A drive that belongs to root and that everybody may write to (`umask=000`) works too, because the save
   sets permissions only if they differ. If they may not be set, it writes into the old file as before. It

@@ -181,7 +181,7 @@ shipped under their permissive branch.
 | pollster | 1.0.3 | MIT OR Apache-2.0 |
 | powerfmt | 0.2.1 | MIT OR Apache-2.0 |
 | proc-macro-crate | 3.5.0 | MIT OR Apache-2.0 |
-| proc-macro2 | 1.0.111 | MIT OR Apache-2.0 |
+| proc-macro2 | 1.0.112 | MIT OR Apache-2.0 |
 | proptest | 1.12.0 | MIT OR Apache-2.0 |
 | quick-error | 1.2.3 | MIT/Apache-2.0 |
 | quick-xml | 0.41.0 | MIT |

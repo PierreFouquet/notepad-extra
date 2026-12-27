@@ -2955,6 +2955,127 @@ mod tests {
         );
     }
 
+    /// Lines that are pasted before others, or deleted, are all moved at once and not one by
+    /// one (#469). One by one, this takes well over 5 s even in a release build, and not 0.2 s.
+    #[test]
+    fn many_lines_go_in_and_out_at_once() {
+        let half = "let value = 0;\n".repeat(50_000);
+        let paste = || Action::Edit(Edit::Paste(Arc::new(half.clone())));
+        let mut content = Content::<iced::Renderer>::with_text("last");
+        let started = Instant::now();
+        content.perform(Action::Move(Motion::DocumentStart));
+        content.perform(paste());
+        content.perform(Action::Move(Motion::DocumentStart));
+        content.perform(paste());
+        assert_eq!(content.line_count(), 100_001);
+        assert!(content.text() == format!("{half}{half}last"));
+
+        content.perform(Action::SelectAll);
+        content.perform(Action::Edit(Edit::Delete));
+        assert_eq!(content.text(), "");
+        let elapsed = started.elapsed();
+        assert!(elapsed < Duration::from_secs(5), "it took {elapsed:?}");
+    }
+
+    /// Lays `text` out in the font of this name. The app's own fonts are there too.
+    fn laid_out(text: &str, font: &'static str) -> Content<iced::Renderer> {
+        for face in crate::fonts::BUNDLED_FONT_FACES {
+            let mut fonts = iced_graphics::text::font_system().write().unwrap();
+            fonts.load_font((*face).into());
+        }
+        let mut content = Content::<iced::Renderer>::with_text(text);
+        content.0.get_mut().editor.update(
+            Size::new(500.0, 200.0),
+            iced::Font::with_name(font),
+            Pixels(16.0),
+            LineHeight::default(),
+            Wrapping::None,
+            &mut highlighter::PlainText,
+        );
+        content
+    }
+
+    /// A long run of characters that no font has (#294). When cosmic-text kept a list of
+    /// them, it looked each one up in all of it. It has only the app's own fonts here, because
+    /// each font that it tries takes time (#486), and some computers have hundreds.
+    #[test]
+    fn a_long_line_that_no_font_has_opens_quickly() {
+        use iced_graphics::text::cosmic_text::{Attrs, Buffer, Family, FontSystem, Metrics};
+        use iced_graphics::text::cosmic_text::{Shaping, fontdb::Database};
+        let mut faces = Database::new();
+        for face in crate::fonts::BUNDLED_FONT_FACES {
+            faces.load_font_data(face.to_vec());
+        }
+        let mut fonts = FontSystem::new_with_locale_and_db("en-US".into(), faces);
+        let mut buffer = Buffer::new(&mut fonts, Metrics::new(16.0, 20.0));
+        let attrs = Attrs::new().family(Family::Name("DejaVu Sans Mono"));
+        let zeros = "\0".repeat(40_000);
+        let started = Instant::now();
+        buffer.set_text(&mut fonts, &zeros, &attrs, Shaping::Advanced, None);
+        buffer.shape_until_scroll(&mut fonts, false);
+        let elapsed = started.elapsed();
+        assert!(elapsed < Duration::from_secs(4), "it took {elapsed:?}");
+    }
+
+    /// Characters that the font does not have come from another one, each at its own place and
+    /// without a box beside it (#294). All others stay in their font. The font for icons, which
+    /// iced always has, knows U+E800 and no letters. DejaVu Sans Mono knows the letters, and
+    /// cosmic-text tries it a second time before the one for icons.
+    #[test]
+    fn characters_from_another_font_stay_in_their_place() {
+        let glyphs = |text: &str, font: &'static str| {
+            let content = laid_out(text, font);
+            let content = content.0.borrow();
+            let shape = content.editor.buffer().lines[0].shape_opt().unwrap();
+            let words = shape.spans.iter().flat_map(|span| &span.words);
+            words
+                .flat_map(|word| &word.glyphs)
+                .cloned()
+                .collect::<Vec<_>>()
+        };
+        let text = "ab\u{e800}cd\u{e800}e";
+        for font in ["Iced-Icons", "DejaVu Sans Mono"] {
+            let glyphs = glyphs(text, font);
+            let places: Vec<_> = glyphs.iter().map(|glyph| glyph.start..glyph.end).collect();
+            let letters = text.char_indices().map(|(at, c)| at..at + c.len_utf8());
+            assert_eq!(places, letters.collect::<Vec<_>>(), "{font}");
+            let boxes = glyphs.iter().filter(|glyph| glyph.glyph_id == 0).count();
+            assert_eq!(boxes, 0, "{font}");
+            let mut fonts = iced_graphics::text::font_system().write().unwrap();
+            let own = |id| fonts.raw().db().face(id).unwrap().families[0].0 == font;
+            let own: Vec<_> = glyphs.iter().map(|glyph| glyph.font_id).map(own).collect();
+            let has = text
+                .chars()
+                .map(|c| (c == '\u{e800}') == (font == "Iced-Icons"));
+            assert_eq!(own, has.collect::<Vec<_>>(), "{font}");
+        }
+        // Behind U+202E, all of it goes from right to left.
+        let backwards = glyphs(&format!("\u{202e}{text}"), "Iced-Icons");
+        let starts: Vec<_> = backwards.iter().map(|glyph| glyph.start).collect();
+        assert_eq!(starts, [13, 10, 9, 8, 5, 4, 3]);
+    }
+
+    /// Where the word before the caret starts is looked for from the start of the line (#321).
+    /// From its end, a double-click or Ctrl+Left in this line takes seconds and not 0.02 s.
+    /// Other tests can hold the fonts for a while, so the fastest of three tries counts.
+    #[test]
+    fn the_word_before_many_flags_is_found_quickly() {
+        let text = format!("one two {}", "\u{1F1EC}\u{1F1E7}".repeat(6_000));
+        let mut content = Content::<iced::Renderer>::with_text(&text);
+        let tries = (0..3).map(|_| {
+            content.perform(Action::Move(Motion::End));
+            let started = Instant::now();
+            content.perform(Action::SelectWord);
+            assert!(content.selection().as_deref() == Some(&text[4..]));
+            content.perform(Action::Move(Motion::End));
+            content.perform(Action::Move(Motion::WordLeft));
+            assert_eq!(content.cursor().position.column, 4);
+            started.elapsed()
+        });
+        let fastest = tries.min().unwrap();
+        assert!(fastest < Duration::from_secs(1), "it took {fastest:?}");
+    }
+
     /// Replacing, undoing and redoing something on screen does not move the view
     /// (#137). If the shell rebuilt the editor's text instead of changing it in place,
     /// the view would jump to the top.
@@ -2965,7 +3086,7 @@ mod tests {
         let (mut shell, _) = Shell::new();
         let _ = shell.update(Message::FileRead {
             file: notepad_core::FileToRead::opening("/tmp/scroll.txt"),
-            result: Ok(text.into_bytes()),
+            result: crate::tests::read_as(text),
         });
         let id = shell.core.active_doc().id;
         // What a frame does: the editor scrolls until a moved caret is visible.
@@ -4656,7 +4777,7 @@ mod tests {
     /// at `\r` and `\n`, but for the Unicode rules on direction a paragraph also ends at
     /// U+2029, U+0085 and U+001C to U+001E. cosmic-text 0.15.0 panics on every one of
     /// these lines. Our patched copy in `vendor/cosmic-text` lays out the whole line in
-    /// the direction of its first paragraph (ADR-0099).
+    /// the direction of its first paragraph (ADR-0263).
     fn mixed_direction_lines() -> Vec<(&'static str, String, bool)> {
         vec![
             ("LTR PS RTL", format!("abc\u{2029}{HEB}"), false),

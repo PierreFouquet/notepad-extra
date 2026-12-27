@@ -209,7 +209,7 @@ Cargo.toml               # The workspace: shared version and build settings
 crates/syntax/           # The languages and their colours
 crates/core/             # What the app does, without a window
 crates/iced/             # The window; builds the program `notepad-extra`
-vendor/cosmic-text/      # A copy of cosmic-text 0.15.0 with a fix that is not released yet (#149)
+vendor/cosmic-text/      # A copy of cosmic-text 0.15.0 with fixes that are not released yet
 packaging/               # Builds the packages, installs them and tries them
 icons/                   # The app's icons for all systems
 docs/README.md           # Where the specs, decisions, design lists and checklists are

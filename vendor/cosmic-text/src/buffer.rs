@@ -1250,9 +1250,10 @@ impl Buffer {
                     cursor.index = line
                         .text()
                         .unicode_word_indices()
-                        .rev()
+                        // NOTEPAD-EXTRA(#321): forwards, `.rev()` takes far too long over flags
                         .map(|(i, _)| i)
-                        .find(|&i| i < cursor.index)
+                        .take_while(|&i| i < cursor.index)
+                        .last()
                         .unwrap_or(0);
                 } else if cursor.line > 0 {
                     cursor.line -= 1;

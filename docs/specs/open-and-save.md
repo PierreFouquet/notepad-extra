@@ -48,13 +48,17 @@ How files are opened and saved. The app changes nothing in them that the user di
   (ADR-0236).
 - A save keeps the owner, the permissions, the access list (rights for single users and groups), the
   tags (notes that a file manager or another program has put on the file) and the security label (used
-  by SELinux). If the file was opened through a symbolic link, the link stays, and the file behind it is
-  saved.
+  by SELinux). A file that was moved out of an encrypted folder stays encrypted. If the file was opened
+  through a symbolic link, the link stays, and the file behind it is saved.
 - On Linux, the text goes straight into the old file if a new one would lose something or may not be
   made. Then a full disk or a crash can still leave it incomplete. That is so if the file has a second
-  name (a hard link), if a new one would get another owner, group, access list, tag or label (ADR-0235),
-  if the user may not write in the folder, and on drives such as a USB stick with FAT or a Windows share
-  (ADR-0241, #407).
+  name (a hard link), if a new one would get another owner, group, access list, tag or label or would
+  not be encrypted like the old one (ADR-0235), if the user may not write in the folder, and on drives
+  such as a USB stick with FAT or a Windows share (ADR-0241, #407).
+- A save is done only when the text is on the drive, so a network drive that is full gives an error too. Its
+  file can be cut off then, but the text is still in the tab, which stays unsaved. The system cannot wait
+  for everything, for example not for a pipe or for some network drives. There, a save is done once the
+  system has taken the text, and the app cannot make sure that it is on the drive (ADR-0269).
 - After a save the tab is no longer unsaved, and Undo still works. What was changed while the file
   was being written is unsaved then; see [unsaved changes](unsaved-changes.md).
 - Only one save of a file runs at a time, also if two tabs have the file by the same path. A save that
@@ -116,6 +120,10 @@ How files are opened and saved. The app changes nothing in them that the user di
 - #407: on Linux, the same can happen on every type of drive where a swap was not tried yet (#437), for
   example on Windows shares, NTFS disks, USB sticks with FAT or exFAT, NFS and drives that a program
   provides instead of the system (FUSE), such as sshfs (ADR-0241).
+- #502: on a Mac, a save to a Windows share or a WebDAV drive that is full can still look as if it had
+  worked. The tab counts as saved, but the file on the drive is cut off (ADR-0269).
+- #510: on Windows, the same can still happen on a network drive that refuses to wait. There is no second way
+  to wait there (ADR-0269).
 - #465: if two tabs have one file under different names, for example through a hard link, neither knows
   that the other is saving it; see [unsaved changes](unsaved-changes.md).
 - #424: if a file is on a drive that hangs, the window can stand still; see [changes from
@@ -167,11 +175,17 @@ How files are opened and saved. The app changes nothing in them that the user di
   `io::tests::replacing::a_file_with_an_access_list_or_a_tag_keeps_it`,
   `io::tests::replacing::a_file_with_a_tag_that_may_not_be_read_keeps_it`,
   `io::tests::replacing::a_file_is_replaced_only_if_a_new_one_gets_the_same_access_list`,
+  `io::tests::replacing::only_the_mark_for_encryption_makes_a_file_encrypted`,
   `io::tests::replacing::a_file_is_written_into_where_linux_may_not_show_all_it_has`,
   `io::tests::replacing::a_file_is_saved_where_no_other_can_be_made_beside_it`,
   `io::tests::replacing::a_file_in_a_folder_without_the_right_to_write_is_saved`,
   `io::tests::replacing::a_read_only_file_is_not_replaced`,
   `io::tests::replacing::a_pipe_is_written_to_and_stays`.
+- Waiting for the drive: `io::tests::replacing::a_save_that_does_not_swap_waits_for_the_disk`,
+  `io::tests::replacing::an_error_that_comes_while_waiting_is_an_error_of_the_save`,
+  `io::tests::replacing::a_save_to_a_full_drive_fails`,
+  `io::tests::a_save_fails_unless_the_system_only_cannot_wait`, and for what cannot be waited for also the
+  tests above with `/proc` and a pipe.
 - One save at a time: `app::tests::a_second_save_waits_and_then_only_the_newest_text_is_written`,
   `app::tests::a_save_is_not_taken_for_an_older_one_with_another_text`,
   `app::tests::what_was_saved_to_the_old_file_gets_there_after_save_as`,
@@ -213,10 +227,20 @@ How files are opened and saved. The app changes nothing in them that the user di
   before the swap.
 - No test: something is already there under the name of the new file. The name is random, so a test
   cannot put anything there.
-- No test: a save to a disk with no room for even an empty file, and one to a drive that is full and on
-  which a save does not swap (#407).
+- No test: a save to a disk with no room for even an empty file, and one to a real drive that is full
+  and on which a save does not swap (#407). The second was tried by hand with the app, on NFS and on a
+  Windows share in a virtual machine (#490).
 - No test: that a save swaps on each of the file systems in ADR-0241. If the usual folder for tests is
   on another one, the tests use `/dev/shm`.
+- Only if the program with the tests is on a disk and not in memory, and waiting is not switched off, as some
+  builds of packages do: a save that does not swap waits, and an error that comes meanwhile is one of the
+  save. Elsewhere the tests say that they see nothing. On GitHub they fail then.
+- No test: a save of a file that was moved out of an encrypted folder leaves it encrypted (#498).
+  Encrypted folders have to be switched on for the whole drive first, which takes root and a drive that a
+  test may change. A test covers only how the app reads the mark from the answer of Linux, and clippy
+  fails if the save does not ask for it any more. The save itself was tried by hand in a virtual machine,
+  on ext4 and through overlayfs. On f2fs, a save writes into the old file in any case (#407), so there it
+  was tried with a copy of the code that swaps on f2fs too.
 - Only if root runs the tests: a file of another owner keeps it. Only if an ordinary user runs them, as
   in CI: a read-only file is not replaced, and a tag that may not be read stays.
 - No test: the system's file pickers themselves.
@@ -234,3 +258,5 @@ How files are opened and saved. The app changes nothing in them that the user di
 | #216 | On Linux, a full disk or a crash during a save leaves the old file whole. The save writes a new file beside it and then swaps it in, with the same permissions, and links stay. Where that would lose something, it writes into the file as before (ADR-0236) | accepted |
 | #216 | On Linux, a save also keeps an access list, a tag or a security label that was given to the file itself. The core notices them through the `rustix` crate. If a new file would not get the same, a save writes into the old one as before (ADR-0235) | accepted |
 | #216 | A save is to swap on every type of drive, each one once it was tried there. On Linux, this change starts with ext2, ext3, ext4, btrfs, xfs, tmpfs and overlayfs. On the others a save still writes into the file, and a full disk or a crash can cut it off: Windows shares, NTFS disks, USB sticks with FAT, NFS, f2fs, ZFS and drives that a program provides (FUSE). They follow with #407 and #437 (ADR-0241) | accepted |
+| #490 | A save always waits until the text is on the drive, also where it writes into the old file, and on every system. So a full network drive no longer passes for a save that worked: the message shows, and the text stays in the tab as unsaved. What cannot be waited for, such as a pipe, is not an error (ADR-0269). On macOS not yet on a full Windows share or WebDAV drive (#502), and on Windows not on a full network drive that refuses to wait | accepted |
+| #498 | On Linux, a save does not take the encryption off a file that was moved out of an encrypted folder. A new file would not be encrypted there, so the save writes into the old one, as it does where a new file would lose something else (ADR-0236) | accepted |

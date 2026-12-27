@@ -53,7 +53,6 @@ the app has to end.
 
 ### Known problems
 
-- #183: collects the cases in which the installed app does not start on real desktops.
 - #240: when one of several files on the command line cannot be read and a later one can,
   the message about the first is gone before the window appears.
 

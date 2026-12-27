@@ -64,6 +64,11 @@ decision to the user.
 - Every button is for the file that the announcement names, even if another tab becomes active before
   the app has acted on it or has read the file. If the tab with that file is closed before that, nothing
   happens. Nor does anything if it was saved under another name, except that `Save As…` still asks for one.
+- No button does anything until the announcement has been on the screen for half a second. That time begins
+  again when it says something else, but not when the file changes once more (ADR-0273). It is the same for
+  the question about overwriting.
+- `Keep mine` and `Keep in editor` do nothing if the file was deleted, or came back, just before the app
+  acts on them. The new announcement stays.
 - `Reload` replaces the text with the file from the disk. Unsaved edits and the undo history are
   gone, and the caret is at the start. A language chosen by hand stays.
 - `Reload` keeps the [encoding](encodings.md) of the file, whoever chose it, unless the bytes show a
@@ -135,13 +140,14 @@ decision to the user.
   closes nor the app quits. In the first two cases the text that the user had saved comes back as a new
   unsaved tab; see [opening and saving](open-and-save.md).
 - `Cancel` writes nothing, and the announcement is shown again.
-- The question goes away if the file is loaded again instead.
+- The question goes away if the file is loaded again instead, or if its tab is closed. When quitting,
+  the app then goes on with the next file; see [unsaved changes](unsaved-changes.md).
 - A tab that was going to close, or the app if it was going to quit, does so once the file is
   written, under its own name or a new one. `Cancel`, or closing the file picker without a choice,
   calls that off.
-- There is one question about overwriting at a time. When quitting, the files are asked about one
-  after the other. If the user saves another changed file while the question is shown, the question
-  about that file takes its place, and the first one counts as cancelled.
+- When quitting, the files are asked about one after the other. If the user saves another changed file
+  while the question is shown, the app asks about that file first. The first question then comes back,
+  because the window shows one at a time (ADR-0275); see [unsaved changes](unsaved-changes.md).
 - Saving under a new name asks nothing more.
 
 ### Known problems
@@ -178,15 +184,10 @@ decision to the user.
   that is never noticed. The next `Save` overwrites it without asking.
 - #465: if two tabs have one file through hard links in two folders, what one of them saves is
   not announced in the other. `Save` there asks, but if both save at the same time, one text is lost.
-- #218: the question about overwriting stays when another tab is selected or when its own
-  tab is closed. For a file that was deleted it also says that it changed. It also stays when the file
-  gets its old content back. If parts of the file could not be read, the app asks about overwriting it
-  even after `Keep in editor`.
-- #305: a double click on `Overwrite` while quitting also answers the question about the next file,
-  which appears between the two clicks. If the file has changed again since the question came up, a double
-  click also answers the second question about it, and the newer change is overwritten.
-- #305, too: when the tab that is being closed is not the active one, a double click on `Overwrite`
-  can press `Reload` in the announcement for the active tab. Its unsaved text is then gone.
+- #218: the question about overwriting stays when another tab is selected. For a file that was
+  deleted it also says that it changed. It also stays when the file gets its old content back. If
+  parts of the file could not be read, the app asks about overwriting it even after `Keep in
+  editor`.
 - #319: an Arabic or Hebrew file name turns the whole question around.
 - #314: if two open files have the same name, the question about overwriting does not say which one
   it is about.
@@ -312,8 +313,11 @@ decision to the user.
   `ui_tests::disk_changed_bar_buttons_answer_for_the_file_that_the_bar_names`,
   `tests::reload_is_for_the_file_that_the_bar_names`,
   `tests::keep_mine_is_for_the_file_that_the_bar_names`,
+  `tests::keep_mine_is_for_what_the_bar_said`,
   `tests::save_as_in_the_bar_is_for_the_file_that_the_bar_names`,
   `app::tests::answers_to_a_disk_prompt_for_a_closed_tab_touch_nothing`.
+- Half a second before an answer: most of the tests are in the spec for [unsaved changes](unsaved-changes.md).
+  `pause::tests::a_question_that_said_something_else_in_between_has_a_new_pause`.
 - The encoding after `Reload`: `app::tests::a_reload_recognises_the_encoding_again_if_the_bytes_show_a_different_one`,
   `app::tests::a_reload_does_not_use_an_encoding_that_was_not_saved`,
   `app::tests::a_reload_keeps_the_encoding_if_the_bytes_show_no_other`,
@@ -337,8 +341,9 @@ decision to the user.
   `ui_tests::overwrite_bar_save_as_button_is_about_the_file_it_names`,
   `tests::save_as_in_the_overwrite_question_is_about_the_file_it_names`,
   `tests::save_as_in_the_toolbar_takes_the_place_of_the_question_about_its_tab`,
-  `tests::a_question_about_another_file_cancels_the_overwrite_question_it_replaces`,
+  `tests::questions::saving_another_changed_file_does_not_cancel_the_first_question`,
   `tests::an_answer_to_a_question_that_is_gone_does_nothing`,
+  `tests::the_overwrite_question_goes_away_with_its_tab_and_quitting_goes_on`,
   `app::tests::a_changed_file_is_never_overwritten_without_an_answer`,
   `app::tests::answers_to_a_disk_prompt_for_a_closed_tab_touch_nothing`.
 - The look right before a save: `tests::a_save_asks_about_a_change_that_the_watch_has_not_reported`,
@@ -361,6 +366,8 @@ decision to the user.
   `io::tests::a_save_reads_the_file_only_if_a_look_shows_something_else`.
 - `Overwrite` is about one version of the file:
   `tests::overwrite_is_about_the_file_as_it_was_when_the_question_came_up`,
+  `tests::a_question_that_waits_is_about_the_file_as_it_was_when_it_came_up`,
+  `tests::save_all_asks_again_if_the_file_changes_while_its_question_is_open`,
   `tests::a_save_of_another_file_does_not_touch_an_open_question`.
 - A question that goes away:
   `tests::reading_a_file_again_takes_back_the_question_about_overwriting_it`,
@@ -419,3 +426,6 @@ decision to the user.
 | #214 | If parts of a file could not be read, the app asks before the first save over it. This also holds for closing and quitting (ADR-0224); see [encodings](encodings.md) | accepted |
 | #214 | An open question about overwriting a file goes away by itself when the file is read again or an earlier save of it is done. This holds for a file that changed on disk and for one with parts that could not be read. Reading it again also calls off a close or a quit that waited for the answer | accepted |
 | #211 | Right before each save, the app looks at the file's time and size once more, and asks if another program changed or moved it. Before, it relied on the last report, which could be a second old (ADR-0271) | accepted |
+| #313 | The question about overwriting a file goes away with its tab, and quitting goes on | accepted |
+| #305 | The app ignores an answer that comes within about half a second after a question or message with buttons appears (ADR-0273). So a double click on `Overwrite` no longer overwrites the next file, nor presses `Reload` in the announcement for another one | accepted |
+| #305 | If the user saves another changed file while the app asks about overwriting one, the first question waits (ADR-0275). It no longer counts as cancelled | accepted |

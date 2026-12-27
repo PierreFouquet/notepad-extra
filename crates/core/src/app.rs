@@ -580,8 +580,10 @@ pub enum Message {
     },
     /// The user cancelled the save of document `id`, in the dialog or in the question
     /// about overwriting. If the tab was going to close or the app to quit after this
-    /// save, that is called off (#31, #69).
-    SaveAbandoned { id: TabId },
+    /// save, that is called off (#31, #69). `asks_still` says that the window still asks
+    /// about overwriting a file for this tab, which can happen when a file picker is
+    /// closed. The tab then stays unsaved for that question (#575).
+    SaveAbandoned { id: TabId, asks_still: bool },
     /// Focus the tab at `index` (ignored if out of range).
     TabSelected(usize),
     /// Close the tab of document `id` (ignored if there is none). The place would not
@@ -1204,7 +1206,7 @@ fn apply(state: &mut State, message: Message) -> Vec<Effect> {
             fx
         }
 
-        Message::SaveAbandoned { id } => {
+        Message::SaveAbandoned { id, asks_still } => {
             state.pending_close.retain(|&pending| pending != id);
             // If a save is cancelled while all documents are saved for quitting (#69), the app
             // does not quit, and every tab stays open (ADR-0042). That goes for one that "Save
@@ -1218,7 +1220,7 @@ fn apply(state: &mut State, message: Message) -> Vec<Effect> {
             {
                 state.pending_quit = None;
             }
-            if let Some(doc) = state.doc_mut(id) {
+            if !asks_still && let Some(doc) = state.doc_mut(id) {
                 doc.asks_to_overwrite = false;
             }
             vec![]
@@ -3346,9 +3348,21 @@ mod tests {
         close_tab(&mut s, 0);
         update(&mut s, Message::TabCloseSave(id)); // sets pending_close
         // A cancelled save of another tab does not matter.
-        update(&mut s, Message::SaveAbandoned { id: id + 1 });
+        update(
+            &mut s,
+            Message::SaveAbandoned {
+                id: id + 1,
+                asks_still: false,
+            },
+        );
         assert_eq!(s.pending_close, [id]);
-        update(&mut s, Message::SaveAbandoned { id }); // dialog cancelled
+        update(
+            &mut s,
+            Message::SaveAbandoned {
+                id,
+                asks_still: false,
+            },
+        ); // dialog cancelled
         assert!(s.pending_close.is_empty());
         assert_eq!(s.active_doc().id, id, "the tab stays open");
         assert!(s.active_doc().dirty(), "nothing was saved");
@@ -3619,12 +3633,24 @@ mod tests {
         let id1 = s.active_doc().id;
         update(&mut s, Message::QuitSaveAll); // writes doc 0, picks for doc 1
         // A cancelled save of another tab does not matter.
-        update(&mut s, Message::SaveAbandoned { id: id1 + 1 });
+        update(
+            &mut s,
+            Message::SaveAbandoned {
+                id: id1 + 1,
+                asks_still: false,
+            },
+        );
         assert_eq!(s.pending_quit, Some(vec![id0, id1]));
 
         // The user cancels the Save As dialog of doc 1, and that calls off
         // quitting.
-        let fx = update(&mut s, Message::SaveAbandoned { id: id1 });
+        let fx = update(
+            &mut s,
+            Message::SaveAbandoned {
+                id: id1,
+                asks_still: false,
+            },
+        );
         assert!(fx.is_empty());
         assert_eq!(s.pending_quit, None, "the quit is aborted");
         assert_eq!(s.docs.len(), 2, "both tabs stay open");
@@ -6094,7 +6120,13 @@ mod tests {
         assert_eq!(s.active_doc().id, id, "still open while it is written");
         update(&mut s, write_done(&save));
         assert!(s.docs.iter().all(|d| d.id != id), "the tab has closed");
-        update(&mut cancelled, Message::SaveAbandoned { id });
+        update(
+            &mut cancelled,
+            Message::SaveAbandoned {
+                id,
+                asks_still: false,
+            },
+        );
         saved(&mut cancelled, id, "/t/a.txt");
         assert_eq!(cancelled.active_doc().id, id, "the user has cancelled that");
 
@@ -6112,7 +6144,13 @@ mod tests {
             let save = update(&mut s, overwrite.clone());
             assert_eq!(writes(&save), [("/t/a.txt", text)]);
             assert!(has_quit(&update(&mut s, write_done(&save))));
-            update(&mut cancelled, Message::SaveAbandoned { id });
+            update(
+                &mut cancelled,
+                Message::SaveAbandoned {
+                    id,
+                    asks_still: false,
+                },
+            );
             let fx = saved(&mut cancelled, id, "/t/a.txt");
             assert!(!has_quit(&fx), "the user has cancelled that");
         }
@@ -6226,7 +6264,16 @@ mod tests {
         let mut s = State::default();
         let id = edited_and_changed_on_disk(&mut s, "/t/a.txt");
         update(&mut s, Message::TabCloseSave(id));
-        assert!(update(&mut s, Message::SaveAbandoned { id }).is_empty());
+        assert!(
+            update(
+                &mut s,
+                Message::SaveAbandoned {
+                    id,
+                    asks_still: false
+                }
+            )
+            .is_empty()
+        );
         assert_eq!(s.active_doc().id, id);
         assert!(s.active_doc().dirty());
         // The change is still announced, and a later save does not close the tab.
@@ -6390,7 +6437,16 @@ mod tests {
         let a = edited_and_changed_on_disk(&mut s, "/t/a.txt");
         let b = edited_and_changed_on_disk(&mut s, "/t/b.txt");
         assert_eq!(asked(&update(&mut s, Message::QuitSaveAll)), [a]);
-        assert!(update(&mut s, Message::SaveAbandoned { id: a }).is_empty());
+        assert!(
+            update(
+                &mut s,
+                Message::SaveAbandoned {
+                    id: a,
+                    asks_still: false
+                }
+            )
+            .is_empty()
+        );
         assert_eq!(s.docs.len(), 2);
         // Quitting is off. A later save quits nothing and asks about no other file.
         let fx = saved(&mut s, a, "/t/a.txt");
@@ -6422,7 +6478,13 @@ mod tests {
         let fx = update(&mut s, Message::TabCloseDiscard(a));
         assert_eq!((asked(&fx), has_quit(&fx)), (vec![b], false));
         // An answer about the closed tab can still arrive, and does not matter.
-        update(&mut s, Message::SaveAbandoned { id: a });
+        update(
+            &mut s,
+            Message::SaveAbandoned {
+                id: a,
+                asks_still: false,
+            },
+        );
         let answer = Message::OverwriteConfirmed { id: a, look: None };
         assert_eq!(update(&mut s, answer), []);
         // Without a next file, the app closes.
@@ -6446,7 +6508,13 @@ mod tests {
                 _ => Message::TabCloseDiscard(untitled),
             };
             assert_eq!(asked(&update(&mut s, close)), [c]);
-            update(&mut s, Message::SaveAbandoned { id: untitled });
+            update(
+                &mut s,
+                Message::SaveAbandoned {
+                    id: untitled,
+                    asks_still: false,
+                },
+            );
             assert!(has_quit(&saved(&mut s, c, "/t/c.txt")));
         }
 
@@ -6604,7 +6672,13 @@ mod tests {
         for start in [Message::TabCloseSave(a), Message::QuitSaveAll] {
             update(&mut s, start);
             assert!(s.closing_waits_for_save());
-            update(&mut s, Message::SaveAbandoned { id: a });
+            update(
+                &mut s,
+                Message::SaveAbandoned {
+                    id: a,
+                    asks_still: false,
+                },
+            );
             assert!(!s.closing_waits_for_save());
         }
         // Without the tab there is no save left to wait for.
@@ -6686,7 +6760,13 @@ mod tests {
         let question = vec![ask_to_overwrite(id, "old.txt"), title];
         assert_eq!(update(&mut s, Message::SaveRequested), question);
         // Cancelled, so the next save asks again.
-        update(&mut s, Message::SaveAbandoned { id });
+        update(
+            &mut s,
+            Message::SaveAbandoned {
+                id,
+                asks_still: false,
+            },
+        );
         assert_eq!(update(&mut s, Message::SaveRequested), question);
         let fx = update(&mut s, Message::OverwriteConfirmed { id, look: None });
         assert_eq!(written(&fx), [id]);
@@ -6712,7 +6792,13 @@ mod tests {
             s.active_doc().id
         });
         assert_eq!(asked(&update(&mut s, Message::TabCloseSave(a))), [a]);
-        update(&mut s, Message::SaveAbandoned { id: a });
+        update(
+            &mut s,
+            Message::SaveAbandoned {
+                id: a,
+                asks_still: false,
+            },
+        );
         // Quitting writes the others and then asks about one after the other.
         let fx = update(&mut s, Message::QuitSaveAll);
         assert_eq!((written(&fx), asked(&fx)), (vec![fine], vec![]));
@@ -6792,7 +6878,13 @@ mod tests {
         let b = edited_and_changed_on_disk(&mut s, "/t/b.txt");
         assert_eq!(asked(&update(&mut s, Message::SaveRequested)), [b]);
         assert_eq!(asked(&update(&mut s, Message::QuitSaveAll)), [a]);
-        update(&mut s, Message::SaveAbandoned { id: b });
+        update(
+            &mut s,
+            Message::SaveAbandoned {
+                id: b,
+                asks_still: false,
+            },
+        );
         let fx = saved(&mut s, a, "/t/a.txt");
         assert_eq!(fx, title_effect(&s), "nothing asks again");
 
@@ -6803,7 +6895,13 @@ mod tests {
         let write = type_and_save(&mut s, "two");
         let counted = s.unsaved();
         assert_eq!(update(&mut s, Message::QuitDiscardAll { counted }), []);
-        update(&mut s, Message::SaveAbandoned { id: b });
+        update(
+            &mut s,
+            Message::SaveAbandoned {
+                id: b,
+                asks_still: false,
+            },
+        );
         assert!(update(&mut s, write_done(&write)).contains(&Effect::Quit));
     }
 
@@ -6869,7 +6967,13 @@ mod tests {
         };
         let fx = update(&mut s, Message::SaveRequested);
         assert!(fx.contains(&title(true)), "{fx:?}");
-        let fx = update(&mut s, Message::SaveAbandoned { id });
+        let fx = update(
+            &mut s,
+            Message::SaveAbandoned {
+                id,
+                asks_still: false,
+            },
+        );
         assert_eq!(fx, [title(false)]);
     }
 
@@ -6879,7 +6983,13 @@ mod tests {
         let mut s = State::default();
         let id = asked_about_the_loaded_text(&mut s);
         assert_eq!(asked(&update(&mut s, Message::SaveRequested)), [id]);
-        update(&mut s, Message::SaveAbandoned { id });
+        update(
+            &mut s,
+            Message::SaveAbandoned {
+                id,
+                asks_still: false,
+            },
+        );
         assert!(!s.is_unsaved(id));
         assert_eq!(update(&mut s, Message::QuitRequested), [Effect::Quit]);
     }
@@ -6914,7 +7024,13 @@ mod tests {
                 assert!(!s.is_unsaved(id), "it is being written");
                 update(&mut s, write_done(&fx));
             } else {
-                update(&mut s, Message::SaveAbandoned { id });
+                update(
+                    &mut s,
+                    Message::SaveAbandoned {
+                        id,
+                        asks_still: false,
+                    },
+                );
             }
             assert!(!s.is_unsaved(id));
         }
@@ -6931,6 +7047,24 @@ mod tests {
         assert_eq!(asked(&save_as(&mut s, id, "/t/a.txt")), [id]);
         update(&mut s, write_done(&elsewhere));
         assert!(!s.is_unsaved(id));
+    }
+
+    #[test]
+    fn a_closed_file_picker_leaves_the_tab_unsaved_while_the_question_stays() {
+        let mut s = State::default();
+        let id = edited_and_changed_on_disk(&mut s, "/t/first.txt");
+        let loaded = asked_about_the_loaded_text(&mut s);
+        update(&mut s, Message::TabCloseSave(loaded));
+        let asks_still = true;
+        update(
+            &mut s,
+            Message::SaveAbandoned {
+                id: loaded,
+                asks_still,
+            },
+        );
+        assert!(!s.closing_waits_for_save());
+        assert_eq!(s.unsaved(), [id, loaded]);
     }
 
     #[test]
@@ -6980,7 +7114,13 @@ mod tests {
         let id = asked_about_the_loaded_text(&mut s);
         update(&mut s, Message::QuitRequested);
         assert_eq!(asked(&update(&mut s, Message::QuitSaveAll)), [id]);
-        assert!(!has_quit(&update(&mut s, Message::SaveAbandoned { id })));
+        assert!(!has_quit(&update(
+            &mut s,
+            Message::SaveAbandoned {
+                id,
+                asks_still: false
+            }
+        )));
         assert!(!s.closing_waits_for_save());
     }
 
@@ -6991,7 +7131,13 @@ mod tests {
         let first = edited_and_changed_on_disk(&mut s, "/t/first.txt");
         let id = asked_about_the_loaded_text(&mut s);
         assert_eq!(asked(&update(&mut s, Message::QuitSaveAll)), [first]);
-        update(&mut s, Message::SaveAbandoned { id });
+        update(
+            &mut s,
+            Message::SaveAbandoned {
+                id,
+                asks_still: false,
+            },
+        );
         assert!(!s.closing_waits_for_save());
     }
 
@@ -7031,7 +7177,7 @@ mod tests {
                     4 => Message::SaveRequested,
                     5 => Message::TabCloseSave(id),
                     6 => Message::QuitSaveAll,
-                    7 => Message::SaveAbandoned { id },
+                    7 => Message::SaveAbandoned { id, asks_still: false },
                     8 => Message::TabCloseDiscard(id),
                     9 if serial % 2 == 0 => Message::DiskChanged { id, meta: GONE },
                     9 => Message::DiskChanged { id, meta: Err(Ok((None, 5))) }, // unreadable
@@ -7719,7 +7865,13 @@ mod tests {
             update(&mut s, write_failed(&second));
             // The user cancels the question about this save, and goes on working.
             assert_eq!(asked(&update(&mut s, Message::SaveRequested)), [id]);
-            update(&mut s, Message::SaveAbandoned { id });
+            update(
+                &mut s,
+                Message::SaveAbandoned {
+                    id,
+                    asks_still: false,
+                },
+            );
             update(&mut s, Message::TabSelected(1));
             update(&mut s, Message::Edited("other text".into()));
             assert_eq!(saved(&mut s, other, "/t/other.txt"), title_effect(&s));
@@ -8056,7 +8208,8 @@ mod tests {
                 // "Save all" cannot save everything any more, so nothing more comes of it.
                 (self.quitting, self.save_all) = (None, false);
             }
-            self.send(s, Message::SaveAbandoned { id })
+            let asks_still = self.overwrite.iter().any(|asked| asked.0 == id);
+            self.send(s, Message::SaveAbandoned { id, asks_still })
         }
 
         /// The user picks `path` for document `id`.
@@ -8479,9 +8632,7 @@ mod tests {
                 // A file picker is closed without a choice.
                 32 if tab < w.picking.len() => {
                     let id = w.picking.remove(tab);
-                    if !w.overwrite.iter().any(|asked| asked.0 == id) {
-                        w.abandon(&mut s, id)?;
-                    }
+                    w.abandon(&mut s, id)?;
                 }
                 33 if s.docs.len() < 6 => w.send(&mut s, Message::NewTab)?,
                 34 if s.docs.len() < 6 => w.open(&mut s, path)?,
@@ -8778,7 +8929,10 @@ mod tests {
             // they often belong to a real document and both answers get tested.
             (0u64..8).prop_map(Message::TabCloseDiscard),
             (0u64..8).prop_map(Message::TabCloseSave),
-            (0u64..8).prop_map(|id| Message::SaveAbandoned { id }),
+            (0u64..8).prop_map(|id| Message::SaveAbandoned {
+                id,
+                asks_still: false
+            }),
             // Writes that start, end and fail (#353). There are only a few names, so that
             // some of the ends belong to a write that is running.
             (r"/t/[a-c]\.txt", 0u64..8, any::<String>(), 0u8..4).prop_map(|(path, id, c, kind)| {

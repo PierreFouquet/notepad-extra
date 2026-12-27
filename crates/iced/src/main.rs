@@ -1684,15 +1684,13 @@ impl Shell {
             // The save dialog was cancelled. The core has to know, so that it forgets a
             // "save before closing". Otherwise a later, unrelated save would close the
             // tab (#31).
-            // But a question about overwriting can have come up meanwhile. It is still
-            // there to answer, so the core is not told (#575).
+            // A question about overwriting can have come up meanwhile. The tab stays
+            // unsaved until that is answered too (#575).
             Message::SavePicked { id, path: None } => {
                 let asks = |q: &Question| matches!(q, Question::Overwrite(save) if save.id == id);
-                if self.questions.iter().any(asks) {
-                    Task::none()
-                } else {
-                    self.apply_core(core::Message::SaveAbandoned { id }, Resync::No)
-                }
+                let asks_still = self.questions.iter().any(asks);
+                let closed = core::Message::SaveAbandoned { id, asks_still };
+                self.apply_core(closed, Resync::No)
             }
 
             Message::Saved {
@@ -1865,7 +1863,10 @@ impl Shell {
                 let answer = match choice {
                     OverwriteChoice::Overwrite => core::Message::OverwriteConfirmed { id, look },
                     OverwriteChoice::SaveAs => core::Message::SaveAsRequested { id },
-                    OverwriteChoice::Cancel => core::Message::SaveAbandoned { id },
+                    OverwriteChoice::Cancel => core::Message::SaveAbandoned {
+                        id,
+                        asks_still: false,
+                    },
                 };
                 self.apply_core(answer, Resync::No)
             }
@@ -2433,7 +2434,13 @@ impl Shell {
     /// before (#214). That counts as cancelled, so nothing waits any longer for this save.
     fn withdraw_overwrite_question(&mut self, id: TabId) -> Task<Message> {
         match self.take_overwrite(id) {
-            Some(_) => self.apply_core(core::Message::SaveAbandoned { id }, Resync::No),
+            Some(_) => {
+                let cancelled = core::Message::SaveAbandoned {
+                    id,
+                    asks_still: false,
+                };
+                self.apply_core(cancelled, Resync::No)
+            }
             None => Task::none(),
         }
     }
@@ -11289,6 +11296,44 @@ mod tests {
         assert!(shell.core.is_unsaved(id));
         let _ = answer_overwrite(&mut shell, OverwriteChoice::Cancel);
         assert!(!shell.core.is_unsaved(id));
+    }
+
+    #[test]
+    fn a_closed_file_picker_calls_off_closing_and_quitting_although_the_question_stays() {
+        // Regression (#575): the tab closed, and the app quit, although the picker had
+        // been closed without a choice.
+        for quits in [false, true] {
+            let (mut shell, _) = Shell::new();
+            let id = open_edited_and_changed(&mut shell, "/tmp/note.txt");
+            if quits {
+                let _ = shell.update(Message::QuitChoiceMade(QuitChoice::SaveAll));
+            } else {
+                let choice = CloseChoice::Save;
+                let _ = shell.update(Message::CloseChoiceMade { id, choice });
+            }
+            let _ = answer_overwrite(&mut shell, OverwriteChoice::SaveAs);
+            let _ = shell.update(Message::Save);
+            let _ = shell.update(Message::SavePicked { id, path: None });
+            assert!(!shell.core.closing_waits_for_save(), "quits: {quits}");
+            assert_eq!(overwrite_question(&shell), Some(id));
+        }
+    }
+
+    #[test]
+    fn a_closed_file_picker_ends_the_wait_of_its_tab_while_another_tab_is_asked_about() {
+        let (mut shell, _) = Shell::new();
+        let [first, second] = ["/tmp/first.txt", "/tmp/second.txt"].map(|path| {
+            let id = open_file(&mut shell, path, "hello");
+            checked(&mut shell, id, Some(changed_meta()));
+            let _ = shell.update(Message::Save);
+            id
+        });
+        let _ = shell.update(Message::SaveTabAs(second));
+        let _ = shell.update(Message::SavePicked {
+            id: second,
+            path: None,
+        });
+        assert_eq!(shell.core.unsaved(), [first]);
     }
 
     #[test]

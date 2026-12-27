@@ -275,6 +275,9 @@ The app shows which files have unsaved changes and asks before it throws any of 
   `app::tests::cancelling_the_overwrite_after_save_all_keeps_the_app_open`,
   `app::tests::cancelling_an_older_question_about_the_loaded_text_keeps_the_app_open`,
   `tests::a_closed_file_picker_leaves_the_question_that_came_up_meanwhile`,
+  `tests::a_closed_file_picker_calls_off_closing_and_quitting_although_the_question_stays`,
+  `tests::a_closed_file_picker_ends_the_wait_of_its_tab_while_another_tab_is_asked_about`,
+  `app::tests::a_closed_file_picker_leaves_the_tab_unsaved_while_the_question_stays`,
   `tests::reopening_asks_while_the_app_asks_about_overwriting_the_file`,
   `ui_tests::a_tab_does_not_close_while_the_window_asks_about_overwriting_its_file`.
 - A text that was kept with `Keep mine`: `app::tests::a_text_that_was_kept_is_unsaved`,

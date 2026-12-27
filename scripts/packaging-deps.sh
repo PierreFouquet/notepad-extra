@@ -62,6 +62,9 @@ RPM_OUT="$DEPS_DIR/rpm-bundled-provides.txt"
 
 command -v jq >/dev/null || { echo "error: jq is required" >&2; exit 2; }
 
+# For after a failed cargo, whose own advice for an outdated Cargo.lock is about --locked.
+lock_hint() { echo 'If Cargo.lock is out of date, run `cargo check` first.' >&2; }
+
 # External packages of the target, offline, as sorted "name<TAB>version<TAB>patched".
 # "patched" is 1 for a copy under vendor/ (#149) and 0 for a crate from crates.io.
 crate_rows() {
@@ -75,7 +78,7 @@ crate_rows() {
         | select(.id as $id | ($ws | index($id)) | not)
         | select(.source == null or (.source | test("registry.*crates.io")))
         | "\(.name)\t\(.version)\t\(if .source == null then 1 else 0 end)"' \
-    | tr -d '\r' | sort -u
+    | tr -d '\r' | sort -u || { local status=$?; lock_hint; return "$status"; }
 }
 
 # The rows of $rows that are part of the program or help to build it: without the crates
@@ -118,7 +121,7 @@ render_rpm() {
 do_vendor() {
   local dir="${1:-$DEPS_DIR/vendor}"
   echo "NETWORK: vendoring crate sources into $dir …" >&2
-  cargo vendor --locked "$dir" > "$DEPS_DIR/cargo-config-vendor.toml"
+  cargo vendor --locked "$dir" > "$DEPS_DIR/cargo-config-vendor.toml" || { lock_hint; exit 1; }
   echo >&2
   echo "Done. $dir holds every crate's source; the SRPM/ebuild builds against it" >&2
   echo "using $DEPS_DIR/cargo-config-vendor.toml (added under .cargo/config.toml)." >&2
@@ -244,14 +247,19 @@ EOF
     printf '[[package]]\nname = "%s"\nversion = "1.0.0"\n' "$name"
     [ "$name" = copy ] || echo 'source = "registry+https://github.com/rust-lang/crates.io-index"'
   done >"$dir/repo/Cargo.lock"
-  if PATH="$dir:$PATH" OUTDATED=1 TARGET='' bash "$dir/repo/scripts/packaging-deps.sh" >/dev/null 2>&1; then
-    echo "self-test: FAIL: an outdated Cargo.lock was not noticed" >&2
-    failures=$((failures + 1))
-  fi
-  if PATH="$dir:$PATH" OUTDATED=1 bash "$dir/repo/scripts/packaging-deps.sh" vendor "$dir/vendor" >/dev/null 2>&1; then
-    echo "self-test: FAIL: vendor did not notice an outdated Cargo.lock" >&2
-    failures=$((failures + 1))
-  fi
+  # outdated [command]: with an outdated Cargo.lock it has to fail, and say what to do.
+  outdated() {
+    local report
+    if report="$(PATH="$dir:$PATH" OUTDATED=1 TARGET='' bash "$dir/repo/scripts/packaging-deps.sh" "$@" 2>&1)"; then
+      echo "self-test: FAIL: ${1:-the lists}: an outdated Cargo.lock was not noticed" >&2
+      failures=$((failures + 1))
+    elif [[ $report != *'run `cargo check` first'* ]]; then
+      echo "self-test: FAIL: ${1:-the lists}: no word on what to do about an outdated Cargo.lock: $report" >&2
+      failures=$((failures + 1))
+    fi
+  }
+  outdated
+  outdated vendor "$dir/vendor"
   PATH="$dir:$PATH" TARGET='' bash "$dir/repo/scripts/packaging-deps.sh" >/dev/null
   # lists <file> <lines behind the header>
   lists() {

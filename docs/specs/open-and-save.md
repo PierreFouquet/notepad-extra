@@ -72,7 +72,7 @@ How files are opened and saved. The app changes nothing in them that the user di
 - On Linux, a save also waits until the new file is in the place of the old one on the drive. So if the power
   is cut right after a save, the file has the new text and not the old one (ADR-0264).
 - On Linux, the first save of a new file also waits until its name is in its folder on the drive, and the same
-  for each folder that the save had to make. So a new file on a stick with FAT or exFAT is not gone if the
+  for each folder above it. So a new file on a stick with FAT or exFAT is not gone if the
   stick is pulled out right after the save (ADR-0264).
 - After a save the tab is no longer unsaved, and Undo still works. What was changed while the file
   was being written is unsaved then; see [unsaved changes](unsaved-changes.md).
@@ -208,12 +208,10 @@ How files are opened and saved. The app changes nothing in them that the user di
   `io::tests::replacing::a_pipe_is_written_to_and_stays`.
 - Waiting for the drive: `io::tests::replacing::a_save_that_does_not_swap_waits_for_the_disk`,
   `io::tests::replacing::a_save_that_swaps_waits_for_the_disk`,
-  `io::tests::replacing::a_new_file_waits_for_the_file_and_then_for_its_folder`,
-  `io::tests::replacing::a_new_file_waits_for_each_folder_that_has_got_a_new_name`,
+  `io::tests::replacing::a_new_file_waits_for_the_file_and_then_for_each_folder_above_it`,
   `io::tests::replacing::a_new_file_behind_a_link_waits_for_the_folder_of_the_file`,
   `io::tests::replacing::a_new_file_in_a_folder_that_may_not_be_listed_is_saved`,
   `io::tests::replacing::a_file_that_is_there_waits_for_no_folder`,
-  `io::tests::replacing::a_short_path_counts_no_folder_that_is_there`,
   `io::tests::replacing::an_error_of_any_wait_of_a_new_file_is_an_error_of_the_save`,
   `io::tests::replacing::a_save_waits_for_the_text_and_then_for_the_swap`,
   `io::tests::replacing::an_error_of_any_wait_is_an_error_of_the_save_and_leaves_a_whole_text`,
@@ -327,4 +325,4 @@ How files are opened and saved. The app changes nothing in them that the user di
 | #211 | The same if the file was loaded again while the save was running. If the tab is also saved again in that time, only the later text can come back | accepted |
 | #407 | On Linux, a save also swaps on FAT and exFAT. There it loses the hidden and the system attribute, and on exFAT the file gets the letters with which its name was typed (ADR-0264) | accepted |
 | #528 | On Linux, a save that swaps in a new file then waits until the swap is on the disk too, in the file and in its folder. So a power cut right after a save no longer brings the old text back. This takes 1 to 9 ms longer, on every type of drive (ADR-0264) | accepted |
-| #552 | On Linux, a save of a new file waits until its name is on the drive too: in its folder, and for each folder that the save has made, in the folder around that one. So a new file on a stick is no longer gone if the stick is pulled out right after the save (ADR-0264) | accepted |
+| #552 | On Linux, a save of a new file waits until its name is on the drive too: in its folder, and for each folder above it, in the one around that. So a new file on a stick is no longer gone if the stick is pulled out right after the save (ADR-0264) | accepted |

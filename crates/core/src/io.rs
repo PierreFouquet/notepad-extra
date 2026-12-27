@@ -132,7 +132,7 @@ impl From<io::Error> for NotSaved {
 /// `bytes` are written into the old file (ADR-0236). A link stays, and the file behind it
 /// is saved. Either way, `Ok` means that the `bytes` are on the drive, except where the
 /// system cannot wait for that, as with a pipe (ADR-0269). On Linux, that goes for the name
-/// of a new file and of each new folder too.
+/// of a new file and of each folder above it too.
 pub fn write_file_bytes(
     path: &Path,
     bytes: &[u8],
@@ -152,14 +152,15 @@ fn write_into(
     bytes: &[u8],
     wait: impl Fn(&File) -> io::Result<()>,
 ) -> Result<(), NotSaved> {
-    let new_names = folders_with_a_new_name(path);
+    // Without the waits for the folders, FAT can lose a new file that was saved. Each of them can
+    // be new too, whoever has made it (ADR-0264). Only tried on Linux.
+    let is_new = cfg!(target_os = "linux") && !path.exists();
     create_parent(path)?;
     let mut file = File::create(path)?;
     file.write_all(bytes)?;
     wait(&file)?;
-    // Without these, FAT can lose a new file that was saved (ADR-0264). Only tried on Linux.
-    if cfg!(target_os = "linux") && new_names > 0 {
-        for folder in path.canonicalize()?.ancestors().skip(1).take(new_names) {
+    if is_new {
+        for folder in path.canonicalize()?.ancestors().skip(1) {
             wait_for_folder(folder, &wait)?;
         }
     }
@@ -173,20 +174,6 @@ fn wait_for_folder(folder: &Path, wait: impl Fn(&File) -> io::Result<()>) -> io:
         Err(e) if e.kind() == io::ErrorKind::PermissionDenied => Ok(()),
         folder => wait(&folder?),
     }
-}
-
-/// How many folders get a new name if a file is made at `path`, counted from its own folder
-/// upwards: 0 if the file is there.
-fn folders_with_a_new_name(path: &Path) -> usize {
-    if path.exists() {
-        return 0;
-    }
-    // The empty path is the current folder, which `exists` says no to.
-    let missing = path
-        .ancestors()
-        .skip(1)
-        .take_while(|folder| !folder.as_os_str().is_empty() && !folder.exists());
-    1 + missing.count()
 }
 
 /// Fails if the file at `path` is not the `expected` one (ADR-0271). `read` reads it, but only
@@ -1499,24 +1486,27 @@ mod tests {
             waits.into_inner()
         }
 
-        /// Regression (#552): on FAT, a new file could be gone after a stick was pulled out.
-        #[test]
-        fn a_new_file_waits_for_the_file_and_then_for_its_folder() {
-            let dir = tempdir().expect("tempdir");
-            let path = dir.path().join("a.txt");
-            let waits = waits_of(&path);
-            assert_eq!(waits, [identity(&path), identity(dir.path())]);
+        /// The file at `path` and the folders above it that may be listed, from the inside out.
+        fn it_and_its_folders(path: &Path) -> Vec<u64> {
+            let path = path.canonicalize().expect("its real path");
+            let folders = path.ancestors().skip(1);
+            let listed = folders.filter(|folder| File::open(folder).is_ok());
+            std::iter::once(path.as_path())
+                .chain(listed)
+                .map(identity)
+                .collect()
         }
 
+        /// Regression (#552): on FAT, a new file could be gone after a stick was pulled out.
         #[test]
-        fn a_new_file_waits_for_each_folder_that_has_got_a_new_name() {
+        fn a_new_file_waits_for_the_file_and_then_for_each_folder_above_it() {
             let dir = tempdir().expect("tempdir");
-            let (x, y) = (dir.path().join("x"), dir.path().join("x/y"));
-            let path = y.join("a.txt");
+            // Another program, such as the file dialog, has just made `x`. The save makes `y`.
+            fs::create_dir(dir.path().join("x")).expect("a folder");
+            let path = dir.path().join("x/y/a.txt");
             let waits = waits_of(&path);
-            // Not for the folder around `dir`, which has no new name.
-            let expected = [&path, &y, &x, dir.path()].map(identity);
-            assert_eq!(waits, expected);
+            assert_eq!(waits, it_and_its_folders(&path));
+            assert!(waits.contains(&identity(dir.path())));
         }
 
         #[test]
@@ -1536,18 +1526,7 @@ mod tests {
             let link = dir.path().join("link");
             symlink("x/a.txt", &link).expect("a link");
             let waits = waits_of(&link);
-            assert_eq!(waits, [identity(&link), identity(&folder)]);
-        }
-
-        /// `Path::exists` says no to the empty path, which stands for the current folder.
-        #[test]
-        fn a_short_path_counts_no_folder_that_is_there() {
-            assert_eq!(folders_with_a_new_name(Path::new("no-such-file")), 1);
-            assert_eq!(
-                folders_with_a_new_name(Path::new("no-such-folder/a.txt")),
-                2
-            );
-            assert_eq!(folders_with_a_new_name(Path::new("Cargo.toml")), 0);
+            assert_eq!(waits, it_and_its_folders(&folder.join("a.txt")));
         }
 
         /// As root, the folder can be opened all the same.
@@ -1558,12 +1537,10 @@ mod tests {
             fs::create_dir(&folder).expect("a folder");
             let allow = |mode| fs::set_permissions(&folder, fs::Permissions::from_mode(mode));
             allow(0o300).expect("take away the right to list it");
-            let may_list = File::open(&folder).is_ok();
             let path = folder.join("y/a.txt");
             let waits = waits_of(&path);
+            let expected = it_and_its_folders(&path);
             allow(0o700).expect("give it back");
-            let mut expected = vec![identity(&path), identity(&folder.join("y"))];
-            expected.extend(may_list.then(|| identity(&folder)));
             assert_eq!(waits, expected);
         }
 

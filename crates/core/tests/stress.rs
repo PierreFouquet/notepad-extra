@@ -160,7 +160,8 @@ fn rapid_tab_churn_never_underflows() {
     // Close the first tab far more often than there are tabs. There must always be
     // at least one document, and `active` must stay inside the list.
     for _ in 0..5000 {
-        update(&mut s, Message::TabClosed(0));
+        let first = s.docs[0].id;
+        update(&mut s, Message::TabClosed(first));
         assert!(!s.docs.is_empty());
         assert!(s.active < s.docs.len());
     }
@@ -212,8 +213,7 @@ fn closing_thousands_of_dirty_tabs_via_discard_is_bounded() {
     for _ in 0..5000 {
         let id = s.active_doc().id;
         let dirty = s.active_doc().dirty();
-        let active = s.active;
-        let fx = update(&mut s, Message::TabClosed(active));
+        let fx = update(&mut s, Message::TabClosed(id));
         if dirty {
             assert!(
                 matches!(fx.first(), Some(Effect::ConfirmClose { .. })),
@@ -245,7 +245,8 @@ fn quitting_with_thousands_of_dirty_tabs_confirms_with_the_full_count() {
     );
     assert_eq!(s.docs.len(), 3001, "the prompt changes nothing");
     // The user discards everything: one `Quit` and nothing else.
-    let discard_all = Message::QuitDiscardAll { dirty: 3000 };
+    let counted = s.unsaved();
+    let discard_all = Message::QuitDiscardAll { counted };
     assert_eq!(update(&mut s, discard_all), vec![Effect::Quit]);
 }
 
@@ -320,7 +321,8 @@ fn many_large_tabs_are_retained_then_freed() {
     }
     // Freshly loaded tabs are clean, so each one closes without a question.
     for _ in 0..250 {
-        update(&mut s, Message::TabClosed(0));
+        let first = s.docs[0].id;
+        update(&mut s, Message::TabClosed(first));
         assert!(!s.docs.is_empty());
     }
     assert_eq!(s.docs.len(), 1);

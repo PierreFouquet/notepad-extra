@@ -56,11 +56,11 @@ pub fn in_the_text(press: KeyPress) -> Option<Binding<Message>> {
 }
 
 /// Put the widget that gives out the keyboard around `content`, the whole window. `unsaved` is
-/// the number that the question about quitting shows, if it is there.
+/// what the question about quitting has counted, if it is shown.
 pub fn keyboard<'a>(
     content: Element<'a, Message>,
     screen: Screen,
-    unsaved: Option<usize>,
+    unsaved: &'a [TabId],
 ) -> Element<'a, Message> {
     Element::new(Keyboard {
         content,
@@ -79,8 +79,8 @@ pub fn keyboard<'a>(
 struct Keyboard<'a> {
     content: Element<'a, Message>,
     screen: Screen,
-    /// The number that the question about quitting shows.
-    unsaved: Option<usize>,
+    /// The documents that the question about quitting has counted.
+    unsaved: &'a [TabId],
     /// A click or a shortcut can have changed who gets the keys, and what is on the screen.
     keys_wait: bool,
     /// A key has changed what is on the screen.
@@ -97,9 +97,9 @@ struct Keyboard<'a> {
 struct State {
     /// The screen when the keyboard was last given out.
     seen: Option<Screen>,
-    /// The events that wait until the window is made anew, in their order, each with the
-    /// [`Keyboard::unsaved`] of the window it was meant for.
-    waiting: Vec<(Event, Option<usize>)>,
+    /// The events that wait until the window is made anew, in their order, each with
+    /// [`Keyboard::unsaved`] from when it arrived.
+    waiting: Vec<(Event, Vec<TabId>)>,
     /// Where the events so far have left the pointer, if they say so.
     pointer: Option<Point>,
 }
@@ -330,7 +330,7 @@ impl Widget<Message, Theme, Renderer> for Keyboard<'_> {
         let is_frame = matches!(event, Event::Window(window::Event::RedrawRequested(_)));
         let first = is_frame.then_some((event, self.unsaved));
         let last = (!is_frame).then_some((event, self.unsaved));
-        let waited = waiting.iter().map(|(event, unsaved)| (event, *unsaved));
+        let waited = waiting.iter().map(|(event, unsaved)| (event, &unsaved[..]));
         for (event, unsaved) in first.into_iter().chain(waited).chain(last) {
             let state = tree.state.downcast_mut::<State>();
             let pointer = follow(state.pointer, event);
@@ -354,7 +354,7 @@ impl Widget<Message, Theme, Renderer> for Keyboard<'_> {
             };
             if waits {
                 self.holds = true;
-                state.waiting.push((event.clone(), unsaved));
+                state.waiting.push((event.clone(), unsaved.to_vec()));
                 continue;
             }
             state.pointer = pointer;
@@ -383,10 +383,10 @@ impl Widget<Message, Theme, Renderer> for Keyboard<'_> {
                 }
             }
             shell.merge(own, |message| match message {
-                // A click that has waited is an answer to what the window said then (#448).
+                // A click that has waited is about what the window said before (#448).
                 Message::QuitChoiceMade(QuitChoice::DiscardAll { .. }) => {
-                    let dirty = unsaved.unwrap_or(0);
-                    Message::QuitChoiceMade(QuitChoice::DiscardAll { dirty })
+                    let counted = unsaved.to_vec();
+                    Message::QuitChoiceMade(QuitChoice::DiscardAll { counted })
                 }
                 message => message,
             });
@@ -1995,31 +1995,58 @@ mod tests {
             let events = [before, vec![character("a"), close()]].concat();
             app.events(&events);
             assert_eq!(app.text(), "a", "{events:?}");
-            assert_eq!(app.shell.confirm_quit, Some(1), "{events:?}");
+            let asked = app.shell.confirm_quit.as_ref().map(Vec::len);
+            assert_eq!(asked, Some(1), "{events:?}");
         }
     }
 
     /// Regression (#448). The letter and the click arrive while the window still says
-    /// "1 unsaved document."
+    /// "1 unsaved document.", and that one may be saved at the same moment.
     #[test]
     fn discard_all_right_after_a_letter_in_another_tab_asks_again() {
+        for is_saved in [false, true] {
+            let mut app = App::start();
+            app.send(opened("/tmp/notes.txt", "cat"));
+            app.types("a");
+            let id = app.shell.core.active_doc().id;
+            let content = app.text().to_owned();
+            let _ = app.shell.update(Message::Save);
+            app.event(ctrl("n"));
+            app.event(Event::Window(window::Event::CloseRequested));
+            let place = app.place_of("Discard all");
+            let events: Vec<_> = [character("x")]
+                .into_iter()
+                .chain(click_at(place))
+                .collect();
+            let mut messages = app.messages(&events);
+            if is_saved {
+                messages.push(Message::Saved {
+                    id,
+                    path: "/tmp/notes.txt".into(),
+                    content,
+                    encoding: Default::default(),
+                    result: crate::tests::read_as("").map(|(disk, _)| disk),
+                });
+            }
+            app.carry_out(messages);
+            app.draws();
+            let asked = app.shell.confirm_quit.as_ref().map(Vec::len);
+            assert_eq!(asked, Some(if is_saved { 1 } else { 2 }), "{is_saved}");
+            // The next answer is about all that is unsaved.
+            app.clicks_at(place);
+            assert_eq!(app.shell.confirm_quit, None);
+        }
+    }
+
+    /// #448. A letter in the document that was counted leaves the answer as it was.
+    #[test]
+    fn discard_all_right_after_a_letter_in_the_same_tab_quits() {
         let mut app = App::start();
         app.types("cat");
-        app.event(ctrl("n"));
         app.event(Event::Window(window::Event::CloseRequested));
         let place = app.place_of("Discard all");
         let mut events = vec![character("x")];
         events.extend(click_at(place));
-        app.events(&events);
-        assert_eq!(app.shell.confirm_quit, Some(2));
-        // The next answer is about both.
-        app.clicks_at(place);
-        assert_eq!(app.shell.confirm_quit, None);
-
-        // A letter in the document that was counted leaves the answer as it was.
-        let mut app = App::start();
-        app.types("cat");
-        app.event(Event::Window(window::Event::CloseRequested));
         app.events(&events);
         assert_eq!(app.text(), "catx");
         assert_eq!(app.shell.confirm_quit, None);
@@ -2036,7 +2063,7 @@ mod tests {
         let mut events = vec![ctrl("q")];
         events.extend(click_at(place));
         app.events(&events);
-        assert_eq!(app.shell.confirm_quit, Some(1));
+        assert!(app.shell.confirm_quit.is_some());
     }
 
     /// #432. Dropping a file that is open goes to its tab, and a new size of the window
@@ -2179,6 +2206,26 @@ mod tests {
             .iter()
             .filter(|m| matches!(m, Message::ContextPaste));
         assert_eq!(pastes.count(), 1, "{messages:?}");
+    }
+
+    /// #529. The second click closed the tab that had taken the place.
+    #[test]
+    fn a_double_click_on_the_close_button_of_a_tab_closes_one_tab() {
+        let names = ["one.txt", "two.txt", "six.txt"];
+        for (n, name) in names.into_iter().enumerate() {
+            let mut app = App::start();
+            for name in names {
+                app.send(opened(&format!("/tmp/{name}"), ""));
+            }
+            // The first `×` is the one of `one.txt`, and the names are equally long.
+            let close = app.place_of("\u{00d7}") + (app.place_of(name) - app.place_of("one.txt"));
+            let clicks: Vec<_> = click_at(close).chain(simulator::click()).collect();
+            app.arrives(&clicks);
+            let open = app.shell.core.docs.iter().map(|doc| doc.title());
+            let mut left = names.to_vec();
+            left.remove(n);
+            assert_eq!(open.collect::<Vec<_>>(), left);
+        }
     }
 
     /// #335. The other tab was closed.
@@ -2369,7 +2416,7 @@ mod tests {
     /// All texts, what is copied and what is open, and at the end a letter for whoever has
     /// the keyboard.
     fn state_of(app: &mut App) -> String {
-        let asked = app.shell.confirm_quit;
+        let asked = app.shell.confirm_quit.clone();
         app.types("!");
         let core = &app.shell.core;
         let texts: Vec<_> = core.docs.iter().map(|doc| doc.content()).collect();

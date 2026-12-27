@@ -3482,7 +3482,7 @@ impl Shell {
         let prompt = format!("\u{201c}{}\u{201d} has unsaved changes.", pending.title);
         let bar = container(
             row![
-                text(prompt.clone()).font(ui),
+                text(prompt).font(ui),
                 button(text("Save").font(ui))
                     .style(theme::accent(t))
                     .on_press(Message::CloseChoiceMade {
@@ -3507,7 +3507,7 @@ impl Shell {
         )
         .padding(10)
         .style(theme::card(t));
-        pause((id, &prompt), bar)
+        pause((id, &pending.title), bar)
     }
 
     /// The bar that asks before quitting with unsaved changes (#69, ADR-0171). It is
@@ -3568,7 +3568,7 @@ impl Shell {
             row![
                 // If the text took the width that is left, the answers would be at the right
                 // edge and not beside it (#212).
-                text(prompt.clone()).font(ui),
+                text(prompt).font(ui),
                 row![
                     yes,
                     button(text("Cancel").font(ui))
@@ -3583,7 +3583,9 @@ impl Shell {
         )
         .padding(10)
         .style(theme::card(t));
-        pause((pending.id, &prompt), bar)
+        // What the words depend on.
+        let says = (loses_edits, self.confirm_load.len());
+        pause((pending.id, says), bar)
     }
 
     /// The bar for a file that changed on disk (#51, ADR-0043), from the [`DiskStatus`]
@@ -3649,7 +3651,7 @@ impl Shell {
             .padding(10)
             .style(theme::card(t));
         // What the words depend on.
-        let says = (&name, discriminant(&doc.disk_status), doc.dirty());
+        let says = (discriminant(&doc.disk_status), doc.dirty());
         pause((id, says), bar)
     }
 
@@ -3679,7 +3681,7 @@ impl Shell {
         let answer = move |choice| Message::OverwriteChoiceMade { id, choice };
         let bar = container(
             row![
-                text(prompt.clone()).font(ui),
+                text(prompt).font(ui),
                 button(text("Overwrite").font(ui))
                     .style(theme::danger(t))
                     .on_press(answer(OverwriteChoice::Overwrite)),
@@ -3696,7 +3698,9 @@ impl Shell {
         )
         .padding(10)
         .style(theme::card(t));
-        pause((id, &prompt), bar)
+        // What the words depend on.
+        let says = doc.map(|doc| (doc.lossy(), doc.disk_status.save_asks()));
+        pause((id, &pending.title, says), bar)
     }
 
     /// The overlay that shows while a file is dragged over the window (#42). It dims

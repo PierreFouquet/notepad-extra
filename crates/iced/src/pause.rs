@@ -39,8 +39,7 @@ struct State {
     asked: u64,
     place: Rectangle,
     seen: Seen,
-    /// The button of the mouse went down in the question when it could be answered, and is
-    /// still down.
+    /// The button of the mouse last went down when the question could be answered.
     pressed: bool,
 }
 
@@ -101,7 +100,7 @@ impl<Message> Widget<Message, Theme, Renderer> for Pause<'_, Message> {
         tree: &mut Tree,
         event: &Event,
         layout: Layout<'_>,
-        cursor: mouse::Cursor,
+        mut cursor: mouse::Cursor,
         renderer: &Renderer,
         clipboard: &mut dyn Clipboard,
         shell: &mut Shell<'_, Message>,
@@ -115,30 +114,24 @@ impl<Message> Widget<Message, Theme, Renderer> for Pause<'_, Message> {
         if is_hidden || state.place != layout.bounds() {
             *state = State::new(self.asked, layout.bounds());
         }
-        // Without the pointer, a click is nowhere near a button. A button that was pressed
-        // before the pause learns that it is let go, and does nothing.
-        let counts = match event {
+        match event {
             Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left))
             | Event::Touch(touch::Event::FingerPressed { .. }) => {
                 state.pressed = matches!(state.seen, Seen::Ready);
-                state.pressed
             }
+            // Without the pointer, the button is let go somewhere else, and does nothing.
             Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left))
-            | Event::Touch(touch::Event::FingerLifted { .. } | touch::Event::FingerLost { .. }) => {
-                std::mem::take(&mut state.pressed)
+            | Event::Touch(touch::Event::FingerLifted { .. })
+                if !state.pressed =>
+            {
+                cursor = mouse::Cursor::Unavailable;
             }
             Event::Window(window::Event::RedrawRequested(now)) if !is_hidden => {
                 state.seen = state.seen.after_frame(*now);
                 shell.request_redraw_at(state.seen.next_frame());
-                true
             }
-            _ => true,
-        };
-        let cursor = if counts {
-            cursor
-        } else {
-            mouse::Cursor::Unavailable
-        };
+            _ => {}
+        }
         self.question.as_widget_mut().update(
             &mut tree.children[0],
             event,
@@ -781,6 +774,24 @@ mod tests {
         assert_eq!(app.next_redraw(), window::RedrawRequest::Wait);
         assert!(app.answers("Overwrite"));
         assert_eq!(app.pixels_at(button), during);
+    }
+
+    #[test]
+    fn a_button_goes_down_during_the_pause_too() {
+        let mut app = App::start();
+        asks_to_overwrite(&mut app);
+        let button = app.place_of("Overwrite") - Vector::new(50.0, 14.0);
+        app.event(moved(app.place_of("Overwrite")));
+        let up = app.pixels_at(button);
+        let [press, release] = click().collect::<Vec<_>>().try_into().unwrap();
+        app.event(press.clone());
+        let down = app.pixels_at(button);
+        assert_ne!(down, up);
+        assert!(app.messages(&[release]).is_empty());
+        assert_eq!(app.pixels_at(button), up);
+        app.pauses();
+        app.event(press);
+        assert_eq!(app.pixels_at(button), down);
     }
 
     /// Something covers the question when it appears. The first click of a double click closes

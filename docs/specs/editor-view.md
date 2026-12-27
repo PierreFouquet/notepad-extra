@@ -306,4 +306,4 @@ The keys are in [Keyboard shortcuts](keyboard-shortcuts.md).
 | #412 | The whole window is also drawn again when several messages come in between two frames, as with a step of the mouse wheel or while typing fast (ADR-0072) | accepted |
 | #374 | A selected line break shows as a narrow block at the end of its line, so a selected empty line looks selected too | accepted |
 | #230 | Near the right or the bottom edge of the window, the right-click menu opens to the other side of the pointer, so that it is not cut off | accepted |
-| #499 | After Home and Ctrl+End, Down leaves the caret at the end of the text. It no longer jumps to the start of the last line | accepted |
+| #499 | After Home and Ctrl+End, Down leaves the caret at the end of the text. It no longer jumps to the start of the last line. In lines with Hebrew or Arabic words, Up and Down no longer go one letter too far | accepted |

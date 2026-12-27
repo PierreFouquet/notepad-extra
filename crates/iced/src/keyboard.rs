@@ -357,8 +357,12 @@ impl Widget<Message, Theme, Renderer> for Keyboard<'_> {
             if !own.is_empty() {
                 match event {
                     Event::Keyboard(_) | Event::InputMethod(_) => self.clicks_wait = true,
+                    // Before the text is drawn again, it does not know where its lines are after
+                    // the wheel, nor that a letter has to bring the caret back.
                     Event::Mouse(
-                        mouse::Event::ButtonPressed(_) | mouse::Event::ButtonReleased(_),
+                        mouse::Event::ButtonPressed(_)
+                        | mouse::Event::ButtonReleased(_)
+                        | mouse::Event::WheelScrolled { .. },
                     )
                     | Event::Touch(_)
                     | Event::Window(_) => self.keys_wait = true,
@@ -1969,6 +1973,38 @@ mod tests {
             app.carry_out(messages);
         }
         assert_eq!(app.text(), "a");
+    }
+
+    /// The wheel stops at the first line, but only once the text is laid out again. Until
+    /// then a click went to a line above, and a letter did not bring the caret back (#527).
+    #[test]
+    fn what_comes_right_after_the_wheel_is_for_the_view_that_it_leaves() {
+        let start = || {
+            let mut app = App::start();
+            app.send(opened("/tmp/notes.txt", &"a\n".repeat(200)));
+            app
+        };
+        let wheel = |y| {
+            let delta = iced::mouse::ScrollDelta::Lines { x: 0.0, y };
+            Event::Mouse(iced::mouse::Event::WheelScrolled { delta })
+        };
+        let events = [moved(IN_THE_TEXT), wheel(1.0)].into_iter();
+        let events: Vec<_> = events.chain(simulator::click()).collect();
+        assert_eq!(busy(&start, &events), idle(&start, &events));
+
+        let events = [moved(IN_THE_TEXT), wheel(-30.0), character("x")];
+        let after = [true, false].map(|at_once| {
+            let mut app = start();
+            // The caret in the second line.
+            app.clicks_at(IN_THE_FIRST_LINE + Vector::new(0.0, 25.0));
+            for events in events.chunks(if at_once { events.len() } else { 1 }) {
+                app.events(events);
+            }
+            // One more click shows which lines are in view.
+            app.clicks_at(IN_THE_TEXT);
+            state_of(&mut app)
+        });
+        assert_eq!(after[0], after[1]);
     }
 
     /// Half a minute with a mouse that reports 1,000 times a second. While each event copied

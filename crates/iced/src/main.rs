@@ -1703,12 +1703,21 @@ impl Shell {
                             encoding,
                         }
                     }
-                    Err(NotSaved::Changed(found)) => {
-                        core::Message::SaveHeldBack { id, path, found }
-                    }
+                    Err(NotSaved::Changed(found)) => core::Message::SaveHeldBack {
+                        id,
+                        path,
+                        found,
+                        content,
+                        encoding,
+                    },
                     Err(NotSaved::Failed(e)) => {
                         self.error = Some(e);
-                        core::Message::SaveFailed { id, path }
+                        core::Message::SaveFailed {
+                            id,
+                            path,
+                            content,
+                            encoding,
+                        }
                     }
                 };
                 let next = self.apply_core(ended, Resync::No);
@@ -12152,6 +12161,40 @@ mod tests {
             };
             assert_eq!(overwrite_question(&shell), question);
             assert_eq!(text_in(&path).as_deref(), Some(text));
+        }
+    }
+
+    #[test]
+    fn a_saved_text_whose_tab_is_closed_is_shown_in_a_new_tab() {
+        for fails in [false, true] {
+            let (mut shell, path, _dir) = open_a_real_file();
+            let id = shell.core.active_doc().id;
+            let _ = shell.update(Message::Edit(paste("mine, ")));
+            let save = shell.update(Message::Save);
+            let _ = shell.update(Message::TabClosed(0));
+            let choice = CloseChoice::Discard;
+            let _ = shell.update(Message::CloseChoiceMade { id, choice });
+            std::fs::write(&path, "their text").expect("change the file");
+            for mut message in finish(save) {
+                if fails && let Message::Saved { result, .. } = &mut message {
+                    *result = Err(NotSaved::Failed("disk full".into()));
+                }
+                update_and_finish(&mut shell, message);
+            }
+            assert_eq!(text_in(&path).as_deref(), Some("their text"));
+            assert!(shell.error.is_some());
+            let tabs = shell.core.docs.iter();
+            let tabs: Vec<_> = tabs
+                .map(|d| (d.title(), d.dirty(), shell.editors[&d.id].text()))
+                .collect();
+            let shown = |text: &str| text.to_string();
+            assert_eq!(
+                tabs,
+                [
+                    ("Untitled".into(), false, shown("")),
+                    ("Untitled".into(), true, shown("mine, hello")),
+                ]
+            );
         }
     }
 

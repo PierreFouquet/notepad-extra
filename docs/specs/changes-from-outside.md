@@ -132,7 +132,8 @@ decision to the user.
   same name overwrites such a file.
 - If the tab was closed with `Don’t Save` during the save, was loaded again meanwhile, or has gone to
   another file, nobody can be asked. The file is left alone then, a message says so, and neither the tab
-  closes nor the app quits. In the first two cases the text that the user had saved is lost.
+  closes nor the app quits. In the first two cases the text that the user had saved comes back as a new
+  unsaved tab; see [opening and saving](open-and-save.md).
 - `Cancel` writes nothing, and the announcement is shown again.
 - The question goes away if the file is loaded again instead.
 - A tab that was going to close, or the app if it was going to quit, does so once the file is

@@ -103,6 +103,11 @@ How files are opened and saved. The app changes nothing in them that the user di
 - When a save fails, the text stays in the tab. The tab is unsaved until a save or `Reload` works, also
   if nothing was changed before or Undo brings the older text back, because the file can be empty or
   cut off now. If another save of the same file was waiting, that one is done now.
+- If a save fails or is held back, and no tab has its text any more, the text comes back as a new tab. This
+  happens if the tab was closed with `Don’t Save`, or its file was loaded again, while the save was running.
+  The new tab is unsaved and `Untitled`, so `Save` asks for a place first. It has the encoding and the line
+  ending of the save. It comes after the other tabs and is not selected, and the app does not quit then
+  (ADR-0249).
 - If a failed save has left something else in the file, the app says that the file has changed, and the next
   save asks first, because the app cannot tell whose text that is; see
   [changes from outside](changes-from-outside.md).
@@ -226,6 +231,11 @@ How files are opened and saved. The app changes nothing in them that the user di
   `tests::shift_variants_select_the_secondary_intent`.
 - A failed save: `app::tests::after_a_save_that_failed_no_text_counts_as_saved`,
   `tests::a_write_that_panics_has_failed`.
+- A text that comes back:
+  `app::tests::a_saved_text_that_no_tab_has_any_more_comes_back_as_an_unsaved_tab`,
+  `app::tests::a_saved_text_comes_back_only_if_it_would_be_lost`,
+  `app::tests::a_tab_closes_and_the_app_quits_only_while_the_files_hold_the_text`,
+  `tests::a_saved_text_whose_tab_is_closed_is_shown_in_a_new_tab`.
 - No test: a failed save shows its message.
 - No test: a save fails with a message if the system has no thread for it.
 - No test: a save through a link of another user in `/tmp`, which needs a second user and a setting of
@@ -285,5 +295,6 @@ How files are opened and saved. The app changes nothing in them that the user di
 | #498 | On Linux, a save does not take the encryption off a file that was moved out of an encrypted folder. A new file would not be encrypted there, so the save writes into the old one, as it does where a new file would lose something else (ADR-0236) | accepted |
 | #502 | On a Mac, a save to a Windows share or a WebDAV drive that is full fails too, and the text stays in the tab as unsaved. These drives refuse the strictest way to wait, so the save then asks for the ordinary one. This takes the `rustix` crate, which is new in the Mac version. On a drive that refuses both, a save still counts as done (ADR-0270) | accepted |
 | #211 | Right before each save, the app looks at the file once more, and asks if another program changed or moved it (ADR-0271); see [changes from outside](changes-from-outside.md) | accepted |
+| #211 | If a save fails or is held back, and no tab has its text any more, the text comes back as a new unsaved tab without a file. This happens if the tab was closed with `Don’t Save`, or its file was loaded again, while the save was running (ADR-0249) | accepted |
 | #407 | On Linux, a save also swaps on FAT and exFAT. There it loses the hidden and the system attribute, and on exFAT the file gets the letters with which its name was typed (ADR-0264) | accepted |
 | #528 | On Linux, a save that swaps in a new file then waits until the swap is on the disk too, in the file and in its folder. So a power cut right after a save no longer brings the old text back. This takes 1 to 9 ms longer, on every type of drive (ADR-0264) | accepted |

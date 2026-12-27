@@ -45,7 +45,8 @@ The app shows which files have unsaved changes and asks before it throws any of 
   app does not ask in between.
 - Closing the tab again before it is saved starts over: the question comes back, and the earlier
   answer no longer closes the tab.
-- `Don’t Save` closes the tab and throws the changes away.
+- `Don’t Save` closes the tab and throws the changes away. A save that is still running goes on. If it does
+  not work, its text comes back as a new tab; see [opening and saving](open-and-save.md).
 - `Cancel` leaves everything as it was.
 - The question is about the tab it names, even if another tab was selected in the meantime. The answer
   is for that tab too. If the app has just asked about another tab, that question stays open.

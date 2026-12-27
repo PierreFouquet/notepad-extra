@@ -231,3 +231,4 @@ Finding text in the active tab, replacing it, and going to a line by its number.
 | #497 | After `Replace` replaced an empty match, as `$` finds it, an empty match right behind the inserted text is passed over, as `Next` does with an empty match that is selected | accepted |
 | #514 | `Replace` always goes on right behind the new text, and always passes over an empty match there, as `All` and the count do | accepted |
 | #520 | `Replace` hands over the exact place it changed, without comparing the texts, so that after Undo the caret is behind the match that came back, also between equal letters | accepted |
+| #541 | After a look at another tab, Ctrl+F and Ctrl+H still leave the search text alone if what is selected is the match that the search found | accepted |

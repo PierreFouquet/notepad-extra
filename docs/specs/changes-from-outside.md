@@ -375,3 +375,4 @@ decision to the user.
 | #334 | While a tab is being saved, it does not say that its file has changed, and does not offer `Reload`. If another program has changed the file during the save, the tab says so when the save is done | accepted |
 | #214 | If parts of a file could not be read, the app asks before the first save over it. This also holds for closing and quitting (ADR-0224); see [encodings](encodings.md) | accepted |
 | #214 | An open question about overwriting a file goes away by itself when the file is read again or an earlier save of it is done. This holds for a file that changed on disk and for one with parts that could not be read. Reading it again also calls off a close or a quit that waited for the answer | accepted |
+| #313 | The question about overwriting a file goes away with its tab, and quitting goes on | accepted |

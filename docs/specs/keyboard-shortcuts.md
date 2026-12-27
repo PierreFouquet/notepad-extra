@@ -186,6 +186,7 @@ open. While the About panel is open, only Escape works; see [About and links](ab
   `keyboard::tests::the_pointer_is_where_the_finger_is`,
   `keyboard::tests::an_open_menu_stays_on_the_screen_after_a_click_in_it_has_waited`,
   `keyboard::tests::what_comes_right_after_the_wheel_is_for_the_view_that_it_leaves`,
+  `keyboard::tests::what_has_waited_moves_the_view_as_it_does_in_an_idle_app`,
   `keyboard::tests::typing_goes_where_it_should_after_a_double_click_on_find`,
   `keyboard::tests::an_input_method_stays_on_while_keys_wait`,
   `keyboard::tests::many_moves_behind_a_click_that_waits_cost_little`,

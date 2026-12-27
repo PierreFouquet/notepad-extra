@@ -27,7 +27,8 @@ pub fn leave_a_dead_wayland_display() {
         let error = without_wayland_display(program, std::env::args_os().skip(1)).exec();
         let _ = writeln!(
             std::io::stderr(),
-            "notepad-extra: cannot start again without WAYLAND_DISPLAY: {error}"
+            "{}cannot start again without WAYLAND_DISPLAY: {error}",
+            crate::failure::PREFIX
         );
     }
 }

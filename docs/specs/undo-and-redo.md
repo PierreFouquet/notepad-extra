@@ -21,8 +21,10 @@ Every change to the text can be taken back, one step at a time, and brought back
 
 ### What one step is
 
-- Letters typed one after another are one step (ADR-0024).
-- A new line ends that step. So do typing at another place, an undo, a redo and a save.
+- Letters typed one after another are one step (ADR-0024), also right before the same letters. When you
+  type a word behind another word, its space comes right before the space that is already there.
+- A new line ends that step. So do typing at another place, an undo, a redo and a save. Only if typing on
+  would have given the same text, the step does not end: `Xa` pasted in front of a new `X` joins it.
 - Each deletion is a separate step, even with the Backspace key held down.
 - Typing over a selection starts a new step: the first letter, which replaces the selected text. The
   letters after it are the next step.
@@ -31,7 +33,8 @@ Every change to the text can be taken back, one step at a time, and brought back
 - What was typed right before or right after a `Replace`, an `All` or a text operation is never part
   of its step, and two of them one after the other are two steps (ADR-0024).
 - A paste without a line break counts as typing, unless it replaces selected text. It belongs to the
-  same step as the typing, or another such paste, right before or after it (ADR-0024).
+  same step as the typing, or another such paste, right before or after it (ADR-0024). A single
+  carriage return, as in text from the classic Mac OS, is a line break too (ADR-0223).
 
 ### What is kept
 
@@ -41,13 +44,6 @@ Every change to the text can be taken back, one step at a time, and brought back
 - Saving keeps the steps, so a change can be undone after it was saved. The tab is then unsaved.
 - Undoing or redoing back to the saved text makes the tab saved again.
 - `Reload` and `Reopen as…` empty the steps of the tab, and closing the tab removes them.
-
-### Known problems
-
-- #415: a paste whose lines end in a single carriage return joins the typing right before or after it,
-  as if it had no line break.
-- #426: a word typed behind another word in the middle of a line is taken back in two steps, first the
-  word and then its space.
 
 ## Out of scope
 
@@ -68,7 +64,15 @@ Every change to the text can be taken back, one step at a time, and brought back
   `tests::command_char_accelerators_map_to_their_intents`,
   `tests::shift_variants_select_the_secondary_intent`.
 - Steps: `history::tests::adjacent_typing_coalesces_into_one_step`,
+  `history::tests::typing_before_the_same_letters_is_one_step`,
+  `history::tests::redo_of_a_moved_step_brings_back_what_was_pasted`,
+  `history::tests::typing_a_word_anywhere_is_one_step`,
+  `history::tests::typing_at_another_place_is_another_step`,
+  `history::tests::a_replacement_is_never_moved`,
+  `history::tests::a_new_line_stays_where_it_was_put`,
+  `tests::a_word_typed_in_a_field_before_the_same_letters_is_one_step`,
   `history::tests::a_newline_breaks_the_typing_run`,
+  `history::tests::a_paste_with_a_line_break_joins_no_typing`,
   `history::tests::a_deletion_is_its_own_step_and_seals_typing`,
   `history::tests::typing_after_save_does_not_coalesce_into_the_saved_step`,
   `history::tests::typing_after_an_undo_or_a_redo_is_a_new_step`,
@@ -92,3 +96,5 @@ Every change to the text can be taken back, one step at a time, and brought back
 | --- | --- | --- |
 | #157 | Written down as it is today | accepted |
 | #289 | A replacement always starts a new step, as undo and redo do | accepted |
+| #415 | A paste whose lines end in a single carriage return is a step of its own, like any other paste with a line break | accepted |
+| #426 | Letters typed one after another are one step also right before the same letters, as in a new word behind another word in the middle of a line | accepted |

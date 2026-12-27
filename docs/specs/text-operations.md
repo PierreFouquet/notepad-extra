@@ -26,7 +26,10 @@ Fourteen ready-made changes to text, such as sorting lines or changing capitals,
   always work on whole lines. A line that is partly selected counts as selected. If the selection
   ends at the start of a line, as after Shift+Down, that line does not count.
 - All others change exactly the selected characters.
-- Afterwards the changed text is selected.
+- Afterwards the changed text is selected, and the caret is at the same end of it as before. After a
+  double-click or a triple-click, it goes to the end.
+- The line ending of the last line is only selected if it was before, or if that line is empty now and
+  others are selected with it. So the next operation works on the same lines.
 - If nothing was selected, nothing is selected afterwards. The caret stays in the line with the same
   number, at the same place in that line (ADR-0252). If the line is shorter now, the caret is at its
   end. If there are fewer lines now, the caret is in the last one.
@@ -54,7 +57,8 @@ Fourteen ready-made changes to text, such as sorting lines or changing capitals,
 - A single carriage return ends a line too, as in files from the classic Mac OS. The lines are those
   that the editor shows when the file is opened (ADR-0223).
 - No line ending is converted. When lines change places, the line endings stay where they are. A line
-  that is removed takes its own line ending with it.
+  that is removed takes its own line ending with it. If the last line has none and is removed, the
+  line ending before it goes.
 - `Remove Duplicate Lines` keeps the first of each and leaves the order as it was. Lines are the
   same only if every character is, including capitals and spaces.
 - `Remove Blank Lines` removes lines that are empty or hold only whitespace.
@@ -78,11 +82,8 @@ Fourteen ready-made changes to text, such as sorting lines or changing capitals,
 
 - #300: the width of four cannot be changed, neither here nor for a tab on the screen (ADR-0266). It
   should be a preference (ADR-0148).
-- #339: if a text has no final line ending and only the blank lines at its end are selected,
-  `Remove Blank Lines` leaves an empty line behind.
-- #340: if the last line is selected without its line ending and an operation puts an empty line in
-  its place, the next operation leaves that one out. So `Reverse Lines` twice does not bring the old
-  order back.
+- #507: if an operation puts an empty line at the end of a text without a final line ending, the next
+  operation leaves that one out. So `Reverse Lines` twice does not always bring the old order back.
 - #357: in a text with both kinds of line endings, an operation can put an empty line between a
   carriage return and a line break. That line is gone when the file is saved and opened again. An
   `LF` file then also counts as `CRLF`, so the next save changes every line ending.
@@ -98,6 +99,8 @@ Fourteen ready-made changes to text, such as sorting lines or changing capitals,
 - What it changes: `textops::tests::selection_scopes_the_op_and_line_ops_widen_to_whole_lines`,
   `textops::tests::a_line_op_leaves_out_a_line_the_selection_ends_at_the_start_of`,
   `textops::tests::line_ops_change_exactly_the_lines_with_a_selected_character`,
+  `textops::tests::an_empty_last_line_is_still_selected_for_the_next_operation`,
+  `textops::tests::reversing_selected_lines_twice_brings_them_back`,
   `textops::tests::character_op_touches_exactly_the_selection`,
   `app::tests::text_operation_rewrites_the_whole_document_and_marks_it_dirty`,
   `app::tests::text_operation_on_a_selection_reveals_the_transformed_span`,
@@ -111,6 +114,9 @@ Fourteen ready-made changes to text, such as sorting lines or changing capitals,
   `tests::a_word_selection_made_longer_with_the_keyboard_counts_in_full`,
   `textops::tests::reversed_and_out_of_range_selection_never_panics`,
   `textops::tests::empty_document_is_left_empty`.
+- The caret at its end of the selection:
+  `textops::tests::a_selection_made_backwards_is_given_back_backwards`,
+  `text_editor::tests::rewrites_in_place_keep_the_scroll_position`.
 - The caret without a selection:
   `tests::a_text_operation_leaves_the_caret_in_the_line_with_the_same_number`,
   `textops::tests::without_a_selection_the_caret_keeps_its_line_number_and_place`,
@@ -122,7 +128,9 @@ Fourteen ready-made changes to text, such as sorting lines or changing capitals,
   `textops::tests::reverse_lines`,
   `textops::tests::remove_duplicate_lines_keeps_first_occurrence_and_order`,
   `textops::tests::remove_blank_lines_drops_empty_and_whitespace_only`,
-  `textops::tests::removing_only_blank_lines_leaves_none_of_them_behind`.
+  `textops::tests::removing_only_blank_lines_leaves_none_of_them_behind`,
+  `textops::tests::removing_blank_lines_at_the_end_leaves_no_empty_line`,
+  `textops::tests::removing_selected_blank_lines_matches_split_and_join`.
 - Lines that end in a carriage return: `app::tests::a_text_operation_ends_a_line_at_a_single_cr`,
   `app::tests::a_text_operation_on_a_selection_ends_a_line_at_a_single_cr`,
   `app::tests::removing_lines_leaves_the_endings_of_the_others_alone`,
@@ -148,3 +156,6 @@ Fourteen ready-made changes to text, such as sorting lines or changing capitals,
 | #235 | A single carriage return ends a line for the operations too, and the line endings stay as they are | accepted |
 | #344 | An operation on the whole text that keeps all lines leaves the caret at its place in its line, or at the end of the line if that is shorter now | accepted |
 | #344 | After sorting, reversing or removing lines of the whole text, the caret is in the line with the same number as before | accepted |
+| #339 | If only blank lines at the end of a text without a final line ending are selected, `Remove Blank Lines` leaves no empty line behind | accepted |
+| #466 | After an operation on a selection, the caret is at the same end of it as before, so the view stays there | accepted |
+| #340 | If an operation leaves an empty line at the end of what was selected, the next one works on that line too, except at the end of a text without a final line ending | accepted |

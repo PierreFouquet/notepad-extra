@@ -23,10 +23,10 @@ The app shows which files have unsaved changes and asks before it throws any of 
 - After `Keep mine`, for a file that another program has changed, the tab is unsaved until it is saved or
   loaded again, because its text is in no file (ADR-0250).
 - While the app asks whether to overwrite a file with the text of a tab, that tab is unsaved, even if
-  its text is the loaded one. So closing the tab, quitting and `Save all` ask as for every unsaved tab, and
-  `Reopen as…` asks before it loads the file. That
-  lasts until the text is being written or the question is cancelled. After `Save As…` it lasts until a file
-  is picked or the file picker is closed. After `Cancel` all is as it was before the save.
+  its text is the loaded one. That lasts until the text is being written or the question is cancelled. After
+  `Save As…` it lasts until a file is picked or the file picker is closed. After `Cancel` all is as it was
+  before the save. During that time closing the tab, quitting and `Save all` ask as for every unsaved tab.
+  `Reopen as…` asks too, if another program has changed the file since the tab has read it.
 - Changing the language, the zoom or any other setting does not make a tab unsaved.
 - An unsaved tab has ` •` after its name, and the window title has `• ` in front of it.
 
@@ -278,6 +278,10 @@ The app shows which files have unsaved changes and asks before it throws any of 
   `tests::a_closed_file_picker_calls_off_closing_and_quitting_although_the_question_stays`,
   `tests::a_closed_file_picker_ends_the_wait_of_its_tab_while_another_tab_is_asked_about`,
   `app::tests::a_closed_file_picker_leaves_the_tab_unsaved_while_the_question_stays`,
+  `app::tests::reading_again_loses_nothing_while_the_file_has_what_was_read`,
+  `tests::a_reload_can_find_bytes_that_the_tab_could_not_have_before`,
+  `tests::the_message_about_a_changed_file_offers_save_as_while_the_app_asks_about_overwriting`,
+  `tests::questions::undo_takes_no_question_away_while_the_app_asks_about_overwriting`,
   `tests::reopening_asks_while_the_app_asks_about_overwriting_the_file`,
   `ui_tests::a_tab_does_not_close_while_the_window_asks_about_overwriting_its_file`.
 - A text that was kept with `Keep mine`: `app::tests::a_text_that_was_kept_is_unsaved`,

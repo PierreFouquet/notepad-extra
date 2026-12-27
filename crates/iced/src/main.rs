@@ -1065,7 +1065,8 @@ fn large_file_scan(content: &str) -> Option<LargeFileScan> {
 /// Whether loading `file` throws away unsaved changes, because it replaces the text of a
 /// tab that has some.
 fn loses_edits(core: &core::State, file: &FileToRead) -> bool {
-    file.tab.is_some_and(|id| core.is_unsaved(id))
+    let loses = |d: &core::Document| Some(d.id) == file.tab && d.loses_changes_if_read_again();
+    core.docs.iter().any(loses)
 }
 
 /// What the bar for a waiting file says. If the file is not large, that is only what a
@@ -2973,9 +2974,9 @@ impl Shell {
             .docs
             .iter()
             .map(|doc| {
-                // `unsaved()` only reads flags (#126). Only the marker, and a name that
+                // `dirty()` only reads flags (#126). Only the marker, and a name that
                 // is not UTF-8, need a new string.
-                if doc.unsaved() {
+                if doc.dirty() {
                     Cow::Owned(format!("{} \u{2022}", doc.title()))
                 } else {
                     doc.title()
@@ -11337,6 +11338,21 @@ mod tests {
     }
 
     #[test]
+    fn the_message_about_a_changed_file_offers_save_as_while_the_app_asks_about_overwriting() {
+        // Regression (#575): beside the question about quitting it offered "Reload" as if
+        // nothing could be lost.
+        let (mut shell, _) = Shell::new();
+        let id = open_file(&mut shell, "/tmp/a.txt", "mine");
+        checked(&mut shell, id, Some(changed_meta()));
+        let _ = shell.update(Message::Save);
+        let _ = shell.update(Message::QuitRequested);
+        let mut ui = iced_test::simulator(shell.view());
+        let says = "\u{201c}a.txt\u{201d} changed on disk, and you have unsaved edits.";
+        assert!(ui.find(says).is_ok());
+        assert!(ui.find("Save As\u{2026}").is_ok());
+    }
+
+    #[test]
     fn reopening_asks_while_the_app_asks_about_overwriting_the_file() {
         // Regression (#575): the loaded text, which the user has just wanted to save, was
         // replaced without a word.
@@ -11738,7 +11754,6 @@ mod tests {
         let _ = shell.update(Message::Save);
         assert_eq!(overwrite_question(&shell), Some(id));
         // "Reopen as…" with an encoding that has all of the bytes ends it.
-        let _ = answer_overwrite(&mut shell, OverwriteChoice::Cancel);
         let latin = core::FileEncoding::from_label("Windows-1252").unwrap();
         let _ = shell.update(read(core::Decode::Strict(latin)));
         assert_eq!(shell.core.active_doc().content(), "Ã¼ cafÃ");
@@ -13716,16 +13731,6 @@ mod tests {
         }
 
         #[test]
-        fn a_question_about_overwriting_hides_the_message_about_the_file_only_while_it_is_shown() {
-            let (mut shell, _) = with_changed_files(["a.txt"]);
-            let _ = shell.update(Message::Save);
-            assert!(!shell.announces_disk_change());
-            let _ = shell.update(large("large.log"));
-            assert_eq!(asked(&shell), ["open large.log", "overwrite a.txt"]);
-            assert!(shell.announces_disk_change());
-        }
-
-        #[test]
         fn a_question_about_closing_or_quitting_that_waits_goes_away_with_undo() {
             let (mut shell, [id]) = with_changed_files(["a.txt"]);
             let _ = shell.update(Message::QuitRequested);
@@ -13754,6 +13759,16 @@ mod tests {
             select(&mut shell, id);
             let _ = shell.update(Message::Undo);
             assert_eq!(asked(&shell), all);
+        }
+
+        #[test]
+        fn a_question_about_overwriting_hides_the_message_about_the_file_only_while_it_is_shown() {
+            let (mut shell, _) = with_changed_files(["a.txt"]);
+            let _ = shell.update(Message::Save);
+            assert!(!shell.announces_disk_change());
+            let _ = shell.update(large("large.log"));
+            assert_eq!(asked(&shell), ["open large.log", "overwrite a.txt"]);
+            assert!(shell.announces_disk_change());
         }
 
         #[test]
@@ -13949,7 +13964,8 @@ mod tests {
                     let mut docs = core.docs.iter().filter(|doc| doc.title() == name);
                     match kind.as_str() {
                         "quit" => core.unsaved().is_empty(),
-                        "close" | "reopen" => !docs.any(|doc| doc.unsaved()),
+                        "close" => !docs.any(|doc| doc.dirty()),
+                        "reopen" => !docs.any(|doc| doc.loses_changes_if_read_again()),
                         "load" | "overwrite" => docs.next().is_none(),
                         _ => false,
                     }
@@ -14060,7 +14076,7 @@ mod tests {
                     9..=11 if active.path.is_some() => Message::Save,
                     12..=14 => {
                         let question = format!("close {}", doc.title());
-                        let asks = doc.unsaved();
+                        let asks = doc.dirty();
                         self.send(Message::TabClosed(id))?;
                         let is_first = asked(&self.shell).first() == Some(&question);
                         prop_assert!(is_first || !asks, "{} is not asked", question);

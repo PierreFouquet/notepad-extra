@@ -236,23 +236,29 @@ impl Document {
         (line, offset - self.line_starts[line])
     }
 
-    /// Whether there are unsaved changes, which the tab shows as "•": the text
+    /// Whether the document is unsaved, which the tab shows as "•". So it is if the text
     /// differs from the saved one, or another encoding was chosen and the file is
-    /// not converted yet. Changing the text back clears it (ADR-0019), but not while the
+    /// not converted yet. Changing the text back clears that (ADR-0019), but not while the
     /// changes are being saved, nor after a save that failed (#353). A text that was kept
-    /// with "Keep mine" is unsaved as well, because the file has another one (ADR-0250).
+    /// with "Keep mine" is unsaved as well, because the file has another one (ADR-0250),
+    /// and so is one that the app asks about writing over a file (#575).
     /// O(1) (#126, #140).
     pub fn dirty(&self) -> bool {
+        self.asks_to_overwrite || self.has_changes()
+    }
+
+    /// Whether reading the file again loses something. A question about overwriting does
+    /// not count while the file still has what was read from it.
+    pub fn loses_changes_if_read_again(&self) -> bool {
+        self.has_changes() || self.asks_to_overwrite && self.disk_status != DiskStatus::InSync
+    }
+
+    /// [`Document::dirty`] without the question about overwriting.
+    fn has_changes(&self) -> bool {
         self.saved.text.is_some()
             || self.encoding != self.saved.encoding
             || self.outdated
             || matches!(self.disk_status, DiskStatus::Kept(_))
-    }
-
-    /// Whether closing it needs a question: it is [`Document::dirty`], or the app waits
-    /// for an answer about overwriting a file with its text.
-    pub fn unsaved(&self) -> bool {
-        self.dirty() || self.asks_to_overwrite
     }
 
     /// The encoding that the file had when it was last loaded or saved. Another one may

@@ -299,14 +299,14 @@ impl State {
         self.pending_quit.is_some() || !self.pending_close.is_empty()
     }
 
-    /// Whether document `id` is open and [unsaved](Document::unsaved).
+    /// Whether document `id` is open and has unsaved changes.
     pub fn is_unsaved(&self, id: TabId) -> bool {
-        self.docs.iter().any(|d| d.id == id && d.unsaved())
+        self.docs.iter().any(|d| d.id == id && d.dirty())
     }
 
-    /// The [unsaved](Document::unsaved) documents.
+    /// The documents with unsaved changes.
     pub fn unsaved(&self) -> Vec<TabId> {
-        let unsaved = self.docs.iter().filter(|d| d.unsaved());
+        let unsaved = self.docs.iter().filter(|d| d.dirty());
         unsaved.map(|d| d.id).collect()
     }
 
@@ -878,13 +878,16 @@ pub enum Effect {
 
 /// Apply `message` to `state`, returning the effects the shell must run.
 pub fn update(state: &mut State, message: Message) -> Vec<Effect> {
-    let was_asked = state.active_doc().asks_to_overwrite;
+    let was_dirty = state.active_doc().dirty();
     let mut effects = apply(state, message);
     // Any message can end what quitting waits for (#313).
     effects.extend(go_on_quitting(state));
-    // A question about overwriting puts the "•" on a tab that has no other reason for it.
-    let doc = state.active_doc();
-    if doc.asks_to_overwrite != was_asked && !doc.dirty() {
+    // The title follows `dirty()` also where only a question about overwriting changes it.
+    let told = effects.iter().rev().find_map(|effect| match effect {
+        Effect::SetTitle { dirty, .. } => Some(*dirty),
+        _ => None,
+    });
+    if told.unwrap_or(was_dirty) != state.active_doc().dirty() {
         effects.extend(title_effect(state));
     }
     effects
@@ -1288,7 +1291,7 @@ fn apply(state: &mut State, message: Message) -> Vec<Effect> {
                 // Of two tabs with one file, the second one waits too, because the file is
                 // being saved by then. There is a question about it once that is done.
                 let doc = &state.docs[index];
-                if doc.unsaved() && !needs_an_answer(state, doc) {
+                if doc.dirty() && !needs_an_answer(state, doc) {
                     let id = doc.id;
                     pending.push(id);
                     effects.extend(save(state, id));
@@ -1567,7 +1570,7 @@ fn title_effect(state: &State) -> Vec<Effect> {
     let doc = state.active_doc();
     vec![Effect::SetTitle {
         title: doc.title().into_owned(),
-        dirty: doc.unsaved(),
+        dirty: doc.dirty(),
     }]
 }
 
@@ -1674,7 +1677,7 @@ fn go_on_quitting(state: &mut State) -> Vec<Effect> {
     if state.pending_quit != Some(vec![]) || !state.saves.is_empty() {
         return vec![]; // not quitting, or a save has not ended
     }
-    let is_left = |d: &&Document| d.unsaved() && needs_an_answer(state, d);
+    let is_left = |d: &&Document| d.dirty() && needs_an_answer(state, d);
     if state.saves_all
         && let Some(doc) = state.docs.iter().find(is_left)
     {
@@ -1694,7 +1697,7 @@ fn quit_or_ask(state: &mut State) -> Vec<Effect> {
     state.pending_quit = None;
     state.saves_all = false;
     let is_given_up = |d: &Document| state.discarded.contains(&(d.id, d.revision));
-    if state.docs.iter().any(|d| d.unsaved() && !is_given_up(d)) {
+    if state.docs.iter().any(|d| d.dirty() && !is_given_up(d)) {
         return vec![Effect::ConfirmQuit];
     }
     if state.saves.is_empty() {
@@ -1761,7 +1764,7 @@ fn next_write(state: &mut State, path: &Path) -> Option<Effect> {
 fn close_or_ask(state: &mut State, index: usize) -> Option<Effect> {
     let doc = &state.docs[index];
     state.pending_close.retain(|&pending| pending != doc.id);
-    if doc.unsaved() {
+    if doc.dirty() {
         state.discarded.clear();
         return Some(Effect::ConfirmClose { id: doc.id });
     }
@@ -6269,7 +6272,7 @@ mod tests {
                 &mut s,
                 Message::SaveAbandoned {
                     id,
-                    asks_still: false
+                    asks_still: false,
                 }
             )
             .is_empty()
@@ -7050,6 +7053,19 @@ mod tests {
     }
 
     #[test]
+    fn reading_again_loses_nothing_while_the_file_has_what_was_read() {
+        let mut s = State::default();
+        load_lossy(&mut s, "/t/old.txt");
+        update(&mut s, Message::SaveRequested);
+        assert!(s.active_doc().dirty());
+        assert!(!s.active_doc().loses_changes_if_read_again());
+
+        let mut s = State::default();
+        asked_about_the_loaded_text(&mut s);
+        assert!(s.active_doc().loses_changes_if_read_again());
+    }
+
+    #[test]
     fn a_closed_file_picker_leaves_the_tab_unsaved_while_the_question_stays() {
         let mut s = State::default();
         let id = edited_and_changed_on_disk(&mut s, "/t/first.txt");
@@ -7118,7 +7134,7 @@ mod tests {
             &mut s,
             Message::SaveAbandoned {
                 id,
-                asks_still: false
+                asks_still: false,
             }
         )));
         assert!(!s.closing_waits_for_save());
@@ -8132,7 +8148,7 @@ mod tests {
                         prop_assert!(!asks, "the app does not wait for the answer");
                         for doc in &s.docs {
                             let given_up = self.given_up.get(&doc.id).map(String::as_str);
-                            let is_lost = doc.unsaved() && given_up != Some(doc.content());
+                            let is_lost = doc.dirty() && given_up != Some(doc.content());
                             prop_assert!(!is_lost, "a text is lost");
                         }
                         self.has_quit = true;
@@ -8172,7 +8188,7 @@ mod tests {
                 let is_asked = self.overwrite.iter().any(|asked| asked.0 == doc.id);
                 let waits = is_asked || self.picking.contains(&doc.id);
                 prop_assert!(waits || !doc.asks_to_overwrite, "a mark stays behind");
-                let is_covered = doc.unsaved() || s.is_being_saved(doc.id);
+                let is_covered = doc.dirty() || s.is_being_saved(doc.id);
                 prop_assert!(
                     !is_asked || is_covered,
                     "asked about a tab that is not unsaved"
@@ -8931,7 +8947,7 @@ mod tests {
             (0u64..8).prop_map(Message::TabCloseSave),
             (0u64..8).prop_map(|id| Message::SaveAbandoned {
                 id,
-                asks_still: false
+                asks_still: false,
             }),
             // Writes that start, end and fail (#353). There are only a few names, so that
             // some of the ends belong to a write that is running.

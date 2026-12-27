@@ -295,7 +295,8 @@ fn swap_in_with(
     }
     write_to_disk(file, bytes)?;
 
-    let backup = temp.0.with_extension("old.tmp");
+    // This name is as long as that of the new file, so it is not too long either.
+    let backup = temp.0.with_extension("old");
     let [new, old] = [&temp.0, &backup].map(|path| path.to_string_lossy());
     let from_code = |code: ERROR| io::Error::from_raw_os_error(code.raw() as i32);
     let Err(error) = while_others_look(|| {
@@ -1544,15 +1545,17 @@ mod tests {
 
         #[test]
         fn a_file_is_saved_where_no_other_can_be_made_beside_it() {
-            // The name is as long as a name may be, so there is no longer one for the
-            // temporary file.
-            let dir = tempdir().expect("tempdir");
-            let name = "a".repeat(255);
-            let path = dir.path().join(&name);
-            fs::write(&path, "old").expect("seed the file");
-            write_file_bytes(&path, b"new").expect("save");
-            assert_eq!(fs::read(&path).expect("read"), b"new");
-            assert_eq!(names_in(dir.path()), [name]);
+            // A name has at most 255 letters. The first one leaves no room for the longer name
+            // of another file, and the second one just enough.
+            for len in [255, 234] {
+                let dir = tempdir().expect("tempdir");
+                let name = "a".repeat(len);
+                let path = dir.path().join(&name);
+                fs::write(&path, "old").expect("seed the file");
+                write_file_bytes(&path, b"new").expect("save");
+                assert_eq!(fs::read(&path).expect("read"), b"new");
+                assert_eq!(names_in(dir.path()), [name]);
+            }
         }
 
         /// As in a folder where people may write files, but not delete them.

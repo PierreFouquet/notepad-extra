@@ -63,8 +63,8 @@ How files are opened and saved. The app changes nothing in them that the user di
   saved it. If it was opened through a symbolic link, the link stays.
 - A crash on Windows can leave the second file there too. In the moment of the swap there is no file
   under the name. If the crash comes right then, both texts are beside it: the new one in a file like
-  `notes.txt.525d152d2504878b.tmp`, the old one in `notes.txt.525d152d2504878b.old.tmp`. Another program
-  that opens the file in that moment does not find it, or hears that it is in use.
+  `notes.txt.525d152d2504878b.tmp`, the old one in `notes.txt.525d152d2504878b.old`. Another program that
+  opens the file in that moment does not find it, or hears that it is in use.
 - Some programs open every new file for a moment, such as a virus scanner. On Windows, a save waits for them
   for up to half a second each time one is in the way. If one still keeps the new file open after that, the
   save fails, and the old text stays in the file (ADR-0262).

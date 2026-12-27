@@ -79,8 +79,8 @@ And the code is not shorter. What this way does while saves run was not measured
   nothing disturbed, all swapped.
 - Windows swaps in two steps: it renames the old file, then the new one. For that moment there is no file
   under the name. If the app or the computer stops right then, both texts are whole, but under names such as
-  `notes.txt.525d152d2504878b.tmp` (new) and `notes.txt.525d152d2504878b.old.tmp` (old). That was so in 71
-  of the 5,651 cases, and both texts were whole each time. The app does not put that right at the next start.
+  `notes.txt.525d152d2504878b.tmp` (new) and `notes.txt.525d152d2504878b.old` (old). That was so in 71 of
+  the 5,651 cases, and both texts were whole each time. The app does not put that right at the next start.
   A crash at another moment of a save can leave one of the two behind.
 - Another program that opens the file in that moment does not find it, and shortly before and after, it can
   hear that the file is in use. In a trial, a program read the file all the time while saves ran without a

@@ -595,8 +595,9 @@ pub enum Message {
     // ---- Text operations (#54) ----
     /// Run a text operation in the active document, as one undo step.
     /// `selection` is what is selected in the editor, as bytes with the caret second. The
-    /// shell gets it from its widget, because the core has none. If both are the same,
-    /// nothing is selected, and that means the whole document.
+    /// shell gets it from its widget, because the core has none. If both are the same, that
+    /// is the caret. It means the whole document, or for
+    /// [`crate::textops::TextOp::Unindent`] the line of the caret.
     TextOperation {
         op: crate::textops::TextOp,
         selection: (usize, usize),
@@ -1086,6 +1087,8 @@ pub fn update(state: &mut State, message: Message) -> Vec<Effect> {
 
         // ---- Quitting with unsaved changes (#69) ----
         Message::QuitRequested => {
+            // The question would be behind the About panel (#460).
+            state.about_open = false;
             state.discarded.clear(); // an earlier answer no longer counts
             quit_or_ask(state)
         }
@@ -1820,9 +1823,9 @@ fn replace_all_matches(state: &mut State, mut selection: (usize, usize)) -> Vec<
 
 /// Run a text operation (#54) in the active document, as one undo step.
 /// `selection` is what is selected in the editor, as bytes with the caret second. If both
-/// are the same, that means the whole document. If the operation changes nothing, there
-/// is no undo step and no effect. Otherwise the changed text is selected again, or the
-/// caret stays in its line ([`crate::textops::apply_to`]).
+/// are the same, that is the caret. What the operation changes then, and what is selected
+/// afterwards, is up to [`crate::textops::apply_to`]. If it changes nothing, there is no
+/// undo step and no effect.
 fn text_operation(
     state: &mut State,
     op: crate::textops::TextOp,
@@ -3065,6 +3068,17 @@ mod tests {
         assert_eq!(s.docs.len(), 1);
         assert!(s.active_doc().dirty());
         assert_eq!(s.pending_quit, None);
+    }
+
+    /// The panel covers the question (#460).
+    #[test]
+    fn quitting_closes_the_about_panel() {
+        let mut s = State::default();
+        update(&mut s, Message::Edited("unsaved".into()));
+        update(&mut s, Message::AboutOpened);
+        let fx = update(&mut s, Message::QuitRequested);
+        assert_eq!(confirm_quit(&fx), Some(1));
+        assert!(!s.about_open());
     }
 
     #[test]
@@ -7265,6 +7279,8 @@ mod tests {
                     Just(crate::textops::TextOp::TrimTrailingWhitespace),
                     (1usize..9).prop_map(|width| crate::textops::TextOp::TabsToSpaces { width }),
                     (1usize..9).prop_map(|width| crate::textops::TextOp::SpacesToTabs { width }),
+                    Just(crate::textops::TextOp::Indent),
+                    (1usize..9).prop_map(|width| crate::textops::TextOp::Unindent { width }),
                 ],
                 arb_selection(),
             )
@@ -7701,6 +7717,74 @@ mod tests {
     }
 
     #[test]
+    fn indenting_and_unindenting_keep_the_lines_selected_and_are_one_undo_step_each() {
+        // #223. The selection goes from inside the first line to the start of the last.
+        use crate::textops::TextOp;
+        let mut s = State::default();
+        let texts = [
+            "one\n\ntwo\nsix",
+            "\tone\n\n\ttwo\nsix",
+            "\t\tone\n\n\t\ttwo\nsix",
+        ];
+        update(&mut s, Message::Edited(texts[0].into()));
+        let mut selection = (1, 9);
+        let unindent = TextOp::Unindent { width: 4 };
+        for (op, want, selected) in [
+            (TextOp::Indent, texts[1], (0, 11)),
+            (TextOp::Indent, texts[2], (0, 13)),
+            (unindent, texts[1], (0, 11)),
+        ] {
+            let fx = update(&mut s, Message::TextOperation { op, selection });
+            assert_eq!(s.active_doc().content(), want);
+            selection = reveal(&fx).unwrap();
+            assert_eq!(selection, selected);
+        }
+        for want in [texts[2], texts[1], texts[0]] {
+            update(&mut s, Message::Undo);
+            assert_eq!(s.active_doc().content(), want);
+        }
+        // Nothing to take away is no step, and the selection stays as it is.
+        let selection = (1, 9);
+        let op = unindent;
+        assert_eq!(update(&mut s, Message::TextOperation { op, selection }), []);
+        update(&mut s, Message::Redo);
+        assert_eq!(s.active_doc().content(), texts[1]);
+    }
+
+    #[test]
+    fn unindenting_the_line_of_the_caret_is_one_undo_step() {
+        // #223
+        let mut s = State::default();
+        update(&mut s, Message::Edited("\ta\n\t\tb\n\tc".into()));
+        let op = crate::textops::TextOp::Unindent { width: 4 };
+        for (at, want, caret) in [(6, "\ta\n\tb\n\tc", 5), (5, "\ta\nb\n\tc", 4)] {
+            let selection = (at, at);
+            let fx = update(&mut s, Message::TextOperation { op, selection });
+            assert_eq!(s.active_doc().content(), want);
+            assert_eq!(reveal(&fx), Some((caret, caret)));
+        }
+        update(&mut s, Message::Undo);
+        assert_eq!(s.active_doc().content(), "\ta\n\tb\n\tc");
+        update(&mut s, Message::Undo);
+        assert_eq!(s.active_doc().content(), "\ta\n\t\tb\n\tc");
+    }
+
+    /// Before #289 the second tab joined the first one's step, because it only adds text
+    /// right behind it.
+    #[test]
+    fn indenting_twice_is_two_steps_even_if_only_one_line_gets_a_tab() {
+        let mut s = State::default();
+        update(&mut s, Message::Edited("\nfoo".into()));
+        let op = crate::textops::TextOp::Indent;
+        for selection in [(0, 4), (0, 5)] {
+            update(&mut s, Message::TextOperation { op, selection });
+        }
+        assert_eq!(s.active_doc().content(), "\n\t\tfoo");
+        update(&mut s, Message::Undo);
+        assert_eq!(s.active_doc().content(), "\n\tfoo");
+    }
+
+    #[test]
     fn a_text_operation_ends_a_line_at_a_single_cr() {
         // Regression (#235): only `\n` ended a line here, so a file from the classic
         // Mac OS was one line. When lines change places, the endings stay where they
@@ -7891,6 +7975,8 @@ mod tests {
             Just(TextOp::TrimTrailingWhitespace),
             Just(TextOp::TabsToSpaces { width: 2 }),
             Just(TextOp::SpacesToTabs { width: 2 }),
+            Just(TextOp::Indent),
+            Just(TextOp::Unindent { width: 2 }),
         ]
     }
 

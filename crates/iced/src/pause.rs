@@ -223,7 +223,7 @@ impl<Message> Widget<Message, Theme, Renderer> for Pause<'_, Message> {
 mod tests {
     use super::PAUSE;
     use crate::keyboard::tests::{App, changed_on_disk, click_at, moved, opened, tap};
-    use crate::tests::read_as;
+    use crate::tests::{keep, read_as};
     use crate::{CloseChoice, LARGE_FILE_LINE_BYTES, Message, OverwriteChoice, QuitChoice};
     use iced::{Event, Point, Vector, window};
     use iced_test::simulator::click;
@@ -694,6 +694,15 @@ mod tests {
         app.draws();
         assert!(!app.answers("Overwrite"));
 
+        // The first of two large files is answered, and another one comes at the same moment.
+        let mut app = with_question(|app| {
+            app.send(large("one.txt"));
+            app.send(large("two.txt"));
+        });
+        app.carry_out(vec![Message::LoadCancelled(0), large("six.txt")]);
+        app.draws();
+        assert!(!app.answers("Open anyway"));
+
         // One document is unsaved as before, but another one.
         let mut app = with_question(|app| {
             app.send(opened(&path("a.txt"), "text"));
@@ -734,10 +743,10 @@ mod tests {
         assert!(!app.answers("Discard all"));
     }
 
-    /// The announcement is as wide as its words, so other words mostly give it another place
-    /// too. Here the window is not drawn with them, and only the words tell.
+    /// A question is as wide as its words, so other words mostly give it another place too.
+    /// Here the window is not drawn with them, and only the words tell.
     #[test]
-    fn an_announcement_that_said_something_else_in_between_has_a_new_pause() {
+    fn a_question_that_said_something_else_in_between_has_a_new_pause() {
         let there = tempfile::NamedTempFile::new().expect("a file");
         let mut app = with_question(|app| {
             app.send(opened(there.path().to_str().unwrap(), "text"));
@@ -749,16 +758,34 @@ mod tests {
         assert!(!app.answers("Keep in editor"));
 
         // With unsaved changes, and without them again.
-        let mut app = with_question(|app| {
-            app.send(opened(&path("a.txt"), "text"));
-            app.send(changed_on_disk(app));
-        });
-        for encoding in ["UTF-16 LE", "UTF-8"] {
-            app.carry_out(vec![Message::SetEncoding(encoding.into())]);
+        let changed: fn(&mut App) = |app| app.send(changed_on_disk(app));
+        let large: fn(&mut App) =
+            |app| app.send(read_again(app, "a".repeat(LARGE_FILE_LINE_BYTES)));
+        for (ask, button) in [(changed, "Keep mine"), (large, "Load anyway")] {
+            let mut app = with_question(|app| {
+                app.send(opened(&path("a.txt"), "text"));
+                ask(app);
+            });
+            for encoding in ["UTF-16 LE", "UTF-8"] {
+                app.carry_out(vec![Message::SetEncoding(encoding.into())]);
+            }
+            app.draws();
+            assert!(!app.shell.core.active_doc().dirty());
+            assert!(!app.answers(button), "{button}");
         }
+
+        // Parts of the file could not be read. It is deleted, and that is answered.
+        let mut app = with_question(|app| {
+            app.send(Message::FileRead {
+                file: FileToRead::opening(path("a.txt")),
+                result: read_as(b"\xef\xbb\xbfte\xffxt"),
+            });
+            app.send(Message::Save);
+        });
+        app.carry_out(vec![deleted(&app)]);
+        app.carry_out(vec![keep(&app.shell)]);
         app.draws();
-        assert!(!app.shell.core.active_doc().dirty());
-        assert!(!app.answers("Keep mine"));
+        assert!(!app.answers("Overwrite"));
     }
 
     #[test]
@@ -809,6 +836,11 @@ mod tests {
                 meta.hash += 1;
             }
             app.send(again);
+        });
+        same("a panel, with the pointer beside the question", &|app| {
+            app.event(moved(Point::new(640.0, 700.0)));
+            app.send(Message::ToggleAbout);
+            app.send(Message::ToggleAbout);
         });
         same("a question below it", &|app| {
             app.send(Message::FileRead {

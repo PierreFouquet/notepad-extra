@@ -317,7 +317,7 @@ decision to the user.
   `tests::save_as_in_the_bar_is_for_the_file_that_the_bar_names`,
   `app::tests::answers_to_a_disk_prompt_for_a_closed_tab_touch_nothing`.
 - Half a second before an answer: most of the tests are in the spec for [unsaved changes](unsaved-changes.md).
-  `pause::tests::an_announcement_that_said_something_else_in_between_has_a_new_pause`.
+  `pause::tests::a_question_that_said_something_else_in_between_has_a_new_pause`.
 - The encoding after `Reload`: `app::tests::a_reload_recognises_the_encoding_again_if_the_bytes_show_a_different_one`,
   `app::tests::a_reload_does_not_use_an_encoding_that_was_not_saved`,
   `app::tests::a_reload_keeps_the_encoding_if_the_bytes_show_no_other`,

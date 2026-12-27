@@ -7620,6 +7620,9 @@ mod tests {
             let discards = matches!(message, Message::TabCloseDiscard(_));
             let (before, files) = (s.docs.clone(), self.files.clone());
             let effects = update(s, message);
+            let asks = effects
+                .iter()
+                .any(|e| matches!(e, Effect::ConfirmOverwrite { .. }));
             // The question about a file goes away with its tab (#313).
             self.overwrite.take_if(|asked| !is_in(s, asked.0));
             for doc in &before {
@@ -7687,6 +7690,7 @@ mod tests {
                     Effect::Quit => {
                         prop_assert!(self.quitting.is_some(), "nobody has quit");
                         prop_assert!(self.running.is_empty(), "a write is cut off");
+                        prop_assert!(!asks, "the app does not wait for the answer");
                         for doc in &s.docs {
                             let given_up = self.given_up.get(&doc.id).map(String::as_str);
                             let is_lost = doc.dirty() && given_up != Some(doc.content());
@@ -8217,7 +8221,7 @@ mod tests {
         // The coverage check runs the test above with one case only (ADR-0105).
         use proptest::strategy::ValueTree;
         let mut runner = proptest::test_runner::TestRunner::deterministic();
-        for _ in 0..500 {
+        for _ in 0..2000 {
             let steps = steps().new_tree(&mut runner).unwrap().current();
             play(&steps).unwrap_or_else(|e| panic!("{e} after {steps:?}"));
         }

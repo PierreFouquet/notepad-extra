@@ -103,6 +103,8 @@ maintainer = "Pierre Fouquet <pierrefouquet93@gmail.com>"
 section = "editors"
 priority = "optional"
 license-file = ["../../LICENSE", "0"]
+# The `Copyright:` line of the .deb's copyright file, and a comment below it.
+copyright = "Pierre Fouquet\nComment: The licences of what is built into the program are in THIRD-PARTY-LICENSES.txt, next to this file."
 extended-description = """\
 Notepad Extra is a small, fast, fully offline text and code editor for Windows, \
 macOS and Linux, inspired by Notepad++. It offers tabbed editing, syntax \

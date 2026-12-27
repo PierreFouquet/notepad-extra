@@ -9931,6 +9931,10 @@ mod tests {
             include_str!("../wix/main.wxs").contains(r#"<ComponentRef Id="ThirdPartyLicenses"/>"#),
             ".msi: the file of the licences is in no feature, so it is not installed"
         );
+        assert!(
+            manifest.contains("are in THIRD-PARTY-LICENSES.txt, next to this file."),
+            ".deb: its copyright file does not name the file of the licences"
+        );
     }
 
     /// The scripts install the packaging tools in the versions that

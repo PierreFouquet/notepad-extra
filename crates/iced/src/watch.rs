@@ -656,9 +656,11 @@ mod tests {
     /// The app reads a file to check it. If that counted, each check would lead to the next.
     #[test]
     fn reading_a_file_is_not_a_change() {
+        use notify::event::{AccessKind, AccessMode};
         let (tx, rx) = std::sync::mpsc::channel();
         let mut forward = forward_to(tx);
-        let read = EventKind::Access(notify::event::AccessKind::Read);
+        // What Linux reports when a file is opened to be read.
+        let read = EventKind::Access(AccessKind::Open(AccessMode::Any));
         for (kind, file) in [(read, "read.txt"), (EventKind::Any, "written.txt")] {
             forward(Ok(Event::new(kind).add_path(file.into())));
         }

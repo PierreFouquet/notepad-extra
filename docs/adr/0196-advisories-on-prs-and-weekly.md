@@ -3,7 +3,7 @@
 Status: accepted
 Date: 2026-07-24
 Issue: #129
-Governs: .github/workflows/audit.yml
+Governs: .github/workflows/audit.yml, .github/workflows/audit-weekly.yml
 
 ## Context
 
@@ -17,7 +17,8 @@ stay green for months while the app is affected.
 ## Decision
 
 `cargo audit` checks the committed `Cargo.lock` against the RustSec database on every PR, on every
-push to `main` and every Monday. The weekly run gets a workflow of its own (ADR-0109, #301).
+push to `main` and every Monday. The weekly run is in
+`audit-weekly.yml` (ADR-0109).
 
 ## Consequences
 

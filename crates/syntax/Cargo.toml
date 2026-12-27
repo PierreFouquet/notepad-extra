@@ -18,7 +18,7 @@ redundant_homepage = "deny"
 [dependencies]
 # syntect with the **fancy-regex** engine (ADR-0062). The default features would
 # bring in `regex-onig`, a C library. `default-fancy` is the same but for
-# `regex-fancy` in its place. `cargo tree | grep -i onig` has to stay empty.
+# `regex-fancy` in its place. `scripts/no-c-code.sh` fails if it comes back.
 syntect = { version = "5", default-features = false, features = ["default-fancy"] }
 
 # The languages and themes (ADR-0063). The default feature `syntect-onig` would

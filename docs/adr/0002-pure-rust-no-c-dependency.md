@@ -3,7 +3,7 @@
 Status: accepted
 Date: 2026-07-03
 Issue: #25, #17
-Governs: Cargo.toml, crates/core/src/lib.rs, crates/iced/Cargo.toml, crates/syntax/Cargo.toml
+Governs: Cargo.toml, crates/core/src/lib.rs, crates/iced/Cargo.toml, crates/syntax/Cargo.toml, scripts/no-c-code.sh
 
 ## Context
 
@@ -26,7 +26,9 @@ core also forbids `unsafe` code.
 - syntect runs on `fancy-regex` instead of its default engine, and iced's own highlighter is not
   used because it would bring that engine back (ADR-0062).
 - FLTK was not chosen as the toolkit, although it is smaller and more mature than iced (ADR-0005).
-- Building needs Rust and no development packages for other libraries. Nothing in CI checks this yet
-  (#273). On Linux, the libraries for windows and dialogs are opened when the app runs, so the
+- Building needs Rust and no development packages for other libraries. CI checks that no crate compiles
+  C code with `cc`, which `cmake` uses too (`scripts/no-c-code.sh`, #273). A build script that calls a
+  compiler itself, or a crate with a finished library in it, is not noticed. It does not look at what
+  is linked. On Linux, the libraries for windows and dialogs are opened when the app runs, so the
   packages list them by hand (ADR-0087).
 - Rhai fits as the language for plugins (ADR-0010).

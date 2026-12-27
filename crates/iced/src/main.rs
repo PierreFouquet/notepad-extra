@@ -3433,7 +3433,7 @@ impl Shell {
             find_open: self.core.find.open,
             covered: self.core.about_open(),
         };
-        keyboard::keyboard(float(content.into(), in_front), screen)
+        keyboard::keyboard(float(content.into(), in_front), screen, self.confirm_quit)
     }
 
     /// The bar that asks "close with unsaved changes?" (#31, ADR-0007). Its buttons,
@@ -10779,6 +10779,23 @@ mod tests {
             update_and_finish(&mut shell, result);
             assert_eq!(offers_reload(&shell), is_change);
         }
+    }
+
+    #[test]
+    fn the_question_about_quitting_counts_again_when_a_save_ends() {
+        let (mut shell, _) = Shell::new();
+        let [first, second] = ["/tmp/first.txt", "/tmp/second.txt"].map(|path| {
+            let id = open_file(&mut shell, path, "hello");
+            let _ = shell.update(Message::Edit(paste("!")));
+            let _ = shell.update(Message::Save);
+            id
+        });
+        let _ = shell.update(Message::QuitRequested);
+        assert_eq!(shell.confirm_quit, Some(2));
+        written(&mut shell, first);
+        assert_eq!(shell.confirm_quit, Some(1));
+        written(&mut shell, second);
+        assert_eq!(shell.confirm_quit, None);
     }
 
     #[test]

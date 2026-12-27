@@ -80,8 +80,8 @@ The app shows which files have unsaved changes and asks before it throws any of 
   to its file first. That answer no longer counts if something is changed before that, if the user
   saves, or if a tab with unsaved changes is being closed. The app then asks again if anything is
   still unsaved (ADR-0171).
-- `Discard all` is only about as many documents as the question said. In a busy app, a click can come
-  before the new number is shown. If more are unsaved by then, the app asks again.
+- `Discard all` counts only for the number of documents that the question said when the user clicked. In a
+  busy app, a click can come before the new number is shown. If more are unsaved by then, the app asks again.
 - `Cancel` leaves everything as it was.
 
 ### Known problems
@@ -162,6 +162,9 @@ The app shows which files have unsaved changes and asks before it throws any of 
   `app::tests::discard_all_on_quit_exits`,
   `app::tests::discard_all_for_fewer_documents_than_are_unsaved_asks_again`,
   `ui_tests::discard_all_does_not_drop_more_than_the_question_said`,
+  `keyboard::tests::discard_all_right_after_a_letter_in_another_tab_asks_again`,
+  `keyboard::tests::a_click_right_after_ctrl_q_does_not_discard_anything`,
+  `tests::the_question_about_quitting_counts_again_when_a_save_ends`,
   `ui_tests::the_question_about_quitting_says_how_many_documents_are_unsaved_now`,
   `tests::the_quit_bar_does_not_count_tabs_that_close_after_a_slow_save`,
   `app::tests::save_all_on_quit_writes_every_titled_doc_then_exits`,

@@ -1,7 +1,7 @@
 # Packages
 
 Status: accepted
-Issue: #157, #43, #44, #110, #124, #183, #184, #186, #188, #189, #190, #191, #193, #194, #195, #198, #200
+Issue: #157, #43, #44, #110, #124, #183, #184, #186, #188, #189, #190, #191, #193, #194, #195, #198, #200, #204
 
 What a user can download, what is in each file, and what is tested before it ships. Which systems
 they are for is in the [spec for supported systems](supported-systems.md), and how they get onto
@@ -112,3 +112,4 @@ GitHub in the [spec for releases](releases.md).
 | #361 | The download of a system's image is tried up to three times, like the install. A check that still fails only because of a server may be started once more (ADR-0240) | accepted |
 | #389 | The man page names every shortcut of the app. Ctrl+Q was missing, and Tab and Shift+Tab are new (#223) | accepted |
 | #428 | The download of an image and the two installs are tried again by one script, and its self-test covers all three | accepted |
+| #204 | Every package but the portable `.exe` carries the licence texts of what is built into the app | accepted |

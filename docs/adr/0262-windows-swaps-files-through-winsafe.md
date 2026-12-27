@@ -63,9 +63,10 @@ and the old file stays.
 
 Some programs open every new file for a moment and let nobody rename or delete it meanwhile, such as some
 virus scanners and programs that copy a folder to a cloud. So a save tries again for a while to swap, to
-give a name back and to empty or delete a file, but for no more than two seconds in all. If the swap is
-still refused after that, the save empties the new file, because the text may need its room, and writes into
-the old one. ADR-0272 says what happens if the new file cannot be emptied.
+give a name back and to empty or delete a file, but for no more than two seconds in all. Before each try to
+swap, it looks at the file once more, because another program can have changed it in the meantime (ADR-0271).
+If the swap is still refused after that, the save empties the new file, because the text may need its room,
+and writes into the old one. ADR-0272 says what happens if the new file cannot be emptied.
 
 Another way was built and not taken. There the old file gets a second name (a hard link), Windows swaps
 under that one, and a single rename puts the new file under the real name. So there always is a file under

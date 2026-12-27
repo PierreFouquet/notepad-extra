@@ -421,13 +421,17 @@ fn swap_in_with(
     file.write_all(bytes)?;
     wait(&file)?; // or the swap could get to the drive before the text
     drop(file); // or Windows would not swap it
-    // Not earlier: until here, another program can still change the file.
-    check(path, expected, read_fingerprint)?;
 
     let backup = temp.0.with_extension("old");
     let [new, old] = [&temp.0, &backup].map(|path| path.to_string_lossy());
     let from_code = |code: ERROR| io::Error::from_raw_os_error(code.raw() as i32);
+    // Until the swap, also between two tries, another program can change the file (ADR-0271).
+    let mut looked = Ok(());
     let Err(error) = while_others_look(|| {
+        looked = check(path, expected, read_fingerprint);
+        if looked.is_err() {
+            return Err(io::Error::other("the file has changed")); // ends the tries
+        }
         replace(&target, &new, Some(&old), REPLACEFILE::default()).map_err(from_code)
     }) else {
         // The save has worked, even if the old file cannot be deleted.
@@ -442,6 +446,7 @@ fn swap_in_with(
         let message = format!("{error}. The old text is now in {}", name(&backup));
         return Err(io::Error::other(message).into());
     }
+    looked?;
     if !is_refusal(&error) {
         return Err(error.into());
     }
@@ -2199,7 +2204,7 @@ mod tests {
                 let path = dir.path().join("a.txt");
                 fs::write(&path, "old").expect("seed the file");
                 let looked = Cell::new(false);
-                let saved = save_with(&path, |old, new, backup| {
+                let saved = save_with(&path, None, |old, new, backup| {
                     let first = !looked.replace(true);
                     match when {
                         "the swap stops halfway" => {
@@ -2227,6 +2232,35 @@ mod tests {
             }
         }
 
+        /// Regression (#211): a save can try to swap for half a second. What another program
+        /// writes in that time must not be lost (ADR-0271).
+        #[test]
+        fn a_change_between_two_tries_to_swap_is_noticed() {
+            for changed in [true, false] {
+                let dir = tempdir().expect("tempdir");
+                let path = dir.path().join("a.txt");
+                fs::write(&path, "old").expect("seed the file");
+                let old = read_fingerprint(&path).expect("read it");
+                let tries = Cell::new(0);
+                let saved = save_with(&path, Some(old.into()), |old, new, backup| {
+                    tries.set(tries.get() + 1);
+                    if tries.get() > 1 {
+                        return winsafe::ReplaceFile(old, new, Some(backup), Default::default());
+                    }
+                    if changed {
+                        fs::write(old, "theirs").expect("another program writes");
+                    }
+                    Err(ERROR::SHARING_VIOLATION)
+                });
+                let theirs = Err(NotSaved::Changed(read_fingerprint(&path)));
+                assert_eq!(saved, if changed { theirs } else { Ok(true) });
+                let text = fs::read_to_string(&path).expect("read");
+                assert_eq!(text, if changed { "theirs" } else { "new" });
+                assert_eq!(tries.get() == 1, changed, "{} tries", tries.get());
+                assert_eq!(names_in(dir.path()), ["a.txt"]);
+            }
+        }
+
         /// As long as the new file has a text, there might be no room for it in the old one.
         #[test]
         fn the_old_text_stays_unless_the_new_file_can_be_emptied() {
@@ -2236,7 +2270,7 @@ mod tests {
                 let path = dir.path().join("a.txt");
                 fs::write(&path, "old").expect("seed the file");
                 let held = std::cell::OnceCell::new();
-                let saved = save_with(&path, |old, new, backup| {
+                let saved = save_with(&path, None, |old, new, backup| {
                     held.get_or_init(|| open_as_another(new, lets_others));
                     winsafe::ReplaceFile(old, new, Some(backup), co::REPLACEFILE::default())
                 });
@@ -2257,15 +2291,21 @@ mod tests {
         /// A save of `new` over `path`, with `replace` in the place of Windows.
         fn save_with(
             path: &Path,
+            expected: Option<Expected>,
             replace: impl Fn(&str, &str, &str) -> SysResult<()>,
         ) -> Result<bool, NotSaved> {
             until_it_swaps(|| {
                 let mut asked = false;
-                let saved =
-                    swap_in_with(path, b"new", None, wait_for_disk, |old, new, backup, _| {
+                let saved = swap_in_with(
+                    path,
+                    b"new",
+                    expected,
+                    wait_for_disk,
+                    |old, new, backup, _| {
                         asked = true;
                         replace(old, new, backup.expect("a name for the old file"))
-                    });
+                    },
+                );
                 asked.then_some(saved)
             })
         }
@@ -2293,7 +2333,7 @@ mod tests {
                 let dir = tempdir().expect("tempdir");
                 let path = dir.path().join("a.txt");
                 fs::write(&path, "old").expect("seed the file");
-                let saved = save_with(&path, |old, new, backup| {
+                let saved = save_with(&path, None, |old, new, backup| {
                     assert_eq!(fs::read(old).expect("read"), b"old");
                     assert_eq!(fs::read(new).expect("read"), b"new");
                     assert!(!Path::new(backup).exists());
@@ -2313,7 +2353,7 @@ mod tests {
             let path = dir.path().join("a.txt");
             fs::write(&path, "old").expect("seed the file");
             for (error, expected) in [(HALFWAY, Ok(false)), (ERROR::IO_DEVICE, Err(1117))] {
-                let saved = save_with(&path, |old, _, backup| {
+                let saved = save_with(&path, None, |old, _, backup| {
                     fs::rename(old, backup).expect("rename the old file");
                     Err(error)
                 });
@@ -2323,7 +2363,7 @@ mod tests {
             }
 
             // Now another program puts its own file there at that moment.
-            let saved = save_with(&path, |old, _, backup| {
+            let saved = save_with(&path, None, |old, _, backup| {
                 fs::rename(old, backup).expect("rename the old file");
                 fs::write(old, "other").expect("write another file");
                 Err(HALFWAY)

@@ -93,6 +93,13 @@ loses its marker, or if a marker's issue has no row here.
 4. Correct the version under "Vendored from" above. Run `bash scripts/editor-marks.sh` and the
    widget's tests (`cargo test -p notepad-iced text_editor`), and check that the window opens
    (`packaging/smoke-linux.sh`, see `AGENTS.md` §6).
+5. Look for a change that you forgot. The script cannot see one, because that place is then as in
+   iced's file. So count the markers of each issue in the old copy and in the new one, and explain
+   every number that went down:
+
+   ```bash
+   grep -oE 'NOTEPAD-EXTRA\(#[0-9]+\)$' crates/iced/src/text_editor.rs | sort | uniq -c
+   ```
 
 If iced can be made to offer something itself, such as the scroll position, that is better than a
 change of ours. Once iced has it, delete our code for it and its marker (ADR-0068).

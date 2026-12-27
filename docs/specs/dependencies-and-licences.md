@@ -47,7 +47,7 @@ Which code from others the project uses, under which conditions, and how that is
 - Each copy under `vendor/` is exactly that release plus the recorded patch, and says when it can
   go.
 - The editor widget is a copy of iced's with every change marked (ADR-0068). A check compares it with
-  iced's file and fails if a difference has no mark.
+  iced's file and fails if a difference has no marker.
 
 ### Known security problems
 

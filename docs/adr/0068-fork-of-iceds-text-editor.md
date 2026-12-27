@@ -28,7 +28,8 @@ and ours is then deleted.
 - Moving to a newer iced means taking its new widget and making every marked change again.
 - `scripts/editor-marks.sh` compares the copy with iced's file and fails if a difference has no
   marker. Tests fail if a marker is malformed, if an important one is missing, or if its issue has
-  no row in `VENDORED.md`. Neither can tell whether the number or the row is right.
+  no row in `VENDORED.md`. Neither can tell whether the number or the row is right, or whether a
+  change was forgotten in a move: that place is then as in iced's file.
 - `iced_core` and `iced_graphics` are pinned to exactly the versions that iced itself uses, so that
   the copy and iced share their types.
 - The file keeps iced's MIT licence and its copyright notice.

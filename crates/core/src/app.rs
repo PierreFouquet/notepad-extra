@@ -548,7 +548,8 @@ pub enum Message {
     /// close or the app to quit after this save, that waits for the answer. If the tab is closed,
     /// has gone to another file or was loaded again meanwhile, the user is only told, and closing
     /// and quitting are called off. If a second save of the document waits for the same file, that
-    /// one asks if it has to.
+    /// one asks if it has to. But it is dropped if the tab has bytes that could not be read,
+    /// because it has not asked about those (ADR-0224).
     SaveHeldBack {
         id: TabId,
         path: PathBuf,
@@ -1097,6 +1098,11 @@ pub fn update(state: &mut State, message: Message) -> Vec<Effect> {
                 fx = update(state, Message::DiskChanged { id, meta: found });
             }
             let is_newer = |save: &Save| save.id == Some(id) && save.path == path;
+            if state.docs.iter().any(|d| is_its_file(&d) && d.lossy()) {
+                // The bytes that could not be read are still in the file, and the newer save has
+                // not asked about them (ADR-0224).
+                state.saves.retain(|save| !is_newer(save));
+            }
             let has_newer = state.saves.iter().any(is_newer);
             fx.extend(next_write(state, &path));
             if has_newer {
@@ -1542,7 +1548,8 @@ fn file_of<'a>(state: &'a State, doc: &'a Document) -> Option<&'a PathBuf> {
 /// Whether a save has to ask before it overwrites the file of `doc`: another program has
 /// changed it ([`DiskStatus::save_asks`]), it has bytes that could not be read (ADR-0224), or
 /// another tab is saving to it (ADR-0221). While `doc` itself is being saved, a reported
-/// change can be that save, and the bytes are replaced already.
+/// change can be that save, which replaces the bytes too. [`Message::SaveHeldBack`] says what
+/// happens if it does not.
 fn needs_an_answer(state: &State, doc: &Document) -> bool {
     let Some(path) = file_of(state, doc) else {
         return false;
@@ -5464,6 +5471,37 @@ mod tests {
         assert!(!fx.iter().any(tells_the_user), "the newer save decides");
         let fx = update(&mut s, write_done(&fx));
         assert_eq!(writes(&fx), [("/t/a.txt", "mine again")]);
+    }
+
+    #[test]
+    fn a_save_that_has_waited_asks_before_bytes_that_could_not_be_read_are_lost() {
+        // They were loaded while the save before it was running, and that one was held back.
+        let mut s = State::default();
+        load_with_meta(&mut s, "/t/a.txt", "old", meta(1, 3));
+        let id = s.active_doc().id;
+        let save = type_and_save(&mut s, "mine");
+        let reloaded = Message::FileReloaded {
+            id,
+            content: "theirs \u{FFFD}".into(),
+            encoding: FileEncoding::default(),
+            lossy: true,
+            disk: Some(meta(2, 8)),
+        };
+        update(&mut s, reloaded);
+        type_and_save(&mut s, "theirs \u{FFFD} and mine");
+        let with_another_tab = s.clone();
+        let fx = update(&mut s, held_back(&save, Ok(meta(2, 8))));
+        assert_eq!(writes(&fx), []);
+        assert!(s.active_doc().dirty());
+        assert_eq!(asked(&update(&mut s, Message::SaveRequested)), [id]);
+
+        // The save of another tab to this file still has its turn. Its user has agreed to that.
+        let mut s = with_another_tab;
+        load(&mut s, "/t/b.txt", "b");
+        let other = s.active_doc().id;
+        save_as(&mut s, other, "/t/a.txt");
+        let fx = update(&mut s, held_back(&save, Ok(meta(2, 8))));
+        assert_eq!(writes(&fx), [("/t/a.txt", "b")]);
     }
 
     #[test]

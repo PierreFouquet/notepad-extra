@@ -843,8 +843,8 @@ mod tests {
     struct Copied(String);
 
     impl Clipboard for Copied {
-        fn read(&self, _: clipboard::Kind) -> Option<String> {
-            Some(self.0.clone())
+        fn read(&self, kind: clipboard::Kind) -> Option<String> {
+            (kind == clipboard::Kind::Standard).then(|| self.0.clone())
         }
 
         fn write(&mut self, _: clipboard::Kind, contents: String) {

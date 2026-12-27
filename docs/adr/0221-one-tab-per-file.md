@@ -29,12 +29,14 @@ one file, both are told about changes.
   keeps the path and the name it has. Opening `CLAUDE.md`, a link to `AGENTS.md`, goes to the tab
   `AGENTS.md`.
 - For this the app reads the file first and then asks the system for the real paths, but only of tabs
-  whose file has the same time and size. So opening many files stays fast. Two different files never
-  count as one, not even a file and its copy.
+  whose file has the same time and size, or is known to have changed. For a changed file the app does
+  not keep up with the time and size, because it can be a log that grows all the time (#309). So opening
+  many files stays fast. Two different files never count as one, not even a file and its copy.
 - The window waits while the app asks for the real paths. That can take long if the file is on a
   network drive that no longer answers (#424).
 - Two tabs can still have one file: after `Save As` onto a file that is open in another tab, if the
   file has hard links, or if it is opened by another path after another program has changed it.
 - What one of two such tabs saves is a change from outside for the other. `Save` there asks before it
-  overwrites the file (ADR-0130). If the two have different paths, the watch has to notice the change
-  first. Sometimes it does not, for example with hard links in two folders (#211).
+  overwrites the file (ADR-0271). If the two have different paths, the app does not know that they are one
+  file. The watch or the look before the save notices the change all the same, but not if both tabs save at
+  the same moment (#465).

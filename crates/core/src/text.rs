@@ -2,6 +2,9 @@
 //! window.
 
 use std::borrow::Cow;
+use std::path::Path;
+
+use unicode_segmentation::UnicodeSegmentation;
 
 /// A file's line ending. In memory the text uses `\n` only (see
 /// [`EndOfLine::to_lf`]), and a save puts the file's own ending back (see
@@ -81,19 +84,32 @@ impl EndOfLine {
 }
 
 /// The last part of a path. It splits at both `/` and `\`, so a Windows path on
-/// Linux also gives the bare file name, and the other way round.
-pub fn basename(path: &str) -> &str {
-    path.rsplit(['/', '\\']).next().unwrap_or(path)
+/// Linux also gives the bare file name, and the other way round. A name that is not
+/// UTF-8 has `\u{FFFD}` where it cannot be read, and only then is it a new string.
+pub fn basename(path: &Path) -> Cow<'_, str> {
+    let bytes = path.as_os_str().as_encoded_bytes();
+    let mut parts = bytes.rsplit(|&b| b == b'/' || b == b'\\');
+    String::from_utf8_lossy(parts.next().unwrap_or(bytes))
 }
 
-/// The extension of a file name without its dot, or `None` for a name without one
-/// and for dotfiles such as `.bashrc`.
-pub fn extension_of(path: &str) -> Option<&str> {
-    let name = basename(path);
-    match name.rfind('.') {
-        Some(i) if i > 0 && i + 1 < name.len() => Some(&name[i + 1..]),
-        _ => None,
+/// What a double-click at `at` in `line` selects, as its start and its end, all counted in
+/// bytes. That is the word there, also right before or right behind it, or both words if
+/// there is nothing between them, as in Chinese. Where no word is, it goes from the start of
+/// the word before to the end of the word after, or to the ends of the line. What a word is:
+/// ADR-0022.
+pub fn word_at(line: &str, at: usize) -> (usize, usize) {
+    let (mut before, mut touched) = (0, None);
+    for (start, word) in line.unicode_word_indices() {
+        let end = start + word.len();
+        if end < at {
+            before = start;
+        } else if start <= at {
+            touched = Some((touched.map_or(start, |(first, _)| first), end));
+        } else {
+            return touched.unwrap_or((before, end));
+        }
     }
+    touched.unwrap_or((before, line.len()))
 }
 
 #[cfg(test)]
@@ -113,6 +129,37 @@ mod tests {
             } else {
                 text.to_string()
             }
+        }
+    }
+
+    /// The places in the text are those between two characters, so a word is touched at
+    /// both of its ends and everywhere in between (#307). Where no word is, the two beside it
+    /// are selected.
+    #[test]
+    fn a_word_is_found_from_its_start_to_its_end() {
+        for (line, at, selected) in [
+            ("The wörter, don't", 0, "The"),
+            ("The wörter, don't", 3, "The"),
+            ("The wörter, don't", 4, "wörter"),
+            ("The wörter, don't", 7, "wörter"),
+            ("The wörter, don't", 11, "wörter"),
+            ("The wörter, don't", 13, "don't"),
+            ("The wörter, don't", 16, "don't"),
+            ("The wörter, don't", 18, "don't"),
+            ("你好", 0, "你"),
+            ("你好", 3, "你好"),
+            ("你好", 6, "好"),
+            // No word is there.
+            ("The wörter, don't", 12, "wörter, don't"),
+            ("one ++ two ++ three", 5, "one ++ two"),
+            ("one ++ two ++ three", 12, "two ++ three"),
+            ("++ one ++", 1, "++ one"),
+            ("++ one ++", 8, "one ++"),
+            (" ++ ", 2, " ++ "),
+            ("", 0, ""),
+        ] {
+            let (start, end) = word_at(line, at);
+            assert_eq!(&line[start..end], selected, "{line:?} at {at}");
         }
     }
 
@@ -189,19 +236,11 @@ mod tests {
 
     #[test]
     fn basename_handles_both_separators() {
-        assert_eq!(basename("/home/p/notes.txt"), "notes.txt");
-        assert_eq!(basename(r"C:\Users\p\notes.txt"), "notes.txt");
-        assert_eq!(basename("bare.txt"), "bare.txt");
-        assert_eq!(basename("/trailing/dir/"), "");
-    }
-
-    #[test]
-    fn extension_rules() {
-        assert_eq!(extension_of("a/b/main.rs"), Some("rs"));
-        assert_eq!(extension_of("archive.tar.gz"), Some("gz"));
-        assert_eq!(extension_of("Dockerfile"), None);
-        assert_eq!(extension_of(".bashrc"), None);
-        assert_eq!(extension_of("ends.with.dot."), None);
+        let name = |path: &'static str| basename(Path::new(path));
+        assert_eq!(name("/home/p/notes.txt"), "notes.txt");
+        assert_eq!(name(r"C:\Users\p\notes.txt"), "notes.txt");
+        assert_eq!(name("bare.txt"), "bare.txt");
+        assert_eq!(name("/trailing/dir/"), "");
     }
 
     #[test]

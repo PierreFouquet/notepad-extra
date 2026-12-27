@@ -260,7 +260,7 @@ n is the length of the document.
 | `Shell::update`, `Shell::dispatch` | on every message | O(log n) look-ups and what is on screen. On top of that come the values for the status bar, O(selection), and for the brackets, O(distance to the other bracket), which is the rest of the document if there is none. Once per message, never per frame. If the text holds a `\r`, converting between an offset and a position in the editor walks the editor's lines, O(lines) (#153, ADR-0027). |
 | Typing: `Message::Edit` → `Content::text()` → `core::Message::Edited` → `Document::commit` | on every keystroke | O(n) cannot be avoided, because the widget hands over the whole text (ADR-0028). But it may only be work as cheap as copying memory: one `text()`, one `diff` that compares both texts in blocks from the start and from the end (ADR-0125), and then updates in O(edit + touched lines + line starts after the edit). Moving those line starts copies 1.6 MB per keystroke at the top of 200,000 lines. Never count the words of the whole text or look at each of its characters. |
 | Undo, redo, replace, text operations: `Effect::ApplyEdit` → `Shell::apply_edit_to_buffer` | per command | O(n), again as cheap as copying memory, for the change in the core. The same edit is then made in the editor's buffer, where cosmic-text lays out only the touched lines. The caret and the view stay where they are, unless the command shows its result (#137, ADR-0252). The place is found through the line index in O(log n). If the document or the removed text holds a `\r`, it is found through the editor's own lines, O(lines) (#153). |
-| Loading, reloading, saving | once per file | O(n), in one pass and with as few copies as possible. `encoding::decode_owned` does not copy UTF-8. `EndOfLine::normalize` leaves LF text alone and shortens CRLF text in place. The fingerprint is made before decoding. A save in `Shift_JIS`, `GBK` or another encoding for Chinese, Japanese or Korean decodes the bytes once more to compare the text (#288, ADR-0036). A text in `GBK` that needs GB 18030 is encoded twice, and looking for a character of `Shift_JIS`, `EUC-JP` or `Big5` that the library never writes takes 1 to 4 ms (#425, ADR-0243). No copy of the text is kept as the saved text (#140, ADR-0020). When a save is done, the text it wrote comes back and is compared with the document, about 1.5 ms at 12 MB, and it is kept only if the two differ (#163). The loaded text gives back the memory it does not need, about 0.2 ms at 12 MB, or the first edit would keep it. |
+| Loading, reloading, saving | once per file | O(n), in one pass and with as few copies as possible. `encoding::decode_owned` does not copy UTF-8. `EndOfLine::normalize` leaves LF text alone and shortens CRLF text in place. The fingerprint is made before decoding. A save in `Shift_JIS`, `GBK` or another encoding for Chinese, Japanese or Korean decodes the bytes once more to compare the text (#288, ADR-0036). A text in `GBK` that needs GB 18030 is encoded twice, and looking for a character of `Shift_JIS`, `EUC-JP` or `Big5` that the library never writes takes 1 to 4 ms (#425, ADR-0243). If a file is neither UTF-8 nor has a BOM, its encoding is guessed from 1 MB of it, 0.1 to 0.2 s (#377, ADR-0259). No copy of the text is kept as the saved text (#140, ADR-0020). Right before it writes, a save looks at the file once, about 0.01 ms, and reads it only if its time or size is not the expected one (ADR-0271). When a save is done, the text it wrote comes back and is compared with the document, about 1.5 ms at 12 MB, and it is kept only if the two differ (#163). The loaded text gives back the memory it does not need, about 0.2 ms at 12 MB, or the first edit would keep it. |
 | Highlighting | for each visible line after an edit or a scroll | Starts at the nearest checkpoint (ADR-0067). Memory is O(lines / 32). Two exceptions are listed below: #138 and #144. |
 
 ### Invariants and the tests that pin them
@@ -273,19 +273,23 @@ n is the length of the document.
 | `dirty()` is exact: the text is, byte for byte, the saved one or not (ADR-0019). It is worked out only when the text changes or a save is done, by comparing the length and then the bytes. A copy of the saved text exists only while the two differ. The first edit moves the old text into it, undo and redo from a saved state clone it once, and an edit back to the saved text drops it (#140, ADR-0020). If the text was edited during a save, the written text becomes that copy when the save is done (#163). While unsaved changes are being written, and after a save that failed, the flag is set whatever the text is, because nobody knows what is in the file (#353). | `document.rs` | `only_the_very_same_text_counts_as_saved`, `app::tests::reverting_to_the_saved_baseline_clears_the_dirty_marker`, `a_clean_document_holds_no_baseline_copy_and_the_first_edit_moves_one_in`, `undo_or_redo_from_a_clean_document_copies_the_text_it_leaves`, `a_save_moves_the_written_text_in_if_the_document_has_changed_since`, `app::tests::a_tab_that_was_changed_during_its_save_is_unsaved_whatever_its_text_is`, `app::tests::after_a_save_that_failed_no_text_counts_as_saved`, `incremental_splices_match_a_full_recount`, `app::tests::cached_totals_match_a_recount_after_every_rewrite_path`. Cost pins: `stress::undo_and_redo_between_unsaved_states_copy_nothing` (10,000 steps, each in under a quarter of the time a copy takes on the same machine: about 3 µs instead of 120 µs at 5.4 MB in a debug build), `stress::status_and_dirty_on_a_200k_line_document_cost_nothing_per_frame` (100,000 calls; comparing the texts each time took 73 s, the limit is 5 s) |
 | The values for the status bar and the brackets (`Shell::readouts`) are worked out once per `Shell::update`, and `view` only reads them. Messages that cannot change them are left out: `EditorCursorMoved` and `WindowResized`, which do not redraw the window either, and the scroll messages (`ScrollNudge`, `ScrollSettle`, the widget's `Scroll` action), which do. | `main.rs` | `pointer_tracking_and_resizes_do_not_recompute_the_readouts`, `readouts_follow_caret_moves_edits_and_undo`, `readouts_follow_a_tab_switch`, `readouts_follow_a_find_reveal`, `readouts_follow_language_and_encoding_changes` |
 | The two `iced::Theme`s are built once (`app_theme`). After that, only an `Arc` is cloned. | `main.rs` | `the_iced_theme_is_built_once_per_mode_and_shared_across_frames` |
-| `view` works out which tabs fit once. It borrows the names, and only a changed tab's name with the "•" is a new string. | `main.rs` | `tab_names_borrow_clean_titles_and_allocate_only_the_dirty_marker` |
+| `view` works out which tabs fit once. It borrows the names, and only a changed tab's name with the "•", or a name that is not UTF-8, is a new string. | `main.rs` | `tab_names_borrow_clean_titles_and_allocate_only_the_dirty_marker` |
 | On each message, `sync_editor_cache` only checks that every document has its buffer. It removes or creates buffers only when that is not so. The list of watched files is made again only when a tab's path changes. | `main.rs` | `the_editor_cache_reconciles_whenever_its_keys_drift_from_the_docs`, `the_watched_set_is_shared_until_a_tab_changes_it` |
 | `highlight::Settings.syntax` is a `&'static str`, so the widget can copy and compare the `Settings` on every frame. | `highlight.rs` | the type `Settings` is `Copy`; `theme_mode_changes_the_palette` |
 | `Content::text()` borrows the editor once, allocates once and makes no `String` per line. | `text_editor.rs` | `text_round_trips_every_line_ending_shape`, `text_matches_the_upstream_lines_formulation_after_edits` |
-| When the core changes a text (undo, redo, replace, a text operation), the shell gets exactly that `Edit` (`Effect::ApplyEdit`) and makes it in the tab's buffer in O(edit). Afterwards the buffer holds the document's text. The core then says with `Effect::RevealRange` where the caret and the selection go, because the one edit does not tell (#281, #344), and the view scrolls no further than needed to show the caret. In text with a `\r`, the place comes from the editor's own lines and always covers whole line endings (#153). | `app.rs`, `main.rs` | `app::tests::every_core_rewrite_is_announced_as_the_exact_edit`, `buffer_sync::the_buffer_always_holds_the_documents_text` (random commands), `splicing_an_edit_rewrites_exactly_its_span`, `replacing_all_keeps_the_same_text_selected`, `a_text_operation_leaves_the_caret_in_the_line_with_the_same_number`, `splicing_an_edit_into_text_with_a_cr_follows_the_buffers_own_lines`, `a_rewrite_of_text_with_a_cr_is_spliced_in_place`, `text_editor::tests::rewrites_in_place_keep_the_scroll_position`. Cost pin: `undo_redo_on_a_large_document_does_not_rebuild_the_buffer` (200 steps with 10,000 lines: 218 s when the buffer is rebuilt, about 1.3 s in place) |
+| A paste or a deletion of many lines moves the lines behind them once, and not once per line (#469). The word before the caret is looked for from the start of its line (#321). Characters that no font has are kept in a set, not in a list (#294). Scrolling a long way does not lay out the lines in between (#284). | `vendor/cosmic-text` | `characters_from_another_font_stay_in_their_place`, `scrolling_a_long_way_skips_the_lines_in_between` (counts the lines that are laid out). Cost pins: `many_lines_go_in_and_out_at_once` (100,000 lines in under 5 s), `the_word_before_many_flags_is_found_quickly` (6,000 flags in under 1 s), `a_long_line_that_no_font_has_opens_quickly` (40,000 zero bytes in under 4 s) |
+| When the core changes a text (undo, redo, replace, a text operation), the shell gets exactly that `Edit` (`Effect::ApplyEdit`) and makes it in the tab's buffer in O(edit). Afterwards the buffer holds the document's text. The core then says with `Effect::RevealRange` where the caret and the selection go, because the one edit does not tell (#281, #344), and the view scrolls no further than needed to show the caret. In text with a `\r`, the place comes from the editor's own lines and always covers whole line endings (#153). | `app.rs`, `main.rs` | `app::tests::every_core_rewrite_is_announced_as_the_exact_edit`, `buffer_sync::the_buffer_always_holds_the_documents_text` (random commands), `splicing_an_edit_rewrites_exactly_its_span`, `replacing_all_keeps_the_same_text_selected`, `a_text_operation_leaves_the_caret_in_the_line_with_the_same_number`, `splicing_an_edit_into_text_with_a_cr_follows_the_buffers_own_lines`, `a_rewrite_of_text_with_a_cr_is_spliced_in_place`, `text_editor::tests::rewrites_in_place_keep_the_scroll_position`. Cost pin: `undo_redo_on_a_large_document_does_not_rebuild_the_buffer` (an undo and a redo with 10,000 lines in under a hundredth of the time that loading them takes; when the buffer is rebuilt they take at least as long as loading) |
 | Offsets in the core and positions in the editor convert exactly in both directions. Without a `\r` both have the same lines, so the line index does it in O(1) or O(log n). With one, cosmic-text breaks lines there too, and where depends on earlier edits, so the conversion walks the buffer's own lines (`Content::offset_of`, `position_of`). An offset inside a `\r\n` or `\n\r` is moved back for the start of a selection, and forward otherwise. | `main.rs`, `text_editor.rs`, `document.rs` | `text_editor::tests::offsets::conversions_index_the_text_after_any_edits` (random edits), `offsets_and_positions_follow_the_buffers_lines`, `buffer_sync::the_buffer_always_holds_the_documents_text` (with `\r`), and for the bugs of #153 `finding_in_text_with_a_cr_selects_the_match_and_typing_replaces_it`, `a_text_operation_on_a_selection_in_text_with_a_cr_changes_the_selected_text`, `bracket_highlights_in_text_with_a_cr_land_on_the_editors_lines` |
-| `Content::selection_bounds` gives the two ends of what the editor would copy, whether it selects characters, words or lines (#220). It does not read the selected text. Only for words does it read the first and the last selected line. | `text_editor.rs` | `selection_bounds_cover_what_is_selected_and_not_where_the_click_was`, `buffer_sync::the_buffer_always_holds_the_documents_text` (random commands). Cost pin: `selection_bounds_cost_nothing_with_everything_selected` (100,000 calls in under 2 s; reading 2,000 selected lines each time took 8.8 s) |
+| `Content::selection_bounds` gives the two ends of what the editor would copy, whether it selects characters or whole lines (#220). It does not read the selected text. | `text_editor.rs` | `selection_bounds_cover_what_is_selected_and_not_where_the_click_was`, `buffer_sync::the_buffer_always_holds_the_documents_text` (random commands). Cost pin: `selection_bounds_cost_nothing_with_everything_selected` (100,000 calls in under 2 s; reading 2,000 selected lines each time took 8.8 s) |
 | What the scrollbars need (`vertical_extent`) costs O(1) without wrapping, where each line is one row, and one pass over the lines with it. | `text_editor.rs` | `vertical_extent_matches_the_per_line_walk_in_both_wrap_modes` |
 | Without wrapping, `layout()` never makes the editor narrower than it is. Only while right-to-left text is on screen does it go back to the visible width (ADR-0071). | `text_editor.rs` | `no_wrap_layout_width_ratchets_and_wrapping_restores_the_viewport`, `no_wrap_width_yields_to_the_visible_extent_while_rtl_text_is_on_screen` |
 | The highlighter keeps its state every 32 lines (`CHECKPOINT_INTERVAL`). `change_line(k)` goes on from the nearest one, and the colours are the same as from the top. | `highlight.rs` | `resuming_from_a_checkpoint_reproduces_a_fresh_run_for_every_line`, `resuming_after_an_edit_matches_a_fresh_run_of_the_edited_buffer`, `checkpoints_are_one_per_interval` |
 | Loading copies as little as possible. `EndOfLine::normalize` returns LF text in the same memory, `decode_owned` does the same for UTF-8, and `Document::load` gives back what it does not need, so that the first edit does not keep it (#140). | `text.rs`, `encoding.rs`, `document.rs` | `normalize_returns_an_lf_buffer_untouched_without_copying`, `owned_decode_of_valid_utf8_reuses_the_buffer`, `owned_and_borrowed_decoders_agree`, `a_load_trims_the_decode_slack_the_first_edit_would_keep` |
+| The encoding of a file is guessed from its first 1 MB of words that are not only ASCII, and from more only if the rest does not fit. Leaving out the words of ASCII does not change the guess, unless the file has an escape character (#377, ADR-0259). | `encoding.rs` | `owned_and_borrowed_decoders_agree` (random words, against the guess from all bytes), `reference_oracles_agree_with_the_decoders_on_every_branch`, `a_text_is_recognised_in_every_encoding_and_a_long_one_too`, `a_sign_before_the_letters_does_not_decide_the_encoding`, `a_guess_that_does_not_fit_the_rest_of_the_file_is_not_taken`, `a_guess_that_does_not_fit_is_made_again_from_twice_as_much`. Cost pin: `stress::the_guess_for_a_large_file_looks_only_at_its_first_part` (8 MB in under twelve times the time for 256 KB, in which all of it is looked at; a guess from all 8 MB takes about 26 times as long) |
 | The find bar's `3 / 10` takes one pass (`count_and_ordinal`), and replacing all matches writes straight into the new text. | `find.rs` | `count_and_ordinal_matches_the_two_pass_form`, `replace_all_matches_a_per_match_splice` |
 | Dropping the oldest undo step is O(1) (`VecDeque::pop_front`). No test measures this. | `history.rs` | the tests of the limit check *which* steps go and how `Clean` changes; `coalescing_appends_in_place_and_keeps_the_step_id` checks that typing extends the last step in place |
+| An event of the file watch costs one or two look-ups in a hash table and never asks the disk, because there can be hundreds of thousands a second (#330). Only a report asks for the folders of its files, about 20 µs for each file. | `watch.rs` | `a_folder_is_looked_up_for_the_report_and_not_for_each_event` |
+| A changed file is not read again only because it keeps growing: while its size is not the one it was loaded with, it cannot have its old content back. A file is read for one check at a time (#309). | `document.rs`, `main.rs` | `no_content_of_another_program_is_lost_in_any_order` (random orders with a real file), `a_file_is_read_again_only_if_something_new_can_be_in_it`, `a_file_that_is_being_read_is_looked_at_again_only_after_that`. Cost pin: `a_growing_file_is_read_once_and_not_for_each_new_line` |
 | Finding the language is a look-up in a hash table and does not walk through all languages. | `syntax/lib.rs` | `indexed_detection_matches_syntects_scans_for_every_known_token` |
 
 ### Known costs, accepted
@@ -297,16 +301,18 @@ avoided. None is a bug to fix in passing. A change to one of them is a separate 
   text without regard to case, with 200,000 matches. Closed, it costs nothing.
 - Matching brackets are looked for once per message (`Shell::readouts`), from the caret to the other
   bracket. If there is none, that is the rest of the document: 11 ms for a single `(` at the top of 12 MB.
+  While something is selected, they are not looked for (#363).
 - With wrapping **on**, `vertical_extent` goes through all lines once per frame: 0.78 ms at 200,000 lines
   (ADR-0176). With wrapping off it is O(1).
+- After a key or a command that has to show the caret, `layout` counts the rows from the view to it, once or
+  twice (`rows_to_caret`, #284). With 200,000 lines in between, one count takes 0.5 to 1.1 ms and the whole
+  key 2 to 8 ms. Right after a new theme, language or font, only the lines are laid out that are on screen in
+  the end. That takes as long as for a key that moves the caret there: with paragraphs of 500 to 5,000 letters
+  in a view of 47 rows 7 to 66 ms. No other frame does this. Highlighting the lines down to there comes on top
+  (#138).
 - `Document::splice` counts the words of the whole touched line again: 72 ms per keystroke in a single line
   of 12 MB. The question before opening a file with such a line limits this (`LARGE_FILE_LINE_BYTES`,
   500 KB; ADR-0048).
-- While whole words are selected, after a double-click, every message searches the first and the last
-  selected line for words, because cosmic-text does: 3 ms in a single line of 500 KB (#220). The same
-  question before opening limits this. Drawing makes the same search, so this comes on top of it. Flag
-  emoji are the exception (#321): there, twice the length takes four times as long. One search takes about
-  2 s in a line of 125 KB, and no question comes before opening.
 - If an edit leaves the text as long as the saved one, `refresh_dirty` has to compare the bytes: about
   1.5 ms at 12 MB (ADR-0019).
 - The first undo or redo away from a saved state clones the text: about 1.2 ms at 12 MB (ADR-0020).
@@ -328,6 +334,8 @@ avoided. None is a bug to fix in passing. A change to one of them is a separate 
   caret's own line, an operation on lines counts the letters, and any other one runs a second time on what is
   before the caret. Both take up to 5 ms in a single line of 500 KB, and about 0.1 s in one of 12 MB. The same
   question before opening limits this.
+- If some bytes of a file are not valid in the encoding that its first part shows, the encoding is guessed from
+  more of it, up to the whole file, at up to 0.17 s per MB (ADR-0259).
 - Saving copies the text once, because `Effect::WriteFile` holds its own `String` (ADR-0004): 1 ms at 12 MB,
   little beside the writing itself. #147 is about removing it. A save that waits for an earlier
   one to the same file keeps its copy until its turn (ADR-0249).
@@ -344,6 +352,9 @@ in passing without the numbers its issue asks for, and do not add another withou
   200,000 lines.
 - #144: there is one highlighter for all tabs, so tabs in the same language share its state. This is a bug
   and not a cost: a comment left open in one tab colours the code in another.
+- #486: cosmic-text tries every font of the computer for each word that has a character no font has. A line
+  of 40 KB in which each such character is a word of its own takes 43 s to open, with 678 fonts. One long run
+  of zero bytes takes 2.4 s for 40 KB and 12.6 s for 200 KB, with 360 fonts that lack them.
 
 ### Adding a cache or a fast path
 
@@ -408,6 +419,10 @@ installs `dtolnay/rust-toolchain@stable`, so `rustup update stable` first. A
 clippy or coverage pass on an older toolchain is not evidence (ADR-0206). Never add
 a `schedule` trigger to a workflow that gates PRs; scheduled work gets its own
 workflow file (ADR-0109). `audit.yml` still has one, until #301 moves it out.
+On macOS, install a newer bash and GNU sed first (`brew install bash gnu-sed`, and put the
+`gnubin` folder that brew names into `PATH`): some of the scripts need bash 4.4, and macOS
+has 3.2. A clone made on Windows before #308 keeps CRLF line endings, and some checks fail
+there. Commit your changes, then run `git rm -rq --cached . && git reset --hard` once.
 
 ```bash
 rustup update stable                          # CI runs the newest stable; match it before trusting any result below
@@ -429,7 +444,7 @@ bash scripts/vendored-crates.sh check         # each vendor/<crate> == its crate
 bash scripts/vendored-crates.sh audit         # cargo audit with vendored crates checked as the crates.io release they came from
 bash scripts/os-floors.sh --self-test         # the floor check's own tests, offline (needs jq)
 bash packaging/smoke-matrix.sh --self-test    # every supported system leads to its CI jobs (needs jq)
-bash packaging/pull-image.sh --self-test      # a system's image is tried three times, and each job downloads it that way
+bash packaging/try-again.sh --self-test       # a system's image and the installs in it are tried three times
 bash scripts/restart-unstarted-jobs.sh --self-test   # which runs restart-unstarted.yml may restart (needs jq)
 bash scripts/planning-docs.sh --check         # decision pointers, statuses, personas, design list and indexes (--write regenerates the indexes)
 bash scripts/planning-docs.sh --self-test     # that check's own tests, offline
@@ -465,9 +480,11 @@ OS_FLOORS_ONLINE=1 bash scripts/os-floors.sh  # exit status sums 1 (a floor is d
 - **Patched crates.** Stay on the newest release of each crate that the rest of
   the graph allows (ADR-0214). When that release still has a bug that hits us and
   upstream has a fix, apply upstream's commit to a copy under `vendor/<crate>/`,
-  substituted with `[patch.crates-io]` in the root `Cargo.toml` (ADR-0098). Each copy
-  carries:
-  - a `VENDORED.md` naming the upstream commit and the condition for deleting it;
+  substituted with `[patch.crates-io]` in the root `Cargo.toml` (ADR-0098). For
+  cosmic-text, a small fix of our own may go in too, ready to be offered to them (ADR-0263).
+  Each copy carries:
+  - a `VENDORED.md` naming the upstream commit, explaining each fix of our own, and
+    giving the condition for deleting the copy;
   - `notepad-extra.patch`, the exact diff from the release;
   - `upstream.toml`, the release's name, version and crates.io sha256;
   - a `// NOTEPAD-EXTRA(#NN)` marker at each change.
@@ -475,7 +492,7 @@ OS_FLOORS_ONLINE=1 bash scripts/os-floors.sh  # exit status sums 1 (a floor is d
   `vendor/` is excluded from the workspace, so our fmt / clippy / test gates do
   not run over it. `scripts/vendored-crates.sh` stands in for the `Cargo.lock`
   checksum and for `cargo audit`, which a copy does not get (CI runs `check` in the
-  licence job and `audit` in `audit.yml`). Today: `vendor/cosmic-text` (ADR-0099).
+  licence job and `audit` in `audit.yml`). Today: `vendor/cosmic-text` (ADR-0263, ADR-0266).
 - **Vendored widget.** Every divergence from upstream iced is marked
   `// NOTEPAD-EXTRA(#NN)`, with nothing after it. Some older ones are not yet
   (#266). What was changed and why is in the issue's row in

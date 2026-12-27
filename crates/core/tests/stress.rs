@@ -366,7 +366,7 @@ fn search_a_million_line_document() {
     update(&mut s, Message::FindOpened);
     update(&mut s, Message::FindQueryChanged("needle".into()));
     assert_eq!(s.find.count, 1_000_000);
-    update(&mut s, Message::FindNext);
+    update(&mut s, Message::FindNext { selection: (0, 6) });
     let hit = s.find.current.expect("a match");
     assert!(hit.end <= s.active_doc().content().len());
 }
@@ -381,7 +381,7 @@ fn find_in_a_single_enormous_line() {
     assert_eq!(m.count(&line), 1_000_000);
     assert_eq!(goto_line_offset(&line, 5), 0);
     // The last match ends where the text ends.
-    let last = m.find_last(&line).expect("a match");
+    let last = m.matches(&line).last().expect("a match");
     assert_eq!(last.end, line.len());
 }
 
@@ -391,9 +391,11 @@ fn thousands_of_find_next_calls_stay_in_bounds() {
     update(&mut s, Message::Edited("x.x.x.x.x".into()));
     update(&mut s, Message::FindOpened);
     update(&mut s, Message::FindQueryChanged("x".into()));
+    let mut selection = (0, 0);
     for _ in 0..10_000 {
-        update(&mut s, Message::FindNext);
+        update(&mut s, Message::FindNext { selection });
         let hit = s.find.current.expect("always on a match");
+        selection = (hit.start, hit.end);
         assert!(hit.end <= s.active_doc().content().len());
     }
 }
@@ -710,29 +712,35 @@ fn typing_at_the_top_of_a_200k_line_document_diffs_at_memory_speed() {
     // through the whole document. Only that may be inside the timed part: no new
     // `String` and no moving of line starts (ADR-0158).
     //
-    // With 5.4 MB in a debug build, one comparison takes about 0.5 ms in blocks of
-    // 4 KiB with `memcmp`, and about 25 ms byte by byte (#126). For four hundred of
-    // them that is about 0.2 s or 10 s. The limit of 2 s is ten times the first and
-    // a fifth of the second.
+    // With 5.4 MB in a debug build, that takes about 0.3 ms in blocks (ADR-0125), as
+    // long as a plain comparison of the two texts. Byte by byte it takes 25 times as
+    // long, and character by character 300 times. Other programs on the machine can
+    // interrupt any of the rounds, so the fastest one of each kind counts. The limit of 5
+    // times is made for a debug build, as CI runs it: in a release build a byte by byte
+    // search is only about 5 times as slow, so it can pass there.
     let text = "lorem ipsum dolor sit amet\n".repeat(200_000);
-    let mut next = String::with_capacity(text.len() + 1);
-    next.push('x');
-    next.push_str(&text);
-    let started = Instant::now();
-    for i in 0..400u32 {
+    let next = format!("x{text}");
+    let (mut diffing, mut comparing) = (Duration::MAX, Duration::MAX);
+    for i in 0..100u32 {
+        let started = Instant::now();
         let edit = if i % 2 == 0 {
             notepad_core::diff(&text, &next)
         } else {
             notepad_core::diff(&next, &text)
         }
         .expect("the buffers differ");
+        diffing = diffing.min(started.elapsed());
         assert_eq!(edit.at, 0, "the change is the single char at the top");
         assert_eq!(edit.removed.len() + edit.inserted.len(), 1);
+
+        let started = Instant::now();
+        assert!(std::hint::black_box(&next)[1..] == text);
+        comparing = comparing.min(started.elapsed());
     }
-    let elapsed = started.elapsed();
     assert!(
-        elapsed < Duration::from_secs(2),
-        "400 whole-document diffs took {elapsed:?}: `diff` is scanning byte by byte again (#126)"
+        diffing < comparing * 5,
+        "a diff of the whole document took {diffing:?}, against {comparing:?} for a plain \
+         comparison: `diff` is scanning byte by byte again (#126)"
     );
 }
 
@@ -785,10 +793,10 @@ fn typing_at_the_top_of_a_200k_line_document_lands_single_char_edits() {
 #[test]
 fn a_reload_that_keeps_the_encoding_does_not_guess_it() {
     // A guess that is thrown away would not change any result, but it takes 20 to 50
-    // times as long as reading the text (1 MB, debug build). The limit is a part of the
-    // time for the guess on the same machine (ADR-0247).
+    // times as long as reading the text (228 KB, debug build, all of which the guess looks
+    // at). The limit is a part of the time for the guess on the same machine (ADR-0247).
     let encoding = FileEncoding::from_label("Windows-1252").unwrap();
-    let bytes = b"Die Pr\xfcfung l\xe4uft.\n".repeat(50_000);
+    let bytes = b"Die Pr\xfcfung l\xe4uft.\n".repeat(12_000);
     let time = |decode: Decode| {
         let bytes = bytes.clone();
         let started = Instant::now();
@@ -804,6 +812,40 @@ fn a_reload_that_keeps_the_encoding_does_not_guess_it() {
         kept < guessed / 4,
         "keeping the encoding took {kept:?}, guessing it {guessed:?}: `Reload` guesses again (#386)"
     );
+}
+
+// ---- Guessing the encoding of a large file (#377) ----
+
+#[test]
+fn the_guess_for_a_large_file_looks_only_at_its_first_part() {
+    // The guess takes 20 to 50 times as long as reading the text (debug build). It is made
+    // from 1 MB, so for 8 MB it takes about 4 times as long as for the 256 KB. Made from all of
+    // them, it would take about 26 times as long (ADR-0259).
+    let encoding = FileEncoding::from_label("Windows-1252").unwrap();
+    let time = |bytes: &[u8]| {
+        // The fastest of three, so that a short pause of the machine does not count.
+        let times = [(); 3].map(|()| {
+            let bytes = bytes.to_vec();
+            let started = Instant::now();
+            assert_eq!(Decode::Detect.decode(bytes).unwrap().1, encoding);
+            started.elapsed()
+        });
+        times.into_iter().min().unwrap()
+    };
+    // Some old files have `\r` as line ends.
+    let small = b"Gr\xfc\xdfe f\xfcr \xc4nne.\r".repeat(16_000);
+    let once = time(&small);
+    let accents = small.repeat(32);
+    // With one accent, there is never enough to stop, but words of ASCII are left out. Looking
+    // for them takes about as long as the 256 KB, and guessing from them 6 times as long.
+    let ascii = [&b"caf\xe9\n"[..], &b"It is being checked\n".repeat(416_000)].concat();
+    for (what, bytes, limit) in [("accents", accents, 12 * once), ("ASCII", ascii, 3 * once)] {
+        let took = time(&bytes);
+        assert!(
+            took < limit,
+            "8 MB of {what} took {took:?}, the limit is {limit:?}: all of it is guessed from (#377)"
+        );
+    }
 }
 
 // ---- Bracket matching (#41) ----

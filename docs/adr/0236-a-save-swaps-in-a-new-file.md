@@ -2,7 +2,7 @@
 
 Status: accepted
 Date: 2026-12-26
-Issue: #216
+Issue: #216, #498
 Governs: crates/core/src/io.rs
 
 ## Context
@@ -27,8 +27,8 @@ Where that would lose something, the save writes into the old file as before:
 
 - The file has a second name (a hard link), or it is a device or a pipe.
 - The new file would have another owner or another group.
-- The new file would not get the same access list, tags or security label (ADR-0235), or this type of
-  drive was not tried yet (ADR-0241).
+- The new file would not get the same access list, tags or security label, or would not be encrypted like
+  the old one (ADR-0235, #498), or this type of drive was not tried yet (ADR-0241).
 - No new file can be made in the folder, because the user may not write there, because the drive is
   read-only except for this one file, or because the name of the new file would be too long. Or it
   cannot take the old one's place, because something is mounted on that file or because files in the
@@ -62,6 +62,6 @@ fails, and the file stays as it is.
   of drives.
 - A save waits for the disk, in the background. On a virtual machine it took 0.3 ms longer for 100 KB
   and 5 to 10 ms longer for 12 MB, but a virtual disk can say that it is done before the real one is. A
-  hard disk takes longer.
+  hard disk takes longer. Since #490, a save that writes into the old file waits too (ADR-0269).
 - Preferences are written in the same way (ADR-0052), but always, on every system. They get the usual
   permissions of a new file, and if `preferences.json` is a link, the link is replaced (#423).

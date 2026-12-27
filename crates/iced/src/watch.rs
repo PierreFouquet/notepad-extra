@@ -7,12 +7,12 @@
 //! One save sets off several events, because many programs write a temporary file first
 //! and then rename it. They are collected, so that the shell checks a file only once.
 
-use notepad_core::DiskMeta;
+use notepad_core::{self as core, DiskMeta, Look};
 use notify::{
     Config, ErrorKind, Event, EventKind, PollWatcher, RecommendedWatcher, RecursiveMode, Watcher,
 };
 use std::collections::{HashMap, HashSet};
-use std::hash::{Hash, Hasher};
+use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::Sender;
 use std::time::{Duration, Instant, SystemTime};
@@ -28,7 +28,7 @@ pub const WATCH_DEBOUNCE_MAX: Duration = Duration::from_secs(2);
 /// How often we look for changes in the folders that the system's watcher does not cover
 /// (see [`Watchers`]). A change there is reported up to about this much later than
 /// elsewhere. Each round lists these folders and reads the metadata of every entry, on a
-/// separate thread.
+/// separate thread. A missing folder is looked for just as often (ADR-0045).
 pub const POLL_INTERVAL: Duration = Duration::from_secs(2);
 
 /// Keeps the open files watched for as long as it lives. Dropping it ends the watch.
@@ -36,50 +36,33 @@ pub const POLL_INTERVAL: Duration = Duration::from_secs(2);
 /// The system's own watcher takes every folder it can. A folder it refuses because of a
 /// limit (`ErrorKind::MaxFilesWatch`) is polled instead, for as long as this lives
 /// (#171), and its changes are reported up to [`POLL_INTERVAL`] later. If the system's
-/// watcher cannot start, all folders are polled (#175). When the set of open files
-/// changes, a new `Watchers` is made, which tries the system's watcher again. Why:
-/// ADR-0046.
+/// watcher cannot start, all folders are polled (#175). When the set of open files or
+/// their folders change, a new `Watchers` is made, which tries the system's watcher
+/// again. Why: ADR-0046.
 pub struct Watchers<W = RecommendedWatcher> {
     _native: Option<W>,
     _poll: Option<PollWatcher>,
 }
 
-/// The time and the size of a file, or why the app cannot look at it. The time is `None`
-/// if the system gives none.
-pub type Look = Result<(Option<SystemTime>, u64), std::io::ErrorKind>;
-
-/// Look at the files at `paths`. A pipe is left out, because it cannot be read a second
-/// time. A folder is not, because then the file itself is gone.
+/// Look at the files at `paths`, without pipes and devices ([`core::io::look_at`]).
 ///
 /// On a drive that no longer answers this can take a minute, so it must run neither on the
 /// window's thread nor on one of iced's own (#424).
 pub fn look_at(paths: Vec<PathBuf>) -> HashMap<PathBuf, Look> {
-    let look = |path: PathBuf| match std::fs::metadata(&path) {
-        Ok(md) if !md.is_file() && !md.is_dir() => None,
-        Ok(md) => Some((path, Ok((md.modified().ok(), md.len())))),
-        Err(e) => Some((path, Err(e.kind()))),
-    };
+    let look = |path: PathBuf| core::io::look_at(&path).map(|look| (path, look));
     paths.into_iter().filter_map(look).collect()
 }
 
-/// What identifies a version of the file at `path`: a hash and the length of its `bytes`,
-/// which the caller has at hand, and the file's time on the disk. The core compares these
-/// (ADR-0044). Without a file at `path`, there is no time.
+/// What identifies the version of the file at `path` that was just written there: a hash and the
+/// length of its `bytes`, and the file's time on the disk. The core compares these (ADR-0044).
+/// For a file that was read, use [`core::io::read_file_bytes`]. Without a file at `path`, there
+/// is no time.
 pub fn fingerprint(path: &Path, bytes: &[u8]) -> DiskMeta {
     DiskMeta {
         modified: std::fs::metadata(path).and_then(|m| m.modified()).ok(),
         len: bytes.len() as u64,
-        hash: hash_bytes(bytes),
+        hash: core::io::hash_bytes(bytes),
     }
-}
-
-/// A hash of `bytes`, to see whether the content of a file has changed. It is not meant
-/// for security. If two contents had the same hash, a change would go unnoticed, but no
-/// file would be damaged.
-pub fn hash_bytes(bytes: &[u8]) -> u64 {
-    let mut h = std::collections::hash_map::DefaultHasher::new();
-    bytes.hash(&mut h);
-    h.finish()
 }
 
 /// The open files in the folders `dirs_hit`, each once, by the paths under which they were
@@ -91,43 +74,111 @@ fn files_in_touched_dirs(
 ) -> Vec<PathBuf> {
     let files: HashSet<&PathBuf> = dirs_hit
         .iter()
-        .filter_map(|d| by_dir.get(d))
+        .filter_map(|dir| by_dir.get(&canonical(dir)))
         .flatten()
         .collect();
     files.into_iter().cloned().collect()
 }
 
-/// The folder of `p` with all links resolved, or as it is written if that fails, for
-/// example because it no longer exists.
+/// `dir` with all links resolved, or as it is written if that fails, for example because it
+/// no longer exists.
 ///
 /// One folder can be written in different ways: through a link, with `..`, or on macOS as
-/// `/var` and `/private/var`. Both the open files and the events go through this
-/// function, so the same folder always has the same name.
-fn canonical_parent(p: &Path) -> Option<PathBuf> {
-    p.parent().map(|parent| {
-        parent
-            .canonicalize()
-            .unwrap_or_else(|_| parent.to_path_buf())
-    })
+/// `/var` and `/private/var`. The folders of the open files and those of the events both go
+/// through this function, so the same folder always has the same name.
+fn canonical(dir: &Path) -> PathBuf {
+    dir.canonicalize().unwrap_or_else(|_| dir.to_path_buf())
 }
 
-/// Add the watched folders that hold one of `paths` to `dirs_hit`.
+/// Tells a folder from another one that has the same name later: its number on the drive
+/// and when it was made.
+type FolderId = ((u64, u64), Option<SystemTime>);
+
+/// The [`FolderId`] of the folder at `dir`, or `None` if nothing is there.
+fn folder_id(dir: &Path) -> Option<FolderId> {
+    let folder = std::fs::metadata(dir).ok()?;
+    // ext4 gives the number of a deleted folder to the next one, and some drives do not know
+    // when a folder was made. So neither is enough alone.
+    #[cfg(unix)]
+    let number = {
+        use std::os::unix::fs::MetadataExt;
+        (folder.dev(), folder.ino())
+    };
+    #[cfg(not(unix))]
+    let number = (0, 0); // Safe code cannot ask Windows for it.
+    Some((number, folder.created().ok()))
+}
+
+/// Where the file at a path really is.
+#[derive(Debug, Clone, PartialEq)]
+struct Place {
+    /// The folders that decide it, each with its [`folder_id`]: for each link on the way, the
+    /// folder that this link is in, and last the one that the file is in. A folder can be
+    /// missing.
+    folders: Vec<(Option<FolderId>, PathBuf)>,
+    /// The name of the file in the last of them.
+    name: Option<OsString>,
+}
+
+/// The [`Place`] of the file at `path`. A link in the root folder, such as `/tmp` on macOS,
+/// does not count (ADR-0045).
+fn place_of(path: &Path) -> Place {
+    let mut path = std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf());
+    let mut dirs = Vec::new();
+    // Links can lead in a circle. Linux gives up after 40 too.
+    for _ in 0..40 {
+        // `last` is the one nearest to the root. The others can be behind it.
+        let links = path
+            .ancestors()
+            .filter_map(|part| Some((part, part.read_link().ok()?)));
+        let Some((link, target)) = links.last() else {
+            dirs.extend(path.parent().map(canonical));
+            break;
+        };
+        dirs.extend(
+            link.parent()
+                .map(canonical)
+                .filter(|dir| dir.parent().is_some()),
+        );
+        let rest = path.components().skip(link.components().count());
+        let led_to = link.with_file_name(target);
+        path = led_to.components().chain(rest).collect();
+    }
+    let with_id = |dir: PathBuf| (folder_id(&dir), dir);
+    Place {
+        folders: dirs.into_iter().map(with_id).collect(),
+        name: path.file_name().map(OsString::from),
+    }
+}
+
+/// Add the folders that `event` is about to `dirs_hit`, as they are written there: those that
+/// hold one of its paths, and the watched ones among these paths. If the system has lost
+/// events, that can be any watched folder (#402).
+///
+/// This runs for every write in a watched folder, which can be hundreds of thousands a
+/// second. So it must not ask the disk about the folder (#330).
 fn note_touched_dirs(
     dirs_hit: &mut HashSet<PathBuf>,
-    paths: Vec<PathBuf>,
+    event: Event,
     by_dir: &HashMap<PathBuf, Vec<PathBuf>>,
 ) {
-    for p in paths {
-        if let Some(dir) = canonical_parent(&p)
-            && by_dir.contains_key(&dir)
+    if event.need_rescan() {
+        dirs_hit.extend(by_dir.keys().cloned());
+    }
+    for path in event.paths {
+        if let Some(dir) = path.parent()
+            && !dirs_hit.contains(dir)
         {
-            dirs_hit.insert(dir);
+            dirs_hit.insert(dir.to_path_buf());
+        }
+        if by_dir.contains_key(&path) {
+            dirs_hit.insert(path);
         }
     }
 }
 
-/// The function that notify calls for every event. It sends on the paths of the event.
-fn forward_to(raw_tx: Sender<Vec<PathBuf>>) -> impl FnMut(notify::Result<Event>) + Send + 'static {
+/// The function that notify calls for every event. It sends the event on.
+fn forward_to(raw_tx: Sender<Event>) -> impl FnMut(notify::Result<Event>) + Send + 'static {
     move |res: notify::Result<Event>| {
         if let Ok(event) = res {
             // Opening and reading a file must not count. The shell reads a file to
@@ -136,7 +187,7 @@ fn forward_to(raw_tx: Sender<Vec<PathBuf>>) -> impl FnMut(notify::Result<Event>)
                 return;
             }
             // This fails only when nobody is waiting for events any more.
-            let _ = raw_tx.send(event.paths);
+            let _ = raw_tx.send(event);
         }
     }
 }
@@ -144,7 +195,7 @@ fn forward_to(raw_tx: Sender<Vec<PathBuf>>) -> impl FnMut(notify::Result<Event>)
 /// Watch `dirs` with `watcher`, without their subfolders, and return those it refused
 /// because of a limit, for [`poll_dirs`]. A folder that cannot be watched for another
 /// reason, because it is gone or not readable, is left out. Changes in it are not
-/// noticed.
+/// noticed, but [`spawn_watch`] says when it is there again.
 fn watch_dirs<'a, W: Watcher>(
     watcher: &mut W,
     dirs: impl IntoIterator<Item = &'a PathBuf>,
@@ -162,7 +213,7 @@ fn watch_dirs<'a, W: Watcher>(
 
 /// A [`PollWatcher`] that looks through `dirs` every [`POLL_INTERVAL`]. `None` if there
 /// are none or if it cannot start. In that case changes in them are not noticed.
-fn poll_dirs(dirs: &[PathBuf], raw_tx: Sender<Vec<PathBuf>>) -> Option<PollWatcher> {
+fn poll_dirs(dirs: &[PathBuf], raw_tx: Sender<Event>) -> Option<PollWatcher> {
     if dirs.is_empty() {
         return None;
     }
@@ -179,7 +230,13 @@ fn poll_dirs(dirs: &[PathBuf], raw_tx: Sender<Vec<PathBuf>>) -> Option<PollWatch
 /// The receiver gets lists of files that **may** have changed, by the paths given here.
 /// A list holds every file of a folder in which something happened, so the caller has to
 /// check them itself (ADR-0045). Files that were only read do not appear. A link also
-/// counts as a file of the folder it led to when the watch started.
+/// counts as a file of the folder it leads to.
+///
+/// The receiver ends when a file is in another place: its folder is missing, is there again or
+/// was made anew, or a link leads somewhere else. It also ends when a file is there that was
+/// missing at the start, although nothing was reported (#414). What happened last is then not
+/// reported, so the caller has to start a new watch and check all files. Another file can have
+/// the same time and size, so it has to read them.
 ///
 /// The caller must keep the [`Watchers`] for as long as it wants to hear of changes. The
 /// result is `None` only if neither the system's watcher nor polling could start (#175).
@@ -200,26 +257,21 @@ fn spawn_watch_with<W: Watcher>(
     iced::futures::channel::mpsc::UnboundedReceiver<Vec<PathBuf>>,
     Watchers<W>,
 )> {
-    // The open files by folder. The folders have their links resolved, so that events can
-    // be compared with them (see [`canonical_parent`]). The files keep the paths under
+    // Where the open files are now. The folders have their links resolved, so that events
+    // can be compared with them (see [`canonical`]). The files keep the paths under
     // which they were opened, because the shell knows them by those.
+    let mut places = HashMap::new();
     let mut by_dir: HashMap<PathBuf, Vec<PathBuf>> = HashMap::new();
-    for f in &files {
-        let own_dir = canonical_parent(f);
-        // If `f` is a link, other programs write the file behind it. That can be in
-        // another folder, which is then watched as well (#277).
-        let target_dir = f
-            .canonicalize()
-            .ok()
-            .and_then(|target| target.parent().map(Path::to_path_buf))
-            .filter(|target_dir| own_dir.as_ref() != Some(target_dir));
-        for dir in own_dir.into_iter().chain(target_dir) {
-            by_dir.entry(dir).or_default().push(f.clone());
+    for file in files {
+        let place = place_of(&file);
+        for (_, dir) in &place.folders {
+            by_dir.entry(dir.clone()).or_default().push(file.clone());
         }
+        places.insert(file, place);
     }
 
-    // Both watchers send the paths of their events through this.
-    let (raw_tx, raw_rx) = std::sync::mpsc::channel::<Vec<PathBuf>>();
+    // Both watchers send their events through this.
+    let (raw_tx, raw_rx) = std::sync::mpsc::channel();
     // Poll what the system's watcher refuses because of a limit (#171), or everything if
     // it cannot start (#175).
     let mut native = W::new(forward_to(raw_tx.clone()), Config::default()).ok();
@@ -232,27 +284,61 @@ fn spawn_watch_with<W: Watcher>(
         return None;
     }
 
+    let (batch_tx, batch_rx) = iced::futures::channel::mpsc::unbounded::<Vec<PathBuf>>();
+
+    // Nothing reports that a missing folder is there again, or that a drive was mounted on a
+    // folder that stays. So this thread looks for the files that are missing now. If one went
+    // away right before the watch began, it is among them. It is not the thread below, because
+    // a drive that is gone can take a minute to say so, and the reports must not wait for that.
+    let mut missing = places.clone();
+    missing.retain(|file, _| !file.exists());
+    let lookout = batch_tx.clone();
+    std::thread::spawn(move || {
+        while !missing.is_empty() && !lookout.is_closed() {
+            std::thread::sleep(POLL_INTERVAL);
+            if missing
+                .iter()
+                .any(|(file, then)| file.exists() || place_of(file) != *then)
+            {
+                lookout.close_channel();
+            }
+        }
+    });
+
     // This thread collects the events until it is quiet, or until it has waited long
     // enough, and then sends the files they may concern. It ends when the `Watchers` or
-    // the receiver are dropped.
-    let (batch_tx, batch_rx) = iced::futures::channel::mpsc::unbounded::<Vec<PathBuf>>();
+    // the receiver are dropped, or when one of these files is in another place now.
     std::thread::spawn(move || {
         while let Ok(first) = raw_rx.recv() {
             let started = Instant::now();
             let mut dirs_hit = HashSet::new();
-            note_touched_dirs(&mut dirs_hit, first, &by_dir);
+            let mut is_over = false;
+            let mut note = |event: Event| {
+                // The deleted folder can be there again and look the same, because some drives
+                // give it the old number and do not know when it was made. On macOS such an
+                // event can be from before the watch (#324), but the drives there know the time.
+                is_over |= cfg!(target_os = "linux")
+                    && event.kind.is_remove()
+                    && event.paths.iter().any(|path| by_dir.contains_key(path));
+                note_touched_dirs(&mut dirs_hit, event, &by_dir);
+            };
+            note(first);
             // This stops when nothing happens for `WATCH_DEBOUNCE`, when it has gone on
             // for `WATCH_DEBOUNCE_MAX`, or when the watchers are gone.
             while started.elapsed() < WATCH_DEBOUNCE_MAX
                 && let Ok(more) = raw_rx.recv_timeout(WATCH_DEBOUNCE)
             {
-                note_touched_dirs(&mut dirs_hit, more, &by_dir);
+                note(more);
             }
             let hits = files_in_touched_dirs(&dirs_hit, &by_dir);
+            if is_over || hits.iter().any(|file| place_of(file) != places[file]) {
+                break;
+            }
             if !hits.is_empty() && batch_tx.unbounded_send(hits).is_err() {
                 break; // The receiver was dropped.
             }
         }
+        batch_tx.close_channel();
     });
 
     Some((
@@ -280,16 +366,12 @@ mod tests {
         );
 
         let mut dirs_hit = HashSet::new();
+        let event_for = |path: &str| Event::new(EventKind::Any).add_path(path.into());
         // `CLAUDE.md` is a link to `AGENTS.md`, so a write to it is reported like this.
-        note_touched_dirs(&mut dirs_hit, vec![PathBuf::from("/t/AGENTS.md")], &by_dir);
+        note_touched_dirs(&mut dirs_hit, event_for("/t/AGENTS.md"), &by_dir);
         // An event in a folder that is not watched does not count.
-        note_touched_dirs(
-            &mut dirs_hit,
-            vec![PathBuf::from("/elsewhere/x.txt")],
-            &by_dir,
-        );
+        note_touched_dirs(&mut dirs_hit, event_for("/elsewhere/x.txt"), &by_dir);
 
-        assert_eq!(dirs_hit, [PathBuf::from("/t")].into_iter().collect());
         // The result is the file that is open, not the one in the event.
         assert_eq!(
             files_in_touched_dirs(&dirs_hit, &by_dir),
@@ -309,15 +391,35 @@ mod tests {
         assert_ne!(a.hash, fingerprint(Path::new("/x"), b"jello").hash);
     }
 
+    /// A folder with the files that `write` puts into it, and its parent, which deletes
+    /// both when it is dropped.
+    ///
+    /// On macOS a new watch may still tell of writes from just before it began (#324).
+    /// The folder had another name when `write` ran, and such a report has that name. So
+    /// a report from this folder is about something that the test did later.
+    ///
+    /// macOS can also merge two writes to a file into one report, which then has the old name
+    /// (#512). It does not if another file is written in between, so this writes one.
+    fn folder_written_before(write: impl FnOnce(&Path)) -> (tempfile::TempDir, PathBuf) {
+        let parent = tempfile::tempdir().expect("tempdir");
+        let (old, new) = (parent.path().join("old"), parent.path().join("new"));
+        std::fs::create_dir(&old).expect("create the folder");
+        write(&old);
+        std::fs::rename(&old, &new).expect("rename the folder");
+        std::fs::write(parent.path().join("other"), b"other").expect("write another file");
+        (parent, new)
+    }
+
     /// A real change to a real file is reported, by the system's own watcher.
     #[test]
     fn spawn_watch_reports_a_real_modification() {
         use std::io::Write;
-        let dir = tempfile::tempdir().expect("tempdir");
-        let path = dir.path().join("watched.txt");
-        std::fs::write(&path, b"initial").expect("seed the file");
+        let (_parent, dir) = folder_written_before(|dir| {
+            std::fs::write(dir.join("watched.txt"), b"initial").expect("seed the file");
+        });
+        let path = dir.join("watched.txt");
 
-        // On macOS the watch may still see this first write too (#327).
+        // Only the change below counts: see `folder_written_before`.
         let (mut rx, _watcher) = spawn_watch(vec![path.clone()]).expect("a watcher");
 
         std::fs::OpenOptions::new()
@@ -355,30 +457,32 @@ mod tests {
     #[test]
     fn a_write_through_a_symlink_target_still_surfaces_the_open_file() {
         for other_folder in [false, true] {
-            let dirs = [(); 2].map(|()| tempfile::tempdir().expect("tempdir"));
-            let link = dirs[0].path().join("link.md");
-            let real = dirs[usize::from(other_folder)].path().join("real.md");
-            std::fs::write(&real, b"initial").expect("seed the real file");
-            std::os::unix::fs::symlink(&real, &link).expect("symlink link.md -> real.md");
+            // Where the link points, from the folder that it is in.
+            let target = ["real.md", "../there/real.md"][usize::from(other_folder)];
+            let (_parent, dir) = folder_written_before(|dir| {
+                let here = dir.join("here");
+                std::fs::create_dir(&here).expect("create the folder of the link");
+                std::fs::create_dir(dir.join("there")).expect("create the other folder");
+                std::fs::write(here.join(target), b"initial").expect("seed the real file");
+                std::os::unix::fs::symlink(target, here.join("link.md"))
+                    .expect("symlink link.md -> real.md");
+            });
+            let here = dir.join("here");
+            let (link, real) = (here.join("link.md"), here.join(target));
 
             // The link is open, and so is a file beside it. What happens in their folder is
-            // reported for both. So a report for the link alone is about the other folder,
-            // and not about making the link, which macOS may report late (#324).
-            let beside = dirs[0].path().join("beside.md");
+            // reported for both, so a report for the link alone is about the other folder.
+            let beside = here.join("beside.md");
             let (mut rx, _watcher) =
                 spawn_watch(vec![link.clone(), beside.clone()]).expect("a watcher");
 
-            // The other program writes the target. It does so again every second, in case a
-            // late event and the first write end up in one report.
-            let deadline = Instant::now() + Duration::from_secs(10);
-            let mut seen = false;
-            while !seen && Instant::now() < deadline {
-                std::fs::write(&real, b"initial + external edit").expect("write the target");
-                seen = batch_where(&mut rx, Duration::from_secs(1), |paths| {
-                    // The path of the link, because the shell knows the tab by that.
-                    paths.contains(&link) && paths.contains(&beside) != other_folder
-                });
-            }
+            // The other program writes the target.
+            std::fs::write(&real, b"initial + external edit").expect("write the target");
+
+            let seen = batch_where(&mut rx, Duration::from_secs(10), |paths| {
+                // The path of the link, because the shell knows the tab by that.
+                paths.contains(&link) && paths.contains(&beside) != other_folder
+            });
             assert!(
                 seen,
                 "editing a symlink's target must surface the opened symlink path \
@@ -478,6 +582,22 @@ mod tests {
         false
     }
 
+    /// Whether `rx` closes within `wait`.
+    fn closes(
+        rx: &mut iced::futures::channel::mpsc::UnboundedReceiver<Vec<PathBuf>>,
+        wait: Duration,
+    ) -> bool {
+        use iced::futures::channel::mpsc::TryRecvError;
+        let deadline = Instant::now() + wait;
+        loop {
+            match rx.try_recv() {
+                Err(TryRecvError::Closed) => break true,
+                _ if Instant::now() >= deadline => break false,
+                _ => std::thread::sleep(Duration::from_millis(50)),
+            }
+        }
+    }
+
     /// Whether a change of `path` arrives on `rx` within `wait`.
     fn batch_names(
         rx: &mut iced::futures::channel::mpsc::UnboundedReceiver<Vec<PathBuf>>,
@@ -512,6 +632,46 @@ mod tests {
         fn kind() -> notify::WatcherKind {
             notify::WatcherKind::NullWatcher
         }
+    }
+
+    /// If too much happens at once, the system throws events away and says so with an event
+    /// that names no file, or on macOS only a folder. Then every open file may have changed.
+    #[test]
+    fn lost_events_lead_to_a_report_of_every_file() {
+        let dirs = [(); 2].map(|()| tempfile::tempdir().expect("tempdir"));
+        let (files, canonical) = seed_files(&dirs);
+        let lost = Event::new(EventKind::Other).set_flag(notify::event::Flag::Rescan);
+        for event in [lost.clone(), lost.add_path(canonical[0].clone())] {
+            let (mut rx, mut watchers) =
+                spawn_watch_with::<ByHand>(files.clone()).expect("the watchers");
+            let native = watchers._native.as_mut().expect("the native watcher");
+            native.0.handle_event(Ok(event.clone()));
+            let seen = batch_where(&mut rx, WATCH_DEBOUNCE_MAX * 5, |paths| {
+                files.iter().all(|file| paths.contains(file))
+            });
+            assert!(seen, "after {event:?}");
+        }
+    }
+
+    /// An event does not make the app ask the disk what its folder is called, because there
+    /// can be hundreds of thousands a second (#330). The folder stays as the event writes it,
+    /// here through a link, and is looked up for the report.
+    #[cfg(unix)]
+    #[test]
+    fn a_folder_is_looked_up_for_the_report_and_not_for_each_event() {
+        let dirs = [(); 2].map(|()| tempfile::tempdir().expect("tempdir"));
+        let link = dirs[1].path().join("link");
+        std::os::unix::fs::symlink(dirs[0].path(), &link).expect("a link to the folder");
+        let open = dirs[0].path().join("a.txt");
+        let by_dir = HashMap::from([(canonical(dirs[0].path()), vec![open.clone()])]);
+
+        let mut dirs_hit = HashSet::new();
+        for name in ["one.log", "two.log"] {
+            let event = Event::new(EventKind::Any).add_path(link.join(name));
+            note_touched_dirs(&mut dirs_hit, event, &by_dir);
+        }
+        assert_eq!(dirs_hit, HashSet::from([link]));
+        assert_eq!(files_in_touched_dirs(&dirs_hit, &by_dir), [open]);
     }
 
     /// If something never stops writing in a watched folder, a change is reported all the
@@ -574,6 +734,317 @@ mod tests {
         }
     }
 
+    /// For a file in an ordinary place, only its own folder is watched. That is also so if it
+    /// was opened by a path from the current folder, as on the command line.
+    #[test]
+    fn a_file_without_links_has_one_folder() {
+        let here = std::env::current_dir().expect("the current folder");
+        let here = here.canonicalize().expect("its real path");
+        for path in [Path::new("Cargo.toml"), &here.join("src/../Cargo.toml")] {
+            let folders = place_of(path).folders;
+            assert_eq!(folders, [(folder_id(&here), here.clone())]);
+            assert_ne!(folders[0].0, None);
+        }
+    }
+
+    /// For a file behind links, the folder of each link is watched too (#355). Each case has
+    /// the links as name and target, the path that is open, and the folders for it.
+    #[cfg(unix)]
+    #[test]
+    fn a_file_behind_links_also_has_the_folder_of_each_link() {
+        type Case<'a> = (&'a [(&'a str, &'a str)], &'a str, &'a [&'a str]);
+        let cases: [Case; 7] = [
+            // The file is a link, or a link to a link, or a link to a folder leads to it.
+            (&[("a/l", "../b/f")], "a/l", &["a", "b"]),
+            (
+                &[("a/l", "../b/m"), ("b/m", "ROOT/c/f")],
+                "a/l",
+                &["a", "b", "c"],
+            ),
+            (&[("a/l", "../b/c/")], "a/l/d/f", &["a", "b/c/d"]),
+            // A link in a folder that is itself behind a link.
+            (
+                &[("a/l", "../b"), ("b/m", "ROOT/c/f")],
+                "a/l/m",
+                &["a", "b", "c"],
+            ),
+            // One link in the path of another.
+            (
+                &[("a/l", "../b/m/c"), ("b/m", "../c")],
+                "a/l/f",
+                &["a", "b", "c/c"],
+            ),
+            // The file is not there, or not even its folder.
+            (&[("a/l", "../b/none")], "a/l", &["a", "b"]),
+            (&[("a/l", "ROOT/none/f")], "a/l", &["a", "none"]),
+        ];
+        for (links, open, wanted) in cases {
+            let dir = tempfile::tempdir().expect("tempdir");
+            let root = dir.path().canonicalize().expect("its real path");
+            for folder in ["a", "b/c/d", "c/c"] {
+                std::fs::create_dir_all(root.join(folder)).expect("make a folder");
+            }
+            for (link, target) in links {
+                let target = target.replace("ROOT", root.to_str().expect("a UTF-8 path"));
+                std::os::unix::fs::symlink(target, root.join(link)).expect("make a link");
+            }
+            let folders = place_of(&root.join(open)).folders;
+            let wanted = wanted.iter().map(|folder| root.join(folder));
+            let wanted: Vec<_> = wanted.map(|dir| (folder_id(&dir), dir)).collect();
+            assert_eq!(folders, wanted, "{links:?}");
+            let missing = folders.iter().any(|(id, _)| id.is_none());
+            assert_eq!(missing, links[0].1.contains("none/"), "{links:?}");
+        }
+    }
+
+    /// Links that lead in a circle do not stop the app.
+    #[cfg(unix)]
+    #[test]
+    fn links_in_a_circle_come_to_an_end() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        for (link, target) in [("a", "b"), ("b", "a/x")] {
+            std::os::unix::fs::symlink(target, dir.path().join(link)).expect("make a link");
+        }
+        assert!(!place_of(&dir.path().join("a")).folders.is_empty());
+    }
+
+    /// The root folder is not watched because of a link in it, such as `/bin` on Linux and
+    /// `/etc` on macOS.
+    #[cfg(unix)]
+    #[test]
+    fn a_link_in_the_root_folder_does_not_count() {
+        for path in ["/bin/sh", "/etc/hosts"] {
+            let root = Path::new("/");
+            let folders = place_of(Path::new(path)).folders;
+            assert!(!folders.is_empty(), "{path}");
+            assert!(folders.iter().all(|(_, dir)| dir != root), "{path}");
+        }
+    }
+
+    /// A folder that was deleted and made again is another one, although it has the same name
+    /// (#414). The time has to say so alone, because on ext4 the number can be the same too.
+    ///
+    /// The drive with the temporary folders has to know when a folder was made. An ext4 with
+    /// inodes of 128 bytes does not, and `a_watch_ends_when_its_folder_is_deleted` covers it.
+    #[test]
+    fn a_folder_that_was_made_again_is_another_one() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let folder = dir.path().join("in");
+        std::fs::create_dir(&folder).expect("make the folder");
+        let before = folder_id(&folder).expect("an id");
+        // What happens in a folder does not make it another one.
+        std::fs::write(folder.join("a.txt"), "hello").expect("write a file");
+        assert_eq!(folder_id(&folder), Some(before));
+
+        // The clock for the time of a folder can stand still for up to 16 ms.
+        std::thread::sleep(Duration::from_millis(50));
+        std::fs::remove_dir_all(&folder).expect("delete the folder");
+        assert_eq!(folder_id(&folder), None);
+        std::fs::create_dir(&folder).expect("make it again");
+        assert_ne!(folder_id(&folder).expect("an id").1, before.1);
+    }
+
+    /// Two folders can be made at the same moment, for example when an archive is unpacked.
+    /// If one then takes the place of the other, that is noticed by its number.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn two_folders_made_at_the_same_moment_are_not_the_same() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let folders: Vec<PathBuf> = (0..1000).map(|n| dir.path().join(n.to_string())).collect();
+        for folder in &folders {
+            std::fs::create_dir(folder).expect("make a folder");
+        }
+        let ids: Vec<_> = folders.iter().map(|dir| folder_id(dir)).collect();
+        let made: HashSet<_> = ids.iter().map(|id| id.expect("an id").1).collect();
+        assert!(
+            made.len() < ids.len(),
+            "the clock is too good for this test"
+        );
+        assert_eq!(ids.iter().collect::<HashSet<_>>().len(), ids.len());
+    }
+
+    /// A watch over a file in the returned folder and one in a folder that stays missing. It
+    /// has gone on for long enough to have looked for the missing one.
+    fn watch_for_a_while<W: Watcher>() -> (
+        tempfile::TempDir,
+        PathBuf,
+        iced::futures::channel::mpsc::UnboundedReceiver<Vec<PathBuf>>,
+        Watchers<W>,
+    ) {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let folder = dir.path().canonicalize().expect("its real path").join("in");
+        std::fs::create_dir(&folder).expect("make the folder");
+        std::fs::write(folder.join("a.txt"), "hello").expect("write the file");
+        let files = vec![folder.join("a.txt"), dir.path().join("missing/b.txt")];
+        let (mut rx, watchers) = spawn_watch_with::<W>(files).expect("the watchers");
+        assert!(!closes(&mut rx, POLL_INTERVAL * 3 / 2), "all is well");
+        (dir, folder, rx, watchers)
+    }
+
+    /// The watch ends when its folder was deleted and made again, even if the only event is
+    /// one about the folder itself, because its files had been deleted before (#414). Without
+    /// an event, nobody looks there if the file was there when the watch began.
+    ///
+    /// This too needs a drive that knows when a folder was made.
+    #[test]
+    fn a_watch_ends_when_its_folder_was_made_again() {
+        // A slow machine can stretch any pause, so one good try is enough.
+        let quiet_before_the_event = (0..5).any(|_| {
+            let (_dir, folder, mut rx, mut watchers) = watch_for_a_while::<ByHand>();
+            std::fs::remove_dir_all(&folder).expect("delete the folder");
+            std::fs::create_dir(&folder).expect("make it again");
+            let quiet = !closes(&mut rx, POLL_INTERVAL * 3 / 2);
+            let native = watchers._native.as_mut().expect("the native watcher");
+            native.event_for(&folder);
+            assert!(closes(&mut rx, POLL_INTERVAL * 5), "after the event");
+            quiet
+        });
+        assert!(quiet_before_the_event);
+    }
+
+    /// The watch ends when its folder is deleted, even if the one that is there after that
+    /// looks the same (#414). A deleted file in it does not end the watch.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_watch_ends_when_its_folder_is_deleted() {
+        let dirs = [tempfile::tempdir().expect("tempdir")];
+        let (files, canonical) = seed_files(&dirs);
+        let (file, folder) = (canonical[0].join("a.log"), canonical[0].clone());
+        for (deleted, ends) in [(vec![file.clone()], false), (vec![file, folder], true)] {
+            let (mut rx, mut watchers) =
+                spawn_watch_with::<ByHand>(files.clone()).expect("the watchers");
+            let native = watchers._native.as_mut().expect("the native watcher");
+            for path in &deleted {
+                let event = Event::new(EventKind::Remove(notify::event::RemoveKind::Any));
+                native.0.handle_event(Ok(event.add_path(path.clone())));
+            }
+            // It ends after 0.3 s. The long wait is for slow machines.
+            let wait = if ends {
+                POLL_INTERVAL * 5
+            } else {
+                POLL_INTERVAL * 3 / 2
+            };
+            assert_eq!(closes(&mut rx, wait), ends, "{deleted:?}");
+        }
+    }
+
+    /// The watch also ends if its folder is polled, because the system's watcher cannot start.
+    #[test]
+    fn a_polled_watch_ends_when_its_folder_is_deleted() {
+        let (_dir, folder, mut rx, _watchers) = watch_for_a_while::<Unstartable>();
+        // The file goes first, so the only event after that is about the folder itself.
+        let file = folder.join("a.txt");
+        std::fs::remove_file(&file).expect("delete the file");
+        assert!(batch_names(&mut rx, &file, POLL_INTERVAL * 5));
+        std::fs::remove_dir(&folder).expect("delete the folder");
+        assert!(closes(&mut rx, POLL_INTERVAL * 5));
+    }
+
+    /// If the folder of an open file is missing, the watch ends once it is there again. No
+    /// event says so, and another folder that is never quiet does not hold this up.
+    #[test]
+    fn a_watch_ends_when_a_missing_folder_is_back() {
+        let dirs = [(); 2].map(|()| tempfile::tempdir().expect("tempdir"));
+        let (mut files, _) = seed_files(&dirs);
+        let missing = dirs[0].path().join("in");
+        files.push(missing.join("a.txt"));
+        let (mut rx, mut watchers) = spawn_watch_with::<ByHand>(files.clone()).expect("a watch");
+        let native = watchers._native.as_mut().expect("the native watcher");
+        let mut closes_within = |wait: Duration| {
+            let deadline = Instant::now() + wait;
+            while Instant::now() < deadline {
+                native.event_for(&files[1]);
+                if closes(&mut rx, Duration::from_millis(20)) {
+                    return true;
+                }
+            }
+            false
+        };
+        assert!(!closes_within(POLL_INTERVAL * 2), "it is still missing");
+        std::fs::create_dir(&missing).expect("make the folder");
+        assert!(closes_within(POLL_INTERVAL * 5), "it is back");
+    }
+
+    /// A file that was missing when the watch began can be there again without an event, for
+    /// example because its drive was mounted. The watch ends then, however late that is (#414).
+    #[test]
+    fn a_watch_ends_when_a_missing_file_is_back_without_an_event() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let file = dir.path().join("a.txt");
+        let (mut rx, _watchers) =
+            spawn_watch_with::<ByHand>(vec![file.clone()]).expect("the watchers");
+        assert!(!closes(&mut rx, POLL_INTERVAL * 2), "it is still missing");
+        std::fs::write(&file, "hello").expect("write the file");
+        assert!(closes(&mut rx, POLL_INTERVAL * 5), "it is back");
+    }
+
+    /// The same goes for a link that is there all the time, if the file that it leads to was
+    /// missing.
+    #[cfg(unix)]
+    #[test]
+    fn a_watch_ends_when_the_file_behind_a_link_is_back_without_an_event() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let (link, file) = (dir.path().join("link.txt"), dir.path().join("a.txt"));
+        std::os::unix::fs::symlink(&file, &link).expect("symlink link.txt -> a.txt");
+        let (mut rx, _watchers) = spawn_watch_with::<ByHand>(vec![link]).expect("the watchers");
+        assert!(!closes(&mut rx, POLL_INTERVAL * 2), "it is still missing");
+        std::fs::write(&file, "hello").expect("write the file");
+        assert!(closes(&mut rx, POLL_INTERVAL * 5), "it is back");
+    }
+
+    /// While a folder is missing, a thread looks for it. It ends with the watch. Otherwise
+    /// each new watch would leave one behind that looks for ever.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn nobody_looks_for_a_missing_folder_after_the_watch() {
+        let name = "watch::tests::nobody_looks_for_a_missing_folder_after_the_watch";
+        if !crate::tests::alone(name) {
+            return; // it counts the threads, so no other test may run
+        }
+        let threads = || std::fs::read_dir("/proc/self/task").expect("the threads");
+        let before = threads().count();
+        let dir = tempfile::tempdir().expect("tempdir");
+        let files = vec![dir.path().join("missing/a.txt")];
+        let watch = spawn_watch_with::<ByHand>(files).expect("a watch");
+        assert!(threads().count() > before);
+        drop(watch);
+        let deadline = Instant::now() + POLL_INTERVAL * 5;
+        while threads().count() > before {
+            assert!(Instant::now() < deadline, "a thread goes on");
+            std::thread::sleep(Duration::from_millis(50));
+        }
+    }
+
+    /// Stands in for a system's watcher whose folders are deleted right before it can watch
+    /// them.
+    struct TooLate(#[expect(dead_code)] ByHand);
+
+    impl Watcher for TooLate {
+        fn new<F: notify::EventHandler>(handler: F, config: Config) -> notify::Result<Self> {
+            ByHand::new(handler, config).map(Self)
+        }
+        fn watch(&mut self, path: &Path, _: RecursiveMode) -> notify::Result<()> {
+            std::fs::remove_dir_all(path).expect("delete the folder");
+            Err(notify::Error::path_not_found())
+        }
+        fn unwatch(&mut self, _: &Path) -> notify::Result<()> {
+            Ok(())
+        }
+        fn kind() -> notify::WatcherKind {
+            notify::WatcherKind::NullWatcher
+        }
+    }
+
+    /// A folder can go away after the app has looked where the files are and before the watch
+    /// over it begins. No event says so either.
+    #[test]
+    fn a_watch_ends_when_a_folder_went_away_before_it_began() {
+        let dirs = [tempfile::tempdir().expect("tempdir")];
+        let (files, _) = seed_files(&dirs);
+        let (mut rx, _watchers) = spawn_watch_with::<TooLate>(files).expect("the watchers");
+        assert!(closes(&mut rx, POLL_INTERVAL * 5));
+    }
+
     /// The events of one save make one report, and it does not wait for
     /// `WATCH_DEBOUNCE_MAX`.
     #[test]
@@ -630,7 +1101,7 @@ mod tests {
             .collect();
         let mut canonical: Vec<PathBuf> = files
             .iter()
-            .map(|f| canonical_parent(f).expect("a parent"))
+            .map(|f| canonical(f.parent().expect("a parent")))
             .collect();
         canonical.sort();
         (files, canonical)
@@ -769,16 +1240,7 @@ mod tests {
 
         let (mut rx, watchers) = spawn_watch_with::<W>(vec![path.clone()]).expect("the watchers");
         drop(watchers);
-
-        use iced::futures::channel::mpsc::TryRecvError;
-        let deadline = std::time::Instant::now() + POLL_INTERVAL * 5;
-        loop {
-            match rx.try_recv() {
-                Err(TryRecvError::Closed) => break true,
-                _ if std::time::Instant::now() >= deadline => break false,
-                _ => std::thread::sleep(Duration::from_millis(50)),
-            }
-        }
+        closes(&mut rx, POLL_INTERVAL * 5)
     }
 
     /// Dropping the system's own watcher ends the watch.

@@ -6,8 +6,9 @@
 use arbitrary::{Arbitrary, Unstructured};
 use libfuzzer_sys::fuzz_target;
 use notepad_core::{
-    DiskMeta, FileEncoding, FindOption, Message, State, TabId, TextOp, encoding, update,
+    DiskMeta, FileEncoding, FindOption, Look, Message, State, TabId, TextOp, encoding, update,
 };
+use std::io::ErrorKind;
 use std::path::PathBuf;
 
 /// Makes one kind of message out of random bytes.
@@ -83,9 +84,21 @@ const MESSAGES: &[Make] = &[
             FindOption::Regex,
         ])?))
     },
-    |_| Ok(Message::FindNext),
-    |_| Ok(Message::FindPrev),
-    |_| Ok(Message::ReplaceNext),
+    |u| {
+        Ok(Message::FindNext {
+            selection: (u.int_in_range(0..=8)?, u.int_in_range(0..=8)?),
+        })
+    },
+    |u| {
+        Ok(Message::FindPrev {
+            selection: (u.int_in_range(0..=8)?, u.int_in_range(0..=8)?),
+        })
+    },
+    |u| {
+        Ok(Message::ReplaceNext {
+            selection: (u.int_in_range(0..=8)?, u.int_in_range(0..=8)?),
+        })
+    },
     |u| {
         Ok(Message::ReplaceAll {
             selection: (u.int_in_range(0..=8)?, u.int_in_range(0..=8)?),
@@ -132,20 +145,25 @@ const MESSAGES: &[Make] = &[
     |u| {
         Ok(Message::DiskChanged {
             id: arb_id(u)?,
-            meta: if bool::arbitrary(u)? {
-                Some(DiskMeta {
-                    modified: None,
-                    len: u.int_in_range(0..=1)?,
-                    hash: u.int_in_range(0..=1)?,
-                })
-            } else {
-                None
-            },
+            meta: arb_file(u)?,
+        })
+    },
+    // A save finds that out before the watch does (#211).
+    |u| {
+        Ok(Message::SaveHeldBack {
+            id: arb_id(u)?,
+            path: arb_path(u)?,
+            found: arb_file(u)?,
         })
     },
     |u| Ok(Message::ReloadFromDisk { id: arb_id(u)? }),
     |u| Ok(Message::KeepMine { id: arb_id(u)? }),
-    |u| Ok(Message::OverwriteConfirmed { id: arb_id(u)? }),
+    |u| {
+        Ok(Message::OverwriteConfirmed {
+            id: arb_id(u)?,
+            look: None,
+        })
+    },
     // A file to open, which may be open already (#209).
     |u| Ok(Message::OpenPathChosen(arb_path(u)?)),
     // The About panel (#40).
@@ -157,6 +175,19 @@ const MESSAGES: &[Make] = &[
 /// The id of an open document, or of none.
 fn arb_id(u: &mut Unstructured) -> arbitrary::Result<TabId> {
     u.int_in_range(0..=8)
+}
+
+/// What another program has left on the disk: a file with one of a few contents, or none.
+fn arb_file(u: &mut Unstructured) -> arbitrary::Result<Result<DiskMeta, Look>> {
+    Ok(if bool::arbitrary(u)? {
+        Ok(DiskMeta {
+            modified: None,
+            len: u.int_in_range(0..=1)?,
+            hash: u.int_in_range(0..=1)?,
+        })
+    } else {
+        Err(Err(ErrorKind::NotFound))
+    })
 }
 
 /// One of a few paths, so that a file to open can be open already (#209), and the end of a
@@ -195,6 +226,8 @@ fn arb_text_op(u: &mut Unstructured) -> arbitrary::Result<TextOp> {
         TextOp::TrimTrailingWhitespace,
         TextOp::TabsToSpaces { width },
         TextOp::SpacesToTabs { width },
+        TextOp::Indent,
+        TextOp::Unindent { width },
     ];
     Ok(*u.choose(&ops)?)
 }
@@ -223,6 +256,14 @@ fuzz_target!(|data: &[u8]| {
             let content = state.active_doc().content();
             assert!(hit.end <= content.len(), "match end past buffer");
             assert!(content.is_char_boundary(hit.start) && content.is_char_boundary(hit.end));
+        }
+        // One `ReplaceAll` can make the text many times as long, up to about its length
+        // times that of the replacement. So an input stops when the text is too long, or
+        // when the next replacement could make it so. Large texts are tested in
+        // `tests/stress.rs`.
+        let text = state.active_doc().content().len();
+        if text > 10_000 || text * state.find.replacement.len() > 1_000_000 {
+            break;
         }
     }
 });

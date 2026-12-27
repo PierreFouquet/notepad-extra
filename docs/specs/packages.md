@@ -36,6 +36,8 @@ GitHub in the [spec for releases](releases.md).
 
 - The `.deb` and `.rpm` install the program, a menu entry, the AppStream data, the man page, the
   licence and the icon in four sizes, 32 to 256 pixels.
+- The man page names every shortcut of the app that [Keyboard shortcuts](keyboard-shortcuts.md) lists
+  for the whole window, and Tab and Shift+Tab.
 - The menu entry shows in every desktop, and it offers the app for plain text and common code files.
 - The `.deb` and the `.rpm` name every library that the app opens at run time (ADR-0087). The `.rpm`
   names them in a way that Fedora and openSUSE both understand (ADR-0088).
@@ -87,12 +89,13 @@ GitHub in the [spec for releases](releases.md).
   `packaging/smoke-macos.sh`.
 - Open from the menu of a desktop: `packaging/smoke-desktop.sh`.
 - Every supported release has its jobs: `packaging/smoke-matrix.sh --self-test`.
-- Downloads of an image: `packaging/pull-image.sh --self-test`.
+- Downloads of an image, and the installs: `packaging/try-again.sh --self-test`.
 - No test: `packaging.yml` runs that self-test, downloads the image that the test uses, with the same
   engine, and no condition in it switches a download off.
 - Libraries: `both_linux_packages_declare_every_library_opened_at_runtime`.
 - Words, licence and version: `every_package_describes_the_app_in_the_same_words`,
   `every_package_carries_the_licence`, `shipped_metadata_matches_the_crate_version`.
+- The man page: `tests::the_man_page_names_every_shortcut`.
 - Tools: `the_packaging_tools_are_installed_at_their_pinned_versions`.
 - C runtime on Windows: `the_windows_exe_carries_its_own_c_runtime`.
 - Name and icon of the window: `window_settings_carry_the_desktop_entry_app_id`,
@@ -107,3 +110,5 @@ GitHub in the [spec for releases](releases.md).
 | --- | --- | --- |
 | #157 | Written down as it is today | accepted |
 | #361 | The download of a system's image is tried up to three times, like the install. A check that still fails only because of a server may be started once more (ADR-0240) | accepted |
+| #389 | The man page names every shortcut of the app. Ctrl+Q was missing, and Tab and Shift+Tab are new (#223) | accepted |
+| #428 | The download of an image and the two installs are tried again by one script, and its self-test covers all three | accepted |

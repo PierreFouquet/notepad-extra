@@ -168,19 +168,9 @@ else
     dbus-daemon procps-ng glib2 mesa-dri-drivers $packages /target/generate-rpm/$package"
 fi
 
-# Three times at most (#200, ADR-0240); `--refresh`, or dnf would keep the index it has.
-attempt=1
-until in_container sh -c "$install" >"$LOG" 2>&1; do
-  if [ "$attempt" -eq 3 ]; then
-    echo "FAILED: $DESKTOP and the package did not install in $IMAGE" >&2
-    tail -n 20 "$LOG" >&2
-    exit 1
-  fi
-  echo "$DESKTOP and the package did not install in $IMAGE, trying again in $((attempt * attempt)) min:" >&2
-  tail -n 3 "$LOG" >&2
-  sleep $((60 * attempt * attempt))
-  attempt=$((attempt + 1))
-done
+# `--refresh`, because dnf would otherwise keep the index it has for the next try (#200).
+"$HERE/try-again.sh" 60 docker exec "$CONTAINER" sh -c "$install" ||
+  { echo "FAILED: $DESKTOP and the package did not install in $IMAGE" >&2; exit 1; }
 in_container sh -c '
   set -e
   useradd -m smoke

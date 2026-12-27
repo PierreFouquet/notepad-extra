@@ -1,11 +1,12 @@
 //! Reading and writing files, and opening links. The shell calls these to carry out
 //! an [`crate::Effect`]; `update` itself never does.
 
+use crate::app::{DiskMeta, Expected, Look};
 #[cfg(target_os = "linux")]
 use std::collections::BTreeMap;
 use std::fs::{self, File, OpenOptions};
-use std::hash::{BuildHasher, RandomState};
-use std::io::{self, Write};
+use std::hash::{BuildHasher, DefaultHasher, Hash, Hasher, RandomState};
+use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 
 /// Whether `url` may be handed to the system to open, for the links in the About
@@ -37,36 +38,146 @@ pub fn read_file(path: &Path) -> Result<String, String> {
     fs::read_to_string(path).map_err(|e| format!("Failed to read file: {e}"))
 }
 
-/// Read the bytes of `path`, to open it as a document (#50, #59). The content is
-/// never an error, so a binary file opens too (ADR-0034). Only a file that cannot
-/// be read is one, such as a missing file, a folder, or one without permission.
-pub fn read_file_bytes(path: &Path) -> Result<Vec<u8>, String> {
-    fs::read(path).map_err(|e| format!("Failed to read file: {e}"))
+/// Read the bytes of `path`, to open it as a document or to see whether it has changed
+/// (#50, #59). The content is never an error, so a binary file opens too (ADR-0034). Only a
+/// file that cannot be read is one, such as a missing file, a folder, or one without
+/// permission.
+///
+/// The [`DiskMeta`] has the time and the size that the same file had before it was read. So
+/// after a later change, a look finds another time or size (#384), unless the clock for the
+/// times has not moved on and the size is the same (ADR-0044).
+pub fn read_file_bytes(path: &Path) -> Result<(DiskMeta, Vec<u8>), String> {
+    let read = || {
+        let mut file = File::open(path)?;
+        let before = file.metadata()?;
+        let mut bytes = Vec::new();
+        file.read_to_end(&mut bytes)?;
+        let disk = DiskMeta {
+            modified: before.modified().ok(),
+            len: before.len(),
+            hash: hash_bytes(&bytes),
+        };
+        Ok((disk, bytes))
+    };
+    read().map_err(|e: io::Error| format!("Failed to read file: {e}"))
+}
+
+/// Read the file at `path` to see whether its content has changed (ADR-0044). If that fails,
+/// the error is what there is to see of the file.
+pub fn read_fingerprint(path: &Path) -> Result<DiskMeta, Look> {
+    read_file_bytes(path)
+        .map(|(disk, _)| disk)
+        .map_err(|_| look_of(fs::metadata(path)))
+}
+
+/// Look at the file at `path`. `None` for a pipe or a device, because it cannot be read a
+/// second time. A folder is not left out, because then the file itself is gone.
+///
+/// On a drive that no longer answers this can take a minute (#424).
+pub fn look_at(path: &Path) -> Option<Look> {
+    match fs::metadata(path) {
+        Ok(file) if !file.is_file() && !file.is_dir() => None,
+        file => Some(look_of(file)),
+    }
+}
+
+/// The [`Look`] of a `file` that the system was asked about.
+pub fn look_of(file: io::Result<fs::Metadata>) -> Look {
+    match file {
+        Ok(file) => Ok((file.modified().ok(), file.len())),
+        Err(e) => Err(e.kind()),
+    }
+}
+
+/// A hash of `bytes` and of their number, to see whether the content of a file has changed. It
+/// is not meant for security. If two contents had the same hash, a change would go unnoticed,
+/// but no file would be damaged.
+pub fn hash_bytes(bytes: &[u8]) -> u64 {
+    let mut hasher = DefaultHasher::new();
+    bytes.hash(&mut hasher);
+    hasher.finish()
+}
+
+/// Why the text of a document is not in its file.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum NotSaved {
+    /// The file is not the [`Expected`] one, so it was left as it is. This is its fingerprint,
+    /// or what there is to see of it if it is gone or cannot be read.
+    Changed(Result<DiskMeta, Look>),
+    /// Saving did not work, and this is the message for the user. The file can be cut off now.
+    Failed(String),
+}
+
+impl From<String> for NotSaved {
+    fn from(message: String) -> Self {
+        NotSaved::Failed(message)
+    }
+}
+
+impl From<io::Error> for NotSaved {
+    fn from(error: io::Error) -> Self {
+        save_failed(error).into()
+    }
 }
 
 /// Write the `bytes` of a document to `path`, and create missing folders. They come from
 /// `encoding::encode_for_save`, which adds the BOM and refuses to lose characters. The
 /// line endings must be put back before that (#50).
 ///
+/// Right before the old text goes, this looks at the file once more. If it is not `expected`,
+/// nothing is written (ADR-0271). `None` stands for any file.
+///
 /// On Linux, a new file takes the place of the one at `path`, so a full disk or a crash
 /// leaves the old text whole. Where that would lose something, and on other systems, the
 /// `bytes` are written into the old file (ADR-0236). A link stays, and the file behind it
-/// is saved.
-pub fn write_file_bytes(path: &Path, bytes: &[u8]) -> Result<(), String> {
-    create_parent(path)?;
-    let write = || {
-        if !swap_in(path, bytes)? {
-            fs::write(path, bytes)?;
-        }
-        Ok(())
+/// is saved. Either way, `Ok` means that the `bytes` are on the drive, except where the
+/// system cannot wait for that, as with a pipe (ADR-0269).
+pub fn write_file_bytes(
+    path: &Path,
+    bytes: &[u8],
+    expected: Option<Expected>,
+) -> Result<(), NotSaved> {
+    if !swap_in(path, bytes, expected)? {
+        check(path, expected, read_fingerprint)?;
+        create_parent(path)?;
+        write_to_disk(File::create(path)?, bytes)?;
+    }
+    Ok(())
+}
+
+/// Fails if the file at `path` is not the `expected` one (ADR-0271). `read` reads it, but only
+/// if it is there and a look at it shows something else.
+fn check(
+    path: &Path,
+    expected: Option<Expected>,
+    read: impl Fn(&Path) -> Result<DiskMeta, Look>,
+) -> Result<(), NotSaved> {
+    let Some(mut expected) = expected else {
+        return Ok(());
     };
-    write().map_err(save_failed)
+    // Another program can change the file while it is being read, so a look has to come last. If
+    // the file is only touched all the time, this must not go on for ever.
+    for _ in 0..3 {
+        let Some(look) = look_at(path) else {
+            return Ok(());
+        };
+        if look == expected.look {
+            return Ok(());
+        }
+        match look.map_err(Err).and_then(|_| read(path)) {
+            Ok(found) if found.hash == expected.hash => expected.look = look,
+            Err(found) if found == expected.look => {} // gone again, as the user knows
+            found => return Err(NotSaved::Changed(found)),
+        }
+    }
+    Err(io::Error::other("another program keeps changing it").into())
 }
 
 /// Write `content` to `path`, and create missing folders. A new file always takes the
 /// place of the old one. If the app or the computer stops halfway, `path` holds either
-/// the whole old content or the whole new one, never half of it. Used for the
-/// preferences (ADR-0052). Documents need [`write_file_bytes`], which keeps their
+/// the whole old content or the whole new one, never half of it. Only on a drive that
+/// cannot be waited for, half of it can be left if the computer stops (ADR-0269). Used for
+/// the preferences (ADR-0052). Documents need [`write_file_bytes`], which keeps their
 /// permissions.
 pub fn write_file_atomic(path: &Path, content: &str) -> Result<(), String> {
     create_parent(path)?;
@@ -88,12 +199,12 @@ fn save_failed(e: io::Error) -> String {
     format!("Failed to save file: {e}")
 }
 
-/// Put a new file with `bytes` in the place of the one at `path`. `false` means that nothing
-/// has changed, because there is no file yet or because a new one would lose something. Then
-/// `bytes` have to be written into `path` itself (ADR-0236). After an error the old file is
+/// Put a new file with `bytes` in the place of the `expected` one at `path`. `false` means that
+/// nothing has changed, because there is no file yet or because a new one would lose something.
+/// Then `bytes` have to be written into `path` itself (ADR-0236). After an error the old file is
 /// still whole, and nothing may be written into it.
 #[cfg(target_os = "linux")]
-fn swap_in(path: &Path, bytes: &[u8]) -> io::Result<bool> {
+fn swap_in(path: &Path, bytes: &[u8], expected: Option<Expected>) -> Result<bool, NotSaved> {
     use io::ErrorKind::{InvalidFilename, PermissionDenied, ReadOnlyFilesystem, ResourceBusy};
     use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
 
@@ -132,7 +243,7 @@ fn swap_in(path: &Path, bytes: &[u8]) -> io::Result<bool> {
         }
         looks += 1;
         if looks == 100 {
-            return Err(io::Error::other("another program keeps replacing it"));
+            return Err(io::Error::other("another program keeps replacing it").into());
         }
     };
     // On a drive where a save never swaps, it needs no new file, nor the room for one.
@@ -152,9 +263,11 @@ fn swap_in(path: &Path, bytes: &[u8]) -> io::Result<bool> {
         return Ok(false);
     }
     write_to_disk(file, bytes)?;
+    // Not earlier: until here, another program can still change the file.
+    check(path, expected, read_fingerprint)?;
     match fs::rename(&temp.0, &target) {
         Err(e) if NO_NEW_FILE.contains(&e.kind()) => Ok(false),
-        renamed => renamed.map(|()| true),
+        renamed => Ok(renamed.map(|()| true)?),
     }
 }
 
@@ -167,8 +280,7 @@ type Extended = BTreeMap<Vec<u8>, Vec<u8>>;
 /// this cannot be read, or if a save does not swap on this type of drive (ADR-0235, ADR-0241).
 #[cfg(target_os = "linux")]
 fn attributes(file: &File) -> Option<(bool, Extended)> {
-    use rustix::fs::{AtFlags, StatxAttributes, StatxFlags};
-    use rustix::fs::{fgetxattr, flistxattr, fstatfs, statx};
+    use rustix::fs::{AtFlags, StatxFlags, fgetxattr, flistxattr, fstatfs, statx};
     // The file systems on which a save may swap, by their numbers in `statfs`. What their lists
     // of attributes leave out is asked for below, or may be lost (ADR-0241). On others, a file
     // may have more, such as access rights from Windows (#407). Try one before you add it.
@@ -186,10 +298,9 @@ fn attributes(file: &File) -> Option<(bool, Extended)> {
     fstatfs(file)
         .ok()
         .filter(|system| SWAPS.contains(&(system.f_type as u32)))?;
-    // The list does not show this (#498). A file system that does not report the mark cannot
-    // encrypt single files.
-    let status = statx(file, "", AtFlags::EMPTY_PATH, StatxFlags::empty()).ok()?;
-    let encrypted = status.stx_attributes.contains(StatxAttributes::ENCRYPTED);
+    // Encryption is not an extended attribute (#498). The types above that can encrypt single
+    // files report the mark. Others may not, so look that up before you add one.
+    let encrypted = is_encrypted(statx(file, "", AtFlags::EMPTY_PATH, StatxFlags::empty()))?;
     let len = flistxattr(file, &mut buffer).ok()?;
     let names = buffer[..len].to_vec();
     let list = names
@@ -203,10 +314,17 @@ fn attributes(file: &File) -> Option<(bool, Extended)> {
     Some((encrypted, list))
 }
 
+/// Whether a file is encrypted, by the `answer` of `statx` about it. `None` if that is an error.
+#[cfg(target_os = "linux")]
+fn is_encrypted(answer: rustix::io::Result<rustix::fs::Statx>) -> Option<bool> {
+    let marks = answer.ok()?.stx_attributes;
+    Some(marks.contains(rustix::fs::StatxAttributes::ENCRYPTED))
+}
+
 /// Always `false`. On Windows and macOS a new file would lose access rights or tags, and
 /// the standard library does not show them (ADR-0236).
 #[cfg(not(target_os = "linux"))]
-fn swap_in(_path: &Path, _bytes: &[u8]) -> io::Result<bool> {
+fn swap_in(_: &Path, _: &[u8], _: Option<Expected>) -> Result<bool, NotSaved> {
     Ok(false)
 }
 
@@ -232,11 +350,54 @@ fn new_file_beside(path: &Path, options: &mut OpenOptions) -> io::Result<(TempFi
     Ok((TempFile(temp), file))
 }
 
-/// Write `bytes` to `file` and wait until they are on the disk. Without the `sync_all`, a
-/// rename that follows could get there before them.
+/// Write `bytes` to `file` and wait until they are on the disk, unless the system cannot wait
+/// for this file (ADR-0269). Without the `sync_all`, a rename that follows could get there
+/// before them, and nobody would hear that a network drive is full.
 fn write_to_disk(mut file: File, bytes: &[u8]) -> io::Result<()> {
     file.write_all(bytes)?;
-    file.sync_all()
+    waited(file.sync_all(), || ordinary_wait(&file))
+}
+
+/// Whether the text is on the disk, if `strict` is what `sync_all` said. The `ordinary` wait
+/// is asked for only if the system refused the strict one, because after a real error it could
+/// succeed although the text is lost (ADR-0270).
+fn waited(strict: io::Result<()>, ordinary: impl FnOnce() -> io::Result<()>) -> io::Result<()> {
+    match strict {
+        Err(e) if cannot_wait(&e) => match ordinary() {
+            // Not `cannot_wait`, which lets EINVAL pass too. Here that can mean that a server
+            // did not take the text.
+            Err(e) if e.kind() == io::ErrorKind::Unsupported => Ok(()),
+            answer => answer,
+        },
+        answer => answer,
+    }
+}
+
+/// The ordinary wait of macOS. Network drives that refuse `sync_all`, which is stricter there,
+/// know this one and say if they are full (ADR-0270).
+#[cfg(target_os = "macos")]
+fn ordinary_wait(file: &File) -> io::Result<()> {
+    Ok(rustix::fs::fsync(file)?)
+}
+
+/// Always `Ok`. Only macOS has a second way to wait.
+#[cfg(not(target_os = "macos"))]
+fn ordinary_wait(_file: &File) -> io::Result<()> {
+    Ok(())
+}
+
+/// Whether `error`, from `sync_all`, only says that the system cannot wait for this file. Any
+/// other error means that the text may not be on the disk.
+fn cannot_wait(error: &io::Error) -> bool {
+    use io::ErrorKind::{InvalidInput, Unsupported};
+    // Rust has no kind for the answers of some network drives: ERROR_INVALID_FUNCTION and
+    // ERROR_NOT_SUPPORTED on Windows, ENOTTY on macOS.
+    let others: &[i32] = if cfg!(windows) { &[1, 50] } else { &[25] };
+    // Pipes and `/proc` on Linux, and Windows shares on macOS.
+    matches!(error.kind(), InvalidInput | Unsupported)
+        || error
+            .raw_os_error()
+            .is_some_and(|code| others.contains(&code))
 }
 
 /// The command that asks the system to open `url` in the user's browser, or `None`
@@ -311,7 +472,14 @@ fn spawn_detached(program: &str, args: &[String]) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::cell::{Cell, RefCell};
+    use std::time::{Duration, SystemTime};
     use tempfile::tempdir;
+
+    /// Save over whatever is at `path`.
+    fn write_file_bytes(path: &Path, bytes: &[u8]) -> Result<(), NotSaved> {
+        super::write_file_bytes(path, bytes, None)
+    }
 
     #[test]
     fn atomic_write_then_read_roundtrip_and_creates_dirs() {
@@ -389,7 +557,7 @@ mod tests {
         let path = dir.path().join("binary.bin");
         let bytes = [0xFF, 0xFE, 0x00, 0x01, 0x80, 0x9F];
         fs::write(&path, bytes).expect("write bytes");
-        assert_eq!(read_file_bytes(&path).expect("read bytes"), bytes);
+        assert_eq!(read_file_bytes(&path).expect("read bytes").1, bytes);
     }
 
     #[test]
@@ -398,6 +566,50 @@ mod tests {
         let dir = tempdir().expect("tempdir");
         assert!(read_file_bytes(&dir.path().join("nope.bin")).is_err());
         assert!(read_file_bytes(dir.path()).is_err());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_file_is_read_with_its_own_time_although_another_takes_its_place_all_the_time() {
+        // Regression (#384): the tab remembered the time of one version with the hash of the
+        // other. Then the other one was never noticed, and a save overwrote it.
+        let dir = tempdir().expect("tempdir");
+        let path = dir.path().join("a.txt");
+        let swap_in = |version: u64| {
+            let new = dir.path().join("new.txt");
+            fs::write(&new, format!("count {version}")).expect("a new version");
+            let time = SystemTime::UNIX_EPOCH + Duration::from_secs(version);
+            let file = File::options().write(true).open(&new).expect("open it");
+            file.set_modified(time).expect("set its time");
+            fs::rename(&new, &path).expect("put it in place");
+        };
+        swap_in(0);
+        std::thread::scope(|scope| {
+            let writer = scope.spawn(|| {
+                for version in 0..3000 {
+                    swap_in(version % 2);
+                }
+            });
+            while !writer.is_finished() {
+                let (disk, bytes) = read_file_bytes(&path).expect("read a version");
+                let time = disk
+                    .modified
+                    .and_then(|t| t.duration_since(SystemTime::UNIX_EPOCH).ok());
+                let version = time.expect("a time").as_secs();
+                assert_eq!(bytes, format!("count {version}").as_bytes());
+                assert_eq!((disk.len, disk.hash), (7, hash_bytes(&bytes)));
+            }
+        });
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn the_size_of_a_file_is_the_one_from_before_the_read() {
+        // A line can be added while the file is read, and the time need not change with it. If
+        // the size counted that line, a later look would find nothing new. The system says 0
+        // for this file, so the two sizes differ here without another program.
+        let (disk, bytes) = read_file_bytes(Path::new("/proc/version")).expect("read it");
+        assert_eq!((disk.len, bytes.is_empty()), (0, false));
     }
 
     #[test]
@@ -447,15 +659,182 @@ mod tests {
         assert_eq!(names_in(dir.path()), ["a.txt"]);
     }
 
+    #[test]
+    fn a_save_leaves_a_file_alone_that_is_not_the_expected_one() {
+        // Regression (#211): the text of the other program was gone. A file with a second name
+        // is written into, and any other one is replaced (ADR-0236).
+        for has_second_name in [false, true] {
+            let dir = tempdir().expect("tempdir");
+            let (folder, other) = (dir.path().join("folder"), dir.path().join("other"));
+            let path = folder.join("a.txt");
+            fs::create_dir(&folder).expect("make the folder");
+            fs::write(&path, "old").expect("seed the file");
+            if has_second_name {
+                fs::hard_link(&path, &other).expect("give it a second name");
+            }
+            let old = read_fingerprint(&path).expect("read it");
+            let deleted = Expected {
+                look: Err(io::ErrorKind::NotFound),
+                hash: old.hash,
+            };
+            let save = |expected| super::write_file_bytes(&path, b"mine", Some(expected));
+            fs::write(&path, "theirs").expect("another program writes it");
+            let theirs = read_fingerprint(&path);
+            for expected in [old.into(), deleted] {
+                assert_eq!(save(expected), Err(NotSaved::Changed(theirs)));
+            }
+            assert_eq!(fs::read(&path).expect("read"), b"theirs");
+            assert_eq!(names_in(&folder), ["a.txt"]);
+
+            // The folder gets another name, and the old one is not made again.
+            let moved = dir.path().join("moved");
+            fs::rename(&folder, &moved).expect("another program moves the folder");
+            let not_there = read_fingerprint(&path);
+            assert_eq!(not_there, Err(deleted.look));
+            assert_eq!(save(old.into()), Err(NotSaved::Changed(not_there)));
+            assert!(!folder.exists());
+            assert_eq!(save(deleted), Ok(()), "the user knows that it is gone");
+            assert_eq!(fs::read(&path).expect("read"), b"mine");
+            assert_eq!(fs::read(moved.join("a.txt")).expect("read"), b"theirs");
+        }
+    }
+
+    #[test]
+    fn a_save_reads_the_file_only_if_a_look_shows_something_else() {
+        let dir = tempdir().expect("tempdir");
+        let path = dir.path().join("a.txt");
+        let save = |expected| super::write_file_bytes(&path, b"new", Some(expected));
+        fs::write(&path, "old").expect("seed the file");
+        let old = Expected::from(read_fingerprint(&path).expect("read it"));
+        // Some drives round the time or change it later. The content is still the same.
+        let look = Ok((Some(SystemTime::UNIX_EPOCH), 3));
+        assert_eq!(save(Expected { look, ..old }), Ok(()));
+        // Only a read could show that this is another content.
+        let new = Expected::from(read_fingerprint(&path).expect("read it"));
+        assert_eq!(save(Expected { hash: 0, ..new }), Ok(()));
+    }
+
+    #[test]
+    fn a_change_while_a_save_reads_the_file_is_noticed() {
+        // A large file on a slow drive takes a while to read, and another program goes on.
+        let dir = tempdir().expect("tempdir");
+        let path = dir.path().join("a.txt");
+        fs::write(&path, "old").expect("seed the file");
+        let old = read_fingerprint(&path).expect("read it");
+        let touch = |second| {
+            let file = File::options().write(true).open(&path).expect("open it");
+            let time = SystemTime::UNIX_EPOCH + Duration::from_secs(second);
+            file.set_modified(time).expect("set its time");
+        };
+        let reads = Cell::new(0);
+        // Check the file, and let another program do this right after each read of it.
+        let check_while = |expected, change: &dyn Fn(u64)| {
+            reads.set(0);
+            check(&path, Some(expected), |path| {
+                let found = read_fingerprint(path);
+                reads.set(reads.get() + 1);
+                assert!(reads.get() < 10, "it goes on for ever");
+                change(reads.get());
+                found
+            })
+        };
+        touch(0);
+        // The file is touched once more, and then it is quiet.
+        let saved = check_while(old.into(), &|read| touch(read.min(1)));
+        assert_eq!((saved, reads.get()), (Ok(()), 2));
+        // It never gets quiet. The user hears of it, and the save does not go on for ever.
+        let failed = check_while(old.into(), &|read| touch(read + 1));
+        assert!(matches!(failed, Err(NotSaved::Failed(_))), "{failed:?}");
+        assert_eq!(reads.get(), 3);
+        // The other program writes something else.
+        let changed = check_while(old.into(), &|read| {
+            if read == 1 {
+                fs::write(&path, "theirs").expect("write it");
+            }
+        });
+        assert_eq!(changed, Err(NotSaved::Changed(read_fingerprint(&path))));
+
+        // The user knows that the file is gone. It was back for a moment.
+        let gone = Expected {
+            look: Err(io::ErrorKind::NotFound),
+            hash: old.hash,
+        };
+        let deleted = check(&path, Some(gone), |path| {
+            fs::remove_file(path).expect("delete it");
+            read_fingerprint(path)
+        });
+        assert_eq!(deleted, Ok(()));
+    }
+
+    /// The numbers are those of the system that runs the test. One that means a refusal on
+    /// another system is a real error here. Those are the last ones of each list.
+    #[test]
+    fn a_save_fails_unless_the_system_only_cannot_wait() {
+        // Not for this file; full (twice), over the quota, broken, connection lost (twice);
+        // the place on the disk is not found.
+        #[cfg(windows)]
+        let (refused, failed) = ([1, 50, 87], [112, 39, 1295, 1117, 59, 64, 25]);
+        // ENOTTY, EINVAL, ENOTSUP, EOPNOTSUPP; ENOSPC, EDQUOT, EIO, ETIMEDOUT, ESTALE; EPERM,
+        // ENETDOWN.
+        #[cfg(target_os = "macos")]
+        let (refused, failed) = ([25, 22, 45, 102], [28, 69, 5, 60, 70, 1, 50]);
+        // EINVAL, ENOSYS, EOPNOTSUPP; ENOSPC, EDQUOT, EIO, ETIMEDOUT, ESTALE, EROFS; EPERM.
+        #[cfg(not(any(windows, target_os = "macos")))]
+        let (refused, failed) = ([22, 38, 95], [28, 122, 5, 110, 116, 30, 1]);
+        for (codes, expected) in [(&refused[..], true), (&failed[..], false)] {
+            for code in codes {
+                let error = io::Error::from_raw_os_error(*code);
+                assert_eq!(cannot_wait(&error), expected, "{error}");
+            }
+        }
+    }
+
+    /// The two waits are only answers here, so this runs on every system. A drive on which
+    /// macOS gives them needs a server.
+    #[test]
+    fn the_ordinary_wait_decides_only_if_the_strict_one_is_refused() {
+        use io::ErrorKind::{InvalidInput, StorageFull, Unsupported};
+        let cases = [
+            // The strict wait, the ordinary one, and what the save says.
+            (Err(InvalidInput), Ok(()), Ok(())),
+            (Err(Unsupported), Err(StorageFull), Err(StorageFull)),
+            (Err(Unsupported), Err(InvalidInput), Err(InvalidInput)),
+            (Err(Unsupported), Err(Unsupported), Ok(())),
+            (Err(StorageFull), Ok(()), Err(StorageFull)),
+            (Ok(()), Err(StorageFull), Ok(())),
+        ];
+        for (strict, ordinary, expected) in cases {
+            let answer = |wait: Result<(), io::ErrorKind>| wait.map_err(io::Error::from);
+            let said = waited(answer(strict), || answer(ordinary)).map_err(|e| e.kind());
+            assert_eq!(said, expected, "{strict:?}, then {ordinary:?}");
+        }
+    }
+
+    /// macOS knows the ordinary wait for files, but not for pipes. For a pipe, `sync_all` would
+    /// give another error than these two.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn the_ordinary_wait_asks_the_system() {
+        use io::ErrorKind::{InvalidInput, Unsupported};
+        let wait = |file| ordinary_wait(&file).map_err(|e| e.kind());
+        assert_eq!(wait(tempfile::tempfile().expect("a file")), Ok(()));
+        let (_reader, writer) = io::pipe().expect("a pipe");
+        let answer = wait(File::from(std::os::fd::OwnedFd::from(writer)));
+        // The first one until macOS 26.3, the second one since 26.4.
+        let expected = [Err(Unsupported), Err(InvalidInput)];
+        assert!(expected.contains(&answer), "{answer:?}");
+    }
+
     /// How a save keeps what belongs to the old file (#216, ADR-0236). A new file takes
     /// its place only on Linux.
     #[cfg(target_os = "linux")]
     mod replacing {
         use super::*;
-        use rustix::fs::{XattrFlags, getxattr, setxattr};
+        use rustix::fs::{AtFlags, OFlags, StatxAttributes, StatxFlags, XattrFlags};
+        use rustix::fs::{getxattr, setxattr, statx};
         use rustix::io::Errno;
         use std::os::fd::AsRawFd;
-        use std::os::unix::fs::{MetadataExt, PermissionsExt, chown, symlink};
+        use std::os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt, chown, symlink};
         use std::process::{Command, Output};
         use tempfile::{TempDir, tempdir_in};
 
@@ -509,13 +888,14 @@ mod tests {
                 if path.ends_with("a.txt") {
                     write_file_bytes(path, text.as_bytes())
                 } else {
-                    write_file_atomic(path, text)
+                    Ok(write_file_atomic(path, text)?)
                 }
             };
             if let Some(path) = std::env::var_os(SAVE_TO).map(PathBuf::from) {
                 let text = "new text\n".repeat(1_500_000); // 13.5 MB
                 let error = save(&path, &text).expect_err("the file is larger than allowed");
-                assert!(error.starts_with("Failed to save file: "), "{error}");
+                let expected = io::Error::from(Errno::FBIG);
+                assert_eq!(error, expected.into());
                 return;
             }
 
@@ -598,6 +978,38 @@ mod tests {
         }
 
         #[test]
+        fn a_change_while_the_new_file_is_being_written_is_noticed() {
+            let dir = tempdir().expect("tempdir");
+            let path = dir.path().join("a.txt");
+            let new = vec![b'n'; 50_000_000];
+            let new_file_is_half = || {
+                let names = names_in(dir.path());
+                let temp = names.iter().find(|name| *name != "a.txt")?;
+                let len = fs::metadata(dir.path().join(temp)).ok()?.len();
+                Some((1..new.len() as u64).contains(&len))
+            };
+            // It counts only if the save was still writing after the change.
+            let changes_meanwhile = || {
+                fs::write(&path, "old").expect("seed the file");
+                let old = read_fingerprint(&path).expect("read it");
+                std::thread::scope(|scope| {
+                    let save = || super::super::write_file_bytes(&path, &new, Some(old.into()));
+                    let saving = scope.spawn(save);
+                    while new_file_is_half() != Some(true) && !saving.is_finished() {}
+                    fs::write(&path, "theirs").expect("another program writes it");
+                    let in_time = new_file_is_half() == Some(true);
+                    let saved = saving.join().expect("the save");
+                    in_time.then_some(saved)
+                })
+            };
+            let saved = (0..100).find_map(|_| changes_meanwhile());
+            let theirs = read_fingerprint(&path);
+            assert_eq!(saved, Some(Err(NotSaved::Changed(theirs))));
+            assert_eq!(fs::read(&path).expect("read"), b"theirs");
+            assert_eq!(names_in(dir.path()), ["a.txt"]);
+        }
+
+        #[test]
         fn a_save_looks_again_if_a_link_is_changed_meanwhile() {
             // The system needs a moment for each of the folders, and the link is changed
             // meanwhile. No name can be longer than these two, so no new file can be made
@@ -620,8 +1032,11 @@ mod tests {
                 }
             };
             while_saving(change_link, || {
+                // Linux itself sometimes gives this answer while a link is replaced (#491).
+                let refused = Err(io::Error::from(Errno::ISDIR).into());
                 for _ in 0..5_000 {
-                    write_file_bytes(&link, b"").expect("save");
+                    let saved = write_file_bytes(&link, b"");
+                    assert!(saved.is_ok() || saved == refused, "save: {saved:?}");
                 }
             });
         }
@@ -853,6 +1268,22 @@ mod tests {
             assert_eq!(names_in(dir.path()), ["newer", "older"]);
         }
 
+        /// Only root can switch encryption on for a drive. So this takes the answer about an
+        /// ordinary file and puts the marks into it.
+        #[test]
+        fn only_the_mark_for_encryption_makes_a_file_encrypted() {
+            const ENCRYPTED: StatxAttributes = StatxAttributes::ENCRYPTED;
+            let file = tempfile::tempfile().expect("a file");
+            let mut answer =
+                statx(&file, "", AtFlags::EMPTY_PATH, StatxFlags::empty()).expect("statx");
+            let all = StatxAttributes::all();
+            for (marks, encrypted) in [(all - ENCRYPTED, false), (ENCRYPTED, true), (all, true)] {
+                answer.stx_attributes = marks;
+                assert_eq!(is_encrypted(Ok(answer)), Some(encrypted), "{marks:?}");
+            }
+            assert_eq!(is_encrypted(Err(Errno::NOSYS)), None);
+        }
+
         /// `/proc` is not on the list, and every Linux has it. This file holds the name of
         /// the thread that opens it.
         #[test]
@@ -907,6 +1338,81 @@ mod tests {
             assert_eq!(names_in(dir.path()), ["a.txt"]);
         }
 
+        /// How many bytes this thread has thrown away before they were on a disk, for example
+        /// by deleting a file. 0 if Linux does not count them.
+        fn thrown_away() -> u64 {
+            let counts = fs::read_to_string("/proc/thread-self/io").unwrap_or_default();
+            counts
+                .lines()
+                .find_map(|line| line.strip_prefix("cancelled_write_bytes: "))
+                .map_or(0, |bytes| bytes.parse().expect("a number"))
+        }
+
+        /// Some builds of packages switch waiting off or keep the test program in memory. A
+        /// test of the waiting is blind there. It says so and passes, but not on GitHub, where
+        /// changes are checked.
+        fn check_that_waiting_shows(shows: bool) {
+            println!("this test can see whether a save waits: {shows}");
+            let may_be_blind = std::env::var_os("GITHUB_ACTIONS").is_none();
+            assert!(shows || may_be_blind, "this test sees nothing here");
+        }
+
+        /// There is no old file here, so the save writes into `path` itself.
+        #[test]
+        fn a_save_that_does_not_swap_waits_for_the_disk() {
+            // The usual folder for tests can be in memory, where there is no disk to wait for.
+            // The folder of the test program hardly ever is.
+            let program = std::env::current_exe().expect("the test program");
+            let dir = tempdir_in(program.parent().expect("a folder")).expect("tempdir");
+            let path = dir.path().join("a.txt");
+            let text = [b'a'; 100_000];
+            let not_on_the_disk_after = |save: &dyn Fn()| {
+                // One count can miss them: Linux may have written them already, or a program
+                // that another test starts still holds the file. So take the largest of many.
+                let counts = (0..20).map(|_| {
+                    save();
+                    let before = thrown_away();
+                    fs::remove_file(&path).expect("delete the file");
+                    thrown_away() - before
+                });
+                counts.max().expect("20 counts")
+            };
+            let write = || fs::write(&path, text).expect("write");
+            let write_and_wait = || {
+                write();
+                let file = File::open(&path).expect("open it");
+                file.sync_all().expect("wait");
+            };
+            let without = not_on_the_disk_after(&write);
+            let with = not_on_the_disk_after(&write_and_wait);
+            check_that_waiting_shows(without > with);
+            let save = || write_file_bytes(&path, &text).expect("save");
+            assert_eq!(not_on_the_disk_after(&save), with);
+        }
+
+        /// Linux has this file so that programs can try what they do when a drive is full.
+        #[test]
+        fn a_save_to_a_full_drive_fails() {
+            let saved = write_file_bytes(Path::new("/dev/full"), b"new");
+            assert_eq!(saved, Err(io::Error::from(Errno::NOSPC).into()));
+        }
+
+        /// With `O_PATH`, a file is opened only to name it, so the system refuses to wait for
+        /// it. It would refuse a write too, but there is nothing to write here.
+        #[test]
+        fn an_error_that_comes_while_waiting_is_an_error_of_the_save() {
+            let dir = tempdir().expect("tempdir");
+            let mut only_named = File::options();
+            only_named
+                .read(true)
+                .custom_flags(OFlags::PATH.bits() as i32);
+            let file = only_named.open(dir.path()).expect("open the folder");
+            let waited = file.sync_all().map_err(|e| e.raw_os_error());
+            check_that_waiting_shows(waited.is_err());
+            let saved = write_to_disk(file, b"").map_err(|e| e.raw_os_error());
+            assert_eq!(saved, waited);
+        }
+
         #[test]
         fn a_pipe_is_written_to_and_stays() {
             let dir = tempdir().expect("tempdir");
@@ -917,7 +1423,14 @@ mod tests {
                 let path = path.clone();
                 move || fs::read(path).expect("read")
             });
-            write_file_bytes(&path, b"new").expect("save");
+            // Reading it once more would take the text of somebody else, or wait for ever.
+            assert_eq!(look_at(&path), None);
+            let read_before = Expected {
+                look: Ok((None, 3)),
+                hash: 0,
+            };
+            let saved = super::super::write_file_bytes(&path, b"new", Some(read_before));
+            saved.expect("save");
             assert_eq!(reader.join().expect("the reader"), b"new");
             assert_eq!(names_in(dir.path()), ["pipe"]);
         }
@@ -995,8 +1508,8 @@ mod tests {
         // The URL is checked before anything is started: an unsafe one never gets
         // there, a safe one does, with the arguments from `opener_argv`. A stand-in
         // counts the calls, so no browser opens.
-        let calls = std::cell::Cell::new(0u32);
-        let forwarded = std::cell::RefCell::new(None);
+        let calls = Cell::new(0u32);
+        let forwarded = RefCell::new(None);
         let spy = |program: &str, args: &[String]| {
             calls.set(calls.get() + 1);
             assert!(!program.is_empty());

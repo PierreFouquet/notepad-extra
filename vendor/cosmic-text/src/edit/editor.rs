@@ -297,20 +297,14 @@ impl<'buffer> Edit<'buffer> for Editor<'buffer> {
                 // Get part of line after selection
                 let after = buffer.lines[end.line].split_off(end.index);
 
-                // Remove end line
-                let removed = buffer.lines.remove(end.line);
-                change_lines.insert(0, removed);
+                // NOTEPAD-EXTRA(#469)
+                // Remove the interior lines and the end line
+                change_lines.extend(buffer.lines.drain(start.line + 1..=end.line));
 
                 Some(after)
             } else {
                 None
             };
-
-            // Delete interior lines (in reverse for safety)
-            for line_i in (start.line + 1..end.line).rev() {
-                let removed = buffer.lines.remove(line_i);
-                change_lines.insert(0, removed);
-            }
 
             // Delete the selection from the first line
             {
@@ -441,6 +435,9 @@ impl<'buffer> Edit<'buffer> for Editor<'buffer> {
                     Shaping::Advanced,
                 ));
             }
+            // NOTEPAD-EXTRA(#469)
+            // Collected from the last to the first, then put in with one splice
+            let mut new_lines = Vec::with_capacity(lines_iter.len());
             // Add last line
             if let Some((range, ending)) = lines_iter.next_back() {
                 let data_line = &data[range];
@@ -452,8 +449,7 @@ impl<'buffer> Edit<'buffer> for Editor<'buffer> {
                     Shaping::Advanced,
                 );
                 tmp.append(&after);
-                buffer.lines.insert(insert_line, tmp);
-                cursor.line += 1;
+                new_lines.push(tmp);
             } else {
                 line.append(&after);
             }
@@ -467,9 +463,12 @@ impl<'buffer> Edit<'buffer> for Editor<'buffer> {
                     final_attrs.split_off(remaining_split_len),
                     Shaping::Advanced,
                 );
-                buffer.lines.insert(insert_line, tmp);
-                cursor.line += 1;
+                new_lines.push(tmp);
             }
+            cursor.line += new_lines.len();
+            buffer
+                .lines
+                .splice(insert_line..insert_line, new_lines.into_iter().rev());
 
             assert_eq!(remaining_split_len, 0);
 
@@ -882,6 +881,33 @@ impl<'buffer> Edit<'buffer> for Editor<'buffer> {
                     let mut scroll = buffer.scroll();
                     //TODO: align to layout lines
                     scroll.vertical += pixels;
+                    // NOTEPAD-EXTRA(#284): on a way longer than the view is high, skip whole lines
+                    // instead of laying them out. One that is not laid out counts as one row. With
+                    // `f32`, the rounding errors would add up to many rows.
+                    if buffer.size().1.is_some_and(|height| pixels.abs() > height) {
+                        let line_height = buffer.metrics().line_height;
+                        let height_of = |line: usize| {
+                            // Right after lines have been deleted, the scroll position can still
+                            // be behind the last one.
+                            let layout = buffer.lines.get(line).and_then(|line| line.layout_opt());
+                            let height = layout.map_or(line_height, |rows| {
+                                let heights = rows.iter().map(|row| row.line_height_opt);
+                                heights.map(|height| height.unwrap_or(line_height)).sum()
+                            });
+                            f64::from(height)
+                        };
+                        let mut way = f64::from(scroll.vertical);
+                        while scroll.line > 0 && way <= -height_of(scroll.line - 1) {
+                            scroll.line -= 1;
+                            way += height_of(scroll.line);
+                        }
+                        while scroll.line + 1 < buffer.lines.len() && way >= height_of(scroll.line)
+                        {
+                            way -= height_of(scroll.line);
+                            scroll.line += 1;
+                        }
+                        scroll.vertical = way as f32;
+                    }
                     buffer.set_scroll(scroll);
                 });
             }

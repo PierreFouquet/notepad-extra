@@ -33,7 +33,7 @@ The keys are in [Keyboard shortcuts](keyboard-shortcuts.md).
   becomes a hand over the handle.
 - The handle gets shorter as the text gets longer, but never shorter than 24 pixels.
 - The mouse wheel moves the view by four rows for each step, except while a dropdown, the right-click
-  menu or the list of tabs is open.
+  menu, the list of tabs or the About panel is open.
 - A key that acts at the caret brings it back into view, sideways too. That goes for typing, for Delete,
   and for Ctrl+Home when the caret is already at the start. Copying does not move the view.
 - What a command selects, such as a search result, comes into view in the same way, also if it was
@@ -82,7 +82,8 @@ The keys are in [Keyboard shortcuts](keyboard-shortcuts.md).
 ### Selection and caret
 
 - Dragging selects text. A double-click selects the word under the pointer, also at the edge of the word,
-  and puts the caret at its end. A triple-click selects the line. On an empty line both select nothing.
+  and puts the caret at its end. Between two words that touch, as in Chinese or Japanese, it selects both.
+  A triple-click selects the line. On an empty line both select nothing.
 - However it was made, a selection counts everywhere: for `Cut` and `Copy`, for typing over it, for
   the find bar, for `Sel` in the status bar and for `Text ops…`.
 - A selected line break shows as a narrow block at the end of its line. So a selected empty line can be
@@ -137,7 +138,8 @@ The keys are in [Keyboard shortcuts](keyboard-shortcuts.md).
 - #351: on a touch screen, a tap into the text may not put the caret there.
 - #368: a key that types two letters at once, such as `لا` on an Arabic keyboard, types only the first.
 - #382: with wrapping on, the caret is out of sight behind a space at the end of a full row, and hardly
-  visible behind a letter that ends right at the edge.
+  visible behind a letter that ends right at the edge. The block of a selected line break is cut off or
+  missing there in the same way.
 - #383: with wrapping on, the end of a Hebrew or Arabic word that is wider than the window is out of
   sight at the left edge, and the view cannot go there.
 - #420: with every blink of the caret, the scrollbar and the status bar are drawn again too. On a large

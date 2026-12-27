@@ -332,8 +332,17 @@ fn replaceable(path: &Path) -> Option<(String, u32)> {
     use co::FILE_ATTRIBUTE;
     use std::os::windows::fs::OpenOptionsExt;
 
-    let target = path.canonicalize().ok()?.into_os_string();
-    let target = target.into_string().ok()?;
+    let target = path.canonicalize().ok()?;
+    // `a.txt:note` is an extra stream of `a.txt`. The full path may leave out which stream it is,
+    // and then the swap would replace the text of the file itself.
+    let is_stream = |path: &Path| {
+        let name = path.file_name().unwrap_or_default();
+        name.to_string_lossy().contains(':')
+    };
+    if is_stream(path) || is_stream(&target) {
+        return None;
+    }
+    let target = target.into_os_string().into_string().ok()?;
     let root = winsafe::GetVolumePathName(&target).ok()?;
     let (mut name, mut marks) = (String::new(), co::FILE_VOL::default());
     let root = Some(root.as_str());
@@ -1444,6 +1453,16 @@ mod tests {
             }
         }
 
+        /// Whether there is a link now. Windows may ask for a right that not every user has.
+        fn can_link(link: &Path, to: &str) -> bool {
+            let made = symlink_file(to, link);
+            if let Err(e) = &made {
+                println!("this test sees too little without the right to make a link: {e}");
+                assert!(std::env::var_os("GITHUB_ACTIONS").is_none());
+            }
+            made.is_ok()
+        }
+
         #[test]
         fn a_link_stays_and_the_file_behind_it_is_replaced() {
             let dir = tempdir().expect("tempdir");
@@ -1451,10 +1470,7 @@ mod tests {
             let file = dir.path().join("real").join("a.txt");
             let link = dir.path().join("link");
             fs::write(&file, "old").expect("seed the file");
-            if let Err(e) = symlink_file(r"real\a.txt", &link) {
-                // Windows may ask for a right that not every user has.
-                println!("this test sees nothing without the right to make a link: {e}");
-                assert!(std::env::var_os("GITHUB_ACTIONS").is_none());
+            if !can_link(&link, r"real\a.txt") {
                 return;
             }
             let before = identity(&file);
@@ -1469,6 +1485,27 @@ mod tests {
             );
             assert_eq!(names_in(dir.path()), ["link", "real"]);
             assert_eq!(names_in(&dir.path().join("real")), ["a.txt"]);
+        }
+
+        /// `a.txt:note` is a second text in `a.txt`.
+        #[test]
+        fn a_save_to_an_extra_stream_leaves_the_file_itself_alone() {
+            let dir = tempdir().expect("tempdir");
+            let path = dir.path().join("a.txt");
+            let stream = dir.path().join("a.txt:note");
+            let link = dir.path().join("link");
+            for given in [&stream, &link] {
+                fs::write(&path, "the file").expect("seed the file");
+                fs::write(&stream, "old").expect("write a stream");
+                if given == &link && !can_link(&link, "a.txt:note") {
+                    return;
+                }
+                let names = names_in(dir.path());
+                write_file_bytes(given, b"new").expect("save");
+                assert_eq!(fs::read(&path).expect("read"), b"the file");
+                assert_eq!(fs::read(&stream).expect("read"), b"new");
+                assert_eq!(names_in(dir.path()), names);
+            }
         }
 
         #[test]

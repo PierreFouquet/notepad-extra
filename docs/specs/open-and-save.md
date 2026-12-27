@@ -205,6 +205,7 @@ How files are opened and saved. The app changes nothing in them that the user di
   `io::tests::replacing_on_windows::a_link_stays_and_the_file_behind_it_is_replaced`,
   `io::tests::replacing_on_windows::until_the_swap_both_texts_are_whole`,
   `io::tests::replacing_on_windows::if_a_swap_stops_halfway_the_old_file_gets_its_name_back`,
+  `io::tests::replacing_on_windows::a_save_to_an_extra_stream_leaves_the_file_itself_alone`,
   `io::tests::replacing_on_windows::a_file_with_two_names_keeps_both`,
   `io::tests::replacing_on_windows::a_program_that_has_the_file_open_sees_the_new_text`,
   `io::tests::replacing_on_windows::a_file_with_an_unusual_attribute_keeps_it`,
@@ -287,9 +288,9 @@ How files are opened and saved. The app changes nothing in them that the user di
   where the temporary files are.
 - No test: on Windows, nobody else can open the new file while it is written, and the text is on the drive
   before the swap.
-- Only if the user may make symbolic links, as on GitHub's machines: on Windows a link stays. Only for an
-  administrator, as there: a file on a network drive is not replaced. Elsewhere the two tests say that they
-  see nothing.
+- Only if the user may make symbolic links, as on GitHub's machines: on Windows a link stays, and a save
+  through a link to an extra stream leaves the file itself alone. Only for an administrator, as there: a file
+  on a network drive is not replaced. Elsewhere these tests say that they see nothing, or too little.
 - Only if root runs the tests: a file of another owner keeps it. Only if an ordinary user runs them, as
   in CI: a read-only file is not replaced, and a tag that may not be read stays.
 - No test: the system's file pickers themselves.

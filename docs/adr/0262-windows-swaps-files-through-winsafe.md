@@ -48,6 +48,9 @@ before:
 - A new file in this folder does not get the same marks as the old one. "Not in the search index" is one
   that a new file only has if its folder has it.
 - The file's path is not valid Unicode, because `winsafe` takes paths as text.
+- The path names an extra stream of a file, such as `notes.txt:note`. By Microsoft's description, the full
+  path of an open stream only names the file. The new file would then take the place of the whole file, and
+  the text of the file itself would be gone.
 - No new file can be made in the folder, or Windows refuses the swap. A name with 235 letters or more, for
   example, mostly leaves no room for the longer name of the new file.
 

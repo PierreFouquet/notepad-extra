@@ -35,6 +35,7 @@ use notepad_core::{DiskMeta, DiskStatus, Effect, FileToRead, FindOption, Look, T
 use std::borrow::Cow;
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::io::ErrorKind;
+use std::mem::discriminant;
 use std::ops::RangeInclusive;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -512,9 +513,10 @@ enum Message {
     /// "Reload" on the bar for a file that changed on disk (#51): load the file of
     /// this document again and lose its unsaved edits.
     ReloadChangedFile(TabId),
-    /// "Keep mine" or "Keep in editor" on the same bar (#51): keep the text of this
-    /// document and close the bar. How long that holds: [`core::Message::KeepMine`].
-    KeepMyChanges(TabId),
+    /// "Keep mine" or "Keep in editor" on the same bar (#51), which was about this status:
+    /// keep the text of this document and close the bar. How long that holds:
+    /// [`core::Message::KeepMine`].
+    KeepMyChanges(TabId, DiskStatus),
     /// "Save As…" on the same bar: save this document under another name. The toolbar and
     /// Ctrl+Shift+S send [`Message::SaveAs`], which is about the active tab.
     SaveTabAs(TabId),
@@ -1802,9 +1804,15 @@ impl Shell {
                 self.apply_core(core::Message::ReloadFromDisk { id }, Resync::No)
             }
             // "Keep mine" or "Keep in editor" on the same bar: keep the text and close the
-            // bar.
-            Message::KeepMyChanges(id) => {
-                self.apply_core(core::Message::KeepMine { id }, Resync::No)
+            // bar. If the bar says something else by now, nobody has read that, and it stays.
+            Message::KeepMyChanges(id, said) => {
+                let said = (id, discriminant(&said));
+                let mut docs = self.core.docs.iter();
+                if docs.any(|doc| (doc.id, discriminant(&doc.disk_status)) == said) {
+                    self.apply_core(core::Message::KeepMine { id }, Resync::No)
+                } else {
+                    Task::none()
+                }
             }
             // The stale-save bar. A cancel has to reach the core, as from the save
             // dialog, so that a close or a quit that waited for this save is called off
@@ -3603,7 +3611,7 @@ impl Shell {
                     .on_press(Message::SaveTabAs(id)),
                 button(text("Keep in editor").font(ui))
                     .style(theme::ghost(t))
-                    .on_press(Message::KeepMyChanges(id)),
+                    .on_press(Message::KeepMyChanges(id, doc.disk_status)),
             ],
             // The file and the text have both changed. Reload loses the edits, so it is
             // the red button, and Save As is there to keep both.
@@ -3617,7 +3625,7 @@ impl Shell {
                     .on_press(Message::ReloadChangedFile(id)),
                 button(text("Keep mine").font(ui))
                     .style(theme::accent(t))
-                    .on_press(Message::KeepMyChanges(id)),
+                    .on_press(Message::KeepMyChanges(id, doc.disk_status)),
                 button(text("Save As\u{2026}").font(ui))
                     .style(theme::ghost(t))
                     .on_press(Message::SaveTabAs(id)),
@@ -3630,7 +3638,7 @@ impl Shell {
                     .on_press(Message::ReloadChangedFile(id)),
                 button(text("Keep mine").font(ui))
                     .style(theme::ghost(t))
-                    .on_press(Message::KeepMyChanges(id)),
+                    .on_press(Message::KeepMyChanges(id, doc.disk_status)),
             ],
         };
         container(inner.spacing(8).align_y(iced::Alignment::Center))
@@ -4436,7 +4444,13 @@ mod tests {
     }
 
     /// The file is not there.
-    pub(super) const GONE: Look = Err(ErrorKind::NotFound);
+    pub(crate) const GONE: Look = Err(ErrorKind::NotFound);
+
+    /// A click on `Keep mine` or `Keep in editor` in the bar for the active tab.
+    pub(crate) fn keep(shell: &Shell) -> Message {
+        let doc = shell.core.active_doc();
+        Message::KeepMyChanges(doc.id, doc.disk_status)
+    }
 
     /// The watcher reports `path`, and has looked at it.
     pub(super) fn watched(path: &Path) -> Message {
@@ -7994,8 +8008,7 @@ mod tests {
         let (mut shell, path, _dir) = open_a_real_file();
         std::fs::write(&path, "theirs").expect("change the file");
         update_and_finish(&mut shell, watched(&path));
-        let id = shell.core.active_doc().id;
-        let _ = shell.update(Message::KeepMyChanges(id));
+        let _ = shell.update(keep(&shell));
         update_and_finish(&mut shell, Message::ReopenAs("Windows-1252".to_string()));
         assert_eq!(shell.core.active_doc().content(), "hello");
         assert_eq!(queued(&shell), [path.as_path()]);
@@ -9563,7 +9576,7 @@ mod tests {
         assert_eq!(shell.active_editor().cursor(), caret, "the caret stays");
 
         // Now the tab knows the file as it is, and the last question is from before that.
-        let _ = shell.update(Message::KeepMyChanges(shell.core.active_doc().id));
+        let _ = shell.update(keep(&shell));
         update_and_finish(&mut shell, Message::LoadConfirmed(2));
         assert_eq!(shell.core.docs.len(), 1, "it is open by another path");
         let doc = shell.core.active_doc();
@@ -10552,7 +10565,7 @@ mod tests {
         let (mut shell, _) = Shell::new();
         let id = open_file(&mut shell, "/tmp/note.txt", "hello");
         checked(&mut shell, id, Some(changed_meta()));
-        let _ = shell.update(Message::KeepMyChanges(id));
+        let _ = shell.update(keep(&shell));
         assert!(!shell.announces_disk_change());
     }
 
@@ -10560,7 +10573,7 @@ mod tests {
     /// both. The bar is drawn for `second.txt`, but when the app gets `answer` to it, the
     /// other tab is the active one. This checks that the other tab is left alone, and
     /// returns the document of `second.txt`.
-    fn answer_after_a_tab_switch(answer: impl Fn(TabId) -> Message) -> core::Document {
+    fn answer_after_a_tab_switch(answer: impl Fn(&Shell) -> Message) -> core::Document {
         let dir = tempfile::tempdir().expect("tempdir");
         let (mut shell, _) = Shell::new();
         for name in ["first.txt", "second.txt"] {
@@ -10571,10 +10584,10 @@ mod tests {
             std::fs::write(&path, format!("{name}, changed")).expect("change the file");
             check_file(&mut shell, &path);
         }
-        let second = shell.core.active_doc().id;
+        let answer = answer(&shell);
 
         let _ = shell.update(Message::TabSelected(0));
-        let results = finish(shell.update(answer(second)));
+        let results = finish(shell.update(answer));
         deliver(&mut shell, results);
 
         let first = shell.core.active_doc();
@@ -10590,7 +10603,9 @@ mod tests {
     #[test]
     fn reload_is_for_the_file_that_the_bar_names() {
         // Regression (#393): the active tab lost its unsaved text.
-        let second = answer_after_a_tab_switch(Message::ReloadChangedFile);
+        let second = answer_after_a_tab_switch(|shell| {
+            Message::ReloadChangedFile(shell.core.active_doc().id)
+        });
         assert_eq!(second.content(), "second.txt, changed");
         assert!(!second.disk_status.is_announced());
     }
@@ -10598,9 +10613,48 @@ mod tests {
     #[test]
     fn keep_mine_is_for_the_file_that_the_bar_names() {
         // Regression (#393): the bar of the active tab went away instead.
-        let second = answer_after_a_tab_switch(Message::KeepMyChanges);
+        let second = answer_after_a_tab_switch(keep);
         assert_eq!(second.content(), "mine, old");
         assert!(!second.disk_status.is_announced());
+    }
+
+    /// Regression (#305). The file is deleted, or is there again, at the moment of the click.
+    #[test]
+    fn keep_mine_is_for_what_the_bar_said() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let path = dir.path().join("a.txt");
+        let changed = |shell: &mut Shell, id| {
+            std::fs::write(&path, "changed").expect("change the file");
+            checked(shell, id, Some(changed_meta()));
+        };
+        let deleted = |shell: &mut Shell, id| {
+            std::fs::remove_file(&path).expect("delete the file");
+            checked(shell, id, None);
+        };
+        type Happens<'a> = &'a dyn Fn(&mut Shell, TabId);
+        let ways: [[Happens; 2]; 2] = [[&changed, &deleted], [&deleted, &changed]];
+        for [before, then] in ways {
+            let (mut shell, _) = Shell::new();
+            std::fs::write(&path, "old").expect("seed the file");
+            let id = open_file(&mut shell, path.to_str().expect("a UTF-8 path"), "old");
+            before(&mut shell, id);
+            let late = keep(&shell);
+            then(&mut shell, id);
+            let _ = shell.update(late);
+            assert!(shell.announces_disk_change(), "nobody has read that");
+            let _ = shell.update(keep(&shell));
+            assert!(!shell.announces_disk_change());
+        }
+
+        // The bar still says the same if the file has only changed once more.
+        let (mut shell, _) = Shell::new();
+        let id = open_file(&mut shell, path.to_str().expect("a UTF-8 path"), "old");
+        changed(&mut shell, id);
+        let (early, said) = (keep(&shell), shell.core.active_doc().disk_status);
+        checked(&mut shell, id, Some(half_written()));
+        assert_ne!(shell.core.active_doc().disk_status, said);
+        let _ = shell.update(early);
+        assert!(!shell.announces_disk_change());
     }
 
     #[test]
@@ -11112,7 +11166,7 @@ mod tests {
         assert!(shell.error.is_some());
         assert!(shows(&shell, "\u{201c}old.txt\u{201d} changed on disk."));
         if kept {
-            let _ = shell.update(Message::KeepMyChanges(id));
+            let _ = shell.update(keep(&shell));
         }
         let _ = shell.update(Message::Save);
         assert!(shows(
@@ -11489,7 +11543,7 @@ mod tests {
 
             std::fs::remove_file(&path).expect("delete the file");
             assert!(announced_by_check(&mut shell));
-            let _ = shell.update(Message::KeepMyChanges(shell.core.active_doc().id));
+            let _ = shell.update(keep(&shell));
             assert!(!announced_by_check(&mut shell), "still gone");
 
             write_with_time(&path, content, old_time);
@@ -11615,7 +11669,7 @@ mod tests {
             std::fs::remove_file(&path).expect("delete the file");
             check_file(&mut shell, &path);
             if answered {
-                let _ = shell.update(Message::KeepMyChanges(shell.core.active_doc().id));
+                let _ = shell.update(keep(&shell));
             }
             deliver(&mut shell, slow);
             let gone = DiskStatus::Gone {
@@ -11636,7 +11690,7 @@ mod tests {
             std::fs::remove_file(&path).expect("delete the file");
             check_file(&mut shell, &path);
             if answered {
-                let _ = shell.update(Message::KeepMyChanges(shell.core.active_doc().id));
+                let _ = shell.update(keep(&shell));
             }
             std::fs::write(&path, "changed").expect("another file");
             let slow = start_check(&mut shell, &path);
@@ -11659,7 +11713,7 @@ mod tests {
         let (mut shell, path, _dir) = open_a_real_file();
         std::fs::remove_file(&path).expect("delete the file");
         check_file(&mut shell, &path);
-        let _ = shell.update(Message::KeepMyChanges(shell.core.active_doc().id));
+        let _ = shell.update(keep(&shell));
         std::fs::write(&path, "changed").expect("another file");
         let slow = start_check(&mut shell, &path);
         std::fs::remove_file(&path).expect("make room for the link");
@@ -11673,16 +11727,15 @@ mod tests {
     /// because it could write over it.
     fn announced_once_if_it_cannot_be_read(put_there: impl Fn(&Path)) {
         let (mut shell, path, _dir) = open_a_real_file();
-        let id = shell.core.active_doc().id;
         std::fs::remove_file(&path).expect("delete the file");
         check_file(&mut shell, &path);
-        let _ = shell.update(Message::KeepMyChanges(id));
+        let _ = shell.update(keep(&shell));
 
         put_there(&path);
         check_file(&mut shell, &path);
         assert!(shell.core.active_doc().disk_status.is_announced());
         // Regression (#431): the answer did not hold.
-        let _ = shell.update(Message::KeepMyChanges(id));
+        let _ = shell.update(keep(&shell));
         check_file(&mut shell, &path);
         assert!(!shell.core.active_doc().disk_status.is_announced());
         let _ = shell.update(Message::Save);
@@ -11716,7 +11769,7 @@ mod tests {
         std::fs::remove_file(&path).expect("delete the file");
         std::fs::create_dir(&path).expect("something that cannot be read");
         check_file(&mut shell, &path);
-        let _ = shell.update(Message::KeepMyChanges(shell.core.active_doc().id));
+        let _ = shell.update(keep(&shell));
         check_file(&mut shell, &path);
         assert!(!shell.core.active_doc().disk_status.is_announced());
 
@@ -11741,7 +11794,7 @@ mod tests {
             meta: Err(watch::look_of(std::fs::metadata(&path))),
         };
         let _ = shell.update(refused);
-        let _ = shell.update(Message::KeepMyChanges(shell.core.active_doc().id));
+        let _ = shell.update(keep(&shell));
         assert!(!shell.core.active_doc().disk_status.is_announced());
 
         check_file(&mut shell, &path);
@@ -11754,7 +11807,7 @@ mod tests {
         let (mut shell, path, _dir) = open_a_real_file();
         std::fs::remove_file(&path).expect("delete the file");
         check_file(&mut shell, &path);
-        let _ = shell.update(Message::KeepMyChanges(shell.core.active_doc().id));
+        let _ = shell.update(keep(&shell));
 
         std::fs::write(&path, "line 1\n").expect("a new file");
         let slow = start_check(&mut shell, &path);
@@ -11806,7 +11859,7 @@ mod tests {
             deliver(&mut shell, read);
             assert!(shell.core.active_doc().disk_status.is_announced());
             if answered {
-                let _ = shell.update(Message::KeepMyChanges(shell.core.active_doc().id));
+                let _ = shell.update(keep(&shell));
             }
             for lines in ["hello\n1\n2", "hello\n1\n2\n3", ""] {
                 std::fs::write(&path, lines).expect("another line");
@@ -11833,7 +11886,7 @@ mod tests {
         let (mut shell, path, _dir) = open_a_real_file();
         std::fs::write(&path, "hello, longer").expect("change the file");
         check_file(&mut shell, &path);
-        let _ = shell.update(Message::KeepMyChanges(shell.core.active_doc().id));
+        let _ = shell.update(keep(&shell));
         std::fs::write(&path, "jello").expect("the old size, but another text");
         for reads in [1, 0] {
             let read = start_check(&mut shell, &path);
@@ -12245,7 +12298,7 @@ mod tests {
                     5 | 6 => file.report(),
                     7..=10 if !file.results.is_empty() => file.hear(n % file.results.len()),
                     11 => file.catch_up(),
-                    12 => file.send(Message::KeepMyChanges(id), false),
+                    12 => file.send(keep(&file.shell), false),
                     // Text that is typed or saved during a Reload can be lost (#323).
                     13 if !is_loading => file.send(Message::Edit(paste("mine ")), false),
                     14 if !is_loading => file.send(Message::Undo, false),
@@ -12388,7 +12441,7 @@ mod tests {
         let messages = messages_of_a_new_watch(&shell);
         let gone = |now| matches!(now, DiskStatus::Gone { .. });
         assert!(watch_until(&mut shell, &messages, || (), gone), "gone");
-        let _ = shell.update(Message::KeepMyChanges(id));
+        let _ = shell.update(keep(&shell));
         // By then the app has looked at all folders again.
         std::thread::sleep(watch::POLL_INTERVAL * 3 / 2);
         std::fs::rename(&mounted, dir.path().join("empty")).expect("make room");
@@ -12482,7 +12535,7 @@ mod tests {
             change(&path);
             start_watch(&mut shell);
             assert!(shell.core.active_doc().disk_status.is_announced());
-            let _ = shell.update(Message::KeepMyChanges(shell.core.active_doc().id));
+            let _ = shell.update(keep(&shell));
             start_watch(&mut shell);
             let status = shell.core.active_doc().disk_status;
             assert!(!status.is_announced(), "{answer} holds");
@@ -12676,7 +12729,7 @@ mod tests {
 /// sends the wrong message or none, nothing changes, and the check after it fails.
 #[cfg(test)]
 mod ui_tests {
-    use super::tests::{GONE, read_as, update_and_finish, watched};
+    use super::tests::{GONE, keep, read_as, update_and_finish, watched};
     use super::*;
     use iced_test::runtime::user_interface::{Cache, UserInterface};
     use iced_test::{Simulator, simulator};
@@ -13410,9 +13463,8 @@ mod ui_tests {
                 hash: 9,
             };
             // `Keep in editor` for a file that is gone. When it is back, that is announced.
-            let id = shell.core.active_doc().id;
             let _ = shell.update(checked(&shell, None));
-            let _ = shell.update(Message::KeepMyChanges(id));
+            let _ = shell.update(keep(&shell));
             for (what, message) in [
                 ("closing a tab", Message::TabClosed(unsaved)),
                 ("quitting", Message::QuitRequested),
@@ -13865,7 +13917,6 @@ mod ui_tests {
             let _ = shell.update(Message::TabSelected(tab));
             let id = shell.core.docs[tab].id;
             let reload = || Message::ReloadChangedFile(id);
-            let keep = || Message::KeepMyChanges(id);
             let save_as = ("Save As\u{2026}", Message::SaveTabAs(id));
 
             let changed = DiskMeta {
@@ -13874,17 +13925,24 @@ mod ui_tests {
                 hash: 9,
             };
             let _ = shell.update(checked(&shell, Some(changed)));
-            answers_to(&shell, vec![("Reload", reload()), ("Keep mine", keep())]);
+            answers_to(
+                &shell,
+                vec![("Reload", reload()), ("Keep mine", keep(&shell))],
+            );
 
             let typed = text_editor::Edit::Insert('!');
             let _ = shell.update(Message::Edit(text_editor::Action::Edit(typed)));
             answers_to(
                 &shell,
-                vec![("Reload", reload()), ("Keep mine", keep()), save_as.clone()],
+                vec![
+                    ("Reload", reload()),
+                    ("Keep mine", keep(&shell)),
+                    save_as.clone(),
+                ],
             );
 
             let _ = shell.update(checked(&shell, None));
-            answers_to(&shell, vec![save_as, ("Keep in editor", keep())]);
+            answers_to(&shell, vec![save_as, ("Keep in editor", keep(&shell))]);
         }
     }
 

@@ -537,6 +537,7 @@ impl Overlay<Message, Theme, Renderer> for Above<'_> {
 #[cfg(test)]
 mod tests {
     use super::{follow, types};
+    use crate::tests::keep;
     use crate::{FindField, Message, Shell, on_event};
     use iced::advanced::renderer::{Headless, Style};
     use iced::advanced::{Clipboard, InputMethod, clipboard, input_method};
@@ -2906,11 +2907,10 @@ mod tests {
         let column = click(&mut app);
         assert!(column > 200, "scrolled to the end of the line");
 
-        let question = changed_on_disk(&app);
-        let id = app.shell.core.active_doc().id;
+        app.send(changed_on_disk(&app));
+        assert_eq!(click(&mut app), column, "a question");
         for (what, message) in [
-            ("a question", question),
-            ("no question", Message::KeepMyChanges(id)),
+            ("no question", keep(&app.shell)),
             ("the find bar", Message::ToggleFind),
             ("no find bar", Message::ToggleFind),
             ("the right-click menu", Message::ContextMenuOpened),
@@ -2924,7 +2924,7 @@ mod tests {
         ] {
             app.send(message);
             // What covers the text would take the click, so look only once it is gone.
-            if what.starts_with("no ") || what == "a question" || what == "the find bar" {
+            if what.starts_with("no ") || what == "the find bar" {
                 assert_eq!(click(&mut app), column, "{what}");
             }
         }

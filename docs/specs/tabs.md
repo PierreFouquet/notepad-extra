@@ -70,6 +70,7 @@ belongs to its file, so switching away and back changes nothing.
 
 - #404: after `Keep mine`, opening the file again goes to its tab, which shows the kept text. Nothing
   says that the file on the disk has a different text.
+- #529: a double-click on the `×` of a tab while the app is busy also closes the tab that takes its place.
 - #244: in a narrow window the `×` of the active tab can be cut off.
 - #252: in the menu of `▾ N more`, the scroll bar covers the `×` of the entries.
 - #517: a file that is opened while it is being saved for the first time gets a second tab or an
@@ -129,7 +130,8 @@ belongs to its file, so switching away and back changes nothing.
 - Many tabs: `stress::hundreds_of_open_operations_stay_bounded`.
 - No test: the tab on the right becomes active when the active tab in the middle closes.
 - No test: the system is asked for real paths only if a file has the same time and size as that of a
-  tab. Other capital letters are tested only on a disk that does not tell them apart.
+  tab, or if the file of a tab is known to have changed. Other capital letters are tested only on a disk
+  that does not tell them apart.
 - First contact: `evals/tabs.md`.
 
 ## Changes

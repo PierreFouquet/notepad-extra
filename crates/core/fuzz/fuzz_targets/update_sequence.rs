@@ -8,6 +8,7 @@ use libfuzzer_sys::fuzz_target;
 use notepad_core::{
     DiskMeta, FileEncoding, FindOption, Message, State, TabId, TextOp, encoding, update,
 };
+use std::io::ErrorKind;
 use std::path::PathBuf;
 
 /// Makes one kind of message out of random bytes.
@@ -145,13 +146,13 @@ const MESSAGES: &[Make] = &[
         Ok(Message::DiskChanged {
             id: arb_id(u)?,
             meta: if bool::arbitrary(u)? {
-                Some(DiskMeta {
+                Ok(DiskMeta {
                     modified: None,
                     len: u.int_in_range(0..=1)?,
                     hash: u.int_in_range(0..=1)?,
                 })
             } else {
-                None
+                Err(Err(ErrorKind::NotFound))
             },
         })
     },
@@ -207,6 +208,8 @@ fn arb_text_op(u: &mut Unstructured) -> arbitrary::Result<TextOp> {
         TextOp::TrimTrailingWhitespace,
         TextOp::TabsToSpaces { width },
         TextOp::SpacesToTabs { width },
+        TextOp::Indent,
+        TextOp::Unindent { width },
     ];
     Ok(*u.choose(&ops)?)
 }

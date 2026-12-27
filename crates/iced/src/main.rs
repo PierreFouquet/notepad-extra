@@ -26,12 +26,12 @@
 
 use iced::widget::text::Wrapping;
 use iced::widget::{
-    Column, Row, Space, button, column, container, mouse_area, pick_list, row, scrollable, stack,
-    text, text_input,
+    Column, Row, Space, button, column, container, mouse_area, opaque, pick_list, row, scrollable,
+    stack, text, text_input,
 };
 use iced::{Element, Fill, Length, Point, Subscription, Task, Vector, border};
 use notepad_core as core;
-use notepad_core::{DiskMeta, DiskStatus, Effect, FileToRead, FindOption, TabId};
+use notepad_core::{DiskMeta, DiskStatus, Effect, FileToRead, FindOption, Look, TabId};
 use std::borrow::Cow;
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::io::ErrorKind;
@@ -173,6 +173,7 @@ static EXIT_REQUESTED: AtomicBool = AtomicBool::new(false);
 
 /// Turn a window event into a message: files dragged onto the window (#42), a request
 /// to close the window (#69), and a new size (#70). Any other event gives `None`.
+/// [`keyboard::keyboard`] calls this for every event, in its order (ADR-0237).
 ///
 /// A drag reports that files are over the window, that they left it again, or that they
 /// were dropped. Hovering and dropping are reported **once per file**, so several files
@@ -180,26 +181,19 @@ static EXIT_REQUESTED: AtomicBool = AtomicBool::new(false);
 ///
 /// A [`Message::QuitRequested`] does not close the window yet, because
 /// [`window_settings`] sets `exit_on_close_request` to `false`. The core first looks
-/// for unsaved changes. `_status` and `_id` do not matter: no widget takes a drag, and
-/// there is only one window.
-fn on_window_event(
-    event: iced::Event,
-    _status: iced::event::Status,
-    _id: iced::window::Id,
-) -> Option<Message> {
+/// for unsaved changes.
+fn on_window_event(event: &iced::Event) -> Option<Message> {
+    use iced::window::Event;
+    let iced::Event::Window(event) = event else {
+        return None;
+    };
     match event {
-        iced::Event::Window(iced::window::Event::FileHovered(_)) => Some(Message::FilesHovered),
-        iced::Event::Window(iced::window::Event::FilesHoveredLeft) => {
-            Some(Message::FilesHoveredLeft)
-        }
-        iced::Event::Window(iced::window::Event::FileDropped(path)) => {
-            Some(Message::FileDropped(path))
-        }
-        iced::Event::Window(iced::window::Event::CloseRequested) => Some(Message::QuitRequested),
+        Event::FileHovered(_) => Some(Message::FilesHovered),
+        Event::FilesHoveredLeft => Some(Message::FilesHoveredLeft),
+        Event::FileDropped(path) => Some(Message::FileDropped(path.clone())),
+        Event::CloseRequested => Some(Message::QuitRequested),
         // The tab strip needs the width to know which tabs fit (#70).
-        iced::Event::Window(iced::window::Event::Resized(size)) => {
-            Some(Message::WindowResized(size.width))
-        }
+        Event::Resized(size) => Some(Message::WindowResized(size.width)),
         _ => None,
     }
 }
@@ -221,13 +215,16 @@ fn request_exit() -> Task<Message> {
 /// * **F3 / Shift+F3**: find the next / previous match.
 /// * **Escape**: close the About panel or the find bar. [`Shell::dispatch`] looks which
 ///   is open.
-/// * Ctrl or Cmd with another key: see [`command_shortcut`].
+/// * Ctrl or Cmd with another key: see [`command_shortcut`]. If `key` is no shortcut,
+///   `modified_key` counts, which is what it types with Shift and Num Lock (#367). A
+///   French keyboard types 0 only with Shift.
 ///
 /// Shortcuts are carried out from here only (ADR-0160). [`keyboard::keyboard`] calls this
 /// for every key press (ADR-0237).
 fn on_key(
     at: Option<&iced::advanced::widget::Id>,
     key: &iced::keyboard::Key,
+    modified_key: &iced::keyboard::Key,
     physical_key: iced::keyboard::key::Physical,
     modifiers: iced::keyboard::Modifiers,
 ) -> Option<Message> {
@@ -245,7 +242,8 @@ fn on_key(
         Key::Named(Named::Escape) => return Some(Message::Escape),
         _ => {}
     }
-    let message = command_shortcut(key, physical_key, modifiers)?;
+    let message = command_shortcut(key, physical_key, modifiers)
+        .or_else(|| command_shortcut(modified_key, physical_key, modifiers))?;
     let field = FindField::ALL
         .into_iter()
         .find(|field| at == Some(&field.id()));
@@ -268,9 +266,8 @@ fn on_key(
 /// * **Ctrl/Cmd+Q**: quit, but ask about unsaved changes first (#69).
 ///
 /// [`iced::keyboard::Modifiers::command`] is Cmd (⌘) on macOS and Ctrl elsewhere, so
-/// one table is enough. `key` is the key as it is without Shift, not iced's
-/// `modified_key`. If it types a letter that is not Latin, `physical_key` counts, the
-/// place of the key on an English keyboard (#222). Everything else gives `None`:
+/// one table is enough. If `key` types a letter that is not Latin, `physical_key` counts,
+/// the place of the key on an English keyboard (#222). Everything else gives `None`:
 /// ordinary typing, and the editor's own Ctrl+C/V/X/A.
 fn command_shortcut(
     key: &iced::keyboard::Key,
@@ -308,22 +305,18 @@ fn command_shortcut(
     }
 }
 
-/// Turn an event into a message, if the shell has one for it. The mouse wheel becomes
-/// [`Message::ScrollNudge`], and the rest goes to [`on_window_event`] (#42, #69, #70).
-/// Key presses go to [`on_key`] instead. This is a function and not a closure because
+/// Turn every step of the mouse wheel into a [`Message::ScrollNudge`]. An open dropdown
+/// keeps the wheel for itself and sends no message when it is scrolled, so `update` would
+/// not run and old rows would stay on screen (ADR-0072). Every other event goes through
+/// [`keyboard::keyboard`]. This is a function and not a closure because
 /// `iced::event::listen_with` only takes a plain function.
 fn on_event(
     event: iced::Event,
-    status: iced::event::Status,
-    id: iced::window::Id,
+    _status: iced::event::Status,
+    _id: iced::window::Id,
 ) -> Option<Message> {
-    match &event {
-        // An open dropdown sends no message when it is scrolled, so `update` would not
-        // run and old rows would stay on screen (ADR-0072). Turn every wheel scroll
-        // into a message.
-        iced::Event::Mouse(iced::mouse::Event::WheelScrolled { .. }) => Some(Message::ScrollNudge),
-        _ => on_window_event(event, status, id),
-    }
+    use iced::mouse::Event::WheelScrolled;
+    matches!(event, iced::Event::Mouse(WheelScrolled { .. })).then_some(Message::ScrollNudge)
 }
 
 /// Do `work` on a thread of its own (ADR-0045). iced has only as many as the processor has
@@ -339,6 +332,7 @@ async fn on_own_thread<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'sta
 /// The worker behind the watch for changes by other programs (#51). It starts the
 /// watcher ([`watch::spawn_watch`]) and looks at the files of each batch that may have
 /// changed, first of all at every file. What it sees goes out as a [`Message::DiskEvent`].
+/// When other folders have to be watched, it starts from the beginning (ADR-0045).
 /// `files` is the list to watch, and iced also tells the subscriptions apart by it.
 /// `Subscription::run_with` only takes a plain function, so the list has to come in as an
 /// argument.
@@ -357,31 +351,39 @@ fn watch_worker(
     Box::pin(iced::stream::channel(
         16,
         move |mut output: Sender<Message>| async move {
-            let watched = files.clone();
-            let watch = on_own_thread(move || watch::spawn_watch(watched)).await;
-            let Some((batches, watchers)) = watch.flatten() else {
-                // No watcher could start, neither the native one nor the poller that
-                // stands in for it (#175). Wait forever instead of ending the stream.
-                // iced would take an ended stream as done, and would not start it again
-                // until the list of files changes.
-                std::future::pending::<()>().await;
-                return;
-            };
-            // Neither this watch nor the one before it reports what happened in between, so
-            // the first batch is all files (#343).
-            let mut batches = stream::iter([files]).chain(batches);
-            while let Some(paths) = batches.next().await {
-                let looks = on_own_thread(move || watch::look_at(paths)).await;
-                let report = Message::DiskEvent(looks.unwrap_or_default());
-                if output.send(report).await.is_err() {
-                    break; // the app is gone
+            let mut may_be_others = false;
+            loop {
+                let watched = files.clone();
+                let watch = on_own_thread(move || watch::spawn_watch(watched)).await;
+                let Some((batches, watchers)) = watch.flatten() else {
+                    // No watcher could start, neither the native one nor the poller that
+                    // stands in for it (#175). Wait forever instead of ending the stream.
+                    // iced would take an ended stream as done, and would not start it again
+                    // until the list of files changes.
+                    std::future::pending::<()>().await;
+                    return;
+                };
+                // Neither this watch nor the one before it reports what happened in between,
+                // so the first batch is all files (#343).
+                let mut batches = stream::iter([files.clone()]).chain(batches);
+                while let Some(paths) = batches.next().await {
+                    let looks = on_own_thread(move || watch::look_at(paths)).await;
+                    let looks = looks.unwrap_or_default();
+                    let report = Message::DiskEvent {
+                        looks,
+                        may_be_others,
+                    };
+                    if output.send(report).await.is_err() {
+                        return; // the app is gone
+                    }
+                    may_be_others = false;
                 }
+                may_be_others = true;
+                // The watchers have to live as long as the inner loop: the native one, if it
+                // started, and any poller (#171, #175). When they are dropped, here or because
+                // iced drops the stream, the watch ends and so do its threads.
+                drop(watchers);
             }
-            // The watchers have to live as long as the loop: the native one, if it
-            // started, and any poller (#171, #175). When they are dropped, here or
-            // because iced drops the stream, the watch ends and so does its debounce
-            // thread.
-            drop(watchers);
         },
     ))
 }
@@ -449,14 +451,15 @@ enum Message {
     /// The drag left the window without a drop (#42): hide the overlay.
     FilesHoveredLeft,
     /// A file has been read, to open it or because a tab that has it open needs it again
-    /// (reload, "Reopen as…"). The result is the raw bytes. They are passed by value, so
-    /// that a UTF-8 file is not copied (#126). An error only means that the file could
-    /// not be read: it is missing, it is a folder, or access is denied. What happens to
-    /// bytes that are not valid is up to [`FileToRead::decode`]: "Reopen as…" refuses
-    /// them (ADR-0037), and any other file is shown as well as it can be (ADR-0034).
+    /// (reload, "Reopen as…"). The result is what the file looked like before that, and the
+    /// raw bytes. They are passed by value, so that a UTF-8 file is not copied (#126). An
+    /// error only means that the file could not be read: it is missing, it is a folder, or
+    /// access is denied. What happens to bytes that are not valid is up to
+    /// [`FileToRead::decode`]: "Reopen as…" refuses them (ADR-0037), and any other file is
+    /// shown as well as it can be (ADR-0034).
     FileRead {
         file: FileToRead,
-        result: Result<Vec<u8>, String>,
+        result: Result<(DiskMeta, Vec<u8>), String>,
     },
     /// The user said yes to loading the first file that waits in [`Shell::confirm_load`]
     /// (#102, #212). It is read again (#210) and loads like any other file. The next one
@@ -488,26 +491,33 @@ enum Message {
     /// These open files may have changed on disk, and this is how they look. It comes from
     /// the watcher ([`watch`]), which waits a moment, so that a burst of changes gives one
     /// report, and which reports all files when it starts. [`look_at_file`] sends it too. A file
-    /// whose time and size are still those its tab remembers is left alone. One that has
-    /// changed is read, and [`Message::DiskChangeObserved`] has the result. A path without
-    /// a tab does nothing.
-    DiskEvent(HashMap<PathBuf, watch::Look>),
+    /// whose time and size are still those its tab remembers is left alone, unless
+    /// `may_be_others`: a link can lead to another file with the same time and size (#355).
+    /// One that has changed is read, and [`Message::DiskChangeObserved`] has the result. A
+    /// path without a tab does nothing.
+    DiskEvent {
+        looks: HashMap<PathBuf, Look>,
+        may_be_others: bool,
+    },
     /// A changed file has been read and hashed in the background. `meta` is its new
-    /// fingerprint, or `None` if it is gone or cannot be read. The core decides what
+    /// fingerprint, or `Err` if it is gone or cannot be read. The core decides what
     /// that means: our own write, only a new time, or a real change. `base` is what the
     /// tab remembered when the check began.
     DiskChangeObserved {
         id: TabId,
+        path: PathBuf,
         base: Option<DiskMeta>,
-        meta: Option<DiskMeta>,
+        meta: Result<DiskMeta, Look>,
     },
     /// "Reload" on the bar for a file that changed on disk (#51): load the file of
     /// this document again and lose its unsaved edits.
     ReloadChangedFile(TabId),
     /// "Keep mine" or "Keep in editor" on the same bar (#51): keep the text of this
-    /// document and close the bar. The tab now remembers the file as it is on disk, so
-    /// the same change is not reported again.
+    /// document and close the bar. How long that holds: [`core::Message::KeepMine`].
     KeepMyChanges(TabId),
+    /// "Save As…" on the same bar: save this document under another name. The toolbar and
+    /// Ctrl+Shift+S send [`Message::SaveAs`], which is about the active tab.
+    SaveTabAs(TabId),
     /// The user answered the bar for a save over a file that has changed or has bytes
     /// that could not be read (#51, #214). `id` is the document that the bar names,
     /// which need not be the active one.
@@ -643,6 +653,12 @@ enum Message {
     /// nothing. The operation changes the selection, or the whole document if there is
     /// none, and is one step to undo.
     SelectTextOp(String),
+    /// Tab was pressed in the text, or Shift+Tab (#223). Tab types a tab, or indents the
+    /// selected lines if there are several. Shift+Tab takes a level away from the
+    /// selected lines, or from the line of the caret (ADR-0261).
+    TabKeyPressed {
+        shift: bool,
+    },
 
     // ---- Character encoding selection (#50/#59/#103) ----
     /// The encoding picker in the status bar chose a label. That always *converts*
@@ -876,7 +892,7 @@ fn doc_offset(doc: &core::Document, editor: &text_editor::Content, position: Pos
 
 /// Where the caret is, and what is selected if anything is, as byte offsets in `doc`'s
 /// text, which `editor` holds. The selection goes from its start to its end. The caret
-/// can be in the middle of it, for example after a double-click (#220).
+/// can be in the middle of it, for example after a triple-click (#220).
 fn caret_and_selection(
     doc: &core::Document,
     editor: &text_editor::Content,
@@ -1089,7 +1105,7 @@ struct Readouts {
     /// What the status bar shows for the active document (#37/#55).
     status: core::StatusBar,
     /// The bracket pair next to the caret (#41), in the widget's coordinates, or
-    /// `None` when the caret touches no bracket.
+    /// `None` when the caret touches no bracket or something is selected (#363).
     bracket: Option<BracketHighlight>,
 }
 
@@ -1099,7 +1115,7 @@ impl Readouts {
     /// [`caret_and_selection`] gives what [`core::status()`] and
     /// [`core::brackets::match_at`] take, and [`editor_position`] turns the brackets
     /// back. With the document's line index that is O(1) and O(log n) (#126), but not
-    /// if the text holds a `\r` (#153) or whole words are selected (#220).
+    /// if the text holds a `\r` (#153).
     ///
     /// If the text holds a `\r`, only the editor knows its lines, so their numbers come
     /// from there (ADR-0223).
@@ -1120,9 +1136,13 @@ impl Readouts {
         } else {
             core::status(doc, caret, selection)
         };
+        let bracket = match selection {
+            None => core::brackets::match_at(doc.content(), caret),
+            Some(_) => None,
+        };
         Readouts {
             status,
-            bracket: core::brackets::match_at(doc.content(), caret).map(|m| BracketHighlight {
+            bracket: bracket.map(|m| BracketHighlight {
                 here: to_pos(m.here),
                 partner: m.partner.map(to_pos),
             }),
@@ -1166,6 +1186,10 @@ struct Shell {
     /// their tab, and the numbers of their undo steps. They were made one after the
     /// other, and nothing else has changed that text or a field since.
     replaced: Option<(TabId, RangeInclusive<u64>)>,
+    /// Whether a word was double-clicked, and since then nothing was clicked and no match was
+    /// selected (#231). A word and a match are selected in the same way, but only the word
+    /// becomes the new search text.
+    word_clicked: bool,
     /// The tab that waits for an answer before it closes, if any (#31). [`Shell::view`]
     /// shows the bar for it.
     confirm_close: Option<PendingClose>,
@@ -1204,10 +1228,10 @@ struct Shell {
     /// The settings to write when the running write is done, if they changed meanwhile
     /// (#96). Only the *newest* are kept (ADR-0052).
     pending_prefs: Option<core::Preferences>,
-    /// Flipped by [`Shell::update`], and read by [`Shell::app_style`] to change the
-    /// background colour by 1/255. Without it, parts of the window can show old
+    /// Counted up by [`Shell::update`], and read by [`Shell::app_style`] to change the
+    /// background colour a little. Without it, parts of the window can show old
     /// content. It looks useless and is not: ADR-0072.
-    repaint_nudge: bool,
+    repaint_nudge: u8,
     /// How many more frames redraw the whole window after a scroll (ADR-0072). Without
     /// them, the last step of the mouse wheel can leave old content on screen until
     /// something else happens. While this is not 0, [`Shell::subscription`] sends a
@@ -1235,6 +1259,10 @@ struct Shell {
     /// replaces the list when it really has changed. iced asks for the subscription
     /// after every update, and that costs one `Arc` clone (ADR-0162).
     watched: Arc<[PathBuf]>,
+    /// The files that are being read to see whether they have changed, each for one tab.
+    /// `true` means that the watch has reported the file once more since then. It is looked
+    /// at again when the read is done, and not before (ADR-0044).
+    checks: HashMap<(TabId, PathBuf), bool>,
 }
 
 impl Shell {
@@ -1305,6 +1333,7 @@ impl Shell {
                 goto_input: String::new(),
                 field_history: Default::default(),
                 replaced: None,
+                word_clicked: false,
                 confirm_close: None,
                 confirm_quit: None,
                 confirm_load: VecDeque::new(),
@@ -1315,7 +1344,7 @@ impl Shell {
                 cursor_in_editor: Point::ORIGIN,
                 prefs_writing: false,
                 pending_prefs: None,
-                repaint_nudge: false,
+                repaint_nudge: 0,
                 scroll_settle: 0,
                 // iced's default window is 1024×768. The first `Resized` event brings
                 // the real width (#70).
@@ -1324,6 +1353,7 @@ impl Shell {
                 readouts,
                 // The first document has no file, so there is nothing to watch yet.
                 watched: Arc::from(Vec::new()),
+                checks: HashMap::new(),
             },
             Task::none(),
         )
@@ -1334,7 +1364,7 @@ impl Shell {
     }
 
     /// Where every message from iced comes in. After [`Shell::dispatch`] has handled
-    /// it, [`Shell::repaint_nudge`] is flipped, so that the next frame redraws the
+    /// it, [`Shell::repaint_nudge`] is counted up, so that the next frame redraws the
     /// whole window (ADR-0072), and the [`Readouts`] for that frame are refreshed
     /// (#126, ADR-0162).
     ///
@@ -1346,7 +1376,7 @@ impl Shell {
     ///
     /// The scroll messages ([`Message::ScrollNudge`], [`Message::ScrollSettle`] and the
     /// widget's `Scroll` action) cannot do that either, so they do not refresh the
-    /// readouts. But they are there to redraw the window, so they do flip the nudge.
+    /// readouts. But they are there to redraw the window, so they do count.
     /// Any other message may have changed something and does both.
     fn update(&mut self, message: Message) -> Task<Message> {
         let changes_state = !matches!(
@@ -1372,7 +1402,7 @@ impl Shell {
             self.close_menus();
         }
         if changes_state {
-            self.repaint_nudge = !self.repaint_nudge;
+            self.repaint_nudge = self.repaint_nudge.wrapping_add(1);
         }
         if moves_caret_or_text {
             self.refresh_readouts();
@@ -1422,15 +1452,13 @@ impl Shell {
     }
 
     /// The background of the window, in the colour `app_bg` like the interface on it
-    /// (#70). When [`Shell::repaint_nudge`] is set, it is 1/255 off. Nobody can see
-    /// that, but it makes iced redraw the whole window (ADR-0072).
+    /// (#70). [`Shell::repaint_nudge`] takes up to 1/255 off its blue. Nobody can see that,
+    /// but it makes iced redraw the whole window (ADR-0072).
     fn app_style(&self, theme: &iced::Theme) -> iced::theme::Style {
         use iced::theme::Base;
         let mut style = theme.base();
         style.background_color = self.tokens().app_bg;
-        if self.repaint_nudge {
-            style.background_color.b = (style.background_color.b - 1.0 / 255.0).max(0.0);
-        }
+        style.background_color.b -= f32::from(self.repaint_nudge) / 65_536.0;
         style
     }
 
@@ -1469,11 +1497,11 @@ impl Shell {
             Message::NewTab => self.apply_core(core::Message::NewTab, Resync::No),
             Message::Open => self.apply_core(core::Message::OpenRequested, Resync::No),
             Message::Save => self.apply_core(core::Message::SaveRequested, Resync::No),
-            Message::SaveAs => {
+            Message::SaveAs => self.dispatch(Message::SaveTabAs(self.core.active_doc().id)),
+            Message::SaveTabAs(id) => {
                 // The file picker takes the place of a question about overwriting this
                 // tab's file (#51). If the user picks the same file, the core asks again
                 // if it has to (#214). A question about another tab stays.
-                let id = self.core.active_doc().id;
                 self.confirm_overwrite.take_if(|pending| pending.id == id);
                 self.apply_core(core::Message::SaveAsRequested { id }, Resync::No)
             }
@@ -1536,6 +1564,11 @@ impl Shell {
                 // Moving the caret or selecting must not reach the core. Only a real
                 // edit changes the text, and perhaps the dirty flag.
                 let is_edit = action.is_edit();
+                match action {
+                    text_editor::Action::SelectWord => self.word_clicked = true,
+                    text_editor::Action::Click(_) => self.word_clicked = false,
+                    _ => {}
+                }
                 self.active_editor_mut().perform(action);
                 if is_edit {
                     // A real edit closes the error banner, and the status bar (Ln/Col,
@@ -1672,52 +1705,53 @@ impl Shell {
             // ---- External-change watch (#51) ----
             // The watch has looked at these open files. Those that are not as their tab
             // remembers them are read, or reported to the core at once if they are gone.
-            Message::DiskEvent(looks) => {
+            Message::DiskEvent {
+                looks,
+                may_be_others,
+            } => {
                 // Copy what is needed from the tabs. `self.core` must not be borrowed any
                 // more when `apply_core` is called below.
                 let docs = self.core.docs.iter();
-                let changed: Vec<(TabId, Option<DiskMeta>, PathBuf, watch::Look)> = docs
+                let changed: Vec<(TabId, Option<DiskMeta>, PathBuf, Look)> = docs
                     // During its save, a tab would see its own half-written file. It looks
                     // when the save has ended (#334).
                     .filter(|doc| !self.core.is_being_saved(doc.id))
                     .filter_map(|doc| {
                         let (path, look) = looks.get_key_value(doc.path.as_ref()?)?;
-                        let nothing_new = match *look {
-                            // Same time and same size: nothing has happened (ADR-0044), and
-                            // the file, which may be large, does not have to be read.
-                            Ok((modified, len)) => doc.disk_meta().is_some_and(|known| {
-                                known.modified == modified && known.len == len
-                            }),
-                            // Still not there, and the tab knows that already, so an answer
-                            // to it holds (#278).
-                            Err(e) => {
-                                e == ErrorKind::NotFound
-                                    && matches!(doc.disk_status, DiskStatus::Gone { .. })
-                            }
-                        };
                         let base = doc.disk_meta().copied();
-                        (!nothing_new).then(|| (doc.id, base, path.clone(), *look))
+                        let changed = (doc.id, base, path.clone(), *look);
+                        // A check that is still running may have read another version (#232).
+                        let is_read = self.checks.contains_key(&(doc.id, path.clone()));
+                        (may_be_others || is_read || !doc.nothing_new(*look)).then_some(changed)
                     })
                     .collect();
-                // One task after the other. If one in a batch has nothing to do, iced can read
-                // the file of another on this thread (#424).
-                let mut checks = Task::none();
-                for (id, base, path, look) in changed {
-                    checks = checks.chain(match look {
+                let checks = changed
+                    .into_iter()
+                    .map(|(id, base, path, look)| match look {
                         // Gone, or the app cannot tell. Then the file may be there, and a
                         // save would overwrite it. There is nothing to hash.
                         Err(_) => {
-                            let message = core::Message::DiskChanged { id, meta: None };
-                            self.apply_core(message, Resync::No)
+                            let meta = Err(look);
+                            self.apply_core(core::Message::DiskChanged { id, meta }, Resync::No)
                         }
                         // Changed, or there again: hash it in the background, then report.
-                        Ok(_) => compare_file(id, base, path),
+                        Ok(_) => self.compare_file(id, base, path),
                     });
-                }
-                checks
+                Task::batch(checks)
             }
-            Message::DiskChangeObserved { id, base, meta } => {
-                let Some(doc) = self.core.docs.iter().find(|d| d.id == id) else {
+            Message::DiskChangeObserved {
+                id,
+                path,
+                base,
+                meta,
+            } => {
+                let reported_again = self.checks.remove(&(id, path.clone())) == Some(true);
+                let docs = &self.core.docs;
+                // The tab was closed or saved under another name in the meantime.
+                let Some(doc) = docs
+                    .iter()
+                    .find(|d| d.id == id && d.path.as_ref() == Some(&path))
+                else {
                     return Task::none();
                 };
                 // If the tab was saved or loaded during the check, that may have read our own
@@ -1726,38 +1760,38 @@ impl Shell {
                 // them already, but not the new text (#232).
                 if doc.disk_meta() != base.as_ref() {
                     let base = doc.disk_meta().copied();
-                    let path = doc.path.clone();
-                    return path.map_or_else(Task::none, |path| compare_file(id, base, path));
+                    return self.compare_file(id, base, path);
                 }
                 // The file can have changed again since the check began. That newer change has
                 // a check of its own, which may already be done. So this result is dropped if
-                // it says that the file is as the tab knows it when it no longer is (ADR-0044),
-                // or if the file is still missing and the tab knows that already (#278). Only
-                // one look at the file, because on a drive that no longer answers it can take a
-                // minute (#424).
-                if let Some(path) = &doc.path
-                    && match meta.filter(|read| doc.file_is_unchanged(read)) {
-                        Some(read) => !std::fs::metadata(path).is_ok_and(|now| {
-                            now.len() == read.len && now.modified().ok() == read.modified
-                        }),
-                        None => {
-                            matches!(doc.disk_status, DiskStatus::Gone { .. })
-                                && std::fs::metadata(path)
-                                    .is_err_and(|e| e.kind() == ErrorKind::NotFound)
-                        }
-                    }
-                {
-                    return Task::none();
+                // it says that the file is as the tab knows it when it no longer is, or if the
+                // tab knows that the file is gone and that is so again (ADR-0044). Only one look
+                // at the file, because on a drive that no longer answers it can take a minute
+                // (#424).
+                let now = || watch::look_of(std::fs::metadata(&path));
+                let is_out_of_date = meta.is_ok_and(|read| match doc.disk_status {
+                    _ if doc.file_is_unchanged(&read) => now() != Ok((read.modified, read.len)),
+                    DiskStatus::Gone { look, .. } => look.is_err() && now() == look,
+                    _ => false,
+                });
+                let told = if is_out_of_date {
+                    Task::none()
+                } else {
+                    self.apply_core(core::Message::DiskChanged { id, meta }, Resync::No)
+                };
+                if reported_again {
+                    told.chain(look_at_file(Some(path)))
+                } else {
+                    told
                 }
-                self.apply_core(core::Message::DiskChanged { id, meta }, Resync::No)
             }
             // "Reload" on the disk-changed bar: lose the edits and take the file from
             // disk.
             Message::ReloadChangedFile(id) => {
                 self.apply_core(core::Message::ReloadFromDisk { id }, Resync::No)
             }
-            // "Keep mine" or "Keep in editor" on the same bar: keep the text, close the
-            // bar and remember the file as it is on disk now.
+            // "Keep mine" or "Keep in editor" on the same bar: keep the text and close the
+            // bar.
             Message::KeepMyChanges(id) => {
                 self.apply_core(core::Message::KeepMine { id }, Resync::No)
             }
@@ -1897,7 +1931,7 @@ impl Shell {
                 } else if field == FindField::Find
                     && let Some(text) = self.selected_in_a_line()
                     // The text of a match must not replace a regular expression.
-                    && self.selected_match().is_none()
+                    && (self.word_clicked || self.selected_match().is_none())
                 {
                     // A step of its own, so that Undo in the field brings the old text back.
                     if let Some(edit) = core::diff(self.field_text(FindField::Find), &text) {
@@ -1922,14 +1956,9 @@ impl Shell {
             Message::FindQueryChanged(q) => self.typed_into(FindField::Find, q),
             Message::ReplaceQueryChanged(r) => self.typed_into(FindField::Replace, r),
             Message::GoToInputChanged(s) => self.typed_into(FindField::GoTo, s),
-            // These are for the document right after a replacement, and also if Escape has
-            // closed the bar before this key while the app was busy (#432).
-            Message::UndoIn(_) if !self.core.find.open || self.next_is_replacement()[0] => {
-                self.dispatch(Message::Undo)
-            }
-            Message::RedoIn(_) if !self.core.find.open || self.next_is_replacement()[1] => {
-                self.dispatch(Message::Redo)
-            }
+            // These are for the document right after a replacement.
+            Message::UndoIn(_) if self.next_is_replacement()[0] => self.dispatch(Message::Undo),
+            Message::RedoIn(_) if self.next_is_replacement()[1] => self.dispatch(Message::Redo),
             Message::UndoIn(field) => self.step_in(field, core::History::undo),
             Message::RedoIn(field) => self.step_in(field, core::History::redo),
             Message::FindNext => {
@@ -2008,12 +2037,26 @@ impl Shell {
             // none. Its `ApplyEdit` makes the same change in the buffer (#137). Its
             // `RevealRange` then selects the changed text, or only moves the caret (#344).
             Message::SelectTextOp(label) => match textop_from_label(&label) {
-                Some(op) => {
-                    let selection = self.selection();
-                    self.apply_core(core::Message::TextOperation { op, selection }, Resync::No)
-                }
+                Some(op) => self.text_operation(op),
                 None => Task::none(),
             },
+            // What is selected is looked up here and not when the key is pressed, because
+            // the app may be busy, and an older key may still change it.
+            Message::TabKeyPressed { shift: true } => self.text_operation(core::TextOp::Unindent {
+                width: core::textops::DEFAULT_TAB_WIDTH,
+            }),
+            Message::TabKeyPressed { shift: false } => {
+                let Cursor {
+                    position,
+                    selection,
+                } = self.active_editor().cursor();
+                if selection.is_some_and(|end| end.line != position.line) {
+                    self.text_operation(core::TextOp::Indent)
+                } else {
+                    let tab = text_editor::Edit::Insert('\t');
+                    self.dispatch(Message::Edit(text_editor::Action::Edit(tab)))
+                }
+            }
 
             // The encoding picker (#50, #59, #103) always *converts* (ADR-0038): the
             // tab counts as changed, and the next save writes the new encoding, unless
@@ -2082,22 +2125,47 @@ impl Shell {
 
     /// The path of the tab that has the file at `path`. The tab may have opened it by
     /// another path, for example through a link. The disk is asked for the real path only
-    /// of a tab that remembers the same time and size for its own file (ADR-0221).
+    /// of a tab for which a file with this time and size would be nothing new (ADR-0221).
     fn open_path_of(&self, path: &Path) -> Option<PathBuf> {
         if self.core.tab_of(path).is_some() {
             return Some(path.to_path_buf());
         }
-        let now = std::fs::metadata(path).ok()?;
-        let known = |m: &DiskMeta| m.len == now.len() && m.modified == now.modified().ok();
+        let now = watch::look_of(std::fs::metadata(path));
         let docs = self.core.docs.iter();
         let mut same = docs
-            .filter(|d| d.disk_meta().is_some_and(known))
+            .filter(|d| d.nothing_new(now))
             .filter_map(|d| d.path.as_ref())
             .peekable();
         same.peek()?;
         let file = path.canonicalize().ok()?;
         same.find(|open| open.canonicalize().is_ok_and(|open| open == file))
             .cloned()
+    }
+
+    /// Read the file of document `id` in the background, to see whether its content has
+    /// changed. `base` is what the tab knows of it now. Ends in a
+    /// [`Message::DiskChangeObserved`].
+    ///
+    /// If it is being read for that already, it is only looked at once more afterwards.
+    /// Otherwise the reads of a file on a slow drive would overlap (#309).
+    fn compare_file(&mut self, id: TabId, base: Option<DiskMeta>, path: PathBuf) -> Task<Message> {
+        if let Some(reported_again) = self.checks.get_mut(&(id, path.clone())) {
+            *reported_again = true;
+            return Task::none();
+        }
+        self.checks.insert((id, path.clone()), false);
+        let file = path.clone();
+        let read = on_own_thread(move || {
+            core::io::read_file_bytes(&file)
+                .map(|(disk, _)| disk)
+                .map_err(|_| watch::look_of(std::fs::metadata(&file)))
+        });
+        Task::perform(read, move |meta| Message::DiskChangeObserved {
+            id,
+            path: path.clone(),
+            base,
+            meta: meta.unwrap_or(Err(Err(ErrorKind::Other))),
+        })
     }
 
     /// Read a file in the background and send its bytes as [`Message::FileRead`]. A file
@@ -2121,7 +2189,7 @@ impl Shell {
     fn load_file(
         &mut self,
         file: FileToRead,
-        result: Result<Vec<u8>, String>,
+        result: Result<(DiskMeta, Vec<u8>), String>,
         agreed: bool,
     ) -> Task<Message> {
         if let Some(id) = file.tab {
@@ -2144,11 +2212,9 @@ impl Shell {
         {
             return self.open(open);
         }
-        // Take the fingerprint first, while the bytes are here, so that the file is read
-        // only once (#51). The decoding then takes the bytes over, so that valid UTF-8,
-        // the usual case, is not copied (#126).
-        let text = result.and_then(|bytes| {
-            let disk = watch::fingerprint(&file.path, &bytes);
+        // The decoding takes the bytes over, so that valid UTF-8, the usual case, is not
+        // copied (#126).
+        let text = result.and_then(|(disk, bytes)| {
             let (content, encoding, lossy) = file.decode.decode(bytes)?;
             Ok((content, encoding, lossy, disk))
         });
@@ -2193,7 +2259,7 @@ impl Shell {
             ),
             Some(id) => {
                 let withdrawn = self.withdraw_overwrite_question(id);
-                withdrawn.chain(self.apply_core(
+                let loaded = self.apply_core(
                     core::Message::FileReloaded {
                         id,
                         content,
@@ -2202,7 +2268,10 @@ impl Shell {
                         disk: Some(disk),
                     },
                     Resync::Doc(id),
-                ))
+                );
+                // What the watch has reported since the file was read was compared with the
+                // old text, so look at the file once more (#384).
+                withdrawn.chain(loaded).chain(look_at_file(Some(file.path)))
             }
         }
     }
@@ -2389,9 +2458,9 @@ impl Shell {
         let editor = self.active_editor();
         let (caret, selection) = caret_and_selection(self.core.active_doc(), editor);
         let (start, end) = selection.unwrap_or((caret, caret));
-        // The caret can be in the middle of selected words or lines (#220), so ask the
-        // editor at which end it is. After a double or triple click both ends are the
-        // clicked place, and the caret goes to the end (#331).
+        // The caret can be in the middle of selected lines (#220), so ask the editor at which
+        // end it is. After a triple click both ends are the clicked place, and the caret goes
+        // to the end (#331).
         let Cursor {
             position: at,
             selection: anchor,
@@ -2592,10 +2661,12 @@ impl Shell {
             // the editor holds. `editor_position` turns the offsets into the widget's
             // lines and columns. It uses the line index and does not read the text
             // (#126), but if the text holds a `\r`, it goes through the buffer's own
-            // lines (#153).
+            // lines (#153). The range is shown also if it is already selected (#284).
             Effect::RevealRange { start, end } => {
                 let cursor = self.cursor_at(start, end);
                 self.active_editor_mut().move_to(cursor);
+                self.active_editor().show_caret();
+                self.word_clicked = false;
                 Task::none()
             }
             Effect::ShowError(message) => {
@@ -2653,6 +2724,13 @@ impl Shell {
     /// so `view` may call it on every frame (#126).
     fn status(&self) -> &core::StatusBar {
         &self.readouts.status
+    }
+
+    /// Run `op` on what is selected in the editor. What it changes if nothing is, the core
+    /// decides (#54).
+    fn text_operation(&mut self, op: core::TextOp) -> Task<Message> {
+        let selection = self.selection();
+        self.apply_core(core::Message::TextOperation { op, selection }, Resync::No)
     }
 
     /// The pair of brackets to highlight in the active document (#41). This too only
@@ -3020,6 +3098,7 @@ impl Shell {
         let editor = text_editor(self.active_editor())
             .id(keyboard::TEXT)
             .on_action(Message::Edit)
+            .key_binding(keyboard::in_the_text)
             .font(fonts::resolve(self.core.editor_font()))
             .size(f32::from(self.core.font_size()))
             .wrapping(if self.core.word_wrap() {
@@ -3307,8 +3386,9 @@ impl Shell {
         }
 
         // The About panel (#40), in the middle of the window. The layer behind it dims
-        // the rest and closes the panel on a click beside it. The panel is not part of
-        // the column, so it covers the editor instead of pushing it down.
+        // the rest and closes the panel on a click beside it. Like the one for a menu, it
+        // hides the pointer from what is below (#388). The panel is not part of the column,
+        // so it covers the editor instead of pushing it down.
         if self.core.about_open() {
             in_front.push(
                 mouse_area(
@@ -3319,6 +3399,7 @@ impl Shell {
                 )
                 .on_press(Message::CloseAbout)
                 .on_right_press(Message::CloseAbout)
+                .interaction(iced::mouse::Interaction::Idle)
                 .into(),
             );
             in_front.push(self.about_panel());
@@ -3333,7 +3414,6 @@ impl Shell {
         let screen = keyboard::Screen {
             document: self.core.active_doc().id,
             find_open: self.core.find.open,
-            menu_open,
             covered: self.core.about_open(),
         };
         keyboard::keyboard(float(content.into(), in_front), screen)
@@ -3470,15 +3550,19 @@ impl Shell {
         let name = doc.title();
         let inner = match doc.disk_status {
             // `view` only calls this while something is announced.
-            DiskStatus::InSync | DiskStatus::Gone { answered: true } => return row![].into(),
-            DiskStatus::Gone { answered: false } => row![
+            DiskStatus::InSync | DiskStatus::Kept(_) | DiskStatus::Gone { answered: true, .. } => {
+                return row![].into();
+            }
+            DiskStatus::Gone {
+                answered: false, ..
+            } => row![
                 text(format!(
                     "\u{201c}{name}\u{201d} was deleted or moved on disk. Your text is kept here."
                 ))
                 .font(ui),
                 button(text("Save As\u{2026}").font(ui))
                     .style(theme::accent(t))
-                    .on_press(Message::SaveAs),
+                    .on_press(Message::SaveTabAs(id)),
                 button(text("Keep in editor").font(ui))
                     .style(theme::ghost(t))
                     .on_press(Message::KeepMyChanges(id)),
@@ -3498,7 +3582,7 @@ impl Shell {
                     .on_press(Message::KeepMyChanges(id)),
                 button(text("Save As\u{2026}").font(ui))
                     .style(theme::ghost(t))
-                    .on_press(Message::SaveAs),
+                    .on_press(Message::SaveTabAs(id)),
             ],
             // No unsaved edits: Reload loses nothing, so it is the main button.
             DiskStatus::Modified(_) => row![
@@ -3531,7 +3615,7 @@ impl Shell {
         let doc = self.core.docs.iter().find(|doc| doc.id == id);
         let name = format!("\u{201c}{}\u{201d}", pending.title);
         let prompt = match doc {
-            Some(doc) if doc.lossy() && !doc.disk_status.is_announced() => {
+            Some(doc) if doc.lossy() && !doc.disk_status.save_asks() => {
                 format!("Parts of {name} could not be read. Overwrite it and lose them?")
             }
             Some(doc) if doc.lossy() => format!(
@@ -3597,7 +3681,8 @@ impl Shell {
                 .width(Fill)
                 .on_press(msg)
         };
-        let card = container(
+        // In a low window the card gets less room than it needs, and the entries scroll.
+        let card = container(scrollable(
             column![
                 item("Cut", Message::ContextCut),
                 item("Copy", Message::ContextCopy),
@@ -3605,12 +3690,10 @@ impl Shell {
                 item("Select All", Message::ContextSelectAll),
             ]
             .spacing(2),
-        )
+        ))
         .padding(4)
         .width(Length::Fixed(160.0))
         .style(theme::card(t));
-        // After a click close to the right or the bottom edge, the card can reach beyond
-        // it (#230).
         lifted(card, anchor - Point::ORIGIN)
     }
 
@@ -3651,8 +3734,9 @@ impl Shell {
         .padding(16)
         .style(theme::card(t));
         // In the middle of the window. `view` puts a layer behind it that dims the rest
-        // and closes the panel on a click beside it (#40).
-        container(card).center(Fill).into()
+        // and closes the panel on a click beside it (#40). `opaque` keeps a click on the
+        // panel from getting there (#293).
+        container(opaque(card)).center(Fill).into()
     }
 
     /// The bar for find, replace and go to line, shown while `find.open`. Everything it
@@ -3858,15 +3942,31 @@ const CONTROLS_UNIT_IDS: [&str; 3] = [
 
 /// Move the card of a menu `by` so much, and lift it above the whole window. There it is
 /// drawn last and gets the clicks first, also before the layer in [`Shell::view`] that
-/// closes it.
+/// closes it. If it would reach past the right or the bottom edge of the window, it ends
+/// where it would have begun (#230).
 fn lifted<'a>(card: impl Into<Element<'a, Message>>, by: Vector) -> Element<'a, Message> {
-    // iced only lifts what it moves.
-    let by = if by == Vector::ZERO {
-        Vector::new(1.0, 0.0)
-    } else {
-        by
+    // Where the card begins, along one side of the window.
+    let begin = |at: f32, length: f32, window: f32| {
+        if at + length <= window {
+            at
+        } else {
+            (at - length).max(0.0)
+        }
     };
-    iced::widget::float(card).translate(move |_, _| by).into()
+    iced::widget::float(card)
+        .translate(move |card, window| {
+            let by = Vector::new(
+                begin(card.x + by.x, card.width, window.width) - card.x,
+                begin(card.y + by.y, card.height, window.height) - card.y,
+            );
+            // iced only lifts what it moves.
+            if by == Vector::ZERO {
+                Vector::new(1.0, 0.0)
+            } else {
+                by
+            }
+        })
+        .into()
 }
 
 /// Put `over` on top of `under`. `under` keeps its place in the tree of widgets, and with
@@ -4092,32 +4192,14 @@ async fn pick_save() -> Option<PathBuf> {
         .map(|h| h.path().to_path_buf())
 }
 
-/// Read the file of document `id` in the background, to see whether its content has changed.
-/// `base` is what the tab knows of it now. Ends in a [`Message::DiskChangeObserved`].
-fn compare_file(id: TabId, base: Option<DiskMeta>, path: PathBuf) -> Task<Message> {
-    let read = async move {
-        // From before the read. If the file changes while it is read, the next look then
-        // sees another time.
-        let modified = std::fs::metadata(&path).and_then(|now| now.modified()).ok();
-        std::fs::read(&path).ok().map(|bytes| DiskMeta {
-            modified,
-            // Of what was read. For files such as `/proc/version` the system says 0.
-            len: bytes.len() as u64,
-            hash: watch::hash_bytes(&bytes),
-        })
-    };
-    Task::perform(read, move |meta| Message::DiskChangeObserved {
-        id,
-        base,
-        meta,
-    })
-}
-
 /// Look at the file at `path` now, as if the watch had reported it. It happens in the
 /// background, because a drive that no longer answers can take a minute (#424).
 fn look_at_file(path: Option<PathBuf>) -> Task<Message> {
     let look = on_own_thread(move || watch::look_at(Vec::from_iter(path)));
-    Task::perform(look, |seen| Message::DiskEvent(seen.unwrap_or_default()))
+    Task::perform(look, |looks| Message::DiskEvent {
+        looks: looks.unwrap_or_default(),
+        may_be_others: false,
+    })
 }
 
 /// Write the text of document `id` to `path`, with the line ending `eol` and in `encoding`
@@ -4191,10 +4273,17 @@ fn load_preferences() -> core::Preferences {
 /// [`load_preferences`] so that a test can save and load a temporary file and never
 /// touches the real settings.
 fn load_preferences_from(path: &Path) -> core::Preferences {
-    match core::io::read_file(path) {
-        Ok(text) => core::Preferences::from_json(&text),
-        Err(_) => core::Preferences::default(),
+    let Ok(text) = core::io::read_file(path) else {
+        return core::Preferences::default();
+    };
+    let mut prefs = core::Preferences::from_json(&text);
+    // Version 0.6.1 and older offered this font. In it no label can be read (#280).
+    for font in [&mut prefs.editor_font, &mut prefs.ui_font] {
+        if font == fonts::SYMBOL_FAMILY {
+            *font = fonts::BUNDLED_FAMILY.to_string();
+        }
     }
+    prefs
 }
 
 /// The file with the settings: `notepad-extra/preferences.json` in the user's folder
@@ -4256,6 +4345,11 @@ mod tests {
     /// Do the work that `task` has in the background, such as writing a file, and return
     /// the messages about its results.
     fn finish(task: Task<Message>) -> Vec<Message> {
+        results(task).collect()
+    }
+
+    /// The same, but each message comes as soon as it is there.
+    fn results(task: Task<Message>) -> impl Iterator<Item = Message> {
         use iced_test::futures::futures::executor::block_on_stream;
         use iced_test::runtime::{Action, task::into_stream};
         into_stream(task)
@@ -4265,7 +4359,6 @@ mod tests {
                 Action::Output(message) => Some(message),
                 _ => None,
             })
-            .collect()
     }
 
     /// Hands `message` to the shell and does everything that follows from it, as iced
@@ -4297,9 +4390,22 @@ mod tests {
         false
     }
 
+    /// What the app gets when it reads a file with these `bytes`. The time of the file is
+    /// missing.
+    pub(crate) fn read_as(bytes: impl Into<Vec<u8>>) -> Result<(DiskMeta, Vec<u8>), String> {
+        let bytes = bytes.into();
+        Ok((watch::fingerprint(Path::new(""), &bytes), bytes))
+    }
+
+    /// The file is not there.
+    pub(super) const GONE: Look = Err(ErrorKind::NotFound);
+
     /// The watcher reports `path`, and has looked at it.
     pub(super) fn watched(path: &Path) -> Message {
-        Message::DiskEvent(watch::look_at(vec![path.to_path_buf()]))
+        Message::DiskEvent {
+            looks: watch::look_at(vec![path.to_path_buf()]),
+            may_be_others: false,
+        }
     }
 
     /// Run the test `name` again in a process of its own, where the folders of the user are
@@ -4554,7 +4660,7 @@ mod tests {
         // Load a saved file "hello" (no trailing newline), like opening from disk.
         let _ = shell.update(Message::FileRead {
             file: FileToRead::opening("/tmp/greeting.txt"),
-            result: Ok("hello".as_bytes().to_vec()),
+            result: read_as("hello"),
         });
         assert!(!shell.core.active_doc().dirty(), "freshly loaded == clean");
         // Append "goodbye" then delete it again, ending back at "hello".
@@ -4741,7 +4847,7 @@ mod tests {
         let (mut shell, _) = Shell::new();
         let _ = shell.update(Message::FileRead {
             file: FileToRead::opening("/tmp/hello.rs"),
-            result: Ok("fn main() {}\n".as_bytes().to_vec()),
+            result: read_as("fn main() {}\n"),
         });
         assert_eq!(shell.core.active_doc().title(), "hello.rs");
         assert_eq!(shell.core.active_doc().language(), "Rust");
@@ -4760,7 +4866,7 @@ mod tests {
         let text = "abc\u{2029}\u{5e9}\u{5dc}\u{5d5}\u{5dd}\nnext line\n";
         let _ = shell.update(Message::FileRead {
             file: FileToRead::opening("/tmp/abc\u{2029}\u{5e9}\u{5dc}\u{5d5}\u{5dd}.txt"),
-            result: Ok(text.as_bytes().to_vec()),
+            result: read_as(text),
         });
         assert!(shell.error.is_none());
         assert_eq!(shell.core.active_doc().content(), text);
@@ -4958,7 +5064,7 @@ mod tests {
         let (mut shell, _) = Shell::new();
         let _ = shell.update(Message::FileRead {
             file: FileToRead::opening("/tmp/a.txt"),
-            result: Ok("aaa".as_bytes().to_vec()),
+            result: read_as("aaa"),
         });
         let _ = shell.update(Message::NewTab);
         let _ = shell.update(Message::Edit(paste("bbb")));
@@ -5280,7 +5386,7 @@ mod tests {
         let (mut shell, _) = Shell::new();
         let _ = shell.update(Message::FileRead {
             file: FileToRead::opening("/tmp/a.txt"),
-            result: Ok("aaa".as_bytes().to_vec()),
+            result: read_as("aaa"),
         }); // doc 0, clean
         let _ = shell.update(Message::NewTab); // doc 1, pristine blank, active
         let _ = shell.update(Message::TabClosed(0)); // close the clean loaded tab
@@ -5333,7 +5439,7 @@ mod tests {
         let (mut shell, _) = Shell::new();
         let _ = shell.update(Message::FileRead {
             file: FileToRead::opening("/tmp/keep.txt"),
-            result: Ok("keep".as_bytes().to_vec()),
+            result: read_as("keep"),
         }); // doc 0, clean
         let _ = shell.update(Message::NewTab); // doc 1, active
         let _ = shell.update(Message::Edit(paste("throwaway"))); // doc 1 dirty
@@ -5356,7 +5462,7 @@ mod tests {
         let (mut shell, _) = Shell::new();
         let _ = shell.update(Message::FileRead {
             file: FileToRead::opening("/tmp/doc.txt"),
-            result: Ok("orig".as_bytes().to_vec()),
+            result: read_as("orig"),
         }); // doc 0, clean, titled
         let _ = shell.update(Message::NewTab); // doc 1 (blank), active
         let _ = shell.update(Message::Edit(paste("second"))); // doc 1 content
@@ -5432,7 +5538,10 @@ mod tests {
         ));
         std::fs::remove_file(&path).unwrap();
         update_and_finish(&mut shell, watched(&path));
-        let gone = DiskStatus::Gone { answered: false };
+        let gone = DiskStatus::Gone {
+            answered: false,
+            look: GONE,
+        };
         assert_eq!(shell.core.docs[0].disk_status, gone);
         assert_eq!(shell.core.docs[1].disk_status, DiskStatus::InSync);
     }
@@ -5468,7 +5577,7 @@ mod tests {
         assert!(big.len() < LARGE_FILE_BYTES);
         let _ = shell.update(Message::FileRead {
             file: FileToRead::opening("/tmp/huge.log"),
-            result: Ok(big.into_bytes()),
+            result: read_as(big),
         });
         // The file waits for the answer. Nothing is loaded or shaped.
         let pending = shell
@@ -5496,7 +5605,7 @@ mod tests {
         assert!(wide.len() >= LARGE_FILE_BYTES && wide.len() < 2 * LARGE_FILE_BYTES);
         let _ = shell.update(Message::FileRead {
             file: FileToRead::opening("/tmp/wide.csv"),
-            result: Ok(wide.into_bytes()),
+            result: read_as(wide),
         });
         let pending = shell
             .confirm_load
@@ -5527,7 +5636,7 @@ mod tests {
         assert!(long.len() < LARGE_FILE_BYTES);
         let _ = shell.update(Message::FileRead {
             file: FileToRead::opening("/tmp/oneline.txt"),
-            result: Ok(long.into_bytes()),
+            result: read_as(long),
         });
         let pending = shell
             .confirm_load
@@ -5595,7 +5704,7 @@ mod tests {
         let (mut shell, _) = Shell::new();
         let _ = shell.update(Message::FileRead {
             file: FileToRead::opening("/tmp/small.txt"),
-            result: Ok("just a few lines\nnothing huge\n".as_bytes().to_vec()),
+            result: read_as("just a few lines\nnothing huge\n"),
         });
         assert!(shell.confirm_load.is_empty(), "no prompt for a small file");
         assert_eq!(
@@ -5712,7 +5821,7 @@ mod tests {
     fn read_gated(shell: &mut Shell, path: &str, big: String) {
         let _ = shell.update(Message::FileRead {
             file: FileToRead::opening(path),
-            result: Ok(big.into_bytes()),
+            result: read_as(big),
         });
     }
 
@@ -6003,11 +6112,9 @@ mod tests {
     fn close_request_and_ctrl_q_route_to_the_quit_guard() {
         // Closing the window (✕, Alt+F4) and Ctrl/⌘+Q both go through the check for
         // unsaved changes. They never end the app directly (#69).
-        let id = iced::window::Id::unique();
-        let status = iced::event::Status::Ignored;
         let close = iced::Event::Window(iced::window::Event::CloseRequested);
         assert!(matches!(
-            on_window_event(close, status, id),
+            on_window_event(&close),
             Some(Message::QuitRequested)
         ));
         // Ctrl/⌘+Q, whether the key arrives as "q" or as "Q".
@@ -6155,6 +6262,49 @@ mod tests {
         assert_eq!(shell.core.find.current.map(|m| m.start), Some(8));
     }
 
+    /// `Next` scrolls back to a match that is still selected, if it is the only one (#284).
+    #[test]
+    fn find_next_scrolls_back_to_the_only_match() {
+        use iced_test::runtime::user_interface::{Cache, UserInterface};
+        let (mut shell, _) = Shell::new();
+        let text = format!("needle\n{}", "short\n".repeat(200));
+        let _ = shell.update(Message::Edit(paste(&text)));
+        let _ = shell.update(Message::ToggleFind);
+        let _ = shell.update(Message::FindQueryChanged("needle".into()));
+
+        // The state of the widgets is kept from one frame to the next, as in the app.
+        let mut cache = Cache::default();
+        let mut renderer = iced::Renderer::new(iced::Font::DEFAULT, iced::Pixels(16.0));
+        let mut next_frame = |shell: &Shell| {
+            let window = iced::Size::new(1024.0, 768.0);
+            let built = std::mem::take(&mut cache);
+            let mut ui = UserInterface::build(shell.view(), window, built, &mut renderer);
+            let now = std::time::Instant::now();
+            let _ = ui.update(
+                &[iced::Event::Window(iced::window::Event::RedrawRequested(
+                    now,
+                ))],
+                iced::mouse::Cursor::Unavailable,
+                &mut renderer,
+                &mut iced::advanced::clipboard::Null,
+                &mut Vec::new(),
+            );
+            cache = ui.into_cache();
+        };
+        next_frame(&shell);
+        let scroll = text_editor::Action::Scroll { lines: 100 };
+        let _ = shell.update(Message::Edit(scroll));
+        next_frame(&shell);
+        let _ = shell.update(Message::FindNext);
+        next_frame(&shell);
+
+        // A click at the top of the view puts the caret into the first line that is there.
+        shell
+            .active_editor_mut()
+            .perform(text_editor::Action::Click(Point::new(5.0, 5.0)));
+        assert_eq!(shell.active_editor().cursor().position.line, 0);
+    }
+
     /// A field of the find bar makes the same steps as the text (#426).
     #[test]
     fn a_word_typed_in_a_field_before_the_same_letters_is_one_step() {
@@ -6248,7 +6398,7 @@ mod tests {
         let (mut shell, _) = Shell::new();
         let _ = shell.update(Message::FileRead {
             file: FileToRead::opening("/tmp/replace.txt"),
-            result: Ok(text.as_bytes().to_vec()),
+            result: read_as(text),
         });
         let _ = shell.update(Message::ToggleFind);
         let _ = shell.update(Message::FindQueryChanged(query.into()));
@@ -6332,18 +6482,18 @@ mod tests {
 
     #[test]
     fn replacing_all_leaves_the_caret_at_its_end_of_a_clicked_selection() {
-        // After a double or triple click the caret is where the user clicked, which can be
-        // the start of what is selected. That does not make the selection a backwards one.
+        // After a triple click the caret is where the user clicked, which can be the start of
+        // what is selected. That does not make the selection a backwards one.
         use text_editor::{Action, Motion};
         for (click, actions, caret, anchor) in [
             ((1, 0), vec![Action::SelectLine], (1, 13), (1, 0)),
             ((1, 0), vec![Action::SelectWord], (1, 3), (1, 0)),
-            // Whole words upwards: the caret is in the middle of the first one.
+            // Upwards from the end of the word, so the caret is at the start.
             (
                 (2, 5),
                 vec![Action::SelectWord, Action::Select(Motion::Up)],
-                (1, 4),
-                (2, 7),
+                (1, 7),
+                (2, 4),
             ),
         ] {
             let mut shell = shell_to_replace("foo\none two three\none two three\nfoo", "foo", "x");
@@ -6407,8 +6557,7 @@ mod tests {
 
     #[test]
     fn opening_find_takes_over_a_double_clicked_word() {
-        // For a word, the caret and the other end of the selection are the same place
-        // (#220). The search text has to be the word all the same.
+        // Regression (#220): the search text was not the word.
         let (mut shell, _) = Shell::new();
         let _ = shell.update(Message::Edit(paste("foo bar foo")));
         shell.active_editor_mut().move_to(Cursor {
@@ -6419,6 +6568,101 @@ mod tests {
         let _ = shell.update(Message::ToggleFind);
         assert_eq!(shell.core.find.query, "bar");
         assert_eq!(shell.core.find.count, 1);
+    }
+
+    /// A double-click on the match that is selected selects it once more. That is what the
+    /// user wants to search for now, also instead of a regular expression (#231, #307).
+    #[test]
+    fn ctrl_f_takes_over_a_double_click_on_the_match_and_not_the_match_alone() {
+        use text_editor::Action;
+        let click = || Action::Click(iced::Point::ORIGIN);
+        let ctrl_f = |shell: &mut Shell| {
+            let _ = shell.update(Message::OpenFind(FindField::Find));
+            shell.core.find.query.clone()
+        };
+        for (actions, query) in [
+            (vec![], "d.g"),
+            (vec![click(), Action::SelectWord], "dog"),
+            (vec![Action::SelectWord, Action::Scroll { lines: 1 }], "dog"),
+            // After the click somewhere else, the match is selected by dragging.
+            (vec![Action::SelectWord, click()], "d.g"),
+        ] {
+            let mut shell = shell_to_replace("cat dog cow dug", "d.g", "");
+            let _ = shell.update(Message::ToggleOption(FindOption::Regex));
+            let on_the_match = shell.active_editor().cursor();
+            for action in &actions {
+                let _ = shell.update(Message::Edit(action.clone()));
+            }
+            shell.active_editor_mut().move_to(on_the_match);
+            let selected = shell.active_editor().selection();
+            assert_eq!(selected.as_deref(), Some("dog"), "{actions:?}");
+            assert_eq!(ctrl_f(&mut shell), query, "after {actions:?}");
+        }
+
+        // The next match is selected by the search again.
+        let mut shell = shell_to_replace("cat dog cow dug", "d.g", "");
+        let _ = shell.update(Message::ToggleOption(FindOption::Regex));
+        let _ = shell.update(Message::Edit(Action::SelectWord));
+        let _ = shell.update(Message::FindNext);
+        assert_eq!(ctrl_f(&mut shell), "d.g");
+    }
+
+    /// `Next`, `Prev`, `Replace`, Ctrl+F and a text operation go by all that is selected after
+    /// a double-click or a triple-click, also if Shift and an arrow key have changed it (#231,
+    /// #307, #311).
+    #[test]
+    fn find_and_text_operations_go_by_what_was_selected_with_clicks() {
+        use text_editor::{Action, Motion};
+        let click = |actions: &[Action]| {
+            let mut shell = shell_to_replace("a dog\na dog, b dog\na dog", "dog", "X");
+            // Before the `g` of the first `dog` in the second line.
+            shell.active_editor_mut().move_to(Cursor {
+                position: Position { line: 1, column: 4 },
+                selection: None,
+            });
+            for action in actions {
+                let _ = shell.update(Message::Edit(action.clone()));
+            }
+            shell
+        };
+        let by = |motion| vec![Action::SelectWord, Action::Select(motion)];
+        for (actions, selected, next, changed) in [
+            (vec![Action::SelectWord], "dog", 15, "a DOG, b dog"),
+            (by(Motion::Left), "do", 15, "a DOg, b dog"),
+            (by(Motion::Right), "dog,", 15, "a DOG, b dog"),
+            (by(Motion::WordRight), "dog, b", 15, "a DOG, B dog"),
+            (by(Motion::End), "dog, b dog", 21, "a DOG, B DOG"),
+            (by(Motion::Home), "a ", 8, "A dog, b dog"),
+            (vec![Action::SelectLine], "a dog, b dog", 21, "A DOG, B DOG"),
+        ] {
+            let mut shell = click(&actions);
+            let is_selected = |shell: &Shell| {
+                let selection = shell.active_editor().selection();
+                assert_eq!(selection.as_deref(), Some(selected), "{actions:?}");
+            };
+            is_selected(&shell);
+            for (step, start) in [(Message::FindNext, next), (Message::FindPrev, 2)] {
+                let _ = shell.update(step.clone());
+                let found = shell.core.find.current.map(|m| m.start);
+                assert_eq!(found, Some(start), "{step:?} after {actions:?}");
+                shell = click(&actions);
+            }
+            let _ = shell.update(Message::ReplaceOne);
+            let text = shell.core.active_doc().content();
+            assert_eq!(text, "a dog\na X, b dog\na dog", "{actions:?}");
+
+            let mut shell = click(&actions);
+            let _ = shell.update(Message::OpenFind(FindField::Find));
+            assert_eq!(shell.core.find.query, selected, "{actions:?}");
+            is_selected(&shell);
+
+            let mut shell = click(&actions);
+            let _ = shell.update(Message::SelectTextOp("UPPERCASE".into()));
+            let text = shell.core.active_doc().content();
+            assert_eq!(text, format!("a dog\n{changed}\na dog"), "{actions:?}");
+            let selection = shell.active_editor().selection();
+            assert_eq!(selection, Some(selected.to_uppercase()), "{actions:?}");
+        }
     }
 
     #[test]
@@ -6485,7 +6729,7 @@ mod tests {
     }
 
     /// The two selections that come from a click (#220): a double-click selects a word, a
-    /// triple-click a line. The caret stays where the user clicked, in the middle.
+    /// triple-click a line.
     const CLICK_SELECTIONS: [text_editor::Action; 2] = [
         text_editor::Action::SelectWord,
         text_editor::Action::SelectLine,
@@ -6493,7 +6737,8 @@ mod tests {
 
     #[test]
     fn a_double_clicked_word_and_a_triple_clicked_line_count_in_the_status_bar() {
-        for (select, length) in CLICK_SELECTIONS.into_iter().zip([5, 12]) {
+        // The caret goes to the end of the word (#307), or stays where it is in the line.
+        for (select, (length, column)) in CLICK_SELECTIONS.into_iter().zip([(5, 6), (12, 2)]) {
             let (mut shell, _) = Shell::new();
             let _ = shell.update(Message::Edit(paste("one\nzwölf wörter")));
             shell.active_editor_mut().move_to(Cursor {
@@ -6503,7 +6748,7 @@ mod tests {
             let _ = shell.update(Message::Edit(select.clone()));
             let s = shell.status();
             assert_eq!(s.selection, length, "{select:?}");
-            assert_eq!((s.line, s.column), (2, 2), "{select:?} leaves the caret");
+            assert_eq!((s.line, s.column), (2, column), "{select:?}");
             // Moving the caret ends the selection, and with it the number.
             let _ = shell.update(Message::Edit(text_editor::Action::Move(
                 text_editor::Motion::Right,
@@ -6517,7 +6762,7 @@ mod tests {
         let (mut shell, _) = Shell::new();
         let _ = shell.update(Message::FileRead {
             file: FileToRead::opening("/tmp/x.rs"),
-            result: Ok("fn main() {}\r\nok\r\n".as_bytes().to_vec()),
+            result: read_as("fn main() {}\r\nok\r\n"),
         });
         let s = shell.status();
         assert_eq!(s.language, "Rust");
@@ -6534,7 +6779,7 @@ mod tests {
         let bytes = vec![0xFF, 0xFE, b'h', 0x00, b'i', 0x00];
         let _ = shell.update(Message::FileRead {
             file: FileToRead::opening("/tmp/u16.txt"),
-            result: Ok(bytes),
+            result: read_as(bytes),
         });
         assert_eq!(shell.core.active_doc().content(), "hi");
         assert_eq!(shell.status().encoding, "UTF-16 LE");
@@ -6550,7 +6795,7 @@ mod tests {
         let bytes = vec![b'i', b't', 0x92, b's'];
         let _ = shell.update(Message::FileRead {
             file: FileToRead::opening("/tmp/win.txt"),
-            result: Ok(bytes),
+            result: read_as(bytes),
         });
         assert!(
             shell.error.is_none(),
@@ -6718,7 +6963,7 @@ mod tests {
         let (mut shell, _) = Shell::new();
         let _ = shell.update(Message::FileRead {
             file: FileToRead::opening("/tmp/classic-mac.txt"),
-            result: Ok(b"one\rtwo\rthree".to_vec()),
+            result: read_as(b"one\rtwo\rthree"),
         });
         assert_eq!(shell.active_editor().line_count(), 3);
         shell
@@ -6826,7 +7071,7 @@ mod tests {
                 let (mut shell, _) = Shell::new();
                 let _ = shell.update(Message::FileRead {
                     file: FileToRead::opening("/tmp/words.txt"),
-                    result: Ok(text.clone().into_bytes()),
+                    result: read_as(text.clone()),
                 });
                 shell.active_editor_mut().move_to(Cursor {
                     position: Position { line: 1, column: 7 },
@@ -6948,7 +7193,7 @@ mod tests {
                 let (mut shell, _) = Shell::new();
                 let _ = shell.update(Message::FileRead {
                     file: FileToRead::opening("/tmp/lines.txt"),
-                    result: Ok(before.replace('|', "").into_bytes()),
+                    result: read_as(before.replace('|', "")),
                 });
                 let editor = shell.active_editor_mut();
                 let (position, _) = editor.position_of(before.find('|').unwrap());
@@ -6968,9 +7213,8 @@ mod tests {
 
     #[test]
     fn a_word_selection_made_longer_with_the_keyboard_counts_in_full() {
-        // Shift and an arrow key after a double-click move the caret on, and the editor
-        // goes on selecting whole words (#220). The start of the first word is on another
-        // line than the caret here.
+        // Shift and an arrow key after a double-click go on from the end of the word (#311).
+        // The start of the selection is on another line than the caret here.
         let (mut shell, _) = Shell::new();
         let _ = shell.update(Message::Edit(paste("one two\nseventh four")));
         shell.active_editor_mut().move_to(Cursor {
@@ -7124,7 +7368,7 @@ mod tests {
         let started = std::time::Instant::now();
         let _ = shell.update(Message::FileRead {
             file: FileToRead::opening("/tmp/ten-thousand.txt"),
-            result: Ok(text.into_bytes()),
+            result: read_as(text),
         });
         let loading = started.elapsed();
         let _ = shell.update(Message::Edit(paste("edited ")));
@@ -7172,6 +7416,8 @@ mod tests {
             FindNext(String),
             GoTo(usize),
             Transform(&'static str),
+            /// Tab, or Shift+Tab for `true`.
+            TabKey(bool),
         }
 
         fn motion() -> impl Strategy<Value = text_editor::Motion> {
@@ -7223,6 +7469,7 @@ mod tests {
                     Just("Trim Trailing Whitespace"),
                 ]
                 .prop_map(Op::Transform),
+                any::<bool>().prop_map(Op::TabKey),
             ]
         }
 
@@ -7261,6 +7508,7 @@ mod tests {
                     Message::GoToSubmit,
                 ],
                 Op::Transform(label) => vec![Message::SelectTextOp(label.to_string())],
+                Op::TabKey(shift) => vec![Message::TabKeyPressed { shift }],
             };
             for message in messages {
                 let _ = shell.update(message);
@@ -7338,7 +7586,7 @@ mod tests {
                 core::Decode::Strict(core::FileEncoding::default())
             },
         };
-        let result = Ok(bytes.as_bytes().to_vec());
+        let result = read_as(bytes);
         Message::FileRead { file, result }
     }
 
@@ -7353,7 +7601,7 @@ mod tests {
             let (mut shell, _) = Shell::new();
             let _ = shell.update(Message::FileRead {
                 file: FileToRead::opening("/tmp/a.txt"),
-                result: Ok(b"old a".to_vec()),
+                result: read_as(b"old a"),
             });
             let a = shell.core.active_doc().id;
             let _ = shell.update(Message::NewTab);
@@ -7392,7 +7640,7 @@ mod tests {
         let (mut shell, _) = Shell::new();
         let _ = shell.update(Message::FileRead {
             file: FileToRead::opening("/tmp/a.txt"),
-            result: Ok(b"a".to_vec()),
+            result: read_as(b"a"),
         });
         let a = shell.core.active_doc().id;
         let _ = shell.update(Message::NewTab);
@@ -7611,6 +7859,19 @@ mod tests {
     }
 
     #[test]
+    fn reopening_asks_before_it_loses_a_text_that_was_kept() {
+        // Regression (#404): the text was gone, and it was nowhere else.
+        let (mut shell, path, _dir) = open_a_real_file();
+        std::fs::write(&path, "theirs").expect("change the file");
+        update_and_finish(&mut shell, watched(&path));
+        let id = shell.core.active_doc().id;
+        let _ = shell.update(Message::KeepMyChanges(id));
+        update_and_finish(&mut shell, Message::ReopenAs("Windows-1252".to_string()));
+        assert_eq!(shell.core.active_doc().content(), "hello");
+        assert_eq!(queued(&shell), [path.as_path()]);
+    }
+
+    #[test]
     fn a_refused_reopening_does_not_ask_and_keeps_the_changes() {
         let dir = tempfile::tempdir().expect("tempdir");
         let path = dir.path().join("cafe.txt");
@@ -7670,7 +7931,7 @@ mod tests {
         let (mut shell, _) = Shell::new();
         let _ = shell.update(Message::FileRead {
             file: FileToRead::opening("/tmp/x.txt"),
-            result: Ok("plain".as_bytes().to_vec()),
+            result: read_as("plain"),
         });
         let id = shell.core.active_doc().id;
         // A reopen as UTF-16 LE with an odd number of bytes, which cannot be valid.
@@ -7683,7 +7944,7 @@ mod tests {
                 decode: core::Decode::Strict(utf_16),
                 ..FileToRead::opening("/tmp/x.txt")
             },
-            result: Ok(vec![0x00, 0x01, 0x02]),
+            result: read_as(vec![0x00, 0x01, 0x02]),
         });
         assert!(
             shell.error.is_some(),
@@ -7729,7 +7990,7 @@ mod tests {
         let (mut shell, _) = Shell::new();
         let _ = shell.update(Message::FileRead {
             file: FileToRead::opening("/tmp/x.rs"),
-            result: Ok("fn main() {}\n".as_bytes().to_vec()),
+            result: read_as("fn main() {}\n"),
         });
         assert_eq!(shell.status().language, "Rust"); // auto-detected
 
@@ -7759,7 +8020,7 @@ mod tests {
         // choice by the user.
         let _ = shell.update(Message::FileRead {
             file: FileToRead::opening("/tmp/Cargo.toml"),
-            result: Ok("[package]\nname = \"x\"\n".as_bytes().to_vec()),
+            result: read_as("[package]\nname = \"x\"\n"),
         });
         assert_eq!(shell.core.active_doc().manual_lang, None, "still on auto");
         assert_eq!(
@@ -7780,33 +8041,30 @@ mod tests {
     }
 
     #[test]
-    fn updates_flip_the_repaint_nudge_except_cursor_tracking() {
-        // Every message flips the nudge, which makes that frame redraw the whole
+    fn updates_count_up_the_repaint_nudge_except_cursor_tracking() {
+        // Every message counts up the nudge, which makes that frame redraw the whole
         // window. The exceptions are pointer movements and resizing (ADR-0072).
         let (mut shell, _) = Shell::new();
         let base = shell.repaint_nudge;
 
-        // Opening a file flips it.
+        // Opening a file counts.
         let _ = shell.update(Message::FileRead {
             file: FileToRead::opening("/tmp/x.rs"),
-            result: Ok("fn main() {}\n".as_bytes().to_vec()),
+            result: read_as("fn main() {}\n"),
         });
-        assert_ne!(
-            shell.repaint_nudge, base,
-            "opening a file must flip the nudge"
-        );
+        assert_ne!(shell.repaint_nudge, base, "opening a file must count");
         let after_open = shell.repaint_nudge;
 
         // So does a message that has nothing to do with the file or its language.
         let _ = shell.update(Message::ToggleWordWrap);
         assert_ne!(
             shell.repaint_nudge, after_open,
-            "every painting update must flip the nudge, not just language changes"
+            "every painting update must count, not just language changes"
         );
         let after_toggle = shell.repaint_nudge;
 
         // A movement of the pointer changes nothing on screen and comes all the time,
-        // so it must *not* flip the nudge (#97 item 3, ADR-0072). It cannot move the
+        // so it must *not* count (#97 item 3, ADR-0072). It cannot move the
         // caret either, so it must not refresh the readouts (ADR-0162). To show that,
         // the caret is moved first without the readouts knowing.
         let cached = shell.status().clone();
@@ -7817,7 +8075,7 @@ mod tests {
         let _ = shell.update(Message::EditorCursorMoved(Point::new(3.0, 4.0)));
         assert_eq!(
             shell.repaint_nudge, after_toggle,
-            "cursor tracking must not flip the nudge"
+            "cursor tracking must not count"
         );
         assert_eq!(
             shell.status(),
@@ -7825,7 +8083,7 @@ mod tests {
             "cursor tracking must not refresh the readouts"
         );
 
-        // Choosing a language flips the nudge again, and refreshes the readouts with
+        // Choosing a language counts again, and refreshes the readouts with
         // the caret as it is now.
         let _ = shell.update(Message::SetLanguage("Python".to_string()));
         assert_ne!(shell.repaint_nudge, after_toggle);
@@ -7834,23 +8092,28 @@ mod tests {
             (4, "Python"),
             "a painting update refreshes the readouts"
         );
+    }
 
-        // The nudged background is a different colour, so `present` in iced sees a
-        // change and redraws the whole window.
-        let plain = Shell {
-            repaint_nudge: false,
-            ..Shell::new().0
+    /// iced handles all waiting messages before it draws the next frame. That frame has another
+    /// background than the last one, so `present` in iced redraws the whole window (#412). With
+    /// the 256th message the colours start again. Nobody sees them.
+    #[test]
+    fn several_messages_before_a_frame_still_redraw_the_whole_window() {
+        let (mut shell, _) = Shell::new();
+        for theme in ["light", "dark"] {
+            let background = |shell: &Shell| shell.app_style(&shell.theme()).background_color;
+            let last_frame = background(&shell);
+            let plain = shell.tokens().app_bg;
+            for messages in 1..=255 {
+                let _ = shell.update(Message::ScrollNudge);
+                let now = background(&shell);
+                assert_ne!(now, last_frame, "{messages} messages, {theme} theme");
+                let off = plain.b - now.b;
+                assert!((0.0..1.0 / 255.0).contains(&off), "{off} off");
+                assert_eq!((now.r, now.g), (plain.r, plain.g));
+            }
+            let _ = shell.update(Message::ToggleTheme);
         }
-        .app_style(&iced::Theme::Light);
-        let nudged = Shell {
-            repaint_nudge: true,
-            ..Shell::new().0
-        }
-        .app_style(&iced::Theme::Light);
-        assert_ne!(
-            plain.background_color, nudged.background_color,
-            "the nudge must change the clear colour"
-        );
     }
 
     #[test]
@@ -7858,7 +8121,7 @@ mod tests {
         let (mut shell, _) = Shell::new();
         let _ = shell.update(Message::FileRead {
             file: FileToRead::opening("/tmp/x.rs"),
-            result: Ok("fn main() {}\n".as_bytes().to_vec()),
+            result: read_as("fn main() {}\n"),
         });
         let _ = shell.update(Message::SetLanguage(notepad_syntax::PLAIN_TEXT.to_string()));
         assert_eq!(shell.core.active_doc().language(), "Plain Text");
@@ -7869,7 +8132,7 @@ mod tests {
         let (mut shell, _) = Shell::new();
         let _ = shell.update(Message::FileRead {
             file: FileToRead::opening("/tmp/x.rs"),
-            result: Ok("code".as_bytes().to_vec()),
+            result: read_as("code"),
         });
         let _ = shell.update(Message::SetLanguage("Python".into()));
         let _ = shell.update(Message::SetLanguage(group_header("Popular")));
@@ -8095,6 +8358,22 @@ mod tests {
         let (mut shell, _) = Shell::new();
         let _ = shell.update(Message::Edit(paste("abc")));
         assert!(shell.active_bracket().is_none());
+    }
+
+    /// While something is selected, no bracket is marked, because the mark would look like
+    /// part of the selection (#363).
+    #[test]
+    fn active_bracket_is_none_while_something_is_selected() {
+        let (mut shell, _) = Shell::new();
+        let _ = shell.update(Message::Edit(paste("(x)")));
+        let _ = shell.update(Message::Edit(text_editor::Action::Select(
+            text_editor::Motion::Left,
+        )));
+        assert!(shell.active_bracket().is_none(), "the `)` is selected");
+        let _ = shell.update(Message::Edit(text_editor::Action::Move(
+            text_editor::Motion::Right,
+        )));
+        assert!(shell.active_bracket().is_some(), "nothing is selected");
     }
 
     #[test]
@@ -8355,6 +8634,26 @@ mod tests {
         assert_eq!(load_preferences_from(&old), core::Preferences::default());
     }
 
+    /// Version 0.6.1 could save it (#280).
+    #[test]
+    fn saved_settings_with_the_font_for_iceds_symbols_get_the_built_in_one() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let path = dir.path().join("preferences.json");
+        let load = |editor: &str, ui: &str| {
+            let saved = core::Preferences {
+                editor_font: editor.to_string(),
+                ui_font: ui.to_string(),
+                ..core::Preferences::default()
+            };
+            std::fs::write(&path, saved.to_json()).expect("write the settings");
+            let loaded = load_preferences_from(&path);
+            [loaded.editor_font, loaded.ui_font]
+        };
+        let built_in = fonts::BUNDLED_FAMILY;
+        assert_eq!(load("Iced-Icons", "Inter"), [built_in, "Inter"]);
+        assert_eq!(load("Inter", "Iced-Icons"), ["Inter", built_in]);
+    }
+
     #[test]
     fn font_pickers_change_the_core_fonts_independently() {
         // Each picker changes its own setting and leaves the other alone. Both start
@@ -8449,7 +8748,7 @@ mod tests {
                 let (mut shell, _) = Shell::new();
                 let _ = shell.update(Message::FileRead {
                     file: FileToRead::opening(path.clone()),
-                    result: Ok(file.as_bytes().to_vec()),
+                    result: read_as(file),
                 });
                 let _ = shell.update(message.clone());
                 assert_eq!(save(&mut shell, &path), saved, "{message:?} into {file:?}");
@@ -8496,7 +8795,7 @@ mod tests {
     /// [`super::on_key`] for a key whose place on the keyboard does not matter.
     fn on_key(key: Key, modifiers: Modifiers) -> Option<Message> {
         let nowhere = Physical::Unidentified(NativeCode::Unidentified);
-        super::on_key(None, &key, nowhere, modifiers)
+        super::on_key(None, &key, &key, nowhere, modifiers)
     }
 
     #[test]
@@ -8601,10 +8900,39 @@ mod tests {
 
     /// What Ctrl or Cmd does together with the key at `place` if that key types `c`.
     fn command_at(place: Code, c: &str) -> String {
-        format!(
-            "{:?}",
-            super::on_key(None, &ch(c), Physical::Code(place), cmd())
-        )
+        command_with(place, ch(c), ch(c))
+    }
+
+    /// The same for a key that types something else with Shift or Num Lock.
+    fn command_with(place: Code, key: Key, modified: Key) -> String {
+        let place = Physical::Code(place);
+        format!("{:?}", super::on_key(None, &key, &modified, place, cmd()))
+    }
+
+    /// #389. Of several shortcuts for the same thing, one is enough.
+    #[test]
+    fn the_man_page_names_every_shortcut() {
+        let man = include_str!("../../../packaging/linux/notepad-extra.1");
+        let names = |shortcut: &str| {
+            man.split_whitespace()
+                .any(|word| word.trim_matches('"') == shortcut)
+        };
+        let mut found = std::collections::BTreeMap::<String, bool>::new();
+        for (held, prefix) in [(cmd(), "Ctrl+"), (cmd() | Modifiers::SHIFT, "Ctrl+Shift+")] {
+            for key in ' '..='~' {
+                let key = key.to_ascii_uppercase().to_string();
+                if let Some(message) = on_key(ch(&key), held) {
+                    *found.entry(format!("{message:?}")).or_default() |=
+                        names(&format!("{prefix}{key}"));
+                }
+            }
+        }
+        assert!(found.contains_key("QuitRequested"));
+        let missing: Vec<_> = found.iter().filter(|(_, named)| !**named).collect();
+        assert!(missing.is_empty(), "{missing:?}");
+        for shortcut in ["F3", "Shift+F3", "Esc", "Tab", "Shift+Tab"] {
+            assert!(names(shortcut), "{shortcut}");
+        }
     }
 
     #[test]
@@ -8632,7 +8960,8 @@ mod tests {
         // A Thai keyboard has a letter in the place of the 0.
         assert_eq!(command_at(Code::Digit0, "จ"), "Some(ZoomReset)");
         let place = Physical::Code(Code::KeyS);
-        let save_as = super::on_key(None, &ch("ы"), place, cmd() | Modifiers::SHIFT);
+        let (key, held) = (ch("ы"), cmd() | Modifiers::SHIFT);
+        let save_as = super::on_key(None, &key, &key, place, held);
         assert!(matches!(save_as, Some(Message::SaveAs)));
     }
 
@@ -8654,6 +8983,36 @@ mod tests {
         }
     }
 
+    /// #367
+    #[test]
+    fn a_digit_or_sign_that_needs_shift_or_num_lock_counts_with_it() {
+        let insert = || Key::Named(Named::Insert);
+        for (keyboard, place, key, modified, wanted) in [
+            ("French", Code::Digit0, ch("à"), ch("0"), "Some(ZoomReset)"),
+            ("Czech", Code::Digit0, ch("é"), ch("0"), "Some(ZoomReset)"),
+            ("Hungarian", Code::Digit7, ch("7"), ch("="), "Some(ZoomIn)"),
+            ("Turkish", Code::Digit4, ch("4"), ch("+"), "Some(ZoomIn)"),
+            (
+                "number pad",
+                Code::Numpad0,
+                insert(),
+                ch("0"),
+                "Some(ZoomReset)",
+            ),
+            // Without Shift or Num Lock it is not that character.
+            ("French", Code::Digit0, ch("à"), ch("à"), "None"),
+            ("number pad", Code::Numpad0, insert(), insert(), "None"),
+            // If the key is a shortcut without Shift, that one counts.
+            ("French", Code::Digit6, ch("-"), ch("6"), "Some(ZoomOut)"),
+            ("German", Code::Digit0, ch("0"), ch("="), "Some(ZoomReset)"),
+            // The letters a, c, v and x with Shift are not for the table either.
+            ("English", Code::KeyC, ch("c"), ch("C"), "None"),
+        ] {
+            let got = command_with(place, key.clone(), modified);
+            assert_eq!(got, wanted, "{keyboard} {key:?}");
+        }
+    }
+
     #[test]
     fn ctrl_and_alt_together_are_no_shortcut_on_windows() {
         // They are AltGr there, and with Q a German keyboard types `@`.
@@ -8662,11 +9021,12 @@ mod tests {
     }
 
     #[test]
-    fn on_event_passes_window_events_on_and_leaves_key_presses_alone() {
+    fn on_event_leaves_keys_and_window_events_alone() {
         let id = iced::window::Id::unique();
         let status = iced::event::Status::Ignored;
 
-        // `on_key` has carried out a shortcut (Ctrl+S) already. Here it would run twice.
+        // The widget around the window has carried them out already. Here they would run
+        // twice, and too early (#432).
         let key = iced::Event::Keyboard(iced::keyboard::Event::KeyPressed {
             key: ch("s"),
             modified_key: ch("s"),
@@ -8680,13 +9040,8 @@ mod tests {
         });
         assert!(on_event(key, status, id).is_none());
 
-        // An event that is not from the keyboard still reaches `on_window_event`, here
-        // a dropped file.
-        let dropped = iced::Event::Window(iced::window::Event::FileDropped("/tmp/x.txt".into()));
-        assert!(matches!(
-            on_event(dropped, status, id),
-            Some(Message::FileDropped(_))
-        ));
+        let close = iced::Event::Window(iced::window::Event::CloseRequested);
+        assert!(on_event(close, status, id).is_none());
 
         // Letting go of a key is no shortcut and gives nothing.
         let released = iced::Event::Keyboard(iced::keyboard::Event::KeyReleased {
@@ -8750,27 +9105,24 @@ mod tests {
         // Each part of a drag gives its own message: a file is over the window, the
         // drag has left it, a file was dropped. Window events that do not matter give
         // nothing.
-        let id = iced::window::Id::unique();
-        let status = iced::event::Status::Ignored;
-
         let hovered = iced::Event::Window(iced::window::Event::FileHovered("/tmp/x.txt".into()));
         assert!(matches!(
-            on_window_event(hovered, status, id),
+            on_window_event(&hovered),
             Some(Message::FilesHovered)
         ));
         let left = iced::Event::Window(iced::window::Event::FilesHoveredLeft);
         assert!(matches!(
-            on_window_event(left, status, id),
+            on_window_event(&left),
             Some(Message::FilesHoveredLeft)
         ));
         let dropped = iced::Event::Window(iced::window::Event::FileDropped("/tmp/x.txt".into()));
         assert!(matches!(
-            on_window_event(dropped, status, id),
+            on_window_event(&dropped),
             Some(Message::FileDropped(p)) if p == Path::new("/tmp/x.txt")
         ));
         // A window event that does not matter gives nothing.
         let other = iced::Event::Window(iced::window::Event::Unfocused);
-        assert!(on_window_event(other, status, id).is_none());
+        assert!(on_window_event(&other).is_none());
     }
 
     #[test]
@@ -8788,7 +9140,7 @@ mod tests {
             Some(Message::ScrollNudge)
         ));
 
-        // `update` flips the nudge for it, so the next frame redraws the whole window.
+        // `update` counts up the nudge for it, so the next frame redraws the whole window.
         let (mut shell, _) = Shell::new();
         let before = shell.repaint_nudge;
         let _ = shell.update(Message::ScrollNudge);
@@ -8796,8 +9148,8 @@ mod tests {
         // A few more frames after the scroll do the same: while the counter is not 0,
         // `subscription` sends a `ScrollSettle` with each frame.
         assert!(shell.scroll_settle > 0, "scroll arms the settle window");
-        // Each of them flips the nudge again and counts down. At 0 the app only redraws
-        // when something happens.
+        // Each of them counts up the nudge again, and `scroll_settle` down. At 0 the app
+        // only redraws when something happens.
         let mut guard = 0;
         while shell.scroll_settle > 0 {
             let prev = shell.repaint_nudge;
@@ -9003,7 +9355,7 @@ mod tests {
         // The last one was dropped twice, and the second read is done after the change.
         let read_before = Message::FileRead {
             file: FileToRead::opening(path.clone()),
-            result: Ok(b"old".to_vec()),
+            result: read_as(b"old"),
         };
         for message in [
             Message::FileDropped(path.clone()),
@@ -9033,7 +9385,10 @@ mod tests {
         drop_file(&mut shell, &path);
         std::fs::remove_file(&path).expect("delete the file");
         drop_file(&mut shell, &path);
-        let gone = DiskStatus::Gone { answered: false };
+        let gone = DiskStatus::Gone {
+            answered: false,
+            look: GONE,
+        };
         assert_eq!(shell.core.active_doc().disk_status, gone);
         assert_eq!(shell.core.docs.len(), 1);
     }
@@ -9077,7 +9432,7 @@ mod tests {
         assert_eq!(shell.core.docs.len(), 1, "it is open by another path");
         let doc = shell.core.active_doc();
         assert_eq!(doc.content(), "mine, old");
-        assert_eq!(doc.disk_status, DiskStatus::InSync, "no change since then");
+        assert!(!doc.disk_status.is_announced(), "no change since then");
     }
 
     #[test]
@@ -9782,11 +10137,13 @@ mod tests {
     // ---- External-change watch (#51) ----
 
     /// Opens a file with this content in a tab, with the `FileRead` that the app would
-    /// send. The tab then has a fingerprint to compare a change on disk with.
+    /// send. The tab then has a fingerprint to compare a change on disk with, with the time
+    /// of the file at `path`, if there is one.
     fn open_file(shell: &mut Shell, path: &str, content: &str) -> TabId {
+        let bytes = content.as_bytes().to_vec();
         let _ = shell.update(Message::FileRead {
             file: FileToRead::opening(path),
-            result: Ok(content.as_bytes().to_vec()),
+            result: Ok((watch::fingerprint(Path::new(path), &bytes), bytes)),
         });
         shell.core.active_doc().id
     }
@@ -9833,8 +10190,12 @@ mod tests {
     /// its fingerprint.
     fn checked(shell: &mut Shell, id: TabId, meta: Option<DiskMeta>) {
         let doc = shell.core.docs.iter().find(|d| d.id == id);
-        let base = doc.and_then(|doc| doc.disk_meta().copied());
-        let _ = shell.update(Message::DiskChangeObserved { id, base, meta });
+        let _ = shell.update(Message::DiskChangeObserved {
+            id,
+            path: doc.and_then(|doc| doc.path.clone()).unwrap_or_default(),
+            base: doc.and_then(|doc| doc.disk_meta().copied()),
+            meta: meta.ok_or(GONE),
+        });
     }
 
     #[test]
@@ -9917,7 +10278,10 @@ mod tests {
         let (mut shell, _) = Shell::new();
         let id = open_file(&mut shell, "/tmp/note.txt", "hello");
         checked(&mut shell, id, None);
-        let gone = DiskStatus::Gone { answered: false };
+        let gone = DiskStatus::Gone {
+            answered: false,
+            look: GONE,
+        };
         assert_eq!(shell.core.active_doc().disk_status, gone);
         assert_eq!(
             shell.active_editor().text().trim_end(),
@@ -9963,7 +10327,7 @@ mod tests {
         let id = open_file(&mut shell, "/tmp/note.txt", "hello");
         checked(&mut shell, id, Some(changed_meta()));
         let _ = shell.update(Message::KeepMyChanges(id));
-        assert_eq!(shell.core.active_doc().disk_status, DiskStatus::InSync);
+        assert!(!shell.announces_disk_change());
     }
 
     /// `first.txt` and `second.txt` have unsaved edits, and another program has changed
@@ -10008,6 +10372,21 @@ mod tests {
         let second = answer_after_a_tab_switch(Message::KeepMyChanges);
         assert_eq!(second.content(), "mine, old");
         assert!(!second.disk_status.is_announced());
+    }
+
+    #[test]
+    fn save_as_in_the_bar_is_for_the_file_that_the_bar_names() {
+        // Regression (#447): the user picked a name, and the text of the active tab was saved
+        // under it.
+        let (mut shell, _) = Shell::new();
+        open_file(&mut shell, "/tmp/first.txt", "first");
+        let second = open_file(&mut shell, "/tmp/second.txt", "second");
+        let _ = shell.update(Message::TabSelected(0));
+        let task = shell.update(Message::SaveTabAs(second));
+        assert_eq!(task.units(), 1, "the file picker opens");
+        let _ = shell.update(Message::TabClosed(1));
+        let task = shell.update(Message::SaveTabAs(second));
+        assert_eq!(task.units(), 0, "no file picker for the active tab");
     }
 
     #[test]
@@ -10217,7 +10596,13 @@ mod tests {
                 result,
             };
             update_and_finish(&mut shell, done);
-            assert_eq!(status(&shell), DiskStatus::Gone { answered: false });
+            assert_eq!(
+                status(&shell),
+                DiskStatus::Gone {
+                    answered: false,
+                    look: GONE
+                }
+            );
         }
     }
 
@@ -10274,7 +10659,7 @@ mod tests {
         let mut work = into_stream(task).expect("a window to close");
         assert!(matches!(block_on(work.next()), Some(Action::Window(_))));
         let look = block_on(work.next());
-        let is_look = |action| matches!(action, Action::Output(Message::DiskEvent(_)));
+        let is_look = |action| matches!(action, Action::Output(Message::DiskEvent { .. }));
         assert!(look.is_some_and(is_look));
     }
 
@@ -10292,8 +10677,13 @@ mod tests {
             let disk = watch::fingerprint(&path, b"one");
             saved(&mut shell, id, path.to_str().unwrap(), disk);
             std::fs::write(&path, on_disk).expect("a file");
-            let meta = Some(half_written());
-            update_and_finish(&mut shell, Message::DiskChangeObserved { id, base, meta });
+            let result = Message::DiskChangeObserved {
+                id,
+                path: path.clone(),
+                base,
+                meta: Ok(half_written()),
+            };
+            update_and_finish(&mut shell, result);
             assert_eq!(offers_reload(&shell), is_change);
         }
     }
@@ -10391,7 +10781,7 @@ mod tests {
     fn open_unreadable(shell: &mut Shell, path: &str) -> TabId {
         let _ = shell.update(Message::FileRead {
             file: FileToRead::opening(path),
-            result: Ok(b"\xEF\xBB\xBFa\xFFb\n".to_vec()),
+            result: read_as(b"\xEF\xBB\xBFa\xFFb\n"),
         });
         shell.core.active_doc().id
     }
@@ -10432,12 +10822,22 @@ mod tests {
 
     #[test]
     fn one_question_names_both_reasons_not_to_overwrite_a_file() {
+        for kept in [false, true] {
+            both_reasons_in_one_question(kept);
+        }
+    }
+
+    /// `kept` is whether the user answers "Keep mine" before the save.
+    fn both_reasons_in_one_question(kept: bool) {
         let (mut shell, _) = Shell::new();
         let id = open_unreadable(&mut shell, "/tmp/old.txt");
         checked(&mut shell, id, Some(changed_meta()));
         // The message about the bytes does not take the place of this one.
         assert!(shell.error.is_some());
         assert!(shows(&shell, "\u{201c}old.txt\u{201d} changed on disk."));
+        if kept {
+            let _ = shell.update(Message::KeepMyChanges(id));
+        }
         let _ = shell.update(Message::Save);
         assert!(shows(
             &shell,
@@ -10513,7 +10913,7 @@ mod tests {
                 tab: Some(id),
                 decode: core::Decode::Strict(core::FileEncoding::default()),
             },
-            result: Ok(b"a\xFFb".to_vec()),
+            result: read_as(b"a\xFFb"),
         });
         assert!(shell.error.is_some());
         assert_eq!(overwrite_question(&shell), Some(id));
@@ -10707,7 +11107,7 @@ mod tests {
                 tab: Some(id),
                 decode,
             },
-            result: Ok(b"\xC3\xBC caf\xC3".to_vec()),
+            result: read_as(b"\xC3\xBC caf\xC3"),
         };
         let utf_8 = core::FileEncoding::default();
         let _ = shell.update(read(core::Decode::Keep(utf_8)));
@@ -10780,7 +11180,10 @@ mod tests {
 
         std::fs::rename(&path, &elsewhere).expect("move it away");
         check_file(&mut shell, &path);
-        let gone = DiskStatus::Gone { answered: false };
+        let gone = DiskStatus::Gone {
+            answered: false,
+            look: GONE,
+        };
         assert_eq!(shell.core.active_doc().disk_status, gone);
 
         std::fs::rename(&elsewhere, &path).expect("move it back");
@@ -10866,16 +11269,9 @@ mod tests {
     fn a_slow_check_does_not_take_back_a_newer_announcement() {
         // The file is back, and the app reads it. That takes so long that the file changes
         // again before the result is there. At no moment may a save overwrite the change
-        // without asking, whichever of the two checks ends first.
+        // without asking.
         let time = |s| std::time::SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(s);
-        for (back_at, deleted, newer_first) in [
-            (1000, false, false),
-            (1000, false, true),
-            (1000, true, false),
-            (1060, false, false),
-            (1060, false, true),
-            (1060, true, false),
-        ] {
+        for (back_at, deleted) in [(1000, false), (1000, true), (1060, false), (1060, true)] {
             let dir = tempfile::tempdir().expect("tempdir");
             let path = dir.path().join("a.txt");
             write_with_time(&path, "hello", time(1000));
@@ -10891,21 +11287,34 @@ mod tests {
             } else {
                 write_with_time(&path, "jello", time(1120));
             }
-            let newer = start_check(&mut shell, &path);
-            let results = if newer_first {
-                [newer, slow]
-            } else {
-                [slow, newer]
-            };
-            for result in results {
-                deliver(&mut shell, result);
+            let mut results = start_check(&mut shell, &path);
+            results.extend(slow);
+            while let Some(result) = results.pop() {
+                results.extend(finish(shell.update(result)));
                 assert_ne!(
                     shell.core.active_doc().disk_status,
                     DiskStatus::InSync,
-                    "back at {back_at}, deleted again: {deleted}, newer first: {newer_first}"
+                    "back at {back_at}, deleted again: {deleted}"
                 );
             }
         }
+    }
+
+    #[test]
+    fn a_slow_check_does_not_announce_a_change_that_is_gone_again() {
+        // While the app reads the changed file, the old one is moved back, with its old time
+        // and size. That is nothing new for the tab, but the result of the read is out of date.
+        let (mut shell, path, dir) = open_a_real_file();
+        let old = dir.path().join("old.txt");
+        std::fs::rename(&path, &old).expect("move the file away");
+        std::fs::write(&path, "changed").expect("write another one");
+        let slow = start_check(&mut shell, &path);
+        std::fs::rename(&old, &path).expect("move the file back");
+        check_file(&mut shell, &path);
+        for result in slow {
+            update_and_finish(&mut shell, result);
+        }
+        assert_eq!(shell.core.active_doc().disk_status, DiskStatus::InSync);
     }
 
     /// A tab with a file that holds `hello`. The file is deleted with the `TempDir`.
@@ -10933,9 +11342,75 @@ mod tests {
                 let _ = shell.update(Message::KeepMyChanges(shell.core.active_doc().id));
             }
             deliver(&mut shell, slow);
-            let gone = DiskStatus::Gone { answered };
+            let gone = DiskStatus::Gone {
+                answered,
+                look: GONE,
+            };
             assert_eq!(shell.core.active_doc().disk_status, gone);
         }
+    }
+
+    #[test]
+    fn a_file_that_is_back_only_while_it_is_read_stays_gone() {
+        // The file is gone, comes back with another text and is deleted again, and only then
+        // the app has read it. The message changed to "changed on disk", for good, and the
+        // answer was lost.
+        for answered in [false, true] {
+            let (mut shell, path, _dir) = open_a_real_file();
+            std::fs::remove_file(&path).expect("delete the file");
+            check_file(&mut shell, &path);
+            if answered {
+                let _ = shell.update(Message::KeepMyChanges(shell.core.active_doc().id));
+            }
+            std::fs::write(&path, "changed").expect("another file");
+            let slow = start_check(&mut shell, &path);
+            std::fs::remove_file(&path).expect("delete it again");
+            check_file(&mut shell, &path);
+            deliver(&mut shell, slow);
+            let gone = DiskStatus::Gone {
+                answered,
+                look: GONE,
+            };
+            assert_eq!(shell.core.active_doc().disk_status, gone);
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_file_that_is_back_is_announced_although_the_drive_fails_after_that() {
+        // The user has answered that the file is gone, so without the message a save would
+        // write over the new one. A link to itself stands in for a drive that fails.
+        let (mut shell, path, _dir) = open_a_real_file();
+        std::fs::remove_file(&path).expect("delete the file");
+        check_file(&mut shell, &path);
+        let _ = shell.update(Message::KeepMyChanges(shell.core.active_doc().id));
+        std::fs::write(&path, "changed").expect("another file");
+        let slow = start_check(&mut shell, &path);
+        std::fs::remove_file(&path).expect("make room for the link");
+        std::os::unix::fs::symlink(&path, &path).expect("a link to itself");
+        deliver(&mut shell, slow);
+        assert!(shell.core.active_doc().disk_status.is_announced());
+    }
+
+    /// The file is deleted, and the user answers "Keep in editor". Then `path` leads to
+    /// something that cannot be read. That is announced, but only once, and a save asks
+    /// because it could write over it.
+    fn announced_once_if_it_cannot_be_read(put_there: impl Fn(&Path)) {
+        let (mut shell, path, _dir) = open_a_real_file();
+        let id = shell.core.active_doc().id;
+        std::fs::remove_file(&path).expect("delete the file");
+        check_file(&mut shell, &path);
+        let _ = shell.update(Message::KeepMyChanges(id));
+
+        put_there(&path);
+        check_file(&mut shell, &path);
+        assert!(shell.core.active_doc().disk_status.is_announced());
+        // Regression (#431): the answer did not hold.
+        let _ = shell.update(Message::KeepMyChanges(id));
+        check_file(&mut shell, &path);
+        assert!(!shell.core.active_doc().disk_status.is_announced());
+        let _ = shell.update(Message::Save);
+        assert!(shell.confirm_overwrite.is_some());
     }
 
     #[cfg(unix)]
@@ -10943,43 +11418,56 @@ mod tests {
     fn a_file_that_cannot_be_looked_at_is_announced() {
         // The app cannot tell whether the file is there again, as on a drive that no longer
         // answers. A link to itself stands in for that: looking at it fails, even for root.
-        let (mut shell, path, _dir) = open_a_real_file();
-        std::fs::remove_file(&path).expect("delete the file");
-        check_file(&mut shell, &path);
-        std::os::unix::fs::symlink(&path, &path).expect("a link to itself");
-
-        let doc = shell.core.active_doc();
-        let (id, base) = (doc.id, doc.disk_meta().copied());
-        for (what, report) in [
-            ("an event", Message::DiskEvent(watch::look_at(vec![path]))),
-            (
-                "a failed check",
-                Message::DiskChangeObserved {
-                    id,
-                    base,
-                    meta: None,
-                },
-            ),
-        ] {
-            let _ = shell.update(Message::KeepMyChanges(shell.core.active_doc().id));
-            let _ = shell.update(report);
-            assert!(
-                shell.core.active_doc().disk_status.is_announced(),
-                "{what} is not announced"
-            );
-        }
+        announced_once_if_it_cannot_be_read(|path| {
+            std::os::unix::fs::symlink(path, path).expect("a link to itself");
+        });
     }
 
     #[test]
     fn a_file_that_is_back_but_cannot_be_read_is_announced() {
         // A save would overwrite it (#278). A folder of that name stands in for such a file:
         // it is there, and reading it fails, even for root.
+        announced_once_if_it_cannot_be_read(|path| {
+            std::fs::create_dir(path).expect("something that cannot be read");
+        });
+    }
+
+    #[test]
+    fn another_file_that_cannot_be_read_either_is_announced_again() {
+        // The answer is about the file that was there then (#431). A folder of that name stands
+        // in for a file that cannot be read, and its time changes with what is put into it.
         let (mut shell, path, _dir) = open_a_real_file();
         std::fs::remove_file(&path).expect("delete the file");
+        std::fs::create_dir(&path).expect("something that cannot be read");
         check_file(&mut shell, &path);
         let _ = shell.update(Message::KeepMyChanges(shell.core.active_doc().id));
+        check_file(&mut shell, &path);
+        assert!(!shell.core.active_doc().disk_status.is_announced());
 
-        std::fs::create_dir(&path).expect("something that cannot be read");
+        // The clock for the time of a folder can stand still for up to 16 ms.
+        std::thread::sleep(std::time::Duration::from_millis(50));
+        std::fs::write(path.join("b.txt"), "b").expect("change its time");
+        check_file(&mut shell, &path);
+        assert!(shell.core.active_doc().disk_status.is_announced());
+    }
+
+    #[test]
+    fn a_file_that_can_be_read_again_is_announced() {
+        // After "Keep in editor" for a file that cannot be read, another program allows the app
+        // to read it. That changes neither its time nor its size.
+        let (mut shell, path, _dir) = open_a_real_file();
+        std::fs::write(&path, "changed").expect("change the file");
+        let doc = shell.core.active_doc();
+        let refused = Message::DiskChangeObserved {
+            id: doc.id,
+            path: path.clone(),
+            base: doc.disk_meta().copied(),
+            meta: Err(watch::look_of(std::fs::metadata(&path))),
+        };
+        let _ = shell.update(refused);
+        let _ = shell.update(Message::KeepMyChanges(shell.core.active_doc().id));
+        assert!(!shell.core.active_doc().disk_status.is_announced());
+
         check_file(&mut shell, &path);
         assert!(shell.core.active_doc().disk_status.is_announced());
     }
@@ -11031,6 +11519,138 @@ mod tests {
     }
 
     #[test]
+    fn a_growing_file_is_read_once_and_not_for_each_new_line() {
+        // Regression (#309): a log of 8 MB was read again for each line, for as long as the
+        // message was shown, and also after "Keep mine".
+        for answered in [false, true] {
+            let (mut shell, path, dir) = open_a_real_file();
+            std::fs::write(&path, "hello\n1").expect("a line");
+            let read = start_check(&mut shell, &path);
+            assert_eq!(read.len(), 1);
+            deliver(&mut shell, read);
+            assert!(shell.core.active_doc().disk_status.is_announced());
+            if answered {
+                let _ = shell.update(Message::KeepMyChanges(shell.core.active_doc().id));
+            }
+            for lines in ["hello\n1\n2", "hello\n1\n2\n3", ""] {
+                std::fs::write(&path, lines).expect("another line");
+                let reads = start_check(&mut shell, &path).len();
+                assert_eq!(reads, 0, "{lines:?}, answered: {answered}");
+            }
+            // The tab still knows its file by another path.
+            let folder = dir.path().join("in");
+            std::fs::create_dir(&folder).expect("a folder");
+            drop_file(&mut shell, &folder.join("..").join("a.txt"));
+            assert_eq!(shell.core.docs.len(), 1, "one tab for the file");
+            // With the size of the loaded text, it can have its old content back.
+            std::fs::write(&path, "hello").expect("the old content");
+            check_file(&mut shell, &path);
+            let status = shell.core.active_doc().disk_status;
+            assert_eq!(status, DiskStatus::InSync, "answered: {answered}");
+        }
+    }
+
+    #[test]
+    fn a_kept_file_that_has_its_old_size_again_is_read_only_once() {
+        // After "Keep mine" for a longer file, it can have its old content back when it has the
+        // old size. If it does not, it need not be read at each report (#309).
+        let (mut shell, path, _dir) = open_a_real_file();
+        std::fs::write(&path, "hello, longer").expect("change the file");
+        check_file(&mut shell, &path);
+        let _ = shell.update(Message::KeepMyChanges(shell.core.active_doc().id));
+        std::fs::write(&path, "jello").expect("the old size, but another text");
+        for reads in [1, 0] {
+            let read = start_check(&mut shell, &path);
+            assert_eq!(read.len(), reads);
+            deliver(&mut shell, read);
+        }
+    }
+
+    #[test]
+    fn a_file_that_is_being_read_is_looked_at_again_only_after_that() {
+        // Regression (#309): on a slow drive a file was read many times at once.
+        let (mut shell, path, _dir) = open_a_real_file();
+        std::fs::write(&path, "changed").expect("change the file");
+        let slow = start_check(&mut shell, &path);
+        assert_eq!(slow.len(), 1);
+        write_with_time(&path, "hello", std::time::SystemTime::UNIX_EPOCH);
+        for _ in 0..3 {
+            assert!(start_check(&mut shell, &path).is_empty(), "read twice");
+        }
+        // The first read says that the file has changed, and that is no longer so.
+        for result in slow {
+            update_and_finish(&mut shell, result);
+        }
+        assert_eq!(shell.core.active_doc().disk_status, DiskStatus::InSync);
+        std::fs::write(&path, "changed").expect("change the file");
+        assert_eq!(start_check(&mut shell, &path).len(), 1, "checked as before");
+    }
+
+    #[test]
+    fn a_read_that_never_ends_is_no_obstacle_for_the_next_file_of_the_tab() {
+        // The text on a drive that no longer answers is saved to another one. There, changes
+        // have to be noticed, and the old file does not matter any more.
+        let (mut shell, path, dir) = open_a_real_file();
+        std::fs::write(&path, "changed").expect("change the file");
+        let hangs = start_check(&mut shell, &path);
+        let id = shell.core.active_doc().id;
+        let other = dir.path().join("other.txt");
+        let to = Some(other.clone());
+        update_and_finish(&mut shell, Message::SavePicked { id, path: to });
+        assert_eq!(shell.core.active_doc().path, Some(other.clone()));
+
+        std::fs::write(&other, "changed").expect("change the new file");
+        check_file(&mut shell, &other);
+        assert!(shell.core.active_doc().disk_status.is_announced());
+        for result in hangs {
+            assert!(finish(shell.update(result)).is_empty(), "nothing to read");
+        }
+        let status = shell.core.active_doc().disk_status;
+        assert!(status.is_announced(), "the old file has no say in that");
+
+        // If the tab gets the old file again, that is looked at like any other.
+        let to = Some(path.clone());
+        update_and_finish(&mut shell, Message::SavePicked { id, path: to });
+        assert_eq!(shell.core.active_doc().disk_status, DiskStatus::InSync);
+        std::fs::write(&path, "changed again").expect("change the old file");
+        check_file(&mut shell, &path);
+        assert!(shell.core.active_doc().disk_status.is_announced());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_file_that_cannot_be_read_yet_does_not_hold_up_the_others() {
+        // A pipe that nobody writes to stands in for a file on a drive that hangs (#309). It
+        // comes between the look at the file and the read.
+        let (mut shell, slow, dir) = open_a_real_file();
+        let other = dir.path().join("other.txt");
+        std::fs::write(&other, "changed").expect("write the other file");
+        open_file(&mut shell, other.to_str().expect("a UTF-8 path"), "hello");
+        std::fs::write(&slow, "changed").expect("change the file");
+        let report = first_message_of_a_new_watch(&shell);
+        std::fs::remove_file(&slow).expect("take the file away");
+        let made = std::process::Command::new("mkfifo").arg(&slow).status();
+        assert!(made.expect("mkfifo").success());
+
+        // The slow read ends after ten seconds at the latest, so a failure is no hang.
+        let (done, wait) = std::sync::mpsc::channel::<()>();
+        let end_of_the_read = std::thread::spawn(move || {
+            let _ = wait.recv_timeout(std::time::Duration::from_secs(10));
+            std::fs::write(&slow, "at last").expect("let the read end");
+        });
+        // Like iced's window, this thread starts the reads and asks for what they found.
+        let mut found = results(shell.update(report));
+        let first = found.next();
+        drop(done);
+        assert_eq!(found.count(), 1, "the slow one");
+        end_of_the_read.join().expect("write into the pipe");
+        let Some(Message::DiskChangeObserved { path, .. }) = first else {
+            panic!("no result: {first:?}");
+        };
+        assert_eq!(path, other, "the other file waits");
+    }
+
+    #[test]
     fn a_change_during_a_reload_stays_announced() {
         // The file changes again after `Reload` has read it, but before the app has the
         // text. The tab then remembers the time of `count 3` with the hash of `count 2`, so
@@ -11060,12 +11680,59 @@ mod tests {
         assert_ne!(shell.core.active_doc().disk_status, DiskStatus::InSync);
     }
 
+    #[test]
+    fn a_change_that_keeps_the_size_is_announced_even_if_the_file_is_just_being_loaded() {
+        // Regression (#384): the tab remembered the time of `count 3` with the content of
+        // `count 2`. So nothing was announced, and a save overwrote it without asking.
+        let time = |s| std::time::SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(s);
+        type Load = fn(&Shell, &Path) -> Message;
+        let loads: [(&str, Load); 3] = [
+            ("opening", |_, path| Message::FileDropped(path.into())),
+            ("Reload", |shell, _| {
+                Message::ReloadChangedFile(shell.core.active_doc().id)
+            }),
+            ("Reopen as", |_, _| Message::ReopenAs("Windows-1252".into())),
+        ];
+        for (what, load) in loads {
+            // The watch reports the change before or after the app has the text.
+            for reported_before in [false, true] {
+                let dir = tempfile::tempdir().expect("tempdir");
+                let path = dir.path().join("a.txt");
+                write_with_time(&path, "count 1", time(1000));
+                let (mut shell, _) = Shell::new();
+                if what != "opening" {
+                    drop_file(&mut shell, &path);
+                }
+                write_with_time(&path, "count 2", time(1060));
+                let read = finish(shell.update(load(&shell, &path)));
+                write_with_time(&path, "count 3", time(1120));
+                if reported_before {
+                    check_file(&mut shell, &path);
+                }
+                for message in read {
+                    update_and_finish(&mut shell, message);
+                }
+                if what == "opening" {
+                    start_watch(&mut shell);
+                } else if !reported_before {
+                    check_file(&mut shell, &path);
+                }
+                let doc = shell.core.active_doc();
+                assert_eq!(doc.content(), "count 2", "{what}");
+                assert!(
+                    doc.disk_status.is_announced(),
+                    "{what}, reported before: {reported_before}"
+                );
+            }
+        }
+    }
+
     /// A watch over the files of `shell` starts. Its messages arrive in the channel.
     fn messages_of_a_new_watch(shell: &Shell) -> std::sync::mpsc::Receiver<Message> {
         use iced::futures::executor::block_on_stream;
         let worker = watch_worker(&shell.watched);
         let (sender, messages) = std::sync::mpsc::channel();
-        std::thread::spawn(move || block_on_stream(worker).try_for_each(|m| sender.send(m)));
+        std::thread::spawn(move || block_on_stream(worker).try_for_each(|m| sender.send(m).ok()));
         messages
     }
 
@@ -11169,25 +11836,358 @@ mod tests {
         assert_eq!(announced.collect::<Vec<_>>(), [true, false]);
     }
 
-    #[test]
-    fn a_watch_goes_on_after_its_first_look() {
-        // The other program writes again every second, because on macOS a report can still be
-        // about the file as it was when the watch started (#324).
-        let (mut shell, path, _dir) = open_a_real_file();
-        let messages = messages_of_a_new_watch(&shell);
-        let second = std::time::Duration::from_secs(1);
-        let first = messages.recv_timeout(10 * second).expect("the first look");
+    /// A tab with a real file that another program changes too. What the app does in the
+    /// background is done at once, but it hears of the results later. The watch reports each
+    /// change once.
+    struct SharedFile {
+        shell: Shell,
+        path: PathBuf,
+        _dir: tempfile::TempDir,
+        /// What the tab has loaded or saved last, and the time of the file then.
+        known: String,
+        known_time: std::time::SystemTime,
+        /// Whether the other program has done something that the app has not had the time to
+        /// see.
+        unseen: bool,
+        /// Whether the watch has something to report.
+        touched: bool,
+        /// What the app has not heard of yet.
+        results: Vec<Message>,
+    }
+
+    impl SharedFile {
+        fn on_disk(&self) -> Option<String> {
+            std::fs::read_to_string(&self.path).ok()
+        }
+
+        /// The app gets `message`. `agreed` is whether the user has agreed to overwrite the
+        /// file. Without that, no content may be lost that the app had the time to see.
+        fn send(&mut self, message: Message, agreed: bool) {
+            if let Message::FileRead { result, .. } = &message {
+                let (disk, bytes) = result.as_ref().expect("the bytes of the file");
+                self.known = String::from_utf8(bytes.clone()).expect("UTF-8");
+                self.known_time = disk.modified.expect("a time");
+            }
+            let before = self.on_disk();
+            let look = watch::look_of(std::fs::metadata(&self.path));
+            let results = finish(self.shell.update(message));
+            self.results.extend(results);
+            self.touched |= look != watch::look_of(std::fs::metadata(&self.path));
+            let after = self.on_disk();
+            if after != before {
+                let known = before.as_ref().is_none_or(|text| *text == self.known);
+                assert!(known || self.unseen || agreed, "{before:?} was lost");
+                self.known = after.expect("the app deletes nothing");
+                let file = std::fs::metadata(&self.path).expect("the saved file");
+                self.known_time = file.modified().expect("a time");
+            }
+        }
+
+        /// The watch looks at the file, if anything has happened to it. The app hears of that
+        /// later.
+        fn report(&mut self) {
+            if std::mem::take(&mut self.touched) {
+                self.results.push(watched(&self.path));
+            }
+        }
+
+        /// The app hears of one of the results. What was seen of the file comes in order.
+        fn hear(&mut self, index: usize) {
+            let is_look = |m: &Message| matches!(m, Message::DiskEvent { .. });
+            let first = self.results.iter().position(is_look);
+            let index = match first {
+                Some(first) if is_look(&self.results[index]) => first,
+                _ => index,
+            };
+            let result = self.results.remove(index);
+            self.send(result, false);
+        }
+
+        /// The app hears of everything. Then the tab says what there is to say about the file.
+        fn catch_up(&mut self) {
+            while !self.results.is_empty() || self.touched {
+                self.report();
+                self.hear(0);
+            }
+            self.unseen = false;
+            let (doc, on_disk) = (self.shell.core.active_doc(), self.on_disk());
+            let status = doc.disk_status;
+            let Some(on_disk) = on_disk else {
+                let is_noted = matches!(status, DiskStatus::Gone { .. } | DiskStatus::Kept(_));
+                assert!(is_noted, "the file is gone, but {status:?}");
+                return;
+            };
+            let is_other = on_disk != self.known;
+            assert_eq!(status.save_asks(), is_other, "{on_disk:?}: {status:?}");
+            if !doc.dirty() && !status.is_announced() {
+                assert_eq!(doc.content(), on_disk, "the tab counts as saved");
+            }
+        }
+    }
+
+    proptest::proptest! {
+        /// The user and another program change one file, in any order, and the app hears of
+        /// everything late (#232, #278, #309, #329, #334, #384, #404).
+        #[test]
+        fn no_content_of_another_program_is_lost_in_any_order(
+            steps in proptest::collection::vec(0u8..20, 0..60),
+        ) {
+            let (shell, path, dir) = open_a_real_file();
+            let id = shell.core.active_doc().id;
+            let known_time = std::fs::metadata(&path).and_then(|file| file.modified());
+            let mut file = SharedFile {
+                shell,
+                path,
+                _dir: dir,
+                known: "hello".into(),
+                known_time: known_time.expect("a time"),
+                unseen: false,
+                touched: false,
+                results: Vec::new(),
+            };
+            for (n, step) in steps.into_iter().enumerate() {
+                let time = std::time::UNIX_EPOCH + std::time::Duration::from_secs(n as u64);
+                let is_loading = file.results.iter().any(|m| matches!(m, Message::FileRead { .. }));
+                let is_saving = file.shell.core.is_being_saved(id);
+                match step {
+                    // The other program writes something new, with the size of the known content
+                    // or with another one, or it writes the known content again.
+                    0..=3 => {
+                        let (text, time) = match step {
+                            0 => (format!("{n:0>0$}", file.known.len()), time),
+                            1 => (format!("something longer {n}"), time),
+                            2 => (file.known.clone(), time),
+                            _ => (file.known.clone(), file.known_time),
+                        };
+                        write_with_time(&file.path, &text, time);
+                        (file.unseen, file.touched) = (true, true);
+                    }
+                    4 => {
+                        let _ = std::fs::remove_file(&file.path);
+                        (file.unseen, file.touched) = (true, true);
+                    }
+                    5 | 6 => file.report(),
+                    7..=10 if !file.results.is_empty() => file.hear(n % file.results.len()),
+                    11 => file.catch_up(),
+                    12 => file.send(Message::KeepMyChanges(id), false),
+                    // Text that is typed or saved during a Reload can be lost (#323).
+                    13 if !is_loading => file.send(Message::Edit(paste("mine ")), false),
+                    14 if !is_loading => file.send(Message::Undo, false),
+                    15 if !is_loading => file.send(Message::Save, false),
+                    16 if !is_loading && overwrite_question(&file.shell).is_some() => {
+                        let choice = OverwriteChoice::Overwrite;
+                        file.send(Message::OverwriteChoiceMade { id, choice }, true);
+                    }
+                    17 => {
+                        let choice = OverwriteChoice::Cancel;
+                        file.send(Message::OverwriteChoiceMade { id, choice }, false);
+                    }
+                    18 | 19 if !is_saving && file.on_disk().is_some() => {
+                        file.send(Message::ReloadChangedFile(id), false);
+                    }
+                    _ => {}
+                }
+            }
+            file.catch_up();
+            file.send(Message::Save, false);
+            file.catch_up();
+        }
+    }
+
+    /// Whether the active tab gets to `wanted` with what the watch reports, within twenty
+    /// seconds. The other program does `change` again every second, because on macOS a report
+    /// can still be about the file as it was before (#324).
+    fn watch_until(
+        shell: &mut Shell,
+        messages: &std::sync::mpsc::Receiver<Message>,
+        change: impl Fn(),
+        wanted: impl Fn(DiskStatus) -> bool,
+    ) -> bool {
+        (0..20).any(|_| {
+            change();
+            if let Ok(message) = messages.recv_timeout(std::time::Duration::from_secs(1)) {
+                let results = finish(shell.update(message));
+                deliver(shell, results);
+            }
+            wanted(shell.core.active_doc().disk_status)
+        })
+    }
+
+    /// A watch over the files of `shell` starts, and its first look finds nothing new.
+    fn watch_in_sync(shell: &mut Shell) -> std::sync::mpsc::Receiver<Message> {
+        let messages = messages_of_a_new_watch(shell);
+        let limit = std::time::Duration::from_secs(10);
+        let first = messages.recv_timeout(limit).expect("the first look");
         let results = finish(shell.update(first));
         assert!(results.is_empty(), "nothing has changed yet");
-        let announced = (0..10).any(|_| {
-            std::fs::write(&path, "changed").expect("change the file");
-            if let Ok(message) = messages.recv_timeout(second) {
-                let results = finish(shell.update(message));
-                deliver(&mut shell, results);
+        messages
+    }
+
+    #[test]
+    fn a_watch_goes_on_after_its_first_look() {
+        let (mut shell, path, _dir) = open_a_real_file();
+        let messages = watch_in_sync(&mut shell);
+        // If the watch had ended, new ones would start all the time, each with a first look.
+        // On macOS a late event can still lead to a report (#324).
+        let second = std::time::Duration::from_secs(1);
+        let more = std::iter::from_fn(|| messages.recv_timeout(second).ok());
+        assert!(
+            more.take(10).count() < 10,
+            "nothing happens, but the app looks"
+        );
+
+        let change = || std::fs::write(&path, "changed").expect("change the file");
+        assert!(
+            watch_until(&mut shell, &messages, change, |now| now.is_announced()),
+            "a change after the first look is announced"
+        );
+    }
+
+    #[test]
+    fn a_folder_that_was_deleted_and_made_again_is_watched_again() {
+        // Regression (#414): `git checkout` of a branch without the folder, and back. The new
+        // folder was not watched, so the next change was overwritten without a question.
+        let dir = tempfile::tempdir().expect("tempdir");
+        let folder = dir.path().join("in");
+        let path = folder.join("a.txt");
+        let make = || {
+            // On Windows the old folder can stay for a moment, until its watch has ended.
+            let made = (0..100).any(|_| {
+                std::fs::create_dir(&folder).is_ok() || {
+                    std::thread::sleep(std::time::Duration::from_millis(100));
+                    false
+                }
+            });
+            assert!(made, "make the folder");
+            std::fs::write(&path, "hello").expect("write the file");
+        };
+        make();
+        // The folder is back before the app has seen that it was gone, or long after that.
+        for seen in [false, true] {
+            let (mut shell, _) = Shell::new();
+            open_file(&mut shell, path.to_str().expect("a UTF-8 path"), "hello");
+            let messages = watch_in_sync(&mut shell);
+            // The clock for the time of a folder can stand still for up to 16 ms. A folder made
+            // again before it goes on can look like the old one.
+            std::thread::sleep(std::time::Duration::from_millis(50));
+            std::fs::remove_dir_all(&folder).expect("delete the folder");
+            if seen {
+                let gone = |now| matches!(now, DiskStatus::Gone { .. });
+                assert!(watch_until(&mut shell, &messages, || (), gone), "gone");
             }
-            shell.core.active_doc().disk_status.is_announced()
-        });
-        assert!(announced, "a change after the first look is announced");
+            make();
+            let in_sync = |now| now == DiskStatus::InSync;
+            assert!(watch_until(&mut shell, &messages, || (), in_sync), "back");
+
+            // The first change may still be found by the report that the folder was deleted.
+            for content in ["changed", "changed again"] {
+                let change = || std::fs::write(&path, content).expect("change the file");
+                assert!(
+                    watch_until(&mut shell, &messages, change, |now| now.is_announced()),
+                    "{content} (the app saw that the folder was gone: {seen})"
+                );
+                let id = shell.core.active_doc().id;
+                update_and_finish(&mut shell, Message::ReloadChangedFile(id));
+            }
+            std::fs::write(&path, "hello").expect("the old content again");
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_file_on_a_drive_that_is_back_is_not_overwritten_after_keep_in_editor() {
+        // Regression (#414): a drive is mounted on a folder that stays when the drive is gone.
+        // Nothing reports that the drive is back, and a save overwrote what another computer
+        // had written. Here the folder above changes its name, which is not reported either.
+        let dir = tempfile::tempdir().expect("tempdir");
+        let [mounted, drive] = ["mounted", "drive"].map(|name| dir.path().join(name));
+        for top in [&mounted, &drive] {
+            std::fs::create_dir_all(top.join("in")).expect("make the folders");
+        }
+        std::fs::write(drive.join("in/a.txt"), "theirs").expect("write the file");
+        let path = mounted.join("in/a.txt");
+        let (mut shell, _) = Shell::new();
+        let id = open_file(&mut shell, path.to_str().expect("a UTF-8 path"), "hello");
+
+        let messages = messages_of_a_new_watch(&shell);
+        let gone = |now| matches!(now, DiskStatus::Gone { .. });
+        assert!(watch_until(&mut shell, &messages, || (), gone), "gone");
+        let _ = shell.update(Message::KeepMyChanges(id));
+        // By then the app has looked at all folders again.
+        std::thread::sleep(watch::POLL_INTERVAL * 3 / 2);
+        std::fs::rename(&mounted, dir.path().join("empty")).expect("make room");
+        std::fs::rename(&drive, &mounted).expect("the drive is back");
+        let announced = |now: DiskStatus| now.is_announced();
+        assert!(watch_until(&mut shell, &messages, || (), announced));
+
+        let _ = shell.update(Message::Edit(paste("mine, ")));
+        let saved = finish(shell.update(Message::Save));
+        deliver(&mut shell, saved);
+        assert_eq!(overwrite_question(&shell), Some(id));
+        let text = std::fs::read_to_string(&path).expect("read the file");
+        assert_eq!(text, "theirs");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_file_that_a_link_leads_to_later_is_watched() {
+        // Regression (#355): after the link was pointed at a file in a third folder, changes to
+        // that file were not noticed. If a folder on the way was the link, not even the new
+        // file was, and never if it had the same time and size.
+        for (open, link, target, file) in [
+            ("home/a.txt", "home/a.txt", "../NAME/a.txt", "NAME/a.txt"),
+            ("home/now/a.txt", "home/now", "../NAME", "NAME/a.txt"),
+            ("home/a.txt", "home/a.txt", "NAME.txt", "home/NAME.txt"),
+        ] {
+            let dir = tempfile::tempdir().expect("tempdir");
+            for folder in ["home", "one", "two"] {
+                std::fs::create_dir(dir.path().join(folder)).expect("make a folder");
+            }
+            let file = |name: &str| dir.path().join(file.replace("NAME", name));
+            for name in ["one", "two"] {
+                write_with_time(&file(name), name, std::time::UNIX_EPOCH);
+            }
+            let link = dir.path().join(link);
+            let lead_to = |name: &str| {
+                let _ = std::fs::remove_file(&link);
+                let target = target.replace("NAME", name);
+                std::os::unix::fs::symlink(target, &link).expect("make the link");
+            };
+
+            lead_to("one");
+            let (mut shell, _) = Shell::new();
+            let path = dir.path().join(open);
+            let id = open_file(&mut shell, path.to_str().expect("a UTF-8 path"), "one");
+            let messages = watch_in_sync(&mut shell);
+            lead_to("two");
+            assert!(
+                watch_until(&mut shell, &messages, || (), |now| now.is_announced()),
+                "{open} is another file now"
+            );
+            let reloaded = finish(shell.update(Message::ReloadChangedFile(id)));
+            deliver(&mut shell, reloaded);
+            assert_eq!(shell.core.active_doc().content(), "two");
+
+            let change = || std::fs::write(file("two"), "changed").expect("change the file");
+            assert!(
+                watch_until(&mut shell, &messages, change, |now| now.is_announced()),
+                "a change to the new file behind {open} is announced"
+            );
+            // Only the first look of a watch reads files whose time and size are the same.
+            let second = std::time::Duration::from_secs(1);
+            let as_usual = (0..20).any(|_| {
+                change();
+                let report = messages.recv_timeout(second);
+                matches!(
+                    report,
+                    Ok(Message::DiskEvent {
+                        may_be_others: false,
+                        ..
+                    })
+                )
+            });
+            assert!(as_usual, "each report reads all files");
+        }
     }
 
     #[test]
@@ -11298,22 +12298,6 @@ mod tests {
         assert!(shell.core.active_doc().disk_status.is_announced());
     }
 
-    #[test]
-    fn a_report_does_not_make_the_window_wait_for_a_changed_file() {
-        // iced asks a task for its result once on the window's thread. The file must not be
-        // read then, even if the next one is gone and leaves nothing to read.
-        use iced::futures::{FutureExt, StreamExt};
-        let (mut shell, changed, dir) = open_a_real_file();
-        std::fs::write(&changed, "changed").expect("change the file");
-        let gone = dir.path().join("gone.txt");
-        open_file(&mut shell, gone.to_str().expect("a UTF-8 path"), "hello");
-
-        let first = first_message_of_a_new_watch(&shell);
-        let task = shell.update(first);
-        let mut results = iced_test::runtime::task::into_stream(task).expect("a check");
-        assert!(results.next().now_or_never().is_none(), "read at once");
-    }
-
     #[cfg(target_os = "linux")]
     #[test]
     fn a_new_watch_announces_nothing_for_a_pipe_or_a_system_file_that_stays_the_same() {
@@ -11329,14 +12313,21 @@ mod tests {
             "/proc/version".to_string(),
         ] {
             let (mut shell, _) = Shell::new();
-            let result = std::fs::read(&path).map_err(|e| e.to_string());
             let opened = PathBuf::from(&path);
+            let result = core::io::read_file_bytes(&opened);
             let _ = shell.update(Message::FileRead {
                 file: FileToRead::opening(opened),
                 result,
             });
             assert!(!shell.core.active_doc().content().is_empty());
             start_watch(&mut shell);
+            // A watch that had to start again reads the files (#355), but not a pipe.
+            let again = Message::DiskEvent {
+                looks: watch::look_at(vec![path.clone().into()]),
+                may_be_others: true,
+            };
+            let results = finish(shell.update(again));
+            deliver(&mut shell, results);
             assert!(
                 !shell.core.active_doc().disk_status.is_announced(),
                 "{path}"
@@ -11355,7 +12346,7 @@ mod tests {
         // this list, so it starts a new watcher for both files.
         let _ = shell.update(Message::FileRead {
             file: FileToRead::opening("/tmp/b.txt"),
-            result: Ok(b"b".to_vec()),
+            result: read_as(b"b"),
         });
         assert_eq!(
             &shell.watched[..],
@@ -11379,7 +12370,7 @@ mod tests {
         );
         let _ = shell.update(Message::FileRead {
             file: FileToRead::opening("/tmp/b.txt"),
-            result: Ok(b"b".to_vec()),
+            result: read_as(b"b"),
         });
         assert!(
             !Arc::ptr_eq(&before, &shell.watched),
@@ -11409,7 +12400,7 @@ mod tests {
 /// sends the wrong message or none, nothing changes, and the check after it fails.
 #[cfg(test)]
 mod ui_tests {
-    use super::tests::{update_and_finish, watched};
+    use super::tests::{GONE, read_as, update_and_finish, watched};
     use super::*;
     use iced_test::runtime::user_interface::{Cache, UserInterface};
     use iced_test::{Simulator, simulator};
@@ -11431,8 +12422,12 @@ mod ui_tests {
     /// its fingerprint.
     fn checked(shell: &Shell, meta: Option<DiskMeta>) -> Message {
         let doc = shell.core.active_doc();
-        let (id, base) = (doc.id, doc.disk_meta().copied());
-        Message::DiskChangeObserved { id, base, meta }
+        Message::DiskChangeObserved {
+            id: doc.id,
+            path: doc.path.clone().expect("a file"),
+            base: doc.disk_meta().copied(),
+            meta: meta.ok_or(GONE),
+        }
     }
 
     // Each test has its own loop that gives the messages to `update`, and there is no
@@ -11542,6 +12537,34 @@ mod ui_tests {
         );
     }
 
+    /// So that the version can be pointed at, and a click that misses a button does no harm.
+    #[test]
+    fn a_click_on_the_about_panel_leaves_it_open() {
+        use iced::mouse::Button;
+
+        let (mut shell, _) = Shell::new();
+        let _ = shell.update(Message::ToggleAbout);
+        let mut ui = simulator(shell.view());
+        let licence = ui.find(LICENSE).expect("the licence").bounds();
+        let close = ui.find("Close").expect("Close").bounds();
+        for button in [Button::Left, Button::Right] {
+            // The empty space is to the right of the licence, which is a short line.
+            for place in [licence.center(), Point::new(close.x, licence.center_y())] {
+                click_with(&mut ui, place, button);
+            }
+        }
+        let messages = sent(ui);
+        assert!(messages.is_empty(), "a click on the panel: {messages:?}");
+
+        let mut ui = simulator(shell.view());
+        click_at(&mut ui, Point::new(close.x + close.width + 40.0, close.y));
+        let messages = sent(ui);
+        assert!(
+            matches!(messages[..], [Message::CloseAbout]),
+            "a click beside the panel: {messages:?}"
+        );
+    }
+
     fn wheel(y: f32) -> iced::Event {
         iced::Event::Mouse(iced::mouse::Event::WheelScrolled {
             delta: iced::mouse::ScrollDelta::Lines { x: 0.0, y },
@@ -11589,16 +12612,22 @@ mod ui_tests {
         Point::new(label.x + label.width + 40.0, label.center_y())
     }
 
+    /// The window follows the pointer itself, so [`Simulator::point_at`] is not enough.
+    fn move_to(ui: &mut Simulator<'_, Message>, at: Point) {
+        ui.point_at(at);
+        let moved = iced::mouse::Event::CursorMoved { position: at };
+        let _ = ui.simulate([iced::Event::Mouse(moved)]);
+    }
+
     /// Move the pointer to `at` and click. A list picks what was last moved over.
     fn click_at(ui: &mut Simulator<'_, Message>, at: Point) {
         click_with(ui, at, iced::mouse::Button::Left);
     }
 
     fn click_with(ui: &mut Simulator<'_, Message>, at: Point, button: iced::mouse::Button) {
-        use iced::mouse::Event::{ButtonPressed, ButtonReleased, CursorMoved};
+        use iced::mouse::Event::{ButtonPressed, ButtonReleased};
 
-        ui.point_at(at);
-        let _ = ui.simulate([iced::Event::Mouse(CursorMoved { position: at })]);
+        move_to(ui, at);
         let _ =
             ui.simulate([ButtonPressed(button), ButtonReleased(button)].map(iced::Event::Mouse));
     }
@@ -11615,10 +12644,10 @@ mod ui_tests {
             let dropdown = dropdown_at(&mut ui, "Language:");
             click_at(&mut ui, dropdown);
             let in_the_list = Point::new(dropdown.x, dropdown.y + 200.0);
-            ui.point_at(in_the_list);
+            move_to(&mut ui, in_the_list);
             let _ = ui.simulate(events);
             click_at(&mut ui, in_the_list);
-            match ui.into_messages().last() {
+            match sent(ui).pop() {
                 Some(Message::SetLanguage(name)) => name,
                 other => panic!("nothing was picked from the list: {other:?}"),
             }
@@ -11632,7 +12661,8 @@ mod ui_tests {
     }
 
     /// Whatever is under the pointer does not get the click that closes the list, with either
-    /// button (#292). The next click, on `New`, is an ordinary one again.
+    /// button (#292). The next click, on `New`, is an ordinary one again. After one on the
+    /// text, it waits for the text's report of where the pointer is, so it sends nothing here.
     #[test]
     fn a_click_beside_an_open_dropdown_only_closes_it() {
         use iced::mouse::Button;
@@ -11660,6 +12690,7 @@ mod ui_tests {
         for label in ["New", "Wrap", "file-0.txt"] {
             places.push((label, ui.find(label).expect(label).bounds().center()));
         }
+        let new = ui.find("New").expect("New").bounds().center();
 
         for (dropdown, on_it) in dropdowns {
             for &(what, place) in &places {
@@ -11667,10 +12698,15 @@ mod ui_tests {
                     let mut ui = simulator(shell.view());
                     click_at(&mut ui, on_it);
                     click_with(&mut ui, place, button);
-                    let _ = ui.click("New").expect("New");
+                    click_at(&mut ui, new);
                     let messages = sent(ui);
+                    let expected = match messages[..] {
+                        [Message::NewTab] => what != "the text",
+                        [] => what == "the text",
+                        _ => false,
+                    };
                     assert!(
-                        matches!(messages[..], [Message::NewTab]),
+                        expected,
                         "{dropdown} was open, then a click on {what} ({button:?}) and one on New, \
                          which should send only NewTab: {messages:?}"
                     );
@@ -11685,7 +12721,7 @@ mod ui_tests {
         let mut ui = simulator(shell.view());
         let dropdown = dropdown_at(&mut ui, "Editor font:");
         click_at(&mut ui, dropdown);
-        ui.point_at(Point::new(700.0, 600.0));
+        move_to(&mut ui, Point::new(700.0, 600.0));
         let _ = ui.simulate([wheel(-3.0)]);
         let messages = sent(ui);
         assert!(messages.is_empty(), "the wheel sent {messages:?}");
@@ -11762,6 +12798,7 @@ mod ui_tests {
             Interaction::Text,
             "closed"
         );
+        pointer_after(moved(dropdown), dropdown);
         pointer_after(Event::ButtonPressed(Left), dropdown);
         assert_eq!(
             [first_entry, text].map(|at| pointer_after(moved(at), at)),
@@ -11778,7 +12815,7 @@ mod ui_tests {
         for i in 0..10 {
             let _ = shell.update(Message::FileRead {
                 file: FileToRead::opening(format!("/tmp/file-{i}.txt")),
-                result: Ok(b"text".to_vec()),
+                result: read_as(b"text"),
             });
         }
         let _ = shell.update(Message::OpenFind(FindField::Find));
@@ -11808,41 +12845,44 @@ mod ui_tests {
         places.push(("a dropdown", dropdown_at(&mut ui, "Language:")));
         places.push(("the text", Point::new(400.0, 600.0)));
         drop(ui);
-        let clicks = [Button::Left, Button::Right]
-            .map(|button| [ButtonPressed(button), ButtonReleased(button)].map(iced::Event::Mouse));
-
         for open in [Message::ContextMenuOpened, Message::ToggleTabsMenu] {
             for &(what, place) in &places {
-                let _ = shell.update(open.clone());
-                let mut ui = simulator(shell.view());
-                ui.point_at(place);
-                let _ = ui.simulate(clicks.concat());
-                let messages = sent(ui);
-                let context = format!("{open:?}, then two clicks on {what}: {messages:?}");
-                assert!(
-                    matches!(
-                        messages[..],
-                        [Message::MenusDismissed, Message::MenusDismissed]
-                    ),
-                    "{context}"
-                );
-                for message in messages {
-                    let _ = shell.update(message);
+                for button in [Button::Left, Button::Right] {
+                    let _ = shell.update(open.clone());
+                    let mut ui = simulator(shell.view());
+                    move_to(&mut ui, place);
+                    let click = [ButtonPressed(button), ButtonReleased(button)];
+                    let _ =
+                        ui.simulate([click, click].concat().into_iter().map(iced::Event::Mouse));
+                    let messages = sent(ui);
+                    let context =
+                        format!("{open:?}, then two clicks on {what} ({button:?}): {messages:?}");
+                    assert!(
+                        matches!(
+                            messages[..],
+                            [Message::MenusDismissed, Message::MenusDismissed]
+                        ),
+                        "{context}"
+                    );
+                    for message in messages {
+                        let _ = shell.update(message);
+                    }
+                    assert!(
+                        shell.context_menu.is_none() && !shell.tabs_menu_open,
+                        "{context}"
+                    );
                 }
-                assert!(
-                    shell.context_menu.is_none() && !shell.tabs_menu_open,
-                    "{context}"
-                );
             }
         }
     }
 
+    /// The same goes for the open About panel (#388).
     #[test]
     fn the_wheel_does_not_scroll_the_text_beside_an_open_menu() {
         let mut shell = shell_with_ten_files();
         let sent_by_the_wheel = |shell: &Shell| {
             let mut ui = simulator(shell.view());
-            ui.point_at(Point::new(400.0, 600.0));
+            move_to(&mut ui, Point::new(400.0, 600.0));
             let _ = ui.simulate([wheel(-3.0)]);
             sent(ui)
         };
@@ -11855,11 +12895,15 @@ mod ui_tests {
             ),
             "{without_a_menu:?}"
         );
-        for open in [Message::ContextMenuOpened, Message::ToggleTabsMenu] {
+        for (open, close) in [
+            (Message::ContextMenuOpened, Message::MenusDismissed),
+            (Message::ToggleTabsMenu, Message::MenusDismissed),
+            (Message::ToggleAbout, Message::CloseAbout),
+        ] {
             let _ = shell.update(open.clone());
             let messages = sent_by_the_wheel(&shell);
             assert!(messages.is_empty(), "{open:?}: {messages:?}");
-            let _ = shell.update(Message::MenusDismissed);
+            let _ = shell.update(close);
         }
     }
 
@@ -11876,7 +12920,7 @@ mod ui_tests {
             let mut ui = simulator(shell.view());
             let name = format!("file-{hidden}.txt");
             let entry = ui.find(name.as_str()).expect("the entry").bounds();
-            ui.point_at(entry.center());
+            move_to(&mut ui, entry.center());
             let _ = ui.simulate(events);
             click_at(&mut ui, entry.center());
             match sent(ui)[..] {
@@ -11910,18 +12954,106 @@ mod ui_tests {
 
         let hidden = shell.tab_split().overflow[0];
         let _ = shell.update(Message::ToggleTabsMenu);
-        let mut ui = simulator(shell.view());
         let name = format!("file-{hidden}.txt");
-        let entry = ui.find(name.as_str()).expect("the entry").bounds();
-        click_at(&mut ui, entry.center());
+        let entry = simulator(shell.view()).find(name.as_str());
+        let entry = entry.expect("the entry").bounds();
+        let after_a_click_at = |place| {
+            let mut ui = simulator(shell.view());
+            click_at(&mut ui, place);
+            sent(ui)
+        };
+        let messages = after_a_click_at(entry.center());
+        assert!(
+            matches!(messages[..], [Message::TabSelected(tab)] if tab == hidden),
+            "{messages:?}"
+        );
         // The `×` is at the right end of the list, which is 260 px wide and ends 8 px
         // before the window does.
-        click_at(&mut ui, Point::new(1024.0 - 8.0 - 20.0, entry.center_y()));
+        let messages = after_a_click_at(Point::new(1024.0 - 8.0 - 20.0, entry.center_y()));
+        assert!(
+            matches!(messages[..], [Message::TabClosed(tab)] if tab == hidden),
+            "{messages:?}"
+        );
+    }
+
+    /// It begins at the pointer. If there is not enough room, it ends there, and if there is
+    /// not enough on that side either, it begins at the edge of the window (#230).
+    #[test]
+    fn the_right_click_menu_is_not_cut_off_at_the_edge_of_the_window() {
+        use iced::Size;
+
+        fn window(shell: &Shell, width: f32) -> Simulator<'_, Message> {
+            let size = Size::new(width, 768.0);
+            Simulator::with_size(with_built_in_font(), size, shell.view())
+        }
+
+        let (mut shell, _) = Shell::new();
+        // The width of the window, the pointer in it, and where a menu of this size begins.
+        type Begins = fn(Size) -> (f32, f32);
+        let cases: [(f32, (f32, f32), Begins); 5] = [
+            (1024.0, (400.0, 300.0), |_| (400.0, 300.0)),
+            (1024.0, (1000.0, 300.0), |menu| (1000.0 - menu.width, 300.0)),
+            (1024.0, (400.0, 700.0), |menu| (400.0, 700.0 - menu.height)),
+            (1024.0, (1000.0, 700.0), |menu| {
+                (1000.0 - menu.width, 700.0 - menu.height)
+            }),
+            (300.0, (150.0, 600.0), |_| (0.0, 600.0)),
+        ];
+        for (width, pointer, begins) in cases {
+            let _ = shell.update(Message::WindowResized(width));
+            let text = window(&shell, width)
+                .find(iced_test::selector::id(keyboard::TEXT))
+                .expect("the text")
+                .bounds();
+            let in_the_text = Point::new(pointer.0 - text.x, pointer.1 - text.y);
+            let _ = shell.update(Message::EditorCursorMoved(in_the_text));
+            let _ = shell.update(Message::ContextMenuOpened);
+
+            // `find` says where the entries were before the menu was moved, in the corner of
+            // the text. The menu goes on below the last one as far as above the first one.
+            let [first, last] = ["Cut", "Select All"].map(|entry| {
+                let mut ui = window(&shell, width);
+                ui.find(entry).expect(entry).bounds()
+            });
+            let margin = first.y - text.y;
+            let menu = Size::new(160.0, last.y + last.height + margin - text.y);
+            let (x, y) = begins(menu);
+            let end = Point::new(x, y) + Vector::new(menu.width, menu.height);
+            // The entries end 4 px from the edge of the menu.
+            let corner = Vector::new(5.0, 5.0);
+            let messages = [Point::new(x, y) + corner, end - corner].map(|place| {
+                let mut ui = window(&shell, width);
+                click_at(&mut ui, place);
+                sent(ui)
+            });
+            assert!(
+                matches!(
+                    [&messages[0][..], &messages[1][..]],
+                    [[Message::ContextCut], [Message::ContextSelectAll]]
+                ),
+                "the pointer at {pointer:?} in a window {width} wide: {messages:?}"
+            );
+            let _ = shell.update(Message::MenusDismissed);
+        }
+    }
+
+    /// The menu is never higher than the text area (#230).
+    #[test]
+    fn the_right_click_menu_scrolls_in_a_low_window() {
+        let (mut shell, _) = Shell::new();
+        let _ = shell.update(Message::ContextMenuOpened);
+        // Room for about two of the four entries.
+        let low = iced::Size::new(1024.0, 300.0);
+        let mut ui = Simulator::with_size(with_built_in_font(), low, shell.view());
+        let first = ui.find("Cut").expect("Cut").bounds().center();
+        move_to(&mut ui, first);
+        let _ = ui.simulate([wheel(-9.0)]);
+        click_at(&mut ui, first + Vector::new(0.0, 40.0));
         let messages = sent(ui);
-        let [Message::TabSelected(chosen), Message::TabClosed(closed)] = messages[..] else {
-            panic!("{messages:?}");
-        };
-        assert_eq!([chosen, closed], [hidden, hidden]);
+        assert!(
+            matches!(messages[..], [Message::ContextSelectAll]),
+            "{messages:?}"
+        );
     }
 
     /// Otherwise the menu would take the first click on an answer, lie on top of a file that
@@ -11942,7 +13074,7 @@ mod ui_tests {
             )));
             let _ = shell.update(Message::FileRead {
                 file: FileToRead::opening(back.path()),
-                result: Ok(b"text".to_vec()),
+                result: read_as(b"text"),
             });
             let changed = DiskMeta {
                 modified: None,
@@ -11960,7 +13092,7 @@ mod ui_tests {
                 ("overwriting", Message::Save),
                 (
                     "a large file",
-                    read(Ok("x\n".repeat(LARGE_FILE_LINES).into_bytes())),
+                    read(read_as("x\n".repeat(LARGE_FILE_LINES))),
                 ),
                 ("an error", read(Err("it is gone".into()))),
                 ("a file dragged over the window", Message::FilesHovered),
@@ -12028,12 +13160,6 @@ mod ui_tests {
         assert!(!shell.core.active_doc().dirty(), "starts clean");
 
         let mut ui = simulator(shell.view());
-        // Click into the editor to give it the focus. In the default window of 1024×768
-        // the bars above it end at about 110px, and the status bar begins at about
-        // 740px, so (400, 400) is in the editor. The `mouse_area` around it has no
-        // `on_press`, so the click goes through to the editor.
-        ui.point_at(Point::new(400.0, 400.0));
-        let _ = ui.simulate(simulator::click());
         let _ = ui.typewrite("hello");
         for message in ui.into_messages() {
             let _ = shell.update(message);
@@ -12052,7 +13178,7 @@ mod ui_tests {
             let (mut shell, _) = Shell::new();
             let _ = shell.update(Message::FileRead {
                 file: FileToRead::opening("/tmp/hello.txt"),
-                result: Ok(b"first\nhello again".to_vec()),
+                result: read_as(b"first\nhello again"),
             });
             let mut ui = simulator(shell.view());
             ui.point_at(Point::new(400.0, 400.0)); // in the editor, as above
@@ -12074,8 +13200,6 @@ mod ui_tests {
         // right-to-left letter after it, cosmic-text used to panic at the next layout.
         let (mut shell, _) = Shell::new();
         let mut ui = simulator(shell.view());
-        ui.point_at(Point::new(400.0, 400.0)); // focus the editor, as above
-        let _ = ui.simulate(simulator::click());
         let _ = ui.typewrite("abc\u{2029}\u{5e9}");
         for message in ui.into_messages() {
             let _ = shell.update(message);
@@ -12100,7 +13224,7 @@ mod ui_tests {
         let big = "x\n".repeat(LARGE_FILE_LINES);
         let _ = shell.update(Message::FileRead {
             file: FileToRead::opening("/tmp/huge.log"),
-            result: Ok(big.into_bytes()),
+            result: read_as(big),
         });
         assert!(!shell.confirm_load.is_empty(), "the big file armed the bar");
 
@@ -12136,7 +13260,7 @@ mod ui_tests {
         let (mut shell, _) = Shell::new();
         let _ = shell.update(Message::FileRead {
             file: FileToRead::opening(path),
-            result: Ok(long.into_bytes()),
+            result: read_as(long),
         });
         assert!(
             !shell.confirm_load.is_empty(),
@@ -12172,7 +13296,7 @@ mod ui_tests {
         ] {
             let _ = shell.update(Message::FileRead {
                 file: FileToRead::opening(path),
-                result: Ok(big.into_bytes()),
+                result: read_as(big),
             });
         }
         let front = load_prompt(&shell.confirm_load[0], false, 1);
@@ -12201,7 +13325,7 @@ mod ui_tests {
         ] {
             let _ = shell.update(Message::FileRead {
                 file: FileToRead::opening(path),
-                result: Ok(big.into_bytes()),
+                result: read_as(big),
             });
         }
 
@@ -12231,7 +13355,7 @@ mod ui_tests {
         let file = FileToRead::opening(path);
         let _ = shell.update(Message::FileRead {
             file: file.clone(),
-            result: Ok(b"hello".to_vec()),
+            result: read_as(b"hello"),
         });
         let _ = shell.update(Message::Edit(text_editor::Action::Edit(
             text_editor::Edit::Insert('x'),
@@ -12242,7 +13366,7 @@ mod ui_tests {
                 decode: core::Decode::Strict(core::FileEncoding::default()),
                 ..file
             },
-            result: Ok(text.into_bytes()),
+            result: read_as(text),
         });
         shell
     }
@@ -12326,7 +13450,7 @@ mod ui_tests {
         let (mut shell, _) = Shell::new();
         let _ = shell.update(Message::FileRead {
             file: FileToRead::opening(path),
-            result: Ok(b"hello".to_vec()),
+            result: read_as(b"hello"),
         });
         let changed = DiskMeta {
             modified: None,
@@ -12340,12 +13464,8 @@ mod ui_tests {
 
     #[test]
     fn disk_changed_bar_keep_mine_button_dismisses_it() {
-        let (mut shell, _) = shell_with_disk_change("/tmp/note.txt");
-        assert!(matches!(
-            shell.core.active_doc().disk_status,
-            DiskStatus::Modified(_)
-        ));
-
+        // Regression (#329): the bar came back with the next line in a log.
+        let (mut shell, _) = shell_with_disk_change("/tmp/note.log");
         let mut ui = simulator(shell.view());
         // The bar has to be there, with both choices.
         assert!(
@@ -12356,11 +13476,18 @@ mod ui_tests {
         for message in ui.into_messages() {
             let _ = shell.update(message);
         }
-        assert_eq!(
-            shell.core.active_doc().disk_status,
-            DiskStatus::InSync,
-            "Keep mine dismissed the bar"
-        );
+        for len in [9, 10, 11] {
+            let grown = DiskMeta {
+                modified: None,
+                len,
+                hash: len,
+            };
+            let _ = shell.update(checked(&shell, Some(grown)));
+            assert!(simulator(shell.view()).find("Reload").is_err());
+        }
+
+        let _ = shell.update(Message::Save);
+        assert!(shell.confirm_overwrite.is_some(), "the save asks");
     }
 
     #[test]
@@ -12371,7 +13498,7 @@ mod ui_tests {
         let (mut shell, _) = Shell::new();
         let _ = shell.update(Message::FileRead {
             file: FileToRead::opening(dir.path().join("a.txt")),
-            result: Ok(b"hello".to_vec()),
+            result: read_as(b"hello"),
         });
         let _ = shell.update(checked(&shell, None));
 
@@ -12390,7 +13517,7 @@ mod ui_tests {
 
     #[test]
     fn disk_changed_bar_buttons_answer_for_the_file_that_the_bar_names() {
-        // Every button of the three bars except `Save As…` (#447), in each of two tabs (#393).
+        // Every button of the three bars, in each of two tabs (#393, #447).
         let answers_to = |shell: &Shell, buttons: Vec<(&str, Message)>| {
             for (label, answer) in buttons {
                 let mut ui = simulator(shell.view());
@@ -12403,7 +13530,7 @@ mod ui_tests {
         for path in ["/tmp/first.txt", "/tmp/second.txt"] {
             let _ = shell.update(Message::FileRead {
                 file: FileToRead::opening(path),
-                result: Ok(b"hello".to_vec()),
+                result: read_as(b"hello"),
             });
         }
         for tab in [0, 1] {
@@ -12411,6 +13538,7 @@ mod ui_tests {
             let id = shell.core.docs[tab].id;
             let reload = || Message::ReloadChangedFile(id);
             let keep = || Message::KeepMyChanges(id);
+            let save_as = ("Save As\u{2026}", Message::SaveTabAs(id));
 
             let changed = DiskMeta {
                 modified: None,
@@ -12422,10 +13550,13 @@ mod ui_tests {
 
             let typed = text_editor::Edit::Insert('!');
             let _ = shell.update(Message::Edit(text_editor::Action::Edit(typed)));
-            answers_to(&shell, vec![("Reload", reload()), ("Keep mine", keep())]);
+            answers_to(
+                &shell,
+                vec![("Reload", reload()), ("Keep mine", keep()), save_as.clone()],
+            );
 
             let _ = shell.update(checked(&shell, None));
-            answers_to(&shell, vec![("Keep in editor", keep())]);
+            answers_to(&shell, vec![save_as, ("Keep in editor", keep())]);
         }
     }
 
@@ -12439,7 +13570,7 @@ mod ui_tests {
                 decode: core::Decode::Keep(core::FileEncoding::default()),
                 ..FileToRead::opening(path)
             },
-            result: Ok("a".repeat(LARGE_FILE_LINE_BYTES).into_bytes()),
+            result: read_as("a".repeat(LARGE_FILE_LINE_BYTES)),
         });
         shell
     }
@@ -12509,7 +13640,7 @@ mod ui_tests {
         let mut shell = shell_asking_to_reload("/tmp/note.txt");
         let _ = shell.update(Message::FileRead {
             file: FileToRead::opening("/tmp/other.txt"),
-            result: Ok(b"other".to_vec()),
+            result: read_as(b"other"),
         });
         let _ = shell.update(checked(&shell, None));
         let warns = |shell: &Shell| {

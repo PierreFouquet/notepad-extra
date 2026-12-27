@@ -53,6 +53,7 @@ the fonts and the language. There is no menu bar.
   is pressed, no tab is chosen, no dropdown opens, and the caret and the selection stay as they are.
 - While one of the three is open, nothing beside it reacts to the pointer: no button lights up, and the
   wheel does not scroll the text.
+- No part of the text is ever drawn over an open list.
 - A question or an error that appears closes the right-click menu and the list of tabs too, so one click
   is enough to answer it. Dragging a file over the window or resizing the window also closes them.
 
@@ -65,7 +66,6 @@ the fonts and the language. There is no menu bar.
 
 - #354: when an open dropdown is scrolled, the entry at the upper edge of its list is drawn over the
   dropdown itself.
-- #418: the last row of the text can be drawn over the open list of a dropdown.
 - #419: a question that appears while a dropdown is open takes two clicks to answer. The first one only
   closes the dropdown.
 
@@ -95,6 +95,7 @@ the fonts and the language. There is no menu bar.
   `ui_tests::the_wheel_does_not_scroll_the_text_beside_an_open_dropdown`,
   `ui_tests::a_right_click_on_a_dropdown_or_its_list_does_nothing`,
   `ui_tests::the_pointer_is_a_hand_over_an_open_list_and_an_arrow_beside_it`.
+- The text stays below an open list: `text_editor::tests::a_row_of_text_is_cut_off_at_the_edge_of_the_text_area`.
 - The list of tabs: `tests::tab_overflow_splits_inline_vs_dropdown_and_keeps_active_visible`.
 - The right-click menu and the list of tabs: `ui_tests::a_click_beside_an_open_menu_only_closes_it`,
   `ui_tests::a_click_on_an_entry_of_an_open_menu_chooses_it`,
@@ -116,3 +117,4 @@ the fonts and the language. There is no menu bar.
 | #291 | While the right-click menu or the list of tabs is open, nothing beside it reacts to the pointer: no button lights up, and the wheel does not scroll the text. The menu also closes when a question or an error appears, when a file is dragged over the window, and when the window is resized | accepted |
 | #292 | The click that closes a dropdown does nothing else, wherever it lands. It presses no button, chooses no tab and opens no other dropdown, and the caret and the selection stay as they are | accepted |
 | #292 | A right-click beside an open dropdown closes it too, and does nothing else. While a dropdown is open, nothing beside it reacts to the pointer: no button lights up, and the wheel does not scroll the text | accepted |
+| #418 | The last row of the text is not drawn over the open list of a dropdown. The fix for #411 does this too | accepted |

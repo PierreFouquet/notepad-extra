@@ -35,4 +35,6 @@ too.
 - A refused folder stays polled until the set of watched folders changes, even if there is room
   again earlier. Moving it back sooner would need a timer. Each change of the set tries the system's
   watcher first again.
+- `PollWatcher` cannot start with a folder that is missing. The app looks for that one itself, also
+  every two seconds (#414, ADR-0045).
 - The two seconds are this project's own choice, not a recommendation of notify.

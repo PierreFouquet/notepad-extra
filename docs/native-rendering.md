@@ -27,6 +27,7 @@ iced does not offer from the cosmic-text buffer inside the editor:
 | `visible_line_tops` | each line on screen and where it starts | line numbers (#41), finding the caret (#381) |
 | `glyph_bounds` | where a character is and how wide | the boxes around brackets (#41), following a selection (#229) |
 | `visible_width` | how much width the lines on screen need, or one row of them | the bottom scrollbar, how far the text can be scrolled sideways, and whether the caret's row fits (#229) |
+| `selected_line_breaks` | the block at the end of each line whose line break is selected | drawing the selection (#374) |
 | `visible_runs_include_rtl` | whether right-to-left text is on screen | the editor's width without wrapping (ADR-0071) |
 | `caret_or_selection` | what is selected, or else where the caret is | drawing the two, the band on the caret's line, following the caret, the popup of an input method (#381) |
 
@@ -78,9 +79,9 @@ drawing that is correct only after you resize the window has this problem.
    centres its text vertically, but iced redraws only from the middle down. So when the language was
    detected (#32), the top halves of the old letters stayed until the pointer moved over the dropdown.
    We cannot change iced's widget, so the shell redraws the whole window after every message except
-   pointer movements and resizes. `Shell::update` flips `repaint_nudge`, and `Shell::app_style` then
-   changes the background colour by 1/255, which nobody sees (ADR-0072). Typing and scrolling on Wayland
-   need this too. A change that sends no message, such as a button lighting up under the pointer, still
+   pointer movements and resizes. `Shell::update` counts up `repaint_nudge`, and `Shell::app_style`
+   then changes the background colour by less than 1/255, which nobody sees (ADR-0072). Typing and
+   scrolling on Wayland need this too. A change that sends no message, such as a button lighting up under the pointer, still
    depends on iced's rectangles.
 
 5. **`fill_text` does not cut off a text at its clip rectangle.** iced redraws only what is inside that
@@ -96,6 +97,13 @@ drawing that is correct only after you resize the window has this problem.
    line again with every blink: it compares the rectangles of a layer by their place in a list, and the
    caret's is missing while the caret is hidden. Every number beside the line would then need a mask.
 
+   The text of the editor is cut off at the clip rectangle that `fill_editor` gets, but only if the
+   editor is larger than that rectangle. That is not so when both have the size of the text area, although
+   cosmic-text also lays out the rows that are only partly visible. So `draw` takes a hundredth of a pixel
+   off the height of the rectangle (#411). This needs one mask for each redraw. The rectangle begins a
+   pixel before the text area, or the first letters would be lighter at their left edge. Scrolled
+   sideways it does not, because the letter before would then show there.
+
 ## Scrolling
 
 - cosmic-text stores the scroll position as a line and the pixels within that line. If you use only the
@@ -107,7 +115,8 @@ drawing that is correct only after you resize the window has this problem.
   turned into a number of lines.
 - Scrolling sideways is ours. The renderer ignores the sideways position of cosmic-text, so the widget
   keeps its own `horizontal_offset`. It follows the caret only when the caret has moved, so that you can
-  drag the scrollbar away from it (ADR-0175). After a click or a drag it does not, or the text would move
+  drag the scrollbar away from it (ADR-0175), or when a key or a command asks for it with
+  `Content::show_caret` (#284). After a click or a drag it does not, or the text would move
   away under the pointer (#229).
 - Do not draw or place a click by `horizontal_offset` itself. After a long line has gone out of sight, it
   can be more than the lines on screen need. The text is then drawn further to the right than it says.

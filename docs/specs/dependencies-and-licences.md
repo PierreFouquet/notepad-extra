@@ -38,10 +38,14 @@ Which code from others the project uses, under which conditions, and how that is
   (ADR-0097).
 - `packaging/THIRD-PARTY-LICENSES.txt` holds the notices and licence texts of everything that is
   built into the app on Linux, Windows or macOS: the crates that the app is linked with, the copies
-  of other people's code, the fonts, the syntaxes and themes, and Rust's standard library. A text
-  that several of them share is in it once. Crates that only the tests or the build use are not.
-- The texts are the crates' own files. For a crate that ships none, the file holds the standard text
-  of its licence and names its authors (ADR-0275).
+  of other people's code, the fonts, the syntaxes and themes, and Rust's standard library with the
+  crates in it. A text that several of them share is in it once. Crates that only the tests or the
+  build use are not. It also holds the texts of the AppImage's runtime, in a part that says so.
+- The texts are the crates' own files. For a crate that ships none, the file holds the notice of
+  its project, or else the standard text of its licence and its authors (ADR-0276).
+- It does not collect notices that stand only at the top of source files (ADR-0276).
+- The check fails for a font in a crate that the script does not know, and for a release of the
+  AppImage's runtime whose texts are not there. It does not notice new texts in a new Rust.
 - `THIRD-PARTY.md` lists code and fonts that are copied into this repository, with where they come
   from, their licence and what was changed.
 

@@ -264,5 +264,5 @@ Code, scripts and rules point to a decision by its number, such as ADR-0030.
 | [0270](0270-on-a-mac-a-save-has-a-second-way-to-wait.md) | On a Mac, a save asks for the ordinary wait if the strict one is refused | accepted |
 | [0271](0271-a-save-looks-at-the-file-first.md) | A save looks at the file right before it writes | accepted |
 | [0274](0274-a-saved-text-comes-back-as-a-tab.md) | A saved text whose tab is gone comes back as an unsaved tab | accepted |
-| [0275](0275-a-crate-without-a-licence-file-gets-the-standard-text.md) | A crate without a licence file gets the standard text and its authors | proposed |
-| [0276](0276-the-portable-exe-writes-the-licences-on-request.md) | The About panel of the portable .exe can save the licence texts | proposed |
+| [0276](0276-what-the-file-of-third-party-licences-holds.md) | What the file of third-party licences holds | proposed |
+| [0277](0277-a-button-in-the-about-panel-shows-the-third-party-licences.md) | A button in the About panel shows the third-party licences | proposed |

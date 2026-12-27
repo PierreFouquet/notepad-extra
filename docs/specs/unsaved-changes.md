@@ -94,6 +94,9 @@ The app shows which files have unsaved changes and asks before it throws any of 
   file is written. This question takes the place of one about another tab, and pushes every other
   question down, so that `Don’t Save` can be where another button was. A click that was meant for the
   other question can then close the tab and lose the last changes.
+- #305, too: a question that goes away by itself, because the save of its tab has ended, makes room for
+  the next one, which moves up. A click on `Don’t Save` in that moment can hit `Discard all`, and a click
+  on `Cancel` can hit `Reload` in an announcement. The text of another tab is then lost.
 - #313: if the user is quitting and closes the tab that the app asks about, the app stays open and
   does not ask about the other files.
 - #211: a change by another program is noticed a moment late. Saving on closing or quitting in that
@@ -169,7 +172,6 @@ The app shows which files have unsaved changes and asks before it throws any of 
   `keyboard::tests::a_click_right_after_ctrl_q_does_not_discard_anything`,
   `tests::the_question_about_quitting_counts_again_when_a_save_ends`,
   `ui_tests::the_question_about_quitting_says_how_many_documents_are_unsaved_now`,
-  `tests::the_quit_bar_does_not_count_tabs_that_close_after_a_slow_save`,
   `app::tests::save_all_on_quit_writes_every_titled_doc_then_exits`,
   `app::tests::save_all_on_quit_picks_a_path_for_an_untitled_doc_then_exits`,
   `app::tests::save_all_fires_only_for_dirty_docs`,

@@ -2,7 +2,7 @@
 
 Status: accepted
 Date: 2026-12-27
-Issue: #407, #437, #528
+Issue: #407, #437, #528, #552
 Governs: crates/core/src/io.rs
 
 ## Context
@@ -74,3 +74,23 @@ takes its place.
   sets permissions only if they differ. If they may not be set, it writes into the old file as before. It
   also does that if somebody has mounted a FAT drive with the type `msdos`, which knows only short names,
   and the name of the new file is cut down to that of the old one. Desktops use the type `vfat`.
+- A save is done only when the text is on the drive (ADR-0269), and a file without its name is not. So on
+  Linux, a save of a new file waits for the file, then for its folder and for each folder above it, up to `/`,
+  on every type of drive (#552).
+- Without the waits for the folders, a new file could be gone, or could not be read, although the save was done:
+  on FAT if a folder above it was new or had to grow. On exFAT that was only seen if one had to grow. With them
+  it was whole at every moment after the save, on FAT16, FAT32, exFAT and ext4.
+- The wait for the folder of the file alone is not enough, and neither are waits for only the folders that the
+  save has made. Another program, such as the file dialog, can have made a folder a moment before, and its name
+  may not be on the drive yet.
+- A save that swaps still waits for the folder of the file only, so for a file that is there already, this can
+  happen too (#571).
+- The waits cost little on the laptop's SSD with ext4. A first save of 1 KB took 0.99 ms instead of 0.94 ms,
+  and 1.08 ms instead of 0.96 ms ten folders deeper. While other programs were writing to the same drive, a save
+  deep down could take 15 ms. On a virtual FAT32 drive that was made slow, 20 ms for each flush, it took 192 ms
+  instead of 136 ms, and 384 ms ten folders deeper: each folder above the file costs about one flush. A real
+  stick or a hard disk was not measured.
+- On a drive that a program provides, the first save of a new file can report an error although the text is in
+  it, if that program answers a wait for a folder with an error. The next save works. This was tried with a
+  small drive of that kind.
+- On Windows and macOS, a save waits for no folder of a new file. Nobody has tried whether that would help there.

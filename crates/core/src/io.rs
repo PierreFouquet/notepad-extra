@@ -135,7 +135,8 @@ impl From<io::Error> for NotSaved {
 /// crash leaves the old text whole. Where that would lose something, and on macOS, the
 /// `bytes` are written into the old file (ADR-0236, ADR-0262). A link stays, and the file
 /// behind it is saved. Either way, `Ok` means that the `bytes` are on the drive, except where the
-/// system cannot wait for that, as with a pipe (ADR-0269).
+/// system cannot wait for that, as with a pipe (ADR-0269). On Linux, that goes for the name of a
+/// new file and of each folder above it too.
 pub fn write_file_bytes(
     path: &Path,
     bytes: &[u8],
@@ -143,10 +144,40 @@ pub fn write_file_bytes(
 ) -> Result<(), NotSaved> {
     if !swap_in(path, bytes, expected, wait_for_disk)? {
         check(path, expected, read_fingerprint)?;
-        create_parent(path)?;
-        write_to_disk(File::create(path)?, bytes)?;
+        write_into(path, bytes, wait_for_disk)?;
     }
     Ok(())
+}
+
+/// Write `bytes` into the file at `path`, and make it and missing folders. `wait` returns when
+/// what was done to a file or a folder is on the disk.
+fn write_into(
+    path: &Path,
+    bytes: &[u8],
+    wait: impl Fn(&File) -> io::Result<()>,
+) -> Result<(), NotSaved> {
+    // Without the waits for the folders, FAT can lose a new file that was saved. Each of them can
+    // be new too, whoever has made it (ADR-0264). Only tried on Linux.
+    let is_new = cfg!(target_os = "linux") && !path.exists();
+    create_parent(path)?;
+    let mut file = File::create(path)?;
+    file.write_all(bytes)?;
+    wait(&file)?;
+    if is_new {
+        for folder in path.canonicalize()?.ancestors().skip(1) {
+            wait_for_folder(folder, &wait)?;
+        }
+    }
+    Ok(())
+}
+
+/// Wait until the names in `folder` are on the disk. A folder that the user may not list cannot
+/// be waited for.
+fn wait_for_folder(folder: &Path, wait: impl Fn(&File) -> io::Result<()>) -> io::Result<()> {
+    match File::open(folder) {
+        Err(e) if e.kind() == io::ErrorKind::PermissionDenied => Ok(()),
+        folder => wait(&folder?),
+    }
 }
 
 /// Fails if the file at `path` is not the `expected` one (ADR-0271). `read` reads it, but only
@@ -293,11 +324,9 @@ fn swap_in(
     // Without these waits, a power cut right after the save can bring the old text back. They come
     // in this order and while `old_file` is still open. The file is waited for even if that fails
     // for the folder, or FAT could lose both texts (ADR-0264).
-    let folder_waited = match target.parent().map(File::open) {
-        Some(Ok(folder)) => wait(&folder),
-        Some(Err(e)) if e.kind() != PermissionDenied => Err(e),
-        _ => Ok(()), // the user may not list the folder
-    };
+    let folder_waited = target
+        .parent()
+        .map_or(Ok(()), |folder| wait_for_folder(folder, &wait));
     wait(&file)?;
     folder_waited?;
     Ok(true)
@@ -1656,6 +1685,99 @@ mod tests {
                 .lines()
                 .find_map(|line| line.strip_prefix("cancelled_write_bytes: "))
                 .map_or(0, |bytes| bytes.parse().expect("a number"))
+        }
+
+        /// Save "new" into `path` and give the number of each file and folder that the save
+        /// waits for, in their order.
+        fn waits_of(path: &Path) -> Vec<u64> {
+            let waits = RefCell::new(Vec::new());
+            let wait = |file: &File| {
+                let file = file.metadata()?;
+                assert!(file.is_dir() || file.len() == 3, "the text is not whole");
+                waits.borrow_mut().push(file.ino());
+                Ok(())
+            };
+            assert_eq!(write_into(path, b"new", wait), Ok(()));
+            assert_eq!(fs::read_to_string(path).expect("read"), "new");
+            waits.into_inner()
+        }
+
+        /// The file at `path` and the folders above it that may be listed, from the inside out.
+        fn it_and_its_folders(path: &Path) -> Vec<u64> {
+            let path = path.canonicalize().expect("its real path");
+            let folders = path.ancestors().skip(1);
+            let listed = folders.filter(|folder| File::open(folder).is_ok());
+            std::iter::once(path.as_path())
+                .chain(listed)
+                .map(identity)
+                .collect()
+        }
+
+        /// Regression (#552): on FAT, a new file could be gone after a stick was pulled out.
+        #[test]
+        fn a_new_file_waits_for_the_file_and_then_for_each_folder_above_it() {
+            let dir = tempdir().expect("tempdir");
+            // Another program, such as the file dialog, has just made `x`. The save makes `y`.
+            fs::create_dir(dir.path().join("x")).expect("a folder");
+            let path = dir.path().join("x/y/a.txt");
+            let waits = waits_of(&path);
+            assert_eq!(waits, it_and_its_folders(&path));
+            assert!(waits.contains(&identity(dir.path())));
+        }
+
+        #[test]
+        fn a_file_that_is_there_waits_for_no_folder() {
+            let dir = tempdir().expect("tempdir");
+            let path = dir.path().join("a.txt");
+            fs::write(&path, "old").expect("seed the file");
+            assert_eq!(waits_of(&path), [identity(&path)]);
+        }
+
+        /// The name of the file is in the folder of the file, not in the one of the link.
+        #[test]
+        fn a_new_file_behind_a_link_waits_for_the_folder_of_the_file() {
+            let dir = tempdir().expect("tempdir");
+            let folder = dir.path().join("x");
+            fs::create_dir(&folder).expect("a folder");
+            let link = dir.path().join("link");
+            symlink("x/a.txt", &link).expect("a link");
+            let waits = waits_of(&link);
+            assert_eq!(waits, it_and_its_folders(&folder.join("a.txt")));
+        }
+
+        /// As root, the folder can be opened all the same.
+        #[test]
+        fn a_new_file_in_a_folder_that_may_not_be_listed_is_saved() {
+            let dir = tempdir().expect("tempdir");
+            let folder = dir.path().join("x");
+            fs::create_dir(&folder).expect("a folder");
+            let allow = |mode| fs::set_permissions(&folder, fs::Permissions::from_mode(mode));
+            allow(0o300).expect("take away the right to list it");
+            let path = folder.join("y/a.txt");
+            let waits = waits_of(&path);
+            let expected = it_and_its_folders(&path);
+            allow(0o700).expect("give it back");
+            assert_eq!(waits, expected);
+        }
+
+        #[test]
+        fn an_error_of_any_wait_of_a_new_file_is_an_error_of_the_save() {
+            // The file, its new folder and the folder around that.
+            for failing in 1..=3 {
+                let dir = tempdir().expect("tempdir");
+                let path = dir.path().join("x/a.txt");
+                let waits = Cell::new(0);
+                let wait = |_: &File| {
+                    waits.set(waits.get() + 1);
+                    if waits.get() == failing {
+                        return Err(Errno::IO.into());
+                    }
+                    Ok(())
+                };
+                let failed = Err(io::Error::from(Errno::IO).into());
+                assert_eq!(write_into(&path, b"new", wait), failed, "{failing}");
+                assert_eq!(waits.get(), failing);
+            }
         }
 
         /// Some builds of packages switch waiting off or keep the test program in memory. A

@@ -54,6 +54,7 @@ The app shows which files have unsaved changes and asks before it throws any of 
 - `Cancel` leaves everything as it was.
 - The question is about the tab it names, even if another tab was selected in the meantime. The answer
   is for that tab too. If the app has just asked about another tab, that question stays open.
+- If the tab gets another name through `Save As`, the question has the new one.
 - The text can still be edited while the question is shown. When nothing is left to save, because Undo
   has taken the changes back or the file was saved, the question goes away and the tab stays open.
 - If another unsaved tab is closed while the question is open, the app asks about that one first; see
@@ -179,6 +180,7 @@ The app shows which files have unsaved changes and asks before it throws any of 
   `app::tests::closing_with_save_during_a_save_asks_nothing_more`,
   `tests::an_answer_about_one_tab_leaves_the_question_about_another_open`,
   `tests::the_question_about_a_tab_goes_away_when_nothing_is_left_to_save`,
+  `tests::the_question_about_closing_a_tab_has_the_name_that_the_tab_has_now`,
   `tests::cancelling_the_save_picker_during_close_does_not_close_later`,
   `tests::dialogs_writes_and_the_watcher_answer_for_their_own_tab`,
   `tests::saving_via_the_shell_closes_the_tab_after_the_write_lands`.
@@ -241,6 +243,7 @@ The app shows which files have unsaved changes and asks before it throws any of 
 - Half a second before an answer: `pause::tests::no_button_does_anything_before_the_pause_is_over`,
   `pause::tests::what_takes_the_place_of_a_question_has_a_pause_of_its_own`,
   `pause::tests::a_question_with_the_same_words_can_be_another_one`,
+  `pause::tests::a_question_about_a_tab_that_gets_another_name_has_a_new_pause`,
   `pause::tests::a_message_that_is_pushed_down_has_a_new_pause`,
   `pause::tests::a_question_that_was_covered_has_a_pause_when_it_can_be_seen`,
   `pause::tests::a_question_has_a_pause_when_the_window_comes_to_the_front`,

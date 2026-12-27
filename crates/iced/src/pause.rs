@@ -234,6 +234,7 @@ mod tests {
     use iced_test::simulator::click;
     use notepad_core::io::NotSaved;
     use notepad_core::{Decode, DiskMeta, FileEncoding, FileToRead, TabId};
+    use std::path::PathBuf;
     use std::time::Duration;
 
     /// The time between the two clicks of a slow double click.
@@ -740,6 +741,29 @@ mod tests {
         let choice = CloseChoice::Cancel;
         app.send(Message::CloseChoiceMade { id, choice });
         assert!(!app.answers("Discard all"));
+    }
+
+    /// The new name is as long as the old one, so no button moves.
+    #[test]
+    fn a_question_about_a_tab_that_gets_another_name_has_a_new_pause() {
+        let mut app = with_question(|app| {
+            app.opens("a.txt");
+            app.closes(0);
+        });
+        let id = app.shell.core.active_doc().id;
+        let new = PathBuf::from(path("b.txt"));
+        let picked = Some(new.clone());
+        app.send(Message::SavePicked { id, path: picked });
+        app.types("y");
+        assert!(app.answers("Don’t Save"), "it still has the old name");
+        let mut done = saved(&app, id, "xtext");
+        if let Message::Saved { path, .. } = &mut done {
+            *path = new;
+        }
+        app.send(done);
+        assert!(!app.answers("Don’t Save"));
+        app.pauses();
+        assert!(app.answers("Don’t Save"));
     }
 
     /// A question is as wide as its words, so other words mostly give it another place too.

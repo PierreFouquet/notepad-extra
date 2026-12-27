@@ -843,8 +843,7 @@ pub enum Effect {
     /// also comes after [`Message::TabCloseSave`] if there are some again when the file
     /// is written. The shell asks what to do and answers with
     /// [`Message::TabCloseSave`], [`Message::TabCloseDiscard`], or nothing to cancel.
-    /// `title` is the document's name, for the question.
-    ConfirmClose { id: TabId, title: String },
+    ConfirmClose { id: TabId },
     /// The user wants to quit while documents have unsaved changes (#69). This also comes
     /// after [`Message::QuitSaveAll`] if something is still unsaved when the last file is
     /// written. The shell shows one question for all of [`State::unsaved`], with their
@@ -1739,10 +1738,7 @@ fn close_or_ask(state: &mut State, index: usize) -> Option<Effect> {
     state.pending_close.retain(|&pending| pending != doc.id);
     if doc.dirty() {
         state.discarded.clear();
-        return Some(Effect::ConfirmClose {
-            id: doc.id,
-            title: doc.title().into_owned(),
-        });
+        return Some(Effect::ConfirmClose { id: doc.id });
     }
     if state.is_being_saved(doc.id) {
         state.pending_close.push(doc.id);
@@ -2550,7 +2546,7 @@ mod tests {
         update(&mut s, Message::Edited("newer".into()));
         let fx = update(&mut s, write_done(&save));
         assert_eq!(s.active_doc().id, id, "the new text would be lost");
-        assert_eq!(confirm_close(&fx), Some((id, "a.txt")));
+        assert_eq!(confirm_close(&fx), Some(id));
         // The user presses "Cancel". A later save then does not close the tab.
         let save = update(&mut s, Message::SaveRequested);
         update(&mut s, write_done(&save));
@@ -3119,10 +3115,10 @@ mod tests {
         update(s, Message::TabClosed(id))
     }
 
-    /// The `(id, title)` of the `ConfirmClose` among the effects, if there is one.
-    fn confirm_close(fx: &[Effect]) -> Option<(TabId, &str)> {
+    /// The tab of the `ConfirmClose` among the effects, if there is one.
+    fn confirm_close(fx: &[Effect]) -> Option<TabId> {
         fx.iter().find_map(|e| match e {
-            Effect::ConfirmClose { id, title } => Some((*id, title.as_str())),
+            Effect::ConfirmClose { id } => Some(*id),
             _ => None,
         })
     }
@@ -3145,11 +3141,10 @@ mod tests {
         let id = s.active_doc().id;
         update(&mut s, Message::NewTab); // another tab is active
         let fx = close_tab(&mut s, 0);
-        // The tab stays, and the shell is asked to show the question with the
-        // document's name.
+        // The tab stays, and the shell is asked to show the question about it.
         assert_eq!(s.docs.len(), 2);
         assert!(s.docs[0].dirty());
-        assert_eq!(confirm_close(&fx), Some((id, "a.txt")));
+        assert_eq!(confirm_close(&fx), Some(id));
     }
 
     #[test]
@@ -5475,7 +5470,7 @@ mod tests {
         let mut s = State::default();
         let id = kept_mine(&mut s);
         let fx = close_tab(&mut s, 0);
-        assert!(matches!(fx.as_slice(), [Effect::ConfirmClose { id: asked, .. }] if *asked == id));
+        assert!(matches!(fx.as_slice(), [Effect::ConfirmClose { id: asked }] if *asked == id));
         let fx = update(&mut s, Message::QuitRequested);
         assert_eq!(fx, [Effect::ConfirmQuit]);
         assert_eq!(s.unsaved().len(), 1);
@@ -7739,7 +7734,7 @@ mod tests {
                         });
                     }
                     Effect::PickSavePath { id } => self.picking.push(id),
-                    Effect::ConfirmClose { id, .. } => {
+                    Effect::ConfirmClose { id } => {
                         self.given_up.clear();
                         prop_assert!(self.closing.remove(&id).is_some(), "nobody has closed it");
                     }

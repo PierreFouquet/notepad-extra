@@ -767,7 +767,8 @@ enum OverwriteChoice {
 /// (ADR-0007), and the window shows one at a time (ADR-0275).
 #[derive(Debug, Clone)]
 enum Question {
-    Close(PendingClose),
+    /// Close this tab, although it has unsaved changes (#31)?
+    Close(TabId),
     /// Quit, although these documents are unsaved (#69)? The question comes with the core's
     /// [`Effect::ConfirmQuit`], and [`Shell::refresh_questions`] keeps the list right.
     Quit(Vec<TabId>),
@@ -779,7 +780,7 @@ impl Question {
     /// What tells one question from another: its kind, and the tab or the file it is about.
     fn key(&self) -> (Discriminant<Question>, u64) {
         let about = match self {
-            Question::Close(close) => close.id,
+            Question::Close(id) => *id,
             Question::Quit(_) => 0,
             Question::Load(load) => load.id,
             Question::Overwrite(save) => save.id,
@@ -795,13 +796,6 @@ impl Question {
             Question::Close(_) | Question::Quit(_) => None,
         }
     }
-}
-
-/// A document that waits for the user's answer to "close with unsaved changes?" (#31).
-#[derive(Debug, Clone)]
-struct PendingClose {
-    id: TabId,
-    title: String,
 }
 
 /// A file with this many lines or more opens only after the user agrees (#102,
@@ -1559,7 +1553,7 @@ impl Shell {
             Message::TabClosed(id) => self.apply_core(core::Message::TabClosed(id), Resync::No),
             Message::CloseChoiceMade { id, choice } => {
                 // The bar may be about another tab by now. That question stays.
-                self.take_question(|q| matches!(q, Question::Close(close) if close.id == id));
+                self.take_question(|q| matches!(q, Question::Close(tab) if *tab == id));
                 match choice {
                     CloseChoice::Save => {
                         self.apply_core(core::Message::TabCloseSave(id), Resync::No)
@@ -2776,10 +2770,10 @@ impl Shell {
                 self.error = Some(message);
                 Task::none()
             }
-            // Ask about unsaved changes with a bar in the window (see
-            // [`PendingClose`]). Its buttons send a [`Message::CloseChoiceMade`].
-            Effect::ConfirmClose { id, title } => {
-                self.ask(Question::Close(PendingClose { id, title }), by_itself);
+            // Ask about unsaved changes with a bar in the window. Its buttons send a
+            // [`Message::CloseChoiceMade`].
+            Effect::ConfirmClose { id } => {
+                self.ask(Question::Close(id), by_itself);
                 Task::none()
             }
             // Ask before quitting with a bar in the window (#69, ADR-0171). Its buttons
@@ -2855,7 +2849,7 @@ impl Shell {
     fn refresh_questions(&mut self) {
         let core = &self.core;
         self.questions.retain_mut(|question| match question {
-            Question::Close(close) => core.is_unsaved(close.id),
+            Question::Close(id) => core.is_unsaved(*id),
             Question::Quit(unsaved) => {
                 *unsaved = core.unsaved();
                 !unsaved.is_empty()
@@ -3455,7 +3449,7 @@ impl Shell {
         let mut questions = column![].width(Fill);
         if let Some(question) = self.questions.front() {
             questions = questions.push(match question {
-                Question::Close(close) => self.confirm_bar(close),
+                Question::Close(id) => self.confirm_bar(*id),
                 Question::Quit(unsaved) => self.quit_confirm_bar(unsaved),
                 Question::Load(load) => self.load_confirm_bar(load),
                 Question::Overwrite(save) => self.overwrite_confirm_bar(save),
@@ -3538,11 +3532,12 @@ impl Shell {
     /// The bar that asks "close with unsaved changes?" (#31, ADR-0007). Its buttons,
     /// Save, Don't Save and Cancel, send a [`CloseChoice`] with the id of the document.
     /// So the right tab closes, even if the tabs have moved meanwhile.
-    fn confirm_bar<'a>(&'a self, pending: &'a PendingClose) -> Element<'a, Message> {
-        let id = pending.id;
+    fn confirm_bar(&self, id: TabId) -> Element<'_, Message> {
         let ui = self.ui_font();
         let t = self.tokens();
-        let prompt = format!("\u{201c}{}\u{201d} has unsaved changes.", pending.title);
+        // Read when the bar is drawn, because "Save As" can change it while the bar is open.
+        let title = self.title_of(id);
+        let prompt = format!("\u{201c}{title}\u{201d} has unsaved changes.");
         let bar = container(
             row![
                 text(prompt).font(ui),
@@ -3570,7 +3565,13 @@ impl Shell {
         )
         .padding(10)
         .style(theme::card(t));
-        pause((id, &pending.title), bar)
+        pause((id, title), bar)
+    }
+
+    /// The name of tab `id`, or nothing if it is closed.
+    fn title_of(&self, id: TabId) -> Cow<'_, str> {
+        let doc = self.core.docs.iter().find(|doc| doc.id == id);
+        doc.map(|doc| doc.title()).unwrap_or_default()
     }
 
     /// The bar that asks before quitting with unsaved changes (#69, ADR-0171). It is
@@ -4459,7 +4460,7 @@ mod tests {
         /// The tab that the window asks about closing.
         pub(crate) fn asks_to_close(&self) -> Option<TabId> {
             match self.questions.front()? {
-                Question::Close(close) => Some(close.id),
+                Question::Close(id) => Some(*id),
                 _ => None,
             }
         }
@@ -12644,6 +12645,22 @@ mod tests {
     }
 
     #[test]
+    fn the_question_about_closing_a_tab_has_the_name_that_the_tab_has_now() {
+        let (mut shell, _) = Shell::new();
+        let id = open_file(&mut shell, "/tmp/old.txt", "text");
+        let _ = shell.update(Message::Edit(paste("1 ")));
+        let _ = shell.update(Message::TabClosed(id));
+        let path = Some("/tmp/new.txt".into());
+        let _ = shell.update(Message::SavePicked { id, path });
+        // Something is typed before the file is written.
+        let _ = shell.update(Message::Edit(paste("2 ")));
+        saved(&mut shell, id, "/tmp/new.txt", changed_meta());
+        assert_eq!(shell.asks_to_close(), Some(id));
+        let says = "\u{201c}new.txt\u{201d} has unsaved changes.";
+        assert!(iced_test::simulator(shell.view()).find(says).is_ok());
+    }
+
+    #[test]
     fn a_save_of_another_file_does_not_touch_an_open_question() {
         let (mut shell, path, dir) = open_a_real_file();
         let id = shell.core.active_doc().id;
@@ -13290,7 +13307,7 @@ mod tests {
         fn asked(shell: &Shell) -> Vec<String> {
             let name = |path: &Path| path.file_name().unwrap().to_string_lossy().into_owned();
             let in_short = |question: &Question| match question {
-                Question::Close(close) => format!("close {}", close.title),
+                Question::Close(id) => format!("close {}", shell.title_of(*id)),
                 Question::Quit(_) => "quit".to_string(),
                 Question::Load(load) if load.file.tab.is_none() => {
                     format!("open {}", name(&load.file.path))
@@ -13315,8 +13332,8 @@ mod tests {
 
         fn answer(shell: &Shell, answer: Answer) -> Message {
             match shell.questions.front().expect("a question") {
-                Question::Close(close) => Message::CloseChoiceMade {
-                    id: close.id,
+                Question::Close(id) => Message::CloseChoiceMade {
+                    id: *id,
                     choice: match answer {
                         Answer::Yes => CloseChoice::Save,
                         Answer::No => CloseChoice::Discard,

@@ -261,7 +261,7 @@ How files are opened and saved. The app changes nothing in them that the user di
   drive and a Windows share that the Mac served to itself (#502, ADR-0270). For a Mac, the tests check only
   when the second way to wait is asked for, and that the system answers it.
 - No test: that a save swaps on each of the file systems named above, so nothing notices if one is taken
-  off the list. Mounting such a drive takes root and a Linux with its driver, and Linux 7.3 no longer has
+  off the list, or if a wrong one such as NTFS is put on it. Mounting such a drive takes root and a Linux with its driver, and Linux 7.3 no longer has
   the one for bcachefs. If the usual folder for tests is on another file system, the tests use `/dev/shm`.
   f2fs, bcachefs, FAT and exFAT were tried by hand, on virtual drives in a virtual machine and not on real
   ones (#437). To do that again, copy the program with the tests into a folder on such a drive, set `TMPDIR`

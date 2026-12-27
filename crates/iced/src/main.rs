@@ -10695,6 +10695,23 @@ mod tests {
     }
 
     #[test]
+    fn the_question_about_quitting_counts_again_when_a_save_ends() {
+        let (mut shell, _) = Shell::new();
+        let [first, second] = ["/tmp/first.txt", "/tmp/second.txt"].map(|path| {
+            let id = open_file(&mut shell, path, "hello");
+            let _ = shell.update(Message::Edit(paste("!")));
+            let _ = shell.update(Message::Save);
+            id
+        });
+        let _ = shell.update(Message::QuitRequested);
+        assert_eq!(shell.confirm_quit, Some(2));
+        written(&mut shell, first);
+        assert_eq!(shell.confirm_quit, Some(1));
+        written(&mut shell, second);
+        assert_eq!(shell.confirm_quit, None);
+    }
+
+    #[test]
     fn an_answer_to_a_question_that_is_gone_does_nothing() {
         // iced may handle a finished write before a click on the bar as it was drawn
         // before that write. The bar is then about the next file.

@@ -50,8 +50,8 @@ A change has every kind that applies to it (ADR-0103):
 ### Scripts
 
 - `scripts/os-floors.sh`, `scripts/restart-unstarted-jobs.sh`, `scripts/planning-docs.sh`,
-  `scripts/license-audit.sh`, `scripts/packaging-deps.sh`, `packaging/smoke-matrix.sh` and
-  `packaging/try-again.sh` have a `--self-test`. It runs offline and tries the script's decisions on
+  `scripts/license-audit.sh`, `scripts/packaging-deps.sh`, `scripts/no-c-code.sh`,
+  `packaging/smoke-matrix.sh` and `packaging/try-again.sh` have a `--self-test`. It runs offline and tries the script's decisions on
   recorded or made-up input.
 
 ## Out of scope
@@ -94,8 +94,8 @@ A change has every kind that applies to it (ADR-0103):
 - Window: `packaging/smoke-linux.sh binary target/debug/notepad-extra`.
 - Scripts: `scripts/os-floors.sh --self-test`, `scripts/restart-unstarted-jobs.sh --self-test`,
   `scripts/planning-docs.sh --self-test`, `scripts/license-audit.sh --self-test`,
-  `scripts/packaging-deps.sh --self-test`, `packaging/smoke-matrix.sh --self-test`,
-  `packaging/try-again.sh --self-test`.
+  `scripts/packaging-deps.sh --self-test`, `scripts/no-c-code.sh --self-test`,
+  `packaging/smoke-matrix.sh --self-test`, `packaging/try-again.sh --self-test`.
 
 ## Changes
 
@@ -117,4 +117,5 @@ A change has every kind that applies to it (ADR-0103):
 | #491 | The test for a link that is changed during a save accepts the one error that Linux itself sometimes gives at that moment, so it does not fail by luck | accepted |
 | #512 | macOS can merge the change that a test of the file watch makes with what the test wrote before the watch began. The test no longer fails when that happens | accepted |
 | #504 | The window tests use only the fonts that the app brings, so they also pass on a computer without fonts | accepted |
+| #570 | The time limit for a line of characters that no font has is a multiple of the time that the same line takes with one font on the same machine, so it does not fail on a slow one | accepted |
 | #442 | The buttons, messages and window sizes that the issue names each have a test that fails when they break, with a real click where a button is meant. Older tests that have never been seen to fail are tried by breaking the app: one that notices nothing gets a real check or goes | accepted |

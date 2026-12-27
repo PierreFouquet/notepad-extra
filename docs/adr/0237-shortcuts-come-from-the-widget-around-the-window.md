@@ -74,6 +74,15 @@ because a change in the text or another tab would have to be taken out of that o
 - A key after a letter does not wait. Nor does one after zooming, `F3`, or Undo and Redo in the text: they
   leave the keyboard where it is, and while the key is held they come faster than a long text can be
   drawn. A new shortcut of that kind belongs on their list in `keyboard.rs`.
+- iced's text field goes on with a drag when a key has changed its text. After a double-click it looks for
+  the word where it was, and panics if that is behind the end now. So after a key that sends a message, also
+  one such as `F3`, this widget lets the field see the button let go (#530). It drops what the other widgets
+  make of that, so nothing is clicked. A key that only moves the caret or copies sends none, and the drag goes
+  on. iced 0.14.2 is still like this. In iced's code after that, not released yet, the field keeps no such
+  number.
+- A field may change during a drag only through a key or a click. If a message from the background changed it,
+  the app would panic again at the next move of the pointer, so such a message would have to end the drag too.
+  Today none does. `Paste` in the right-click menu pastes only into the text.
 - If an open list or menu of iced kept key presses for itself, no shortcut would work while it is open.
   None does today, and a test presses one with a list open.
 - Each event costs one walk through the widgets on screen, to look for an open list. That takes about half a

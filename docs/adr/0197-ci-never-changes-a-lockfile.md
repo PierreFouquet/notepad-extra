@@ -25,7 +25,7 @@ The fuzz crate has its own committed lockfile. CI checks it with `cargo metadata
 ## Consequences
 
 - A change of dependencies without its lockfile fails CI.
-- `scripts/license-audit.sh` and `scripts/packaging-deps.sh` only list the crates, and ask cargo
-  without `--locked`. The other jobs of the same run catch an outdated lockfile.
+- `scripts/license-audit.sh` and `scripts/packaging-deps.sh` ask cargo with `--locked` too, so
+  they stop on your own machine as well (#274).
 - The core and the syntax crate are dependencies of the fuzz crate. When their dependencies change,
   the fuzz lockfile is out of date too and has to be regenerated. `docs/testing.md` has the command.

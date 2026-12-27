@@ -31,7 +31,7 @@ get() {
 
 # What to do about the run, which has ended: "restart", or the reason not to.
 verdict() {
-  local jobs ids id reasons run newest
+  local jobs ids id reasons run runs
   jobs="$(get "repos/$REPO/actions/runs/$RUN/jobs?per_page=100")"
   ids="$(jq '.jobs[] | select(.conclusion == "cancelled") | .id' <<<"$jobs")"
   # A job that waits for one without a machine is reported as skipped. A cancelled one
@@ -54,14 +54,13 @@ verdict() {
   # Restarting an older run would take a machine from the newer one, or cancel it: the
   # runs of a pull request share a concurrency group. This is looked up last, because a
   # push between it and the restart goes unnoticed. A fork can have a branch of the same
-  # name.
+  # name. The answer can lack this run, or be empty (#576).
   run="$(get "repos/$REPO/actions/runs/$RUN")"
-  newest="$(get "repos/$REPO/actions/workflows/$(jq .workflow_id <<<"$run")/runs?$(
+  runs="$(get "repos/$REPO/actions/workflows/$(jq .workflow_id <<<"$run")/runs?$(
     jq -r '@uri "branch=\(.head_branch)&event=\(.event)&per_page=30"' <<<"$run"
   )")"
-  if ! jq -e --argjson run "$run" '
-      [.workflow_runs[] | select(.head_repository.id == $run.head_repository.id) | .id]
-      | max == $run.id' <<<"$newest" >/dev/null; then
+  if jq -e --argjson run "$run" 'any(.workflow_runs[];
+      .head_repository.id == $run.head_repository.id and .id > $run.id)' <<<"$runs" >/dev/null; then
     echo "a newer run has taken its place"
     return
   fi
@@ -131,8 +130,8 @@ self_test() {
         [ "$(cat "$dir/busy")" != x ] || status=in_progress
         jq -n --arg status "$status" '{$status, id: 7, workflow_id: 3, head_branch: "fix/a&b", event: "pull_request", head_repository: {id: 1}}'
         ;;
-      *"/workflows/3/runs?branch=fix%2Fa%26b&event=pull_request&per_page=30") echo "{\"workflow_runs\": [$NEWER
-        {\"id\": 7, \"head_repository\": {\"id\": 1}}, {\"id\": 5, \"head_repository\": {\"id\": 1}}]}" ;;
+      *"/workflows/3/runs?branch=fix%2Fa%26b&event=pull_request&per_page=30") echo "{\"workflow_runs\": [$NEWER $OWN
+        {\"id\": 5, \"head_repository\": {\"id\": 1}}]}" ;;
       *"/runs/7/jobs?per_page=100")
         for i in "${!words[@]}"; do
           echo "$i|$(job "${words[$i]}")"
@@ -164,6 +163,7 @@ self_test() {
       failures=$((failures + 1))
     fi
   }
+  local OWN='{"id": 7, "head_repository": {"id": 1}},'
   local NEWER="" REFUSED="" BROKEN="" BROKEN_FOR="" RUNS
   local other="did not end for want of a machine alone" reason="cancelled for another reason"
   RUNS="success unstarted skipped/success success success" check "a job without a machine" 1 "$other"
@@ -187,6 +187,7 @@ self_test() {
   NEWER='{"id": 9, "head_repository": {"id": 1}},' RUNS="unstarted" check "a newer run" 0 "a newer run"
   NEWER='{"id": 9, "head_repository": {"id": 2}},' RUNS="unstarted/success" \
     check "a newer run of a fork's branch" 1 "$other"
+  OWN="" RUNS="unstarted/success" check "a list that lacks the run itself" 1 "$other"
 
   rm -r "$dir"
   # GitHub works out the condition of the job, so only its text can be held against what

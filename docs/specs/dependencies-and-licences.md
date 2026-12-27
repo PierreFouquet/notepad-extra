@@ -36,6 +36,12 @@ Which code from others the project uses, under which conditions, and how that is
   choice. It reads `MIT/Zlib AND ISC` as `(MIT OR Zlib) AND ISC`, because that is stricter. If a crate
   names no licence, or one that the check cannot read, it fails until a person has looked at it
   (ADR-0097).
+- `packaging/THIRD-PARTY-LICENSES.txt` holds the notices and licence texts of everything that is
+  built into the app on Linux, Windows or macOS: the crates that the app is linked with, the copies
+  of other people's code, the fonts, the syntaxes and themes, and Rust's standard library. A text
+  that several of them share is in it once. Crates that only the tests or the build use are not.
+- The texts are the crates' own files. For a crate that ships none, the file holds the standard text
+  of its licence and names its authors (ADR-0275).
 - `THIRD-PARTY.md` lists code and fonts that are copied into this repository, with where they come
   from, their licence and what was changed.
 
@@ -64,11 +70,14 @@ Which code from others the project uses, under which conditions, and how that is
 ## Out of scope
 
 - How the distributions package the crates for themselves.
-- The licence texts of the crates and the font inside our own packages (#204).
+- How the portable `.exe` shows the licence texts (#204).
 
 ## Acceptance
 
 - Licences: `scripts/license-audit.sh --check`, `scripts/license-audit.sh --self-test`.
+- Licence texts: `scripts/license-audit.sh --check` fails when the file is out of date, and its
+  self-test makes the texts of made-up crates. The notices of the syntaxes and themes:
+  `the_notices_of_the_syntaxes_and_themes_are_up_to_date`.
 - Lists for distributions: `scripts/packaging-deps.sh --check`, `scripts/packaging-deps.sh --self-test`.
 - LF line endings: `declared_os_floors_match_the_support_floors_file` fails on Windows without them.
 - Patched crates: `scripts/vendored-crates.sh check`, `scripts/vendored-crates.sh audit`.

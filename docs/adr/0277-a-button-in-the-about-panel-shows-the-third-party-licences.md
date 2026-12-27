@@ -27,7 +27,8 @@ buttons wraps in a narrow window.
 
 ## Consequences
 
-- The program grows by less than 100 KB. Nothing is read or unpacked before the button is pressed.
+- The program grows by about 100 KB (103,512 bytes on Linux, 96 KB of them the compressed text). Nothing is
+  unpacked before the button is pressed.
 - While the tab is open it costs what any file of this size costs: in a release build, the file took
   about 1.1 to 1.5 s to open and 245 MB of memory, measured when it was 740 KB.
 - The unpacker is already in the program: `flate2` comes with syntect.

@@ -416,7 +416,7 @@ mod tests {
         // The app looks whether a file that was gone is really there again.
         let there = tempfile::NamedTempFile::new().expect("a file");
         type Way<'a> = (&'a str, App, &'a dyn Fn(&mut App), &'a [&'a str]);
-        let ways: [Way; 10] = [
+        let ways: [Way; 12] = [
             (
                 "Overwrite for the first of two files while quitting",
                 with_question(|app| {
@@ -484,6 +484,29 @@ mod tests {
                 }),
                 &|app| app.send(saved(app, app.shell.core.docs[0].id, "xtext")),
                 &["Don’t Save", "Discard all"],
+            ),
+            (
+                "Don’t Save when the save ends and the question goes away",
+                with_question(|app| {
+                    app.opens("a.txt");
+                    app.send(Message::Save);
+                    app.closes(0);
+                    app.opens("b.txt");
+                    app.send(Message::QuitRequested);
+                }),
+                &|app| app.send(saved(app, app.shell.core.docs[0].id, "xtext")),
+                &["Discard all", "Cancel"],
+            ),
+            (
+                "Cancel when the same happens above a changed file",
+                with_question(|app| {
+                    app.opens("shopping.txt");
+                    app.send(Message::Save);
+                    app.closes(0);
+                    app.opens_changed("b.txt");
+                }),
+                &|app| app.send(saved(app, app.shell.core.docs[0].id, "xtext")),
+                &["Reload", "Keep mine"],
             ),
             (
                 "Load anyway for the first of two files",

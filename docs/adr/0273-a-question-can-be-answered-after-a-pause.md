@@ -38,7 +38,8 @@ The pause begins again when
 
 - the words change: the next file, another kind of question, or a number;
 - it is about another file with the same name, or about as many unsaved documents, but not the same ones;
-- the question gets another place, for example because one above it has come or gone;
+- its answers get another place, for example because the question above it has come or gone. A question goes
+  away by itself when a save ends (#338), and then the next one moves up to where its answers were;
 - it went away and is back.
 
 It does not begin again when the user types, selects another tab or changes the theme and the words stay

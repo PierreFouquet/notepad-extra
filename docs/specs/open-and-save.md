@@ -65,14 +65,16 @@ How files are opened and saved. The app changes nothing in them that the user di
   under the name. If the crash comes right then, both texts are beside it: the new one in a file like
   `notes.txt.525d152d2504878b.tmp`, the old one in `notes.txt.525d152d2504878b.old`. Another program that
   opens the file in that moment does not find it, or hears that it is in use.
-- Some programs open every new file for a moment, such as a virus scanner. On Windows, a save waits for them
-  for up to half a second each time one is in the way. If one still keeps the new file open after that, the
-  save fails, and the old text stays in the file (ADR-0262).
+- Some programs open every new file for a moment, such as a virus scanner. On Windows, a save waits for them,
+  but for no more than two seconds. If one still has the new file open after that and lets nobody write to
+  it, the save fails, and the old text stays in the file. The message names the new file, because it may
+  stay there with the new text (ADR-0272). If one keeps the old file open right after a swap, that stays
+  beside the file, as `notes.txt.525d152d2504878b.old`. The save has worked then.
 - On Windows, the text goes straight into the old file if a swap is not known to be safe. Then a full disk
   or a crash can still leave it incomplete. That is so on network drives and on drives without NTFS, such
   as a USB stick with FAT, if the file has a second name (a hard link), is compressed or encrypted, or is
-  open in another program, if the user may not delete it, and if no new file can be made in the folder
-  (ADR-0262).
+  open in another program, if the user may not delete it or a new one beside it, and if no new file can be
+  made in the folder (ADR-0262).
 - A save is done only when the text is on the drive, so a network drive that is full gives an error too. Its
   file can be cut off then, but the text is still in the tab, which stays unsaved. The system cannot wait
   for everything, for example not for a pipe or for some network drives. There, a save is done once the
@@ -219,7 +221,7 @@ How files are opened and saved. The app changes nothing in them that the user di
   `io::tests::replacing_on_windows::a_file_on_a_network_drive_is_not_replaced`,
   `io::tests::replacing_on_windows::only_an_ntfs_drive_in_or_at_the_computer_is_known_to_be_safe`,
   `io::tests::replacing_on_windows::a_program_that_looks_at_every_new_file_only_delays_the_save`,
-  `io::tests::replacing_on_windows::the_old_text_stays_if_a_program_does_not_let_go_of_the_new_file`,
+  `io::tests::replacing_on_windows::the_old_text_stays_unless_the_new_file_can_be_emptied`,
   `io::tests::a_change_is_tried_again_only_while_another_program_has_the_file_open`,
   `io::tests::replacing_on_windows::a_read_only_file_is_not_replaced`,
   `io::tests::replacing_on_windows::a_file_whose_name_is_not_unicode_is_saved`.
@@ -286,7 +288,7 @@ How files are opened and saved. The app changes nothing in them that the user di
 - No test: on Windows, a save on a full disk, on a drive without NTFS and on one that a program provides, since
   a test may not make drives. Nor an app that is ended in the middle of a save. The tests for Windows need NTFS
   where the temporary files are.
-- No test: on Windows, nobody else can open the new file while it is written, and the text is on the drive
+- No test: on Windows, nobody else can read the new file while it is written, and the text is on the drive
   before the swap.
 - Only if the user may make symbolic links, as on GitHub's machines: on Windows a link stays, and a save
   through a link to an extra stream leaves the file itself alone. Only for an administrator, as there: a file

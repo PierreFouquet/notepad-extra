@@ -281,16 +281,18 @@ fn swap_in_with(
         return Ok(false);
     };
     // Until the swap, the new file has the access rights that the folder gives it. More people
-    // may read it then than the old one, so nobody else can open it while it is written.
+    // may read it then than the old one, so nobody else can read it while it is written.
     let mut options = File::options();
-    options.attributes(attributes).share_mode(0);
+    options.attributes(attributes);
+    options.share_mode(co::FILE_SHARE::DELETE.raw()); // `may_delete` needs that
     let (temp, file) = match new_file_beside(Path::new(&target), &mut options) {
         Err(e) if is_refusal(&e) => return Ok(false),
         created => created?,
     };
-    // They differ if the folder compresses every new file, for example, and the old one is not
-    // compressed.
-    if file.metadata()?.file_attributes() != attributes {
+    // The attributes differ if the folder compresses every new file, for example, and the old
+    // one is not compressed. The old file can also have rights of its own that let the user
+    // delete it, but not the new one. Then that one stays, so it must not get the text.
+    if file.metadata()?.file_attributes() != attributes || !may_delete(&temp.0) {
         return Ok(false);
     }
     write_to_disk(file, bytes)?;
@@ -308,21 +310,32 @@ fn swap_in_with(
     // Windows renames the old file first and can stop right after that. So give the old file
     // its name back, unless another program has made a file there by now.
     let give_back = || winsafe::MoveFile(&old, &target).map_err(from_code);
+    let name = |path: &Path| path.file_name().unwrap_or_default().display().to_string();
     if backup.exists() && while_others_look(give_back).is_err() {
-        let name = backup.file_name().unwrap_or_default().display();
-        let message = format!("{error}. The old text is now in {name}");
+        let message = format!("{error}. The old text is now in {}", name(&backup));
         return Err(io::Error::other(message));
     }
     if !is_refusal(&error) {
         return Err(error);
     }
-    // While another program keeps the new file, it takes up room on the drive. The old text
-    // must not be emptied then, because the new one might not fit in its place. If the user may
-    // not delete the new file, that will not change, and saving has to work all the same.
-    match while_others_look(|| fs::remove_file(&temp.0)) {
-        Err(e) if is_open_elsewhere(&e) => Err(e),
-        _ => Ok(false),
-    }
+    // The new file takes up room that the text may need in the old one. Emptying it frees that
+    // even while another program has it open and lets nobody delete it. If that program does not
+    // let others write either, the old text has to stay (ADR-0272).
+    let emptied = while_others_look(|| File::create(&temp.0).map(drop));
+    emptied.map(|()| false).map_err(|e| {
+        let message = format!("{e}. The new text may still be in {}", name(&temp.0));
+        io::Error::other(message)
+    })
+}
+
+/// Whether the user has the right to delete the file at `path`. An administrator may be able to
+/// delete it without that right, but Windows does not swap it then.
+#[cfg(windows)]
+fn may_delete(path: &Path) -> bool {
+    use std::os::windows::fs::OpenOptionsExt;
+
+    let delete = co::ACCESS_RIGHTS::DELETE.raw();
+    File::options().access_mode(delete).open(path).is_ok()
 }
 
 /// The file behind `path`, with all links followed, and its attributes. `None` if a new file in
@@ -330,7 +343,6 @@ fn swap_in_with(
 #[cfg(windows)]
 fn replaceable(path: &Path) -> Option<(String, u32)> {
     use co::FILE_ATTRIBUTE;
-    use std::os::windows::fs::OpenOptionsExt;
 
     let target = path.canonicalize().ok()?;
     // `a.txt:note` is an extra stream of `a.txt`. The full path may leave out which stream it is,
@@ -348,13 +360,10 @@ fn replaceable(path: &Path) -> Option<(String, u32)> {
     let root = Some(root.as_str());
     winsafe::GetVolumeInformation(root, None, None, None, Some(&mut marks), Some(&mut name))
         .ok()?;
-    if !is_ntfs_here(&name, marks, winsafe::GetDriveType(root)) {
+    let is_known = is_ntfs_here(&name, marks, winsafe::GetDriveType(root));
+    if !is_known || !may_delete(target.as_ref()) {
         return None;
     }
-    // Where the user may not delete files, Windows does not swap them, and the new one could
-    // not be deleted either. Every save would leave one behind.
-    let delete = co::ACCESS_RIGHTS::DELETE.raw();
-    File::options().access_mode(delete).open(&target).ok()?;
     // It is shared with nobody, so this fails if another program has the file open. After a
     // swap, that program would go on with the old one. It also fails if the user may not write
     // to the file, and replacing it might not need that right.
@@ -1610,11 +1619,7 @@ mod tests {
             let deny = ["/deny", "*S-1-1-0:(OI)(CI)(DE,DC)"];
             run(Command::new("icacls").arg(dir.path()).args(deny));
             fs::write(&path, "old").expect("seed the file");
-            // To ask for the right is the safe way to look for it. An administrator can have
-            // a right that lets `remove_file` delete everything.
-            let delete = co::ACCESS_RIGHTS::DELETE.raw();
-            let opened = File::options().access_mode(delete).open(&path);
-            assert!(opened.is_err(), "the file may be deleted");
+            assert!(!may_delete(&path));
             let saved = swap_in_with(&path, b"new", |_, _, _, _| panic!("there is a new file"));
             assert!(!saved.expect("only a refusal"));
             check_written_in_place(&path, &["a.txt"]);
@@ -1624,7 +1629,7 @@ mod tests {
         }
 
         /// As for a file that was moved into such a folder with the rights that it had. The new
-        /// file stays there then, but a save has to work.
+        /// file may stay there then, so it must be empty.
         #[test]
         fn a_file_is_saved_where_only_a_new_one_may_not_be_deleted() {
             let dir = tempdir().expect("tempdir");
@@ -1634,10 +1639,17 @@ mod tests {
             run(Command::new("icacls").arg(&path).args(own_rights));
             let deny = ["/deny", "*S-1-1-0:(OI)(CI)(DE,DC)"];
             run(Command::new("icacls").arg(dir.path()).args(deny));
+            assert!(may_delete(&path), "only a new file may not be deleted");
             let before = identity(&path);
+            let saved = swap_in_with(&path, b"new", |_, _, _, _| panic!("it was written"));
+            assert!(!saved.expect("only a refusal"));
             write_file_bytes(&path, b"new").expect("save");
             assert_eq!(fs::read(&path).expect("read"), b"new");
             assert_eq!(identity(&path), before);
+            for left in &names_in(dir.path())[1..] {
+                let text = fs::read(dir.path().join(left)).expect("read");
+                assert!(text.is_empty(), "{left} takes up room");
+            }
             let reset = ["/reset", "/T"];
             run(Command::new("icacls").arg(dir.path()).args(reset));
         }
@@ -1725,11 +1737,11 @@ mod tests {
             assert_eq!(fs::read_dir(dir.path()).expect("list it").count(), 1);
         }
 
-        /// Open a file like a program that lets others read and write it, but not rename or
-        /// delete it.
-        fn open_as_another(path: &str) -> File {
+        /// Open a file like a program that lets others only read it, or also write it, but not
+        /// rename or delete it.
+        fn open_as_another(path: &str, lets_others: FILE_SHARE) -> File {
             let mut options = File::options();
-            let file = options.read(true).share_mode(3).open(path);
+            let file = options.read(true).share_mode(lets_others.raw()).open(path);
             file.expect("open it as another program")
         }
 
@@ -1737,7 +1749,7 @@ mod tests {
         #[test]
         fn a_program_that_looks_at_every_new_file_only_delays_the_save() {
             let look = |path: &str| {
-                let file = open_as_another(path);
+                let file = open_as_another(path, FILE_SHARE::READ);
                 thread::spawn(move || {
                     thread::sleep(Duration::from_millis(50));
                     drop(file);
@@ -1781,21 +1793,29 @@ mod tests {
             }
         }
 
-        /// The new file cannot be deleted then, so on a full disk there might be no room for the
-        /// text in the old one.
+        /// As long as the new file has a text, there might be no room for it in the old one.
         #[test]
-        fn the_old_text_stays_if_a_program_does_not_let_go_of_the_new_file() {
-            let dir = tempdir().expect("tempdir");
-            let path = dir.path().join("a.txt");
-            fs::write(&path, "old").expect("seed the file");
-            let held = std::cell::OnceCell::new();
-            let saved = save_with(&path, |old, new, backup| {
-                held.get_or_init(|| open_as_another(new));
-                winsafe::ReplaceFile(old, new, Some(backup), co::REPLACEFILE::default())
-            });
-            let error = saved.expect_err("the new file cannot be deleted");
-            assert!(is_open_elsewhere(&error), "{error}");
-            assert_eq!(fs::read(&path).expect("read"), b"old");
+        fn the_old_text_stays_unless_the_new_file_can_be_emptied() {
+            let read_write = FILE_SHARE::READ | FILE_SHARE::WRITE;
+            for (lets_others, left) in [(FILE_SHARE::READ, "new"), (read_write, "")] {
+                let dir = tempdir().expect("tempdir");
+                let path = dir.path().join("a.txt");
+                fs::write(&path, "old").expect("seed the file");
+                let held = std::cell::OnceCell::new();
+                let saved = save_with(&path, |old, new, backup| {
+                    held.get_or_init(|| open_as_another(new, lets_others));
+                    winsafe::ReplaceFile(old, new, Some(backup), co::REPLACEFILE::default())
+                });
+                assert_eq!(fs::read(&path).expect("read"), b"old");
+                let names = names_in(dir.path());
+                assert_eq!(names.len(), 2, "{names:?}");
+                match saved {
+                    Ok(swapped) => assert!(!swapped && left.is_empty()),
+                    Err(e) => assert!(e.to_string().ends_with(&names[1]) && left == "new", "{e}"),
+                }
+                let new = fs::read_to_string(dir.path().join(&names[1])).expect("read");
+                assert_eq!(new, left);
+            }
         }
 
         /// A save of `new` over `path`, with `replace` in the place of Windows.

@@ -33,14 +33,17 @@ before:
 
 - The drive does not have the file system NTFS, or it is not in or at this computer. Three things have to
   fit. The name has to be NTFS. A server can call its drive that too, and it can send any marks with it, so
-  Windows has to say that the drive is not a network drive. And there has to be a journal of all changes. A
-  program that provides a drive, for example one made with Dokany, can also say NTFS, but has no journal by
-  default. The journal is not enough either, because ReFS has one. Nobody has tried a drive from a program.
+  Windows has to say that the drive is not a network drive. And the drive has to be one that can keep a
+  journal of all changes. A program that provides a drive, for example one made with Dokany, can also say
+  NTFS, but by default its drive cannot keep a journal. That is not enough either, because ReFS can.
+  Nobody has tried a drive from a program.
 - The file has a second name (a hard link).
 - Another program has the file open, whatever it does with it. After a swap it would go on with the old
   one.
 - The user may not delete the file, as in some shared folders of offices. Windows does not swap it then,
-  and the new file could not be deleted either, so every save would leave one behind.
+  and the new file could not be deleted either, so every save would leave one behind. The same goes if the
+  user may delete the old file, but not a new one in this folder. The save asks for that right before it
+  writes the text into the new file.
 - The file has any other mark than "hidden", "system", "changed since the last backup" and "not in the
   search index", for example because it is compressed or encrypted. A new file would only be encrypted for
   the user who saves, and the old one may let in others too. In a trial, two users could read a file, and
@@ -61,10 +64,10 @@ If the new file cannot be written or swapped in for any other reason, such as a 
 and the old file stays.
 
 Some programs open every new file for a moment and let nobody rename or delete it meanwhile, such as some
-virus scanners and programs that copy a folder to a cloud. So a save tries again for up to half a second
-to swap, to give a name back and to delete a file. If the swap is still refused after that, the save writes
-into the old file. But if the new file cannot be deleted because a program has it open, the save fails. The
-new file takes up room, so the text might not fit into the old one after that was emptied.
+virus scanners and programs that copy a folder to a cloud. So a save tries again for a while to swap, to
+give a name back and to empty or delete a file, but for no more than two seconds in all. If the swap is
+still refused after that, the save empties the new file, because the text may need its room, and writes into
+the old one. ADR-0272 proposes what happens if the new file cannot be emptied.
 
 Another way was built and not taken. There the old file gets a second name (a hard link), Windows swaps
 under that one, and a single rename puts the new file under the real name. So there always is a file under
@@ -72,6 +75,20 @@ the name. But by default Windows allows no second name for a file that a cloud k
 documents in a OneDrive folder, and a save there would write into the old file as before. A crash can also
 leave the second name behind. Every later save of that file would then write into the old one, without a word.
 And the code is not shorter. What this way does while saves run was not measured.
+
+### New since the decision was accepted
+
+The maintainer accepted this decision on 2026-12-26. Trials and reviews have added the following since then.
+The first point goes against what was decided, so it has a decision of its own, which is only proposed. With
+the others, a save writes into the old file in more cases, or swaps where it did not before.
+
+- A save can fail because another program does not let go of the new file. Before, it was to write into the
+  old file then (ADR-0272).
+- A file is not swapped if the user may not delete it, or may not delete a new one beside it.
+- The name NTFS is not enough. The drive also has to be one that can keep a journal of all changes.
+- If another program is in the way, a save tries again, for no more than two seconds in all.
+- A file without the mark "changed since the last backup" is swapped too.
+- An extra stream of a file is not swapped.
 
 ## Consequences
 
@@ -83,7 +100,10 @@ And the code is not shorter. What this way does while saves run was not measured
   nothing disturbed, all swapped. The save changed a little between the trials, but the swap itself did not.
 - In the third trial, a program opened every new file for 20 ms and let nobody delete it meanwhile. All 400
   saves worked, and nothing was left beside the file. On a disk with room for only one more copy, a program
-  never let go of the new file. The save failed, and the old text stayed.
+  never let go of the new file. The save failed, and the old text stayed. Since then, a save empties the new
+  file, and works if that program lets others write to it (ADR-0272).
+- If a program opens the old file right after the swap and keeps it open, the old text stays beside the file
+  under a name such as `notes.txt.525d152d2504878b.old`. The save has worked, so the app does not mention it.
 - Windows swaps in two steps: it renames the old file, then the new one. For that moment there is no file
   under the name. If the app or the computer stops right then, both texts are whole, but under names such as
   `notes.txt.525d152d2504878b.tmp` (new) and `notes.txt.525d152d2504878b.old` (old). That was so in 81 of
@@ -107,19 +127,21 @@ And the code is not shorter. What this way does while saves run was not measured
   cannot show it. The same goes for the extended attributes in which the Linux subsystem of Windows (WSL)
   keeps permissions, and by Microsoft's description for the settings that log each access. The number by
   which a shortcut finds a file that was moved (its object id) was lost in some of the trials.
-- Windows can hand on extended attributes if the new file is made with the old one as its template. A save
-  that did so was tried, and the permissions of WSL (`$LXMOD`) stayed. This change does not do it. It takes
-  about 50 more lines, and nobody knows yet which other attributes would come along.
+- Windows can hand on extended attributes if the new file is made with the old one as its template. In the
+  trials, the owner, the group and the permissions of WSL (`$LXUID`, `$LXGID`, `$LXMOD`) came through a swap
+  that way. This change does not do it. It takes about 50 more lines, and others would come along too: of the
+  two that `kernel32.dll` has, one did. Nobody has looked which ones a file of a user can have.
 - Windows hides from most programs that a file is kept in a cloud, once it is on the computer. So a save
   can swap such a file, for example in a OneDrive folder. In a trial with a stand-in for such a folder, the
   file no longer had the hidden mark of the cloud after that. Nobody has tried a real one yet.
 - Until the swap, the new file has the access rights that the folder gives it. While it is written nobody
-  else can open it. But whoever may read files in this folder can open it in the moment between that and the
+  else can read it. But whoever may read files in this folder can open it in the moment between that and the
   swap, and can read what is left behind if the app stops in the middle of a save. That is so even if the
   file itself was for fewer people.
 - A file that was moved into a folder where nobody may delete files can keep the rights that it had. If the
-  user may delete this file but no new one, Windows refuses the swap, and every save leaves the new file
-  behind. In a trial, three saves left three files. The app cannot see that before it has made the new file.
+  user may delete this file but no new one, every save leaves an empty file behind. The app can only ask
+  whether it may delete the new file once that is there. Before it asked, three saves left three files with
+  the whole text in a trial.
 - A save needs room for the old and the new text at the same time, as on Linux.
 - If a virus scanner has the old file open when a save starts, this one save writes into it, and a crash can
   cut it off.

@@ -20,9 +20,9 @@ code, and another program can take the room in the meantime.
 ## Decision
 
 If Windows refuses the swap, the save empties the new file before it writes into the old one. If another
-program has the new file open and lets nobody write to it, the save tries again for half a second. If the
-file cannot be emptied then, the save fails. The old text stays in its file. The message names the new file,
-because it may stay there too.
+program has the new file open and lets nobody write to it, the save tries again for a short time (ADR-0262).
+If the file cannot be emptied then, the save fails. The old text stays in its file. The message names the
+new file, because it may stay there too.
 
 ## Consequences
 

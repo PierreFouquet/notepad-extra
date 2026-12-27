@@ -44,7 +44,7 @@ save was running. Then the text comes back as a new unsaved tab without a file.
 - It is put behind the other tabs and is not selected, so that nothing is typed into it by accident. The app
   does not quit then, and asks about the tab like about any other that is unsaved.
 - A newer save of the same tab to the same file still takes the place of an older one. Only the newer text
-  comes back. If the app cannot even start a save, for want of a thread, the text of that save is gone.
+  comes back. If the thread that writes cannot be started or breaks off, the text of that save is gone.
 - As a rule a tab has at most one waiting save for each file, and so one more copy of the text. While a
   file of 12 MB is being written and another save of it waits, there are up to five copies, about 60 MB:
   the tab's, the one saved before, two for the running save, and the waiting one.

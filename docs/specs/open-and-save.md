@@ -97,6 +97,11 @@ How files are opened and saved. The app changes nothing in them that the user di
 - When a save fails, the text stays in the tab. The tab is unsaved until a save or `Reload` works, also
   if nothing was changed before or Undo brings the older text back, because the file can be empty or
   cut off now. If another save of the same file was waiting, that one is done now.
+- If a save fails or is held back, and no tab has its text any more, the text comes back as a new tab. This
+  happens if the tab was closed with `Don’t Save`, or its file was loaded again, while the save was running.
+  The new tab is unsaved and `Untitled`, so `Save` asks for a place first. It has the encoding and the line
+  ending of the save. It comes after the other tabs and is not selected, and the app does not quit then
+  (ADR-0249).
 - If a failed save has left something else in the file, the app says that the file has changed, and the next
   save asks first, because the app cannot tell whose text that is; see
   [changes from outside](changes-from-outside.md).
@@ -216,6 +221,11 @@ How files are opened and saved. The app changes nothing in them that the user di
   `tests::shift_variants_select_the_secondary_intent`.
 - A failed save: `app::tests::after_a_save_that_failed_no_text_counts_as_saved`,
   `tests::a_write_that_panics_has_failed`.
+- A text that comes back:
+  `app::tests::a_saved_text_that_no_tab_has_any_more_comes_back_as_an_unsaved_tab`,
+  `app::tests::a_saved_text_comes_back_only_if_it_would_be_lost`,
+  `app::tests::a_tab_closes_and_the_app_quits_only_while_the_files_hold_the_text`,
+  `tests::a_saved_text_whose_tab_is_closed_is_shown_in_a_new_tab`.
 - No test: a failed save shows its message.
 - No test: a save fails with a message if the system has no thread for it.
 - No test: a save through a link of another user in `/tmp`, which needs a second user and a setting of

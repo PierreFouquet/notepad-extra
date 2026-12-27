@@ -546,6 +546,7 @@ mod tests {
     use proptest::collection::vec;
     use proptest::prelude::*;
     use proptest::{option, sample};
+    use std::cell::Cell;
     use std::path::PathBuf;
     use std::time::{Duration, Instant};
 
@@ -838,12 +839,13 @@ mod tests {
         }
     }
 
-    /// A clipboard for one test.
+    /// A clipboard for one test, and how often it was read.
     #[derive(Default)]
-    struct Copied(String);
+    struct Copied(String, Cell<usize>);
 
     impl Clipboard for Copied {
         fn read(&self, kind: clipboard::Kind) -> Option<String> {
+            self.1.update(|reads| reads + 1);
             (kind == clipboard::Kind::Standard).then(|| self.0.clone())
         }
 
@@ -2136,12 +2138,14 @@ mod tests {
     fn what_is_typed_right_after_paste_in_the_menu_comes_after_the_pasted_text() {
         let mut app = App::start();
         app.types("start ");
-        app.clipboard = Copied("END".to_owned());
+        app.clipboard = Copied("END".to_owned(), Cell::default());
         app.event(moved(IN_THE_TEXT));
         app.event(Event::Mouse(ButtonPressed(Button::Right)));
         let paste = click_at(app.menu_entry("Paste"));
         app.events(&paste.chain([character("x")]).collect::<Vec<_>>());
         assert_eq!(app.text(), "start ENDx");
+        // Each time, the app can stand still until another program answers.
+        assert_eq!(app.clipboard.1.get(), 1, "the clipboard is read once");
     }
 
     /// #529. The second click closed the tab that had taken the place.

@@ -7924,7 +7924,7 @@ mod tests {
 
     /// The result of a reload (if `disk`) or a reopen for tab `id`, whose file is at
     /// `path`, as the reading in the background delivers it.
-    fn reload_result(path: &str, id: TabId, bytes: &str, disk: bool) -> Message {
+    fn reload_result(id: TabId, path: &str, bytes: &str, disk: bool) -> Message {
         let decode = if disk {
             core::Decode::Keep(core::FileEncoding::default())
         } else {
@@ -7948,7 +7948,7 @@ mod tests {
             let b_caret = shell.active_editor().cursor().position;
             assert_eq!((b_caret.line, b_caret.column), (1, 3));
 
-            let _ = shell.update(reload_result("/tmp/a.txt", a, "new a", disk));
+            let _ = shell.update(reload_result(a, "/tmp/a.txt", "new a", disk));
             assert_eq!(shell.core.docs[0].content(), "new a", "disk = {disk}");
             // Without a fingerprint, the next change to the file would go unnoticed.
             assert!(shell.core.docs[0].disk_meta().is_some(), "disk = {disk}");
@@ -7984,7 +7984,7 @@ mod tests {
         assert_eq!(shell.core.docs.len(), 1);
         let caret = shell.active_editor().cursor().position;
         assert_eq!((caret.line, caret.column), (0, 1));
-        let _ = shell.update(reload_result("/tmp/a.txt", a, "late", true));
+        let _ = shell.update(reload_result(a, "/tmp/a.txt", "late", true));
         assert_eq!(shell.core.docs.len(), 1);
         assert_eq!(shell.active_editor().text(), "b");
         let after = shell.active_editor().cursor().position;
@@ -8004,7 +8004,7 @@ mod tests {
         let id = open_file(&mut shell, path, "small");
         let _ = shell.update(Message::NewTab);
         let big = "a".repeat(LARGE_FILE_LINE_BYTES);
-        let _ = shell.update(reload_result(path, id, &big, disk));
+        let _ = shell.update(reload_result(id, path, &big, disk));
         (shell, id)
     }
 
@@ -8073,7 +8073,7 @@ mod tests {
         let id = open_file(&mut shell, "/tmp/a.txt", "mine");
         saved(&mut shell, id, "/tmp/b.txt", changed_meta());
         for text in ["old".to_string(), "a".repeat(LARGE_FILE_LINE_BYTES)] {
-            let _ = shell.update(reload_result("/tmp/a.txt", id, &text, true));
+            let _ = shell.update(reload_result(id, "/tmp/a.txt", &text, true));
             assert!(shell.asks_to_load().is_empty());
             assert_eq!(shell.core.active_doc().content(), "mine");
         }
@@ -8093,7 +8093,7 @@ mod tests {
         let _ = shell.update(Message::Save);
         assert_eq!(shell.asks_to_overwrite(), Some(id));
 
-        let _ = shell.update(reload_result("/tmp/other.txt", other, "newer", true));
+        let _ = shell.update(reload_result(other, "/tmp/other.txt", "newer", true));
         assert!(shell.asks_to_overwrite().is_some(), "that was another tab");
         let _ = shell.update(Message::LoadConfirmed(front_id(&shell)));
         assert!(shell.asks_to_overwrite().is_none());
@@ -8119,10 +8119,10 @@ mod tests {
         let (mut shell, id) = asking_to_load_again("/tmp/grown.log", false);
         let old = front_id(&shell);
         let big = "b".repeat(LARGE_FILE_LINE_BYTES);
-        let _ = shell.update(reload_result("/tmp/grown.log", id, &big, false));
+        let _ = shell.update(reload_result(id, "/tmp/grown.log", &big, false));
         assert_eq!(shell.asks_to_load().len(), 1);
         assert_ne!(front_id(&shell), old);
-        let _ = shell.update(reload_result("/tmp/grown.log", id, "cut", true));
+        let _ = shell.update(reload_result(id, "/tmp/grown.log", "cut", true));
         assert!(shell.asks_to_load().is_empty());
         assert_eq!(shell.core.docs[0].content(), "cut");
 
@@ -11375,7 +11375,7 @@ mod tests {
         assert_eq!(task.units(), 1, "one answer is enough");
         written(&mut shell, id);
         // Only the change on disk is left when all bytes could be read.
-        let _ = shell.update(reload_result("/tmp/old.txt", id, "ab", true));
+        let _ = shell.update(reload_result(id, "/tmp/old.txt", "ab", true));
         checked(&mut shell, id, Some(changed_meta()));
         let _ = shell.update(Message::Save);
         assert!(shows(
@@ -11403,7 +11403,7 @@ mod tests {
                 // Another file that is read does not matter.
                 open_file(&mut shell, "/tmp/other.txt", "other");
                 assert_eq!(overwrite_question(&shell), Some(id), "{step}");
-                let _ = shell.update(reload_result(path, id, "all of it", disk));
+                let _ = shell.update(reload_result(id, path, "all of it", disk));
                 if !disk {
                     // "Reopen as…" asks first, because of the unsaved changes (#212).
                     assert_eq!(shell.questions.len(), 2, "{step}");
@@ -11424,7 +11424,7 @@ mod tests {
         let id = open_unreadable(&mut shell, "/tmp/old.txt");
         let _ = shell.update(Message::Save);
         for disk in [true, false] {
-            let _ = shell.update(reload_result("/tmp/other.txt", other, "other again", disk));
+            let _ = shell.update(reload_result(other, "/tmp/other.txt", "other again", disk));
             assert_eq!(overwrite_question(&shell), Some(id), "disk = {disk}");
         }
     }
@@ -13422,7 +13422,7 @@ mod tests {
 
         /// `Reopen as…` has read the file of tab `id`.
         fn reopened(shell: &Shell, id: TabId) -> Message {
-            reload_result(path_of(shell, id).to_str().unwrap(), id, "text", false)
+            reload_result(id, path_of(shell, id).to_str().unwrap(), "text", false)
         }
 
         fn large(name: &str) -> Message {
@@ -13594,7 +13594,7 @@ mod tests {
             };
             let is_read: Ends = |shell, id| {
                 let path = path_of(shell, id);
-                let _ = shell.update(reload_result(path.to_str().unwrap(), id, "new", true));
+                let _ = shell.update(reload_result(id, path.to_str().unwrap(), "new", true));
             };
             for (what, ends, left) in [
                 ("its tab is closed", closes, &["open large.log"][..]),
@@ -13966,7 +13966,7 @@ mod tests {
                     36 if doc.path.is_some() => {
                         let path = path_of(&self.shell, id);
                         let text = "x\n".repeat(LARGE_FILE_LINES);
-                        reload_result(path.to_str().unwrap(), id, &text, true)
+                        reload_result(id, path.to_str().unwrap(), &text, true)
                     }
                     37 if active.path.is_some() => Message::ReopenAs("UTF-8".into()),
                     38 if doc.disk_status.is_announced() => Message::ReloadChangedFile(id),
@@ -14101,7 +14101,7 @@ mod ui_tests {
     // `send` and `send_and_finish` take the messages and not the simulator: `ui` borrows
     // `shell` through `shell.view()`, so one call could not take both.
     // `ui.into_messages()` uses up the simulator. That ends the borrow, and then `shell`
-    // can be changed. So it has to be the first argument.
+    // can be changed. So the messages have to be the first argument.
 
     /// Gives each of `messages` to the shell.
     fn send(messages: impl IntoIterator<Item = Message>, shell: &mut Shell) {

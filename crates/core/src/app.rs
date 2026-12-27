@@ -5053,7 +5053,16 @@ mod tests {
         assert_eq!(s.active_doc().content(), "old");
         assert_eq!(s.active_doc().disk_status, DiskStatus::Modified(meta(2, 3)));
         // The shell sends back the new text and the new fingerprint.
-        update(&mut s, file_reloaded(id, "new from disk", Some(meta(2, 3))));
+        update(
+            &mut s,
+            Message::FileReloaded {
+                id,
+                content: "new from disk".into(),
+                encoding,
+                lossy: false,
+                disk: Some(meta(2, 3)),
+            },
+        );
         assert_eq!(s.active_doc().content(), "new from disk");
         assert_eq!(s.active_doc().disk_status, DiskStatus::InSync);
         assert_eq!(s.active_doc().disk_meta(), Some(&meta(2, 3)));

@@ -1188,10 +1188,10 @@ struct Shell {
     /// their tab, and the numbers of their undo steps. They were made one after the
     /// other, and nothing else has changed that text or a field since.
     replaced: Option<(TabId, RangeInclusive<u64>)>,
-    /// Whether a word was double-clicked, and since then nothing was clicked and no match was
-    /// selected (#231). A word and a match are selected in the same way, but only the word
-    /// becomes the new search text.
-    word_clicked: bool,
+    /// The tabs in which the search has selected what is selected: a match, or what `Replace`
+    /// has put in (#231, #541). That is not taken over as the new search text. An id is not
+    /// used again, so one of a closed tab may stay.
+    search_selected: HashSet<TabId>,
     /// The tab that waits for an answer before it closes, if any (#31). [`Shell::view`]
     /// shows the bar for it.
     confirm_close: Option<PendingClose>,
@@ -1335,7 +1335,7 @@ impl Shell {
                 goto_input: String::new(),
                 field_history: Default::default(),
                 replaced: None,
-                word_clicked: false,
+                search_selected: HashSet::new(),
                 confirm_close: None,
                 confirm_quit: None,
                 confirm_load: VecDeque::new(),
@@ -1566,10 +1566,9 @@ impl Shell {
                 // Moving the caret or selecting must not reach the core. Only a real
                 // edit changes the text, and perhaps the dirty flag.
                 let is_edit = action.is_edit();
-                match action {
-                    text_editor::Action::SelectWord => self.word_clicked = true,
-                    text_editor::Action::Click(_) => self.word_clicked = false,
-                    _ => {}
+                // Any other action makes what is selected the user's own.
+                if !matches!(action, text_editor::Action::Scroll { .. }) {
+                    self.search_selected.remove(&self.core.active_doc().id);
                 }
                 self.active_editor_mut().perform(action);
                 if is_edit {
@@ -1933,7 +1932,7 @@ impl Shell {
                 } else if field != FindField::GoTo
                     && let Some(text) = self.selected_in_a_line()
                     // The text of a match must not replace a regular expression.
-                    && (self.word_clicked || self.selected_match().is_none())
+                    && !self.search_selected.contains(&self.core.active_doc().id)
                 {
                     // A step of its own, so that Undo in the field brings the old text back.
                     if let Some(edit) = core::diff(self.field_text(FindField::Find), &text) {
@@ -2492,14 +2491,9 @@ impl Shell {
         }
     }
 
-    /// The current match, if it is still what is selected in the editor. After another tab the
-    /// search has none, but its match is still selected in this one (#541).
+    /// The current match, if it is still what is selected in the editor.
     fn selected_match(&self) -> Option<core::find::Match> {
-        let find = &self.core.find;
-        let current = find.current.or_else(|| {
-            let matcher = core::find::Matcher::new(&find.query, find.options).ok()?;
-            matcher.find_from(self.core.active_doc().content(), self.selection().0)
-        })?;
+        let current = self.core.find.current?;
         (self.cursor_at(current.start, current.end) == self.active_editor().cursor())
             .then_some(current)
     }
@@ -2690,7 +2684,12 @@ impl Shell {
                 let cursor = self.cursor_at(start, end);
                 self.active_editor_mut().move_to(cursor);
                 self.active_editor().show_caret();
-                self.word_clicked = false;
+                let id = self.core.active_doc().id;
+                if self.core.find.current == Some(core::find::Match { start, end }) {
+                    self.search_selected.insert(id);
+                } else {
+                    self.search_selected.remove(&id);
+                }
                 Task::none()
             }
             Effect::ShowError(message) => {
@@ -6626,8 +6625,8 @@ mod tests {
             (vec![], "d.g"),
             (vec![click(), Action::SelectWord], "dog"),
             (vec![Action::SelectWord, Action::Scroll { lines: 1 }], "dog"),
-            // After the click somewhere else, the match is selected by dragging.
-            (vec![Action::SelectWord, click()], "d.g"),
+            // After the click somewhere else, the user selects the match again, by dragging.
+            (vec![click()], "dog"),
         ] {
             // Ctrl+H goes by the same rule as Ctrl+F (#508).
             for field in [FindField::Find, FindField::Replace] {
@@ -6648,20 +6647,42 @@ mod tests {
             }
         }
 
-        // It still is after another tab.
-        for field in [FindField::Find, FindField::Replace] {
-            let mut shell = shell_to_replace("cat dog cow dug", "d.g", "");
-            let _ = shell.update(Message::ToggleOption(FindOption::Regex));
-            let _ = shell.update(Message::NewTab);
-            let _ = shell.update(Message::TabSelected(0));
-            let selected = shell.active_editor().selection();
-            assert_eq!(selected.as_deref(), Some("dog"));
-            assert_eq!(
-                open(&mut shell, field),
-                "d.g",
-                "{field:?} after another tab"
-            );
+        // It still is after another tab, whatever was clicked or searched for there.
+        for (in_the_other_tab, query) in [
+            (vec![], "d.g"),
+            (vec![Message::Edit(Action::SelectWord)], "d.g"),
+            (vec![Message::FindQueryChanged("c.w".into())], "c.w"),
+        ] {
+            for field in [FindField::Find, FindField::Replace] {
+                let mut shell = shell_to_replace("cat dog cow dug", "d.g", "");
+                let _ = shell.update(Message::ToggleOption(FindOption::Regex));
+                let _ = shell.update(Message::FindNext);
+                let _ = shell.update(Message::NewTab);
+                for message in &in_the_other_tab {
+                    let _ = shell.update(message.clone());
+                }
+                let _ = shell.update(Message::TabSelected(0));
+                let selected = shell.active_editor().selection();
+                assert_eq!(selected.as_deref(), Some("dug"));
+                let _ = shell.update(Message::Edit(Action::Scroll { lines: 1 }));
+                assert_eq!(
+                    open(&mut shell, field),
+                    query,
+                    "{field:?} after {in_the_other_tab:?}"
+                );
+                // What is double-clicked now is taken over again.
+                let _ = shell.update(Message::Edit(Action::SelectWord));
+                let selected = shell.active_editor().selection();
+                assert_eq!(Some(open(&mut shell, field)), selected);
+            }
         }
+
+        // A text operation selects what it has changed. The search has not found that.
+        let mut shell = shell_to_replace("cat dog cow dug", "d.g", "");
+        let _ = shell.update(Message::ToggleOption(FindOption::Regex));
+        let _ = shell.update(Message::FindNext);
+        let _ = shell.update(Message::SelectTextOp("UPPERCASE".into()));
+        assert_eq!(open(&mut shell, FindField::Find), "DUG");
 
         // The next match is selected by the search again.
         let mut shell = shell_to_replace("cat dog cow dug", "d.g", "");

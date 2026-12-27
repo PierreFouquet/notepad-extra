@@ -538,7 +538,7 @@ pub enum Message {
     FindOpened,
     /// Open the find bar with `query`, which is the text selected on one line in
     /// the editor (#97 item 1). As with [`Message::FindOpened`], the matches are
-    /// counted and the caret stays.
+    /// counted and the caret stays. The bar can be open already (#231).
     FindOpenedWith(String),
     /// Close the find bar and remove the highlight.
     FindClosed,
@@ -548,16 +548,17 @@ pub enum Message {
     ReplaceTextChanged(String),
     /// Switch one search option on or off (case, whole words, regex).
     FindOptionToggled(FindOption),
-    /// Select the next match. After the last one comes the first.
-    FindNext,
-    /// Select the previous match. Before the first one comes the last.
-    FindPrev,
-    /// Replace the current match, then select the next.
-    ReplaceNext,
-    /// Replace every match, as one undo step. `selection` is what is selected in the
-    /// editor, as bytes: the caret comes second, and if nothing is selected, both are the
-    /// caret. The shell gets it from its widget, because the core has none. The same text
-    /// is selected afterwards.
+    /// Select the next match after `selection`, which is what is selected in the editor,
+    /// as bytes. If nothing is selected, both are the caret. The shell gets it from its
+    /// widget, because the core has none. After the last match comes the first.
+    FindNext { selection: (usize, usize) },
+    /// Select the match before `selection`. Before the first one comes the last.
+    FindPrev { selection: (usize, usize) },
+    /// Replace the first match in or after `selection`, then select the next. If nothing
+    /// is selected, a match at the caret comes first, also one that ends there.
+    ReplaceNext { selection: (usize, usize) },
+    /// Replace every match, as one undo step. The same text is selected afterwards. In
+    /// `selection`, the caret comes second.
     ReplaceAll { selection: (usize, usize) },
     /// Move the caret to `line`, counted from 1. A number past the end goes to the
     /// last line. The core's lines end at `\n` only, so if the text holds a `\r`, the
@@ -566,9 +567,9 @@ pub enum Message {
 
     // ---- Text operations (#54) ----
     /// Run a text operation in the active document, as one undo step.
-    /// `selection` is what is selected in the editor, as a range of bytes. The
-    /// shell gets it from its widget, because the core has none. An empty range is the
-    /// caret, and means the whole document.
+    /// `selection` is what is selected in the editor, as bytes with the caret second. The
+    /// shell gets it from its widget, because the core has none. If both are the same,
+    /// nothing is selected, and that means the whole document.
     TextOperation {
         op: crate::textops::TextOp,
         selection: (usize, usize),
@@ -1094,10 +1095,10 @@ pub fn update(state: &mut State, message: Message) -> Vec<Effect> {
 
         Message::FindOpenedWith(query) => {
             // The text that is selected on one line becomes the query (#97 item 1).
-            // The shell sends this only while the bar is closed, so there is no old
-            // highlight to remove. Count the matches, but leave the caret alone.
+            // Count the matches, but leave the caret alone.
             state.find.open = true;
             state.find.query = query;
+            state.find.current = None;
             refresh_find(state, false)
         }
 
@@ -1127,9 +1128,9 @@ pub fn update(state: &mut State, message: Message) -> Vec<Effect> {
             refresh_find(state, true)
         }
 
-        Message::FindNext => navigate(state, true),
-        Message::FindPrev => navigate(state, false),
-        Message::ReplaceNext => replace_current(state),
+        Message::FindNext { selection } => navigate(state, selection, true),
+        Message::FindPrev { selection } => navigate(state, selection, false),
+        Message::ReplaceNext { selection } => replace_current(state, selection),
         Message::ReplaceAll { selection } => replace_all_matches(state, selection),
 
         Message::GoToLine(line) => {
@@ -1629,10 +1630,10 @@ fn refresh_find_after_edit(state: &mut State) -> Vec<Effect> {
     refresh_find(state, false)
 }
 
-/// Find Next and Find Previous. Goes to the next match in that direction, from the
-/// last one on to the first and the other way round. Updates the count and reveals
-/// the new match, if there is one.
-fn navigate(state: &mut State, forward: bool) -> Vec<Effect> {
+/// Find Next and Find Previous. Goes from `selection` to the next match in that
+/// direction, from the last one on to the first and the other way round. Updates the
+/// count and reveals the new match, if there is one.
+fn navigate(state: &mut State, selection: (usize, usize), forward: bool) -> Vec<Effect> {
     let Some(matcher) = compile_query(&mut state.find) else {
         // Empty or invalid pattern: nothing to move to.
         state.find.count = 0;
@@ -1641,26 +1642,31 @@ fn navigate(state: &mut State, forward: bool) -> Vec<Effect> {
         return vec![];
     };
     let content = state.docs[state.active].content();
-    let current = state.find.current;
-    let next = if forward {
-        let from = current.map_or(0, |c| find::resume_after(content, c));
-        match matcher.find_from(content, from) {
-            // A match with another start is the next one. With the same start, or
-            // without a match, this was the end, so start again at the top.
-            Some(hit) if current.is_none_or(|c| hit.start != c.start) => Some(hit),
-            _ => matcher.find_from(content, 0),
+    let here = in_order(selection);
+    // An empty match that is selected would be found again forever.
+    let current = state.find.current.filter(|c| *c == here);
+    // One pass for the match, its number and the count (#126). Each match goes with its
+    // number.
+    let (mut count, mut first, mut found) = (0, None, None);
+    let mut last = None;
+    for hit in matcher.matches(content) {
+        count += 1;
+        first.get_or_insert((hit, count));
+        last = Some((hit, count));
+        if forward {
+            if found.is_none() && hit.start >= here.end && Some(hit) != current {
+                found = last;
+            }
+        } else if hit.start < here.start {
+            found = last;
         }
-    } else {
-        let before = current.map_or(content.len(), |c| c.start);
-        matcher
-            .find_last_before(content, before)
-            .or_else(|| matcher.find_last(content))
-    };
-    // One pass for the count and the ordinal (#126); see `refresh_find`.
-    let (count, ordinal) = matcher.count_and_ordinal(content, next.map(|h| h.start));
+    }
+    // Without one in that direction, go on at the other end.
+    let next = found.or(if forward { first } else { last });
     state.find.count = count;
+    state.find.ordinal = next.map_or(0, |(_, ordinal)| ordinal);
+    let next = next.map(|(hit, _)| hit);
     state.find.current = next;
-    state.find.ordinal = ordinal;
     next.map(|h| Effect::RevealRange {
         start: h.start,
         end: h.end,
@@ -1669,17 +1675,41 @@ fn navigate(state: &mut State, forward: bool) -> Vec<Effect> {
     .collect()
 }
 
-/// Replace the current match, or the first one if none is selected, and then select
-/// the next one. This can be undone. A replacement that contains the query makes
-/// the text grow with each press, but not endlessly in one call.
-fn replace_current(state: &mut State) -> Vec<Effect> {
+/// `selection` from its start to its end.
+fn in_order((a, b): (usize, usize)) -> find::Match {
+    find::Match {
+        start: a.min(b),
+        end: a.max(b),
+    }
+}
+
+/// Replace the match at `selection`, or the next one, and then select the one after it.
+/// This can be undone. A replacement that contains the query makes the text grow with
+/// each press, but not endlessly in one call.
+fn replace_current(state: &mut State, selection: (usize, usize)) -> Vec<Effect> {
     let Some(matcher) = compile_query(&mut state.find) else {
         return vec![];
     };
-    let from = state.find.current.map_or(0, |c| c.start);
     let replaced = {
         let content = state.docs[state.active].content();
-        matcher.replace_next(content, from, &state.find.replacement)
+        let here = in_order(selection);
+        // A match that is selected is the one, also if `matches` does not have it, as an
+        // empty one right behind a replacement. At the caret, one that ends there counts
+        // too, and comes first: after Undo the caret is behind the match that came back
+        // (ADR-0025).
+        let from = if state.find.current == Some(here) {
+            Some(here.start)
+        } else {
+            let wanted = |m: &find::Match| {
+                let at = if here.is_empty() { m.end } else { m.start };
+                at >= here.start
+            };
+            let mut matches = matcher.matches(content).peekable();
+            // Without one, the first in the text.
+            let first = matches.peek().copied();
+            matches.find(wanted).or(first).map(|m| m.start)
+        };
+        from.and_then(|from| matcher.replace_next(content, from, &state.find.replacement))
     };
     let Some(rep) = replaced else {
         return vec![];
@@ -1731,8 +1761,8 @@ fn replace_all_matches(state: &mut State, mut selection: (usize, usize)) -> Vec<
 }
 
 /// Run a text operation (#54) in the active document, as one undo step.
-/// `selection` is what is selected in the editor, as a range of bytes; an empty range
-/// is the caret, and means the whole document. If the operation changes nothing, there
+/// `selection` is what is selected in the editor, as bytes with the caret second. If both
+/// are the same, that means the whole document. If the operation changes nothing, there
 /// is no undo step and no effect. Otherwise the changed text is selected again, or the
 /// caret stays in its line ([`crate::textops::apply_to`]).
 fn text_operation(
@@ -3168,6 +3198,27 @@ mod tests {
         update(s, Message::FindQueryChanged(query.to_string()))
     }
 
+    /// What the editor has selected after a search: the match, or else nothing, with the
+    /// caret at the top.
+    fn selected(s: &State) -> (usize, usize) {
+        s.find.current.map_or((0, 0), |m| (m.start, m.end))
+    }
+
+    fn find_next(s: &mut State) -> Vec<Effect> {
+        let selection = selected(s);
+        update(s, Message::FindNext { selection })
+    }
+
+    fn find_prev(s: &mut State) -> Vec<Effect> {
+        let selection = selected(s);
+        update(s, Message::FindPrev { selection })
+    }
+
+    fn replace_next(s: &mut State) -> Vec<Effect> {
+        let selection = selected(s);
+        update(s, Message::ReplaceNext { selection })
+    }
+
     /// The first `RevealRange` among the effects, as a `(start, end)` pair.
     fn reveal(fx: &[Effect]) -> Option<(usize, usize)> {
         fx.iter().find_map(|e| match e {
@@ -3193,20 +3244,116 @@ mod tests {
         update(&mut s, Message::Edited("a.a.a".into())); // 'a' at 0, 2, 4
         find_for(&mut s, "a");
         assert_eq!(s.find.current, Some(Match { start: 0, end: 1 }));
-        update(&mut s, Message::FindNext);
+        find_next(&mut s);
         assert_eq!(s.find.current, Some(Match { start: 2, end: 3 }));
         assert_eq!(s.find.ordinal, 2); // the "2" in "2 / 3"
-        // Find Previous goes one match back (`find_last_before`).
-        update(&mut s, Message::FindPrev);
+        // Find Previous goes one match back.
+        find_prev(&mut s);
         assert_eq!(s.find.current, Some(Match { start: 0, end: 1 }));
-        // From the first match it goes on to the last one (`find_last`).
-        update(&mut s, Message::FindPrev);
+        // From the first match it goes on to the last one.
+        find_prev(&mut s);
         assert_eq!(s.find.current, Some(Match { start: 4, end: 5 }));
         assert_eq!(s.find.ordinal, 3); // the "3" in "3 / 3"
         // From the last match, Find Next goes on to the first one.
-        let fx = update(&mut s, Message::FindNext);
+        let fx = find_next(&mut s);
         assert_eq!(s.find.current, Some(Match { start: 0, end: 1 }));
         assert_eq!(reveal(&fx), Some((0, 1)));
+    }
+
+    #[test]
+    fn a_search_starts_at_the_selection_or_the_caret() {
+        // Regression (#231): without a current match all three started at the top.
+        for (selection, next, prev, replaced) in [
+            ((4, 7), 8, 0, "foo X foo foo"),
+            ((7, 4), 8, 0, "foo X foo foo"),  // made backwards
+            ((5, 6), 8, 4, "foo foo X foo"),  // a part of the second one
+            ((7, 7), 8, 4, "foo X foo foo"),  // right behind the second one
+            ((8, 8), 8, 4, "foo foo X foo"),  // right before the third one
+            ((9, 9), 12, 8, "foo foo X foo"), // in the third one
+            ((15, 15), 0, 12, "foo foo foo X"),
+        ] {
+            let mut s = State::default();
+            update(&mut s, Message::Edited("foo foo foo foo".into()));
+            update(&mut s, Message::FindOpenedWith("foo".into()));
+            update(&mut s, Message::ReplaceTextChanged("X".into()));
+            let fx = update(&mut s, Message::FindPrev { selection });
+            assert_eq!(reveal(&fx), Some((prev, prev + 3)), "{selection:?}");
+            // That match is still the current one, but no longer selected.
+            let fx = update(&mut s, Message::FindNext { selection });
+            assert_eq!(reveal(&fx), Some((next, next + 3)), "{selection:?}");
+            update(&mut s, Message::ReplaceNext { selection });
+            assert_eq!(s.active_doc().content(), replaced, "{selection:?}");
+        }
+
+        // The current match right behind the caret is not selected, so it is the next one.
+        let mut s = State::default();
+        update(&mut s, Message::Edited("foo foo foo".into()));
+        find_for(&mut s, "foo");
+        let fx = update(&mut s, Message::FindNext { selection: (0, 0) });
+        assert_eq!(reveal(&fx), Some((0, 3)));
+    }
+
+    #[test]
+    fn replace_goes_on_at_the_top() {
+        let mut s = State::default();
+        update(&mut s, Message::Edited("foo bar".into()));
+        update(&mut s, Message::FindOpenedWith("foo".into()));
+        update(&mut s, Message::ReplaceTextChanged("X".into()));
+        update(&mut s, Message::ReplaceNext { selection: (7, 7) });
+        assert_eq!(s.active_doc().content(), "X bar");
+    }
+
+    #[test]
+    fn a_search_never_takes_a_part_of_a_match() {
+        // Regression (#231): with the caret inside a match, `Next` selected the rest of
+        // it, and `Replace` changed only that.
+        for (text, query, selection, next, ordinal, replaced) in [
+            (
+                "id 12345 and 678",
+                r"\d+",
+                (5, 5),
+                (13, 16),
+                2,
+                "id X and 678",
+            ),
+            (
+                "id 12345 and 678",
+                r"\d+",
+                (5, 7),
+                (13, 16),
+                2,
+                "id 12345 and X",
+            ),
+            ("aaaaa", "aa", (1, 1), (2, 4), 2, "Xaaa"),
+        ] {
+            let mut s = State::default();
+            update(&mut s, Message::Edited(text.into()));
+            update(&mut s, Message::FindOpened);
+            update(&mut s, Message::FindOptionToggled(FindOption::Regex));
+            update(&mut s, Message::FindQueryChanged(query.into()));
+            update(&mut s, Message::ReplaceTextChanged("X".into()));
+            let fx = update(&mut s, Message::FindNext { selection });
+            assert_eq!(reveal(&fx), Some(next), "{text:?} {selection:?}");
+            assert_eq!(s.find.ordinal, ordinal, "{text:?} {selection:?}");
+            update(&mut s, Message::ReplaceNext { selection });
+            assert_eq!(s.active_doc().content(), replaced, "{selection:?}");
+        }
+    }
+
+    #[test]
+    fn replace_takes_the_empty_match_that_is_shown() {
+        // Regression (#231): it took the match that ends there instead.
+        let mut s = State::default();
+        update(&mut s, Message::Edited("aab".into()));
+        update(&mut s, Message::FindOpened);
+        update(&mut s, Message::FindOptionToggled(FindOption::Regex));
+        update(&mut s, Message::FindQueryChanged("a*".into()));
+        update(&mut s, Message::ReplaceTextChanged("a".into()));
+        replace_next(&mut s);
+        assert_eq!(s.find.current, Some(Match { start: 1, end: 1 }));
+        update(&mut s, Message::ReplaceTextChanged("X".into()));
+        replace_next(&mut s);
+        assert_eq!(s.active_doc().content(), "aXb");
     }
 
     #[test]
@@ -3217,11 +3364,24 @@ mod tests {
         update(&mut s, Message::FindOptionToggled(FindOption::Regex));
         update(&mut s, Message::FindQueryChanged("a*".into()));
         assert_eq!(s.find.current, Some(Match { start: 0, end: 2 }));
-        update(&mut s, Message::FindNext);
-        assert_eq!(s.find.current, Some(Match { start: 2, end: 2 })); // the empty match at the end
-        update(&mut s, Message::FindNext);
-        // The search finds the same empty match again, so it goes on from the top.
+        // `aa` is the only match: an empty one right behind a match does not count.
+        find_next(&mut s);
         assert_eq!(s.find.current, Some(Match { start: 0, end: 2 }));
+        assert_eq!((s.find.ordinal, s.find.count), (1, 1));
+        update(&mut s, Message::Edited("aab".into()));
+        for want in [0, 3, 0] {
+            find_next(&mut s);
+            assert_eq!(s.find.current.expect("a match").start, want);
+        }
+
+        // An empty match that is not the last one is passed too (#231).
+        update(&mut s, Message::Edited("a\nb\nc".into()));
+        update(&mut s, Message::FindQueryChanged("^".into()));
+        let starts = [(); 3].map(|()| {
+            find_next(&mut s);
+            s.find.current.expect("a match").start
+        });
+        assert_eq!(starts, [2, 4, 0]);
     }
 
     #[test]
@@ -3235,8 +3395,8 @@ mod tests {
         assert!(s.find.error.is_none());
         // With a valid pattern that is not in the text, Find Next and Find Previous
         // find nothing and do not panic.
-        assert!(reveal(&update(&mut s, Message::FindNext)).is_none());
-        assert!(reveal(&update(&mut s, Message::FindPrev)).is_none());
+        assert!(reveal(&find_next(&mut s)).is_none());
+        assert!(reveal(&find_prev(&mut s)).is_none());
         assert_eq!(s.find.current, None);
     }
 
@@ -3252,8 +3412,8 @@ mod tests {
         assert_eq!(s.find.current, None);
         assert!(reveal(&fx).is_none());
         // The other find messages must cope with the bad pattern too.
-        assert!(update(&mut s, Message::FindNext).is_empty());
-        assert!(update(&mut s, Message::ReplaceNext).is_empty());
+        assert!(find_next(&mut s).is_empty());
+        assert!(replace_next(&mut s).is_empty());
         assert!(update(&mut s, Message::ReplaceAll { selection: (0, 0) }).is_empty());
         assert!(s.find.error.is_some());
         // The error goes away with the bad pattern.
@@ -3320,7 +3480,7 @@ mod tests {
         update(&mut s, Message::Edited("ab ab ab".into()));
         find_for(&mut s, "ab");
         update(&mut s, Message::ReplaceTextChanged("X".into()));
-        let fx = update(&mut s, Message::ReplaceNext);
+        let fx = replace_next(&mut s);
         assert_eq!(s.active_doc().content(), "X ab ab");
         assert!(s.active_doc().dirty());
         assert_eq!(s.find.count, 2);
@@ -3328,8 +3488,8 @@ mod tests {
         assert_eq!(reveal(&fx), Some((2, 4)));
         // It goes on behind the replacement, also when that matches too.
         update(&mut s, Message::ReplaceTextChanged("cab".into()));
-        update(&mut s, Message::ReplaceNext);
-        update(&mut s, Message::ReplaceNext);
+        replace_next(&mut s);
+        replace_next(&mut s);
         assert_eq!(s.active_doc().content(), "X cab cab");
     }
 
@@ -3342,7 +3502,7 @@ mod tests {
         assert!(!s.active_doc().dirty());
         find_for(&mut s, "ab");
         update(&mut s, Message::ReplaceTextChanged("XYZ".into()));
-        let fx = update(&mut s, Message::ReplaceNext);
+        let fx = replace_next(&mut s);
         assert_eq!(s.active_doc().content(), "XYZ");
         assert!(s.active_doc().dirty(), "replacing dirties a clean doc");
         assert!(fx.contains(&Effect::SetTitle {
@@ -3360,7 +3520,7 @@ mod tests {
         let id = s.active_doc().id;
         saved(&mut s, id, "/t/x.txt");
         find_for(&mut s, "zzz");
-        let fx = update(&mut s, Message::ReplaceNext);
+        let fx = replace_next(&mut s);
         assert_eq!(s.active_doc().content(), "hello");
         assert!(!s.active_doc().dirty(), "a no-match replace must not dirty");
         assert!(fx.is_empty());
@@ -3375,7 +3535,7 @@ mod tests {
         assert!(!s.active_doc().dirty());
         find_for(&mut s, "a");
         update(&mut s, Message::ReplaceTextChanged("a".into())); // same text
-        let fx = update(&mut s, Message::ReplaceNext);
+        let fx = replace_next(&mut s);
         assert_eq!(s.active_doc().content(), "a");
         assert!(
             !s.active_doc().dirty(),
@@ -3431,7 +3591,7 @@ mod tests {
         // Regression (#289): each change here only adds text right behind the one
         // before it, as typing does. One Undo then took back all of them.
         for replace in [
-            Message::ReplaceNext,
+            Message::ReplaceNext { selection: (0, 0) },
             Message::ReplaceAll { selection: (0, 0) },
         ] {
             let mut s = State::default();
@@ -3532,7 +3692,7 @@ mod tests {
         update(&mut s, Message::ReplaceTextChanged("xy".into()));
 
         // Replace one match, then reveal the next one.
-        let fx = update(&mut s, Message::ReplaceNext);
+        let fx = replace_next(&mut s);
         assert_eq!(s.active_doc().content(), "xy1 b a2");
         assert_eq!(applied_edits(&fx), [(id, edit_at(0, "a", "xy"))]);
         assert!(matches!(fx.first(), Some(Effect::ApplyEdit { .. })));
@@ -3737,8 +3897,8 @@ mod tests {
         assert_eq!(s.find.count, 2);
         assert!(s.find.current.is_none(), "highlight resets on tab switch");
         // No match is highlighted after the switch (`current` is `None`), so Find
-        // Next selects the first one in doc 0.
-        update(&mut s, Message::FindNext);
+        // Next starts at the caret, which is at the top of doc 0.
+        find_next(&mut s);
         assert_eq!(s.find.current, Some(Match { start: 0, end: 5 }));
     }
 
@@ -3774,9 +3934,12 @@ mod tests {
         assert_eq!(s.find.count, 2);
         assert!(s.find.current.is_none(), "seeding must not select a match");
         assert!(reveal(&fx).is_none(), "seeding must not move the caret");
-        // Find Next then starts at the top, as after typing the query.
-        update(&mut s, Message::FindNext);
-        assert_eq!(s.find.current, Some(Match { start: 0, end: 3 }));
+        // Find Next then goes on from the selected text.
+        update(&mut s, Message::FindNext { selection: (0, 3) });
+        assert_eq!(s.find.current, Some(Match { start: 8, end: 11 }));
+        // Other text can become the query while the bar is open (#231).
+        update(&mut s, Message::FindOpenedWith("bar".into()));
+        assert_eq!((s.find.count, s.find.current), (1, None));
     }
 
     // ---- Editor zoom / font size (#35) ----
@@ -6588,9 +6751,9 @@ mod tests {
             // so that invalid patterns and ones that look very slow come up too.
             Just(Message::FindOpened),
             Just(Message::FindClosed),
-            Just(Message::FindNext),
-            Just(Message::FindPrev),
-            Just(Message::ReplaceNext),
+            arb_selection().prop_map(|selection| Message::FindNext { selection }),
+            arb_selection().prop_map(|selection| Message::FindPrev { selection }),
+            arb_selection().prop_map(|selection| Message::ReplaceNext { selection }),
             arb_selection().prop_map(|selection| Message::ReplaceAll { selection }),
             r"[a-c*+?.()\[\]\\^$|{}]{0,6}".prop_map(Message::FindQueryChanged),
             // The query from a selection on one line (#97 item 1): the same
@@ -7027,7 +7190,12 @@ mod tests {
         fn find_state_and_reveals_stay_in_bounds(seq in prop::collection::vec(arb_message(), 0..80)) {
             let mut s = State::default();
             for m in seq {
-                let backwards = matches!(m, Message::ReplaceAll { selection: (a, b) } if a > b);
+                let backwards = matches!(
+                    m,
+                    Message::ReplaceAll { selection: (a, b) }
+                        | Message::TextOperation { selection: (a, b), .. }
+                        if a > b
+                );
                 let effects = update(&mut s, m);
                 let content = s.active_doc().content();
                 if let Some(hit) = s.find.current {
@@ -7429,7 +7597,7 @@ mod tests {
                     Rewrite::ReplaceNext { query, replacement } => {
                         update(&mut s, Message::FindQueryChanged(query));
                         update(&mut s, Message::ReplaceTextChanged(replacement));
-                        update(&mut s, Message::ReplaceNext);
+                        replace_next(&mut s);
                     }
                     Rewrite::TextOp { op, selection } => {
                         update(&mut s, Message::TextOperation { op, selection });

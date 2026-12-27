@@ -45,9 +45,10 @@ open. While the About panel is open, only Escape works; see [About and links](ab
   the find bar, whether or not it is a shortcut (ADR-0227). There are two exceptions: Option on a Mac,
   and Ctrl and Alt together on Windows, which are AltGr there. They type, and are no shortcut of the
   table above. For A, C and X, see #375 below.
-- Find, Replace and Go to line open the same bar, each with its own field ready for typing. Pressing
-  one again never closes the bar.
-- Text selected on one line is put into the search field when the bar opens.
+- Find, Replace and Go to line open the same bar, each with its own field ready for typing. The old text
+  there is selected, so typing replaces it. Pressing one again never closes the bar.
+- Text selected on one line is put into the search field when the bar opens. Ctrl+F does
+  that too while it is open (see [find and replace](find-and-replace.md#the-find-bar)).
 - F3 and Shift+F3 also work while the find bar is closed, with the last search text.
 - Quit asks about unsaved changes first, like closing the window.
 - Escape closes one thing at a time, About before the find bar. With neither open, it does nothing.
@@ -104,7 +105,8 @@ open. While the About panel is open, only Escape works; see [About and links](ab
   where the Q key types a sign, as on a Greek or a Hebrew keyboard.
 - #432: while the app is busy, what is typed right after Ctrl+F, Ctrl+H, Ctrl+G or Escape goes to where
   the cursor was before. A letter typed right after Ctrl+Z in a field of the find bar is added to the
-  text from before, so the undo has no effect. Right after the click on `About`, letters and shortcuts
+  text from before, so the undo has no effect. A letter typed right after Ctrl+F in a field of the bar
+  is selected with the rest, so the next letter replaces it. Right after the click on `About`, letters and shortcuts
   still go to the window behind the panel, and right after a click that closes it they are lost.
 - #223: Tab types nothing in the text, so a tab can only be pasted.
 - #311: after a double-click, Shift with an arrow key goes on by whole words, so the selection stays
@@ -113,7 +115,6 @@ open. While the About panel is open, only Escape works; see [About and links](ab
   clipboard, and the first Backspace does nothing.
 - #358: on Windows, copied text has no Windows line endings, so an older program may show it all on
   one line.
-- #282: Ctrl+F does not select the old search text, so what is typed is added to it.
 - #284: Ctrl+Home does not scroll to the top when the caret is already there.
 - #443: in some lines with Hebrew or Arabic, Home does not reach the start of the row, or End not its
   end. Ctrl+Home, Ctrl+End and the arrow keys do.

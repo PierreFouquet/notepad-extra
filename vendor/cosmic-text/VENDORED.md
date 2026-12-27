@@ -72,9 +72,14 @@ The authors' cure is
   the start of the line, and Down moved the caret there. In a line that wraps, Home and End went to the first
   row. Now the other side counts if there is nothing on the caret's own, and with no row above or below, Up
   and Down leave the caret alone.
+  At two kinds of places no letter starts or ends at the caret at all: between two blanks at which a line
+  wraps, and between two letters drawn as one, such as lam and alef. There the row goes on from the last letter
+  that starts before the caret, which is also where the text area draws it.
   In a Hebrew or Arabic line, `layout_cursor` also took the place on the wrong side of the letter. So at most
   places Up and Down went one letter too far back or forth. Without a cure for that, the change above would
-  have made it so at the start of a line too.
+  have made it so at the start of a line too. The same goes for a word that runs against its line, such as a
+  number in a Hebrew one. `Motion::LayoutCursor` finds the place in the text again, so it has to look at the
+  direction too: in front of such a letter is its end.
 
 On the main branch of cosmic-text (`f9a7e68`, 2026-12-15) none of the four is fixed. None has been offered
 to its authors yet. All four changes also fit there.
@@ -107,7 +112,7 @@ The exact difference is in [`notepad-extra.patch`](notepad-extra.patch). In word
 - **`src/buffer.rs`** has the commit `83e8bd2`, unchanged: `shape_until_scroll` starts by bringing the scroll
   position back to the last line (#284). Our own changes are that `Motion::PreviousWord` goes through the words
   forwards (#321), that `Buffer::new_empty` sets `tab_width` to 4 instead of 8 (#470), and `layout_cursor`,
-  `Motion::Up` and `Motion::Down` (#499).
+  `Motion::LayoutCursor`, `Motion::Up` and `Motion::Down` (#499).
 - **`Cargo.toml`** is the published one without the sections `[[test]]`, `[[bench]]`,
   `[dev-dependencies.*]` and `[profile.test]`. They are only for building cosmic-text on its own, and
   name files that are not copied here. A `NOTEPAD-EXTRA(#149)` comment at the top says so.

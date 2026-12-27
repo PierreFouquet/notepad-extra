@@ -111,11 +111,13 @@ How files are opened and saved. The app changes nothing in them that the user di
   cut off now. If another save of the same file was waiting, that one is done now.
 - If a tab was closed with `Don’t Save`, or its file was loaded again, while a save was running, and that save
   does not work, the text comes back as a new tab. It does not matter if another program has changed the file or
-  the disk is full. Only if the app cannot start the thread that writes, or that breaks off, the text is gone.
+  the disk is full. If the app cannot start the thread that writes, or that breaks off, the text is gone.
   The new tab is unsaved and `Untitled`, so `Save` asks for a place first. It has the encoding and the line
   ending of the save, but not the language. It comes after the other tabs and is not selected, and the app
-  does not quit then. Nothing comes back if the tab has meanwhile saved this text or a newer one to any file
-  (ADR-0274).
+  does not quit then. Nothing comes back if the tab has meanwhile gone to another file with this text or a newer
+  one (ADR-0274).
+- If the file was loaded again and the tab was saved after that, only the text of the later save can come back.
+  The older one is gone if its save does not work.
 - If the tab is still open and was not loaded again, nothing comes back, also if the user has undone the saved
   text in the meantime and typed something else.
 - If a failed save has left something else in the file, the app says that the file has changed, and the next
@@ -246,7 +248,8 @@ How files are opened and saved. The app changes nothing in them that the user di
 - A text that comes back:
   `app::tests::a_saved_text_that_no_tab_has_any_more_comes_back_as_an_unsaved_tab`,
   `app::tests::a_saved_text_comes_back_only_if_it_would_be_lost`,
-  `app::tests::a_saved_text_does_not_come_back_if_the_tab_has_saved_it_to_any_file`,
+  `app::tests::a_saved_text_does_not_come_back_if_the_tab_has_gone_to_another_file_with_it`,
+  `app::tests::a_saved_text_comes_back_if_the_file_that_had_it_can_be_cut_off`,
   `app::tests::of_two_saves_that_are_given_up_the_newer_text_comes_back`,
   `tests::the_question_about_quitting_counts_a_text_that_comes_back`,
   `app::tests::a_tab_closes_and_the_app_quits_only_while_the_files_hold_the_text`,
@@ -313,6 +316,6 @@ How files are opened and saved. The app changes nothing in them that the user di
 | #502 | On a Mac, a save to a Windows share or a WebDAV drive that is full fails too, and the text stays in the tab as unsaved. These drives refuse the strictest way to wait, so the save then asks for the ordinary one. This takes the `rustix` crate, which is new in the Mac version. On a drive that refuses both, a save still counts as done (ADR-0270) | accepted |
 | #211 | Right before each save, the app looks at the file once more, and asks if another program changed or moved it (ADR-0271); see [changes from outside](changes-from-outside.md) | accepted |
 | #211 | If a tab was closed with `Don’t Save` while a save was running, and that save does not work, for example because another program has changed the file or the disk is full, the text comes back as a new unsaved tab without a file (ADR-0274) | accepted |
-| #211 | The same if the file was loaded again while the save was running | proposed |
+| #211 | The same if the file was loaded again while the save was running. If the tab is also saved again in that time, only the later text can come back | accepted |
 | #407 | On Linux, a save also swaps on FAT and exFAT. There it loses the hidden and the system attribute, and on exFAT the file gets the letters with which its name was typed (ADR-0264) | accepted |
 | #528 | On Linux, a save that swaps in a new file then waits until the swap is on the disk too, in the file and in its folder. So a power cut right after a save no longer brings the old text back. This takes 1 to 9 ms longer, on every type of drive (ADR-0264) | accepted |

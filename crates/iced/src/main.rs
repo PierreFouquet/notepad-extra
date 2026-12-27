@@ -1320,6 +1320,9 @@ impl Shell {
     }
 
     fn new() -> (Self, Task<Message>) {
+        // In the app, iced does it later, when it opens the window.
+        #[cfg(test)]
+        fonts::load_bundled();
         let core = core::State::default();
         // Store the buffer of the first document here, because `active_editor` needs
         // one even before the first `apply_core` (#94).
@@ -4471,6 +4474,12 @@ mod tests {
         }
     }
 
+    /// An editor with `text`, for a test that does not start the app.
+    pub(crate) fn content_of(text: &str) -> text_editor::Content {
+        fonts::load_bundled();
+        text_editor::Content::with_text(text)
+    }
+
     /// Run the test `name` again in a process of its own, where the folders of the user are
     /// temporary ones, and check that it passes. `true` means: this is that process.
     pub(crate) fn alone(name: &str) -> bool {
@@ -5158,9 +5167,7 @@ mod tests {
 
         // A buffer without a document is removed with the next message. `CloseFind`
         // changes nothing in the core here, but it goes through all of `apply_core`.
-        shell
-            .editors
-            .insert(u64::MAX, text_editor::Content::with_text("ghost"));
+        shell.editors.insert(u64::MAX, content_of("ghost"));
         let _ = shell.update(Message::CloseFind);
         assert_eq!(ids(&shell), vec![first, second], "an orphan is pruned");
 
@@ -6915,7 +6922,7 @@ mod tests {
 
     /// A buffer that holds `text`, with the caret at `line` and `column`.
     fn buffer_at(text: &str, (line, column): (usize, usize)) -> text_editor::Content {
-        let mut content = text_editor::Content::with_text(text);
+        let mut content = content_of(text);
         content.move_to(Cursor {
             position: Position { line, column },
             selection: None,
@@ -6954,7 +6961,7 @@ mod tests {
         for (text, edit) in cases {
             let mut expected = text.to_string();
             edit.apply(&mut expected);
-            let mut content = text_editor::Content::with_text(text);
+            let mut content = content_of(text);
             let (line, column) = core::find::line_col_of(&expected, edit.at);
             let start = Position { line, column };
             let removed_end = end_of(start, &edit.removed);
@@ -6989,7 +6996,7 @@ mod tests {
         for (text, edit) in cases {
             let mut expected = text.to_string();
             edit.apply(&mut expected);
-            let mut content = text_editor::Content::with_text(text);
+            let mut content = content_of(text);
             let (start, removed_end, inserted) = cr_edit_span(&content, &expected, edit.clone());
             splice_buffer(&mut content, start, removed_end, inserted);
             assert_eq!(content.text(), expected, "{edit:?} on {text:?}");
@@ -7191,7 +7198,7 @@ mod tests {
             text in "[ab \n\r]{0,10}z(\n|\r|\r\n|\n\r)?",
         ) {
             use crate::core::textops::{TextOp, apply_to};
-            let editor = text_editor::Content::<iced::Renderer>::with_text(&text);
+            let editor = content_of(&text);
             let lines: Vec<_> = editor.lines().map(|l| (l.text, l.ending.as_str())).collect();
             let places: Vec<Position> = (0..lines.len())
                 .flat_map(|line| (0..=lines[line].0.len()).map(move |column| Position { line, column }))
@@ -12226,6 +12233,21 @@ mod tests {
     }
 
     #[test]
+    fn the_question_about_quitting_never_speaks_of_no_document() {
+        let (mut shell, _path, _dir) = open_a_real_file();
+        let _ = shell.update(Message::Edit(paste("mine, ")));
+        let save = shell.update(Message::Save);
+        let _ = shell.update(Message::QuitRequested);
+        assert_eq!(shell.confirm_quit, Some(1));
+        // The save works while the question is open, and nothing is unsaved any more.
+        for message in finish(save) {
+            update_and_finish(&mut shell, message);
+        }
+        assert!(!shell.core.active_doc().dirty());
+        assert_ne!(shell.confirm_quit, Some(0));
+    }
+
+    #[test]
     fn the_apps_own_saves_are_no_reason_to_ask() {
         let (mut shell, path, _dir) = open_a_real_file();
         // One save after the other, and the second one has waited for the first.
@@ -12926,19 +12948,6 @@ mod ui_tests {
     use iced_test::runtime::user_interface::{Cache, UserInterface};
     use iced_test::{Simulator, simulator};
 
-    /// Settings that load the built-in font, which is the default for the interface. Then the
-    /// place of everything does not depend on the fonts of the machine. iced has one font
-    /// system for the whole process, so it is enough for the first `Simulator` of a test.
-    fn with_built_in_font() -> iced::Settings {
-        iced::Settings {
-            fonts: fonts::BUNDLED_FONT_FACES
-                .iter()
-                .map(|face| Cow::Borrowed(*face))
-                .collect(),
-            ..iced::Settings::default()
-        }
-    }
-
     /// The file of the active tab was checked after a report of the watch, and `meta` is
     /// its fingerprint.
     fn checked(shell: &Shell, meta: Option<DiskMeta>) -> Message {
@@ -13189,7 +13198,7 @@ mod ui_tests {
         use iced::mouse::Button;
 
         let shell = shell_with_ten_files();
-        let mut ui = Simulator::with_settings(with_built_in_font(), shell.view());
+        let mut ui = simulator(shell.view());
         let dropdowns = [
             ("Text ops\u{2026}", dropdown_at(&mut ui, "Find")),
             ("Editor font:", dropdown_at(&mut ui, "Editor font:")),
@@ -13285,7 +13294,7 @@ mod ui_tests {
         use iced_test::runtime::user_interface::State;
 
         let (shell, _) = Shell::new();
-        let mut ui = Simulator::with_settings(with_built_in_font(), shell.view());
+        let mut ui = simulator(shell.view());
         let dropdown = dropdown_at(&mut ui, "Editor font:");
         let first_entry = Point::new(dropdown.x, dropdown.y + 28.0);
         let text = Point::new(700.0, 600.0);
@@ -13505,7 +13514,7 @@ mod ui_tests {
 
         fn window(shell: &Shell, width: f32) -> Simulator<'_, Message> {
             let size = Size::new(width, 768.0);
-            Simulator::with_size(with_built_in_font(), size, shell.view())
+            Simulator::with_size(iced::Settings::default(), size, shell.view())
         }
 
         let (mut shell, _) = Shell::new();
@@ -13565,7 +13574,7 @@ mod ui_tests {
         let _ = shell.update(Message::ContextMenuOpened);
         // Room for about two of the four entries.
         let low = iced::Size::new(1024.0, 300.0);
-        let mut ui = Simulator::with_size(with_built_in_font(), low, shell.view());
+        let mut ui = Simulator::with_size(iced::Settings::default(), low, shell.view());
         let first = ui.find("Cut").expect("Cut").bounds().center();
         move_to(&mut ui, first);
         let _ = ui.simulate([wheel(-9.0)]);
@@ -13931,16 +13940,15 @@ mod ui_tests {
         };
         for text in ["hello".to_string(), "a".repeat(LARGE_FILE_LINE_BYTES)] {
             let shell = shell_asking_to_reopen("/tmp/note.txt", text);
-            let window = |settings| {
+            let window = || {
                 let size = iced::Size::new(1024.0, 420.0);
-                iced_test::Simulator::with_size(settings, size, shell.view())
+                iced_test::Simulator::with_size(iced::Settings::default(), size, shell.view())
             };
-            // The width of the list and of the question depends on the font.
-            let mut ui = window(with_built_in_font());
+            let mut ui = window();
             let answers = ui.find("Load anyway").expect("the button").bounds();
             for x in (880..1010).step_by(20) {
                 let entry = Point::new(x as f32, answers.center_y());
-                let mut ui = window(iced::Settings::default());
+                let mut ui = window();
                 click_at(&mut ui, Point::new(940.0, 402.0)); // opens the list
                 click_at(&mut ui, entry);
                 assert!(
@@ -13948,7 +13956,7 @@ mod ui_tests {
                         .any(|m| matches!(m, Message::ReopenAs(_))),
                     "there is an entry at {entry:?}"
                 );
-                let mut ui = window(iced::Settings::default());
+                let mut ui = window();
                 click_at(&mut ui, entry);
                 for message in ui.into_messages() {
                     assert!(
@@ -14321,7 +14329,8 @@ mod ui_tests {
         });
         let bounds = |width: f32, answer: &str| {
             let size = iced::Size::new(width, 700.0);
-            let mut ui = iced_test::Simulator::with_size(with_built_in_font(), size, shell.view());
+            let mut ui =
+                iced_test::Simulator::with_size(iced::Settings::default(), size, shell.view());
             ui.find(answer).expect("the answer").bounds()
         };
         for answer in ["Overwrite", "Save As\u{2026}", "Cancel"] {
@@ -14342,7 +14351,7 @@ mod ui_tests {
         let error = "a ".repeat(200);
         shell.error = Some(error.clone());
         let size = iced::Size::new(600.0, 700.0);
-        let mut ui = iced_test::Simulator::with_size(with_built_in_font(), size, shell.view());
+        let mut ui = iced_test::Simulator::with_size(iced::Settings::default(), size, shell.view());
         let shown = format!("Error: {error}");
         let text = ui.find(shown.as_str()).expect("the error").bounds();
         // The middle of the `×`: 12 px of padding, and half of the button.
@@ -14367,9 +14376,13 @@ mod ui_tests {
         use iced_test::selector;
 
         const BAR_PADDING_X: f32 = 8.0;
-        let units_at = |shell: &mut Shell, settings: iced::Settings, width: f32| {
+        let units_at = |shell: &mut Shell, width: f32| {
             let _ = shell.update(Message::WindowResized(width));
-            let mut ui = Simulator::with_size(settings, Size::new(width, 768.0), shell.view());
+            let mut ui = Simulator::with_size(
+                iced::Settings::default(),
+                Size::new(width, 768.0),
+                shell.view(),
+            );
             CONTROLS_UNIT_IDS
                 .iter()
                 .map(|id| {
@@ -14381,7 +14394,7 @@ mod ui_tests {
         };
 
         let (mut shell, _) = Shell::new();
-        let natural = units_at(&mut shell, with_built_in_font(), 4000.0);
+        let natural = units_at(&mut shell, 4000.0);
         assert!(
             natural.windows(2).all(|pair| pair[0].y == pair[1].y),
             "a wide window holds the whole bar on one row: {natural:?}"
@@ -14392,7 +14405,7 @@ mod ui_tests {
         // 612 to 626 px (the UI font unit), is 15 px wide.
         for width in (narrowest_fit..=1400).step_by(4) {
             let width = width as f32;
-            let units = units_at(&mut shell, iced::Settings::default(), width);
+            let units = units_at(&mut shell, width);
             for ((id, unit), wide) in CONTROLS_UNIT_IDS.iter().zip(&units).zip(&natural) {
                 assert!(
                     (unit.width - wide.width).abs() < 0.5,

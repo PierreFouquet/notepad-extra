@@ -19,8 +19,8 @@ on the screen, or leave files in the user's folders that nobody has asked for.
 ## Decision
 
 If a save does not work, and its tab was closed since, the text comes back as a new unsaved tab without a file.
-The same goes for a tab whose file was loaded again since. Nothing comes back if the tab has meanwhile saved
-this text or a newer one to any file, or if a save of one is still on its way.
+The same goes for a tab whose file was loaded again since. Nothing comes back if the tab has meanwhile gone to
+another file with this text or a newer one, or if a save of one is still on its way.
 
 ## Consequences
 
@@ -33,8 +33,11 @@ this text or a newer one to any file, or if a save of one is still on its way.
 - An empty text does not come back.
 - The app looks only at whether the tab is still open and was not loaded again. In an open tab, the user can
   have undone the saved text and typed something else. Then it does not come back.
-- If the user has loaded the file again and saved after that, this counts as a newer text, although the older one
-  is not in it.
+- If the user has loaded the file again and saved after that, the later save counts as the newer text, although
+  the older text is not in it. If the older save does not work then, its text is gone. If both go to the same file
+  and another program has changed that, no message says so.
+- The text can also come back although a file has it: if the tab had saved it, and only `Save As` to a new file did
+  not work. One tab too many does less harm than one text too few.
 - If two saves of a closed tab to different files both fail, the newer text comes back. The older one comes back
   too if its save ends last.
 - If the thread that writes cannot be started or breaks off, the text is gone, because the app has no other copy.

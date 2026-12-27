@@ -70,8 +70,6 @@ belongs to its file, so switching away and back changes nothing.
 
 ### Known problems
 
-- #404: after `Keep mine`, opening the file again goes to its tab, which shows the kept text. Nothing
-  says that the file on the disk has a different text.
 - #529: a double-click on the `×` of a tab while the app is busy also closes the tab that takes its place.
 - #244: in a narrow window the `×` of the active tab can be cut off.
 - #252: in the menu of `▾ N more`, the scroll bar covers the `×` of the entries.

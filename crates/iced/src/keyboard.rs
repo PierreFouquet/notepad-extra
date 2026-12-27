@@ -1827,7 +1827,7 @@ mod tests {
 
     /// #432
     #[test]
-    fn a_click_right_after_one_somewhere_else_goes_to_what_is_there_then() {
+    fn a_click_right_after_another_one_goes_to_what_is_there_then() {
         let start = || {
             let mut app = App::start();
             app.types("one two");
@@ -1856,6 +1856,11 @@ mod tests {
                 );
             }
         }
+        // With another button it is no double-click, and opens the menu of the text.
+        let mut app = about();
+        let press = Event::Mouse(ButtonPressed(Button::Right));
+        app.clicks_and("Close", &[press]);
+        assert!(app.shell.context_menu.is_some());
     }
 
     /// #432 and #335. iced gives an open list or menu all that has arrived before anything
@@ -2042,9 +2047,9 @@ mod tests {
         places.extend([IN_THE_TEXT, IN_THE_FIRST_LINE, BESIDE_THE_BUTTONS]);
         let place = sample::select(places);
         let keys = vec(0..KEYS, 0..4);
-        let button = prop_oneof![4 => Just(Button::Left), 1 => Just(Button::Right)];
+        let button = prop_oneof![3 => Just(Button::Left), 1 => Just(Button::Right)];
         // It is pressed at one place and let go there or at another one.
-        let drags = (button, place.clone(), option::of(place.clone()));
+        let drags = (button, place.clone(), option::weighted(0.3, place.clone()));
         let clicks = vec((drags, keys.clone()), 0..4);
         // Where the pointer goes before the next frame, and whether that comes before the
         // next group.
@@ -2053,8 +2058,11 @@ mod tests {
         // One case takes 0.3 s in a debug build.
         let config = ProptestConfig::with_cases(32);
         proptest!(config, |(groups in groups, x11: bool)| {
-            let mut busy = App::start();
-            let mut idle = App::start();
+            let [mut busy, mut idle] = [(); 2].map(|()| {
+                let mut app = App::start();
+                app.send(opened("/tmp/notes.txt", "one two"));
+                app
+            });
             let last = groups.len() - 1;
             let mut clicked = 0;
             for (n, (keys, clicks, (pointer, frame))) in groups.into_iter().enumerate() {

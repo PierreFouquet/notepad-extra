@@ -6016,7 +6016,10 @@ mod tests {
         // (#210). `/dev/null` is no normal file either, but reading it ends at once. So
         // this fails without the check, where a pipe would hang the test.
         let (mut shell, _) = Shell::new();
-        read_gated(&mut shell, "/dev/null", "a".repeat(LARGE_FILE_LINE_BYTES));
+        let _ = shell.update(file_read(
+            "/dev/null",
+            read_as("a".repeat(LARGE_FILE_LINE_BYTES)),
+        ));
         let _ = shell.update(Message::LoadConfirmed(front_id(&shell)));
         assert!(shell.asks_to_load().is_empty());
         assert!(shell.error.is_some(), "the error is shown");
@@ -6068,12 +6071,6 @@ mod tests {
         );
     }
 
-    /// Reads a file at `path` that is over a limit, with the text `big`. The text is
-    /// only counted and never shaped, unless the test then opens the file.
-    fn read_gated(shell: &mut Shell, path: &str, big: String) {
-        let _ = shell.update(file_read(path, read_as(big)));
-    }
-
     /// Opens a file called `name` in `dir` that is over the limit for a single line, as
     /// far as the question. One long line loads quickly, so a test can say yes to it.
     fn ask_about_long_line(shell: &mut Shell, dir: &Path, name: &str) -> PathBuf {
@@ -6104,7 +6101,10 @@ mod tests {
         // would neither open nor be mentioned (#148).
         let dir = tempfile::tempdir().expect("tempdir");
         let (mut shell, _) = Shell::new();
-        read_gated(&mut shell, "/tmp/many.log", "x\n".repeat(LARGE_FILE_LINES));
+        let _ = shell.update(file_read(
+            "/tmp/many.log",
+            read_as("x\n".repeat(LARGE_FILE_LINES)),
+        ));
         let wide = ask_about_long_line(&mut shell, dir.path(), "wide.txt");
         assert_eq!(queued(&shell), [Path::new("/tmp/many.log"), &wide]);
 
@@ -6126,7 +6126,10 @@ mod tests {
         let dir = tempfile::tempdir().expect("tempdir");
         let (mut shell, _) = Shell::new();
         ask_about_long_line(&mut shell, dir.path(), "wide.txt");
-        read_gated(&mut shell, "/tmp/many.log", "x\n".repeat(LARGE_FILE_LINES));
+        let _ = shell.update(file_read(
+            "/tmp/many.log",
+            read_as("x\n".repeat(LARGE_FILE_LINES)),
+        ));
         let _ = shell.update(Message::LoadConfirmed(front_id(&shell)));
         assert_eq!(shell.core.active_doc().title(), "wide.txt");
         assert_eq!(
@@ -6187,7 +6190,7 @@ mod tests {
         let (mut shell, _) = Shell::new();
         let mac = "abcdefghijk\r".repeat(LARGE_FILE_LINES);
         assert_eq!(mac.len(), 600_000);
-        read_gated(&mut shell, "/tmp/mac.txt", mac);
+        let _ = shell.update(file_read("/tmp/mac.txt", read_as(mac)));
         let pending = *shell.asks_to_load().first().expect("gated");
         assert_eq!(pending.scan.unwrap().lines, LARGE_FILE_LINES);
         assert_eq!(
@@ -6208,7 +6211,7 @@ mod tests {
         // see (#148).
         let (mut shell, _) = Shell::new();
         let mac = "abcdefghijk\r".repeat(45_000);
-        read_gated(&mut shell, "/tmp/mac.txt", mac);
+        let _ = shell.update(file_read("/tmp/mac.txt", read_as(mac)));
         let pending = *shell.asks_to_load().first().expect("gated");
         assert_eq!(pending.scan.unwrap().lines, 45_000);
         assert!(pending.scan.unwrap().cr_joined);
@@ -6302,11 +6305,10 @@ mod tests {
         // prompt begins with the size, but it also has to name the line endings,
         // because they are what makes every key press slow.
         let (mut shell, _) = Shell::new();
-        read_gated(
-            &mut shell,
+        let _ = shell.update(file_read(
             "/tmp/mac.txt",
-            format!("{}\r", "a".repeat(199)).repeat(42_000),
-        );
+            read_as(format!("{}\r", "a".repeat(199)).repeat(42_000)),
+        ));
         let pending = *shell.asks_to_load().first().expect("gated");
         assert_eq!(pending.scan.unwrap().lines, 42_000);
         assert_eq!(
@@ -7940,8 +7942,7 @@ mod tests {
         // that old text to the core and undo the reload without telling anyone.
         for disk in [true, false] {
             let (mut shell, _) = Shell::new();
-            let _ = shell.update(file_read("/tmp/a.txt", read_as(b"old a")));
-            let a = shell.core.active_doc().id;
+            let a = open_file(&mut shell, "/tmp/a.txt", "old a");
             let _ = shell.update(Message::NewTab);
             let _ = shell.update(Message::Edit(paste("bbb\nccc")));
             let b_caret = shell.active_editor().cursor().position;
@@ -7976,8 +7977,7 @@ mod tests {
         // The tab was closed before its file arrived. The file is ignored, and no buffer
         // is built for it or in place of another.
         let (mut shell, _) = Shell::new();
-        let _ = shell.update(file_read("/tmp/a.txt", read_as(b"a")));
-        let a = shell.core.active_doc().id;
+        let a = open_file(&mut shell, "/tmp/a.txt", "a");
         let _ = shell.update(Message::NewTab);
         let _ = shell.update(Message::Edit(paste("b")));
         let _ = shell.update(close_tab(&shell, 0));
@@ -8047,11 +8047,10 @@ mod tests {
         for path in ["/tmp/grown.log", "/tmp/other.log"] {
             let (mut shell, id) = asking_to_load_again("/tmp/grown.log", true);
             let question = front_id(&shell);
-            read_gated(
-                &mut shell,
+            let _ = shell.update(file_read(
                 "/tmp/new.log",
-                "b".repeat(LARGE_FILE_LINE_BYTES),
-            );
+                read_as("b".repeat(LARGE_FILE_LINE_BYTES)),
+            ));
             let _ = shell.update(Message::TabSelected(0));
             let _ = shell.update(Message::Edit(paste("mine ")));
             saved(&mut shell, id, path, changed_meta());
@@ -8104,11 +8103,10 @@ mod tests {
     fn a_question_about_loading_again_goes_when_its_tab_has_no_use_for_it() {
         // Closing the tab.
         let (mut shell, _) = asking_to_load_again("/tmp/grown.log", true);
-        read_gated(
-            &mut shell,
+        let _ = shell.update(file_read(
             "/tmp/new.log",
-            "b".repeat(LARGE_FILE_LINE_BYTES),
-        );
+            read_as("b".repeat(LARGE_FILE_LINE_BYTES)),
+        ));
         let _ = shell.update(close_tab(&shell, 0));
         assert_eq!(
             queued(&shell),
@@ -8269,7 +8267,10 @@ mod tests {
         let dir = tempfile::tempdir().expect("tempdir");
         let path = dir.path().join("cafe.txt");
         let mut shell = edited_file(&path, b"caf\xe9");
-        read_gated(&mut shell, "/tmp/many.log", "x\n".repeat(LARGE_FILE_LINES));
+        let _ = shell.update(file_read(
+            "/tmp/many.log",
+            read_as("x\n".repeat(LARGE_FILE_LINES)),
+        ));
         // The second pick takes the place of the first.
         for encoding in ["ISO-8859-2", "ISO-8859-15"] {
             update_and_finish(&mut shell, Message::ReopenAs(encoding.to_string()));
@@ -8283,8 +8284,7 @@ mod tests {
     #[test]
     fn reloading_bytes_invalid_in_the_chosen_encoding_is_blocked() {
         let (mut shell, _) = Shell::new();
-        let _ = shell.update(file_read("/tmp/x.txt", read_as("plain")));
-        let id = shell.core.active_doc().id;
+        let id = open_file(&mut shell, "/tmp/x.txt", "plain");
         // A reopen as UTF-16 LE with an odd number of bytes, which cannot be valid.
         // They are refused, so the banner says so and the buffer stays as it is. A save
         // that would lose characters is stopped in the same way.
@@ -9835,7 +9835,7 @@ mod tests {
         // Neither has a real path any more, and that does not make them one file.
         let (mut shell, _) = Shell::new();
         for path in ["/nowhere/a.txt", "/nowhere/b.txt"] {
-            read_gated(&mut shell, path, "a".repeat(LARGE_FILE_LINE_BYTES));
+            let _ = shell.update(file_read(path, read_as("a".repeat(LARGE_FILE_LINE_BYTES))));
         }
         assert_eq!(shell.asks_to_load().len(), 2);
     }
@@ -12607,7 +12607,10 @@ mod tests {
             update_and_finish(&mut shell, Message::Save);
             assert_eq!(overwrite_question(&shell), Some(first));
             if waits {
-                read_gated(&mut shell, "/tmp/a.log", "x\n".repeat(LARGE_FILE_LINES));
+                let _ = shell.update(file_read(
+                    "/tmp/a.log",
+                    read_as("x\n".repeat(LARGE_FILE_LINES)),
+                ));
             }
             let ended = finish(slow);
             assert_eq!(text_in(&path).as_deref(), Some("a second tab!"));
@@ -12634,7 +12637,10 @@ mod tests {
             std::fs::write(&path, "their newer text").expect("change the file");
             // Another question comes before the app has looked at the file.
             let look = shell.update(Message::Save);
-            read_gated(&mut shell, "/tmp/a.log", "x\n".repeat(LARGE_FILE_LINES));
+            let _ = shell.update(file_read(
+                "/tmp/a.log",
+                read_as("x\n".repeat(LARGE_FILE_LINES)),
+            ));
             let look = finish(look);
             deliver(&mut shell, look);
             if changes_again {

@@ -54,11 +54,11 @@ What a user can notice:
 For whoever changes the app:
 
 - A new button, shortcut, question or dropdown needs nothing for this. A new menu goes into `menu` in
-  `Shell::view`. A new panel that covers the text has to be named in `keyboard::Screen`.
+  `Shell::view` and is `lifted` above the window, or typing would reach the text. A new panel that covers the text has to be named in `keyboard::Screen`.
 - A new text field needs an id. Without one the widget thinks that nothing has the keyboard, and right
   after the click into the field, whoever had it before gets it back.
 - A tooltip would count as an open list, because iced draws both in the same way. Nothing typed would
   reach the text while it is shown, so a tooltip needs a way around this.
-- A click or Escape costs up to three walks through the widgets on screen, a change of what is shown up
-  to two, and a key while a menu or a list is open one. Any other key costs none, unless it is pressed
-  with Ctrl or Alt (ADR-0237).
+- Any event costs one walk through the widgets on screen, to look for an open list (ADR-0237). A click,
+  Escape or a request from the shell costs up to three more, a change of what is shown up to two, and a
+  key one, if it is pressed with Ctrl or Alt or while a menu or a list is open.

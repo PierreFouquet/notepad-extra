@@ -69,8 +69,7 @@ because a change in the text or another tab would have to be taken out of that o
   close. From a subscription it overtook the keys that waited, and the window closed without asking about
   them. Only the message that repaints the window after the mouse wheel still comes from there (ADR-0072).
 - What is done in the background still does not keep to the order. It is ready whenever it is ready: a letter
-  typed at the moment when a file has been read goes into its new tab, and one typed right after `Paste` in
-  the right-click menu can end up before the pasted text (#525).
+  typed at the moment when a file has been read goes into its new tab.
 - A key after a letter does not wait. Nor does one after zooming, `F3`, or Undo and Redo in the text: they
   leave the keyboard where it is, and while the key is held they come faster than a long text can be
   drawn. A new shortcut of that kind belongs on their list in `keyboard.rs`.

@@ -134,8 +134,6 @@ open. While the About panel is open, only Escape works; see [About and links](ab
   instead of selecting everything.
 - #367: Ctrl+Q does nothing where the Q key types a sign, as on a Greek keyboard. On a few keyboards, such
   as the Armenian one, only the number pad has the signs for zooming.
-- #525: while the app is busy, what is typed right after `Paste` in the right-click menu can end up in
-  front of the pasted text.
 - #300: how many spaces Shift+Tab takes for one level cannot be changed.
 - #358: on Windows, copied text has no Windows line endings, so an older program may show it all on
   one line.
@@ -182,6 +180,7 @@ open. While the About panel is open, only Escape works; see [About and links](ab
   `keyboard::tests::a_double_click_goes_to_what_was_there`,
   `keyboard::tests::a_click_right_after_another_one_goes_to_what_is_there_then`,
   `keyboard::tests::a_click_in_an_open_menu_keeps_its_place_and_its_turn`,
+  `keyboard::tests::what_is_typed_right_after_paste_in_the_menu_comes_after_the_pasted_text`,
   `keyboard::tests::a_click_on_a_tab_is_none_on_the_one_that_the_pointer_goes_to`,
   `keyboard::tests::the_pointer_is_where_the_finger_is`,
   `keyboard::tests::an_open_menu_stays_on_the_screen_after_a_click_in_it_has_waited`,

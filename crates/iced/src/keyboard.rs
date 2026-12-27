@@ -10,7 +10,7 @@ use crate::text_editor::{Binding, KeyPress, Status};
 use crate::{Message, on_key, on_window_event};
 use iced::advanced::widget::operation::{Focusable, focusable::focus};
 use iced::advanced::widget::{Id, Operation, Tree, tree};
-use iced::advanced::{Clipboard, Layout, Overlay, Shell, Widget};
+use iced::advanced::{Clipboard, Layout, Overlay, Shell, Widget, clipboard};
 use iced::advanced::{input_method, layout, mouse, overlay, renderer};
 use iced::keyboard::{self, Key, Modifiers, key::Named};
 use iced::{Element, Event, Length, Point, Rectangle, Renderer, Size, Theme, Vector};
@@ -372,7 +372,14 @@ impl Widget<Message, Theme, Renderer> for Keyboard<'_> {
                     _ => {}
                 }
             }
-            shell.merge(own, |message| message);
+            // `Paste` in the right-click menu reads the clipboard here, at once. In the
+            // background, what is typed after the click would overtake it (#525).
+            shell.merge(own, |message| match message {
+                Message::ContextPaste(None) => {
+                    Message::ContextPaste(clipboard.read(clipboard::Kind::Standard))
+                }
+                other => other,
+            });
         }
         // iced leaves an open list or menu out of this frame if it has taken one of these.
         if !waiting.is_empty() {
@@ -2120,8 +2127,21 @@ mod tests {
         let messages = menu().messages(&[paste.clone(), paste].concat());
         let pastes = messages
             .iter()
-            .filter(|m| matches!(m, Message::ContextPaste));
+            .filter(|m| matches!(m, Message::ContextPaste(_)));
         assert_eq!(pastes.count(), 1, "{messages:?}");
+    }
+
+    /// #525. The clipboard was read in the background, and the `x` overtook it.
+    #[test]
+    fn what_is_typed_right_after_paste_in_the_menu_comes_after_the_pasted_text() {
+        let mut app = App::start();
+        app.types("start ");
+        app.clipboard = Copied("END".to_owned());
+        app.event(moved(IN_THE_TEXT));
+        app.event(Event::Mouse(ButtonPressed(Button::Right)));
+        let paste = click_at(app.menu_entry("Paste"));
+        app.events(&paste.chain([character("x")]).collect::<Vec<_>>());
+        assert_eq!(app.text(), "start ENDx");
     }
 
     /// #335. The other tab was closed.

@@ -4994,10 +4994,8 @@ mod tests {
         // be undone.
         assert_eq!(shell.core.active_doc().content().trim_end(), "start END");
 
-        // The caret goes before the text, where a stray "Delete" would do harm too.
-        let _ = shell.update(Message::Edit(text_editor::Action::Move(
-            text_editor::Motion::DocumentStart,
-        )));
+        // With all of it selected, an empty paste could take the selection away.
+        let _ = shell.update(Message::Edit(text_editor::Action::SelectAll));
         let before = shell.active_editor().text();
         let _ = shell.update(Message::ContextPaste(None));
         let _ = shell.update(Message::ContextPaste(Some(String::new())));

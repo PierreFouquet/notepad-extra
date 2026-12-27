@@ -542,7 +542,7 @@ mod tests {
     fn opened(path: &str, text: &str) -> Message {
         Message::FileRead {
             file: FileToRead::opening(path),
-            result: Ok(text.as_bytes().to_vec()),
+            result: crate::tests::read_as(text),
         }
     }
 
@@ -551,8 +551,9 @@ mod tests {
         let doc = app.shell.core.active_doc();
         Message::DiskChangeObserved {
             id: doc.id,
+            path: doc.path.clone().expect("a file"),
             base: doc.disk_meta().copied(),
-            meta: Some(DiskMeta {
+            meta: Ok(DiskMeta {
                 modified: None,
                 len: 9,
                 hash: 9,
@@ -737,6 +738,134 @@ mod tests {
     }
 
     #[test]
+    fn a_shortcut_selects_the_text_that_is_in_its_field() {
+        // Regression (#282): what was typed next was added to the old text.
+        for (key, field) in [
+            ("f", FindField::Find),
+            ("h", FindField::Replace),
+            ("g", FindField::GoTo),
+        ] {
+            let mut app = App::start();
+            app.shortcut(key);
+            app.types("old");
+            app.shortcut(key);
+            app.types("new");
+            assert_eq!(app.shell.field_text(field), "new", "in the open bar");
+            app.presses(Named::Escape);
+            app.shortcut(key);
+            app.types("newer");
+            assert_eq!(app.shell.field_text(field), "newer", "after opening it");
+        }
+        // The button does what Ctrl+F does.
+        let mut app = App::start();
+        app.types("a cat");
+        app.send(Message::ContextSelectAll);
+        app.clicks("Find");
+        app.types("dog");
+        assert_eq!(app.shell.core.find.query, "dog");
+        assert_eq!(app.text(), "a cat");
+    }
+
+    /// Click into the text and select `columns` of its first line.
+    fn select(app: &mut App, columns: std::ops::Range<usize>) {
+        app.clicks_at(IN_THE_TEXT);
+        let at = |column| crate::text_editor::Position { line: 0, column };
+        app.shell
+            .active_editor_mut()
+            .move_to(crate::text_editor::Cursor {
+                position: at(columns.end),
+                selection: Some(at(columns.start)),
+            });
+    }
+
+    #[test]
+    fn next_and_replace_start_at_the_caret() {
+        // Regression (#231): each of them took the first match in the text.
+        let mut app = App::start();
+        app.types("foo foo foo foo foo");
+        select(&mut app, 8..11);
+        app.shortcut("h");
+        app.types("X");
+        app.clicks("Replace");
+        assert_eq!(app.text(), "foo foo X foo foo");
+        select(&mut app, 8..9);
+        app.types("Y");
+        app.presses(Named::F3);
+        app.clicks("Replace");
+        assert_eq!(app.text(), "foo foo Y X foo", "after an edit");
+        app.shortcut("h");
+        app.shortcut("z");
+        app.presses(Named::Enter);
+        assert_eq!(app.text(), "foo foo Y X foo", "after Undo");
+    }
+
+    #[test]
+    fn ctrl_f_takes_over_newly_selected_text_while_the_bar_is_open() {
+        // Regression (#231): the old search text stayed.
+        let mut app = App::start();
+        app.types("cat dog cat dog");
+        app.shortcut("f");
+        app.types("cat");
+        select(&mut app, 12..15);
+        app.shortcut("f");
+        assert_eq!(app.shell.core.find.query, "dog");
+        assert_eq!(app.shell.core.find.current, None);
+        assert_eq!(app.shell.status().selection, 3, "the caret stays");
+        app.presses(Named::F3);
+        assert_eq!(app.shell.core.find.ordinal, 1, "from the last to the first");
+        app.shortcut("z");
+        assert_eq!(app.shell.core.find.query, "cat", "Undo in the field");
+
+        // Ctrl+H and Ctrl+G only move the caret.
+        app.types("fox");
+        for key in ["h", "g"] {
+            select(&mut app, 4..7);
+            app.shortcut(key);
+            assert_eq!(app.shell.core.find.query, "catfox", "Ctrl+{key}");
+        }
+        // And from a field, Ctrl+F does the same.
+        select(&mut app, 4..7);
+        app.shortcut("h");
+        app.shortcut("f");
+        app.types("fox");
+        app.shortcut("f");
+        assert_eq!(app.shell.core.find.query, "fox");
+
+        // What a regular expression has found does not take its place.
+        app.types("d.g");
+        app.clicks(".*");
+        app.clicks_at(IN_THE_TEXT);
+        app.presses(Named::F3);
+        app.shortcut("f");
+        assert_eq!(app.shell.core.find.query, "d.g");
+
+        // Taking over text ends "right after" a replacement (#224): Undo is for the field.
+        let mut app = App::start();
+        app.types("cat dog");
+        app.shortcut("f");
+        app.types("cat");
+        app.shortcut("h");
+        app.types("cow");
+        app.presses(Named::Enter);
+        select(&mut app, 4..7);
+        app.shortcut("f");
+        app.shortcut("z");
+        assert_eq!(app.shell.core.find.query, "cat");
+        assert_eq!(app.text(), "cow dog");
+
+        // Undo brings the old text back, also if the new one goes on from it.
+        let mut app = App::start();
+        app.types("cat cats");
+        app.shortcut("f");
+        app.types("cat");
+        select(&mut app, 4..8);
+        app.shortcut("f");
+        assert_eq!(app.shell.core.find.query, "cats");
+        app.shortcut("z");
+        assert_eq!(app.shell.core.find.query, "cat");
+    }
+
+    #[test]
     fn typing_does_not_reach_the_text_while_a_dropdown_is_open() {
         let mut app = App::start();
         app.types("abc");
@@ -748,7 +877,7 @@ mod tests {
         app.event(Event::InputMethod(input_method::Event::Commit("x".into())));
         assert_eq!(app.text(), "abc", "the list is open");
         app.shortcut("f");
-        app.types("b");
+        app.types("abcb");
         assert_eq!(app.shell.core.find.query, "abcb", "a shortcut still works");
         app.presses(Named::Escape);
         app.clicks_at(dropdown);
@@ -969,6 +1098,24 @@ mod tests {
         assert_eq!(app.text(), "y");
     }
 
+    /// The same with Escape and a shortcut of the find bar: it opens the bar again.
+    #[test]
+    fn a_find_shortcut_right_after_escape_opens_the_bar_again() {
+        let escape = simulator::press_key(Named::Escape, None);
+        for (key, field) in [
+            ("f", FindField::Find),
+            ("h", FindField::Replace),
+            ("g", FindField::GoTo),
+        ] {
+            let mut app = App::start();
+            app.shortcut("f");
+            app.events(&[escape.clone(), with(Modifiers::COMMAND, character(key))]);
+            assert!(app.shell.core.find.open, "Ctrl+{key}");
+            app.types("dog");
+            assert_eq!(app.shell.field_text(field), "dog", "Ctrl+{key}");
+        }
+    }
+
     /// The same with Escape: it closes the find bar, so Undo and Redo are for the text.
     #[test]
     fn undo_and_redo_right_after_escape_are_for_the_text() {
@@ -1132,7 +1279,7 @@ mod tests {
                         tab: Some(app.shell.core.active_doc().id),
                         ..FileToRead::opening("/tmp/notes.txt")
                     },
-                    result: Ok(b"a fox".to_vec()),
+                    result: crate::tests::read_as(b"a fox"),
                 });
                 assert_eq!(app.text(), "a fox");
                 app.send(Message::SelectTextOp("UPPERCASE".into()));

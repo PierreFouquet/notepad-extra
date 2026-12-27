@@ -259,9 +259,10 @@ pub trait Edit<'buffer> {
                         start.index = line
                             .text()
                             .unicode_word_indices()
-                            .rev()
+                            // NOTEPAD-EXTRA(#321): forwards, `.rev()` takes far too long over flags
                             .map(|(i, _)| i)
-                            .find(|&i| i < start.index)
+                            .take_while(|&i| i < start.index)
+                            .last()
                             .unwrap_or(0);
                     }
 

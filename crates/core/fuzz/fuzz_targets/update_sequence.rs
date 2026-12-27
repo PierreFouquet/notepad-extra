@@ -8,6 +8,7 @@ use libfuzzer_sys::fuzz_target;
 use notepad_core::{
     DiskMeta, FileEncoding, FindOption, Message, State, TabId, TextOp, encoding, update,
 };
+use std::io::ErrorKind;
 use std::path::PathBuf;
 
 /// Makes one kind of message out of random bytes.
@@ -83,9 +84,21 @@ const MESSAGES: &[Make] = &[
             FindOption::Regex,
         ])?))
     },
-    |_| Ok(Message::FindNext),
-    |_| Ok(Message::FindPrev),
-    |_| Ok(Message::ReplaceNext),
+    |u| {
+        Ok(Message::FindNext {
+            selection: (u.int_in_range(0..=8)?, u.int_in_range(0..=8)?),
+        })
+    },
+    |u| {
+        Ok(Message::FindPrev {
+            selection: (u.int_in_range(0..=8)?, u.int_in_range(0..=8)?),
+        })
+    },
+    |u| {
+        Ok(Message::ReplaceNext {
+            selection: (u.int_in_range(0..=8)?, u.int_in_range(0..=8)?),
+        })
+    },
     |u| {
         Ok(Message::ReplaceAll {
             selection: (u.int_in_range(0..=8)?, u.int_in_range(0..=8)?),
@@ -133,13 +146,13 @@ const MESSAGES: &[Make] = &[
         Ok(Message::DiskChanged {
             id: arb_id(u)?,
             meta: if bool::arbitrary(u)? {
-                Some(DiskMeta {
+                Ok(DiskMeta {
                     modified: None,
                     len: u.int_in_range(0..=1)?,
                     hash: u.int_in_range(0..=1)?,
                 })
             } else {
-                None
+                Err(Err(ErrorKind::NotFound))
             },
         })
     },

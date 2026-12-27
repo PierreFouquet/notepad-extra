@@ -74,6 +74,10 @@ because a change in the text or another tab would have to be taken out of that o
 - A key after a letter does not wait. Nor does one after zooming, `F3`, or Undo and Redo in the text: they
   leave the keyboard where it is, and while the key is held they come faster than a long text can be
   drawn. A new shortcut of that kind belongs on their list in `keyboard.rs`.
+- iced's text field goes on with a drag when a key has changed its text. After a double-click it looks for
+  the word where it was, and panics if that is behind the end now. So after a key that does something, this
+  widget lets the field see the button let go (#530). A key that only moves the caret or copies leaves the
+  drag alone. iced 0.14.2 is still like this, and the version after it no longer keeps such a number.
 - If an open list or menu of iced kept key presses for itself, no shortcut would work while it is open.
   None does today, and a test presses one with a list open.
 - Each event costs one walk through the widgets on screen, to look for an open list. That takes about half a

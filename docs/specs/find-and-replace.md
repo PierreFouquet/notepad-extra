@@ -25,6 +25,8 @@ Finding text in the active tab, replacing it, and going to a line by its number.
   cursor, and the cursor is at the end of it. So the next letter does not replace the selected match. A
   click in the text, closing the bar and another document give the keyboard to the text. A right-click
   does not.
+- A key that changes the text of a field while the button is still down there ends the selecting with the
+  pointer, as letting go of the button does.
 - The search text, the replacement and the options are the same for all tabs, and are kept until the
   app ends, even while the bar is closed.
 
@@ -100,8 +102,6 @@ Finding text in the active tab, replacing it, and going to a line by its number.
 - #245: one match reads `1 matches`.
 - #475: in a regular expression, `\n\r` counts as two line endings, so `^$` finds an empty line between
   the two. Elsewhere it is one ending (ADR-0223).
-- #530: after a double-click in a field with the button still down, Delete and a move of the pointer
-  close the app, and what was not saved is lost.
 
 ## Out of scope
 
@@ -131,6 +131,14 @@ Finding text in the active tab, replacing it, and going to a line by its number.
   `keyboard::tests::the_first_save_of_a_document_leaves_the_keyboard_in_the_find_bar`,
   `keyboard::tests::the_find_bar_opened_right_after_a_new_tab_has_the_keyboard`,
   `keyboard::tests::typing_goes_into_the_text_once_the_find_bar_is_closed`.
+- A key while the button is down in a field:
+  `keyboard::tests::a_key_that_changes_a_field_ends_the_drag_there`,
+  `keyboard::tests::a_word_taken_over_during_a_drag_in_the_field_ends_it`,
+  `keyboard::tests::a_drag_in_a_field_ends_with_a_key_also_after_a_press_somewhere_else`,
+  `keyboard::tests::a_key_that_changes_nothing_leaves_a_drag_in_a_field_alone`,
+  `keyboard::tests::a_drag_in_the_text_goes_on_after_a_letter`,
+  `keyboard::tests::a_click_counts_when_the_button_is_let_go_and_not_at_a_letter_before_that`,
+  `keyboard::tests::a_key_during_a_drag_in_a_field_is_like_one_after_it`.
 - Finding: `app::tests::incremental_find_reveals_first_match_and_counts`,
   `tests::find_query_selects_the_match_in_the_editor`,
   `tests::find_next_scrolls_back_to_the_only_match`,

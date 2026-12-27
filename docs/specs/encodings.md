@@ -260,5 +260,6 @@ keeps it when the file is saved, and never loses a letter by saving in one that 
 | #214 | If another program has changed the file as well, there is one question, and it names both reasons | accepted |
 | #214 | The app goes on asking until the file is saved, or read again without such bytes. Undo, `Keep mine` and removing every `�` do not end it | accepted |
 | #214 | `Save As` onto the same file asks too before bytes that could not be read are lost (ADR-0224) | accepted |
-| #338 | The question about unsaved changes before `Reopen as…` goes away when the tab has none any more, for example because Undo has taken them back. The tab stays as it is, and the file is not read again | accepted |
+| #338 | The question about unsaved changes before `Reopen as…` goes away when the tab has none any more, for example because Undo has taken them back. The tab stays open | accepted |
+| #338 | The encoding that was picked in `Reopen as…` is then dropped, and the file is not read again | proposed |
 | #377 | For a large file that is not UTF-8, the encoding is guessed from its first part only, so that it opens faster (ADR-0259) | accepted |

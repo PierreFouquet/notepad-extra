@@ -4534,6 +4534,44 @@ mod tests {
         shell.core.active_doc().id
     }
 
+    /// What the app gets when the write of `content` to `path` for document `id` is done,
+    /// as UTF-8. `result` is the fingerprint of the file after it, or why it was not
+    /// written.
+    fn file_saved(
+        id: TabId,
+        path: impl Into<PathBuf>,
+        content: impl Into<String>,
+        result: Result<DiskMeta, NotSaved>,
+    ) -> Message {
+        Message::Saved {
+            id,
+            path: path.into(),
+            content: content.into(),
+            encoding: core::FileEncoding::default(),
+            result,
+        }
+    }
+
+    /// Document `id` is saved to `path`, and nothing is edited in the meantime. `disk` is
+    /// the fingerprint of the file after that.
+    fn saved(shell: &mut Shell, id: TabId, path: &str, disk: DiskMeta) {
+        let path = PathBuf::from(path);
+        let _ = shell.update(Message::SavePicked {
+            id,
+            path: Some(path.clone()),
+        });
+        let doc = shell.core.docs.iter().find(|d| d.id == id);
+        let doc = doc.expect("an open document");
+        let (content, encoding) = (doc.content().to_string(), doc.encoding);
+        let _ = shell.update(Message::Saved {
+            id,
+            path,
+            content,
+            encoding,
+            result: Ok(disk),
+        });
+    }
+
     /// What a click on the `×` of the tab at `index` sends.
     pub(super) fn close_tab(shell: &Shell, index: usize) -> Message {
         Message::TabClosed(shell.core.docs[index].id)
@@ -5399,13 +5437,12 @@ mod tests {
             choice: CloseChoice::Save,
         });
         let _ = shell.update(Message::Edit(paste("three ")));
-        let _ = shell.update(Message::Saved {
+        let _ = shell.update(file_saved(
             id,
-            path: PathBuf::from("/tmp/note.txt"),
+            PathBuf::from("/tmp/note.txt"),
             content,
-            encoding: core::FileEncoding::default(),
-            result: Ok(changed_meta()),
-        });
+            Ok(changed_meta()),
+        ));
         assert_eq!(shell.active_editor().text().trim_end(), "two three one");
         assert_eq!(shell.title, "\u{2022} note.txt — Notepad Extra");
         assert_eq!(shell.asks_to_close(), Some(id));
@@ -5420,13 +5457,12 @@ mod tests {
         let _ = shell.update(Message::Edit(paste("three ")));
         let _ = shell.update(Message::Save);
         // The first write fails, and the second one really runs.
-        let failed = Message::Saved {
+        let failed = file_saved(
             id,
-            path: path.clone(),
-            content: "two hello".into(),
-            encoding: core::FileEncoding::default(),
-            result: Err(NotSaved::Failed("disk full".into())),
-        };
+            path.clone(),
+            "two hello",
+            Err(NotSaved::Failed("disk full".into())),
+        );
         update_and_finish(&mut shell, failed);
         assert_eq!(std::fs::read_to_string(&path).unwrap(), "two three hello");
         assert!(!shell.core.active_doc().dirty());
@@ -5460,13 +5496,7 @@ mod tests {
         let _ = shell.update(Message::Save);
         let _ = shell.update(Message::Edit(paste("two ")));
         let _ = shell.update(Message::Save);
-        let first = Message::Saved {
-            id,
-            path: pipe.clone(),
-            content: "one".into(),
-            encoding: core::FileEncoding::default(),
-            result: Ok(changed_meta()),
-        };
+        let first = file_saved(id, pipe.clone(), "one", Ok(changed_meta()));
         // This starts the second write, together with other work.
         let mut work = into_stream(shell.update(first)).expect("a file to write");
         let limit = std::time::Duration::from_secs(10);
@@ -6490,13 +6520,7 @@ mod tests {
                 drop_file(&mut shell, &small);
                 &small
             };
-            let done = Message::Saved {
-                id,
-                path: slow.clone(),
-                content: "edited orig".into(),
-                encoding: core::FileEncoding::default(),
-                result: Ok(changed_meta()),
-            };
+            let done = file_saved(id, slow.clone(), "edited orig", Ok(changed_meta()));
             assert!(!update_and_finish(&mut shell, done), "the app stays open");
             assert_eq!(shell.core.active_doc().path.as_ref(), Some(opened));
         }
@@ -10601,26 +10625,6 @@ mod tests {
 
     // ---- External-change watch (#51) ----
 
-    /// Document `id` is saved to `path`, and nothing is edited in the meantime. `disk` is
-    /// the fingerprint of the file after that.
-    fn saved(shell: &mut Shell, id: TabId, path: &str, disk: DiskMeta) {
-        let path = PathBuf::from(path);
-        let _ = shell.update(Message::SavePicked {
-            id,
-            path: Some(path.clone()),
-        });
-        let doc = shell.core.docs.iter().find(|d| d.id == id);
-        let doc = doc.expect("an open document");
-        let (content, encoding) = (doc.content().to_string(), doc.encoding);
-        let _ = shell.update(Message::Saved {
-            id,
-            path,
-            content,
-            encoding,
-            result: Ok(disk),
-        });
-    }
-
     /// A fingerprint for a file that another program has changed. It is different from
     /// any that [`open_file`] leaves.
     fn changed_meta() -> DiskMeta {
@@ -10987,24 +10991,17 @@ mod tests {
 
     /// The write of document `id` is done, and it was this `text`.
     fn written_as(shell: &mut Shell, id: TabId, text: &str) {
-        let _ = shell.update(Message::Saved {
-            id,
-            path: path_of(shell, id),
-            content: text.into(),
-            encoding: core::FileEncoding::default(),
-            result: Ok(changed_meta()),
-        });
+        let _ = shell.update(file_saved(id, path_of(shell, id), text, Ok(changed_meta())));
     }
 
     /// The write of document `id` has failed.
     fn write_failed(shell: &mut Shell, id: TabId) {
-        let _ = shell.update(Message::Saved {
+        let _ = shell.update(file_saved(
             id,
-            path: path_of(shell, id),
-            content: String::new(),
-            encoding: core::FileEncoding::default(),
-            result: Err(NotSaved::Failed("disk full".into())),
-        });
+            path_of(shell, id),
+            String::new(),
+            Err(NotSaved::Failed("disk full".into())),
+        ));
     }
 
     fn is_open(shell: &Shell, id: TabId) -> bool {
@@ -11100,13 +11097,7 @@ mod tests {
             let _ = shell.update(Message::Save);
             check_file(&mut shell, &path);
             assert_eq!(status(&shell), DiskStatus::InSync);
-            let done = Message::Saved {
-                id,
-                path,
-                content: "one".into(),
-                encoding: core::FileEncoding::default(),
-                result,
-            };
+            let done = file_saved(id, path, "one", result);
             update_and_finish(&mut shell, done);
             assert_eq!(
                 status(&shell),
@@ -11132,16 +11123,15 @@ mod tests {
                     path: Some(path.clone()),
                 });
                 std::fs::write(path, on_disk).expect("a file");
-                let done = Message::Saved {
+                let done = file_saved(
                     id,
-                    path: path.clone(),
-                    content: "one".into(),
-                    encoding: core::FileEncoding::default(),
-                    result: Ok(DiskMeta {
+                    path.clone(),
+                    "one",
+                    Ok(DiskMeta {
                         modified: None,
                         ..watch::fingerprint(path, b"one")
                     }),
-                };
+                );
                 update_and_finish(&mut shell, done);
                 assert_eq!(offers_reload(&shell), is_change);
             }
@@ -11161,13 +11151,7 @@ mod tests {
         let id = open_file(&mut shell, path.to_str().unwrap(), "one");
         let _ = shell.update(Message::Save);
         let _ = shell.update(Message::QuitRequested);
-        let task = shell.update(Message::Saved {
-            id,
-            path,
-            content: "one".into(),
-            encoding: core::FileEncoding::default(),
-            result: Ok(changed_meta()),
-        });
+        let task = shell.update(file_saved(id, path, "one", Ok(changed_meta())));
         let mut work = into_stream(task).expect("a window to close");
         assert!(matches!(block_on(work.next()), Some(Action::Window(_))));
         let look = block_on(work.next());
@@ -13559,13 +13543,12 @@ mod tests {
             });
             let _ = shell.update(Message::TabClosed(a));
             let _ = shell.update(Message::Save);
-            let _ = shell.update(Message::Saved {
-                id: b,
-                path: path_of(&shell, b),
-                content: "!text".into(),
-                encoding: core::FileEncoding::default(),
-                result: Err(NotSaved::Changed(Ok(changed_meta()))),
-            });
+            let _ = shell.update(file_saved(
+                b,
+                path_of(&shell, b),
+                "!text",
+                Err(NotSaved::Changed(Ok(changed_meta()))),
+            ));
             assert_eq!(asked(&shell), ["overwrite b.txt", "close a.txt"]);
         }
 

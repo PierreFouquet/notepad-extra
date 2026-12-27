@@ -135,6 +135,7 @@ that nobody sits in front of a frozen window and wonders why.
   `tests::a_large_file_that_is_opened_again_before_the_answer_is_asked_about_once`,
   `tests::a_question_about_loading_again_does_not_stand_for_opening_the_file`,
   `tests::a_waiting_file_that_measured_differently_is_not_looked_up`,
+  `tests::two_large_files_that_are_gone_are_still_two`,
   `ui_tests::large_file_bar_shows_the_file_its_buttons_answer_for`,
   `ui_tests::large_file_bar_offers_the_next_queued_file_after_cancel`.
 - No test: a large file on the command line asks when the window opens.

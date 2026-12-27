@@ -780,6 +780,8 @@ struct PendingLoad {
     file: FileToRead,
     /// What was measured, for the prompt. `None` if the file is not large.
     scan: Option<LargeFileScan>,
+    /// The file as it was read, to tell whether it is opened again (#410).
+    disk: DiskMeta,
 }
 
 /// What [`large_file_scan`] measured in a text that is over one of the limits.
@@ -2090,14 +2092,15 @@ impl Shell {
     }
 
     /// Whether a question about opening the file at `path` is waiting already (#410), by
-    /// this path or by another one (ADR-0221). By another path only if the file measured
-    /// the same, so that the disk is not asked about every file that waits.
-    fn waits_to_open(&self, path: &Path, scan: Option<LargeFileScan>) -> bool {
+    /// this path or by another one (ADR-0221). By another path only if the file has the
+    /// same time, size and contents, so that the disk is not asked about every file that
+    /// waits.
+    fn waits_to_open(&self, path: &Path, disk: DiskMeta) -> bool {
         let real = |path: &Path| path.canonicalize().ok();
         let mut waiting = self.confirm_load.iter().filter(|p| p.file.tab.is_none());
         waiting.any(|p| {
             p.file.path == path
-                || p.scan == scan && real(&p.file.path).is_some_and(|open| Some(open) == real(path))
+                || p.disk == disk && real(&p.file.path).is_some_and(|open| Some(open) == real(path))
         })
     }
 
@@ -2170,7 +2173,7 @@ impl Shell {
             // that there are unsaved edits.
             let reopened = matches!(file.decode, core::Decode::Strict(_));
             if scan.is_some() || (reopened && self.loses_edits(&file)) {
-                if file.tab.is_none() && self.waits_to_open(&file.path, scan) {
+                if file.tab.is_none() && self.waits_to_open(&file.path, disk) {
                     return Task::none();
                 }
                 let place = scan.map_or(0, |_| self.confirm_load.len());
@@ -2178,6 +2181,7 @@ impl Shell {
                     id: self.next_load_id,
                     file,
                     scan,
+                    disk,
                 };
                 self.next_load_id += 1;
                 self.confirm_load.insert(place, pending);
@@ -5655,6 +5659,11 @@ mod tests {
             id: 0,
             file: FileToRead::opening("/tmp/huge.log"),
             scan: Some(scan("", LARGE_FILE_LINES)),
+            disk: DiskMeta {
+                modified: None,
+                len: 0,
+                hash: 0,
+            },
         });
         let _ = shell.update(Message::LoadCancelled(front_id(&shell)));
         assert!(shell.confirm_load.is_empty(), "cancelling clears the bar");
@@ -5853,6 +5862,11 @@ mod tests {
             id: 0,
             file: FileToRead::opening("/tmp/huge.log"),
             scan: Some(scan("", LARGE_FILE_LINES)),
+            disk: DiskMeta {
+                modified: None,
+                len: 0,
+                hash: 0,
+            },
         };
         let base = "\u{201c}huge.log\u{201d} has 50000 lines (0.0 MiB). Opening it may take a \
                     while and, for the largest files, use several GB of memory.";
@@ -5876,6 +5890,11 @@ mod tests {
                 ..FileToRead::opening("/tmp/huge.log")
             },
             scan: Some(scan("", LARGE_FILE_LINES)),
+            disk: DiskMeta {
+                modified: None,
+                len: 0,
+                hash: 0,
+            },
         };
         let base = "\u{201c}huge.log\u{201d} has 50000 lines (0.0 MiB). Loading it again may \
                     take a while and, for the largest files, use several GB of memory.";
@@ -8972,6 +8991,11 @@ mod tests {
                 id,
                 file: FileToRead::opening(dir.path().join(name)),
                 scan: None,
+                disk: DiskMeta {
+                    modified: None,
+                    len: 0,
+                    hash: 0,
+                },
             });
         }
         let _ = shell.update(Message::LoadConfirmed(0));
@@ -9032,20 +9056,31 @@ mod tests {
     #[test]
     fn a_waiting_file_that_measured_differently_is_not_looked_up() {
         // The disk is asked for real paths on the window's thread, and a network drive
-        // may not answer, so only a file that measured the same is looked up. Here the
-        // file has changed in between, which shows it: it is asked about twice.
+        // may not answer, so only a waiting file with the same fingerprint is looked up.
+        // Here the file has changed in between, to another text of the same size, which
+        // shows it: it is asked about twice.
         let dir = tempfile::tempdir().expect("tempdir");
         std::fs::create_dir(dir.path().join("sub")).expect("a folder");
         let (mut shell, _) = Shell::new();
         let wide = ask_about_long_line(&mut shell, dir.path(), "wide.txt");
-        std::fs::write(&wide, "a".repeat(LARGE_FILE_LINE_BYTES + 1)).expect("change the file");
+        std::fs::write(&wide, "b".repeat(LARGE_FILE_LINE_BYTES)).expect("change the file");
 
+        // By the very same path the disk is not needed.
+        drop_file(&mut shell, &wide);
+        assert_eq!(queued(&shell), [&wide]);
         let other = dir.path().join("sub/../wide.txt");
         drop_file(&mut shell, &other);
         assert_eq!(queued(&shell), [&wide, &other]);
-        // By the very same path the disk is not needed.
-        drop_file(&mut shell, &wide);
-        assert_eq!(queued(&shell), [&wide, &other]);
+    }
+
+    #[test]
+    fn two_large_files_that_are_gone_are_still_two() {
+        // Neither has a real path any more, and that does not make them one file.
+        let (mut shell, _) = Shell::new();
+        for path in ["/nowhere/a.txt", "/nowhere/b.txt"] {
+            read_gated(&mut shell, path, "a".repeat(LARGE_FILE_LINE_BYTES));
+        }
+        assert_eq!(shell.confirm_load.len(), 2);
     }
 
     #[test]

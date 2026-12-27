@@ -417,9 +417,15 @@ impl Widget<Message, Theme, Renderer> for Keyboard<'_> {
     ) {
         // First, so that a `focus` from the shell comes after it and counts.
         self.give_out(tree, layout, renderer);
-        self.content
-            .as_widget_mut()
-            .operate(&mut tree.children[0], layout, renderer, operation);
+        let content = self.content.as_widget_mut();
+        let inner = &mut tree.children[0];
+        content.operate(inner, layout, renderer, operation);
+        // A `focus` for a field that is gone again takes the keyboard from the text (#526).
+        let mut now = Look::default();
+        content.operate(inner, layout, renderer, &mut now);
+        if now.0.is_none() {
+            content.operate(inner, layout, renderer, &mut focus(TEXT));
+        }
     }
 
     fn mouse_interaction(
@@ -2066,6 +2072,31 @@ mod tests {
             state_of(&mut app)
         });
         assert_eq!(after[0], after[1]);
+    }
+
+    /// #526. What the shell asks for the search field comes when the bar is closed again.
+    #[test]
+    fn typing_goes_where_it_should_after_a_double_click_on_find() {
+        let start = || {
+            let mut app = App::start();
+            app.types("cat");
+            app.event(moved(app.place_of("Find")));
+            app
+        };
+        let click = simulator::click().collect::<Vec<_>>();
+        let [from, press, ..] = drag(Button::Right, IN_THE_TEXT, IN_THE_TEXT);
+        for (what, then) in [
+            ("nothing", vec![]),
+            ("the bar once more", click.clone()),
+            ("the right-click menu", vec![from, press]),
+            (
+                "a question",
+                vec![Event::Window(window::Event::CloseRequested)],
+            ),
+        ] {
+            let events = [click.clone(), click.clone(), then].concat();
+            assert_eq!(busy(&start, &events), idle(&start, &events), "{what}");
+        }
     }
 
     /// Half a minute with a mouse that reports 1,000 times a second. While each event copied

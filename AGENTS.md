@@ -301,10 +301,12 @@ avoided. None is a bug to fix in passing. A change to one of them is a separate 
   While something is selected, they are not looked for (#363).
 - With wrapping **on**, `vertical_extent` goes through all lines once per frame: 0.78 ms at 200,000 lines
   (ADR-0176). With wrapping off it is O(1).
-- After a key or a command that has to show the caret, `layout` counts the rows from the view to it, until the
-  caret is on screen (`rows_to_caret`, #284). One count takes 0.7 to 0.9 ms with 200,000 lines in between,
-  and the whole key 3 to 5 ms, also right after a new theme, language or font. No other frame does this.
-  Highlighting the lines down to there comes on top (#138).
+- After a key or a command that has to show the caret, `layout` counts the rows from the view to it, once or
+  twice (`rows_to_caret`, #284). With 200,000 lines in between, one count takes 0.5 to 1.1 ms and the whole
+  key 2 to 8 ms. Right after a new theme, language or font, only the lines are laid out that are on screen in
+  the end. That takes as long as for a key that moves the caret there: with paragraphs of 500 to 5,000 letters
+  in a view of 47 rows 7 to 66 ms. No other frame does this. Highlighting the lines down to there comes on top
+  (#138).
 - `Document::splice` counts the words of the whole touched line again: 72 ms per keystroke in a single line
   of 12 MB. The question before opening a file with such a line limits this (`LARGE_FILE_LINE_BYTES`,
   500 KB; ADR-0048).

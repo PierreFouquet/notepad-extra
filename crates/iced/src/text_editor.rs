@@ -1582,21 +1582,28 @@ where
 
         // NOTEPAD-EXTRA(#284)
         // cosmic-text scrolls up or down to the caret only after it has moved. How many rows a
-        // line has is known only once it is laid out, and until then it counts as one. So this
-        // goes on until no row is missing. From below, it may have to turn back once, when it
-        // knows in which row of its line the caret is. A second time means that the caret's row
-        // does not fit into the view. It also ends if the view does not move any more.
+        // line has is known only once it is laid out, and until then it counts as one. The first
+        // time brings the caret's line on screen, and the second time its row.
         if internal.show_caret {
-            let (mut way, mut turns, mut last_top) = (0, 0, None);
-            loop {
+            for _ in 0..2 {
                 let lines = internal.editor.rows_to_caret();
-                let top = internal.editor.visible_line_tops(0.0).next();
-                turns += i32::from(way * lines.signum() < 0);
-                if lines == 0 || turns > 1 || top == last_top {
+                if lines == 0 {
                     break;
                 }
-                (way, last_top) = (lines.signum(), top);
-                internal.editor.perform(Action::Scroll { lines });
+                // Only a way longer than the view skips the lines that are not laid out. Upwards,
+                // it ends at the caret's line, so start one view further down to make it long
+                // enough. Downwards, it would end as many paragraphs above that line as the view
+                // has rows, so go one view past the line and then back up. Then nothing is laid
+                // out that is not on screen in the end.
+                let view = (viewport.height / internal.editor.line_height()) as i32;
+                let there_and_back = if lines < 0 {
+                    [view, lines - view]
+                } else {
+                    [lines + view, -view]
+                };
+                for lines in there_and_back {
+                    internal.editor.perform(Action::Scroll { lines });
+                }
                 internal.editor.update(
                     Size::new(bounds_width, viewport.height),
                     font,
@@ -3145,14 +3152,19 @@ mod tests {
 
     /// Scrolling a long way skips the lines in between and does not lay them out, up as well as
     /// down (#284). With 200,000 lines of two rows, laying them out took 14 s in a release build.
+    /// A line that is laid out counts with its own height, which the app never sets.
     #[test]
     fn scrolling_a_long_way_skips_the_lines_in_between() {
-        use iced_graphics::text::cosmic_text::{self, Attrs, Buffer, Edit as _, Metrics, Shaping};
+        use iced_graphics::text::cosmic_text::{self, Attrs, AttrsList, Buffer};
+        use iced_graphics::text::cosmic_text::{Edit as _, Metrics, Shaping};
         let mut fonts = iced_graphics::text::font_system().write().unwrap();
         let mut buffer = Buffer::new(fonts.raw(), Metrics::new(16.0, 20.8));
         buffer.set_size(fonts.raw(), Some(400.0), Some(200.0));
         let text = "x\n".repeat(50_000);
         buffer.set_text(fonts.raw(), &text, &Attrs::new(), Shaping::Advanced, None);
+        let as_high_as_ten = Attrs::new().metrics(Metrics::new(16.0, 208.0));
+        buffer.lines[3].set_attrs_list(AttrsList::new(&as_high_as_ten));
+        buffer.shape_until_scroll(fonts.raw(), false);
         let mut editor = cosmic_text::Editor::new(buffer);
         // The line at the top after going so many rows, and how many lines are laid out.
         let mut after = |rows: f32| {
@@ -3169,7 +3181,7 @@ mod tests {
         let (down, up) = (after(49_000.0), after(-48_000.0));
         // The other tests need the fonts too, also if this one fails.
         drop(fonts);
-        for ((top, laid_out), line) in [(down, 49_000.0), (up, 1_000.0)] {
+        for ((top, laid_out), line) in [(down, 48_991.0), (up, 991.0)] {
             assert!((top - line).abs() < 0.1, "at line {top}, not {line}");
             assert!(laid_out < 50, "{laid_out} lines are laid out");
         }
@@ -4255,6 +4267,7 @@ mod tests {
             let view_after = |new_font: bool| {
                 let mut window = Window::new(&text);
                 window.wrapping = Wrapping::Word;
+                window.height = 1_000.0;
                 let click = Point::new(80.0, 15.0);
                 window.drag(click, click);
                 put_caret(&mut window.content, line, if line == 50 { 101 } else { 0 });
@@ -4282,6 +4295,36 @@ mod tests {
             assert_eq!(view_after_a_new_font, view, "{what}");
             assert!(laid_out < 30, "{laid_out} lines are laid out: {what}");
         }
+    }
+
+    /// One step of the wheel goes four rows, also through lines that are not laid out, as after
+    /// a new font (#284). Only a longer way than the view is high skips them.
+    #[test]
+    fn a_step_of_the_wheel_goes_four_rows_after_a_new_font_too() {
+        let mut window = Window::new(&("word ".repeat(40) + "\n").repeat(100));
+        window.wrapping = Wrapping::Word;
+        window.next_frame(false);
+        window.wheel(50.0);
+        window.next_frame(false);
+        for font in [iced::Font::MONOSPACE, iced::Font::DEFAULT] {
+            window.renderer = iced::Renderer::new(font, Pixels(16.0));
+            window.next_frame(false);
+        }
+        // Where the line after the one at the top begins, in rows from the top.
+        let line = window.content.0.borrow().editor.buffer().scroll().line + 1;
+        let begins = |window: &Window| {
+            let editor = &window.content.0.borrow().editor;
+            let (_, y, _) = editor.glyph_bounds(line, 0)?;
+            Some(y / editor.line_height())
+        };
+        let before = begins(&window).unwrap();
+        window.wheel(-1.0);
+        window.next_frame(false);
+        let after = begins(&window);
+        assert!(
+            after.is_some_and(|after| (after - before - 4.0).abs() < 0.1),
+            "from {before} to {after:?}"
+        );
     }
 
     /// In a window lower than a row, a key brings back the caret as far as it fits (#284).

@@ -60,10 +60,12 @@ The authors' cure is
   that word itself (#307).
 - **A long way through the text (#284).** `Action::Scroll` laid out every line on the way. A new theme,
   language or font takes the layout from all lines that are not on screen. After that, bringing back the
-  caret from the other end of 200,000 wrapped lines took 14 s in a release build, and now takes 3 to 5 ms.
+  caret from the other end of 200,000 wrapped lines took 14 s in a release build, and now takes 2 to 6 ms.
   If the way is longer than the view is high, whole lines are skipped now. A line that is not laid out
-  counts as one row, so the view can stop short of the place, and whoever scrolls has to look again. The
-  way is added up in `f64`. With `f32`, 49,000 rows ended 20 rows too early.
+  counts as one row. So right after a new theme, language or font, a single long movement can go much
+  further than asked, for example a fast flick on a touch pad. With paragraphs of 8 rows, 20 rows up became
+  115. That stops once the lines were on screen. The scrollbar counts in the same way, so the view goes
+  where its handle is. The way is added up in `f64`. With `f32`, 49,000 rows ended 20 rows too early.
 
 On the main branch of cosmic-text (`f9a7e68`, 2026-12-15) none of the three is fixed. None has been offered
 to its authors yet. All three changes also fit there.

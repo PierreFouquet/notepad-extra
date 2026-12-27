@@ -5861,6 +5861,9 @@ mod tests {
             (&hebrew, vec![DocumentStart, Home, Down], 1, 0),
             (&hebrew, vec![DocumentEnd, End, Up], 1, 8),
             (&hebrew, vec![DocumentStart, Home, Left, Down], 1, 2),
+            // Over the blank at which a line wraps, into the next row.
+            (&rows, vec![DocumentStart, End, Right, Down], 0, 30),
+            (&rows, vec![DocumentStart, End, Right, End], 0, 29),
             // The last row of a line that wraps.
             (&rows, vec![Home, DocumentEnd, Up], 0, 29),
             (&rows, vec![Home, DocumentEnd, Home], 0, 30),

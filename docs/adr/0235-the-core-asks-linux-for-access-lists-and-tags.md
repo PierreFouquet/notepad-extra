@@ -2,7 +2,7 @@
 
 Status: accepted
 Date: 2026-12-26
-Issue: #216
+Issue: #216, #498
 Governs: crates/core/Cargo.toml, crates/core/src/io.rs
 
 ## Context
@@ -28,14 +28,17 @@ file.
 
 - No crate is new in the app. The crates for its windows already bring this version of `rustix` to
   Linux, with all the features that the core needs. It is pure Rust, and its licence fits
-  (ADR-0096, ADR-0097). On Windows and macOS it is not part of the build. Only the lockfile of the
-  fuzz crate gets longer, by four entries. When those crates move to `rustix` 2, the core has to
-  follow.
+  (ADR-0096, ADR-0097). On Windows it is not part of the build, and on macOS only for ADR-0270. Only
+  the lockfile of the fuzz crate gets longer, by four entries. When those crates move to `rustix` 2,
+  the core has to follow.
 - In a folder that gives an attribute to every new file, such as an access list or the compression
   of btrfs, both files have the same one, and the save swaps. That should also hold for the labels
   of SELinux, which was not tried. In the worst case, every save there writes into the old file as
   before, and a full disk can still cut it off.
 - A file with a list or a tag of its own can still be cut off, for example one that is tagged in
   the file manager or carries the address it was downloaded from.
+- ext4, for example, can encrypt single folders, and a file that is moved out of one stays encrypted.
+  That is not among the extended attributes. So the core also asks `statx`, through `rustix` too, whether
+  the two files are encrypted, and treats a difference like the others (#498).
 - On some drives, Linux does not show all that a file has. ADR-0241 is about those.
 - Reading the attributes of both files takes less than 0.03 ms.

@@ -21,11 +21,12 @@
 //! #29, rules WB3, WB3a and WB3b). So the words of a text are the words of its
 //! lines added up, and an edit only changes the counts of the lines it touches.
 
-use crate::app::{DiskMeta, DiskStatus, TabId};
+use crate::app::{DiskMeta, DiskStatus, Look, TabId};
 use crate::encoding::FileEncoding;
 use crate::find;
 use crate::history::{Edit, History};
 use crate::text::{self, EndOfLine};
+use std::borrow::Cow;
 use std::path::PathBuf;
 use unicode_segmentation::UnicodeSegmentation;
 
@@ -230,9 +231,14 @@ impl Document {
     /// Whether there are unsaved changes, which the tab shows as "•": the text
     /// differs from the saved one, or another encoding was chosen and the file is
     /// not converted yet. Changing the text back clears it (ADR-0019), but not while the
-    /// changes are being saved, nor after a save that failed (#353). O(1) (#126, #140).
+    /// changes are being saved, nor after a save that failed (#353). A text that was kept
+    /// with "Keep mine" is unsaved as well, because the file has another one (ADR-0250).
+    /// O(1) (#126, #140).
     pub fn dirty(&self) -> bool {
-        self.saved.text.is_some() || self.encoding != self.saved.encoding || self.outdated
+        self.saved.text.is_some()
+            || self.encoding != self.saved.encoding
+            || self.outdated
+            || matches!(self.disk_status, DiskStatus::Kept(_))
     }
 
     /// The encoding that the file had when it was last loaded or saved. Another one may
@@ -255,36 +261,49 @@ impl Document {
         self.manual_lang.unwrap_or(self.detected_lang)
     }
 
-    /// The file as the app last saw it (#51): the changed version while a change is
-    /// announced, and otherwise the one of the last load, save or `Keep mine`. `None` if
-    /// the file is gone or was never seen. When the file may have changed, the shell first
-    /// compares its time and size with this, and reads the file only if they differ
-    /// (ADR-0044).
+    /// The file as the app last read or wrote it (#51): the changed version after a change by
+    /// another program, and otherwise the one of the last load or save. `None` if the file is
+    /// gone or was never seen.
     pub fn disk_meta(&self) -> Option<&DiskMeta> {
         match &self.disk_status {
             DiskStatus::InSync => self.disk.as_ref(),
-            DiskStatus::Modified(announced) => Some(announced),
+            DiskStatus::Modified(file) | DiskStatus::Kept(file) => Some(file),
             DiskStatus::Gone { .. } => None,
         }
     }
 
-    /// Whether the file still has the content of the last load, save or `Keep mine`, if
-    /// `fresh` is what it looks like now (#51). Without a fingerprint from then, nothing
-    /// shows that the content has changed, so this is `true` (ADR-0044).
+    /// Whether nothing new can be in the file, so that it does not have to be read, if it looks
+    /// like this now (ADR-0044). It has the time and size that the app knows, or it is known to
+    /// have changed and its size shows that it does not have its old content back (#309).
+    pub fn nothing_new(&self, look: Look) -> bool {
+        let Ok((modified, len)) = look else {
+            return false;
+        };
+        let is = |known: &DiskMeta| known.modified == modified && known.len == len;
+        let has_changed = matches!(
+            self.disk_status,
+            DiskStatus::Modified(_) | DiskStatus::Kept(_)
+        );
+        self.disk_meta().is_some_and(is)
+            || (has_changed && self.disk.is_some_and(|loaded| loaded.len != len))
+    }
+
+    /// Whether the file still has the content of the last load or save, if `fresh` is what
+    /// it looks like now (#51). Without a fingerprint from then, nothing shows that the
+    /// content has changed, so this is `true` (ADR-0044).
     pub fn file_is_unchanged(&self, fresh: &DiskMeta) -> bool {
         self.disk.is_none_or(|known| fresh.same_content(&known))
     }
 
     /// The title of the tab and the window: the file name without its folder
-    /// (ADR-0040), or `Untitled`. The shell adds " — Notepad Extra".
-    pub fn title(&self) -> &str {
-        match &self.path {
-            Some(p) => {
-                let s = p.to_str().unwrap_or("");
-                let name = text::basename(s);
-                if name.is_empty() { "Untitled" } else { name }
-            }
-            None => "Untitled",
+    /// (ADR-0040), or `Untitled`. A name that is not UTF-8 has `\u{FFFD}` where it cannot
+    /// be read, and only then is it a new string. The shell adds " — Notepad Extra".
+    pub fn title(&self) -> Cow<'_, str> {
+        let name = self.path.as_deref().map(text::basename).unwrap_or_default();
+        if name.is_empty() {
+            Cow::Borrowed("Untitled")
+        } else {
+            name
         }
     }
 
@@ -368,10 +387,10 @@ impl Document {
     /// `false`, and records nothing, if the text is the same, as after a mere move of the
     /// caret.
     ///
-    /// [`crate::history::diff`] finds the one place that changed, and only the
+    /// [`crate::History::diff_as_typed`] finds the one place that changed, and only the
     /// lines there are counted again. `new_content` is moved and not copied (#126).
     pub(crate) fn commit(&mut self, new_content: String) -> bool {
-        let Some(edit) = crate::history::diff(&self.content, &new_content) else {
+        let Some(edit) = self.history.diff_as_typed(&self.content, &new_content) else {
             return false;
         };
         self.splice(&edit, Rewrite::Adopt(new_content));
@@ -381,13 +400,12 @@ impl Document {
 
     /// Like [`Document::commit`], for a change the core makes itself: replace next,
     /// replace all, and the text operations (#54). It is always an undo step of its
-    /// own. Returns the [`Edit`], which the shell also makes in its editor (ADR-0252). A
-    /// keystroke goes through `commit`, because the editor already has that text.
-    pub(crate) fn commit_rewrite(&mut self, new_content: String) -> Option<Edit> {
-        let edit = crate::history::diff(&self.content, &new_content)?;
+    /// own. `edit` must turn the text into `new_content`; the shell makes the same one in
+    /// its editor (ADR-0252). A keystroke goes through `commit`, because the editor
+    /// already has that text.
+    pub(crate) fn commit_rewrite(&mut self, new_content: String, edit: Edit) {
         self.splice(&edit, Rewrite::Adopt(new_content));
-        self.history.record_alone(edit.clone());
-        Some(edit)
+        self.history.record_alone(edit);
     }
 
     /// Take back the newest step in the text. Returns the [`Edit`], so that the
@@ -1000,6 +1018,20 @@ mod tests {
         assert_eq!(d.title(), "Untitled", "an empty basename falls back");
         d.manual_lang = Some("Rust");
         assert_eq!(d.language(), "Rust");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_name_that_is_not_utf_8_is_shown_with_a_replacement_character() {
+        use std::ffi::OsStr;
+        use std::os::unix::ffi::OsStrExt;
+
+        let mut d = doc("");
+        d.path = Some(PathBuf::from(OsStr::from_bytes(b"/old/caf\xe9.rs")));
+        assert_eq!(d.title(), "caf\u{FFFD}.rs");
+        // Only the name counts. A folder that is not UTF-8 costs no new string (#126).
+        d.path = Some(PathBuf::from(OsStr::from_bytes(b"/caf\xe9/main.rs")));
+        assert!(matches!(d.title(), Cow::Borrowed("main.rs")));
     }
 
     proptest! {

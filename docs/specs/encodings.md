@@ -23,9 +23,9 @@ keeps it when the file is saved, and never loses a letter by saving in one that 
   read. Nearly all logs of more than 100 bytes are recognised, but only a quarter of those with up to 20. The
   others open as `Windows-1252`, and `Reload` keeps that when the letter is complete. `Reopen as…` corrects it
   then.
-- In a large file the guess is made from the first part, so that it takes no longer than for a small one:
-  from 256 KB of lines, not counting those that hold only ASCII. If the rest of the file does not fit, it is
-  made from the whole file (ADR-0259).
+- In a large file the guess is made from the first part, so that the file opens faster: from 1 MB of words,
+  not counting those that hold only ASCII. If the rest of the file does not fit, more of it is looked at, up
+  to the whole file (ADR-0259).
 - Every file opens, even a binary one (ADR-0034). Bytes that mean nothing in the encoding are shown
   as `�`.
 - An empty file is UTF-8 when it is opened.
@@ -124,8 +124,6 @@ keeps it when the file is saved, and never loses a letter by saving in one that 
   saved is replaced by the older text from the disk, and nothing says so. `Load anyway` while the tab is
   still being saved can read a file that is only half written. The tab then counts as unsaved, but the
   next save writes that half.
-- #404: a text that was kept with `Keep mine` does not count as unsaved, so `Reopen as…` replaces it without
-  asking.
 - #305: in a window that is lower than about 520 px and only just wide enough for the question, a
   double click on an entry of `Reopen as…` also answers it, and the changes are lost.
 - #338: after Undo has taken the changes back, the question before `Reopen as…` stays and still says
@@ -134,6 +132,9 @@ keeps it when the file is saved, and never loses a letter by saving in one that 
   Cyrillic letters. `Reopen as…` with `Shift_JIS` shows it as it should be.
 - #462: a UTF-8 file in which one byte does not fit opens in a wrong encoding, mostly `Windows-1252`, where
   every `ü` becomes `Ã¼`. `Reopen as…` refuses `UTF-8` for it.
+- A large file can open in a wrong encoding if the letters that show the right one come late, for example
+  after 1 MB of a table that has only a `°` in each row (ADR-0259). `Reopen as…` corrects it if the right one
+  is in the list (#299).
 - #451: a file in GB 18030 that has a `€`, but no character that only GB 18030 has, is saved with the `80`
   of GBK in the place of its `A2 E3`. `iconv` and Python cannot read that as GB 18030.
 - #458: for 13 characters of `Big5` and 280 of `EUC-JP`, a save writes a code that `iconv` and Python refuse,
@@ -161,12 +162,15 @@ keeps it when the file is saved, and never loses a letter by saving in one that 
   `encoding::tests::utf16_le_round_trips_with_bom`,
   `encoding::tests::utf16_be_round_trips_with_bom`,
   `tests::opening_utf16_le_bom_bytes_decodes_and_status_names_the_encoding`.
-- Guessing from the first part: `encoding::tests::a_long_text_is_recognised_in_every_encoding`,
-  `encoding::tests::lines_that_say_little_do_not_decide_the_encoding`,
+- Guessing from the first part:
+  `encoding::tests::a_text_is_recognised_in_every_encoding_and_a_long_one_too`,
+  `encoding::tests::a_sign_before_the_letters_does_not_decide_the_encoding`,
   `encoding::tests::a_guess_that_does_not_fit_the_rest_of_the_file_is_not_taken`,
+  `encoding::tests::a_guess_that_does_not_fit_is_made_again_from_twice_as_much`,
   `encoding::tests::owned_and_borrowed_decoders_agree`,
   `stress::the_guess_for_a_large_file_looks_only_at_its_first_part`.
 - Ending in the middle of a letter: `encoding::tests::a_text_that_is_cut_off_in_a_letter_is_recognised`,
+  `encoding::tests::a_large_log_that_is_cut_off_is_recognised_by_its_first_part`,
   `encoding::tests::a_text_that_only_looks_cut_off_in_a_letter_keeps_its_encoding`,
   `app::tests::a_log_that_is_opened_in_the_middle_of_a_letter_is_right_after_a_reload`.
 - Every file opens: `encoding::tests::decode_never_panics`,

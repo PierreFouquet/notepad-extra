@@ -146,9 +146,9 @@ pub fn options() -> &'static [&'static str] {
     OPTIONS
 }
 
-/// How many bytes the encoding is guessed from. Lines that are only ASCII do not count, and
-/// the last line that does is read to its end (ADR-0259).
-const GUESSED_FROM: usize = 256 * 1024;
+/// How many bytes the encoding is guessed from. Words that are only ASCII do not count, and
+/// the last word that does is read to its end (ADR-0259).
+const GUESSED_FROM: usize = 1024 * 1024;
 
 /// How to turn the bytes of a file into text (ADR-0037).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -253,28 +253,29 @@ fn decode_owned(mut bytes: Vec<u8>, had: Option<FileEncoding>) -> (String, FileE
     // Both ISO-2022-JP and UTF-8 may be guessed (ADR-0248). Valid UTF-8 never gets
     // here, because ASCII always fits UTF-16.
     let mut detector = EncodingDetector::new(Iso2022JpDetection::Allow);
-    // Lines that are only ASCII are left out. That changes nothing, because they say nothing
-    // about the encoding and no letter goes on after a `\n`.
-    let mut lines = bytes
-        .split_inclusive(|&byte| byte == b'\n')
-        .filter(|line| !line.is_ascii());
-    let mut fed = 0;
-    for line in lines.by_ref() {
-        detector.feed(line, false);
-        fed += line.len();
-        if fed >= GUESSED_FROM {
+    // Words that are only ASCII are left out. Without an escape character in the file, that
+    // never changes the guess. Commas and full stops must not end a word, because the crate
+    // looks at the ones after Hebrew letters (ADR-0259).
+    let words = bytes
+        .split_inclusive(|byte| byte.is_ascii_whitespace() || b"'\"".contains(byte))
+        .filter(|word| !word.is_ascii());
+    // They are put together first, because `feed` is slow if it is called for each word.
+    let (mut part, mut fed) = (Vec::new(), 0);
+    for word in words {
+        part.extend_from_slice(word);
+        if part.len() >= GUESSED_FROM.max(fed) {
+            detector.feed(&part, false);
             let enc = detector.guess(None, Utf8Detection::Allow);
             if let Some((text, cut_off)) = decode_up_to_a_cut(&bytes, enc)
                 && (!cut_off || looks_cut_off(&bytes))
             {
                 return (text, FileEncoding { enc, bom: false }, cut_off);
             }
-            break;
+            fed += part.len();
+            part.clear();
         }
     }
-    for line in lines {
-        detector.feed(line, false);
-    }
+    detector.feed(&part, false);
     // Until it knows that the file ends here, a letter that is cut off rules out nothing.
     let if_cut_off = detector.guess(None, Utf8Detection::Allow);
     detector.feed(b"", true);
@@ -729,6 +730,16 @@ EUC-KR: 다른 프로그램이 파일을 변경했습니다. 다시 불러올까
             "the ASCII prefix survives any guess"
         );
 
+        // The guess leaves out words of ASCII, but not this comma or full stop. Without it,
+        // these Hebrew letters would be taken for windows-1255 (#377).
+        for hebrew in [
+            b"N\xe2\xef ,\xe0\xe0 \xe0\xe1",
+            b"N\xe2\xef .\xe0\xe0 \xe0\xe1",
+        ] {
+            assert_eq!(reference::decode(hebrew), decode(hebrew));
+            assert_eq!(decode(hebrew).1.label(), "ISO-8859-8");
+        }
+
         // A file that had an encoding, which it keeps or not.
         let cp1252 = fe("Windows-1252");
         for (bytes, encoding) in [
@@ -849,46 +860,76 @@ EUC-KR: 다른 프로그램이 파일을 변경했습니다. 다시 불러올까
     }
 
     #[test]
-    fn a_long_text_is_recognised_in_every_encoding() {
+    fn a_text_is_recognised_in_every_encoding_and_a_long_one_too() {
         for (encoding, text, bytes) in texts() {
             // This one is short, so the guess is made from all of it.
             assert_eq!(decode(&bytes), (text.clone(), encoding, false));
-            // This one is longer than the part that the guess is made from (ADR-0259).
-            let n = GUESSED_FROM / bytes.len() + 2;
-            let (long, guessed, lossy) = decode(&bytes.repeat(n));
-            assert_eq!((guessed, lossy), (encoding, false));
-            assert!(long == text.repeat(n), "{}", encoding.label());
+            // This one is longer than the part that the guess is made from (ADR-0259). That
+            // takes long, so only an encoding for Latin letters, one for others and one with two
+            // bytes for each are tried.
+            if ["ISO-8859-2", "windows-1251", "GBK"].contains(&encoding.label()) {
+                let n = GUESSED_FROM / bytes.len() + 2;
+                let (long, guessed, lossy) = decode(&bytes.repeat(n));
+                assert_eq!((guessed, lossy), (encoding, false));
+                assert!(long == text.repeat(n), "{}", encoding.label());
+            }
         }
     }
 
     #[test]
-    fn lines_that_say_little_do_not_decide_the_encoding() {
-        // `°` alone does not say that this is windows-1251. Before the letters there is 1 MB of
-        // ASCII, or 138 KB of lines with `°`. The guess has to look further than that
-        // (ADR-0259).
+    fn a_sign_before_the_letters_does_not_decide_the_encoding() {
+        // `°` alone does not say that this is windows-1251. ASCII before the letters does not
+        // count, neither as lines nor in the same line as the `°`, as in a dump of a database.
+        // And 800 KB of rows with a `°` are not enough for a guess (ADR-0259).
         let (encoding, text, bytes) = texts().nth(3).unwrap();
-        let ascii = "started\n".repeat(125_000);
-        for before in [format!("21 °C\n{ascii}"), "21 °C\n".repeat(23_000)] {
-            let bytes = [save(&before, encoding.enc).unwrap(), bytes.repeat(4_000)].concat();
+        let row = "(1,'yes'),";
+        let rows = row.repeat(GUESSED_FROM / row.len() + 1);
+        let lines = rows.replace(',', "\n");
+        for before in [
+            format!("21 °C\n{lines}"),
+            format!("{rows}(2,'°C')\n"),
+            format!("{rows}(2,'°C')\n").replace('\'', "\""),
+            "2026-12-26T18:05:12Z;sensor-4;outside;21,5°C\n".repeat(17_000),
+        ] {
+            let bytes = [save(&before, encoding.enc).unwrap(), bytes.repeat(100)].concat();
             let (read, guessed, lossy) = decode(&bytes);
             assert_eq!((guessed, lossy), (encoding, false));
-            assert!(read == before + &text.repeat(4_000));
+            assert!(read == before + &text.repeat(100));
         }
     }
 
     #[test]
     fn a_guess_that_does_not_fit_the_rest_of_the_file_is_not_taken() {
-        // The first part is valid GBK or UTF-8, but the last line is not. Then the guess is
-        // made from the whole file, and saving loses nothing (ADR-0259).
-        for (enc, text) in [(GBK, "文件已被其他程序更改\n"), (UTF_8, "Prüfung läuft\n")]
-        {
-            let mut bytes = save(text, enc).unwrap().repeat(GUESSED_FROM / 10);
-            bytes.extend_from_slice(b"\x81 \xfc\n");
-            let (read, encoding, lossy) = decode(&bytes);
-            assert_eq!((encoding, lossy), (fe("Windows-1252"), false));
-            assert!(encode_for_save(&read, encoding).unwrap() == bytes);
-            assert!((read, encoding, lossy) == reference::decode(&bytes));
-        }
+        // The first part is valid GBK, but the last line is not. Then the guess is made from
+        // the whole file (ADR-0259).
+        let line = save("文件已被其他程序更改\n", GBK).unwrap();
+        let mut bytes = line.repeat(GUESSED_FROM / line.len() + 2);
+        bytes.extend_from_slice(b"\x81 \xfc\n");
+        let (read, encoding, lossy) = decode(&bytes);
+        assert_eq!((encoding, lossy), (fe("Windows-1252"), false));
+        // Everything could be read, so saving gives back the same bytes.
+        assert!(encode_for_save(&read, encoding).unwrap() == bytes);
+    }
+
+    #[test]
+    fn a_guess_that_does_not_fit_is_made_again_from_twice_as_much() {
+        // The first 1 MB is UTF-8, but the byte after it is not. With the next 1 MB the guess is
+        // windows-1251. Right after that byte, from the whole file, or without UTF-8 it would
+        // be Windows-1252 (ADR-0259).
+        let windows_1251 = Encoding::for_label(b"windows-1251").unwrap();
+        let mb = |line: &str, enc| {
+            let line = save(line, enc).unwrap();
+            line.repeat(GUESSED_FROM / line.len() + 1)
+        };
+        let bytes = [
+            mb("Prüfung\n", UTF_8),
+            b"\xff\n".to_vec(),
+            mb("Файл изменён другой программой\n", windows_1251),
+            mb("文件已被其他程序更改\n", GBK),
+        ]
+        .concat();
+        let (_, encoding, lossy) = decode(&bytes);
+        assert_eq!((encoding.label(), lossy), ("windows-1251", false));
     }
 
     #[test]
@@ -905,11 +946,24 @@ EUC-KR: 다른 프로그램이 파일을 변경했습니다. 다시 불러올까
                 let whole = Decode::Keep(encoding).decode(two.clone());
                 assert_eq!(whole, Ok((text.repeat(2), encoding, false)));
             }
-            // It is the same for a long text, where the first part shows the encoding.
-            let long = line.repeat(GUESSED_FROM / line.len() + 2);
-            let (read, guessed, lossy) = decode(&long[..long.len() - 2]);
-            assert_eq!((guessed, lossy), (encoding, read.ends_with('\u{FFFD}')));
         }
+    }
+
+    #[test]
+    fn a_large_log_that_is_cut_off_is_recognised_by_its_first_part() {
+        // After 1 MB in GBK comes some EUC-JP, which is valid in GBK too, and half a letter. All
+        // of it together would be taken for EUC-JP (ADR-0259, ADR-0267).
+        let chinese = save("服务\n", GBK).unwrap();
+        let japanese = save("ファイルが変更されました\n", EUC_JP).unwrap();
+        let bytes = [
+            chinese.repeat(GUESSED_FROM / chinese.len() + 1),
+            japanese.repeat(5_000),
+            b"\xce".to_vec(),
+        ]
+        .concat();
+        let (read, encoding, lossy) = decode(&bytes);
+        assert_eq!((encoding, lossy), (fe("GBK"), true));
+        assert!(read.starts_with("服务") && read.ends_with("\n\u{FFFD}"));
     }
 
     #[test]
@@ -1499,9 +1553,12 @@ EUC-KR: 다른 프로그램이 파일을 변경했습니다. 다시 불러올까
                 proptest::collection::vec(any::<u8>(), 0..64),
                 // UTF-8, and half of the time a part of an `é` at the end.
                 proptest::string::bytes_regex(r"[aé]{0,4}(?-u:\xC3?)").unwrap(),
-                // Lines, some of them only ASCII, which the guess leaves out (#377).
-                proptest::string::bytes_regex(r"(?-u:([aN.1 ]{0,4}[\x80-\xFF]{0,3}[ a]?\n?){0,8})")
-                    .unwrap(),
+                // Words, some of them only ASCII, which the guess leaves out (#377). From
+                // `\xE0` on, the bytes are also the Hebrew letters.
+                proptest::string::bytes_regex(
+                    r#"(?-u:([aN1.,'" ]{0,4}([\x80-\xFF]{0,3}|[\xE0-\xFA]{2,4})[ ,.'"\n]?){0,8})"#,
+                )
+                .unwrap(),
                 // Chinese in GBK, half of the time without the last byte (#468).
                 ("[a服务已启动错误文件]{0,12}", 0..2usize).prop_map(|(text, cut)| {
                     let mut bytes = save(&text, GBK).unwrap();

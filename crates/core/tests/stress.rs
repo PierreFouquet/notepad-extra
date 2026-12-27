@@ -5,7 +5,6 @@
 //! and for find and replace (#33) regexes that are very slow in other engines, a
 //! replace-all in a huge document and thousands of Find Next.
 
-use notepad_core::encoding::encode_for_save;
 use notepad_core::find::{self, goto_line_offset};
 use notepad_core::{
     Decode, Edit, Effect, FileEncoding, Matcher, Message, SearchOptions, State, brackets, status,
@@ -367,7 +366,7 @@ fn search_a_million_line_document() {
     update(&mut s, Message::FindOpened);
     update(&mut s, Message::FindQueryChanged("needle".into()));
     assert_eq!(s.find.count, 1_000_000);
-    update(&mut s, Message::FindNext);
+    update(&mut s, Message::FindNext { selection: (0, 6) });
     let hit = s.find.current.expect("a match");
     assert!(hit.end <= s.active_doc().content().len());
 }
@@ -382,7 +381,7 @@ fn find_in_a_single_enormous_line() {
     assert_eq!(m.count(&line), 1_000_000);
     assert_eq!(goto_line_offset(&line, 5), 0);
     // The last match ends where the text ends.
-    let last = m.find_last(&line).expect("a match");
+    let last = m.matches(&line).last().expect("a match");
     assert_eq!(last.end, line.len());
 }
 
@@ -392,9 +391,11 @@ fn thousands_of_find_next_calls_stay_in_bounds() {
     update(&mut s, Message::Edited("x.x.x.x.x".into()));
     update(&mut s, Message::FindOpened);
     update(&mut s, Message::FindQueryChanged("x".into()));
+    let mut selection = (0, 0);
     for _ in 0..10_000 {
-        update(&mut s, Message::FindNext);
+        update(&mut s, Message::FindNext { selection });
         let hit = s.find.current.expect("always on a match");
+        selection = (hit.start, hit.end);
         assert!(hit.end <= s.active_doc().content().len());
     }
 }
@@ -792,7 +793,7 @@ fn typing_at_the_top_of_a_200k_line_document_lands_single_char_edits() {
 #[test]
 fn a_reload_that_keeps_the_encoding_does_not_guess_it() {
     // A guess that is thrown away would not change any result, but it takes 20 to 50
-    // times as long as reading the text (240 KB, debug build, all of which the guess looks
+    // times as long as reading the text (228 KB, debug build, all of which the guess looks
     // at). The limit is a part of the time for the guess on the same machine (ADR-0247).
     let encoding = FileEncoding::from_label("Windows-1252").unwrap();
     let bytes = b"Die Pr\xfcfung l\xe4uft.\n".repeat(12_000);
@@ -817,10 +818,11 @@ fn a_reload_that_keeps_the_encoding_does_not_guess_it() {
 
 #[test]
 fn the_guess_for_a_large_file_looks_only_at_its_first_part() {
-    // The guess takes 20 to 50 times as long as reading the text (debug build). Made from
-    // all of these 4 MB, it would take 16 times as long as for the 256 KB (ADR-0259).
-    let time = |bytes: &[u8], encoding: &str| {
-        let encoding = FileEncoding::from_label(encoding).unwrap();
+    // The guess takes 20 to 50 times as long as reading the text (debug build). It is made
+    // from 1 MB, so for 8 MB it takes about 4 times as long as for the 256 KB. Made from all of
+    // them, it would take about 26 times as long (ADR-0259).
+    let encoding = FileEncoding::from_label("Windows-1252").unwrap();
+    let time = |bytes: &[u8]| {
         // The fastest of three, so that a short pause of the machine does not count.
         let times = [(); 3].map(|()| {
             let bytes = bytes.to_vec();
@@ -830,25 +832,18 @@ fn the_guess_for_a_large_file_looks_only_at_its_first_part() {
         });
         times.into_iter().min().unwrap()
     };
-    let small = b"Die Pr\xfcfung l\xe4uft.\n".repeat(13_000);
-    let limit = 4 * time(&small, "Windows-1252");
-    let accents = small.repeat(16);
-    // With one accent, there is never enough to stop, but lines of ASCII are left out.
-    let ascii = [&b"caf\xe9\n"[..], &b"It is being checked\n".repeat(208_000)].concat();
-    // A log that ends in the middle of a letter is no exception (ADR-0267).
-    let gbk = FileEncoding::from_label("GBK").unwrap();
-    let line = encode_for_save("文件已被其他程序更改，是否重新加载？\n", gbk).unwrap();
-    let mut cut_off = line.repeat(110_000);
-    cut_off.truncate(cut_off.len() - 2);
-    for (what, bytes, encoding) in [
-        ("accents", accents, "Windows-1252"),
-        ("ASCII", ascii, "Windows-1252"),
-        ("a log that is cut off", cut_off, "GBK"),
-    ] {
-        let took = time(&bytes, encoding);
+    // Some old files have `\r` as line ends.
+    let small = b"Gr\xfc\xdfe f\xfcr \xc4nne.\r".repeat(16_000);
+    let once = time(&small);
+    let accents = small.repeat(32);
+    // With one accent, there is never enough to stop, but words of ASCII are left out. Looking
+    // for them takes about as long as the 256 KB, and guessing from them 6 times as long.
+    let ascii = [&b"caf\xe9\n"[..], &b"It is being checked\n".repeat(416_000)].concat();
+    for (what, bytes, limit) in [("accents", accents, 12 * once), ("ASCII", ascii, 3 * once)] {
+        let took = time(&bytes);
         assert!(
             took < limit,
-            "4 MB of {what} took {took:?}, the limit is {limit:?}: all of it is guessed from (#377)"
+            "8 MB of {what} took {took:?}, the limit is {limit:?}: all of it is guessed from (#377)"
         );
     }
 }

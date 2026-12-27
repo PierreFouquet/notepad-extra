@@ -41,8 +41,9 @@ Which code from others the project uses, under which conditions, and how that is
 
 ### Copies and patches
 
-- A crate is patched only if its newest usable release has a bug that hits the app and its authors
-  have a fix (ADR-0098).
+- A crate is patched only if its newest usable release has a bug that hits the app. The patch is the
+  fix of its authors (ADR-0098). The copy of cosmic-text also holds small ones of our own, which can be
+  offered to them (ADR-0263), and one line that is no fix: how wide a tab is drawn (ADR-0266).
 - Each copy under `vendor/` is exactly that release plus the recorded patch, and says when it can
   go.
 - The editor widget is a copy of iced's with every change marked (ADR-0068). Some older changes are
@@ -86,6 +87,7 @@ Which code from others the project uses, under which conditions, and how that is
 | #308 | Git writes the text files with LF line endings on Windows too (`.gitattributes`), so the checks compare the same bytes there | accepted |
 | #271 | The licence check reads the brackets in a licence, and asks a person to look at one that it cannot read (ADR-0097) | accepted |
 | #271 | The licence check covers the crates of all three systems (ADR-0246, in place of ADR-0234) | accepted |
+| #469 | Our copy of cosmic-text may also carry small fixes of our own (ADR-0263) | accepted |
 | #316 | `rpm-bundled-provides.txt` names only the crates that the release build uses: the normal and build dependencies of `notepad-iced` | accepted |
 | #471 | `gentoo-crates.txt` names every crate from crates.io in `Cargo.lock`, because cargo does not build without one of them (ADR-0265) | accepted |
 | #473 | The crates are on their newest releases, `notify` 9.0.1 among them (ADR-0214) | accepted |

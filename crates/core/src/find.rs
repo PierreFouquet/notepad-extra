@@ -9,6 +9,8 @@
 
 use regex::{Regex, RegexBuilder, Replacer};
 
+use crate::history::{Edit, shared_start};
+
 /// The byte range `[start, end)` of a match in the text (ADR-0138). Both ends are
 /// always on UTF-8 character boundaries.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -71,6 +73,9 @@ pub struct Replacement {
     pub text: String,
     /// The bytes the replacement takes up.
     pub range: Match,
+    /// The change: the match and what has taken its place, both without the start that they
+    /// share. If they are equal, nothing is left of either.
+    pub edit: Edit,
 }
 
 /// A limit on the compiled pattern, so that one like `a{999999}{999999}` is refused
@@ -108,8 +113,10 @@ impl Matcher {
         };
         let re = RegexBuilder::new(&full)
             .case_insensitive(!options.case_sensitive)
-            // `^` and `$` match at every line (ADR-0134).
+            // `^` and `$` match at every line (ADR-0134), and a `\r` ends one
+            // too, also for `.` (ADR-0223).
             .multi_line(true)
+            .crlf(true)
             .size_limit(COMPILE_SIZE_LIMIT)
             .build()
             .map_err(|e| SearchError::InvalidRegex(e.to_string()))?;
@@ -126,25 +133,11 @@ impl Matcher {
         self.re.find_at(text, from).map(to_match)
     }
 
-    /// The last match that starts before byte `before`, for "find previous". A
-    /// regex can only search forwards, so this goes through the matches from the
-    /// top and keeps the last one that fits. It never builds the whole list.
-    pub fn find_last_before(&self, text: &str, before: usize) -> Option<Match> {
-        let before = before.min(text.len());
-        let mut last = None;
-        for m in self.re.find_iter(text) {
-            if m.start() < before {
-                last = Some(to_match(m));
-            } else {
-                break;
-            }
-        }
-        last
-    }
-
-    /// The last match in `text`, for "find previous" when it wraps around.
-    pub fn find_last(&self, text: &str) -> Option<Match> {
-        self.re.find_iter(text).last().map(to_match)
+    /// The matches from first to last, without overlaps. Searching from a place in the
+    /// middle of one can find a part of it, so what goes to the next or the previous
+    /// match takes it from here (#231).
+    pub fn matches<'a>(&'a self, text: &'a str) -> impl Iterator<Item = Match> + 'a {
+        self.re.find_iter(text).map(to_match)
     }
 
     /// How many matches there are, for "N matches" in the find bar. Matches do not
@@ -190,7 +183,7 @@ impl Matcher {
     /// list, so for a text that may be huge use [`Matcher::count`] and
     /// [`Matcher::find_from`].
     pub fn find_all(&self, text: &str) -> Vec<Match> {
-        self.re.find_iter(text).map(to_match).collect()
+        self.matches(text).collect()
     }
 
     /// Replace every match. Returns the new text and the number of replacements.
@@ -240,7 +233,16 @@ impl Matcher {
         self.expand_into(&caps, replacement, &mut out);
         let new_end = out.len();
         out.push_str(&text[end..]);
+        // Without the start they share, `$0;` for a match over many lines changes only its
+        // end. A shared end has to stay, because Undo puts the caret behind it (#520).
+        let at = start + shared_start(&text[start..end], &out[start..new_end]);
+        let edit = Edit {
+            at,
+            removed: text[at..end].to_string(),
+            inserted: out[at..new_end].to_string(),
+        };
         Some(Replacement {
+            edit,
             text: out,
             range: Match {
                 start,
@@ -518,23 +520,9 @@ mod tests {
     }
 
     #[test]
-    fn find_last_before_and_last_walk_backward() {
-        let m = literal("ab");
-        let text = "ab_ab_ab";
-        assert_eq!(m.find_last(text), Some(Match { start: 6, end: 8 }));
-        assert_eq!(
-            m.find_last_before(text, 6),
-            Some(Match { start: 3, end: 5 })
-        );
-        assert_eq!(m.find_last_before(text, 0), None); // nothing before the top
-    }
-
-    #[test]
     fn no_match_returns_none_everywhere() {
         let m = literal("zzz");
         assert_eq!(m.find_from("abc", 0), None);
-        assert_eq!(m.find_last("abc"), None);
-        assert_eq!(m.find_last_before("abc", 3), None);
         assert_eq!(m.count("abc"), 0);
         assert_eq!(m.ordinal_of("abc", 0), 0);
     }
@@ -662,6 +650,22 @@ mod tests {
     }
 
     #[test]
+    fn a_single_cr_ends_a_line_in_a_regex() {
+        let find = |pattern, text| {
+            let m = Matcher::new(pattern, opts(false, false, true)).unwrap();
+            let hits = m.find_all(text);
+            hits.iter().map(|h| (h.start, h.end)).collect::<Vec<_>>()
+        };
+        let cr = "one\rtwo\rthree";
+        assert_eq!(find("^two", cr), [(4, 7)]);
+        assert_eq!(find("one$", cr), [(0, 3)]);
+        assert_eq!(find("o.*", cr), [(0, 3), (6, 7)]);
+        // `\r\n` is one ending: nothing is between the two.
+        assert_eq!(find("one$", "one\r\ntwo"), [(0, 3)]);
+        assert_eq!(find("^|$", "a\r\nb"), [(0, 0), (1, 1), (3, 3), (4, 4)]);
+    }
+
+    #[test]
     fn unicode_matches_on_char_boundaries() {
         let m = literal("é");
         let text = "café éclair"; // 'é' is two bytes
@@ -747,6 +751,27 @@ mod tests {
         // Going on from the reported range finds the second one.
         let r2 = m.replace_next(&r.text, r.range.end, "Z").unwrap();
         assert_eq!(r2.text, "Z_Z");
+    }
+
+    #[test]
+    fn replace_next_leaves_out_only_the_start_that_the_replacement_shares() {
+        // A match over many lines must not be coloured and stored anew for one letter at its
+        // end (#520). What the ends share stays, and no character is split.
+        for (text, query, replacement, at, removed, inserted) in [
+            ("a\nb\n", "(?s).+", "$0;", 4, "", ";"),
+            ("a\nb", "(?s).+", ";$0", 0, "a\nb", ";a\nb"),
+            ("xab", "(a)(b)", "$1$1", 2, "b", "a"),
+            ("xé", "é", "è", 1, "é", "è"),
+            ("xab", "ab", "$0", 3, "", ""),
+        ] {
+            let m = Matcher::new(query, opts(true, false, true)).unwrap();
+            let edit = m.replace_next(text, 0, replacement).unwrap().edit;
+            assert_eq!(
+                (edit.at, &*edit.removed, &*edit.inserted),
+                (at, removed, inserted),
+                "{text:?} {query} {replacement}"
+            );
+        }
     }
 
     #[test]
@@ -990,6 +1015,9 @@ mod tests {
                 prop_assert!(rep.text.starts_with(&text[..first.start]));
                 prop_assert!(rep.text.ends_with(&text[first.end..]));
                 prop_assert_eq!(rep.range.start, first.start);
+                let mut edited = text.clone();
+                rep.edit.apply(&mut edited);
+                prop_assert_eq!(edited, rep.text);
             }
         }
 

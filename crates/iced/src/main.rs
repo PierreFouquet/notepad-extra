@@ -14277,7 +14277,7 @@ mod ui_tests {
         assert_eq!(std::fs::read_to_string(&path).unwrap(), "ours");
     }
 
-    // ---- The questions about closing and quitting, with real clicks (#442) ----
+    // ---- Buttons, messages and window sizes (#442) ----
 
     /// A shell with an unsaved edit in the file at `path`, which holds `hello`.
     fn shell_with_an_unsaved_file(path: &Path) -> Shell {
@@ -14291,18 +14291,26 @@ mod ui_tests {
 
     #[test]
     fn save_in_the_question_about_closing_writes_the_file_and_closes_the_tab() {
+        use iced_test::selector::Candidate;
+
         let dir = tempfile::tempdir().expect("tempdir");
         let path = dir.path().join("note.txt");
         let mut shell = shell_with_an_unsaved_file(&path);
         let _ = shell.update(close_tab(&shell, 0));
 
         let mut ui = simulator(shell.view());
-        let question = ui
-            .find("\u{201c}note.txt\u{201d} has unsaved changes.")
-            .expect("the question")
-            .bounds();
-        // The toolbar has a `Save` too, so point at the first button beside the question.
-        let save = Point::new(question.x + question.width + 23.0, question.center_y());
+        // The toolbar has a `Save` too. It comes first, so the last one is in the question.
+        let mut save = Point::ORIGIN;
+        let _ = ui.find(|found: Candidate<'_>| {
+            if let Candidate::Text {
+                content, bounds, ..
+            } = found
+                && content == "Save"
+            {
+                save = bounds.center();
+            }
+            None::<()>
+        });
         click_at(&mut ui, save);
         for message in sent(ui) {
             update_and_finish(&mut shell, message);
@@ -14375,7 +14383,7 @@ mod ui_tests {
     }
 
     #[test]
-    fn save_in_the_toolbar_writes_the_file() {
+    fn save_in_the_toolbar_writes_the_file_and_leaves_the_caret() {
         let dir = tempfile::tempdir().expect("tempdir");
         let path = dir.path().join("note.txt");
         let mut shell = shell_with_an_unsaved_file(&path);
@@ -14387,6 +14395,7 @@ mod ui_tests {
         }
 
         assert_eq!(std::fs::read_to_string(&path).unwrap(), "xhello");
+        assert_eq!(shell.status().column, 2, "the caret is still behind the x");
     }
 
     #[test]

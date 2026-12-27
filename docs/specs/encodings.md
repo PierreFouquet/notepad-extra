@@ -231,11 +231,11 @@ keeps it when the file is saved, and never loses a letter by saving in one that 
   `ui_tests::the_question_before_reopening_says_what_is_lost_and_its_buttons_answer`,
   `ui_tests::a_double_click_in_the_list_of_reopen_as_does_not_answer_the_question`.
 - `Reload`: the tests are in the spec for changes from outside.
-- A refused save, in the window: `ui_tests::a_save_that_the_encoding_refuses_says_so_in_the_window`.
+- A refused save says so in the window and leaves the file as it was:
+  `ui_tests::a_save_that_the_encoding_refuses_says_so_in_the_window`.
 - No test: a file recognised as an encoding outside the list shows that one's name.
 - No test: `Save As` to a new file does not wait for the drive of the old one. A test would need a drive
   that does not answer.
-- No test: a refused save leaves the file on the disk as it was, through the whole app.
 - No test: a save in an encoding with one byte for each character does not decode the bytes again. That
   only saves time, about 10 ms at 12 MB.
 - No test: a save puts its bytes together in blocks of 4 KB. That only saves time too: without the blocks, a

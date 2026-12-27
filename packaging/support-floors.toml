@@ -21,9 +21,8 @@
 #   windows_min_build  -> crates/iced/wix/main.wxs launch condition (`WINDOWSBUILD >= <build>`)
 #   all *_min* keys    -> README.md ("Supported OS versions" + the release "Covers" table)
 #   macOS, Windows, glibc -> .github/release-downloads.md
-#   ubuntu_min / linux_min_glibc -> the ubuntu-22.04 runner in
+#   ubuntu_min         -> the ubuntu-22.04 runner in
 #                         .github/workflows/packaging.yml and release.yml
-#   the Linux distros  -> the comment on that runner in release.yml
 
 # ---- macOS -------------------------------------------------------------------
 # A new macOS goes into the list only once GitHub has a runner for it, whose label

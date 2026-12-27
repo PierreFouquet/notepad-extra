@@ -59,6 +59,8 @@ The app shows which files have unsaved changes and asks before it throws any of 
   already closed (ADR-0249).
 - Otherwise it asks `1 unsaved document.` or `N unsaved documents.` with the answers `Save all`,
   `Discard all` and `Cancel`. Only unsaved tabs are counted.
+- The text can still be edited while the question is shown, and the number follows. When nothing is
+  unsaved any more, the question goes away and the app stays open.
 - `Save all` saves every unsaved tab, asks for a place for each `Untitled` one, and closes the app
   after the last file is written.
 - Files that another program has changed, or with parts that could not be read, come last. The app
@@ -74,6 +76,8 @@ The app shows which files have unsaved changes and asks before it throws any of 
   to its file first. That answer no longer counts if something is changed before that, if the user
   saves, or if a tab with unsaved changes is being closed. The app then asks again if anything is
   still unsaved (ADR-0171).
+- `Discard all` is only about as many documents as the question said. In a busy app, a click can come
+  before the new number is shown. If more are unsaved by then, the app asks again.
 - `Cancel` leaves everything as it was.
 
 ### Known problems
@@ -153,6 +157,9 @@ The app shows which files have unsaved changes and asks before it throws any of 
 - Quitting: `app::tests::quit_exits_iff_nothing_is_dirty`,
   `app::tests::quit_confirm_counts_only_the_dirty_documents`,
   `app::tests::discard_all_on_quit_exits`,
+  `app::tests::discard_all_for_fewer_documents_than_are_unsaved_asks_again`,
+  `ui_tests::discard_all_does_not_drop_more_than_the_question_said`,
+  `ui_tests::the_question_about_quitting_says_how_many_documents_are_unsaved_now`,
   `app::tests::save_all_on_quit_writes_every_titled_doc_then_exits`,
   `app::tests::save_all_on_quit_picks_a_path_for_an_untitled_doc_then_exits`,
   `app::tests::save_all_fires_only_for_dirty_docs`,
@@ -189,7 +196,7 @@ The app shows which files have unsaved changes and asks before it throws any of 
   `stress::save_all_quit_across_many_tabs_exits_exactly_once`.
 - A text that was kept with `Keep mine`: `app::tests::a_text_that_was_kept_is_unsaved`,
   `tests::reopening_asks_before_it_loses_a_text_that_was_kept`.
-- No test: the wording of the two questions.
+- No test: the wording of the question about closing a tab.
 - First contact: `evals/unsaved-changes.md`.
 
 ## Changes

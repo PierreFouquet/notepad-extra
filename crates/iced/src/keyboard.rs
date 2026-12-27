@@ -2352,7 +2352,14 @@ mod tests {
             ("Backspace", |app| app.presses(Named::Backspace), "a !"),
             ("a letter", |app| app.types("c"), "a c!"),
             ("Ctrl+X", |app| app.shortcut("x"), "a !"),
-            ("Ctrl+V", |app| app.shortcut("v"), "a b!"),
+            (
+                "Ctrl+V",
+                |app| {
+                    app.clipboard.0 = "c".into();
+                    app.shortcut("v");
+                },
+                "a c!",
+            ),
             ("an input method", |app| app.event(key(14)), "a é!"),
             // The first letter took the place of what was there, as a step of its own.
             ("Ctrl+Z", |app| app.shortcut("z"), "a!"),
@@ -2363,7 +2370,7 @@ mod tests {
                 let mut app = App::start();
                 for (n, (what, press, expected)) in keys.iter().enumerate() {
                     app.shortcut(shortcut);
-                    app.types("a b");
+                    app.types("a bb");
                     // Behind the text, so this selects the last word. At the same place, the
                     // next one would go on with this one.
                     let end = app.place_of(field.id()) + Vector::new((n % 2) as f32 * 8.0, 0.0);

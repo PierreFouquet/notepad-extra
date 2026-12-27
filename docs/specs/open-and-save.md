@@ -32,8 +32,8 @@ How files are opened and saved. The app changes nothing in them that the user di
 - A language that was chosen by hand stays (ADR-0065).
 - Closing the file picker without a choice changes nothing, and the tab stays unsaved.
 - Folders in the chosen path that do not exist are created.
-- If the file was changed by another program, `Save` asks before it overwrites it; see [changes from
-  outside](changes-from-outside.md). It also asks if parts of the file could not be read, and so does
+- If the file was changed by another program, `Save` asks before it overwrites it, even if the change came
+  right before; see [changes from outside](changes-from-outside.md). It also asks if parts of the file could not be read, and so does
   `Save As` onto the same file; see [encodings](encodings.md).
 - On Linux, the old text stays in the file until all of the new one is on the disk (ADR-0236). So if the
   disk is full, or the app or the computer stops in the middle of a save, the old text is still there.
@@ -66,7 +66,8 @@ How files are opened and saved. The app changes nothing in them that the user di
   with the text as it was at that `Save` (ADR-0249). If nothing was changed since the save that is just
   running, nothing more is done.
 - What was saved gets to the file even if the tab is closed with `Don’t Save`, loaded again or saved
-  under another name in the meantime.
+  under another name in the meantime. Only if another program has changed the file by then, it is left
+  alone; see [changes from outside](changes-from-outside.md).
 - If two tabs have the file by the same path, the second one asks before it overwrites what the first
   one has saved or is just saving (ADR-0221).
 - `Save As` does not wait for a save to the old file. The tab belongs to the new file, whichever of
@@ -95,15 +96,14 @@ How files are opened and saved. The app changes nothing in them that the user di
   opened, or saved without a problem. Moving the caret does not remove it.
 - When a save fails, the text stays in the tab. The tab is unsaved until a save or `Reload` works, also
   if nothing was changed before or Undo brings the older text back, because the file can be empty or
-  cut off now. If another save of the same file was waiting, that one is done now.
+  cut off now. If another save of the same file was waiting, that one is done now. If the failed one has left
+  something else in the file, the next save asks first, because the app cannot tell whose text that is.
 - If a failed save has left something else in the file, the app says that the file has changed; see
   [changes from outside](changes-from-outside.md).
 - When one of several files cannot be read, the others still open.
 
 ### Known problems
 
-- #211: if another program changed the file a moment ago, `Save` overwrites the change
-  without asking.
 - #199: on Linux, a file whose name is not valid UTF-8 is shown as `Untitled`.
 - #357: in an `LF` file, a lone carriage return that ends up right before a line break is saved as a
   Windows line ending, for example when it is pasted at the end of a line.

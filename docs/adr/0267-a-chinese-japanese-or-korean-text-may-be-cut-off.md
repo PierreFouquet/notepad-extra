@@ -49,7 +49,7 @@ Windows-1252 is not checked there, because that takes as long as a guess from th
   | Cut off, 101 to 400 bytes | 52,152 | 0 | 49,785 (95 %) |
   | Cut off, several lines, up to 4 KB | 143,660 | 0 | 140,675 (98 %) |
   | Cut off, more than 1 MB, most with only signs in the first part | 163 | 0 | 137 (84 %) |
-- No whole file with a real text is recognised worse. The 137 made-up ones that are have the alphabet of
+- No whole file of up to 1 MB with a real text is recognised worse. The 137 made-up ones that are have the alphabet of
   Swedish, Finnish or Dutch and the ornament `°º¤ø,¸¸,ø¤º°` in one line, three times the same, and then a line
   that ends in a letter like `ä`. The maintainer accepted that on 2026-12-27.
 - Every part of the rule is needed. Without the pairs, `German (Bone, »ß«` would open as Korean. With four pairs

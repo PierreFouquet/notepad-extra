@@ -331,6 +331,7 @@ windows_x86_64_gnullvm@0.52.6
 windows_x86_64_msvc@0.52.6
 winit@0.30.13
 winnow@1.0.5
+winsafe@0.0.29
 x11-dl@2.21.0
 x11rb@0.13.2
 x11rb-protocol@0.13.2

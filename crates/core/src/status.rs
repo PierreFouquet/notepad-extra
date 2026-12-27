@@ -46,8 +46,8 @@ pub struct StatusBar {
 }
 
 /// The [`StatusBar`] for `doc`, with the caret at byte `caret` and the bytes between the
-/// two ends of `selection` selected. The caret can be anywhere, because a double-click
-/// selects the word around it (#220).
+/// two ends of `selection` selected. The caret can be anywhere, because a triple-click
+/// selects the line around it (#220).
 ///
 /// Any offsets are allowed: they are moved to a character boundary inside the text,
 /// so this never panics. If both ends of the selection are the same, it is empty and
@@ -159,13 +159,13 @@ mod tests {
 
     #[test]
     fn a_selection_around_the_caret_counts_in_full() {
-        // After a double-click on "wörter" the caret is inside the word (#220).
-        let text = "zwölf wörter hier";
-        let word = (7, 14);
-        assert_eq!(&text[word.0..word.1], "wörter");
-        let s = status(&doc(text), 8, Some(word));
+        // After a triple-click on "wörter" the caret is inside the line (#220).
+        let text = "zwölf\nwörter\nhier";
+        let line = (7, 14);
+        assert_eq!(&text[line.0..line.1], "wörter");
+        let s = status(&doc(text), 8, Some(line));
         assert_eq!(s.selection, 6);
-        assert_eq!((s.line, s.column), (1, 8));
+        assert_eq!((s.line, s.column), (2, 2));
     }
 
     #[test]

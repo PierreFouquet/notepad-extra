@@ -7,6 +7,7 @@
 
 use crate::encoding::{Decode, FileEncoding};
 use crate::find::{self, Match, Matcher, SearchError, SearchOptions};
+use crate::history::{self, Edit};
 use crate::prefs::Preferences;
 use crate::text::EndOfLine;
 use notepad_syntax::ThemeMode;
@@ -834,7 +835,7 @@ pub fn update(state: &mut State, message: Message) -> Vec<Effect> {
                 return update(state, Message::TabSelected(index));
             }
             let (eol, normalized) = EndOfLine::normalize(content);
-            let language = notepad_syntax::detect(path.to_str().unwrap_or(""));
+            let language = notepad_syntax::detect(&path.to_string_lossy());
 
             let takes_place = state.docs.len() == 1
                 && state.docs[0].is_pristine_blank()
@@ -981,7 +982,7 @@ pub fn update(state: &mut State, message: Message) -> Vec<Effect> {
                 if let Some(doc) = state.doc_mut(id) {
                     // After Save As the file may have another name, so detect the
                     // language again. One that the user picked stays (ADR-0065).
-                    doc.detected_lang = notepad_syntax::detect(path.to_str().unwrap_or(""));
+                    doc.detected_lang = notepad_syntax::detect(&path.to_string_lossy());
                     doc.path = Some(path.clone());
                     doc.mark_saved(content, encoding);
                     doc.outdated = is_saving; // a newer save has another text or file
@@ -1381,7 +1382,7 @@ pub fn update(state: &mut State, message: Message) -> Vec<Effect> {
 fn title_effect(state: &State) -> Vec<Effect> {
     let doc = state.active_doc();
     vec![Effect::SetTitle {
-        title: doc.title().to_string(),
+        title: doc.title().into_owned(),
         dirty: doc.dirty(),
     }]
 }
@@ -1450,7 +1451,7 @@ fn needs_an_answer(state: &State, doc: &Document) -> bool {
 fn confirm_overwrite(doc: &Document) -> Effect {
     Effect::ConfirmOverwrite {
         id: doc.id,
-        title: doc.title().to_string(),
+        title: doc.title().into_owned(),
     }
 }
 
@@ -1543,7 +1544,7 @@ fn close_or_ask(state: &mut State, index: usize) -> Option<Effect> {
         state.discarded.clear();
         return Some(Effect::ConfirmClose {
             id: doc.id,
-            title: doc.title().to_string(),
+            title: doc.title().into_owned(),
         });
     }
     if state.is_being_saved(doc.id) {
@@ -1588,14 +1589,16 @@ fn apply_edit(state: &mut State, new_content: String) -> Vec<Effect> {
 /// [`apply_edit`] for a change that the core makes itself (a replacement or a
 /// text operation). The editor's buffer still holds the old text, so the effects
 /// start with an [`Effect::ApplyEdit`], and the shell makes the same edit there
-/// (#137).
+/// (#137). `edit` is what turns the old text into `new_content`, or `None` if they are
+/// equal.
 /// Returns nothing if the text stays the same.
-fn apply_rewrite(state: &mut State, new_content: String) -> Vec<Effect> {
-    let doc = &mut state.docs[state.active];
-    let was_dirty = doc.dirty();
-    let Some(edit) = doc.commit_rewrite(new_content) else {
+fn apply_rewrite(state: &mut State, new_content: String, edit: Option<Edit>) -> Vec<Effect> {
+    let Some(edit) = edit else {
         return vec![];
     };
+    let doc = &mut state.docs[state.active];
+    let was_dirty = doc.dirty();
+    doc.commit_rewrite(new_content, edit.clone());
     let mut fx = vec![Effect::ApplyEdit { id: doc.id, edit }];
     if was_dirty != doc.dirty() {
         fx.extend(title_effect(state));
@@ -1762,7 +1765,10 @@ fn replace_current(state: &mut State, selection: (usize, usize)) -> Vec<Effect> 
     let Some(rep) = replaced else {
         return vec![];
     };
-    let mut fx = apply_rewrite(state, rep.text);
+    // The place of the match is known. A comparison of the texts could name another one
+    // between equal letters, and Undo would put the caret there (#520).
+    let edit = (rep.edit.removed != rep.edit.inserted).then_some(rep.edit);
+    let mut fx = apply_rewrite(state, rep.text, edit);
     let content = state.docs[state.active].content();
     // As in `replace_all`, an empty match right behind the new text does not count (#497,
     // #514). At the end of the text there is nothing behind it.
@@ -1804,7 +1810,8 @@ fn replace_all_matches(state: &mut State, mut selection: (usize, usize)) -> Vec<
     if replaced == 0 {
         return vec![];
     }
-    let mut fx = apply_rewrite(state, new_content);
+    let edit = history::diff(state.docs[state.active].content(), &new_content);
+    let mut fx = apply_rewrite(state, new_content, edit);
     state.find.current = None;
     state.find.ordinal = 0;
     // The replacement may contain the query, so count again in the new text.
@@ -1830,7 +1837,8 @@ fn text_operation(
         return vec![];
     }
     let (start, end) = applied.selection;
-    let mut fx = apply_rewrite(state, applied.content);
+    let edit = history::diff(content, &applied.content);
+    let mut fx = apply_rewrite(state, applied.content, edit);
     // The highlight and the count were for the old text (#165).
     fx.extend(refresh_find_after_edit(state));
     fx.push(Effect::RevealRange { start, end });
@@ -1922,8 +1930,10 @@ mod tests {
         let save = save_as(&mut s, blank, "/tmp/note.txt");
         load(&mut s, "/tmp/a.txt", "a");
         update(&mut s, write_done(&save));
-        let tabs: Vec<_> = s.docs.iter().map(|d| (d.title(), d.content())).collect();
-        assert_eq!(tabs, [("note.txt", ""), ("a.txt", "a")]);
+        let tabs: Vec<_> = (s.docs.iter())
+            .map(|d| (d.title().into_owned(), d.content()))
+            .collect();
+        assert_eq!(tabs, [("note.txt".into(), ""), ("a.txt".into(), "a")]);
     }
 
     #[test]
@@ -2444,6 +2454,51 @@ mod tests {
             !title.contains('/'),
             "the title must not leak any directory component"
         );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_file_whose_name_is_not_utf_8_gets_its_language() {
+        use std::ffi::OsStr;
+        use std::os::unix::ffi::OsStrExt;
+        let path = |bytes: &[u8]| PathBuf::from(OsStr::from_bytes(bytes));
+
+        // When it is loaded.
+        let mut s = State::default();
+        let fx = update(
+            &mut s,
+            Message::FileLoaded {
+                path: path(b"/old/caf\xe9.rs"),
+                content: "fn main() {}".to_string(),
+                encoding: FileEncoding::default(),
+                lossy: false,
+                disk: None,
+            },
+        );
+        assert_eq!(s.active_doc().language(), "Rust");
+        assert!(matches!(
+            &fx[..],
+            [Effect::SetTitle { title, .. }] if title == "caf\u{FFFD}.rs"
+        ));
+
+        // And when it is saved under another name.
+        let id = s.active_doc().id;
+        let new = path(b"/old/caf\xe9.py");
+        let chosen = Message::SavePathChosen {
+            id,
+            path: new.clone(),
+        };
+        update(&mut s, chosen);
+        let done = Message::FileSaved {
+            id,
+            path: new,
+            disk: Some(meta(3, 3)),
+            content: s.active_doc().content().into(),
+            encoding: FileEncoding::default(),
+        };
+        update(&mut s, done);
+        assert_eq!(s.active_doc().language(), "Python");
+        assert_eq!(s.active_doc().title(), "caf\u{FFFD}.py");
     }
 
     // ---- Language selection (#32) -----------------------------------------
@@ -3536,6 +3591,61 @@ mod tests {
         assert_eq!(s.active_doc().content(), "a;\nb;");
     }
 
+    #[test]
+    fn replace_after_undo_takes_the_match_that_came_back() {
+        // Regression (#520): between equal letters Undo put the caret behind the second
+        // of them, and `Replace` took that one.
+        for (text, query, replacement, at) in [
+            ("a  b\nsee  here", " ", "", (1, 2)),
+            // A comparison of the texts would find an `a` put in at the start.
+            ("bbb", "b", "ab", (1, 2)),
+        ] {
+            let mut s = regex_replace(text, query, replacement);
+            let first = update(&mut s, Message::ReplaceNext { selection: at });
+            let (once, next) = (s.active_doc().content().to_string(), s.find.current);
+            assert_eq!(reveal(&first), next.map(|m| (m.start, m.end)));
+            let fx = update(&mut s, Message::Undo);
+            assert_eq!(reveal(&fx), Some((at.1, at.1)), "{text:?}");
+            update(
+                &mut s,
+                Message::ReplaceNext {
+                    selection: (at.1, at.1),
+                },
+            );
+            assert_eq!((s.active_doc().content(), s.find.current), (&*once, next));
+        }
+    }
+
+    proptest! {
+        /// Undo of the first `Replace`, and `Replace` again, is as if it was not undone
+        /// (#520).
+        #[test]
+        fn replace_undo_replace_is_replace(
+            text in "[abé \n\r]{0,12}",
+            query in prop::sample::select(vec![
+                "a", "b", " ", "é", "a+", "aa", "a*", "$", "\n", "(?s).+",
+            ]),
+            replacement in r"[abé \n\r]{0,3}|\$\{0\}[ab]?|[ab]\$0",
+            nth in 0usize..12,
+        ) {
+            let mut s = regex_replace(&text, query, &replacement);
+            let matcher = Matcher::new(query, s.find.options).expect("compiles");
+            let matches = matcher.find_all(&text);
+            if let Some(m) = matches.get(nth % matches.len().max(1)) {
+                s.find.current = Some(*m);
+                update(&mut s, Message::ReplaceNext { selection: (m.start, m.end) });
+                let once = (s.active_doc().content().to_string(), s.find.current);
+                if once.0 != text {
+                    let fx = update(&mut s, Message::Undo);
+                    let (caret, _) = reveal(&fx).expect("Undo says where the caret goes");
+                    prop_assert_eq!(caret, m.end);
+                    update(&mut s, Message::ReplaceNext { selection: (caret, caret) });
+                    prop_assert_eq!((s.active_doc().content(), s.find.current), (&*once.0, once.1));
+                }
+            }
+        }
+    }
+
     proptest! {
         /// Pressing `Replace` once for each match gives what `Replace All` gives (#497,
         /// #514), for searches that the new text neither makes nor breaks.
@@ -3744,6 +3854,10 @@ mod tests {
             "an identity replace must not dirty"
         );
         assert!(reveal(&fx).is_some());
+        assert!(
+            !fx.iter().any(|e| matches!(e, Effect::ApplyEdit { .. })),
+            "no edit, so no undo step"
+        );
 
         // Replace all does not change the text either, but the match was selected, and
         // afterwards nothing is (#281).
@@ -6400,7 +6514,7 @@ mod tests {
         let save = save_as(&mut s, blank, "/t/blank.txt");
         load(&mut s, "/t/a.txt", "a");
         update(&mut s, write_done(&save));
-        let titles: Vec<&str> = s.docs.iter().map(Document::title).collect();
+        let titles: Vec<_> = s.docs.iter().map(Document::title).collect();
         assert_eq!(titles, ["blank.txt", "a.txt"]);
     }
 

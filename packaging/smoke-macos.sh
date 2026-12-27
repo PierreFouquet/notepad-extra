@@ -14,7 +14,9 @@ cleanup() {
   [ -z "$OPENER" ] || kill "$OPENER" 2>/dev/null || true
   # An image that is still busy stays mounted, and its files cannot be removed. That
   # must not fail a smoke that has passed.
-  hdiutil detach "$WORK/image" >/dev/null 2>&1 || true
+  # Only with something in it: an empty folder has no image mounted on it.
+  [ -z "$(ls -A "$WORK/image" 2>/dev/null)" ] || diskutil eject "$WORK/image" >/dev/null 2>&1 ||
+    hdiutil detach "$WORK/image" >/dev/null 2>&1 || true
   rm -rf "$WORK" || true
 }
 trap cleanup EXIT
@@ -26,7 +28,11 @@ fail() {
 
 DMGS=("$ROOT"/target/release/bundle/osx/*.dmg)
 [ "${#DMGS[@]}" -eq 1 ] && [ -f "${DMGS[0]}" ] || fail "expected exactly one .dmg, found: ${DMGS[*]}"
-hdiutil attach -nobrowse -readonly -mountpoint "$WORK/image" "${DMGS[0]}" >/dev/null
+mkdir "$WORK/image"
+# macOS 27 deprecates hdiutil (#205). It is still tried where diskutil cannot attach the
+# image, and what diskutil says then stays in the log.
+diskutil image attach --mountOptions nobrowse --readOnly --mountPoint "$WORK/image" "${DMGS[0]}" >/dev/null ||
+  hdiutil attach -nobrowse -readonly -mountpoint "$WORK/image" "${DMGS[0]}" >/dev/null
 [ "$(readlink "$WORK/image/Applications")" = /Applications ] ||
   fail "the image has no link to /Applications"
 APP="$WORK/Notepad Extra.app"

@@ -22,3 +22,4 @@ save does not succeed, it stays open.
 - A document whose save fails or is cancelled is never lost.
 - Documents that were already written stay saved. Quitting again asks only about the rest.
 - After a cancelled save, a later save that succeeds does not suddenly close the tab or the app.
+- A tab that is closed in the meantime needs no saving any more, so it does not call quitting off (#313).

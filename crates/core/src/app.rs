@@ -6780,6 +6780,11 @@ mod tests {
         }
     }
 
+    /// Whether document `id` is open.
+    fn is_in(s: &State, id: TabId) -> bool {
+        s.docs.iter().any(|d| d.id == id)
+    }
+
     impl World {
         /// Send `message` and carry out its effects as the shell does. No text may be lost
         /// on the way.
@@ -6789,7 +6794,11 @@ mod tests {
             let (saves, answers) = match &message {
                 Message::SaveRequested => (Some(s.active_doc().id), false),
                 Message::TabCloseSave(id) => (Some(*id), false),
-                Message::OverwriteConfirmed { id } => (Some(*id), true),
+                Message::OverwriteConfirmed { id } => {
+                    // Without a file there is nothing to overwrite: its "Save As" has failed.
+                    let doc = s.docs.iter().find(|d| d.id == *id);
+                    (doc.and_then(|doc| file_of(s, doc)).map(|_| *id), true)
+                }
                 Message::SavePathChosen { id, path } => {
                     self.place.insert(*id, path.clone());
                     (Some(*id), true)
@@ -6803,13 +6812,16 @@ mod tests {
                 self.save_all = saves_all;
             }
             // An answer can still come after its tab is closed, for example from the file picker.
-            let is_open = |id| s.docs.iter().any(|d| d.id == id);
-            if saves.is_some_and(is_open) || matches!(message, Message::SaveAsRequested { .. }) {
+            if saves.is_some_and(|id| is_in(s, id))
+                || matches!(message, Message::SaveAsRequested { .. })
+            {
                 self.given_up.clear();
             }
             let discards = matches!(message, Message::TabCloseDiscard(_));
             let (before, files) = (s.docs.clone(), self.files.clone());
             let effects = update(s, message);
+            // The question about a file goes away with its tab (#313).
+            self.overwrite.take_if(|id| !is_in(s, *id));
             for doc in &before {
                 let Some(path) = self.place.get(&doc.id).cloned() else {
                     continue;
@@ -6881,7 +6893,7 @@ mod tests {
                 }
             }
             for doc in before {
-                if s.docs.iter().any(|d| d.id == doc.id) {
+                if is_in(s, doc.id) {
                     continue;
                 }
                 prop_assert!(
@@ -6896,6 +6908,14 @@ mod tests {
                 let replaced = !doc.dirty() && other_tab.is_some_and(|(id, _)| *id != Some(doc.id));
                 prop_assert!(discards || told || in_file || replaced, "a text is lost");
             }
+            // Whatever waits can still go on: its save is on its way, or the user is asked.
+            for id in s.pending_quit.iter().flatten().chain(&s.pending_close) {
+                let is_asked = self.overwrite == Some(*id) || self.picking.contains(id);
+                let goes_on = is_in(s, *id) && (is_asked || s.is_being_saved(*id));
+                prop_assert!(goes_on, "{} waits for nothing", id);
+            }
+            let is_done = s.pending_quit == Some(vec![]) && s.saves.is_empty();
+            prop_assert!(!is_done, "quitting waits for nothing");
             for doc in &s.docs {
                 let Some(path) = &doc.path else { continue };
                 if doc.dirty() || doc.disk_status != DiskStatus::InSync {
@@ -6932,6 +6952,33 @@ mod tests {
             self.picking.retain(|&picking| picking != id);
             self.overwrite.take_if(|asked| *asked == id);
             self.send(s, Message::SavePathChosen { id, path })
+        }
+
+        /// The file at `path` opens. It takes the place of an empty tab that is alone.
+        fn open(&mut self, s: &mut State, path: PathBuf) -> Result<(), TestCaseError> {
+            // While it is being written, the app would read a part of it. That is #211.
+            let is_written = self.running.iter().any(|(_, busy, ..)| *busy == path);
+            let content = self.files.get(&path).cloned();
+            let Some(content) = content.filter(|_| !is_written) else {
+                return Ok(());
+            };
+            if s.tab_of(&path).is_none() {
+                self.place.insert(s.next_id, path.clone());
+                if let [doc] = &s.docs[..]
+                    && doc.is_pristine_blank()
+                    && !s.is_being_saved(doc.id)
+                {
+                    self.closing.insert(doc.id, true);
+                }
+            }
+            let loaded = Message::FileLoaded {
+                path,
+                disk: Some(file_with(&content)),
+                content,
+                encoding: FileEncoding::default(),
+                lossy: false,
+            };
+            self.send(s, loaded)
         }
 
         /// The watch looks at the file at `path` and tells every tab that has it.
@@ -6980,7 +7027,13 @@ mod tests {
                 self.look(s, &path);
             }
             self.running.remove(index);
-            if self.newest.get(&path) == Some(&(Some(id), content)) {
+            // A newer save of the tab can have the same text and still go on.
+            let is_next = |save: &Save| save.id == Some(id) && save.waiting.is_some();
+            let goes_on = s
+                .saves
+                .iter()
+                .any(|save| save.path == path && is_next(save));
+            if !goes_on && self.newest.get(&path) == Some(&(Some(id), content)) {
                 self.newest.remove(&path);
             }
             let failed = path.clone();
@@ -7016,9 +7069,27 @@ mod tests {
         }
     }
 
-    /// What the user, the drives and other programs do, one after the other, for [`play`].
+    /// What the user, the drives and other programs do, one after the other, for [`play`]. In
+    /// half of the cases the app waits for a file picker and two questions from the start:
+    /// something is typed in each tab, the two files change, and the user quits with
+    /// "Save all".
     fn steps() -> impl Strategy<Value = Vec<(u8, usize)>> {
-        prop::collection::vec((0u8..28, 0usize..4), 0..60)
+        let quit = [
+            (4, 0),
+            (0, 0),
+            (20, 0),
+            (4, 1),
+            (0, 0),
+            (20, 1),
+            (4, 2),
+            (0, 0),
+            (15, 0),
+        ];
+        let steps = prop::collection::vec((0u8..32, 0usize..4), 0..60);
+        (any::<bool>(), steps).prop_map(move |(quits, steps)| {
+            let start = if quits { &quit[..] } else { &[] };
+            [start, &steps].concat()
+        })
     }
 
     /// Play these steps with three tabs, and let every write end after that.
@@ -7115,7 +7186,15 @@ mod tests {
                     let fails = (serial % 3 > 0).then_some(rest);
                     w.end(&mut s, tab, Some(fails))?;
                 }
-                22.. if tab < w.running.len() => w.end(&mut s, tab, None)?,
+                22..=26 if tab < w.running.len() => w.end(&mut s, tab, None)?,
+                // A file picker is closed without a choice.
+                28 if tab < w.picking.len() => {
+                    let id = w.picking.remove(tab);
+                    w.abandon(&mut s, id)?;
+                }
+                29 if s.docs.len() < 6 => w.send(&mut s, Message::NewTab)?,
+                30 if s.docs.len() < 6 => w.open(&mut s, path)?,
+                31 => w.send(&mut s, Message::KeepMine { id })?,
                 _ => {}
             }
             if w.has_quit {

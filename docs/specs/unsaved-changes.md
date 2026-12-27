@@ -169,7 +169,6 @@ The app shows which files have unsaved changes and asks before it throws any of 
   `keyboard::tests::a_click_right_after_ctrl_q_does_not_discard_anything`,
   `tests::the_question_about_quitting_counts_again_when_a_save_ends`,
   `ui_tests::the_question_about_quitting_says_how_many_documents_are_unsaved_now`,
-  `tests::the_quit_bar_does_not_count_tabs_that_close_after_a_slow_save`,
   `app::tests::save_all_on_quit_writes_every_titled_doc_then_exits`,
   `app::tests::save_all_on_quit_picks_a_path_for_an_untitled_doc_then_exits`,
   `app::tests::save_all_fires_only_for_dirty_docs`,
@@ -234,4 +233,5 @@ The app shows which files have unsaved changes and asks before it throws any of 
 | #448 | While the app asks about quitting, the question always says how many documents are unsaved now, and it goes away when none is. `Discard all` only counts for the documents the user was asked about. If another one has changed, the app asks again | accepted |
 | #338 | The question about closing a tab goes away when nothing is left to save, for example because Undo has taken the changes back. The tab stays open | accepted |
 | #313 | If a tab that quitting waits for is closed, quitting goes on with the next file instead of stopping, and closes the app if there is none. That is so for the tab the app asks about, and for an `Untitled` one while its file picker is open | accepted |
+| #313 | The app also closes if a file opens in the place of the last tab that quitting waited for. That is an `Untitled` tab whose text was deleted again while its file picker is open | proposed |
 | #305 | The app ignores an answer that comes within about half a second after a question or message with buttons appears (ADR-0273). So a double click on `Overwrite` or `Don’t Save` no longer answers the next question too | accepted |

@@ -58,7 +58,7 @@ index e1edbd2..8a4eece 100644
 -[profile.test]
 -opt-level = 1
 diff --git a/src/buffer.rs b/src/buffer.rs
-index 369f861..4727368 100644
+index 369f861..88648f0 100644
 --- a/src/buffer.rs
 +++ b/src/buffer.rs
 @@ -260,7 +260,8 @@ impl Buffer {
@@ -207,7 +207,36 @@ index 369f861..4727368 100644
                  }
  
                  if let Some(cursor_x) = cursor_x_opt {
-@@ -1250,9 +1285,10 @@ impl Buffer {
+@@ -1227,18 +1262,28 @@ impl Buffer {
+                 match lines.cmp(&0) {
+                     cmp::Ordering::Less => {
+                         for _ in 0..-lines {
++                            let from = cursor;
+                             (cursor, cursor_x_opt) =
+                                 self.cursor_motion(font_system, cursor, cursor_x_opt, Motion::Up)?;
++                            // NOTEPAD-EXTRA(#499): in the first row, looking for it again is no use
++                            if cursor == from {
++                                break;
++                            }
+                         }
+                     }
+                     cmp::Ordering::Greater => {
+                         for _ in 0..lines {
++                            let from = cursor;
+                             (cursor, cursor_x_opt) = self.cursor_motion(
+                                 font_system,
+                                 cursor,
+                                 cursor_x_opt,
+                                 Motion::Down,
+                             )?;
++                            // NOTEPAD-EXTRA(#499): the same in the last row
++                            if cursor == from {
++                                break;
++                            }
+                         }
+                     }
+                     cmp::Ordering::Equal => {}
+@@ -1250,9 +1295,10 @@ impl Buffer {
                      cursor.index = line
                          .text()
                          .unicode_word_indices()

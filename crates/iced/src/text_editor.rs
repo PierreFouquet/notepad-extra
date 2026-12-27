@@ -5968,6 +5968,63 @@ mod tests {
         }
     }
 
+    /// With less than a page left, a page key goes as far as it can. A short row in between does not
+    /// change the column.
+    #[test]
+    fn a_page_key_goes_to_the_first_or_the_last_row_and_keeps_the_column() {
+        use Motion::{Down, PageDown, PageUp, Up};
+        for (keys, line) in [
+            (vec![PageDown], 2),
+            (vec![Down, PageDown], 2),
+            (vec![Down, PageDown, PageUp], 0),
+            (vec![PageDown, Up, Up, Up, PageDown], 2),
+        ] {
+            let mut content = lay_out_at(400.0, Wrapping::None, "abcdef\na\nabcdef");
+            put_caret(&mut content, 0, 4);
+            for &key in &keys {
+                content.perform(Action::Move(key));
+            }
+            let expected = Position { line, column: 4 };
+            assert_eq!(content.cursor().position, expected, "{keys:?}");
+        }
+        // The same if the last row is the short one, and the caret has already stopped there.
+        for (stop, back, line, text) in [(Down, Up, 0, "abcdef\na"), (Up, Down, 1, "a\nabcdef")] {
+            let mut content = lay_out_at(400.0, Wrapping::None, text);
+            put_caret(&mut content, line, 4);
+            for key in [stop, stop, back] {
+                content.perform(Action::Move(key));
+            }
+            let expected = Position { line, column: 4 };
+            assert_eq!(content.cursor().position, expected, "{back:?} in {text:?}");
+        }
+    }
+
+    /// Page Down in the last row and Page Up in the first one look for the caret once, and not
+    /// once for each row of the window. In a long line, that takes a while.
+    #[test]
+    fn a_page_key_with_nowhere_to_go_costs_no_more_than_an_arrow_key() {
+        let mut content = lay_out_at(400.0, Wrapping::None, &"word ".repeat(4_000));
+        for (arrow, page) in [
+            (Motion::Down, Motion::PageDown),
+            (Motion::Up, Motion::PageUp),
+        ] {
+            let mut time = |key: Motion| {
+                let once = |_| {
+                    let start = std::time::Instant::now();
+                    content.perform(Action::Move(key));
+                    start.elapsed()
+                };
+                (0..20).map(once).min().unwrap()
+            };
+            // The window has 48 rows.
+            let (arrow_time, page_time) = (time(arrow), time(page));
+            assert!(
+                page_time < arrow_time * 10,
+                "{page:?} took {page_time:?}, {arrow:?} {arrow_time:?}"
+            );
+        }
+    }
+
     /// Between two blanks at which a line wraps, and between two letters that share a glyph, no
     /// glyph starts or ends at the caret. A key still goes on from its row.
     #[test]

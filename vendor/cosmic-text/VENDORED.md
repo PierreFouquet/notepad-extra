@@ -82,6 +82,9 @@ The authors' cure is
   direction too: in front of such a letter is its end.
   A letter can have several glyphs, such as one for each accent. They count as one letter, so that the caret
   is in front of all of them or behind all of them.
+  Page Up and Page Down are a row of single steps, and each step looks for the caret from the start of its
+  line. Now that the caret can stay where it is, they stop at the first step that does not move it. If not,
+  Page Down in the last row of a line of 500 KB would take 0.1 s instead of 3 ms.
 
 On the main branch of cosmic-text (`f9a7e68`, 2026-12-15) none of the four is fixed. None has been offered
 to its authors yet. All four changes also fit there.
@@ -114,7 +117,7 @@ The exact difference is in [`notepad-extra.patch`](notepad-extra.patch). In word
 - **`src/buffer.rs`** has the commit `83e8bd2`, unchanged: `shape_until_scroll` starts by bringing the scroll
   position back to the last line (#284). Our own changes are that `Motion::PreviousWord` goes through the words
   forwards (#321), that `Buffer::new_empty` sets `tab_width` to 4 instead of 8 (#470), and `layout_cursor`,
-  `Motion::LayoutCursor`, `Motion::Up` and `Motion::Down` (#499).
+  `Motion::LayoutCursor`, `Motion::Up`, `Motion::Down` and `Motion::Vertical` (#499).
 - **`Cargo.toml`** is the published one without the sections `[[test]]`, `[[bench]]`,
   `[dev-dependencies.*]` and `[profile.test]`. They are only for building cosmic-text on its own, and
   name files that are not copied here. A `NOTEPAD-EXTRA(#149)` comment at the top says so.

@@ -436,7 +436,7 @@ bash scripts/coverage.sh                      # core + syntax: ≥ 99 % lines, a
 PROPTEST_CASES=1 bash scripts/coverage.sh     # the same gate with one proptest case: it must still hold (no proptest luck); CI pins PROPTEST_RNG_SEED=1
 cargo metadata --locked --format-version 1 --manifest-path crates/core/fuzz/Cargo.toml >/dev/null   # fuzz lockfile in sync
 cargo check --locked --manifest-path crates/core/fuzz/Cargo.toml   # fuzz targets still compile against the core API (running them needs nightly + cargo-fuzz)
-LICENSE_AUDIT_ONLINE=1 bash scripts/license-audit.sh --check       # no copyleft-only dependency on any system; packaging/CRATE-LICENSES.md matches Cargo.lock
+LICENSE_AUDIT_ONLINE=1 bash scripts/license-audit.sh --check       # no copyleft-only dependency on any system; the crate list and the licence texts in packaging/ match Cargo.lock
 PACKAGING_DEPS_ONLINE=1 bash scripts/packaging-deps.sh --check     # packaging/deps/* match Cargo.lock
 bash scripts/no-c-code.sh                     # no crate compiles C code on Linux, Windows or macOS (ADR-0002)
 bash scripts/no-c-code.sh --self-test         # that script's own test, offline
@@ -469,12 +469,13 @@ OS_FLOORS_ONLINE=1 bash scripts/os-floors.sh  # exit status sums 1 (a floor is d
   run `cargo check`, so that `Cargo.lock` is up to date (the scripts below stop if it is
   not), regenerate the detached fuzz
   lockfile (`cargo generate-lockfile --manifest-path crates/core/fuzz/Cargo.toml`),
-  refresh `packaging/CRATE-LICENSES.md` and the distro dependency lists
+  refresh `packaging/CRATE-LICENSES.md`, `packaging/THIRD-PARTY-LICENSES.txt` and the distro dependency lists
   (`LICENSE_AUDIT_ONLINE=1 scripts/license-audit.sh --write`,
   `PACKAGING_DEPS_ONLINE=1 scripts/packaging-deps.sh`; without the variables cargo
   stays offline and stops if it lacks a crate), and keep
   `cargo audit` clean (`.cargo/audit.toml` lists the assessed ignores, ADR-0100). Prefer
-  promoting a crate already in `Cargo.lock`. A crate that `dlopen`s a system
+  promoting a crate already in `Cargo.lock`. A new two-face needs
+  `WRITE_ACKNOWLEDGEMENTS=1 cargo test -p notepad-syntax --test acknowledgements` before the licence script. A crate that `dlopen`s a system
   library at runtime (as `rfd` does `libdbus-1`, and winit the X11 / Wayland /
   xkbcommon libraries) must have that library named in the deb `depends` and rpm
   `requires` in `crates/iced/Cargo.toml`, in the README's Linux prerequisites and in

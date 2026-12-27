@@ -20,6 +20,7 @@ APP="$ROOT/target/release/bundle/osx/Notepad Extra.app"
 [ -s "$APP/Contents/Resources/Notepad Extra.icns" ] || { echo "the app bundle has no icon" >&2; exit 1; }
 
 cp "$ROOT/LICENSE" "$APP/Contents/Resources/LICENSE" # (#198)
+cp "$ROOT/packaging/THIRD-PARTY-LICENSES.txt" "$APP/Contents/Resources/" # (#204)
 
 # Seal the whole bundle (#188). Without this a downloaded copy is "damaged" to
 # Gatekeeper, because the linker signs only the executable, and only on Apple silicon.

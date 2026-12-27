@@ -1,7 +1,7 @@
 # Dependencies and licences
 
 Status: accepted
-Issue: #157, #17, #47, #129, #131, #145, #149, #159, #168, #198, #266, #316, #471
+Issue: #157, #17, #47, #129, #131, #145, #149, #159, #168, #198, #204, #266, #316, #471
 
 Which code from others the project uses, under which conditions, and how that is checked.
 
@@ -36,6 +36,18 @@ Which code from others the project uses, under which conditions, and how that is
   choice. It reads `MIT/Zlib AND ISC` as `(MIT OR Zlib) AND ISC`, because that is stricter. If a crate
   names no licence, or one that the check cannot read, it fails until a person has looked at it
   (ADR-0097).
+- `packaging/THIRD-PARTY-LICENSES.txt` holds the notices and licence texts of everything that is
+  built into the app on Linux, Windows or macOS: the crates that the app is linked with, the copies
+  of other people's code, the fonts, the syntaxes and themes, and Rust's standard library with the
+  crates in it. A text that several of them share is in it once. Crates that only the tests or the
+  build use are not. It also holds the texts of the AppImage's runtime, in a part that says so.
+- The texts are the crates' own files. For a crate that ships none, the file holds the notice of
+  its project, or else the standard text of its licence and its authors (ADR-0276).
+- It does not collect notices that stand only at the top of source files (ADR-0276).
+- Microsoft's C runtime is linked into the Windows program (ADR-0074) and has no text in the file
+  (ADR-0276).
+- The check fails for a font in a crate that the script does not know, and for a release of the
+  AppImage's runtime whose texts are not there. It does not notice new texts in a new Rust.
 - `THIRD-PARTY.md` lists code and fonts that are copied into this repository, with where they come
   from, their licence and what was changed.
 
@@ -64,11 +76,14 @@ Which code from others the project uses, under which conditions, and how that is
 ## Out of scope
 
 - How the distributions package the crates for themselves.
-- The licence texts of the crates and the font inside our own packages (#204).
+- How the portable `.exe` shows the licence texts (#204).
 
 ## Acceptance
 
 - Licences: `scripts/license-audit.sh --check`, `scripts/license-audit.sh --self-test`.
+- Licence texts: `scripts/license-audit.sh --check` fails when the file is out of date, and its
+  self-test makes the texts of made-up crates. The notices of the syntaxes and themes:
+  `the_notices_of_the_syntaxes_and_themes_are_up_to_date`.
 - Lists for distributions: `scripts/packaging-deps.sh --check`, `scripts/packaging-deps.sh --self-test`.
 - LF line endings: `declared_os_floors_match_the_support_floors_file` fails on Windows without them.
 - Patched crates: `scripts/vendored-crates.sh check`, `scripts/vendored-crates.sh audit`.
@@ -94,4 +109,5 @@ Which code from others the project uses, under which conditions, and how that is
 | #471 | `gentoo-crates.txt` names every crate from crates.io in `Cargo.lock`, because cargo does not build without one of them (ADR-0265) | accepted |
 | #473 | The crates are on their newest releases, `notify` 9.0.1 among them (ADR-0214) | accepted |
 | #488 | `proc-macro2` is on its newest release, 1.0.112 (ADR-0214) | accepted |
+| #204 | One generated file holds the licence texts of everything that is built into the app, and the licence check fails when it is out of date | accepted |
 | #266 | Every difference between our editor widget and iced's has its marker, and a script that compares the two checks it | accepted |

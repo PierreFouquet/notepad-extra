@@ -39,10 +39,13 @@ How files are opened and saved. The app changes nothing in them that the user di
   for drives with ext2, ext3, ext4, btrfs, xfs, f2fs, bcachefs, FAT, exFAT, tmpfs or overlayfs (ADR-0241,
   ADR-0264). So if the disk is full, or the app or the computer stops in the middle of a save, the old text
   is still there. The new text goes into a second file first, so the disk needs room for both. On a full
-  one, even a save that makes the file shorter fails.
+  one, even a save that makes the file shorter fails, and so does one in the top folder of a drive with
+  FAT12 or FAT16 if its 512 places for names are used up. A long name takes several of them.
 - After a crash, that second file can be left beside the first, under a name like
   `notes.txt.525d152d2504878b.tmp`. It can hold the last changes, which are nowhere else, so look into
-  it before you delete it.
+  it before you delete it. On a drive with FAT, first copy the file itself to another drive: the two can
+  share one place there, and then whoever deletes the second one also destroys the file. On exFAT and ext2,
+  it can happen that only the second one is left, with all of the new text (ADR-0264).
 - After such a save, another program that still has the file open goes on with the old one, and what it
   writes there is lost, for example more lines of a log. If the file itself, and not its folder, is
   shared with a container such as Docker's, the container keeps the old text until it is started again
@@ -50,7 +53,8 @@ How files are opened and saved. The app changes nothing in them that the user di
 - A save keeps the owner, the permissions, the access list (rights for single users and groups), the
   tags (notes that a file manager or another program has put on the file) and the security label (used
   by SELinux). A file that was moved out of an encrypted folder stays encrypted. If the file was opened
-  through a symbolic link, the link stays, and the file behind it is saved.
+  through a symbolic link, the link stays, and the file behind it is saved. On Linux, the date on which the
+  file was created becomes that of the save if a new file takes its place (ADR-0236).
 - On Linux, the text goes straight into the old file if a new one would lose something or may not be
   made. Then a full disk or a crash can still leave it incomplete. That is so if the file has a second
   name (a hard link), if a new one would get another owner, group, access list, tag or label or would
@@ -58,7 +62,8 @@ How files are opened and saved. The app changes nothing in them that the user di
   such as a Windows share (ADR-0241, #407).
 - On a drive with FAT or exFAT, a save on Linux loses the hidden and the system attribute that a file can
   have from Windows. On exFAT the file also gets the letters with which its name was typed, for example on
-  the command line: `notes.txt` for `Notes.txt` (ADR-0264).
+  the command line: `notes.txt` for `Notes.txt`. On FAT, a `.bat`, `.com` or `.exe` file that Linux shows as
+  executable is no longer that after a save, until the drive is plugged in again (ADR-0264).
 - A save is done only when the text is on the drive, so a network drive that is full gives an error too. Its
   file can be cut off then, but the text is still in the tab, which stays unsaved. The system cannot wait
   for everything, for example not for a pipe or for some network drives. There, a save is done once the
@@ -130,6 +135,8 @@ How files are opened and saved. The app changes nothing in them that the user di
 - #437: on Linux, the same can happen on types of drives that nobody has tried yet, such as most of those
   that a program provides instead of the system (FUSE). It can also happen on Windows shares, NTFS disks,
   NFS, ZFS and sshfs. A swap was tried on these and lost something, so they stay as they are (ADR-0241).
+- #552: on Linux, a new file on a stick with FAT can be gone if the stick is pulled out right after the first
+  save. This can happen if its folder is new too, or had no room left for another name.
 - #510: on Windows, a save to a network drive that is full can still look as if it had worked, if the drive
   refuses to wait. The tab counts as saved, but the file on the drive is cut off. There is no second way to
   wait there (ADR-0269).
@@ -263,8 +270,9 @@ How files are opened and saved. The app changes nothing in them that the user di
   not on the list, more than 20 of them fail then. On bcachefs two fail in any case, because it allows longer
   names than they expect. On FAT and exFAT ten do, because these have no permissions, links, pipes or
   times before 1980.
-- No test: a save on a FAT drive that belongs to root and to which everybody may write, or on a very old kind
-  of FAT that has only short names (ADR-0264). Both were tried by hand in the virtual machine too.
+- No test: a save on a FAT drive that belongs to root and to which everybody may write, or on one that is
+  mounted with the type `msdos`, which has only short names (ADR-0264). Both were tried by hand in the
+  virtual machine too.
 - Only if the program with the tests is on a disk and not in memory, and waiting is not switched off, as some
   builds of packages do: a save really waits, with and without a swap, and an error that comes meanwhile is one
   of the save. Elsewhere the tests say that they see nothing. On GitHub they fail then.
@@ -274,7 +282,8 @@ How files are opened and saved. The app changes nothing in them that the user di
   fails if the save does not ask for it any more. The save itself was tried by hand in a virtual machine,
   on ext4 and f2fs and through overlayfs.
 - Only if root runs the tests: a file of another owner keeps it. Only if an ordinary user runs them, as
-  in CI: a read-only file is not replaced, and a tag that may not be read stays.
+  in CI: a read-only file is not replaced, a tag that may not be read stays, and a file in a folder that may
+  not be listed is replaced.
 - No test: the system's file pickers themselves.
 - First contact: `evals/open-and-save.md`.
 

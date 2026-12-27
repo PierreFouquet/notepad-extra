@@ -218,9 +218,9 @@ fn swap_in(
 
     // Only a new file is refused with these, and the old one can still be written into: the
     // folder is protected, the longer name is too long, or something is mounted on the file
-    // itself, as in a container. Or the drive has a very old kind of FAT, which knows only short
-    // names and cuts the longer one down to that of the old file. After any other error, such as
-    // a full or a failing disk, the old text must not be emptied.
+    // itself, as in a container. Or somebody has mounted a FAT drive with the type `msdos`, which
+    // knows only short names and cuts the longer one down to that of the old file. After any other
+    // error, such as a full or a failing disk, the old text must not be emptied.
     const NO_NEW_FILE: [io::ErrorKind; 5] = [
         AlreadyExists,
         PermissionDenied,

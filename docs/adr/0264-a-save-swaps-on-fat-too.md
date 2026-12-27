@@ -41,8 +41,11 @@ takes its place.
   save: 91 on FAT, 27 on exFAT and 364 on the others. All of this was tried in a virtual machine with
   virtual drives, not with a real stick (#437).
 - Between the two waits there is a moment at which both names lead to the new text on FAT (6 of the 91).
-  When the save is done, only one is left. The other order has no such moment on FAT, but on exFAT the old
-  name was gone at 2 of 28 moments, and the text was only in the `.tmp` file.
+  When the save is done, only one is left. After a cut in that moment, the text of the file is lost if
+  somebody deletes the `.tmp` file and then writes another one. The other order has no such moment on FAT,
+  but on exFAT the old name was gone at 2 of 28 moments, and the text was only in the `.tmp` file. A drive
+  that does not write in the given order can also do that with the order that was chosen (2 of 62 moments
+  on exFAT).
 - A save takes longer, in the background. On a laptop with an SSD and ext4 it took 2.2 ms instead of 1.3 ms
   for 1 KB, and 2.6 ms instead of 1.7 ms for 100 KB. For 12 MB, 35 instead of 34 ms, it hardly shows. The
   first of the two waits took 1 to 9 ms on a virtual stick that writes 20 MB a second. A real stick or a
@@ -50,8 +53,13 @@ takes its place.
 - If one of the two waits fails, the save fails although the new text is in the file. The tab stays unsaved,
   and the next save asks first, as after any save that has failed (ADR-0271). If the tab is gone by then, the
   text comes back as a new one (ADR-0249).
+- On FAT, exFAT, f2fs and bcachefs, the date on which a file was created becomes that of the save now, as
+  ADR-0236 says for every swap. Before, it stayed. Windows shows this date in the properties of a file.
+- Desktops mount FAT in a way that shows only `.bat`, `.com` and `.exe` files as executable (`showexec`). After
+  a save, such a file is no longer that, because Linux goes by the `.tmp` name that it had at first, and does
+  not say that it refuses the old permissions. It is executable again when the drive is plugged in again.
 - A folder that the user may not list cannot be waited for. The save counts as done then.
 - A drive that belongs to root and that everybody may write to (`umask=000`) works too, because the save
   sets permissions only if they differ. If they may not be set, it writes into the old file as before. It
-  also does that on a very old kind of FAT that has only short names, if the name of the new file is cut
-  down to that of the old one.
+  also does that if somebody has mounted a FAT drive with the type `msdos`, which knows only short names,
+  and the name of the new file is cut down to that of the old one. Desktops use the type `vfat`.

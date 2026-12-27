@@ -28,8 +28,8 @@ real partition and a real memory stick (#437).
 ## Consequences
 
 - On a drive that is not switched on yet, a full disk or a crash can still cut a file off (#407). That
-  goes for Windows shares, NTFS disks, USB sticks with FAT or exFAT, NFS, ZFS and drives that a program
-  provides instead of the system (FUSE), such as sshfs.
+  goes for Windows shares, NTFS disks, NFS, ZFS and drives that a program provides instead of the system
+  (FUSE), such as sshfs. The maintainer has decided that those that were tried stay as they are.
 - On a drive that nobody thought of, nothing is lost that was not lost before.
 - f2fs and bcachefs were tried for #407, but in a virtual machine with virtual sticks and not on real
   ones. The maintainer has decided that this is enough to switch them on, and that a save there may lose

@@ -36,10 +36,10 @@ How files are opened and saved. The app changes nothing in them that the user di
   right before; see [changes from outside](changes-from-outside.md). It also asks if parts of the file could
   not be read, and so does `Save As` onto the same file; see [encodings](encodings.md).
 - On Linux, the old text stays in the file until all of the new one is on the disk (ADR-0236). That goes
-  for drives with ext2, ext3, ext4, btrfs, xfs, f2fs, bcachefs, tmpfs or overlayfs (ADR-0241). So if the
-  disk is full, or the app or the computer stops in the middle of a save, the old text is still there.
-  The new text goes into a second file first, so the disk needs room for both. On a full one, even a
-  save that makes the file shorter fails.
+  for drives with ext2, ext3, ext4, btrfs, xfs, f2fs, bcachefs, FAT, exFAT, tmpfs or overlayfs (ADR-0241,
+  ADR-0264). So if the disk is full, or the app or the computer stops in the middle of a save, the old text
+  is still there. The new text goes into a second file first, so the disk needs room for both. On a full
+  one, even a save that makes the file shorter fails.
 - After a crash, that second file can be left beside the first, under a name like
   `notes.txt.525d152d2504878b.tmp`. It can hold the last changes, which are nowhere else, so look into
   it before you delete it.
@@ -55,7 +55,10 @@ How files are opened and saved. The app changes nothing in them that the user di
   made. Then a full disk or a crash can still leave it incomplete. That is so if the file has a second
   name (a hard link), if a new one would get another owner, group, access list, tag or label or would
   not be encrypted like the old one (ADR-0235), if the user may not write in the folder, and on drives
-  such as a USB stick with FAT or a Windows share (ADR-0241, #407).
+  such as a Windows share (ADR-0241, #407).
+- On a drive with FAT or exFAT, a save on Linux loses the hidden and the system attribute that a file can
+  have from Windows. On exFAT the file also gets the letters with which its name was typed, for example on
+  the command line: `notes.txt` for `Notes.txt` (ADR-0264).
 - A save is done only when the text is on the drive, so a network drive that is full gives an error too. Its
   file can be cut off then, but the text is still in the tab, which stays unsaved. The system cannot wait
   for everything, for example not for a pipe or for some network drives. There, a save is done once the
@@ -119,9 +122,9 @@ How files are opened and saved. The app changes nothing in them that the user di
   changes the encoding cannot be reached until the message is closed.
 - #397: on Windows and macOS, a save empties the file and then fills it. If the disk is full or the
   app is ended in the middle of it, the file can be left incomplete (ADR-0236).
-- #407: on Linux, the same can happen on Windows shares, NTFS disks, USB sticks with FAT or exFAT, NFS,
-  ZFS and sshfs. A swap was tried on these and lost something (ADR-0241). It can also happen on types that
-  nobody has tried yet (#437), such as most of those that a program provides instead of the system (FUSE).
+- #407: on Linux, the same can happen on Windows shares, NTFS disks, NFS, ZFS and sshfs. A swap was tried
+  on these and lost something, so they stay as they are (ADR-0241). It can also happen on types that nobody
+  has tried yet (#437), such as most of those that a program provides instead of the system (FUSE).
 - #510: on Windows, a save to a network drive that is full can still look as if it had worked, if the drive
   refuses to wait. The tab counts as saved, but the file on the drive is cut off. There is no second way to
   wait there (ADR-0269).
@@ -243,10 +246,14 @@ How files are opened and saved. The app changes nothing in them that the user di
 - No test: that a save swaps on each of the file systems named above, so nothing notices if one is taken
   off the list. Mounting such a drive takes root and a Linux with its driver, and Linux 7.3 no longer has
   the one for bcachefs. If the usual folder for tests is on another file system, the tests use `/dev/shm`.
-  f2fs and bcachefs were tried by hand, on virtual sticks in a virtual machine and not on real ones
-  (#437). To do that again, set `TMPDIR` to a folder on such a drive, make `/dev/shm` read-only and run
-  the tests of `io.rs` as an ordinary user. If a type is not on the list, 17 of them fail then. On
-  bcachefs two fail in any case, because it allows longer names than they expect.
+  f2fs, bcachefs, FAT and exFAT were tried by hand, on virtual drives in a virtual machine and not on real
+  ones (#437). To do that again, copy the program with the tests into a folder on such a drive, set `TMPDIR`
+  to that folder, make `/dev/shm` read-only and run the tests of `io.rs` as an ordinary user. If a type is
+  not on the list, more than 20 of them fail then. On bcachefs two fail in any case, because it allows longer
+  names than they expect. On FAT and exFAT ten do, because these have no permissions, links, pipes or
+  times before 1980.
+- No test: a save on a FAT drive that belongs to root and to which everybody may write, or on a very old kind
+  of FAT that has only short names (ADR-0264). Both were tried by hand in the virtual machine too.
 - Only if the program with the tests is on a disk and not in memory, and waiting is not switched off, as some
   builds of packages do: a save really waits, with and without a swap, and an error that comes meanwhile is one
   of the save. Elsewhere the tests say that they see nothing. On GitHub they fail then.

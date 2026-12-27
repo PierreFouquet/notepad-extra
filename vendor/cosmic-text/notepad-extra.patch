@@ -57,20 +57,251 @@ index e1edbd2..8a4eece 100644
 -
 -[profile.test]
 -opt-level = 1
+diff --git a/src/buffer.rs b/src/buffer.rs
+index 369f861..565de15 100644
+--- a/src/buffer.rs
++++ b/src/buffer.rs
+@@ -1250,9 +1250,10 @@ impl Buffer {
+                     cursor.index = line
+                         .text()
+                         .unicode_word_indices()
+-                        .rev()
++                        // NOTEPAD-EXTRA(#321): forwards, `.rev()` takes far too long over flags
+                         .map(|(i, _)| i)
+-                        .find(|&i| i < cursor.index)
++                        .take_while(|&i| i < cursor.index)
++                        .last()
+                         .unwrap_or(0);
+                 } else if cursor.line > 0 {
+                     cursor.line -= 1;
+diff --git a/src/edit/editor.rs b/src/edit/editor.rs
+index 69d4230..1baded2 100644
+--- a/src/edit/editor.rs
++++ b/src/edit/editor.rs
+@@ -297,21 +297,15 @@ impl<'buffer> Edit<'buffer> for Editor<'buffer> {
+                 // Get part of line after selection
+                 let after = buffer.lines[end.line].split_off(end.index);
+ 
+-                // Remove end line
+-                let removed = buffer.lines.remove(end.line);
+-                change_lines.insert(0, removed);
++                // NOTEPAD-EXTRA(#469)
++                // Remove the interior lines and the end line
++                change_lines.extend(buffer.lines.drain(start.line + 1..=end.line));
+ 
+                 Some(after)
+             } else {
+                 None
+             };
+ 
+-            // Delete interior lines (in reverse for safety)
+-            for line_i in (start.line + 1..end.line).rev() {
+-                let removed = buffer.lines.remove(line_i);
+-                change_lines.insert(0, removed);
+-            }
+-
+             // Delete the selection from the first line
+             {
+                 let line = &mut buffer.lines[start.line];
+@@ -441,6 +435,9 @@ impl<'buffer> Edit<'buffer> for Editor<'buffer> {
+                     Shaping::Advanced,
+                 ));
+             }
++            // NOTEPAD-EXTRA(#469)
++            // Collected from the last to the first, then put in with one splice
++            let mut new_lines = Vec::with_capacity(lines_iter.len());
+             // Add last line
+             if let Some((range, ending)) = lines_iter.next_back() {
+                 let data_line = &data[range];
+@@ -452,8 +449,7 @@ impl<'buffer> Edit<'buffer> for Editor<'buffer> {
+                     Shaping::Advanced,
+                 );
+                 tmp.append(&after);
+-                buffer.lines.insert(insert_line, tmp);
+-                cursor.line += 1;
++                new_lines.push(tmp);
+             } else {
+                 line.append(&after);
+             }
+@@ -467,9 +463,12 @@ impl<'buffer> Edit<'buffer> for Editor<'buffer> {
+                     final_attrs.split_off(remaining_split_len),
+                     Shaping::Advanced,
+                 );
+-                buffer.lines.insert(insert_line, tmp);
+-                cursor.line += 1;
++                new_lines.push(tmp);
+             }
++            cursor.line += new_lines.len();
++            buffer
++                .lines
++                .splice(insert_line..insert_line, new_lines.into_iter().rev());
+ 
+             assert_eq!(remaining_split_len, 0);
+ 
+diff --git a/src/edit/mod.rs b/src/edit/mod.rs
+index daad378..6770f9f 100644
+--- a/src/edit/mod.rs
++++ b/src/edit/mod.rs
+@@ -259,9 +259,10 @@ pub trait Edit<'buffer> {
+                         start.index = line
+                             .text()
+                             .unicode_word_indices()
+-                            .rev()
++                            // NOTEPAD-EXTRA(#321): forwards, `.rev()` takes far too long over flags
+                             .map(|(i, _)| i)
+-                            .find(|&i| i < start.index)
++                            .take_while(|&i| i < start.index)
++                            .last()
+                             .unwrap_or(0);
+                     }
+ 
+diff --git a/src/lib.rs b/src/lib.rs
+index 1ce9f14..ba4caaf 100644
+--- a/src/lib.rs
++++ b/src/lib.rs
+@@ -148,3 +148,8 @@ type BuildHasher = core::hash::BuildHasherDefault<rustc_hash::FxHasher>;
+ type HashMap<K, V> = std::collections::HashMap<K, V, BuildHasher>;
+ #[cfg(not(feature = "std"))]
+ type HashMap<K, V> = hashbrown::HashMap<K, V, BuildHasher>;
++
++#[cfg(feature = "std")]
++type HashSet<T> = std::collections::HashSet<T, BuildHasher>;
++#[cfg(not(feature = "std"))]
++type HashSet<T> = hashbrown::HashSet<T, BuildHasher>;
 diff --git a/src/shape.rs b/src/shape.rs
-index ff654b1..5ba758c 100644
+index ff654b1..79eb95e 100644
 --- a/src/shape.rs
 +++ b/src/shape.rs
-@@ -906,12 +906,11 @@ impl ShapeLine {
+@@ -4,8 +4,8 @@
+ 
+ use crate::fallback::FontFallbackIter;
+ use crate::{
+-    math, Align, AttrsList, CacheKeyFlags, Color, Font, FontSystem, LayoutGlyph, LayoutLine,
+-    Metrics, Wrap,
++    math, Align, AttrsList, CacheKeyFlags, Color, Font, FontSystem, HashSet, LayoutGlyph,
++    LayoutLine, Metrics, Wrap,
+ };
+ #[cfg(not(feature = "std"))]
+ use alloc::vec::Vec;
+@@ -123,7 +123,7 @@ fn shape_fallback(
+     start_run: usize,
+     end_run: usize,
+     span_rtl: bool,
+-) -> Vec<usize> {
++) -> HashSet<usize> {
+     let run = &line[start_run..end_run];
+ 
+     let font_scale = font.metrics().units_per_em as f32;
+@@ -200,14 +200,15 @@ fn shape_fallback(
+     let glyph_infos = glyph_buffer.glyph_infos();
+     let glyph_positions = glyph_buffer.glyph_positions();
+ 
+-    let mut missing = Vec::new();
++    // NOTEPAD-EXTRA(#294): upstream 2b4c6be, here and in `shape_run`
++    let mut missing = HashSet::default();
+     glyphs.reserve(glyph_infos.len());
+     let glyph_start = glyphs.len();
+     for (info, pos) in glyph_infos.iter().zip(glyph_positions.iter()) {
+         let start_glyph = start_run + info.cluster as usize;
+ 
+         if info.glyph_id == 0 {
+-            missing.push(start_glyph);
++            missing.insert(start_glyph);
+         }
+ 
+         let attrs = attrs_list.get_span(start_glyph);
+@@ -344,57 +345,36 @@ fn shape_run(
+             span_rtl,
+         );
+ 
+-        // Insert all matching glyphs
+-        let mut fb_i = 0;
+-        while fb_i < fb_glyphs.len() {
+-            let start = fb_glyphs[fb_i].start;
+-            let end = fb_glyphs[fb_i].end;
++        // NOTEPAD-EXTRA(#294): upstream 2b4c6be, to the end of the loop
++        // Keep clusters that were missing, and not missing in the fallback font
++        fb_glyphs
++            .retain(|glyph| missing.contains(&glyph.start) && !fb_missing.contains(&glyph.start));
+ 
+-            // Skip clusters that are not missing, or where the fallback font is missing
+-            if !missing.contains(&start) || fb_missing.contains(&start) {
+-                fb_i += 1;
+-                continue;
+-            }
++        // Update missing
++        let mut added = HashSet::default();
++        for fb_glyph in &fb_glyphs {
++            let start = fb_glyph.start;
++            let end = fb_glyph.end;
+ 
+-            let mut missing_i = 0;
+-            while missing_i < missing.len() {
+-                if missing[missing_i] >= start && missing[missing_i] < end {
+-                    // println!("No longer missing {}", missing[missing_i]);
+-                    missing.remove(missing_i);
+-                } else {
+-                    missing_i += 1;
+-                }
++            for i in start..end {
++                missing.remove(&i);
++                added.insert(i);
+             }
++        }
+ 
+-            // Find prior glyphs
+-            let mut i = glyph_start;
+-            while i < glyphs.len() {
+-                if glyphs[i].start >= start && glyphs[i].end <= end {
+-                    break;
+-                }
+-                i += 1;
+-            }
++        if added.is_empty() {
++            continue;
++        }
+ 
+-            // Remove prior glyphs
+-            while i < glyphs.len() {
+-                if glyphs[i].start >= start && glyphs[i].end <= end {
+-                    let _glyph = glyphs.remove(i);
+-                    // log::trace!("Removed {},{} from {}", _glyph.start, _glyph.end, i);
+-                } else {
+-                    break;
+-                }
+-            }
++        // Remove prior glyphs
++        glyphs.retain(|glyph| !added.contains(&glyph.start));
+ 
+-            while fb_i < fb_glyphs.len() {
+-                if fb_glyphs[fb_i].start >= start && fb_glyphs[fb_i].end <= end {
+-                    let fb_glyph = fb_glyphs.remove(fb_i);
+-                    // log::trace!("Insert {},{} from font {} at {}", fb_glyph.start, fb_glyph.end, font_i, i);
+-                    glyphs.insert(i, fb_glyph);
+-                    i += 1;
+-                } else {
+-                    break;
+-                }
+-            }
++        // Sort the new glyphs in to maintain monotonicity.
++        glyphs.extend(fb_glyphs);
++        if span_rtl {
++            (&mut glyphs[glyph_start..]).sort_by(|a, b| b.start.cmp(&a.start));
++        } else {
++            (&mut glyphs[glyph_start..]).sort_by(|a, b| a.start.cmp(&b.start));
+         }
+     }
+ 
+@@ -906,12 +886,11 @@ impl ShapeLine {
          }
      }
  
 -    /// Shape a line into a set of spans, using a scratch buffer. If [`unicode_bidi::BidiInfo`]
 -    /// detects multiple paragraphs, they will be joined.
+-    ///
+-    /// # Panics
 +    /// Shape a line into a set of spans, using a scratch buffer.
      ///
--    /// # Panics
--    ///
 -    /// Will panic if `line` contains multiple paragraphs that do not have matching direction
 +    /// When [`unicode_bidi::BidiInfo`] splits `line` into multiple paragraphs (on
 +    /// any `BidiClass::B` separator, e.g. LF, CR, FS, NEL, PS), the whole line is
@@ -78,7 +309,7 @@ index ff654b1..5ba758c 100644
      pub fn new(
          font_system: &mut FontSystem,
          line: &str,
-@@ -927,10 +926,6 @@ impl ShapeLine {
+@@ -927,10 +906,6 @@ impl ShapeLine {
      /// See [`Self::new`].
      ///
      /// Reuses as much of the pre-existing internal allocations as possible.
@@ -89,7 +320,7 @@ index ff654b1..5ba758c 100644
      pub fn build(
          &mut self,
          font_system: &mut FontSystem,
-@@ -955,10 +950,12 @@ impl ShapeLine {
+@@ -955,10 +930,12 @@ impl ShapeLine {
  
          log::trace!("Line {}: '{}'", if rtl { "RTL" } else { "LTR" }, line);
  
@@ -105,7 +336,7 @@ index ff654b1..5ba758c 100644
              let line_range = para_info.range.clone();
              let levels = Self::adjust_levels(&unicode_bidi::Paragraph::new(&bidi, para_info));
  
-@@ -982,7 +979,7 @@ impl ShapeLine {
+@@ -982,7 +959,7 @@ impl ShapeLine {
                          line,
                          attrs_list,
                          start..i,
@@ -114,7 +345,7 @@ index ff654b1..5ba758c 100644
                          run_level,
                          shaping,
                      );
-@@ -997,7 +994,7 @@ impl ShapeLine {
+@@ -997,7 +974,7 @@ impl ShapeLine {
                  line,
                  attrs_list,
                  start..line_range.end,

@@ -48,7 +48,8 @@ takes its place.
   first of the two waits took 1 to 9 ms on a virtual stick that writes 20 MB a second. A real stick or a
   hard disk takes longer.
 - If one of the two waits fails, the save fails although the new text is in the file. The tab stays unsaved,
-  and the next save asks first, as after any save that has failed (ADR-0271).
+  and the next save asks first, as after any save that has failed (ADR-0271). If the tab is gone by then, the
+  text comes back as a new one (ADR-0249).
 - A folder that the user may not list cannot be waited for. The save counts as done then.
 - A drive that belongs to root and that everybody may write to (`umask=000`) works too, because the save
   sets permissions only if they differ. If they may not be set, it writes into the old file as before. It

@@ -6038,8 +6038,8 @@ mod tests {
             let letter = "\u{634}";
             // The mirror image of U+2215, which DejaVu Sans Mono has.
             let (slash, mirrored) = ("\u{29f5}", "\u{634}\u{29f5}\u{634}");
-            // The sign behind the letter is not in the font, but it is never drawn either.
-            let (signed, with_rare) = ("\u{634}\u{fe0f}", "\u{634}\u{fe0f}\u{31350}");
+            // The font does not have this letter, but it has an O with a macron and the accent.
+            let (composed, in_a_word) = ("\u{1e52}", "\u{1e52}\u{378}");
             // The mark behind the pawn is in no font.
             let (marked, after_a_mark) = ("\u{265f}\u{659}", "\u{61a}\u{265f}\u{659}");
             let (normal, italic) = (Style::Normal, Style::Italic);
@@ -6051,8 +6051,8 @@ mod tests {
                 (true, letter, normal, Stretch::Normal, 0),
                 (true, slash, normal, Stretch::Normal, 1),
                 (true, mirrored, normal, Stretch::Normal, 0),
-                (true, with_rare, normal, Stretch::Normal, 1),
-                (true, signed, normal, Stretch::Normal, 0),
+                (true, in_a_word, normal, Stretch::Normal, 1),
+                (true, composed, normal, Stretch::Normal, 0),
                 (true, marked, normal, Stretch::Normal, 2),
                 (true, after_a_mark, normal, Stretch::Normal, 2),
             ] {
@@ -6072,7 +6072,7 @@ mod tests {
         /// A text and its style, or `None` to load another font.
         fn step() -> impl Strategy<Value = Option<(String, Style)>> {
             let parts = vec![
-                "a", "-", " ", RARE, UNKNOWN, "\u{301}", "\u{fe0f}", "\u{634}", "\u{29f5}",
+                "a", "-", " ", RARE, UNKNOWN, "\u{301}", "\u{1e52}", "\u{634}", "\u{29f5}",
                 "\u{e800}",
             ];
             let text = prop::collection::vec(prop::sample::select(parts), 1..5);

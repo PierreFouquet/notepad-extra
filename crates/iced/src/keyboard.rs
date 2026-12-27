@@ -7,7 +7,7 @@
 //! Ctrl or Alt from typing (ADR-0227).
 
 use crate::text_editor::{Binding, KeyPress, Status};
-use crate::{Message, on_key, on_window_event};
+use crate::{Message, QuitChoice, on_key, on_window_event};
 use iced::advanced::widget::operation::{Focusable, focusable::focus};
 use iced::advanced::widget::{Id, Operation, Tree, tree};
 use iced::advanced::{Clipboard, Layout, Overlay, Shell, Widget};
@@ -55,11 +55,17 @@ pub fn in_the_text(press: KeyPress) -> Option<Binding<Message>> {
     for_the_text.then_some(Binding::Custom(Message::TabKeyPressed { shift }))
 }
 
-/// Put the widget that gives out the keyboard around `content`, the whole window.
-pub fn keyboard<'a>(content: Element<'a, Message>, screen: Screen) -> Element<'a, Message> {
+/// Put the widget that gives out the keyboard around `content`, the whole window. `unsaved` is
+/// the number that the question about quitting shows, if it is there.
+pub fn keyboard<'a>(
+    content: Element<'a, Message>,
+    screen: Screen,
+    unsaved: Option<usize>,
+) -> Element<'a, Message> {
     Element::new(Keyboard {
         content,
         screen,
+        unsaved,
         keys_wait: false,
         clicks_wait: false,
         clicked: None,
@@ -73,6 +79,8 @@ pub fn keyboard<'a>(content: Element<'a, Message>, screen: Screen) -> Element<'a
 struct Keyboard<'a> {
     content: Element<'a, Message>,
     screen: Screen,
+    /// The number that the question about quitting shows.
+    unsaved: Option<usize>,
     /// A click or a shortcut can have changed who gets the keys, and what is on the screen.
     keys_wait: bool,
     /// A key has changed what is on the screen.
@@ -89,8 +97,9 @@ struct Keyboard<'a> {
 struct State {
     /// The screen when the keyboard was last given out.
     seen: Option<Screen>,
-    /// The events that wait until the window is made anew, in their order.
-    waiting: Vec<Event>,
+    /// The events that wait until the window is made anew, in their order, each with the
+    /// [`Keyboard::unsaved`] of the window it was meant for.
+    waiting: Vec<(Event, Option<usize>)>,
     /// Where the events so far have left the pointer, if they say so.
     pointer: Option<Point>,
 }
@@ -319,9 +328,10 @@ impl Widget<Message, Theme, Renderer> for Keyboard<'_> {
         // A frame goes before what has waited. It would use up what that asks of the next one,
         // such as to show a caret that stays where it is (#284).
         let is_frame = matches!(event, Event::Window(window::Event::RedrawRequested(_)));
-        let first = is_frame.then_some(event);
-        let last = (!is_frame).then_some(event);
-        for event in first.into_iter().chain(&waiting).chain(last) {
+        let first = is_frame.then_some((event, self.unsaved));
+        let last = (!is_frame).then_some((event, self.unsaved));
+        let waited = waiting.iter().map(|(event, unsaved)| (event, *unsaved));
+        for (event, unsaved) in first.into_iter().chain(waited).chain(last) {
             let state = tree.state.downcast_mut::<State>();
             let pointer = follow(state.pointer, event);
             // iced only knows where the pointer is after everything that has arrived.
@@ -344,7 +354,7 @@ impl Widget<Message, Theme, Renderer> for Keyboard<'_> {
             };
             if waits {
                 self.holds = true;
-                state.waiting.push(event.clone());
+                state.waiting.push((event.clone(), unsaved));
                 continue;
             }
             state.pointer = pointer;
@@ -372,7 +382,14 @@ impl Widget<Message, Theme, Renderer> for Keyboard<'_> {
                     _ => {}
                 }
             }
-            shell.merge(own, |message| message);
+            shell.merge(own, |message| match message {
+                // A click that has waited is an answer to what the window said then (#448).
+                Message::QuitChoiceMade(QuitChoice::DiscardAll { .. }) => {
+                    let dirty = unsaved.unwrap_or(0);
+                    Message::QuitChoiceMade(QuitChoice::DiscardAll { dirty })
+                }
+                message => message,
+            });
         }
         // iced leaves an open list or menu out of this frame if it has taken one of these.
         if !waiting.is_empty() {
@@ -1980,6 +1997,46 @@ mod tests {
             assert_eq!(app.text(), "a", "{events:?}");
             assert_eq!(app.shell.confirm_quit, Some(1), "{events:?}");
         }
+    }
+
+    /// Regression (#448). The letter and the click arrive while the window still says
+    /// "1 unsaved document."
+    #[test]
+    fn discard_all_right_after_a_letter_in_another_tab_asks_again() {
+        let mut app = App::start();
+        app.types("cat");
+        app.event(ctrl("n"));
+        app.event(Event::Window(window::Event::CloseRequested));
+        let place = app.place_of("Discard all");
+        let mut events = vec![character("x")];
+        events.extend(click_at(place));
+        app.events(&events);
+        assert_eq!(app.shell.confirm_quit, Some(2));
+        // The next answer is about both.
+        app.clicks_at(place);
+        assert_eq!(app.shell.confirm_quit, None);
+
+        // A letter in the document that was counted leaves the answer as it was.
+        let mut app = App::start();
+        app.types("cat");
+        app.event(Event::Window(window::Event::CloseRequested));
+        app.events(&events);
+        assert_eq!(app.text(), "catx");
+        assert_eq!(app.shell.confirm_quit, None);
+    }
+
+    /// #448. A click from before there was a question is no answer to it.
+    #[test]
+    fn a_click_right_after_ctrl_q_does_not_discard_anything() {
+        let mut app = App::start();
+        app.types("cat");
+        app.event(Event::Window(window::Event::CloseRequested));
+        let place = app.place_of("Discard all");
+        app.clicks("Cancel");
+        let mut events = vec![ctrl("q")];
+        events.extend(click_at(place));
+        app.events(&events);
+        assert_eq!(app.shell.confirm_quit, Some(1));
     }
 
     /// #432. Dropping a file that is open goes to its tab, and a new size of the window

@@ -13690,10 +13690,6 @@ mod tests {
                 });
             };
             let is_saved: Ends = |shell, id| written(shell, id);
-            let undoes: Ends = |shell, id| {
-                select(shell, id);
-                let _ = shell.update(Message::Undo);
-            };
             let is_read: Ends = |shell, id| {
                 let path = path_of(shell, id);
                 let _ = shell.update(reload_result(path.to_str().unwrap(), id, "new", true));
@@ -13702,19 +13698,6 @@ mod tests {
                 ("its tab is closed", closes, &["open large.log"][..]),
                 ("its tab is saved", is_saved, &["open large.log"]),
                 ("its file is read again", is_read, &["open large.log"]),
-                (
-                    "Undo",
-                    undoes,
-                    // While the app asks about overwriting the file, the tab stays
-                    // unsaved (#575).
-                    &[
-                        "open large.log",
-                        "reopen a.txt",
-                        "close a.txt",
-                        "quit",
-                        "overwrite a.txt",
-                    ],
-                ),
             ] {
                 let (mut shell, [id]) = with_changed_files(["a.txt"]);
                 for message in [
@@ -13740,6 +13723,37 @@ mod tests {
             let _ = shell.update(large("large.log"));
             assert_eq!(asked(&shell), ["open large.log", "overwrite a.txt"]);
             assert!(shell.announces_disk_change());
+        }
+
+        #[test]
+        fn a_question_about_closing_or_quitting_that_waits_goes_away_with_undo() {
+            let (mut shell, [id]) = with_changed_files(["a.txt"]);
+            let _ = shell.update(Message::QuitRequested);
+            let _ = shell.update(Message::TabClosed(id));
+            let _ = shell.update(reopened(&shell, id));
+            let _ = shell.update(large("large.log"));
+            assert_eq!(asked(&shell).len(), 4);
+            select(&mut shell, id);
+            let _ = shell.update(Message::Undo);
+            assert_eq!(asked(&shell), ["open large.log"]);
+        }
+
+        #[test]
+        fn undo_takes_no_question_away_while_the_app_asks_about_overwriting() {
+            let (mut shell, [id]) = with_changed_files(["a.txt"]);
+            for message in [
+                Message::Save,
+                Message::QuitRequested,
+                Message::TabClosed(id),
+                reopened(&shell, id),
+            ] {
+                let _ = shell.update(message);
+            }
+            let all = ["reopen a.txt", "close a.txt", "quit", "overwrite a.txt"];
+            assert_eq!(asked(&shell), all);
+            select(&mut shell, id);
+            let _ = shell.update(Message::Undo);
+            assert_eq!(asked(&shell), all);
         }
 
         #[test]

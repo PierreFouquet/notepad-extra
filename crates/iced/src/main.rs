@@ -14098,15 +14098,15 @@ mod ui_tests {
     // can be changed. So it has to be the first argument.
 
     /// Gives each of `messages` to the shell.
-    fn send(messages: impl Iterator<Item = Message>, shell: &mut Shell) {
+    fn send(messages: impl IntoIterator<Item = Message>, shell: &mut Shell) {
         for message in messages {
             let _ = shell.update(message);
         }
     }
 
     /// The same with [`update_and_finish`]. Returns whether the app has ended.
-    fn send_and_finish(messages: impl Iterator<Item = Message>, shell: &mut Shell) -> bool {
-        messages.fold(false, |ended, message| {
+    fn send_and_finish(messages: impl IntoIterator<Item = Message>, shell: &mut Shell) -> bool {
+        messages.into_iter().fold(false, |ended, message| {
             ended | update_and_finish(shell, message)
         })
     }
@@ -14588,9 +14588,7 @@ mod ui_tests {
                         ),
                         "{context}"
                     );
-                    for message in messages {
-                        let _ = shell.update(message);
-                    }
+                    send(messages, &mut shell);
                     assert!(
                         shell.context_menu.is_none() && !shell.tabs_menu_open,
                         "{context}"
@@ -15451,9 +15449,7 @@ mod ui_tests {
             None::<()>
         });
         click_at(&mut ui, save);
-        for message in sent(ui) {
-            update_and_finish(&mut shell, message);
-        }
+        send_and_finish(sent(ui), &mut shell);
 
         assert_eq!(std::fs::read_to_string(&path).unwrap(), "xhello");
         assert_eq!(

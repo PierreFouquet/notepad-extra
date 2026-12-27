@@ -1,7 +1,7 @@
 //! Reading and writing files, and opening links. The shell calls these to carry out
 //! an [`crate::Effect`]; `update` itself never does.
 
-use crate::app::DiskMeta;
+use crate::app::{DiskMeta, Expected, Look};
 #[cfg(target_os = "linux")]
 use std::collections::BTreeMap;
 use std::fs::{self, File, OpenOptions};
@@ -62,6 +62,33 @@ pub fn read_file_bytes(path: &Path) -> Result<(DiskMeta, Vec<u8>), String> {
     read().map_err(|e: io::Error| format!("Failed to read file: {e}"))
 }
 
+/// Read the file at `path` to see whether its content has changed (ADR-0044). If that fails,
+/// the error is what there is to see of the file.
+pub fn read_fingerprint(path: &Path) -> Result<DiskMeta, Look> {
+    read_file_bytes(path)
+        .map(|(disk, _)| disk)
+        .map_err(|_| look_of(fs::metadata(path)))
+}
+
+/// Look at the file at `path`. `None` for a pipe or a device, because it cannot be read a
+/// second time. A folder is not left out, because then the file itself is gone.
+///
+/// On a drive that no longer answers this can take a minute (#424).
+pub fn look_at(path: &Path) -> Option<Look> {
+    match fs::metadata(path) {
+        Ok(file) if !file.is_file() && !file.is_dir() => None,
+        file => Some(look_of(file)),
+    }
+}
+
+/// The [`Look`] of a `file` that the system was asked about.
+pub fn look_of(file: io::Result<fs::Metadata>) -> Look {
+    match file {
+        Ok(file) => Ok((file.modified().ok(), file.len())),
+        Err(e) => Err(e.kind()),
+    }
+}
+
 /// A hash of `bytes` and of their number, to see whether the content of a file has changed. It
 /// is not meant for security. If two contents had the same hash, a change would go unnoticed,
 /// but no file would be damaged.
@@ -71,24 +98,66 @@ pub fn hash_bytes(bytes: &[u8]) -> u64 {
     hasher.finish()
 }
 
+/// Why the text of a document is not in its file.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum NotSaved {
+    /// The file is not the [`Expected`] one, so it was left as it is. This is its fingerprint,
+    /// or what there is to see of it if it is gone or cannot be read.
+    Changed(Result<DiskMeta, Look>),
+    /// Saving did not work, and this is the message for the user. The file can be cut off now.
+    Failed(String),
+}
+
+impl From<String> for NotSaved {
+    fn from(message: String) -> Self {
+        NotSaved::Failed(message)
+    }
+}
+
+impl From<io::Error> for NotSaved {
+    fn from(error: io::Error) -> Self {
+        save_failed(error).into()
+    }
+}
+
 /// Write the `bytes` of a document to `path`, and create missing folders. They come from
 /// `encoding::encode_for_save`, which adds the BOM and refuses to lose characters. The
 /// line endings must be put back before that (#50).
+///
+/// Right before the old text goes, this looks at the file once more. If it is not `expected`,
+/// nothing is written (ADR-0271). `None` stands for any file.
 ///
 /// On Linux, a new file takes the place of the one at `path`, so a full disk or a crash
 /// leaves the old text whole. Where that would lose something, and on other systems, the
 /// `bytes` are written into the old file (ADR-0236). A link stays, and the file behind it
 /// is saved. Either way, `Ok` means that the `bytes` are on the drive, except where the
 /// system cannot wait for that, as with a pipe (ADR-0269).
-pub fn write_file_bytes(path: &Path, bytes: &[u8]) -> Result<(), String> {
-    create_parent(path)?;
-    let write = || {
-        if !swap_in(path, bytes)? {
-            write_to_disk(File::create(path)?, bytes)?;
-        }
-        Ok(())
+pub fn write_file_bytes(
+    path: &Path,
+    bytes: &[u8],
+    expected: Option<Expected>,
+) -> Result<(), NotSaved> {
+    if !swap_in(path, bytes, expected)? {
+        check(path, expected)?;
+        create_parent(path)?;
+        write_to_disk(File::create(path)?, bytes)?;
+    }
+    Ok(())
+}
+
+/// Fails if the file at `path` is not the `expected` one (ADR-0271). It is read only if it is
+/// there and a look at it shows something else.
+fn check(path: &Path, expected: Option<Expected>) -> Result<(), NotSaved> {
+    let (Some(expected), Some(look)) = (expected, look_at(path)) else {
+        return Ok(());
     };
-    write().map_err(save_failed)
+    if look == expected.look {
+        return Ok(());
+    }
+    match look.map_err(Err).and_then(|_| read_fingerprint(path)) {
+        Ok(found) if found.hash == expected.hash => Ok(()),
+        found => Err(NotSaved::Changed(found)),
+    }
 }
 
 /// Write `content` to `path`, and create missing folders. A new file always takes the
@@ -117,12 +186,12 @@ fn save_failed(e: io::Error) -> String {
     format!("Failed to save file: {e}")
 }
 
-/// Put a new file with `bytes` in the place of the one at `path`. `false` means that nothing
-/// has changed, because there is no file yet or because a new one would lose something. Then
-/// `bytes` have to be written into `path` itself (ADR-0236). After an error the old file is
+/// Put a new file with `bytes` in the place of the `expected` one at `path`. `false` means that
+/// nothing has changed, because there is no file yet or because a new one would lose something.
+/// Then `bytes` have to be written into `path` itself (ADR-0236). After an error the old file is
 /// still whole, and nothing may be written into it.
 #[cfg(target_os = "linux")]
-fn swap_in(path: &Path, bytes: &[u8]) -> io::Result<bool> {
+fn swap_in(path: &Path, bytes: &[u8], expected: Option<Expected>) -> Result<bool, NotSaved> {
     use io::ErrorKind::{InvalidFilename, PermissionDenied, ReadOnlyFilesystem, ResourceBusy};
     use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
 
@@ -161,7 +230,7 @@ fn swap_in(path: &Path, bytes: &[u8]) -> io::Result<bool> {
         }
         looks += 1;
         if looks == 100 {
-            return Err(io::Error::other("another program keeps replacing it"));
+            return Err(io::Error::other("another program keeps replacing it").into());
         }
     };
     // On a drive where a save never swaps, it needs no new file, nor the room for one.
@@ -181,9 +250,11 @@ fn swap_in(path: &Path, bytes: &[u8]) -> io::Result<bool> {
         return Ok(false);
     }
     write_to_disk(file, bytes)?;
+    // Not earlier: until here, another program can still change the file.
+    check(path, expected)?;
     match fs::rename(&temp.0, &target) {
         Err(e) if NO_NEW_FILE.contains(&e.kind()) => Ok(false),
-        renamed => renamed.map(|()| true),
+        renamed => Ok(renamed.map(|()| true)?),
     }
 }
 
@@ -239,7 +310,7 @@ fn is_encrypted(answer: rustix::io::Result<rustix::fs::Statx>) -> Option<bool> {
 /// Always `false`. On Windows and macOS a new file would lose access rights or tags, and
 /// the standard library does not show them (ADR-0236).
 #[cfg(not(target_os = "linux"))]
-fn swap_in(_path: &Path, _bytes: &[u8]) -> io::Result<bool> {
+fn swap_in(_: &Path, _: &[u8], _: Option<Expected>) -> Result<bool, NotSaved> {
     Ok(false)
 }
 
@@ -364,6 +435,11 @@ mod tests {
     use super::*;
     use std::time::{Duration, SystemTime};
     use tempfile::tempdir;
+
+    /// Save over whatever is at `path`.
+    fn write_file_bytes(path: &Path, bytes: &[u8]) -> Result<(), NotSaved> {
+        super::write_file_bytes(path, bytes, None)
+    }
 
     #[test]
     fn atomic_write_then_read_roundtrip_and_creates_dirs() {
@@ -543,6 +619,61 @@ mod tests {
         assert_eq!(names_in(dir.path()), ["a.txt"]);
     }
 
+    #[test]
+    fn a_save_leaves_a_file_alone_that_is_not_the_expected_one() {
+        // Regression (#211): the text of the other program was gone. A file with a second name
+        // is written into, and any other one is replaced (ADR-0236).
+        for has_second_name in [false, true] {
+            let dir = tempdir().expect("tempdir");
+            let (folder, other) = (dir.path().join("folder"), dir.path().join("other"));
+            let path = folder.join("a.txt");
+            fs::create_dir(&folder).expect("make the folder");
+            fs::write(&path, "old").expect("seed the file");
+            if has_second_name {
+                fs::hard_link(&path, &other).expect("give it a second name");
+            }
+            let old = read_fingerprint(&path).expect("read it");
+            let deleted = Expected {
+                look: Err(io::ErrorKind::NotFound),
+                hash: old.hash,
+            };
+            let save = |expected| super::write_file_bytes(&path, b"mine", Some(expected));
+            fs::write(&path, "theirs").expect("another program writes it");
+            let theirs = read_fingerprint(&path);
+            for expected in [old.into(), deleted] {
+                assert_eq!(save(expected), Err(NotSaved::Changed(theirs)));
+            }
+            assert_eq!(fs::read(&path).expect("read"), b"theirs");
+            assert_eq!(names_in(&folder), ["a.txt"]);
+
+            // The folder gets another name, and the old one is not made again.
+            let moved = dir.path().join("moved");
+            fs::rename(&folder, &moved).expect("another program moves the folder");
+            let not_there = read_fingerprint(&path);
+            assert_eq!(not_there, Err(deleted.look));
+            assert_eq!(save(old.into()), Err(NotSaved::Changed(not_there)));
+            assert!(!folder.exists());
+            assert_eq!(save(deleted), Ok(()), "the user knows that it is gone");
+            assert_eq!(fs::read(&path).expect("read"), b"mine");
+            assert_eq!(fs::read(moved.join("a.txt")).expect("read"), b"theirs");
+        }
+    }
+
+    #[test]
+    fn a_save_reads_the_file_only_if_a_look_shows_something_else() {
+        let dir = tempdir().expect("tempdir");
+        let path = dir.path().join("a.txt");
+        let save = |expected| super::write_file_bytes(&path, b"new", Some(expected));
+        fs::write(&path, "old").expect("seed the file");
+        let old = Expected::from(read_fingerprint(&path).expect("read it"));
+        // Some drives round the time or change it later. The content is still the same.
+        let look = Ok((Some(SystemTime::UNIX_EPOCH), 3));
+        assert_eq!(save(Expected { look, ..old }), Ok(()));
+        // Only a read could show that this is another content.
+        let new = Expected::from(read_fingerprint(&path).expect("read it"));
+        assert_eq!(save(Expected { hash: 0, ..new }), Ok(()));
+    }
+
     /// The numbers are those of the system that runs the test. One that means a refusal on
     /// another system is a real error here. Those are the last ones of each list.
     #[test]
@@ -629,13 +760,14 @@ mod tests {
                 if path.ends_with("a.txt") {
                     write_file_bytes(path, text.as_bytes())
                 } else {
-                    write_file_atomic(path, text)
+                    Ok(write_file_atomic(path, text)?)
                 }
             };
             if let Some(path) = std::env::var_os(SAVE_TO).map(PathBuf::from) {
                 let text = "new text\n".repeat(1_500_000); // 13.5 MB
                 let error = save(&path, &text).expect_err("the file is larger than allowed");
-                assert!(error.starts_with("Failed to save file: "), "{error}");
+                let expected = io::Error::from(Errno::FBIG);
+                assert_eq!(error, expected.into());
                 return;
             }
 
@@ -718,6 +850,38 @@ mod tests {
         }
 
         #[test]
+        fn a_change_while_the_new_file_is_being_written_is_noticed() {
+            let dir = tempdir().expect("tempdir");
+            let path = dir.path().join("a.txt");
+            let new = vec![b'n'; 50_000_000];
+            let new_file_is_half = || {
+                let names = names_in(dir.path());
+                let temp = names.iter().find(|name| *name != "a.txt")?;
+                let len = fs::metadata(dir.path().join(temp)).ok()?.len();
+                Some((1..new.len() as u64).contains(&len))
+            };
+            // It counts only if the save was still writing after the change.
+            let changes_meanwhile = || {
+                fs::write(&path, "old").expect("seed the file");
+                let old = read_fingerprint(&path).expect("read it");
+                std::thread::scope(|scope| {
+                    let save = || super::super::write_file_bytes(&path, &new, Some(old.into()));
+                    let saving = scope.spawn(save);
+                    while new_file_is_half() != Some(true) && !saving.is_finished() {}
+                    fs::write(&path, "theirs").expect("another program writes it");
+                    let in_time = new_file_is_half() == Some(true);
+                    let saved = saving.join().expect("the save");
+                    in_time.then_some(saved)
+                })
+            };
+            let saved = (0..100).find_map(|_| changes_meanwhile());
+            let theirs = read_fingerprint(&path);
+            assert_eq!(saved, Some(Err(NotSaved::Changed(theirs))));
+            assert_eq!(fs::read(&path).expect("read"), b"theirs");
+            assert_eq!(names_in(dir.path()), ["a.txt"]);
+        }
+
+        #[test]
         fn a_save_looks_again_if_a_link_is_changed_meanwhile() {
             // The system needs a moment for each of the folders, and the link is changed
             // meanwhile. No name can be longer than these two, so no new file can be made
@@ -741,7 +905,7 @@ mod tests {
             };
             while_saving(change_link, || {
                 // Linux itself sometimes gives this answer while a link is replaced (#491).
-                let refused = Err(save_failed(Errno::ISDIR.into()));
+                let refused = Err(io::Error::from(Errno::ISDIR).into());
                 for _ in 0..5_000 {
                     let saved = write_file_bytes(&link, b"");
                     assert!(saved.is_ok() || saved == refused, "save: {saved:?}");
@@ -1102,7 +1266,7 @@ mod tests {
         #[test]
         fn a_save_to_a_full_drive_fails() {
             let saved = write_file_bytes(Path::new("/dev/full"), b"new");
-            assert_eq!(saved, Err(save_failed(Errno::NOSPC.into())));
+            assert_eq!(saved, Err(io::Error::from(Errno::NOSPC).into()));
         }
 
         /// With `O_PATH`, a file is opened only to name it, so the system refuses to wait for
@@ -1131,7 +1295,14 @@ mod tests {
                 let path = path.clone();
                 move || fs::read(path).expect("read")
             });
-            write_file_bytes(&path, b"new").expect("save");
+            // Reading it once more would take the text of somebody else, or wait for ever.
+            assert_eq!(look_at(&path), None);
+            let read_before = Expected {
+                look: Ok((None, 3)),
+                hash: 0,
+            };
+            let saved = super::super::write_file_bytes(&path, b"new", Some(read_before));
+            saved.expect("save");
             assert_eq!(reader.join().expect("the reader"), b"new");
             assert_eq!(names_in(dir.path()), ["pipe"]);
         }

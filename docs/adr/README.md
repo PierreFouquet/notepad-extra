@@ -142,7 +142,7 @@ Code, scripts and rules point to a decision by its number, such as ADR-0030.
 | [0127](0127-brackets-match-by-nesting-alone.md) | Brackets are matched by nesting alone, even in strings and comments | accepted |
 | [0128](0128-the-bracket-before-the-caret-comes-first.md) | The bracket before the caret is matched first | accepted |
 | [0129](0129-opening-find-leaves-the-caret.md) | Opening the find bar does not move the caret | accepted |
-| [0130](0130-save-asks-before-overwriting-a-changed-file.md) | Save asks before it overwrites a file that was changed outside the app | accepted |
+| [0130](0130-save-asks-before-overwriting-a-changed-file.md) | Save asks before it overwrites a file that was changed outside the app | superseded by ADR-0271 |
 | [0131](0131-mixed-line-endings.md) | A file with mixed line endings is saved with `\r\n` throughout, and the app says so | accepted |
 | [0132](0132-language-of-a-replaced-untitled-tab.md) | A language chosen in an untouched Untitled tab is dropped when a file opens in it | accepted |
 | [0133](0133-a-document-whose-file-is-gone.md) | A document whose file is gone counts as unsaved | accepted |

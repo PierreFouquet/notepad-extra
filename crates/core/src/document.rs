@@ -21,12 +21,12 @@
 //! #29, rules WB3, WB3a and WB3b). So the words of a text are the words of its
 //! lines added up, and an edit only changes the counts of the lines it touches.
 
-use crate::app::{DiskMeta, DiskStatus, Look, TabId};
+use crate::app::{DiskMeta, DiskStatus, Expected, Look, TabId};
 use crate::encoding::FileEncoding;
 use crate::find;
 use crate::history::{Edit, History};
 use crate::text::{self, EndOfLine};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use unicode_segmentation::UnicodeSegmentation;
 
 /// One open document.
@@ -271,19 +271,44 @@ impl Document {
         }
     }
 
+    /// What a look at the file showed when it was last reported or saved. `None` if it was
+    /// never seen.
+    pub(crate) fn last_look(&self) -> Option<Look> {
+        match self.disk_status {
+            DiskStatus::Gone { look, .. } => Some(look),
+            _ => Some(self.disk_meta()?.look()),
+        }
+    }
+
+    /// The file that a save to `path` may write over without a question: the version that was
+    /// loaded or saved last, or none if the user knows that it is gone (ADR-0271). `None` if
+    /// `path` is not the document's own file or if the app has never seen that.
+    pub(crate) fn expected(&self, path: &Path) -> Option<Expected> {
+        let is_own = self.path.as_deref() == Some(path);
+        let mut expected = Expected::from(self.disk.filter(|_| is_own)?);
+        // Any other change can be reported during a save, and then nobody was asked about it.
+        if let DiskStatus::Gone {
+            answered: true,
+            look,
+        } = self.disk_status
+        {
+            expected.look = look;
+        }
+        Some(expected)
+    }
+
     /// Whether nothing new can be in the file, so that it does not have to be read, if it looks
     /// like this now (ADR-0044). It has the time and size that the app knows, or it is known to
     /// have changed and its size shows that it does not have its old content back (#309).
     pub fn nothing_new(&self, look: Look) -> bool {
-        let Ok((modified, len)) = look else {
+        let Ok((_, len)) = look else {
             return false;
         };
-        let is = |known: &DiskMeta| known.modified == modified && known.len == len;
         let has_changed = matches!(
             self.disk_status,
             DiskStatus::Modified(_) | DiskStatus::Kept(_)
         );
-        self.disk_meta().is_some_and(is)
+        self.disk_meta().is_some_and(|known| known.look() == look)
             || (has_changed && self.disk.is_some_and(|loaded| loaded.len != len))
     }
 

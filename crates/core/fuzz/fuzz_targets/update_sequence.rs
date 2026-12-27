@@ -6,7 +6,7 @@
 use arbitrary::{Arbitrary, Unstructured};
 use libfuzzer_sys::fuzz_target;
 use notepad_core::{
-    DiskMeta, FileEncoding, FindOption, Message, State, TabId, TextOp, encoding, update,
+    DiskMeta, FileEncoding, FindOption, Look, Message, State, TabId, TextOp, encoding, update,
 };
 use std::io::ErrorKind;
 use std::path::PathBuf;
@@ -145,20 +145,25 @@ const MESSAGES: &[Make] = &[
     |u| {
         Ok(Message::DiskChanged {
             id: arb_id(u)?,
-            meta: if bool::arbitrary(u)? {
-                Ok(DiskMeta {
-                    modified: None,
-                    len: u.int_in_range(0..=1)?,
-                    hash: u.int_in_range(0..=1)?,
-                })
-            } else {
-                Err(Err(ErrorKind::NotFound))
-            },
+            meta: arb_file(u)?,
+        })
+    },
+    // A save finds that out before the watch does (#211).
+    |u| {
+        Ok(Message::SaveHeldBack {
+            id: arb_id(u)?,
+            path: arb_path(u)?,
+            found: arb_file(u)?,
         })
     },
     |u| Ok(Message::ReloadFromDisk { id: arb_id(u)? }),
     |u| Ok(Message::KeepMine { id: arb_id(u)? }),
-    |u| Ok(Message::OverwriteConfirmed { id: arb_id(u)? }),
+    |u| {
+        Ok(Message::OverwriteConfirmed {
+            id: arb_id(u)?,
+            look: None,
+        })
+    },
     // A file to open, which may be open already (#209).
     |u| Ok(Message::OpenPathChosen(arb_path(u)?)),
     // The About panel (#40).
@@ -170,6 +175,19 @@ const MESSAGES: &[Make] = &[
 /// The id of an open document, or of none.
 fn arb_id(u: &mut Unstructured) -> arbitrary::Result<TabId> {
     u.int_in_range(0..=8)
+}
+
+/// What another program has left on the disk: a file with one of a few contents, or none.
+fn arb_file(u: &mut Unstructured) -> arbitrary::Result<Result<DiskMeta, Look>> {
+    Ok(if bool::arbitrary(u)? {
+        Ok(DiskMeta {
+            modified: None,
+            len: u.int_in_range(0..=1)?,
+            hash: u.int_in_range(0..=1)?,
+        })
+    } else {
+        Err(Err(ErrorKind::NotFound))
+    })
 }
 
 /// One of a few paths, so that a file to open can be open already (#209), and the end of a

@@ -29,7 +29,7 @@ The app closes only when every save has ended, those that wait too. It never cut
 
 - The file gets what the user saved, and nothing that was typed afterwards and never saved.
 - Nothing has to be asked or worked out when the turn comes. The save goes on even if the tab has been
-  closed, loaded again or saved under another name.
+  closed, loaded again or saved under another name. Only a change by another program stops it (ADR-0271).
 - The other way, the text at the time of the turn, would need no copy. But a half-typed sentence could
   get into the file, and after `Reload`, `Save As` or `Don’t Save` the text to be saved would be gone.
   We built it that way first. Every such case needed a rule of its own, and one of them closed the app

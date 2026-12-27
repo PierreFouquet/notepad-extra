@@ -1,7 +1,7 @@
 # Releases
 
 Status: accepted
-Issue: #157, #45, #99, #110, #123, #180, #189
+Issue: #157, #45, #99, #110, #123, #180, #189, #204
 
 How a version gets to its users. What the files are is in the [spec for packages](packages.md).
 
@@ -15,6 +15,8 @@ How a version gets to its users. What the files are is in the [spec for packages
 - All reviewers in `docs/reviewers/` have gone over the app, except the plugin author and the
   translator until their feature has been started (ADR-0116).
 - A release that drops a system raises the middle number of the version (ADR-0215).
+- The crates that `packaging/licences/rust-std.txt` names are compared with the Rust that builds the
+  release: the `.rlib` files in its `lib/rustlib/<system>/lib`. The file says which Rust that was (#204).
 
 ### Publishing
 
@@ -53,3 +55,4 @@ How a version gets to its users. What the files are is in the [spec for packages
 | Issue | Change | Status |
 | --- | --- | --- |
 | #157 | Written down as it is today | accepted |
+| #204 | Before a release, the names in the notice of Rust's standard library are compared with that Rust | proposed |

@@ -44,6 +44,8 @@ Which code from others the project uses, under which conditions, and how that is
 - The texts are the crates' own files. For a crate that ships none, the file holds the notice of
   its project, or else the standard text of its licence and its authors (ADR-0276).
 - It does not collect notices that stand only at the top of source files (ADR-0276).
+- Microsoft's C runtime is linked into the Windows program (ADR-0074) and has no text in the file
+  (ADR-0276).
 - The check fails for a font in a crate that the script does not know, and for a release of the
   AppImage's runtime whose texts are not there. It does not notice new texts in a new Rust.
 - `THIRD-PARTY.md` lists code and fonts that are copied into this repository, with where they come

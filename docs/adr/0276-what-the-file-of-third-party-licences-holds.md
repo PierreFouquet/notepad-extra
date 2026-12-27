@@ -21,11 +21,14 @@ its crates the standard MIT text and the authors in their manifests, which for s
 cargo-about falls back to the standard text. cargo-bundle-licenses marks such a crate for a person to
 fill in.
 
-Two things the licence files do not show. KDE's blur protocol, in `wayland-protocols-plasma`, is
-built into the Linux app and is under the LGPL-2.1-or-later only, while the crate says MIT. ADR-0097
-allows no copyleft-only dependency until a person has decided. The LGPL fits the GPL-3. And some
-source files carry notices of their own that no licence file repeats, such as those of the Android
-Open Source Project in `tiny-skia`, Dan Nicholson in `xkeysym` and W3C in `winit`.
+Two things are built in that no licence file of a crate shows. Some source files carry notices of
+their own, such as those of the Android Open Source Project in `tiny-skia`, Dan Nicholson in
+`xkeysym` and W3C in `winit`. And Microsoft's C runtime is linked into the Windows program (ADR-0074).
+In the section "Distributable Code" of the Visual Studio 2022 Community licence terms
+(<https://visualstudio.microsoft.com/license-terms/vs2022-ga-community/>, read on 2026-12-27) we
+found no demand for a text or notice with the program. It does ask whoever distributes such code to
+have distributors and end users agree to terms that protect it at least as much as that agreement.
+The list it points to (<https://aka.ms/vs/17/redistribution>) does not name the static libraries.
 
 ## Decision
 
@@ -33,7 +36,7 @@ Open Source Project in `tiny-skia`, Dan Nicholson in `xkeysym` and W3C in `winit
 - Another crate without a licence file gets the standard text of its licence, MIT before the others
   that it offers, or BSL-1.0, with the authors from its manifest. Today that is `dispatch` and
   clipboard-win. The script fails for a crate that offers neither.
-- The app keeps the blur protocol. The file holds the LGPL text. This needs the maintainer's yes.
+- Microsoft's C runtime has no text in the file.
 - Notices at the top of source files are not collected. The Wayland protocol files are the exception,
   because for some of them the file itself is the only place that names a licence.
 
@@ -41,8 +44,8 @@ Open Source Project in `tiny-skia`, Dan Nicholson in `xkeysym` and W3C in `winit
 
 - The file stays true without work when a crate is updated. A new notice of iced or objc2 has to be
   copied by hand.
-- The file is not complete in the strict sense: a notice at the top of a source file can be missing.
-  A distribution that wants them reads the sources.
-- A no to the blur protocol means a change to winit or its crates, or a build without it.
+- The file is not complete in the strict sense: a notice at the top of a source file can be missing,
+  and Microsoft's C runtime is not in it. A distribution that wants the notices reads the sources.
+- What Microsoft's terms mean for a GPL program has not been looked at.
 - libfuse, in the AppImage's runtime, is under the LGPL-2.1 and linked statically. The file holds its
   text. What else the LGPL asks of whoever passes the AppImage on has not been looked at.

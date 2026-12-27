@@ -25,7 +25,7 @@ written. If the behaviour changes, the change also edits the contract. A new are
 | [Packages](packages.md) | accepted | #157, #43, #44, #110, #124, #183, #184, #186, #188, #189, #190, #191, #193, #194, #195, #198, #200, #204 |
 | [Planning and decision docs](planning-docs.md) | accepted | #157, #206, #303 |
 | [Preferences](preferences.md) | accepted | #157, #38, #61, #96 |
-| [Releases](releases.md) | accepted | #157, #45, #99, #110, #123, #180, #189 |
+| [Releases](releases.md) | accepted | #157, #45, #99, #110, #123, #180, #189, #204 |
 | [Starting and crashing](starting-and-crashing.md) | accepted | #157, #38, #69, #92, #96, #183, #184, #185, #186, #187, #192 |
 | [Status bar](status-bar.md) | accepted | #157, #37, #50, #55, #97, #126 |
 | [Supported systems](supported-systems.md) | accepted | #157, #99, #135, #174, #177, #179, #180, #190 |

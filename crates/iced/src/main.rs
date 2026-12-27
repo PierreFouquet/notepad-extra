@@ -426,7 +426,7 @@ enum Message {
     Undo,
     Redo,
     TabSelected(usize),
-    TabClosed(usize),
+    TabClosed(TabId),
     /// The user answered the close-with-unsaved prompt for document `id` (#31).
     CloseChoiceMade {
         id: TabId,
@@ -1315,6 +1315,9 @@ impl Shell {
     }
 
     fn new() -> (Self, Task<Message>) {
+        // In the app, iced does it later, when it opens the window.
+        #[cfg(test)]
+        fonts::load_bundled();
         let core = core::State::default();
         // Store the buffer of the first document here, because `active_editor` needs
         // one even before the first `apply_core` (#94).
@@ -1529,7 +1532,7 @@ impl Shell {
             // own buffer, caret and scroll position (see `sync_editor_cache`). A tab
             // with unsaved changes does not close yet, there is only a question
             // (`ConfirmClose`). Until the user answers, the caret must not move.
-            Message::TabClosed(i) => self.apply_core(core::Message::TabClosed(i), Resync::No),
+            Message::TabClosed(id) => self.apply_core(core::Message::TabClosed(id), Resync::No),
             Message::CloseChoiceMade { id, choice } => {
                 // The bar may be about another tab by now. That question stays.
                 self.confirm_close.take_if(|pending| pending.id == id);
@@ -2829,6 +2832,7 @@ impl Shell {
     /// UTF-8.
     fn tab_widget<'a>(
         i: usize,
+        id: TabId,
         name: Cow<'a, str>,
         active: bool,
         ui: iced::Font,
@@ -2846,7 +2850,7 @@ impl Shell {
                     .on_press(Message::TabSelected(i)),
                 button(text("\u{00d7}").font(ui))
                     .style(theme::tab_close(t))
-                    .on_press(Message::TabClosed(i)),
+                    .on_press(Message::TabClosed(id)),
             ]
             .spacing(2)
             .align_y(iced::Alignment::Center)
@@ -2914,6 +2918,7 @@ impl Shell {
             // (#126).
             tabs = tabs.push(Self::tab_widget(
                 i,
+                self.core.docs[i].id,
                 split.names[i].clone(),
                 i == active,
                 ui,
@@ -2956,7 +2961,7 @@ impl Shell {
                         .on_press(Message::TabSelected(i)),
                     button(text("\u{00d7}").font(ui))
                         .style(theme::tab_close(t))
-                        .on_press(Message::TabClosed(i)),
+                        .on_press(Message::TabClosed(self.core.docs[i].id)),
                 ]
                 .spacing(4)
                 .align_y(iced::Alignment::Center),
@@ -4369,6 +4374,11 @@ mod tests {
     //! state.
     use super::*;
 
+    /// What a click on the `×` of the tab at `index` sends.
+    pub(super) fn close_tab(shell: &Shell, index: usize) -> Message {
+        Message::TabClosed(shell.core.docs[index].id)
+    }
+
     /// Do the work that `task` has in the background, such as writing a file, and return
     /// the messages about its results.
     fn finish(task: Task<Message>) -> Vec<Message> {
@@ -4433,6 +4443,12 @@ mod tests {
             looks: watch::look_at(vec![path.to_path_buf()]),
             may_be_others: false,
         }
+    }
+
+    /// An editor with `text`, for a test that does not start the app.
+    pub(crate) fn content_of(text: &str) -> text_editor::Content {
+        fonts::load_bundled();
+        text_editor::Content::with_text(text)
     }
 
     /// Run the test `name` again in a process of its own, where the folders of the user are
@@ -5122,9 +5138,7 @@ mod tests {
 
         // A buffer without a document is removed with the next message. `CloseFind`
         // changes nothing in the core here, but it goes through all of `apply_core`.
-        shell
-            .editors
-            .insert(u64::MAX, text_editor::Content::with_text("ghost"));
+        shell.editors.insert(u64::MAX, content_of("ghost"));
         let _ = shell.update(Message::CloseFind);
         assert_eq!(ids(&shell), vec![first, second], "an orphan is pruned");
 
@@ -5222,7 +5236,7 @@ mod tests {
         let id = open_file(&mut shell, "/tmp/note.txt", "one");
         let _ = shell.update(Message::Edit(paste("two ")));
         let content = shell.core.active_doc().content().to_string();
-        let _ = shell.update(Message::TabClosed(0));
+        let _ = shell.update(close_tab(&shell, 0));
         let _ = shell.update(Message::CloseChoiceMade {
             id,
             choice: CloseChoice::Save,
@@ -5328,8 +5342,8 @@ mod tests {
             let _ = shell.update(Message::Edit(paste("two ")));
             id
         });
-        let _ = shell.update(Message::TabClosed(0));
-        let _ = shell.update(Message::TabClosed(1));
+        let _ = shell.update(close_tab(&shell, 0));
+        let _ = shell.update(close_tab(&shell, 1));
         let _ = shell.update(Message::CloseChoiceMade {
             id: first,
             choice: CloseChoice::Discard,
@@ -5403,7 +5417,7 @@ mod tests {
         let (mut shell, _) = Shell::new();
         let _ = shell.update(Message::Edit(paste("unsaved")));
         assert!(shell.core.active_doc().dirty());
-        let _ = shell.update(Message::TabClosed(0));
+        let _ = shell.update(close_tab(&shell, 0));
         // The tab is still there, and the bar asks first.
         assert!(shell.core.active_doc().dirty());
         assert!(shell.confirm_close.is_some());
@@ -5417,7 +5431,7 @@ mod tests {
             result: read_as("aaa"),
         }); // doc 0, clean
         let _ = shell.update(Message::NewTab); // doc 1, pristine blank, active
-        let _ = shell.update(Message::TabClosed(0)); // close the clean loaded tab
+        let _ = shell.update(close_tab(&shell, 0)); // close the clean loaded tab
         assert_eq!(shell.core.docs.len(), 1);
         assert!(shell.confirm_close.is_none());
     }
@@ -5435,7 +5449,7 @@ mod tests {
         // A new blank tab becomes active and is closed again. It is untouched, so
         // nothing asks.
         let _ = shell.update(Message::NewTab);
-        let _ = shell.update(Message::TabClosed(1));
+        let _ = shell.update(close_tab(&shell, 1));
         assert_eq!(shell.core.active, 0, "focus falls back to the survivor");
         assert!(shell.confirm_close.is_none());
 
@@ -5450,7 +5464,7 @@ mod tests {
         let (mut shell, _) = Shell::new();
         let _ = shell.update(Message::Edit(paste("stay")));
         let id = shell.core.active_doc().id;
-        let _ = shell.update(Message::TabClosed(0));
+        let _ = shell.update(close_tab(&shell, 0));
         assert!(shell.confirm_close.is_some());
         let _ = shell.update(Message::CloseChoiceMade {
             id,
@@ -5472,7 +5486,7 @@ mod tests {
         let _ = shell.update(Message::NewTab); // doc 1, active
         let _ = shell.update(Message::Edit(paste("throwaway"))); // doc 1 dirty
         let id = shell.core.active_doc().id;
-        let _ = shell.update(Message::TabClosed(1)); // asks
+        let _ = shell.update(close_tab(&shell, 1)); // asks
         assert!(shell.confirm_close.is_some());
         let _ = shell.update(Message::TabSelected(0)); // look at doc 0 before answering
         let _ = shell.update(Message::CloseChoiceMade {
@@ -5497,7 +5511,7 @@ mod tests {
         let _ = shell.update(Message::TabSelected(0)); // focus doc 0
         let _ = shell.update(Message::Edit(paste("edited"))); // doc 0 dirty
         let id = shell.core.active_doc().id;
-        let _ = shell.update(Message::TabClosed(0)); // asks
+        let _ = shell.update(close_tab(&shell, 0)); // asks
         let _ = shell.update(Message::TabSelected(1)); // look at doc 1 before answering
         let _ = shell.update(Message::CloseChoiceMade {
             id,
@@ -5516,7 +5530,7 @@ mod tests {
         let (mut shell, _) = Shell::new();
         let _ = shell.update(Message::Edit(paste("scratch"))); // untitled, dirty
         let id = shell.core.active_doc().id;
-        let _ = shell.update(Message::TabClosed(0)); // asks
+        let _ = shell.update(close_tab(&shell, 0)); // asks
         let _ = shell.update(Message::CloseChoiceMade {
             id,
             choice: CloseChoice::Save,
@@ -5542,7 +5556,7 @@ mod tests {
 
         // The first tab waits for its save to close. A folder cannot be written, so the
         // save fails, and the next one must not close the tab.
-        let _ = shell.update(Message::TabClosed(0));
+        let _ = shell.update(close_tab(&shell, 0));
         let choice = CloseChoice::Save;
         let _ = shell.update(Message::CloseChoiceMade { id, choice });
         for path in [dir.path(), &path] {
@@ -6870,7 +6884,7 @@ mod tests {
 
     /// A buffer that holds `text`, with the caret at `line` and `column`.
     fn buffer_at(text: &str, (line, column): (usize, usize)) -> text_editor::Content {
-        let mut content = text_editor::Content::with_text(text);
+        let mut content = content_of(text);
         content.move_to(Cursor {
             position: Position { line, column },
             selection: None,
@@ -6909,7 +6923,7 @@ mod tests {
         for (text, edit) in cases {
             let mut expected = text.to_string();
             edit.apply(&mut expected);
-            let mut content = text_editor::Content::with_text(text);
+            let mut content = content_of(text);
             let (line, column) = core::find::line_col_of(&expected, edit.at);
             let start = Position { line, column };
             let removed_end = end_of(start, &edit.removed);
@@ -6944,7 +6958,7 @@ mod tests {
         for (text, edit) in cases {
             let mut expected = text.to_string();
             edit.apply(&mut expected);
-            let mut content = text_editor::Content::with_text(text);
+            let mut content = content_of(text);
             let (start, removed_end, inserted) = cr_edit_span(&content, &expected, edit.clone());
             splice_buffer(&mut content, start, removed_end, inserted);
             assert_eq!(content.text(), expected, "{edit:?} on {text:?}");
@@ -7146,7 +7160,7 @@ mod tests {
             text in "[ab \n\r]{0,10}z(\n|\r|\r\n|\n\r)?",
         ) {
             use crate::core::textops::{TextOp, apply_to};
-            let editor = text_editor::Content::<iced::Renderer>::with_text(&text);
+            let editor = content_of(&text);
             let lines: Vec<_> = editor.lines().map(|l| (l.text, l.ending.as_str())).collect();
             let places: Vec<Position> = (0..lines.len())
                 .flat_map(|line| (0..=lines[line].0.len()).map(move |column| Position { line, column }))
@@ -7691,7 +7705,7 @@ mod tests {
         let a = shell.core.active_doc().id;
         let _ = shell.update(Message::NewTab);
         let _ = shell.update(Message::Edit(paste("b")));
-        let _ = shell.update(Message::TabClosed(0));
+        let _ = shell.update(close_tab(&shell, 0));
         assert_eq!(shell.core.docs.len(), 1);
         let caret = shell.active_editor().cursor().position;
         assert_eq!((caret.line, caret.column), (0, 1));
@@ -7820,7 +7834,7 @@ mod tests {
             "/tmp/new.log",
             "b".repeat(LARGE_FILE_LINE_BYTES),
         );
-        let _ = shell.update(Message::TabClosed(0));
+        let _ = shell.update(close_tab(&shell, 0));
         assert_eq!(
             queued(&shell),
             [Path::new("/tmp/new.log")],
@@ -10529,7 +10543,7 @@ mod tests {
         let _ = shell.update(Message::TabSelected(0));
         let task = shell.update(Message::SaveTabAs(second));
         assert_eq!(task.units(), 1, "the file picker opens");
-        let _ = shell.update(Message::TabClosed(1));
+        let _ = shell.update(close_tab(&shell, 1));
         let task = shell.update(Message::SaveTabAs(second));
         assert_eq!(task.units(), 0, "no file picker for the active tab");
     }
@@ -11920,7 +11934,7 @@ mod tests {
         type Act = fn(&mut Shell, &Path);
         let acts: [(&str, Act); 3] = [
             ("closing a tab", |shell, _| {
-                let _ = shell.update(Message::TabClosed(1));
+                let _ = shell.update(close_tab(shell, 1));
             }),
             ("opening a file", |shell, dir| {
                 let path = dir.join("new.txt");
@@ -12544,7 +12558,7 @@ mod tests {
         );
         // Closing `b.txt` (tab 2, which has no unsaved changes, so nothing asks) makes
         // the list shorter again. `a.txt` is still open, with its edits.
-        let _ = shell.update(Message::TabClosed(2));
+        let _ = shell.update(close_tab(&shell, 2));
         assert_eq!(shell.core.docs.len(), 2, "the clean tab closed");
         assert_eq!(&shell.watched[..], [PathBuf::from("/tmp/a.txt")]);
     }
@@ -12562,23 +12576,10 @@ mod tests {
 /// sends the wrong message or none, nothing changes, and the check after it fails.
 #[cfg(test)]
 mod ui_tests {
-    use super::tests::{GONE, read_as, update_and_finish, watched};
+    use super::tests::{GONE, close_tab, read_as, update_and_finish, watched};
     use super::*;
     use iced_test::runtime::user_interface::{Cache, UserInterface};
     use iced_test::{Simulator, simulator};
-
-    /// Settings that load the built-in font, which is the default for the interface. Then the
-    /// place of everything does not depend on the fonts of the machine. iced has one font
-    /// system for the whole process, so it is enough for the first `Simulator` of a test.
-    fn with_built_in_font() -> iced::Settings {
-        iced::Settings {
-            fonts: fonts::BUNDLED_FONT_FACES
-                .iter()
-                .map(|face| Cow::Borrowed(*face))
-                .collect(),
-            ..iced::Settings::default()
-        }
-    }
 
     /// The file of the active tab was checked after a report of the watch, and `meta` is
     /// its fingerprint.
@@ -12889,7 +12890,7 @@ mod ui_tests {
         use iced::mouse::Button;
 
         let shell = shell_with_ten_files();
-        let mut ui = Simulator::with_settings(with_built_in_font(), shell.view());
+        let mut ui = simulator(shell.view());
         let dropdowns = [
             ("Text ops\u{2026}", dropdown_at(&mut ui, "Find")),
             ("Editor font:", dropdown_at(&mut ui, "Editor font:")),
@@ -12985,7 +12986,7 @@ mod ui_tests {
         use iced_test::runtime::user_interface::State;
 
         let (shell, _) = Shell::new();
-        let mut ui = Simulator::with_settings(with_built_in_font(), shell.view());
+        let mut ui = simulator(shell.view());
         let dropdown = dropdown_at(&mut ui, "Editor font:");
         let first_entry = Point::new(dropdown.x, dropdown.y + 28.0);
         let text = Point::new(700.0, 600.0);
@@ -13173,7 +13174,7 @@ mod ui_tests {
             let _ = shell.update(Message::ContextSelectAll);
         }
 
-        let hidden = shell.tab_split().overflow[0];
+        let hidden = shell.tab_split().overflow[1];
         let _ = shell.update(Message::ToggleTabsMenu);
         let name = format!("file-{hidden}.txt");
         let entry = simulator(shell.view()).find(name.as_str());
@@ -13192,7 +13193,7 @@ mod ui_tests {
         // before the window does.
         let messages = after_a_click_at(Point::new(1024.0 - 8.0 - 20.0, entry.center_y()));
         assert!(
-            matches!(messages[..], [Message::TabClosed(tab)] if tab == hidden),
+            matches!(messages[..], [Message::TabClosed(tab)] if tab == shell.core.docs[hidden].id),
             "{messages:?}"
         );
     }
@@ -13205,7 +13206,7 @@ mod ui_tests {
 
         fn window(shell: &Shell, width: f32) -> Simulator<'_, Message> {
             let size = Size::new(width, 768.0);
-            Simulator::with_size(with_built_in_font(), size, shell.view())
+            Simulator::with_size(iced::Settings::default(), size, shell.view())
         }
 
         let (mut shell, _) = Shell::new();
@@ -13265,7 +13266,7 @@ mod ui_tests {
         let _ = shell.update(Message::ContextMenuOpened);
         // Room for about two of the four entries.
         let low = iced::Size::new(1024.0, 300.0);
-        let mut ui = Simulator::with_size(with_built_in_font(), low, shell.view());
+        let mut ui = Simulator::with_size(iced::Settings::default(), low, shell.view());
         let first = ui.find("Cut").expect("Cut").bounds().center();
         move_to(&mut ui, first);
         let _ = ui.simulate([wheel(-9.0)]);
@@ -13307,7 +13308,7 @@ mod ui_tests {
             let _ = shell.update(checked(&shell, None));
             let _ = shell.update(Message::KeepMyChanges(id));
             for (what, message) in [
-                ("closing a tab", Message::TabClosed(unsaved)),
+                ("closing a tab", close_tab(&shell, unsaved)),
                 ("quitting", Message::QuitRequested),
                 ("another program", checked(&shell, Some(changed))),
                 ("overwriting", Message::Save),
@@ -13337,7 +13338,7 @@ mod ui_tests {
         let _ = shell.update(Message::ToggleTabsMenu);
         while let Some(&hidden) = shell.tab_split().overflow.first() {
             assert!(shell.tabs_menu_open);
-            let _ = shell.update(Message::TabClosed(hidden));
+            let _ = shell.update(close_tab(&shell, hidden));
         }
 
         let mut ui = simulator(shell.view());
@@ -13631,16 +13632,15 @@ mod ui_tests {
         };
         for text in ["hello".to_string(), "a".repeat(LARGE_FILE_LINE_BYTES)] {
             let shell = shell_asking_to_reopen("/tmp/note.txt", text);
-            let window = |settings| {
+            let window = || {
                 let size = iced::Size::new(1024.0, 420.0);
-                iced_test::Simulator::with_size(settings, size, shell.view())
+                iced_test::Simulator::with_size(iced::Settings::default(), size, shell.view())
             };
-            // The width of the list and of the question depends on the font.
-            let mut ui = window(with_built_in_font());
+            let mut ui = window();
             let answers = ui.find("Load anyway").expect("the button").bounds();
             for x in (880..1010).step_by(20) {
                 let entry = Point::new(x as f32, answers.center_y());
-                let mut ui = window(iced::Settings::default());
+                let mut ui = window();
                 click_at(&mut ui, Point::new(940.0, 402.0)); // opens the list
                 click_at(&mut ui, entry);
                 assert!(
@@ -13648,7 +13648,7 @@ mod ui_tests {
                         .any(|m| matches!(m, Message::ReopenAs(_))),
                     "there is an entry at {entry:?}"
                 );
-                let mut ui = window(iced::Settings::default());
+                let mut ui = window();
                 click_at(&mut ui, entry);
                 for message in ui.into_messages() {
                     assert!(
@@ -14017,7 +14017,8 @@ mod ui_tests {
         });
         let bounds = |width: f32, answer: &str| {
             let size = iced::Size::new(width, 700.0);
-            let mut ui = iced_test::Simulator::with_size(with_built_in_font(), size, shell.view());
+            let mut ui =
+                iced_test::Simulator::with_size(iced::Settings::default(), size, shell.view());
             ui.find(answer).expect("the answer").bounds()
         };
         for answer in ["Overwrite", "Save As\u{2026}", "Cancel"] {
@@ -14038,7 +14039,7 @@ mod ui_tests {
         let error = "a ".repeat(200);
         shell.error = Some(error.clone());
         let size = iced::Size::new(600.0, 700.0);
-        let mut ui = iced_test::Simulator::with_size(with_built_in_font(), size, shell.view());
+        let mut ui = iced_test::Simulator::with_size(iced::Settings::default(), size, shell.view());
         let shown = format!("Error: {error}");
         let text = ui.find(shown.as_str()).expect("the error").bounds();
         // The middle of the `×`: 12 px of padding, and half of the button.
@@ -14063,9 +14064,13 @@ mod ui_tests {
         use iced_test::selector;
 
         const BAR_PADDING_X: f32 = 8.0;
-        let units_at = |shell: &mut Shell, settings: iced::Settings, width: f32| {
+        let units_at = |shell: &mut Shell, width: f32| {
             let _ = shell.update(Message::WindowResized(width));
-            let mut ui = Simulator::with_size(settings, Size::new(width, 768.0), shell.view());
+            let mut ui = Simulator::with_size(
+                iced::Settings::default(),
+                Size::new(width, 768.0),
+                shell.view(),
+            );
             CONTROLS_UNIT_IDS
                 .iter()
                 .map(|id| {
@@ -14077,7 +14082,7 @@ mod ui_tests {
         };
 
         let (mut shell, _) = Shell::new();
-        let natural = units_at(&mut shell, with_built_in_font(), 4000.0);
+        let natural = units_at(&mut shell, 4000.0);
         assert!(
             natural.windows(2).all(|pair| pair[0].y == pair[1].y),
             "a wide window holds the whole bar on one row: {natural:?}"
@@ -14088,7 +14093,7 @@ mod ui_tests {
         // 612 to 626 px (the UI font unit), is 15 px wide.
         for width in (narrowest_fit..=1400).step_by(4) {
             let width = width as f32;
-            let units = units_at(&mut shell, iced::Settings::default(), width);
+            let units = units_at(&mut shell, width);
             for ((id, unit), wide) in CONTROLS_UNIT_IDS.iter().zip(&units).zip(&natural) {
                 assert!(
                     (unit.width - wide.width).abs() < 0.5,

@@ -89,8 +89,9 @@ How files are opened and saved. The app changes nothing in them that the user di
   file can be cut off then, but the text is still in the tab, which stays unsaved. The system cannot wait
   for everything, for example not for a pipe or for some network drives. There, a save is done once the
   system has taken the text, and the app cannot make sure that it is on the drive (ADR-0269).
-- On Linux, a save also waits until the new file is in the place of the old one on the drive. So if the power
-  is cut right after a save, the file has the new text and not the old one (ADR-0264).
+- On Linux and Windows, a save also waits until the new file is in the place of the old one on the drive. So if
+  the power is cut right after a save, the file has the new text and not the old one (ADR-0264, ADR-0262). On
+  Windows it cannot wait while another program has the new file open and lets nobody write to it.
 - After a save the tab is no longer unsaved, and Undo still works. What was changed while the file
   was being written is unsaved then; see [unsaved changes](unsaved-changes.md).
 - Only one save of a file runs at a time, also if two tabs have the file by the same path. A save that
@@ -168,8 +169,6 @@ How files are opened and saved. The app changes nothing in them that the user di
 - #510: on Windows, a save to a network drive that is full can still look as if it had worked, if the drive
   refuses to wait. The tab counts as saved, but the file on the drive is cut off. There is no second way to
   wait there (ADR-0269).
-- #397: on Windows, a power cut right after a save can bring the old text back. The save waits until the new
-  text is on the drive, but not until the two files are swapped there (ADR-0262).
 - #465: if two tabs have one file under different names, for example through a hard link, neither knows
   that the other is saving it; see [unsaved changes](unsaved-changes.md).
 - #424: if a file is on a drive that hangs, the window can stand still; see [changes from
@@ -254,7 +253,9 @@ How files are opened and saved. The app changes nothing in them that the user di
   `io::tests::replacing_on_windows::a_file_whose_name_is_not_unicode_is_saved`.
 - Waiting for the drive: `io::tests::replacing::a_save_that_does_not_swap_waits_for_the_disk`,
   `io::tests::replacing::a_save_that_swaps_waits_for_the_disk`,
-  `io::tests::replacing::a_save_waits_for_the_text_and_then_for_the_swap`,
+  `io::tests::replacing::a_save_waits_for_the_text_and_then_for_the_swap`, on Windows
+  `io::tests::replacing_on_windows::a_save_waits_for_the_text_and_then_for_the_swap` and
+  `io::tests::replacing_on_windows::a_save_works_although_a_program_opens_the_file_right_after_the_swap`,
   `io::tests::replacing::an_error_of_any_wait_is_an_error_of_the_save_and_leaves_a_whole_text`,
   `io::tests::replacing::an_error_that_comes_while_waiting_is_an_error_of_the_save`,
   `io::tests::replacing::a_save_to_a_full_drive_fails`,

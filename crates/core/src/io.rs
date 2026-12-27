@@ -356,8 +356,7 @@ fn is_encrypted(answer: rustix::io::Result<rustix::fs::Statx>) -> Option<bool> {
 }
 
 /// The same for Windows, where a function of the system swaps the files. It gives the new one
-/// the access rights, the creation time and the extra streams of the old one. Only the text is
-/// waited for, and not the swap (ADR-0262).
+/// the access rights, the creation time and the extra streams of the old one (ADR-0262).
 #[cfg(windows)]
 fn swap_in(
     path: &Path,
@@ -436,7 +435,14 @@ fn swap_in_with(
     }) else {
         // The save has worked, even if the old file cannot be deleted.
         drop(TempFile(backup));
-        return Ok(true);
+        // Without this wait, a power cut right after the save can bring the old text back.
+        let wait_for_swap = || wait(&File::options().write(true).open(&target)?);
+        return match while_others_look(wait_for_swap) {
+            // Another program has the new file open and lets nobody write to it, but only who may
+            // write can wait. The text is in the file, so that is no error (ADR-0262).
+            Err(e) if is_refusal(&e) => Ok(true),
+            waited => Ok(waited.map(|()| true)?),
+        };
     };
     // Windows renames the old file first and can stop right after that. So give the old file
     // its name back, unless another program has made a file there by now.
@@ -2188,16 +2194,17 @@ mod tests {
             file.expect("open it as another program")
         }
 
+        fn close_soon(file: File) {
+            thread::spawn(move || {
+                thread::sleep(Duration::from_millis(50));
+                drop(file);
+            });
+        }
+
         /// Virus scanners and programs that copy a folder to a cloud open every new file.
         #[test]
         fn a_program_that_looks_at_every_new_file_only_delays_the_save() {
-            let look = |path: &str| {
-                let file = open_as_another(path, FILE_SHARE::READ);
-                thread::spawn(move || {
-                    thread::sleep(Duration::from_millis(50));
-                    drop(file);
-                });
-            };
+            let look = |path: &str| close_soon(open_as_another(path, FILE_SHARE::READ));
             for (when, swapped) in [
                 ("before the swap", true),
                 ("after the swap", true),
@@ -2282,6 +2289,75 @@ mod tests {
             assert_eq!(saved, Err(theirs));
             assert_eq!(fs::read(&path).expect("read"), b"theirs");
             assert_eq!(names_in(dir.path()), ["a.txt"]);
+        }
+
+        /// Regression (#528): after a power cut the old text could be back. A test cannot cut the
+        /// power, so this looks at what is there each time the save waits.
+        #[test]
+        fn a_save_waits_for_the_text_and_then_for_the_swap() {
+            for (failing, all_waits, text_left) in [(0, 2, "new"), (1, 1, "older"), (2, 2, "new")] {
+                let dir = tempdir().expect("tempdir");
+                let path = dir.path().join("a.txt");
+                let waits = RefCell::new(Vec::new());
+                let saved = until_it_swaps(|| {
+                    fs::write(&path, "older").expect("seed the file");
+                    waits.borrow_mut().clear();
+                    let wait = |file: &File| {
+                        file.sync_all()?; // this needs the right to write
+                        let text = fs::read_to_string(&path)?;
+                        waits.borrow_mut().push((file.metadata()?.len(), text));
+                        if waits.borrow().len() == failing {
+                            return Err(io::Error::from_raw_os_error(1117));
+                        }
+                        Ok(())
+                    };
+                    let saved = swap_in_with(&path, b"new", None, wait, winsafe::ReplaceFile);
+                    (saved != Ok(false)).then_some(saved)
+                });
+                let expected = if failing == 0 {
+                    Ok(true)
+                } else {
+                    Err(failed(1117))
+                };
+                assert_eq!(saved, expected);
+                let all = [(3, "older".to_owned()), (3, "new".to_owned())];
+                assert_eq!(waits.into_inner(), all[..all_waits]);
+                assert_eq!(fs::read_to_string(&path).expect("read"), text_left);
+                assert_eq!(names_in(dir.path()), ["a.txt"]);
+            }
+        }
+
+        /// The swap has worked then, and the new text is on the drive.
+        #[test]
+        fn a_save_works_although_a_program_opens_the_file_right_after_the_swap() {
+            for (lets_go, all_waits) in [(true, 2), (false, 1)] {
+                let dir = tempdir().expect("tempdir");
+                let path = dir.path().join("a.txt");
+                fs::write(&path, "old").expect("seed the file");
+                let waits = Cell::new(0);
+                let wait = |_: &File| {
+                    waits.set(waits.get() + 1);
+                    Ok(())
+                };
+                let held = RefCell::new(None);
+                let saved = until_it_swaps(|| {
+                    waits.set(0);
+                    let saved = swap_in_with(&path, b"new", None, wait, |old, new, backup, how| {
+                        winsafe::ReplaceFile(old, new, backup, how)?;
+                        let file = open_as_another(old, FILE_SHARE::READ);
+                        if lets_go {
+                            close_soon(file);
+                        } else {
+                            held.replace(Some(file));
+                        }
+                        Ok(())
+                    });
+                    (saved != Ok(false)).then_some(saved)
+                });
+                assert_eq!(saved, Ok(true));
+                assert_eq!(waits.get(), all_waits);
+                assert_eq!(fs::read(&path).expect("read"), b"new");
+            }
         }
 
         /// As long as the new file has a text, there might be no room for it in the old one.

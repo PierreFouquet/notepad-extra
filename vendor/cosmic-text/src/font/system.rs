@@ -1,4 +1,4 @@
-use crate::{Attrs, Font, FontMatchAttrs, HashMap, ShapeBuffer};
+use crate::{Attrs, Font, FontMatchAttrs, HashMap, HashSet, ShapeBuffer};
 use alloc::boxed::Box;
 use alloc::collections::BTreeSet;
 use alloc::string::String;
@@ -81,6 +81,12 @@ impl FontCachedCodepointSupportInfo {
     }
 }
 
+// NOTEPAD-EXTRA(#486)
+/// The clusters that no font has. The key is the style and the stretch, which decide which fonts
+/// are tried, and whether the text runs from right to left.
+pub(crate) type ClustersWithoutFont =
+    HashMap<(fontdb::Style, fontdb::Stretch, bool), HashSet<String>>;
+
 /// Access to the system fonts.
 pub struct FontSystem {
     /// The locale of the system.
@@ -105,6 +111,9 @@ pub struct FontSystem {
 
     /// Cache for font matches.
     font_matches_cache: HashMap<FontMatchAttrs, Arc<Vec<FontMatchKey>>>,
+
+    // NOTEPAD-EXTRA(#486)
+    pub(crate) without_font: ClustersWithoutFont,
 
     /// Scratch buffer for shaping and laying out.
     pub(crate) shape_buffer: ShapeBuffer,
@@ -215,6 +224,7 @@ impl FontSystem {
             per_script_monospace_font_ids,
             font_cache: HashMap::default(),
             font_matches_cache: HashMap::default(),
+            without_font: HashMap::default(),
             font_codepoint_support_info_cache: HashMap::default(),
             monospace_fallbacks_buffer: BTreeSet::default(),
             #[cfg(feature = "shape-run-cache")]
@@ -243,6 +253,7 @@ impl FontSystem {
     /// Get a mutable reference to the database.
     pub fn db_mut(&mut self) -> &mut fontdb::Database {
         self.font_matches_cache.clear();
+        self.without_font.clear();
         &mut self.db
     }
 

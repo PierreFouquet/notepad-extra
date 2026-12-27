@@ -5882,6 +5882,156 @@ mod tests {
         }
     }
 
+    // --- Characters that no font has (#486) ---
+
+    mod without_a_font {
+        use super::*;
+        use iced_graphics::text::cosmic_text::{Attrs, Buffer, Family, FontSystem, Metrics};
+        use iced_graphics::text::cosmic_text::{Shaping, Stretch, Style, fontdb};
+        use proptest::prelude::*;
+        use std::sync::Arc;
+
+        /// U+31350 is a rare Chinese character, and U+0378 stands for nothing yet.
+        const RARE: &str = "\u{31350}";
+        const UNKNOWN: &str = "\u{378}";
+
+        /// Each glyph with its font and its place.
+        type Glyphs = Vec<(fontdb::ID, u16, std::ops::Range<usize>, u32)>;
+
+        /// Lays `text` out in the font for icons, which has no letters, so that they have to
+        /// come from the other fonts. Only fonts of the same style and stretch are tried.
+        fn glyphs(fonts: &mut FontSystem, text: &str, style: Style, stretch: Stretch) -> Glyphs {
+            let family = Family::Name(crate::fonts::SYMBOL_FAMILY);
+            let attrs = Attrs::new().family(family).style(style).stretch(stretch);
+            let mut buffer = Buffer::new(fonts, Metrics::new(16.0, 20.0));
+            buffer.set_text(fonts, text, &attrs, Shaping::Advanced, None);
+            buffer.shape_until_scroll(fonts, false);
+            let rows = buffer.layout_runs();
+            rows.flat_map(|row| row.glyphs)
+                .map(|g| (g.font_id, g.glyph_id, g.start..g.end, g.x.to_bits()))
+                .collect()
+        }
+
+        /// Only the font for icons.
+        fn icons() -> fontdb::Database {
+            let mut fonts = iced_graphics::text::font_system().write().unwrap();
+            let all = fonts.raw().db();
+            let mut faces = all.faces();
+            let icons = faces.find(|face| face.families[0].0 == crate::fonts::SYMBOL_FAMILY);
+            let data = all.with_face_data(icons.unwrap().id, |data, _| data.to_vec());
+            let mut only = fontdb::Database::new();
+            only.load_font_data(data.unwrap());
+            only
+        }
+
+        fn with_only(fonts: fontdb::Database) -> FontSystem {
+            FontSystem::new_with_locale_and_db("en-US".into(), fonts)
+        }
+
+        /// All fonts are tried only once for each word that none of them has. Each time took
+        /// milliseconds on a computer with hundreds of fonts, and a line of 40 KB half a minute.
+        #[test]
+        fn a_line_of_words_that_no_font_has_opens_quickly() {
+            let mut fonts = icons();
+            let face = Arc::new(crate::fonts::BUNDLED_FONT_FACES[0]);
+            for _ in 0..200 {
+                fonts.load_font_source(fontdb::Source::Binary(face.clone()));
+            }
+            let mut fonts = with_only(fonts);
+            // Alone, before a blank, inside a word, and with a mark.
+            let text = format!("{RARE}{RARE} {UNKNOWN} a{RARE}c {RARE}\u{301} ").repeat(500);
+            let started = Instant::now();
+            let glyphs = glyphs(&mut fonts, &text, Style::Normal, Stretch::Normal);
+            let elapsed = started.elapsed();
+            let boxes = glyphs.iter().filter(|(_, glyph, ..)| *glyph == 0).count();
+            assert!(
+                boxes >= 2_500,
+                "only {boxes} boxes, so a font has some of them"
+            );
+            assert!(elapsed < Duration::from_secs(4), "it took {elapsed:?}");
+        }
+
+        /// A character that is found in one place can be missing in another: before its font is
+        /// loaded, in italic or condensed text, or as a bracket in a line that runs the other
+        /// way, if the font has only its mirror image. And if a font has only one part of a word,
+        /// that part is found the next time too. A mark at the start of a word can take the next
+        /// ones from their letter, and then the letter is found without them.
+        #[test]
+        fn a_character_that_was_missing_once_is_drawn_where_a_font_has_it() {
+            let letter = "\u{634}";
+            // The mirror image of U+2215, which DejaVu Sans Mono has.
+            let (slash, mirrored) = ("\u{29f5}", "\u{634}\u{29f5}\u{634}");
+            // The sign behind the letter is not in the font, but it is never drawn either.
+            let (signed, with_rare) = ("\u{634}\u{fe0f}", "\u{634}\u{fe0f}\u{31350}");
+            // The mark behind the pawn is in no font.
+            let (marked, after_a_mark) = ("\u{265f}\u{659}", "\u{61a}\u{265f}\u{659}");
+            let (normal, italic) = (Style::Normal, Style::Italic);
+            let mut fonts = with_only(icons());
+            for (is_loaded, text, style, stretch, boxes) in [
+                (false, letter, normal, Stretch::Normal, 1),
+                (true, letter, italic, Stretch::Normal, 1),
+                (true, letter, normal, Stretch::Condensed, 1),
+                (true, letter, normal, Stretch::Normal, 0),
+                (true, slash, normal, Stretch::Normal, 1),
+                (true, mirrored, normal, Stretch::Normal, 0),
+                (true, with_rare, normal, Stretch::Normal, 1),
+                (true, signed, normal, Stretch::Normal, 0),
+                (true, marked, normal, Stretch::Normal, 2),
+                (true, after_a_mark, normal, Stretch::Normal, 2),
+            ] {
+                if is_loaded && fonts.db().len() == 1 {
+                    let face = crate::fonts::BUNDLED_FONT_FACES[0].to_vec();
+                    fonts.db_mut().load_font_data(face);
+                }
+                let glyphs = glyphs(&mut fonts, text, style, stretch);
+                let found = glyphs.iter().filter(|(_, glyph, ..)| *glyph == 0).count();
+                assert_eq!(
+                    found, boxes,
+                    "{text:?}, {style:?}, {stretch:?}, {is_loaded}"
+                );
+            }
+        }
+
+        /// A text and its style, or `None` to load another font.
+        fn step() -> impl Strategy<Value = Option<(String, Style)>> {
+            let parts = vec![
+                "a", "-", " ", RARE, UNKNOWN, "\u{301}", "\u{fe0f}", "\u{634}", "\u{29f5}",
+                "\u{e800}",
+            ];
+            let text = prop::collection::vec(prop::sample::select(parts), 1..5);
+            let styles = vec![Style::Normal, Style::Italic, Style::Oblique];
+            let text = (text, prop::sample::select(styles))
+                .prop_map(|(text, style)| Some((text.concat(), style)));
+            prop_oneof![1 => Just(None), 6 => text]
+        }
+
+        proptest! {
+            #![proptest_config(ProptestConfig::with_cases(64))]
+
+            /// Whatever was laid out before, a text looks the same as with fonts that have not
+            /// been used yet.
+            #[test]
+            fn what_is_remembered_changes_no_text(steps in prop::collection::vec(step(), 1..12)) {
+                let mut used = with_only(icons());
+                let mut faces = crate::fonts::BUNDLED_FONT_FACES.iter();
+                for step in steps {
+                    let Some((text, style)) = step else {
+                        if let Some(face) = faces.next() {
+                            used.db_mut().load_font_data(face.to_vec());
+                        }
+                        continue;
+                    };
+                    let mut fresh = with_only(used.db().clone());
+                    prop_assert_eq!(
+                        glyphs(&mut used, &text, style, Stretch::Normal),
+                        glyphs(&mut fresh, &text, style, Stretch::Normal),
+                        "{:?} in {:?}", text, style
+                    );
+                }
+            }
+        }
+    }
+
     // --- Lines that hold text of both directions (#149) ---
 
     /// The Hebrew word "shalom", four letters written from right to left.

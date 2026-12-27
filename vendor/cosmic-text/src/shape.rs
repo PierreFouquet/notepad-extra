@@ -4,9 +4,11 @@
 
 use crate::fallback::FontFallbackIter;
 use crate::{
-    math, Align, AttrsList, CacheKeyFlags, Color, Font, FontSystem, HashSet, LayoutGlyph,
+    math, Align, AttrsList, CacheKeyFlags, Color, Font, FontSystem, HashMap, HashSet, LayoutGlyph,
     LayoutLine, Metrics, Wrap,
 };
+use alloc::string::String;
+use alloc::sync::Arc;
 #[cfg(not(feature = "std"))]
 use alloc::vec::Vec;
 
@@ -80,6 +82,12 @@ impl Shaping {
 }
 
 const NUM_SHAPE_PLANS: usize = 6;
+
+// NOTEPAD-EXTRA(#486)
+/// How many clusters without a font are remembered for each key of `FontSystem::without_font`,
+/// and how many bytes each can have.
+const MAX_CLUSTERS_WITHOUT_FONT: usize = 10_000;
+const MAX_CLUSTER_LEN: usize = 64;
 
 /// A set of buffers containing allocations for shaped text.
 #[derive(Default)]
@@ -322,9 +330,43 @@ fn shape_run(
         )
     };
 
+    // NOTEPAD-EXTRA(#486): here and in the loop
+    // Do not try all fonts again for a cluster that none of them has.
+    let key = (attrs.style, attrs.stretch, span_rtl);
+    let without_font = font_iter.without_font().entry(key).or_default();
+    let mut unknown = HashMap::default();
+    let mut tried: Vec<Arc<Font>> = Vec::new();
+    for glyphs in glyphs[glyph_start..].chunk_by(|a, b| a.start == b.start) {
+        let start = glyphs[0].start;
+        let cluster = &line[start..glyphs[0].end];
+        // If the run begins with a mark, `harfrust` puts later marks into that first cluster, and
+        // its glyphs are not those of its text.
+        let is_whole = glyphs.len() == cluster.chars().count();
+        if !missing.contains(&start) || !is_whole {
+            continue;
+        }
+        if without_font.contains(cluster) {
+            missing.remove(&start);
+        } else if cluster.len() <= MAX_CLUSTER_LEN {
+            unknown.entry(cluster).or_insert(start);
+        }
+    }
+
     //TODO: improve performance!
     while !missing.is_empty() {
         let Some(font) = font_iter.next() else {
+            // A cluster can also be missing because of its neighbours. So it only counts as one
+            // without a font if there is a character in it that the font does not know.
+            for font in &tried {
+                let charmap = font.charmap();
+                unknown.retain(|cluster, _| cluster.chars().any(|c| charmap.map(c).is_none()));
+            }
+            let without_font = font_iter.without_font().entry(key).or_default();
+            if without_font.len() + unknown.len() > MAX_CLUSTERS_WITHOUT_FONT {
+                without_font.clear();
+            }
+            let clusters = unknown.into_keys().map(String::from);
+            without_font.extend(clusters.take(MAX_CLUSTERS_WITHOUT_FONT));
             break;
         };
 
@@ -344,6 +386,9 @@ fn shape_run(
             end_run,
             span_rtl,
         );
+
+        unknown.retain(|_, start| fb_missing.contains(start));
+        tried.push(font);
 
         // NOTEPAD-EXTRA(#294): upstream 2b4c6be, to the end of the loop
         // Keep clusters that were missing, and not missing in the fallback font

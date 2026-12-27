@@ -44,7 +44,9 @@ How files are opened and saved. The app changes nothing in them that the user di
 - After a crash, that second file can be left beside the first, under a name like
   `notes.txt.525d152d2504878b.tmp`. It can hold the last changes, which are nowhere else, so look into
   it before you delete it. On exFAT and ext2, it can happen that only this second file is left, with all of
-  the new text (ADR-0264).
+  the new text. On ext2, have the drive checked first (`e2fsck`). Without that, whoever deletes the second
+  file can destroy the first one too, and if both are gone, the check puts the new text into the folder
+  `lost+found` (ADR-0264).
 - After such a save, another program that still has the file open goes on with the old one, and what it
   writes there is lost, for example more lines of a log. If the file itself, and not its folder, is
   shared with a container such as Docker's, the container keeps the old text until it is started again

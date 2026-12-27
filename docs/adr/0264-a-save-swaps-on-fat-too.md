@@ -34,19 +34,23 @@ takes its place.
 
 - To see what a disk holds after a power cut, every write of a save was recorded, and the disk was put
   together as it was after each of them. A disk may also write in another order, so other orders were tried
-  too. Without the waits, the disk still had the old text although the save was done at 14 of 59 moments on
-  ext4, 34 of 36 on btrfs and 4 of 40 on xfs. With them it had the new one each time, at 443 moments on ext4,
-  FAT and exFAT.
-- With the waits, the whole old or the whole new text was there at every moment, also in the middle of a save:
-  654 on ext4, 580 on FAT and 175 on exFAT. All of this was tried in a virtual machine with virtual drives,
-  not with a real stick (#437). On btrfs, xfs, f2fs and bcachefs (273 moments) it was tried when the new file
-  still came before the folder.
+  too. All of this was done in a virtual machine with virtual drives, not with a real stick (#437).
+- Without the waits, the disk still had the old text although the save was done at 14 of 59 moments on ext4,
+  34 of 36 on btrfs and 4 of 40 on xfs. With them it had the new one each time, on every type: 1513 moments on
+  ext2, ext4, btrfs, xfs, f2fs, bcachefs, FAT and exFAT.
+- In the middle of a save, the file had the whole old or the whole new text at every moment on ext4, btrfs, xfs,
+  f2fs, bcachefs and FAT. On exFAT and ext2 its name can be gone for a moment.
+  - On exFAT that was so at 10 of 175 moments. The whole new text was in the `.tmp` file each time.
+  - On ext2, which has no journal, it was so at 16 of 733. At half of these the `.tmp` name was gone too. The new
+    text was still on the disk, but only a check of the drive (`e2fsck`) brought it back, in `lost+found`.
+    Without the waits, ext2 had the old text at 32 of 150 moments after the save was done, and no file under
+    its name at 30.
 - The folder comes first because of FAT. The other way round, both names led to the new text between the two
   waits (6 of 91 moments). If the power goes then, and somebody later deletes the `.tmp` file and writes
-  another one, the text of the file itself is lost. With the folder first there was no such moment.
-- The price for that is on exFAT. In the middle of a save, the name of the file can be gone, and the whole new
-  text is only in the `.tmp` file. That was so at 5 of 71 moments, and at 2 of 62 with the new file first. On
-  ext2 it was so at 2 of 42 moments with the new file first. The new order was not tried there.
+  another one, the text of the file itself is lost. With the folder first there was no such moment on FAT. On
+  ext2 both orders have one. It does no harm there if the drive is checked before it is used again.
+- The price for that is on exFAT, where the name was gone at 5 of 71 moments instead of 2 of 62. On the other
+  types the order made no difference.
 - A save takes longer, in the background. On a laptop with an SSD and ext4 it took 2.2 ms instead of 1.3 ms
   for 1 KB, and 2.6 ms instead of 1.7 ms for 100 KB. For 12 MB, 35 instead of 34 ms, it hardly shows. The
   order of the two waits makes no difference there. A stick or a hard disk takes longer.

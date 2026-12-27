@@ -258,4 +258,4 @@ Code, scripts and rules point to a decision by its number, such as ADR-0030.
 | [0263](0263-cosmic-text-with-fixes-not-yet-released.md) | Our copy of cosmic-text may carry small fixes of our own | accepted |
 | [0265](0265-each-dependency-list-holds-what-its-reader-needs.md) | Each dependency list holds the crates that its reader needs | accepted |
 | [0269](0269-a-save-is-done-when-the-text-is-on-the-drive.md) | A save is done when the text is on the drive | accepted |
-| [0272](0272-a-save-on-windows-fails-if-the-new-file-is-kept-open.md) | On Windows, a save fails if another program does not let go of the new file | proposed |
+| [0272](0272-a-save-on-windows-fails-if-the-new-file-is-kept-open.md) | On Windows, a save fails if another program does not let go of the new file | accepted |

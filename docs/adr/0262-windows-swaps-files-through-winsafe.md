@@ -65,7 +65,7 @@ Some programs open every new file for a moment and let nobody rename or delete i
 virus scanners and programs that copy a folder to a cloud. So a save tries again for a while to swap, to
 give a name back and to empty or delete a file, but for no more than two seconds in all. If the swap is
 still refused after that, the save empties the new file, because the text may need its room, and writes into
-the old one. ADR-0272 proposes what happens if the new file cannot be emptied.
+the old one. ADR-0272 says what happens if the new file cannot be emptied.
 
 Another way was built and not taken. There the old file gets a second name (a hard link), Windows swaps
 under that one, and a single rename puts the new file under the real name. So there always is a file under
@@ -74,11 +74,11 @@ documents in a OneDrive folder, and a save there would write into the old file a
 leave the second name behind. Every later save of that file would then write into the old one, without a word.
 And the code is not shorter. What this way does while saves run was not measured.
 
-### New since the decision was accepted
+### Added on 2026-12-27
 
-The maintainer accepted this decision on 2026-12-26. Trials and reviews have added the following since then.
-The first point goes against what was decided, so it has a decision of its own, which is only proposed. With
-the others, a save writes into the old file in more cases, or swaps where it did not before.
+The maintainer accepted this decision on 2026-12-26. Trials and reviews then added the following, which the
+maintainer accepted a day later. The first point goes against what was decided at first, so it has a decision
+of its own. With the others, a save writes into the old file in more cases, or swaps where it did not before.
 
 - A save can fail because another program does not let go of the new file. Before, it was to write into the
   old file then (ADR-0272).

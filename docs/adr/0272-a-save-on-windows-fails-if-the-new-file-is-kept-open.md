@@ -1,6 +1,6 @@
 # ADR-0272: On Windows, a save fails if another program does not let go of the new file
 
-Status: proposed
+Status: accepted
 Date: 2026-12-27
 Issue: #397
 Governs: crates/core/src/io.rs

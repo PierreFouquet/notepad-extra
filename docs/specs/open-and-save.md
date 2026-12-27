@@ -71,6 +71,9 @@ How files are opened and saved. The app changes nothing in them that the user di
   system has taken the text, and the app cannot make sure that it is on the drive (ADR-0269).
 - On Linux, a save also waits until the new file is in the place of the old one on the drive. So if the power
   is cut right after a save, the file has the new text and not the old one (ADR-0264).
+- On Linux, the first save of a new file also waits until its name is in its folder on the drive, and the same
+  for each folder that the save had to make. So a new file on a stick with FAT or exFAT is not gone if the
+  stick is pulled out right after the save (ADR-0264).
 - After a save the tab is no longer unsaved, and Undo still works. What was changed while the file
   was being written is unsaved then; see [unsaved changes](unsaved-changes.md).
 - Only one save of a file runs at a time, also if two tabs have the file by the same path. A save that
@@ -142,8 +145,6 @@ How files are opened and saved. The app changes nothing in them that the user di
 - #437: on Linux, the same can happen on types of drives that nobody has tried yet, such as most of those
   that a program provides instead of the system (FUSE). It can also happen on Windows shares, NTFS disks,
   NFS, ZFS and sshfs. A swap was tried on these and lost something, so they stay as they are (ADR-0241).
-- #552: on Linux, a new file on a stick with FAT can be gone if the stick is pulled out right after the first
-  save. This can happen if its folder is new too, or had no room left for another name.
 - #510: on Windows, a save to a network drive that is full can still look as if it had worked, if the drive
   refuses to wait. The tab counts as saved, but the file on the drive is cut off. There is no second way to
   wait there (ADR-0269).
@@ -207,6 +208,13 @@ How files are opened and saved. The app changes nothing in them that the user di
   `io::tests::replacing::a_pipe_is_written_to_and_stays`.
 - Waiting for the drive: `io::tests::replacing::a_save_that_does_not_swap_waits_for_the_disk`,
   `io::tests::replacing::a_save_that_swaps_waits_for_the_disk`,
+  `io::tests::replacing::a_new_file_waits_for_the_file_and_then_for_its_folder`,
+  `io::tests::replacing::a_new_file_waits_for_each_folder_that_has_got_a_new_name`,
+  `io::tests::replacing::a_new_file_behind_a_link_waits_for_the_folder_of_the_file`,
+  `io::tests::replacing::a_new_file_in_a_folder_that_may_not_be_listed_is_saved`,
+  `io::tests::replacing::a_file_that_is_there_waits_for_no_folder`,
+  `io::tests::replacing::a_short_path_counts_no_folder_that_is_there`,
+  `io::tests::replacing::an_error_of_any_wait_of_a_new_file_is_an_error_of_the_save`,
   `io::tests::replacing::a_save_waits_for_the_text_and_then_for_the_swap`,
   `io::tests::replacing::an_error_of_any_wait_is_an_error_of_the_save_and_leaves_a_whole_text`,
   `io::tests::replacing::an_error_that_comes_while_waiting_is_an_error_of_the_save`,

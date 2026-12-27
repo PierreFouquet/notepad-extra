@@ -131,7 +131,8 @@ impl From<io::Error> for NotSaved {
 /// leaves the old text whole. Where that would lose something, and on other systems, the
 /// `bytes` are written into the old file (ADR-0236). A link stays, and the file behind it
 /// is saved. Either way, `Ok` means that the `bytes` are on the drive, except where the
-/// system cannot wait for that, as with a pipe (ADR-0269).
+/// system cannot wait for that, as with a pipe (ADR-0269). On Linux, that goes for the name
+/// of a new file and of each new folder too.
 pub fn write_file_bytes(
     path: &Path,
     bytes: &[u8],
@@ -139,10 +140,53 @@ pub fn write_file_bytes(
 ) -> Result<(), NotSaved> {
     if !swap_in(path, bytes, expected, wait_for_disk)? {
         check(path, expected, read_fingerprint)?;
-        create_parent(path)?;
-        write_to_disk(File::create(path)?, bytes)?;
+        write_into(path, bytes, wait_for_disk)?;
     }
     Ok(())
+}
+
+/// Write `bytes` into the file at `path`, and make it and missing folders. `wait` returns when
+/// what was done to a file or a folder is on the disk.
+fn write_into(
+    path: &Path,
+    bytes: &[u8],
+    wait: impl Fn(&File) -> io::Result<()>,
+) -> Result<(), NotSaved> {
+    let new_names = folders_with_a_new_name(path);
+    create_parent(path)?;
+    let mut file = File::create(path)?;
+    file.write_all(bytes)?;
+    wait(&file)?;
+    // Without these, FAT can lose a new file that was saved (ADR-0264). Only tried on Linux.
+    if cfg!(target_os = "linux") && new_names > 0 {
+        for folder in path.canonicalize()?.ancestors().skip(1).take(new_names) {
+            wait_for_folder(folder, &wait)?;
+        }
+    }
+    Ok(())
+}
+
+/// Wait until the names in `folder` are on the disk. A folder that the user may not list cannot
+/// be waited for.
+fn wait_for_folder(folder: &Path, wait: impl Fn(&File) -> io::Result<()>) -> io::Result<()> {
+    match File::open(folder) {
+        Err(e) if e.kind() == io::ErrorKind::PermissionDenied => Ok(()),
+        folder => wait(&folder?),
+    }
+}
+
+/// How many folders get a new name if a file is made at `path`, counted from its own folder
+/// upwards: 0 if the file is there.
+fn folders_with_a_new_name(path: &Path) -> usize {
+    if path.exists() {
+        return 0;
+    }
+    // The empty path is the current folder, which `exists` says no to.
+    let missing = path
+        .ancestors()
+        .skip(1)
+        .take_while(|folder| !folder.as_os_str().is_empty() && !folder.exists());
+    1 + missing.count()
 }
 
 /// Fails if the file at `path` is not the `expected` one (ADR-0271). `read` reads it, but only
@@ -289,11 +333,9 @@ fn swap_in(
     // Without these waits, a power cut right after the save can bring the old text back. They come
     // in this order and while `old_file` is still open. The file is waited for even if that fails
     // for the folder, or FAT could lose both texts (ADR-0264).
-    let folder_waited = match target.parent().map(File::open) {
-        Some(Ok(folder)) => wait(&folder),
-        Some(Err(e)) if e.kind() != PermissionDenied => Err(e),
-        _ => Ok(()), // the user may not list the folder
-    };
+    let folder_waited = target
+        .parent()
+        .map_or(Ok(()), |folder| wait_for_folder(folder, &wait));
     wait(&file)?;
     folder_waited?;
     Ok(true)
@@ -1440,6 +1482,109 @@ mod tests {
                 .lines()
                 .find_map(|line| line.strip_prefix("cancelled_write_bytes: "))
                 .map_or(0, |bytes| bytes.parse().expect("a number"))
+        }
+
+        /// Save "new" into `path` and give the number of each file and folder that the save
+        /// waits for, in their order.
+        fn waits_of(path: &Path) -> Vec<u64> {
+            let waits = RefCell::new(Vec::new());
+            let wait = |file: &File| {
+                let file = file.metadata()?;
+                assert!(file.is_dir() || file.len() == 3, "the text is not whole");
+                waits.borrow_mut().push(file.ino());
+                Ok(())
+            };
+            assert_eq!(write_into(path, b"new", wait), Ok(()));
+            assert_eq!(fs::read_to_string(path).expect("read"), "new");
+            waits.into_inner()
+        }
+
+        /// Regression (#552): on FAT, a new file could be gone after a stick was pulled out.
+        #[test]
+        fn a_new_file_waits_for_the_file_and_then_for_its_folder() {
+            let dir = tempdir().expect("tempdir");
+            let path = dir.path().join("a.txt");
+            let waits = waits_of(&path);
+            assert_eq!(waits, [identity(&path), identity(dir.path())]);
+        }
+
+        #[test]
+        fn a_new_file_waits_for_each_folder_that_has_got_a_new_name() {
+            let dir = tempdir().expect("tempdir");
+            let (x, y) = (dir.path().join("x"), dir.path().join("x/y"));
+            let path = y.join("a.txt");
+            let waits = waits_of(&path);
+            // Not for the folder around `dir`, which has no new name.
+            let expected = [&path, &y, &x, dir.path()].map(identity);
+            assert_eq!(waits, expected);
+        }
+
+        #[test]
+        fn a_file_that_is_there_waits_for_no_folder() {
+            let dir = tempdir().expect("tempdir");
+            let path = dir.path().join("a.txt");
+            fs::write(&path, "old").expect("seed the file");
+            assert_eq!(waits_of(&path), [identity(&path)]);
+        }
+
+        /// The name of the file is in the folder of the file, not in the one of the link.
+        #[test]
+        fn a_new_file_behind_a_link_waits_for_the_folder_of_the_file() {
+            let dir = tempdir().expect("tempdir");
+            let folder = dir.path().join("x");
+            fs::create_dir(&folder).expect("a folder");
+            let link = dir.path().join("link");
+            symlink("x/a.txt", &link).expect("a link");
+            let waits = waits_of(&link);
+            assert_eq!(waits, [identity(&link), identity(&folder)]);
+        }
+
+        /// `Path::exists` says no to the empty path, which stands for the current folder.
+        #[test]
+        fn a_short_path_counts_no_folder_that_is_there() {
+            assert_eq!(folders_with_a_new_name(Path::new("no-such-file")), 1);
+            assert_eq!(
+                folders_with_a_new_name(Path::new("no-such-folder/a.txt")),
+                2
+            );
+            assert_eq!(folders_with_a_new_name(Path::new("Cargo.toml")), 0);
+        }
+
+        /// As root, the folder can be opened all the same.
+        #[test]
+        fn a_new_file_in_a_folder_that_may_not_be_listed_is_saved() {
+            let dir = tempdir().expect("tempdir");
+            let folder = dir.path().join("x");
+            fs::create_dir(&folder).expect("a folder");
+            let allow = |mode| fs::set_permissions(&folder, fs::Permissions::from_mode(mode));
+            allow(0o300).expect("take away the right to list it");
+            let may_list = File::open(&folder).is_ok();
+            let path = folder.join("y/a.txt");
+            let waits = waits_of(&path);
+            allow(0o700).expect("give it back");
+            let mut expected = vec![identity(&path), identity(&folder.join("y"))];
+            expected.extend(may_list.then(|| identity(&folder)));
+            assert_eq!(waits, expected);
+        }
+
+        #[test]
+        fn an_error_of_any_wait_of_a_new_file_is_an_error_of_the_save() {
+            // The file, its new folder and the folder around that.
+            for failing in 1..=3 {
+                let dir = tempdir().expect("tempdir");
+                let path = dir.path().join("x/a.txt");
+                let waits = Cell::new(0);
+                let wait = |_: &File| {
+                    waits.set(waits.get() + 1);
+                    if waits.get() == failing {
+                        return Err(Errno::IO.into());
+                    }
+                    Ok(())
+                };
+                let failed = Err(io::Error::from(Errno::IO).into());
+                assert_eq!(write_into(&path, b"new", wait), failed, "{failing}");
+                assert_eq!(waits.get(), failing);
+            }
         }
 
         /// Some builds of packages switch waiting off or keep the test program in memory. A

@@ -2093,8 +2093,8 @@ mod tests {
         }
     }
 
-    /// Half a minute with a mouse that reports 1,000 times a second. While each event copied
-    /// all that waited before it, this took more than 20 s (debug build).
+    /// Half a minute with a mouse that reports 1,000 times a second. This takes 0.1 s in a debug
+    /// build. While each event copied all that waited before it, it took more than 20 s.
     #[test]
     fn many_moves_behind_a_click_that_waits_cost_little() {
         let mut app = App::start();
@@ -2102,7 +2102,7 @@ mod tests {
         events.extend(click_at(IN_THE_TEXT));
         events.extend((0..32_000).map(|i| moved(IN_THE_TEXT - Vector::new((i % 300) as f32, 0.0))));
         let start = Instant::now();
-        app.events(&events);
+        app.messages(&events);
         let took = start.elapsed();
         assert!(took < Duration::from_secs(5), "{took:?}");
     }

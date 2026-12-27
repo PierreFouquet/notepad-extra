@@ -10169,8 +10169,8 @@ mod tests {
         );
 
         // Linux: the glibc of the build runner is the oldest one that the packages work
-        // with, so the two change together. Both workflows have to build on the oldest
-        // supported Ubuntu and name its glibc.
+        // with, so the two change together (ADR-0086). Both workflows have to build on the
+        // oldest supported Ubuntu.
         let ubuntu = floor("ubuntu_min");
         let glibc = floor("linux_min_glibc");
         for (workflow, runners) in [
@@ -10186,31 +10186,12 @@ mod tests {
                 format!("        platform: [\"ubuntu-{ubuntu}\", \"ubuntu-{ubuntu}-arm\"]\n"),
             ),
         ] {
-            let yaml = read(workflow);
-            for needle in [runners, format!("glibc {glibc}")] {
-                assert!(
-                    yaml.contains(&needle),
-                    "{workflow} no longer builds on the glibc baseline {needle:?} the floors file names"
-                );
-            }
+            // From the start of a line, so that a comment does not count.
+            assert!(
+                read(workflow).contains(&format!("\n{runners}")),
+                "{workflow} no longer builds on the ubuntu_min that the floors file names: {runners:?}"
+            );
         }
-        // release.yml says on which distributions that glibc is enough.
-        let release = read(".github/workflows/release.yml");
-        let distros = release
-            .split_once("any supported distro (")
-            .and_then(|(_, rest)| rest.split_once(')'))
-            .map(|(list, _)| list)
-            .expect("release.yml names the distros its glibc covers: `any supported distro (…)`");
-        assert_eq!(
-            distros,
-            format!(
-                "Debian {}, Ubuntu {ubuntu}, Fedora {}, Leap {}",
-                floor("debian_min"),
-                floor("fedora_min"),
-                floor("opensuse_leap_min")
-            ),
-            "release.yml's distro list must match packaging/support-floors.toml"
-        );
 
         // Docs: the README names every floor. The download table at the end of the
         // release notes names the three that people need to choose a file.

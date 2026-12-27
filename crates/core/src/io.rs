@@ -1404,7 +1404,7 @@ mod tests {
             let old_is_open = || {
                 let mut open = fs::read_dir("/proc/self/fd").expect("the open files");
                 open.any(|file| {
-                    fs::metadata(file.expect("one").path()).is_ok_and(|f| f.ino() == old)
+                    fs::metadata(file.expect("an entry").path()).is_ok_and(|f| f.ino() == old)
                 })
             };
             let waits = RefCell::new(Vec::new());
@@ -1462,12 +1462,17 @@ mod tests {
             assert!(shows || may_be_blind, "this test sees nothing here");
         }
 
-        #[test]
-        fn a_save_waits_for_the_disk_with_and_without_a_swap() {
-            // The usual folder for tests can be in memory, where there is no disk to wait for.
-            // The folder of the test program hardly ever is.
+        /// The usual folder for tests can be in memory, where there is no disk to wait for. The
+        /// folder of the test program hardly ever is.
+        fn tempdir_on_a_disk() -> TempDir {
             let program = std::env::current_exe().expect("the test program");
-            let dir = tempdir_in(program.parent().expect("a folder")).expect("tempdir");
+            tempdir_in(program.parent().expect("a folder")).expect("tempdir")
+        }
+
+        /// There is no old file here, so the save writes into `path` itself.
+        #[test]
+        fn a_save_that_does_not_swap_waits_for_the_disk() {
+            let dir = tempdir_on_a_disk();
             let path = dir.path().join("a.txt");
             let text = [b'a'; 100_000];
             let not_on_the_disk_after = |save: &dyn Fn()| {
@@ -1490,15 +1495,42 @@ mod tests {
             let without = not_on_the_disk_after(&write);
             let with = not_on_the_disk_after(&write_and_wait);
             check_that_waiting_shows(without > with);
-            // There is no old file, so this writes into `path` itself.
             let save = || write_file_bytes(&path, &text).expect("save");
             assert_eq!(not_on_the_disk_after(&save), with);
-            // The old file is empty, so that nothing of it can be thrown away.
-            let save_over = || {
-                File::create(&path).expect("an old file");
-                save();
+        }
+
+        /// How often this thread has stopped by itself, for example to wait for a disk.
+        fn stops() -> u64 {
+            let status = fs::read_to_string("/proc/thread-self/status").expect("this thread");
+            let count = status
+                .lines()
+                .find_map(|line| line.strip_prefix("voluntary_ctxt_switches:"));
+            count.map_or(0, |count| count.trim().parse().expect("a number"))
+        }
+
+        /// ext4 begins to write a file as soon as it takes the place of another one. So nothing
+        /// is thrown away here, and this counts how often the save has to stop.
+        #[test]
+        fn a_save_that_swaps_waits_for_the_disk() {
+            let dir = tempdir_on_a_disk();
+            let path = dir.path().join("a.txt");
+            let text = [b'a'; 100_000];
+            let stops_in = |save: &dyn Fn() -> Result<bool, NotSaved>| {
+                // Something else can stop it too, so take the smallest of many counts.
+                let counts = (0..20).map(|_| {
+                    fs::write(&path, "old").expect("seed the file");
+                    let before = stops();
+                    save().expect("save");
+                    stops() - before
+                });
+                counts.min().expect("20 counts")
             };
-            assert_eq!(not_on_the_disk_after(&save_over), with);
+            let without = stops_in(&|| swap_in(&path, &text, None, |_| Ok(())));
+            let with = stops_in(&|| swap_in(&path, &text, None, File::sync_all));
+            check_that_waiting_shows(with > without);
+            let saved = stops_in(&|| write_file_bytes(&path, &text).map(|()| true));
+            println!("stops without a wait {without}, with it {with}, in a save {saved}");
+            assert_eq!(saved > without, with > without);
         }
 
         /// Linux has this file so that programs can try what they do when a drive is full.

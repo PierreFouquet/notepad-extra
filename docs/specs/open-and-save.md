@@ -186,7 +186,8 @@ How files are opened and saved. The app changes nothing in them that the user di
   `io::tests::replacing::a_file_in_a_folder_that_may_not_be_listed_is_replaced`,
   `io::tests::replacing::a_read_only_file_is_not_replaced`,
   `io::tests::replacing::a_pipe_is_written_to_and_stays`.
-- Waiting for the drive: `io::tests::replacing::a_save_waits_for_the_disk_with_and_without_a_swap`,
+- Waiting for the drive: `io::tests::replacing::a_save_that_does_not_swap_waits_for_the_disk`,
+  `io::tests::replacing::a_save_that_swaps_waits_for_the_disk`,
   `io::tests::replacing::a_save_waits_for_the_text_and_then_for_the_swap`,
   `io::tests::replacing::an_error_of_any_wait_is_an_error_of_the_save_and_leaves_a_whole_text`,
   `io::tests::replacing::an_error_that_comes_while_waiting_is_an_error_of_the_save`,

@@ -2,8 +2,8 @@
 
 Status: accepted
 Date: 2026-07-06
-Issue: #34, #78
-Governs: crates/iced/src/text_editor.rs, crates/iced/VENDORED.md, crates/iced/Cargo.toml
+Issue: #34, #78, #266
+Governs: crates/iced/src/text_editor.rs, crates/iced/VENDORED.md, crates/iced/Cargo.toml, scripts/editor-marks.sh
 
 ## Context
 
@@ -26,8 +26,9 @@ and ours is then deleted.
 ## Consequences
 
 - Moving to a newer iced means taking its new widget and making every marked change again.
-- Tests fail if a marker is malformed or missing, or if its issue has no row in `VENDORED.md`. They
-  cannot tell whether the row is right.
+- `scripts/editor-marks.sh` compares the copy with iced's file and fails if a difference has no
+  marker. Tests fail if a marker is malformed, if an important one is missing, or if its issue has
+  no row in `VENDORED.md`. Neither can tell whether the number or the row is right.
 - `iced_core` and `iced_graphics` are pinned to exactly the versions that iced itself uses, so that
   the copy and iced share their types.
 - The file keeps iced's MIT licence and its copyright notice.

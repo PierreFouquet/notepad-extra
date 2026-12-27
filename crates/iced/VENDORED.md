@@ -42,9 +42,13 @@ else:
 
 `rg 'NOTEPAD-EXTRA'` lists them. The table below says for each issue what was changed and why. Where
 there was a choice, it names the ADR. An ordinary comment under a marker only says what breaks if
-that line is changed. The smaller parts of #34 and #41 inside `layout`, `update`, `draw` and
-`mouse_interaction` have no marker, only the issue number in an ordinary comment. The table names
-them all.
+that line is changed.
+
+`scripts/editor-marks.sh` compares the copy with iced's own file, from the `iced_widget` release
+that `Cargo.lock` names, after `rustfmt` with our settings. Every block of lines that differs needs
+a marker inside it, so put the marker directly above what you change. A marker beside the block,
+with an unchanged line in between, does not count. Where lines of iced's are left out, the marker
+goes where they were. One marker is enough for a block, however long it is. CI runs the script.
 
 Tests in `text_editor.rs` fail if a marker looks any different, if an important change or an issue
 loses its marker, or if a marker's issue has no row here.
@@ -73,17 +77,9 @@ loses its marker, or if a marker's issue has no row here.
 | Room for a number in a wide font | #427 | `draw` gives the text of a line number twice the width that it should need. The strip is made for digits 0.6 em wide. In DejaVu Sans they are 0.64, and iced breaks a text that is wider than its bounds, although `draw` asks for no wrapping. At 72 pt the last of five digits was then on a second row that nobody sees. Such a number now ends right at the text. Do not make the width infinite: iced would then take every number as changed in every frame and draw them all again with each blink of the caret. |
 | Colour of the line numbers | #239 | `Style` has a new field `line_number`, the colour in which `draw` paints all numbers but the one of the caret's line. Half-transparent text, as `fn faint` makes it, was too hard to read there. The app sets the colour in `theme::editor`. It is the same as for `placeholder`, but that field is for another text. |
 | Where the caret is | #381 | `ScrollOffset::caret_or_selection` takes the place of iced's `selection()` in the whole widget. iced's panics when the caret is before the first character of its first row. That is so before a space or a tab that cosmic-text drops because the line wraps there, and in a line that runs from right to left and begins with a number, because the last digit comes first in the row. It also panics when the caret's line is not laid out, and a new theme, language or font does that to every line above the view. And in a line that runs from right to left it counts from the wrong edge (#310). Ours gives `None` for a caret in a line that is not on screen, and still asks iced for a selection and for a caret in a line that runs from left to right throughout. In any other line it finds the row by the characters in it, and `fn caret_x` finds the place in the row. That is where the next character begins, or at the start and the end of the line the edge of the row. cosmic-text's own `cursor_position` would not do: it puts the caret to the left of a number at the start of a Hebrew line, and has no place for it at the end of an English line whose last word is Hebrew. `visible_line_tops` returns an iterator, so that finding the caret needs no list. In a line that runs from right to left the caret moves with the right edge of the text when a wider line comes into view. The arms for the wheel and the vertical scrollbar set the `State` field `scrolled`, so that `follow_caret` does not take that for a move. As of 2026-12-26, iced's main branch (`1778a675`) returns `None` for a line that is not laid out, and still panics in the other two cases. |
-
-The other differences from iced's file come from its new place and have no marker:
-
-- The imports name `iced_core` instead of `crate::core`, and the default `Theme` and `Renderer` are
-  `iced`'s.
-- Our own `fn text_editor()` takes the place of `iced::widget::text_editor`.
-- iced's method `State::is_focused()` is left out, because nothing here calls it. The one of the
-  trait `Focusable` is there.
-- The field `key_binding` has an `#[allow(clippy::type_complexity)]`, because our clippy job would
-  reject its type.
-- The rest is `rustfmt`, and what changed in iced between 0.14.0 and 0.14.2.
+| The licence at the top | #77 | iced's file has no licence text of its own, and its licence asks that the text stays with a copy (see above). |
+| The copy's new place | #34 | It moved here with the scrollbars. The imports name `iced_core` instead of `crate::core`, the default `Theme` and `Renderer` are `iced`'s, and the note about the copy follows iced's own text at the top. Our own `fn text_editor()` takes the place of `iced::widget::text_editor`. iced's method `State::is_focused()` is left out, because nothing here calls it; the one of the trait `Focusable` is there. The field `key_binding` has an `#[allow(clippy::type_complexity)]`, because our clippy job would reject its type. |
+| Our tests | #78 | The module `tests` at the end of the file. iced's file has none. |
 
 ## Moving to a newer iced
 
@@ -94,8 +90,8 @@ The other differences from iced's file come from its new place and have no marke
    Leave out what iced now does itself. For `highlight()` and `class()`, take the new code and
    replace only `#[cfg(feature = "highlighter")]` by `#[cfg(notepad_extra_upstream_highlighter)]`,
    and `#[cfg(feature = "advanced")]` by `#[cfg(notepad_extra_upstream_advanced)]`.
-4. Correct the version under "Vendored from" above. Run the widget's tests
-   (`cargo test -p notepad-iced text_editor`), and check that the window opens
+4. Correct the version under "Vendored from" above. Run `bash scripts/editor-marks.sh` and the
+   widget's tests (`cargo test -p notepad-iced text_editor`), and check that the window opens
    (`packaging/smoke-linux.sh`, see `AGENTS.md` §6).
 
 If iced can be made to offer something itself, such as the scroll position, that is better than a

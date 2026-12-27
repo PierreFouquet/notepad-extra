@@ -90,6 +90,7 @@ cover.
   their `--self-test`.
 - C code: `scripts/no-c-code.sh`, and its `--self-test`.
 - Patched crates: `scripts/vendored-crates.sh check`, `scripts/vendored-crates.sh audit`.
+- The marks in the editor widget: `scripts/editor-marks.sh`, and its `--self-test`.
 - Supported systems: `scripts/os-floors.sh --self-test`. The file agrees with its copies:
   `declared_os_floors_match_the_support_floors_file`.
 - Restarting: `scripts/restart-unstarted-jobs.sh --self-test`. It also compares the condition of the

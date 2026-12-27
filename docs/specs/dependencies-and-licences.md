@@ -46,8 +46,8 @@ Which code from others the project uses, under which conditions, and how that is
   offered to them (ADR-0263), and one line that is no fix: how wide a tab is drawn (ADR-0266).
 - Each copy under `vendor/` is exactly that release plus the recorded patch, and says when it can
   go.
-- The editor widget is a copy of iced's with every change marked (ADR-0068). Some older changes are
-  not marked yet (#266).
+- The editor widget is a copy of iced's with every change marked (ADR-0068). A check compares it with
+  iced's file and fails if a difference has no mark.
 
 ### Known security problems
 
@@ -74,7 +74,8 @@ Which code from others the project uses, under which conditions, and how that is
 - Patched crates: `scripts/vendored-crates.sh check`, `scripts/vendored-crates.sh audit`.
 - Security: `.github/workflows/audit.yml`, every week `audit-weekly.yml`.
 - Libraries opened at run time: `both_linux_packages_declare_every_library_opened_at_runtime`.
-- Marked changes in the editor widget: `every_documented_divergence_issue_has_a_marker`.
+- Marked changes in the editor widget: `scripts/editor-marks.sh`, `scripts/editor-marks.sh --self-test`,
+  `every_documented_divergence_issue_has_a_marker`.
 - Tools: `the_packaging_tools_are_installed_at_their_pinned_versions`.
 - No crate compiles C code with `cc`: `scripts/no-c-code.sh`, `scripts/no-c-code.sh --self-test`.
 - That a new crate is needed, is pure Rust and opens no connection is checked by a reviewer.

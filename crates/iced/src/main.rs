@@ -2690,11 +2690,10 @@ impl Shell {
                 let cursor = self.cursor_at(start, end);
                 self.active_editor_mut().move_to(cursor);
                 self.active_editor().show_caret();
-                let id = self.core.active_doc().id;
+                // Without a match, only what was selected before can still be selected, after
+                // `All` or a text operation. So the note stays as it is.
                 if self.core.find.current == Some(core::find::Match { start, end }) {
-                    self.search_selected.insert(id);
-                } else {
-                    self.search_selected.remove(&id);
+                    self.search_selected.insert(self.core.active_doc().id);
                 }
                 Task::none()
             }
@@ -6683,12 +6682,30 @@ mod tests {
             }
         }
 
-        // A text operation selects what it has changed. The search has not found that.
-        let mut shell = shell_to_replace("cat dog cow dug", "d.g", "");
-        let _ = shell.update(Message::ToggleOption(FindOption::Regex));
-        let _ = shell.update(Message::FindNext);
-        let _ = shell.update(Message::SelectTextOp("UPPERCASE".into()));
-        assert_eq!(open(&mut shell, FindField::Find), "DUG");
+        // A text operation and `All` keep something selected, but the user has not selected it.
+        let unindent = || Message::TabKeyPressed { shift: true };
+        let upper = || Message::SelectTextOp("UPPERCASE".into());
+        for (message, query, still) in [
+            (unindent(), "d.g", "dog"),
+            (upper(), "d.g", "DOG"),
+            (Message::ReplaceAll, "c.w", "dog"),
+        ] {
+            for by_the_user in [false, true] {
+                let mut shell = shell_to_replace("\tcat dog cow dug", "d.g", "X");
+                let _ = shell.update(Message::ToggleOption(FindOption::Regex));
+                let _ = shell.update(Message::NewTab);
+                let _ = shell.update(Message::FindQueryChanged(query.into()));
+                let _ = shell.update(Message::TabSelected(0));
+                if by_the_user {
+                    let _ = shell.update(Message::Edit(Action::SelectWord));
+                }
+                let _ = shell.update(message.clone());
+                let selected = shell.active_editor().selection();
+                assert_eq!(selected.as_deref(), Some(still), "{message:?}");
+                let want = if by_the_user { still } else { query };
+                assert_eq!(open(&mut shell, FindField::Find), want, "{message:?}");
+            }
+        }
 
         // After the last match, the new text is selected (#547). The user has not selected it,
         // until they double-click it.

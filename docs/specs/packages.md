@@ -94,7 +94,10 @@ GitHub in the [spec for releases](releases.md).
 - Downloads of an image, and the installs: `packaging/try-again.sh --self-test`.
 - No test: `packaging.yml` runs that self-test, downloads the image that the test uses, with the same
   engine, and no condition in it switches a download off.
-- What counts as a crash: `the_package_tests_look_for_what_the_app_writes_when_it_fails`.
+- What counts as a crash: `the_package_tests_look_for_what_the_app_writes_when_it_fails`, and
+  `an_error_return_is_written_to_stderr_and_reported_even_if_that_is_closed`.
+- No test: the message for a Wayland display that is gone cannot be provoked. It starts with the
+  same constant.
 - Libraries: `both_linux_packages_declare_every_library_opened_at_runtime`.
 - Words, licence and version: `every_package_describes_the_app_in_the_same_words`,
   `every_package_carries_the_licence`, `shipped_metadata_matches_the_crate_version`.

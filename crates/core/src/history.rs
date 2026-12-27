@@ -73,6 +73,27 @@ pub fn diff(old: &str, new: &str) -> Option<Edit> {
     })
 }
 
+/// Only added text without a line break can start or continue a run of typing.
+fn is_typing(edit: &Edit) -> bool {
+    edit.removed.is_empty() && !edit.inserted.contains(['\n', '\r'])
+}
+
+/// Move `edit`, which only adds text, to the left to byte `to`, if the result is the same
+/// there. `text` is the one with or without the edit.
+fn move_left(edit: &mut Edit, to: usize, text: &str) {
+    let Some(between) = text.get(to..edit.at) else {
+        return;
+    };
+    // Then `between` also stands behind the added text. This mostly ends at the first letter.
+    let added = edit.inserted.bytes().rev();
+    let mut behind = added.chain(between.bytes().rev());
+    if between.bytes().rev().all(|b| behind.next() == Some(b)) {
+        edit.at = to;
+        edit.inserted.insert_str(0, between);
+        edit.inserted.truncate(edit.inserted.len() - between.len());
+    }
+}
+
 /// Block sizes for [`common_prefix`] and [`common_suffix`]. Comparing two blocks is
 /// one `memcmp`, which is fast. The search goes in large blocks up to the first
 /// difference, then in small ones, and byte by byte only within the last 64. Why
@@ -191,13 +212,36 @@ impl History {
         self.coalescible = false;
     }
 
+    /// Like the function [`diff`], for an edit that [`History::record`] gets next.
+    /// `old` is the text after the newest step.
+    ///
+    /// If a letter is typed right before the same letter, the texts do not tell which of
+    /// the two is new, and `diff` takes the last one. So the newest step or this edit can
+    /// be too far to the right. If they meet further left, they are moved there, and all
+    /// the letters of a word join one step (#426).
+    pub fn diff_as_typed(&mut self, old: &str, new: &str) -> Option<Edit> {
+        let mut edit = diff(old, new)?;
+        // Only typing is moved: Undo of anything else goes to where it was made
+        // (ADR-0025).
+        if self.coalescible
+            && is_typing(&edit)
+            && let Some(Entry { edit: top, .. }) = self.undo.back_mut()
+        {
+            let end = top.at + top.inserted.len();
+            if end <= edit.at {
+                move_left(&mut edit, end, old);
+            } else if let Some(to) = edit.at.checked_sub(top.inserted.len()) {
+                move_left(top, to, old);
+            }
+        }
+        Some(edit)
+    }
+
     /// Add an edit that comes from the editor, such as a typed letter or a paste. It
     /// joins the last step if it is more of the same typing (ADR-0024), and is a new
     /// step otherwise.
     pub fn record(&mut self, edit: Edit) {
-        // Only added text without a line break can start or continue a run of
-        // typing.
-        let typing = edit.removed.is_empty() && !edit.inserted.contains('\n');
+        let typing = is_typing(&edit);
         match self.coalescible_top(&edit, typing) {
             // More of the same typing: add the new text to the step, without
             // copying it. There is nothing to redo, because an undo ends the run.
@@ -650,7 +694,7 @@ mod tests {
     /// Change the text the way the core does: compare, record, and keep the new
     /// text.
     fn type_into(h: &mut History, content: &mut String, new: &str) {
-        if let Some(edit) = diff(content, new) {
+        if let Some(edit) = h.diff_as_typed(content, new) {
             h.record(edit);
             *content = new.to_string();
         }
@@ -719,6 +763,104 @@ mod tests {
         assert_eq!(c, "", "a single undo removes the whole word");
     }
 
+    /// Type `word` letter by letter at byte `at` of `text`, then undo and redo it.
+    fn type_at(text: &str, at: usize, word: &str) {
+        let mut h = History::new();
+        let mut c = text.to_string();
+        for (i, letter) in word.char_indices() {
+            let mut new = c.clone();
+            new.insert(at + i, letter);
+            type_into(&mut h, &mut c, &new);
+        }
+        let typed = c.clone();
+        assert_eq!(h.undo_depth(), 1, "{word:?} at {at} of {text:?}");
+        undo(&mut h, &mut c);
+        assert_eq!(c, text);
+        redo(&mut h, &mut c);
+        assert_eq!(c, typed);
+    }
+
+    #[test]
+    fn typing_before_the_same_letters_is_one_step() {
+        // Regression (#426): the text does not tell which of two spaces side by side is
+        // the new one. The next letter then seemed to be at another place.
+        type_at("The cat sat.", 7, " quickly");
+        type_at("the cat", 0, "then ");
+        // The first letter seems to be one place further right, the second one two.
+        type_at("aba", 0, "ab");
+        type_at("-----", 0, "- -");
+        type_at("a é b", 1, " é è");
+    }
+
+    #[test]
+    fn redo_of_a_moved_step_brings_back_what_was_pasted() {
+        // Moving a step also turns its letters round, which one typed letter does not show.
+        for [first, second, third] in [
+            ["a", "aba", "abca"],      // the step before is moved
+            ["aba", "xaba", "xababa"], // the new edit is moved
+        ] {
+            let mut h = History::new();
+            let mut c = first.to_string();
+            type_into(&mut h, &mut c, second);
+            type_into(&mut h, &mut c, third);
+            assert_eq!(h.undo_depth(), 1, "{third:?}");
+            undo(&mut h, &mut c);
+            assert_eq!(c, first);
+            redo(&mut h, &mut c);
+            assert_eq!(c, third);
+        }
+    }
+
+    #[test]
+    fn typing_at_another_place_is_another_step() {
+        for (first, second) in [
+            ("€aéé", "x€aéé"),   // before all of it
+            ("€aéé", "€xaéé"),   // two bytes before that is the middle of the `€`
+            ("a aéé", "aéa éé"), // the same letter, but not beside it
+            ("€éa", "€éaé"),     // behind it, with another letter between them
+        ] {
+            let mut h = History::new();
+            let mut c = first.replacen('é', "", 1);
+            type_into(&mut h, &mut c, first);
+            type_into(&mut h, &mut c, second);
+            assert_eq!(h.undo_depth(), 2, "{first:?} to {second:?}");
+            undo(&mut h, &mut c);
+            assert_eq!(c, first);
+        }
+    }
+
+    /// Only added text is moved (#426). A replacement moved left would take out other
+    /// text than it did.
+    #[test]
+    fn a_replacement_is_never_moved() {
+        for texts in [
+            // The new step is a replacement, behind a typed letter.
+            ["aZ", "baZ", "baa"],
+            // The step before is one, behind the typed letter.
+            ["aZ", "aa", "aba"],
+        ] {
+            let mut h = History::new();
+            let mut c = texts[0].to_string();
+            type_into(&mut h, &mut c, texts[1]);
+            type_into(&mut h, &mut c, texts[2]);
+            for want in [texts[1], texts[0]] {
+                assert!(undo(&mut h, &mut c));
+                assert_eq!(c, want, "{texts:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_new_line_stays_where_it_was_put() {
+        // Regression (#426): Undo of it went back to the last typed letter, across all
+        // the blank lines in between.
+        let mut h = History::new();
+        let mut c = "a\n\n\n".to_string();
+        type_into(&mut h, &mut c, "as\n\n\n");
+        type_into(&mut h, &mut c, "as\n\n\n\n");
+        assert_eq!(h.undo().map(|edit| edit.at), Some(5));
+    }
+
     #[test]
     fn a_newline_breaks_the_typing_run() {
         let mut h = History::new();
@@ -727,6 +869,24 @@ mod tests {
         type_into(&mut h, &mut c, "hi\n"); // the new line ends the run
         type_into(&mut h, &mut c, "hi\nx");
         assert_eq!(h.undo_depth(), 3);
+    }
+
+    #[test]
+    fn a_paste_with_a_line_break_joins_no_typing() {
+        // Regression (#415): a single `\r` did not count as a line break, so one Undo
+        // took back such a paste and the typing on both sides of it.
+        for paste in ["one\ntwo", "one\rtwo", "\r"] {
+            let mut h = History::new();
+            let mut c = String::new();
+            for typed in ["a", "b", paste, "c", "d"] {
+                let next = format!("{c}{typed}");
+                type_into(&mut h, &mut c, &next);
+            }
+            for want in [format!("ab{paste}"), "ab".into(), String::new()] {
+                assert!(undo(&mut h, &mut c));
+                assert_eq!(c, want, "{paste:?}");
+            }
+        }
     }
 
     #[test]
@@ -770,6 +930,18 @@ mod tests {
         type_into(&mut h, &mut c, "aX"); // type something else
         assert!(!redo(&mut h, &mut c), "redo future must be gone");
         assert_eq!(c, "aX");
+    }
+
+    proptest! {
+        /// Also where the word is made of the letters around it (#426).
+        #[test]
+        fn typing_a_word_anywhere_is_one_step(
+            before in "[ab é]{0,6}",
+            word in "[ab é]{1,6}",
+            after in "[ab é]{0,6}",
+        ) {
+            type_at(&format!("{before}{after}"), before.len(), &word);
+        }
     }
 
     // ---- History: dirty tracking ----

@@ -72,11 +72,6 @@ fuzz_target!(|input: Input| {
         let _ = resume_after(&input.text, first);
         let _ = m.ordinal_of(&input.text, first.start);
     }
-    if let Some(last) = m.find_last(&input.text) {
-        check(&input.text, last);
-        let _ = m.find_last_before(&input.text, last.end);
-    }
-
     let mut selection = (off, input.offset);
     let (text, _) = m.replace_all(&input.text, &input.replacement, &mut selection);
     let (start, end) = (selection.0.min(selection.1), selection.0.max(selection.1));

@@ -107,6 +107,8 @@ Finding text in the active tab, replacing it, and going to a line by its number.
   the two. Elsewhere it is one ending (ADR-0223).
 - #530: after a double-click in a field with the button still down, Delete and a move of the pointer
   close the app, and what was not saved is lost.
+- After `Replace` of the last match, clicked while the cursor is in the text, the new text is selected,
+  and Ctrl+F and Ctrl+H take it for new search text.
 
 ## Out of scope
 

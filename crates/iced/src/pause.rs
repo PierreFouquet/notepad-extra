@@ -15,8 +15,8 @@ use std::time::{Duration, Instant};
 pub const PAUSE: Duration = Duration::from_millis(500);
 
 /// Put the pause around `question`, which can be any message with buttons. `asked` is what it
-/// says, and which document it is about if the words do not tell. When that changes, or the
-/// question moves, the pause begins again.
+/// says, and which document it is about if the words do not tell. When that changes, the question
+/// moves, or something is above it at the pointer, the pause begins again.
 pub fn pause<'a, Message: 'a>(
     asked: impl Hash,
     question: impl Into<Element<'a, Message>>,
@@ -108,7 +108,11 @@ impl<Message> Widget<Message, Theme, Renderer> for Pause<'_, Message> {
         viewport: &Rectangle,
     ) {
         let state = tree.state.downcast_mut::<State>();
-        if state.place != layout.bounds() {
+        // An open list, a menu or a panel is above the question at the pointer, so perhaps
+        // nobody can read it yet.
+        let is_hidden =
+            matches!(cursor, mouse::Cursor::Levitating(at) if layout.bounds().contains(at));
+        if is_hidden || state.place != layout.bounds() {
             *state = State::new(self.asked, layout.bounds());
         }
         // Without the pointer, a click is nowhere near a button. A button that was pressed
@@ -123,7 +127,7 @@ impl<Message> Widget<Message, Theme, Renderer> for Pause<'_, Message> {
             | Event::Touch(touch::Event::FingerLifted { .. } | touch::Event::FingerLost { .. }) => {
                 std::mem::take(&mut state.pressed)
             }
-            Event::Window(window::Event::RedrawRequested(now)) => {
+            Event::Window(window::Event::RedrawRequested(now)) if !is_hidden => {
                 state.seen = state.seen.after_frame(*now);
                 shell.request_redraw_at(state.seen.next_frame());
                 true
@@ -777,5 +781,45 @@ mod tests {
         assert_eq!(app.next_redraw(), window::RedrawRequest::Wait);
         assert!(app.answers("Overwrite"));
         assert_eq!(app.pixels_at(button), during);
+    }
+
+    /// Something covers the question when it appears. The first click of a double click closes
+    /// that, and the second one lands on what was behind it.
+    #[test]
+    fn a_question_that_was_covered_has_a_pause_when_it_can_be_seen() {
+        let list: fn(&mut App) = |app| {
+            let list = app.place_of("Language:") + Vector::new(80.0, 0.0);
+            app.events(&click_at(list).collect::<Vec<_>>());
+        };
+        let about: fn(&mut App) = |app| app.send(Message::ToggleAbout);
+        let by_mouse: fn(Point) -> Vec<Event> = |place| click_at(place).collect();
+        let by_finger: fn(Point) -> Vec<Event> = |place| tap(place).to_vec();
+        for (opens, closes) in [(list, "SetLanguage"), (about, "CloseAbout")] {
+            for clicks in [by_mouse, by_finger] {
+                let mut app = App::start();
+                app.opens("minutes of the meeting.txt");
+                opens(&mut app);
+                app.send(changed_on_disk(&app));
+                app.pauses();
+                let reload = app.place_of("Reload");
+                let first = app.messages(&clicks(reload));
+                assert!(format!("{first:?}").contains(closes), "{first:?}");
+                app.carry_out(first);
+                app.draws();
+                app.waits(DOUBLE_CLICK);
+                assert!(app.messages(&clicks(reload)).is_empty(), "{closes}");
+                app.pauses();
+                assert!(app.answers("Reload"));
+            }
+        }
+
+        // Behind it, the question waits without a new frame all the time.
+        let mut app = App::start();
+        app.opens("a.txt");
+        list(&mut app);
+        app.send(changed_on_disk(&app));
+        app.event(moved(app.place_of("Reload")));
+        app.pauses();
+        assert!(matches!(app.next_redraw(), window::RedrawRequest::At(_)));
     }
 }

@@ -201,7 +201,7 @@ impl Keyboard<'_> {
             }
             menu_open = true;
             if list.mouse_interaction(layout, cursor, renderer) != mouse::Interaction::None {
-                cursor = mouse::Cursor::Unavailable;
+                cursor = cursor.levitate();
             }
         }
         let shortcut = matches!(
@@ -309,6 +309,15 @@ impl Widget<Message, Theme, Renderer> for Keyboard<'_> {
         shell: &mut Shell<'_, Message>,
         viewport: &Rectangle,
     ) {
+        // A finger comes without a movement, and what is behind an open list needs one to know
+        // that something is above it (ADR-0273).
+        if let Event::Touch(touch::Event::FingerPressed { position, .. }) = event {
+            let position = *position;
+            let comes = Event::Mouse(mouse::Event::CursorMoved { position });
+            self.update(
+                tree, &comes, layout, cursor, renderer, clipboard, shell, viewport,
+            );
+        }
         self.give_out(tree, layout, renderer);
         let state = tree.state.downcast_mut::<State>();
         let waiting = if self.holds {

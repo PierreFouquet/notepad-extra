@@ -138,26 +138,39 @@ pub fn write_file_bytes(
     expected: Option<Expected>,
 ) -> Result<(), NotSaved> {
     if !swap_in(path, bytes, expected)? {
-        check(path, expected)?;
+        check(path, expected, read_fingerprint)?;
         create_parent(path)?;
         write_to_disk(File::create(path)?, bytes)?;
     }
     Ok(())
 }
 
-/// Fails if the file at `path` is not the `expected` one (ADR-0271). It is read only if it is
-/// there and a look at it shows something else.
-fn check(path: &Path, expected: Option<Expected>) -> Result<(), NotSaved> {
-    let (Some(expected), Some(look)) = (expected, look_at(path)) else {
+/// Fails if the file at `path` is not the `expected` one (ADR-0271). `read` reads it, but only
+/// if it is there and a look at it shows something else.
+fn check(
+    path: &Path,
+    expected: Option<Expected>,
+    read: impl Fn(&Path) -> Result<DiskMeta, Look>,
+) -> Result<(), NotSaved> {
+    let Some(mut expected) = expected else {
         return Ok(());
     };
-    if look == expected.look {
-        return Ok(());
+    // Another program can change the file while it is being read, so a look has to come last. If
+    // the file is only touched all the time, this must not go on for ever.
+    for _ in 0..3 {
+        let Some(look) = look_at(path) else {
+            return Ok(());
+        };
+        if look == expected.look {
+            return Ok(());
+        }
+        match look.map_err(Err).and_then(|_| read(path)) {
+            Ok(found) if found.hash == expected.hash => expected.look = look,
+            Err(found) if found == expected.look => {} // gone again, as the user knows
+            found => return Err(NotSaved::Changed(found)),
+        }
     }
-    match look.map_err(Err).and_then(|_| read_fingerprint(path)) {
-        Ok(found) if found.hash == expected.hash => Ok(()),
-        found => Err(NotSaved::Changed(found)),
-    }
+    Err(io::Error::other("another program keeps changing it").into())
 }
 
 /// Write `content` to `path`, and create missing folders. A new file always takes the
@@ -251,7 +264,7 @@ fn swap_in(path: &Path, bytes: &[u8], expected: Option<Expected>) -> Result<bool
     }
     write_to_disk(file, bytes)?;
     // Not earlier: until here, another program can still change the file.
-    check(path, expected)?;
+    check(path, expected, read_fingerprint)?;
     match fs::rename(&temp.0, &target) {
         Err(e) if NO_NEW_FILE.contains(&e.kind()) => Ok(false),
         renamed => Ok(renamed.map(|()| true)?),
@@ -433,6 +446,7 @@ fn spawn_detached(program: &str, args: &[String]) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::cell::{Cell, RefCell};
     use std::time::{Duration, SystemTime};
     use tempfile::tempdir;
 
@@ -672,6 +686,58 @@ mod tests {
         // Only a read could show that this is another content.
         let new = Expected::from(read_fingerprint(&path).expect("read it"));
         assert_eq!(save(Expected { hash: 0, ..new }), Ok(()));
+    }
+
+    #[test]
+    fn a_change_while_a_save_reads_the_file_is_noticed() {
+        // A large file on a slow drive takes a while to read, and another program goes on.
+        let dir = tempdir().expect("tempdir");
+        let path = dir.path().join("a.txt");
+        fs::write(&path, "old").expect("seed the file");
+        let old = read_fingerprint(&path).expect("read it");
+        let touch = |second| {
+            let file = File::options().write(true).open(&path).expect("open it");
+            let time = SystemTime::UNIX_EPOCH + Duration::from_secs(second);
+            file.set_modified(time).expect("set its time");
+        };
+        let reads = Cell::new(0);
+        // Check the file, and let another program do this right after each read of it.
+        let check_while = |expected, change: &dyn Fn(u64)| {
+            reads.set(0);
+            check(&path, Some(expected), |path| {
+                let found = read_fingerprint(path);
+                reads.set(reads.get() + 1);
+                assert!(reads.get() < 10, "it goes on for ever");
+                change(reads.get());
+                found
+            })
+        };
+        touch(0);
+        // The file is touched once more, and then it is quiet.
+        let saved = check_while(old.into(), &|read| touch(read.min(1)));
+        assert_eq!((saved, reads.get()), (Ok(()), 2));
+        // It never gets quiet. The user hears of it, and the save does not go on for ever.
+        let failed = check_while(old.into(), &|read| touch(read + 1));
+        assert!(matches!(failed, Err(NotSaved::Failed(_))), "{failed:?}");
+        assert_eq!(reads.get(), 3);
+        // The other program writes something else.
+        let changed = check_while(old.into(), &|read| {
+            if read == 1 {
+                fs::write(&path, "theirs").expect("write it");
+            }
+        });
+        assert_eq!(changed, Err(NotSaved::Changed(read_fingerprint(&path))));
+
+        // The user knows that the file is gone. It was back for a moment.
+        let gone = Expected {
+            look: Err(io::ErrorKind::NotFound),
+            hash: old.hash,
+        };
+        let deleted = check(&path, Some(gone), |path| {
+            fs::remove_file(path).expect("delete it");
+            read_fingerprint(path)
+        });
+        assert_eq!(deleted, Ok(()));
     }
 
     /// The numbers are those of the system that runs the test. One that means a refusal on
@@ -1380,8 +1446,8 @@ mod tests {
         // The URL is checked before anything is started: an unsafe one never gets
         // there, a safe one does, with the arguments from `opener_argv`. A stand-in
         // counts the calls, so no browser opens.
-        let calls = std::cell::Cell::new(0u32);
-        let forwarded = std::cell::RefCell::new(None);
+        let calls = Cell::new(0u32);
+        let forwarded = RefCell::new(None);
         let spy = |program: &str, args: &[String]| {
             calls.set(calls.get() + 1);
             assert!(!program.is_empty());

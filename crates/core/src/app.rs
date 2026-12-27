@@ -5253,12 +5253,16 @@ mod tests {
 
     #[test]
     fn a_save_starts_over_if_the_file_is_as_the_tab_knows_it_after_all() {
-        // The file was gone for a moment, and by now the tab knows that it is back.
+        // The user has loaded the new version during the save.
         let mut s = State::default();
         load_with_meta(&mut s, "/t/a.txt", "old", meta(1, 3));
+        let id = s.active_doc().id;
         let save = type_and_save(&mut s, "mine");
-        let fx = update(&mut s, held_back(&save, Ok(meta(1, 3))));
-        assert_eq!(writes(&fx), [("/t/a.txt", "mine")]);
+        load_again(&mut s, id, "theirs");
+        update(&mut s, Message::Edited("mine and theirs".into()));
+        let fx = update(&mut s, held_back(&save, Ok(meta(9, 6))));
+        assert_eq!(writes(&fx), [("/t/a.txt", "mine and theirs")]);
+        assert_eq!(expected(&fx), Some(meta(9, 6).into()));
         // Nobody has asked for that write any more.
         update(&mut s, write_done(&fx));
         assert_eq!(update(&mut s, held_back(&fx, GONE)), []);

@@ -64,7 +64,12 @@ Finding text in the active tab, replacing it, and going to a line by its number.
 - `Replace`, or Enter in `Replace with`, replaces the selected match and selects the next one. If no
   match is selected, it replaces the one at the caret, or else the next one, and with text selected the
   first that starts in or after it. Of two matches that touch at the caret, it takes the one before.
-  So after Undo it mostly takes the one that has just come back.
+  So right after Undo of a `Replace` it takes the one that has just come back, unless an earlier
+  replacement has made a match that overlaps it.
+- After `Replace`, the next match is the first one behind the new text, also one that touches it.
+  After the last one comes the first.
+- With `.*`, a match can be empty: `$` finds the end of a line, and no letters. An empty match right
+  behind the new text is not taken as the next one, as `All` does not take it either.
 - `All` replaces every match in the tab. Text that the replacement brings in is not searched again.
 - `All` leaves the caret and the selection where they are in the text. But if only a match, or a part
   of one, was selected, nothing is selected afterwards, and the caret is behind what took its place.
@@ -169,6 +174,16 @@ Finding text in the active tab, replacing it, and going to a line by its number.
   `find::tests::literal_replace_does_not_expand_dollar`,
   `app::tests::replace_next_with_no_match_is_a_noop`,
   `app::tests::replace_all_with_no_match_is_a_noop`,
+  `app::tests::replace_gets_past_an_empty_match`,
+  `app::tests::replace_goes_on_at_the_top_from_an_empty_match_at_the_end`,
+  `app::tests::replace_finds_a_match_that_is_not_empty_behind_an_empty_one`,
+  `app::tests::replace_gets_past_an_empty_match_after_undo`,
+  `app::tests::replace_on_each_match_is_replace_all`,
+  `app::tests::replace_goes_on_right_behind_the_new_text`,
+  `app::tests::replace_passes_over_an_empty_match_behind_any_match`,
+  `app::tests::replace_after_undo_takes_the_match_that_came_back`,
+  `app::tests::replace_undo_replace_is_replace`,
+  `find::tests::replace_next_leaves_out_only_the_start_that_the_replacement_shares`,
   `app::tests::identity_replacement_reveals_but_does_not_dirty`,
   `tests::replace_one_rewrites_the_buffer_and_reselects`, `tests::replace_all_rewrites_every_match`,
   `stress::replace_all_on_a_huge_document_is_bounded_and_undoable`,
@@ -213,3 +228,6 @@ Finding text in the active tab, replacing it, and going to a line by its number.
 | #231 | Ctrl+F takes over newly selected text also while the bar is open | accepted |
 | #379 | In a regular expression, `^` and `$` also see the end of a line at a single carriage return, and `.` stops there. In `\r\n`, `$` matches before the two and not between them | accepted |
 | #508 | Ctrl+H takes over newly selected text while the bar is open, as Ctrl+F does | accepted |
+| #497 | After `Replace` replaced an empty match, as `$` finds it, an empty match right behind the inserted text is passed over, as `Next` does with an empty match that is selected | accepted |
+| #514 | `Replace` always goes on right behind the new text, and always passes over an empty match there, as `All` and the count do | accepted |
+| #520 | `Replace` hands over the exact place it changed, without comparing the texts, so that after Undo the caret is behind the match that came back, also between equal letters | accepted |

@@ -2802,7 +2802,8 @@ impl Shell {
     /// goes across the whole tab.
     ///
     /// `name` comes from the frame's [`TabSplit`]. For a tab without unsaved changes it
-    /// is the borrowed title, so no new string is needed (#126).
+    /// is the borrowed title, so no new string is needed (#126), unless the name is not
+    /// UTF-8.
     fn tab_widget<'a>(
         i: usize,
         name: Cow<'a, str>,
@@ -2845,12 +2846,12 @@ impl Shell {
             .docs
             .iter()
             .map(|doc| {
-                // `dirty()` only reads a flag (#126). Only the marker needs a new
-                // string.
+                // `dirty()` only reads a flag (#126). Only the marker, and a name that
+                // is not UTF-8, need a new string.
                 if doc.dirty() {
                     Cow::Owned(format!("{} \u{2022}", doc.title()))
                 } else {
-                    Cow::Borrowed(doc.title())
+                    doc.title()
                 }
             })
             .collect();
@@ -2886,7 +2887,8 @@ impl Shell {
         let mut tabs = row![].spacing(0);
         for &i in &split.visible {
             // Cloning a borrowed name only copies a pointer. Only the name of a tab
-            // with unsaved changes is a real `String` clone (#126).
+            // with unsaved changes, or one that is not UTF-8, is a real `String` clone
+            // (#126).
             tabs = tabs.push(Self::tab_widget(
                 i,
                 split.names[i].clone(),
@@ -4175,7 +4177,7 @@ fn format_title(title: &str, dirty: bool) -> String {
 /// [`Effect::SetTitle`].
 fn window_title(core: &core::State) -> String {
     let doc = core.active_doc();
-    format_title(doc.title(), doc.dirty())
+    format_title(&doc.title(), doc.dirty())
 }
 
 async fn pick_open() -> Option<PathBuf> {
@@ -4784,7 +4786,8 @@ mod tests {
     fn tab_names_borrow_clean_titles_and_allocate_only_the_dirty_marker() {
         // `tab_split` runs once per frame (#126). The name of a tab without unsaved
         // changes has to be the document's own title, borrowed. Only a name with the
-        // "•" may be a new string. The `Cow` variant tells which it is.
+        // "•", or one that is not UTF-8, may be a new string. The `Cow` variant tells
+        // which it is.
         let (mut shell, _) = Shell::new();
         open_file(&mut shell, "/tmp/clean.txt", "clean");
         let _ = shell.update(Message::NewTab);
@@ -10359,7 +10362,10 @@ mod tests {
         deliver(&mut shell, results);
 
         let first = shell.core.active_doc();
-        assert_eq!((first.title(), first.content()), ("first.txt", "mine, old"));
+        assert_eq!(
+            (first.title().into_owned(), first.content()),
+            ("first.txt".into(), "mine, old")
+        );
         assert!(first.disk_status.is_announced());
         assert_eq!(shell.active_editor().text(), "mine, old");
         shell.core.docs[1].clone()

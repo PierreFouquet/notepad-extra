@@ -111,3 +111,4 @@ A change has every kind that applies to it (ADR-0103):
 | #484 | The random test about overwriting looks at which file is written and not only at which tab, so it no longer fails when the app is right | accepted |
 | #491 | The test for a link that is changed during a save accepts the one error that Linux itself sometimes gives at that moment, so it does not fail by luck | accepted |
 | #512 | macOS can merge the change that a test of the file watch makes with what the test wrote before the watch began. The test no longer fails when that happens | accepted |
+| #504 | The window tests use only the fonts that the app brings, so they also pass on a computer without fonts | accepted |

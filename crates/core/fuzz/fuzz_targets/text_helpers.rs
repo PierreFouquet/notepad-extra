@@ -5,14 +5,14 @@
 use libfuzzer_sys::fuzz_target;
 use notepad_core::EndOfLine;
 use notepad_core::{find, text};
+use std::path::Path;
 
 fuzz_target!(|s: String| {
     let _ = EndOfLine::detect(&s);
     let canonical = EndOfLine::to_lf(&s);
     let _ = EndOfLine::Lf.join(&canonical);
     let _ = EndOfLine::Crlf.join(&canonical);
-    let _ = text::basename(&s);
-    let _ = text::extension_of(&s);
+    let _ = text::basename(Path::new(&s));
     // Finding the language (#32): any path has to give one without a panic.
     let _ = notepad_syntax::detect(&s);
 

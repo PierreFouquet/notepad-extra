@@ -111,7 +111,7 @@ Code, scripts and rules point to a decision by its number, such as ADR-0030.
 | [0096](0096-new-dependencies-are-the-exception.md) | New dependencies are the exception | accepted |
 | [0097](0097-no-copyleft-only-dependency.md) | No dependency may be copyleft-only | accepted |
 | [0098](0098-patched-crates-are-release-plus-patch.md) | Patched crates are kept as a release plus a recorded patch | accepted |
-| [0099](0099-cosmic-text-with-one-upstream-fix.md) | cosmic-text carries one unreleased upstream fix | accepted |
+| [0099](0099-cosmic-text-with-one-upstream-fix.md) | cosmic-text carries one unreleased upstream fix | superseded by ADR-0263 |
 | [0100](0100-an-ignored-advisory-needs-a-reason-and-an-end.md) | An ignored advisory needs a reason and an end condition | accepted |
 | [0101](0101-the-window-icon-is-decoded-by-png.md) | The window icon is decoded by the png crate, not iced's image feature | accepted |
 | [0102](0102-the-manifests-have-no-homepage.md) | The manifests have no homepage field | accepted |
@@ -254,4 +254,6 @@ Code, scripts and rules point to a decision by its number, such as ADR-0030.
 | [0249](0249-a-waiting-save-keeps-its-own-text.md) | A waiting save writes the text as it was when the user saved, and no save is cut off | accepted |
 | [0250](0250-keep-mine-holds-until-a-save-or-a-load.md) | "Keep mine" holds until the text is saved or loaded again | accepted |
 | [0252](0252-the-core-says-where-the-caret-goes.md) | A change by the core is made in the editor's copy, and the core says where the caret goes | accepted |
+| [0263](0263-cosmic-text-with-fixes-not-yet-released.md) | Our copy of cosmic-text may carry small fixes of our own | accepted |
 | [0265](0265-each-dependency-list-holds-what-its-reader-needs.md) | Each dependency list holds the crates that its reader needs | accepted |
+| [0269](0269-a-save-is-done-when-the-text-is-on-the-drive.md) | A save is done when the text is on the drive | accepted |

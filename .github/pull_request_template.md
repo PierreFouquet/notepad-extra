@@ -42,7 +42,7 @@ window. Tick the kinds of tests that fit this change, and say why the others do 
 
 `AGENTS.md` §6 has all commands. Run them with the newest stable Rust (`rustup update stable`).
 
-- [ ] `cargo fmt --all -- --check` is clean.
+- [ ] `cargo fmt --all -- --check` is clean, and so is `cargo fmt --manifest-path crates/core/fuzz/Cargo.toml -- --check`.
 - [ ] `cargo clippy --locked --workspace --all-targets -- -D warnings` is clean.
 - [ ] `cargo test --locked --workspace --all-targets` passes. For a small change the affected crates are enough, named here: …
 - [ ] Coverage is at least 99 %, in total and in each file: `bash scripts/coverage.sh`, and with `PROPTEST_CASES=1` too.

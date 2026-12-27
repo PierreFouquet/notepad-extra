@@ -462,7 +462,8 @@ OS_FLOORS_ONLINE=1 bash scripts/os-floors.sh  # exit status sums 1 (a floor is d
   verify with CI's compiler version, the newest stable Rust.
 - **Dependencies.** Default: none (ADR-0096). If one is unavoidable it must be pure
   Rust (ADR-0002) and licence-compatible with GPL-3.0-or-later (ADR-0097); then
-  regenerate the detached fuzz
+  run `cargo check`, so that `Cargo.lock` is up to date (the scripts below stop if it is
+  not), regenerate the detached fuzz
   lockfile (`cargo generate-lockfile --manifest-path crates/core/fuzz/Cargo.toml`),
   refresh `packaging/CRATE-LICENSES.md` and the distro dependency lists
   (`LICENSE_AUDIT_ONLINE=1 scripts/license-audit.sh --write`,

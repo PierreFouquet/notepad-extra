@@ -1,6 +1,6 @@
 # Vendored crate: `vendor/cosmic-text`
 
-This is **cosmic-text 0.15.0** with three fixes by its own authors that are not in 0.15, four small fixes of
+This is **cosmic-text 0.15.0** with three fixes by its own authors that are not in 0.15, five small fixes of
 our own (ADR-0263), and tabs of four columns (ADR-0266).
 `[patch.crates-io]` in the root `Cargo.toml` makes the workspace use it instead of the release on
 crates.io. It is a dependency and not a member of the workspace (`exclude = ["vendor"]`), so our
@@ -33,7 +33,7 @@ build, and twice the length four times as long. The authors keep a set now, in
 Those are times with Noto Sans, which has an empty glyph for the zero byte and is the first font to be tried
 there. If no font has the character, all of them are tried. With 360 such faces, 10,000 zeros took 12.2 s
 before and take 0.4 s now, 40,000 take 2.4 s and 200,000 take 12.6 s. If each of the characters is a word of
-its own, all fonts are tried for each of them, and the fix does not help (#486).
+its own, all fonts were tried for each of them, and this fix did not help. Another one does (#486, below).
 
 The picture stays the same, with one rare exception. It was so in 47,369 words of 220 languages. In 3 of
 17,285 random texts, some letters are not drawn any more: the first font joins them into one glyph, a mark
@@ -80,9 +80,27 @@ The authors' cure is
   have made it so at the start of a line too. The same goes for a word that runs against its line, such as a
   number in a Hebrew one. `Motion::LayoutCursor` finds the place in the text again, so it has to look at the
   direction too: in front of such a letter is its end.
+- **Words that no font has (#486).** For each word with a character that the first font lacks, all other
+  fonts are tried until one has it. If none has, that is every font of the computer, again for each such word.
+  With 678 fonts that takes 3 to 5 ms, so a line of 10,000 rare Chinese characters (U+31350), each a word of
+  its own, took 27 to 31 s in a release build. It now takes 0.03 s.
+  `FontSystem` remembers what no font has. That is kept by cluster, which is a character with the marks on it,
+  because the marks have to be in the same font. The style and the stretch of the text and its direction are
+  kept with it: they decide which fonts are tried, and whether a bracket is mirrored. All of it is forgotten
+  when a font is loaded, and after 10,000 clusters.
+  A cluster can also be missing because of its neighbours. In Devanagari, for example, a syllable is drawn as
+  one, so if a font lacks one letter of it, the others are missing too. So a cluster counts only if it was
+  missing in every font, and each font lacks one of its characters. Without the second condition, `क्षि`
+  turned into boxes after a syllable with a letter that no font has. And if a run begins with a mark, harfrust
+  puts later marks into that first cluster. So a cluster is left out if it does not have one glyph for each
+  of its characters.
+  The first time takes about a tenth longer than before. So 2,000 different characters still take 6 to 10 s,
+  and one run of 200,000 zero bytes 8 s with 334 fonts that all lack them.
+  The picture stays the same. It was so in 87,060 words of 261 languages, each upright and in italics, and in
+  68,386 random texts with 678 fonts, and in 8.4 million with only the app's own fonts.
 
-On the main branch of cosmic-text (`f9a7e68`, 2026-12-15) none of the four is fixed. None has been offered
-to its authors yet. All four changes also fit there.
+On the main branch of cosmic-text (`f9a7e68`, 2026-12-15) none of the five is fixed. None has been offered
+to its authors yet. All five changes also fit there.
 
 ### Tabs of four columns
 
@@ -106,7 +124,9 @@ The exact difference is in [`notepad-extra.patch`](notepad-extra.patch). In word
 - **`src/shape.rs`** also has the commit `2b4c6be`, unchanged except for the list of imports at the top
   and two comments with `NOTEPAD-EXTRA(#294)`. `shape_fallback` returns the missing characters as a set,
   and `shape_run` puts the glyphs of the next font in all at once and sorts them.
-- **`src/lib.rs`** has the type `HashSet`, from the same commit.
+- **`src/shape.rs`**, **`src/font/system.rs`**, **`src/font/fallback/mod.rs`** and **`src/font/mod.rs`**: `shape_run`
+  leaves out what is in `FontSystem::without_font` and adds to it (#486).
+- **`src/lib.rs`** has the type `HashSet`, from the commit `2b4c6be`.
 - **`src/edit/editor.rs`**: `delete_range` takes the lines out with one `drain`, and `insert_at` puts
   them in with one `splice` (#469). `Action::Scroll` skips whole lines on a long way (#284).
 - **`src/buffer.rs`** has the commit `83e8bd2`, unchanged: `shape_until_scroll` starts by bringing the scroll
@@ -160,6 +180,6 @@ The top-level `THIRD-PARTY.md` lists this copy, for people who check the licence
 ## When to drop it
 
 Delete `vendor/cosmic-text` and the `[patch.crates-io]` entry as soon as the iced we use depends on a
-cosmic-text release with `1e0074c`, `2b4c6be` and `83e8bd2`, and with fixes for #469, #321, #284 and #499, and lets the
-app choose how wide a tab is. Then regenerate `Cargo.lock` and run `scripts/packaging-deps.sh`. The tests for
-#149, #294, #469, #321, #284, #499 and #470 in `crates/iced/src/text_editor.rs` must still pass.
+cosmic-text release with `1e0074c`, `2b4c6be` and `83e8bd2`, and with fixes for #469, #321, #284, #499 and #486,
+and lets the app choose how wide a tab is. Then regenerate `Cargo.lock` and run `scripts/packaging-deps.sh`. The
+tests for #149, #294, #469, #321, #284, #499, #486 and #470 in `crates/iced/src/text_editor.rs` must still pass.

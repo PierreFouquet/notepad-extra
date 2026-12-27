@@ -75,6 +75,10 @@ that nobody sits in front of a frozen window and wonders why.
 - In an open file without highlighting, pasting, deleting or changing many lines at once takes a fraction
   of a second, and so does undoing it: about 0.1 s for 50,000 lines, and 0.4 s for 200,000. With
   highlighting, #138 comes on top.
+- A character that no font has, such as a rare Chinese one, is looked for in all fonts of the computer when
+  it is laid out for the first time. That takes about 5 ms with 678 fonts, so a line with thousands of
+  different ones still takes some seconds. One long run of zero bytes can take that long too: 200 KB about
+  8 seconds with 334 fonts that all lack them. After that, until a font is loaded, both are fast.
 
 ### Known problems
 
@@ -91,9 +95,6 @@ that nobody sits in front of a frozen window and wonders why.
 - #139: without line wrapping, changing the size of the window is slow: about half a second for each
   step at 200,000 lines.
 - #162: the time and memory that opening needs are being looked into.
-- #486: a line of characters that no font has freezes the app far below these limits, if each of them
-  is a word of its own, such as rare Chinese characters: 40 KB take 43 seconds with 678 fonts. One long
-  run of them, such as zero bytes, is much faster, but 200 KB can still take 13 seconds with 360 fonts.
 - #391: the question says that a file with classic Mac OS line endings is `edited as one very long
   line`. The status bar, `Go to line:` and the text operations count its lines like those of any other
   file.
@@ -145,7 +146,13 @@ that nobody sits in front of a frozen window and wonders why.
 - Editing: `text_editor::tests::many_lines_go_in_and_out_at_once`,
   `text_editor::tests::the_word_before_many_flags_is_found_quickly`.
 - Characters that no font has: `text_editor::tests::a_long_line_that_no_font_has_opens_quickly`,
-  `text_editor::tests::characters_from_another_font_stay_in_their_place`.
+  `text_editor::tests::characters_from_another_font_stay_in_their_place`,
+  `text_editor::tests::without_a_font::a_line_of_words_that_no_font_has_opens_quickly`,
+  `text_editor::tests::without_a_font::a_character_that_was_missing_once_is_drawn_where_a_font_has_it`,
+  `text_editor::tests::without_a_font::what_is_remembered_changes_no_text`.
+- No test: how much of this is remembered at most, because only cosmic-text itself can see that. And that a
+  font has to lack a letter, and not only its neighbour in the same syllable. That takes a Devanagari font, for
+  example, and the app brings none.
 - No test: a large file on the command line asks when the window opens.
 - No test: `Load anyway` is red when edits would be lost.
 - No test: the measured times and the memory for opening.

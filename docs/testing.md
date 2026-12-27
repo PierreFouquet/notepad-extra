@@ -26,8 +26,8 @@ packages, which [`packaging.yml`](../.github/workflows/packaging.yml) installs a
 Two other checks run every week too, from workflows that do not run on PRs (ADR-0109):
 
 - [`audit.yml`](../.github/workflows/audit.yml) looks for known problems in our dependencies with
-  `cargo audit`, on every PR (#129, ADR-0196). [`audit-weekly.yml`](../.github/workflows/audit-weekly.yml) does the same
-  every week.
+  `cargo audit`, on every PR (#129, ADR-0196).
+  [`audit-weekly.yml`](../.github/workflows/audit-weekly.yml) does the same every week.
 - [`os-floors.yml`](../.github/workflows/os-floors.yml) checks which systems are still supported, every
   week and never on a PR (#177, ADR-0083). If you change the floors file, the script or the workflow, run
   the script's two commands from `AGENTS.md` §6 yourself. Its `--self-test` works offline, with made-up

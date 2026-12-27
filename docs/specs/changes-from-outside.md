@@ -19,8 +19,8 @@ decision to the user.
   So a change right before that, or while the file was being loaded, is announced too. After `Reload` and
   `Reopen as…`, it looks at that file.
 - If the folder of an open file is missing, the app looks for it every two seconds. It also looks for a
-  file whose drive is gone, even if the folder stays. Once the file is there again, changes to it are
-  noticed as before (ADR-0045).
+  file whose drive is gone, even if the folder stays, but not if another program was still using the
+  drive (#521). Once the file is there again, changes to it are noticed as before (ADR-0045).
 - If so much happens at once that the system loses file events, the app looks at all open files.
 - Where the system refuses to watch a folder, or cannot watch at all, the app looks at the files
   every two seconds instead (ADR-0046).
@@ -131,18 +131,30 @@ decision to the user.
 - #328: if a file was gone and a save makes it again, the app can say for a moment that it was deleted.
 - #385: if a folder above the one of an open file is renamed, the app does not notice. On Windows that is
   also so for the folder of the file itself. `Save` makes the old folder again and writes a second copy
-  there.
+  there. If another folder has taken the old name, `Save` overwrites the file in it without asking.
+- #521: if a drive is taken away while another program is still using it, for example a terminal in one of
+  its folders, the app does not notice, neither then nor when the drive is back. If the file has changed
+  in between, `Save` overwrites it without asking.
+- #522: on Linux, if the app may enter the folder of a file but not list it, changes to the file are not
+  noticed, and `Save` overwrites them without asking.
+- #523: on Linux, what another computer changes on a network drive may not be noticed, and `Save` then
+  overwrites it without asking. That is known from the manual and the code. Nobody has tried it yet.
+- #506: if a network drive was away and is back, the app may not notice changes there until a file is
+  opened or closed.
 - #424: if a drive no longer answers, the window can stand still when a file from it is opened or loaded
   again, or when such a file was only touched or is gone. Once the app knows that such a file has changed,
   opening any file can do the same. If any file is then opened or closed, or if the folder of one is
   deleted or made again, changes to files on other drives are not noticed either until the drive answers,
-  and `Save` overwrites them without asking.
+  and `Save` overwrites them without asking. If the drive only gives up after a while, that takes several
+  times as long, because the app asks it nine times about a file that is three folders deep.
 - #505: on a drive that only knows the time to the second or to two seconds, such as FAT, a change is
   never noticed if it keeps the size of the file and comes within that time after the version that the
   app has read or saved. `Save` then overwrites it without asking.
 - #513: if a link is pointed at another file with the same time and size, the app can miss that. It
   happens if a tab is opened or closed within the next two seconds, or if the file is just being checked
   or saved. `Save` then overwrites the other file without asking.
+- #500: if another program changes the file right after the app has saved it, and the size stays the same,
+  that is never noticed. The next `Save` overwrites it without asking.
 - #211: a change is noticed a moment late, and a `Save` in that moment overwrites it without asking.
 - #465: if two tabs have one file through hard links in two folders, what one of them saves is
   not announced in the other, and `Save` there overwrites it without asking.

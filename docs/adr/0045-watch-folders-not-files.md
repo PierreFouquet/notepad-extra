@@ -48,10 +48,15 @@ resolved, so files opened through different spellings of a folder share one watc
   starts, the app looks for it every two seconds, on a thread of its own, and a new watch starts when it
   is back (#414). One such look takes about 35 µs. Files that were there are not looked at like this,
   because a network drive would then be asked about each of them for ever.
+- The system reports that a drive is gone only when no program uses it any more. If a terminal is still
+  in a folder on a memory stick that is pulled out, the app hears nothing, neither then nor when the
+  stick is back (#521).
+- Linux watches only folders that the app may list (#522), and by its manual it does not report what
+  another computer changes on a network drive (#523). The app does not make up for either.
 - Looking up the folders takes about 20 µs per file on Linux. With 50 files in 50 folders, that is about
   a millisecond when a watch starts, and 20 µs for a report about one of them.
 - If a folder further up is renamed, the system reports nothing about the watched folder, and the app
-  does not notice (#385).
+  does not notice, even if another folder takes its place (#385).
 - A program can write hundreds of thousands of times a second in a watched folder. So the app only notes
   the folder of each event, and asks the disk for its real name once per report (#330).
 - If too much happens at once, the system throws events away and says so, but not which. Then the app

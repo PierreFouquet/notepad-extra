@@ -41,7 +41,7 @@ cover.
 - On Linux the built app opens its window, on X11 and on Wayland (ADR-0093).
 - Coverage reaches its limits, even with a single random case (ADR-0104, ADR-0105).
 - Every fuzz target builds and runs for 15 seconds without a finding (ADR-0198).
-- No crate compiles C code on Linux, Windows or macOS (ADR-0002).
+- No crate compiles C code with `cc` on Linux, Windows or macOS (ADR-0002).
 - No dependency is copyleft-only, whatever system it is for (ADR-0097, ADR-0265).
 - The licence list and the dependency lists for distributions match `Cargo.lock` (ADR-0205).
 - Each crate under `vendor/` is its release plus the recorded patch (ADR-0098).

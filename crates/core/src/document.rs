@@ -40,6 +40,9 @@ pub struct Document {
     pub id: TabId,
     /// `None` until the document is first saved.
     pub path: Option<PathBuf>,
+    /// The title of a document that the app itself filled, such as the licences of the
+    /// libraries. It counts only while there is no `path`.
+    pub(crate) name: Option<&'static str>,
     /// The text, with `\n` line endings only (see [`EndOfLine`]). Private: a change
     /// that does not go through a method here leaves the values below wrong
     /// (ADR-0018).
@@ -138,6 +141,7 @@ impl Document {
         Document {
             id,
             path: None,
+            name: None,
             content: String::new(),
             eol: EndOfLine::default(),
             detected_lang: notepad_syntax::PLAIN_TEXT,
@@ -325,10 +329,13 @@ impl Document {
     }
 
     /// The title of the tab and the window: the file name without its folder
-    /// (ADR-0040), or `Untitled`. A name that is not UTF-8 has `\u{FFFD}` where it cannot
+    /// (ADR-0040). A document without a file has the name the app gave it, or `Untitled`. A name that is not UTF-8 has `\u{FFFD}` where it cannot
     /// be read, and only then is it a new string. The shell adds " — Notepad Extra".
     pub fn title(&self) -> Cow<'_, str> {
-        let name = self.path.as_deref().map(text::basename).unwrap_or_default();
+        let name = match &self.path {
+            Some(path) => text::basename(path),
+            None => Cow::Borrowed(self.name.unwrap_or_default()),
+        };
         if name.is_empty() {
             Cow::Borrowed("Untitled")
         } else {

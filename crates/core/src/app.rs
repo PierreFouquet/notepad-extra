@@ -764,7 +764,15 @@ pub enum Message {
     /// URL leads to an [`Effect::OpenUrl`]. Any other is dropped here and never
     /// reaches the system.
     OpenUrl(String),
+    /// The text of the licences of the libraries in the app, for the About panel's button
+    /// (ADR-0277). The panel closes, and the text is shown in a tab named
+    /// `THIRD-PARTY-LICENSES.txt` that has no file and no unsaved changes. If that tab is
+    /// still there, it is selected instead.
+    LicencesOpened(String),
 }
+
+/// The title of the tab with the licences (ADR-0277).
+const LICENCES_TITLE: &str = "THIRD-PARTY-LICENSES.txt";
 
 /// A file that the shell has to read.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -925,24 +933,11 @@ fn apply(state: &mut State, message: Message) -> Vec<Effect> {
             let (eol, normalized) = EndOfLine::normalize(content);
             let language = notepad_syntax::detect(&path.to_string_lossy());
 
-            let takes_place = state.docs.len() == 1
-                && state.docs[0].is_pristine_blank()
-                && !state.is_being_saved(state.docs[0].id);
-            if takes_place {
-                // The file takes the place of the untouched blank tab (ADR-0039), and a
-                // language picked there is dropped (ADR-0132). The file still gets an id
-                // of its own: a save dialog may be open for the blank tab.
-                remove_doc(state, 0);
-            }
-            let id = state.alloc_id();
-            let mut doc = Document::blank(id);
+            let mut doc = Document::blank(state.alloc_id());
             doc.path = Some(path);
             doc.detected_lang = language;
             doc.load(normalized, eol, encoding, lossy, disk);
-            state.docs.push(doc);
-            state.active = state.docs.len() - 1;
-            resync_find_after_doc_change(state);
-            let mut fx = title_effect(state);
+            let mut fx = show_new_document(state, doc);
             fx.extend(lossy_effect(state.active_doc()));
             fx
         }
@@ -1543,6 +1538,26 @@ fn apply(state: &mut State, message: Message) -> Vec<Effect> {
                 vec![]
             }
         }
+        Message::LicencesOpened(text) => {
+            state.about_open = false;
+            // The user has asked for a text, as for a file (#516).
+            state.pending_quit = None;
+            let open = state
+                .docs
+                .iter()
+                .position(|d| d.path.is_none() && d.name == Some(LICENCES_TITLE));
+            if let Some(index) = open {
+                let id = state.docs[index].id;
+                state.pending_close.retain(|&pending| pending != id);
+                return apply(state, Message::TabSelected(index));
+            }
+            let mut doc = Document::blank(state.alloc_id());
+            doc.name = Some(LICENCES_TITLE);
+            // A checkout may have changed the line endings of the file it was made from.
+            let (eol, text) = EndOfLine::normalize(text);
+            doc.load(text, eol, FileEncoding::default(), false, None);
+            show_new_document(state, doc)
+        }
     }
 }
 
@@ -1757,6 +1772,23 @@ fn remove_doc(state: &mut State, index: usize) {
     if let Some(pending) = &mut state.pending_quit {
         pending.retain(|&pending| pending != id);
     }
+}
+
+/// Add `doc` as the last tab and make it the active one. An untouched blank tab that is
+/// alone gives up its place (ADR-0039), and a language picked there is dropped
+/// (ADR-0132). `doc` still has an id of its own: a save dialog may be open for the
+/// blank tab.
+fn show_new_document(state: &mut State, doc: Document) -> Vec<Effect> {
+    let takes_place = state.docs.len() == 1
+        && state.docs[0].is_pristine_blank()
+        && !state.is_being_saved(state.docs[0].id);
+    if takes_place {
+        remove_doc(state, 0);
+    }
+    state.docs.push(doc);
+    state.active = state.docs.len() - 1;
+    resync_find_after_doc_change(state);
+    title_effect(state)
 }
 
 /// Close the document at `index`. If it was the only one, a blank one takes its
@@ -4826,6 +4858,103 @@ mod tests {
     }
 
     // ---- About panel and links (#40) ----
+
+    const LICENCES: &str = "Licences\nof others\n";
+
+    fn open_licences(s: &mut State) -> Vec<Effect> {
+        update(s, Message::LicencesOpened(LICENCES.into()))
+    }
+
+    #[test]
+    fn the_licences_open_in_an_unchanged_tab_and_close_the_about_panel() {
+        let mut s = State::default();
+        update(&mut s, Message::AboutOpened);
+        let effects = open_licences(&mut s);
+        assert!(!s.about_open());
+        assert_eq!(
+            s.docs.len(),
+            1,
+            "the untouched blank tab gives up its place"
+        );
+        assert_eq!(
+            effects,
+            [Effect::SetTitle {
+                title: "THIRD-PARTY-LICENSES.txt".into(),
+                dirty: false
+            }]
+        );
+        let doc = s.active_doc();
+        assert_eq!(doc.title(), "THIRD-PARTY-LICENSES.txt");
+        assert_eq!(doc.content(), LICENCES);
+        assert_eq!(doc.path, None, "there is no file to save over");
+        assert!(!doc.dirty());
+        assert_eq!(update(&mut s, Message::Undo), [], "nothing to undo");
+        close_tab(&mut s, 0);
+        assert_eq!(
+            s.active_doc().title(),
+            "Untitled",
+            "closed without a question"
+        );
+    }
+
+    #[test]
+    fn the_licences_keep_crlf_apart_from_the_text() {
+        let mut s = State::default();
+        update(&mut s, Message::LicencesOpened("a\r\nb\r\n".into()));
+        assert_eq!(s.active_doc().content(), "a\nb\n");
+        assert_eq!(s.active_doc().eol, EndOfLine::Crlf);
+    }
+
+    #[test]
+    fn the_licences_that_are_open_are_shown_again_and_not_opened_twice() {
+        let mut s = State::default();
+        update(&mut s, Message::Edited("mine".into()));
+        open_licences(&mut s);
+        assert_eq!(s.docs.len(), 2, "a tab with text in it stays");
+        update(&mut s, Message::Edited("changed".into()));
+        update(&mut s, Message::TabSelected(0));
+        open_licences(&mut s);
+        assert_eq!(s.docs.len(), 2);
+        assert_eq!(s.active, 1);
+        assert_eq!(s.active_doc().content(), "changed", "what was typed stays");
+    }
+
+    #[test]
+    fn licences_saved_as_a_file_are_a_file_like_any_other() {
+        let mut s = State::default();
+        open_licences(&mut s);
+        let id = s.active_doc().id;
+        let fx = save_as(&mut s, id, "/tmp/mine.txt");
+        update(&mut s, write_done(&fx));
+        assert_eq!(s.active_doc().title(), "mine.txt");
+        open_licences(&mut s);
+        assert_eq!(
+            s.docs.len(),
+            2,
+            "the app's own text again, in a tab of its own"
+        );
+        assert_eq!(s.active_doc().title(), "THIRD-PARTY-LICENSES.txt");
+    }
+
+    #[test]
+    fn asking_for_the_licences_calls_off_quitting_and_closing_their_tab() {
+        let mut s = State::default();
+        open_licences(&mut s);
+        let id = s.active_doc().id;
+        s.pending_close.push(id);
+        s.pending_quit = Some(vec![id]);
+        open_licences(&mut s);
+        assert_eq!(s.pending_quit, None);
+        assert!(s.pending_close.is_empty());
+
+        let mut s = State {
+            pending_quit: Some(vec![]),
+            ..State::default()
+        };
+        let effects = open_licences(&mut s);
+        assert!(!effects.contains(&Effect::Quit), "{effects:?}");
+        assert_eq!(s.pending_quit, None);
+    }
 
     #[test]
     fn about_panel_opens_and_closes_without_side_effects() {
@@ -8719,6 +8848,7 @@ mod tests {
             prop_oneof![
                 Just(Message::AboutOpened),
                 Just(Message::AboutClosed),
+                any::<String>().prop_map(Message::LicencesOpened),
                 Just(Message::OpenUrl("https://example.com".to_string())),
                 any::<String>().prop_map(Message::OpenUrl),
             ],
@@ -8796,6 +8926,7 @@ mod tests {
         AboutOpened,
         AboutClosed,
         OpenUrl,
+        LicencesOpened,
     }
 
     /// Fails if a kind of message is not among the `names` that `place` makes.

@@ -139,7 +139,11 @@ const MESSAGES: &[Make] = &[
     |u| Ok(Message::ReopenAs(arb_name(u, encoding::options())?)),
     // Quitting with unsaved files (#69): ask, discard all, save all.
     |_| Ok(Message::QuitRequested),
-    |_| Ok(Message::QuitDiscardAll),
+    |u| {
+        Ok(Message::QuitDiscardAll {
+            counted: vec![arb_id(u)?, arb_id(u)?],
+        })
+    },
     |_| Ok(Message::QuitSaveAll),
     // A file changed by another program (#51): it has other contents, the same ones or
     // is gone, and the answers are reload, keep mine and overwrite.

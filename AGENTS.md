@@ -277,7 +277,7 @@ n is the length of the document.
 | On each message, `sync_editor_cache` only checks that every document has its buffer. It removes or creates buffers only when that is not so. The list of watched files is made again only when a tab's path changes. | `main.rs` | `the_editor_cache_reconciles_whenever_its_keys_drift_from_the_docs`, `the_watched_set_is_shared_until_a_tab_changes_it` |
 | `highlight::Settings.syntax` is a `&'static str`, so the widget can copy and compare the `Settings` on every frame. | `highlight.rs` | the type `Settings` is `Copy`; `theme_mode_changes_the_palette` |
 | `Content::text()` borrows the editor once, allocates once and makes no `String` per line. | `text_editor.rs` | `text_round_trips_every_line_ending_shape`, `text_matches_the_upstream_lines_formulation_after_edits` |
-| A paste or a deletion of many lines moves the lines behind them once, and not once per line (#469). The word before the caret is looked for from the start of its line (#321). Characters that no font has are kept in a set, not in a list (#294), and all fonts are tried for them only once, until a font is loaded, another one is picked, or 10,000 of them are kept (#486). Scrolling a long way does not lay out the lines in between (#284). | `vendor/cosmic-text` | `characters_from_another_font_stay_in_their_place`, `scrolling_a_long_way_skips_the_lines_in_between` (counts the lines that are laid out), `what_is_remembered_changes_no_text` (random texts and fonts; the glyphs against those of fonts that were not used yet). Cost pins: `many_lines_go_in_and_out_at_once` (100,000 lines in under 5 s), `the_word_before_many_flags_is_found_quickly` (6,000 flags in under 1 s), `a_long_line_that_no_font_has_opens_quickly` (40,000 zero bytes in under 4 s), `a_line_of_words_that_no_font_has_opens_quickly` (3,500 of them with 200 fonts in under 4 s; trying all fonts each time took more than 100 s) |
+| A paste or a deletion of many lines moves the lines behind them once, and not once per line (#469). The word before the caret is looked for from the start of its line (#321). Characters that no font has are kept in a set, not in a list (#294), and all fonts are tried for them only once, until a font is loaded, another one is picked, or 10,000 of them are kept (#486). Scrolling a long way does not lay out the lines in between (#284). | `vendor/cosmic-text` | `characters_from_another_font_stay_in_their_place`, `scrolling_a_long_way_skips_the_lines_in_between` (counts the lines that are laid out), `what_is_remembered_changes_no_text` (random texts and fonts; the glyphs against those of fonts that were not used yet). Cost pins: `many_lines_go_in_and_out_at_once` (100,000 lines in under 5 s), `the_word_before_many_flags_is_found_quickly` (6,000 flags in under 1 s), `a_long_line_that_no_font_has_opens_quickly` (40,000 zero bytes in under 4 s), `a_line_of_words_that_no_font_has_opens_quickly` (700 of them with 200 fonts in under ten times the time that one font takes; trying all fonts each time takes about 90 times as long) |
 | Page Up and Page Down stop at the first row that they cannot leave. Each of their steps looks for the caret from the start of its line, so in a long line the steps that go nowhere would add up (#499). | `vendor/cosmic-text` | `a_page_key_goes_to_the_first_or_the_last_row_and_keeps_the_column`. Cost pin: `a_page_key_with_nowhere_to_go_costs_no_more_than_an_arrow_key` (under ten times the time for an arrow key; with all 48 steps of the window it took 44 times as long) |
 | When the core changes a text (undo, redo, replace, a text operation), the shell gets exactly that `Edit` (`Effect::ApplyEdit`) and makes it in the tab's buffer in O(edit). Afterwards the buffer holds the document's text. The core then says with `Effect::RevealRange` where the caret and the selection go, because the one edit does not tell (#281, #344), and the view scrolls no further than needed to show the caret. In text with a `\r`, the place comes from the editor's own lines and always covers whole line endings (#153). | `app.rs`, `main.rs` | `app::tests::every_core_rewrite_is_announced_as_the_exact_edit`, `buffer_sync::the_buffer_always_holds_the_documents_text` (random commands), `splicing_an_edit_rewrites_exactly_its_span`, `replacing_all_keeps_the_same_text_selected`, `a_text_operation_leaves_the_caret_in_the_line_with_the_same_number`, `splicing_an_edit_into_text_with_a_cr_follows_the_buffers_own_lines`, `a_rewrite_of_text_with_a_cr_is_spliced_in_place`, `text_editor::tests::rewrites_in_place_keep_the_scroll_position`. Cost pin: `undo_redo_on_a_large_document_does_not_rebuild_the_buffer` (an undo and a redo with 10,000 lines in under a hundredth of the time that loading them takes; when the buffer is rebuilt they take at least as long as loading) |
 | Offsets in the core and positions in the editor convert exactly in both directions. Without a `\r` both have the same lines, so the line index does it in O(1) or O(log n). With one, cosmic-text breaks lines there too, and where depends on earlier edits, so the conversion walks the buffer's own lines (`Content::offset_of`, `position_of`). An offset inside a `\r\n` or `\n\r` is moved back for the start of a selection, and forward otherwise. | `main.rs`, `text_editor.rs`, `document.rs` | `text_editor::tests::offsets::conversions_index_the_text_after_any_edits` (random edits), `offsets_and_positions_follow_the_buffers_lines`, `buffer_sync::the_buffer_always_holds_the_documents_text` (with `\r`), and for the bugs of #153 `finding_in_text_with_a_cr_selects_the_match_and_typing_replaces_it`, `a_text_operation_on_a_selection_in_text_with_a_cr_changes_the_selected_text`, `bracket_highlights_in_text_with_a_cr_land_on_the_editors_lines` |
@@ -286,7 +286,7 @@ n is the length of the document.
 | Without wrapping, `layout()` never makes the editor narrower than it is. Only while right-to-left text is on screen does it go back to the visible width (ADR-0071). | `text_editor.rs` | `no_wrap_layout_width_ratchets_and_wrapping_restores_the_viewport`, `no_wrap_width_yields_to_the_visible_extent_while_rtl_text_is_on_screen` |
 | The highlighter keeps its state every 32 lines (`CHECKPOINT_INTERVAL`). `change_line(k)` goes on from the nearest one, and the colours are the same as from the top. | `highlight.rs` | `resuming_from_a_checkpoint_reproduces_a_fresh_run_for_every_line`, `resuming_after_an_edit_matches_a_fresh_run_of_the_edited_buffer`, `checkpoints_are_one_per_interval` |
 | Loading copies as little as possible. `EndOfLine::normalize` returns LF text in the same memory, `decode_owned` does the same for UTF-8, and `Document::load` gives back what it does not need, so that the first edit does not keep it (#140). | `text.rs`, `encoding.rs`, `document.rs` | `normalize_returns_an_lf_buffer_untouched_without_copying`, `owned_decode_of_valid_utf8_reuses_the_buffer`, `owned_and_borrowed_decoders_agree`, `a_load_trims_the_decode_slack_the_first_edit_would_keep` |
-| The encoding of a file is guessed from its first 1 MB of words that are not only ASCII, and from more only if the rest does not fit. Leaving out the words of ASCII does not change the guess, unless the file has an escape character (#377, ADR-0259). | `encoding.rs` | `owned_and_borrowed_decoders_agree` (random words, against the guess from all bytes), `reference_oracles_agree_with_the_decoders_on_every_branch`, `a_text_is_recognised_in_every_encoding_and_a_long_one_too`, `a_sign_before_the_letters_does_not_decide_the_encoding`, `a_guess_that_does_not_fit_the_rest_of_the_file_is_not_taken`, `a_guess_that_does_not_fit_is_made_again_from_twice_as_much`. Cost pin: `stress::the_guess_for_a_large_file_looks_only_at_its_first_part` (8 MB in under twelve times the time for 256 KB, in which all of it is looked at; a guess from all 8 MB takes about 26 times as long) |
+| The encoding of a file is guessed from its first 1 MB of words that are not only ASCII, and from more only if the rest does not fit. Half a letter at the end does not count against `GBK` and the like (ADR-0267). Leaving out the words of ASCII does not change the guess, unless the file has an escape character (#377, ADR-0259). | `encoding.rs` | `owned_and_borrowed_decoders_agree` (random words, against the guess from all bytes), `reference_oracles_agree_with_the_decoders_on_every_branch`, `a_text_is_recognised_in_every_encoding_and_a_long_one_too`, `a_sign_before_the_letters_does_not_decide_the_encoding`, `a_guess_that_does_not_fit_the_rest_of_the_file_is_not_taken`, `a_guess_that_does_not_fit_is_made_again_from_twice_as_much`, `a_large_log_that_is_cut_off_is_recognised_by_its_first_part`. Cost pin: `stress::the_guess_for_a_large_file_looks_only_at_its_first_part` (8 MB in under twelve times the time for 256 KB, in which all of it is looked at; a guess from all 8 MB takes about 26 times as long) |
 | The find bar's `3 / 10` takes one pass (`count_and_ordinal`), and replacing all matches writes straight into the new text. | `find.rs` | `count_and_ordinal_matches_the_two_pass_form`, `replace_all_matches_a_per_match_splice` |
 | Dropping the oldest undo step is O(1) (`VecDeque::pop_front`). No test measures this. | `history.rs` | the tests of the limit check *which* steps go and how `Clean` changes; `coalescing_appends_in_place_and_keeps_the_step_id` checks that typing extends the last step in place |
 | An event of the file watch costs one or two look-ups in a hash table and never asks the disk, because there can be hundreds of thousands a second (#330). Only a report asks for the folders of its files, about 20 µs for each file. | `watch.rs` | `a_folder_is_looked_up_for_the_report_and_not_for_each_event` |
@@ -403,7 +403,7 @@ justify what does not.
 
 Mirror of `.github/workflows/native-ci.yml` (fmt, clippy, tests, windowed smoke,
 coverage, fuzz, licences, planning docs), `.github/workflows/audit.yml` (`cargo audit`, also
-weekly), `.github/workflows/os-floors.yml` (the supported-OS floors, weekly
+weekly, in `audit-weekly.yml`), `.github/workflows/os-floors.yml` (the supported-OS floors, weekly
 only: a change to the floors file, the check or its workflow runs its two
 commands below locally) and `.github/workflows/packaging.yml` (metainfo and
 desktop-file validation, then each package is built once, and installed and
@@ -418,7 +418,7 @@ Run the commands from the repository root on the **newest stable Rust**: CI
 installs `dtolnay/rust-toolchain@stable`, so `rustup update stable` first. A
 clippy or coverage pass on an older toolchain is not evidence (ADR-0206). Never add
 a `schedule` trigger to a workflow that gates PRs; scheduled work gets its own
-workflow file (ADR-0109). `audit.yml` still has one, until #301 moves it out.
+workflow file (ADR-0109).
 On macOS, install a newer bash and GNU sed first (`brew install bash gnu-sed`, and put the
 `gnubin` folder that brew names into `PATH`): some of the scripts need bash 4.4, and macOS
 has 3.2. A clone made on Windows before #308 keeps CRLF line endings, and some checks fail
@@ -427,6 +427,7 @@ there. Commit your changes, then run `git rm -rq --cached . && git reset --hard`
 ```bash
 rustup update stable                          # CI runs the newest stable; match it before trusting any result below
 cargo fmt --all -- --check
+cargo fmt --manifest-path crates/core/fuzz/Cargo.toml -- --check   # the fuzz crate is a workspace of its own
 cargo clippy --locked --workspace --all-targets -- -D warnings
 cargo test --locked --package notepad-core --package notepad-syntax --all-targets
 cargo test --locked --package notepad-iced --all-targets
@@ -437,6 +438,8 @@ cargo metadata --locked --format-version 1 --manifest-path crates/core/fuzz/Carg
 cargo check --locked --manifest-path crates/core/fuzz/Cargo.toml   # fuzz targets still compile against the core API (running them needs nightly + cargo-fuzz)
 LICENSE_AUDIT_ONLINE=1 bash scripts/license-audit.sh --check       # no copyleft-only dependency on any system; the crate list and the licence texts in packaging/ match Cargo.lock
 PACKAGING_DEPS_ONLINE=1 bash scripts/packaging-deps.sh --check     # packaging/deps/* match Cargo.lock
+bash scripts/no-c-code.sh                     # no crate compiles C code on Linux, Windows or macOS (ADR-0002)
+bash scripts/no-c-code.sh --self-test         # that script's own test, offline
 bash scripts/license-audit.sh --self-test     # that script's own test, offline (needs jq)
 bash scripts/packaging-deps.sh --self-test    # the same for the dependency lists and the Debian report
 cargo audit                                   # RustSec advisories (needs cargo-audit); .cargo/audit.toml holds the assessed ignores
@@ -461,7 +464,8 @@ OS_FLOORS_ONLINE=1 bash scripts/os-floors.sh  # exit status sums 1 (a floor is d
   verify with CI's compiler version, the newest stable Rust.
 - **Dependencies.** Default: none (ADR-0096). If one is unavoidable it must be pure
   Rust (ADR-0002) and licence-compatible with GPL-3.0-or-later (ADR-0097); then
-  regenerate the detached fuzz
+  run `cargo check`, so that `Cargo.lock` is up to date (the scripts below stop if it is
+  not), regenerate the detached fuzz
   lockfile (`cargo generate-lockfile --manifest-path crates/core/fuzz/Cargo.toml`),
   refresh `packaging/CRATE-LICENSES.md`, `packaging/THIRD-PARTY-LICENSES.txt` and the distro dependency lists
   (`LICENSE_AUDIT_ONLINE=1 scripts/license-audit.sh --write`,
@@ -493,7 +497,7 @@ OS_FLOORS_ONLINE=1 bash scripts/os-floors.sh  # exit status sums 1 (a floor is d
   `vendor/` is excluded from the workspace, so our fmt / clippy / test gates do
   not run over it. `scripts/vendored-crates.sh` stands in for the `Cargo.lock`
   checksum and for `cargo audit`, which a copy does not get (CI runs `check` in the
-  licence job and `audit` in `audit.yml`). Today: `vendor/cosmic-text` (ADR-0263, ADR-0266).
+  licence job and `audit` in `.github/actions/audit`). Today: `vendor/cosmic-text` (ADR-0263, ADR-0266).
 - **Vendored widget.** Every divergence from upstream iced is marked
   `// NOTEPAD-EXTRA(#NN)`, with nothing after it. Some older ones are not yet
   (#266). What was changed and why is in the issue's row in

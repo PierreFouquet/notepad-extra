@@ -58,6 +58,9 @@ For whoever changes the app:
   covers the text has to be named in `keyboard::Screen`.
 - A new text field needs an id. Without one the widget thinks that nothing has the keyboard, and right
   after the click into the field, whoever had it before gets it back.
+- The text does not hear of touches (#351), so after a tap on a field both would have the keyboard. The
+  widget takes it from the second one that it finds (#544). So a new field has to come before the text in the
+  tree of widgets.
 - A tooltip would count as an open list, because iced draws both in the same way. Nothing typed would
   reach the text while it is shown, so a tooltip needs a way around this.
 - Any event costs one walk through the widgets on screen, to look for an open list (ADR-0237). A click,

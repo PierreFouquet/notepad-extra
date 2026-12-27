@@ -3,7 +3,7 @@
 Status: accepted
 Date: 2026-12-15
 Issue: #173, #129
-Governs: .github/workflows/audit.yml
+Governs: .github/actions/audit/action.yml
 
 ## Context
 
@@ -16,7 +16,7 @@ Version 2 of the action does have a recipe, so the question came up again when C
 
 ## Decision
 
-`audit.yml` keeps running `cargo install cargo-audit --locked`.
+The audit keeps running `cargo install cargo-audit --locked`.
 
 ## Consequences
 

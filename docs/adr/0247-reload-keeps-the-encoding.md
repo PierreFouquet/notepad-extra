@@ -65,5 +65,7 @@ Like ADR-0225, this narrows ADR-0139, which says that only the user changes the 
 - An encoding that was guessed wrong when the file was opened is kept too. With ADR-0225 the next `Reload`
   could correct it. Two kinds of files are affected:
   - Some short Japanese texts (#450).
-  - Every log in `Shift_JIS`, `GBK` and the like that is opened while its last letter is cut off. It opens
-    as Windows-1252, and "Reopen as…" corrects it once the letter is complete (#468).
+  - Logs in `Shift_JIS`, `GBK` and the like that are opened while their last letter is cut off, if they have only a
+    few different letters (ADR-0267). They open in a wrong encoding, mostly as Windows-1252. Once the letter is
+    complete, "Reopen as…" corrects that for these two. `Big5`, `EUC-JP` and `EUC-KR` are not in the list (#299),
+    so the file has to be closed and opened again.

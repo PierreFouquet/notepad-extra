@@ -107,6 +107,10 @@ Each is a function in `theme.rs`. Styles are written there and nowhere else.
 - It says what happened and names the file in curly quotes. Each answer says what it does.
 - The answers are in this order: the recommended one first, as the main button; then the one that
   loses something, in red; then the others, plain, with Cancel last.
+- The window shows one question at a time. What the user has just asked for comes first, and a question
+  that comes up by itself waits (ADR-0275).
+- Nothing in it can be pressed until it has been on the screen for half a second, so that a double click
+  does not answer it. It looks the same all the time (ADR-0273).
 - Escape means Cancel.
 - Elsewhere, Escape closes the topmost thing that is open: a menu, a panel, the find bar.
 - An error takes the place of the status bar and stays until it is dismissed or the user goes on

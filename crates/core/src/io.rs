@@ -8,6 +8,10 @@ use std::fs::{self, File, OpenOptions};
 use std::hash::{BuildHasher, DefaultHasher, Hash, Hasher, RandomState};
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
+use std::thread;
+use std::time::Duration;
+#[cfg(windows)]
+use winsafe::{SysResult, co};
 
 /// Whether `url` may be handed to the system to open, for the links in the About
 /// dialog (#40). It must be `https`, name a host and no user, and hold no spaces or
@@ -127,11 +131,12 @@ impl From<io::Error> for NotSaved {
 /// Right before the old text goes, this looks at the file once more. If it is not `expected`,
 /// nothing is written (ADR-0271). `None` stands for any file.
 ///
-/// On Linux, a new file takes the place of the one at `path`, so a full disk or a crash
-/// leaves the old text whole. Where that would lose something, and on other systems, the
-/// `bytes` are written into the old file (ADR-0236). A link stays, and the file behind it
-/// is saved. Either way, `Ok` means that the `bytes` are on the drive, except where the
-/// system cannot wait for that, as with a pipe (ADR-0269).
+/// On Linux and Windows, a new file takes the place of the one at `path`, so a full disk or a
+/// crash leaves the old text whole. Where that would lose something, and on macOS, the
+/// `bytes` are written into the old file (ADR-0236, ADR-0262). A link stays, and the file
+/// behind it is saved. Either way, `Ok` means that the `bytes` are on the drive, except where the
+/// system cannot wait for that, as with a pipe (ADR-0269). On Linux, that goes for the name of a
+/// new file and of each folder above it too.
 pub fn write_file_bytes(
     path: &Path,
     bytes: &[u8],
@@ -139,10 +144,40 @@ pub fn write_file_bytes(
 ) -> Result<(), NotSaved> {
     if !swap_in(path, bytes, expected, wait_for_disk)? {
         check(path, expected, read_fingerprint)?;
-        create_parent(path)?;
-        write_to_disk(File::create(path)?, bytes)?;
+        write_into(path, bytes, wait_for_disk)?;
     }
     Ok(())
+}
+
+/// Write `bytes` into the file at `path`, and make it and missing folders. `wait` returns when
+/// what was done to a file or a folder is on the disk.
+fn write_into(
+    path: &Path,
+    bytes: &[u8],
+    wait: impl Fn(&File) -> io::Result<()>,
+) -> Result<(), NotSaved> {
+    // Without the waits for the folders, FAT can lose a new file that was saved. Each of them can
+    // be new too, whoever has made it (ADR-0264). Only tried on Linux.
+    let is_new = cfg!(target_os = "linux") && !path.exists();
+    create_parent(path)?;
+    let mut file = File::create(path)?;
+    file.write_all(bytes)?;
+    wait(&file)?;
+    if is_new {
+        for folder in path.canonicalize()?.ancestors().skip(1) {
+            wait_for_folder(folder, &wait)?;
+        }
+    }
+    Ok(())
+}
+
+/// Wait until the names in `folder` are on the disk. A folder that the user may not list cannot
+/// be waited for.
+fn wait_for_folder(folder: &Path, wait: impl Fn(&File) -> io::Result<()>) -> io::Result<()> {
+    match File::open(folder) {
+        Err(e) if e.kind() == io::ErrorKind::PermissionDenied => Ok(()),
+        folder => wait(&folder?),
+    }
 }
 
 /// Fails if the file at `path` is not the `expected` one (ADR-0271). `read` reads it, but only
@@ -289,11 +324,9 @@ fn swap_in(
     // Without these waits, a power cut right after the save can bring the old text back. They come
     // in this order and while `old_file` is still open. The file is waited for even if that fails
     // for the folder, or FAT could lose both texts (ADR-0264).
-    let folder_waited = match target.parent().map(File::open) {
-        Some(Ok(folder)) => wait(&folder),
-        Some(Err(e)) if e.kind() != PermissionDenied => Err(e),
-        _ => Ok(()), // the user may not list the folder
-    };
+    let folder_waited = target
+        .parent()
+        .map_or(Ok(()), |folder| wait_for_folder(folder, &wait));
     wait(&file)?;
     folder_waited?;
     Ok(true)
@@ -351,9 +384,183 @@ fn is_encrypted(answer: rustix::io::Result<rustix::fs::Statx>) -> Option<bool> {
     Some(marks.contains(rustix::fs::StatxAttributes::ENCRYPTED))
 }
 
-/// Always `false`. On Windows and macOS a new file would lose access rights or tags, and
-/// the standard library does not show them (ADR-0236).
-#[cfg(not(target_os = "linux"))]
+/// The same for Windows, where a function of the system swaps the files. It gives the new one
+/// the access rights, the creation time and the extra streams of the old one (ADR-0262).
+#[cfg(windows)]
+fn swap_in(
+    path: &Path,
+    bytes: &[u8],
+    expected: Option<Expected>,
+    wait: impl Fn(&File) -> io::Result<()>,
+) -> Result<bool, NotSaved> {
+    swap_in_with(path, bytes, expected, wait, winsafe::ReplaceFile)
+}
+
+/// [`swap_in`] with the swap itself passed in, so that a test can let it fail. `replace` gets
+/// the paths of the old file and of the new one, and the path at which it leaves the old one.
+/// Without the last, a swap that stops halfway would lose the old file.
+#[cfg(windows)]
+fn swap_in_with(
+    path: &Path,
+    bytes: &[u8],
+    expected: Option<Expected>,
+    wait: impl Fn(&File) -> io::Result<()>,
+    mut replace: impl FnMut(&str, &str, Option<&str>, co::REPLACEFILE) -> SysResult<()>,
+) -> Result<bool, NotSaved> {
+    use co::{ERROR, REPLACEFILE};
+    use std::os::windows::fs::{MetadataExt, OpenOptionsExt};
+
+    // Only a new file or the swap is refused with these, and the old file can still be written
+    // into: the folder is protected, the longer name is too long, or another program has just
+    // opened one of the two files. After any other error, such as a full or a failing disk, the
+    // old text must not be emptied.
+    const REFUSED: [ERROR; 7] = [
+        ERROR::ACCESS_DENIED,
+        ERROR::INVALID_NAME,
+        ERROR::FILENAME_EXCED_RANGE,
+        ERROR::SHARING_VIOLATION,
+        ERROR::UNABLE_TO_REMOVE_REPLACED,
+        ERROR::UNABLE_TO_MOVE_REPLACEMENT,
+        ERROR::UNABLE_TO_MOVE_REPLACEMENT_2,
+    ];
+    let is_refusal = |e: &io::Error| {
+        let mut codes = REFUSED.iter().map(|code| code.raw() as i32);
+        codes.any(|code| e.raw_os_error() == Some(code))
+    };
+
+    let Some((target, attributes)) = replaceable(path) else {
+        return Ok(false);
+    };
+    // Until the swap, the new file has the access rights that the folder gives it. More people
+    // may read it then than the old one, so nobody else can read it while it is written.
+    let mut options = File::options();
+    options.attributes(attributes);
+    options.share_mode(co::FILE_SHARE::DELETE.raw()); // `may_delete` needs that
+    let (temp, mut file) = match new_file_beside(Path::new(&target), &mut options) {
+        Err(e) if is_refusal(&e) => return Ok(false),
+        created => created?,
+    };
+    // The attributes differ if the folder compresses every new file, for example, and the old
+    // one is not compressed. The old file can also have rights of its own that let the user
+    // delete it, but not the new one. Then that one stays, so it must not get the text.
+    if file.metadata()?.file_attributes() != attributes || !may_delete(&temp.0) {
+        return Ok(false);
+    }
+    file.write_all(bytes)?;
+    wait(&file)?; // or the swap could get to the drive before the text
+    drop(file); // or Windows would not swap it
+
+    let backup = temp.0.with_extension("old");
+    let [new, old] = [&temp.0, &backup].map(|path| path.to_string_lossy());
+    let from_code = |code: ERROR| io::Error::from_raw_os_error(code.raw() as i32);
+    // Until the swap, also between two tries, another program can change the file (ADR-0271).
+    let mut looked = Ok(());
+    let Err(error) = while_others_look(|| {
+        looked = check(path, expected, read_fingerprint);
+        if looked.is_err() {
+            return Err(io::Error::other("the file has changed")); // ends the tries
+        }
+        replace(&target, &new, Some(&old), REPLACEFILE::default()).map_err(from_code)
+    }) else {
+        // The save has worked, even if the old file cannot be deleted.
+        drop(TempFile(backup));
+        // Without this wait, a power cut right after the save can bring the old text back.
+        let wait_for_swap = || wait(&File::options().write(true).open(&target)?);
+        return match while_others_look(wait_for_swap) {
+            // Another program has the new file open and lets nobody write to it, but only who may
+            // write can wait. The text is in the file, so that is no error (ADR-0262).
+            Err(e) if is_refusal(&e) => Ok(true),
+            waited => Ok(waited.map(|()| true)?),
+        };
+    };
+    // Windows renames the old file first and can stop right after that. So give the old file
+    // its name back, unless another program has made a file there by now.
+    let give_back = || winsafe::MoveFile(&old, &target).map_err(from_code);
+    let name = |path: &Path| path.file_name().unwrap_or_default().display().to_string();
+    if backup.exists() && while_others_look(give_back).is_err() {
+        let message = format!("{error}. The old text is now in {}", name(&backup));
+        return Err(io::Error::other(message).into());
+    }
+    // The new file takes up room that the text may need in the old one, or in the next new one.
+    // Emptying it frees that even while another program has it open and lets nobody delete it.
+    let emptied = while_others_look(|| File::create(&temp.0).map(drop));
+    looked?;
+    if !is_refusal(&error) {
+        return Err(error.into());
+    }
+    // If that program does not let others write either, the old text has to stay (ADR-0272).
+    emptied.map(|()| false).map_err(|e| {
+        let message = format!("{e}. The new text may still be in {}", name(&temp.0));
+        io::Error::other(message).into()
+    })
+}
+
+/// Whether the user has the right to delete the file at `path`. An administrator may be able to
+/// delete it without that right, but Windows does not swap it then.
+#[cfg(windows)]
+fn may_delete(path: &Path) -> bool {
+    use std::os::windows::fs::OpenOptionsExt;
+
+    let delete = co::ACCESS_RIGHTS::DELETE.raw();
+    File::options().access_mode(delete).open(path).is_ok()
+}
+
+/// The file behind `path`, with all links followed, and its attributes. `None` if a new file in
+/// its place would lose something, or if this cannot be found out (ADR-0262).
+#[cfg(windows)]
+fn replaceable(path: &Path) -> Option<(String, u32)> {
+    use co::FILE_ATTRIBUTE;
+
+    let target = path.canonicalize().ok()?.into_os_string();
+    let target = target.into_string().ok()?;
+    let root = winsafe::GetVolumePathName(&target).ok()?;
+    let (mut name, mut marks) = (String::new(), co::FILE_VOL::default());
+    let root = Some(root.as_str());
+    winsafe::GetVolumeInformation(root, None, None, None, Some(&mut marks), Some(&mut name))
+        .ok()?;
+    let is_known = is_ntfs_here(&name, marks, winsafe::GetDriveType(root));
+    if !is_known || !may_delete(target.as_ref()) {
+        return None;
+    }
+    // It is shared with nobody, so this fails if another program has the file open. After a
+    // swap, that program would go on with the old one. It also fails if the user may not write
+    // to the file, and replacing it might not need that right.
+    let file = winsafe::File::open(&target, winsafe::FileAccess::ExistingRW).ok()?;
+    let file = file.hfile().GetFileInformationByHandle().ok()?;
+    let attributes = file.dwFileAttributes;
+    // Any other attribute says that there is more to the file, for example that it is
+    // compressed or stored elsewhere. An encrypted file may be open to more users than a new
+    // one, which is encrypted for the user who saves.
+    let usual = FILE_ATTRIBUTE::NORMAL
+        | FILE_ATTRIBUTE::ARCHIVE
+        | FILE_ATTRIBUTE::HIDDEN
+        | FILE_ATTRIBUTE::SYSTEM
+        | FILE_ATTRIBUTE::NOT_CONTENT_INDEXED;
+    // With a second name (a hard link), the other one would keep the old text.
+    let only_name = file.nNumberOfLinks == 1;
+    if !only_name || attributes.has(!usual) {
+        return None;
+    }
+    // Every new file has the mark for backup programs that it has changed. The old one may lack
+    // it, and writing into it would set it.
+    let attributes = attributes & !FILE_ATTRIBUTE::NORMAL | FILE_ATTRIBUTE::ARCHIVE;
+    Some((target, attributes.raw()))
+}
+
+/// Whether a drive is an NTFS drive in or at this computer, by what Windows says about it. The
+/// name is not enough, because a server can call its drive NTFS too, even one that runs Linux.
+/// So can a program that provides a drive, but by default such a drive has no journal of all
+/// changes. The journal is not enough either, because ReFS has one too.
+#[cfg(windows)]
+fn is_ntfs_here(name: &str, marks: co::FILE_VOL, kind: co::DRIVE) -> bool {
+    let has_journal = marks.has(co::FILE_VOL::SUPPORTS_USN_JOURNAL);
+    let is_here = [co::DRIVE::FIXED, co::DRIVE::REMOVABLE].contains(&kind);
+    name == "NTFS" && has_journal && is_here
+}
+
+/// Always `false`. On macOS a new file would lose tags and access rights, and the standard
+/// library does not show them (ADR-0236).
+#[cfg(not(any(target_os = "linux", windows)))]
 fn swap_in(
     _: &Path,
     _: &[u8],
@@ -369,8 +576,26 @@ struct TempFile(PathBuf);
 
 impl Drop for TempFile {
     fn drop(&mut self) {
-        let _ = fs::remove_file(&self.0);
+        let _ = while_others_look(|| fs::remove_file(&self.0));
     }
+}
+
+/// Try `change` again for half a second as long as Windows refuses it because another program
+/// has the file open. Some programs open every new file for a moment, such as a virus scanner.
+fn while_others_look(mut change: impl FnMut() -> io::Result<()>) -> io::Result<()> {
+    for _ in 0..20 {
+        match change() {
+            Err(e) if is_open_elsewhere(&e) => thread::sleep(Duration::from_millis(25)),
+            done => return done,
+        }
+    }
+    change()
+}
+
+/// Whether `error` is ERROR_SHARING_VIOLATION from Windows. Other systems rename and delete a
+/// file that is open.
+fn is_open_elsewhere(error: &io::Error) -> bool {
+    error.raw_os_error() == Some(32)
 }
 
 /// Create an empty file that is to take the place of `path`. It is in the same folder,
@@ -513,7 +738,7 @@ fn spawn_detached(program: &str, args: &[String]) -> Result<(), String> {
 mod tests {
     use super::*;
     use std::cell::{Cell, RefCell};
-    use std::time::{Duration, SystemTime};
+    use std::time::SystemTime;
     use tempfile::tempdir;
 
     /// Save over whatever is at `path`.
@@ -829,6 +1054,27 @@ mod tests {
         }
     }
 
+    #[test]
+    fn a_change_is_tried_again_only_while_another_program_has_the_file_open() {
+        const OPEN_ELSEWHERE: i32 = 32;
+        const DISK_FULL: i32 = 112;
+        // The error of each try, and the one that comes out.
+        for (errors, expected) in [
+            (vec![], None),
+            (vec![OPEN_ELSEWHERE; 2], None),
+            (vec![OPEN_ELSEWHERE, DISK_FULL], Some(DISK_FULL)),
+            (vec![OPEN_ELSEWHERE; 21], Some(OPEN_ELSEWHERE)),
+        ] {
+            let mut left = errors.into_iter();
+            let done = while_others_look(|| {
+                let error = left.next().map(io::Error::from_raw_os_error);
+                error.map_or(Ok(()), Err)
+            });
+            assert_eq!(done.err().and_then(|e| e.raw_os_error()), expected);
+            assert_eq!(left.next(), None, "a try is missing");
+        }
+    }
+
     /// The two waits are only answers here, so this runs on every system. A drive on which
     /// macOS gives them needs a server.
     #[test]
@@ -865,8 +1111,7 @@ mod tests {
         assert!(expected.contains(&answer), "{answer:?}");
     }
 
-    /// How a save keeps what belongs to the old file (#216, ADR-0236). A new file takes
-    /// its place only on Linux.
+    /// How a save on Linux keeps what belongs to the old file (#216, ADR-0236).
     #[cfg(target_os = "linux")]
     mod replacing {
         use super::*;
@@ -1442,6 +1687,99 @@ mod tests {
                 .map_or(0, |bytes| bytes.parse().expect("a number"))
         }
 
+        /// Save "new" into `path` and give the number of each file and folder that the save
+        /// waits for, in their order.
+        fn waits_of(path: &Path) -> Vec<u64> {
+            let waits = RefCell::new(Vec::new());
+            let wait = |file: &File| {
+                let file = file.metadata()?;
+                assert!(file.is_dir() || file.len() == 3, "the text is not whole");
+                waits.borrow_mut().push(file.ino());
+                Ok(())
+            };
+            assert_eq!(write_into(path, b"new", wait), Ok(()));
+            assert_eq!(fs::read_to_string(path).expect("read"), "new");
+            waits.into_inner()
+        }
+
+        /// The file at `path` and the folders above it that may be listed, from the inside out.
+        fn it_and_its_folders(path: &Path) -> Vec<u64> {
+            let path = path.canonicalize().expect("its real path");
+            let folders = path.ancestors().skip(1);
+            let listed = folders.filter(|folder| File::open(folder).is_ok());
+            std::iter::once(path.as_path())
+                .chain(listed)
+                .map(identity)
+                .collect()
+        }
+
+        /// Regression (#552): on FAT, a new file could be gone after a stick was pulled out.
+        #[test]
+        fn a_new_file_waits_for_the_file_and_then_for_each_folder_above_it() {
+            let dir = tempdir().expect("tempdir");
+            // Another program, such as the file dialog, has just made `x`. The save makes `y`.
+            fs::create_dir(dir.path().join("x")).expect("a folder");
+            let path = dir.path().join("x/y/a.txt");
+            let waits = waits_of(&path);
+            assert_eq!(waits, it_and_its_folders(&path));
+            assert!(waits.contains(&identity(dir.path())));
+        }
+
+        #[test]
+        fn a_file_that_is_there_waits_for_no_folder() {
+            let dir = tempdir().expect("tempdir");
+            let path = dir.path().join("a.txt");
+            fs::write(&path, "old").expect("seed the file");
+            assert_eq!(waits_of(&path), [identity(&path)]);
+        }
+
+        /// The name of the file is in the folder of the file, not in the one of the link.
+        #[test]
+        fn a_new_file_behind_a_link_waits_for_the_folder_of_the_file() {
+            let dir = tempdir().expect("tempdir");
+            let folder = dir.path().join("x");
+            fs::create_dir(&folder).expect("a folder");
+            let link = dir.path().join("link");
+            symlink("x/a.txt", &link).expect("a link");
+            let waits = waits_of(&link);
+            assert_eq!(waits, it_and_its_folders(&folder.join("a.txt")));
+        }
+
+        /// As root, the folder can be opened all the same.
+        #[test]
+        fn a_new_file_in_a_folder_that_may_not_be_listed_is_saved() {
+            let dir = tempdir().expect("tempdir");
+            let folder = dir.path().join("x");
+            fs::create_dir(&folder).expect("a folder");
+            let allow = |mode| fs::set_permissions(&folder, fs::Permissions::from_mode(mode));
+            allow(0o300).expect("take away the right to list it");
+            let path = folder.join("y/a.txt");
+            let waits = waits_of(&path);
+            let expected = it_and_its_folders(&path);
+            allow(0o700).expect("give it back");
+            assert_eq!(waits, expected);
+        }
+
+        #[test]
+        fn an_error_of_any_wait_of_a_new_file_is_an_error_of_the_save() {
+            // The file, its new folder and the folder around that.
+            for failing in 1..=3 {
+                let dir = tempdir().expect("tempdir");
+                let path = dir.path().join("x/a.txt");
+                let waits = Cell::new(0);
+                let wait = |_: &File| {
+                    waits.set(waits.get() + 1);
+                    if waits.get() == failing {
+                        return Err(Errno::IO.into());
+                    }
+                    Ok(())
+                };
+                let failed = Err(io::Error::from(Errno::IO).into());
+                assert_eq!(write_into(&path, b"new", wait), failed, "{failing}");
+                assert_eq!(waits.get(), failing);
+            }
+        }
+
         /// Some builds of packages switch waiting off or keep the test program in memory. A
         /// test of the waiting is blind there. It says so and passes, but not on GitHub, where
         /// changes are checked.
@@ -1565,6 +1903,728 @@ mod tests {
             saved.expect("save");
             assert_eq!(reader.join().expect("the reader"), b"new");
             assert_eq!(names_in(dir.path()), ["pipe"]);
+        }
+    }
+
+    /// How a save on Windows keeps what belongs to the old file (#397, ADR-0262).
+    #[cfg(windows)]
+    mod replacing_on_windows {
+        use super::*;
+        use co::{DISPOSITION, ERROR, FILE_ATTRIBUTE, FILE_SHARE, GENERIC};
+        use std::io::Read;
+        use std::os::windows::ffi::OsStringExt;
+        use std::os::windows::fs::{FileTimesExt, OpenOptionsExt, symlink_file};
+        use std::process::Command;
+
+        /// What identifies the file at `path`. It is another one after it was replaced, and
+        /// the same if the text was written into it.
+        fn identity(path: &Path) -> u64 {
+            let (file, _) = winsafe::HFILE::CreateFile(
+                path.to_str().expect("a Unicode path"),
+                GENERIC::READ,
+                Some(FILE_SHARE::READ | FILE_SHARE::WRITE | FILE_SHARE::DELETE),
+                None,
+                DISPOSITION::OPEN_EXISTING,
+                FILE_ATTRIBUTE::NORMAL,
+                None,
+                None,
+                None,
+            )
+            .expect("open the file");
+            let file = file.GetFileInformationByHandle().expect("information");
+            file.nFileIndex()
+        }
+
+        fn attributes(path: &Path) -> FILE_ATTRIBUTE {
+            winsafe::GetFileAttributes(path.to_str().expect("a Unicode path")).expect("attributes")
+        }
+
+        fn set_attributes(path: &Path, attributes: FILE_ATTRIBUTE) {
+            let path = path.to_str().expect("a Unicode path");
+            winsafe::SetFileAttributes(path, attributes).expect("set the attributes");
+        }
+
+        /// What one of the system's own programs prints.
+        fn run(command: &mut Command) -> String {
+            let output = command.output().expect("start the program");
+            assert!(output.status.success(), "{command:?}: {output:?}");
+            String::from_utf8_lossy(&output.stdout).into_owned()
+        }
+
+        /// Try until there is an answer. Another program, such as a virus scanner, can have a
+        /// file open for a moment, and then a save does not swap.
+        fn until_it_swaps<T>(mut attempt: impl FnMut() -> Option<T>) -> T {
+            let answer = (0..100).find_map(|_| {
+                let answer = attempt();
+                if answer.is_none() {
+                    std::thread::sleep(Duration::from_millis(50));
+                }
+                answer
+            });
+            answer.expect("a swap. Is the folder for tests on a drive with NTFS?")
+        }
+
+        /// Save, and a new file has taken the place of the old one.
+        fn check_replaced(path: &Path) {
+            let before = identity(path);
+            until_it_swaps(|| {
+                write_file_bytes(path, b"new").expect("save");
+                (identity(path) != before).then_some(())
+            });
+            assert_eq!(fs::read(path).expect("read"), b"new");
+        }
+
+        /// The save has written into the old file, and nothing else is in its folder but
+        /// the files `names`.
+        fn check_written_in_place(path: &Path, names: &[&str]) {
+            let before = identity(path);
+            write_file_bytes(path, b"new").expect("save");
+            assert_eq!(fs::read(path).expect("read"), b"new");
+            assert_eq!(identity(path), before);
+            assert_eq!(names_in(path.parent().expect("a folder")), names);
+        }
+
+        #[test]
+        fn a_new_file_takes_over_what_belongs_to_the_old_one() {
+            const GUESTS_MAY_READ: &[&str] = &["/grant", "*S-1-5-32-546:(R)"];
+            // The rights that the folder gives must not come back.
+            const ONLY_EVERYONE: &[&str] = &["/inheritance:r", "/grant", "*S-1-1-0:(F)"];
+            let long_ago = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000_000);
+            for rights in [GUESTS_MAY_READ, ONLY_EVERYONE] {
+                let dir = tempdir().expect("tempdir");
+                // As on a drive that is not searched. New files get this from their folder.
+                set_attributes(dir.path(), FILE_ATTRIBUTE::NOT_CONTENT_INDEXED);
+                let path = dir.path().join("a.txt");
+                let stream = dir.path().join("a.txt:note");
+                fs::write(&path, "old").expect("seed the file");
+                fs::write(&stream, "in a stream").expect("write a stream");
+                let times = fs::FileTimes::new().set_created(long_ago);
+                let file = File::options().write(true).open(&path).expect("open it");
+                file.set_times(times.set_modified(long_ago))
+                    .expect("set the times");
+                drop(file);
+                run(Command::new("icacls").arg(&path).args(rights));
+                let hidden = FILE_ATTRIBUTE::ARCHIVE | FILE_ATTRIBUTE::HIDDEN;
+                let others = FILE_ATTRIBUTE::SYSTEM | FILE_ATTRIBUTE::NOT_CONTENT_INDEXED;
+                set_attributes(&path, hidden | others);
+
+                let belongings = || {
+                    let created = fs::metadata(&path).expect("metadata").created();
+                    (
+                        run(Command::new("icacls").arg(&path)),
+                        fs::read_to_string(&stream).expect("read the stream"),
+                        created.expect("the time"),
+                        attributes(&path),
+                    )
+                };
+                let before = belongings();
+                assert_eq!(before.2, long_ago);
+                check_replaced(&path);
+                assert_eq!(belongings(), before);
+                let modified = fs::metadata(&path).expect("metadata").modified();
+                assert!(modified.expect("the time") > long_ago);
+                assert_eq!(names_in(dir.path()), ["a.txt"]);
+            }
+        }
+
+        /// Whether there is a link now. Windows may ask for a right that not every user has.
+        fn can_link(link: &Path, to: &str) -> bool {
+            let made = symlink_file(to, link);
+            if let Err(e) = &made {
+                println!("this test sees too little without the right to make a link: {e}");
+                assert!(std::env::var_os("GITHUB_ACTIONS").is_none());
+            }
+            made.is_ok()
+        }
+
+        #[test]
+        fn a_link_stays_and_the_file_behind_it_is_replaced() {
+            let dir = tempdir().expect("tempdir");
+            fs::create_dir(dir.path().join("real")).expect("create a folder");
+            let file = dir.path().join("real").join("a.txt");
+            let link = dir.path().join("link");
+            fs::write(&file, "old").expect("seed the file");
+            if !can_link(&link, r"real\a.txt") {
+                return;
+            }
+            let before = identity(&file);
+            until_it_swaps(|| {
+                write_file_bytes(&link, b"new").expect("save");
+                (identity(&file) != before).then_some(())
+            });
+            assert_eq!(fs::read(&file).expect("read"), b"new");
+            assert_eq!(
+                fs::read_link(&link).expect("a link"),
+                Path::new(r"real\a.txt")
+            );
+            assert_eq!(names_in(dir.path()), ["link", "real"]);
+            assert_eq!(names_in(&dir.path().join("real")), ["a.txt"]);
+        }
+
+        /// `a.txt:note` is a second text in `a.txt`. Windows does not swap it.
+        #[test]
+        fn a_save_to_an_extra_stream_leaves_the_file_itself_alone() {
+            let dir = tempdir().expect("tempdir");
+            let path = dir.path().join("a.txt");
+            let stream = dir.path().join("a.txt:note");
+            let link = dir.path().join("link");
+            for given in [&stream, &link] {
+                fs::write(&path, "the file").expect("seed the file");
+                fs::write(&stream, "old").expect("write a stream");
+                if given == &link && !can_link(&link, "a.txt:note") {
+                    return;
+                }
+                let names = names_in(dir.path());
+                // The new file is a stream here too, so the save itself changes the time of the
+                // file. That must not look like a change by another program.
+                let old = read_fingerprint(given).expect("read it");
+                let saved = super::super::write_file_bytes(given, b"new", Some(old.into()));
+                assert_eq!(saved, Ok(()));
+                assert_eq!(fs::read(&path).expect("read"), b"the file");
+                assert_eq!(fs::read(&stream).expect("read"), b"new");
+                assert_eq!(names_in(dir.path()), names);
+            }
+        }
+
+        #[test]
+        fn a_file_with_two_names_keeps_both() {
+            let dir = tempdir().expect("tempdir");
+            let (path, other) = (dir.path().join("a.txt"), dir.path().join("b.txt"));
+            fs::write(&path, "old").expect("seed the file");
+            fs::hard_link(&path, &other).expect("a second name");
+            check_written_in_place(&path, &["a.txt", "b.txt"]);
+            assert_eq!(fs::read(&other).expect("read"), b"new");
+        }
+
+        /// If the other program lets others delete the file, Windows would swap it too. The
+        /// program would then read the old text for ever.
+        #[test]
+        fn a_program_that_has_the_file_open_sees_the_new_text() {
+            const READ_WRITE: u32 = 3;
+            const READ_WRITE_DELETE: u32 = 7;
+            for lets_others in [READ_WRITE, READ_WRITE_DELETE] {
+                let dir = tempdir().expect("tempdir");
+                let path = dir.path().join("a.txt");
+                fs::write(&path, "old").expect("seed the file");
+                let mut options = File::options();
+                options.read(true).share_mode(lets_others);
+                let mut other = options.open(&path).expect("open it");
+                check_written_in_place(&path, &["a.txt"]);
+                let mut text = String::new();
+                other.read_to_string(&mut text).expect("read");
+                assert_eq!(text, "new");
+            }
+        }
+
+        #[test]
+        fn a_file_with_an_unusual_attribute_keeps_it() {
+            let dir = tempdir().expect("tempdir");
+            let path = dir.path().join("a.txt");
+            fs::write(&path, "old").expect("seed the file");
+            // A new file gets these too, so only a look at the old one finds the unusual one.
+            set_attributes(&path, FILE_ATTRIBUTE::ARCHIVE | FILE_ATTRIBUTE::TEMPORARY);
+            check_written_in_place(&path, &["a.txt"]);
+            assert!(attributes(&path).has(FILE_ATTRIBUTE::TEMPORARY));
+
+            run(Command::new("compact").arg("/C").arg(&path));
+            assert!(attributes(&path).has(FILE_ATTRIBUTE::COMPRESSED));
+            check_written_in_place(&path, &["a.txt"]);
+            assert!(attributes(&path).has(FILE_ATTRIBUTE::COMPRESSED));
+        }
+
+        #[test]
+        fn a_file_is_not_replaced_if_a_new_one_gets_other_attributes() {
+            let dir = tempdir().expect("tempdir");
+            let path = dir.path().join("a.txt");
+            fs::write(&path, "old").expect("seed the file");
+            // From now on, every new file in the folder is compressed.
+            run(Command::new("compact").arg("/C").arg(dir.path()));
+            assert!(!attributes(&path).has(FILE_ATTRIBUTE::COMPRESSED));
+            check_written_in_place(&path, &["a.txt"]);
+            assert!(!attributes(&path).has(FILE_ATTRIBUTE::COMPRESSED));
+        }
+
+        #[test]
+        fn a_save_marks_the_file_for_backup_programs() {
+            let dir = tempdir().expect("tempdir");
+            let path = dir.path().join("a.txt");
+            fs::write(&path, "old").expect("seed the file");
+            let before = identity(&path);
+            until_it_swaps(|| {
+                // As a backup program leaves it. A save that writes into the old file sets the
+                // mark, so each one needs a file without it.
+                set_attributes(&path, FILE_ATTRIBUTE::NORMAL);
+                write_file_bytes(&path, b"new").expect("save");
+                (identity(&path) != before).then_some(())
+            });
+            assert_eq!(attributes(&path), FILE_ATTRIBUTE::ARCHIVE);
+        }
+
+        #[test]
+        fn a_file_is_saved_where_no_other_can_be_made_beside_it() {
+            let dir = tempdir().expect("tempdir");
+            // Written like this, a path may be longer than usual.
+            let folder = dir.path().canonicalize().expect("the folder");
+            // A name has at most 255 letters, and the other two files need 21 more than this one.
+            for (len, fits) in [(234, true), (255, false)] {
+                let name = "a".repeat(len);
+                let path = folder.join(&name);
+                fs::write(&path, "old").expect("seed the file");
+                if fits {
+                    check_replaced(&path);
+                } else {
+                    check_written_in_place(&path, &[&name]);
+                }
+                assert_eq!(names_in(&folder), [name]);
+                fs::remove_file(&path).expect("make room for the next one");
+            }
+        }
+
+        /// As in a folder where people may write files, but not delete them.
+        #[test]
+        fn nothing_is_left_behind_where_nobody_may_delete_files() {
+            let dir = tempdir().expect("tempdir");
+            let path = dir.path().join("a.txt");
+            let deny = ["/deny", "*S-1-1-0:(OI)(CI)(DE,DC)"];
+            run(Command::new("icacls").arg(dir.path()).args(deny));
+            fs::write(&path, "old").expect("seed the file");
+            assert!(!may_delete(&path));
+            let never = |_: &str, _: &str, _: Option<&str>, _| panic!("there is a new file");
+            let saved = swap_in_with(&path, b"new", None, wait_for_disk, never);
+            assert_eq!(saved, Ok(false));
+            check_written_in_place(&path, &["a.txt"]);
+            // Or the folder could not be removed.
+            let reset = ["/reset", "/T"];
+            run(Command::new("icacls").arg(dir.path()).args(reset));
+        }
+
+        /// As for a file that was moved into such a folder with the rights that it had. The new
+        /// file may stay there then, so it must be empty.
+        #[test]
+        fn a_file_is_saved_where_only_a_new_one_may_not_be_deleted() {
+            let dir = tempdir().expect("tempdir");
+            let path = dir.path().join("a.txt");
+            fs::write(&path, "old").expect("seed the file");
+            let own_rights = ["/inheritance:r", "/grant", "*S-1-1-0:(F)"];
+            run(Command::new("icacls").arg(&path).args(own_rights));
+            let deny = ["/deny", "*S-1-1-0:(OI)(CI)(DE,DC)"];
+            run(Command::new("icacls").arg(dir.path()).args(deny));
+            assert!(may_delete(&path), "only a new file may not be deleted");
+            let before = identity(&path);
+            let never = |_: &str, _: &str, _: Option<&str>, _| panic!("it was written");
+            let saved = swap_in_with(&path, b"new", None, wait_for_disk, never);
+            assert_eq!(saved, Ok(false));
+            write_file_bytes(&path, b"new").expect("save");
+            assert_eq!(fs::read(&path).expect("read"), b"new");
+            assert_eq!(identity(&path), before);
+            for left in &names_in(dir.path())[1..] {
+                let text = fs::read(dir.path().join(left)).expect("read");
+                assert!(text.is_empty(), "{left} takes up room");
+            }
+            let reset = ["/reset", "/T"];
+            run(Command::new("icacls").arg(dir.path()).args(reset));
+        }
+
+        /// Not by the mark "read-only", but by the access rights. To replace a file, the right
+        /// to delete it is enough.
+        #[test]
+        fn a_file_that_the_user_may_only_read_is_not_replaced() {
+            let dir = tempdir().expect("tempdir");
+            let path = dir.path().join("a.txt");
+            fs::write(&path, "old").expect("seed the file");
+            let deny = ["/deny", "*S-1-1-0:(WD)"];
+            run(Command::new("icacls").arg(&path).args(deny));
+            assert!(write_file_bytes(&path, b"new").is_err());
+            assert_eq!(fs::read(&path).expect("read"), b"old");
+            assert_eq!(names_in(dir.path()), ["a.txt"]);
+        }
+
+        #[test]
+        fn a_file_in_a_folder_where_none_can_be_added_is_saved() {
+            let dir = tempdir().expect("tempdir");
+            let path = dir.path().join("a.txt");
+            fs::write(&path, "old").expect("seed the file");
+            // Nobody may add a file to the folder.
+            let deny = ["/deny", "*S-1-1-0:(WD)"];
+            run(Command::new("icacls").arg(dir.path()).args(deny));
+            assert!(fs::write(dir.path().join("b.txt"), "").is_err());
+            check_written_in_place(&path, &["a.txt"]);
+        }
+
+        #[test]
+        fn a_read_only_file_is_not_replaced() {
+            let dir = tempdir().expect("tempdir");
+            let path = dir.path().join("a.txt");
+            fs::write(&path, "old").expect("seed the file");
+            set_attributes(&path, FILE_ATTRIBUTE::READONLY);
+            assert!(write_file_bytes(&path, b"new").is_err());
+            assert_eq!(fs::read(&path).expect("read"), b"old");
+            assert!(attributes(&path).has(FILE_ATTRIBUTE::READONLY));
+            assert_eq!(names_in(dir.path()), ["a.txt"]);
+            set_attributes(&path, FILE_ATTRIBUTE::NORMAL); // or it could not be removed
+        }
+
+        #[test]
+        fn only_an_ntfs_drive_in_or_at_the_computer_is_known_to_be_safe() {
+            use co::{DRIVE, FILE_VOL};
+            let journal = FILE_VOL::SUPPORTS_USN_JOURNAL;
+            for (name, marks, kind, expected) in [
+                ("NTFS", journal, DRIVE::FIXED, true),
+                ("NTFS", journal, DRIVE::REMOVABLE, true),
+                ("ReFS", journal, DRIVE::FIXED, false),
+                ("NTFS", FILE_VOL::NAMED_STREAMS, DRIVE::FIXED, false),
+                ("NTFS", journal, DRIVE::REMOTE, false),
+            ] {
+                let known = is_ntfs_here(name, marks, kind);
+                assert_eq!(known, expected, "{name} {marks} {kind}");
+            }
+        }
+
+        /// A server can say NTFS too. Every Windows can reach its own drives as if they were on
+        /// a network, but only an administrator may do that.
+        #[test]
+        fn a_file_on_a_network_drive_is_not_replaced() {
+            let dir = tempdir().expect("tempdir");
+            let path = dir.path().join("a.txt");
+            fs::write(&path, "old").expect("seed the file");
+            let here = path.to_str().expect("a Unicode path");
+            let there = PathBuf::from(format!(r"\\localhost\{}", here.replacen(':', "$", 1)));
+            if let Err(e) = fs::metadata(&there) {
+                println!("this test sees nothing without the right to use this drive: {e}");
+                assert!(std::env::var_os("GITHUB_ACTIONS").is_none());
+                return;
+            }
+            check_written_in_place(&there, &["a.txt"]);
+        }
+
+        /// Half of a character that takes two halves in UTF-16. Windows allows it in a name.
+        #[test]
+        fn a_file_whose_name_is_not_unicode_is_saved() {
+            let dir = tempdir().expect("tempdir");
+            let path = dir.path().join(std::ffi::OsString::from_wide(&[0xD800]));
+            fs::write(&path, "old").expect("seed the file");
+            write_file_bytes(&path, b"new").expect("save");
+            assert_eq!(fs::read(&path).expect("read"), b"new");
+            assert_eq!(fs::read_dir(dir.path()).expect("list it").count(), 1);
+        }
+
+        /// Open a file like a program that lets others only read it, or also write it, but not
+        /// rename or delete it.
+        fn open_as_another(path: &str, lets_others: FILE_SHARE) -> File {
+            let mut options = File::options();
+            let file = options.read(true).share_mode(lets_others.raw()).open(path);
+            file.expect("open it as another program")
+        }
+
+        fn close_soon(file: File) {
+            thread::spawn(move || {
+                thread::sleep(Duration::from_millis(50));
+                drop(file);
+            });
+        }
+
+        /// Virus scanners and programs that copy a folder to a cloud open every new file.
+        #[test]
+        fn a_program_that_looks_at_every_new_file_only_delays_the_save() {
+            let look = |path: &str| close_soon(open_as_another(path, FILE_SHARE::READ));
+            for (when, swapped) in [
+                ("before the swap", true),
+                ("after the swap", true),
+                ("the swap stops halfway", false),
+                ("the swap is refused", false),
+            ] {
+                let dir = tempdir().expect("tempdir");
+                let path = dir.path().join("a.txt");
+                fs::write(&path, "old").expect("seed the file");
+                let looked = Cell::new(false);
+                let saved = save_with(&path, None, |old, new, backup| {
+                    let first = !looked.replace(true);
+                    match when {
+                        "the swap stops halfway" => {
+                            fs::rename(old, backup).expect("rename the old file");
+                            look(backup);
+                            return Err(ERROR::UNABLE_TO_MOVE_REPLACEMENT_2);
+                        }
+                        "the swap is refused" => {
+                            look(new);
+                            return Err(ERROR::ACCESS_DENIED);
+                        }
+                        "before the swap" if first => look(new),
+                        _ => {}
+                    }
+                    winsafe::ReplaceFile(old, new, Some(backup), co::REPLACEFILE::default())?;
+                    if when == "after the swap" {
+                        look(backup);
+                    }
+                    Ok(())
+                });
+                assert_eq!(saved.expect("save"), swapped, "{when}");
+                let text = if swapped { b"new" } else { b"old" };
+                assert_eq!(fs::read(&path).expect("read"), text, "{when}");
+                assert_eq!(names_in(dir.path()), ["a.txt"], "{when}");
+            }
+        }
+
+        /// Regression (#211): a save can try to swap for half a second. What another program
+        /// writes in that time must not be lost (ADR-0271).
+        #[test]
+        fn a_change_between_two_tries_to_swap_is_noticed() {
+            for changed in [true, false] {
+                let dir = tempdir().expect("tempdir");
+                let path = dir.path().join("a.txt");
+                fs::write(&path, "old").expect("seed the file");
+                let old = read_fingerprint(&path).expect("read it");
+                let tries = Cell::new(0);
+                let saved = save_with(&path, Some(old.into()), |old, new, backup| {
+                    tries.set(tries.get() + 1);
+                    if tries.get() > 1 {
+                        return winsafe::ReplaceFile(old, new, Some(backup), Default::default());
+                    }
+                    if changed {
+                        fs::write(old, "theirs").expect("another program writes");
+                    }
+                    Err(ERROR::SHARING_VIOLATION)
+                });
+                let theirs = Err(NotSaved::Changed(read_fingerprint(&path)));
+                assert_eq!(saved, if changed { theirs } else { Ok(true) });
+                let text = fs::read_to_string(&path).expect("read");
+                assert_eq!(text, if changed { "theirs" } else { "new" });
+                assert_eq!(tries.get() == 1, changed, "{} tries", tries.get());
+                assert_eq!(names_in(dir.path()), ["a.txt"]);
+            }
+        }
+
+        /// The first look has to come after the wait, which can take long.
+        #[test]
+        fn a_change_while_a_save_waits_for_the_drive_is_noticed() {
+            let dir = tempdir().expect("tempdir");
+            let path = dir.path().join("a.txt");
+            let saved = until_it_swaps(|| {
+                fs::write(&path, "old").expect("seed the file");
+                let old = read_fingerprint(&path).expect("read it");
+                let wait = |_: &File| fs::write(&path, "theirs");
+                let never = |_: &str, _: &str, _: Option<&str>, _| panic!("it has changed");
+                let saved = swap_in_with(&path, b"new", Some(old.into()), wait, never);
+                (saved != Ok(false)).then_some(saved)
+            });
+            let theirs = NotSaved::Changed(read_fingerprint(&path));
+            assert_eq!(saved, Err(theirs));
+            assert_eq!(fs::read(&path).expect("read"), b"theirs");
+            assert_eq!(names_in(dir.path()), ["a.txt"]);
+        }
+
+        /// Regression (#528): after a power cut the old text could be back. A test cannot cut the
+        /// power, so this looks at what is there each time the save waits.
+        #[test]
+        fn a_save_waits_for_the_text_and_then_for_the_swap() {
+            for (failing, all_waits, text_left) in [(0, 2, "new"), (1, 1, "older"), (2, 2, "new")] {
+                let dir = tempdir().expect("tempdir");
+                let path = dir.path().join("a.txt");
+                let waits = RefCell::new(Vec::new());
+                let saved = until_it_swaps(|| {
+                    fs::write(&path, "older").expect("seed the file");
+                    waits.borrow_mut().clear();
+                    let wait = |file: &File| {
+                        file.sync_all()?; // this needs the right to write
+                        let text = fs::read_to_string(&path)?;
+                        waits.borrow_mut().push((file.metadata()?.len(), text));
+                        if waits.borrow().len() == failing {
+                            return Err(io::Error::from_raw_os_error(1117));
+                        }
+                        Ok(())
+                    };
+                    let saved = swap_in_with(&path, b"new", None, wait, winsafe::ReplaceFile);
+                    (saved != Ok(false)).then_some(saved)
+                });
+                let expected = if failing == 0 {
+                    Ok(true)
+                } else {
+                    Err(failed(1117))
+                };
+                assert_eq!(saved, expected);
+                let all = [(3, "older".to_owned()), (3, "new".to_owned())];
+                assert_eq!(waits.into_inner(), all[..all_waits]);
+                assert_eq!(fs::read_to_string(&path).expect("read"), text_left);
+                assert_eq!(names_in(dir.path()), ["a.txt"]);
+            }
+        }
+
+        /// The swap has worked then, and the new text is on the drive.
+        #[test]
+        fn a_save_works_although_a_program_opens_the_file_right_after_the_swap() {
+            for (lets_go, all_waits) in [(true, 2), (false, 1)] {
+                let dir = tempdir().expect("tempdir");
+                let path = dir.path().join("a.txt");
+                fs::write(&path, "old").expect("seed the file");
+                let waits = Cell::new(0);
+                let wait = |_: &File| {
+                    waits.set(waits.get() + 1);
+                    Ok(())
+                };
+                let held = RefCell::new(None);
+                let saved = until_it_swaps(|| {
+                    waits.set(0);
+                    let saved = swap_in_with(&path, b"new", None, wait, |old, new, backup, how| {
+                        winsafe::ReplaceFile(old, new, backup, how)?;
+                        let file = open_as_another(old, FILE_SHARE::READ);
+                        if lets_go {
+                            close_soon(file);
+                        } else {
+                            held.replace(Some(file));
+                        }
+                        Ok(())
+                    });
+                    (saved != Ok(false)).then_some(saved)
+                });
+                assert_eq!(saved, Ok(true));
+                assert_eq!(waits.get(), all_waits);
+                assert_eq!(fs::read(&path).expect("read"), b"new");
+            }
+        }
+
+        /// As long as the new file has a text, there might be no room for it in the old one.
+        #[test]
+        fn the_old_text_stays_unless_the_new_file_can_be_emptied() {
+            let read_write = FILE_SHARE::READ | FILE_SHARE::WRITE;
+            for (lets_others, left) in [(FILE_SHARE::READ, "new"), (read_write, "")] {
+                let dir = tempdir().expect("tempdir");
+                let path = dir.path().join("a.txt");
+                fs::write(&path, "old").expect("seed the file");
+                let held = std::cell::OnceCell::new();
+                let saved = save_with(&path, None, |old, new, backup| {
+                    held.get_or_init(|| open_as_another(new, lets_others));
+                    winsafe::ReplaceFile(old, new, Some(backup), co::REPLACEFILE::default())
+                });
+                assert_eq!(fs::read(&path).expect("read"), b"old");
+                let names = names_in(dir.path());
+                assert_eq!(names.len(), 2, "{names:?}");
+                match saved {
+                    Err(NotSaved::Failed(message)) if left == "new" => {
+                        assert!(message.ends_with(&names[1]), "{message}");
+                    }
+                    saved => assert_eq!((saved, left), (Ok(false), "")),
+                }
+                let new = fs::read_to_string(dir.path().join(&names[1])).expect("read");
+                assert_eq!(new, left);
+            }
+        }
+
+        /// After these errors, no message names the new file. So no text must be left in it.
+        #[test]
+        fn a_new_file_that_stays_is_empty_after_any_error() {
+            for changed in [true, false] {
+                let dir = tempdir().expect("tempdir");
+                let path = dir.path().join("a.txt");
+                fs::write(&path, "old").expect("seed the file");
+                let old = read_fingerprint(&path).expect("read it");
+                let held = std::cell::OnceCell::new();
+                let saved = save_with(&path, Some(old.into()), |old, new, _| {
+                    let read_write = FILE_SHARE::READ | FILE_SHARE::WRITE;
+                    held.get_or_init(|| open_as_another(new, read_write));
+                    if changed {
+                        fs::write(old, "theirs").expect("another program writes");
+                        return Err(ERROR::SHARING_VIOLATION);
+                    }
+                    Err(ERROR::IO_DEVICE)
+                });
+                let theirs = NotSaved::Changed(read_fingerprint(&path));
+                assert_eq!(saved, Err(if changed { theirs } else { failed(1117) }));
+                let names = names_in(dir.path());
+                assert_eq!(names.len(), 2, "{names:?}");
+                let new = fs::read_to_string(dir.path().join(&names[1])).expect("read");
+                assert_eq!(new, "");
+            }
+        }
+
+        /// A save of `new` over `path`, with `replace` in the place of Windows. Before that, the
+        /// save has to wait for the whole text, or a power cut could leave a part of it.
+        fn save_with(
+            path: &Path,
+            expected: Option<Expected>,
+            replace: impl Fn(&str, &str, &str) -> SysResult<()>,
+        ) -> Result<bool, NotSaved> {
+            until_it_swaps(|| {
+                let (waited, mut asked) = (Cell::new(false), false);
+                let wait = |file: &File| {
+                    waited.set(file.metadata()?.len() == 3);
+                    Ok(())
+                };
+                let saved = swap_in_with(path, b"new", expected, wait, |old, new, backup, _| {
+                    assert!(waited.get(), "the text may not be on the drive");
+                    asked = true;
+                    replace(old, new, backup.expect("a name for the old file"))
+                });
+                asked.then_some(saved)
+            })
+        }
+
+        /// The error of a save after Windows has answered with `code`.
+        fn failed(code: i32) -> NotSaved {
+            io::Error::from_raw_os_error(code).into()
+        }
+
+        /// If the app or the computer stops before the swap, both files are there and whole.
+        /// If the swap fails, the old one stays, and only a refusal lets the save write into
+        /// it.
+        #[test]
+        fn until_the_swap_both_texts_are_whole() {
+            for (error, expected) in [
+                (ERROR::DISK_FULL, Err(112)),
+                (ERROR::IO_DEVICE, Err(1117)),
+                (ERROR::ACCESS_DENIED, Ok(false)),
+                (ERROR::INVALID_NAME, Ok(false)),
+                (ERROR::FILENAME_EXCED_RANGE, Ok(false)),
+                (ERROR::SHARING_VIOLATION, Ok(false)),
+                (ERROR::UNABLE_TO_REMOVE_REPLACED, Ok(false)),
+                (ERROR::UNABLE_TO_MOVE_REPLACEMENT, Ok(false)),
+            ] {
+                let dir = tempdir().expect("tempdir");
+                let path = dir.path().join("a.txt");
+                fs::write(&path, "old").expect("seed the file");
+                let saved = save_with(&path, None, |old, new, backup| {
+                    assert_eq!(fs::read(old).expect("read"), b"old");
+                    assert_eq!(fs::read(new).expect("read"), b"new");
+                    assert!(!Path::new(backup).exists());
+                    Err(error)
+                });
+                assert_eq!(saved, expected.map_err(failed), "{error}");
+                assert_eq!(fs::read(&path).expect("read"), b"old");
+                assert_eq!(names_in(dir.path()), ["a.txt"]);
+            }
+        }
+
+        /// Windows can rename the old file and then fail to give the new one its name.
+        #[test]
+        fn if_a_swap_stops_halfway_the_old_file_gets_its_name_back() {
+            const HALFWAY: ERROR = ERROR::UNABLE_TO_MOVE_REPLACEMENT_2;
+            let dir = tempdir().expect("tempdir");
+            let path = dir.path().join("a.txt");
+            fs::write(&path, "old").expect("seed the file");
+            for (error, expected) in [(HALFWAY, Ok(false)), (ERROR::IO_DEVICE, Err(1117))] {
+                let saved = save_with(&path, None, |old, _, backup| {
+                    fs::rename(old, backup).expect("rename the old file");
+                    Err(error)
+                });
+                assert_eq!(saved, expected.map_err(failed), "{error}");
+                assert_eq!(fs::read(&path).expect("read"), b"old");
+                assert_eq!(names_in(dir.path()), ["a.txt"]);
+            }
+
+            // Now another program puts its own file there at that moment.
+            let saved = save_with(&path, None, |old, _, backup| {
+                fs::rename(old, backup).expect("rename the old file");
+                fs::write(old, "other").expect("write another file");
+                Err(HALFWAY)
+            });
+            assert_eq!(fs::read(&path).expect("read"), b"other");
+            let names = names_in(dir.path());
+            assert_eq!(names.len(), 2, "{names:?}");
+            let old = fs::read(dir.path().join(&names[1])).expect("read");
+            assert_eq!(old, b"old");
+            let Err(NotSaved::Failed(message)) = saved else {
+                panic!("the name is taken: {saved:?}");
+            };
+            assert!(message.ends_with(&names[1]), "{message}");
         }
     }
 

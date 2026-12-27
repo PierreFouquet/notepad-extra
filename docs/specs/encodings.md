@@ -18,6 +18,18 @@ keeps it when the file is saved, and never loses a letter by saving in one that 
   bytes that cannot be read. If there is no earlier one, the encoding is guessed, and `Reload` finds the
   right one once the letter is complete.
 - If a byte that is not valid UTF-8 is anywhere else, the encoding is guessed too (#462).
+- A text in `GBK`, `Shift_JIS`, `Big5`, `EUC-JP` or `EUC-KR` that ends in the middle of a letter is recognised as
+  well, unless it has only a few different letters (ADR-0267). With 20 or more different ones nearly every text is
+  recognised, with fewer than five only one in five. A log that says the same thing again and again has few,
+  however long it is.
+- If such a text is not recognised, it opens in a wrong encoding, mostly `Windows-1252`, and `Reload` keeps that
+  when the letter is complete. `Reopen as…` corrects it then for `GBK` and `Shift_JIS`. The other three are not in
+  the list (#299), so the tab has to be closed and the file opened again.
+- The cut letter is shown as one `�` and counts as [bytes that cannot be read](#bytes-that-cannot-be-read). So the
+  app says so and asks before the first save. In all of these encodings but `GBK`, that save is then refused, and
+  the message does not say that the `�` is the reason. If you have changed nothing, `Reload` helps, once the letter
+  is complete. It drops your own changes, and Undo does not bring them back. To keep them, delete the `�` and save
+  again. Or keep the `�` too, in a file with another name: choose `UTF-8` in the list first, and then `Save As…`.
 - In a large file the guess is made from the first part, so that the file opens faster: from 1 MB of words,
   not counting those that hold only ASCII. If the rest of the file does not fit, more of it is looked at, up
   to the whole file (ADR-0259).
@@ -72,8 +84,8 @@ keeps it when the file is saved, and never loses a letter by saving in one that 
 - UTF-8 and UTF-16 have every character, so a save in one of them is never refused for this reason.
 - `GBK`, `Shift_JIS`, `EUC-JP` and `Big5` have every character that a file in them can be read with. So
   such a file can be saved again whatever is in it (ADR-0243). Only a `�` that stands for bytes that could
-  not be read is refused in the last three, because they do not have that character. The app still asks
-  first whether to overwrite the file.
+  not be read is refused in the last three and in `EUC-KR`, because they do not have that character. The app
+  still asks first whether to overwrite the file.
 - If the text has a character that GBK itself lacks, such as `ö` or an emoji, a save in `GBK` writes
   GB 18030, which is GBK with more characters. The app does not say so, and the status bar still says
   `GBK`. This is also so if the character was just typed, or if the file had another encoding before. A
@@ -99,15 +111,17 @@ keeps it when the file is saved, and never loses a letter by saving in one that 
 - If the tab has [unsaved changes](unsaved-changes.md), it asks first:
   `“name” has unsaved changes. Loading it again will lose them.` with `Load anyway`, in red, and
   `Cancel`. There is no `Save`, because that could write wrongly read letters into the file.
-- The question comes after the file has been read, so on a slow drive it takes that long to appear.
+- The question comes after the file has been read, so on a slow drive it takes that long to appear. It can
+  be answered after half a second, so a double click in the list does not answer it (ADR-0273).
 - `Load anyway` reads the file once more and replaces the text of the tab that the question names,
   even if another tab is selected. The window does not react until the file is read (ADR-0048).
   `Cancel` changes nothing.
 - If the reopening is refused, it does not ask, because nothing is lost.
 - If the file is very large, it asks too; see [large files](large-files.md). That question also says
   that unsaved edits will be lost, so there is only one.
-- The question about unsaved changes goes away in the same cases as the one about a large file. If
-  large files are waiting for an answer, it comes before them.
+- The question about unsaved changes goes away in the same cases as the one about a large file, and
+  also when the tab has none any more, because Undo has taken them back. The file is not read again
+  then. If the app is asking about something else already, it comes first (ADR-0275).
 - Afterwards the tab is not unsaved, and its undo history is empty.
 - In an `Untitled` tab it does nothing.
 - `Reload`, after another program changed the file, keeps the encoding unless the bytes show a different
@@ -119,14 +133,8 @@ keeps it when the file is saved, and never loses a letter by saving in one that 
   saved is replaced by the older text from the disk, and nothing says so. `Load anyway` while the tab is
   still being saved can read a file that is only half written. The tab then counts as unsaved, but the
   next save writes that half.
-- #305: in a window that is lower than about 520 px and only just wide enough for the question, a
-  double click on an entry of `Reopen as…` also answers it, and the changes are lost.
-- #338: after Undo has taken the changes back, the question before `Reopen as…` stays and still says
-  that there are unsaved ones.
 - #450: a short Japanese text in `Shift_JIS`, such as `これは日本語です。`, can open as `windows-1251`, with
   Cyrillic letters. `Reopen as…` with `Shift_JIS` shows it as it should be.
-- #468: a log in `Shift_JIS`, `GBK` or the like that is opened while its last letter is only half written
-  opens as `Windows-1252`, and `Reload` keeps that when the letter is complete. `Reopen as…` corrects it then.
 - #462: a UTF-8 file in which one byte does not fit opens in a wrong encoding, mostly `Windows-1252`, where
   every `ü` becomes `Ã¼`. `Reopen as…` refuses `UTF-8` for it.
 - A large file can open in a wrong encoding if the letters that show the right one come late, for example
@@ -166,6 +174,11 @@ keeps it when the file is saved, and never loses a letter by saving in one that 
   `encoding::tests::a_guess_that_does_not_fit_is_made_again_from_twice_as_much`,
   `encoding::tests::owned_and_borrowed_decoders_agree`,
   `stress::the_guess_for_a_large_file_looks_only_at_its_first_part`.
+- Ending in the middle of a letter: `encoding::tests::a_text_that_is_cut_off_in_a_letter_is_recognised`,
+  `encoding::tests::a_large_log_that_is_cut_off_is_recognised_by_its_first_part`,
+  `encoding::tests::a_text_that_only_looks_cut_off_in_a_letter_keeps_its_encoding`,
+  `encoding::tests::a_jumble_has_ten_pairs_or_four_and_a_third_of_signs`,
+  `app::tests::a_log_that_is_opened_in_the_middle_of_a_letter_is_right_after_a_reload`.
 - Every file opens: `encoding::tests::decode_never_panics`,
   `tests::dropping_a_binary_file_opens_it`,
   `tests::opening_non_utf8_bytes_opens_lossily_without_error`.
@@ -224,12 +237,14 @@ keeps it when the file is saved, and never loses a letter by saving in one that 
   `encoding::tests::decode_strict_never_blocks_a_total_single_byte_code_page` (only for
   Windows-1252), `encoding::tests::utf16_reopened_without_a_bom_saves_without_adding_one`.
 - Unsaved changes: `tests::reopening_asks_before_it_loses_unsaved_changes`,
+  `tests::the_question_before_reopening_goes_away_with_the_unsaved_changes`,
   `tests::reopening_asks_about_an_encoding_that_was_picked_and_not_saved`,
   `tests::a_refused_reopening_does_not_ask_and_keeps_the_changes`,
   `tests::reopening_a_large_file_with_unsaved_changes_asks_once`,
   `tests::the_question_about_unsaved_changes_comes_before_those_about_large_files`,
   `ui_tests::the_question_before_reopening_says_what_is_lost_and_its_buttons_answer`,
   `ui_tests::a_double_click_in_the_list_of_reopen_as_does_not_answer_the_question`.
+- Half a second before an answer: the tests are in the spec for [unsaved changes](unsaved-changes.md).
 - `Reload`: the tests are in the spec for changes from outside.
 - No test: a file recognised as an encoding outside the list shows that one's name.
 - No test: `Save As` to a new file does not wait for the drive of the old one. A test would need a drive
@@ -261,4 +276,8 @@ keeps it when the file is saved, and never loses a letter by saving in one that 
 | #214 | If another program has changed the file as well, there is one question, and it names both reasons | accepted |
 | #214 | The app goes on asking until the file is saved, or read again without such bytes. Undo, `Keep mine` and removing every `�` do not end it | accepted |
 | #214 | `Save As` onto the same file asks too before bytes that could not be read are lost (ADR-0224) | accepted |
+| #338 | The question about unsaved changes before `Reopen as…` goes away when the tab has none any more, for example because Undo has taken them back. The tab stays open | accepted |
+| #338 | The encoding that was picked in `Reopen as…` is then dropped, and the file is not read again | accepted |
 | #377 | For a large file that is not UTF-8, the encoding is guessed from its first part only, so that it opens faster (ADR-0259) | accepted |
+| #305 | The app ignores an answer that comes within about half a second after a question or message with buttons appears (ADR-0273). So a double click on an entry of `Reopen as…` no longer answers the question that it brings up | accepted |
+| #468 | A log in `Shift_JIS`, `GBK` or the like that ends in the middle of a letter opens in the right encoding, with one `�` at the end, unless it has only a few different letters. No other file of up to 1 MB with a real text is recognised worse than before. A few larger logs that repeat one message are (ADR-0267). The app says that a part could not be read, and asks before it saves the log. `Shift_JIS`, `Big5`, `EUC-JP` and `EUC-KR` refuse that save | accepted |

@@ -6114,27 +6114,31 @@ mod tests {
 
         /// All fonts are tried only once for each character that none of them has. Each time took
         /// milliseconds on a computer with hundreds of fonts, and a line of 40 KB half a minute.
+        /// So once they have been tried, 200 fonts may not take much longer than one. How long
+        /// that is depends on the computer: it was over 4 seconds on a busy Mac.
         #[test]
         fn a_line_of_words_that_no_font_has_opens_quickly() {
-            let mut fonts = icons();
-            let face = Arc::new(crate::fonts::BUNDLED_FONT_FACES[0]);
-            for _ in 0..200 {
-                fonts.load_font_source(fontdb::Source::Binary(face.clone()));
-            }
-            let mut fonts = with_only(fonts);
             // Alone, before a blank, inside a word, with a mark, both at once, a sign of which the
             // font has only one part, and a Thai letter that is drawn as two.
             let text = format!(
                 "{RARE}{RARE} {UNKNOWN} a{RARE}c {RARE}\u{301} a{UNKNOWN}\u{301}c a\u{2226}c \u{e33} "
             );
-            let started = Instant::now();
-            let boxes = boxes(&mut fonts, &text.repeat(500), &ICONS);
-            let elapsed = started.elapsed();
-            assert!(
-                boxes >= 4_500,
-                "only {boxes} boxes, so a font has some of them"
-            );
-            assert!(elapsed < Duration::from_secs(4), "it took {elapsed:?}");
+            let face = Arc::new(crate::fonts::BUNDLED_FONT_FACES[0]);
+            let time_with = |more_fonts: usize| {
+                let mut fonts = icons();
+                for _ in 0..more_fonts {
+                    fonts.load_font_source(fontdb::Source::Binary(face.clone()));
+                }
+                let mut fonts = with_only(fonts);
+                // Only here are they all tried.
+                let missing = boxes(&mut fonts, &text, &ICONS);
+                assert!(missing >= 9, "a font has some of them: {missing} boxes");
+                let started = Instant::now();
+                boxes(&mut fonts, &text.repeat(100), &ICONS);
+                started.elapsed()
+            };
+            let (one, many) = (time_with(1), time_with(200));
+            assert!(many < one * 10, "{one:?} with 1 font, {many:?} with 200");
         }
 
         /// A character that is found in one place can be missing in another: before its font is

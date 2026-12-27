@@ -5212,6 +5212,21 @@ mod tests {
     }
 
     #[test]
+    fn a_log_that_is_opened_in_the_middle_of_a_letter_is_right_after_a_reload() {
+        // Regression (#468): it opened as Windows-1252, and `Reload` kept that.
+        let log = bytes_in(
+            "GBK",
+            "2026-12-26 服务已启动\n2026-12-26 错误，文件已更改\n",
+        );
+        let cut_off = log.len() - 12;
+        let mut s = opened(&log[..cut_off]);
+        let shown = "2026-12-26 服务已启动\n2026-12-26 错误�";
+        assert_eq!(s.active_doc().content(), shown);
+        let shown = "2026-12-26 服务已启动\n2026-12-26 错误，文件已更改\n";
+        assert_eq!(reload(&mut s, &log), (shown.to_string(), "GBK"));
+    }
+
+    #[test]
     fn one_byte_that_does_not_fit_makes_a_reload_guess() {
         // Also the price of ADR-0247: the guess is mostly Windows-1252, and "Reopen as…"
         // refuses the right encoding then.

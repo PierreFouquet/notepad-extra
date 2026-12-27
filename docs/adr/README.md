@@ -261,6 +261,7 @@ Code, scripts and rules point to a decision by its number, such as ADR-0030.
 | [0264](0264-a-save-swaps-on-fat-too.md) | A save swaps on FAT and exFAT too, and waits until the swap is on the disk | accepted |
 | [0265](0265-each-dependency-list-holds-what-its-reader-needs.md) | Each dependency list holds the crates that its reader needs | accepted |
 | [0266](0266-a-tab-is-drawn-four-columns-wide.md) | A tab is drawn four columns wide | accepted |
+| [0267](0267-a-chinese-japanese-or-korean-text-may-be-cut-off.md) | A Chinese, Japanese or Korean text may end in the middle of a letter | accepted |
 | [0269](0269-a-save-is-done-when-the-text-is-on-the-drive.md) | A save is done when the text is on the drive | accepted |
 | [0270](0270-on-a-mac-a-save-has-a-second-way-to-wait.md) | On a Mac, a save asks for the ordinary wait if the strict one is refused | accepted |
 | [0271](0271-a-save-looks-at-the-file-first.md) | A save looks at the file right before it writes | accepted |

@@ -4581,6 +4581,19 @@ mod tests {
     }
 
     #[test]
+    fn a_new_document_repoints_find_at_its_text() {
+        let mut s = State::default();
+        update(&mut s, Message::Edited("a match".into()));
+        find_for(&mut s, "match");
+        assert_eq!(s.find.count, 1);
+        load(&mut s, "/t/a.txt", "match match");
+        assert_eq!((s.find.current, s.find.count), (None, 2), "a file");
+        find_next(&mut s);
+        update(&mut s, Message::LicencesOpened("match\n".repeat(3)));
+        assert_eq!((s.find.current, s.find.count), (None, 3), "the licences");
+    }
+
+    #[test]
     fn opening_the_bar_does_not_move_the_caret_on_a_residual_query() {
         // Opening the bar again with the query of the last search counts its
         // matches, but must not select the first one. The caret stays where it is

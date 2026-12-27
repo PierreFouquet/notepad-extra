@@ -32,7 +32,7 @@ done
 FORMAT="${1:-}"
 IMAGE="${2:-}"
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-TITLE="Untitled — Notepad Extra"
+. "$ROOT/packaging/smoke-common.sh"
 X_DISPLAY="" # chosen by Xvfb, so that several smokes can run at once
 WAYLAND_SOCKET_NAME="wayland-smoke"
 UP_SECONDS=8 # how long each launch has to stay up
@@ -50,14 +50,12 @@ cleanup() {
 }
 trap cleanup EXIT
 
-# fail <reason> [log file]: stop, and show the end of the log that explains it, without
-# the Wayland protocol lines that would push the explanation out: `[1234.567] …`, or
-# `[12:34:56.789012] …` from libwayland 1.26 on.
+# fail <reason> [log file]: stop, and show the end of the log that explains it.
 fail() {
   echo "FAILED: $1" >&2
   if [ -s "${2:-}" ]; then
     echo "--- the end of $(basename "$2"):" >&2
-    { grep -vE '^\[[ 0-9:]+\.[0-9]+\]' "$2" || true; } | tail -n 20 >&2
+    { grep -vE "$WAYLAND_LINES" "$2" || true; } | tail -n 20 >&2
   fi
   exit 1
 }
@@ -126,7 +124,7 @@ launch() {
   done
   wait "$app" || code=$?
   [ "$code" = 124 ] || fail "$label on $backend exited early (code $code)" "$WORK/app.log"
-  ! grep -qE 'panicked at|^notepad-extra: ' "$WORK/app.log" ||
+  ! grep -qE "$CRASH" "$WORK/app.log" ||
     fail "$label on $backend ended in an error" "$WORK/app.log"
   [ "$seen" = yes ] || fail "$label on $backend stayed up but showed no window, or a blank one" "$WORK/app.log"
   echo "ok: $label opened its window on $backend"

@@ -116,8 +116,6 @@ keeps it when the file is saved, and never loses a letter by saving in one that 
   saved is replaced by the older text from the disk, and nothing says so. `Load anyway` while the tab is
   still being saved can read a file that is only half written. The tab then counts as unsaved, but the
   next save writes that half.
-- #404: a text that was kept with `Keep mine` does not count as unsaved, so `Reopen as…` replaces it without
-  asking.
 - #305: in a window that is lower than about 520 px and only just wide enough for the question, a
   double click on an entry of `Reopen as…` also answers it, and the changes are lost.
 - #338: after Undo has taken the changes back, the question before `Reopen as…` stays and still says

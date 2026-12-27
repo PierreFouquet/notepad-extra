@@ -55,4 +55,4 @@ How a version gets to its users. What the files are is in the [spec for packages
 | Issue | Change | Status |
 | --- | --- | --- |
 | #157 | Written down as it is today | accepted |
-| #204 | Before a release, the names in the notice of Rust's standard library are compared with that Rust | proposed |
+| #204 | Before a release, the names in the notice of Rust's standard library are compared with that Rust | accepted |

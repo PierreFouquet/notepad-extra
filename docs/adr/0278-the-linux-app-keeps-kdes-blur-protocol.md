@@ -1,6 +1,6 @@
 # ADR-0278: The Linux app keeps KDE's blur protocol, which is LGPL only
 
-Status: proposed
+Status: accepted
 Date: 2026-12-27
 Issue: #204
 Governs: crates/iced/Cargo.toml

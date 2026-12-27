@@ -1,6 +1,6 @@
 # ADR-0276: What the file of third-party licences holds
 
-Status: proposed
+Status: accepted
 Date: 2026-12-27
 Issue: #204
 Governs: scripts/license-audit.sh, packaging/licences, packaging/THIRD-PARTY-LICENSES.txt

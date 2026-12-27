@@ -1,6 +1,6 @@
 # ADR-0277: A button in the About panel shows the third-party licences
 
-Status: proposed
+Status: accepted
 Date: 2026-12-27
 Issue: #204
 Governs: none

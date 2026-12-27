@@ -542,7 +542,7 @@ mod tests {
     fn opened(path: &str, text: &str) -> Message {
         Message::FileRead {
             file: FileToRead::opening(path),
-            result: Ok(text.as_bytes().to_vec()),
+            result: crate::tests::read_as(text),
         }
     }
 
@@ -551,8 +551,9 @@ mod tests {
         let doc = app.shell.core.active_doc();
         Message::DiskChangeObserved {
             id: doc.id,
+            path: doc.path.clone().expect("a file"),
             base: doc.disk_meta().copied(),
-            meta: Some(DiskMeta {
+            meta: Ok(DiskMeta {
                 modified: None,
                 len: 9,
                 hash: 9,
@@ -1278,7 +1279,7 @@ mod tests {
                         tab: Some(app.shell.core.active_doc().id),
                         ..FileToRead::opening("/tmp/notes.txt")
                     },
-                    result: Ok(b"a fox".to_vec()),
+                    result: crate::tests::read_as(b"a fox"),
                 });
                 assert_eq!(app.text(), "a fox");
                 app.send(Message::SelectTextOp("UPPERCASE".into()));

@@ -3293,7 +3293,7 @@ mod tests {
         let (mut shell, _) = Shell::new();
         let _ = shell.update(Message::FileRead {
             file: notepad_core::FileToRead::opening("/tmp/scroll.txt"),
-            result: Ok(text.into_bytes()),
+            result: crate::tests::read_as(text),
         });
         let id = shell.core.active_doc().id;
         // What a frame does: the editor scrolls until a moved caret is visible.

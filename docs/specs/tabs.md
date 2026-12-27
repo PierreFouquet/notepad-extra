@@ -68,8 +68,6 @@ belongs to its file, so switching away and back changes nothing.
 
 - #409: if a file is opened again while its tab waits for a save to close, the app goes to the tab,
   which then closes. The text is saved.
-- #404: after `Keep mine`, opening the file again goes to its tab, which shows the kept text. Nothing
-  says that the file on the disk has a different text.
 - #244: in a narrow window the `×` of the active tab can be cut off.
 - #252: in the menu of `▾ N more`, the scroll bar covers the `×` of the entries.
 - #144: two tabs with the same language share the state of the highlighting, so an open comment in
@@ -125,7 +123,8 @@ belongs to its file, so switching away and back changes nothing.
 - Many tabs: `stress::hundreds_of_open_operations_stay_bounded`.
 - No test: the tab on the right becomes active when the active tab in the middle closes.
 - No test: the system is asked for real paths only if a file has the same time and size as that of a
-  tab. Other capital letters are tested only on a disk that does not tell them apart.
+  tab, or if the file of a tab is known to have changed. Other capital letters are tested only on a disk
+  that does not tell them apart.
 - First contact: `evals/tabs.md`.
 
 ## Changes

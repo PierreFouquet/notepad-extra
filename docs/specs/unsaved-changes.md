@@ -18,7 +18,8 @@ The app shows which files have unsaved changes and asks before it throws any of 
 - While unsaved changes are being written, the tab stays unsaved, even if Undo brings back the text
   that was saved before. The file is about to get the other one.
 - After a save that failed, the tab is unsaved until a save or `Reload` works; see [opening and
-  saving](open-and-save.md).
+  saving](open-and-save.md). That is also so if unsaved changes were not written because another program
+  has changed the file.
 - After `Keep mine`, for a file that another program has changed, the tab is unsaved until it is saved or
   loaded again, because its text is in no file (ADR-0250).
 - Changing the language, the zoom or any other setting does not make a tab unsaved.
@@ -47,7 +48,8 @@ The app shows which files have unsaved changes and asks before it throws any of 
 - No answer counts until the question has been on the screen for half a second. So a double click on
   one question does not answer the next (ADR-0273). If a list, a menu or a panel is above it at
   the pointer, that time begins when that is gone.
-- `Don’t Save` closes the tab and throws the changes away.
+- `Don’t Save` closes the tab and throws the changes away. A save that is still running goes on. If it does
+  not work, its text comes back as a new tab; see [opening and saving](open-and-save.md).
 - `Cancel` leaves everything as it was.
 - The question is about the tab it names, even if another tab was selected in the meantime. The answer
   is for that tab too. If the app has just asked about another tab, that question stays open.
@@ -85,7 +87,9 @@ The app shows which files have unsaved changes and asks before it throws any of 
 - `Discard all` closes the app without saving anything more. What was saved before is still written
   to its file first. That answer no longer counts if something is changed before that, if the user
   saves, or if a tab with unsaved changes is being closed. The app then asks again if anything is
-  still unsaved (ADR-0171).
+  still unsaved (ADR-0171). If another program has changed a file that is still to be written, the app asks
+  before it overwrites that, and waits for the answer. `Overwrite` counts as a save, so after that the app
+  asks again about everything that is still unsaved.
 - `Discard all` only counts for the documents that the question was about when the user clicked. If another
   one is unsaved by then, which can happen in a busy app, the app asks again, even if the number is the same.
 - `Cancel` leaves everything as it was.
@@ -97,11 +101,9 @@ The app shows which files have unsaved changes and asks before it throws any of 
 - #305: a tab that was edited while it was saved for closing is asked about again as soon as the file is
   written. This question takes the place of one about another tab, which then goes away without an
   answer. That tab stays open and unsaved, and has to be closed again.
-- #211: a change by another program is noticed a moment late. Saving on closing or quitting in that
-  moment overwrites it without asking; see [changes from outside](changes-from-outside.md).
 - #465: if two tabs have the same file by different paths, which happens with hard links or after
   `Save As` onto a link to an open file, one does not know that the other is being saved. `Save all`
-  always loses one of the two texts. If the two writes overlap, the file ends up with a mix of both.
+  can lose one of the two texts. If the two writes overlap, the file ends up with a mix of both.
 - #240: if one of several saves fails, the message about it goes away as soon as another file is
   written. Its tab stays open, but nothing says why.
 - #452: nothing says that the app or a tab waits for a save before it closes. If the drive never
@@ -234,6 +236,7 @@ The app shows which files have unsaved changes and asks before it throws any of 
 | #209 | If two tabs have the same file, `Save all` asks before it writes the text of one over what the other has just saved (ADR-0221) | accepted |
 | #353 | Only one save of a file runs at a time. A save that comes while the file is being written waits, and then only the newest text is written, or nothing if nothing has changed since. After `Save As` the tab belongs to the new file, whichever save ends last. While a save is running, a tab that was changed since it started counts as unsaved, and quitting waits for the save | accepted |
 | #214 | If parts of a file could not be read, the app asks before the first save over it. This also holds for closing and quitting (ADR-0224); see [encodings](encodings.md) | accepted |
+| #211 | Closing with `Save` and quitting also ask about a change that was not reported yet, because the app looks at each file right before it saves it (ADR-0271); see [changes from outside](changes-from-outside.md) | accepted |
 | #448 | While the app asks about quitting, the question always says how many documents are unsaved now, and it goes away when none is. `Discard all` only counts for the documents the user was asked about. If another one has changed, the app asks again | accepted |
 | #338 | The question about closing a tab goes away when nothing is left to save, for example because Undo has taken the changes back. The tab stays open | accepted |
 | #313 | If a tab that quitting waits for is closed, quitting goes on with the next file instead of stopping, and closes the app if there is none. That is so for the tab the app asks about, and for an `Untitled` one while its file picker is open | accepted |

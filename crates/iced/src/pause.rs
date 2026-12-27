@@ -227,6 +227,7 @@ mod tests {
     use crate::{CloseChoice, LARGE_FILE_LINE_BYTES, Message, OverwriteChoice, QuitChoice};
     use iced::{Event, Point, Vector, window};
     use iced_test::simulator::click;
+    use notepad_core::io::NotSaved;
     use notepad_core::{Decode, DiskMeta, FileEncoding, FileToRead, TabId};
     use std::time::Duration;
 
@@ -292,6 +293,20 @@ mod tests {
                 hash: 5,
             }),
         }
+    }
+
+    /// The write of the document `id` was not done, because its file has changed again.
+    fn held_back(app: &App, id: TabId) -> Message {
+        let mut done = saved(app, id, "xtext");
+        if let Message::Saved { result, .. } = &mut done {
+            let there = DiskMeta {
+                modified: None,
+                len: 6,
+                hash: 6,
+            };
+            *result = Err(NotSaved::Changed(Ok(there)));
+        }
+        done
     }
 
     /// The file of the active tab was read again, as after `Reopen as…`.
@@ -413,7 +428,7 @@ mod tests {
         // The app looks whether a file that was gone is really there again.
         let there = tempfile::NamedTempFile::new().expect("a file");
         type Way<'a> = (&'a str, App, &'a dyn Fn(&mut App), &'a [&'a str]);
-        let ways: [Way; 13] = [
+        let ways: [Way; 14] = [
             (
                 "Overwrite for the first of two files while quitting",
                 with_question(|app| {
@@ -426,6 +441,16 @@ mod tests {
                     let first = app.shell.core.docs[0].id;
                     app.send(overwrite(first));
                     app.send(saved(app, first, "xtext"));
+                },
+                &["Overwrite", "Save As…", "Cancel"],
+            ),
+            (
+                "Overwrite for a file that has changed again",
+                with_question(asks_to_overwrite),
+                &|app| {
+                    let id = app.shell.core.active_doc().id;
+                    app.send(overwrite(id));
+                    app.send(held_back(app, id));
                 },
                 &["Overwrite", "Save As…", "Cancel"],
             ),

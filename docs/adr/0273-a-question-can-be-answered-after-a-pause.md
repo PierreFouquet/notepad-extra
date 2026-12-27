@@ -39,7 +39,7 @@ The pause begins again when
 - it is about another file with the same name, or about as many unsaved documents, but not the same ones;
 - its answers get another place, for example because the question above it has come or gone. A question goes
   away by itself when a save ends (#338), and then the next one moves up to where its answers were;
-- it went away and is back;
+- it went away and is back, for example after `Overwrite`, because the file has changed again (ADR-0271);
 - something was above it at the pointer: an open list, a menu or a panel. For the user it appears when that
   is gone.
 

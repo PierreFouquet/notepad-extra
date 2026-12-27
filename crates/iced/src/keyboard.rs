@@ -10,7 +10,7 @@ use crate::text_editor::{Binding, KeyPress, Status};
 use crate::{Message, on_key, on_window_event};
 use iced::advanced::widget::operation::{Focusable, focusable::focus};
 use iced::advanced::widget::{Id, Operation, Tree, tree};
-use iced::advanced::{Clipboard, Layout, Overlay, Shell, Widget};
+use iced::advanced::{Clipboard, Layout, Overlay, Shell, Widget, clipboard};
 use iced::advanced::{input_method, layout, mouse, overlay, renderer};
 use iced::keyboard::{self, Key, Modifiers, key::Named};
 use iced::{Element, Event, Length, Point, Rectangle, Renderer, Size, Theme, Vector};
@@ -381,7 +381,14 @@ impl Widget<Message, Theme, Renderer> for Keyboard<'_> {
                     _ => {}
                 }
             }
-            shell.merge(own, |message| message);
+            // `Paste` in the right-click menu reads the clipboard here, at once. In the
+            // background, what is typed after the click would overtake it (#525).
+            shell.merge(own, |message| match message {
+                Message::ContextPaste(None) => {
+                    Message::ContextPaste(clipboard.read(clipboard::Kind::Standard))
+                }
+                other => other,
+            });
         }
         // iced leaves an open list or menu out of this frame if it has taken one of these.
         if !waiting.is_empty() {
@@ -550,6 +557,7 @@ pub(crate) mod tests {
     use proptest::collection::vec;
     use proptest::prelude::*;
     use proptest::{option, sample};
+    use std::cell::Cell;
     use std::path::PathBuf;
     use std::time::{Duration, Instant};
 
@@ -885,13 +893,14 @@ pub(crate) mod tests {
         }
     }
 
-    /// A clipboard for one test.
+    /// A clipboard for one test, and how often it was read.
     #[derive(Default)]
-    struct Copied(String);
+    struct Copied(String, Cell<usize>);
 
     impl Clipboard for Copied {
-        fn read(&self, _: clipboard::Kind) -> Option<String> {
-            Some(self.0.clone())
+        fn read(&self, kind: clipboard::Kind) -> Option<String> {
+            self.1.update(|reads| reads + 1);
+            (kind == clipboard::Kind::Standard).then(|| self.0.clone())
         }
 
         fn write(&mut self, _: clipboard::Kind, contents: String) {
@@ -2061,7 +2070,7 @@ pub(crate) mod tests {
                     path: "/tmp/notes.txt".into(),
                     content,
                     encoding: Default::default(),
-                    result: crate::tests::read_as("").map(|(disk, _)| disk),
+                    result: Ok(crate::tests::read_as("").expect("a text").0),
                 });
             }
             app.carry_out(messages);
@@ -2262,8 +2271,23 @@ pub(crate) mod tests {
         let messages = menu().messages(&[paste.clone(), paste].concat());
         let pastes = messages
             .iter()
-            .filter(|m| matches!(m, Message::ContextPaste));
+            .filter(|m| matches!(m, Message::ContextPaste(_)));
         assert_eq!(pastes.count(), 1, "{messages:?}");
+    }
+
+    /// #525. The clipboard was read in the background, and the `x` overtook it.
+    #[test]
+    fn what_is_typed_right_after_paste_in_the_menu_comes_after_the_pasted_text() {
+        let mut app = App::start();
+        app.types("start ");
+        app.clipboard = Copied("END".to_owned(), Cell::default());
+        app.event(moved(IN_THE_TEXT));
+        app.event(Event::Mouse(ButtonPressed(Button::Right)));
+        let paste = click_at(app.menu_entry("Paste"));
+        app.events(&paste.chain([character("x")]).collect::<Vec<_>>());
+        assert_eq!(app.text(), "start ENDx");
+        // Each time, the app can stand still until another program answers.
+        assert_eq!(app.clipboard.1.get(), 1, "the clipboard is read once");
     }
 
     /// #529. The second click closed the tab that had taken the place.

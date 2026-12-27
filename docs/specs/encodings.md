@@ -174,6 +174,7 @@ keeps it when the file is saved, and never loses a letter by saving in one that 
   `app::tests::closing_and_quitting_ask_before_they_save_over_unreadable_bytes`,
   `app::tests::only_a_save_or_reading_the_file_again_ends_the_asking`,
   `app::tests::save_as_asks_about_unreadable_bytes_only_for_the_same_file`,
+  `app::tests::a_save_that_has_waited_asks_before_bytes_that_could_not_be_read_are_lost`,
   `tests::save_as_onto_the_same_file_by_another_path_asks_too`,
   `tests::save_as_compares_only_with_the_file_of_its_own_tab`,
   `tests::save_as_gives_a_file_that_could_be_read_the_name_that_was_picked`,

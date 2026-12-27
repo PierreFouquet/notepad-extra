@@ -2552,11 +2552,13 @@ mod tests {
             let [press, there, let_go] = pointer(finger, field);
             app.events(&[there, press, end.unwrap_or(let_go)]);
             let before = on(&app);
-            let [press, there, let_go] = pointer(false, app.place_of("Aa"));
+            let [press, there, _] = pointer(false, app.place_of("Aa"));
             app.events(&[there, press]);
             app.types("a");
             assert_eq!(on(&app), before, "after the letter");
-            app.event(let_go);
+            // The letter can move the button, by how much depends on the font.
+            let [_, there, let_go] = pointer(false, app.place_of("Aa"));
+            app.events(&[there, let_go]);
             assert_eq!(on(&app), !before, "after the click");
         }
         assert_eq!(app.shell.core.find.query, "aaa");

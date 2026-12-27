@@ -1422,7 +1422,8 @@ mod tests {
                 drop(file);
                 run(Command::new("icacls").arg(&path).args(rights));
                 let hidden = FILE_ATTRIBUTE::ARCHIVE | FILE_ATTRIBUTE::HIDDEN;
-                set_attributes(&path, hidden | FILE_ATTRIBUTE::NOT_CONTENT_INDEXED);
+                let others = FILE_ATTRIBUTE::SYSTEM | FILE_ATTRIBUTE::NOT_CONTENT_INDEXED;
+                set_attributes(&path, hidden | others);
 
                 let belongings = || {
                     let created = fs::metadata(&path).expect("metadata").created();
@@ -1812,13 +1813,15 @@ mod tests {
             let dir = tempdir().expect("tempdir");
             let path = dir.path().join("a.txt");
             fs::write(&path, "old").expect("seed the file");
-            let saved = save_with(&path, |old, _, backup| {
-                fs::rename(old, backup).expect("rename the old file");
-                Err(HALFWAY)
-            });
-            assert!(!saved.expect("only a refusal"));
-            assert_eq!(fs::read(&path).expect("read"), b"old");
-            assert_eq!(names_in(dir.path()), ["a.txt"]);
+            for (error, expected) in [(HALFWAY, Ok(false)), (ERROR::IO_DEVICE, Err(Some(1117)))] {
+                let saved = save_with(&path, |old, _, backup| {
+                    fs::rename(old, backup).expect("rename the old file");
+                    Err(error)
+                });
+                assert_eq!(saved.map_err(|e| e.raw_os_error()), expected, "{error}");
+                assert_eq!(fs::read(&path).expect("read"), b"old");
+                assert_eq!(names_in(dir.path()), ["a.txt"]);
+            }
 
             // Now another program puts its own file there at that moment.
             let saved = save_with(&path, |old, _, backup| {

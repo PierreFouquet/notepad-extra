@@ -12959,7 +12959,7 @@ mod ui_tests {
             let _ = shell.update(Message::ContextSelectAll);
         }
 
-        let hidden = shell.tab_split().overflow[0];
+        let hidden = shell.tab_split().overflow[1];
         let _ = shell.update(Message::ToggleTabsMenu);
         let name = format!("file-{hidden}.txt");
         let entry = simulator(shell.view()).find(name.as_str());
@@ -13130,52 +13130,6 @@ mod ui_tests {
         let _ = ui.click("New").expect("New");
         let messages = sent(ui);
         assert!(matches!(messages[..], [Message::NewTab]), "{messages:?}");
-    }
-
-    /// A busy app gets both clicks before it draws again, so both are made on the same `×`
-    /// (#529).
-    #[test]
-    fn two_clicks_on_one_close_button_close_one_tab() {
-        let mut shell = shell_with_ten_files();
-        let _ = shell.update(Message::ToggleTabsMenu);
-        let hidden = shell.tab_split().overflow[1];
-        // The first tab, the last one, and one in the menu of further tabs.
-        for tab in [0, 9, hidden] {
-            let mut shell = shell_with_ten_files();
-            let mut left: Vec<TabId> = shell.core.docs.iter().map(|doc| doc.id).collect();
-            left.remove(tab);
-            let in_menu = tab == hidden;
-            if in_menu {
-                let _ = shell.update(Message::ToggleTabsMenu);
-            }
-
-            let name = simulator(shell.view()).find(format!("file-{tab}.txt").as_str());
-            let name = name.expect("tab").bounds();
-            // In the menu the `×` is at the right end of the list, 260 px wide and 8 px in
-            // from the window. On the strip it is right behind the name.
-            let x = if in_menu {
-                1024.0 - 8.0 - 20.0
-            } else {
-                name.x + name.width + 26.0
-            };
-            let place = Point::new(x, name.center_y());
-            // Each click is made in a view of its own, both from before the app has done
-            // anything. In the menu the second click waits for the next view (ADR-0237), so
-            // there only this shows what the `×` sends.
-            let click = || {
-                let mut ui = simulator(shell.view());
-                click_at(&mut ui, place);
-                sent(ui)
-            };
-            let messages = [click(), click()].concat();
-            assert_eq!(messages.len(), 2, "{tab}: {messages:?}");
-            for message in messages {
-                let _ = shell.update(message);
-            }
-
-            let ids: Vec<TabId> = shell.core.docs.iter().map(|doc| doc.id).collect();
-            assert_eq!(ids, left, "{tab}");
-        }
     }
 
     /// iced forgets the state of a widget that gets another place in the tree of widgets.

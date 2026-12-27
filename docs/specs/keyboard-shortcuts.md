@@ -36,8 +36,7 @@ open. While the About panel is open, only Escape works; see [About and links](ab
   after Ctrl+F goes into the search field, and Ctrl+X right after Ctrl+A cuts everything. The same goes for
   what is typed right after a click, such as the one on `About` or on a dropdown.
 - While the app is busy, the second click of a double-click goes to what the first one was on, and not to
-  what has come to that place. After a choice in an open list or menu it goes to what was behind that. On
-  the `×` of a tab it closes one tab too many; see [tabs](tabs.md#known-problems).
+  what has come to that place. After a choice in an open list or menu it goes to what was behind that.
 - Closing the window or dropping a file onto it keeps its place in this order too, so the app asks about what
   was typed right before.
 - A file opens as soon as it has been read. What is typed at that moment goes into its tab.

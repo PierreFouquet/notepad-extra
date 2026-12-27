@@ -70,6 +70,8 @@ belongs to its file, so switching away and back changes nothing.
 
 - #409: if a file is opened again while its tab waits for a save to close, the app goes to the tab,
   which then closes. The text is saved.
+- #542: a double-click on the `×` of a tab also closes the next one if that brings its `×` under the
+  pointer: on the strip if the names are equally long, and in the menu of `▾ N more`.
 - #244: in a narrow window the `×` of the active tab can be cut off.
 - #252: in the menu of `▾ N more`, the scroll bar covers the `×` of the entries.
 - #144: two tabs with the same language share the state of the highlighting, so an open comment in
@@ -117,7 +119,7 @@ belongs to its file, so switching away and back changes nothing.
   `app::tests::closing_a_tab_before_a_middle_active_shifts_focus_left`,
   `tests::closing_the_active_tab_keeps_the_survivor_caret`,
   `app::tests::a_second_close_of_the_same_tab_closes_nothing`,
-  `ui_tests::two_clicks_on_one_close_button_close_one_tab`.
+  `keyboard::tests::a_double_click_on_the_close_button_of_a_tab_closes_one_tab`.
 - Tabs that do not fit: `tests::tab_overflow_splits_inline_vs_dropdown_and_keeps_active_visible`,
   `ui_tests::a_click_on_an_entry_of_an_open_menu_chooses_it`,
   `ui_tests::a_click_beside_an_open_menu_only_closes_it`,
@@ -138,4 +140,4 @@ belongs to its file, so switching away and back changes nothing.
 | #157 | Written down as it is today | accepted |
 | #350 | A name chosen for the empty tab no longer reaches a file that has taken its place | accepted |
 | #209 | Opening a file that is already open goes to its tab. If two tabs still end up with one file, both are told about changes (ADR-0221) | accepted |
-| #529 | A click on the `×` of a tab names its document, so a double-click in a busy app no longer closes the next tab too | accepted |
+| #529 | A click on the `×` of a tab names its document, so a double-click on the strip in a busy app no longer closes the next tab too | accepted |

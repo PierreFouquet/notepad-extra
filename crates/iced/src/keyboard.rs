@@ -1213,7 +1213,7 @@ mod tests {
     }
 
     #[test]
-    fn ctrl_f_takes_over_newly_selected_text_while_the_bar_is_open() {
+    fn ctrl_f_and_ctrl_h_take_over_newly_selected_text_while_the_bar_is_open() {
         // Regression (#231): the old search text stayed.
         let mut app = App::start();
         app.types("cat dog cat dog");

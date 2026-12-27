@@ -125,8 +125,8 @@ Finding text in the active tab, replacing it, and going to a line by its number.
   `tests::opening_find_prefills_from_a_single_line_selection`,
   `tests::opening_find_takes_over_a_double_clicked_word`,
   `tests::opening_find_ignores_a_multiline_selection`,
-  `keyboard::tests::ctrl_f_takes_over_newly_selected_text_while_the_bar_is_open`,
-  `tests::ctrl_f_takes_over_a_double_click_on_the_match_and_not_the_match_alone`,
+  `keyboard::tests::ctrl_f_and_ctrl_h_take_over_newly_selected_text_while_the_bar_is_open`,
+  `tests::ctrl_f_and_ctrl_h_take_over_a_double_click_on_the_match_and_not_the_match_alone`,
   `app::tests::opening_the_bar_does_not_move_the_caret_on_a_residual_query`,
   `app::tests::seeding_the_query_from_a_selection_counts_without_revealing`,
   `app::tests::closing_the_bar_drops_the_highlight`.

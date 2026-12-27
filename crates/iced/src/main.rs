@@ -6581,7 +6581,7 @@ mod tests {
     /// A double-click on the match that is selected selects it once more. That is what the
     /// user wants to search for now, also instead of a regular expression (#231, #307).
     #[test]
-    fn ctrl_f_takes_over_a_double_click_on_the_match_and_not_the_match_alone() {
+    fn ctrl_f_and_ctrl_h_take_over_a_double_click_on_the_match_and_not_the_match_alone() {
         use text_editor::Action;
         let click = || Action::Click(iced::Point::ORIGIN);
         let open = |shell: &mut Shell, field| {

@@ -23,7 +23,7 @@ This replaces ADR-0035. The first rule that fits decides:
 1. The file starts with a BOM for UTF-8, UTF-16 LE or UTF-16 BE: that encoding.
 2. The bytes are valid UTF-8: UTF-8 without a BOM. The file may also end in the middle of a letter, if
    an earlier letter is not ASCII. The cut letter becomes one `�`.
-3. Otherwise the `chardetng` crate guesses.
+3. Otherwise the `chardetng` crate guesses. ADR-0259 says from how much of the file.
 
 The guess may be any encoding the crate knows. It can leave out ISO-2022-JP and UTF-8, because in a
 web browser guessing those is harmful. We allow both: these are the user's own files, not web pages

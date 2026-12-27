@@ -182,9 +182,13 @@ The keys are in [Keyboard shortcuts](keyboard-shortcuts.md).
   `text_editor::tests::a_key_shows_the_caret_in_a_window_lower_than_a_row`,
   `text_editor::tests::a_key_shows_the_caret_when_the_lines_in_between_are_not_laid_out`,
   `text_editor::tests::a_key_shows_a_part_of_the_caret_where_whole_rows_do_not_fit`,
+  `text_editor::tests::any_actions_between_two_frames_leave_a_view_that_can_show_the_caret`,
   `tests::find_next_scrolls_back_to_the_only_match`,
   `text_editor::tests::with_wrapping_on_only_a_word_wider_than_the_window_moves_the_text`,
   `text_editor::tests::the_mouse_does_not_move_the_text_sideways`.
+- After the lines on screen were deleted:
+  `text_editor::tests::scrolling_far_right_after_the_lines_on_screen_are_gone_shows_what_is_left`,
+  `text_editor::tests::delete_in_a_window_without_room_for_text_shows_what_is_left_when_there_is_room`.
 - The view stays put: `text_editor::tests::rewrites_in_place_keep_the_scroll_position`,
   `tests::undo_then_redo_reveals_the_edit_site_not_the_top`.
 - Tab characters: `text_editor::tests::a_tab_is_drawn_as_wide_as_the_text_operations_count_it`.

@@ -21,7 +21,8 @@ every line on the way (#284). The widget cannot set the scroll position itself, 
 read the buffer.
 
 Another freeze, with a long line of characters that no font has (#294), its authors have cured in their
-commit `2b4c6be`. Like `1e0074c`, it is in no release that we can use.
+commit `2b4c6be`. In a window so low that no text fits, the app also crashed after the lines on screen were
+deleted (#284), and their commit `83e8bd2` cures that. Like `1e0074c`, both are in no release that we can use.
 
 ## Decision
 
@@ -29,8 +30,8 @@ Our copy of cosmic-text may also carry fixes of our own. Each has to be small, h
 this app, and is prepared so that it can be offered to the authors of cosmic-text. For any other crate,
 only a fix by its authors goes into a copy, as before (ADR-0098).
 
-`vendor/cosmic-text` is 0.15.0 with the commits `1e0074c` (#149) and `2b4c6be` (#294) of its authors, and
-with our own fixes for #469, #321 and #284.
+`vendor/cosmic-text` is 0.15.0 with the commits `1e0074c` (#149), `2b4c6be` (#294) and `83e8bd2` (#284) of
+its authors, and with our own fixes for #469, #321 and #284.
 
 ## Consequences
 

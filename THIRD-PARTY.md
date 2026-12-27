@@ -25,19 +25,21 @@ crates, those for Windows and macOS too.
   them are marked `// NOTEPAD-EXTRA(#NN)`.
 - **With the GPL:** MIT code may be part of a GPL program. The parts by iced keep the MIT notice.
 
-### `vendor/cosmic-text/`: cosmic-text 0.15.0 with five fixes
+### `vendor/cosmic-text/`: cosmic-text 0.15.0 with six fixes
 
 - **From:** [cosmic-text](https://github.com/pop-os/cosmic-text) **0.15.0** as published on crates.io
   (`c82ee1c` in its repository). `[patch.crates-io]` in the root `Cargo.toml` makes the workspace use this
   copy.
 - **Licence:** MIT OR Apache-2.0. Both texts, `LICENSE-MIT` and `LICENSE-APACHE`, are in the folder.
-- **Our changes:** two commits by its own authors, and three small fixes of our own for places where the
+- **Our changes:** three commits by its own authors, and three small fixes of our own for places where the
   app froze (#469, #321, #284).
   [`1e0074c`](https://github.com/pop-os/cosmic-text/commit/1e0074c83926041c16f9ee76afafe91819927013) stops a
-  crash with text in both directions (#149), and
+  crash with text in both directions (#149),
   [`2b4c6be`](https://github.com/pop-os/cosmic-text/commit/2b4c6bee34d7636ff9253d4465aef6f377b6ba38) a freeze
-  with characters that no font has (#294). A tab is drawn four columns wide instead of eight (#470). Tests,
-  benches, fonts and screenshots are left out.
+  with characters that no font has (#294), and
+  [`83e8bd2`](https://github.com/pop-os/cosmic-text/commit/83e8bd237a415fe31a736e28e1e1931d7f9e64bc) a crash
+  after the lines on screen were deleted (#284). A tab is drawn four columns wide instead of eight (#470).
+  Tests, benches, fonts and screenshots are left out.
   `vendor/cosmic-text/notepad-extra.patch` has the exact difference, and CI compares the copy with the
   release plus that patch. [vendor/cosmic-text/VENDORED.md](vendor/cosmic-text/VENDORED.md) says more, and
   when the copy can go.

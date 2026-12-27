@@ -887,11 +887,13 @@ impl<'buffer> Edit<'buffer> for Editor<'buffer> {
                     if buffer.size().1.is_some_and(|height| pixels.abs() > height) {
                         let line_height = buffer.metrics().line_height;
                         let height_of = |line: usize| {
-                            let height =
-                                buffer.lines[line].layout_opt().map_or(line_height, |rows| {
-                                    let heights = rows.iter().map(|row| row.line_height_opt);
-                                    heights.map(|height| height.unwrap_or(line_height)).sum()
-                                });
+                            // Right after lines have been deleted, the scroll position can still
+                            // be behind the last one.
+                            let layout = buffer.lines.get(line).and_then(|line| line.layout_opt());
+                            let height = layout.map_or(line_height, |rows| {
+                                let heights = rows.iter().map(|row| row.line_height_opt);
+                                heights.map(|height| height.unwrap_or(line_height)).sum()
+                            });
                             f64::from(height)
                         };
                         let mut way = f64::from(scroll.vertical);

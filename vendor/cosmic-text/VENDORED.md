@@ -1,6 +1,6 @@
 # Vendored crate: `vendor/cosmic-text`
 
-This is **cosmic-text 0.15.0** with two fixes by its own authors that are not in 0.15, three small fixes of
+This is **cosmic-text 0.15.0** with three fixes by its own authors that are not in 0.15, three small fixes of
 our own (ADR-0263), and tabs of four columns (ADR-0266).
 `[patch.crates-io]` in the root `Cargo.toml` makes the workspace use it instead of the release on
 crates.io. It is a dependency and not a member of the workspace (`exclude = ["vendor"]`), so our
@@ -39,6 +39,14 @@ The picture stays the same, with one rare exception. It was so in 47,369 words o
 17,285 random texts, some letters are not drawn any more: the first font joins them into one glyph, a mark
 on them is missing there, and the next font has the mark but does not join the letters. The smallest one is
 Arabic lam and alef with a Tibetan mark. In one of the three, the old order of the glyphs made iced panic.
+
+The third one is about the scroll position, which can be behind the last line right after lines were deleted
+(#284). The next frame puts it right, but not in a text area without any height, where no text fits. There it
+stayed, and iced looks for the lines on screen from that place on. So the app crashed when the text was
+selected from its end to its start, the view stood further down, and Delete was pressed in such a low window.
+The authors' cure is
+[`83e8bd2`](https://github.com/pop-os/cosmic-text/commit/83e8bd237a415fe31a736e28e1e1931d7f9e64bc)
+("fix: clamp scroll.line to a valid range"). It is in 0.19.0, which iced 0.14 cannot use.
 
 ### Our own fixes
 
@@ -85,8 +93,9 @@ The exact difference is in [`notepad-extra.patch`](notepad-extra.patch). In word
 - **`src/lib.rs`** has the type `HashSet`, from the same commit.
 - **`src/edit/editor.rs`**: `delete_range` takes the lines out with one `drain`, and `insert_at` puts
   them in with one `splice` (#469). `Action::Scroll` skips whole lines on a long way (#284).
-- **`src/buffer.rs`**: `Motion::PreviousWord` goes through the words forwards (#321), and
-  `Buffer::new_empty` sets `tab_width` to 4 instead of 8 (#470).
+- **`src/buffer.rs`** has the commit `83e8bd2`, unchanged: `shape_until_scroll` starts by bringing the scroll
+  position back to the last line (#284). Our own changes are that `Motion::PreviousWord` goes through the words
+  forwards (#321), and that `Buffer::new_empty` sets `tab_width` to 4 instead of 8 (#470).
 - **`Cargo.toml`** is the published one without the sections `[[test]]`, `[[bench]]`,
   `[dev-dependencies.*]` and `[profile.test]`. They are only for building cosmic-text on its own, and
   name files that are not copied here. A `NOTEPAD-EXTRA(#149)` comment at the top says so.
@@ -134,6 +143,6 @@ The top-level `THIRD-PARTY.md` lists this copy, for people who check the licence
 ## When to drop it
 
 Delete `vendor/cosmic-text` and the `[patch.crates-io]` entry as soon as the iced we use depends on a
-cosmic-text release with `1e0074c` and `2b4c6be`, and with fixes for #469, #321 and #284, and lets the app
+cosmic-text release with `1e0074c`, `2b4c6be` and `83e8bd2`, and with fixes for #469, #321 and #284, and lets the app
 choose how wide a tab is. Then regenerate `Cargo.lock` and run `scripts/packaging-deps.sh`. The tests for
 #149, #294, #469, #321, #284 and #470 in `crates/iced/src/text_editor.rs` must still pass.

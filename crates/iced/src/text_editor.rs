@@ -4323,6 +4323,138 @@ mod tests {
         }
     }
 
+    /// A long way with the wheel or the scrollbar, after the lines on screen were deleted and
+    /// before the next frame. The view is still behind the last line then, and the app crashed
+    /// (#284).
+    #[test]
+    fn scrolling_far_right_after_the_lines_on_screen_are_gone_shows_what_is_left() {
+        for left in [0, 3] {
+            for lines in [-50, 50] {
+                let mut window = Window::new(&"x\n".repeat(1_000));
+                let click = Point::new(80.0, 15.0);
+                window.drag(click, click);
+                window.next_frame(false);
+                window.wheel(1_000.0);
+                window.next_frame(false);
+                put_caret(&mut window.content, left, 0);
+                let to_the_end = Action::Select(Motion::DocumentEnd);
+                for action in [to_the_end, Action::Edit(Edit::Delete)] {
+                    window.content.perform(action);
+                }
+                window.content.perform(Action::Scroll { lines });
+                window.next_frame(true);
+                let top = window.content.0.borrow().editor.buffer().scroll();
+                let what = format!("{left} lines left, {lines} lines scrolled");
+                assert_eq!((top.line, top.vertical), (0, 0.0), "{what}");
+            }
+        }
+    }
+
+    /// Delete in a window so low that it shows no text, with the lines on screen selected and the
+    /// caret far above them. The view stays behind the last line until there is room again, and
+    /// the app crashed (#284).
+    #[test]
+    fn delete_in_a_window_without_room_for_text_shows_what_is_left_when_there_is_room() {
+        use key::Named::{Delete, End, Home};
+        use keyboard::{Key, Modifiers};
+        for wrapping in [Wrapping::None, Wrapping::Word] {
+            for height in [0.0, 9.0, 10.0, 15.0] {
+                let mut window = Window::new(&"x\n".repeat(1_000));
+                window.wrapping = wrapping;
+                let click = Point::new(80.0, 15.0);
+                window.drag(click, click);
+                for (key, modifiers) in [
+                    (End, Modifiers::CTRL),
+                    (Home, Modifiers::CTRL | Modifiers::SHIFT),
+                ] {
+                    window.press(Key::Named(key), modifiers);
+                    window.next_frame(false);
+                }
+                window.wheel(1_000.0);
+                window.next_frame(false);
+                window.height = height;
+                window.next_frame(false);
+                window.press(Key::Named(Delete), Modifiers::empty());
+                window.next_frame(true);
+                window.height = 200.0;
+                window.next_frame(true);
+                let editor = &window.content.0.borrow().editor;
+                let top = editor.buffer().scroll();
+                let what = format!("{wrapping:?}, {height} px high");
+                assert_eq!((top.line, top.vertical), (0, 0.0), "{what}");
+                assert_eq!(editor.rows_to_caret(), 0, "{what}");
+            }
+        }
+    }
+
+    /// Many actions can arrive between two frames. Whatever they are, the app goes on, and
+    /// afterwards a key still shows the caret (#284). The actions are random, but the same ones
+    /// in each run.
+    #[test]
+    fn any_actions_between_two_frames_leave_a_view_that_can_show_the_caret() {
+        use keyboard::{Key, Modifiers, key::Named};
+        let mut state = 0x9E37_79BC_u64;
+        let mut random = move |below: usize| {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            (state % below as u64) as usize
+        };
+        for round in 0..60 {
+            let text = ["x\n", "a\rb\r\nc\n\rd\n", "word word word word word word\n"][random(3)];
+            let mut window = Window::new(&text.repeat(100));
+            window.wrapping = [Wrapping::None, Wrapping::Word][random(2)];
+            let click = Point::new(80.0, 15.0);
+            window.drag(click, click);
+            window.width = [60.0, 400.0][random(2)];
+            // In every second round there is no room for text.
+            window.height = [10.0, 200.0][round % 2];
+            let mut done = Vec::new();
+            for _ in 0..40 {
+                let motion = [Motion::DocumentStart, Motion::DocumentEnd][random(2)];
+                let lines = [-500, -60, -9, 9, 60, 500][random(6)];
+                let font = [iced::Font::MONOSPACE, iced::Font::DEFAULT][random(2)];
+                let action = match random(12) {
+                    0 | 1 => Some(Action::Scroll { lines }),
+                    2 | 3 => Some(Action::Edit(Edit::Delete)),
+                    4 => Some(Action::Edit(Edit::Paste(Arc::new(
+                        "p\n".repeat(random(200)),
+                    )))),
+                    5 | 6 => Some(Action::Select(motion)),
+                    7 => Some(Action::Move(motion)),
+                    8 => {
+                        window.renderer = iced::Renderer::new(font, Pixels(16.0));
+                        None
+                    }
+                    _ => {
+                        window.next_frame(false);
+                        None
+                    }
+                };
+                done.push(format!("{action:?}"));
+                let Some(action) = action else { continue };
+                // As a key does it. The wheel does not ask for the caret.
+                if !matches!(action, Action::Scroll { .. }) {
+                    window.content.show_caret();
+                }
+                window.content.perform(action);
+            }
+            window.height = 200.0;
+            for key in [Named::End, Named::Home] {
+                window.press(Key::Named(key), Modifiers::CTRL);
+                window.next_frame(false);
+                let left = window.content.0.borrow().editor.rows_to_caret();
+                assert_eq!(left, 0, "round {round}, {key:?} after {done:?}");
+            }
+            let top = window.content.0.borrow().editor.buffer().scroll();
+            assert_eq!(
+                (top.line, top.vertical),
+                (0, 0.0),
+                "round {round}: {done:?}"
+            );
+        }
+    }
+
     // --- Following the caret sideways (#229) ---
 
     /// Whether the text begins at `x`, up to a rounding error, which depends on the fonts.

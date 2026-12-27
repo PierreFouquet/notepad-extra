@@ -58,7 +58,7 @@ index e1edbd2..8a4eece 100644
 -[profile.test]
 -opt-level = 1
 diff --git a/src/buffer.rs b/src/buffer.rs
-index 369f861..10cd5bd 100644
+index 369f861..30155e5 100644
 --- a/src/buffer.rs
 +++ b/src/buffer.rs
 @@ -260,7 +260,8 @@ impl Buffer {
@@ -71,7 +71,22 @@ index 369f861..10cd5bd 100644
          }
      }
  
-@@ -1250,9 +1251,10 @@ impl Buffer {
+@@ -411,6 +412,14 @@ impl Buffer {
+     #[allow(clippy::missing_panics_doc)]
+     pub fn shape_until_scroll(&mut self, font_system: &mut FontSystem, prune: bool) {
+         let metrics = self.metrics;
++
++        // NOTEPAD-EXTRA(#284): upstream 83e8bd2
++        // Clamp scroll.line to valid range (lines may have been removed by editing)
++        if self.scroll.line >= self.lines.len() {
++            self.scroll.line = self.lines.len().saturating_sub(1);
++            self.scroll.vertical = 0.0;
++        }
++
+         let old_scroll = self.scroll;
+ 
+         loop {
+@@ -1250,9 +1259,10 @@ impl Buffer {
                      cursor.index = line
                          .text()
                          .unicode_word_indices()
@@ -85,7 +100,7 @@ index 369f861..10cd5bd 100644
                  } else if cursor.line > 0 {
                      cursor.line -= 1;
 diff --git a/src/edit/editor.rs b/src/edit/editor.rs
-index 69d4230..f9fb05a 100644
+index 69d4230..496b4ca 100644
 --- a/src/edit/editor.rs
 +++ b/src/edit/editor.rs
 @@ -297,21 +297,15 @@ impl<'buffer> Edit<'buffer> for Editor<'buffer> {
@@ -148,7 +163,7 @@ index 69d4230..f9fb05a 100644
  
              assert_eq!(remaining_split_len, 0);
  
-@@ -882,6 +881,31 @@ impl<'buffer> Edit<'buffer> for Editor<'buffer> {
+@@ -882,6 +881,33 @@ impl<'buffer> Edit<'buffer> for Editor<'buffer> {
                      let mut scroll = buffer.scroll();
                      //TODO: align to layout lines
                      scroll.vertical += pixels;
@@ -158,11 +173,13 @@ index 69d4230..f9fb05a 100644
 +                    if buffer.size().1.is_some_and(|height| pixels.abs() > height) {
 +                        let line_height = buffer.metrics().line_height;
 +                        let height_of = |line: usize| {
-+                            let height =
-+                                buffer.lines[line].layout_opt().map_or(line_height, |rows| {
-+                                    let heights = rows.iter().map(|row| row.line_height_opt);
-+                                    heights.map(|height| height.unwrap_or(line_height)).sum()
-+                                });
++                            // Right after lines have been deleted, the scroll position can still
++                            // be behind the last one.
++                            let layout = buffer.lines.get(line).and_then(|line| line.layout_opt());
++                            let height = layout.map_or(line_height, |rows| {
++                                let heights = rows.iter().map(|row| row.line_height_opt);
++                                heights.map(|height| height.unwrap_or(line_height)).sum()
++                            });
 +                            f64::from(height)
 +                        };
 +                        let mut way = f64::from(scroll.vertical);

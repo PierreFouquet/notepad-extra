@@ -37,8 +37,10 @@ before:
 - Another program has the file open, whatever it does with it. After a swap it would go on with the old
   one.
 - The file has any other mark than "hidden", "system", "changed since the last backup" and "not in the
-  search index", for example because it is compressed, encrypted or stored in a cloud. The same goes if a
-  new file in this folder does not get the same marks as the old one.
+  search index", for example because it is compressed or encrypted. A new file would only be encrypted for
+  the user who saves, and the old one may let in others too.
+- A new file in this folder does not get the same marks as the old one. "Not in the search index" is one
+  that a new file only has if its folder has it.
 - The file's path is not valid Unicode, because `winsafe` takes paths as text.
 - No new file can be made in the folder, or Windows refuses the swap because a program has just opened one
   of the two files.
@@ -49,20 +51,27 @@ and the old file stays.
 ## Consequences
 
 - On an NTFS drive in the computer, a file always holds the whole old text or the whole new one, except in
-  the cases above.
+  the cases above. In a trial on GitHub's machines with Windows, a program was ended in the middle of its
+  saves about 2,000 times with the old code and with the new one. The old code damaged the file 129 times,
+  the new one never. On a full disk the old text stayed.
+- A save of a small file took 1.4 to 1.8 ms there, and 0.3 to 0.6 ms with the old code. Of 100 saves in a
+  row, all swapped.
 - Windows swaps in two steps: it renames the old file, then the new one. For that moment there is no file
   under the name. If the app or the computer stops right then, both texts are whole, but under names such as
-  `notes.txt.525d152d2504878b.tmp` (new) and `notes.txt.525d152d2504878b.old.tmp` (old). The app does not
-  put that right at the next start. A crash at another moment of a save can leave one of the two behind.
+  `notes.txt.525d152d2504878b.tmp` (new) and `notes.txt.525d152d2504878b.old.tmp` (old). That was so in 25
+  of the 2,304 times in the trial. The app does not put that right at the next start. A crash at another
+  moment of a save can leave one of the two behind.
 - Another program that looks for the file in that moment does not find it. Our own watch looks at a file
   only after its folder has been quiet for a moment (ADR-0045), and not while its tab is being saved. If a
   second tab still finds it missing, the end of the swap makes it look again.
 - The new file belongs to the user who saves. If the old one belonged to somebody else, that is lost,
-  although the access rights stay. By Microsoft's description, `ReplaceFileW` does not keep the owner, and
-  `winsafe` with this feature cannot show it. The same goes for the settings that log each access, and
-  probably for the extended attributes in which the Linux subsystem of Windows (WSL) keeps permissions.
+  although the access rights stay. `ReplaceFileW` does not keep the owner, and `winsafe` with this feature
+  cannot show it. The same goes for the extended attributes in which the Linux subsystem of Windows (WSL)
+  keeps permissions, and by Microsoft's description for the settings that log each access. The number by
+  which a shortcut finds a file that was moved (its object id) was lost on one of two machines.
 - Windows hides from most programs that a file is kept in a cloud, once it is on the computer. So a save
-  can swap such a file, for example in a OneDrive folder. Nobody has tried that yet.
+  can swap such a file, for example in a OneDrive folder. In a trial with a stand-in for such a folder, the
+  file no longer had the hidden mark of the cloud after that. Nobody has tried a real one yet.
 - Until the swap, the new file has the access rights that the folder gives it. While it is written nobody
   else can open it. But if the app stops in the middle of a save, whoever may read files in this folder can
   read what is left behind, even if the file itself was for fewer people.

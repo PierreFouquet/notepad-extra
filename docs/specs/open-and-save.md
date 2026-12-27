@@ -214,6 +214,8 @@ How files are opened and saved. The app changes nothing in them that the user di
   `io::tests::replacing_on_windows::a_file_in_a_folder_where_none_can_be_added_is_saved`,
   `io::tests::replacing_on_windows::nothing_is_left_behind_where_nobody_may_delete_files`,
   `io::tests::replacing_on_windows::a_file_is_saved_where_only_a_new_one_may_not_be_deleted`,
+  `io::tests::replacing_on_windows::a_file_that_the_user_may_only_read_is_not_replaced`,
+  `io::tests::replacing_on_windows::a_file_on_a_network_drive_is_not_replaced`,
   `io::tests::replacing_on_windows::a_program_that_looks_at_every_new_file_only_delays_the_save`,
   `io::tests::replacing_on_windows::the_old_text_stays_if_a_program_does_not_let_go_of_the_new_file`,
   `io::tests::a_change_is_tried_again_only_while_another_program_has_the_file_open`,
@@ -279,13 +281,14 @@ How files are opened and saved. The app changes nothing in them that the user di
   fails if the save does not ask for it any more. The save itself was tried by hand in a virtual machine,
   on ext4 and through overlayfs. On f2fs, a save writes into the old file in any case (#407), so there it
   was tried with a copy of the code that swaps on f2fs too.
-- No test: on Windows, a full disk, a drive without NTFS and a network drive, since a test may not make
-  drives. Nor an app that is ended in the middle of a save. The tests for Windows need NTFS where the
-  temporary files are.
+- No test: on Windows, a full disk, a drive without NTFS and one that a program provides, since a test may
+  not make drives. Nor an app that is ended in the middle of a save. The tests for Windows need NTFS where
+  the temporary files are.
 - No test: on Windows, nobody else can open the new file while it is written, and the text is on the drive
   before the swap.
-- Only if the user may make symbolic links, as on GitHub's machines: on Windows a link stays. Elsewhere the
-  test says that it sees nothing.
+- Only if the user may make symbolic links, as on GitHub's machines: on Windows a link stays. Only for an
+  administrator, as there: a file on a network drive is not replaced. Elsewhere the two tests say that they
+  see nothing.
 - Only if root runs the tests: a file of another owner keeps it. Only if an ordinary user runs them, as
   in CI: a read-only file is not replaced, and a tag that may not be read stays.
 - No test: the system's file pickers themselves.

@@ -1598,6 +1598,20 @@ mod tests {
             run(Command::new("icacls").arg(dir.path()).args(reset));
         }
 
+        /// Not by the mark "read-only", but by the access rights. To replace a file, the right
+        /// to delete it is enough.
+        #[test]
+        fn a_file_that_the_user_may_only_read_is_not_replaced() {
+            let dir = tempdir().expect("tempdir");
+            let path = dir.path().join("a.txt");
+            fs::write(&path, "old").expect("seed the file");
+            let deny = ["/deny", "*S-1-1-0:(WD)"];
+            run(Command::new("icacls").arg(&path).args(deny));
+            assert!(write_file_bytes(&path, b"new").is_err());
+            assert_eq!(fs::read(&path).expect("read"), b"old");
+            assert_eq!(names_in(dir.path()), ["a.txt"]);
+        }
+
         #[test]
         fn a_file_in_a_folder_where_none_can_be_added_is_saved() {
             let dir = tempdir().expect("tempdir");
@@ -1621,6 +1635,23 @@ mod tests {
             assert!(attributes(&path).has(FILE_ATTRIBUTE::READONLY));
             assert_eq!(names_in(dir.path()), ["a.txt"]);
             set_attributes(&path, FILE_ATTRIBUTE::NORMAL); // or it could not be removed
+        }
+
+        /// A server can say NTFS too. Every Windows can reach its own drives as if they were on
+        /// a network, but only an administrator may do that.
+        #[test]
+        fn a_file_on_a_network_drive_is_not_replaced() {
+            let dir = tempdir().expect("tempdir");
+            let path = dir.path().join("a.txt");
+            fs::write(&path, "old").expect("seed the file");
+            let here = path.to_str().expect("a Unicode path");
+            let there = PathBuf::from(format!(r"\\localhost\{}", here.replacen(':', "$", 1)));
+            if let Err(e) = fs::metadata(&there) {
+                println!("this test sees nothing without the right to use this drive: {e}");
+                assert!(std::env::var_os("GITHUB_ACTIONS").is_none());
+                return;
+            }
+            check_written_in_place(&there, &["a.txt"]);
         }
 
         /// Half of a character that takes two halves in UTF-16. Windows allows it in a name.

@@ -31,7 +31,7 @@ Price: 25 euro
 10. Search for `Price`, with `Cost` as the replacement. Now select the word `naps` in the text with a
     double-click, and then replace all.
 11. Press Ctrl+F and type `mat` straight away.
-12. With the find bar open, double-click the last `cat` in the text, press Ctrl+F and then Ctrl+H, type
+12. With the find bar open, double-click the last `cat` in the text, press Ctrl+H, type
     `cow` and choose `Replace`.
 
 ## Expected

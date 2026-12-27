@@ -584,8 +584,8 @@ enum Message {
     ToggleFind,
     /// Open the find and replace bar, and then [`Message::GoToField`] (#39, #128).
     /// Ctrl+F, Ctrl+H and Ctrl+G all send this (ADR-0164). If the bar is open already, a
-    /// second Ctrl+F does not close it, but takes over newly selected text (#231). The
-    /// other two only move the caret.
+    /// second Ctrl+F does not close it, but takes over newly selected text (#231), and so
+    /// does Ctrl+H (#508). Ctrl+G only moves the caret.
     OpenFind(FindField),
     /// Put the caret in this field of the open bar and select what is in it. The same keys
     /// send this if the caret is in a field already.
@@ -1928,7 +1928,7 @@ impl Shell {
             Message::OpenFind(field) => {
                 let open = if !self.core.find.open {
                     self.open_find()
-                } else if field == FindField::Find
+                } else if field != FindField::GoTo
                     && let Some(text) = self.selected_in_a_line()
                     // The text of a match must not replace a regular expression.
                     && (self.word_clicked || self.selected_match().is_none())
@@ -6576,8 +6576,8 @@ mod tests {
     fn ctrl_f_takes_over_a_double_click_on_the_match_and_not_the_match_alone() {
         use text_editor::Action;
         let click = || Action::Click(iced::Point::ORIGIN);
-        let ctrl_f = |shell: &mut Shell| {
-            let _ = shell.update(Message::OpenFind(FindField::Find));
+        let open = |shell: &mut Shell, field| {
+            let _ = shell.update(Message::OpenFind(field));
             shell.core.find.query.clone()
         };
         for (actions, query) in [
@@ -6587,16 +6587,23 @@ mod tests {
             // After the click somewhere else, the match is selected by dragging.
             (vec![Action::SelectWord, click()], "d.g"),
         ] {
-            let mut shell = shell_to_replace("cat dog cow dug", "d.g", "");
-            let _ = shell.update(Message::ToggleOption(FindOption::Regex));
-            let on_the_match = shell.active_editor().cursor();
-            for action in &actions {
-                let _ = shell.update(Message::Edit(action.clone()));
+            // Ctrl+H goes by the same rule as Ctrl+F (#508).
+            for field in [FindField::Find, FindField::Replace] {
+                let mut shell = shell_to_replace("cat dog cow dug", "d.g", "");
+                let _ = shell.update(Message::ToggleOption(FindOption::Regex));
+                let on_the_match = shell.active_editor().cursor();
+                for action in &actions {
+                    let _ = shell.update(Message::Edit(action.clone()));
+                }
+                shell.active_editor_mut().move_to(on_the_match);
+                let selected = shell.active_editor().selection();
+                assert_eq!(selected.as_deref(), Some("dog"), "{actions:?}");
+                assert_eq!(
+                    open(&mut shell, field),
+                    query,
+                    "{field:?} after {actions:?}"
+                );
             }
-            shell.active_editor_mut().move_to(on_the_match);
-            let selected = shell.active_editor().selection();
-            assert_eq!(selected.as_deref(), Some("dog"), "{actions:?}");
-            assert_eq!(ctrl_f(&mut shell), query, "after {actions:?}");
         }
 
         // The next match is selected by the search again.
@@ -6604,7 +6611,7 @@ mod tests {
         let _ = shell.update(Message::ToggleOption(FindOption::Regex));
         let _ = shell.update(Message::Edit(Action::SelectWord));
         let _ = shell.update(Message::FindNext);
-        assert_eq!(ctrl_f(&mut shell), "d.g");
+        assert_eq!(open(&mut shell, FindField::Find), "d.g");
     }
 
     /// `Next`, `Prev`, `Replace`, Ctrl+F and a text operation go by all that is selected after

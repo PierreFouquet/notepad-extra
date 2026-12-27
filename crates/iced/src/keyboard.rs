@@ -1229,20 +1229,28 @@ mod tests {
         app.shortcut("z");
         assert_eq!(app.shell.core.find.query, "cat", "Undo in the field");
 
-        // Ctrl+H and Ctrl+G only move the caret.
+        // Ctrl+G only moves the caret.
         app.types("fox");
-        for key in ["h", "g"] {
-            select(&mut app, 4..7);
-            app.shortcut(key);
-            assert_eq!(app.shell.core.find.query, "catfox", "Ctrl+{key}");
-        }
-        // And from a field, Ctrl+F does the same.
+        select(&mut app, 4..7);
+        app.shortcut("g");
+        assert_eq!(app.shell.core.find.query, "catfox");
+
+        // Ctrl+H takes the text over too, and the caret goes to `Replace with` (#508).
         select(&mut app, 4..7);
         app.shortcut("h");
+        assert_eq!(app.shell.core.find.query, "dog");
+        app.types("cow");
+        assert_eq!(app.shell.core.find.replacement, "cow");
+
+        // And from a field, neither does.
+        select(&mut app, 0..3);
+        app.shortcut("g");
         app.shortcut("f");
         app.types("fox");
-        app.shortcut("f");
-        assert_eq!(app.shell.core.find.query, "fox");
+        for key in ["h", "f"] {
+            app.shortcut(key);
+            assert_eq!(app.shell.core.find.query, "fox", "Ctrl+{key}");
+        }
 
         // What a regular expression has found does not take its place.
         app.types("d.g");

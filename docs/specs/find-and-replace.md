@@ -16,10 +16,10 @@ Finding text in the active tab, replacing it, and going to a line by its number.
   the same when it opens the bar.
 - `×` closes the bar. So does Escape, unless the About panel is open, which then closes first.
 - If text within one line is selected when the bar opens, it is filled into `Find`. A selection over
-  several lines is not. The same happens when the bar is open and Ctrl+F is pressed in the text, unless
-  what is selected there is the match that the search has found, from left to right as the search
-  selects it. A double-click on that match does take it over. Ctrl+Z in the field brings the old search
-  text back.
+  several lines is not. The same happens when the bar is open and Ctrl+F or Ctrl+H is pressed in the
+  text, unless what is selected there is the match that the search has found, from left to right as the
+  search selects it. A double-click on that match does take it over. Ctrl+Z in the `Find` field brings
+  the old search text back.
 - Opening the bar does not move the caret.
 - After a click on a button, a dropdown or the scrollbar, typing still goes into the field that had the
   cursor, and the cursor is at the end of it. So the next letter does not replace the selected match. A

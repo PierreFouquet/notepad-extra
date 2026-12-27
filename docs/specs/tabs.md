@@ -21,6 +21,8 @@ belongs to its file, so switching away and back changes nothing.
 - Opening a file that is already open goes to its tab (ADR-0221), whether the file is picked, dropped
   or named twice on the command line. The text, unsaved edits and undo steps stay. If another program
   has changed the file, the tab says so; see [changes from outside](changes-from-outside.md).
+- If that tab was waiting for a save to close it, it stays open. A click on the tab does not count
+  as opening the file.
 - The app also finds the tab if the file is opened by another path: through a link to it or to its
   folder, with `..`, or with other capital letters on Windows and macOS. The tab keeps its name.
 - All this holds for one window. Starting the app again opens a second one, which knows nothing of the
@@ -68,11 +70,11 @@ belongs to its file, so switching away and back changes nothing.
 
 ### Known problems
 
-- #409: if a file is opened again while its tab waits for a save to close, the app goes to the tab,
-  which then closes. The text is saved.
 - #529: a double-click on the `×` of a tab while the app is busy also closes the tab that takes its place.
 - #244: in a narrow window the `×` of the active tab can be cut off.
 - #252: in the menu of `▾ N more`, the scroll bar covers the `×` of the entries.
+- #517: a file that is opened while it is being saved for the first time gets a second tab or an
+  error.
 - #515: on Linux, some Japanese and Chinese names that are not UTF-8 are cut off in the middle of a
   letter, and the file gets no language.
 - #144: two tabs with the same language share the state of the highlighting, so an open comment in
@@ -103,7 +105,9 @@ belongs to its file, so switching away and back changes nothing.
   `tests::a_file_that_is_open_by_another_path_is_found_too`,
   `tests::a_large_file_that_is_opened_twice_gets_one_tab`,
   `tests::a_file_that_is_open_but_can_no_longer_be_read_goes_to_its_tab_too`,
-  `tests::boot_opens_a_file_that_is_named_twice_once`.
+  `tests::boot_opens_a_file_that_is_named_twice_once`,
+  `app::tests::opening_a_file_whose_tab_waits_to_close_keeps_the_tab`,
+  `app::tests::a_click_on_a_tab_and_another_file_do_not_keep_a_tab_that_waits_to_close`.
 - Names: `document::tests::title_is_the_basename_or_untitled`,
   `app::tests::title_is_the_basename_not_the_full_path`,
   `tests::tab_names_borrow_clean_titles_and_allocate_only_the_dirty_marker`,
@@ -139,4 +143,5 @@ belongs to its file, so switching away and back changes nothing.
 | #157 | Written down as it is today | accepted |
 | #350 | A name chosen for the empty tab no longer reaches a file that has taken its place | accepted |
 | #209 | Opening a file that is already open goes to its tab. If two tabs still end up with one file, both are told about changes (ADR-0221) | accepted |
+| #409 | Opening a file whose tab waits for a save to close it keeps the tab open | accepted |
 | #199 | A file whose name is not valid UTF-8 is shown with its name and a replacement character, and gets its language | accepted |

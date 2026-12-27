@@ -18,6 +18,9 @@ keeps it when the file is saved, and never loses a letter by saving in one that 
   bytes that cannot be read. If there is no earlier one, the encoding is guessed, and `Reload` finds the
   right one once the letter is complete.
 - If a byte that is not valid UTF-8 is anywhere else, the encoding is guessed too (#462).
+- In a large file the guess is made from the first part, so that the file opens faster: from 1 MB of words,
+  not counting those that hold only ASCII. If the rest of the file does not fit, more of it is looked at, up
+  to the whole file (ADR-0259).
 - Every file opens, even a binary one (ADR-0034). Bytes that mean nothing in the encoding are shown
   as `�`.
 - An empty file is UTF-8 when it is opened.
@@ -126,6 +129,9 @@ keeps it when the file is saved, and never loses a letter by saving in one that 
   opens as `Windows-1252`, and `Reload` keeps that when the letter is complete. `Reopen as…` corrects it then.
 - #462: a UTF-8 file in which one byte does not fit opens in a wrong encoding, mostly `Windows-1252`, where
   every `ü` becomes `Ã¼`. `Reopen as…` refuses `UTF-8` for it.
+- A large file can open in a wrong encoding if the letters that show the right one come late, for example
+  after 1 MB of a table that has only a `°` in each row (ADR-0259). `Reopen as…` corrects it if the right one
+  is in the list (#299).
 - #451: a file in GB 18030 that has a `€`, but no character that only GB 18030 has, is saved with the `80`
   of GBK in the place of its `A2 E3`. `iconv` and Python cannot read that as GB 18030.
 - #458: for 13 characters of `Big5` and 280 of `EUC-JP`, a save writes a code that `iconv` and Python refuse,
@@ -153,6 +159,13 @@ keeps it when the file is saved, and never loses a letter by saving in one that 
   `encoding::tests::utf16_le_round_trips_with_bom`,
   `encoding::tests::utf16_be_round_trips_with_bom`,
   `tests::opening_utf16_le_bom_bytes_decodes_and_status_names_the_encoding`.
+- Guessing from the first part:
+  `encoding::tests::a_text_is_recognised_in_every_encoding_and_a_long_one_too`,
+  `encoding::tests::a_sign_before_the_letters_does_not_decide_the_encoding`,
+  `encoding::tests::a_guess_that_does_not_fit_the_rest_of_the_file_is_not_taken`,
+  `encoding::tests::a_guess_that_does_not_fit_is_made_again_from_twice_as_much`,
+  `encoding::tests::owned_and_borrowed_decoders_agree`,
+  `stress::the_guess_for_a_large_file_looks_only_at_its_first_part`.
 - Every file opens: `encoding::tests::decode_never_panics`,
   `tests::dropping_a_binary_file_opens_it`,
   `tests::opening_non_utf8_bytes_opens_lossily_without_error`.
@@ -248,3 +261,4 @@ keeps it when the file is saved, and never loses a letter by saving in one that 
 | #214 | If another program has changed the file as well, there is one question, and it names both reasons | accepted |
 | #214 | The app goes on asking until the file is saved, or read again without such bytes. Undo, `Keep mine` and removing every `�` do not end it | accepted |
 | #214 | `Save As` onto the same file asks too before bytes that could not be read are lost (ADR-0224) | accepted |
+| #377 | For a large file that is not UTF-8, the encoding is guessed from its first part only, so that it opens faster (ADR-0259) | accepted |

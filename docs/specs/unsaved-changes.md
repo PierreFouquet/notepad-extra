@@ -80,8 +80,11 @@ The app shows which files have unsaved changes and asks before it throws any of 
 - The app stays open (ADR-0042) if one of the file pickers is closed without a choice, if a question
   about overwriting is cancelled, or if one save fails. Files that were already written stay saved.
 - A tab that is closed in the meantime needs no saving any more. This holds for the one the app asks
-  about, for an `Untitled` one while its file picker is open, and for an empty `Untitled` one whose place
-  a file takes. Quitting goes on with the next file. If there is none, the app closes.
+  about, and for an `Untitled` one while its file picker is open. Quitting goes on with the next file. If
+  there is none, the app closes.
+- If a file is opened or dropped while the app waits for a save or an answer before it closes, the app stays
+  open with that file. The same goes for `Open anyway` in the question about a large file. Saves that are
+  running go on, and a question that is open stays.
 - The text can still be edited in the meantime. If something is unsaved when the last file is written,
   the app asks again instead of closing.
 - Quitting again before everything is saved starts over too, so that `Cancel` keeps the app open.
@@ -97,8 +100,6 @@ The app shows which files have unsaved changes and asks before it throws any of 
 
 ### Known problems
 
-- #516: a file that is opened while the app waits for a save before it closes goes away with the
-  app.
 - #305: a tab that was edited while it was saved for closing is asked about again as soon as the file is
   written. This question takes the place of one about another tab, which then goes away without an
   answer. That tab stays open and unsaved, and has to be closed again.
@@ -184,6 +185,8 @@ The app shows which files have unsaved changes and asks before it throws any of 
   `app::tests::quitting_leaves_out_a_waiting_file_that_was_closed_or_saved_in_the_meantime`,
   `app::tests::closing_the_tab_that_quitting_waits_for_goes_on_with_the_next_file`,
   `app::tests::closing_a_tab_does_not_quit_before_the_other_tabs_are_done`,
+  `app::tests::a_file_that_is_opened_while_the_app_waits_to_close_keeps_it_open`,
+  `tests::a_file_that_is_dropped_or_agreed_to_while_the_app_waits_to_close_keeps_it_open`,
   `tests::the_overwrite_question_goes_away_with_its_tab_and_quitting_goes_on`,
   `app::tests::quitting_asks_again_about_what_was_typed_while_a_question_was_open`,
   `app::tests::asking_again_to_close_or_quit_starts_over`,

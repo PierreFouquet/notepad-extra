@@ -6390,6 +6390,41 @@ mod tests {
         assert!(!shell.core.active_doc().dirty(), "it is saved");
     }
 
+    #[test]
+    fn a_file_that_is_dropped_or_agreed_to_while_the_app_waits_to_close_keeps_it_open() {
+        // Regression (#516): the app went away with the file that had just been opened.
+        let dir = tempfile::tempdir().expect("tempdir");
+        let [slow, small] = ["slow.txt", "small.txt"].map(|name| dir.path().join(name));
+        for path in [&slow, &small] {
+            std::fs::write(path, "orig").expect("seed file");
+        }
+        for agrees in [false, true] {
+            let (mut shell, _) = Shell::new();
+            drop_file(&mut shell, &slow);
+            let _ = shell.update(Message::Edit(paste("edited ")));
+            let id = shell.core.active_doc().id;
+            let large = ask_about_long_line(&mut shell, dir.path(), "large.txt");
+            // This write does not end yet.
+            let _ = shell.update(Message::QuitChoiceMade(QuitChoice::SaveAll));
+            let opened = if agrees {
+                let _ = shell.update(Message::LoadConfirmed(front_id(&shell)));
+                &large
+            } else {
+                drop_file(&mut shell, &small);
+                &small
+            };
+            let done = Message::Saved {
+                id,
+                path: slow.clone(),
+                content: "edited orig".into(),
+                encoding: core::FileEncoding::default(),
+                result: Ok(changed_meta()),
+            };
+            assert!(!update_and_finish(&mut shell, done), "the app stays open");
+            assert_eq!(shell.core.active_doc().path.as_ref(), Some(opened));
+        }
+    }
+
     // ---- Find / Replace / Go-to-line (#33) ----
 
     #[test]

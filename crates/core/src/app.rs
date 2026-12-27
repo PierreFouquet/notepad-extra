@@ -220,7 +220,7 @@ pub struct State {
     /// after the last of `saves`. A [`Message::SaveAbandoned`] for one of them calls
     /// quitting off, and so does any [`Message::SaveFailed`] unless the same document has a
     /// newer save for that file. So does a [`Message::SaveHeldBack`] that nobody can be asked
-    /// about. The app then stays open (ADR-0042).
+    /// about, and a file that opens (#516). The app then stays open (ADR-0042).
     pending_quit: Option<Vec<TabId>>,
     /// Whether that is for "Save all". Only then does the app ask about overwriting files
     /// that have changed on disk (ADR-0171).
@@ -489,14 +489,16 @@ pub enum Message {
     OpenRequested,
     /// The user has chosen a file to open, in the dialog or by dropping it. If it is open
     /// already, this goes to its tab (ADR-0221), and a tab that was going to close after
-    /// a save stays open (#409). Otherwise the shell reads it ([`Effect::ReadFile`]).
+    /// a save stays open (#409). Otherwise the shell reads it ([`Effect::ReadFile`]). If the
+    /// app was going to quit after a save, it stays open too (#516).
     OpenPathChosen(PathBuf),
     /// The shell has read a file that the user chose or dropped. It has detected
     /// `encoding` from the bytes ([`crate::encoding::decode`]). `lossy` says whether
     /// some of them are not valid in it, so that `content` has U+FFFD in their place
     /// (#214). `disk` is the file's fingerprint at that moment, and what the watch
     /// reports later is compared with it (#51). `None` if the shell could not get one.
-    /// If the file has got a tab in the meantime, this only goes to it (ADR-0221).
+    /// If the file has got a tab in the meantime, this only goes to it (ADR-0221). If not, and
+    /// the app is going to quit after a save, it stays open (#516).
     FileLoaded {
         path: PathBuf,
         content: String,
@@ -893,15 +895,19 @@ fn apply(state: &mut State, message: Message) -> Vec<Effect> {
 
         Message::OpenRequested => vec![Effect::PickOpenPath],
 
-        Message::OpenPathChosen(path) => match state.tab_of(&path) {
-            Some(index) => {
-                // The user has asked for the file, so its tab no longer waits to close (#409).
-                let id = state.docs[index].id;
-                state.pending_close.retain(|&pending| pending != id);
-                apply(state, Message::TabSelected(index))
+        // The user has asked for the file, so neither the app (#516) nor its tab (#409) waits
+        // to close any more.
+        Message::OpenPathChosen(path) => {
+            state.pending_quit = None;
+            match state.tab_of(&path) {
+                Some(index) => {
+                    let id = state.docs[index].id;
+                    state.pending_close.retain(|&pending| pending != id);
+                    apply(state, Message::TabSelected(index))
+                }
+                None => vec![Effect::ReadFile(FileToRead::opening(path))],
             }
-            None => vec![Effect::ReadFile(FileToRead::opening(path))],
-        },
+        }
 
         Message::FileLoaded {
             path,
@@ -915,6 +921,7 @@ fn apply(state: &mut State, message: Message) -> Vec<Effect> {
             if let Some(index) = state.tab_of(&path) {
                 return apply(state, Message::TabSelected(index));
             }
+            state.pending_quit = None; // the user may have agreed to load it only now (#516)
             let (eol, normalized) = EndOfLine::normalize(content);
             let language = notepad_syntax::detect(&path.to_string_lossy());
 
@@ -6403,12 +6410,47 @@ mod tests {
             assert!(has_quit(&saved(&mut s, c, "/t/c.txt")));
         }
 
-        // A file takes the place of the tab.
+        // A file takes the place of the tab. That keeps the app open (#516).
         let mut s = State::default();
         update(&mut s, Message::Edited("a".into()));
         update(&mut s, Message::QuitSaveAll);
         update(&mut s, Message::Edited("".into()));
-        assert!(has_quit(&load(&mut s, "/t/d.txt", "d")));
+        assert!(!has_quit(&load(&mut s, "/t/d.txt", "d")));
+        assert_eq!(s.docs.len(), 1);
+        assert!(!s.closing_waits_for_save());
+    }
+
+    #[test]
+    fn a_file_that_is_opened_while_the_app_waits_to_close_keeps_it_open() {
+        // Regression (#516): the app closed as soon as the save was done.
+        let quits = |s: &State| {
+            let counted = s.unsaved();
+            [Message::QuitSaveAll, Message::QuitDiscardAll { counted }]
+        };
+        let file = |path: &str| Message::OpenPathChosen(path.into());
+        for way in 0..2 {
+            let mut s = State::default();
+            load(&mut s, "/t/a.txt", "a");
+            update(&mut s, Message::Edited("mine".into()));
+            let writes = update(&mut s, Message::SaveRequested);
+            let quit = quits(&s)[way].clone();
+            assert!(!has_quit(&update(&mut s, quit)), "it waits for the save");
+
+            // Without a file, it closes.
+            assert!(has_quit(&update(&mut s.clone(), write_done(&writes))));
+            // The save can end before the new file is read. Its own file needs no reading.
+            for path in ["/t/b.txt", "/t/a.txt"] {
+                let mut s = s.clone();
+                update(&mut s, file(path));
+                assert!(!has_quit(&update(&mut s, write_done(&writes))), "{path}");
+                assert!(s.docs.iter().all(|d| !d.dirty()));
+                // The next Ctrl+Q closes the app as always.
+                assert!(has_quit(&update(&mut s, Message::QuitRequested)));
+            }
+            // A large file opens when the user agrees, and was asked for before that.
+            load(&mut s, "/t/large.txt", "large");
+            assert!(!has_quit(&update(&mut s, write_done(&writes))));
+        }
     }
 
     #[test]
@@ -7032,10 +7074,11 @@ mod tests {
     #[test]
     fn save_all_waits_for_a_save_that_the_user_adds() {
         let mut s = State::default();
+        load(&mut s, "/t/b.txt", "b");
         load(&mut s, "/t/a.txt", "a");
         update(&mut s, Message::Edited("one".into()));
         let of_a = update(&mut s, Message::QuitSaveAll);
-        load(&mut s, "/t/b.txt", "b");
+        update(&mut s, Message::TabSelected(0));
         let of_b = type_and_save(&mut s, "two");
         let fx = update(&mut s, write_done(&of_a));
         assert_eq!(fx, title_effect(&s), "it does not ask about \"two\"");
@@ -7766,8 +7809,14 @@ mod tests {
             self.send(s, Message::SavePathChosen { id, path })
         }
 
-        /// The file at `path` opens. It takes the place of an empty tab that is alone.
+        /// The user opens the file at `path`. It takes the place of an empty tab that is alone.
         fn open(&mut self, s: &mut State, path: PathBuf) -> Result<(), TestCaseError> {
+            // Neither the app nor the tab with the file closes any more (#409, #516).
+            self.quitting = None;
+            if let Some(index) = s.tab_of(&path) {
+                self.closing.remove(&s.docs[index].id);
+            }
+            self.send(s, Message::OpenPathChosen(path.clone()))?;
             // While it is being written, the app would read a part of it.
             let is_written = |write: &Running| write.path == path && write.old.is_some();
             let is_written = self.running.iter().any(is_written);

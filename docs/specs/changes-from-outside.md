@@ -201,6 +201,7 @@ decision to the user.
   `watch::tests::a_folder_that_was_made_again_is_another_one`,
   `watch::tests::two_folders_made_at_the_same_moment_are_not_the_same`.
 - A drive that was away and is back: `watch::tests::a_watch_ends_when_a_missing_file_is_back_without_an_event`,
+  `watch::tests::a_watch_ends_when_the_file_behind_a_link_is_back_without_an_event`,
   `tests::a_file_on_a_drive_that_is_back_is_not_overwritten_after_keep_in_editor`.
 - A folder with very many events a second:
   `watch::tests::a_folder_is_looked_up_for_the_report_and_not_for_each_event`.
@@ -220,6 +221,7 @@ decision to the user.
   `app::tests::a_touch_with_no_content_change_does_not_prompt`,
   `tests::a_file_is_not_read_again_until_it_changes_again`,
   `tests::a_growing_file_is_read_once_and_not_for_each_new_line`,
+  `tests::a_kept_file_that_has_its_old_size_again_is_read_only_once`,
   `app::tests::a_file_is_read_again_only_if_something_new_can_be_in_it`,
   `tests::a_check_reports_the_size_of_the_text_it_has_read`,
   `tests::our_own_save_is_not_mistaken_for_an_external_change`,

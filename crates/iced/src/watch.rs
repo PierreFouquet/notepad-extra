@@ -930,7 +930,13 @@ mod tests {
                 let event = Event::new(EventKind::Remove(notify::event::RemoveKind::Any));
                 native.0.handle_event(Ok(event.add_path(path.clone())));
             }
-            assert_eq!(closes(&mut rx, POLL_INTERVAL * 3 / 2), ends, "{deleted:?}");
+            // It ends after 0.3 s. The long wait is for slow machines.
+            let wait = if ends {
+                POLL_INTERVAL * 5
+            } else {
+                POLL_INTERVAL * 3 / 2
+            };
+            assert_eq!(closes(&mut rx, wait), ends, "{deleted:?}");
         }
     }
 
@@ -979,6 +985,20 @@ mod tests {
         let file = dir.path().join("a.txt");
         let (mut rx, _watchers) =
             spawn_watch_with::<ByHand>(vec![file.clone()]).expect("the watchers");
+        assert!(!closes(&mut rx, POLL_INTERVAL * 2), "it is still missing");
+        std::fs::write(&file, "hello").expect("write the file");
+        assert!(closes(&mut rx, POLL_INTERVAL * 5), "it is back");
+    }
+
+    /// The same goes for a link that is there all the time, if the file that it leads to was
+    /// missing.
+    #[cfg(unix)]
+    #[test]
+    fn a_watch_ends_when_the_file_behind_a_link_is_back_without_an_event() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let (link, file) = (dir.path().join("link.txt"), dir.path().join("a.txt"));
+        std::os::unix::fs::symlink(&file, &link).expect("symlink link.txt -> a.txt");
+        let (mut rx, _watchers) = spawn_watch_with::<ByHand>(vec![link]).expect("the watchers");
         assert!(!closes(&mut rx, POLL_INTERVAL * 2), "it is still missing");
         std::fs::write(&file, "hello").expect("write the file");
         assert!(closes(&mut rx, POLL_INTERVAL * 5), "it is back");

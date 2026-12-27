@@ -11170,6 +11170,22 @@ mod tests {
     }
 
     #[test]
+    fn a_kept_file_that_has_its_old_size_again_is_read_only_once() {
+        // After "Keep mine" for a longer file, it can have its old content back when it has the
+        // old size. If it does not, it need not be read at each report (#309).
+        let (mut shell, path, _dir) = open_a_real_file();
+        std::fs::write(&path, "hello, longer").expect("change the file");
+        check_file(&mut shell, &path);
+        let _ = shell.update(Message::KeepMyChanges(shell.core.active_doc().id));
+        std::fs::write(&path, "jello").expect("the old size, but another text");
+        for reads in [1, 0] {
+            let read = start_check(&mut shell, &path);
+            assert_eq!(read.len(), reads);
+            deliver(&mut shell, read);
+        }
+    }
+
+    #[test]
     fn a_file_that_is_being_read_is_looked_at_again_only_after_that() {
         // Regression (#309): on a slow drive a file was read many times at once.
         let (mut shell, path, _dir) = open_a_real_file();

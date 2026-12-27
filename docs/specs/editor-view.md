@@ -146,6 +146,8 @@ The keys are in [Keyboard shortcuts](keyboard-shortcuts.md).
   screen that is a lot of work for an app that nobody is using.
 - #461: with wrapping, the handle of the scrollbar can jump and get longer after a change to many
   lines, until you have scrolled past them.
+- #531: while the app is busy, a turn of the mouse wheel right after a key or a click is lost.
+- #532: while the app is busy, the handle of the scrollbar runs ahead of the pointer until its next move.
 
 ## Out of scope
 

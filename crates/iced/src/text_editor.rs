@@ -4057,9 +4057,6 @@ mod tests {
                 (end, End, JUMP),
                 (end, End, JUMP | shift),
                 (end, ArrowRight, plain),
-                // Without End before it, Down would go to the start of the line. That is a bug
-                // of cosmic-text (#499).
-                (end, End, plain),
                 (end, ArrowDown, plain),
                 (end, Delete, plain),
             ] {
@@ -5782,6 +5779,503 @@ mod tests {
         let selection = content.selection().expect("select-all yields a selection");
         assert_eq!(selection.len(), 250_001, "every character round-trips");
         assert!(selection.ends_with('Z'));
+    }
+
+    // --- Up and Down (#499) ---
+
+    /// With no row above or below, Up and Down leave the caret where it is, whatever has
+    /// brought it there. cosmic-text looked for it only on one side of a letter, did not find
+    /// it at the end of the text, and went on from the start of the line.
+    #[test]
+    fn up_in_the_first_row_and_down_in_the_last_one_leave_the_caret_alone() {
+        let rows = "word ".repeat(9);
+        let hyphens = "ab-".repeat(15);
+        let hebrew = format!("{HEB}\n{HEB} {HEB} {HEB}");
+        let ends_in_hebrew = format!("ab {HEB}");
+        let ends_in_english = format!("{HEB} ab");
+        for text in [
+            "one\ntwo\nthree",
+            "one\n",
+            "",
+            &rows,
+            &hyphens,
+            &hebrew,
+            &ends_in_hebrew,
+            &ends_in_english,
+        ] {
+            for before in [Motion::Home, Motion::End] {
+                for (edge, key) in [
+                    (Motion::DocumentStart, Motion::Up),
+                    (Motion::DocumentEnd, Motion::Down),
+                ] {
+                    for action in [Action::Move, Action::Select] {
+                        let mut content = lay_out_at(100.0, Wrapping::Word, text);
+                        content.perform(Action::Move(before));
+                        content.perform(Action::Move(edge));
+                        let caret = content.cursor();
+                        let last = action(key);
+                        content.perform(last.clone());
+                        let what = format!("{last:?} after {before:?} and {edge:?} in {text:?}");
+                        assert_eq!(content.cursor(), caret, "{what}");
+                    }
+                }
+            }
+        }
+        // In between too, where a word runs against its line.
+        for text in [format!("ab {HEB} cd"), format!("{HEB} ab {HEB}")] {
+            let mut content = lay_out_at(400.0, Wrapping::None, &text);
+            for column in (0..=text.len()).filter(|column| text.is_char_boundary(*column)) {
+                for key in [Motion::Up, Motion::Down] {
+                    put_caret(&mut content, 0, column);
+                    content.perform(Action::Move(key));
+                    let after = content.cursor().position.column;
+                    assert_eq!(after, column, "{key:?} in {text:?}");
+                }
+            }
+        }
+    }
+
+    /// Up, Down, Home and End start from the row and the place where the caret is, also at the
+    /// two ends of a line, and a Hebrew line is no different.
+    #[test]
+    fn a_key_goes_on_from_the_row_and_the_place_of_the_caret() {
+        use Motion::{DocumentEnd, DocumentStart, Down, End, Home, Left, Right, Up};
+        let english = "abcd\nabcd\nabcd".to_owned();
+        let hebrew = format!("{HEB}\n{HEB}\n{HEB}");
+        let ends_in_hebrew = format!("ab {HEB}\nab {HEB}");
+        let ends_in_accents = "abx\u{302}\u{323}\nabx\u{302}\u{323}cd".to_owned();
+        // Three rows of three words.
+        let rows = "word ".repeat(9).trim_end().to_owned();
+        for (text, motions, line, column) in [
+            // From the start of a line to the end of the one before, and the other way round.
+            (&english, vec![DocumentStart, Down, Left, Down], 1, 4),
+            (&english, vec![DocumentEnd, Home, Left, Up], 0, 4),
+            (&english, vec![DocumentStart, End, Right, Down], 2, 0),
+            (&hebrew, vec![DocumentStart, Down, Right, Down], 1, 8),
+            (&hebrew, vec![DocumentEnd, Home, Right, Up], 0, 8),
+            (&hebrew, vec![DocumentStart, End, Left, Down], 2, 0),
+            (&hebrew, vec![DocumentStart, Home, Down], 1, 0),
+            (&hebrew, vec![DocumentEnd, End, Up], 1, 8),
+            (&hebrew, vec![DocumentStart, Home, Left, Down], 1, 2),
+            (&ends_in_hebrew, vec![Home, DocumentEnd, Up], 0, 11),
+            (
+                &ends_in_accents,
+                vec![Down, DocumentStart, End, Right, Left, Down],
+                1,
+                7,
+            ),
+            // Over the blank at which a line wraps, into the next row.
+            (&rows, vec![DocumentStart, End, Right, Down], 0, 30),
+            (&rows, vec![DocumentStart, End, Right, End], 0, 29),
+            // The last row of a line that wraps.
+            (&rows, vec![Home, DocumentEnd, Up], 0, 29),
+            (&rows, vec![Home, DocumentEnd, Home], 0, 30),
+            (&rows, vec![Home, DocumentEnd, End], 0, 44),
+        ] {
+            let mut content = lay_out_at(150.0, Wrapping::Word, text);
+            for &motion in &motions {
+                content.perform(Action::Move(motion));
+            }
+            let position = content.cursor().position;
+            assert_eq!(
+                position,
+                Position { line, column },
+                "{motions:?} in {text:?}"
+            );
+        }
+    }
+
+    /// Down and Up keep the caret at its place also in a word that runs against its line, such as
+    /// a number in a Hebrew line, whichever way the caret has come there.
+    #[test]
+    fn down_and_up_keep_the_place_in_a_word_that_runs_against_its_line() {
+        for (line, word) in [
+            (format!("{HEB} 1234 {HEB}"), 9..13),
+            (format!("{HEB} abcd {HEB}"), 9..13),
+            (format!("ab {HEB} cd"), 3..11),
+        ] {
+            let text = format!("{line}\n{line}");
+            // The ends of the word are at the same place on the screen as what is beside it.
+            let inside = (word.start + 1..word.end).filter(|&column| line.is_char_boundary(column));
+            for column in inside {
+                for way in [[Motion::Left, Motion::Right], [Motion::Right, Motion::Left]] {
+                    let mut content = lay_out_at(400.0, Wrapping::None, &text);
+                    put_caret(&mut content, 0, column);
+                    for motion in way {
+                        content.perform(Action::Move(motion));
+                    }
+                    for (key, line) in [(Motion::Down, 1), (Motion::Up, 0)] {
+                        content.perform(Action::Move(key));
+                        let expected = Position { line, column };
+                        let at = content.cursor().position;
+                        assert_eq!(at, expected, "{key:?} after {way:?} in {text:?}");
+                    }
+                }
+            }
+        }
+    }
+
+    /// In front of the first letter of a line, the caret is in front of all of its glyphs, also if
+    /// it has come from the line before.
+    #[test]
+    fn up_and_down_from_a_first_letter_of_several_glyphs_go_to_the_start() {
+        let text = "abcdef\nx\u{302}\u{323}yz\nabcdef";
+        for (key, line) in [(Motion::Up, 0), (Motion::Down, 2)] {
+            let mut content = lay_out_at(400.0, Wrapping::None, text);
+            for motion in [Motion::DocumentStart, Motion::End, Motion::Right, key] {
+                content.perform(Action::Move(motion));
+            }
+            let expected = Position { line, column: 0 };
+            assert_eq!(content.cursor().position, expected, "{key:?}");
+        }
+    }
+
+    /// A letter with accents or points can have several glyphs. The caret is in front of all of them
+    /// or behind all of them, also in a word that runs against its line.
+    #[test]
+    fn down_and_up_keep_the_place_beside_a_letter_of_several_glyphs() {
+        let accents = "x\u{302}\u{323}yz\u{302}\u{323}";
+        let points = "\u{5e9}\u{5b8}\u{5c1}\u{5dc}\u{5d5}\u{5b9}\u{5dd}";
+        for (line, columns) in [
+            (format!("ab{accents}cd"), [2, 7, 8, 13]),
+            (format!("{HEB}{points}{HEB}"), [8, 14, 16, 20]),
+            // The ends of the word are at the same place on the screen as what is beside it.
+            (format!("{HEB} {accents}q {HEB}"), [14, 15, 15, 20]),
+            (format!("ab {points}{HEB} cd"), [9, 11, 15, 17]),
+        ] {
+            let text = format!("{line}\n{line}");
+            for column in columns {
+                for way in [[Motion::Left, Motion::Right], [Motion::Right, Motion::Left]] {
+                    let mut content = lay_out_at(400.0, Wrapping::None, &text);
+                    put_caret(&mut content, 0, column);
+                    for motion in way {
+                        content.perform(Action::Move(motion));
+                    }
+                    for (key, line) in [(Motion::Down, 1), (Motion::Up, 0)] {
+                        content.perform(Action::Move(key));
+                        let expected = Position { line, column };
+                        let at = content.cursor().position;
+                        assert_eq!(at, expected, "{key:?} after {way:?} in {text:?}");
+                    }
+                }
+            }
+        }
+    }
+
+    /// With less than a page left, a page key goes as far as it can. A short row in between does not
+    /// change the column.
+    #[test]
+    fn a_page_key_goes_to_the_first_or_the_last_row_and_keeps_the_column() {
+        use Motion::{Down, PageDown, PageUp, Up};
+        for (keys, line) in [
+            (vec![PageDown], 2),
+            (vec![Down, PageDown], 2),
+            (vec![Down, PageDown, PageUp], 0),
+            (vec![PageDown, Up, Up, Up, PageDown], 2),
+        ] {
+            let mut content = lay_out_at(400.0, Wrapping::None, "abcdef\na\nabcdef");
+            put_caret(&mut content, 0, 4);
+            for &key in &keys {
+                content.perform(Action::Move(key));
+            }
+            let expected = Position { line, column: 4 };
+            assert_eq!(content.cursor().position, expected, "{keys:?}");
+        }
+        // The same if the last row is the short one, and the caret has already stopped there.
+        for (stop, back, line, text) in [(Down, Up, 0, "abcdef\na"), (Up, Down, 1, "a\nabcdef")] {
+            let mut content = lay_out_at(400.0, Wrapping::None, text);
+            put_caret(&mut content, line, 4);
+            for key in [stop, stop, back] {
+                content.perform(Action::Move(key));
+            }
+            let expected = Position { line, column: 4 };
+            assert_eq!(content.cursor().position, expected, "{back:?} in {text:?}");
+        }
+    }
+
+    /// Page Down in the last row and Page Up in the first one look for the caret once, and not
+    /// once for each row of the window. In a long line, that takes a while.
+    #[test]
+    fn a_page_key_with_nowhere_to_go_costs_no_more_than_an_arrow_key() {
+        let mut content = lay_out_at(400.0, Wrapping::None, &"word ".repeat(4_000));
+        for (arrow, page) in [
+            (Motion::Down, Motion::PageDown),
+            (Motion::Up, Motion::PageUp),
+        ] {
+            let mut time = |key: Motion| {
+                let once = |_| {
+                    let start = std::time::Instant::now();
+                    content.perform(Action::Move(key));
+                    start.elapsed()
+                };
+                (0..20).map(once).min().unwrap()
+            };
+            // The window has 48 rows.
+            let (arrow_time, page_time) = (time(arrow), time(page));
+            assert!(
+                page_time < arrow_time * 10,
+                "{page:?} took {page_time:?}, {arrow:?} {arrow_time:?}"
+            );
+        }
+    }
+
+    /// Between two blanks at which a line wraps, and between two letters that share a glyph, no
+    /// glyph starts or ends at the caret. A key still goes on from its row.
+    #[test]
+    fn a_key_goes_on_from_its_row_where_no_glyph_starts_or_ends() {
+        let word = lay_out_at(400.0, Wrapping::None, "word");
+        let width = word.0.borrow().editor.buffer().lines[0]
+            .layout_opt()
+            .unwrap()[0]
+            .w;
+        // Four rows of one word, and the blanks are in none of them.
+        let text = ["word"; 4].join("  ");
+        for (key, column) in [
+            (Motion::Up, 4),
+            (Motion::Down, 16),
+            (Motion::Home, 6),
+            (Motion::End, 10),
+        ] {
+            let mut content = lay_out_at(width + 1.0, Wrapping::Word, &text);
+            put_caret(&mut content, 0, 11);
+            content.perform(Action::Move(key));
+            assert_eq!(content.cursor().position.column, column, "{key:?}");
+        }
+
+        // Many fonts have one glyph for lam and alef, the two letters in the middle.
+        let word = "\u{633}\u{644}\u{627}\u{645}";
+        let mut content = lay_out_at(400.0, Wrapping::None, &format!("{word}\n{word}"));
+        put_caret(&mut content, 0, 4);
+        content.perform(Action::Move(Motion::Down));
+        let Position { line, column } = content.cursor().position;
+        assert!(line == 1 && (4..=6).contains(&column), "{line}, {column}");
+    }
+
+    // --- Characters that no font has (#486) ---
+
+    mod without_a_font {
+        use super::*;
+        use iced_graphics::text::cosmic_text::{Attrs, Buffer, Fallback, Family, FontSystem};
+        use iced_graphics::text::cosmic_text::{Metrics, PlatformFallback};
+        use iced_graphics::text::cosmic_text::{Shaping, Stretch, Style, fontdb};
+        use proptest::prelude::*;
+        use std::sync::Arc;
+
+        /// U+31350 is a rare Chinese character, and U+0378 stands for nothing yet.
+        const RARE: &str = "\u{31350}";
+        const UNKNOWN: &str = "\u{378}";
+
+        /// Each glyph with its font and its place.
+        type Glyphs = Vec<(fontdb::ID, u16, std::ops::Range<usize>, u32)>;
+
+        /// The font for icons has no letters, so they have to come from the other fonts. Only
+        /// fonts of the same style and stretch are tried, and the one that is asked for.
+        const ICONS: Attrs = Attrs::new().family(Family::Name(crate::fonts::SYMBOL_FAMILY));
+        const APP: Attrs = Attrs::new().family(Family::Name(crate::fonts::BUNDLED_FAMILY));
+
+        fn glyphs(fonts: &mut FontSystem, text: &str, attrs: &Attrs) -> Glyphs {
+            let mut buffer = Buffer::new(fonts, Metrics::new(16.0, 20.0));
+            buffer.set_text(fonts, text, attrs, Shaping::Advanced, None);
+            buffer.shape_until_scroll(fonts, false);
+            let rows = buffer.layout_runs();
+            rows.flat_map(|row| row.glyphs)
+                .map(|g| (g.font_id, g.glyph_id, g.start..g.end, g.x.to_bits()))
+                .collect()
+        }
+
+        /// How many letters are drawn as a box.
+        fn boxes(fonts: &mut FontSystem, text: &str, attrs: &Attrs) -> usize {
+            let glyphs = glyphs(fonts, text, attrs);
+            glyphs.iter().filter(|(_, glyph, ..)| *glyph == 0).count()
+        }
+
+        /// Only one of the fonts that iced brings, also under the name of a font that is tried
+        /// before most others.
+        fn only(family: &str) -> fontdb::Database {
+            let mut fonts = iced_graphics::text::font_system().write().unwrap();
+            let all = fonts.raw().db();
+            let face = all.faces().find(|face| face.families[0].0 == family);
+            let data = all.with_face_data(face.unwrap().id, |data, _| data.to_vec());
+            let mut only = fontdb::Database::new();
+            only.load_font_data(data.unwrap());
+            let mut face = only.faces().next().unwrap().clone();
+            face.families[0].0 = PlatformFallback.common_fallback()[0].into();
+            only.push_face_info(face);
+            only
+        }
+
+        fn icons() -> fontdb::Database {
+            only(crate::fonts::SYMBOL_FAMILY)
+        }
+
+        fn with_only(fonts: fontdb::Database) -> FontSystem {
+            FontSystem::new_with_locale_and_db("en-US".into(), fonts)
+        }
+
+        /// All fonts are tried only once for each character that none of them has. Each time took
+        /// milliseconds on a computer with hundreds of fonts, and a line of 40 KB half a minute.
+        #[test]
+        fn a_line_of_words_that_no_font_has_opens_quickly() {
+            let mut fonts = icons();
+            let face = Arc::new(crate::fonts::BUNDLED_FONT_FACES[0]);
+            for _ in 0..200 {
+                fonts.load_font_source(fontdb::Source::Binary(face.clone()));
+            }
+            let mut fonts = with_only(fonts);
+            // Alone, before a blank, inside a word, with a mark, both at once, a sign of which the
+            // font has only one part, and a Thai letter that is drawn as two.
+            let text = format!(
+                "{RARE}{RARE} {UNKNOWN} a{RARE}c {RARE}\u{301} a{UNKNOWN}\u{301}c a\u{2226}c \u{e33} "
+            );
+            let started = Instant::now();
+            let boxes = boxes(&mut fonts, &text.repeat(500), &ICONS);
+            let elapsed = started.elapsed();
+            assert!(
+                boxes >= 4_500,
+                "only {boxes} boxes, so a font has some of them"
+            );
+            assert!(elapsed < Duration::from_secs(4), "it took {elapsed:?}");
+        }
+
+        /// A character that is found in one place can be missing in another: before its font is
+        /// loaded, in italic or condensed text, or as a bracket in a line that runs the other
+        /// way, if the font has only its mirror image. And if a font has only one part of a word,
+        /// that part is found the next time too. A mark at the start of a word can take the next
+        /// ones from their letter, and then the letter is found without them.
+        #[test]
+        fn a_character_that_was_missing_once_is_drawn_where_a_font_has_it() {
+            let letter = "\u{634}";
+            // The mirror image of U+2215, which DejaVu Sans Mono has.
+            let (slash, mirrored) = ("\u{29f5}", "\u{202e}\u{29f5}");
+            // The font does not have this letter, but it has an O with a macron and the accent.
+            let (composed, in_a_word) = ("\u{1e52}", "\u{1e52}\u{378}");
+            // Behind two marks it is drawn as one with them, and U+0659 is in no font.
+            let (behind_one, behind_two) = ("\u{659}\u{1e52}", "\u{64b}\u{659}\u{1e52}");
+            // The font has this Greek letter only in one piece, and the rules for Korean words
+            // do not put the two parts together.
+            let (in_parts, after_korean) = ("(\u{3b1}\u{345}", "(\u{ac00},\u{3b1}\u{345}");
+            // The mark behind the pawn is in no font.
+            let (marked, after_a_mark) = ("\u{265f}\u{659}", "\u{61a}\u{265f}\u{659}");
+            let normal = &ICONS;
+            let (italic, condensed) = (
+                &ICONS.style(Style::Italic),
+                &ICONS.stretch(Stretch::Condensed),
+            );
+            let mut fonts = with_only(icons());
+            let without_letters = fonts.db().len();
+            for (is_loaded, text, attrs, expected) in [
+                (false, letter, normal, 1),
+                (true, letter, italic, 1),
+                (true, letter, condensed, 1),
+                (true, letter, normal, 0),
+                (true, slash, normal, 1),
+                (true, mirrored, normal, 0),
+                (true, in_a_word, normal, 1),
+                (true, composed, normal, 0),
+                (true, behind_two, normal, 3),
+                (true, behind_one, normal, 1),
+                (true, after_korean, normal, 3),
+                (true, in_parts, normal, 0),
+                (true, marked, normal, 2),
+                (true, after_a_mark, normal, 2),
+            ] {
+                if is_loaded && fonts.db().len() == without_letters {
+                    let face = crate::fonts::BUNDLED_FONT_FACES[0].to_vec();
+                    fonts.db_mut().load_font_data(face);
+                }
+                let boxes = boxes(&mut fonts, text, attrs);
+                assert_eq!(boxes, expected, "{text:?}, {attrs:?}, {is_loaded}");
+            }
+        }
+
+        /// A font of another style and weight is only tried if it is asked for. So what was
+        /// missing in one font is found when the user picks the other one.
+        #[test]
+        fn a_character_is_found_when_its_font_is_picked() {
+            let mut fonts = icons();
+            fonts.load_font_data(crate::fonts::BUNDLED_FONT_FACES[3].to_vec());
+            let mut fonts = with_only(fonts);
+            let boxes = [ICONS, APP].map(|attrs| boxes(&mut fonts, "a", &attrs));
+            assert_eq!(boxes, [1, 0]);
+        }
+
+        /// The mark at the start of each word takes the one behind the pawn. In the first word that
+        /// one is in no font. In the second it is, so the first mark is drawn there too, also with
+        /// a character that nobody sees and that is not in both fonts.
+        #[test]
+        fn a_character_is_not_missing_because_of_its_neighbour() {
+            let picked = Attrs::new().family(Family::Name("Fira Sans"));
+            let mut both = only("Fira Sans");
+            both.load_font_data(crate::fonts::BUNDLED_FONT_FACES[0].to_vec());
+            for hidden in [
+                "",
+                "\u{200d}",
+                "\u{34f}",
+                "\u{fe00}",
+                "\u{e0067}",
+                "\u{e0100}",
+            ] {
+                let mut fonts = with_only(both.clone());
+                let words =
+                    ["\u{659}", "\u{65a}"].map(|mark| format!("\u{64b}{hidden}\u{2659}{mark}"));
+                let boxes = words.map(|word| boxes(&mut fonts, &word, &picked));
+                assert_eq!(boxes, [2, 0], "{hidden:?}");
+            }
+        }
+
+        /// In a font without rules for Tamil, such as the one for icons, the parts of a word can
+        /// change places. Then one of them ends before it starts, so it has no text of its own.
+        #[test]
+        fn a_word_whose_parts_are_out_of_order_is_laid_out() {
+            let word = "\u{bc8}\u{200c}\u{bcb}\u{bcb}";
+            let glyphs = glyphs(&mut with_only(icons()), word, &ICONS);
+            let places = glyphs
+                .iter()
+                .map(|(_, _, place, _)| (place.start, place.end));
+            assert_eq!(places.collect::<Vec<_>>(), [(3, 0), (0, 12), (0, 12)]);
+        }
+
+        /// A text and its font, or `None` to load another font.
+        fn step() -> impl Strategy<Value = Option<(String, Attrs<'static>)>> {
+            let parts = vec![
+                "a", "-", " ", RARE, UNKNOWN, "\u{301}", "\u{1e52}", "\u{634}", "\u{29f5}",
+                "\u{e800}", "\u{e33}",
+            ];
+            let text = prop::collection::vec(prop::sample::select(parts), 1..5);
+            let families = prop::sample::select(vec![ICONS, APP]);
+            let styles = prop::sample::select(vec![Style::Normal, Style::Italic, Style::Oblique]);
+            let text = (text, families, styles)
+                .prop_map(|(text, attrs, style)| Some((text.concat(), attrs.style(style))));
+            prop_oneof![1 => Just(None), 6 => text]
+        }
+
+        proptest! {
+            #![proptest_config(ProptestConfig::with_cases(64))]
+
+            /// Whatever was laid out before, a text looks the same as with fonts that have not
+            /// been used yet.
+            #[test]
+            fn what_is_remembered_changes_no_text(steps in prop::collection::vec(step(), 1..12)) {
+                let mut used = with_only(icons());
+                // The bold and slanted one first, because it is only tried if it is asked for.
+                let mut faces = crate::fonts::BUNDLED_FONT_FACES.iter().rev();
+                used.db_mut().load_font_data(faces.next().unwrap().to_vec());
+                for step in steps {
+                    let Some((text, attrs)) = step else {
+                        if let Some(face) = faces.next() {
+                            used.db_mut().load_font_data(face.to_vec());
+                        }
+                        continue;
+                    };
+                    let mut fresh = with_only(used.db().clone());
+                    prop_assert_eq!(
+                        glyphs(&mut used, &text, &attrs),
+                        glyphs(&mut fresh, &text, &attrs),
+                        "{:?} in {:?}", text, attrs
+                    );
+                }
+            }
+        }
     }
 
     // --- Lines that hold text of both directions (#149) ---

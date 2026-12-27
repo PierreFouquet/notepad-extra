@@ -19,6 +19,8 @@ way is to stay fast and to miss such an error.
 A save is done only when the system says that the text is on the drive. This holds on every system, and
 also for a save that writes into the old file. An error that comes before that is an error of the save.
 
+Where a save swaps in a new file, it waits for the swap as well (ADR-0264).
+
 If the system refuses to wait, because it cannot do that for this file, the save counts as done, for example
 with a pipe. A whole drive can refuse too. Then the app counts every save there as done, although it could
 not make sure that the text is on the drive. Otherwise it would show an error for every save there, also for

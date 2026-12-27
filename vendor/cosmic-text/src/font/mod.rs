@@ -85,6 +85,12 @@ impl Font {
             .map_or(&[], |x| &x.unicode_codepoints)
     }
 
+    // NOTEPAD-EXTRA(#486)
+    pub(crate) fn charmap(&self) -> skrifa::charmap::Charmap<'_> {
+        FontRef::from_index(self.data(), self.data.index)
+            .map_or_else(|_| Default::default(), |font| font.charmap())
+    }
+
     pub fn data(&self) -> &[u8] {
         self.data.data.data()
     }

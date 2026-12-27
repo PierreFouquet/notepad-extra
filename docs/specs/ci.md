@@ -41,13 +41,14 @@ cover.
 - On Linux the built app opens its window, on X11 and on Wayland (ADR-0093).
 - Coverage reaches its limits, even with a single random case (ADR-0104, ADR-0105).
 - Every fuzz target builds and runs for 15 seconds without a finding (ADR-0198).
+- No crate compiles C code on Linux, Windows or macOS (ADR-0002).
 - No dependency is copyleft-only, whatever system it is for (ADR-0097, ADR-0265).
 - The licence list and the dependency lists for distributions match `Cargo.lock` (ADR-0205).
 - Each crate under `vendor/` is its release plus the recorded patch (ADR-0098).
 - No dependency has a known vulnerability, except the ones listed with a reason (ADR-0100). Crates
   under `vendor/` are checked as the release they came from.
-- The self-tests of `restart-unstarted-jobs.sh`, `license-audit.sh` and `packaging-deps.sh` pass, and
-  `scripts/planning-docs.sh` finds no problem.
+- The self-tests of `restart-unstarted-jobs.sh`, `no-c-code.sh`, `license-audit.sh` and
+  `packaging-deps.sh` pass, and `scripts/planning-docs.sh` finds no problem.
 - `license-audit.sh` and `packaging-deps.sh` stop if `Cargo.lock` is out of date.
 
 ### The weekly look at the supported systems
@@ -87,6 +88,7 @@ cover.
 - Coverage: `scripts/coverage.sh`.
 - Licences and lists: `scripts/license-audit.sh --check`, `scripts/packaging-deps.sh --check`, and
   their `--self-test`.
+- C code: `scripts/no-c-code.sh`, and its `--self-test`.
 - Patched crates: `scripts/vendored-crates.sh check`, `scripts/vendored-crates.sh audit`.
 - Supported systems: `scripts/os-floors.sh --self-test`. The file agrees with its copies:
   `declared_os_floors_match_the_support_floors_file`.

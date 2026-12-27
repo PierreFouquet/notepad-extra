@@ -339,8 +339,7 @@ How files are opened and saved. The app changes nothing in them that the user di
 - No test: on Windows, a save on a full disk, on a drive without NTFS and on one that a program provides, since
   a test may not make drives. Nor an app that is ended in the middle of a save. The tests for Windows need NTFS
   where the temporary files are.
-- No test: on Windows, nobody else can read the new file while it is written, and the text is on the drive
-  before the swap.
+- No test: on Windows, nobody else can read the new file while it is written.
 - Only if the user may make symbolic links, as on GitHub's machines: on Windows a link stays, and a save
   through a link to an extra stream leaves the file itself alone. Only for an administrator, as there: a file
   on a network drive is not replaced. Elsewhere these tests say that they see nothing, or too little.

@@ -2288,24 +2288,24 @@ mod tests {
             }
         }
 
-        /// A save of `new` over `path`, with `replace` in the place of Windows.
+        /// A save of `new` over `path`, with `replace` in the place of Windows. Before that, the
+        /// save has to wait for the whole text, or a power cut could leave a part of it.
         fn save_with(
             path: &Path,
             expected: Option<Expected>,
             replace: impl Fn(&str, &str, &str) -> SysResult<()>,
         ) -> Result<bool, NotSaved> {
             until_it_swaps(|| {
-                let mut asked = false;
-                let saved = swap_in_with(
-                    path,
-                    b"new",
-                    expected,
-                    wait_for_disk,
-                    |old, new, backup, _| {
-                        asked = true;
-                        replace(old, new, backup.expect("a name for the old file"))
-                    },
-                );
+                let (waited, mut asked) = (Cell::new(false), false);
+                let wait = |file: &File| {
+                    waited.set(file.metadata()?.len() == 3);
+                    Ok(())
+                };
+                let saved = swap_in_with(path, b"new", expected, wait, |old, new, backup, _| {
+                    assert!(waited.get(), "the text may not be on the drive");
+                    asked = true;
+                    replace(old, new, backup.expect("a name for the old file"))
+                });
                 asked.then_some(saved)
             })
         }

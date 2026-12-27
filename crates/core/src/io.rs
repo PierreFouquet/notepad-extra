@@ -8,6 +8,8 @@ use std::fs::{self, File, OpenOptions};
 use std::hash::{BuildHasher, DefaultHasher, Hash, Hasher, RandomState};
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
+use std::thread;
+use std::time::Duration;
 #[cfg(windows)]
 use winsafe::{SysResult, co};
 
@@ -242,20 +244,19 @@ fn is_encrypted(answer: rustix::io::Result<rustix::fs::Statx>) -> Option<bool> {
 /// the access rights, the creation time and the extra streams of the old one (ADR-0262).
 #[cfg(windows)]
 fn swap_in(path: &Path, bytes: &[u8]) -> io::Result<bool> {
-    swap_in_with(path, bytes, |old, new, backup| {
-        winsafe::ReplaceFile(old, new, Some(backup), co::REPLACEFILE::default())
-    })
+    swap_in_with(path, bytes, winsafe::ReplaceFile)
 }
 
 /// [`swap_in`] with the swap itself passed in, so that a test can let it fail. `replace` gets
 /// the paths of the old file and of the new one, and the path at which it leaves the old one.
+/// Without the last, a swap that stops halfway would lose the old file.
 #[cfg(windows)]
 fn swap_in_with(
     path: &Path,
     bytes: &[u8],
-    replace: impl FnOnce(&str, &str, &str) -> SysResult<()>,
+    mut replace: impl FnMut(&str, &str, Option<&str>, co::REPLACEFILE) -> SysResult<()>,
 ) -> io::Result<bool> {
-    use co::ERROR;
+    use co::{ERROR, REPLACEFILE};
     use std::os::windows::fs::{MetadataExt, OpenOptionsExt};
 
     // Only a new file or the swap is refused with these, and the old file can still be written
@@ -297,23 +298,31 @@ fn swap_in_with(
 
     let backup = temp.0.with_extension("old.tmp");
     let [new, old] = [&temp.0, &backup].map(|path| path.to_string_lossy());
-    let Err(error) = replace(&target, &new, &old) else {
+    let from_code = |code: ERROR| io::Error::from_raw_os_error(code.raw() as i32);
+    let Err(error) = while_others_look(|| {
+        replace(&target, &new, Some(&old), REPLACEFILE::default()).map_err(from_code)
+    }) else {
         // The save has worked, even if the old file cannot be deleted.
-        let _ = fs::remove_file(&backup);
+        drop(TempFile(backup));
         return Ok(true);
     };
-    let error = io::Error::from_raw_os_error(error.raw() as i32);
     // Windows renames the old file first and can stop right after that. So give the old file
     // its name back, unless another program has made a file there by now.
-    if backup.exists() && winsafe::MoveFile(&old, &target).is_err() {
+    let give_back = || winsafe::MoveFile(&old, &target).map_err(from_code);
+    if backup.exists() && while_others_look(give_back).is_err() {
         let name = backup.file_name().unwrap_or_default().display();
         let message = format!("{error}. The old text is now in {name}");
         return Err(io::Error::other(message));
     }
-    if is_refusal(&error) {
-        Ok(false)
-    } else {
-        Err(error)
+    if !is_refusal(&error) {
+        return Err(error);
+    }
+    // While another program keeps the new file, it takes up room on the drive. The old text
+    // must not be emptied then, because the new one might not fit in its place. If the user may
+    // not delete the new file, that will not change, and saving has to work all the same.
+    match while_others_look(|| fs::remove_file(&temp.0)) {
+        Err(e) if is_open_elsewhere(&e) => Err(e),
+        _ => Ok(false),
     }
 }
 
@@ -377,8 +386,26 @@ struct TempFile(PathBuf);
 
 impl Drop for TempFile {
     fn drop(&mut self) {
-        let _ = fs::remove_file(&self.0);
+        let _ = while_others_look(|| fs::remove_file(&self.0));
     }
+}
+
+/// Try `change` again for half a second as long as Windows refuses it because another program
+/// has the file open. Some programs open every new file for a moment, such as a virus scanner.
+fn while_others_look(mut change: impl FnMut() -> io::Result<()>) -> io::Result<()> {
+    for _ in 0..20 {
+        match change() {
+            Err(e) if is_open_elsewhere(&e) => thread::sleep(Duration::from_millis(25)),
+            done => return done,
+        }
+    }
+    change()
+}
+
+/// Whether `error` is ERROR_SHARING_VIOLATION from Windows. Other systems rename and delete a
+/// file that is open.
+fn is_open_elsewhere(error: &io::Error) -> bool {
+    error.raw_os_error() == Some(32)
 }
 
 /// Create an empty file that is to take the place of `path`. It is in the same folder,
@@ -491,7 +518,7 @@ fn spawn_detached(program: &str, args: &[String]) -> Result<(), String> {
 mod tests {
     use super::*;
     #[cfg(unix)]
-    use std::time::{Duration, SystemTime};
+    use std::time::SystemTime;
     use tempfile::tempdir;
 
     #[test]
@@ -692,6 +719,27 @@ mod tests {
                 let error = io::Error::from_raw_os_error(*code);
                 assert_eq!(cannot_wait(&error), expected, "{error}");
             }
+        }
+    }
+
+    #[test]
+    fn a_change_is_tried_again_only_while_another_program_has_the_file_open() {
+        const OPEN_ELSEWHERE: i32 = 32;
+        const DISK_FULL: i32 = 112;
+        // The error of each try, and the one that comes out.
+        for (errors, expected) in [
+            (vec![], None),
+            (vec![OPEN_ELSEWHERE; 2], None),
+            (vec![OPEN_ELSEWHERE, DISK_FULL], Some(DISK_FULL)),
+            (vec![OPEN_ELSEWHERE; 21], Some(OPEN_ELSEWHERE)),
+        ] {
+            let mut left = errors.into_iter();
+            let done = while_others_look(|| {
+                let error = left.next().map(io::Error::from_raw_os_error);
+                error.map_or(Ok(()), Err)
+            });
+            assert_eq!(done.err().and_then(|e| e.raw_os_error()), expected);
+            assert_eq!(left.next(), None, "a try is missing");
         }
     }
 
@@ -1274,7 +1322,7 @@ mod tests {
         use std::os::windows::ffi::OsStringExt;
         use std::os::windows::fs::{FileTimesExt, OpenOptionsExt, symlink_file};
         use std::process::Command;
-        use std::time::{Duration, SystemTime};
+        use std::time::SystemTime;
 
         /// What identifies the file at `path`. It is another one after it was replaced, and
         /// the same if the text was written into it.
@@ -1530,6 +1578,79 @@ mod tests {
             assert_eq!(fs::read_dir(dir.path()).expect("list it").count(), 1);
         }
 
+        /// Open a file like a program that lets others read and write it, but not rename or
+        /// delete it.
+        fn open_as_another(path: &str) -> File {
+            let mut options = File::options();
+            let file = options.read(true).share_mode(3).open(path);
+            file.expect("open it as another program")
+        }
+
+        /// Virus scanners and programs that copy a folder to a cloud open every new file.
+        #[test]
+        fn a_program_that_looks_at_every_new_file_only_delays_the_save() {
+            let look = |path: &str| {
+                let file = open_as_another(path);
+                thread::spawn(move || {
+                    thread::sleep(Duration::from_millis(50));
+                    drop(file);
+                });
+            };
+            for (when, swapped) in [
+                ("before the swap", true),
+                ("after the swap", true),
+                ("the swap stops halfway", false),
+                ("the swap is refused", false),
+            ] {
+                let dir = tempdir().expect("tempdir");
+                let path = dir.path().join("a.txt");
+                fs::write(&path, "old").expect("seed the file");
+                let looked = std::cell::Cell::new(false);
+                let saved = save_with(&path, |old, new, backup| {
+                    let first = !looked.replace(true);
+                    match when {
+                        "the swap stops halfway" => {
+                            fs::rename(old, backup).expect("rename the old file");
+                            look(backup);
+                            return Err(ERROR::UNABLE_TO_MOVE_REPLACEMENT_2);
+                        }
+                        "the swap is refused" => {
+                            look(new);
+                            return Err(ERROR::ACCESS_DENIED);
+                        }
+                        "before the swap" if first => look(new),
+                        _ => {}
+                    }
+                    winsafe::ReplaceFile(old, new, Some(backup), co::REPLACEFILE::default())?;
+                    if when == "after the swap" {
+                        look(backup);
+                    }
+                    Ok(())
+                });
+                assert_eq!(saved.expect("save"), swapped, "{when}");
+                let text = if swapped { b"new" } else { b"old" };
+                assert_eq!(fs::read(&path).expect("read"), text, "{when}");
+                assert_eq!(names_in(dir.path()), ["a.txt"], "{when}");
+            }
+        }
+
+        /// The new file cannot be deleted then, so on a full disk there might be no room for the
+        /// text in the old one.
+        #[test]
+        fn the_old_text_stays_if_a_program_does_not_let_go_of_the_new_file() {
+            let dir = tempdir().expect("tempdir");
+            let path = dir.path().join("a.txt");
+            fs::write(&path, "old").expect("seed the file");
+            let held = std::cell::OnceCell::new();
+            let saved = save_with(&path, |old, new, backup| {
+                held.get_or_init(|| open_as_another(new));
+                winsafe::ReplaceFile(old, new, Some(backup), co::REPLACEFILE::default())
+            });
+            let error = saved.expect_err("the new file cannot be deleted");
+            assert!(is_open_elsewhere(&error), "{error}");
+            assert_eq!(fs::read(&path).expect("read"), b"old");
+        }
+
         /// A save of `new` over `path`, with `replace` in the place of Windows.
         fn save_with(
             path: &Path,
@@ -1537,9 +1658,9 @@ mod tests {
         ) -> io::Result<bool> {
             until_it_swaps(|| {
                 let mut asked = false;
-                let saved = swap_in_with(path, b"new", |old, new, backup| {
+                let saved = swap_in_with(path, b"new", |old, new, backup, _| {
                     asked = true;
-                    replace(old, new, backup)
+                    replace(old, new, backup.expect("a name for the old file"))
                 });
                 asked.then_some(saved)
             })

@@ -43,11 +43,16 @@ before:
 - A new file in this folder does not get the same marks as the old one. "Not in the search index" is one
   that a new file only has if its folder has it.
 - The file's path is not valid Unicode, because `winsafe` takes paths as text.
-- No new file can be made in the folder, or Windows refuses the swap because a program has just opened one
-  of the two files.
+- No new file can be made in the folder, or Windows refuses the swap.
 
 If the new file cannot be written or swapped in for any other reason, such as a full disk, the save fails
 and the old file stays.
+
+Some programs open every new file for a moment and let nobody rename or delete it meanwhile, such as some
+virus scanners and programs that copy a folder to a cloud. So a save tries again for up to half a second
+to swap, to give a name back and to delete a file. If the swap is still refused after that, the save writes
+into the old file. But if the new file cannot be deleted because a program has it open, the save fails. The
+new file takes up room, so the text might not fit into the old one after that was emptied.
 
 Another way was built and not taken. There the old file gets a second name (a hard link), Windows swaps
 under that one, and a single rename puts the new file under the real name. So there always is a file under
@@ -89,8 +94,8 @@ And the code is not shorter. What this way does while saves run was not measured
   else can open it. But if the app stops in the middle of a save, whoever may read files in this folder can
   read what is left behind, even if the file itself was for fewer people.
 - A save needs room for the old and the new text at the same time, as on Linux.
-- If a virus scanner has the file open at that moment, this one save writes into the old file, and a crash
-  can cut it off.
+- If a virus scanner has the old file open when a save starts, this one save writes into it, and a crash can
+  cut it off.
 - `winsafe` 0.0.29 is pure Rust, brings no other crate, and its licence (MIT) fits. It is new in the
   lockfiles and in Gentoo's list of downloads, but in no Linux package. While its version starts with 0.0,
   cargo takes no newer one by itself, because each can change its functions. Raising it is a change of its

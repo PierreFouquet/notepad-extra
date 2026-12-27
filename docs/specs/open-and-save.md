@@ -65,6 +65,9 @@ How files are opened and saved. The app changes nothing in them that the user di
   under the name. If the crash comes right then, both texts are beside it: the new one in a file like
   `notes.txt.525d152d2504878b.tmp`, the old one in `notes.txt.525d152d2504878b.old.tmp`. Another program
   that opens the file in that moment does not find it, or hears that it is in use.
+- Some programs open every new file for a moment, such as a virus scanner. On Windows, a save waits for them
+  for up to half a second each time one is in the way. If one still keeps the new file open after that, the
+  save fails, and the old text stays in the file (ADR-0262).
 - On Windows, the text goes straight into the old file if a swap is not known to be safe. Then a full disk
   or a crash can still leave it incomplete. That is so on network drives and on drives without NTFS, such
   as a USB stick with FAT, if the file has a second name (a hard link), is compressed or encrypted, or is
@@ -208,6 +211,9 @@ How files are opened and saved. The app changes nothing in them that the user di
   `io::tests::replacing_on_windows::a_save_marks_the_file_for_backup_programs`,
   `io::tests::replacing_on_windows::a_file_is_saved_where_no_other_can_be_made_beside_it`,
   `io::tests::replacing_on_windows::a_file_in_a_folder_where_none_can_be_added_is_saved`,
+  `io::tests::replacing_on_windows::a_program_that_looks_at_every_new_file_only_delays_the_save`,
+  `io::tests::replacing_on_windows::the_old_text_stays_if_a_program_does_not_let_go_of_the_new_file`,
+  `io::tests::a_change_is_tried_again_only_while_another_program_has_the_file_open`,
   `io::tests::replacing_on_windows::a_read_only_file_is_not_replaced`,
   `io::tests::replacing_on_windows::a_file_whose_name_is_not_unicode_is_saved`.
 - Waiting for the drive: `io::tests::replacing::a_save_that_does_not_swap_waits_for_the_disk`,

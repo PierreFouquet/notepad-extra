@@ -351,6 +351,7 @@ decision to the user.
   `app::tests::two_saves_that_find_another_file_ask_once`,
   `io::tests::a_save_leaves_a_file_alone_that_is_not_the_expected_one`,
   `io::tests::replacing::a_change_while_a_save_waits_for_the_disk_is_noticed`, on Windows
+  `io::tests::replacing_on_windows::a_change_while_a_save_waits_for_the_drive_is_noticed` and
   `io::tests::replacing_on_windows::a_change_between_two_tries_to_swap_is_noticed`,
   `io::tests::a_change_while_a_save_reads_the_file_is_noticed`,
   `io::tests::replacing::a_pipe_is_written_to_and_stays`.

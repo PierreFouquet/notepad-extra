@@ -1947,7 +1947,11 @@ mod tests {
                     return;
                 }
                 let names = names_in(dir.path());
-                write_file_bytes(given, b"new").expect("save");
+                // The new file is a stream here too, so the save itself changes the time of the
+                // file. That must not look like a change by another program.
+                let old = read_fingerprint(given).expect("read it");
+                let saved = super::super::write_file_bytes(given, b"new", Some(old.into()));
+                assert_eq!(saved, Ok(()));
                 assert_eq!(fs::read(&path).expect("read"), b"the file");
                 assert_eq!(fs::read(&stream).expect("read"), b"new");
                 assert_eq!(names_in(dir.path()), names);
@@ -2259,6 +2263,25 @@ mod tests {
                 assert_eq!(tries.get() == 1, changed, "{} tries", tries.get());
                 assert_eq!(names_in(dir.path()), ["a.txt"]);
             }
+        }
+
+        /// The first look has to come after the wait, which can take long.
+        #[test]
+        fn a_change_while_a_save_waits_for_the_drive_is_noticed() {
+            let dir = tempdir().expect("tempdir");
+            let path = dir.path().join("a.txt");
+            let saved = until_it_swaps(|| {
+                fs::write(&path, "old").expect("seed the file");
+                let old = read_fingerprint(&path).expect("read it");
+                let wait = |_: &File| fs::write(&path, "theirs");
+                let never = |_: &str, _: &str, _: Option<&str>, _| panic!("it has changed");
+                let saved = swap_in_with(&path, b"new", Some(old.into()), wait, never);
+                (saved != Ok(false)).then_some(saved)
+            });
+            let theirs = NotSaved::Changed(read_fingerprint(&path));
+            assert_eq!(saved, Err(theirs));
+            assert_eq!(fs::read(&path).expect("read"), b"theirs");
+            assert_eq!(names_in(dir.path()), ["a.txt"]);
         }
 
         /// As long as the new file has a text, there might be no room for it in the old one.

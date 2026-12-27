@@ -7751,10 +7751,14 @@ mod tests {
                         let is_users = saves.is_some() || is_held_back;
                         prop_assert!(is_users || self.save_all, "nobody has saved it");
                         let there = self.files.get(&self.place[&id]).cloned();
-                        self.overwrite.retain(|asked| asked.0 != id);
-                        let last = self.overwrite.len();
-                        let place = if by_itself { last } else { 0 };
-                        self.overwrite.insert(place, (id, there));
+                        // One that is there already is about the file as it was then.
+                        let old = self.overwrite.iter().position(|asked| asked.0 == id);
+                        if !by_itself {
+                            let old = old.map(|old| self.overwrite.remove(old));
+                            self.overwrite.insert(0, old.unwrap_or((id, there)));
+                        } else if old.is_none() {
+                            self.overwrite.push((id, there));
+                        }
                     }
                     Effect::Quit => {
                         prop_assert!(self.quitting.is_some(), "nobody has quit");

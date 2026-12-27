@@ -2438,15 +2438,17 @@ impl Shell {
     }
 
     /// Ask `question`, before the others because the user has just asked for it, or after them
-    /// if it comes up `by_itself` (ADR-0275). If it is there already, the new one takes its
-    /// place, or comes first.
+    /// if it comes up `by_itself` (ADR-0275). One that is there already is still about the file
+    /// as it was when it came up, because the user may have read it (ADR-0271).
     fn ask(&mut self, question: Question, by_itself: bool) {
-        let end = self.questions.len();
-        let same = |q: &Question| q.key() == question.key();
-        let old = self.questions.iter().position(same).unwrap_or(end);
-        self.questions.remove(old); // nothing if it is not there
-        let place = if by_itself { old } else { 0 };
-        self.questions.insert(place, question);
+        let key = question.key();
+        let is_it = |q: &Question| q.key() == key;
+        if !by_itself {
+            let question = self.take_question(is_it).unwrap_or(question);
+            self.questions.push_front(question);
+        } else if !self.questions.iter().any(is_it) {
+            self.questions.push_back(question);
+        }
     }
 
     /// Take out the question that is `wanted`, for its answer or because it has no point any
@@ -12602,6 +12604,42 @@ mod tests {
             };
             assert_eq!(overwrite_question(&shell), question);
             assert_eq!(text_in(&path).as_deref(), Some(text));
+        }
+    }
+
+    #[test]
+    fn save_all_asks_again_if_the_file_changes_while_its_question_is_open() {
+        // The other file is written, or the save finds that it has changed too.
+        for other_has_changed in [false, true] {
+            let (mut shell, path, dir) = open_a_real_file();
+            let id = shell.core.active_doc().id;
+            let _ = shell.update(Message::Edit(paste("mine, ")));
+            std::fs::write(&path, "their text").expect("change the file");
+            update_and_finish(&mut shell, Message::Save);
+            let other = dir.path().join("b.txt");
+            std::fs::write(&other, "other").expect("make another file");
+            drop_file(&mut shell, &other);
+            let _ = shell.update(Message::Edit(paste("an")));
+            if other_has_changed {
+                std::fs::write(&other, "their other text").expect("change the file");
+            }
+            let slow = finish(shell.update(Message::QuitChoiceMade(QuitChoice::SaveAll)));
+            // The user reads this question, and nothing on the screen changes from now on.
+            assert_eq!(overwrite_question(&shell), Some(id));
+            std::fs::write(&path, "their newer text").expect("change the file");
+            // Now "Save all" comes to the file and asks the same.
+            for message in slow {
+                update_and_finish(&mut shell, message);
+            }
+            assert_eq!(overwrite_question(&shell), Some(id));
+            let choice = OverwriteChoice::Overwrite;
+            let overwrite = Message::OverwriteChoiceMade { id, choice };
+            assert!(!update_and_finish(&mut shell, overwrite.clone()));
+            assert_eq!(text_in(&path).as_deref(), Some("their newer text"));
+            assert_eq!(overwrite_question(&shell), Some(id), "a new version");
+            let closes = update_and_finish(&mut shell, overwrite);
+            assert_eq!(closes, !other_has_changed);
+            assert_eq!(text_in(&path).as_deref(), Some("mine, hello"));
         }
     }
 

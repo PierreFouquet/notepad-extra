@@ -110,6 +110,8 @@ The app shows which files have unsaved changes and asks before it throws any of 
   written and its tab was edited meanwhile, when `Save all` goes on with the next changed file, and when
   quitting asks once more.
 - If a save finds out only right before it writes that the file has changed, its question comes first too.
+- Each question is there once. If it comes up again, `Overwrite` is still about the file as it was the first
+  time.
 - A question that waits goes away when it has no point any more, for example because its tab was closed
   or saved.
 - A tab or the app that waits for the answer to a question does not close before that. Files that wait to

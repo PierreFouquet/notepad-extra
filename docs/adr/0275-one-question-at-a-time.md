@@ -30,8 +30,11 @@ The window shows one question at a time, and the others wait.
 - A save can also find out right before it writes that the file has changed (ADR-0271). It then asks at once,
   as if that had been known when the user pressed `Save`.
 - Several large files keep the order in which they were opened (#148).
-- Each question is there once. One that has no point any more goes away, also while it waits: its tab was
-  closed or saved, or nothing is unsaved.
+- Each question is there once. One that comes up again by itself stays as it is and where it is, because the
+  user may have read it. If the user has just asked for it once more, or a save finds out as above, it only
+  moves to the front. `Overwrite` is still about the file as it was when the question first came up.
+- A question that has no point any more goes away, also while it waits: its tab was closed or saved, or
+  nothing is unsaved.
 
 The message that the file of the active tab has changed is not one of them. It stays below the question, as
 before (ADR-0007).

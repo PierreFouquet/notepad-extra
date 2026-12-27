@@ -334,13 +334,19 @@ fn catastrophic_regex_pattern_stays_linear() {
     // `(a+)+$` is the best-known pattern that takes exponential time. An engine
     // that backtracks practically never finishes on a long run of 'a' that does not
     // end the line. The `regex` crate works without backtracking and answers at
-    // once. The test here is that it finishes at all, without a panic.
+    // once. An engine that gives up after some steps would miss the match at the end
+    // of the second text, and one that takes quadratic time takes about two minutes.
+    let started = Instant::now();
     let m = Matcher::new(r"(a+)+$", regex_opts()).expect("compiles");
     let evil = format!("{}!", "a".repeat(100_000)); // the '!' defeats the `$`
     assert_eq!(m.count(&evil), 0);
-    // Another well-known one. It only has to finish.
+    // Another well-known one.
     let m2 = Matcher::new(r"(x+x+)+y", regex_opts()).expect("compiles");
-    let _ = m2.count(&"x".repeat(100_000));
+    let run = "x".repeat(100_000);
+    assert_eq!(m2.count(&run), 0);
+    assert_eq!(m2.count(&format!("{run}y")), 1);
+    let elapsed = started.elapsed();
+    assert!(elapsed < Duration::from_secs(10), "it took {elapsed:?}");
 }
 
 #[test]

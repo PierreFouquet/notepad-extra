@@ -239,13 +239,11 @@ fn quitting_with_thousands_of_dirty_tabs_confirms_with_the_full_count() {
     // 3000 new unsaved tabs and the first blank one, which is clean.
     assert_eq!(s.docs.len(), 3001);
     let fx = update(&mut s, Message::QuitRequested);
-    assert!(
-        matches!(fx.as_slice(), [Effect::ConfirmQuit { dirty: 3000 }]),
-        "one prompt naming every dirty doc, and nothing else"
-    );
+    assert_eq!(fx, [Effect::ConfirmQuit], "one question and nothing else");
     assert_eq!(s.docs.len(), 3001, "the prompt changes nothing");
     // The user discards everything: one `Quit` and nothing else.
     let counted = s.unsaved();
+    assert_eq!(counted.len(), 3000);
     let discard_all = Message::QuitDiscardAll { counted };
     assert_eq!(update(&mut s, discard_all), vec![Effect::Quit]);
 }

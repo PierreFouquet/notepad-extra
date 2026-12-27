@@ -785,12 +785,12 @@ pub enum Effect {
     /// [`Message::TabCloseSave`], [`Message::TabCloseDiscard`], or nothing to cancel.
     /// `title` is the document's name, for the question.
     ConfirmClose { id: TabId, title: String },
-    /// The user wants to quit while `dirty` documents have unsaved changes (#69). This
-    /// also comes after [`Message::QuitSaveAll`] if something is still unsaved when the
-    /// last file is written. The shell shows one question for all of them, with their
+    /// The user wants to quit while documents have unsaved changes (#69). This also comes
+    /// after [`Message::QuitSaveAll`] if something is still unsaved when the last file is
+    /// written. The shell shows one question for all of [`State::unsaved`], with their
     /// number and the buttons "Save all", "Discard all" and "Cancel". It answers with
     /// [`Message::QuitSaveAll`], [`Message::QuitDiscardAll`], or nothing to cancel.
-    ConfirmQuit { dirty: usize },
+    ConfirmQuit,
     /// A save would overwrite the file of document `id`, which has changed on disk
     /// since we loaded or saved it (ADR-0130), or has bytes that could not be read
     /// ([`Document::lossy`], ADR-0224), or both. The shell must ask the user first.
@@ -1508,8 +1508,7 @@ fn quit_or_ask(state: &mut State) -> Vec<Effect> {
     state.saves_all = false;
     let is_given_up = |d: &Document| state.discarded.contains(&(d.id, d.revision));
     if state.docs.iter().any(|d| d.dirty() && !is_given_up(d)) {
-        let dirty = state.unsaved().len();
-        return vec![Effect::ConfirmQuit { dirty }];
+        return vec![Effect::ConfirmQuit];
     }
     if state.saves.is_empty() {
         return vec![Effect::Quit];
@@ -2373,7 +2372,7 @@ mod tests {
         update(&mut s, Message::Edited("newer".into()));
         let fx = update(&mut s, write_done(&save));
         assert!(!has_quit(&fx), "the new text would be lost");
-        assert_eq!(confirm_quit(&fx), Some(1));
+        assert_eq!(confirm_quit(&s, &fx), Some(1));
     }
 
     #[test]
@@ -3178,13 +3177,10 @@ mod tests {
         fx.iter().any(|e| matches!(e, Effect::Quit))
     }
 
-    /// The number of unsaved documents in the `ConfirmQuit` among the effects, if
-    /// there is one.
-    fn confirm_quit(fx: &[Effect]) -> Option<usize> {
-        fx.iter().find_map(|e| match e {
-            Effect::ConfirmQuit { dirty } => Some(*dirty),
-            _ => None,
-        })
+    /// The number of unsaved documents that the question about quitting is about, if the
+    /// effects ask it.
+    fn confirm_quit(s: &State, fx: &[Effect]) -> Option<usize> {
+        fx.contains(&Effect::ConfirmQuit).then(|| s.unsaved().len())
     }
 
     /// The user answers "Discard all", and the question has counted all that is unsaved.
@@ -3210,7 +3206,7 @@ mod tests {
         // The shell is asked to show the question, and nothing else happens. As
         // when closing one unsaved tab, no document goes away before the user has
         // answered.
-        assert_eq!(confirm_quit(&fx), Some(1));
+        assert_eq!(confirm_quit(&s, &fx), Some(1));
         assert!(!has_quit(&fx));
         assert_eq!(s.docs.len(), 1);
         assert!(s.active_doc().dirty());
@@ -3224,7 +3220,7 @@ mod tests {
         update(&mut s, Message::Edited("unsaved".into()));
         update(&mut s, Message::AboutOpened);
         let fx = update(&mut s, Message::QuitRequested);
-        assert_eq!(confirm_quit(&fx), Some(1));
+        assert_eq!(confirm_quit(&s, &fx), Some(1));
         assert!(!s.about_open());
     }
 
@@ -3237,7 +3233,7 @@ mod tests {
         update(&mut s, Message::NewTab);
         update(&mut s, Message::Edited("y".into())); // doc 2: dirty
         let fx = update(&mut s, Message::QuitRequested);
-        assert_eq!(confirm_quit(&fx), Some(2), "two of the three are dirty");
+        assert_eq!(confirm_quit(&s, &fx), Some(2), "two of the three are dirty");
         let unsaved: Vec<bool> = s.docs.iter().map(|d| s.is_unsaved(d.id)).collect();
         assert_eq!(unsaved, [false, true, true]);
         assert!(!s.is_unsaved(s.next_id), "there is no such tab");
@@ -3267,7 +3263,8 @@ mod tests {
             update(s, Message::QuitDiscardAll { counted })
         };
         let fx = discard(&mut s, &[a]);
-        assert_eq!(fx, [Effect::ConfirmQuit { dirty: 2 }]);
+        assert_eq!(fx, [Effect::ConfirmQuit]);
+        assert_eq!(s.unsaved().len(), 2);
         // Nothing else has changed: the first tab still closes when it is saved.
         let mut cancelled = s.clone();
         update(&mut cancelled, write_done(&save));
@@ -3275,11 +3272,13 @@ mod tests {
         // For both, the app waits for the save. An answer about fewer after that asks again too.
         assert_eq!(discard(&mut s, &[a, b]), []);
         let fx = discard(&mut s, &[a]);
-        assert_eq!(fx, [Effect::ConfirmQuit { dirty: 2 }]);
+        assert_eq!(fx, [Effect::ConfirmQuit]);
+        assert_eq!(s.unsaved().len(), 2);
         assert!(!has_quit(&update(&mut s, write_done(&save))));
         // As many are unsaved as the question said, but another one.
         let fx = discard(&mut s, &[a]);
-        assert_eq!(fx, [Effect::ConfirmQuit { dirty: 1 }]);
+        assert_eq!(fx, [Effect::ConfirmQuit]);
+        assert_eq!(s.unsaved().len(), 1);
         // If fewer are unsaved than the question said, nothing more is lost.
         assert!(has_quit(&discard(&mut s, &[a, b])));
     }
@@ -3441,9 +3440,9 @@ mod tests {
             let fx = update(&mut s, Message::QuitRequested);
             if expected == 0 {
                 prop_assert!(has_quit(&fx));
-                prop_assert!(confirm_quit(&fx).is_none());
+                prop_assert!(confirm_quit(&s, &fx).is_none());
             } else {
-                prop_assert_eq!(confirm_quit(&fx), Some(expected));
+                prop_assert_eq!(confirm_quit(&s, &fx), Some(expected));
                 prop_assert!(!has_quit(&fx));
             }
         }
@@ -5265,7 +5264,8 @@ mod tests {
         let fx = close_tab(&mut s, 0);
         assert!(matches!(fx.as_slice(), [Effect::ConfirmClose { id: asked, .. }] if *asked == id));
         let fx = update(&mut s, Message::QuitRequested);
-        assert_eq!(fx, [Effect::ConfirmQuit { dirty: 1 }]);
+        assert_eq!(fx, [Effect::ConfirmQuit]);
+        assert_eq!(s.unsaved().len(), 1);
         // An edit that is taken back does not make it a saved one either.
         update(&mut s, Message::Edited("abcd".into()));
         update(&mut s, Message::Undo);
@@ -5710,7 +5710,7 @@ mod tests {
         update(&mut s, Message::NewTab);
         update(&mut s, Message::Edited("typed later".into()));
         let fx = update(&mut s, Message::TabCloseDiscard(changed));
-        assert_eq!((has_quit(&fx), confirm_quit(&fx)), (false, Some(1)));
+        assert_eq!((has_quit(&fx), confirm_quit(&s, &fx)), (false, Some(1)));
         assert!(!s.closing_waits_for_save());
     }
 
@@ -5723,7 +5723,7 @@ mod tests {
         update(&mut s, Message::Edited("typed later".into()));
         let fx = saved(&mut s, a, "/t/a.txt");
         assert!(!has_quit(&fx), "the new text would be lost");
-        assert_eq!(confirm_quit(&fx), Some(1));
+        assert_eq!(confirm_quit(&s, &fx), Some(1));
     }
 
     #[test]
@@ -5739,10 +5739,8 @@ mod tests {
 
         let id = edited_and_changed_on_disk(&mut s, "/t/b.txt");
         update(&mut s, Message::QuitSaveAll);
-        assert_eq!(
-            confirm_quit(&update(&mut s, Message::QuitRequested)),
-            Some(1)
-        );
+        let fx = update(&mut s, Message::QuitRequested);
+        assert_eq!(confirm_quit(&s, &fx), Some(1));
         assert!(!has_quit(&saved(&mut s, id, "/t/b.txt")));
     }
 
@@ -6217,7 +6215,7 @@ mod tests {
         assert!(s.active_doc().dirty(), "the file will hold \"new\"");
         assert!(confirm_close(&close_tab(&mut s, 0)).is_some());
         let fx = update(&mut s, Message::QuitRequested);
-        assert_eq!(confirm_quit(&fx), Some(1));
+        assert_eq!(confirm_quit(&s, &fx), Some(1));
         update(&mut s, write_done(&save));
         assert!(s.active_doc().dirty());
 
@@ -6282,10 +6280,8 @@ mod tests {
         assert_eq!(writes(&fx), [("/t/a.txt", "newer")]);
         assert!(!has_quit(&fx));
         // Quitting once more starts over.
-        assert_eq!(
-            confirm_quit(&update(&mut s, Message::QuitRequested)),
-            Some(2)
-        );
+        let asks = update(&mut s, Message::QuitRequested);
+        assert_eq!(confirm_quit(&s, &asks), Some(2));
         assert_eq!(discard_all(&mut s), []);
         let fx = update(&mut s, write_done(&fx));
         assert!(has_quit(&fx) && asked(&fx).is_empty() && confirm_close(&fx).is_none());
@@ -6317,7 +6313,7 @@ mod tests {
         update(&mut s, Message::Edited("new sentence".into()));
         let fx = update(&mut s, write_done(&save));
         assert!(!has_quit(&fx));
-        assert_eq!(confirm_quit(&fx), Some(2), "it asks about both again");
+        assert_eq!(confirm_quit(&s, &fx), Some(2), "it asks about both again");
         // "Save all" saves both, with a question about the file that has changed.
         let mut other = s.clone();
         let id = other.docs[0].id;
@@ -6342,7 +6338,7 @@ mod tests {
         discard_all(&mut s);
         update(&mut s, Message::SetEncoding("Windows-1252".into()));
         let fx = update(&mut s, write_done(&save));
-        assert_eq!((has_quit(&fx), confirm_quit(&fx)), (false, Some(2)));
+        assert_eq!((has_quit(&fx), confirm_quit(&s, &fx)), (false, Some(2)));
     }
 
     #[test]
@@ -6370,7 +6366,7 @@ mod tests {
             let fx = update(&mut s, message);
             assert_eq!((fx.len(), writes(&fx).len()), (1, 0), "a question: {fx:?}");
             let fx = update(&mut s, write_done(&save));
-            assert_eq!((has_quit(&fx), confirm_quit(&fx)), (false, Some(1)));
+            assert_eq!((has_quit(&fx), confirm_quit(&s, &fx)), (false, Some(1)));
         }
     }
 
@@ -6395,7 +6391,7 @@ mod tests {
             let second = update(&mut s, answer);
             assert!(!has_quit(&update(&mut s, write_done(&save))));
             let fx = update(&mut s, write_done(&second));
-            assert_eq!((has_quit(&fx), confirm_quit(&fx)), (false, Some(1)));
+            assert_eq!((has_quit(&fx), confirm_quit(&s, &fx)), (false, Some(1)));
         }
     }
 
@@ -6413,7 +6409,7 @@ mod tests {
         let fx = update(&mut s, Message::SavePathChosen { id, path });
         assert_eq!(asked(&fx), [id]);
         let fx = update(&mut s, write_done(&save));
-        assert_eq!((has_quit(&fx), confirm_quit(&fx)), (false, Some(1)));
+        assert_eq!((has_quit(&fx), confirm_quit(&s, &fx)), (false, Some(1)));
     }
 
     #[test]
@@ -6435,7 +6431,7 @@ mod tests {
             assert_eq!(update(&mut s, message), []);
             update(&mut s, Message::Edited("typed".into()));
             let fx = update(&mut s, write_done(&save));
-            assert_eq!((asked(&fx), confirm_quit(&fx)), (vec![], Some(1)));
+            assert_eq!((asked(&fx), confirm_quit(&s, &fx)), (vec![], Some(1)));
         }
     }
 
@@ -6677,7 +6673,7 @@ mod tests {
                 Message::QuitRequested
             };
             let fx = update(&mut s, later);
-            assert!(confirm_close(&fx).is_some() || confirm_quit(&fx) == Some(1));
+            assert!(confirm_close(&fx).is_some() || confirm_quit(&s, &fx) == Some(1));
         }
     }
 
@@ -6862,7 +6858,7 @@ mod tests {
                         self.given_up.clear();
                         prop_assert!(self.closing.remove(&id).is_some(), "nobody has closed it");
                     }
-                    Effect::ConfirmQuit { .. } => {
+                    Effect::ConfirmQuit => {
                         self.given_up.clear();
                         prop_assert!(self.quitting.take().is_some(), "nobody has quit");
                     }

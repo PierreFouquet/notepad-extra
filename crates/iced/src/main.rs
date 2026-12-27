@@ -2714,7 +2714,7 @@ impl Shell {
             }
             // Ask before quitting with a bar in the window (#69, ADR-0171). Its buttons
             // send a [`Message::QuitChoiceMade`].
-            Effect::ConfirmQuit { .. } => {
+            Effect::ConfirmQuit => {
                 self.confirm_quit = Some(self.core.unsaved());
                 Task::none()
             }

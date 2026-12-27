@@ -19,7 +19,7 @@ use encoding_rs::{
     DecoderResult, EUC_JP, EncoderResult, Encoding, GB18030, GBK, ISO_8859_2, ISO_8859_15,
     SHIFT_JIS, UTF_8, UTF_16BE, UTF_16LE, WINDOWS_1252,
 };
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::ops::Range;
 
 /// The encoding of a document, and whether its file starts with a BOM.
@@ -281,6 +281,7 @@ fn decode_owned(mut bytes: Vec<u8>, had: Option<FileEncoding>) -> (String, FileE
     detector.feed(b"", true);
     let enc = detector.guess(None, Utf8Detection::Allow);
     if enc == WINDOWS_1252
+        && if_cut_off != enc
         && looks_cut_off(&bytes)
         && let Some((text, true)) = decode_up_to_a_cut(&bytes, if_cut_off)
     {
@@ -311,25 +312,29 @@ fn decode_up_to_a_cut(bytes: &[u8], enc: &'static Encoding) -> Option<(String, b
 /// Whether `bytes` are more likely a text in `GBK`, `Shift_JIS` or the like that ends in
 /// the middle of a letter than one in Windows-1252. The numbers are those of ADR-0267.
 fn looks_cut_off(bytes: &[u8]) -> bool {
-    if bytes.last().is_none_or(u8::is_ascii) {
+    let Some(&last) = bytes.last().filter(|last| !last.is_ascii()) else {
         return false;
-    }
+    };
     // Windows-1252 has nearly all of its letters from 0xC0 on, and its signs before that.
     // Read in it, a Chinese word looks like `·þÎñ`, with letters and signs side by side.
-    let is_sign = |byte: u8| (0x80..0xC0).contains(&byte);
-    let is_letter = |byte: u8| byte >= 0xC0;
-    let mut pairs = HashSet::new();
-    let ten_pairs = bytes.windows(2).any(|pair| {
-        let side_by_side =
-            is_sign(pair[0]) && is_letter(pair[1]) || is_letter(pair[0]) && is_sign(pair[1]);
-        side_by_side && pairs.insert(pair) && pairs.len() == 10
-    });
     let mut seen = [false; 256];
-    for &byte in bytes {
-        seen[usize::from(byte)] = true;
+    seen[usize::from(last)] = true;
+    let mut seen_pairs = vec![false; 1 << 16];
+    let mut pairs = 0;
+    for pair in bytes.windows(2) {
+        let (a, b) = (pair[0], pair[1]);
+        seen[usize::from(a)] = true;
+        if a.min(b) >= 0x80 && (a < 0xC0) != (b < 0xC0) {
+            let seen_before = &mut seen_pairs[usize::from(a) << 8 | usize::from(b)];
+            pairs += usize::from(!*seen_before);
+            *seen_before = true;
+            if pairs == 10 {
+                return true;
+            }
+        }
     }
     let different = |range: Range<usize>| seen[range].iter().filter(|&&seen| seen).count();
-    ten_pairs || pairs.len() >= 4 && 3 * different(0x80..0xC0) >= different(0x80..256)
+    pairs >= 4 && 3 * different(0x80..0xC0) >= different(0x80..256)
 }
 
 /// Decode `bytes` as `want` for "Reopen as…". A BOM of that encoding is not part of

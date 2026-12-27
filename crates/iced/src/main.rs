@@ -12307,6 +12307,7 @@ mod tests {
     /// change once.
     struct SharedFile {
         shell: Shell,
+        id: TabId,
         path: PathBuf,
         _dir: tempfile::TempDir,
         /// What the tab has loaded or saved last, and the time of the file then.
@@ -12318,6 +12319,9 @@ mod tests {
         touched: bool,
         /// What the app has not heard of yet.
         results: Vec<Message>,
+        /// Whether the file was loaded again during a save. Then the tab does not have that
+        /// text any more.
+        is_replaced: bool,
     }
 
     impl SharedFile {
@@ -12334,7 +12338,16 @@ mod tests {
                 let (disk, bytes) = result.as_ref().expect("the bytes of the file");
                 self.known = String::from_utf8(bytes.clone()).expect("UTF-8");
                 self.known_time = disk.modified.expect("a time");
+                self.is_replaced = self.shell.core.is_being_saved(self.id);
             }
+            let not_written = match &message {
+                Message::Saved {
+                    content,
+                    result: Err(_),
+                    ..
+                } => Some(content.clone()),
+                _ => None,
+            };
             let before = self.on_disk();
             let look = core::io::look_of(std::fs::metadata(&self.path));
             let results = finish(self.shell.update(message));
@@ -12351,6 +12364,14 @@ mod tests {
             }
             if can_ask && overwrite_question(&self.shell).is_some() {
                 self.asked_about = self.on_disk();
+            }
+            if let Some(text) = not_written {
+                let core = &self.shell.core;
+                let has_it = |doc: &core::Document| {
+                    doc.id == self.id && !self.is_replaced || doc.dirty() && doc.content() == text
+                };
+                let is_kept = core.docs.iter().any(has_it) || core.is_being_saved(self.id);
+                assert!(is_kept, "{text:?} was saved and is lost");
             }
         }
 
@@ -12401,12 +12422,14 @@ mod tests {
         #[test]
         fn no_content_of_another_program_is_lost_in_any_order(
             steps in proptest::collection::vec(0u8..20, 0..60),
+            end in 0u8..4,
         ) {
             let (shell, path, dir) = open_a_real_file();
             let id = shell.core.active_doc().id;
             let known_time = std::fs::metadata(&path).and_then(|file| file.modified());
             let mut file = SharedFile {
                 shell,
+                id,
                 path,
                 _dir: dir,
                 known: "hello".into(),
@@ -12414,6 +12437,7 @@ mod tests {
                 asked_about: None,
                 touched: false,
                 results: Vec::new(),
+                is_replaced: false,
             };
             for (n, step) in steps.into_iter().enumerate() {
                 let time = std::time::UNIX_EPOCH + std::time::Duration::from_secs(n as u64);
@@ -12458,9 +12482,27 @@ mod tests {
                     _ => {}
                 }
             }
-            file.catch_up();
-            file.send(Message::Save, false);
-            file.catch_up();
+            // The user closes the tab with "Don't Save" or loads the file again, and saves may
+            // still be running. Or the user saves once more.
+            match end {
+                0 => {
+                    let choice = CloseChoice::Discard;
+                    file.send(Message::TabClosed(0), false);
+                    file.send(Message::CloseChoiceMade { id, choice }, false);
+                }
+                1 if file.on_disk().is_some() => {
+                    file.send(Message::ReloadChangedFile(id), false);
+                    file.hear(file.results.len() - 1);
+                }
+                _ => {
+                    file.catch_up();
+                    file.send(Message::Save, false);
+                    file.catch_up();
+                }
+            }
+            while !file.results.is_empty() {
+                file.hear(0);
+            }
         }
     }
 

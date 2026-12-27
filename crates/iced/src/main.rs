@@ -12226,6 +12226,21 @@ mod tests {
     }
 
     #[test]
+    fn the_question_about_quitting_never_speaks_of_no_document() {
+        let (mut shell, _path, _dir) = open_a_real_file();
+        let _ = shell.update(Message::Edit(paste("mine, ")));
+        let save = shell.update(Message::Save);
+        let _ = shell.update(Message::QuitRequested);
+        assert_eq!(shell.confirm_quit, Some(1));
+        // The save works while the question is open, and nothing is unsaved any more.
+        for message in finish(save) {
+            update_and_finish(&mut shell, message);
+        }
+        assert!(!shell.core.active_doc().dirty());
+        assert_ne!(shell.confirm_quit, Some(0));
+    }
+
+    #[test]
     fn the_apps_own_saves_are_no_reason_to_ask() {
         let (mut shell, path, _dir) = open_a_real_file();
         // One save after the other, and the second one has waited for the first.

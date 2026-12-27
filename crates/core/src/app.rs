@@ -5201,6 +5201,11 @@ mod tests {
             };
             assert_eq!(expected(&fx), Some(known));
         }
+        // The file was deleted, and the answer comes before the shell has looked at it.
+        let mut gone = s.clone();
+        update(&mut gone, Message::DiskChanged { id, meta: GONE });
+        let fx = update(&mut gone, Message::OverwriteConfirmed { id, look: None });
+        assert_eq!(expected(&fx), Some(nothing));
         // The system's dialog has asked already, also about the tab's own file. The next save
         // expects what this one has written.
         for path in ["/t/new.txt", "/t/a.txt"] {

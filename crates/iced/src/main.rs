@@ -11781,6 +11781,28 @@ mod tests {
     }
 
     #[test]
+    fn a_save_of_another_file_does_not_touch_an_open_question() {
+        let (mut shell, path, dir) = open_a_real_file();
+        let id = shell.core.active_doc().id;
+        let _ = shell.update(Message::Edit(paste("mine, ")));
+        std::fs::write(&path, "their text").expect("change the file");
+        let other = dir.path().join("b.txt");
+        std::fs::write(&other, "other").expect("make another file");
+        open_file(&mut shell, other.to_str().expect("a UTF-8 path"), "other");
+        let _ = shell.update(Message::Edit(paste("an")));
+        let slow = finish(shell.update(Message::Save));
+        let _ = shell.update(Message::TabSelected(0));
+        update_and_finish(&mut shell, Message::Save);
+        assert_eq!(overwrite_question(&shell), Some(id));
+        deliver(&mut shell, slow);
+        assert_eq!(text_in(&other).as_deref(), Some("another"));
+        let choice = OverwriteChoice::Overwrite;
+        update_and_finish(&mut shell, Message::OverwriteChoiceMade { id, choice });
+        assert_eq!(overwrite_question(&shell), None, "one answer is enough");
+        assert_eq!(text_in(&path).as_deref(), Some("mine, hello"));
+    }
+
+    #[test]
     fn a_save_through_another_name_of_the_file_is_not_lost() {
         // The app takes these for two files (#465), so the first tab has not heard of it.
         let (mut shell, path, dir) = open_a_real_file();

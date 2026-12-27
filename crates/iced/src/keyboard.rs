@@ -209,7 +209,7 @@ impl Keyboard<'_> {
             }
             menu_open = true;
             if list.mouse_interaction(layout, cursor, renderer) != mouse::Interaction::None {
-                cursor = mouse::Cursor::Unavailable;
+                cursor = cursor.levitate();
             }
         }
         let shortcut = matches!(
@@ -325,6 +325,15 @@ impl Widget<Message, Theme, Renderer> for Keyboard<'_> {
         shell: &mut Shell<'_, Message>,
         viewport: &Rectangle,
     ) {
+        // A finger comes without a movement, and what is behind an open list needs one to know
+        // that something is above it (ADR-0273).
+        if let Event::Touch(touch::Event::FingerPressed { position, .. }) = event {
+            let position = *position;
+            let comes = Event::Mouse(mouse::Event::CursorMoved { position });
+            self.update(
+                tree, &comes, layout, cursor, renderer, clipboard, shell, viewport,
+            );
+        }
         self.give_out(tree, layout, renderer);
         let state = tree.state.downcast_mut::<State>();
         let waiting = if self.holds {
@@ -561,8 +570,10 @@ impl Overlay<Message, Theme, Renderer> for Above<'_> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::{follow, types};
+    use crate::pause::PAUSE;
+    use crate::tests::keep;
     use crate::{FindField, Message, Shell, on_event};
     use iced::advanced::renderer::{Headless, Style};
     use iced::advanced::{Clipboard, InputMethod, clipboard, input_method};
@@ -600,16 +611,18 @@ mod tests {
     /// The app without its window. Unlike iced's `Simulator` it keeps what the widgets
     /// remember from one event to the next, and it moves the caret when the shell asks
     /// for that.
-    struct App {
-        shell: Shell,
+    pub(crate) struct App {
+        pub(crate) shell: Shell,
         cache: Cache,
         renderer: iced::Renderer,
         cursor: Cursor,
         clipboard: Copied,
+        /// The time of the last frame. Nothing here waits for a real clock.
+        now: Instant,
     }
 
     impl App {
-        fn start() -> Self {
+        pub(crate) fn start() -> Self {
             let renderer = block_on(<iced::Renderer as Headless>::new(
                 Font::MONOSPACE,
                 Pixels(16.0),
@@ -621,18 +634,19 @@ mod tests {
                 renderer: renderer.expect("the software renderer"),
                 cursor: Cursor::Unavailable,
                 clipboard: Copied::default(),
+                now: Instant::now(),
             };
             app.send(Message::WindowResized(SIZE.width));
             app
         }
 
-        fn event(&mut self, event: Event) {
+        pub(crate) fn event(&mut self, event: Event) {
             self.events(&[event]);
         }
 
         /// One round of iced's own loop: the events that have arrived, all their messages,
         /// and then a new frame.
-        fn events(&mut self, events: &[Event]) {
+        pub(crate) fn events(&mut self, events: &[Event]) {
             if self.arrives(events) {
                 self.draws();
             }
@@ -650,7 +664,7 @@ mod tests {
 
         /// The messages of the widgets, then those of the shell's subscription. As in iced,
         /// the widgets only hear where the pointer is after all events.
-        fn messages(&mut self, events: &[Event]) -> Vec<Message> {
+        pub(crate) fn messages(&mut self, events: &[Event]) -> Vec<Message> {
             for event in events {
                 match event {
                     Event::Mouse(CursorMoved { position })
@@ -691,12 +705,12 @@ mod tests {
             updated
         }
 
-        fn send(&mut self, message: Message) {
+        pub(crate) fn send(&mut self, message: Message) {
             self.carry_out(vec![message]);
             self.draws();
         }
 
-        fn carry_out(&mut self, messages: Vec<Message>) {
+        pub(crate) fn carry_out(&mut self, messages: Vec<Message>) {
             let mut operations = Vec::new();
             for message in messages {
                 let Some(mut actions) = task::into_stream(self.shell.update(message)) else {
@@ -720,13 +734,48 @@ mod tests {
             self.cache = ui.into_cache();
         }
 
-        fn draws(&mut self) {
-            self.event(frame());
+        pub(crate) fn draws(&mut self) {
+            let frame = self.frame();
+            self.event(frame);
+        }
+
+        /// The next frame, 10 ms after the last one.
+        pub(crate) fn frame(&mut self) -> Event {
+            self.now += Duration::from_millis(10);
+            Event::Window(window::Event::RedrawRequested(self.now))
+        }
+
+        /// Nothing happens for this long. As in iced, only the frames are drawn that the
+        /// widgets have asked for.
+        pub(crate) fn waits(&mut self, time: Duration) {
+            let end = self.now + time;
+            loop {
+                match self.next_redraw() {
+                    window::RedrawRequest::NextFrame if self.now < end => {}
+                    // `next_redraw` takes a frame 10 ms later.
+                    window::RedrawRequest::At(at) if at <= end => {
+                        self.now = self.now.max(at - Duration::from_millis(10));
+                    }
+                    _ => break,
+                }
+            }
+            self.now = end;
+        }
+
+        /// Nothing happens until the questions on the screen can be answered.
+        pub(crate) fn pauses(&mut self) {
+            self.waits(PAUSE + Duration::from_millis(50));
+        }
+
+        /// The app is busy for this long, and draws nothing.
+        pub(crate) fn hangs(&mut self, time: Duration) {
+            self.now += time;
         }
 
         /// 100 pixels in a row from `place` on, once no widget asks for the next frame any more.
-        fn pixels_at(&mut self, place: Point) -> Vec<u8> {
+        pub(crate) fn pixels_at(&mut self, place: Point) -> Vec<u8> {
             loop {
+                let frame = self.frame();
                 let mut ui = UserInterface::build(
                     self.shell.view(),
                     SIZE,
@@ -735,7 +784,7 @@ mod tests {
                 );
                 let mut messages = Vec::new();
                 let (state, _) = ui.update(
-                    &[frame()],
+                    &[frame],
                     self.cursor,
                     &mut self.renderer,
                     &mut self.clipboard,
@@ -766,14 +815,19 @@ mod tests {
         }
 
         /// When the widgets want to be drawn again, asked with a new frame.
-        fn next_redraw(&mut self) -> window::RedrawRequest {
-            match self.widgets(&[frame()], &mut Vec::new()).0 {
+        pub(crate) fn next_redraw(&mut self) -> window::RedrawRequest {
+            let frame = self.frame();
+            self.redraw_after(&[frame])
+        }
+
+        pub(crate) fn redraw_after(&mut self, events: &[Event]) -> window::RedrawRequest {
+            match self.widgets(events, &mut Vec::new()).0 {
                 State::Updated { redraw_request, .. } => redraw_request,
-                State::Outdated => panic!("a frame changes nothing on the screen"),
+                State::Outdated => panic!("the events change nothing on the screen"),
             }
         }
 
-        fn types(&mut self, text: &str) {
+        pub(crate) fn types(&mut self, text: &str) {
             simulator::typewrite(text).for_each(|event| self.event(event));
         }
 
@@ -824,7 +878,7 @@ mod tests {
             self.events(&click.collect::<Vec<_>>());
         }
 
-        fn place_of<S>(&self, on: S) -> Point
+        pub(crate) fn place_of<S>(&self, on: S) -> Point
         where
             S: Selector + Send,
             S::Output: Bounded + Clone + Send + Sync + 'static,
@@ -849,7 +903,7 @@ mod tests {
             self.place_of("Editor font:") + Vector::new(80.0, 0.0)
         }
 
-        fn text(&self) -> &str {
+        pub(crate) fn text(&self) -> &str {
             self.shell.core.active_doc().content()
         }
 
@@ -891,7 +945,7 @@ mod tests {
     }
 
     /// The press of a key that types `c`.
-    fn character(c: &str) -> Event {
+    pub(crate) fn character(c: &str) -> Event {
         simulator::press_key(Key::Character(c.into()), Some(c.into()))
     }
 
@@ -904,19 +958,15 @@ mod tests {
         press
     }
 
-    fn frame() -> Event {
-        Event::Window(window::Event::RedrawRequested(Instant::now()))
-    }
-
     fn ctrl(key: &str) -> Event {
         with(Modifiers::COMMAND, character(key))
     }
 
-    fn moved(position: Point) -> Event {
+    pub(crate) fn moved(position: Point) -> Event {
         Event::Mouse(CursorMoved { position })
     }
 
-    fn click_at(place: Point) -> impl Iterator<Item = Event> {
+    pub(crate) fn click_at(place: Point) -> impl Iterator<Item = Event> {
         std::iter::once(moved(place)).chain(simulator::click())
     }
 
@@ -926,7 +976,7 @@ mod tests {
         [moved(from), press, moved(to), release]
     }
 
-    fn tap(position: Point) -> [Event; 2] {
+    pub(crate) fn tap(position: Point) -> [Event; 2] {
         let id = touch::Finger(0);
         let press = touch::Event::FingerPressed { id, position };
         [press, touch::Event::FingerLifted { id, position }].map(Event::Touch)
@@ -1009,7 +1059,7 @@ mod tests {
     }
 
     /// Open a file, as after a choice in the file dialog.
-    fn opened(path: &str, text: &str) -> Message {
+    pub(crate) fn opened(path: &str, text: &str) -> Message {
         Message::FileRead {
             file: FileToRead::opening(path),
             result: crate::tests::read_as(text),
@@ -1017,7 +1067,7 @@ mod tests {
     }
 
     /// Another program has written to the file of the active tab, so a question appears.
-    fn changed_on_disk(app: &App) -> Message {
+    pub(crate) fn changed_on_disk(app: &App) -> Message {
         let doc = app.shell.core.active_doc();
         Message::DiskChangeObserved {
             id: doc.id,
@@ -1491,9 +1541,10 @@ mod tests {
         app.clicks("About");
         app.event(Event::Window(window::Event::CloseRequested));
         assert!(!app.shell.core.about_open());
-        assert!(app.shell.confirm_quit.is_some());
+        assert!(app.shell.asks_to_quit().is_some());
+        app.pauses();
         app.clicks("Cancel");
-        assert!(app.shell.confirm_quit.is_none(), "one click is enough");
+        assert!(app.shell.asks_to_quit().is_none(), "one click is enough");
     }
 
     #[test]
@@ -1502,10 +1553,11 @@ mod tests {
         app.types("cat");
         app.event(Event::Window(window::Event::CloseRequested));
         app.clicks("About");
+        app.pauses();
         app.clicks("Cancel");
         assert!(!app.shell.core.about_open());
         assert!(
-            app.shell.confirm_quit.is_some(),
+            app.shell.asks_to_quit().is_some(),
             "the click was for the panel"
         );
     }
@@ -2054,8 +2106,98 @@ mod tests {
             let events = [before, vec![character("a"), close()]].concat();
             app.events(&events);
             assert_eq!(app.text(), "a", "{events:?}");
-            assert_eq!(app.shell.confirm_quit, Some(1), "{events:?}");
+            let asked = app.shell.asks_to_quit().map(|ids| ids.len());
+            assert_eq!(asked, Some(1), "{events:?}");
         }
+    }
+
+    /// Regression (#448). The letter and the click arrive while the window still says
+    /// "1 unsaved document.", and that one may be saved at the same moment.
+    #[test]
+    fn discard_all_right_after_a_letter_in_another_tab_asks_again() {
+        for is_saved in [false, true] {
+            let mut app = App::start();
+            app.send(opened("/tmp/notes.txt", "cat"));
+            app.types("a");
+            let id = app.shell.core.active_doc().id;
+            let content = app.text().to_owned();
+            let _ = app.shell.update(Message::Save);
+            app.event(ctrl("n"));
+            app.event(Event::Window(window::Event::CloseRequested));
+            app.pauses();
+            let place = app.place_of("Discard all");
+            let events: Vec<_> = [character("x")]
+                .into_iter()
+                .chain(click_at(place))
+                .collect();
+            let mut messages = app.messages(&events);
+            if is_saved {
+                messages.push(Message::Saved {
+                    id,
+                    path: "/tmp/notes.txt".into(),
+                    content,
+                    encoding: Default::default(),
+                    result: Ok(crate::tests::read_as("").expect("a text").0),
+                });
+            }
+            app.carry_out(messages);
+            app.draws();
+            let asked = app.shell.asks_to_quit().map(|ids| ids.len());
+            assert_eq!(asked, Some(if is_saved { 1 } else { 2 }), "{is_saved}");
+            // The next answer is about all that is unsaved.
+            app.pauses();
+            app.clicks_at(place);
+            assert_eq!(app.shell.asks_to_quit(), None);
+        }
+    }
+
+    /// #448. A letter in the document that was counted leaves the answer as it was.
+    #[test]
+    fn discard_all_right_after_a_letter_in_the_same_tab_quits() {
+        let mut app = App::start();
+        app.types("cat");
+        app.event(Event::Window(window::Event::CloseRequested));
+        app.pauses();
+        let place = app.place_of("Discard all");
+        let mut events = vec![character("x")];
+        events.extend(click_at(place));
+        app.events(&events);
+        assert_eq!(app.text(), "catx");
+        assert_eq!(app.shell.asks_to_quit(), None);
+    }
+
+    /// #448. The click on "Discard all" waits for the letter, and then for the click on "Wrap".
+    #[test]
+    fn discard_all_that_waits_twice_is_about_what_the_window_said_first() {
+        let mut app = App::start();
+        app.types("a");
+        app.event(ctrl("n"));
+        app.event(Event::Window(window::Event::CloseRequested));
+        app.pauses();
+        let mut events = vec![character("x")];
+        events.extend(click_at(app.place_of("Wrap")));
+        events.push(character("y"));
+        events.extend(click_at(app.place_of("Discard all")));
+        app.events(&events);
+        app.draws();
+        assert_eq!(app.text(), "xy");
+        let asked = app.shell.asks_to_quit().map(|ids| ids.len());
+        assert_eq!(asked, Some(2));
+    }
+
+    /// #448. A click from before there was a question is no answer to it.
+    #[test]
+    fn a_click_right_after_ctrl_q_does_not_discard_anything() {
+        let mut app = App::start();
+        app.types("cat");
+        app.event(Event::Window(window::Event::CloseRequested));
+        let place = app.place_of("Discard all");
+        app.pauses();
+        app.clicks("Cancel");
+        let mut events = vec![ctrl("q")];
+        events.extend(click_at(place));
+        app.events(&events);
+        assert!(app.shell.asks_to_quit().is_some());
     }
 
     /// #432. Dropping a file that is open goes to its tab, and a new size of the window
@@ -2269,7 +2411,8 @@ mod tests {
         app.arrives(&vec![[ctrl("n"), character("a")]; 5].concat());
         for _ in 0..5 {
             let mut messages = Vec::new();
-            let (state, _) = app.widgets(&[frame()], &mut messages);
+            let frame = app.frame();
+            let (state, _) = app.widgets(&[frame], &mut messages);
             let State::Updated { input_method, .. } = state else {
                 panic!("a frame changes nothing on the screen");
             };
@@ -2624,7 +2767,7 @@ mod tests {
     /// All texts, what is copied and what is open, and at the end a letter for whoever has
     /// the keyboard.
     fn state_of(app: &mut App) -> String {
-        let asked = app.shell.confirm_quit;
+        let asked = app.shell.asks_to_quit();
         app.types("!");
         let core = &app.shell.core;
         let texts: Vec<_> = core.docs.iter().map(|doc| doc.content()).collect();
@@ -3229,11 +3372,10 @@ mod tests {
         let column = click(&mut app);
         assert!(column > 200, "scrolled to the end of the line");
 
-        let question = changed_on_disk(&app);
-        let id = app.shell.core.active_doc().id;
+        app.send(changed_on_disk(&app));
+        assert_eq!(click(&mut app), column, "a question");
         for (what, message) in [
-            ("a question", question),
-            ("no question", Message::KeepMyChanges(id)),
+            ("no question", keep(&app.shell)),
             ("the find bar", Message::ToggleFind),
             ("no find bar", Message::ToggleFind),
             ("the right-click menu", Message::ContextMenuOpened),
@@ -3247,7 +3389,7 @@ mod tests {
         ] {
             app.send(message);
             // What covers the text would take the click, so look only once it is gone.
-            if what.starts_with("no ") || what == "a question" || what == "the find bar" {
+            if what.starts_with("no ") || what == "the find bar" {
                 assert_eq!(click(&mut app), column, "{what}");
             }
         }

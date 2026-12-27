@@ -25,6 +25,7 @@ Finding text in the active tab, replacing it, and going to a line by its number.
   cursor, and the cursor is at the end of it. So the next letter does not replace the selected match. A
   click in the text, closing the bar and another document give the keyboard to the text. A right-click
   does not.
+- After a click on a field, or a tap with a finger, what is typed goes only into that field.
 - A key that changes the text of a field while the button is still down there ends the selecting with the
   pointer, as letting go of the button does.
 - The search text, the replacement and the options are the same for all tabs, and are kept until the
@@ -136,6 +137,7 @@ Finding text in the active tab, replacing it, and going to a line by its number.
   `keyboard::tests::the_first_save_of_a_document_leaves_the_keyboard_in_the_find_bar`,
   `keyboard::tests::the_find_bar_opened_right_after_a_new_tab_has_the_keyboard`,
   `keyboard::tests::typing_goes_into_the_text_once_the_find_bar_is_closed`.
+- A tap on a field: `keyboard::tests::a_tap_on_a_field_takes_the_keyboard_from_the_text`.
 - A key while the button is down in a field:
   `keyboard::tests::a_key_that_changes_a_field_ends_the_drag_there`,
   `keyboard::tests::a_word_taken_over_during_a_drag_in_the_field_ends_it`,

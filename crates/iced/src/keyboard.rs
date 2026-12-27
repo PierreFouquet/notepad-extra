@@ -133,7 +133,8 @@ fn copies(event: &Event) -> bool {
     )
 }
 
-/// Finds out who has the keyboard.
+/// Finds out who has the keyboard, and sees to it that only one has it. The text does not
+/// hear of a tap on a field (#351) and would keep it. The fields come before the text.
 #[derive(Default)]
 struct Look(Option<Id>);
 
@@ -144,7 +145,10 @@ impl Operation for Look {
 
     fn focusable(&mut self, id: Option<&Id>, _bounds: Rectangle, state: &mut dyn Focusable) {
         if state.is_focused() {
-            self.0 = id.cloned();
+            match self.0 {
+                None => self.0 = id.cloned(),
+                Some(_) => state.unfocus(),
+            }
         }
     }
 }
@@ -2341,6 +2345,21 @@ mod tests {
         ("h", FindField::Replace),
         ("g", FindField::GoTo),
     ];
+
+    /// #544. The text does not hear of a tap, and went on typing too.
+    #[test]
+    fn a_tap_on_a_field_takes_the_keyboard_from_the_text() {
+        for (shortcut, field) in FIELDS {
+            let mut app = App::start();
+            app.shortcut(shortcut);
+            app.clicks_at(IN_THE_TEXT);
+            app.types("a");
+            app.events(&tap(app.place_of(field.id())));
+            app.types("b");
+            assert_eq!(app.shell.field_text(field), "b", "{field:?}");
+            assert_eq!(app.text(), "a", "{field:?}");
+        }
+    }
 
     /// #530. iced's field went on with the drag, looked for the word where it had been, and
     /// panicked if the text did not reach that far any more. Otherwise it selected something.

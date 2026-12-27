@@ -800,6 +800,8 @@ struct PendingLoad {
     file: FileToRead,
     /// What was measured, for the prompt. `None` if the file is not large.
     scan: Option<LargeFileScan>,
+    /// The file as it was read, to tell whether it is opened again (#410).
+    disk: DiskMeta,
 }
 
 /// What [`large_file_scan`] measured in a text that is over one of the limits.
@@ -2148,6 +2150,19 @@ impl Shell {
             .cloned()
     }
 
+    /// Whether a question about opening the file at `path` is waiting already (#410), by
+    /// this path or by another one (ADR-0221). By another path only if the file has the
+    /// same time, size and contents, so that the disk is not asked about every file that
+    /// waits.
+    fn waits_to_open(&self, path: &Path, disk: DiskMeta) -> bool {
+        let real = |path: &Path| path.canonicalize().ok();
+        let mut waiting = self.confirm_load.iter().filter(|p| p.file.tab.is_none());
+        waiting.any(|p| {
+            p.file.path == path
+                || p.disk == disk && real(&p.file.path).is_some_and(|open| Some(open) == real(path))
+        })
+    }
+
     /// Read the file of document `id` in the background, to see whether its content has
     /// changed. `base` is what the tab knows of it now. Ends in a
     /// [`Message::DiskChangeObserved`].
@@ -2241,11 +2256,15 @@ impl Shell {
             // that there are unsaved edits.
             let reopened = matches!(file.decode, core::Decode::Strict(_));
             if scan.is_some() || (reopened && self.loses_edits(&file)) {
+                if file.tab.is_none() && self.waits_to_open(&file.path, disk) {
+                    return Task::none();
+                }
                 let place = scan.map_or(0, |_| self.confirm_load.len());
                 let pending = PendingLoad {
                     id: self.next_load_id,
                     file,
                     scan,
+                    disk,
                 };
                 self.next_load_id += 1;
                 self.confirm_load.insert(place, pending);
@@ -2808,7 +2827,8 @@ impl Shell {
     /// goes across the whole tab.
     ///
     /// `name` comes from the frame's [`TabSplit`]. For a tab without unsaved changes it
-    /// is the borrowed title, so no new string is needed (#126).
+    /// is the borrowed title, so no new string is needed (#126), unless the name is not
+    /// UTF-8.
     fn tab_widget<'a>(
         i: usize,
         name: Cow<'a, str>,
@@ -2851,12 +2871,12 @@ impl Shell {
             .docs
             .iter()
             .map(|doc| {
-                // `dirty()` only reads a flag (#126). Only the marker needs a new
-                // string.
+                // `dirty()` only reads a flag (#126). Only the marker, and a name that
+                // is not UTF-8, need a new string.
                 if doc.dirty() {
                     Cow::Owned(format!("{} \u{2022}", doc.title()))
                 } else {
-                    Cow::Borrowed(doc.title())
+                    doc.title()
                 }
             })
             .collect();
@@ -2892,7 +2912,8 @@ impl Shell {
         let mut tabs = row![].spacing(0);
         for &i in &split.visible {
             // Cloning a borrowed name only copies a pointer. Only the name of a tab
-            // with unsaved changes is a real `String` clone (#126).
+            // with unsaved changes, or one that is not UTF-8, is a real `String` clone
+            // (#126).
             tabs = tabs.push(Self::tab_widget(
                 i,
                 split.names[i].clone(),
@@ -4181,7 +4202,7 @@ fn format_title(title: &str, dirty: bool) -> String {
 /// [`Effect::SetTitle`].
 fn window_title(core: &core::State) -> String {
     let doc = core.active_doc();
-    format_title(doc.title(), doc.dirty())
+    format_title(&doc.title(), doc.dirty())
 }
 
 async fn pick_open() -> Option<PathBuf> {
@@ -4790,7 +4811,8 @@ mod tests {
     fn tab_names_borrow_clean_titles_and_allocate_only_the_dirty_marker() {
         // `tab_split` runs once per frame (#126). The name of a tab without unsaved
         // changes has to be the document's own title, borrowed. Only a name with the
-        // "•" may be a new string. The `Cow` variant tells which it is.
+        // "•", or one that is not UTF-8, may be a new string. The `Cow` variant tells
+        // which it is.
         let (mut shell, _) = Shell::new();
         open_file(&mut shell, "/tmp/clean.txt", "clean");
         let _ = shell.update(Message::NewTab);
@@ -5811,6 +5833,11 @@ mod tests {
             id: 0,
             file: FileToRead::opening("/tmp/huge.log"),
             scan: Some(scan("", LARGE_FILE_LINES)),
+            disk: DiskMeta {
+                modified: None,
+                len: 0,
+                hash: 0,
+            },
         });
         let _ = shell.update(Message::LoadCancelled(front_id(&shell)));
         assert!(shell.confirm_load.is_empty(), "cancelling clears the bar");
@@ -6009,6 +6036,11 @@ mod tests {
             id: 0,
             file: FileToRead::opening("/tmp/huge.log"),
             scan: Some(scan("", LARGE_FILE_LINES)),
+            disk: DiskMeta {
+                modified: None,
+                len: 0,
+                hash: 0,
+            },
         };
         let base = "\u{201c}huge.log\u{201d} has 50000 lines (0.0 MiB). Opening it may take a \
                     while and, for the largest files, use several GB of memory.";
@@ -6032,6 +6064,11 @@ mod tests {
                 ..FileToRead::opening("/tmp/huge.log")
             },
             scan: Some(scan("", LARGE_FILE_LINES)),
+            disk: DiskMeta {
+                modified: None,
+                len: 0,
+                hash: 0,
+            },
         };
         let base = "\u{201c}huge.log\u{201d} has 50000 lines (0.0 MiB). Loading it again may \
                     take a while and, for the largest files, use several GB of memory.";
@@ -9401,9 +9438,10 @@ mod tests {
 
     #[test]
     fn a_large_file_that_is_opened_twice_gets_one_tab() {
-        // The app asks once for each time (#410). What was read before the question says
-        // nothing about the file as it is after the answer. Taking it for that hid a
-        // change by another program, and the next save overwrote it (#209).
+        // A file can still be asked about twice, for example if a link is pointed at
+        // another file that waits. What was read before a question says nothing about the
+        // file as it is after the answer. Taking it for that hid a change by another
+        // program, and the next save overwrote it (#209).
         let dir = tempfile::tempdir().expect("tempdir");
         let path = dir.path().join("a.txt");
         std::fs::write(&path, "old").expect("seed the file");
@@ -9414,6 +9452,11 @@ mod tests {
                 id,
                 file: FileToRead::opening(dir.path().join(name)),
                 scan: None,
+                disk: DiskMeta {
+                    modified: None,
+                    len: 0,
+                    hash: 0,
+                },
             });
         }
         let _ = shell.update(Message::LoadConfirmed(0));
@@ -9439,6 +9482,96 @@ mod tests {
         let doc = shell.core.active_doc();
         assert_eq!(doc.content(), "mine, old");
         assert!(!doc.disk_status.is_announced(), "no change since then");
+    }
+
+    #[test]
+    fn a_large_file_that_is_opened_again_before_the_answer_is_asked_about_once() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        std::fs::create_dir(dir.path().join("sub")).expect("a folder");
+        let (mut shell, _) = Shell::new();
+        let wide = ask_about_long_line(&mut shell, dir.path(), "wide.txt");
+
+        #[cfg(unix)]
+        std::os::unix::fs::symlink("wide.txt", dir.path().join("link.txt")).expect("a link");
+        let others = [
+            "wide.txt",
+            "wide.txt",
+            "./wide.txt",
+            "sub/../wide.txt",
+            #[cfg(unix)]
+            "link.txt",
+        ];
+        for other in others {
+            drop_file(&mut shell, &dir.path().join(other));
+            assert_eq!(queued(&shell), [&wide], "{other}");
+        }
+
+        // Another large file has its own question, and is asked about once too.
+        let second = ask_about_long_line(&mut shell, dir.path(), "second.txt");
+        drop_file(&mut shell, &second);
+        drop_file(&mut shell, &wide);
+        assert_eq!(queued(&shell), [&wide, &second]);
+
+        // After a "Cancel", opening the file asks again.
+        let _ = shell.update(Message::LoadCancelled(front_id(&shell)));
+        drop_file(&mut shell, &wide);
+        assert_eq!(queued(&shell), [&second, &wide]);
+    }
+
+    #[test]
+    fn a_waiting_file_that_measured_differently_is_not_looked_up() {
+        // The disk is asked for real paths on the window's thread, and a network drive
+        // may not answer, so only a waiting file with the same fingerprint is looked up.
+        // Here the file has changed in between, to another text of the same size, which
+        // shows it: it is asked about twice.
+        let dir = tempfile::tempdir().expect("tempdir");
+        std::fs::create_dir(dir.path().join("sub")).expect("a folder");
+        let (mut shell, _) = Shell::new();
+        let wide = ask_about_long_line(&mut shell, dir.path(), "wide.txt");
+        std::fs::write(&wide, "b".repeat(LARGE_FILE_LINE_BYTES)).expect("change the file");
+
+        // By the very same path the disk is not needed.
+        drop_file(&mut shell, &wide);
+        assert_eq!(queued(&shell), [&wide]);
+        let other = dir.path().join("sub/../wide.txt");
+        drop_file(&mut shell, &other);
+        assert_eq!(queued(&shell), [&wide, &other]);
+    }
+
+    #[test]
+    fn two_large_files_that_are_gone_are_still_two() {
+        // Neither has a real path any more, and that does not make them one file.
+        let (mut shell, _) = Shell::new();
+        for path in ["/nowhere/a.txt", "/nowhere/b.txt"] {
+            read_gated(&mut shell, path, "a".repeat(LARGE_FILE_LINE_BYTES));
+        }
+        assert_eq!(shell.confirm_load.len(), 2);
+    }
+
+    #[test]
+    fn a_question_about_loading_again_does_not_stand_for_opening_the_file() {
+        // By another path a changed file is not found in its tab (ADR-0221). The
+        // question to load that tab again opens nothing, so opening asks its own.
+        let dir = tempfile::tempdir().expect("tempdir");
+        std::fs::create_dir(dir.path().join("sub")).expect("a folder");
+        let path = dir.path().join("a.txt");
+        std::fs::write(&path, "old").expect("seed the file");
+        let (mut shell, _) = Shell::new();
+        drop_file(&mut shell, &path);
+        std::fs::write(&path, "a".repeat(LARGE_FILE_LINE_BYTES)).expect("change the file");
+        let id = shell.core.active_doc().id;
+        update_and_finish(&mut shell, Message::ReloadChangedFile(id));
+        assert_eq!(queued(&shell), [&path]);
+
+        let other = dir.path().join("sub/../a.txt");
+        drop_file(&mut shell, &other);
+        assert_eq!(queued(&shell), [&path, &other]);
+
+        // The other way round, the question about opening it does not stand for loading
+        // its tab again.
+        let _ = shell.update(Message::LoadCancelled(front_id(&shell)));
+        update_and_finish(&mut shell, Message::ReloadChangedFile(id));
+        assert_eq!(queued(&shell), [&other, &path]);
     }
 
     #[test]
@@ -10358,7 +10491,10 @@ mod tests {
         deliver(&mut shell, results);
 
         let first = shell.core.active_doc();
-        assert_eq!((first.title(), first.content()), ("first.txt", "mine, old"));
+        assert_eq!(
+            (first.title().into_owned(), first.content()),
+            ("first.txt".into(), "mine, old")
+        );
         assert!(first.disk_status.is_announced());
         assert_eq!(shell.active_editor().text(), "mine, old");
         shell.core.docs[1].clone()

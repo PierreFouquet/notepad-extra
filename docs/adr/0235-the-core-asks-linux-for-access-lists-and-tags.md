@@ -28,9 +28,9 @@ file.
 
 - No crate is new in the app. The crates for its windows already bring this version of `rustix` to
   Linux, with all the features that the core needs. It is pure Rust, and its licence fits
-  (ADR-0096, ADR-0097). On Windows and macOS it is not part of the build. Only the lockfile of the
-  fuzz crate gets longer, by four entries. When those crates move to `rustix` 2, the core has to
-  follow.
+  (ADR-0096, ADR-0097). On Windows it is not part of the build, and on macOS only for ADR-0270. Only
+  the lockfile of the fuzz crate gets longer, by four entries. When those crates move to `rustix` 2,
+  the core has to follow.
 - In a folder that gives an attribute to every new file, such as an access list or the compression
   of btrfs, both files have the same one, and the save swaps. That should also hold for the labels
   of SELinux, which was not tried. In the worst case, every save there writes into the old file as

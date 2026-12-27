@@ -1,6 +1,6 @@
 # ADR-0273: A question can be answered half a second after it is on the screen
 
-Status: accepted
+Status: proposed
 Date: 2026-12-27
 Issue: #305
 Governs: crates/iced/src/pause.rs, crates/iced/src/main.rs

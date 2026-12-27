@@ -262,3 +262,4 @@ keeps it when the file is saved, and never loses a letter by saving in one that 
 | #214 | `Save As` onto the same file asks too before bytes that could not be read are lost (ADR-0224) | accepted |
 | #338 | The question about unsaved changes before `Reopen as…` goes away when the tab has none any more, for example because Undo has taken them back. The tab stays as it is, and the file is not read again | accepted |
 | #377 | For a large file that is not UTF-8, the encoding is guessed from its first part only, so that it opens faster (ADR-0259) | accepted |
+| #305 | The app ignores an answer that comes within about half a second after a question or message with buttons appears (ADR-0273). So a double click on an entry of `Reopen as…` no longer answers the question that it brings up | accepted |

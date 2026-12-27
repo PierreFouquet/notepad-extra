@@ -1,0 +1,64 @@
+# ADR-0273: A question can be answered half a second after it is on the screen
+
+Status: accepted
+Date: 2026-12-27
+Issue: #305
+Governs: crates/iced/src/pause.rs, crates/iced/src/main.rs
+
+## Context
+
+Questions and messages with buttons all appear under the tabs, and often one takes the place of
+another. So the second click of a double click could answer a question that nobody had read: a double
+click on `Overwrite` also overwrote the next file. The app now ignores an answer that comes within
+about half a second after a question or message with buttons appears. This is about where that is done,
+and from when the time counts.
+
+A question is on the screen later than it is in the state, because the window has to be drawn first.
+With a large file, that takes seconds. iced does not say when a click was made. A click from that time
+comes in when the window is there, and looks like a new one.
+
+Two other ways were possible:
+
+- The shell writes down when it asks something, for each kind of question. But it does not know when
+  the question is on the screen, nor how old a click is.
+- The widget around the window (ADR-0226) sees every click. But it would have to find out which question
+  is under it, and it cannot see that one question went away and another came between two frames.
+
+## Decision
+
+Every question and every message with buttons is put into one widget, `pause`. It keeps clicks and taps
+from the buttons until the question has been on the screen for half a second. A click counts only if the
+button went down after that.
+
+The time runs from the second frame, because only then is it sure that the first one was drawn. It ends
+with the frame after the one in which the half second was up. If the app was busy, that frame comes late,
+and the clicks from before it arrive right after it.
+
+The pause begins again when
+
+- the words change: the next file, another kind of question, or a number;
+- it is about another file with the same name;
+- the question gets another place, for example because one above it has come or gone;
+- it went away and is back.
+
+It does not begin again when the user types, selects another tab or changes the theme and the words stay
+the same. Nor does it if the file changes once more while the app already says that it changed.
+Otherwise nobody could answer while a program writes to the file all the time.
+
+During the pause the buttons look as they always do. Another look would be a new element (ADR-0118).
+
+## Consequences
+
+- The core does not know about the pause and needs no clock.
+- After the pause, a button works without moving the pointer.
+- A click that was made while the app was busy is ignored too, even if the question had been there for a
+  long time. The user has to click once more.
+- The `×` of an error waits as well, because an error with other words can take its place.
+- A new question or message with buttons has to be put into `pause` by hand. No test finds one that is
+  not.
+- No question can be answered with the keyboard today. When that comes (#82, #242), `pause` has to keep
+  the keys back as well.
+- A question makes the window draw three more frames than before, and then no more.
+- An answer that was given in time can still meet a change that the app hears of at the same moment. So
+  `Keep mine` and `Keep in editor` say what the message on the screen said. If that is no longer so, they
+  do nothing.

@@ -378,3 +378,4 @@ decision to the user.
 | #214 | If parts of a file could not be read, the app asks before the first save over it. This also holds for closing and quitting (ADR-0224); see [encodings](encodings.md) | accepted |
 | #214 | An open question about overwriting a file goes away by itself when the file is read again or an earlier save of it is done. This holds for a file that changed on disk and for one with parts that could not be read. Reading it again also calls off a close or a quit that waited for the answer | accepted |
 | #313 | The question about overwriting a file goes away with its tab, and quitting goes on | accepted |
+| #305 | The app ignores an answer that comes within about half a second after a question or message with buttons appears (ADR-0273). So a double click on `Overwrite` no longer overwrites the next file, nor presses `Reload` in the announcement for another one | accepted |

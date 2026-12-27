@@ -97,3 +97,4 @@ file is stored. An error is shown there too.
 | --- | --- | --- |
 | #157 | Written down as it is today | accepted |
 | #155 | In text with single carriage returns, the status bar and `Go to line:` count the lines that the editor shows | accepted |
+| #305 | The app ignores an answer that comes within about half a second after a question or message with buttons appears (ADR-0273). That is so for the `×` of an error too | accepted |

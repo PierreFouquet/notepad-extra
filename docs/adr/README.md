@@ -261,3 +261,4 @@ Code, scripts and rules point to a decision by its number, such as ADR-0030.
 | [0266](0266-a-tab-is-drawn-four-columns-wide.md) | A tab is drawn four columns wide | accepted |
 | [0269](0269-a-save-is-done-when-the-text-is-on-the-drive.md) | A save is done when the text is on the drive | accepted |
 | [0270](0270-on-a-mac-a-save-has-a-second-way-to-wait.md) | On a Mac, a save asks for the ordinary wait if the strict one is refused | accepted |
+| [0273](0273-a-question-can-be-answered-after-a-pause.md) | A question can be answered half a second after it is on the screen | accepted |

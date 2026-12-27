@@ -10119,6 +10119,42 @@ mod tests {
         }
     }
 
+    /// The package tests take an app for crashed by what it wrote to stderr. Each of them
+    /// has to look for what the app writes (#276). The two for Linux share one file.
+    #[test]
+    fn the_package_tests_look_for_what_the_app_writes_when_it_fails() {
+        let pattern = format!("panicked at|^{}", crate::failure::PREFIX);
+        for (script, text, expected) in [
+            (
+                "smoke-common.sh",
+                include_str!("../../../packaging/smoke-common.sh"),
+                format!("\nCRASH='{pattern}'\n"),
+            ),
+            (
+                "smoke-linux.sh",
+                include_str!("../../../packaging/smoke-linux.sh"),
+                r#"grep -qE "$CRASH" "$WORK/app.log""#.into(),
+            ),
+            (
+                "smoke-desktop.sh",
+                include_str!("../../../packaging/smoke-desktop.sh"),
+                r#"grep -qE "$CRASH" "$HOME/app.log""#.into(),
+            ),
+            (
+                "smoke-macos.sh",
+                include_str!("../../../packaging/smoke-macos.sh"),
+                format!(r#"grep -qE '{pattern}' "$WORK/stderr""#),
+            ),
+            (
+                "smoke-windows.ps1",
+                include_str!("../../../packaging/smoke-windows.ps1"),
+                format!(r#"Select-String "{pattern}""#),
+            ),
+        ] {
+            assert!(text.contains(&expected), "{script}: no {expected:?}");
+        }
+    }
+
     /// The scripts install the packaging tools in the versions that
     /// `packaging/tool-versions.env` names (#145, ADR-0085). Nothing in the packaging
     /// scripts or the workflows installs one of them in another way.

@@ -357,7 +357,9 @@ case "${1:-}" in
     exit
     ;;
   --texts)
-    render_texts
+    # As --write and --check make them, where bash does not stop by itself at an error.
+    all_texts="$(render_texts)"
+    printf '%s\n' "$all_texts"
     exit
     ;;
 esac

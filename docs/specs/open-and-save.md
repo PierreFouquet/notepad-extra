@@ -55,6 +55,19 @@ How files are opened and saved. The app changes nothing in them that the user di
   name (a hard link), if a new one would get another owner, group, access list, tag or label or would
   not be encrypted like the old one (ADR-0235), if the user may not write in the folder, and on drives
   such as a USB stick with FAT or a Windows share (ADR-0241, #407).
+- On Windows too, the old text stays in the file until all of the new one is on the drive. Then Windows
+  swaps the two files (ADR-0262). That goes for drives with NTFS, the usual file system of Windows, that
+  are in the computer or plugged into it. They need room for both texts, as on Linux.
+- Such a save keeps the access rights, the time at which the file was created, whether it is hidden, and
+  its extra streams, for example the note that it was downloaded. The file then belongs to the user who
+  saved it. If it was opened through a symbolic link, the link stays.
+- A crash on Windows can leave the second file there too. In the moment of the swap there is no file
+  under the name. If the crash comes right then, both texts are beside it: the new one in a file like
+  `notes.txt.525d152d2504878b.tmp`, the old one in `notes.txt.525d152d2504878b.old.tmp`.
+- On Windows, the text goes straight into the old file if a swap is not known to be safe. Then a full disk
+  or a crash can still leave it incomplete. That is so on network drives and on drives without NTFS, such
+  as a USB stick with FAT, if the file has a second name (a hard link), is compressed or encrypted, or is
+  open in another program, and if no new file can be made in the folder (ADR-0262).
 - A save is done only when the text is on the drive, so a network drive that is full gives an error too. Its
   file can be cut off then, but the text is still in the tab, which stays unsaved. The system cannot wait
   for everything, for example not for a pipe or for some network drives. There, a save is done once the
@@ -115,8 +128,9 @@ How files are opened and saved. The app changes nothing in them that the user di
 - #240: a message stays when another tab is selected, and does not name the file it is about.
   It also hides the status bar, so after a save was refused because of the encoding, the list that
   changes the encoding cannot be reached until the message is closed.
-- #397: on Windows and macOS, a save empties the file and then fills it. If the disk is full or the
-  app is ended in the middle of it, the file can be left incomplete (ADR-0236).
+- #397: on macOS, a save empties the file and then fills it. If the disk is full or the app is ended in
+  the middle of it, the file can be left incomplete (ADR-0236). On Windows, that can still happen where a
+  save does not swap (ADR-0262).
 - #407: on Linux, the same can happen on every type of drive where a swap was not tried yet (#437), for
   example on Windows shares, NTFS disks, USB sticks with FAT or exFAT, NFS and drives that a program
   provides instead of the system (FUSE), such as sshfs (ADR-0241).
@@ -181,6 +195,20 @@ How files are opened and saved. The app changes nothing in them that the user di
   `io::tests::replacing::a_file_in_a_folder_without_the_right_to_write_is_saved`,
   `io::tests::replacing::a_read_only_file_is_not_replaced`,
   `io::tests::replacing::a_pipe_is_written_to_and_stays`.
+- On Windows:
+  `io::tests::replacing_on_windows::a_new_file_takes_over_what_belongs_to_the_old_one`,
+  `io::tests::replacing_on_windows::a_link_stays_and_the_file_behind_it_is_replaced`,
+  `io::tests::replacing_on_windows::until_the_swap_both_texts_are_whole`,
+  `io::tests::replacing_on_windows::if_a_swap_stops_halfway_the_old_file_gets_its_name_back`,
+  `io::tests::replacing_on_windows::a_file_with_two_names_keeps_both`,
+  `io::tests::replacing_on_windows::a_program_that_has_the_file_open_sees_the_new_text`,
+  `io::tests::replacing_on_windows::a_file_with_an_unusual_attribute_keeps_it`,
+  `io::tests::replacing_on_windows::a_file_is_not_replaced_if_a_new_one_gets_other_attributes`,
+  `io::tests::replacing_on_windows::a_save_marks_the_file_for_backup_programs`,
+  `io::tests::replacing_on_windows::a_file_is_saved_where_no_other_can_be_made_beside_it`,
+  `io::tests::replacing_on_windows::a_file_in_a_folder_where_none_can_be_added_is_saved`,
+  `io::tests::replacing_on_windows::a_read_only_file_is_not_replaced`,
+  `io::tests::replacing_on_windows::a_file_whose_name_is_not_unicode_is_saved`.
 - Waiting for the drive: `io::tests::replacing::a_save_that_does_not_swap_waits_for_the_disk`,
   `io::tests::replacing::an_error_that_comes_while_waiting_is_an_error_of_the_save`,
   `io::tests::replacing::a_save_to_a_full_drive_fails`,
@@ -241,6 +269,13 @@ How files are opened and saved. The app changes nothing in them that the user di
   fails if the save does not ask for it any more. The save itself was tried by hand in a virtual machine,
   on ext4 and through overlayfs. On f2fs, a save writes into the old file in any case (#407), so there it
   was tried with a copy of the code that swaps on f2fs too.
+- No test: on Windows, a full disk, a drive without NTFS and a network drive, since a test may not make
+  drives. Nor an app that is ended in the middle of a save. The tests for Windows need NTFS where the
+  temporary files are.
+- No test: on Windows, nobody else can open the new file while it is written, and the text is on the drive
+  before the swap.
+- Only if the user may make symbolic links, as on GitHub's machines: on Windows a link stays. Elsewhere the
+  test says that it sees nothing.
 - Only if root runs the tests: a file of another owner keeps it. Only if an ordinary user runs them, as
   in CI: a read-only file is not replaced, and a tag that may not be read stays.
 - No test: the system's file pickers themselves.

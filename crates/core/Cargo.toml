@@ -39,6 +39,11 @@ unicode-segmentation = "1"
 [target.'cfg(target_os = "linux")'.dependencies]
 rustix = { version = "1", default-features = false, features = ["std", "fs"] }
 
+# Saving on Windows (#397): swaps in a new file that keeps the access rights and the
+# extra streams of the old one (ADR-0262).
+[target.'cfg(windows)'.dependencies]
+winsafe = { version = "0.0.29", features = ["kernel"] }
+
 [dev-dependencies]
 proptest = "1"
 tempfile = "3.6"

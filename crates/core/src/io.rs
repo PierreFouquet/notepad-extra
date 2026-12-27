@@ -137,7 +137,7 @@ pub fn write_file_bytes(
     bytes: &[u8],
     expected: Option<Expected>,
 ) -> Result<(), NotSaved> {
-    if !swap_in(path, bytes, expected)? {
+    if !swap_in(path, bytes, expected, wait_for_disk)? {
         check(path, expected, read_fingerprint)?;
         create_parent(path)?;
         write_to_disk(File::create(path)?, bytes)?;
@@ -201,10 +201,16 @@ fn save_failed(e: io::Error) -> String {
 
 /// Put a new file with `bytes` in the place of the `expected` one at `path`. `false` means that
 /// nothing has changed, because there is no file yet or because a new one would lose something.
-/// Then `bytes` have to be written into `path` itself (ADR-0236). After an error the old file is
-/// still whole, and nothing may be written into it.
+/// Then `bytes` have to be written into `path` itself (ADR-0236). After an error the file has the
+/// whole old text or the whole new one, and nothing may be written into it. `wait` returns when
+/// what was done to a file or a folder is on the disk.
 #[cfg(target_os = "linux")]
-fn swap_in(path: &Path, bytes: &[u8], expected: Option<Expected>) -> Result<bool, NotSaved> {
+fn swap_in(
+    path: &Path,
+    bytes: &[u8],
+    expected: Option<Expected>,
+    wait: impl Fn(&File) -> io::Result<()>,
+) -> Result<bool, NotSaved> {
     use io::ErrorKind::{InvalidFilename, PermissionDenied, ReadOnlyFilesystem, ResourceBusy};
     use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
 
@@ -252,7 +258,7 @@ fn swap_in(path: &Path, bytes: &[u8], expected: Option<Expected>) -> Result<bool
     };
     // Without `mode`, somebody who may not read the old file could open the new one now and
     // read the text as soon as it is there.
-    let (temp, file) = match new_file_beside(&target, File::options().mode(old.mode())) {
+    let (temp, mut file) = match new_file_beside(&target, File::options().mode(old.mode())) {
         Err(e) if NO_NEW_FILE.contains(&e.kind()) => return Ok(false),
         created => created?,
     };
@@ -262,13 +268,24 @@ fn swap_in(path: &Path, bytes: &[u8], expected: Option<Expected>) -> Result<bool
     {
         return Ok(false);
     }
-    write_to_disk(file, bytes)?;
+    file.write_all(bytes)?;
+    wait(&file)?; // or the swap could get to the disk before the text
     // Not earlier: until here, another program can still change the file.
     check(path, expected, read_fingerprint)?;
     match fs::rename(&temp.0, &target) {
-        Err(e) if NO_NEW_FILE.contains(&e.kind()) => Ok(false),
-        renamed => Ok(renamed.map(|()| true)?),
+        Err(e) if NO_NEW_FILE.contains(&e.kind()) => return Ok(false),
+        renamed => renamed?,
     }
+    // Without these waits, a power cut right after the save can bring the old text back. They come
+    // in this order and while `old_file` is still open (ADR-0264).
+    wait(&file)?;
+    if let Some(folder) = target.parent() {
+        match File::open(folder) {
+            Err(e) if e.kind() == PermissionDenied => {} // the user may not list the folder
+            folder => wait(&folder?)?,
+        }
+    }
+    Ok(true)
 }
 
 /// The extended attributes of a file by their names.
@@ -324,7 +341,12 @@ fn is_encrypted(answer: rustix::io::Result<rustix::fs::Statx>) -> Option<bool> {
 /// Always `false`. On Windows and macOS a new file would lose access rights or tags, and
 /// the standard library does not show them (ADR-0236).
 #[cfg(not(target_os = "linux"))]
-fn swap_in(_: &Path, _: &[u8], _: Option<Expected>) -> Result<bool, NotSaved> {
+fn swap_in(
+    _: &Path,
+    _: &[u8],
+    _: Option<Expected>,
+    _: impl Fn(&File) -> io::Result<()>,
+) -> Result<bool, NotSaved> {
     Ok(false)
 }
 
@@ -350,12 +372,17 @@ fn new_file_beside(path: &Path, options: &mut OpenOptions) -> io::Result<(TempFi
     Ok((TempFile(temp), file))
 }
 
-/// Write `bytes` to `file` and wait until they are on the disk, unless the system cannot wait
-/// for this file (ADR-0269). Without the `sync_all`, a rename that follows could get there
-/// before them, and nobody would hear that a network drive is full.
+/// Write `bytes` to `file` and wait until they are on the disk. Without the wait, a rename that
+/// follows could get there before them, and nobody would hear that a network drive is full.
 fn write_to_disk(mut file: File, bytes: &[u8]) -> io::Result<()> {
     file.write_all(bytes)?;
-    waited(file.sync_all(), || ordinary_wait(&file))
+    wait_for_disk(&file)
+}
+
+/// Wait until what was done to `file`, which can be a folder, is on the disk, unless the system
+/// cannot wait for it (ADR-0269).
+fn wait_for_disk(file: &File) -> io::Result<()> {
+    waited(file.sync_all(), || ordinary_wait(file))
 }
 
 /// Whether the text is on the disk, if `strict` is what `sync_all` said. The `ordinary` wait
@@ -1322,6 +1349,21 @@ mod tests {
         }
 
         #[test]
+        fn a_file_in_a_folder_that_may_not_be_listed_is_replaced() {
+            let dir = tempdir().expect("tempdir");
+            let path = dir.path().join("a.txt");
+            let _old = seed(&path);
+            let before = identity(&path);
+            let may = |mode| fs::set_permissions(dir.path(), fs::Permissions::from_mode(mode));
+            may(0o300).expect("chmod");
+            let saved = write_file_bytes(&path, b"new");
+            may(0o700).expect("chmod"); // or the folder could not be removed
+            assert_eq!(saved, Ok(()));
+            assert_ne!(identity(&path), before);
+            assert_eq!(names_in(dir.path()), ["a.txt"]);
+        }
+
+        #[test]
         fn a_read_only_file_is_not_replaced() {
             let dir = tempdir().expect("tempdir");
             let path = dir.path().join("a.txt");
@@ -1336,6 +1378,57 @@ mod tests {
             let after = fs::metadata(&path).expect("metadata");
             assert_eq!(after.permissions().mode() & 0o777, 0o444);
             assert_eq!(names_in(dir.path()), ["a.txt"]);
+        }
+
+        /// Regression (#528): after a power cut the old text could be back. A test cannot cut the
+        /// power, so this looks at what is there each time the save waits.
+        #[test]
+        fn a_save_waits_for_the_text_and_then_for_the_swap() {
+            let dir = tempdir().expect("tempdir");
+            let path = dir.path().join("a.txt");
+            fs::write(&path, "old").expect("seed the file");
+            let old = identity(&path);
+            // FAT frees the old text when the last program closes the old file.
+            let old_is_open = || {
+                let mut open = fs::read_dir("/proc/self/fd").expect("the open files");
+                open.any(|file| {
+                    fs::metadata(file.expect("one").path()).is_ok_and(|f| f.ino() == old)
+                })
+            };
+            let waits = RefCell::new(Vec::new());
+            let wait = |file: &File| {
+                let file = file.metadata()?;
+                assert!(file.is_dir() || file.len() == 3, "the text is not whole");
+                let text = fs::read_to_string(&path)?;
+                waits.borrow_mut().push((file.ino(), text, old_is_open()));
+                Ok(())
+            };
+            assert_eq!(swap_in(&path, b"new", None, wait), Ok(true));
+            let (new, folder) = (identity(&path), identity(dir.path()));
+            let expected = [(new, "old"), (new, "new"), (folder, "new")];
+            let expected = expected.map(|(file, text)| (file, text.to_owned(), true));
+            assert_eq!(waits.into_inner(), expected);
+        }
+
+        #[test]
+        fn an_error_of_any_wait_is_an_error_of_the_save_and_leaves_a_whole_text() {
+            for (failing, text_left) in [(1, "old"), (2, "new"), (3, "new")] {
+                let dir = tempdir().expect("tempdir");
+                let path = dir.path().join("a.txt");
+                fs::write(&path, "old").expect("seed the file");
+                let waits = Cell::new(0);
+                let wait = |_: &File| {
+                    waits.set(waits.get() + 1);
+                    if waits.get() == failing {
+                        return Err(Errno::IO.into());
+                    }
+                    Ok(())
+                };
+                let failed = Err(io::Error::from(Errno::IO).into());
+                assert_eq!(swap_in(&path, b"new", None, wait), failed, "{failing}");
+                assert_eq!(fs::read_to_string(&path).expect("read"), text_left);
+                assert_eq!(names_in(dir.path()), ["a.txt"]);
+            }
         }
 
         /// How many bytes this thread has thrown away before they were on a disk, for example
@@ -1357,9 +1450,8 @@ mod tests {
             assert!(shows || may_be_blind, "this test sees nothing here");
         }
 
-        /// There is no old file here, so the save writes into `path` itself.
         #[test]
-        fn a_save_that_does_not_swap_waits_for_the_disk() {
+        fn a_save_waits_for_the_disk_with_and_without_a_swap() {
             // The usual folder for tests can be in memory, where there is no disk to wait for.
             // The folder of the test program hardly ever is.
             let program = std::env::current_exe().expect("the test program");
@@ -1386,8 +1478,15 @@ mod tests {
             let without = not_on_the_disk_after(&write);
             let with = not_on_the_disk_after(&write_and_wait);
             check_that_waiting_shows(without > with);
+            // There is no old file, so this writes into `path` itself.
             let save = || write_file_bytes(&path, &text).expect("save");
             assert_eq!(not_on_the_disk_after(&save), with);
+            // The old file is empty, so that nothing of it can be thrown away.
+            let save_over = || {
+                File::create(&path).expect("an old file");
+                save();
+            };
+            assert_eq!(not_on_the_disk_after(&save_over), with);
         }
 
         /// Linux has this file so that programs can try what they do when a drive is full.

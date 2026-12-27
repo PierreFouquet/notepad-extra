@@ -19,9 +19,10 @@ find the copy.
 ## Decision
 
 A save writes a new file beside the old one, waits until it is on the disk, and then renames it to
-the old name. The new file gets the permissions of the old one. A symbolic link stays, and the file
-behind it is replaced. If the system refuses to follow the link, as many do in `/tmp` with one from
-another user, the save fails as before.
+the old name. Since #528 it waits once more after that, until the new name is on the disk too (ADR-0264).
+The new file gets the permissions of the old one. A symbolic link stays, and the file behind it is
+replaced. If the system refuses to follow the link, as many do in `/tmp` with one from another user, the
+save fails as before.
 
 Where that would lose something, the save writes into the old file as before:
 

@@ -60,6 +60,8 @@ How files are opened and saved. The app changes nothing in them that the user di
   file can be cut off then, but the text is still in the tab, which stays unsaved. The system cannot wait
   for everything, for example not for a pipe or for some network drives. There, a save is done once the
   system has taken the text, and the app cannot make sure that it is on the drive (ADR-0269).
+- On Linux, a save also waits until the new file is in the place of the old one on the drive. So if the power
+  is cut right after a save, the file has the new text and not the old one (ADR-0264).
 - After a save the tab is no longer unsaved, and Undo still works. What was changed while the file
   was being written is unsaved then; see [unsaved changes](unsaved-changes.md).
 - Only one save of a file runs at a time, also if two tabs have the file by the same path. A save that
@@ -178,9 +180,12 @@ How files are opened and saved. The app changes nothing in them that the user di
   `io::tests::replacing::a_file_is_written_into_where_linux_may_not_show_all_it_has`,
   `io::tests::replacing::a_file_is_saved_where_no_other_can_be_made_beside_it`,
   `io::tests::replacing::a_file_in_a_folder_without_the_right_to_write_is_saved`,
+  `io::tests::replacing::a_file_in_a_folder_that_may_not_be_listed_is_replaced`,
   `io::tests::replacing::a_read_only_file_is_not_replaced`,
   `io::tests::replacing::a_pipe_is_written_to_and_stays`.
-- Waiting for the drive: `io::tests::replacing::a_save_that_does_not_swap_waits_for_the_disk`,
+- Waiting for the drive: `io::tests::replacing::a_save_waits_for_the_disk_with_and_without_a_swap`,
+  `io::tests::replacing::a_save_waits_for_the_text_and_then_for_the_swap`,
+  `io::tests::replacing::an_error_of_any_wait_is_an_error_of_the_save_and_leaves_a_whole_text`,
   `io::tests::replacing::an_error_that_comes_while_waiting_is_an_error_of_the_save`,
   `io::tests::replacing::a_save_to_a_full_drive_fails`,
   `io::tests::a_save_fails_unless_the_system_only_cannot_wait`,
@@ -224,8 +229,10 @@ How files are opened and saved. The app changes nothing in them that the user di
 - No test: a save in which the new file cannot get the old permissions, or one in which it cannot be
   swapped in, for example because something is mounted on the old one. The same goes for a file that can be written in a
   folder that is read-only.
-- No test: the new file has the permissions of the old one from the start, and the text is on the disk
-  before the swap.
+- No test: the new file has the permissions of the old one from the start.
+- No test: what a disk holds after a power cut or when a stick is pulled out. The tests check only what a
+  save waits for, and in which order. The rest was tried by hand in a virtual machine: every write of a save
+  was recorded, and the file was read as it was after each of them (ADR-0264).
 - No test: something is already there under the name of the new file. The name is random, so a test
   cannot put anything there.
 - No test: a save to a disk with no room for even an empty file, and one to a real drive that is full
@@ -241,8 +248,8 @@ How files are opened and saved. The app changes nothing in them that the user di
   the tests of `io.rs` as an ordinary user. If a type is not on the list, 17 of them fail then. On
   bcachefs two fail in any case, because it allows longer names than they expect.
 - Only if the program with the tests is on a disk and not in memory, and waiting is not switched off, as some
-  builds of packages do: a save that does not swap waits, and an error that comes meanwhile is one of the
-  save. Elsewhere the tests say that they see nothing. On GitHub they fail then.
+  builds of packages do: a save really waits, with and without a swap, and an error that comes meanwhile is one
+  of the save. Elsewhere the tests say that they see nothing. On GitHub they fail then.
 - No test: a save of a file that was moved out of an encrypted folder leaves it encrypted (#498).
   Encrypted folders have to be switched on for the whole drive first, which takes root and a drive that a
   test may change. A test covers only how the app reads the mark from the answer of Linux, and clippy

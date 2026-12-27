@@ -9,6 +9,8 @@
 | Windows 11 24H2 or later | `.msi` (installer) or `.exe` (portable, no install) |
 | macOS 15 (Sequoia) or later | `.dmg` |
 
+The `source-of-appimage-…` files are not for installing: they are source code that the licences of the AppImage's parts ask us to offer.
+
 Take the file for your processor: `x86_64`, `amd64` or `x64` for Intel and AMD, `aarch64` or `arm64` for ARM, including Apple silicon.
 
 **First start.** The builds are not signed with a paid Microsoft or Apple certificate, so Windows and macOS ask once for each download:

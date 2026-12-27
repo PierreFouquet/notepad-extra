@@ -51,13 +51,21 @@ jobs:
           mkdir -p dist
           cp target/debian/*.deb dist/
           cp target/generate-rpm/*.rpm dist/
-          cp target/appimage/*.AppImage.tar.gz dist/ 2>/dev/null || echo "no AppImage (isolated step may have failed)"
+          cp target/appimage/*.AppImage.tar.gz target/appimage/source-of-appimage-* dist/ 2>/dev/null || echo "no AppImage (isolated step may have failed)"
           ls -1 dist/
       - name: upload onto the release
         if: github.event_name == 'release'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: gh release upload "${{ github.event.release.tag_name }}" dist/* --clobber
+          TAG: ${{ github.event.release.tag_name }}
+        # The AppImage goes up only after its source (#572, ADR-0279). Both jobs upload
+        # the same two source files, so one can collide with the other and try again.
+        run: |
+          gh release upload "$TAG" dist/*.deb dist/*.rpm --clobber
+          if compgen -G 'dist/*.AppImage.tar.gz' >/dev/null; then
+            bash packaging/try-again.sh 15 gh release upload "$TAG" dist/source-of-appimage-* --clobber
+            gh release upload "$TAG" dist/*.AppImage.tar.gz --clobber
+          fi
       - name: save as run artifacts (manual runs)
         if: github.event_name != 'release'
         uses: actions/upload-artifact@v7

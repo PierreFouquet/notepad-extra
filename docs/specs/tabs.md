@@ -135,3 +135,4 @@ belongs to its file, so switching away and back changes nothing.
 | #157 | Written down as it is today | accepted |
 | #350 | A name chosen for the empty tab no longer reaches a file that has taken its place | accepted |
 | #209 | Opening a file that is already open goes to its tab. If two tabs still end up with one file, both are told about changes (ADR-0221) | accepted |
+| #529 | A click on the `×` of a tab names its document, so a double-click in a busy app no longer closes the next tab too | accepted |

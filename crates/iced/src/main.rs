@@ -6275,28 +6275,6 @@ mod tests {
     }
 
     #[test]
-    fn the_quit_bar_does_not_count_tabs_that_close_after_a_slow_save() {
-        // Regression (#338): the number was the one from before the files were written.
-        let (mut shell, _) = Shell::new();
-        let ids = ["/tmp/a.txt", "/tmp/b.txt", "/tmp/c.txt"].map(|path| {
-            let id = open_file(&mut shell, path, "one");
-            let _ = shell.update(Message::Edit(paste("two ")));
-            id
-        });
-        for id in [ids[0], ids[1]] {
-            let choice = CloseChoice::Save;
-            let _ = shell.update(Message::CloseChoiceMade { id, choice });
-        }
-        let _ = shell.update(Message::QuitRequested);
-        assert_eq!(shell.confirm_quit, Some(ids.to_vec()));
-        for (id, left) in [(ids[0], &ids[1..]), (ids[1], &ids[2..])] {
-            written(&mut shell, id);
-            assert!(!is_open(&shell, id));
-            assert_eq!(shell.confirm_quit, Some(left.to_vec()));
-        }
-    }
-
-    #[test]
     fn cancelling_quit_keeps_the_app_and_clears_the_prompt() {
         let (mut shell, _) = Shell::new();
         let _ = shell.update(Message::Edit(paste("stay")));

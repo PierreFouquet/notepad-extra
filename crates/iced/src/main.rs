@@ -13584,6 +13584,16 @@ mod tests {
         }
 
         #[test]
+        fn a_question_about_overwriting_hides_the_message_about_the_file_only_while_it_is_shown() {
+            let (mut shell, _) = with_changed_files(["a.txt"]);
+            let _ = shell.update(Message::Save);
+            assert!(!shell.announces_disk_change());
+            let _ = shell.update(large("large.log"));
+            assert_eq!(asked(&shell), ["open large.log", "overwrite a.txt"]);
+            assert!(shell.announces_disk_change());
+        }
+
+        #[test]
         fn a_question_that_gets_its_turn_closes_an_open_menu() {
             let (mut shell, _) = Shell::new();
             let _ = shell.update(Message::Edit(paste("text")));
@@ -13594,6 +13604,15 @@ mod tests {
             // Undo takes the changes back.
             let _ = shell.update(Message::Undo);
             assert_eq!(asked(&shell), ["open large.log"]);
+            assert!(shell.context_menu.is_none());
+
+            // The next one can be of the same kind.
+            let (mut shell, [first, second]) = with_changed_files(["first.txt", "second.txt"]);
+            let _ = shell.update(Message::TabClosed(first));
+            let _ = shell.update(Message::TabClosed(second));
+            let _ = shell.update(Message::ContextMenuOpened);
+            let _ = shell.update(Message::Undo);
+            assert_eq!(asked(&shell), ["close first.txt"]);
             assert!(shell.context_menu.is_none());
         }
 

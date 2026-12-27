@@ -239,6 +239,7 @@ The app shows which files have unsaved changes and asks before it throws any of 
   `tests::questions::a_question_that_comes_up_again_by_itself_stays_where_it_is`,
   `tests::questions::a_question_that_waits_goes_away_when_it_has_no_point_any_more`,
   `tests::questions::a_question_that_gets_its_turn_closes_an_open_menu`,
+  `tests::questions::a_question_about_overwriting_hides_the_message_about_the_file_only_while_it_is_shown`,
   `tests::questions::every_question_gets_its_turn` (random orders).
 - Half a second before an answer: `pause::tests::no_button_does_anything_before_the_pause_is_over`,
   `pause::tests::what_takes_the_place_of_a_question_has_a_pause_of_its_own`,

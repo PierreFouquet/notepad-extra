@@ -63,7 +63,7 @@ Finding text in the active tab, replacing it, and going to a line by its number.
 - `Replace`, or Enter in `Replace with`, replaces the selected match and selects the next one. If no
   match is selected, it replaces the one at the caret, or else the next one, and with text selected the
   first that starts in or after it. Of two matches that touch at the caret, it takes the one before.
-  So after Undo it mostly takes the one that has just come back.
+  So right after Undo of a `Replace` it takes the one that has just come back.
 - After `Replace`, the next match is the first one behind the new text, also one that touches it.
   After the last one comes the first.
 - With `.*`, a match can be empty: `$` finds the end of a line, and no letters. An empty match right
@@ -175,6 +175,8 @@ Finding text in the active tab, replacing it, and going to a line by its number.
   `app::tests::replace_on_each_match_is_replace_all`,
   `app::tests::replace_goes_on_right_behind_the_new_text`,
   `app::tests::replace_passes_over_an_empty_match_behind_any_match`,
+  `app::tests::replace_after_undo_takes_the_match_that_came_back`,
+  `app::tests::replace_undo_replace_is_replace`,
   `app::tests::identity_replacement_reveals_but_does_not_dirty`,
   `tests::replace_one_rewrites_the_buffer_and_reselects`, `tests::replace_all_rewrites_every_match`,
   `stress::replace_all_on_a_huge_document_is_bounded_and_undoable`,

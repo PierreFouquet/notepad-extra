@@ -9,6 +9,8 @@
 
 use regex::{Regex, RegexBuilder, Replacer};
 
+use crate::history::Edit;
+
 /// The byte range `[start, end)` of a match in the text (ADR-0138). Both ends are
 /// always on UTF-8 character boundaries.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -71,6 +73,8 @@ pub struct Replacement {
     pub text: String,
     /// The bytes the replacement takes up.
     pub range: Match,
+    /// The one change: the match, and what has taken its place. They can be equal.
+    pub edit: Edit,
 }
 
 /// A limit on the compiled pattern, so that one like `a{999999}{999999}` is refused
@@ -228,7 +232,13 @@ impl Matcher {
         self.expand_into(&caps, replacement, &mut out);
         let new_end = out.len();
         out.push_str(&text[end..]);
+        let edit = Edit {
+            at: start,
+            removed: text[start..end].to_string(),
+            inserted: out[start..new_end].to_string(),
+        };
         Some(Replacement {
+            edit,
             text: out,
             range: Match {
                 start,

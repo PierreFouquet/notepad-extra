@@ -9,8 +9,8 @@
 use std::collections::VecDeque;
 
 /// One replacement in one place: the bytes `content[at..at + removed.len()]` become
-/// `inserted`. Every change has this shape, because [`diff`] gives one place for
-/// the whole difference.
+/// `inserted`. Every change has this shape: [`diff`] gives one place for the whole
+/// difference, and `Replace` knows its own.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Edit {
     /// Byte offset into the text. Always a character boundary.

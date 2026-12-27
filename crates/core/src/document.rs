@@ -400,13 +400,12 @@ impl Document {
 
     /// Like [`Document::commit`], for a change the core makes itself: replace next,
     /// replace all, and the text operations (#54). It is always an undo step of its
-    /// own. Returns the [`Edit`], which the shell also makes in its editor (ADR-0252). A
-    /// keystroke goes through `commit`, because the editor already has that text.
-    pub(crate) fn commit_rewrite(&mut self, new_content: String) -> Option<Edit> {
-        let edit = crate::history::diff(&self.content, &new_content)?;
+    /// own. `edit` must turn the text into `new_content`; the shell makes the same one in
+    /// its editor (ADR-0252). A keystroke goes through `commit`, because the editor
+    /// already has that text.
+    pub(crate) fn commit_rewrite(&mut self, new_content: String, edit: Edit) {
         self.splice(&edit, Rewrite::Adopt(new_content));
-        self.history.record_alone(edit.clone());
-        Some(edit)
+        self.history.record_alone(edit);
     }
 
     /// Take back the newest step in the text. Returns the [`Edit`], so that the

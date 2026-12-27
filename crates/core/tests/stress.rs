@@ -5,6 +5,7 @@
 //! and for find and replace (#33) regexes that are very slow in other engines, a
 //! replace-all in a huge document and thousands of Find Next.
 
+use notepad_core::encoding::encode_for_save;
 use notepad_core::find::{self, goto_line_offset};
 use notepad_core::{
     Decode, Edit, Effect, FileEncoding, Matcher, Message, SearchOptions, State, brackets, status,
@@ -818,8 +819,8 @@ fn a_reload_that_keeps_the_encoding_does_not_guess_it() {
 fn the_guess_for_a_large_file_looks_only_at_its_first_part() {
     // The guess takes 20 to 50 times as long as reading the text (debug build). Made from
     // all of these 4 MB, it would take 16 times as long as for the 256 KB (ADR-0259).
-    let encoding = FileEncoding::from_label("Windows-1252").unwrap();
-    let time = |bytes: &[u8]| {
+    let time = |bytes: &[u8], encoding: &str| {
+        let encoding = FileEncoding::from_label(encoding).unwrap();
         // The fastest of three, so that a short pause of the machine does not count.
         let times = [(); 3].map(|()| {
             let bytes = bytes.to_vec();
@@ -830,12 +831,21 @@ fn the_guess_for_a_large_file_looks_only_at_its_first_part() {
         times.into_iter().min().unwrap()
     };
     let small = b"Die Pr\xfcfung l\xe4uft.\n".repeat(13_000);
-    let limit = 4 * time(&small);
+    let limit = 4 * time(&small, "Windows-1252");
     let accents = small.repeat(16);
     // With one accent, there is never enough to stop, but lines of ASCII are left out.
     let ascii = [&b"caf\xe9\n"[..], &b"It is being checked\n".repeat(208_000)].concat();
-    for (what, bytes) in [("accents", accents), ("ASCII", ascii)] {
-        let took = time(&bytes);
+    // A log that ends in the middle of a letter is no exception (ADR-0267).
+    let gbk = FileEncoding::from_label("GBK").unwrap();
+    let line = encode_for_save("文件已被其他程序更改，是否重新加载？\n", gbk).unwrap();
+    let mut cut_off = line.repeat(110_000);
+    cut_off.truncate(cut_off.len() - 2);
+    for (what, bytes, encoding) in [
+        ("accents", accents, "Windows-1252"),
+        ("ASCII", ascii, "Windows-1252"),
+        ("a log that is cut off", cut_off, "GBK"),
+    ] {
+        let took = time(&bytes, encoding);
         assert!(
             took < limit,
             "4 MB of {what} took {took:?}, the limit is {limit:?}: all of it is guessed from (#377)"

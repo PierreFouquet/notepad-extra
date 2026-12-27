@@ -18,6 +18,11 @@ keeps it when the file is saved, and never loses a letter by saving in one that 
   bytes that cannot be read. If there is no earlier one, the encoding is guessed, and `Reload` finds the
   right one once the letter is complete.
 - If a byte that is not valid UTF-8 is anywhere else, the encoding is guessed too (#462).
+- A text in `GBK`, `Shift_JIS`, `Big5`, `EUC-JP` or `EUC-KR` that ends in the middle of a letter is recognised as
+  well, unless it is very short (ADR-0267). The cut letter is shown as one `�` and counts as bytes that cannot be
+  read. Nearly all logs of more than 100 bytes are recognised, but only a quarter of those with up to 20. The
+  others open as `Windows-1252`, and `Reload` keeps that when the letter is complete. `Reopen as…` corrects it
+  then.
 - In a large file the guess is made from the first part, so that it takes no longer than for a small one:
   from 256 KB of lines, not counting those that hold only ASCII. If the rest of the file does not fit, it is
   made from the whole file (ADR-0259).
@@ -127,8 +132,6 @@ keeps it when the file is saved, and never loses a letter by saving in one that 
   that there are unsaved ones.
 - #450: a short Japanese text in `Shift_JIS`, such as `これは日本語です。`, can open as `windows-1251`, with
   Cyrillic letters. `Reopen as…` with `Shift_JIS` shows it as it should be.
-- #468: a log in `Shift_JIS`, `GBK` or the like that is opened while its last letter is only half written
-  opens as `Windows-1252`, and `Reload` keeps that when the letter is complete. `Reopen as…` corrects it then.
 - #462: a UTF-8 file in which one byte does not fit opens in a wrong encoding, mostly `Windows-1252`, where
   every `ü` becomes `Ã¼`. `Reopen as…` refuses `UTF-8` for it.
 - #451: a file in GB 18030 that has a `€`, but no character that only GB 18030 has, is saved with the `80`
@@ -163,6 +166,9 @@ keeps it when the file is saved, and never loses a letter by saving in one that 
   `encoding::tests::a_guess_that_does_not_fit_the_rest_of_the_file_is_not_taken`,
   `encoding::tests::owned_and_borrowed_decoders_agree`,
   `stress::the_guess_for_a_large_file_looks_only_at_its_first_part`.
+- Ending in the middle of a letter: `encoding::tests::a_text_that_is_cut_off_in_a_letter_is_recognised`,
+  `encoding::tests::a_text_that_only_looks_cut_off_in_a_letter_keeps_its_encoding`,
+  `app::tests::a_log_that_is_opened_in_the_middle_of_a_letter_is_right_after_a_reload`.
 - Every file opens: `encoding::tests::decode_never_panics`,
   `tests::dropping_a_binary_file_opens_it`,
   `tests::opening_non_utf8_bytes_opens_lossily_without_error`.

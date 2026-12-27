@@ -2383,7 +2383,7 @@ impl Shell {
     /// (#126).
     ///
     /// 1. **Remove** the buffers of closed tabs, so that they do not pile up, and the
-    ///    questions whether to load their files again (#236).
+    ///    questions whether to load their files again (#236) or to overwrite them (#313).
     /// 2. **Create** a buffer for each tab that has none, from its document's text: a
     ///    new tab, an opened file, the first document. A tab that has a buffer keeps
     ///    it, with its caret and scroll position, even when it becomes the active one.
@@ -2418,6 +2418,7 @@ impl Shell {
             self.editors.retain(|id, _| live.contains(id));
             self.confirm_load
                 .retain(|p| p.file.tab.is_none_or(|id| live.contains(&id)));
+            self.confirm_overwrite.take_if(|p| !live.contains(&p.id));
 
             // 2. Create a buffer for each tab that has none.
             for doc in &self.core.docs {
@@ -10800,6 +10801,34 @@ mod tests {
     }
 
     #[test]
+    fn the_overwrite_question_goes_away_with_its_tab_and_quitting_goes_on() {
+        // Regression (#313): the question stayed, and the app asked about nothing more.
+        let close = |shell: &mut Shell, id| {
+            let choice = CloseChoice::Discard;
+            update_and_finish(shell, Message::CloseChoiceMade { id, choice })
+        };
+        let (mut shell, _) = Shell::new();
+        let first = open_edited_and_changed(&mut shell, "/tmp/first.txt");
+        let second = open_edited_and_changed(&mut shell, "/tmp/second.txt");
+        let _ = shell.update(Message::QuitChoiceMade(QuitChoice::SaveAll));
+        assert_eq!(overwrite_question(&shell), Some(first));
+        assert!(!close(&mut shell, first), "the second file is not saved");
+        assert_eq!(overwrite_question(&shell), Some(second));
+        // What is typed now is asked about after that.
+        let _ = shell.update(Message::NewTab);
+        let _ = shell.update(Message::Edit(paste("typed later")));
+        assert!(!close(&mut shell, second));
+        assert_eq!(overwrite_question(&shell), None);
+        assert_eq!(shell.confirm_quit, Some(1));
+
+        // Without another file, the app closes.
+        let (mut shell, _) = Shell::new();
+        let id = open_edited_and_changed(&mut shell, "/tmp/note.txt");
+        let _ = shell.update(Message::QuitChoiceMade(QuitChoice::SaveAll));
+        assert!(close(&mut shell, id));
+    }
+
+    #[test]
     fn saving_the_file_that_is_being_asked_about_does_not_call_off_its_close() {
         let (mut shell, _) = Shell::new();
         let id = open_edited_and_changed(&mut shell, "/tmp/note.txt");
@@ -10848,15 +10877,17 @@ mod tests {
         // Save As in the toolbar is about the active tab, so the question stays.
         let _ = shell.update(Message::SaveAs);
         assert_eq!(overwrite_question(&shell), Some(id));
-        // The one in the question asks for a place for the tab it names. Once that tab
-        // is closed there is nothing to ask for, although another tab is active.
+        // The one in the question asks for a place for the tab it names. The question goes
+        // away with that tab (#313), and a click that comes later asks for nothing,
+        // although another tab is active.
         let _ = shell.update(Message::CloseChoiceMade {
             id,
             choice: CloseChoice::Discard,
         });
-        let task = answer_overwrite(&mut shell, OverwriteChoice::SaveAs);
-        assert_eq!(task.units(), 0, "no file picker for the active tab");
         assert_eq!(overwrite_question(&shell), None);
+        let choice = OverwriteChoice::SaveAs;
+        let task = shell.update(Message::OverwriteChoiceMade { id, choice });
+        assert_eq!(task.units(), 0, "no file picker for the active tab");
     }
 
     #[test]

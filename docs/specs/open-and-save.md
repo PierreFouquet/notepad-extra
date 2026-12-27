@@ -48,13 +48,13 @@ How files are opened and saved. The app changes nothing in them that the user di
   (ADR-0236).
 - A save keeps the owner, the permissions, the access list (rights for single users and groups), the
   tags (notes that a file manager or another program has put on the file) and the security label (used
-  by SELinux). If the file was opened through a symbolic link, the link stays, and the file behind it is
-  saved.
+  by SELinux). A file that was moved out of an encrypted folder stays encrypted. If the file was opened
+  through a symbolic link, the link stays, and the file behind it is saved.
 - On Linux, the text goes straight into the old file if a new one would lose something or may not be
   made. Then a full disk or a crash can still leave it incomplete. That is so if the file has a second
-  name (a hard link), if a new one would get another owner, group, access list, tag or label (ADR-0235),
-  if the user may not write in the folder, and on drives such as a USB stick with FAT or a Windows share
-  (ADR-0241, #407).
+  name (a hard link), if a new one would get another owner, group, access list, tag or label or would
+  not be encrypted like the old one (ADR-0235), if the user may not write in the folder, and on drives
+  such as a USB stick with FAT or a Windows share (ADR-0241, #407).
 - After a save the tab is no longer unsaved, and Undo still works. What was changed while the file
   was being written is unsaved then; see [unsaved changes](unsaved-changes.md).
 - Only one save of a file runs at a time, also if two tabs have the file by the same path. A save that
@@ -167,6 +167,7 @@ How files are opened and saved. The app changes nothing in them that the user di
   `io::tests::replacing::a_file_with_an_access_list_or_a_tag_keeps_it`,
   `io::tests::replacing::a_file_with_a_tag_that_may_not_be_read_keeps_it`,
   `io::tests::replacing::a_file_is_replaced_only_if_a_new_one_gets_the_same_access_list`,
+  `io::tests::replacing::only_the_mark_for_encryption_makes_a_file_encrypted`,
   `io::tests::replacing::a_file_is_written_into_where_linux_may_not_show_all_it_has`,
   `io::tests::replacing::a_file_is_saved_where_no_other_can_be_made_beside_it`,
   `io::tests::replacing::a_file_in_a_folder_without_the_right_to_write_is_saved`,
@@ -217,6 +218,12 @@ How files are opened and saved. The app changes nothing in them that the user di
   which a save does not swap (#407).
 - No test: that a save swaps on each of the file systems in ADR-0241. If the usual folder for tests is
   on another one, the tests use `/dev/shm`.
+- No test: a save of a file that was moved out of an encrypted folder leaves it encrypted (#498).
+  Encrypted folders have to be switched on for the whole drive first, which takes root and a drive that a
+  test may change. A test covers only how the app reads the mark from the answer of Linux, and clippy
+  fails if the save does not ask for it any more. The save itself was tried by hand in a virtual machine,
+  on ext4 and through overlayfs. On f2fs, a save writes into the old file in any case (#407), so there it
+  was tried with a copy of the code that swaps on f2fs too.
 - Only if root runs the tests: a file of another owner keeps it. Only if an ordinary user runs them, as
   in CI: a read-only file is not replaced, and a tag that may not be read stays.
 - No test: the system's file pickers themselves.
@@ -234,3 +241,4 @@ How files are opened and saved. The app changes nothing in them that the user di
 | #216 | On Linux, a full disk or a crash during a save leaves the old file whole. The save writes a new file beside it and then swaps it in, with the same permissions, and links stay. Where that would lose something, it writes into the file as before (ADR-0236) | accepted |
 | #216 | On Linux, a save also keeps an access list, a tag or a security label that was given to the file itself. The core notices them through the `rustix` crate. If a new file would not get the same, a save writes into the old one as before (ADR-0235) | accepted |
 | #216 | A save is to swap on every type of drive, each one once it was tried there. On Linux, this change starts with ext2, ext3, ext4, btrfs, xfs, tmpfs and overlayfs. On the others a save still writes into the file, and a full disk or a crash can cut it off: Windows shares, NTFS disks, USB sticks with FAT, NFS, f2fs, ZFS and drives that a program provides (FUSE). They follow with #407 and #437 (ADR-0241) | accepted |
+| #498 | On Linux, a save does not take the encryption off a file that was moved out of an encrypted folder. A new file would not be encrypted there, so the save writes into the old one, as it does where a new file would lose something else (ADR-0236) | accepted |

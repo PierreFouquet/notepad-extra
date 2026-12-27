@@ -9919,6 +9919,66 @@ mod tests {
         }
     }
 
+    /// The package tests take an app for crashed by what it wrote to stderr. Each of them
+    /// has to look for what the app writes (#276). The two for Linux share one file.
+    #[test]
+    fn the_package_tests_look_for_what_the_app_writes_when_it_fails() {
+        use crate::failure::{self, tests::IN_CHILD, tests::run_in_child};
+        const NAME: &str = "tests::the_package_tests_look_for_what_the_app_writes_when_it_fails";
+        if std::env::var_os(IN_CHILD).is_some() {
+            let error = std::io::Error::other("an error");
+            let _ = failure::run(|| Err(error), |_| ());
+            let _ = failure::run(|| -> std::io::Result<()> { panic!("a panic") }, |_| ());
+            return;
+        }
+        let stderr = run_in_child(NAME, |_| ()).stderr;
+        let stderr = String::from_utf8_lossy(&stderr);
+        // Rust words this one, and the app's panic hook has to leave it in place.
+        assert!(stderr.contains("panicked at"), "{stderr}");
+        let prefix = stderr
+            .lines()
+            .find(|line| line.contains("an error"))
+            .and_then(|line| line.split_inclusive(": ").next())
+            .unwrap_or_else(|| panic!("the error was not written: {stderr}"));
+        // The message of display.rs cannot be provoked, so it is read from the code.
+        let display = include_str!("display.rs")
+            .split_once("std::io::stderr(),")
+            .and_then(|(_, rest)| rest.split('"').nth(1))
+            .expect("display.rs writes no message");
+        assert!(display.starts_with(prefix), "{display}");
+
+        let pattern = format!("panicked at|^{prefix}");
+        for (script, text, expected) in [
+            (
+                "smoke-common.sh",
+                include_str!("../../../packaging/smoke-common.sh"),
+                format!("\nCRASH='{pattern}'\n"),
+            ),
+            (
+                "smoke-linux.sh",
+                include_str!("../../../packaging/smoke-linux.sh"),
+                r#"grep -qE "$CRASH" "$WORK/app.log""#.into(),
+            ),
+            (
+                "smoke-desktop.sh",
+                include_str!("../../../packaging/smoke-desktop.sh"),
+                r#"grep -qE "$CRASH" "$HOME/app.log""#.into(),
+            ),
+            (
+                "smoke-macos.sh",
+                include_str!("../../../packaging/smoke-macos.sh"),
+                format!(r#"grep -qE '{pattern}' "$WORK/stderr""#),
+            ),
+            (
+                "smoke-windows.ps1",
+                include_str!("../../../packaging/smoke-windows.ps1"),
+                format!(r#"Select-String "{pattern}""#),
+            ),
+        ] {
+            assert!(text.contains(&expected), "{script}: no {expected:?}");
+        }
+    }
+
     /// The scripts install the packaging tools in the versions that
     /// `packaging/tool-versions.env` names (#145, ADR-0085). Nothing in the packaging
     /// scripts or the workflows installs one of them in another way.

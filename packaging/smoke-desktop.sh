@@ -14,7 +14,7 @@ set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 APP_ID="io.github.PierreFouquet.NotepadExtra"
-TITLE="Untitled — Notepad Extra"
+. "$HERE/smoke-common.sh"
 
 # --- inside the container, as a normal user in its own D-Bus session ----------
 
@@ -106,7 +106,7 @@ inside() {
   sleep 3
   # An app that crashed waits in its error dialog (#187), with its window still open
   # behind it, and says why on stderr.
-  if ! pgrep -x notepad-extra >/dev/null || grep -qE 'panicked at|^notepad-extra: ' "$HOME/app.log"; then
+  if ! pgrep -x notepad-extra >/dev/null || grep -qE "$CRASH" "$HOME/app.log"; then
     echo "the app opened its window and then ended in an error"
     return 1
   fi
@@ -195,8 +195,7 @@ else
   for log in app desktop xvfb; do
     in_container test -s "/home/smoke/$log.log" || continue
     echo "--- the end of $log.log:" >&2
-    # Without the app's Wayland protocol lines, as in smoke-linux.sh.
-    { in_container grep -vE '^\[[ 0-9:]+\.[0-9]+\]' "/home/smoke/$log.log" || true; } | tail -n 20 >&2
+    { in_container grep -vE "$WAYLAND_LINES" "/home/smoke/$log.log" || true; } | tail -n 20 >&2
   done
   exit 1
 fi

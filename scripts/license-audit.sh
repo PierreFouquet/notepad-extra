@@ -149,53 +149,85 @@ render_texts() (
   for target in {x86_64,aarch64}-{unknown-linux-gnu,pc-windows-msvc,apple-darwin}; do
     targets+=(--target "$target")
   done
+  hint="If cargo lacks a crate, run this again with LICENSE_AUDIT_ONLINE=1 to download it."
   cargo tree --locked --package notepad-iced --edges normal,no-proc-macro "${targets[@]}" \
-    --prefix none --format '{p}' | awk '{ print $1, $2 }' >"$tmp/built" || exit
+    --prefix none --format '{p} [{f}]' >"$tmp/tree" || { echo "$hint" >&2; exit 1; }
+  awk '{ print $1, $2 }' "$tmp/tree" >"$tmp/built"
   # One line for each crate, with \037 between the fields, because some are empty.
   cargo metadata --locked --format-version 1 --all-features | jq -r '
       (.workspace_members) as $ws
       | .packages[]
       | select(.id as $id | ($ws | index($id)) | not)
-      | [.name, .version, (.manifest_path | rtrimstr("/Cargo.toml")), (.license // ""),
+      | [.name, .version, (.manifest_path | rtrimstr("Cargo.toml")), (.license // ""),
          (.repository // ""), (.authors // [] | join(", "))]
-      | join("\u001f")' | tr -d '\r' | sort >"$tmp/crates" || exit
+      | join("\u001f")' | tr -d '\r' | sort >"$tmp/crates" || { echo "$hint" >&2; exit 1; }
 
   # The notice of iced is in THIRD-PARTY.md, because its crates ship none.
   awk '/^## MIT License \(iced\)/ { found = 1 }
     found && /^```/ { if (inside) exit; inside = 1; next } inside' THIRD-PARTY.md >"$tmp/iced"
   [ -s "$tmp/iced" ] || { echo "error: THIRD-PARTY.md has no notice of iced" >&2; exit 1; }
 
+  # The AppImage's runtime is not in Cargo.lock. Its texts are kept for one release.
+  runtime="${APPIMAGE_RUNTIME:-$(sed -n 's/^APPIMAGE_RUNTIME=//p' packaging/tool-versions.env)}"
+  runtime="packaging/licences/appimage-runtime-$runtime.txt"
+  [ -f "$runtime" ] ||
+    { echo "error: $runtime is missing: collect the texts of this release of the AppImage runtime" >&2; exit 1; }
+
   # "what<TAB>file with its text", first for what is not a crate of its own.
   {
     printf '%s\t%s\n' \
       "the text editor widget, a changed copy of the one in iced_widget" "$tmp/iced" \
       "the icon font in iced_graphics, made with fontello.com" "$tmp/iced" \
-      "the font Fira Sans in iced_graphics" packaging/licences/FiraSans.txt \
       "the fonts DejaVu Sans Mono" crates/iced/fonts/dejavu-sans-mono/LICENSE \
-      "the Rust standard library, by the Rust Project contributors" packaging/licences/MIT.txt
+      "Rust's standard library, and the crates of others in it" packaging/licences/rust-std.txt \
+      "the Unicode tables in Rust's standard library" packaging/licences/Unicode-3.0.txt \
+      "code from the LLVM project in Rust's standard library" packaging/licences/Apache-2.0-LLVM.txt
     notices=0
     while IFS=$'\037' read -r name version dir license repository authors; do
       grep -qxF "$name v$version" "$tmp/built" || continue
+      [ -d "$dir" ] || { echo "error: the folder of $name $version is not there: $dir" >&2; exit 1; }
+      # A font is built into the app without a word in the licence files of its crate.
+      while IFS= read -r file; do
+        case "$name/$file" in
+          iced_graphics/fonts/Iced-Icons.ttf) ;; # listed above
+          iced_graphics/fonts/FiraSans-Regular.ttf)
+            ! grep -qE '^iced_graphics .*fira-sans' "$tmp/tree" ||
+              { echo "error: Fira Sans of iced_graphics is built in now: add its text" >&2; exit 1; }
+            ;;
+          sctk-adwaita/src/title/Cantarell-Regular.ttf)
+            printf 'the font Cantarell in %s %s\tpackaging/licences/Cantarell.txt\n' "$name" "$version"
+            ;;
+          *)
+            echo "error: $name $version holds a font that this script does not know: $file" >&2
+            exit 1
+            ;;
+        esac
+      done < <(cd "$dir" && find . \( -name tests -o -name benches -o -name examples -o -name target \) -prune \
+        -o -type f \( -iname '*.ttf' -o -iname '*.otf' -o -iname '*.ttc' -o -iname '*.woff*' \) -print |
+        sed 's,^\./,,' | sort)
       own=
       while IFS= read -r file; do
         printf '%s %s: %s\t%s\n' "$name" "$version" "$file" "$dir/$file"
         [[ $file == */* ]] || own=1
       done < <(cd "$dir" && find . \( -name tests -o -name benches -o -name examples -o -name target \) -prune \
         -o -type f \( -iname '*licen[cs]e*' -o -iname 'copying*' -o -iname 'copyright*' -o -iname 'notice*' \
-        -o -iname 'unlicense*' \) ! -name '*.rs' -print | sed 's,^\./,,' | sort)
+        -o -iname 'unlicense*' -o -path '*/LICENSES/*' \) ! -name '*.rs' -print | sed 's,^\./,,' | sort)
       # The Wayland protocols name their authors and licence only inside their own files.
       while IFS= read -r file; do
         notices=$((notices + 1))
         awk '/<copyright>/ { inside = 1 }
-          inside { line = $0; gsub(/<\/?copyright>/, "", line); print line }
+          inside { line = $0; gsub(/<\/?copyright>|<!\[CDATA\[|\]\]>/, "", line); print line }
           !inside && /SPDX-(FileCopyrightText|License-Identifier)/ {
             line = $0; sub(/^[ \t]*(<!--)?[ \t]*/, "", line); sub(/[ \t]*(-->)?[ \t]*$/, "", line); print line }
           /<\/copyright>/ { inside = 0 }' "$dir/$file" >"$tmp/$notices" || exit
         [ ! -s "$tmp/$notices" ] || printf '%s %s: %s\t%s\n' "$name" "$version" "$file" "$tmp/$notices"
       done < <(cd "$dir" && find . -name tests -prune -o -name '*.xml' -print | sed 's,^\./,,' | sort)
       [ -z "$own" ] || continue
+      # These two projects have a notice of their own, which their crates leave out.
       if [ "$repository" = https://github.com/iced-rs/iced ]; then
         text="$tmp/iced"
+      elif [ "$repository" = https://github.com/madsmtm/objc2 ]; then
+        text=packaging/licences/objc2.txt
       elif [[ $license == *MIT* ]]; then
         text=packaging/licences/MIT.txt
       elif [[ $license == *BSL-1.0* ]]; then
@@ -214,7 +246,8 @@ Licences of what is built into Notepad Extra
 
 Notepad Extra itself is GPL-3.0-or-later, and its licence comes with it. It contains the
 work of others, listed here with their notices and licence texts. Where one of them
-offers a choice of licences, Notepad Extra takes a permissive one.
+offers a choice of licences, Notepad Extra takes a permissive one. The texts of the other
+choices are here too where a crate ships them.
 
 This file is for Linux, Windows and macOS, so parts of it are not in every build.
 EOF
@@ -243,19 +276,24 @@ EOF
     }' "$tmp/list" || exit
   printf '\n================================================================================\n'
   cat packaging/licences/syntaxes-and-themes.txt
+  printf '\n================================================================================\n'
+  cat "$runtime"
 )
 
 texts_self_test() {
   local dir texts failed
   dir="$(mktemp -d)"
-  mkdir "$dir"/{plain,wrapped,bare,unused}
+  mkdir -p "$dir"/{plain/LICENSES,wrapped,bare,unused}
+  printf 'The text in a folder of licences.\n' >"$dir/plain/LICENSES/Other.txt"
+  printf '<p><copyright><![CDATA[\nCopyright of a protocol\n]]></copyright></p>\n' >"$dir/plain/protocol.xml"
   printf 'Do as you like.\nNo warranty.\n' >"$dir/plain/LICENSE"
   printf 'Do as you\r\nlike.   No warranty.\r\n\r\n' >"$dir/wrapped/LICENSE-MIT"
   printf 'Only for the tests.\n' >"$dir/unused/LICENSE"
   # cargo builds three of these four crates into the app.
   cat >"$dir/cargo" <<EOF
 #!/usr/bin/env bash
-[[ \$1 != tree ]] || { printf '%s v1.0.0\n' plain wrapped bare; exit; }
+[[ \${CARGO_NET_OFFLINE:-} == true ]] || exit 101
+[[ \$1 != tree ]] || { printf '%s v1.0.0 []\n' plain wrapped bare; exit; }
 for name in plain wrapped bare unused; do
   printf '{"id": "%s", "name": "%s", "version": "1.0.0", "license": "%s", "authors": ["Ann", "Bo"], "manifest_path": "$dir/%s/Cargo.toml"}' \
     "\$name" "\$name" "\$(cat "$dir/licence")" "\$name"
@@ -263,22 +301,41 @@ done | jq -s '{workspace_members: [], packages: .}'
 EOF
   chmod +x "$dir/cargo"
   echo 'MIT OR Apache-2.0' >"$dir/licence"
-  texts="$(PATH="$dir:$PATH" bash scripts/license-audit.sh --texts)"
+  run() { env -u CARGO_NET_OFFLINE -u LICENSE_AUDIT_ONLINE PATH="$dir:$PATH" "$@" bash scripts/license-audit.sh --texts; }
+  # fails <what> <words of the message> [variable=value...]
+  fails() {
+    local what="$1" words="$2" output
+    shift 2
+    ! output="$(run "$@" 2>&1)" || { echo "self-test: $what passed" >&2; exit 1; }
+    [[ $output == *"$words"* ]] || { echo "self-test: $what: not the right message: $output" >&2; exit 1; }
+  }
+  texts="$(run)"
+  [[ $texts == *'The text in a folder of licences.'* ]] ||
+    { echo "self-test: a folder of licences was not read" >&2; exit 1; }
+  [[ $texts == *$'\nCopyright of a protocol\n'* && $texts != *CDATA* ]] ||
+    { echo "self-test: not the notice in the protocol file, or with its wrapping" >&2; exit 1; }
+  [[ $texts == *'Only in the AppImage'* ]] ||
+    { echo "self-test: no texts of the AppImage runtime" >&2; exit 1; }
   [[ $texts == *$'  plain 1.0.0: LICENSE\n  wrapped 1.0.0: LICENSE-MIT\n\nDo as you like.\nNo warranty.\n'* ]] ||
     { echo "self-test: two crates with the same text do not share it" >&2; exit 1; }
   [[ $texts == *'  bare 1.0.0 (ships no licence file; MIT OR Apache-2.0; by Ann, Bo)'* && $texts == *'MIT License'* ]] ||
     { echo "self-test: no standard text and authors for a crate without a licence file" >&2; exit 1; }
   [[ $texts != *'Only for the tests'* ]] ||
     { echo "self-test: a crate that is not built into the app is listed" >&2; exit 1; }
+  fails "a release of the AppImage runtime without texts" "appimage-runtime-0.txt is missing" APPIMAGE_RUNTIME=0
+  : >"$dir/bare/New.otf"
+  fails "an unknown font" "holds a font that this script does not know: New.otf"
+  rm "$dir/bare/New.otf"
+  mv "$dir/bare" "$dir/gone"
+  fails "a crate whose folder is not there" "the folder of bare 1.0.0 is not there"
+  mv "$dir/gone" "$dir/bare"
   echo Zlib >"$dir/licence"
-  if failed="$(PATH="$dir:$PATH" bash scripts/license-audit.sh --texts 2>&1)"; then
-    echo "self-test: a crate without a licence file and without a standard text passed" >&2; exit 1
-  fi
-  [[ $failed == *"bare 1.0.0 ships no licence file"* ]] ||
-    { echo "self-test: not the crate without a text: $failed" >&2; exit 1; }
+  fails "a crate without a licence file and without a standard text" "bare 1.0.0 ships no licence file"
   rm -r "$dir"
   echo "self-test of the licence texts: ok"
 }
+
+[ -n "${LICENSE_AUDIT_ONLINE:-}" ] || export CARGO_NET_OFFLINE=true
 
 case "${1:-}" in
   --self-test)
@@ -291,8 +348,6 @@ case "${1:-}" in
     exit
     ;;
 esac
-
-[ -n "${LICENSE_AUDIT_ONLINE:-}" ] || export CARGO_NET_OFFLINE=true
 
 JQ='
   def allowed: '"$ALLOWED"';

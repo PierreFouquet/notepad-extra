@@ -34,6 +34,7 @@ Finding text in the active tab, replacing it, and going to a line by its number.
 - `Next`, Enter in `Find`, and F3 go to the next match. `Prev` and Shift+F3 go to the previous one.
   Both start at the caret, or at the end of the selection for `Next` and at its start for `Prev`.
   A match is never taken in part: with the caret inside one, `Next` goes to the match after it.
+  With a single match, they scroll back to it.
 - After the last match comes the first, and before the first the last.
 - F3 and Shift+F3 also work while the bar is closed, with the last search text.
 - The bar shows where you are: `3 / 10` when a match is selected, `10 matches` when none is,
@@ -99,11 +100,12 @@ Finding text in the active tab, replacing it, and going to a line by its number.
 
 - #241: the message for an invalid regular expression covers several lines and shows `(?:`
   and `)` around the search text, which the user did not type.
-- #284: `Next` does not scroll back to a match that is still selected, if it is the only one.
 - #244: in a narrow window, `Go` and `×` are cut off.
 - #245: one match reads `1 matches`.
 - #475: in a regular expression, `\n\r` counts as two line endings, so `^$` finds an empty line between
   the two. Elsewhere it is one ending (ADR-0223).
+- #530: after a double-click in a field with the button still down, Delete and a move of the pointer
+  close the app, and what was not saved is lost.
 
 ## Out of scope
 
@@ -123,6 +125,7 @@ Finding text in the active tab, replacing it, and going to a line by its number.
   `tests::opening_find_takes_over_a_double_clicked_word`,
   `tests::opening_find_ignores_a_multiline_selection`,
   `keyboard::tests::ctrl_f_takes_over_newly_selected_text_while_the_bar_is_open`,
+  `tests::ctrl_f_takes_over_a_double_click_on_the_match_and_not_the_match_alone`,
   `app::tests::opening_the_bar_does_not_move_the_caret_on_a_residual_query`,
   `app::tests::seeding_the_query_from_a_selection_counts_without_revealing`,
   `app::tests::closing_the_bar_drops_the_highlight`.
@@ -134,12 +137,14 @@ Finding text in the active tab, replacing it, and going to a line by its number.
   `keyboard::tests::typing_goes_into_the_text_once_the_find_bar_is_closed`.
 - Finding: `app::tests::incremental_find_reveals_first_match_and_counts`,
   `tests::find_query_selects_the_match_in_the_editor`,
+  `tests::find_next_scrolls_back_to_the_only_match`,
   `app::tests::find_next_and_prev_cycle_with_wraparound`,
   `app::tests::a_search_starts_at_the_selection_or_the_caret`,
   `app::tests::a_search_never_takes_a_part_of_a_match`,
   `app::tests::replace_goes_on_at_the_top`,
   `app::tests::replace_takes_the_empty_match_that_is_shown`,
   `keyboard::tests::next_and_replace_start_at_the_caret`,
+  `tests::find_and_text_operations_go_by_what_was_selected_with_clicks`,
   `app::tests::zero_width_matches_navigate_and_wrap`,
   `tests::next_and_prev_get_past_a_match_inside_a_two_byte_ending`,
   `app::tests::no_match_clears_current_and_navigation_is_empty`,

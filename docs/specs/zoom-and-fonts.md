@@ -29,6 +29,8 @@ window use.
 - The rest of the list is the fonts installed on the system, each one once, sorted by name. Names
   that start with a small letter come last.
 - Every installed font is offered, even those whose letters differ in width.
+- `Iced-Icons` is not in the lists. It has no letters and comes with iced, which draws a few symbols
+  in it. If the saved settings name it, `DejaVu Sans Mono` is used instead.
 - A choice applies at once, to every tab, and is remembered.
 - A font installed while the app runs appears after the next start.
 - If a remembered font is no longer installed, its name stays in the dropdown and the text is shown
@@ -38,10 +40,8 @@ window use.
 
 - #245: the size says `pt`, but the number is used as pixels, so 14 is smaller than 14 pt in
   a word processor.
-- #280: the list offers `Iced-Icons`, which has no letters. As the interface font it makes nearly
-  every label disappear.
-- #367: Ctrl+`0` and Ctrl+`=` do nothing on some keyboards, see
-  [Keyboard shortcuts](keyboard-shortcuts.md).
+- #367: on a few keyboards, Ctrl+`=` and Ctrl+`-` only work on the number pad, see
+  [Keyboard shortcuts](keyboard-shortcuts.md#known-problems).
 
 ## Out of scope
 
@@ -73,6 +73,8 @@ window use.
   `fonts::tests::available_families_always_contains_the_bundled_family`,
   `fonts::tests::resolve_maps_a_name_to_that_family`,
   `fonts::tests::resolve_trims_and_defaults_empty_to_the_bundled_family`.
+- `Iced-Icons`: `fonts::tests::the_font_for_iceds_symbols_is_not_offered`,
+  `tests::saved_settings_with_the_font_for_iceds_symbols_get_the_built_in_one`.
 - Remembering: `tests::preferences_persist_across_a_simulated_restart`.
 - No test: which font is shown when the remembered one is missing.
 - No test: `UI font:` leaves the editor alone on screen, and the size leaves the toolbar alone.
@@ -84,3 +86,4 @@ window use.
 | --- | --- | --- |
 | #157 | Written down as it is today | accepted |
 | #253 | `A−`, the size and `A+` look like one group: a thin outline with round corners goes around all three | accepted |
+| #280 | `Iced-Icons`, a font without letters that comes with iced, is not in the lists. If the saved settings name it, the built-in font is used instead | accepted |

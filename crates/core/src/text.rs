@@ -2,6 +2,7 @@
 //! window.
 
 use std::borrow::Cow;
+use unicode_segmentation::UnicodeSegmentation;
 
 /// A file's line ending. In memory the text uses `\n` only (see
 /// [`EndOfLine::to_lf`]), and a save puts the file's own ending back (see
@@ -96,6 +97,26 @@ pub fn extension_of(path: &str) -> Option<&str> {
     }
 }
 
+/// What a double-click at `at` in `line` selects, as its start and its end, all counted in
+/// bytes. That is the word there, also right before or right behind it, or both words if
+/// there is nothing between them, as in Chinese. Where no word is, it goes from the start of
+/// the word before to the end of the word after, or to the ends of the line. What a word is:
+/// ADR-0022.
+pub fn word_at(line: &str, at: usize) -> (usize, usize) {
+    let (mut before, mut touched) = (0, None);
+    for (start, word) in line.unicode_word_indices() {
+        let end = start + word.len();
+        if end < at {
+            before = start;
+        } else if start <= at {
+            touched = Some((touched.map_or(start, |(first, _)| first), end));
+        } else {
+            return touched.unwrap_or((before, end));
+        }
+    }
+    touched.unwrap_or((before, line.len()))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -113,6 +134,37 @@ mod tests {
             } else {
                 text.to_string()
             }
+        }
+    }
+
+    /// The places in the text are those between two characters, so a word is touched at
+    /// both of its ends and everywhere in between (#307). Where no word is, the two beside it
+    /// are selected.
+    #[test]
+    fn a_word_is_found_from_its_start_to_its_end() {
+        for (line, at, selected) in [
+            ("The wörter, don't", 0, "The"),
+            ("The wörter, don't", 3, "The"),
+            ("The wörter, don't", 4, "wörter"),
+            ("The wörter, don't", 7, "wörter"),
+            ("The wörter, don't", 11, "wörter"),
+            ("The wörter, don't", 13, "don't"),
+            ("The wörter, don't", 16, "don't"),
+            ("The wörter, don't", 18, "don't"),
+            ("你好", 0, "你"),
+            ("你好", 3, "你好"),
+            ("你好", 6, "好"),
+            // No word is there.
+            ("The wörter, don't", 12, "wörter, don't"),
+            ("one ++ two ++ three", 5, "one ++ two"),
+            ("one ++ two ++ three", 12, "two ++ three"),
+            ("++ one ++", 1, "++ one"),
+            ("++ one ++", 8, "one ++"),
+            (" ++ ", 2, " ++ "),
+            ("", 0, ""),
+        ] {
+            let (start, end) = word_at(line, at);
+            assert_eq!(&line[start..end], selected, "{line:?} at {at}");
         }
     }
 

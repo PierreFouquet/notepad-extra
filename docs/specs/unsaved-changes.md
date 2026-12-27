@@ -269,6 +269,8 @@ The app shows which files have unsaved changes and asks before it throws any of 
   `app::tests::an_answer_that_writes_ends_the_wait_and_a_failed_write_is_unsaved`,
   `app::tests::save_as_waits_until_a_file_is_picked_or_not`,
   `app::tests::a_question_that_a_finished_save_has_taken_away_leaves_no_mark`,
+  `app::tests::a_save_of_another_file_leaves_the_question_about_overwriting`,
+  `tests::a_save_of_another_file_that_ends_leaves_the_question_about_overwriting`,
   `app::tests::a_save_that_finds_a_changed_file_makes_the_loaded_text_unsaved`,
   `app::tests::save_all_writes_a_file_that_was_asked_about_if_it_needs_no_answer`,
   `app::tests::discard_all_gives_up_a_text_that_waits_for_an_answer`,

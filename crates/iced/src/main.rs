@@ -1701,6 +1701,7 @@ impl Shell {
                 encoding,
                 result,
             } => {
+                let is_written = result.is_ok();
                 let ended = match result {
                     // The write has taken the fingerprint of the bytes it wrote (#51). The
                     // tab remembers it, so our own save is never taken for a change by
@@ -1708,9 +1709,10 @@ impl Shell {
                     Ok(disk) => {
                         self.error = None;
                         // The file now has the text of the tab, so nobody has to be asked any
-                        // more whether to load it again or to overwrite it (#214). The core ends
-                        // what waited for the save itself.
-                        self.questions.retain(|q| q.tab_of_file() != Some(id));
+                        // more whether to load it again (#214). The core ends what waited for
+                        // the save itself.
+                        let loads = |q: &Question| matches!(q, Question::Load(load) if load.file.tab == Some(id));
+                        self.questions.retain(|q| !loads(q));
                         // If another tab asks about this file, the answer covers this save too.
                         for question in &mut self.questions {
                             if let Question::Overwrite(other) = question
@@ -1739,6 +1741,12 @@ impl Shell {
                     }
                 };
                 let next = self.apply_core(ended, Resync::No);
+                // A question about overwriting goes when the core does not wait for it any
+                // more (#575).
+                let asks = |d: &core::Document| d.id == id && d.asks_to_overwrite();
+                if is_written && !self.core.docs.iter().any(asks) {
+                    self.take_overwrite(id);
+                }
                 // The watch was not listened to during the save, so look at the file now
                 // (#334). Closing the app does not wait for that.
                 let doc = self.core.docs.iter().find(|d| d.id == id);
@@ -11363,6 +11371,34 @@ mod tests {
         let _ = shell.update(reload_result("/tmp/note.txt", id, "other", false));
         assert_eq!(shell.asks_to_load().len(), 1);
         assert_eq!(shell.core.active_doc().content(), "hello");
+    }
+
+    #[test]
+    fn a_save_of_another_file_that_ends_leaves_the_question_about_overwriting() {
+        // Regression (#575): the question went without an answer, the app quit, and the
+        // newer text was in neither file.
+        let (mut shell, _) = Shell::new();
+        let id = open_file(&mut shell, "/tmp/a.txt", "old");
+        let _ = shell.update(Message::Edit(paste("1")));
+        let _ = shell.update(Message::Save); // slow
+        let _ = shell.update(Message::Edit(paste("2")));
+        saved(&mut shell, id, "/tmp/b.txt", changed_meta());
+        let theirs = DiskMeta {
+            hash: 1,
+            ..changed_meta()
+        };
+        checked(&mut shell, id, Some(theirs));
+        let _ = shell.update(Message::Save);
+        assert_eq!(overwrite_question(&shell), Some(id));
+        let _ = shell.update(Message::Saved {
+            id,
+            path: "/tmp/a.txt".into(),
+            content: "1old".into(),
+            encoding: core::FileEncoding::default(),
+            result: Ok(changed_meta()),
+        });
+        assert_eq!(overwrite_question(&shell), Some(id));
+        assert!(shell.core.is_unsaved(id));
     }
 
     #[test]

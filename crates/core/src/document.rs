@@ -247,6 +247,11 @@ impl Document {
         self.asks_to_overwrite || self.has_changes()
     }
 
+    /// Whether the app asks whether to overwrite a file with this text.
+    pub fn asks_to_overwrite(&self) -> bool {
+        self.asks_to_overwrite
+    }
+
     /// Whether reading the file again loses something. A question about overwriting does
     /// not count while the file still has what was read from it.
     pub fn loses_changes_if_read_again(&self) -> bool {

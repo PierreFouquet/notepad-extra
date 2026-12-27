@@ -123,7 +123,7 @@ The app shows which files have unsaved changes and asks before it throws any of 
 
 ### Known problems
 
-- If the app asks about overwriting a file whose tab has no unsaved changes, closing the app or the tab does
+- #575: if the app asks about overwriting a file whose tab has no unsaved changes, closing the app or the tab does
   not wait for the answer. The text of the tab is lost then, although the user has just wanted to save it.
 - #465: if two tabs have the same file by different paths, which happens with hard links or after
   `Save As` onto a link to an open file, one does not know that the other is being saved. `Save all`

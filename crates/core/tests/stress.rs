@@ -160,7 +160,8 @@ fn rapid_tab_churn_never_underflows() {
     // Close the first tab far more often than there are tabs. There must always be
     // at least one document, and `active` must stay inside the list.
     for _ in 0..5000 {
-        update(&mut s, Message::TabClosed(0));
+        let first = s.docs[0].id;
+        update(&mut s, Message::TabClosed(first));
         assert!(!s.docs.is_empty());
         assert!(s.active < s.docs.len());
     }
@@ -212,8 +213,7 @@ fn closing_thousands_of_dirty_tabs_via_discard_is_bounded() {
     for _ in 0..5000 {
         let id = s.active_doc().id;
         let dirty = s.active_doc().dirty();
-        let active = s.active;
-        let fx = update(&mut s, Message::TabClosed(active));
+        let fx = update(&mut s, Message::TabClosed(id));
         if dirty {
             assert!(
                 matches!(fx.first(), Some(Effect::ConfirmClose { .. })),
@@ -319,7 +319,8 @@ fn many_large_tabs_are_retained_then_freed() {
     }
     // Freshly loaded tabs are clean, so each one closes without a question.
     for _ in 0..250 {
-        update(&mut s, Message::TabClosed(0));
+        let first = s.docs[0].id;
+        update(&mut s, Message::TabClosed(first));
         assert!(!s.docs.is_empty());
     }
     assert_eq!(s.docs.len(), 1);
@@ -793,10 +794,10 @@ fn typing_at_the_top_of_a_200k_line_document_lands_single_char_edits() {
 #[test]
 fn a_reload_that_keeps_the_encoding_does_not_guess_it() {
     // A guess that is thrown away would not change any result, but it takes 20 to 50
-    // times as long as reading the text (1 MB, debug build). The limit is a part of the
-    // time for the guess on the same machine (ADR-0247).
+    // times as long as reading the text (228 KB, debug build, all of which the guess looks
+    // at). The limit is a part of the time for the guess on the same machine (ADR-0247).
     let encoding = FileEncoding::from_label("Windows-1252").unwrap();
-    let bytes = b"Die Pr\xfcfung l\xe4uft.\n".repeat(50_000);
+    let bytes = b"Die Pr\xfcfung l\xe4uft.\n".repeat(12_000);
     let time = |decode: Decode| {
         let bytes = bytes.clone();
         let started = Instant::now();
@@ -812,6 +813,40 @@ fn a_reload_that_keeps_the_encoding_does_not_guess_it() {
         kept < guessed / 4,
         "keeping the encoding took {kept:?}, guessing it {guessed:?}: `Reload` guesses again (#386)"
     );
+}
+
+// ---- Guessing the encoding of a large file (#377) ----
+
+#[test]
+fn the_guess_for_a_large_file_looks_only_at_its_first_part() {
+    // The guess takes 20 to 50 times as long as reading the text (debug build). It is made
+    // from 1 MB, so for 8 MB it takes about 4 times as long as for the 256 KB. Made from all of
+    // them, it would take about 26 times as long (ADR-0259).
+    let encoding = FileEncoding::from_label("Windows-1252").unwrap();
+    let time = |bytes: &[u8]| {
+        // The fastest of three, so that a short pause of the machine does not count.
+        let times = [(); 3].map(|()| {
+            let bytes = bytes.to_vec();
+            let started = Instant::now();
+            assert_eq!(Decode::Detect.decode(bytes).unwrap().1, encoding);
+            started.elapsed()
+        });
+        times.into_iter().min().unwrap()
+    };
+    // Some old files have `\r` as line ends.
+    let small = b"Gr\xfc\xdfe f\xfcr \xc4nne.\r".repeat(16_000);
+    let once = time(&small);
+    let accents = small.repeat(32);
+    // With one accent, there is never enough to stop, but words of ASCII are left out. Looking
+    // for them takes about as long as the 256 KB, and guessing from them 6 times as long.
+    let ascii = [&b"caf\xe9\n"[..], &b"It is being checked\n".repeat(416_000)].concat();
+    for (what, bytes, limit) in [("accents", accents, 12 * once), ("ASCII", ascii, 3 * once)] {
+        let took = time(&bytes);
+        assert!(
+            took < limit,
+            "8 MB of {what} took {took:?}, the limit is {limit:?}: all of it is guessed from (#377)"
+        );
+    }
 }
 
 // ---- Bracket matching (#41) ----

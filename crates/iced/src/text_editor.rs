@@ -97,6 +97,8 @@ use std::sync::Arc;
 use iced_graphics::text::cosmic_text::{LayoutGlyph, LayoutLine};
 // NOTEPAD-EXTRA(#79)
 use notepad_core::geometry;
+// NOTEPAD-EXTRA(#307)
+use notepad_core::text::word_at;
 
 pub use text::editor::{Action, Cursor, Edit, Line, LineEnding, Motion, Position, Selection};
 
@@ -164,6 +166,17 @@ pub trait ScrollOffset {
     /// Use this instead of iced's `selection()`. That one panics when the caret is before the
     /// first character of its first row, or in a line that is not laid out.
     fn caret_or_selection(&self) -> Option<Selection>;
+    // NOTEPAD-EXTRA(#284)
+    /// How many rows the view has to go down until the row of the caret is in it, or up if it
+    /// is less than 0. It is 0 if the row is in view. While something is selected, the caret is
+    /// at the end of the selection that moves.
+    ///
+    /// This walks the lines between the view and the caret, so do not call it in every frame.
+    fn rows_to_caret(&self) -> i32;
+    // NOTEPAD-EXTRA(#374)
+    /// A block `width` wide for each selected line break on screen, at the end of its line. The
+    /// y is counted from the top of the view.
+    fn selected_line_breaks(&self, width: f32) -> impl Iterator<Item = Rectangle>;
 }
 
 /// What the vertical scrollbar needs to know (#34), from
@@ -307,28 +320,96 @@ impl ScrollOffset for iced_graphics::text::Editor {
             return Some(Selection::Caret(Point::new(0.0, top)));
         }
 
-        // The rows follow each other in the text, so the caret is in the last one that has a
-        // character before or at it, or else in the first one.
-        let begins = |row: &LayoutLine| row.glyphs.iter().any(|glyph| glyph.start <= column);
-        let mut row = rows.partition_point(begins).saturating_sub(1);
-        // Where a row ends without a blank, such as after a hyphen, the caret can be at its
-        // end or at the start of the next one. iced does not say which, but its own x does:
-        // it is 0 at the start of a row. In text that runs against its line it says nothing.
-        // There the caret is before the next character, also after a click behind the last one.
-        if let Some(above) = row.checked_sub(1)
-            && rows[above]
-                .glyphs
-                .last()
-                .is_some_and(|last| last.end == column)
-            && matches!(self.selection(), Selection::Caret(caret) if caret.x > 0.0)
-        {
-            row = above;
-        }
-
+        let row = caret_row(self, rows);
         Some(Selection::Caret(Point::new(
             caret_x(&rows[row].glyphs, shape.rtl, column, line.text().len()),
             top + row as f32 * self.line_height(),
         )))
+    }
+
+    // NOTEPAD-EXTRA(#284)
+    fn rows_to_caret(&self) -> i32 {
+        let buffer = self.buffer();
+        let scroll = buffer.scroll();
+        let line = self.cursor().position.line;
+        let rows_of = |lines: ops::Range<usize>| {
+            let rows = buffer.lines[lines].iter();
+            rows.map(|line| line.layout_opt().map_or(1, Vec::len))
+                .sum::<usize>() as f32
+        };
+        let row = buffer.lines[line].layout_opt();
+        let row = row.map_or(0, |rows| caret_row(self, rows)) as f32;
+        let above =
+            rows_of(scroll.line..line.max(scroll.line)) - rows_of(line..scroll.line.max(line));
+        // All in rows, counted from the top of the view. If the view is lower than a row, it is
+        // enough that the row fills it.
+        let top = above + row - scroll.vertical / self.line_height();
+        let room = self.bounds().height / self.line_height() - 1.0;
+        let (highest, lowest) = (room.min(0.0), room.max(0.0));
+        const ROUNDING: f32 = 0.05;
+        let down = (top - lowest - ROUNDING).ceil().max(0.0);
+        let up = (top - highest + ROUNDING).floor().min(0.0);
+        (down + up) as i32
+    }
+
+    // NOTEPAD-EXTRA(#374)
+    fn selected_line_breaks(&self, width: f32) -> impl Iterator<Item = Rectangle> {
+        let Cursor {
+            position,
+            selection,
+        } = self.cursor();
+        let other = selection.unwrap_or(position);
+        let selected = position.line.min(other.line)..position.line.max(other.line);
+        let height = self.line_height();
+        self.visible_line_tops(self.bounds().height)
+            .filter(move |(i, _)| selected.contains(i))
+            .filter_map(move |(i, top)| {
+                let line = &self.buffer().lines[i];
+                let (rtl, rows) = (line.shape_opt()?.rtl, line.layout_opt()?);
+                let end = line.text().len();
+                let x = caret_x(&rows.last()?.glyphs, rtl, end, end);
+                Some(Rectangle {
+                    x: if rtl { x - width } else { x },
+                    y: top + (rows.len() - 1) as f32 * height,
+                    width,
+                    height,
+                })
+            })
+    }
+}
+
+// NOTEPAD-EXTRA(#381)
+/// In which of the `rows` of its line the caret of `editor` is.
+fn caret_row(editor: &iced_graphics::text::Editor, rows: &[LayoutLine]) -> usize {
+    let Cursor {
+        position,
+        selection,
+    } = editor.cursor();
+    let Position { line, column } = position;
+    // The rows follow each other in the text, so the caret is in the last one that has a
+    // character before or at it, or else in the first one.
+    let begins = |row: &LayoutLine| row.glyphs.iter().any(|glyph| glyph.start <= column);
+    let row = rows.partition_point(begins).saturating_sub(1);
+    let Some(above) = row.checked_sub(1) else {
+        return row;
+    };
+    // Where a row ends without a blank, such as after a hyphen, the caret can be at its
+    // end or at the start of the next one. iced does not say which, but its own x does:
+    // it is 0 at the start of a row. In text that runs against its line it says nothing.
+    // There the caret is before the next character, also after a click behind the last one.
+    //
+    // NOTEPAD-EXTRA(#284)
+    // While something is selected, there is no caret to see. Then it is the row in which the
+    // selection ends.
+    let is_at_the_end = || match selection {
+        Some(other) => (other.line, other.column) < (line, column),
+        None => matches!(editor.selection(), Selection::Caret(caret) if caret.x > 0.0),
+    };
+    let ends_here = |last: &LayoutGlyph| last.end == column;
+    if rows[above].glyphs.last().is_some_and(ends_here) && is_at_the_end() {
+        above
+    } else {
+        row
     }
 }
 
@@ -662,20 +743,22 @@ where
             gutter,
             text_bounds,
             text_origin: text_bounds.position() - Vector::new(offset, 0.0),
-            horizontal_bar: horizontal_bar(text_bounds, content_width, offset),
+            horizontal_bar: horizontal_bar(bounds, text_bounds, content_width, offset),
         }
     }
 
     // NOTEPAD-EXTRA(#229)
-    /// If the caret has moved since the last frame, scrolls sideways (#34), just far enough
-    /// to show it. Of a new selection, such as a search result, it shows both ends if they
-    /// fit, and otherwise the caret and as much of the rest as fits. cosmic-text does not
-    /// follow the caret sideways, because `layout` gives it the full width of the text
-    /// (ADR-0175).
+    /// If the caret has moved since the last frame, or [`Content::show_caret`] asks for it,
+    /// scrolls sideways (#34), just far enough to show it. Of a new selection, such as a
+    /// search result, it shows both ends if they fit, and otherwise the caret and as much of
+    /// the rest as fits. cosmic-text does not follow the caret sideways, because `layout`
+    /// gives it the full width of the text (ADR-0175).
     fn follow_caret(&self, renderer: &Renderer, bounds: Rectangle, state: &mut State<Highlighter>)
     where
         Renderer::Editor: ScrollOffset,
     {
+        // NOTEPAD-EXTRA(#284)
+        let show_caret = std::mem::take(&mut self.content.0.borrow_mut().show_caret);
         let editor = &self.content.0.borrow().editor;
         let cursor = editor.cursor();
         // Do not ask for the caret here while something is selected. It would copy a list of
@@ -696,7 +779,8 @@ where
         let Some((last, _)) = state.last_caret.replace((cursor, x)) else {
             return;
         };
-        if last == cursor && (last_x == x || scrolled) {
+        let has_moved = last != cursor;
+        if !has_moved && !show_caret && (last_x == x || scrolled) {
             return;
         }
 
@@ -734,10 +818,10 @@ where
                 .min(x - CARET_MARGIN)
         };
         let mut offset = text_bounds.x - text_origin.x;
-        // The other end counts only when it is new. If it did while a selection shrinks,
-        // the view would jump back to it as soon as both ends fit. The caret comes last, so
-        // that it is in view if they do not.
-        if cursor.selection != last.selection
+        // The other end counts only when it is new, or when nothing has moved. If it did while
+        // a selection shrinks, the view would jump back to it as soon as both ends fit. The
+        // caret comes last, so that it is in view if they do not.
+        if (cursor.selection != last.selection || !has_moved)
             && let Some(other) = cursor.selection.and_then(place_of)
         {
             offset = show(offset, other.x);
@@ -886,23 +970,14 @@ where
     R: text::Renderer,
 {
     editor: R::Editor,
+    // NOTEPAD-EXTRA(#284)
+    /// Set by [`Content::show_caret`] until the next frame.
+    show_caret: bool,
     // NOTEPAD-EXTRA(#220)
-    /// What the editor selects at present, if anything is selected. The editor knows it
-    /// too, but does not say.
-    selection_unit: SelectionUnit,
-}
-
-// NOTEPAD-EXTRA(#220)
-/// What a selection is made of. The editor keeps to it until nothing is selected any
-/// more, so Shift and an arrow key after a double-click go on selecting whole words.
-#[derive(Clone, Copy)]
-enum SelectionUnit {
-    /// Just the text between the caret and the other end.
-    Character,
-    /// Every word that this text touches, after [`Action::SelectWord`].
-    Word,
-    /// Every line that this text touches, after [`Action::SelectLine`].
-    Line,
+    /// Whether the editor selects whole lines, as after [`Action::SelectLine`]. It goes on
+    /// like that until nothing is selected any more, also with Shift and an arrow key. The
+    /// editor knows it too, but does not say.
+    selects_lines: bool,
 }
 
 impl<R> Content<R>
@@ -918,8 +993,10 @@ where
     pub fn with_text(text: &str) -> Self {
         Self(RefCell::new(Internal {
             editor: R::Editor::with_text(text),
+            // NOTEPAD-EXTRA(#284)
+            show_caret: false,
             // NOTEPAD-EXTRA(#220)
-            selection_unit: SelectionUnit::Character,
+            selects_lines: false,
         }))
     }
 
@@ -927,20 +1004,44 @@ where
     pub fn perform(&mut self, action: Action) {
         let internal = self.0.get_mut();
 
+        if matches!(action, Action::SelectWord | Action::SelectLine) {
+            let Position { line, column } = internal.editor.cursor().position;
+            let text = internal
+                .editor
+                .line(line)
+                .map_or("".into(), |line| line.text);
+            // NOTEPAD-EXTRA(#322)
+            // In an empty line there is nothing to select. The editor would keep an empty
+            // selection, and Copy would then empty the clipboard.
+            if text.is_empty() {
+                return;
+            }
+            // NOTEPAD-EXTRA(#307)
+            // At the edge of a word, the editor would also select the word next to it, and
+            // Shift with an arrow key would go on by whole words.
+            if matches!(action, Action::SelectWord) {
+                let (start, end) = word_at(&text, column);
+                let place = |column| Position { line, column };
+                self.move_to(Cursor {
+                    position: place(end),
+                    selection: Some(place(start)),
+                });
+                return;
+            }
+        }
         // NOTEPAD-EXTRA(#220)
         match action {
-            Action::SelectWord => internal.selection_unit = SelectionUnit::Word,
-            Action::SelectLine => internal.selection_unit = SelectionUnit::Line,
-            Action::SelectAll => internal.selection_unit = SelectionUnit::Character,
+            Action::SelectLine => internal.selects_lines = true,
+            Action::SelectAll => internal.selects_lines = false,
             _ => {}
         }
 
         internal.editor.perform(action);
 
         // NOTEPAD-EXTRA(#220)
-        // Without this, the next selection would still count as whole words or lines.
+        // Without this, the next selection would still count as whole lines.
         if internal.editor.cursor().selection.is_none() {
-            internal.selection_unit = SelectionUnit::Character;
+            internal.selects_lines = false;
         }
     }
 
@@ -959,7 +1060,14 @@ where
 
         internal.editor.move_to(cursor);
         // NOTEPAD-EXTRA(#220)
-        internal.selection_unit = SelectionUnit::Character;
+        internal.selects_lines = false;
+    }
+
+    // NOTEPAD-EXTRA(#284)
+    /// Makes the next frame show the caret, or what is selected, also if the caret stays where
+    /// it is. When the caret moves, the view follows it anyway.
+    pub fn show_caret(&self) {
+        self.0.borrow_mut().show_caret = true;
     }
 
     /// Returns the current cursor position of the [`Content`].
@@ -1107,11 +1215,9 @@ where
     // NOTEPAD-EXTRA(#220)
     /// Where the selected text starts and ends, or `None` if nothing is selected.
     ///
-    /// [`Content::cursor`] does not tell. After a double- or triple-click it gives the
-    /// clicked place as both ends, although a whole word or line is selected.
-    ///
-    /// It does not read the selected text, only its first and last line if whole words
-    /// are selected.
+    /// [`Content::cursor`] does not tell. After a triple-click it gives the clicked place
+    /// as both ends, although a whole line is selected. This does not read the selected
+    /// text.
     pub fn selection_bounds(&self) -> Option<(Position, Position)> {
         let internal = self.0.borrow();
         let editor = &internal.editor;
@@ -1122,18 +1228,9 @@ where
         } else {
             (other, caret)
         };
-        match internal.selection_unit {
-            SelectionUnit::Character => {}
-            SelectionUnit::Word => {
-                (start.column, end.column) = word_bounds(
-                    (&editor.line(start.line)?.text, start.column),
-                    (&editor.line(end.line)?.text, end.column),
-                );
-            }
-            SelectionUnit::Line => {
-                start.column = 0;
-                end.column = editor.line(end.line)?.text.len();
-            }
+        if internal.selects_lines {
+            start.column = 0;
+            end.column = editor.line(end.line)?.text.len();
         }
         (start != end).then_some((start, end))
     }
@@ -1160,28 +1257,6 @@ fn separator(ending: LineEnding) -> &'static str {
     } else {
         ending.as_str()
     }
-}
-
-// NOTEPAD-EXTRA(#220)
-/// The columns where a selection of whole words starts and ends that touches the text
-/// from `start` to `end`, each given as its line and a byte column in it.
-///
-/// This asks cosmic-text, with a small editor that holds just these two lines. So the
-/// answer is always what the real editor copies and draws.
-fn word_bounds(start: (&str, usize), end: (&str, usize)) -> (usize, usize) {
-    use iced_graphics::text::cosmic_text::{self as ct, Edit as _};
-
-    let line = |text: &str| {
-        let attributes = ct::AttrsList::new(&ct::Attrs::new());
-        ct::BufferLine::new(text, ct::LineEnding::None, attributes, ct::Shaping::Basic)
-    };
-    let mut buffer = ct::Buffer::new_empty(ct::Metrics::new(1.0, 1.0));
-    buffer.lines = vec![line(start.0), line(end.0)];
-    let mut editor = ct::Editor::new(buffer);
-    editor.set_selection(ct::Selection::Word(ct::Cursor::new(0, start.1)));
-    editor.set_cursor(ct::Cursor::new(1, end.1));
-    let bounds = editor.selection_bounds();
-    bounds.map_or((start.1, end.1), |(start, end)| (start.index, end.index))
 }
 
 impl<Renderer> Clone for Content<Renderer>
@@ -1285,16 +1360,24 @@ struct BarGeometry {
     max_offset: f32,
 }
 
-/// The scrollbar along the bottom of `text_bounds`, for text that is scrolled sideways
-/// by `offset`. `None` if the text fits.
-fn horizontal_bar(text_bounds: Rectangle, content_width: f32, offset: f32) -> Option<BarGeometry> {
+/// The scrollbar along the bottom edge of `bounds`, for text that is scrolled sideways by
+/// `offset`. `None` if the text fits.
+fn horizontal_bar(
+    bounds: Rectangle,
+    text_bounds: Rectangle,
+    content_width: f32,
+    offset: f32,
+) -> Option<BarGeometry> {
     if content_width <= text_bounds.width + 1.0 {
         return None;
     }
     let thickness = 6.0;
     let track = Rectangle {
         x: text_bounds.x,
-        y: text_bounds.y + text_bounds.height - thickness,
+        // NOTEPAD-EXTRA(#285)
+        // In the padding, just inside the border, like the one on the right. Further up, it
+        // would lie over the last row.
+        y: bounds.y + bounds.height - thickness - 1.0,
         width: text_bounds.width,
         height: thickness,
     };
@@ -1496,6 +1579,41 @@ where
             self.wrapping,
             state.highlighter.borrow_mut().deref_mut(),
         );
+
+        // NOTEPAD-EXTRA(#284)
+        // cosmic-text scrolls up or down to the caret only after it has moved. How many rows a
+        // line has is known only once it is laid out, and until then it counts as one. The first
+        // time brings the caret's line on screen, and the second time its row.
+        if internal.show_caret {
+            for _ in 0..2 {
+                let lines = internal.editor.rows_to_caret();
+                if lines == 0 {
+                    break;
+                }
+                // Only a way longer than the view skips the lines that are not laid out. Upwards,
+                // it ends at the caret's line, so start one view further down to make it long
+                // enough. Downwards, it would end as many paragraphs above that line as the view
+                // has rows, so go one view past the line and then back up. Then nothing is laid
+                // out that is not on screen in the end.
+                let view = (viewport.height / internal.editor.line_height()) as i32;
+                let there_and_back = if lines < 0 {
+                    [view, lines - view]
+                } else {
+                    [lines + view, -view]
+                };
+                for lines in there_and_back {
+                    internal.editor.perform(Action::Scroll { lines });
+                }
+                internal.editor.update(
+                    Size::new(bounds_width, viewport.height),
+                    font,
+                    text_size,
+                    self.line_height,
+                    self.wrapping,
+                    state.highlighter.borrow_mut().deref_mut(),
+                );
+            }
+        }
 
         if self.wrapping == Wrapping::None {
             let content_width = internal.editor.min_bounds().width;
@@ -1703,6 +1821,23 @@ where
             }
         }
 
+        // NOTEPAD-EXTRA(#318)
+        // A line number stands for the start of its row, so a click on one scrolls there first.
+        let is_on_a_number = self.line_numbers
+            && matches!(
+                event,
+                Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left))
+            )
+            && cursor
+                .position_over(bounds)
+                .is_some_and(|at| at.x < text_bounds.x);
+        let text_origin = if is_on_a_number {
+            state.horizontal_offset = 0.0;
+            text_bounds.position()
+        } else {
+            text_origin
+        };
+
         // NOTEPAD-EXTRA(#228)
         if let Some(update) = Update::from_event(
             event,
@@ -1782,7 +1917,16 @@ where
                         clipboard: &mut dyn Clipboard,
                         shell: &mut Shell<'_, Message>,
                     ) {
-                        let mut publish = |action| shell.publish(on_edit(action));
+                        let mut publish = |action| {
+                            // NOTEPAD-EXTRA(#284)
+                            if matches!(
+                                action,
+                                Action::Move(_) | Action::Select(_) | Action::Edit(_)
+                            ) {
+                                content.show_caret();
+                            }
+                            shell.publish(on_edit(action));
+                        };
 
                         match binding {
                             Binding::Unfocus => {
@@ -2033,9 +2177,24 @@ where
                 );
             }
         } else {
+            // NOTEPAD-EXTRA(#411)
+            // Without a hair less height, the software renderer would not cut off the text. At
+            // the left edge it needs a pixel more, or the first letters would be lighter there.
+            // Scrolled sideways, that pixel would show the letter before.
+            let more = f32::from(text_origin.x == text_bounds.x);
+            let clip_bounds = Rectangle {
+                x: text_bounds.x - more,
+                width: text_bounds.width + more,
+                height: text_bounds.height - 0.01,
+                ..text_bounds
+            };
             // NOTEPAD-EXTRA(#228)
-            renderer.fill_editor(&internal.editor, text_origin, style.value, text_bounds);
+            renderer.fill_editor(&internal.editor, text_origin, style.value, clip_bounds);
         }
+
+        // NOTEPAD-EXTRA(#374)
+        // As wide as a space in a font with fixed widths.
+        let line_breaks = internal.editor.selected_line_breaks(text_size.0 * 0.6);
 
         // NOTEPAD-EXTRA(#33)
         // The selection must be drawn without focus too. A match of the search is a
@@ -2045,6 +2204,7 @@ where
             Some(Selection::Range(ranges)) => {
                 for range in ranges
                     .into_iter()
+                    .chain(line_breaks)
                     .filter_map(|range| text_bounds.intersection(&(range + translation)))
                 {
                     renderer.fill_quad(
@@ -2190,7 +2350,11 @@ where
                 renderer.fill_text(
                     Text {
                         content: label,
-                        bounds: row.size(),
+                        // NOTEPAD-EXTRA(#427)
+                        // iced breaks a text that is wider than this, whatever `wrapping`
+                        // says, and the end would be out of sight. It must not be infinite,
+                        // or iced would draw every number again with each blink of the caret.
+                        bounds: Size::new(2.0 * est_w, line_h),
                         size: text_size,
                         line_height: self.line_height,
                         font,
@@ -2693,6 +2857,7 @@ mod tests {
     //! malformed, if a known change or an issue has lost its marker, or if a marker's
     //! issue has no row in VENDORED.md.
     use super::*;
+    use crate::tests::content_of;
 
     /// The issue number of a `// NOTEPAD-EXTRA(#NN)` line, or `None` if the line is not a
     /// correct marker. Nothing may follow the `)`, because the reason belongs in the
@@ -2768,14 +2933,10 @@ mod tests {
                 "    pub fn position_of(&self, offset: usize) -> (Position, usize) {",
             ),
             (153, "fn separator(ending: LineEnding) -> &'static str {"),
-            (220, "    selection_unit: SelectionUnit,"),
+            (220, "    selects_lines: bool,"),
             (
                 220,
                 "    pub fn selection_bounds(&self) -> Option<(Position, Position)> {",
-            ),
-            (
-                220,
-                "fn word_bounds(start: (&str, usize), end: (&str, usize)) -> (usize, usize) {",
             ),
             (
                 381,
@@ -2813,10 +2974,14 @@ mod tests {
         // caret's line and brackets (#41), the maths in the core (#79), speed in large
         // documents (#126), `move_to` (#137), positions in text with a `\r` (#153), where
         // the selection starts and ends (#220), where the parts of the widget are (#228),
-        // following the caret sideways (#229), the colour of the line numbers (#239),
-        // cutting them off (#283) and where the caret is (#381).
+        // following the caret sideways (#229), the colour of the line numbers (#239), cutting
+        // them off (#283), showing the caret when it has not moved (#284), the place of the
+        // bottom scrollbar (#285), a double-click on a word (#307), a click on a line number
+        // (#318), a double-click on an empty line (#322), selected line breaks (#374), where
+        // the caret is (#381), cutting off the text (#411) and room for wide digits (#427).
         for expected in [
-            25u32, 33, 34, 41, 79, 126, 137, 153, 220, 228, 229, 239, 283, 381,
+            25u32, 33, 34, 41, 79, 126, 137, 153, 220, 228, 229, 239, 283, 284, 285, 307, 318, 322,
+            374, 381, 411, 427,
         ] {
             assert!(
                 issues.contains(&expected),
@@ -2848,7 +3013,7 @@ mod tests {
     fn line_numbers_are_drawn_in_their_colour_from_the_style() {
         let text = Color::from_rgb8(1, 2, 3);
         let muted = Color::from_rgb8(4, 5, 6);
-        let mut content = Content::<iced::Renderer>::with_text("a\nb\nc");
+        let mut content = content_of("a\nb\nc");
         content.perform(Action::Move(Motion::Down));
         let mut element: Element<'_, (), iced::Theme, iced::Renderer> = text_editor(&content)
             .line_numbers(true)
@@ -2925,7 +3090,7 @@ mod tests {
     #[test]
     fn huge_multiline_buffer_opens_scrolls_edits_and_round_trips() {
         let text = "let value = 0;\n".repeat(8_000);
-        let mut content = Content::<iced::Renderer>::with_text(&text);
+        let mut content = content_of(&text);
         // The text ends with a line break, so there is one more line, an empty one.
         assert_eq!(content.line_count(), 8_001);
 
@@ -2961,7 +3126,7 @@ mod tests {
     fn many_lines_go_in_and_out_at_once() {
         let half = "let value = 0;\n".repeat(50_000);
         let paste = || Action::Edit(Edit::Paste(Arc::new(half.clone())));
-        let mut content = Content::<iced::Renderer>::with_text("last");
+        let mut content = content_of("last");
         let started = Instant::now();
         content.perform(Action::Move(Motion::DocumentStart));
         content.perform(paste());
@@ -2977,13 +3142,57 @@ mod tests {
         assert!(elapsed < Duration::from_secs(5), "it took {elapsed:?}");
     }
 
-    /// Lays `text` out in the font of this name. The app's own fonts are there too.
-    fn laid_out(text: &str, font: &'static str) -> Content<iced::Renderer> {
+    /// A font system that has the app's own fonts and nothing else.
+    fn only_own_fonts() -> iced_graphics::text::cosmic_text::FontSystem {
+        use iced_graphics::text::cosmic_text::{FontSystem, fontdb::Database};
+        let mut faces = Database::new();
         for face in crate::fonts::BUNDLED_FONT_FACES {
-            let mut fonts = iced_graphics::text::font_system().write().unwrap();
-            fonts.load_font((*face).into());
+            faces.load_font_data(face.to_vec());
         }
-        let mut content = Content::<iced::Renderer>::with_text(text);
+        FontSystem::new_with_locale_and_db("en-US".into(), faces)
+    }
+
+    /// Scrolling a long way skips the lines in between and does not lay them out, up as well as
+    /// down (#284). With 200,000 lines of two rows, laying them out took 14 s in a release build.
+    /// A line that is laid out counts with its own height, which the app never sets.
+    #[test]
+    fn scrolling_a_long_way_skips_the_lines_in_between() {
+        use iced_graphics::text::cosmic_text::{self, Attrs, AttrsList, Buffer};
+        use iced_graphics::text::cosmic_text::{Edit as _, Metrics, Shaping};
+        crate::fonts::load_bundled();
+        let mut fonts = iced_graphics::text::font_system().write().unwrap();
+        let mut buffer = Buffer::new(fonts.raw(), Metrics::new(16.0, 20.8));
+        buffer.set_size(fonts.raw(), Some(400.0), Some(200.0));
+        let text = "x\n".repeat(50_000);
+        buffer.set_text(fonts.raw(), &text, &Attrs::new(), Shaping::Advanced, None);
+        let as_high_as_ten = Attrs::new().metrics(Metrics::new(16.0, 208.0));
+        buffer.lines[3].set_attrs_list(AttrsList::new(&as_high_as_ten));
+        buffer.shape_until_scroll(fonts.raw(), false);
+        let mut editor = cosmic_text::Editor::new(buffer);
+        // The line at the top after going so many rows, and how many lines are laid out.
+        let mut after = |rows: f32| {
+            let pixels = rows * 20.8;
+            editor.action(fonts.raw(), cosmic_text::Action::Scroll { pixels });
+            editor.shape_as_needed(fonts.raw(), false);
+            editor.with_buffer(|buffer| {
+                let lines = buffer.lines.iter();
+                let laid_out = lines.filter(|line| line.layout_opt().is_some()).count();
+                let top = buffer.scroll();
+                (top.line as f32 + top.vertical / 20.8, laid_out)
+            })
+        };
+        let (down, up) = (after(49_000.0), after(-48_000.0));
+        // The other tests need the fonts too, also if this one fails.
+        drop(fonts);
+        for ((top, laid_out), line) in [(down, 48_991.0), (up, 991.0)] {
+            assert!((top - line).abs() < 0.1, "at line {top}, not {line}");
+            assert!(laid_out < 50, "{laid_out} lines are laid out");
+        }
+    }
+
+    /// Lays `text` out in the font of this name.
+    fn laid_out(text: &str, font: &'static str) -> Content<iced::Renderer> {
+        let mut content = content_of(text);
         content.0.get_mut().editor.update(
             Size::new(500.0, 200.0),
             iced::Font::with_name(font),
@@ -3000,13 +3209,8 @@ mod tests {
     /// each font that it tries takes time (#486), and some computers have hundreds.
     #[test]
     fn a_long_line_that_no_font_has_opens_quickly() {
-        use iced_graphics::text::cosmic_text::{Attrs, Buffer, Family, FontSystem, Metrics};
-        use iced_graphics::text::cosmic_text::{Shaping, fontdb::Database};
-        let mut faces = Database::new();
-        for face in crate::fonts::BUNDLED_FONT_FACES {
-            faces.load_font_data(face.to_vec());
-        }
-        let mut fonts = FontSystem::new_with_locale_and_db("en-US".into(), faces);
+        use iced_graphics::text::cosmic_text::{Attrs, Buffer, Family, Metrics, Shaping};
+        let mut fonts = only_own_fonts();
         let mut buffer = Buffer::new(&mut fonts, Metrics::new(16.0, 20.0));
         let attrs = Attrs::new().family(Family::Name("DejaVu Sans Mono"));
         let zeros = "\0".repeat(40_000);
@@ -3055,13 +3259,13 @@ mod tests {
         assert_eq!(starts, [13, 10, 9, 8, 5, 4, 3]);
     }
 
-    /// Where the word before the caret starts is looked for from the start of the line (#321).
-    /// From its end, a double-click or Ctrl+Left in this line takes seconds and not 0.02 s.
-    /// Other tests can hold the fonts for a while, so the fastest of three tries counts.
+    /// Ctrl+Left looks for the word from the start of the line (#321). From its end, it takes
+    /// 14 s in this line and not 0.02 s, but on a busy computer 0.5 s were seen (#524). Other
+    /// tests can hold the fonts for a while, so the fastest of three tries counts.
     #[test]
     fn the_word_before_many_flags_is_found_quickly() {
         let text = format!("one two {}", "\u{1F1EC}\u{1F1E7}".repeat(6_000));
-        let mut content = Content::<iced::Renderer>::with_text(&text);
+        let mut content = content_of(&text);
         let tries = (0..3).map(|_| {
             content.perform(Action::Move(Motion::End));
             let started = Instant::now();
@@ -3073,7 +3277,7 @@ mod tests {
             started.elapsed()
         });
         let fastest = tries.min().unwrap();
-        assert!(fastest < Duration::from_secs(1), "it took {fastest:?}");
+        assert!(fastest < Duration::from_secs(5), "it took {fastest:?}");
     }
 
     /// Replacing, undoing and redoing something on screen does not move the view
@@ -3196,7 +3400,7 @@ mod tests {
         let text: String = (0..300)
             .map(|i| format!("{}\n", "word ".repeat(i % 13)))
             .collect();
-        let content = Content::<iced::Renderer>::with_text(&text);
+        let content = content_of(&text);
         let mut internal = content.0.borrow_mut();
         let line_count = internal.editor.line_count();
 
@@ -3241,7 +3445,7 @@ mod tests {
         // One line far wider than the simulator's window of 1024 px, and enough short
         // lines to scroll it out of view.
         let text = format!("{}\n{}", "x".repeat(400), "short\n".repeat(200));
-        let mut content = Content::<iced::Renderer>::with_text(&text);
+        let mut content = content_of(&text);
         let lay_out = |content: &Content<iced::Renderer>, wrapping: Wrapping| {
             let element: Element<'_, (), iced::Theme, iced::Renderer> = text_editor(content)
                 .wrapping(wrapping)
@@ -3301,7 +3505,7 @@ mod tests {
             "short\n".repeat(150),
             "short\n".repeat(60)
         );
-        let mut content = Content::<iced::Renderer>::with_text(&text);
+        let mut content = content_of(&text);
         let lay_out = |content: &Content<iced::Renderer>| {
             let element: Element<'_, (), iced::Theme, iced::Renderer> = text_editor(content)
                 .wrapping(Wrapping::None)
@@ -3369,7 +3573,7 @@ mod tests {
 
         fn new(text: &str) -> Self {
             Self {
-                content: Content::with_text(text),
+                content: content_of(text),
                 width: 400.0,
                 height: 200.0,
                 line_numbers: true,
@@ -3440,6 +3644,23 @@ mod tests {
             ])
         }
 
+        /// Presses a key that types nothing.
+        fn press(&mut self, key: keyboard::Key, modifiers: keyboard::Modifiers) {
+            let pressed = Event::Keyboard(keyboard::Event::KeyPressed {
+                modified_key: key.clone(),
+                key,
+                physical_key: key::Physical::Unidentified(key::NativeCode::Unidentified),
+                location: keyboard::Location::Standard,
+                modifiers,
+                text: None,
+                repeat: false,
+            });
+            self.run(|ui, renderer, actions| {
+                let cursor = mouse::Cursor::Unavailable;
+                let _ = ui.update(&[pressed], cursor, renderer, &mut clipboard::Null, actions);
+            });
+        }
+
         /// What the pointer looks like at `position`.
         fn pointer_at(&mut self, position: Point) -> mouse::Interaction {
             let mut pointer = mouse::Interaction::None;
@@ -3472,7 +3693,7 @@ mod tests {
 
         /// Drags the handle of the bottom scrollbar, which must be at `from`, to `to`.
         fn scroll_sideways_from(&mut self, from: f32, to: f32) {
-            let sent = self.drag(Point::new(from, 191.0), Point::new(to, 191.0));
+            let sent = self.drag(Point::new(from, 194.0), Point::new(to, 194.0));
             assert_eq!(sent, 0, "the pointer missed the handle and hit the text");
         }
 
@@ -3578,7 +3799,31 @@ mod tests {
             (48.0, mouse::Interaction::Text),
             (200.0, mouse::Interaction::Grab),
         ] {
-            assert_eq!(window.pointer_at(Point::new(x, 191.0)), pointer, "at {x}");
+            assert_eq!(window.pointer_at(Point::new(x, 194.0)), pointer, "at {x}");
+        }
+    }
+
+    /// The scrollbar at the bottom leaves the letters of the last row and the border of the
+    /// editor free. It may only touch the gap below the letters (#285).
+    #[test]
+    fn the_bottom_scrollbar_does_not_cover_the_last_row() {
+        let mut window = Window::new(&("short\n".repeat(50) + &"x".repeat(2_000)));
+        let click = Point::new(80.0, 15.0);
+        window.drag(click, click);
+        window.content.perform(Action::Move(Motion::DocumentEnd));
+        window.content.perform(Action::Move(Motion::Home));
+        let caret = window.next_frame(false).expect("the editor has the focus");
+        let bottom = caret.y + caret.height;
+        assert!(bottom < 195.1, "the last row goes on to {bottom}");
+        // The handle begins right under the caret.
+        let x = caret.x + 5.0;
+        for (y, pointer) in [
+            (caret.y + 0.88 * caret.height, mouse::Interaction::Text),
+            (196.0, mouse::Interaction::Grab),
+            // The border of the editor.
+            (199.0, mouse::Interaction::Text),
+        ] {
+            assert_eq!(window.pointer_at(Point::new(x, y)), pointer, "at {y}");
         }
     }
 
@@ -3605,6 +3850,645 @@ mod tests {
             (0.0..60.0).contains(&x),
             "the caret is at the start of the line, but the popup is at {x}"
         );
+    }
+
+    /// After scrolling sideways, a click on a line number goes to the start of the row and
+    /// shows it, also if the hand moves a little. A right-click there and a click below the
+    /// editor leave the view alone. At the edge of the text, when there are no line numbers, a
+    /// click takes the character there (#318).
+    #[test]
+    fn a_click_on_a_line_number_goes_to_the_start_of_the_row() {
+        for moved_by in [0.0, 2.0] {
+            let mut window = Window::new(&"x".repeat(2_000));
+            let click = Point::new(180.0, 15.0);
+            window.drag(click, click);
+            let (_, start) = window.caret_and_text();
+            window.scroll_sideways(200.0);
+            let (_, away) = window.caret_and_text();
+            for (button, y, x) in [
+                (mouse::Button::Right, 15.0, 100.0),
+                (mouse::Button::Left, 230.0, 140.0),
+            ] {
+                let at = Point::new(10.0, y);
+                window.mouse(&[(mouse::Event::ButtonPressed(button), at)]);
+                // The click outside takes the focus away, and one in the text brings it back.
+                window.drag(Point::new(x, 15.0), Point::new(x, 15.0));
+                let (_, text) = window.caret_and_text();
+                let what = format!("{button:?} at {at}");
+                assert!(begins_at(text, away), "{what}: from {away} to {text}");
+            }
+            window.drag(Point::new(10.0, 15.0), Point::new(10.0 + moved_by, 15.0));
+            let cursor = window.content.cursor();
+            assert_eq!((cursor.position.line, cursor.position.column), (0, 0));
+            assert_eq!(window.content.selection(), None, "moved by {moved_by}");
+            let (_, text) = window.caret_and_text();
+            assert!(begins_at(text, start), "the text begins at {text}");
+        }
+
+        let mut window = Window::new(&"x".repeat(2_000));
+        window.line_numbers = false;
+        window.scroll_sideways_from(10.0, 100.0);
+        let click = Point::new(3.0, 15.0);
+        window.drag(click, click);
+        let column = window.content.cursor().position.column;
+        assert!(column > 100, "the click went to column {column}");
+    }
+
+    /// A selected line break shows as a block at the end of its line, so that a selected
+    /// empty line can be seen (#374). In a wrapped line it is in the last row, and in a line
+    /// that runs from right to left it is on the left.
+    #[test]
+    fn a_selected_line_break_shows_at_the_end_of_its_line() {
+        use iced_core::renderer::Headless;
+        let wrapped = "word ".repeat(30) + "end";
+        for line in ["", "ab", &wrapped, HEB] {
+            let mut window = Window::new(&format!("above\n{line}\nbelow"));
+            window.line_numbers = false;
+            window.wrapping = Wrapping::Word;
+            let mut selected = |from: (usize, usize), to: (usize, usize)| {
+                let place = |(line, column)| Position { line, column };
+                window.content.move_to(Cursor {
+                    position: place(to),
+                    selection: Some(place(from)),
+                });
+                window.next_frame(true);
+                let picture = window
+                    .renderer
+                    .screenshot(Size::new(400, 200), 1.0, Color::WHITE);
+                let pixels = picture.as_chunks::<4>().0.iter().enumerate();
+                let red = Window::SELECTION.into_rgba8();
+                pixels
+                    .filter(|(_, pixel)| **pixel == red)
+                    .map(|(i, _)| (i % 400, i / 400))
+                    .collect::<std::collections::BTreeSet<_>>()
+            };
+            let text_only = selected((1, 0), (1, line.len()));
+            let down = selected((1, 0), (2, 0));
+            assert_eq!(down, selected((2, 0), (1, 0)), "{line:?} from below");
+
+            // The block is what the line break adds. The padding is 5 px, a row 20.8 px.
+            let block = || down.difference(&text_only);
+            let left = block().map(|(x, _)| *x).min().expect("a block") as f32 - 5.0;
+            let right = block().map(|(x, _)| x + 1).max().unwrap() as f32 - 5.0;
+            let top = block().map(|(_, y)| *y).min().unwrap() as f32 - 5.0;
+            let bottom = block().map(|(_, y)| y + 1).max().unwrap() as f32 - 5.0;
+            let editor = &window.content.0.borrow().editor;
+            let last = line.char_indices().next_back();
+            let last = last.and_then(|(column, _)| editor.glyph_bounds(1, column));
+            let (x, y, width) = last.unwrap_or((0.0, 20.8, 0.0));
+            let begins = if line == HEB {
+                x - right
+            } else {
+                left - x - width
+            };
+            assert!(
+                begins.abs() < 1.5,
+                "{line:?}: {begins} px away from the text"
+            );
+            assert!(
+                (8.0..11.0).contains(&(right - left)),
+                "{line:?}: {left}..{right}"
+            );
+            assert!((top - y).abs() < 1.5, "{line:?}: at {top} and not at {y}");
+            assert!(
+                (bottom - top - 20.8).abs() < 2.0,
+                "{line:?}: {top}..{bottom}"
+            );
+        }
+    }
+
+    // --- Selecting a word or a line with the mouse (#307, #322) ---
+
+    /// A double-click selects the word under the pointer and no other, also at the edge of
+    /// the word (#307). Shift and an arrow key then go on from its end by letters, and with
+    /// Ctrl by words (#311).
+    #[test]
+    fn a_double_click_selects_only_the_word_it_touches() {
+        for column in [10, 12, 15] {
+            let mut content = content_of("The quick brown fox");
+            put_caret(&mut content, 0, column);
+            content.perform(Action::SelectWord);
+            assert_eq!(content.selection().as_deref(), Some("brown"), "at {column}");
+            for (motion, selected) in [
+                (Motion::Right, "brown "),
+                (Motion::Left, "brown"),
+                (Motion::Left, "brow"),
+                (Motion::WordRight, "brown"),
+                (Motion::WordRight, "brown fox"),
+            ] {
+                content.perform(Action::Select(motion));
+                let now = content.selection();
+                assert_eq!(now.as_deref(), Some(selected), "at {column}, {motion:?}");
+            }
+        }
+        // Where no word is, it is the text up to the words beside it, also by letters.
+        let mut content = content_of("one ++ two");
+        put_caret(&mut content, 0, 5);
+        content.perform(Action::SelectWord);
+        assert_eq!(content.selection().as_deref(), Some("one ++ two"));
+        content.perform(Action::Select(Motion::Left));
+        assert_eq!(content.selection().as_deref(), Some("one ++ tw"));
+    }
+
+    /// A double or triple click on an empty line selects nothing. With an empty selection,
+    /// Ctrl+C would empty the clipboard, and the next Backspace would delete nothing (#322).
+    #[test]
+    fn a_double_click_on_an_empty_line_selects_nothing() {
+        for select in [Action::SelectWord, Action::SelectLine] {
+            let mut content = content_of("one\n\ntwo");
+            put_caret(&mut content, 1, 0);
+            content.perform(select.clone());
+            assert_eq!(content.selection(), None, "{select:?}");
+            assert_eq!(content.cursor().selection, None, "{select:?}");
+            content.perform(Action::Edit(Edit::Backspace));
+            assert_eq!(content.text(), "one\ntwo", "{select:?}");
+        }
+    }
+
+    // --- A key shows the caret (#284, #365) ---
+
+    /// With this key, Home and End go to the start and the end of the text.
+    const JUMP: keyboard::Modifiers = if cfg!(target_os = "macos") {
+        keyboard::Modifiers::ALT
+    } else {
+        keyboard::Modifiers::CTRL
+    };
+
+    /// A key that acts at the caret brings it back into view, up and down and sideways, also
+    /// if the caret cannot go any further, or if Delete leaves it where it is (#284, #365).
+    /// Copying does not.
+    #[test]
+    fn a_key_that_does_not_move_the_caret_brings_it_into_view_too() {
+        use key::Named::{ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Backspace, Delete, End, Home};
+        use keyboard::{Key, Modifiers};
+        let (start, end) = (Motion::DocumentStart, Motion::DocumentEnd);
+        let (plain, shift) = (Modifiers::empty(), Modifiers::SHIFT);
+        for line_numbers in [true, false] {
+            let mut window = Window::new(long_line("word").repeat(100).trim_end());
+            window.line_numbers = line_numbers;
+            let click = Point::new(80.0, 15.0);
+            window.drag(click, click);
+            let (_, edge) = window.caret_and_text();
+            // Whether the caret is in view, also while something is selected.
+            let in_view = |window: &mut Window| {
+                let (_, text) = window.caret_and_text();
+                let editor = &window.content.0.borrow().editor;
+                let Position { line, column } = editor.cursor().position;
+                let place = match column.checked_sub(1) {
+                    Some(before) => {
+                        let glyph = editor.glyph_bounds(line, before);
+                        glyph.map(|(x, y, width)| (x + width, y))
+                    }
+                    None => editor.glyph_bounds(line, column).map(|(x, y, _)| (x, y)),
+                };
+                // The text area is 5 px away from the edges of the window.
+                let height = 200.0 - 10.0 - editor.line_height();
+                place.is_some_and(|(x, y)| {
+                    (edge - 0.1..392.0).contains(&(text + x)) && (-0.1..=height + 0.1).contains(&y)
+                })
+            };
+            for (at, key, modifiers) in [
+                (start, Home, JUMP),
+                (start, Home, JUMP | shift),
+                (start, ArrowLeft, plain),
+                (start, ArrowUp, plain),
+                (start, Backspace, plain),
+                (start, Delete, plain),
+                (end, End, JUMP),
+                (end, End, JUMP | shift),
+                (end, ArrowRight, plain),
+                (end, ArrowDown, plain),
+                (end, Delete, plain),
+            ] {
+                let what = format!("{key:?} with {modifiers:?}, line numbers: {line_numbers}");
+                let (other, wheel, handle) = match at {
+                    Motion::DocumentStart => (end, 10.0, (60.0, 300.0)),
+                    _ => (start, -10.0, (380.0, 150.0)),
+                };
+                window.content.perform(Action::Move(other));
+                window.content.perform(if modifiers.shift() {
+                    Action::Select(at)
+                } else {
+                    Action::Move(at)
+                });
+                let caret = window.content.cursor();
+                for (up_and_down, sideways) in [(true, false), (false, true)] {
+                    assert!(in_view(&mut window), "before {what}");
+                    if up_and_down {
+                        window.wheel(wheel);
+                    }
+                    if sideways {
+                        window.scroll_sideways_from(handle.0, handle.1);
+                    }
+                    window.press(Key::Character("c".into()), Modifiers::COMMAND);
+                    assert!(!in_view(&mut window), "{what}: Ctrl+C has scrolled back");
+                    window.press(Key::Named(key), modifiers);
+                    assert!(in_view(&mut window), "after {what}, sideways: {sideways}");
+                    assert_eq!(window.content.cursor(), caret, "{what} moved the caret");
+                }
+            }
+        }
+    }
+
+    /// A key puts the caret on no other row than the one it goes to. This is about rows that
+    /// end without a blank, where the end of one and the start of the next are the same place
+    /// in the text (#284).
+    #[test]
+    fn showing_the_caret_does_not_take_it_to_another_row() {
+        use key::Named::{ArrowDown, Home};
+        use keyboard::{Key, Modifiers};
+        for modifiers in [Modifiers::empty(), Modifiers::SHIFT] {
+            let mut window = Window::new(&"ab-".repeat(1_000));
+            window.wrapping = Wrapping::Word;
+            let click = Point::new(80.0, 15.0);
+            window.drag(click, click);
+            window.next_frame(false);
+            window.press(Key::Named(Home), Modifiers::empty());
+            window.next_frame(false);
+            // Far beyond the last row that is in view at first.
+            for row in 1..=30 {
+                let before = window.content.cursor().position.column;
+                window.press(Key::Named(ArrowDown), modifiers);
+                window.next_frame(false);
+                let after = window.content.cursor().position.column;
+                assert!(
+                    after > before,
+                    "stuck at {before} in row {row}, {modifiers:?}"
+                );
+            }
+        }
+    }
+
+    /// At the start or the end of a wrapped row, the same key once more moves neither the caret
+    /// nor the view. After scrolling away, it brings that row back and not another one of the
+    /// paragraph (#284). In rows that end without a blank, the end of one and the start of the
+    /// next are the same place in the text. Of a selection, the row at its own side then counts.
+    #[test]
+    fn a_key_at_the_edge_of_a_wrapped_row_stays_there_and_shows_that_row() {
+        use key::Named::{self, ArrowDown, ArrowUp, End, Home};
+        use keyboard::{Key, Modifiers};
+        let check = |word: &str, modifiers: Modifiers, arrow: Named, key: Named| {
+            let what = format!("{key:?} after {arrow:?} with {modifiers:?} in {word:?}");
+            let mut window = Window::new(&word.repeat(1_000));
+            window.wrapping = Wrapping::Word;
+            let click = Point::new(80.0, 15.0);
+            window.drag(click, click);
+            put_caret(&mut window.content, 0, 1_501);
+            let press = |window: &mut Window, key| {
+                window.press(Key::Named(key), modifiers);
+                window.next_frame(false);
+            };
+            // More rows than are in view, so the caret ends up at the edge of the view.
+            for _ in 0..12 {
+                press(&mut window, arrow);
+            }
+            press(&mut window, key);
+            let cursor = window.content.cursor();
+
+            let is_behind_the_letter = if modifiers.shift() && word == "ab-" {
+                arrow == ArrowDown
+            } else {
+                key == End
+            };
+            let letter = cursor.position.column - usize::from(is_behind_the_letter);
+            let row = |window: &Window| {
+                let editor = &window.content.0.borrow().editor;
+                let (_, y, _) = editor.glyph_bounds(0, letter)?;
+                // The text area is 5 px away from the edges of the window.
+                let lowest = 200.0 - 10.0 - editor.line_height();
+                (-0.1..=lowest + 0.1).contains(&y).then_some(y)
+            };
+            let before = row(&window);
+            assert!(before.is_some(), "not in view after {what}");
+            for steps in [0.0, -10.0, 10.0] {
+                if steps != 0.0 {
+                    window.wheel(steps);
+                    window.next_frame(false);
+                    assert_eq!(row(&window), None, "still in view, {what}");
+                }
+                for time in 1..=3 {
+                    press(&mut window, key);
+                    let what = format!("{what}, press {time}, {steps} steps away");
+                    assert_eq!(window.content.cursor(), cursor, "{what}");
+                    let row = row(&window);
+                    assert!(row.is_some(), "not in view: {what}");
+                    if steps == 0.0 {
+                        assert_eq!(row, before, "the view moved: {what}");
+                    }
+                }
+            }
+        };
+        for word in ["word ", "ab-"] {
+            for modifiers in [Modifiers::empty(), Modifiers::SHIFT] {
+                for arrow in [ArrowDown, ArrowUp] {
+                    check(word, modifiers, arrow, Home);
+                    check(word, modifiers, arrow, End);
+                }
+            }
+        }
+    }
+
+    /// Delete brings back the row of the caret, and not only its paragraph, when the paragraph
+    /// was scrolled away as a whole (#365). It has to be laid out again after the change. The
+    /// lines in between have several rows each.
+    #[test]
+    fn delete_shows_the_row_of_the_caret_in_a_long_paragraph() {
+        use keyboard::{Key, Modifiers, key::Named::Delete};
+        let paragraph = "word ".repeat(1_000);
+        let lines = ("line ".repeat(20) + "\n").repeat(100);
+        for steps in [-60.0, 60.0] {
+            let mut window = Window::new(&format!("{lines}{paragraph}\n{lines}"));
+            window.wrapping = Wrapping::Word;
+            let click = Point::new(80.0, 15.0);
+            window.drag(click, click);
+            put_caret(&mut window.content, 100, 2_001);
+            window.next_frame(false);
+            window.wheel(steps);
+            window.next_frame(false);
+            window.press(Key::Named(Delete), Modifiers::empty());
+            window.next_frame(false);
+            let editor = &window.content.0.borrow().editor;
+            let letter = editor.glyph_bounds(100, 2_001);
+            let (_, y, _) = letter.unwrap_or_else(|| panic!("out of view, {steps} steps away"));
+            assert!((-0.1..170.0).contains(&y), "at {y}, {steps} steps away");
+        }
+    }
+
+    /// A key moves the view by whole rows. In a window that has got lower than two rows, the
+    /// caret's row may not fit in completely then. The view stops with a part of it, and does not
+    /// go up and down forever (#284).
+    #[test]
+    fn a_key_shows_a_part_of_the_caret_where_whole_rows_do_not_fit() {
+        use keyboard::{Key, Modifiers, key::Named::Home};
+        for (rows, steps) in [(1.2, -5), (1.2, 5), (0.5, -5), (0.5, 5)] {
+            let mut window = Window::new(&"word ".repeat(1_000));
+            window.wrapping = Wrapping::Word;
+            window.drag(Point::new(80.0, 10.0), Point::new(80.0, 10.0));
+            let line_height = window.content.0.borrow().editor.line_height();
+            // At the lower edge the row ends with the view, so at the upper one there is half a row.
+            window.height = 10.0 + 5.5 * line_height;
+            put_caret(&mut window.content, 0, 2_501);
+            window.press(Key::Named(Home), Modifiers::empty());
+            window.next_frame(false);
+            window.height = 10.0 + rows * line_height;
+            window.content.perform(Action::Scroll { lines: steps });
+            window.next_frame(false);
+            window.press(Key::Named(Home), Modifiers::empty());
+            window.next_frame(false);
+            let column = window.content.cursor().position.column;
+            let editor = &window.content.0.borrow().editor;
+            let row = editor.glyph_bounds(0, column);
+            let top = row.map(|(_, y, _)| y / line_height);
+            let what = format!("{rows} rows high, from {steps} rows away: {top:?}");
+            assert!(top.is_some_and(|top| -1.0 < top && top < rows), "{what}");
+        }
+    }
+
+    /// After a new font, language or theme, only the lines on screen are laid out again. A key
+    /// shows the caret all the same, and the view then stands where it would stand without the
+    /// change (#284, #365). The lines in between are not all laid out for that, which would take
+    /// seconds in a large file.
+    #[test]
+    fn a_key_shows_the_caret_when_the_lines_in_between_are_not_laid_out() {
+        use keyboard::{Key, Modifiers, key::Named};
+        let text = ("word ".repeat(40) + "\n").repeat(100);
+        for (key, modifiers, line, steps) in [
+            (Named::Home, JUMP, 0, 200.0),
+            (Named::End, JUMP, 100, -200.0),
+            (Named::Delete, Modifiers::empty(), 50, 200.0),
+            (Named::Delete, Modifiers::empty(), 50, -200.0),
+        ] {
+            let what = format!("{key:?} in line {line}, {steps} steps away");
+            // Where the view is after the key, and how many lines are laid out.
+            let view_after = |new_font: bool| {
+                let mut window = Window::new(&text);
+                window.wrapping = Wrapping::Word;
+                window.height = 1_000.0;
+                let click = Point::new(80.0, 15.0);
+                window.drag(click, click);
+                put_caret(&mut window.content, line, if line == 50 { 101 } else { 0 });
+                window.next_frame(false);
+                window.wheel(steps);
+                window.next_frame(false);
+                if new_font {
+                    for font in [iced::Font::MONOSPACE, iced::Font::DEFAULT] {
+                        window.renderer = iced::Renderer::new(font, Pixels(16.0));
+                        window.next_frame(false);
+                    }
+                }
+                window.press(Key::Named(key), modifiers);
+                window.next_frame(false);
+                let editor = &window.content.0.borrow().editor;
+                assert_eq!(editor.rows_to_caret(), 0, "out of view: {what}, {new_font}");
+                let buffer = editor.buffer();
+                let lines = buffer.lines.iter();
+                let laid_out = lines.filter(|line| line.layout_opt().is_some()).count();
+                let scroll = buffer.scroll();
+                ((scroll.line, scroll.vertical.round()), laid_out)
+            };
+            let (view, _) = view_after(false);
+            let (view_after_a_new_font, laid_out) = view_after(true);
+            assert_eq!(view_after_a_new_font, view, "{what}");
+            assert!(laid_out < 30, "{laid_out} lines are laid out: {what}");
+        }
+    }
+
+    /// One step of the wheel goes four rows, also through lines that are not laid out, as after
+    /// a new font (#284). Only a longer way than the view is high skips them.
+    #[test]
+    fn a_step_of_the_wheel_goes_four_rows_after_a_new_font_too() {
+        let mut window = Window::new(&("word ".repeat(40) + "\n").repeat(100));
+        window.wrapping = Wrapping::Word;
+        window.next_frame(false);
+        window.wheel(50.0);
+        window.next_frame(false);
+        for font in [iced::Font::MONOSPACE, iced::Font::DEFAULT] {
+            window.renderer = iced::Renderer::new(font, Pixels(16.0));
+            window.next_frame(false);
+        }
+        // Where the line after the one at the top begins, in rows from the top.
+        let line = window.content.0.borrow().editor.buffer().scroll().line + 1;
+        let begins = |window: &Window| {
+            let editor = &window.content.0.borrow().editor;
+            let (_, y, _) = editor.glyph_bounds(line, 0)?;
+            Some(y / editor.line_height())
+        };
+        let before = begins(&window).unwrap();
+        window.wheel(-1.0);
+        window.next_frame(false);
+        let after = begins(&window);
+        assert!(
+            after.is_some_and(|after| (after - before - 4.0).abs() < 0.1),
+            "from {before} to {after:?}"
+        );
+    }
+
+    /// In a window lower than a row, a key brings back the caret as far as it fits (#284).
+    #[test]
+    fn a_key_shows_the_caret_in_a_window_lower_than_a_row() {
+        use key::Named::{End, Home};
+        use keyboard::{Key, Modifiers};
+        // At the start of a row the top of the row is in view at first, and at the end of the
+        // text the bottom of it.
+        for (key, steps) in [(Home, 5.0), (Home, -5.0), (End, -5.0)] {
+            for height in [20.0, 25.0] {
+                let mut window = Window::new(&("word ".repeat(1_000) + "end"));
+                window.wrapping = Wrapping::Word;
+                window.height = height;
+                window.drag(Point::new(80.0, 10.0), Point::new(80.0, 10.0));
+                if key == Home {
+                    put_caret(&mut window.content, 0, 2_001);
+                } else {
+                    window.content.perform(Action::Move(Motion::DocumentEnd));
+                }
+                window.next_frame(false);
+                window.press(Key::Named(key), Modifiers::empty());
+                window.next_frame(false);
+                let letter = window.content.cursor().position.column - usize::from(key == End);
+                window.wheel(steps);
+                window.next_frame(false);
+                for time in 1..=3 {
+                    window.press(Key::Named(key), Modifiers::empty());
+                    window.next_frame(false);
+                    let what =
+                        format!("{key:?}, height {height}, {steps} steps away, press {time}");
+                    let editor = &window.content.0.borrow().editor;
+                    let row = editor.glyph_bounds(0, letter);
+                    let (_, y, _) = row.unwrap_or_else(|| panic!("not in view: {what}"));
+                    let bottom = height - 10.0 - editor.line_height();
+                    assert!((bottom - 1.1..=1.1).contains(&y), "at {y}: {what}");
+                }
+            }
+        }
+    }
+
+    /// A long way with the wheel or the scrollbar, after the lines on screen were deleted and
+    /// before the next frame. The view is still behind the last line then, and the app crashed
+    /// (#284).
+    #[test]
+    fn scrolling_far_right_after_the_lines_on_screen_are_gone_shows_what_is_left() {
+        for left in [0, 3] {
+            for lines in [-50, 50] {
+                let mut window = Window::new(&"x\n".repeat(1_000));
+                let click = Point::new(80.0, 15.0);
+                window.drag(click, click);
+                window.next_frame(false);
+                window.wheel(1_000.0);
+                window.next_frame(false);
+                put_caret(&mut window.content, left, 0);
+                let to_the_end = Action::Select(Motion::DocumentEnd);
+                for action in [to_the_end, Action::Edit(Edit::Delete)] {
+                    window.content.perform(action);
+                }
+                window.content.perform(Action::Scroll { lines });
+                window.next_frame(true);
+                let top = window.content.0.borrow().editor.buffer().scroll();
+                let what = format!("{left} lines left, {lines} lines scrolled");
+                assert_eq!((top.line, top.vertical), (0, 0.0), "{what}");
+            }
+        }
+    }
+
+    /// Delete in a window so low that it shows no text, with the lines on screen selected and the
+    /// caret far above them. The view stays behind the last line until there is room again, and
+    /// the app crashed (#284).
+    #[test]
+    fn delete_in_a_window_without_room_for_text_shows_what_is_left_when_there_is_room() {
+        use key::Named::{Delete, End, Home};
+        use keyboard::{Key, Modifiers};
+        for wrapping in [Wrapping::None, Wrapping::Word] {
+            for height in [0.0, 9.0, 10.0, 15.0] {
+                let mut window = Window::new(&"x\n".repeat(1_000));
+                window.wrapping = wrapping;
+                let click = Point::new(80.0, 15.0);
+                window.drag(click, click);
+                for (key, modifiers) in [(End, JUMP), (Home, JUMP | Modifiers::SHIFT)] {
+                    window.press(Key::Named(key), modifiers);
+                    window.next_frame(false);
+                }
+                window.wheel(1_000.0);
+                window.next_frame(false);
+                window.height = height;
+                window.next_frame(false);
+                window.press(Key::Named(Delete), Modifiers::empty());
+                window.next_frame(true);
+                window.height = 200.0;
+                window.next_frame(true);
+                let editor = &window.content.0.borrow().editor;
+                let top = editor.buffer().scroll();
+                let what = format!("{wrapping:?}, {height} px high");
+                assert_eq!((top.line, top.vertical), (0, 0.0), "{what}");
+                assert_eq!(editor.rows_to_caret(), 0, "{what}");
+            }
+        }
+    }
+
+    /// Many actions can arrive between two frames. Whatever they are, the app goes on, and
+    /// afterwards a key still shows the caret (#284). The actions are random, but the same ones
+    /// in each run.
+    #[test]
+    fn any_actions_between_two_frames_leave_a_view_that_can_show_the_caret() {
+        use keyboard::{Key, key::Named};
+        let mut state = 0x9E37_79BC_u64;
+        let mut random = move |below: usize| {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            (state % below as u64) as usize
+        };
+        for round in 0..60 {
+            let text = ["x\n", "a\rb\r\nc\n\rd\n", "word word word word word word\n"][random(3)];
+            let mut window = Window::new(&text.repeat(100));
+            window.wrapping = [Wrapping::None, Wrapping::Word][random(2)];
+            let click = Point::new(80.0, 15.0);
+            window.drag(click, click);
+            window.width = [60.0, 400.0][random(2)];
+            // In every second round there is no room for text.
+            window.height = [10.0, 200.0][round % 2];
+            let mut done = Vec::new();
+            for _ in 0..40 {
+                let motion = [Motion::DocumentStart, Motion::DocumentEnd][random(2)];
+                let lines = [-500, -60, -9, 9, 60, 500][random(6)];
+                let font = [iced::Font::MONOSPACE, iced::Font::DEFAULT][random(2)];
+                let action = match random(12) {
+                    0 | 1 => Some(Action::Scroll { lines }),
+                    2 | 3 => Some(Action::Edit(Edit::Delete)),
+                    4 => Some(Action::Edit(Edit::Paste(Arc::new(
+                        "p\n".repeat(random(200)),
+                    )))),
+                    5 | 6 => Some(Action::Select(motion)),
+                    7 => Some(Action::Move(motion)),
+                    8 => {
+                        window.renderer = iced::Renderer::new(font, Pixels(16.0));
+                        None
+                    }
+                    _ => {
+                        window.next_frame(false);
+                        None
+                    }
+                };
+                done.push(format!("{action:?}"));
+                let Some(action) = action else { continue };
+                // As a key does it. The wheel does not ask for the caret.
+                if !matches!(action, Action::Scroll { .. }) {
+                    window.content.show_caret();
+                }
+                window.content.perform(action);
+            }
+            window.height = 200.0;
+            for key in [Named::End, Named::Home] {
+                window.press(Key::Named(key), JUMP);
+                window.next_frame(false);
+                let left = window.content.0.borrow().editor.rows_to_caret();
+                assert_eq!(left, 0, "round {round}, {key:?} after {done:?}");
+            }
+            let top = window.content.0.borrow().editor.buffer().scroll();
+            assert_eq!(
+                (top.line, top.vertical),
+                (0, 0.0),
+                "round {round}: {done:?}"
+            );
+        }
     }
 
     // --- Following the caret sideways (#229) ---
@@ -3720,6 +4604,18 @@ mod tests {
             (right - shrunk - 30.0 * char_width).abs() < 2.0,
             "the view jumped: the caret went from {right} to {shrunk}"
         );
+
+        // Selected once more by `Next`, it comes back from end to end (#284).
+        select(0, 1_000..1_010);
+        window.scroll_sideways_from(210.0, 380.0);
+        assert_eq!(window.frame().0, None, "it is still in view");
+        window.content.show_caret();
+        let (selection, _) = window.frame();
+        let (left, right) = selection.expect("the selection is in view again");
+        assert!(
+            ((right - left) as f32 + 1.0 - 10.0 * char_width).abs() < 2.0,
+            "it is only in view from {left} to {right}"
+        );
     }
 
     /// Without wrapping, the caret at the end of a line that only just fits is in view too.
@@ -3763,7 +4659,7 @@ mod tests {
 
         // Next to a longer line there is room to keep it clear of the scrollbar too, which
         // begins 7 px before the edge of the window.
-        window.content = Content::with_text(&format!("{line}\n{line}xxx"));
+        window.content = content_of(&format!("{line}\n{line}xxx"));
         window.width = 5.0 + line_width + 2.0 + 5.0;
         window.content.perform(Action::Move(Motion::End));
         let (caret, _) = window.caret_and_text();
@@ -3865,6 +4761,34 @@ mod tests {
 
     // --- The line numbers stay inside the editor (#283) ---
 
+    /// A line number has room for digits of any width. With less, iced breaks it, and the last
+    /// digit is out of sight. But the room has an end. Without one, iced multiplies infinity
+    /// by 0, and a text with such bounds counts as changed in every frame (#427).
+    #[test]
+    fn a_line_number_has_room_for_wide_digits() {
+        let mut window = Window::new(&"x\n".repeat(12_000));
+        window.text_size = 72.0;
+        // The line numbers there have five digits.
+        window.content.perform(Action::Move(Motion::DocumentEnd));
+        window.next_frame(true);
+        let layers = window.renderer.layers();
+        let texts = layers.iter().flat_map(|layer| &layer.text);
+        let mut numbers = 0;
+        for text in texts.flat_map(|item| item.as_slice()) {
+            if let iced_graphics::Text::Cached {
+                content, bounds, ..
+            } = text
+            {
+                numbers += 1;
+                // Hardly any font has a digit wider than the text is high.
+                let wide = content.len() as f32 * 72.0;
+                assert!(bounds.width >= wide, "{content} has {} px", bounds.width);
+                assert_eq!(text, &text.clone(), "it counts as changed");
+            }
+        }
+        assert!(numbers > 0, "no line number is drawn");
+    }
+
     /// The number of a row that is only partly visible is cut off at the edge, at the bottom
     /// and at the top (#283).
     #[test]
@@ -3895,6 +4819,96 @@ mod tests {
             assert!(drawn(inside), "no part of the number is there, {to:?}");
             assert!(!drawn(outside), "the number is not cut off, {to:?}");
         }
+    }
+
+    /// A tab goes to the next multiple of four columns, the width that the text operations
+    /// count for it (#470).
+    #[test]
+    fn a_tab_is_drawn_as_wide_as_the_text_operations_count_it() {
+        let x_after = |blanks: &str| {
+            let mut window = Window::new(&format!("{blanks}x"));
+            window.next_frame(false);
+            let editor = &window.content.0.borrow().editor;
+            editor
+                .glyph_bounds(0, blanks.len())
+                .expect("the x is there")
+                .0
+        };
+        let tab = notepad_core::textops::DEFAULT_TAB_WIDTH;
+        for (blanks, columns) in [
+            ("\t", tab),
+            (" \t", tab),
+            ("   \t", tab),
+            ("    \t", 2 * tab),
+            ("\t\t", 2 * tab),
+        ] {
+            let (x, spaces) = (x_after(blanks), x_after(&" ".repeat(columns)));
+            assert!(
+                (x - spaces).abs() < 0.01,
+                "{blanks:?}: {x} and not {spaces}"
+            );
+        }
+    }
+
+    /// A row of text that is only partly visible is cut off at the edge of the text area, at
+    /// the bottom and at the top (#411).
+    #[test]
+    fn a_row_of_text_is_cut_off_at_the_edge_of_the_text_area() {
+        use iced_core::renderer::Headless;
+        for wrapping in [Wrapping::Word, Wrapping::None] {
+            let mut window = Window::new(["x"; 20].join("\n").as_str());
+            window.line_numbers = false;
+            window.wrapping = wrapping;
+            // So large that three rows and a part of a fourth fit into the window.
+            window.text_size = 40.0;
+
+            // The text area is 5 px away from the edges of the widget.
+            for (to, inside, outside) in [
+                (Motion::DocumentStart, 190..195, 195..199),
+                (Motion::DocumentEnd, 5..15, 1..5),
+            ] {
+                window.content.perform(Action::Move(to));
+                window.next_frame(true);
+                let size = Size::new(400, 200);
+                let picture = window.renderer.screenshot(size, 1.0, Color::WHITE);
+                let picture = picture.as_chunks::<4>().0;
+                let drawn = |mut rows: ops::Range<usize>| {
+                    rows.any(|y| picture[y * 400..][6..60].iter().any(|p| *p != [255; 4]))
+                };
+                let what = format!("{to:?}, wrapping {wrapping:?}");
+                assert!(drawn(inside), "no part of the row is there, {what}");
+                assert!(!drawn(outside), "the row is not cut off, {what}");
+            }
+        }
+    }
+
+    /// The text is cut off a pixel before its left edge, because a letter can reach a little
+    /// over it, as this one does with its accent in the app's own font. Scrolled sideways, it is
+    /// cut off right at the edge, or a strip of the letter before would be there. On the right,
+    /// the text goes on to the last pixel of the text area (#411).
+    #[test]
+    fn a_letter_may_reach_a_pixel_over_the_left_edge() {
+        use iced_core::renderer::Headless;
+        let mut window = Window::new(&format!("\u{38e}{}", "\u{2588}".repeat(500)));
+        window.line_numbers = false;
+        window.text_size = 40.0;
+        // Whether there is anything of the row in these columns.
+        let drawn = |window: &mut Window, columns: ops::Range<usize>| {
+            window.next_frame(true);
+            let size = Size::new(400, 200);
+            let picture = window.renderer.screenshot(size, 1.0, Color::WHITE);
+            let picture = picture.as_chunks::<4>().0;
+            let mut rows = (10..60).map(|y| &picture[y * 400..][columns.clone()]);
+            rows.any(|row| row.iter().any(|pixel| *pixel != [255; 4]))
+        };
+        // The text area goes from 5 to 395.
+        assert!(!drawn(&mut window, 2..4), "too much of the letter");
+        assert!(drawn(&mut window, 4..5), "the accent is cut off");
+        assert!(drawn(&mut window, 394..395), "the last pixel is cut off");
+        assert!(!drawn(&mut window, 395..399), "too much on the right");
+        window.scroll_sideways_from(10.0, 100.0);
+        assert!(!drawn(&mut window, 2..5), "a strip of the letter before");
+        assert!(drawn(&mut window, 5..30), "no text");
     }
 
     // --- Where the caret is (#381) ---
@@ -3994,7 +5008,7 @@ mod tests {
 
     /// A text, laid out in a window `width` wide and high enough for all of it.
     fn lay_out_at(width: f32, wrapping: Wrapping, text: &str) -> Content<iced::Renderer> {
-        let mut content = Content::<iced::Renderer>::with_text(text);
+        let mut content = content_of(text);
         content.0.get_mut().editor.update(
             Size::new(width, 1_000.0),
             iced::Font::DEFAULT,
@@ -4100,7 +5114,7 @@ mod tests {
     fn the_theme_can_change_while_the_caret_is_out_of_sight() {
         use crate::highlight::{Settings, SyntectHighlighter, to_format};
         use notepad_syntax::ThemeMode;
-        let mut content = Content::<iced::Renderer>::with_text(&"fn main() {}\n".repeat(200));
+        let mut content = content_of(&"fn main() {}\n".repeat(200));
         for theme in [ThemeMode::Light, ThemeMode::Dark, ThemeMode::Dark] {
             let syntax = "Rust";
             let element: Element<'_, (), iced::Theme, iced::Renderer> = text_editor(&content)
@@ -4366,7 +5380,7 @@ mod tests {
             window.next_frame(false);
             window.wheel(3.0);
             window.next_frame(false);
-            window.content = Content::with_text(&long_line(&HEB.repeat(2)));
+            window.content = content_of(&long_line(&HEB.repeat(2)));
             check(&mut window, &format!("a Hebrew text in place of {word:?}"));
         }
     }
@@ -4393,7 +5407,7 @@ mod tests {
             "blank\n\nlines\n\n",
             "unicode ✓ 🙂\r\nsecond ✓",
         ] {
-            let content = Content::<iced::Renderer>::with_text(input);
+            let content = content_of(input);
             let text = content.text();
             assert_eq!(text, input, "round-trip of {input:?}");
             // It gets its memory at once (#126). A text that grows line by line has room to
@@ -4448,7 +5462,7 @@ mod tests {
             "\r\r\n\n",
             "unicode ✓ 🙂\r\nsecond ✓\rשלום",
         ] {
-            let content = Content::<iced::Renderer>::with_text(text);
+            let content = content_of(text);
             for offset in (0..=text.len()).filter(|&o| text.is_char_boundary(o)) {
                 let (position, into) = content.position_of(offset);
                 assert_eq!(
@@ -4466,7 +5480,7 @@ mod tests {
 
         // Out of range. A column gives the end of its line, a line or an offset gives
         // the end of the text.
-        let content = Content::<iced::Renderer>::with_text("ab\rc");
+        let content = content_of("ab\rc");
         assert_eq!(content.offset_of(at(0, 99)), 2);
         assert_eq!(content.offset_of(at(9, 0)), 4);
         assert_eq!(content.position_of(99), (at(1, 1), 0));
@@ -4474,7 +5488,7 @@ mod tests {
         // The editor's lines depend on how the text came about. After Enter at the start
         // of "c", the `\r` and the new `\n` are two endings, and a line starts at offset
         // 3. If the same text is opened, they are one ending, and offset 3 is inside it.
-        let mut content = Content::<iced::Renderer>::with_text("ab\rc");
+        let mut content = content_of("ab\rc");
         content.move_to(Cursor {
             position: at(1, 0),
             selection: None,
@@ -4527,7 +5541,7 @@ mod tests {
                 start in "[ab\r\n]{0,6}",
                 ops in prop::collection::vec(op(), 0..16),
             ) {
-                let mut content = Content::<iced::Renderer>::with_text(&start);
+                let mut content = content_of(&start);
                 for op in ops {
                     content.perform(match op {
                         Op::Paste(s) => Action::Edit(Edit::Paste(Arc::new(s))),
@@ -4591,7 +5605,7 @@ mod tests {
             ("select all", |c| c.perform(Action::SelectAll)),
         ];
         for (how, select) in selections {
-            let mut content = Content::<iced::Renderer>::with_text("abcdef\nghi");
+            let mut content = content_of("abcdef\nghi");
             select(&mut content);
             assert!(
                 content.cursor().selection.is_some(),
@@ -4611,7 +5625,7 @@ mod tests {
             );
         }
         // `move_to` with a selection still sets it.
-        let mut content = Content::<iced::Renderer>::with_text("abcdef");
+        let mut content = content_of("abcdef");
         content.move_to(Cursor {
             position: at(0, 3),
             selection: Some(at(0, 1)),
@@ -4630,8 +5644,9 @@ mod tests {
             (&[Select(Motion::Right)], Some("a")),
             (&[SelectWord], Some("bar")),
             (&[SelectLine], Some("foo bar baz")),
-            // Shift and an arrow key go on by whole words and lines.
-            (&[SelectWord, Select(Motion::End)], Some("bar baz")),
+            // Shift and an arrow key go on by single characters after a double-click (#311),
+            // and by whole lines after a triple-click.
+            (&[SelectWord, Select(Motion::Right)], Some("bar ")),
             (
                 &[SelectLine, Select(Motion::Down)],
                 Some("foo bar baz\nqux quux"),
@@ -4639,16 +5654,16 @@ mod tests {
             // A new selection starts again with single characters.
             (
                 &[
-                    SelectWord,
+                    SelectLine,
                     Move(Motion::Left),
                     Select(Motion::Right),
                     Select(Motion::Right),
                 ],
-                Some("ba"),
+                Some("fo"),
             ),
             (
                 &[
-                    SelectWord,
+                    SelectLine,
                     SelectAll,
                     Select(Motion::Left),
                     Select(Motion::Left),
@@ -4660,7 +5675,7 @@ mod tests {
         ];
         let at = |line, column| Position { line, column };
         for (actions, selected) in cases {
-            let mut content = Content::<iced::Renderer>::with_text("foo bar baz\nqux quux\n");
+            let mut content = content_of("foo bar baz\nqux quux\n");
             content.move_to(Cursor {
                 position: at(0, 5),
                 selection: None,
@@ -4680,8 +5695,8 @@ mod tests {
         }
 
         // A selection that is set by its two ends has exactly these.
-        let mut content = Content::<iced::Renderer>::with_text("foo bar");
-        content.perform(SelectWord);
+        let mut content = content_of("foo bar");
+        content.perform(SelectLine);
         content.move_to(Cursor {
             position: at(0, 1),
             selection: Some(at(0, 5)),
@@ -4694,7 +5709,7 @@ mod tests {
     #[test]
     fn selection_bounds_cost_nothing_with_everything_selected() {
         let text = "some words\n".repeat(2_000);
-        let mut content = Content::<iced::Renderer>::with_text(&text);
+        let mut content = content_of(&text);
         content.perform(Action::SelectAll);
         let end = Position {
             line: 2_000,
@@ -4731,7 +5746,7 @@ mod tests {
             out
         }
 
-        let mut content = Content::<iced::Renderer>::with_text("alpha\r\nbeta");
+        let mut content = content_of("alpha\r\nbeta");
         assert_eq!(content.text(), upstream(&content));
 
         content.perform(Action::Move(Motion::DocumentEnd));
@@ -4749,7 +5764,7 @@ mod tests {
     #[test]
     fn single_enormous_line_opens_edits_and_stays_one_line() {
         let text = "a".repeat(250_000);
-        let mut content = Content::<iced::Renderer>::with_text(&text);
+        let mut content = content_of(&text);
         assert_eq!(
             content.line_count(),
             1,
@@ -4764,6 +5779,276 @@ mod tests {
         let selection = content.selection().expect("select-all yields a selection");
         assert_eq!(selection.len(), 250_001, "every character round-trips");
         assert!(selection.ends_with('Z'));
+    }
+
+    // --- Up and Down (#499) ---
+
+    /// With no row above or below, Up and Down leave the caret where it is, whatever has
+    /// brought it there. cosmic-text looked for it only on one side of a letter, did not find
+    /// it at the end of the text, and went on from the start of the line.
+    #[test]
+    fn up_in_the_first_row_and_down_in_the_last_one_leave_the_caret_alone() {
+        let rows = "word ".repeat(9);
+        let hyphens = "ab-".repeat(15);
+        let hebrew = format!("{HEB}\n{HEB} {HEB} {HEB}");
+        let ends_in_hebrew = format!("ab {HEB}");
+        let ends_in_english = format!("{HEB} ab");
+        for text in [
+            "one\ntwo\nthree",
+            "one\n",
+            "",
+            &rows,
+            &hyphens,
+            &hebrew,
+            &ends_in_hebrew,
+            &ends_in_english,
+        ] {
+            for before in [Motion::Home, Motion::End] {
+                for (edge, key) in [
+                    (Motion::DocumentStart, Motion::Up),
+                    (Motion::DocumentEnd, Motion::Down),
+                ] {
+                    for action in [Action::Move, Action::Select] {
+                        let mut content = lay_out_at(100.0, Wrapping::Word, text);
+                        content.perform(Action::Move(before));
+                        content.perform(Action::Move(edge));
+                        let caret = content.cursor();
+                        let last = action(key);
+                        content.perform(last.clone());
+                        let what = format!("{last:?} after {before:?} and {edge:?} in {text:?}");
+                        assert_eq!(content.cursor(), caret, "{what}");
+                    }
+                }
+            }
+        }
+        // In between too, where a word runs against its line.
+        for text in [format!("ab {HEB} cd"), format!("{HEB} ab {HEB}")] {
+            let mut content = lay_out_at(400.0, Wrapping::None, &text);
+            for column in (0..=text.len()).filter(|column| text.is_char_boundary(*column)) {
+                for key in [Motion::Up, Motion::Down] {
+                    put_caret(&mut content, 0, column);
+                    content.perform(Action::Move(key));
+                    let after = content.cursor().position.column;
+                    assert_eq!(after, column, "{key:?} in {text:?}");
+                }
+            }
+        }
+    }
+
+    /// Up, Down, Home and End start from the row and the place where the caret is, also at the
+    /// two ends of a line, and a Hebrew line is no different.
+    #[test]
+    fn a_key_goes_on_from_the_row_and_the_place_of_the_caret() {
+        use Motion::{DocumentEnd, DocumentStart, Down, End, Home, Left, Right, Up};
+        let english = "abcd\nabcd\nabcd".to_owned();
+        let hebrew = format!("{HEB}\n{HEB}\n{HEB}");
+        let ends_in_hebrew = format!("ab {HEB}\nab {HEB}");
+        let ends_in_accents = "abx\u{302}\u{323}\nabx\u{302}\u{323}cd".to_owned();
+        // Three rows of three words.
+        let rows = "word ".repeat(9).trim_end().to_owned();
+        for (text, motions, line, column) in [
+            // From the start of a line to the end of the one before, and the other way round.
+            (&english, vec![DocumentStart, Down, Left, Down], 1, 4),
+            (&english, vec![DocumentEnd, Home, Left, Up], 0, 4),
+            (&english, vec![DocumentStart, End, Right, Down], 2, 0),
+            (&hebrew, vec![DocumentStart, Down, Right, Down], 1, 8),
+            (&hebrew, vec![DocumentEnd, Home, Right, Up], 0, 8),
+            (&hebrew, vec![DocumentStart, End, Left, Down], 2, 0),
+            (&hebrew, vec![DocumentStart, Home, Down], 1, 0),
+            (&hebrew, vec![DocumentEnd, End, Up], 1, 8),
+            (&hebrew, vec![DocumentStart, Home, Left, Down], 1, 2),
+            (&ends_in_hebrew, vec![Home, DocumentEnd, Up], 0, 11),
+            (
+                &ends_in_accents,
+                vec![Down, DocumentStart, End, Right, Left, Down],
+                1,
+                7,
+            ),
+            // Over the blank at which a line wraps, into the next row.
+            (&rows, vec![DocumentStart, End, Right, Down], 0, 30),
+            (&rows, vec![DocumentStart, End, Right, End], 0, 29),
+            // The last row of a line that wraps.
+            (&rows, vec![Home, DocumentEnd, Up], 0, 29),
+            (&rows, vec![Home, DocumentEnd, Home], 0, 30),
+            (&rows, vec![Home, DocumentEnd, End], 0, 44),
+        ] {
+            let mut content = lay_out_at(150.0, Wrapping::Word, text);
+            for &motion in &motions {
+                content.perform(Action::Move(motion));
+            }
+            let position = content.cursor().position;
+            assert_eq!(
+                position,
+                Position { line, column },
+                "{motions:?} in {text:?}"
+            );
+        }
+    }
+
+    /// Down and Up keep the caret at its place also in a word that runs against its line, such as
+    /// a number in a Hebrew line, whichever way the caret has come there.
+    #[test]
+    fn down_and_up_keep_the_place_in_a_word_that_runs_against_its_line() {
+        for (line, word) in [
+            (format!("{HEB} 1234 {HEB}"), 9..13),
+            (format!("{HEB} abcd {HEB}"), 9..13),
+            (format!("ab {HEB} cd"), 3..11),
+        ] {
+            let text = format!("{line}\n{line}");
+            // The ends of the word are at the same place on the screen as what is beside it.
+            let inside = (word.start + 1..word.end).filter(|&column| line.is_char_boundary(column));
+            for column in inside {
+                for way in [[Motion::Left, Motion::Right], [Motion::Right, Motion::Left]] {
+                    let mut content = lay_out_at(400.0, Wrapping::None, &text);
+                    put_caret(&mut content, 0, column);
+                    for motion in way {
+                        content.perform(Action::Move(motion));
+                    }
+                    for (key, line) in [(Motion::Down, 1), (Motion::Up, 0)] {
+                        content.perform(Action::Move(key));
+                        let expected = Position { line, column };
+                        let at = content.cursor().position;
+                        assert_eq!(at, expected, "{key:?} after {way:?} in {text:?}");
+                    }
+                }
+            }
+        }
+    }
+
+    /// In front of the first letter of a line, the caret is in front of all of its glyphs, also if
+    /// it has come from the line before.
+    #[test]
+    fn up_and_down_from_a_first_letter_of_several_glyphs_go_to_the_start() {
+        let text = "abcdef\nx\u{302}\u{323}yz\nabcdef";
+        for (key, line) in [(Motion::Up, 0), (Motion::Down, 2)] {
+            let mut content = lay_out_at(400.0, Wrapping::None, text);
+            for motion in [Motion::DocumentStart, Motion::End, Motion::Right, key] {
+                content.perform(Action::Move(motion));
+            }
+            let expected = Position { line, column: 0 };
+            assert_eq!(content.cursor().position, expected, "{key:?}");
+        }
+    }
+
+    /// A letter with accents or points can have several glyphs. The caret is in front of all of them
+    /// or behind all of them, also in a word that runs against its line.
+    #[test]
+    fn down_and_up_keep_the_place_beside_a_letter_of_several_glyphs() {
+        let accents = "x\u{302}\u{323}yz\u{302}\u{323}";
+        let points = "\u{5e9}\u{5b8}\u{5c1}\u{5dc}\u{5d5}\u{5b9}\u{5dd}";
+        for (line, columns) in [
+            (format!("ab{accents}cd"), [2, 7, 8, 13]),
+            (format!("{HEB}{points}{HEB}"), [8, 14, 16, 20]),
+            // The ends of the word are at the same place on the screen as what is beside it.
+            (format!("{HEB} {accents}q {HEB}"), [14, 15, 15, 20]),
+            (format!("ab {points}{HEB} cd"), [9, 11, 15, 17]),
+        ] {
+            let text = format!("{line}\n{line}");
+            for column in columns {
+                for way in [[Motion::Left, Motion::Right], [Motion::Right, Motion::Left]] {
+                    let mut content = lay_out_at(400.0, Wrapping::None, &text);
+                    put_caret(&mut content, 0, column);
+                    for motion in way {
+                        content.perform(Action::Move(motion));
+                    }
+                    for (key, line) in [(Motion::Down, 1), (Motion::Up, 0)] {
+                        content.perform(Action::Move(key));
+                        let expected = Position { line, column };
+                        let at = content.cursor().position;
+                        assert_eq!(at, expected, "{key:?} after {way:?} in {text:?}");
+                    }
+                }
+            }
+        }
+    }
+
+    /// With less than a page left, a page key goes as far as it can. A short row in between does not
+    /// change the column.
+    #[test]
+    fn a_page_key_goes_to_the_first_or_the_last_row_and_keeps_the_column() {
+        use Motion::{Down, PageDown, PageUp, Up};
+        for (keys, line) in [
+            (vec![PageDown], 2),
+            (vec![Down, PageDown], 2),
+            (vec![Down, PageDown, PageUp], 0),
+            (vec![PageDown, Up, Up, Up, PageDown], 2),
+        ] {
+            let mut content = lay_out_at(400.0, Wrapping::None, "abcdef\na\nabcdef");
+            put_caret(&mut content, 0, 4);
+            for &key in &keys {
+                content.perform(Action::Move(key));
+            }
+            let expected = Position { line, column: 4 };
+            assert_eq!(content.cursor().position, expected, "{keys:?}");
+        }
+        // The same if the last row is the short one, and the caret has already stopped there.
+        for (stop, back, line, text) in [(Down, Up, 0, "abcdef\na"), (Up, Down, 1, "a\nabcdef")] {
+            let mut content = lay_out_at(400.0, Wrapping::None, text);
+            put_caret(&mut content, line, 4);
+            for key in [stop, stop, back] {
+                content.perform(Action::Move(key));
+            }
+            let expected = Position { line, column: 4 };
+            assert_eq!(content.cursor().position, expected, "{back:?} in {text:?}");
+        }
+    }
+
+    /// Page Down in the last row and Page Up in the first one look for the caret once, and not
+    /// once for each row of the window. In a long line, that takes a while.
+    #[test]
+    fn a_page_key_with_nowhere_to_go_costs_no_more_than_an_arrow_key() {
+        let mut content = lay_out_at(400.0, Wrapping::None, &"word ".repeat(4_000));
+        for (arrow, page) in [
+            (Motion::Down, Motion::PageDown),
+            (Motion::Up, Motion::PageUp),
+        ] {
+            let mut time = |key: Motion| {
+                let once = |_| {
+                    let start = std::time::Instant::now();
+                    content.perform(Action::Move(key));
+                    start.elapsed()
+                };
+                (0..20).map(once).min().unwrap()
+            };
+            // The window has 48 rows.
+            let (arrow_time, page_time) = (time(arrow), time(page));
+            assert!(
+                page_time < arrow_time * 10,
+                "{page:?} took {page_time:?}, {arrow:?} {arrow_time:?}"
+            );
+        }
+    }
+
+    /// Between two blanks at which a line wraps, and between two letters that share a glyph, no
+    /// glyph starts or ends at the caret. A key still goes on from its row.
+    #[test]
+    fn a_key_goes_on_from_its_row_where_no_glyph_starts_or_ends() {
+        let word = lay_out_at(400.0, Wrapping::None, "word");
+        let width = word.0.borrow().editor.buffer().lines[0]
+            .layout_opt()
+            .unwrap()[0]
+            .w;
+        // Four rows of one word, and the blanks are in none of them.
+        let text = ["word"; 4].join("  ");
+        for (key, column) in [
+            (Motion::Up, 4),
+            (Motion::Down, 16),
+            (Motion::Home, 6),
+            (Motion::End, 10),
+        ] {
+            let mut content = lay_out_at(width + 1.0, Wrapping::Word, &text);
+            put_caret(&mut content, 0, 11);
+            content.perform(Action::Move(key));
+            assert_eq!(content.cursor().position.column, column, "{key:?}");
+        }
+
+        // Many fonts have one glyph for lam and alef, the two letters in the middle.
+        let word = "\u{633}\u{644}\u{627}\u{645}";
+        let mut content = lay_out_at(400.0, Wrapping::None, &format!("{word}\n{word}"));
+        put_caret(&mut content, 0, 4);
+        content.perform(Action::Move(Motion::Down));
+        let Position { line, column } = content.cursor().position;
+        assert!(line == 1 && (4..=6).contains(&column), "{line}, {column}");
     }
 
     // --- Lines that hold text of both directions (#149) ---
@@ -4840,7 +6125,7 @@ mod tests {
         // The editor uses Advanced shaping. Basic shaping does not reorder text, so for
         // that only the direction of the line is checked.
         use iced_graphics::text::cosmic_text as ct;
-        let mut font_system = ct::FontSystem::new();
+        let mut font_system = only_own_fonts();
         let attrs = ct::AttrsList::new(&ct::Attrs::new());
         for (label, line, rtl) in mixed_direction_lines() {
             for shaping in [ct::Shaping::Advanced, ct::Shaping::Basic] {
@@ -4889,7 +6174,7 @@ mod tests {
         for (label, line, _) in mixed_direction_lines() {
             for wrapping in [Wrapping::None, Wrapping::Word] {
                 let document = format!("first line\n{line}\nlast line");
-                let content = Content::<iced::Renderer>::with_text(&document);
+                let content = content_of(&document);
                 let element: Element<'_, (), iced::Theme, iced::Renderer> = text_editor(&content)
                     .wrapping(wrapping)
                     .height(Length::Fill)
@@ -4915,7 +6200,7 @@ mod tests {
             let _ui = iced_test::simulator(element);
         };
 
-        let mut pasted = Content::<iced::Renderer>::with_text("abc");
+        let mut pasted = content_of("abc");
         lay_out(&pasted);
         pasted.perform(Action::Move(Motion::DocumentEnd));
         pasted.perform(Action::Edit(Edit::Paste(Arc::new(format!(
@@ -4924,7 +6209,7 @@ mod tests {
         lay_out(&pasted);
         assert_eq!(pasted.text(), format!("abc\u{2029}{HEB}"));
 
-        let mut typed = Content::<iced::Renderer>::with_text("abc");
+        let mut typed = content_of("abc");
         typed.perform(Action::Move(Motion::DocumentEnd));
         typed.perform(Action::Edit(Edit::Insert('\u{2029}')));
         lay_out(&typed);

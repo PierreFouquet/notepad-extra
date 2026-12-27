@@ -260,7 +260,8 @@ impl Buffer {
             redraw: false,
             wrap: Wrap::WordOrGlyph,
             monospace_width: None,
-            tab_width: 8,
+            // NOTEPAD-EXTRA(#470): 8 in the release
+            tab_width: 4,
         }
     }
 
@@ -411,6 +412,14 @@ impl Buffer {
     #[allow(clippy::missing_panics_doc)]
     pub fn shape_until_scroll(&mut self, font_system: &mut FontSystem, prune: bool) {
         let metrics = self.metrics;
+
+        // NOTEPAD-EXTRA(#284): upstream 83e8bd2
+        // Clamp scroll.line to valid range (lines may have been removed by editing)
+        if self.scroll.line >= self.lines.len() {
+            self.scroll.line = self.lines.len().saturating_sub(1);
+            self.scroll.vertical = 0.0;
+        }
+
         let old_scroll = self.scroll;
 
         loop {
@@ -493,30 +502,47 @@ impl Buffer {
         font_system: &mut FontSystem,
         cursor: Cursor,
     ) -> Option<LayoutCursor> {
+        // NOTEPAD-EXTRA(#499): to the end of the function
+        let rtl = self.line_shape(font_system, cursor.line)?.rtl;
         let layout = self.line_layout(font_system, cursor.line)?;
+        let mut starts = None;
+        let mut before = None;
         for (layout_i, layout_line) in layout.iter().enumerate() {
-            for (glyph_i, glyph) in layout_line.glyphs.iter().enumerate() {
-                let cursor_end =
-                    Cursor::new_with_affinity(cursor.line, glyph.end, Affinity::Before);
-                let cursor_start =
-                    Cursor::new_with_affinity(cursor.line, glyph.start, Affinity::After);
-                let (cursor_left, cursor_right) = if glyph.level.is_ltr() {
-                    (cursor_start, cursor_end)
+            let mut glyph_i = 0;
+            // A letter can have several glyphs, such as one for each accent.
+            for letter in layout_line.glyphs.chunk_by(|a, b| a.start == b.start) {
+                let glyph = &letter[0];
+                let next_i = glyph_i + letter.len();
+                // The glyphs of a row are in the order in which its line runs.
+                let (start_i, end_i) = if glyph.level.is_rtl() == rtl {
+                    (glyph_i, next_i)
                 } else {
-                    (cursor_end, cursor_start)
+                    (next_i, glyph_i)
                 };
-                if cursor == cursor_left {
-                    return Some(LayoutCursor::new(cursor.line, layout_i, glyph_i));
-                }
-                if cursor == cursor_right {
-                    return Some(LayoutCursor::new(cursor.line, layout_i, glyph_i + 1));
+                glyph_i = next_i;
+                if glyph.start == cursor.index {
+                    let place = LayoutCursor::new(cursor.line, layout_i, start_i);
+                    if cursor.affinity == Affinity::After {
+                        return Some(place);
+                    }
+                    starts = Some(place);
+                } else if glyph.start < cursor.index {
+                    let place = LayoutCursor::new(cursor.line, layout_i, end_i);
+                    if cursor.affinity == Affinity::Before && glyph.end == cursor.index {
+                        return Some(place);
+                    }
+                    if before.map_or(true, |(start, _)| start < glyph.start) {
+                        before = Some((glyph.start, place));
+                    }
                 }
             }
         }
 
-        // Fall back to start of line
-        //TODO: should this be the end of the line?
-        Some(LayoutCursor::new(cursor.line, 0, 0))
+        // Nothing is on the caret's own side: at the start and the end of a line, between two
+        // letters that share a glyph, and at blanks that were dropped at a wrap. Then it is in
+        // front of the next glyph, or else behind the last one that starts before it.
+        let place = starts.or(before.map(|(_, place)| place));
+        Some(place.unwrap_or(LayoutCursor::new(cursor.line, 0, 0)))
     }
 
     /// Shape the provided line index and return the result
@@ -993,6 +1019,8 @@ impl Buffer {
     ) -> Option<(Cursor, Option<i32>)> {
         match motion {
             Motion::LayoutCursor(layout_cursor) => {
+                // NOTEPAD-EXTRA(#499)
+                let rtl = self.line_shape(font_system, layout_cursor.line)?.rtl;
                 let layout = self.line_layout(font_system, layout_cursor.line)?;
 
                 let layout_line = match layout.get(layout_cursor.layout) {
@@ -1005,16 +1033,17 @@ impl Buffer {
                     },
                 };
 
-                let (new_index, new_affinity) =
-                    layout_line.glyphs.get(layout_cursor.glyph).map_or_else(
-                        || {
-                            layout_line
-                                .glyphs
-                                .last()
-                                .map_or((0, Affinity::After), |glyph| (glyph.end, Affinity::Before))
-                        },
-                        |glyph| (glyph.start, Affinity::After),
-                    );
+                // NOTEPAD-EXTRA(#499): in front of the glyph, or behind the last one. A glyph that
+                // runs against its line has its end in front.
+                let next = layout_line.glyphs.get(layout_cursor.glyph);
+                let glyph = next.or(layout_line.glyphs.last());
+                let (new_index, new_affinity) = glyph.map_or((0, Affinity::After), |glyph| {
+                    if next.is_some() == (glyph.level.is_rtl() == rtl) {
+                        (glyph.start, Affinity::After)
+                    } else {
+                        (glyph.end, Affinity::Before)
+                    }
+                });
 
                 if cursor.line != layout_cursor.line
                     || cursor.index != new_index
@@ -1114,6 +1143,9 @@ impl Buffer {
                 } else if layout_cursor.line > 0 {
                     layout_cursor.line -= 1;
                     layout_cursor.layout = usize::MAX;
+                } else {
+                    // NOTEPAD-EXTRA(#499): there is no row above
+                    return Some((cursor, cursor_x_opt));
                 }
 
                 if let Some(cursor_x) = cursor_x_opt {
@@ -1143,6 +1175,9 @@ impl Buffer {
                 } else if layout_cursor.line + 1 < self.lines.len() {
                     layout_cursor.line += 1;
                     layout_cursor.layout = 0;
+                } else {
+                    // NOTEPAD-EXTRA(#499): there is no row below
+                    return Some((cursor, cursor_x_opt));
                 }
 
                 if let Some(cursor_x) = cursor_x_opt {
@@ -1227,18 +1262,28 @@ impl Buffer {
                 match lines.cmp(&0) {
                     cmp::Ordering::Less => {
                         for _ in 0..-lines {
+                            let from = cursor;
                             (cursor, cursor_x_opt) =
                                 self.cursor_motion(font_system, cursor, cursor_x_opt, Motion::Up)?;
+                            // NOTEPAD-EXTRA(#499): in the first row, looking for it again is no use
+                            if cursor == from {
+                                break;
+                            }
                         }
                     }
                     cmp::Ordering::Greater => {
                         for _ in 0..lines {
+                            let from = cursor;
                             (cursor, cursor_x_opt) = self.cursor_motion(
                                 font_system,
                                 cursor,
                                 cursor_x_opt,
                                 Motion::Down,
                             )?;
+                            // NOTEPAD-EXTRA(#499): the same in the last row
+                            if cursor == from {
+                                break;
+                            }
                         }
                     }
                     cmp::Ordering::Equal => {}

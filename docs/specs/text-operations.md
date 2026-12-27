@@ -80,7 +80,8 @@ Fourteen ready-made changes to text, such as sorting lines or changing capitals,
 
 ### Known problems
 
-- #300: the width of four cannot be changed. It should be a preference (ADR-0148).
+- #300: the width of four cannot be changed, neither here nor for a tab on the screen (ADR-0266). It
+  should be a preference (ADR-0148).
 - #507: if an operation puts an empty line at the end of a text without a final line ending, the next
   operation leaves that one out. So `Reverse Lines` twice does not always bring the old order back.
 - #357: in a text with both kinds of line endings, an operation can put an empty line between a
@@ -91,6 +92,7 @@ Fourteen ready-made changes to text, such as sorting lines or changing capitals,
 
 - Sorting `10` after `9`.
 - Lining up text at tab stops, and joining or splitting lines.
+- Indenting lines. That is done with [Tab and Shift+Tab](keyboard-shortcuts.md#tab-and-shifttab).
 
 ## Acceptance
 
@@ -111,6 +113,7 @@ Fourteen ready-made changes to text, such as sorting lines or changing capitals,
   `tests::a_text_operation_changes_only_the_word_or_line_that_was_clicked`,
   `tests::a_line_operation_keeps_whole_lines_selected_for_the_next_one`,
   `tests::a_word_selection_made_longer_with_the_keyboard_counts_in_full`,
+  `tests::find_and_text_operations_go_by_what_was_selected_with_clicks`,
   `textops::tests::reversed_and_out_of_range_selection_never_panics`,
   `textops::tests::empty_document_is_left_empty`.
 - The caret at its end of the selection:

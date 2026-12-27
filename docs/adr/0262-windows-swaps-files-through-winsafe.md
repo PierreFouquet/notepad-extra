@@ -36,6 +36,8 @@ before:
 - The file has a second name (a hard link).
 - Another program has the file open, whatever it does with it. After a swap it would go on with the old
   one.
+- The user may not delete the file, as in some shared folders of offices. Windows does not swap it then,
+  and the new file could not be deleted either, so every save would leave one behind.
 - The file has any other mark than "hidden", "system", "changed since the last backup" and "not in the
   search index", for example because it is compressed or encrypted. A new file would only be encrypted for
   the user who saves, and the old one may let in others too. In a trial, two users could read a file, and
@@ -93,6 +95,9 @@ And the code is not shorter. What this way does while saves run was not measured
 - Until the swap, the new file has the access rights that the folder gives it. While it is written nobody
   else can open it. But if the app stops in the middle of a save, whoever may read files in this folder can
   read what is left behind, even if the file itself was for fewer people.
+- A file that was moved into a folder where nobody may delete files can keep the rights that it had. If the
+  user may delete this file but no new one, Windows refuses the swap, and every save leaves the new file
+  behind. The app cannot see that before it has made the new file.
 - A save needs room for the old and the new text at the same time, as on Linux.
 - If a virus scanner has the old file open when a save starts, this one save writes into it, and a crash can
   cut it off.

@@ -71,7 +71,8 @@ How files are opened and saved. The app changes nothing in them that the user di
 - On Windows, the text goes straight into the old file if a swap is not known to be safe. Then a full disk
   or a crash can still leave it incomplete. That is so on network drives and on drives without NTFS, such
   as a USB stick with FAT, if the file has a second name (a hard link), is compressed or encrypted, or is
-  open in another program, and if no new file can be made in the folder (ADR-0262).
+  open in another program, if the user may not delete it, and if no new file can be made in the folder
+  (ADR-0262).
 - A save is done only when the text is on the drive, so a network drive that is full gives an error too. Its
   file can be cut off then, but the text is still in the tab, which stays unsaved. The system cannot wait
   for everything, for example not for a pipe or for some network drives. There, a save is done once the
@@ -211,6 +212,8 @@ How files are opened and saved. The app changes nothing in them that the user di
   `io::tests::replacing_on_windows::a_save_marks_the_file_for_backup_programs`,
   `io::tests::replacing_on_windows::a_file_is_saved_where_no_other_can_be_made_beside_it`,
   `io::tests::replacing_on_windows::a_file_in_a_folder_where_none_can_be_added_is_saved`,
+  `io::tests::replacing_on_windows::nothing_is_left_behind_where_nobody_may_delete_files`,
+  `io::tests::replacing_on_windows::a_file_is_saved_where_only_a_new_one_may_not_be_deleted`,
   `io::tests::replacing_on_windows::a_program_that_looks_at_every_new_file_only_delays_the_save`,
   `io::tests::replacing_on_windows::the_old_text_stays_if_a_program_does_not_let_go_of_the_new_file`,
   `io::tests::a_change_is_tried_again_only_while_another_program_has_the_file_open`,

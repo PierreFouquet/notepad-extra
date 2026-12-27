@@ -331,6 +331,7 @@ fn swap_in_with(
 #[cfg(windows)]
 fn replaceable(path: &Path) -> Option<(String, u32)> {
     use co::{DISPOSITION, DRIVE, FILE_ATTRIBUTE, GENERIC};
+    use std::os::windows::fs::OpenOptionsExt;
 
     let target = path.canonicalize().ok()?.into_os_string();
     let target = target.into_string().ok()?;
@@ -343,6 +344,10 @@ fn replaceable(path: &Path) -> Option<(String, u32)> {
     if file_system != "NTFS" || ![DRIVE::FIXED, DRIVE::REMOVABLE].contains(&drive) {
         return None;
     }
+    // Where the user may not delete files, Windows does not swap them, and the new one could
+    // not be deleted either. Every save would leave one behind.
+    let delete = co::ACCESS_RIGHTS::DELETE.raw();
+    File::options().access_mode(delete).open(&target).ok()?;
     // It is shared with nobody, so this fails if another program has the file open. After a
     // swap, that program would go on with the old one. It also fails if the user may not write
     // to the file, and replacing it might not need that right.
@@ -1540,6 +1545,46 @@ mod tests {
             write_file_bytes(&path, b"new").expect("save");
             assert_eq!(fs::read(&path).expect("read"), b"new");
             assert_eq!(names_in(dir.path()), [name]);
+        }
+
+        /// As in a folder where people may write files, but not delete them.
+        #[test]
+        fn nothing_is_left_behind_where_nobody_may_delete_files() {
+            let dir = tempdir().expect("tempdir");
+            let path = dir.path().join("a.txt");
+            let deny = ["/deny", "*S-1-1-0:(OI)(CI)(DE,DC)"];
+            run(Command::new("icacls").arg(dir.path()).args(deny));
+            fs::write(&path, "old").expect("seed the file");
+            // To ask for the right is the safe way to look for it. An administrator can have
+            // a right that lets `remove_file` delete everything.
+            let delete = co::ACCESS_RIGHTS::DELETE.raw();
+            let opened = File::options().access_mode(delete).open(&path);
+            assert!(opened.is_err(), "the file may be deleted");
+            let saved = swap_in_with(&path, b"new", |_, _, _, _| panic!("there is a new file"));
+            assert!(!saved.expect("only a refusal"));
+            check_written_in_place(&path, &["a.txt"]);
+            // Or the folder could not be removed.
+            let reset = ["/reset", "/T"];
+            run(Command::new("icacls").arg(dir.path()).args(reset));
+        }
+
+        /// As for a file that was moved into such a folder with the rights that it had. The new
+        /// file stays there then, but a save has to work.
+        #[test]
+        fn a_file_is_saved_where_only_a_new_one_may_not_be_deleted() {
+            let dir = tempdir().expect("tempdir");
+            let path = dir.path().join("a.txt");
+            fs::write(&path, "old").expect("seed the file");
+            let own_rights = ["/inheritance:r", "/grant", "*S-1-1-0:(F)"];
+            run(Command::new("icacls").arg(&path).args(own_rights));
+            let deny = ["/deny", "*S-1-1-0:(OI)(CI)(DE,DC)"];
+            run(Command::new("icacls").arg(dir.path()).args(deny));
+            let before = identity(&path);
+            write_file_bytes(&path, b"new").expect("save");
+            assert_eq!(fs::read(&path).expect("read"), b"new");
+            assert_eq!(identity(&path), before);
+            let reset = ["/reset", "/T"];
+            run(Command::new("icacls").arg(dir.path()).args(reset));
         }
 
         #[test]

@@ -73,15 +73,18 @@ And the code is not shorter. What this way does while saves run was not measured
 ## Consequences
 
 - On an NTFS drive in the computer, a file always holds the whole old text or the whole new one, except in
-  the cases above. In two trials on GitHub's machines with Windows, a program was ended in the middle of its
-  saves. The old code damaged the file in 183 of 3,783 cases, the new one in none of 5,651. On a full disk
+  the cases above. In three trials on GitHub's machines with Windows, a program was ended in the middle of its
+  saves. The old code damaged the file in 213 of 4,660 cases, the new one in none of 6,486. On a full disk
   the old text stayed.
-- A save of a small file took 0.7 to 2.0 ms there, and 0.1 to 0.6 ms with the old code. Of 600 saves that
-  nothing disturbed, all swapped.
+- A save of a small file took 0.7 to 2.0 ms there, and 0.1 to 0.6 ms with the old code. Of 800 saves that
+  nothing disturbed, all swapped. The save changed a little between the trials, but the swap itself did not.
+- In the third trial, a program opened every new file for 20 ms and let nobody delete it meanwhile. All 400
+  saves worked, and nothing was left beside the file. On a disk with room for only one more copy, a program
+  never let go of the new file. The save failed, and the old text stayed.
 - Windows swaps in two steps: it renames the old file, then the new one. For that moment there is no file
   under the name. If the app or the computer stops right then, both texts are whole, but under names such as
-  `notes.txt.525d152d2504878b.tmp` (new) and `notes.txt.525d152d2504878b.old` (old). That was so in 71 of
-  the 5,651 cases, and both texts were whole each time. The app does not put that right at the next start.
+  `notes.txt.525d152d2504878b.tmp` (new) and `notes.txt.525d152d2504878b.old` (old). That was so in 81 of
+  the 6,486 cases, and both texts were whole each time. The app does not put that right at the next start.
   A crash at another moment of a save can leave one of the two behind.
 - No power cut was tried. The nearest to it was a drive that was taken away while saves ran. In 48 tries no
   file was damaged, and in 2 of them there was no file under the name.
@@ -100,7 +103,10 @@ And the code is not shorter. What this way does while saves run was not measured
   although the access rights stay. `ReplaceFileW` does not keep the owner, and `winsafe` with this feature
   cannot show it. The same goes for the extended attributes in which the Linux subsystem of Windows (WSL)
   keeps permissions, and by Microsoft's description for the settings that log each access. The number by
-  which a shortcut finds a file that was moved (its object id) was lost on one of two machines.
+  which a shortcut finds a file that was moved (its object id) was lost in some of the trials.
+- Windows can hand on extended attributes if the new file is made with the old one as its template. A save
+  that did so was tried, and the permissions of WSL (`$LXMOD`) stayed. This change does not do it. It takes
+  about 50 more lines, and nobody knows yet which other attributes would come along.
 - Windows hides from most programs that a file is kept in a cloud, once it is on the computer. So a save
   can swap such a file, for example in a OneDrive folder. In a trial with a stand-in for such a folder, the
   file no longer had the hidden mark of the cloud after that. Nobody has tried a real one yet.
@@ -110,7 +116,7 @@ And the code is not shorter. What this way does while saves run was not measured
   file itself was for fewer people.
 - A file that was moved into a folder where nobody may delete files can keep the rights that it had. If the
   user may delete this file but no new one, Windows refuses the swap, and every save leaves the new file
-  behind. The app cannot see that before it has made the new file.
+  behind. In a trial, three saves left three files. The app cannot see that before it has made the new file.
 - A save needs room for the old and the new text at the same time, as on Linux.
 - If a virus scanner has the old file open when a save starts, this one save writes into it, and a crash can
   cut it off.

@@ -9,9 +9,9 @@ Governs: crates/core/Cargo.toml, crates/core/src/io.rs
 
 A save is done when the text is on the drive (ADR-0269). On a Mac, Rust's standard library knows only the
 strictest way to wait for that (`F_FULLFSYNC`), after which not even a power cut loses the text. Most
-Windows shares, all WebDAV drives and the shared folders of virtual machines refuse it at once. The save
-then counted as done. If the drive was full, the error came when the file was closed, and Rust drops it
-there.
+Windows shares and all WebDAV drives refuse it at once, and so do the shared folders of virtual machines
+that use Apple's VirtioFS. The save then counted as done. If the drive was full, the error came when the
+file was closed, and Rust drops it there.
 
 macOS also has an ordinary wait (`fsync`), and these drives know it. It sends the text to the server and
 gives back the error of a full drive. The standard library does not offer it on a Mac, and calling it
@@ -48,6 +48,6 @@ If the system does not know the ordinary wait either, the save counts as done, a
   already, because of Linux. If the standard library asks for the ordinary wait itself one day, the Mac
   version needs neither.
 - All this comes from the source code of Rust, of macOS and of its clients for Windows shares and WebDAV.
-  SQLite and Go also ask for the ordinary wait on a Mac if the strict one is refused, and others [have
-  measured](https://github.com/openai/tart/issues/1408) that the shared folders of virtual machines refuse
-  only the strict one. A save to a full drive was never tried on a Mac.
+  SQLite and Go also ask for the ordinary wait on a Mac if the strict one is refused, and somebody [has
+  measured](https://github.com/openai/tart/issues/1408) that Apple's VirtioFS refuses only the
+  strict one. A save to a full drive was never tried on a Mac.

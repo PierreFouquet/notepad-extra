@@ -545,10 +545,10 @@ pub enum Message {
     /// The shell has not written document `id` to `path`, because the file is not the one that
     /// the [`Effect::WriteFile`] expected there. `found` is what it is now, as for
     /// [`Message::DiskChanged`]. The user is asked about it (ADR-0271). If the tab was going to
-    /// close or the app to quit after this save, that waits for the answer. If the tab is closed
-    /// or has gone to another file, the user is only told, and closing and quitting are called
-    /// off. A second save of the document that has waited for this one is tried first, as after
-    /// [`Message::SaveFailed`].
+    /// close or the app to quit after this save, that waits for the answer. If the tab is closed,
+    /// has gone to another file or has loaded this version meanwhile, the user is only told, and
+    /// closing and quitting are called off. If a second save of the document waits for the same
+    /// file, that one asks if it has to.
     SaveHeldBack {
         id: TabId,
         path: PathBuf,
@@ -1095,16 +1095,19 @@ pub fn update(state: &mut State, message: Message) -> Vec<Effect> {
             if state.docs.iter().any(|d| is_its_file(&d)) {
                 fx = update(state, Message::DiskChanged { id, meta: found });
             }
-            let next = state.saves.iter().find(|save| save.path == path);
-            let is_last = next.is_none_or(|next| next.id != Some(id));
+            let is_newer = |save: &Save| save.id == Some(id) && save.path == path;
+            let has_newer = state.saves.iter().any(is_newer);
             fx.extend(next_write(state, &path));
-            if !is_last {
-                return fx; // the newer save of the same document asks if it has to
+            if has_newer {
+                return fx; // that one asks if it has to
             }
             let doc = state.docs.iter().find(is_its_file);
-            let Some(doc) = doc.filter(|d| file_of(state, d) == Some(&path)) else {
-                // There is no tab to ask about. The file stays as the other program has left
-                // it, and nothing closes, as after a save that failed.
+            let can_ask =
+                |d: &&Document| d.disk_status.save_asks() && file_of(state, d) == Some(&path);
+            let Some(doc) = doc.filter(can_ask) else {
+                // There is no tab to ask about, or its text is another one by now, because it
+                // has loaded the new version. The file stays as the other program has left it,
+                // and nothing closes, as after a save that failed.
                 state.pending_close.retain(|&pending| pending != id);
                 state.pending_quit = None;
                 fx.push(Effect::ShowError(format!(
@@ -1113,8 +1116,8 @@ pub fn update(state: &mut State, message: Message) -> Vec<Effect> {
                 )));
                 return fx;
             };
-            let is_closing = state.pending_close.contains(&id);
-            let can_wait = state.saves_all && is_left(state, doc) && !is_closing;
+            let question = confirm_overwrite(doc);
+            let can_wait = state.saves_all && doc.dirty() && !state.pending_close.contains(&id);
             if let Some(pending) = &mut state.pending_quit {
                 if can_wait {
                     // "Save all" asks about one file after the other.
@@ -1124,7 +1127,7 @@ pub fn update(state: &mut State, message: Message) -> Vec<Effect> {
                 }
                 pending.push(id);
             }
-            fx.extend(save(state, id));
+            fx.push(question);
             fx
         }
 
@@ -1547,11 +1550,6 @@ fn needs_an_answer(state: &State, doc: &Document) -> bool {
     }
 }
 
-/// Whether "Save all" still has to ask about `doc`.
-fn is_left(state: &State, doc: &Document) -> bool {
-    doc.dirty() && needs_an_answer(state, doc)
-}
-
 fn confirm_overwrite(doc: &Document) -> Effect {
     Effect::ConfirmOverwrite {
         id: doc.id,
@@ -1567,8 +1565,9 @@ fn go_on_quitting(state: &mut State) -> Vec<Effect> {
     if state.pending_quit != Some(vec![]) || !state.saves.is_empty() {
         return vec![]; // not quitting, or a save has not ended
     }
+    let is_left = |d: &&Document| d.dirty() && needs_an_answer(state, d);
     if state.saves_all
-        && let Some(doc) = state.docs.iter().find(|d| is_left(state, d))
+        && let Some(doc) = state.docs.iter().find(is_left)
     {
         state.pending_quit = Some(vec![doc.id]);
         return vec![confirm_overwrite(doc)];
@@ -5257,20 +5256,50 @@ mod tests {
     }
 
     #[test]
-    fn a_save_starts_over_if_the_file_is_as_the_tab_knows_it_after_all() {
-        // The user has loaded the new version during the save.
+    fn a_save_that_was_held_back_writes_nothing_that_was_never_saved() {
+        // The user has loaded the new version during the save, and types. The text that was
+        // saved is in no tab any more (ADR-0249). A question would be about the wrong text, also
+        // if parts of the new version could not be read (ADR-0224).
+        for lossy in [false, true] {
+            let mut s = State::default();
+            load_with_meta(&mut s, "/t/a.txt", "old", meta(1, 3));
+            let id = s.active_doc().id;
+            update(&mut s, Message::Edited("mine".into()));
+            let save = update(&mut s, Message::TabCloseSave(id));
+            let reloaded = Message::FileReloaded {
+                id,
+                content: "theirs".into(),
+                encoding: FileEncoding::default(),
+                lossy,
+                disk: Some(meta(2, 6)),
+            };
+            update(&mut s, reloaded);
+            update(&mut s, Message::Edited("half a sen".into()));
+            let fx = update(&mut s, held_back(&save, Ok(meta(2, 6))));
+            let error = "Failed to save file: another program has changed /t/a.txt";
+            assert_eq!(fx, [Effect::ShowError(error.into())]);
+            assert!(s.active_doc().dirty() && !s.closing_waits_for_save());
+            // Nobody has asked for that write any more.
+            assert_eq!(update(&mut s, held_back(&save, GONE)), []);
+        }
+
+        // Another tab with the file waits, and after that this tab once more.
         let mut s = State::default();
-        load_with_meta(&mut s, "/t/a.txt", "old", meta(1, 3));
-        let id = s.active_doc().id;
-        let save = type_and_save(&mut s, "mine");
-        load_again(&mut s, id, "theirs");
-        update(&mut s, Message::Edited("mine and theirs".into()));
-        let fx = update(&mut s, held_back(&save, Ok(meta(9, 6))));
-        assert_eq!(writes(&fx), [("/t/a.txt", "mine and theirs")]);
-        assert_eq!(expected(&fx), Some(meta(9, 6).into()));
-        // Nobody has asked for that write any more.
-        update(&mut s, write_done(&fx));
-        assert_eq!(update(&mut s, held_back(&fx, GONE)), []);
+        let [first, second] = two_tabs_with_one_file(&mut s);
+        update(&mut s, Message::TabSelected(0));
+        let look = None;
+        let running = update(&mut s, Message::SaveRequested);
+        update(&mut s, Message::OverwriteConfirmed { id: second, look });
+        update(&mut s, Message::Edited("mine again".into()));
+        update(&mut s, Message::OverwriteConfirmed { id: first, look });
+        update(&mut s, Message::Edited("mine again and half a sen".into()));
+        let fx = update(&mut s, held_back(&running, Ok(meta(9, 6))));
+        assert_eq!(writes(&fx), [("/t/a.txt", "yours")]);
+        let tells_the_user =
+            |e: &Effect| matches!(e, Effect::ShowError(_) | Effect::ConfirmOverwrite { .. });
+        assert!(!fx.iter().any(tells_the_user), "the newer save decides");
+        let fx = update(&mut s, write_done(&fx));
+        assert_eq!(writes(&fx), [("/t/a.txt", "mine again")]);
     }
 
     #[test]
@@ -6762,6 +6791,9 @@ mod tests {
         /// closing a tab or quitting, has taken the answer back.
         given_up: HashMap<TabId, String>,
         has_quit: bool,
+        /// The texts that the user has saved, each with its tab. Nothing else may be written
+        /// (ADR-0249).
+        texts: HashSet<(TabId, String)>,
     }
 
     /// A write that has not ended.
@@ -6803,6 +6835,11 @@ mod tests {
                 _ => None,
             };
             let is_held_back = matches!(message, Message::SaveHeldBack { .. });
+            for doc in &s.docs {
+                if saves == Some(doc.id) || matches!(message, Message::QuitSaveAll) {
+                    self.texts.insert((doc.id, doc.content().to_string()));
+                }
+            }
             let saves_all = matches!(message, Message::QuitSaveAll);
             if let Message::QuitSaveAll | Message::QuitRequested | Message::QuitDiscardAll = message
             {
@@ -6842,6 +6879,8 @@ mod tests {
                         expected,
                         ..
                     } => {
+                        let is_saved = self.texts.contains(&(id, text.clone()));
+                        prop_assert!(is_saved, "nobody has saved {:?}", text);
                         let twice = self.running.iter().any(|write| write.path == path);
                         prop_assert!(!twice, "two writes of {:?} at once", path);
                         self.running.push(Running {
@@ -7011,11 +7050,18 @@ mod tests {
             let has_file = |d: &Document| d.id == id && d.path.as_ref() == Some(&path);
             let is_its_save = |save: &Save| save.id == Some(id) && save.path == path;
             let goes_elsewhere = |save: &Save| save.id == Some(id) && save.path != path;
+            let answered = true;
+            let has_nothing_to_ask = |d: &Document| match found {
+                Ok(file) => d.file_is_unchanged(&file),
+                Err(look) => d.disk_status == DiskStatus::Gone { answered, look },
+            };
             if !s.docs.iter().any(has_file)
+                || s.docs.iter().any(|d| d.id == id && has_nothing_to_ask(d))
                 || !s.saves.iter().any(is_its_save)
                 || s.saves.iter().any(goes_elsewhere)
             {
-                // The tab has another file or is on its way to one: nobody is asked.
+                // The tab has another file, is on its way to one, or knows what is there by now,
+                // for example because it was loaded again: nobody is asked.
                 self.may_stay_open(id);
             }
             let file = path.clone();

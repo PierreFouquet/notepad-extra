@@ -130,9 +130,9 @@ decision to the user.
   again since then, or has only touched it, the app asks again. So `Overwrite` does nothing for a file that
   changes faster than the user can answer, such as a log that gets a line each second. `Save As…` with the
   same name overwrites such a file.
-- If the tab was closed with `Don’t Save` during the save, or has gone to another file, nobody can be asked.
-  The file is left alone then, a message says so, and the app does not quit. After `Don’t Save`, the text
-  that the user had saved is lost.
+- If the tab was closed with `Don’t Save` during the save, has loaded the new version meanwhile, or has gone
+  to another file, nobody can be asked. The file is left alone then, a message says so, and neither the tab
+  closes nor the app quits. In the first two cases the text that the user had saved is lost.
 - `Cancel` writes nothing, and the announcement is shown again.
 - The question goes away if the file is loaded again instead.
 - A tab that was going to close, or the app if it was going to quit, does so once the file is
@@ -345,7 +345,7 @@ decision to the user.
   `tests::a_save_through_another_name_of_the_file_is_not_lost`,
   `app::tests::a_save_expects_the_file_that_the_user_knows`,
   `app::tests::a_save_over_a_file_that_nobody_has_reported_asks_first`,
-  `app::tests::a_save_starts_over_if_the_file_is_as_the_tab_knows_it_after_all`,
+  `app::tests::a_save_that_was_held_back_writes_nothing_that_was_never_saved`,
   `app::tests::a_save_that_no_tab_can_ask_about_leaves_the_file_and_says_so`,
   `app::tests::two_saves_that_find_another_file_ask_once`,
   `io::tests::a_save_leaves_a_file_alone_that_is_not_the_expected_one`,

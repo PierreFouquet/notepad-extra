@@ -24,7 +24,7 @@ cover.
 
 - A workflow that runs on PRs has no `schedule` (ADR-0109).
 - In the workflows that run on PRs, a newer push to a PR cancels the older runs for that PR. Their
-  other runs, on `main`, weekly or started by hand, are never cancelled by another (ADR-0244).
+  other runs, on `main` or started by hand, are never cancelled by another (ADR-0244).
 - Rust is the newest stable release (ADR-0206). Only the fuzz job uses nightly.
 - The builds, lints and tests of `native-ci.yml` use the committed lockfiles and fail if one is out
   of date (ADR-0197).
@@ -41,7 +41,7 @@ cover.
 - On Linux the built app opens its window, on X11 and on Wayland (ADR-0093).
 - Coverage reaches its limits, even with a single random case (ADR-0104, ADR-0105).
 - Every fuzz target builds and runs for 15 seconds without a finding (ADR-0198).
-- No crate compiles C code on Linux, Windows or macOS (ADR-0002).
+- No crate compiles C code with `cc` on Linux, Windows or macOS (ADR-0002).
 - No dependency is copyleft-only, whatever system it is for (ADR-0097, ADR-0265).
 - The licence list and the dependency lists for distributions match `Cargo.lock` (ADR-0205).
 - Each crate under `vendor/` is its release plus the recorded patch (ADR-0098).

@@ -117,9 +117,11 @@ EOF
 [[ $* != *--locked* ]] || exit 101
 echo '{"workspace_members": [], "packages": []}'
 EOF
-  if PATH="$dir:$PATH" bash scripts/license-audit.sh >/dev/null 2>&1; then
+  if outdated="$(PATH="$dir:$PATH" bash scripts/license-audit.sh 2>&1)"; then
     echo "self-test: an outdated Cargo.lock was not noticed" >&2; exit 1
   fi
+  [[ $outdated == *'run `cargo check` first'* ]] ||
+    { echo "self-test: no word on what to do about an outdated Cargo.lock: $outdated" >&2; exit 1; }
   rm -r "$dir"
   diff <(grep ' 1\.0\.0 ' <<<"$list") - <<'EOF' || { echo "self-test: the lists differ (>: expected)" >&2; exit 1; }
 | x86_64-unknown-linux-gnu | 1.0.0 | MIT |
@@ -140,7 +142,8 @@ error: 11 crate(s) need a manual licence review:
   crate 1.0.0 — NONE
 exit status 1
 EOF
-  [[ $lacking == *LICENSE_AUDIT_ONLINE=1*"exit status 1"$'\n'"exit status 1" ]] ||
+  [[ $lacking == *LICENSE_AUDIT_ONLINE=1*"exit status 1"*"exit status 1" &&
+     $(grep -c LICENSE_AUDIT_ONLINE <<<"$lacking") == 1 ]] ||
     { echo "self-test: cargo lacked a crate, but the script did not fail twice, first with a hint: $lacking" >&2; exit 1; }
   echo "self-test: ok"
 }
@@ -183,6 +186,7 @@ crates() {
   # jq for Windows ends its lines with CR and LF.
   # --locked: an outdated Cargo.lock would be checked with other versions than it names.
   cargo metadata --locked --format-version 1 "$@" | jq -r "$JQ" | tr -d '\r' | sort -t$'\t' -k2,2 || {
+    echo 'If Cargo.lock is out of date, run `cargo check` first.' >&2
     [ -n "${LICENSE_AUDIT_ONLINE:-}" ] ||
       echo "If cargo lacks a crate, run this again with LICENSE_AUDIT_ONLINE=1 to download it." >&2
     return 1

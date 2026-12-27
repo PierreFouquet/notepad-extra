@@ -118,7 +118,7 @@ render_rpm() {
 do_vendor() {
   local dir="${1:-$DEPS_DIR/vendor}"
   echo "NETWORK: vendoring crate sources into $dir …" >&2
-  cargo vendor "$dir" > "$DEPS_DIR/cargo-config-vendor.toml"
+  cargo vendor --locked "$dir" > "$DEPS_DIR/cargo-config-vendor.toml"
   echo >&2
   echo "Done. $dir holds every crate's source; the SRPM/ebuild builds against it" >&2
   echo "using $DEPS_DIR/cargo-config-vendor.toml (added under .cargo/config.toml)." >&2
@@ -246,6 +246,10 @@ EOF
   done >"$dir/repo/Cargo.lock"
   if PATH="$dir:$PATH" OUTDATED=1 TARGET='' bash "$dir/repo/scripts/packaging-deps.sh" >/dev/null 2>&1; then
     echo "self-test: FAIL: an outdated Cargo.lock was not noticed" >&2
+    failures=$((failures + 1))
+  fi
+  if PATH="$dir:$PATH" OUTDATED=1 bash "$dir/repo/scripts/packaging-deps.sh" vendor "$dir/vendor" >/dev/null 2>&1; then
+    echo "self-test: FAIL: vendor did not notice an outdated Cargo.lock" >&2
     failures=$((failures + 1))
   fi
   PATH="$dir:$PATH" TARGET='' bash "$dir/repo/scripts/packaging-deps.sh" >/dev/null

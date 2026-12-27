@@ -23,6 +23,6 @@ at the pointer. The forked editor (ADR-0068) is not changed for it.
   editor. That message has to cost nothing, so it causes neither a repaint (ADR-0072) nor new
   readouts (ADR-0162).
 - Cut and Paste take the same way as typing, so they can be undone.
-- Close to the right or lower edge the card can reach past the editor. At the edge of the window,
-  part of it is then cut off (#230).
+- The card can reach past the editor. Close to the right or the bottom edge of the window it opens to
+  the other side of the pointer, so that it is not cut off (#230).
 - Opening the menu with a real mouse is not tested. What each entry does is.

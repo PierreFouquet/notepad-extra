@@ -26,6 +26,6 @@ reloaded or reopened.
 - The view stays where it is, unless the command itself shows its result, as undo does (ADR-0025).
 - The two texts could drift apart if a change were described wrongly. A property test compares them
   after every step of random editing.
-- A selection made by double or triple click has the clicked point at both ends. It is dropped, not
+- A selection made by a triple click has the clicked point at both ends. It is dropped, not
   put back, because it would come back empty, and the next Backspace would delete nothing.
 - Text holding a `\r` needs its positions from the editor's own lines (ADR-0027).

@@ -93,8 +93,8 @@ struct State {
     waiting: Vec<Event>,
     /// Where the events so far have left the pointer, if they say so.
     pointer: Option<Point>,
-    /// After a click a field of the find bar has the keyboard, and it has not seen yet that
-    /// the button or the finger was let go. So a drag may be going on in it.
+    /// After a click a field of the find bar has the keyboard, and the button or the finger
+    /// has not been let go yet. So a drag may be going on in it.
     may_drag: bool,
 }
 
@@ -2458,12 +2458,12 @@ mod tests {
         });
         // On the way there the pointer selects nothing more in the field.
         let to_the_right = IN_THE_TEXT + Vector::new(400.0, 0.0);
-        let [there, right, ..] = drag(Button::Right, to_the_right, to_the_right);
+        let right_click = drag(Button::Right, to_the_right, to_the_right).to_vec();
         for (finger, before, after, expected) in [
             // This puts the caret at the end.
             (true, vec![], vec![second], "cat do!"),
             // This opens a menu in front of all else.
-            (false, vec![], vec![there, right], "cat !"),
+            (false, vec![], right_click, "cat !"),
             (true, click_at(IN_THE_TEXT).collect(), vec![], "cat !"),
         ] {
             let mut app = App::start();

@@ -490,6 +490,7 @@ fn spawn_detached(program: &str, args: &[String]) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(unix)]
     use std::time::{Duration, SystemTime};
     use tempfile::tempdir;
 

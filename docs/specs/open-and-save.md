@@ -92,9 +92,9 @@ How files are opened and saved. The app changes nothing in them that the user di
 - On Linux and Windows, a save also waits until the new file is in the place of the old one on the drive. So if
   the power is cut right after a save, the file has the new text and not the old one (ADR-0264, ADR-0262). On
   Windows it cannot wait while another program has the new file open and lets nobody write to it.
-- On Linux, the first save of a new file also waits until its name is on the drive, and the name of each folder
-  above it. So a new file on a stick with FAT or exFAT is not gone if the stick is pulled out right after the
-  save (ADR-0264).
+- On Linux, a save also waits until the name of the file is on the drive, and the name of each folder above it.
+  So a file on a stick with FAT or exFAT is not gone if the stick is pulled out right after the save, even if
+  the file is new, or if a folder above it was made or moved a moment before (ADR-0264).
 - After a save the tab is no longer unsaved, and Undo still works. What was changed while the file
   was being written is unsaved then; see [unsaved changes](unsaved-changes.md).
 - Only one save of a file runs at a time, also if two tabs have the file by the same path. A save that
@@ -167,9 +167,6 @@ How files are opened and saved. The app changes nothing in them that the user di
 - #437: on Linux, the same can happen on types of drives that nobody has tried yet, such as most of those
   that a program provides instead of the system (FUSE). It can also happen on Windows shares, NTFS disks,
   NFS, ZFS and sshfs. A swap was tried on these and lost something, so they stay as they are (ADR-0241).
-- #571: on Linux, a save of a file that is there already waits only for the folder of the file. If a folder above
-  it was made or moved a moment before, and a FAT or exFAT stick is pulled out right after the save, the text
-  can be lost.
 - #510: on Windows, a save to a network drive that is full can still look as if it had worked, if the drive
   refuses to wait. The tab counts as saved, but the file on the drive is cut off. There is no second way to
   wait there (ADR-0269).
@@ -388,3 +385,4 @@ How files are opened and saved. The app changes nothing in them that the user di
 | #407 | On Linux, a save also swaps on FAT and exFAT. There it loses the hidden and the system attribute, and on exFAT the file gets the letters with which its name was typed (ADR-0264) | accepted |
 | #528 | On Linux, a save that swaps in a new file then waits until the swap is on the disk too, in the file and in its folder. So a power cut right after a save no longer brings the old text back. This takes 1 to 9 ms longer, on every type of drive (ADR-0264) | accepted |
 | #552 | On Linux, a save of a new file waits until its name is on the drive too, and the name of each folder above it. So a new file on a stick is no longer gone if the stick is pulled out right after the save (ADR-0264) | accepted |
+| #571 | On Linux, every save waits for all folders above the file, and not only the first save of a new file. So a text is no longer lost if a folder above the file was made or moved a moment before (ADR-0264) | accepted |

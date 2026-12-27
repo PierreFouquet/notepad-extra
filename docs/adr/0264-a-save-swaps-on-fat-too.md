@@ -2,7 +2,7 @@
 
 Status: accepted
 Date: 2026-12-27
-Issue: #407, #437, #528, #552
+Issue: #407, #437, #528, #552, #571
 Governs: crates/core/src/io.rs
 
 ## Context
@@ -27,9 +27,9 @@ takes its place.
 
 - A save also swaps in a new file on FAT and exFAT. There it may lose "hidden" and "system", and on exFAT
   the file gets the letters with which its name was typed, such as `notes.txt` for `Notes.txt`.
-- After the swap, a save waits for the disk again before it closes the old file, first for the folder and
-  then for the new file. It does so on every type of drive on which it swaps. On Windows it waits only for
-  the new file (ADR-0262).
+- After the swap, a save waits for the disk again before it closes the old file, first for the folder of the
+  file and each folder above it, and then for the new file. It does so on every type of drive on which it
+  swaps. On Windows it waits only for the new file (ADR-0262).
 
 ## Consequences
 
@@ -83,8 +83,11 @@ takes its place.
 - The wait for the folder of the file alone is not enough, and neither are waits for only the folders that the
   save has made. Another program, such as the file dialog, can have made a folder a moment before, and its name
   may not be on the drive yet.
-- A save that swaps still waits for the folder of the file only, so for a file that is there already, this can
-  happen too (#571).
+- The same goes for a file that is there already, so every save on Linux waits for all folders above the file
+  (#571). When a save that swaps waited only for the folder of the file, and a folder above it had just been
+  made or moved, the text was gone or could not be read at 30 of 183 moments after the save, on FAT and exFAT.
+  With all folders it was whole at each of 75. That costs about 0.1 ms on the laptop's SSD, eight folders deep,
+  and on the slow virtual drive below a save took 340 ms instead of 296 ms, two folders deep.
 - The waits cost little on the laptop's SSD with ext4. A first save of 1 KB took 0.99 ms instead of 0.94 ms,
   and 1.08 ms instead of 0.96 ms ten folders deeper. While other programs were writing to the same drive, a save
   deep down could take 15 ms. On a virtual FAT32 drive that was made slow, 20 ms for each flush, it took 192 ms

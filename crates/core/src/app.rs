@@ -3561,8 +3561,10 @@ mod tests {
         #[test]
         fn replace_undo_replace_is_replace(
             text in "[abé \n\r]{0,12}",
-            query in prop::sample::select(vec!["a", "b", " ", "é", "a+", "aa", "a*", "$", "\n"]),
-            replacement in "[abé \n\r]{0,3}",
+            query in prop::sample::select(vec![
+                "a", "b", " ", "é", "a+", "aa", "a*", "$", "\n", "(?s).+",
+            ]),
+            replacement in r"[abé \n\r]{0,3}|\$\{0\}[ab]?|[ab]\$0",
             nth in 0usize..12,
         ) {
             let mut s = regex_replace(&text, query, &replacement);

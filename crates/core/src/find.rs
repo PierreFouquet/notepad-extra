@@ -1015,6 +1015,9 @@ mod tests {
                 prop_assert!(rep.text.starts_with(&text[..first.start]));
                 prop_assert!(rep.text.ends_with(&text[first.end..]));
                 prop_assert_eq!(rep.range.start, first.start);
+                let mut edited = text.clone();
+                rep.edit.apply(&mut edited);
+                prop_assert_eq!(edited, rep.text);
             }
         }
 

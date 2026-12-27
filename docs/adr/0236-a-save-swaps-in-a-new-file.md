@@ -19,9 +19,10 @@ find the copy.
 ## Decision
 
 A save writes a new file beside the old one, waits until it is on the disk, and then renames it to
-the old name. The new file gets the permissions of the old one. A symbolic link stays, and the file
-behind it is replaced. If the system refuses to follow the link, as many do in `/tmp` with one from
-another user, the save fails as before.
+the old name. Since #528 it waits once more after that, until the new name is on the disk too (ADR-0264).
+The new file gets the permissions of the old one. A symbolic link stays, and the file behind it is
+replaced. If the system refuses to follow the link, as many do in `/tmp` with one from another user, the
+save fails as before.
 
 Where that would lose something, the save writes into the old file as before:
 
@@ -58,7 +59,8 @@ fails, and the file stays as it is.
   which the file itself is mounted also keeps the old text until it is started again. Neither the
   standard library nor `rustix` can tell a save about them.
 - The date on which the file was created and the flags that `chattr` sets are lost, and so are the
-  `trusted.*` attributes, which Linux shows only to root.
+  `trusted.*` attributes, which Linux shows only to root. ADR-0241 says what else is lost on some types
+  of drives.
 - A save waits for the disk, in the background. On a virtual machine it took 0.3 ms longer for 100 KB
   and 5 to 10 ms longer for 12 MB, but a virtual disk can say that it is done before the real one is. A
   hard disk takes longer. Since #490, a save that writes into the old file waits too (ADR-0269).

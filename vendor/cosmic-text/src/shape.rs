@@ -4,9 +4,11 @@
 
 use crate::fallback::FontFallbackIter;
 use crate::{
-    math, Align, AttrsList, CacheKeyFlags, Color, Font, FontSystem, HashSet, LayoutGlyph,
-    LayoutLine, Metrics, Wrap,
+    math, Align, AttrsList, CacheKeyFlags, Color, Font, FontMatchAttrs, FontSystem, HashSet,
+    LayoutGlyph, LayoutLine, Metrics, Wrap,
 };
+use alloc::string::String;
+use alloc::sync::Arc;
 #[cfg(not(feature = "std"))]
 use alloc::vec::Vec;
 
@@ -80,6 +82,20 @@ impl Shaping {
 }
 
 const NUM_SHAPE_PLANS: usize = 6;
+
+// NOTEPAD-EXTRA(#486)
+/// How many clusters without a font are remembered for each key of `FontSystem::without_font`,
+/// and how many bytes each can have.
+const MAX_CLUSTERS_WITHOUT_FONT: usize = 10_000;
+const MAX_CLUSTER_LEN: usize = 64;
+
+/// Whether `harfrust` hides `c`, such as a joiner. No font has to have it.
+const fn is_hidden(c: char) -> bool {
+    matches!(c, '\u{ad}' | '\u{34f}' | '\u{61c}' | '\u{17b4}'..='\u{17b5}'
+        | '\u{180b}'..='\u{180e}' | '\u{200b}'..='\u{200f}' | '\u{202a}'..='\u{202e}'
+        | '\u{2060}'..='\u{206f}' | '\u{fe00}'..='\u{fe0f}' | '\u{feff}' | '\u{fff0}'..='\u{fff8}'
+        | '\u{1d173}'..='\u{1d17a}' | '\u{e0000}'..='\u{e0fff}')
+}
 
 /// A set of buffers containing allocations for shaped text.
 #[derive(Default)]
@@ -270,6 +286,28 @@ fn shape_fallback(
     missing
 }
 
+// NOTEPAD-EXTRA(#486)
+/// The clusters among `glyphs` that are still `missing`: where each one starts, and its text.
+fn missing_clusters<'a>(
+    line: &'a str,
+    glyphs: &[ShapeGlyph],
+    missing: &HashSet<usize>,
+) -> Vec<(usize, &'a str)> {
+    let clusters = glyphs.chunk_by(|a, b| a.start == b.start);
+    let missing = clusters.filter_map(|glyphs| {
+        let start = glyphs[0].start;
+        if !missing.contains(&start) {
+            return None;
+        }
+        // The clusters of a word can be out of order, and then this one ends before it starts.
+        let text = line.get(start..glyphs[0].end)?;
+        // If the word begins with a mark, `harfrust` takes later marks from their letter and puts
+        // them into that first cluster. Then the letter is not missing because of them.
+        (glyphs.len() >= text.chars().count()).then_some((start, text))
+    });
+    missing.collect()
+}
+
 fn shape_run(
     glyphs: &mut Vec<ShapeGlyph>,
     font_system: &mut FontSystem,
@@ -322,9 +360,52 @@ fn shape_run(
         )
     };
 
+    // NOTEPAD-EXTRA(#486): here and in the loop
+    // Do not try all fonts again for a cluster that none of them has.
+    let key = || {
+        // The script of a word decides how `harfrust` puts letters together and takes them apart.
+        let mut scripts = line[start_run..end_run].chars().map(|c| c.script());
+        let weak = [Script::Common, Script::Inherited, Script::Unknown];
+        let script = scripts.find(|script| !weak.contains(script));
+        (FontMatchAttrs::from(&attrs), script, span_rtl)
+    };
+    if !missing.is_empty() {
+        if let Some(known) = font_iter.without_font().get(&key()) {
+            for (start, text) in missing_clusters(line, &glyphs[glyph_start..], &missing) {
+                if known.contains(text) {
+                    missing.remove(&start);
+                }
+            }
+        }
+    }
+    let mut tried: Vec<Arc<Font>> = Vec::new();
+
     //TODO: improve performance!
     while !missing.is_empty() {
         let Some(font) = font_iter.next() else {
+            let mut unknown: HashSet<_> = missing_clusters(line, &glyphs[glyph_start..], &missing)
+                .into_iter()
+                .map(|(_, text)| text)
+                .filter(|text| text.len() <= MAX_CLUSTER_LEN)
+                .collect();
+            // A cluster can also be missing because of its neighbours. So if it has any, it only
+            // counts as one without a font if each font lacks one of its characters.
+            if !unknown.contains(&line[start_run..end_run]) {
+                for font in &tried {
+                    let charmap = font.charmap();
+                    let has = |c: char| charmap.map(c).is_some();
+                    // `harfrust` draws a letter from its parts if the font only has those.
+                    #[cfg(feature = "swash")]
+                    let has = |c: char| has(c) || swash::text::Codepoint::decompose(c).all(has);
+                    unknown.retain(|text| text.chars().any(|c| !is_hidden(c) && !has(c)));
+                }
+            }
+            let without_font = font_iter.without_font().entry(key()).or_default();
+            if without_font.len() + unknown.len() > MAX_CLUSTERS_WITHOUT_FONT {
+                without_font.clear();
+            }
+            let unknown = unknown.into_iter().take(MAX_CLUSTERS_WITHOUT_FONT);
+            without_font.extend(unknown.map(String::from));
             break;
         };
 
@@ -344,6 +425,8 @@ fn shape_run(
             end_run,
             span_rtl,
         );
+
+        tried.push(font);
 
         // NOTEPAD-EXTRA(#294): upstream 2b4c6be, to the end of the loop
         // Keep clusters that were missing, and not missing in the fallback font

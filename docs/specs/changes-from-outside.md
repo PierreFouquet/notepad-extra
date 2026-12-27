@@ -355,7 +355,7 @@ decision to the user.
   `app::tests::a_save_that_no_tab_can_ask_about_leaves_the_file_and_says_so`,
   `app::tests::two_saves_that_find_another_file_ask_once`,
   `io::tests::a_save_leaves_a_file_alone_that_is_not_the_expected_one`,
-  `io::tests::replacing::a_change_while_the_new_file_is_being_written_is_noticed`,
+  `io::tests::replacing::a_change_while_a_save_waits_for_the_disk_is_noticed`,
   `io::tests::a_change_while_a_save_reads_the_file_is_noticed`,
   `io::tests::replacing::a_pipe_is_written_to_and_stays`.
 - The app's own saves: `tests::the_apps_own_saves_are_no_reason_to_ask`,

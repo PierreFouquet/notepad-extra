@@ -29,8 +29,8 @@ GitHub in the [spec for releases](releases.md).
 - It describes the app in the same words as the others.
 - It carries the text of the licence. The bare `.exe` cannot; its About panel names the licence.
 - It carries `THIRD-PARTY-LICENSES.txt`, the licence texts of what is built into the app, next to our
-  licence (in the `.deb` next to the copyright file, which names it). The bare `.exe` does not yet
-  (#204).
+  licence (in the `.deb` next to the copyright file, which names it). The bare `.exe` has the text in
+  its [About panel](about-and-links.md#the-licences-of-the-libraries).
 - It holds nothing that only tests need (ADR-0213).
 - It is made by one of the scripts in `packaging/`, with tools of a pinned version (ADR-0182,
   ADR-0085).
@@ -84,7 +84,6 @@ GitHub in the [spec for releases](releases.md).
   each one track them.
 - Paid signatures for Windows and macOS (ADR-0186, ADR-0091).
 - A portable version that keeps its settings next to the program (#24).
-- The licence texts of other people's code in the portable `.exe` (#204).
 
 ## Acceptance
 

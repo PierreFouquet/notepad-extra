@@ -22,15 +22,15 @@ The choices are:
 ## Decision
 
 The file is built into the program, compressed, and the About panel gets a button, "Third-party
-licenses", next to "License". It opens the text in a new, unchanged tab, in all builds. The row of
-buttons wraps in a narrow window.
+licenses", next to "License". It opens the text in a new, unchanged tab, in all builds. The tab has
+the name of the file, although it has none, as in the picture that the maintainer accepted: the one
+exception to ADR-0040. The row of buttons wraps in a narrow window.
 
 ## Consequences
 
 - The program grows by about 100 KB (103,512 bytes on Linux, 96 KB of them the compressed text). Nothing is
   unpacked before the button is pressed.
-- While the tab is open it costs what any file of this size costs: in a release build, the file took
-  about 1.1 to 1.5 s to open and 245 MB of memory, measured when it was 740 KB.
+- While the tab is open it costs what any file of this size costs: in a release build, the file of
+  839 KB took 1.15 to 1.36 s to open, and the app's memory went from 30 to 307 MB.
 - The unpacker is already in the program: `flate2` comes with syntect.
-- The About panel gets a new element, so it needs a picture and the maintainer's yes first.
-- The file that is built in has to be compressed, by a build step or a committed `.gz`.
+- A build step compresses the file, so no compressed copy of it is in the repository.

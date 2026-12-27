@@ -38,7 +38,8 @@ the libraries in the app, and leads to the project's pages.
   the place of an untouched `Untitled` tab. It has no file, so `Save` asks where to.
 - If the tab is there already, the button goes to it, with whatever has been typed into it. Once it
   has been saved, it is a file like any other, and the button opens a new tab.
-- Like opening a file, it calls off a quit that is waiting for a save.
+- Like opening a file, it calls off a quit that is waiting for a save, and the closing of its own tab
+  that is waiting for one.
 
 ### The links
 

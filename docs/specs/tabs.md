@@ -31,7 +31,8 @@ belongs to its file, so switching away and back changes nothing.
   file has hard links, or if it is opened by another path after another program has changed it. An
   edit in one of the two does not show in the other. Both are told when the app notices that the file
   has changed.
-- A tab shows the file name without its folder (ADR-0040), or `Untitled`.
+- A tab shows the file name without its folder (ADR-0040), or `Untitled`. The tab of the licences
+  has its name although it has no file ([About and links](about-and-links.md), ADR-0277).
 - On Linux a name can hold bytes that are not valid UTF-8. The tab and the window show `�` where
   it cannot be read. Some names in old encodings are also cut short (#515).
 - An unsaved tab shows ` •` after the name. The window title is the name of the active file, then

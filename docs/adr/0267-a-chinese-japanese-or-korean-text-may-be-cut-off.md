@@ -53,7 +53,9 @@ Windows-1252 is not checked there, because that takes as long as a guess from th
   Swedish, Finnish or Dutch and the ornament `°º¤ø,¸¸,ø¤º°` in one line, three times the same, and then a line
   that ends in a letter like `ä`. The maintainer accepted that on 2026-12-27.
 - Every part of the rule is needed. Without the pairs, `German (Bone, »ß«` would open as Korean. With four pairs
-  and no share of signs, a line with all the letters of Spanish would open as Chinese.
+  and no share of signs, a line with all the letters of Spanish would open as Chinese. Without the ten, some long
+  logs would be missed: in `EUC-KR`, `EUC-JP` and most of `GBK`, 31 of the 94 bytes that a letter can end with are
+  signs, which is just under a third.
 - 523 of the whole files with a real text and 288,717 of the made-up ones opened in a wrong encoding before and
   now open in another wrong one. The real ones nearly all have a row of signs at the end, such as `°·°·`, and the
   made-up ones have an alphabet, such as the Polish one. Before, they were Windows-1252 and were saved without a
@@ -61,8 +63,10 @@ Windows-1252 is not checked there, because that takes as long as a guess from th
   open in another encoding than `GBK`, the save is refused. "Reopen as…" with Windows-1252 brings the old state back.
 - A small condition does not leave these files as they were. The best one that we tried asks for a quarter of
   signs also with ten pairs. It spares 38 % of them and costs 1 in 460 of the logs that are recognised.
-- One made-up file of more than 1 MB was right before and is not now: 80,000 lines `ﾌｧｲﾙ ﾋﾗｹﾏｾﾝ ｴﾗｰﾃﾞｽ` in
-  `Shift_JIS` and then `ﾌｧｲ` without a line break. It opens as `GBK`. With `ﾌｧｲﾙ` at the end it did so before too.
+- A few logs of more than 1 MB that say the same thing again and again were right before and are not now, because
+  the first guess is not checked there: 80,000 lines `ﾌｧｲﾙ ﾋﾗｹﾏｾﾝ ｴﾗｰﾃﾞｽ` in `Shift_JIS` and then `ﾌｧｲ` without a line
+  break, or 81,000 lines with the Thai message `ไม่พบผลลัพธ์` in windows-874 and then `ไ`. They open as `GBK`. They
+  were right only by luck: with `ﾌｧｲﾙ`, or with a line break at the end, they did so before too.
 - When the rest of the letter has been written, `Reload` shows the whole text, because it keeps the encoding.
 - A log with only a few different letters often still opens in a wrong encoding, because a few pairs say too little.
   The length matters less. Of 239,463 real texts that were cut off, up to six lines each, this many are recognised:

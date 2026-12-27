@@ -27,8 +27,9 @@ keeps it when the file is saved, and never loses a letter by saving in one that 
   the list (#299), so the tab has to be closed and the file opened again.
 - The cut letter is shown as one `�` and counts as [bytes that cannot be read](#bytes-that-cannot-be-read). So the
   app says so and asks before the first save. In all of these encodings but `GBK`, that save is then refused, and
-  the message does not say that the `�` is the reason. `Reload` helps, once the letter is complete. Before that, the
-  text can be saved under another name with the `�`: choose `UTF-8` in the list first, and then `Save As…`.
+  the message does not say that the `�` is the reason. If you have changed nothing, `Reload` helps, once the letter
+  is complete. It drops your own changes, and Undo does not bring them back. To keep them, delete the `�` and save
+  again. Or keep the `�` too, in a file with another name: choose `UTF-8` in the list first, and then `Save As…`.
 - In a large file the guess is made from the first part, so that the file opens faster: from 1 MB of words,
   not counting those that hold only ASCII. If the rest of the file does not fit, more of it is looked at, up
   to the whole file (ADR-0259).

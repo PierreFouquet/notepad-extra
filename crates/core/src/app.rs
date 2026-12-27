@@ -5279,6 +5279,11 @@ mod tests {
         load_with_meta(&mut s, "/t/a.txt", "old", meta(1, 3));
         let first = type_and_save(&mut s, "one");
         type_and_save(&mut s, "one two");
+        // What the app writes to another file says nothing about this one.
+        load_with_meta(&mut s, "/t/b.txt", "b", meta(2, 1));
+        let other = type_and_save(&mut s, "bb");
+        update(&mut s, write_done_as(&other, meta(8, 2)));
+        update(&mut s, Message::TabSelected(0));
         // The app's own text is no reason to ask.
         let mut fails = s.clone();
         let second = update(&mut s, write_done_as(&first, meta(4, 3)));

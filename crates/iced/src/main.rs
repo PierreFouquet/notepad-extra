@@ -743,8 +743,9 @@ enum CloseChoice {
 enum QuitChoice {
     /// Save every dirty document, then quit.
     SaveAll,
-    /// Discard every unsaved change and quit.
-    DiscardAll,
+    /// Discard every unsaved change and quit. The question said that `dirty` documents
+    /// have some.
+    DiscardAll { dirty: usize },
     /// Keep the app open.
     Cancel,
 }
@@ -1194,8 +1195,9 @@ struct Shell {
     /// shows the bar for it.
     confirm_close: Option<PendingClose>,
     /// How many documents are unsaved while *quitting* waits for an answer (#69), or
-    /// `None` if nobody wants to quit. The number comes from the core's
-    /// [`Effect::ConfirmQuit`], and [`Shell::view`] shows the bar for it.
+    /// `None` if nobody wants to quit. The question comes with the core's
+    /// [`Effect::ConfirmQuit`], [`Shell::update`] keeps the number right (#448), and
+    /// [`Shell::view`] shows the bar for it.
     confirm_quit: Option<usize>,
     /// Large files that wait for the user's answer (#102), the oldest first. In front of
     /// them are the others, which "Reopen as…" wants to load into a tab with unsaved
@@ -1365,8 +1367,8 @@ impl Shell {
 
     /// Where every message from iced comes in. After [`Shell::dispatch`] has handled
     /// it, [`Shell::repaint_nudge`] is counted up, so that the next frame redraws the
-    /// whole window (ADR-0072), and the [`Readouts`] for that frame are refreshed
-    /// (#126, ADR-0162).
+    /// whole window (ADR-0072), and the [`Readouts`] and the number in the question about
+    /// quitting are refreshed for that frame (#126, #448, ADR-0162).
     ///
     /// Two messages get neither. [`Message::EditorCursorMoved`] comes with *every*
     /// movement of the pointer over the editor and only notes where it is (#97 item 3).
@@ -1406,6 +1408,10 @@ impl Shell {
         }
         if moves_caret_or_text {
             self.refresh_readouts();
+            if self.confirm_quit.is_some() {
+                let dirty = self.core.unsaved_count();
+                self.confirm_quit = (dirty > 0).then_some(dirty);
+            }
         }
         task
     }
@@ -1546,8 +1552,8 @@ impl Shell {
                 self.confirm_quit = None;
                 match choice {
                     QuitChoice::SaveAll => self.apply_core(core::Message::QuitSaveAll, Resync::No),
-                    QuitChoice::DiscardAll => {
-                        self.apply_core(core::Message::QuitDiscardAll, Resync::No)
+                    QuitChoice::DiscardAll { dirty } => {
+                        self.apply_core(core::Message::QuitDiscardAll { dirty }, Resync::No)
                     }
                     QuitChoice::Cancel => Task::none(),
                 }
@@ -3479,7 +3485,7 @@ impl Shell {
                     .on_press(Message::QuitChoiceMade(QuitChoice::SaveAll)),
                 button(text("Discard all").font(ui))
                     .style(theme::danger(t))
-                    .on_press(Message::QuitChoiceMade(QuitChoice::DiscardAll)),
+                    .on_press(Message::QuitChoiceMade(QuitChoice::DiscardAll { dirty })),
                 button(text("Cancel").font(ui))
                     .style(theme::ghost(t))
                     .on_press(Message::QuitChoiceMade(QuitChoice::Cancel)),
@@ -6192,7 +6198,7 @@ mod tests {
         let _ = shell.update(Message::Edit(paste("throwaway")));
         let _ = shell.update(Message::QuitRequested);
         assert!(shell.confirm_quit.is_some());
-        let discard_all = Message::QuitChoiceMade(QuitChoice::DiscardAll);
+        let discard_all = Message::QuitChoiceMade(QuitChoice::DiscardAll { dirty: 1 });
         assert!(update_and_finish(&mut shell, discard_all), "the app exits");
     }
 
@@ -12447,6 +12453,58 @@ mod ui_tests {
         }
 
         assert_eq!(shell.core.docs.len(), 2, "New opened a second tab");
+    }
+
+    /// Type a letter into the tab at `index`.
+    fn type_into(shell: &mut Shell, index: usize) {
+        let _ = shell.update(Message::TabSelected(index));
+        let letter = text_editor::Edit::Insert('x');
+        let _ = shell.update(Message::Edit(text_editor::Action::Edit(letter)));
+    }
+
+    /// Regression (#448): the number was the one from the moment the app asked.
+    #[test]
+    fn the_question_about_quitting_says_how_many_documents_are_unsaved_now() {
+        let (mut shell, _) = Shell::new();
+        let _ = shell.update(Message::NewTab);
+        type_into(&mut shell, 1);
+        let shows = |shell: &Shell, text: &str| simulator(shell.view()).find(text).is_ok();
+        let _ = shell.update(Message::QuitRequested);
+        assert!(shows(&shell, "1 unsaved document."));
+        type_into(&mut shell, 0);
+        assert!(shows(&shell, "2 unsaved documents."));
+        let _ = shell.update(Message::Undo);
+        assert!(shows(&shell, "1 unsaved document."));
+        // With the last one, the question goes away for good.
+        let _ = shell.update(Message::TabSelected(1));
+        let _ = shell.update(Message::Undo);
+        assert!(!shows(&shell, "Discard all"));
+        type_into(&mut shell, 1);
+        assert!(!shows(&shell, "Discard all"));
+    }
+
+    /// Regression (#448): in a busy app, a click can come before the new number is drawn.
+    #[test]
+    fn discard_all_does_not_drop_more_than_the_question_said() {
+        let (mut shell, _) = Shell::new();
+        let _ = shell.update(Message::NewTab);
+        type_into(&mut shell, 1);
+        let _ = shell.update(Message::QuitRequested);
+        let click = |shell: &Shell| {
+            let mut ui = simulator(shell.view());
+            ui.click("Discard all").expect("Discard all");
+            let messages: Vec<Message> = ui.into_messages().collect();
+            messages
+        };
+        let messages = click(&shell);
+        type_into(&mut shell, 0);
+        for message in messages {
+            assert!(!update_and_finish(&mut shell, message), "it asks again");
+        }
+        // The next answer is about both.
+        let messages = click(&shell);
+        let mut ends = messages.into_iter();
+        assert!(ends.any(|message| update_and_finish(&mut shell, message)));
     }
 
     #[test]

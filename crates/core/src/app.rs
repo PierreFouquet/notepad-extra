@@ -276,6 +276,11 @@ impl State {
             || self.pending_close.iter().any(is_open)
     }
 
+    /// How many documents have unsaved changes.
+    pub fn unsaved_count(&self) -> usize {
+        self.docs.iter().filter(|d| d.dirty()).count()
+    }
+
     /// Whether a save of document `id` has not ended yet. Until then, a change of its file
     /// can be that save itself (#334).
     pub fn is_being_saved(&self, id: TabId) -> bool {
@@ -547,8 +552,9 @@ pub enum Message {
     QuitRequested,
     /// The user chose to quit without saving (#69): [`Effect::Quit`] follows at once, or
     /// after the last save that is still on its way (#353). If something is changed until
-    /// then, [`Effect::ConfirmQuit`] asks again.
-    QuitDiscardAll,
+    /// then, [`Effect::ConfirmQuit`] asks again. It also does if more than `dirty`
+    /// documents are unsaved, which is the number that the question showed (#448).
+    QuitDiscardAll { dirty: usize },
     /// The user chose to save every unsaved document before quitting (#69). Each
     /// one is written, or a path is asked for first if it has none
     /// (`PickSavePath`). After that come the ones that a save has to ask about first,
@@ -1092,9 +1098,12 @@ pub fn update(state: &mut State, message: Message) -> Vec<Effect> {
             quit_or_ask(state)
         }
 
-        Message::QuitDiscardAll => {
-            state.pending_close.clear();
-            state.discarded = state.docs.iter().map(|d| (d.id, d.revision)).collect();
+        Message::QuitDiscardAll { dirty } => {
+            state.discarded.clear(); // an earlier answer no longer counts
+            if state.unsaved_count() <= dirty {
+                state.pending_close.clear();
+                state.discarded = state.docs.iter().map(|d| (d.id, d.revision)).collect();
+            }
             quit_or_ask(state)
         }
 
@@ -1482,7 +1491,7 @@ fn quit_or_ask(state: &mut State) -> Vec<Effect> {
     state.saves_all = false;
     let is_given_up = |d: &Document| state.discarded.contains(&(d.id, d.revision));
     if state.docs.iter().any(|d| d.dirty() && !is_given_up(d)) {
-        let dirty = state.docs.iter().filter(|d| d.dirty()).count();
+        let dirty = state.unsaved_count();
         return vec![Effect::ConfirmQuit { dirty }];
     }
     if state.saves.is_empty() {
@@ -3038,6 +3047,12 @@ mod tests {
         })
     }
 
+    /// The user answers "Discard all", and the question has the right number.
+    fn discard_all(s: &mut State) -> Vec<Effect> {
+        let dirty = s.unsaved_count();
+        update(s, Message::QuitDiscardAll { dirty })
+    }
+
     #[test]
     fn quitting_with_no_unsaved_changes_exits_at_once() {
         let mut s = State::default();
@@ -3089,8 +3104,35 @@ mod tests {
     fn discard_all_on_quit_exits() {
         let mut s = State::default();
         update(&mut s, Message::Edited("throwaway".into()));
-        let fx = update(&mut s, Message::QuitDiscardAll);
+        let fx = discard_all(&mut s);
         assert_eq!(fx, vec![Effect::Quit]);
+    }
+
+    #[test]
+    fn discard_all_for_fewer_documents_than_are_unsaved_asks_again() {
+        // Regression (#448): the text that the question had not counted was gone.
+        let mut s = State::default();
+        load(&mut s, "/t/a.txt", "a");
+        let a = s.active_doc().id;
+        update(&mut s, Message::Edited("counted".into()));
+        let save = update(&mut s, Message::TabCloseSave(a));
+        load(&mut s, "/t/b.txt", "b");
+        update(&mut s, Message::Edited("not counted".into()));
+        let fx = update(&mut s, Message::QuitDiscardAll { dirty: 1 });
+        assert_eq!(fx, [Effect::ConfirmQuit { dirty: 2 }]);
+        // Nothing else has changed: the first tab still closes when it is saved.
+        let mut cancelled = s.clone();
+        update(&mut cancelled, write_done(&save));
+        assert_eq!(cancelled.docs.len(), 1);
+        // With the right number the app waits for the save. A smaller one after that asks
+        // again too.
+        assert_eq!(update(&mut s, Message::QuitDiscardAll { dirty: 2 }), []);
+        let fx = update(&mut s, Message::QuitDiscardAll { dirty: 1 });
+        assert_eq!(fx, [Effect::ConfirmQuit { dirty: 2 }]);
+        assert!(!has_quit(&update(&mut s, write_done(&save))));
+        // If fewer are unsaved than the question said, nothing more is lost.
+        let fx = update(&mut s, Message::QuitDiscardAll { dirty: 2 });
+        assert!(has_quit(&fx));
     }
 
     #[test]
@@ -5944,7 +5986,7 @@ mod tests {
         update(&mut s, Message::Edited("given up".into()));
         let (id, meta) = (s.active_doc().id, Ok(meta(9, 9)));
         update(&mut s, Message::DiskChanged { id, meta });
-        assert_eq!(update(&mut s, Message::QuitDiscardAll), []);
+        assert_eq!(discard_all(&mut s), []);
         assert!(s.closing_waits_for_save());
         let fx = update(&mut s, write_done(&save));
         assert_eq!(writes(&fx), [("/t/a.txt", "newer")]);
@@ -5954,7 +5996,7 @@ mod tests {
             confirm_quit(&update(&mut s, Message::QuitRequested)),
             Some(2)
         );
-        assert_eq!(update(&mut s, Message::QuitDiscardAll), []);
+        assert_eq!(discard_all(&mut s), []);
         let fx = update(&mut s, write_done(&fx));
         assert!(has_quit(&fx) && asked(&fx).is_empty() && confirm_close(&fx).is_none());
     }
@@ -5981,7 +6023,7 @@ mod tests {
         load(&mut s, "/t/a.txt", "old");
         let save = type_and_save(&mut s, "new");
         update(&mut s, Message::QuitRequested);
-        assert_eq!(update(&mut s, Message::QuitDiscardAll), []);
+        assert_eq!(discard_all(&mut s), []);
         update(&mut s, Message::Edited("new sentence".into()));
         let fx = update(&mut s, write_done(&save));
         assert!(!has_quit(&fx));
@@ -6003,11 +6045,11 @@ mod tests {
         let fx = update(&mut both_changed, Message::QuitSaveAll);
         assert_eq!(asked(&fx), [id]);
         // The next answer counts for the sentence too.
-        assert!(has_quit(&update(&mut s, Message::QuitDiscardAll)));
+        assert!(has_quit(&discard_all(&mut s)));
 
         // Another encoding is a change as well.
         let save = update(&mut s, Message::SaveRequested);
-        update(&mut s, Message::QuitDiscardAll);
+        discard_all(&mut s);
         update(&mut s, Message::SetEncoding("Windows-1252".into()));
         let fx = update(&mut s, write_done(&save));
         assert_eq!((has_quit(&fx), confirm_quit(&fx)), (false, Some(2)));
@@ -6030,7 +6072,7 @@ mod tests {
             (Message::TabClosed(0), false),
         ] {
             let mut s = s.clone();
-            update(&mut s, Message::QuitDiscardAll);
+            discard_all(&mut s);
             if is_changed {
                 let meta = Ok(meta(2, 2));
                 update(&mut s, Message::DiskChanged { id: b, meta });
@@ -6053,7 +6095,7 @@ mod tests {
         update(&mut s, Message::Edited("saved after all".into()));
         load(&mut s, "/t/a.txt", "old");
         let save = type_and_save(&mut s, "new");
-        update(&mut s, Message::QuitDiscardAll);
+        discard_all(&mut s);
         let path = PathBuf::from("/t/new.txt");
         for answer in [
             Message::OverwriteConfirmed { id },
@@ -6076,7 +6118,7 @@ mod tests {
         let id = s.active_doc().id;
         load(&mut s, "/t/a.txt", "old");
         let save = type_and_save(&mut s, "new");
-        update(&mut s, Message::QuitDiscardAll);
+        discard_all(&mut s);
         let path = PathBuf::from("/t/d.txt");
         let fx = update(&mut s, Message::SavePathChosen { id, path });
         assert_eq!(asked(&fx), [id]);
@@ -6097,7 +6139,7 @@ mod tests {
         update(&mut s, Message::DiskChanged { id, meta });
         update(&mut s, Message::TabSelected(0));
         update(&mut s, Message::QuitSaveAll); // the next answer takes its place
-        for message in [Message::QuitRequested, Message::QuitDiscardAll] {
+        for message in [Message::QuitRequested, Message::QuitDiscardAll { dirty: 0 }] {
             let mut s = s.clone();
             assert_eq!(update(&mut s, message), []);
             update(&mut s, Message::Edited("typed".into()));
@@ -6324,7 +6366,7 @@ mod tests {
             update(&mut s, Message::TabSelected(0));
             let first = type_and_save(&mut s, "first");
             update(&mut s, Message::TabCloseSave(id));
-            update(&mut s, Message::QuitDiscardAll);
+            discard_all(&mut s);
             type_and_save(&mut s, "first and more");
             let half = Ok(meta(9, 1));
             update(&mut s, Message::DiskChanged { id, meta: half });
@@ -6459,7 +6501,8 @@ mod tests {
                 _ => (None, false),
             };
             let saves_all = matches!(message, Message::QuitSaveAll);
-            if let Message::QuitSaveAll | Message::QuitRequested | Message::QuitDiscardAll = message
+            if let Message::QuitSaveAll | Message::QuitRequested | Message::QuitDiscardAll { .. } =
+                message
             {
                 self.save_all = saves_all;
             }
@@ -6748,10 +6791,15 @@ mod tests {
                 }
                 16 if tab < 2 => {
                     w.quitting = Some(true);
-                    w.closing.clear();
-                    let texts = s.docs.iter().map(|d| (d.id, d.content().to_string()));
-                    w.given_up = texts.collect();
-                    w.send(&mut s, Message::QuitDiscardAll)?;
+                    let unsaved = s.unsaved_count();
+                    // The question may have said one less (#448). That answer does not count.
+                    let dirty = unsaved.saturating_sub(tab);
+                    if dirty == unsaved {
+                        w.closing.clear();
+                        let texts = s.docs.iter().map(|d| (d.id, d.content().to_string()));
+                        w.given_up = texts.collect();
+                    }
+                    w.send(&mut s, Message::QuitDiscardAll { dirty })?;
                 }
                 16 | 17 => {
                     if let Some(id) = w.overwrite.take() {
@@ -7079,7 +7127,7 @@ mod tests {
             // `Effect::Quit`, because the core never ends the app itself.
             prop_oneof![
                 Just(Message::QuitRequested),
-                Just(Message::QuitDiscardAll),
+                (0usize..4).prop_map(|dirty| Message::QuitDiscardAll { dirty }),
                 Just(Message::QuitSaveAll),
             ],
             // A file to open (#209). There are only a few names, so that some of the files

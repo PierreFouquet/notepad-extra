@@ -245,7 +245,8 @@ fn quitting_with_thousands_of_dirty_tabs_confirms_with_the_full_count() {
     );
     assert_eq!(s.docs.len(), 3001, "the prompt changes nothing");
     // The user discards everything: one `Quit` and nothing else.
-    assert_eq!(update(&mut s, Message::QuitDiscardAll), vec![Effect::Quit]);
+    let discard_all = Message::QuitDiscardAll { dirty: 3000 };
+    assert_eq!(update(&mut s, discard_all), vec![Effect::Quit]);
 }
 
 #[test]

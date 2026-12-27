@@ -14,15 +14,15 @@ cover.
 | --- | --- | --- |
 | `native-ci.yml` | every PR, every push to `main`, by hand | Tests and checks the code, the dependencies and the docs |
 | `packaging.yml` | every PR, every push to `main`, by hand | Builds each package, installs it and opens it |
-| `audit.yml` | every PR, every push to `main`, Mondays, by hand | Looks for known vulnerabilities in the dependencies (ADR-0196) |
+| `audit.yml` | every PR, every push to `main`, by hand | Looks for known vulnerabilities in the dependencies (ADR-0196) |
+| `audit-weekly.yml` | Mondays, by hand | Does the same |
 | `os-floors.yml` | Mondays, by hand | Looks for supported systems that need attention (ADR-0083) |
 | `release.yml` | a published release, by hand | Builds the packages and uploads them |
 | `restart-unstarted.yml` | the end of a run of the test, package or release workflow that did not pass | Restarts it if a job never had a machine (ADR-0111) |
 
 ### Every workflow
 
-- A workflow that runs on PRs has no `schedule` (ADR-0109). `audit.yml` still has one, until #301
-  moves its weekly run.
+- A workflow that runs on PRs has no `schedule` (ADR-0109).
 - In the workflows that run on PRs, a newer push to a PR cancels the older runs for that PR. Their
   other runs, on `main`, weekly or started by hand, are never cancelled by another (ADR-0244).
 - Rust is the newest stable release (ADR-0206). Only the fuzz job uses nightly.
@@ -92,6 +92,7 @@ cover.
 - Restarting: `scripts/restart-unstarted-jobs.sh --self-test`. It also compares the condition of the
   job in `restart-unstarted.yml` with the expected text.
 - No test: a package check is started again only when AGENTS.md allows it. If one was, the PR says so.
+- No schedule on PRs: `a_workflow_that_runs_on_pull_requests_has_no_schedule`.
 - Docs: `scripts/planning-docs.sh --self-test`, `scripts/planning-docs.sh --check`.
 - What GitHub does with the triggers, the rights, the cancelling of older runs and the tracking issue
   has no test. A run shows it.

@@ -3,7 +3,7 @@
 Status: accepted
 Date: 2026-07-24
 Issue: #129
-Governs: .github/workflows/audit.yml
+Governs: .github/workflows/audit.yml, .github/workflows/audit-weekly.yml
 
 ## Context
 

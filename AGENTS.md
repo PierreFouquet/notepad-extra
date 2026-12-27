@@ -404,7 +404,7 @@ justify what does not.
 
 Mirror of `.github/workflows/native-ci.yml` (fmt, clippy, tests, windowed smoke,
 coverage, fuzz, licences, planning docs), `.github/workflows/audit.yml` (`cargo audit`, also
-weekly), `.github/workflows/os-floors.yml` (the supported-OS floors, weekly
+weekly, in `audit-weekly.yml`), `.github/workflows/os-floors.yml` (the supported-OS floors, weekly
 only: a change to the floors file, the check or its workflow runs its two
 commands below locally) and `.github/workflows/packaging.yml` (metainfo and
 desktop-file validation, then each package is built once, and installed and
@@ -419,7 +419,7 @@ Run the commands from the repository root on the **newest stable Rust**: CI
 installs `dtolnay/rust-toolchain@stable`, so `rustup update stable` first. A
 clippy or coverage pass on an older toolchain is not evidence (ADR-0206). Never add
 a `schedule` trigger to a workflow that gates PRs; scheduled work gets its own
-workflow file (ADR-0109). `audit.yml` still has one, until #301 moves it out.
+workflow file (ADR-0109).
 On macOS, install a newer bash and GNU sed first (`brew install bash gnu-sed`, and put the
 `gnubin` folder that brew names into `PATH`): some of the scripts need bash 4.4, and macOS
 has 3.2. A clone made on Windows before #308 keeps CRLF line endings, and some checks fail
@@ -493,7 +493,7 @@ OS_FLOORS_ONLINE=1 bash scripts/os-floors.sh  # exit status sums 1 (a floor is d
   `vendor/` is excluded from the workspace, so our fmt / clippy / test gates do
   not run over it. `scripts/vendored-crates.sh` stands in for the `Cargo.lock`
   checksum and for `cargo audit`, which a copy does not get (CI runs `check` in the
-  licence job and `audit` in `audit.yml`). Today: `vendor/cosmic-text` (ADR-0263, ADR-0266).
+  licence job and `audit` in `.github/actions/audit`). Today: `vendor/cosmic-text` (ADR-0263, ADR-0266).
 - **Vendored widget.** Every divergence from upstream iced is marked
   `// NOTEPAD-EXTRA(#NN)`, with nothing after it. Some older ones are not yet
   (#266). What was changed and why is in the issue's row in

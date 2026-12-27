@@ -9979,6 +9979,25 @@ mod tests {
         assert_eq!(installed, TOOLS);
     }
 
+    /// GitHub switches a workflow with a `schedule` off after two quiet months, and its
+    /// checks on pull requests with it (#301, ADR-0109).
+    #[test]
+    fn a_workflow_that_runs_on_pull_requests_has_no_schedule() {
+        let folder =
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../.github/workflows");
+        let mut scheduled = 0;
+        for file in std::fs::read_dir(folder).unwrap() {
+            let file = file.unwrap().path();
+            let yaml = std::fs::read_to_string(&file).unwrap();
+            let has = |key: &str| yaml.lines().any(|line| line.trim().starts_with(key));
+            if has("schedule:") {
+                scheduled += 1;
+                assert!(!has("pull_request"), "{}", file.display());
+            }
+        }
+        assert!(scheduled > 0, "no weekly workflow was looked at");
+    }
+
     /// The released exe must start on a Windows without the Visual C++ Redistributable
     /// (#184, ADR-0074). The setting for that is in `.cargo/config.toml`. A `RUSTFLAGS`
     /// variable, or moving the file, turns it off without any message.

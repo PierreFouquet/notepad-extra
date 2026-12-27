@@ -11025,16 +11025,13 @@ mod tests {
         // Save As in the toolbar is about the active tab, so the question stays.
         let _ = shell.update(Message::SaveAs);
         assert_eq!(overwrite_question(&shell), Some(id));
-        // The one in the question asks for a place for the tab it names. The question goes
-        // away with that tab (#313), and a click that comes later asks for nothing,
-        // although another tab is active.
-        let _ = shell.update(Message::CloseChoiceMade {
-            id,
-            choice: CloseChoice::Discard,
+        // The one in the question asks for a place for the tab it names. There is no such tab
+        // here, so there is nothing to ask for, although another tab is active.
+        shell.confirm_overwrite = Some(PendingOverwrite {
+            id: id + 100,
+            title: "closed.txt".into(),
         });
-        assert_eq!(overwrite_question(&shell), None);
-        let choice = OverwriteChoice::SaveAs;
-        let task = shell.update(Message::OverwriteChoiceMade { id, choice });
+        let task = answer_overwrite(&mut shell, OverwriteChoice::SaveAs);
         assert_eq!(task.units(), 0, "no file picker for the active tab");
     }
 

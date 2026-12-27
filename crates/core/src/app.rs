@@ -3556,7 +3556,7 @@ mod tests {
     }
 
     proptest! {
-        /// Undo of any one `Replace`, and `Replace` again, is as if it was not undone
+        /// Undo of the first `Replace`, and `Replace` again, is as if it was not undone
         /// (#520).
         #[test]
         fn replace_undo_replace_is_replace(

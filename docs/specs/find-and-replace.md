@@ -63,7 +63,8 @@ Finding text in the active tab, replacing it, and going to a line by its number.
 - `Replace`, or Enter in `Replace with`, replaces the selected match and selects the next one. If no
   match is selected, it replaces the one at the caret, or else the next one, and with text selected the
   first that starts in or after it. Of two matches that touch at the caret, it takes the one before.
-  So right after Undo of a `Replace` it takes the one that has just come back.
+  So right after Undo of a `Replace` it takes the one that has just come back, unless an earlier
+  replacement has made a match that overlaps it.
 - After `Replace`, the next match is the first one behind the new text, also one that touches it.
   After the last one comes the first.
 - With `.*`, a match can be empty: `$` finds the end of a line, and no letters. An empty match right

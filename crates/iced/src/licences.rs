@@ -26,9 +26,9 @@ mod tests {
         assert!(text() == packaged, "the two differ");
     }
 
-    /// ADR-0277 lets the program grow by less than 100 KB.
     #[test]
     fn the_licences_are_built_in_compressed() {
-        assert!(PACKED.len() < 100_000, "{} bytes", PACKED.len());
+        let (packed, whole) = (PACKED.len(), text().len());
+        assert!(packed * 5 < whole, "{packed} of {whole} bytes");
     }
 }

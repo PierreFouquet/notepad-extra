@@ -3820,8 +3820,9 @@ impl Shell {
     }
 
     /// The About panel (#40): the name and version of the app, its licence, the licences
-    /// of its libraries and the links of the project. The version is `NOTEPAD_EXTRA_VERSION`, which `build.rs`
-    /// takes from `[workspace.package]`, so it needs no network. A link sends
+    /// of its libraries and the links of the project. The version is
+    /// `NOTEPAD_EXTRA_VERSION`, which `build.rs` takes from `[workspace.package]`, so it
+    /// needs no network. A link sends
     /// [`Message::OpenLink`]. The core checks the URL, and only then asks the shell to
     /// give it to the system's browser ([`core::io::open_external`]). The app itself
     /// never uses the network.

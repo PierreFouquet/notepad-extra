@@ -136,7 +136,7 @@ impl From<io::Error> for NotSaved {
 /// `bytes` are written into the old file (ADR-0236, ADR-0262). A link stays, and the file
 /// behind it is saved. Either way, `Ok` means that the `bytes` are on the drive, except where the
 /// system cannot wait for that, as with a pipe (ADR-0269). On Linux, that goes for the name of a
-/// new file and of each folder above it too.
+/// file that is new or takes the place of the old one too, and of each folder above it.
 pub fn write_file_bytes(
     path: &Path,
     bytes: &[u8],
@@ -164,20 +164,20 @@ fn write_into(
     file.write_all(bytes)?;
     wait(&file)?;
     if is_new {
-        for folder in path.canonicalize()?.ancestors().skip(1) {
-            wait_for_folder(folder, &wait)?;
-        }
+        wait_for_folders(&path.canonicalize()?, &wait)?;
     }
     Ok(())
 }
 
-/// Wait until the names in `folder` are on the disk. A folder that the user may not list cannot
-/// be waited for.
-fn wait_for_folder(folder: &Path, wait: impl Fn(&File) -> io::Result<()>) -> io::Result<()> {
-    match File::open(folder) {
-        Err(e) if e.kind() == io::ErrorKind::PermissionDenied => Ok(()),
-        folder => wait(&folder?),
-    }
+/// Wait until the name of the file at `path` is on the disk, and that of each folder above it. A
+/// folder that the user may not list cannot be waited for.
+fn wait_for_folders(path: &Path, wait: impl Fn(&File) -> io::Result<()>) -> io::Result<()> {
+    path.ancestors()
+        .skip(1)
+        .try_for_each(|folder| match File::open(folder) {
+            Err(e) if e.kind() == io::ErrorKind::PermissionDenied => Ok(()),
+            folder => wait(&folder?),
+        })
 }
 
 /// Fails if the file at `path` is not the `expected` one (ADR-0271). `read` reads it, but only
@@ -323,12 +323,10 @@ fn swap_in(
     }
     // Without these waits, a power cut right after the save can bring the old text back. They come
     // in this order and while `old_file` is still open. The file is waited for even if that fails
-    // for the folder, or FAT could lose both texts (ADR-0264).
-    let folder_waited = target
-        .parent()
-        .map_or(Ok(()), |folder| wait_for_folder(folder, &wait));
+    // for a folder, or FAT could lose both texts (ADR-0264).
+    let folders_waited = wait_for_folders(&target, &wait);
     wait(&file)?;
-    folder_waited?;
+    folders_waited?;
     Ok(true)
 }
 
@@ -1635,9 +1633,14 @@ mod tests {
                 Ok(())
             };
             assert_eq!(swap_in(&path, b"new", None, wait), Ok(true));
-            let (new, folder) = (identity(&path), identity(dir.path()));
-            let expected = [(new, "old"), (folder, "new"), (new, "new")];
-            let expected = expected.map(|(file, text)| (file, text.to_owned(), true));
+            // The file, before it takes the place of the old one, then the folders and it again.
+            let mut expected = it_and_its_folders(&path);
+            expected.push(identity(&path));
+            let expected: Vec<_> = expected
+                .into_iter()
+                .enumerate()
+                .map(|(n, file)| (file, if n == 0 { "old" } else { "new" }.to_owned(), true))
+                .collect();
             assert_eq!(waits.into_inner(), expected);
         }
 
@@ -1656,11 +1659,14 @@ mod tests {
 
         #[test]
         fn an_error_of_any_wait_is_an_error_of_the_save_and_leaves_a_whole_text() {
-            // If the wait for the folder fails, the save still waits for the file.
-            for (failing, all_waits, text_left) in [(1, 1, "old"), (2, 3, "new"), (3, 3, "new")] {
+            for case in 0..3 {
                 let dir = tempdir().expect("tempdir");
                 let path = dir.path().join("a.txt");
                 fs::write(&path, "old").expect("seed the file");
+                let last = it_and_its_folders(&path).len() + 1;
+                // If the wait for a folder fails, the save still waits for the file.
+                let (failing, all_waits, text_left) =
+                    [(1, 1, "old"), (2, 3, "new"), (last, last, "new")][case];
                 let waits = Cell::new(0);
                 let wait = |_: &File| {
                     waits.set(waits.get() + 1);

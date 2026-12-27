@@ -83,7 +83,7 @@ takes its place.
 - The wait for the folder of the file alone is not enough, and neither are waits for only the folders that the
   save has made. Another program, such as the file dialog, can have made a folder a moment before, and its name
   may not be on the drive yet.
-- The same goes for a file that is there already, so every save on Linux waits for all folders above the file
+- The same goes for a file that is there already, so a save that swaps waits for all folders above it too
   (#571). When a save that swaps waited only for the folder of the file, and a folder above it had just been
   made or moved, the text was gone or could not be read at 30 of 183 moments after the save, on FAT and exFAT.
   With all folders it was whole at each of 75. That costs about 0.1 ms on the laptop's SSD, eight folders deep,
@@ -93,7 +93,9 @@ takes its place.
   deep down could take 15 ms. On a virtual FAT32 drive that was made slow, 20 ms for each flush, it took 192 ms
   instead of 136 ms, and 384 ms ten folders deeper: each folder above the file costs about one flush. A real
   stick or a hard disk was not measured.
-- On a drive that a program provides, the first save of a new file can report an error although the text is in
-  it, if that program answers a wait for a folder with an error. The next save works. This was tried with a
-  small drive of that kind.
+- A save that writes into the old file waits only for the text, also in the two rare cases on FAT named above.
+  Many of the drives where that happens are provided by a program. If the program answers a wait for a folder
+  with an error, every save there would fail.
+- On such a drive, the first save of a new file can report an error although the text is in it. The next save
+  works. This was tried with a small drive of that kind.
 - On Windows and macOS, a save waits for no folder of a new file. Nobody has tried whether that would help there.

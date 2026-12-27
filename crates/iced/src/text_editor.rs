@@ -4060,9 +4060,6 @@ mod tests {
                 (end, End, JUMP),
                 (end, End, JUMP | shift),
                 (end, ArrowRight, plain),
-                // Without End before it, Down would go to the start of the line. That is a bug
-                // of cosmic-text (#499).
-                (end, End, plain),
                 (end, ArrowDown, plain),
                 (end, Delete, plain),
             ] {
@@ -5788,6 +5785,98 @@ mod tests {
         let selection = content.selection().expect("select-all yields a selection");
         assert_eq!(selection.len(), 250_001, "every character round-trips");
         assert!(selection.ends_with('Z'));
+    }
+
+    // --- Up and Down (#499) ---
+
+    /// With no row above or below, Up and Down leave the caret where it is, whatever has
+    /// brought it there. cosmic-text looked for it only on one side of a letter, did not find
+    /// it at the end of the text, and went on from the start of the line.
+    #[test]
+    fn up_in_the_first_row_and_down_in_the_last_one_leave_the_caret_alone() {
+        let rows = "word ".repeat(9);
+        let hyphens = "ab-".repeat(15);
+        let hebrew = format!("{HEB}\n{HEB} {HEB} {HEB}");
+        let ends_in_hebrew = format!("ab {HEB}");
+        let ends_in_english = format!("{HEB} ab");
+        for text in [
+            "one\ntwo\nthree",
+            "one\n",
+            "",
+            &rows,
+            &hyphens,
+            &hebrew,
+            &ends_in_hebrew,
+            &ends_in_english,
+        ] {
+            for before in [Motion::Home, Motion::End] {
+                for (edge, key) in [
+                    (Motion::DocumentStart, Motion::Up),
+                    (Motion::DocumentEnd, Motion::Down),
+                ] {
+                    for action in [Action::Move, Action::Select] {
+                        let mut content = lay_out_at(100.0, Wrapping::Word, text);
+                        content.perform(Action::Move(before));
+                        content.perform(Action::Move(edge));
+                        let caret = content.cursor();
+                        let last = action(key);
+                        content.perform(last.clone());
+                        let what = format!("{last:?} after {before:?} and {edge:?} in {text:?}");
+                        assert_eq!(content.cursor(), caret, "{what}");
+                    }
+                }
+            }
+        }
+        // In between too, where a word runs against its line.
+        for text in [format!("ab {HEB} cd"), format!("{HEB} ab {HEB}")] {
+            let mut content = lay_out_at(400.0, Wrapping::None, &text);
+            for column in (0..=text.len()).filter(|column| text.is_char_boundary(*column)) {
+                for key in [Motion::Up, Motion::Down] {
+                    put_caret(&mut content, 0, column);
+                    content.perform(Action::Move(key));
+                    let after = content.cursor().position.column;
+                    assert_eq!(after, column, "{key:?} in {text:?}");
+                }
+            }
+        }
+    }
+
+    /// Up, Down, Home and End start from the row and the place where the caret is, also at the
+    /// two ends of a line, and a Hebrew line is no different.
+    #[test]
+    fn a_key_goes_on_from_the_row_and_the_place_of_the_caret() {
+        use Motion::{DocumentEnd, DocumentStart, Down, End, Home, Left, Right, Up};
+        let english = "abcd\nabcd\nabcd".to_owned();
+        let hebrew = format!("{HEB}\n{HEB}\n{HEB}");
+        // Three rows of three words.
+        let rows = "word ".repeat(9).trim_end().to_owned();
+        for (text, motions, line, column) in [
+            // From the start of a line to the end of the one before, and the other way round.
+            (&english, vec![DocumentStart, Down, Left, Down], 1, 4),
+            (&english, vec![DocumentEnd, Home, Left, Up], 0, 4),
+            (&english, vec![DocumentStart, End, Right, Down], 2, 0),
+            (&hebrew, vec![DocumentStart, Down, Right, Down], 1, 8),
+            (&hebrew, vec![DocumentEnd, Home, Right, Up], 0, 8),
+            (&hebrew, vec![DocumentStart, End, Left, Down], 2, 0),
+            (&hebrew, vec![DocumentStart, Home, Down], 1, 0),
+            (&hebrew, vec![DocumentEnd, End, Up], 1, 8),
+            (&hebrew, vec![DocumentStart, Home, Left, Down], 1, 2),
+            // The last row of a line that wraps.
+            (&rows, vec![Home, DocumentEnd, Up], 0, 29),
+            (&rows, vec![Home, DocumentEnd, Home], 0, 30),
+            (&rows, vec![Home, DocumentEnd, End], 0, 44),
+        ] {
+            let mut content = lay_out_at(150.0, Wrapping::Word, text);
+            for &motion in &motions {
+                content.perform(Action::Move(motion));
+            }
+            let position = content.cursor().position;
+            assert_eq!(
+                position,
+                Position { line, column },
+                "{motions:?} in {text:?}"
+            );
+        }
     }
 
     // --- Lines that hold text of both directions (#149) ---

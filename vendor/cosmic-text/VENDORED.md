@@ -1,6 +1,6 @@
 # Vendored crate: `vendor/cosmic-text`
 
-This is **cosmic-text 0.15.0** with three fixes by its own authors that are not in 0.15, three small fixes of
+This is **cosmic-text 0.15.0** with three fixes by its own authors that are not in 0.15, four small fixes of
 our own (ADR-0263), and tabs of four columns (ADR-0266).
 `[patch.crates-io]` in the root `Cargo.toml` makes the workspace use it instead of the release on
 crates.io. It is a dependency and not a member of the workspace (`exclude = ["vendor"]`), so our
@@ -66,9 +66,18 @@ The authors' cure is
   further than asked, for example a fast flick on a touch pad. With paragraphs of 8 rows, 20 rows up became
   115. That stops once the lines were on screen. The scrollbar counts in the same way, so the view goes
   where its handle is. The way is added up in `f64`. With `f32`, 49,000 rows ended 20 rows too early.
+- **Up and Down at the ends of a line (#499).** A caret at a wrap is behind the letter before it or in front
+  of the next one, and cosmic-text keeps which of the two it is. `layout_cursor` looked only on that side.
+  After Home and Ctrl+End it looks for a letter that starts at the end of the text. There is none, so it took
+  the start of the line, and Down moved the caret there. In a line that wraps, Home and End went to the first
+  row. Now the other side counts if there is nothing on the caret's own, and with no row above or below, Up
+  and Down leave the caret alone.
+  In a Hebrew or Arabic line, `layout_cursor` also took the place on the wrong side of the letter. So at most
+  places Up and Down went one letter too far back or forth. Without a cure for that, the change above would
+  have made it so at the start of a line too.
 
-On the main branch of cosmic-text (`f9a7e68`, 2026-12-15) none of the three is fixed. None has been offered
-to its authors yet. All three changes also fit there.
+On the main branch of cosmic-text (`f9a7e68`, 2026-12-15) none of the four is fixed. None has been offered
+to its authors yet. All four changes also fit there.
 
 ### Tabs of four columns
 
@@ -97,7 +106,8 @@ The exact difference is in [`notepad-extra.patch`](notepad-extra.patch). In word
   them in with one `splice` (#469). `Action::Scroll` skips whole lines on a long way (#284).
 - **`src/buffer.rs`** has the commit `83e8bd2`, unchanged: `shape_until_scroll` starts by bringing the scroll
   position back to the last line (#284). Our own changes are that `Motion::PreviousWord` goes through the words
-  forwards (#321), and that `Buffer::new_empty` sets `tab_width` to 4 instead of 8 (#470).
+  forwards (#321), that `Buffer::new_empty` sets `tab_width` to 4 instead of 8 (#470), and `layout_cursor`,
+  `Motion::Up` and `Motion::Down` (#499).
 - **`Cargo.toml`** is the published one without the sections `[[test]]`, `[[bench]]`,
   `[dev-dependencies.*]` and `[profile.test]`. They are only for building cosmic-text on its own, and
   name files that are not copied here. A `NOTEPAD-EXTRA(#149)` comment at the top says so.
@@ -145,6 +155,6 @@ The top-level `THIRD-PARTY.md` lists this copy, for people who check the licence
 ## When to drop it
 
 Delete `vendor/cosmic-text` and the `[patch.crates-io]` entry as soon as the iced we use depends on a
-cosmic-text release with `1e0074c`, `2b4c6be` and `83e8bd2`, and with fixes for #469, #321 and #284, and lets the app
-choose how wide a tab is. Then regenerate `Cargo.lock` and run `scripts/packaging-deps.sh`. The tests for
-#149, #294, #469, #321, #284 and #470 in `crates/iced/src/text_editor.rs` must still pass.
+cosmic-text release with `1e0074c`, `2b4c6be` and `83e8bd2`, and with fixes for #469, #321, #284 and #499, and lets the
+app choose how wide a tab is. Then regenerate `Cargo.lock` and run `scripts/packaging-deps.sh`. The tests for
+#149, #294, #469, #321, #284, #499 and #470 in `crates/iced/src/text_editor.rs` must still pass.

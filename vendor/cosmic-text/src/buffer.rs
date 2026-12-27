@@ -502,30 +502,37 @@ impl Buffer {
         font_system: &mut FontSystem,
         cursor: Cursor,
     ) -> Option<LayoutCursor> {
+        // NOTEPAD-EXTRA(#499): to the end of the function
+        let rtl = self.line_shape(font_system, cursor.line)?.rtl;
         let layout = self.line_layout(font_system, cursor.line)?;
+        let mut other_side = None;
         for (layout_i, layout_line) in layout.iter().enumerate() {
             for (glyph_i, glyph) in layout_line.glyphs.iter().enumerate() {
-                let cursor_end =
-                    Cursor::new_with_affinity(cursor.line, glyph.end, Affinity::Before);
-                let cursor_start =
-                    Cursor::new_with_affinity(cursor.line, glyph.start, Affinity::After);
-                let (cursor_left, cursor_right) = if glyph.level.is_ltr() {
-                    (cursor_start, cursor_end)
+                // The glyphs of a row are in the order in which its line runs.
+                let (start_i, end_i) = if glyph.level.is_rtl() == rtl {
+                    (glyph_i, glyph_i + 1)
                 } else {
-                    (cursor_end, cursor_start)
+                    (glyph_i + 1, glyph_i)
                 };
-                if cursor == cursor_left {
-                    return Some(LayoutCursor::new(cursor.line, layout_i, glyph_i));
-                }
-                if cursor == cursor_right {
-                    return Some(LayoutCursor::new(cursor.line, layout_i, glyph_i + 1));
+                for (index, affinity, i) in [
+                    (glyph.start, Affinity::After, start_i),
+                    (glyph.end, Affinity::Before, end_i),
+                ] {
+                    if cursor.index == index {
+                        let place = LayoutCursor::new(cursor.line, layout_i, i);
+                        if cursor.affinity == affinity {
+                            return Some(place);
+                        }
+                        other_side = Some(place);
+                    }
                 }
             }
         }
 
+        // At the end of a line no glyph starts, and at its start none ends.
         // Fall back to start of line
         //TODO: should this be the end of the line?
-        Some(LayoutCursor::new(cursor.line, 0, 0))
+        Some(other_side.unwrap_or(LayoutCursor::new(cursor.line, 0, 0)))
     }
 
     /// Shape the provided line index and return the result
@@ -1123,6 +1130,9 @@ impl Buffer {
                 } else if layout_cursor.line > 0 {
                     layout_cursor.line -= 1;
                     layout_cursor.layout = usize::MAX;
+                } else {
+                    // NOTEPAD-EXTRA(#499): there is no row above
+                    return Some((cursor, cursor_x_opt));
                 }
 
                 if let Some(cursor_x) = cursor_x_opt {
@@ -1152,6 +1162,9 @@ impl Buffer {
                 } else if layout_cursor.line + 1 < self.lines.len() {
                     layout_cursor.line += 1;
                     layout_cursor.layout = 0;
+                } else {
+                    // NOTEPAD-EXTRA(#499): there is no row below
+                    return Some((cursor, cursor_x_opt));
                 }
 
                 if let Some(cursor_x) = cursor_x_opt {

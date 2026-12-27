@@ -2,7 +2,7 @@
 
 Status: accepted
 Date: 2026-12-26
-Issue: #469, #321, #294, #284
+Issue: #469, #321, #294, #284, #499
 Governs: vendor/cosmic-text, Cargo.toml
 
 ## Context
@@ -20,6 +20,9 @@ large file for seconds, and so did a key that brings back the caret from far awa
 every line on the way (#284). The widget cannot set the scroll position itself, because iced lets it only
 read the buffer.
 
+A smaller one is about the keys. After Home and Ctrl+End, Down moved the caret to the start of the last line,
+because cosmic-text looked for the caret on one side of a letter only (#499).
+
 Another freeze, with a long line of characters that no font has (#294), its authors have cured in their
 commit `2b4c6be`. In a window so low that no text fits, the app also crashed after the lines on screen were
 deleted (#284), and their commit `83e8bd2` cures that. Like `1e0074c`, both are in no release that we can use.
@@ -31,7 +34,7 @@ this app, and is prepared so that it can be offered to the authors of cosmic-tex
 only a fix by its authors goes into a copy, as before (ADR-0098).
 
 `vendor/cosmic-text` is 0.15.0 with the commits `1e0074c` (#149), `2b4c6be` (#294) and `83e8bd2` (#284) of
-its authors, and with our own fixes for #469, #321 and #284.
+its authors, and with our own fixes for #469, #321, #284 and #499.
 
 ## Consequences
 

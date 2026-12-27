@@ -107,6 +107,7 @@ The keys are in [Keyboard shortcuts](keyboard-shortcuts.md).
   is where the next character begins: on the right of a Hebrew letter, on the left of a digit. The same
   goes for a Hebrew or Arabic word in an English line. At the end of a wrapped row it is behind the last
   character.
+- Up and Down go to the row above or below. With none there, the caret stays where it is.
 - Each tab keeps its own caret, selection and scroll position (ADR-0041).
 
 ### Right-click menu
@@ -232,6 +233,8 @@ The keys are in [Keyboard shortcuts](keyboard-shortcuts.md).
   `text_editor::tests::scrolling_up_and_down_does_not_move_the_text_sideways`,
   `text_editor::tests::a_key_right_after_the_wheel_brings_the_caret_into_view`,
   `text_editor::tests::the_caret_stays_in_view_when_the_text_around_it_changes`.
+- Up and Down: `text_editor::tests::up_in_the_first_row_and_down_in_the_last_one_leave_the_caret_alone`,
+  `text_editor::tests::a_key_goes_on_from_the_row_and_the_place_of_the_caret`.
 - Selection: `text_editor::tests::selection_bounds_cover_what_is_selected_and_not_where_the_click_was`,
   `ui_tests::a_text_operation_after_a_double_or_triple_click_changes_what_is_selected`,
   `tests::buffer_sync::the_buffer_always_holds_the_documents_text`.

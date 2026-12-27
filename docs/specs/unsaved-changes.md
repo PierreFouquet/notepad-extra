@@ -232,3 +232,4 @@ The app shows which files have unsaved changes and asks before it throws any of 
 | #448 | While the app asks about quitting, the question always says how many documents are unsaved now, and it goes away when none is. `Discard all` only counts for the documents the user was asked about. If another one has changed, the app asks again | accepted |
 | #338 | The question about closing a tab goes away when nothing is left to save, for example because Undo has taken the changes back. The tab stays open | accepted |
 | #313 | If a tab that quitting waits for is closed, quitting goes on with the next file instead of stopping, and closes the app if there is none. That is so for the tab the app asks about, and for an `Untitled` one while its file picker is open | accepted |
+| #313 | The app also closes if a file opens in the place of the last tab that quitting waited for. That is an `Untitled` tab whose text was deleted again while its file picker is open | proposed |

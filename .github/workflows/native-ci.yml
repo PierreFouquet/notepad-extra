@@ -37,6 +37,9 @@ jobs:
       # runs clippy on its tests.
       - name: rustfmt
         run: cargo fmt --package notepad-core --package notepad-syntax -- --check
+      # The fuzz crate is a workspace of its own, so `--all` does not reach it (ADR-0106).
+      - name: rustfmt, fuzz targets
+        run: cargo fmt --manifest-path crates/core/fuzz/Cargo.toml -- --check
       - name: clippy (deny warnings)
         run: cargo clippy --locked --package notepad-core --package notepad-syntax --all-targets -- -D warnings
       - name: test (unit + proptest + stress)

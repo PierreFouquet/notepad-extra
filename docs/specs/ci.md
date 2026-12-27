@@ -36,7 +36,7 @@ cover.
 
 `native-ci.yml` and `audit.yml` fail when one of these does not hold:
 
-- The code is formatted, and clippy gives no warnings.
+- The code is formatted, the fuzz targets too, and clippy gives no warnings.
 - All tests pass on Linux, Windows and macOS, on both chips of each (ADR-0110).
 - On Linux the built app opens its window, on X11 and on Wayland (ADR-0093).
 - Coverage reaches its limits, even with a single random case (ADR-0104, ADR-0105).
@@ -48,6 +48,7 @@ cover.
   under `vendor/` are checked as the release they came from.
 - The self-tests of `restart-unstarted-jobs.sh`, `license-audit.sh` and `packaging-deps.sh` pass, and
   `scripts/planning-docs.sh` finds no problem.
+- `license-audit.sh` and `packaging-deps.sh` stop if `Cargo.lock` is out of date.
 
 ### The weekly look at the supported systems
 

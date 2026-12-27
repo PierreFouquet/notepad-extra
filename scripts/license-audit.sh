@@ -111,6 +111,15 @@ EOF
   lacking="$(for online in '' 1; do
     PATH="$dir:$PATH" LICENSE_AUDIT_ONLINE=$online bash scripts/license-audit.sh 2>&1 >/dev/null || echo "exit status $?"
   done)"
+  # Now Cargo.lock is out of date, which cargo only says with --locked.
+  cat >"$dir/cargo" <<'EOF'
+#!/usr/bin/env bash
+[[ $* != *--locked* ]] || exit 101
+echo '{"workspace_members": [], "packages": []}'
+EOF
+  if PATH="$dir:$PATH" bash scripts/license-audit.sh >/dev/null 2>&1; then
+    echo "self-test: an outdated Cargo.lock was not noticed" >&2; exit 1
+  fi
   rm -r "$dir"
   diff <(grep ' 1\.0\.0 ' <<<"$list") - <<'EOF' || { echo "self-test: the lists differ (>: expected)" >&2; exit 1; }
 | x86_64-unknown-linux-gnu | 1.0.0 | MIT |
@@ -172,7 +181,8 @@ JQ='
 # The options go to `cargo metadata` and choose the crates.
 crates() {
   # jq for Windows ends its lines with CR and LF.
-  cargo metadata --format-version 1 "$@" | jq -r "$JQ" | tr -d '\r' | sort -t$'\t' -k2,2 || {
+  # --locked: an outdated Cargo.lock would be checked with other versions than it names.
+  cargo metadata --locked --format-version 1 "$@" | jq -r "$JQ" | tr -d '\r' | sort -t$'\t' -k2,2 || {
     [ -n "${LICENSE_AUDIT_ONLINE:-}" ] ||
       echo "If cargo lacks a crate, run this again with LICENSE_AUDIT_ONLINE=1 to download it." >&2
     return 1

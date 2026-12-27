@@ -67,7 +67,8 @@ command -v jq >/dev/null || { echo "error: jq is required" >&2; exit 2; }
 crate_rows() {
   [ -n "${PACKAGING_DEPS_ONLINE:-}" ] || local -x CARGO_NET_OFFLINE=true
   # jq for Windows ends its lines with CR and LF.
-  cargo metadata --format-version 1 --filter-platform "$TARGET" \
+  # --locked: an outdated Cargo.lock would be listed with other versions than it names.
+  cargo metadata --locked --format-version 1 --filter-platform "$TARGET" \
     | jq -r '
         (.workspace_members) as $ws
         | .packages[]
@@ -186,6 +187,8 @@ EOF
   cat >"$dir/cargo" <<'EOF'
 #!/usr/bin/env bash
 [ "${!#}" != no-such-target ] || exit 101
+# With an outdated Cargo.lock, cargo only fails when it is told --locked.
+[[ -z ${OUTDATED:-} || $* != *--locked* ]] || exit 101
 # For this one only `tree` fails.
 [ "$1" != tree ] || [[ "$*" != *no-tree-target* ]] || exit 101
 if [ "$1" = tree ]; then
@@ -241,6 +244,10 @@ EOF
     printf '[[package]]\nname = "%s"\nversion = "1.0.0"\n' "$name"
     [ "$name" = copy ] || echo 'source = "registry+https://github.com/rust-lang/crates.io-index"'
   done >"$dir/repo/Cargo.lock"
+  if PATH="$dir:$PATH" OUTDATED=1 TARGET='' bash "$dir/repo/scripts/packaging-deps.sh" >/dev/null 2>&1; then
+    echo "self-test: FAIL: an outdated Cargo.lock was not noticed" >&2
+    failures=$((failures + 1))
+  fi
   PATH="$dir:$PATH" TARGET='' bash "$dir/repo/scripts/packaging-deps.sh" >/dev/null
   # lists <file> <lines behind the header>
   lists() {

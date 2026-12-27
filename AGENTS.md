@@ -428,6 +428,7 @@ there. Commit your changes, then run `git rm -rq --cached . && git reset --hard`
 ```bash
 rustup update stable                          # CI runs the newest stable; match it before trusting any result below
 cargo fmt --all -- --check
+cargo fmt --manifest-path crates/core/fuzz/Cargo.toml -- --check   # the fuzz crate is a workspace of its own
 cargo clippy --locked --workspace --all-targets -- -D warnings
 cargo test --locked --package notepad-core --package notepad-syntax --all-targets
 cargo test --locked --package notepad-iced --all-targets

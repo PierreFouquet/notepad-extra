@@ -28,7 +28,10 @@ impl<'a> Arbitrary<'a> for Input {
 fn bracket_at(text: &str, off: usize) -> char {
     assert!(off < text.len());
     assert!(text.is_char_boundary(off));
-    let ch = text[off..].chars().next().expect("a character at the offset");
+    let ch = text[off..]
+        .chars()
+        .next()
+        .expect("a character at the offset");
     assert!(
         matches!(ch, '(' | ')' | '[' | ']' | '{' | '}'),
         "reported offset {off} holds {ch:?}, not a bracket"

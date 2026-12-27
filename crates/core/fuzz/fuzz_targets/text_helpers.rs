@@ -21,7 +21,13 @@ fuzz_target!(|s: String| {
     // past the end or inside a character. They are moved to a valid place and never
     // cause a panic.
     let _ = find::line_count(&s);
-    for off in [0, s.len() / 2, s.len(), s.len().saturating_add(7), usize::MAX] {
+    for off in [
+        0,
+        s.len() / 2,
+        s.len(),
+        s.len().saturating_add(7),
+        usize::MAX,
+    ] {
         let (line, col) = find::line_col_of(&s, off);
         let _ = find::goto_line_offset(&s, off);
         let _ = find::offset_at(&s, off, off);

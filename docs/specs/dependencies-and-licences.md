@@ -72,10 +72,11 @@ Which code from others the project uses, under which conditions, and how that is
 - Lists for distributions: `scripts/packaging-deps.sh --check`, `scripts/packaging-deps.sh --self-test`.
 - LF line endings: `declared_os_floors_match_the_support_floors_file` fails on Windows without them.
 - Patched crates: `scripts/vendored-crates.sh check`, `scripts/vendored-crates.sh audit`.
-- Security: `.github/workflows/audit.yml`.
+- Security: `.github/workflows/audit.yml`, every week `audit-weekly.yml`.
 - Libraries opened at run time: `both_linux_packages_declare_every_library_opened_at_runtime`.
 - Marked changes in the editor widget: `every_documented_divergence_issue_has_a_marker`.
 - Tools: `the_packaging_tools_are_installed_at_their_pinned_versions`.
+- No crate compiles C code with `cc`: `scripts/no-c-code.sh`, `scripts/no-c-code.sh --self-test`.
 - That a new crate is needed, is pure Rust and opens no connection is checked by a reviewer.
 
 ## Changes

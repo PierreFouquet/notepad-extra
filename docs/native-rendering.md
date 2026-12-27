@@ -38,7 +38,8 @@ in the copy but never compiled (ADR-0069).
 
 Syntax highlighting (#32) needs no change to the widget. Our highlighter in `highlight.rs` is passed to
 `highlight_with`. The languages come from `notepad-syntax` (ADR-0063), which must stay free of
-oniguruma, a C library (ADR-0062). `cargo tree | grep -i onig` should print nothing.
+oniguruma, a C library (ADR-0062). `scripts/no-c-code.sh` fails if it comes
+back.
 
 ## What the core decides and what the widget draws
 

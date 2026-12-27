@@ -12,7 +12,7 @@ What the project tests, and what a passing run guarantees. How to write and run 
 
 - A test fails when the behaviour it is named after breaks. No test is marked `#[ignore]`.
 - A bug fix comes with a test that fails before the fix and passes after it (ADR-0103).
-- `cargo test` needs no window, no graphics card and no network.
+- `cargo test` needs no window, no graphics card, no network and no fonts on the computer.
 - The tests run on Linux, Windows and macOS, on both chips of each (ADR-0110).
 
 ### Kinds of tests
@@ -83,6 +83,10 @@ A change has every kind that applies to it (ADR-0103):
   earlier write. When such a report comes is up to macOS. The same goes for the write to another file, which
   keeps macOS from merging two writes (#512). Without it, the first of the two tests fails nearly every time if
   it runs alone on a Mac, but hardly ever together with the others.
+- The font of the window tests: `a_test_with_the_app_draws_in_the_bundled_font`,
+  `a_test_with_only_an_editor_draws_in_the_bundled_font`.
+- No test: a new test that makes its editor in another way can draw in a font of the computer. It fails only
+  where that font is missing. How to look for one is in [`docs/testing.md`](../testing.md#the-shell).
 - Against a fresh count, on random input: `incremental_splices_match_a_full_recount`,
   `cached_totals_match_a_recount_after_every_rewrite_path`.
 - Interface: `clicking_new_opens_a_second_tab`, `find_button_reveals_the_find_bar`.
@@ -111,3 +115,4 @@ A change has every kind that applies to it (ADR-0103):
 | #484 | The random test about overwriting looks at which file is written and not only at which tab, so it no longer fails when the app is right | accepted |
 | #491 | The test for a link that is changed during a save accepts the one error that Linux itself sometimes gives at that moment, so it does not fail by luck | accepted |
 | #512 | macOS can merge the change that a test of the file watch makes with what the test wrote before the watch began. The test no longer fails when that happens | accepted |
+| #504 | The window tests use only the fonts that the app brings, so they also pass on a computer without fonts | accepted |

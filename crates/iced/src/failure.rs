@@ -249,7 +249,7 @@ pub(crate) mod tests {
 
     /// The reason goes to stderr too, where a terminal, the journal and the packaging
     /// tests find it. `eprintln!` would panic if nobody reads stderr any more, and the
-    /// app would end without its dialog.
+    /// app would end without its dialog. Rust's own line for a panic has to be there as well.
     #[test]
     fn an_error_return_is_written_to_stderr_and_reported_even_if_that_is_closed() {
         const NAME: &str = "failure::tests::an_error_return_is_written_to_stderr_and_reported_even_if_that_is_closed";

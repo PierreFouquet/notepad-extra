@@ -14109,10 +14109,24 @@ mod ui_tests {
         }
     }
 
-    // Each test has its own loop that gives the messages to `update`, and there is no
-    // helper like `drain(&mut shell, ui)` for it. `ui` borrows `shell` through
-    // `shell.view()`, so one call could not take both. `ui.into_messages()` uses up the
-    // simulator. That ends the borrow, and then `shell` can be changed.
+    // `send` and `send_and_finish` take the messages and not the simulator: `ui` borrows
+    // `shell` through `shell.view()`, so one call could not take both.
+    // `ui.into_messages()` uses up the simulator. That ends the borrow, and then `shell`
+    // can be changed. So it has to be the first argument.
+
+    /// Gives each of `messages` to the shell.
+    fn send(messages: impl Iterator<Item = Message>, shell: &mut Shell) {
+        for message in messages {
+            let _ = shell.update(message);
+        }
+    }
+
+    /// The same with [`update_and_finish`]. Returns whether the app has ended.
+    fn send_and_finish(messages: impl Iterator<Item = Message>, shell: &mut Shell) -> bool {
+        messages.fold(false, |ended, message| {
+            ended | update_and_finish(shell, message)
+        })
+    }
 
     #[test]
     fn clicking_new_opens_a_second_tab() {
@@ -14121,9 +14135,7 @@ mod ui_tests {
 
         let mut ui = simulator(shell.view());
         ui.click("New").expect("the New toolbar button");
-        for message in ui.into_messages() {
-            let _ = shell.update(message);
-        }
+        send(ui.into_messages(), &mut shell);
 
         assert_eq!(shell.core.docs.len(), 2, "New opened a second tab");
     }
@@ -14196,9 +14208,7 @@ mod ui_tests {
         let mut ui = simulator(shell.view());
         // The first `×` in the view is the one that closes the first tab.
         ui.click("\u{00d7}").expect("an in-tab close glyph");
-        for message in ui.into_messages() {
-            let _ = shell.update(message);
-        }
+        send(ui.into_messages(), &mut shell);
 
         assert_eq!(shell.core.docs.len(), 1, "the close glyph closed a tab");
     }
@@ -14210,9 +14220,7 @@ mod ui_tests {
 
         let mut ui = simulator(shell.view());
         ui.click("Find").expect("the Find toolbar button");
-        for message in ui.into_messages() {
-            let _ = shell.update(message);
-        }
+        send(ui.into_messages(), &mut shell);
         assert!(shell.core.find.open, "Find opened the bar");
 
         // Build the view again. Now the find and replace bar is there.
@@ -14262,9 +14270,7 @@ mod ui_tests {
 
         let mut ui = simulator(shell.view());
         ui.click("About").expect("the About toolbar button");
-        for message in ui.into_messages() {
-            let _ = shell.update(message);
-        }
+        send(ui.into_messages(), &mut shell);
         assert!(shell.core.about_open(), "About opened the panel");
 
         // Build the view again. Now the buttons with the links are there.
@@ -14889,9 +14895,7 @@ mod ui_tests {
 
         let mut ui = simulator(shell.view());
         let _ = ui.typewrite("hello");
-        for message in ui.into_messages() {
-            let _ = shell.update(message);
-        }
+        send(ui.into_messages(), &mut shell);
 
         assert!(
             shell.core.active_doc().dirty(),
@@ -14910,9 +14914,7 @@ mod ui_tests {
             for _ in 0..clicks {
                 let _ = ui.simulate(simulator::click());
             }
-            for message in ui.into_messages() {
-                let _ = shell.update(message);
-            }
+            send(ui.into_messages(), &mut shell);
             let _ = shell.update(Message::SelectTextOp("UPPERCASE".into()));
             assert_eq!(shell.core.active_doc().content(), want, "{clicks} clicks");
         }
@@ -14926,9 +14928,7 @@ mod ui_tests {
         let (mut shell, _) = Shell::new();
         let mut ui = simulator(shell.view());
         let _ = ui.typewrite("abc\u{2029}\u{5e9}");
-        for message in ui.into_messages() {
-            let _ = shell.update(message);
-        }
+        send(ui.into_messages(), &mut shell);
         assert_eq!(shell.core.active_doc().content(), "abc\u{2029}\u{5e9}");
         assert_eq!(shell.active_editor().text(), "abc\u{2029}\u{5e9}");
         let _ui = simulator(shell.view()); // lays out the typed line
@@ -14960,9 +14960,7 @@ mod ui_tests {
             "the confirm bar offers an Open anyway button"
         );
         ui.click("Cancel").expect("the large-file Cancel button");
-        for message in ui.into_messages() {
-            let _ = shell.update(message);
-        }
+        send(ui.into_messages(), &mut shell);
 
         assert!(shell.asks_to_load().is_empty(), "Cancel dismissed the bar");
         assert_eq!(shell.core.docs.len(), 1, "nothing was opened");
@@ -14992,9 +14990,7 @@ mod ui_tests {
         let mut ui = after_the_pause(simulator(shell.view()));
         ui.click("Open anyway")
             .expect("the large-file Open anyway button");
-        for message in ui.into_messages() {
-            let _ = shell.update(message);
-        }
+        send(ui.into_messages(), &mut shell);
 
         assert!(
             shell.asks_to_load().is_empty(),
@@ -15047,17 +15043,13 @@ mod ui_tests {
 
         let mut ui = after_the_pause(simulator(shell.view()));
         ui.click("Cancel").expect("the first file's Cancel button");
-        for message in ui.into_messages() {
-            let _ = shell.update(message);
-        }
+        send(ui.into_messages(), &mut shell);
         assert_eq!(shell.core.docs.len(), 1, "the first file was not opened");
 
         let mut ui = after_the_pause(simulator(shell.view()));
         ui.click("Open anyway")
             .expect("the bar is back for the second file");
-        for message in ui.into_messages() {
-            let _ = shell.update(message);
-        }
+        send(ui.into_messages(), &mut shell);
         assert!(shell.asks_to_load().is_empty(), "nothing left waiting");
         assert_eq!(shell.core.active_doc().title(), "oneline.txt");
     }
@@ -15091,9 +15083,7 @@ mod ui_tests {
             let question = ui.find(prompt).expect("the question").bounds();
             let button = ui.click(answer).expect("the button").bounds();
             assert_eq!(button.y, question.y, "it is beside the text");
-            for message in ui.into_messages() {
-                let _ = shell.update(message);
-            }
+            send(ui.into_messages(), &mut shell);
             assert_eq!(shell.core.active_doc().content(), text, "{answer}");
             assert_eq!(shell.active_editor().text(), text, "{answer}");
             let mut ui = simulator(shell.view());
@@ -15176,9 +15166,7 @@ mod ui_tests {
             "the disk-changed bar offers Reload"
         );
         ui.click("Keep mine").expect("the Keep mine button");
-        for message in ui.into_messages() {
-            let _ = shell.update(message);
-        }
+        send(ui.into_messages(), &mut shell);
         for len in [9, 10, 11] {
             let grown = DiskMeta {
                 modified: None,
@@ -15205,9 +15193,7 @@ mod ui_tests {
         let mut ui = after_the_pause(simulator(shell.view()));
         ui.click("Keep in editor")
             .expect("the Keep in editor button");
-        for message in ui.into_messages() {
-            let _ = shell.update(message);
-        }
+        send(ui.into_messages(), &mut shell);
         let _ = shell.update(checked(&shell, None));
         assert!(simulator(shell.view()).find("Keep in editor").is_err());
 
@@ -15285,9 +15271,7 @@ mod ui_tests {
             "the question takes the place of the announcement"
         );
         ui.click("Cancel").expect("the large-file Cancel button");
-        for message in ui.into_messages() {
-            let _ = shell.update(message);
-        }
+        send(ui.into_messages(), &mut shell);
         assert_eq!(shell.active_editor().text(), "hello");
         assert_eq!(shell.core.active_doc().content(), "hello");
         let mut ui = simulator(shell.view());
@@ -15303,9 +15287,7 @@ mod ui_tests {
         let mut shell = shell_asking_to_reload(path.to_str().unwrap());
         let mut ui = after_the_pause(simulator(shell.view()));
         ui.click("Load anyway").expect("the Load anyway button");
-        for message in ui.into_messages() {
-            let _ = shell.update(message);
-        }
+        send(ui.into_messages(), &mut shell);
         assert_eq!(shell.active_editor().text().len(), LARGE_FILE_LINE_BYTES);
         let mut ui = simulator(shell.view());
         assert!(ui.find("Load anyway").is_err(), "the question is gone");
@@ -15321,9 +15303,7 @@ mod ui_tests {
         let _ = shell.update(checked(&shell, None));
         let mut ui = after_the_pause(simulator(shell.view()));
         ui.click("Load anyway").expect("the Load anyway button");
-        for message in ui.into_messages() {
-            let _ = shell.update(message);
-        }
+        send(ui.into_messages(), &mut shell);
         assert_eq!(shell.active_editor().text(), "hello");
         let error = format!("Error: {}", shell.error.as_ref().expect("an error"));
         let mut ui = simulator(shell.view());
@@ -15374,9 +15354,7 @@ mod ui_tests {
 
         let mut ui = after_the_pause(simulator(shell.view()));
         ui.click("Reload").expect("the Reload button");
-        for message in ui.into_messages() {
-            update_and_finish(&mut shell, message);
-        }
+        send_and_finish(ui.into_messages(), &mut shell);
         assert_eq!(shell.active_editor().text(), "changed ÿ");
         // The next change has to be noticed as well, so the tab remembers this one.
         let doc = shell.core.active_doc();
@@ -15405,9 +15383,7 @@ mod ui_tests {
         let mut shell = shell_with_overwrite_question(&path);
         let mut ui = after_the_pause(simulator(shell.view()));
         ui.click("Cancel").expect("the overwrite Cancel button");
-        for message in ui.into_messages() {
-            update_and_finish(&mut shell, message);
-        }
+        send_and_finish(ui.into_messages(), &mut shell);
         assert!(shell.asks_to_overwrite().is_none());
         assert_eq!(std::fs::read_to_string(&path).unwrap(), "theirs");
     }
@@ -15452,9 +15428,7 @@ mod ui_tests {
         update_and_finish(&mut shell, Message::FileDropped(other));
         let mut ui = after_the_pause(simulator(shell.view()));
         ui.click("Overwrite").expect("the Overwrite button");
-        for message in ui.into_messages() {
-            update_and_finish(&mut shell, message);
-        }
+        send_and_finish(ui.into_messages(), &mut shell);
         assert!(shell.asks_to_overwrite().is_none());
         assert_eq!(std::fs::read_to_string(&path).unwrap(), "ours");
     }
@@ -15515,9 +15489,7 @@ mod ui_tests {
 
         let mut ui = after_the_pause(simulator(shell.view()));
         ui.click("Cancel").expect("the Cancel button");
-        for message in ui.into_messages() {
-            update_and_finish(&mut shell, message);
-        }
+        send_and_finish(ui.into_messages(), &mut shell);
 
         assert!(shell.asks_to_close().is_none(), "the question is gone");
         assert_eq!(shell.core.active_doc().content(), "xhello");
@@ -15534,10 +15506,7 @@ mod ui_tests {
 
         let mut ui = after_the_pause(simulator(shell.view()));
         ui.click("Save all").expect("the Save all button");
-        let mut ended = false;
-        for message in ui.into_messages() {
-            ended |= update_and_finish(&mut shell, message);
-        }
+        let ended = send_and_finish(ui.into_messages(), &mut shell);
 
         assert_eq!(std::fs::read_to_string(&path).unwrap(), "xhello");
         assert!(ended, "the app quit");
@@ -15552,10 +15521,7 @@ mod ui_tests {
 
         let mut ui = after_the_pause(simulator(shell.view()));
         ui.click("Cancel").expect("the Cancel button");
-        let mut ended = false;
-        for message in ui.into_messages() {
-            ended |= update_and_finish(&mut shell, message);
-        }
+        let ended = send_and_finish(ui.into_messages(), &mut shell);
 
         assert!(!ended, "the app goes on");
         assert!(shell.asks_to_quit().is_none(), "the question is gone");
@@ -15572,9 +15538,7 @@ mod ui_tests {
 
         let mut ui = simulator(shell.view());
         ui.click("Save").expect("the Save toolbar button");
-        for message in ui.into_messages() {
-            update_and_finish(&mut shell, message);
-        }
+        send_and_finish(ui.into_messages(), &mut shell);
 
         assert_eq!(std::fs::read_to_string(&path).unwrap(), "xhello");
         assert_eq!(shell.status().column, 2, "the caret is still behind the x");
@@ -15615,9 +15579,7 @@ mod ui_tests {
         let size = iced::Size::new(600.0, 768.0);
         let mut ui = Simulator::with_size(iced::Settings::default(), size, shell.view());
         ui.click(more.as_str()).expect("the button");
-        for message in ui.into_messages() {
-            let _ = shell.update(message);
-        }
+        send(ui.into_messages(), &mut shell);
         assert!(shows(&shell, "file-2.txt"), "the menu lists it");
     }
 

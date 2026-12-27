@@ -5848,6 +5848,8 @@ mod tests {
         use Motion::{DocumentEnd, DocumentStart, Down, End, Home, Left, Right, Up};
         let english = "abcd\nabcd\nabcd".to_owned();
         let hebrew = format!("{HEB}\n{HEB}\n{HEB}");
+        let ends_in_hebrew = format!("ab {HEB}\nab {HEB}");
+        let ends_in_accents = "abx\u{302}\u{323}\nabx\u{302}\u{323}cd".to_owned();
         // Three rows of three words.
         let rows = "word ".repeat(9).trim_end().to_owned();
         for (text, motions, line, column) in [
@@ -5861,6 +5863,13 @@ mod tests {
             (&hebrew, vec![DocumentStart, Home, Down], 1, 0),
             (&hebrew, vec![DocumentEnd, End, Up], 1, 8),
             (&hebrew, vec![DocumentStart, Home, Left, Down], 1, 2),
+            (&ends_in_hebrew, vec![Home, DocumentEnd, Up], 0, 11),
+            (
+                &ends_in_accents,
+                vec![Down, DocumentStart, End, Right, Left, Down],
+                1,
+                7,
+            ),
             // Over the blank at which a line wraps, into the next row.
             (&rows, vec![DocumentStart, End, Right, Down], 0, 30),
             (&rows, vec![DocumentStart, End, Right, End], 0, 29),
@@ -5924,6 +5933,38 @@ mod tests {
             }
             let expected = Position { line, column: 0 };
             assert_eq!(content.cursor().position, expected, "{key:?}");
+        }
+    }
+
+    /// A letter with accents or points can have several glyphs. The caret is in front of all of them
+    /// or behind all of them, also in a word that runs against its line.
+    #[test]
+    fn down_and_up_keep_the_place_beside_a_letter_of_several_glyphs() {
+        let accents = "x\u{302}\u{323}yz\u{302}\u{323}";
+        let points = "\u{5e9}\u{5b8}\u{5c1}\u{5dc}\u{5d5}\u{5b9}\u{5dd}";
+        for (line, columns) in [
+            (format!("ab{accents}cd"), [2, 7, 8, 13]),
+            (format!("{HEB}{points}{HEB}"), [8, 14, 16, 20]),
+            // The ends of the word are at the same place on the screen as what is beside it.
+            (format!("{HEB} {accents}q {HEB}"), [14, 15, 15, 20]),
+            (format!("ab {points}{HEB} cd"), [9, 11, 15, 17]),
+        ] {
+            let text = format!("{line}\n{line}");
+            for column in columns {
+                for way in [[Motion::Left, Motion::Right], [Motion::Right, Motion::Left]] {
+                    let mut content = lay_out_at(400.0, Wrapping::None, &text);
+                    put_caret(&mut content, 0, column);
+                    for motion in way {
+                        content.perform(Action::Move(motion));
+                    }
+                    for (key, line) in [(Motion::Down, 1), (Motion::Up, 0)] {
+                        content.perform(Action::Move(key));
+                        let expected = Position { line, column };
+                        let at = content.cursor().position;
+                        assert_eq!(at, expected, "{key:?} after {way:?} in {text:?}");
+                    }
+                }
+            }
         }
     }
 

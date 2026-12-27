@@ -508,26 +508,30 @@ impl Buffer {
         let mut starts = None;
         let mut before = None;
         for (layout_i, layout_line) in layout.iter().enumerate() {
-            for (glyph_i, glyph) in layout_line.glyphs.iter().enumerate() {
+            let mut glyph_i = 0;
+            // A letter can have several glyphs, such as one for each accent.
+            for letter in layout_line.glyphs.chunk_by(|a, b| a.start == b.start) {
+                let glyph = &letter[0];
+                let next_i = glyph_i + letter.len();
                 // The glyphs of a row are in the order in which its line runs.
                 let (start_i, end_i) = if glyph.level.is_rtl() == rtl {
-                    (glyph_i, glyph_i + 1)
+                    (glyph_i, next_i)
                 } else {
-                    (glyph_i + 1, glyph_i)
+                    (next_i, glyph_i)
                 };
+                glyph_i = next_i;
                 if glyph.start == cursor.index {
                     let place = LayoutCursor::new(cursor.line, layout_i, start_i);
                     if cursor.affinity == Affinity::After {
                         return Some(place);
                     }
-                    // A letter can have several glyphs. It starts at the first one.
-                    starts = starts.or(Some(place));
+                    starts = Some(place);
                 } else if glyph.start < cursor.index {
                     let place = LayoutCursor::new(cursor.line, layout_i, end_i);
                     if cursor.affinity == Affinity::Before && glyph.end == cursor.index {
                         return Some(place);
                     }
-                    if before.map_or(true, |(start, _)| start <= glyph.start) {
+                    if before.map_or(true, |(start, _)| start < glyph.start) {
                         before = Some((glyph.start, place));
                     }
                 }

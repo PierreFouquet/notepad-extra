@@ -80,6 +80,8 @@ The authors' cure is
   have made it so at the start of a line too. The same goes for a word that runs against its line, such as a
   number in a Hebrew one. `Motion::LayoutCursor` finds the place in the text again, so it has to look at the
   direction too: in front of such a letter is its end.
+  A letter can have several glyphs, such as one for each accent. They count as one letter, so that the caret
+  is in front of all of them or behind all of them.
 
 On the main branch of cosmic-text (`f9a7e68`, 2026-12-15) none of the four is fixed. None has been offered
 to its authors yet. All four changes also fit there.

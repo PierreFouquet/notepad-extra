@@ -269,3 +269,4 @@ Code, scripts and rules point to a decision by its number, such as ADR-0030.
 | [0273](0273-a-question-can-be-answered-after-a-pause.md) | A question can be answered half a second after it is on the screen | accepted |
 | [0274](0274-a-saved-text-comes-back-as-a-tab.md) | A saved text whose tab is gone comes back as an unsaved tab | accepted |
 | [0275](0275-one-question-at-a-time.md) | The window asks one question at a time | accepted |
+| [0279](0279-the-source-of-the-appimage-runtime-is-on-the-release-page.md) | The source of the AppImage's runtime and libfuse is on the release page | accepted |

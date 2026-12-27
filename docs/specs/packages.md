@@ -1,7 +1,7 @@
 # Packages
 
 Status: accepted
-Issue: #157, #43, #44, #110, #124, #183, #184, #186, #188, #189, #190, #191, #193, #194, #195, #198, #200
+Issue: #157, #43, #44, #110, #124, #183, #184, #186, #188, #189, #190, #191, #193, #194, #195, #198, #200, #572
 
 What a user can download, what is in each file, and what is tested before it ships. Which systems
 they are for is in the [spec for supported systems](supported-systems.md), and how they get onto
@@ -43,6 +43,11 @@ GitHub in the [spec for releases](releases.md).
   names them in a way that Fedora and openSUSE both understand (ADR-0088).
 - The AppImage starts after unpacking, without `chmod` (ADR-0089). It works with FUSE and without
   it. It uses the X11, Wayland, keyboard and font libraries that a desktop normally has.
+- The AppImage starts with a small program of the AppImage project, its runtime, which has libfuse
+  linked into it. libfuse is under the LGPL-2.1, so the release page also offers the source of
+  libfuse and of the runtime, as `source-of-appimage-libfuse-<version>.tar.xz` and
+  `source-of-appimage-runtime-<version>.tar.gz`. If they cannot be fetched and checked, there is no
+  AppImage (ADR-0279).
 - All three need glibc 2.35 or newer (ADR-0086).
 
 ### macOS
@@ -97,6 +102,10 @@ GitHub in the [spec for releases](releases.md).
   `every_package_carries_the_licence`, `shipped_metadata_matches_the_crate_version`.
 - The man page: `tests::the_man_page_names_every_shortcut`.
 - Tools: `the_packaging_tools_are_installed_at_their_pinned_versions`.
+- The source next to the AppImage: `packaging/appimage/build-appimage.sh` stops if a sum is wrong, if
+  the runtime's version changed and the sum of its source did not, or if the runtime is built with
+  another libfuse. `packaging.yml` runs it on every pull request.
+- No test: the upload of the source in `release.yml`, like the rest of the upload.
 - C runtime on Windows: `the_windows_exe_carries_its_own_c_runtime`.
 - Name and icon of the window: `window_settings_carry_the_desktop_entry_app_id`,
   `window_icon_decodes_from_the_embedded_png`.
@@ -112,3 +121,4 @@ GitHub in the [spec for releases](releases.md).
 | #361 | The download of a system's image is tried up to three times, like the install. A check that still fails only because of a server may be started once more (ADR-0240) | accepted |
 | #389 | The man page names every shortcut of the app. Ctrl+Q was missing, and Tab and Shift+Tab are new (#223) | accepted |
 | #428 | The download of an image and the two installs are tried again by one script, and its self-test covers all three | accepted |
+| #572 | The source of the AppImage's runtime and of the libfuse in it is on the release page next to the AppImage, as the LGPL asks. Without it there is no AppImage (ADR-0279) | accepted |

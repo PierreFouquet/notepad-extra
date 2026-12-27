@@ -212,3 +212,4 @@ Finding text in the active tab, replacing it, and going to a line by its number.
 | #231 | `Next`, `Prev` and `Replace` start at the caret or at what is selected, and not at the top of the text | accepted |
 | #231 | Ctrl+F takes over newly selected text also while the bar is open | accepted |
 | #379 | In a regular expression, `^` and `$` also see the end of a line at a single carriage return, and `.` stops there. In `\r\n`, `$` matches before the two and not between them | accepted |
+| #508 | Ctrl+H takes over newly selected text while the bar is open, as Ctrl+F does | accepted |

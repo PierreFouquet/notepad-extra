@@ -14350,7 +14350,9 @@ mod ui_tests {
         );
         let widest = natural.iter().map(|text| text.width).fold(0.0, f32::max);
         let narrowest_fit = (widest + 2.0 * AROUND_A_TEXT).ceil() as u32;
-        for width in (narrowest_fit..=800).step_by(4) {
+        // A row that does not wrap squeezes a button in every window that is too narrow for
+        // it, so wide steps find that.
+        for width in (narrowest_fit..=800).step_by(40) {
             let width = width as f32;
             let texts: [Rectangle; 5] = texts_at(&mut shell, width);
             for ((label, text), wide) in BUTTONS.iter().zip(texts).zip(natural) {

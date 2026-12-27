@@ -20,9 +20,9 @@ keeps it when the file is saved, and never loses a letter by saving in one that 
 - If a byte that is not valid UTF-8 is anywhere else, the encoding is guessed too (#462).
 - A text in `GBK`, `Shift_JIS`, `Big5`, `EUC-JP` or `EUC-KR` that ends in the middle of a letter is recognised as
   well, unless it is very short (ADR-0267). The cut letter is shown as one `�` and counts as bytes that cannot be
-  read. Nearly all logs of more than 100 bytes are recognised, but only a quarter of those with up to 20. The
-  others open as `Windows-1252`, and `Reload` keeps that when the letter is complete. `Reopen as…` corrects it
-  then.
+  read, so the app says so and asks before the first save. In all of these but `GBK`, that save is refused. Nearly
+  all logs of more than 100 bytes are recognised, but only a quarter of those with up to 20. The others open as
+  `Windows-1252`, and `Reload` keeps that when the letter is complete. `Reopen as…` corrects it then.
 - In a large file the guess is made from the first part, so that the file opens faster: from 1 MB of words,
   not counting those that hold only ASCII. If the rest of the file does not fit, more of it is looked at, up
   to the whole file (ADR-0259).
@@ -268,4 +268,4 @@ keeps it when the file is saved, and never loses a letter by saving in one that 
 | #214 | The app goes on asking until the file is saved, or read again without such bytes. Undo, `Keep mine` and removing every `�` do not end it | accepted |
 | #214 | `Save As` onto the same file asks too before bytes that could not be read are lost (ADR-0224) | accepted |
 | #377 | For a large file that is not UTF-8, the encoding is guessed from its first part only, so that it opens faster (ADR-0259) | accepted |
-| #468 | A log in `Shift_JIS`, `GBK` or the like that ends in the middle of a letter opens in the right encoding, with one `�` at the end, unless it is very short. No other short file is recognised worse than before (ADR-0267) | accepted |
+| #468 | A log in `Shift_JIS`, `GBK` or the like that ends in the middle of a letter opens in the right encoding, with one `�` at the end, unless it is very short. No other file with a real text is recognised worse than before (ADR-0267). The app says that a part could not be read, and asks before it saves the log. `Shift_JIS`, `Big5`, `EUC-JP` and `EUC-KR` refuse that save | accepted |

@@ -41,14 +41,16 @@ shows (ADR-0259), if the text looks like a jumble in Windows-1252.
   | --- | --- | --- | --- |
   | Whole ones, up to 4 KB, some with a row of signs at the end | 19,064,121 | 13,966,696 | the same |
   | Whole ones that we made up from alphabets, ornaments and character tables | 8,812,607 | 2,002,467 | 2,002,330 |
+  | Whole ones of more than 1 MB, most with only signs in the first part | 1,449 | 1,117 | the same |
   | Cut off, up to 20 bytes | 878,798 | 0 | 207,686 (24 %) |
   | Cut off, 21 to 50 bytes | 1,067,706 | 0 | 512,894 (48 %) |
   | Cut off, 51 to 100 bytes | 264,637 | 0 | 229,050 (87 %) |
   | Cut off, 101 to 400 bytes | 52,152 | 0 | 49,785 (95 %) |
   | Cut off, several lines, up to 4 KB | 143,660 | 0 | 140,675 (98 %) |
+  | Cut off, more than 1 MB, most with only signs in the first part | 163 | 0 | 137 (84 %) |
 - No whole file with a real text is recognised worse. The 137 made-up ones that are have the alphabet of
   Swedish, Finnish or Dutch and the ornament `°º¤ø,¸¸,ø¤º°` in one line, three times the same, and then a line
-  that ends in a letter like `ä`.
+  that ends in a letter like `ä`. The maintainer accepted that on 2026-12-27.
 - Every part of the rule is needed. Without the pairs, `German (Bone, »ß«` would open as Korean. With four pairs
   and no share of signs, a line with all the letters of Spanish would open as Chinese.
 - 523 of the whole files opened in a wrong encoding before and now open in another wrong one, nearly all with a
@@ -60,4 +62,4 @@ shows (ADR-0259), if the text looks like a jumble in Windows-1252.
   ASCII.
 - The half letter counts as bytes that could not be read, so the app says so and asks before the first save
   (ADR-0224). In `Shift_JIS`, `Big5`, `EUC-JP` and `EUC-KR` that save is refused, because they do not have the
-  `�` (ADR-0036). As Windows-1252, the file was saved with the bytes it had.
+  `�` (ADR-0036). As Windows-1252, the file was saved with the bytes it had. The maintainer accepted this too.

@@ -18,9 +18,9 @@ keeps it when the file is saved, and never loses a letter by saving in one that 
   bytes that cannot be read. If there is no earlier one, the encoding is guessed, and `Reload` finds the
   right one once the letter is complete.
 - If a byte that is not valid UTF-8 is anywhere else, the encoding is guessed too (#462).
-- In a large file the guess is made from the first part, so that it takes no longer than for one of 1 MB:
-  from 1 MB of words, not counting those that hold only ASCII. If the rest of the file does not fit, more of
-  it is looked at, up to the whole file (ADR-0259).
+- In a large file the guess is made from the first part, so that the file opens faster: from 1 MB of words,
+  not counting those that hold only ASCII. If the rest of the file does not fit, more of it is looked at, up
+  to the whole file (ADR-0259).
 - Every file opens, even a binary one (ADR-0034). Bytes that mean nothing in the encoding are shown
   as `�`.
 - An empty file is UTF-8 when it is opened.
@@ -163,6 +163,7 @@ keeps it when the file is saved, and never loses a letter by saving in one that 
   `encoding::tests::a_text_is_recognised_in_every_encoding_and_a_long_one_too`,
   `encoding::tests::a_sign_before_the_letters_does_not_decide_the_encoding`,
   `encoding::tests::a_guess_that_does_not_fit_the_rest_of_the_file_is_not_taken`,
+  `encoding::tests::a_guess_that_does_not_fit_is_made_again_from_twice_as_much`,
   `encoding::tests::owned_and_borrowed_decoders_agree`,
   `stress::the_guess_for_a_large_file_looks_only_at_its_first_part`.
 - Every file opens: `encoding::tests::decode_never_panics`,

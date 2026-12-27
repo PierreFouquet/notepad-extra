@@ -13670,7 +13670,14 @@ mod tests {
                                 tab = file.tab;
                                 self.closing.remove(&id);
                             }
-                            None => opened = file.path.file_name().map(|name| name.to_owned()),
+                            None => {
+                                opened = file.path.file_name().map(|name| name.to_owned());
+                                // If it has a tab by now, that one stays open (#409).
+                                let core = &self.shell.core;
+                                if let Some(index) = core.tab_of(&file.path) {
+                                    self.closing.remove(&core.docs[index].id);
+                                }
+                            }
                         }
                         self.quits = false;
                     }

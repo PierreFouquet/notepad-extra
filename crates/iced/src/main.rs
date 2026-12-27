@@ -3297,7 +3297,6 @@ impl Shell {
         let screen = keyboard::Screen {
             document: self.core.active_doc().id,
             find_open: self.core.find.open,
-            menu_open,
             covered: self.core.about_open(),
         };
         keyboard::keyboard(float(content.into(), in_front), screen)

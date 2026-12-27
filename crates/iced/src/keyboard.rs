@@ -28,8 +28,6 @@ pub struct Screen {
     pub document: TabId,
     /// The find bar is open.
     pub find_open: bool,
-    /// A menu is open. What is typed does not reach the text.
-    pub menu_open: bool,
     /// The About panel covers everything else. Of all keys only Escape does something.
     pub covered: bool,
 }
@@ -185,7 +183,7 @@ impl Keyboard<'_> {
     ) {
         let content = self.content.as_widget_mut();
         let inner = &mut tree.children[0];
-        let mut menu_open = self.screen.menu_open;
+        let mut menu_open = false;
         // An open list or menu gets each event first. The shell does not know of a list. A
         // tooltip would count as one too, and nothing typed would reach the text while it is
         // shown (ADR-0226).
@@ -489,10 +487,6 @@ struct Above<'a>(overlay::Element<'a, Message, Theme, Renderer>);
 impl Overlay<Message, Theme, Renderer> for Above<'_> {
     fn layout(&mut self, renderer: &Renderer, bounds: Size) -> layout::Node {
         self.0.as_overlay_mut().layout(renderer, bounds)
-    }
-
-    fn operate(&mut self, layout: Layout<'_>, renderer: &Renderer, operation: &mut dyn Operation) {
-        self.0.as_overlay_mut().operate(layout, renderer, operation);
     }
 
     fn mouse_interaction(

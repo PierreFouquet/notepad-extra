@@ -139,6 +139,17 @@ The shell draws the state and carries out the effects (ADR-0004). Its tests open
   `Shell::update`. So a test fails if a button is missing or does the wrong thing. A click on **New**
   opens a second tab, a click on **About** opens the panel. These tests run on all systems (ADR-0110).
 
+Both have the font that the app brings, because `Shell::new` loads it in a test. A test that needs only an
+editor makes one with `content_of`, which does the same. So the tests also pass on a computer without fonts,
+such as a bare container (#504). On Linux you can try that with `bwrap`. Leave out the folders that you do not
+have:
+
+```sh
+bwrap --dev-bind / / --tmpfs /usr/share/fonts --tmpfs /usr/local/share/fonts \
+  --tmpfs ~/.fonts --tmpfs ~/.local/share/fonts \
+  cargo test --locked --package notepad-iced
+```
+
 Neither of them notices when the real window does not open. So CI also starts the built app on Linux and
 waits for its window, on X11 and on Wayland, with `packaging/smoke-linux.sh` (ADR-0093). Then it
 ends the Wayland display, and the app has to say so instead of vanishing (#187).

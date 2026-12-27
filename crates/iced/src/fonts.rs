@@ -89,6 +89,17 @@ pub fn available_families() -> &'static [String] {
     })
 }
 
+/// Give iced the fonts of [`BUNDLED_FAMILY`], as `run` does in the app. A test needs that
+/// before its first text, because the computer may have no fonts at all (#504).
+#[cfg(test)]
+pub fn load_bundled() {
+    let mut system = iced_graphics::text::font_system().write().unwrap();
+    for face in BUNDLED_FONT_FACES {
+        // iced leaves out a font that it has already got.
+        system.load_font((*face).into());
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

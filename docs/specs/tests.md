@@ -12,7 +12,7 @@ What the project tests, and what a passing run guarantees. How to write and run 
 
 - A test fails when the behaviour it is named after breaks. No test is marked `#[ignore]`.
 - A bug fix comes with a test that fails before the fix and passes after it (ADR-0103).
-- `cargo test` needs no window, no graphics card and no network.
+- `cargo test` needs no window, no graphics card, no network and no fonts on the computer.
 - The tests run on Linux, Windows and macOS, on both chips of each (ADR-0110).
 
 ### Kinds of tests
@@ -83,6 +83,8 @@ A change has every kind that applies to it (ADR-0103):
   earlier write. When such a report comes is up to macOS. The same goes for the write to another file, which
   keeps macOS from merging two writes (#512). Without it, the first of the two tests fails nearly every time if
   it runs alone on a Mac, but hardly ever together with the others.
+- No test: a new test that needs a font of the computer fails only where there is none. How to look for one
+  is in [`docs/testing.md`](../testing.md#the-shell).
 - Against a fresh count, on random input: `incremental_splices_match_a_full_recount`,
   `cached_totals_match_a_recount_after_every_rewrite_path`.
 - Interface: `clicking_new_opens_a_second_tab`, `find_button_reveals_the_find_bar`.

@@ -35,6 +35,11 @@ iced = { version = "0.14", default-features = false, features = [
     "advanced",
 ] }
 
+# The licences of the libraries are built into the program compressed, and the About panel
+# shows them (ADR-0277). build.rs compresses them and src/licences.rs unpacks them.
+# syntect brings it anyway.
+flate2 = "1"
+
 # For our copy of iced's editor widget, src/text_editor.rs (#34, ADR-0068). It reads the
 # scroll position from `iced_graphics::text::Editor::buffer().scroll()`. Both must be
 # exactly the versions that iced uses itself, or their types would not match iced's.
@@ -70,6 +75,9 @@ unexpected_cfgs = { level = "warn", check-cfg = [
 # lint refuse such a manifest; older ones warn that `lints.cargo` is unused and build on.
 [lints.cargo]
 redundant_homepage = "deny"
+
+[build-dependencies]
+flate2 = "1"
 
 [dev-dependencies]
 # Files and folders for tests that really write to the disk, such as the one that saves the

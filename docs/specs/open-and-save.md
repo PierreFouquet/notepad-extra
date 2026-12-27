@@ -65,12 +65,33 @@ How files are opened and saved. The app changes nothing in them that the user di
   have from Windows. On exFAT the file also gets the letters with which its name was typed, for example on
   the command line: `notes.txt` for `Notes.txt`. On FAT, a `.bat`, `.com` or `.exe` file that Linux shows as
   executable is no longer that after a save, until the drive is plugged in again (ADR-0264).
+- On Windows too, the old text stays in the file until all of the new one is on the drive. Then Windows
+  swaps the two files (ADR-0262). That goes for drives with NTFS, the usual file system of Windows, that
+  are in the computer or plugged into it. They need room for both texts, as on Linux.
+- Such a save keeps the access rights, the time at which the file was created, whether it is hidden, and
+  its extra streams, for example the note that it was downloaded. The file then belongs to the user who
+  saved it. If it was opened through a symbolic link, the link stays.
+- A crash on Windows can leave the second file there too. In the moment of the swap there is no file
+  under the name. If the crash comes right then, both texts are beside it: the new one in a file like
+  `notes.txt.525d152d2504878b.tmp`, the old one in `notes.txt.525d152d2504878b.old`. Another program that
+  opens the file in that moment does not find it, or hears that it is in use.
+- Some programs open every new file for a moment, such as a virus scanner. On Windows, a save waits for them,
+  but for no more than two seconds. If one still has the new file open after that and lets nobody write to
+  it, the save fails, and the old text stays in the file. The message names the new file, because it may
+  stay there with the new text (ADR-0272). If one keeps the old file open right after a swap, that stays
+  beside the file, as `notes.txt.525d152d2504878b.old`. The save has worked then.
+- On Windows, the text goes straight into the old file if a swap is not known to be safe. Then a full disk
+  or a crash can still leave it incomplete. That is so on network drives and on drives without NTFS, such
+  as a USB stick with FAT, if the file has a second name (a hard link), is compressed or encrypted, or is
+  open in another program, if the user may not delete it or a new one beside it, and if no new file can be
+  made in the folder (ADR-0262).
 - A save is done only when the text is on the drive, so a network drive that is full gives an error too. Its
   file can be cut off then, but the text is still in the tab, which stays unsaved. The system cannot wait
   for everything, for example not for a pipe or for some network drives. There, a save is done once the
   system has taken the text, and the app cannot make sure that it is on the drive (ADR-0269).
-- On Linux, a save also waits until the new file is in the place of the old one on the drive. So if the power
-  is cut right after a save, the file has the new text and not the old one (ADR-0264).
+- On Linux and Windows, a save also waits until the new file is in the place of the old one on the drive. So if
+  the power is cut right after a save, the file has the new text and not the old one (ADR-0264, ADR-0262). On
+  Windows it cannot wait while another program has the new file open and lets nobody write to it.
 - After a save the tab is no longer unsaved, and Undo still works. What was changed while the file
   was being written is unsaved then; see [unsaved changes](unsaved-changes.md).
 - Only one save of a file runs at a time, also if two tabs have the file by the same path. A save that
@@ -137,8 +158,9 @@ How files are opened and saved. The app changes nothing in them that the user di
 - #240: a message stays when another tab is selected, and does not name the file it is about.
   It also hides the status bar, so after a save was refused because of the encoding, the list that
   changes the encoding cannot be reached until the message is closed.
-- #397: on Windows and macOS, a save empties the file and then fills it. If the disk is full or the
-  app is ended in the middle of it, the file can be left incomplete (ADR-0236).
+- #397: on macOS, a save empties the file and then fills it. If the disk is full or the app is ended in
+  the middle of it, the file can be left incomplete (ADR-0236). On Windows, that can still happen where a
+  save does not swap (ADR-0262).
 - #437: on Linux, the same can happen on types of drives that nobody has tried yet, such as most of those
   that a program provides instead of the system (FUSE). It can also happen on Windows shares, NTFS disks,
   NFS, ZFS and sshfs. A swap was tried on these and lost something, so they stay as they are (ADR-0241).
@@ -147,6 +169,8 @@ How files are opened and saved. The app changes nothing in them that the user di
 - #510: on Windows, a save to a network drive that is full can still look as if it had worked, if the drive
   refuses to wait. The tab counts as saved, but the file on the drive is cut off. There is no second way to
   wait there (ADR-0269).
+- #397: on Windows, a power cut right after a save can damage an extra stream of the file, such as the note that
+  it was downloaded, but not the text (ADR-0262).
 - #465: if two tabs have one file under different names, for example through a hard link, neither knows
   that the other is saving it; see [unsaved changes](unsaved-changes.md).
 - #424: if a file is on a drive that hangs, the window can stand still; see [changes from
@@ -205,9 +229,35 @@ How files are opened and saved. The app changes nothing in them that the user di
   `io::tests::replacing::a_file_in_a_folder_that_may_not_be_listed_is_replaced`,
   `io::tests::replacing::a_read_only_file_is_not_replaced`,
   `io::tests::replacing::a_pipe_is_written_to_and_stays`.
+- On Windows:
+  `io::tests::replacing_on_windows::a_new_file_takes_over_what_belongs_to_the_old_one`,
+  `io::tests::replacing_on_windows::a_link_stays_and_the_file_behind_it_is_replaced`,
+  `io::tests::replacing_on_windows::until_the_swap_both_texts_are_whole`,
+  `io::tests::replacing_on_windows::if_a_swap_stops_halfway_the_old_file_gets_its_name_back`,
+  `io::tests::replacing_on_windows::a_save_to_an_extra_stream_leaves_the_file_itself_alone`,
+  `io::tests::replacing_on_windows::a_file_with_two_names_keeps_both`,
+  `io::tests::replacing_on_windows::a_program_that_has_the_file_open_sees_the_new_text`,
+  `io::tests::replacing_on_windows::a_file_with_an_unusual_attribute_keeps_it`,
+  `io::tests::replacing_on_windows::a_file_is_not_replaced_if_a_new_one_gets_other_attributes`,
+  `io::tests::replacing_on_windows::a_save_marks_the_file_for_backup_programs`,
+  `io::tests::replacing_on_windows::a_file_is_saved_where_no_other_can_be_made_beside_it`,
+  `io::tests::replacing_on_windows::a_file_in_a_folder_where_none_can_be_added_is_saved`,
+  `io::tests::replacing_on_windows::nothing_is_left_behind_where_nobody_may_delete_files`,
+  `io::tests::replacing_on_windows::a_file_is_saved_where_only_a_new_one_may_not_be_deleted`,
+  `io::tests::replacing_on_windows::a_file_that_the_user_may_only_read_is_not_replaced`,
+  `io::tests::replacing_on_windows::a_file_on_a_network_drive_is_not_replaced`,
+  `io::tests::replacing_on_windows::only_an_ntfs_drive_in_or_at_the_computer_is_known_to_be_safe`,
+  `io::tests::replacing_on_windows::a_program_that_looks_at_every_new_file_only_delays_the_save`,
+  `io::tests::replacing_on_windows::the_old_text_stays_unless_the_new_file_can_be_emptied`,
+  `io::tests::replacing_on_windows::a_new_file_that_stays_is_empty_after_any_error`,
+  `io::tests::a_change_is_tried_again_only_while_another_program_has_the_file_open`,
+  `io::tests::replacing_on_windows::a_read_only_file_is_not_replaced`,
+  `io::tests::replacing_on_windows::a_file_whose_name_is_not_unicode_is_saved`.
 - Waiting for the drive: `io::tests::replacing::a_save_that_does_not_swap_waits_for_the_disk`,
   `io::tests::replacing::a_save_that_swaps_waits_for_the_disk`,
-  `io::tests::replacing::a_save_waits_for_the_text_and_then_for_the_swap`,
+  `io::tests::replacing::a_save_waits_for_the_text_and_then_for_the_swap`, on Windows
+  `io::tests::replacing_on_windows::a_save_waits_for_the_text_and_then_for_the_swap` and
+  `io::tests::replacing_on_windows::a_save_works_although_a_program_opens_the_file_right_after_the_swap`,
   `io::tests::replacing::an_error_of_any_wait_is_an_error_of_the_save_and_leaves_a_whole_text`,
   `io::tests::replacing::an_error_that_comes_while_waiting_is_an_error_of_the_save`,
   `io::tests::replacing::a_save_to_a_full_drive_fails`,
@@ -266,7 +316,8 @@ How files are opened and saved. The app changes nothing in them that the user di
 - No test: the new file has the permissions of the old one from the start.
 - No test: what a disk holds after a power cut or when a stick is pulled out. The tests check only what a
   save waits for, and in which order. The rest was tried by hand in a virtual machine: every write of a save
-  was recorded, and the file was read as it was after each of them (ADR-0264).
+  was recorded, and the file was read as it was after each of them (ADR-0264). For Windows, a small disk was
+  copied right after each save, and the file was read from the copy (ADR-0262).
 - No test: something is already there under the name of the new file. The name is random, so a test
   cannot put anything there.
 - No test: a save to a disk with no room for even an empty file, and one to a real drive that is full
@@ -294,6 +345,13 @@ How files are opened and saved. The app changes nothing in them that the user di
   test may change. A test covers only how the app reads the mark from the answer of Linux, and clippy
   fails if the save does not ask for it any more. The save itself was tried by hand in a virtual machine,
   on ext4 and f2fs and through overlayfs.
+- No test: on Windows, a save on a full disk, on a drive without NTFS and on one that a program provides, since
+  a test may not make drives. Nor an app that is ended in the middle of a save. The tests for Windows need NTFS
+  where the temporary files are.
+- No test: on Windows, nobody else can read the new file while it is written.
+- Only if the user may make symbolic links, as on GitHub's machines: on Windows a link stays, and a save
+  through a link to an extra stream leaves the file itself alone. Only for an administrator, as there: a file
+  on a network drive is not replaced. Elsewhere these tests say that they see nothing, or too little.
 - Only if root runs the tests: a file of another owner keeps it. Only if an ordinary user runs them, as
   in CI: a read-only file is not replaced, a tag that may not be read stays, and a file in a folder that may
   not be listed is replaced.
@@ -315,6 +373,7 @@ How files are opened and saved. The app changes nothing in them that the user di
 | #407 | On Linux, a save also swaps on f2fs and bcachefs. ADR-0241 asks for a trial on real drives, but one on virtual sticks is enough here (#437). Besides what ADR-0236 names, a swap on f2fs loses the project number (for limits on room), as it does on ext4 and xfs, and also the hint how often the file will change and the mark "pinned". Windows shares, NTFS, NFS, ZFS and sshfs were tried too and stay as they are, because a swap lost something there (ADR-0241) | accepted |
 | #490 | A save always waits until the text is on the drive, also where it writes into the old file, and on every system. So a full network drive no longer passes for a save that worked: the message shows, and the text stays in the tab as unsaved. What cannot be waited for, such as a pipe, is not an error (ADR-0269). Full Windows shares and WebDAV drives on a Mac follow with #502. On Windows, a full network drive that refuses to wait still passes for a save that worked (#510) | accepted |
 | #498 | On Linux, a save does not take the encryption off a file that was moved out of an encrypted folder. A new file would not be encrypted there, so the save writes into the old one, as it does where a new file would lose something else (ADR-0236) | accepted |
+| #397 | On Windows, a full disk or a crash during a save no longer cuts the file off, if it is on a drive with NTFS in or at the computer. The save writes a new file beside the old one, waits until it is on the drive, and lets Windows swap the two. The core does that with the crate `winsafe`. The new file keeps the access rights, the creation time, the hidden mark and the extra streams. Where a swap is not known to be safe, a save writes into the old file as before, for example if the file has a second name or another program has it open (ADR-0262). macOS stays as it is | accepted |
 | #502 | On a Mac, a save to a Windows share or a WebDAV drive that is full fails too, and the text stays in the tab as unsaved. These drives refuse the strictest way to wait, so the save then asks for the ordinary one. This takes the `rustix` crate, which is new in the Mac version. On a drive that refuses both, a save still counts as done (ADR-0270) | accepted |
 | #211 | Right before each save, the app looks at the file once more, and asks if another program changed or moved it (ADR-0271); see [changes from outside](changes-from-outside.md) | accepted |
 | #211 | If a tab was closed with `Don’t Save` while a save was running, and that save does not work, for example because another program has changed the file or the disk is full, the text comes back as a new unsaved tab without a file (ADR-0274) | accepted |

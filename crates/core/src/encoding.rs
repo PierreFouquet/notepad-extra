@@ -20,6 +20,7 @@ use encoding_rs::{
     SHIFT_JIS, UTF_8, UTF_16BE, UTF_16LE, WINDOWS_1252,
 };
 use std::collections::HashMap;
+use std::ops::Range;
 
 /// The encoding of a document, and whether its file starts with a BOM.
 ///
@@ -187,7 +188,9 @@ impl Decode {
 ///    one is not ASCII.
 /// 3. The **guess of [`chardetng`]**, which always names an encoding: Windows-1252
 ///    if it recognises nothing (ADR-0144). For a large file it is made from the first
-///    part, if the rest is valid in that encoding too (ADR-0259).
+///    part, if the rest is valid in that encoding too (ADR-0259). Before a text is taken
+///    for Windows-1252, it is checked whether it is one in `GBK`, `Shift_JIS` or the like
+///    that ends in the middle of a letter (ADR-0267).
 ///
 /// Bytes that are not valid in that encoding become U+FFFD, and the `bool` is `true`.
 /// Saving the text over the file then loses those bytes (ADR-0224).
@@ -242,18 +245,10 @@ fn decode_owned(mut bytes: Vec<u8>, had: Option<FileEncoding>) -> (String, FileE
             err.into_bytes()
         }
     };
-    if let Some(had) = had {
-        let mut decoder = had.enc.new_decoder_without_bom_handling();
-        // No byte becomes more than three, and `encoding_rs` wants a few more to be free
-        // than it writes.
-        let mut text = String::with_capacity(3 * bytes.len() + 3);
-        // With `false`, a letter that is cut off at the end is no error.
-        let (result, _) = decoder.decode_to_string_without_replacement(&bytes, &mut text, false);
-        if result == DecoderResult::InputEmpty {
-            // Now it is, and it becomes U+FFFD.
-            let (.., lossy) = decoder.decode_to_string(b"", &mut text, true);
-            return (text, had, lossy);
-        }
+    if let Some(had) = had
+        && let Some((text, cut_off)) = decode_up_to_a_cut(&bytes, had.enc)
+    {
+        return (text, had, cut_off);
     }
     // Both ISO-2022-JP and UTF-8 may be guessed (ADR-0248). Valid UTF-8 never gets
     // here, because ASCII always fits UTF-16.
@@ -271,17 +266,75 @@ fn decode_owned(mut bytes: Vec<u8>, had: Option<FileEncoding>) -> (String, FileE
         if part.len() >= GUESSED_FROM.max(fed) {
             detector.feed(&part, false);
             let enc = detector.guess(None, Utf8Detection::Allow);
-            if let Some(text) = enc.decode_without_bom_handling_and_without_replacement(&bytes) {
-                return (text.into_owned(), FileEncoding { enc, bom: false }, false);
+            if let Some((text, cut_off)) = decode_up_to_a_cut(&bytes, enc)
+                && (!cut_off || looks_cut_off(&bytes))
+            {
+                return (text, FileEncoding { enc, bom: false }, cut_off);
             }
             fed += part.len();
             part.clear();
         }
     }
-    detector.feed(&part, true);
+    detector.feed(&part, false);
+    // Until it knows that the file ends here, a letter that is cut off rules out nothing.
+    let if_cut_off = detector.guess(None, Utf8Detection::Allow);
+    detector.feed(b"", true);
     let enc = detector.guess(None, Utf8Detection::Allow);
+    if enc == WINDOWS_1252
+        && if_cut_off != enc
+        && looks_cut_off(&bytes)
+        && let Some((text, true)) = decode_up_to_a_cut(&bytes, if_cut_off)
+    {
+        let enc = if_cut_off;
+        return (text, FileEncoding { enc, bom: false }, true);
+    }
     let (text, lossy) = enc.decode_without_bom_handling(&bytes);
     (text.into_owned(), FileEncoding { enc, bom: false }, lossy)
+}
+
+/// Decode `bytes` in `enc`, or return `None` if some of them are not valid in it. A letter
+/// that is cut off at the end is allowed. It becomes one U+FFFD, and the `bool` is `true`.
+fn decode_up_to_a_cut(bytes: &[u8], enc: &'static Encoding) -> Option<(String, bool)> {
+    let mut decoder = enc.new_decoder_without_bom_handling();
+    // No byte becomes more than three, and `encoding_rs` wants a few more to be free
+    // than it writes.
+    let mut text = String::with_capacity(3 * bytes.len() + 3);
+    // With `false`, a letter that is cut off at the end is no error.
+    let (result, _) = decoder.decode_to_string_without_replacement(bytes, &mut text, false);
+    if result != DecoderResult::InputEmpty {
+        return None;
+    }
+    // Now it is, and it becomes U+FFFD.
+    let (.., cut_off) = decoder.decode_to_string(b"", &mut text, true);
+    Some((text, cut_off))
+}
+
+/// Whether `bytes` are more likely a text in `GBK`, `Shift_JIS` or the like that ends in
+/// the middle of a letter than one in Windows-1252. The numbers are those of ADR-0267.
+fn looks_cut_off(bytes: &[u8]) -> bool {
+    let Some(&last) = bytes.last().filter(|last| !last.is_ascii()) else {
+        return false;
+    };
+    // Windows-1252 has nearly all of its letters from 0xC0 on, and its signs before that.
+    // Read in it, a Chinese word looks like `·þÎñ`, with letters and signs side by side.
+    let mut seen = [false; 256];
+    seen[usize::from(last)] = true;
+    let mut seen_pairs = vec![false; 1 << 16];
+    let mut pairs = 0;
+    for pair in bytes.windows(2) {
+        let (a, b) = (pair[0], pair[1]);
+        seen[usize::from(a)] = true;
+        if a.min(b) >= 0x80 && (a < 0xC0) != (b < 0xC0) {
+            let seen_before = &mut seen_pairs[usize::from(a) << 8 | usize::from(b)];
+            pairs += usize::from(!*seen_before);
+            *seen_before = true;
+            if pairs == 10 {
+                return true;
+            }
+        }
+    }
+    let different = |range: Range<usize>| seen[range].iter().filter(|&&seen| seen).count();
+    pairs >= 4 && 3 * different(0x80..0xC0) >= different(0x80..256)
 }
 
 /// Decode `bytes` as `want` for "Reopen as…". A BOM of that encoding is not part of
@@ -480,7 +533,7 @@ fn codes_by_text(enc: &'static Encoding) -> HashMap<String, Vec<u8>> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use encoding_rs::{BIG5, ISO_2022_JP};
+    use encoding_rs::{BIG5, EUC_KR, ISO_2022_JP};
     use proptest::prelude::*;
 
     fn fe(label: &str) -> FileEncoding {
@@ -536,6 +589,7 @@ EUC-KR: 다른 프로그램이 파일을 변경했습니다. 다시 불러올까
     /// (ADR-0137).
     mod reference {
         use super::super::*;
+        use std::collections::BTreeSet;
 
         pub fn decode(bytes: &[u8]) -> (String, FileEncoding, bool) {
             if let Some((enc, bom_len)) = Encoding::for_bom(bytes) {
@@ -553,11 +607,35 @@ EUC-KR: 다른 프로그램이 파일을 변경했습니다. 다시 불러올까
                 let (text, lossy) = UTF_8.decode_without_bom_handling(bytes);
                 return (text.into_owned(), FileEncoding::default(), lossy);
             }
-            let mut detector = EncodingDetector::new(Iso2022JpDetection::Allow);
-            detector.feed(bytes, true);
-            let enc = detector.guess(None, Utf8Detection::Allow);
+            let [enc, if_cut_off] = [true, false].map(|last| {
+                let mut detector = EncodingDetector::new(Iso2022JpDetection::Allow);
+                detector.feed(bytes, last);
+                detector.guess(None, Utf8Detection::Allow)
+            });
             let (text, lossy) = enc.decode_without_bom_handling(bytes);
-            (text.into_owned(), FileEncoding { enc, bom: false }, lossy)
+            let first = (text.into_owned(), FileEncoding { enc, bom: false }, lossy);
+            // The conditions of ADR-0267, one after the other.
+            if enc != WINDOWS_1252 || bytes.last().is_none_or(u8::is_ascii) {
+                return first;
+            }
+            let pairs = bytes.iter().zip(&bytes[1..]);
+            let pairs = pairs.filter(|(a, b)| **a.min(b) >= 0x80 && (**a < 0xC0) != (**b < 0xC0));
+            let different: BTreeSet<u8> = bytes.iter().copied().filter(|&b| b >= 0x80).collect();
+            let signs = different.range(..0xC0).count();
+            let pairs = pairs.collect::<BTreeSet<_>>().len();
+            if pairs < 4 || pairs < 10 && signs * 3 < different.len() {
+                return first;
+            }
+            let (text, lossy) = if_cut_off.decode_without_bom_handling(bytes);
+            let mut decoder = if_cut_off.new_decoder_without_bom_handling();
+            let mut unused = String::with_capacity(3 * bytes.len() + 3);
+            let (result, _) =
+                decoder.decode_to_string_without_replacement(bytes, &mut unused, false);
+            if !lossy || result != DecoderResult::InputEmpty {
+                return first;
+            }
+            let enc = if_cut_off;
+            (text.into_owned(), FileEncoding { enc, bom: false }, true)
         }
 
         /// [`Decode::Keep`], word for word as in ADR-0247.
@@ -612,6 +690,16 @@ EUC-KR: 다른 프로그램이 파일을 변경했습니다. 다시 불러올까
     /// that the real decoders agree (#126).
     #[test]
     fn reference_oracles_agree_with_the_decoders_on_every_branch() {
+        // Texts for which the encoding is guessed twice (ADR-0267): one in GBK that ends in
+        // the middle of a letter, the same with too few letters, and a Korean one that is
+        // complete.
+        let [mut long, mut short] = ["服务已启动错误", "服务"].map(|text| save(text, GBK).unwrap());
+        long.push(0xA1);
+        short.push(0xA1);
+        for bytes in [long, short, save("대상 오", EUC_KR).unwrap()] {
+            assert_eq!(reference::decode(&bytes), decode(&bytes));
+        }
+
         // Valid UTF-8 without a BOM.
         let plain = b"plain ascii, valid utf-8".to_vec();
         assert_eq!(reference::decode(&plain), decode(&plain));
@@ -847,6 +935,87 @@ EUC-KR: 다른 프로그램이 파일을 변경했습니다. 다시 불러올까
         .concat();
         let (_, encoding, lossy) = decode(&bytes);
         assert_eq!((encoding.label(), lossy), ("windows-1251", false));
+    }
+
+    #[test]
+    fn a_text_that_is_cut_off_in_a_letter_is_recognised() {
+        // Regression (#468): a log is often read while a program is still writing it. The
+        // last five texts are Chinese, Japanese and Korean ones.
+        for (encoding, text, line) in texts().skip(19) {
+            let two = line.repeat(2);
+            for end in line.len()..two.len() {
+                let (shown, cut_off) = encoding.enc.decode_without_bom_handling(&two[..end]);
+                let expected = (shown.into_owned(), encoding, cut_off);
+                assert_eq!(decode(&two[..end]), expected);
+                // Once the rest is written, `Reload` shows all of it.
+                let whole = Decode::Keep(encoding).decode(two.clone());
+                assert_eq!(whole, Ok((text.repeat(2), encoding, false)));
+            }
+        }
+    }
+
+    #[test]
+    fn a_large_log_that_is_cut_off_is_recognised_by_its_first_part() {
+        // After 1 MB in GBK comes some EUC-JP, which is valid in GBK too, and half a letter. All
+        // of it together would be taken for EUC-JP (ADR-0259, ADR-0267).
+        let chinese = save("服务\n", GBK).unwrap();
+        let japanese = save("ファイルが変更されました\n", EUC_JP).unwrap();
+        let bytes = [
+            chinese.repeat(GUESSED_FROM / chinese.len() + 1),
+            japanese.repeat(5_000),
+            b"\xce".to_vec(),
+        ]
+        .concat();
+        let (read, encoding, lossy) = decode(&bytes);
+        assert_eq!((encoding, lossy), (fe("GBK"), true));
+        assert!(read.starts_with("服务") && read.ends_with("\n\u{FFFD}"));
+    }
+
+    #[test]
+    fn a_jumble_has_ten_pairs_or_four_and_a_third_of_signs() {
+        // The numbers of ADR-0267, each just met and just missed. `€` is 80, the first sign in
+        // Windows-1252, `¿` is BF, the last one, and `À` is C0, the first letter.
+        for (text, jumble) in [
+            // Ten different pairs, with one sign.
+            ("À¿ Á¿ Â¿ Ã¿ Ä¿ Å¿ Æ¿ Ç¿ È¿ É¿", true),
+            ("À¿ Á¿ Â¿ Ã¿ Ä¿ Å¿ Æ¿ Ç¿ È¿ À¿", false),
+            // Four pairs, with two signs among six different ones, and among seven.
+            ("À¿ Á¿ Â€ Ã€", true),
+            ("À¿ Á¿ Â€ Ã€ Ä", false),
+            // Three pairs.
+            ("À¿ Á¿ Â€", false),
+        ] {
+            let bytes = save(text, WINDOWS_1252).unwrap();
+            assert_eq!(looks_cut_off(&bytes), jumble, "{text}");
+        }
+    }
+
+    #[test]
+    fn a_text_that_only_looks_cut_off_in_a_letter_keeps_its_encoding() {
+        // Without one of the conditions of ADR-0267, each of these would be read as
+        // Chinese or Korean.
+        let letters = "ÍòÐóÑöÓúÚüáœçªéºíÁñÉ\n";
+        let short = format!("{letters}Atenuació");
+        let long = letters.repeat(GUESSED_FROM / 21 + 1) + "Atenuació";
+        for (encoding, text) in [
+            // The first guess is right.
+            ("windows-1251", "Ініціал"),
+            // A letter and a sign are side by side only twice.
+            ("Windows-1252", "German (Bone, »ß«"),
+            // Many different letters, but only three signs.
+            ("Windows-1252", &short),
+            // The same letters again and again. The first part looks Chinese too.
+            ("Windows-1252", &long),
+        ] {
+            let enc = Encoding::for_label(encoding.as_bytes()).unwrap();
+            let bytes = save(text, enc).unwrap();
+            let encoding = FileEncoding { enc, bom: false };
+            assert_eq!(decode(&bytes), (text.to_string(), encoding, false));
+        }
+        // GB 18030 has letters of four bytes. After two of them, the last byte is ASCII.
+        let mut bytes = save("服务已启动错误", GBK).unwrap();
+        bytes.extend_from_slice(b"\x81\x30");
+        assert_eq!(decode(&bytes).1, fe("Windows-1252"));
     }
 
     #[test]
@@ -1414,6 +1583,12 @@ EUC-KR: 다른 프로그램이 파일을 변경했습니다. 다시 불러올까
                     r#"(?-u:([aN1.,'" ]{0,4}([\x80-\xFF]{0,3}|[\xE0-\xFA]{2,4})[ ,.'"\n]?){0,8})"#,
                 )
                 .unwrap(),
+                // Chinese in GBK, half of the time without the last byte (#468).
+                ("[a服务已启动错误文件]{0,12}", 0..2usize).prop_map(|(text, cut)| {
+                    let mut bytes = save(&text, GBK).unwrap();
+                    bytes.truncate(bytes.len().saturating_sub(cut));
+                    bytes
+                }),
             ],
         ) {
             let bytes: Vec<u8> = prefix.into_iter().chain(body).collect();

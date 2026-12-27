@@ -256,11 +256,14 @@ Code, scripts and rules point to a decision by its number, such as ADR-0030.
 | [0252](0252-the-core-says-where-the-caret-goes.md) | A change by the core is made in the editor's copy, and the core says where the caret goes | accepted |
 | [0259](0259-a-large-file-is-guessed-from-its-first-part.md) | The encoding of a large file is guessed from its first part | accepted |
 | [0261](0261-shift-tab-works-on-the-carets-line.md) | Without several lines selected, Shift+Tab works on the caret's line | accepted |
+| [0262](0262-windows-swaps-files-through-winsafe.md) | On Windows, a save lets the system swap the files, through the winsafe crate | accepted |
 | [0263](0263-cosmic-text-with-fixes-not-yet-released.md) | Our copy of cosmic-text may carry small fixes of our own | accepted |
 | [0264](0264-a-save-swaps-on-fat-too.md) | A save swaps on FAT and exFAT too, and waits until the swap is on the disk | accepted |
 | [0265](0265-each-dependency-list-holds-what-its-reader-needs.md) | Each dependency list holds the crates that its reader needs | accepted |
 | [0266](0266-a-tab-is-drawn-four-columns-wide.md) | A tab is drawn four columns wide | accepted |
+| [0267](0267-a-chinese-japanese-or-korean-text-may-be-cut-off.md) | A Chinese, Japanese or Korean text may end in the middle of a letter | accepted |
 | [0269](0269-a-save-is-done-when-the-text-is-on-the-drive.md) | A save is done when the text is on the drive | accepted |
 | [0270](0270-on-a-mac-a-save-has-a-second-way-to-wait.md) | On a Mac, a save asks for the ordinary wait if the strict one is refused | accepted |
 | [0271](0271-a-save-looks-at-the-file-first.md) | A save looks at the file right before it writes | accepted |
+| [0272](0272-a-save-on-windows-fails-if-the-new-file-is-kept-open.md) | On Windows, a save fails if another program does not let go of the new file | accepted |
 | [0274](0274-a-saved-text-comes-back-as-a-tab.md) | A saved text whose tab is gone comes back as an unsaved tab | accepted |

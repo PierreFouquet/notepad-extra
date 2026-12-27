@@ -88,8 +88,6 @@ GitHub in the [spec for releases](releases.md).
 - Install and open: `packaging/smoke-linux.sh`, `packaging/smoke-windows.ps1`,
   `packaging/smoke-macos.sh`.
 - Open from the menu of a desktop: `packaging/smoke-desktop.sh`.
-- No test: only a Mac can attach a disk image. The macOS jobs of `packaging.yml` run `smoke-macos.sh`,
-  but they pass with either command, and only their logs show which one was used.
 - Every supported release has its jobs: `packaging/smoke-matrix.sh --self-test`.
 - Downloads of an image, and the installs: `packaging/try-again.sh --self-test`.
 - No test: `packaging.yml` runs that self-test, downloads the image that the test uses, with the same
@@ -119,4 +117,4 @@ GitHub in the [spec for releases](releases.md).
 | #389 | The man page names every shortcut of the app. Ctrl+Q was missing, and Tab and Shift+Tab are new (#223) | accepted |
 | #428 | The download of an image and the two installs are tried again by one script, and its self-test covers all three | accepted |
 | #276 | The two Linux package tests take the window title, the pattern for a crash and the filter for Wayland lines from one file that both read, and a test fails if one of the four package tests no longer looks for what the app writes | accepted |
-| #205 | The test of the `.dmg` mounts and unmounts the image with `diskutil`, because macOS 27 deprecates `hdiutil`, and uses `hdiutil` where `diskutil` cannot do it | accepted |
+| #205 | The test of the `.dmg` mounts and unmounts the image with `diskutil`, because macOS 27 deprecates `hdiutil` | accepted |

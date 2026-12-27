@@ -49,6 +49,10 @@ before:
 - The file's path is not valid Unicode, because `winsafe` takes paths as text.
 - No new file can be made in the folder, or Windows refuses the swap.
 
+Backup programs take away the mark "changed since the last backup". Every new file has it, and writing into
+a file sets it. So a save first gives it to an old file that lacks it. Otherwise the first save after each
+backup would write into the old file.
+
 If the new file cannot be written or swapped in for any other reason, such as a full disk, the save fails
 and the old file stays.
 

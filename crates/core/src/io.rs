@@ -289,8 +289,7 @@ fn swap_in_with(
         created => created?,
     };
     // They differ if the folder compresses every new file, for example, and the old one is not
-    // compressed. Or the old one has no `ARCHIVE`, the mark for backup programs that a file has
-    // changed. Every new file has it, and writing into the old one sets it.
+    // compressed.
     if file.metadata()?.file_attributes() != attributes {
         return Ok(false);
     }
@@ -327,7 +326,8 @@ fn swap_in_with(
 }
 
 /// The file behind `path`, with all links followed, and its attributes. `None` if a new file in
-/// its place would lose something, or if this cannot be found out (ADR-0262).
+/// its place would lose something, or if this cannot be found out (ADR-0262). The file gets the
+/// mark for backup programs that it has changed, as if it was written into.
 #[cfg(windows)]
 fn replaceable(path: &Path) -> Option<(String, u32)> {
     use co::{DISPOSITION, DRIVE, FILE_ATTRIBUTE, FILE_VOL, GENERIC};
@@ -377,7 +377,12 @@ fn replaceable(path: &Path) -> Option<(String, u32)> {
         | FILE_ATTRIBUTE::NOT_CONTENT_INDEXED;
     // With a second name (a hard link), the other one would keep the old text.
     let only_name = file.nNumberOfLinks == 1;
-    (only_name && !attributes.has(!usual)).then(|| (target, attributes.raw()))
+    if !only_name || attributes.has(!usual) {
+        return None;
+    }
+    let changed = attributes & !FILE_ATTRIBUTE::NORMAL | FILE_ATTRIBUTE::ARCHIVE;
+    winsafe::SetFileAttributes(&target, changed).ok()?;
+    Some((target, changed.raw()))
 }
 
 /// Always `false`. On macOS a new file would lose tags and access rights, and the standard
@@ -1531,9 +1536,10 @@ mod tests {
             let dir = tempdir().expect("tempdir");
             let path = dir.path().join("a.txt");
             fs::write(&path, "old").expect("seed the file");
+            // As a backup program leaves it.
             set_attributes(&path, FILE_ATTRIBUTE::NORMAL);
-            write_file_bytes(&path, b"new").expect("save");
-            assert!(attributes(&path).has(FILE_ATTRIBUTE::ARCHIVE));
+            check_replaced(&path);
+            assert_eq!(attributes(&path), FILE_ATTRIBUTE::ARCHIVE);
         }
 
         #[test]

@@ -46,6 +46,8 @@ The list it points to (<https://aka.ms/vs/17/redistribution>) does not name the 
   copied by hand.
 - The file is not complete in the strict sense: a notice at the top of a source file can be missing,
   and Microsoft's C runtime is not in it. A distribution that wants the notices reads the sources.
-- What Microsoft's terms mean for a GPL program has not been looked at.
+- A GPL program may be linked with Microsoft's C runtime and passed on, says the GNU project
+  (<https://www.gnu.org/licenses/gpl-faq.html#WindowsRuntimeAndGPL>, read on 2026-12-27). The question
+  there is about the DLLs. It says nothing about a runtime that is linked statically, as ours is.
 - libfuse, in the AppImage's runtime, is under the LGPL-2.1 and linked statically. The file holds its
   text. What else the LGPL asks of whoever passes the AppImage on has not been looked at.

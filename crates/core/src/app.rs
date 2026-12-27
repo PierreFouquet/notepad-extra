@@ -6756,8 +6756,8 @@ mod tests {
         /// Whatever the order of messages, a file that another program has changed, or
         /// that has bytes that could not be read (#214), is written only after
         /// "Overwrite" or to a path that the user has just picked. If that is the file
-        /// with the unreadable bytes itself, the app asks all the same. There is never
-        /// more than one question about overwriting at a time, and the app quits only
+        /// with the unreadable bytes itself, the app asks all the same. No message brings
+        /// up more than one question about overwriting, and the app quits only
         /// when nothing is unsaved. The test keeps a list of the unreadable files itself
         /// and does not ask `lossy()`. Some saves find a version that nobody has reported
         /// (#211).
@@ -7566,8 +7566,10 @@ mod tests {
         /// The files that hold or have held something that no save has put there.
         strange: HashSet<PathBuf>,
         running: Vec<Running>,
-        /// The open questions, the first one with what was in the file when it came up.
-        overwrite: Option<(TabId, Option<String>)>,
+        /// The questions about overwriting, each with what was in the file when it came up. The
+        /// window shows the first one, and the others wait (ADR-0275).
+        overwrite: Vec<(TabId, Option<String>)>,
+        /// The open file pickers.
         picking: Vec<TabId>,
         /// The file that a tab was sent to last.
         place: HashMap<TabId, PathBuf>,
@@ -7641,6 +7643,7 @@ mod tests {
                 _ => None,
             };
             let is_held_back = matches!(message, Message::SaveHeldBack { .. });
+            let by_itself = matches!(message, Message::FileSaved { .. });
             for doc in &s.docs {
                 if saves == Some(doc.id) || matches!(message, Message::QuitSaveAll) {
                     let text = (doc.id, doc.content().to_string());
@@ -7667,7 +7670,7 @@ mod tests {
                 .iter()
                 .any(|e| matches!(e, Effect::ConfirmOverwrite { .. }));
             // The question about a file goes away with its tab (#313).
-            self.overwrite.take_if(|asked| !is_in(s, asked.0));
+            self.overwrite.retain(|asked| is_in(s, asked.0));
             for doc in &before {
                 let Some(path) = self.place.get(&doc.id).cloned() else {
                     continue;
@@ -7719,16 +7722,10 @@ mod tests {
                         let is_users = saves.is_some() || is_held_back;
                         prop_assert!(is_users || self.save_all, "nobody has saved it");
                         let there = self.files.get(&self.place[&id]).cloned();
-                        if let Some((old, _)) = self.overwrite.replace((id, there))
-                            && old != id
-                        {
-                            // Only the user's own save may call quitting off with that.
-                            let quitting = self.quitting;
-                            self.abandon(s, old)?;
-                            if !is_users {
-                                self.quitting = quitting;
-                            }
-                        }
+                        self.overwrite.retain(|asked| asked.0 != id);
+                        let last = self.overwrite.len();
+                        let place = if by_itself { last } else { 0 };
+                        self.overwrite.insert(place, (id, there));
                     }
                     Effect::Quit => {
                         prop_assert!(self.quitting.is_some(), "nobody has quit");
@@ -7763,7 +7760,7 @@ mod tests {
             }
             // Whatever waits can still go on: its save is on its way, or the user is asked.
             for id in s.pending_quit.iter().flatten().chain(&s.pending_close) {
-                let is_asked = self.overwrite.as_ref().is_some_and(|asked| asked.0 == *id);
+                let is_asked = self.overwrite.iter().any(|asked| asked.0 == *id);
                 let is_asked = is_asked || self.picking.contains(id);
                 let goes_on = is_in(s, *id) && (is_asked || s.is_being_saved(*id));
                 prop_assert!(goes_on, "{} waits for nothing", id);
@@ -7795,7 +7792,7 @@ mod tests {
             self.quitting = self.quitting.map(|_| false);
         }
 
-        /// The question about overwriting is cancelled, or another one takes its place.
+        /// The question about overwriting is cancelled, or the file picker is closed.
         fn abandon(&mut self, s: &mut State, id: TabId) -> Result<(), TestCaseError> {
             self.may_stay_open(id);
             self.send(s, Message::SaveAbandoned { id })
@@ -7805,7 +7802,7 @@ mod tests {
         fn pick(&mut self, s: &mut State, id: TabId, path: &str) -> Result<(), TestCaseError> {
             let path = PathBuf::from(path);
             self.picking.retain(|&picking| picking != id);
-            self.overwrite.take_if(|asked| asked.0 == id);
+            self.overwrite.retain(|asked| asked.0 != id);
             self.send(s, Message::SavePathChosen { id, path })
         }
 
@@ -7954,10 +7951,10 @@ mod tests {
                 self.files.insert(path.clone(), content.clone());
                 // What has waited may write over that, and so may an answer that comes later.
                 let there = Some(content.clone());
-                if let Some((id, asked_about)) = &mut self.overwrite
-                    && self.place.get(id) == Some(&path)
-                {
-                    asked_about.clone_from(&there);
+                for (id, asked_about) in &mut self.overwrite {
+                    if self.place.get(id) == Some(&path) {
+                        asked_about.clone_from(&there);
+                    }
                 }
                 for save in s.saves.iter().filter(|save| save.path == path) {
                     if let Some(Effect::WriteFile { id, .. }) = save.waiting {
@@ -8050,7 +8047,8 @@ mod tests {
         /// The user goes on until nothing is left to answer, and every write works.
         fn finish(&mut self, s: &mut State) -> Result<(), TestCaseError> {
             while !self.has_quit {
-                if let Some(asked) = self.overwrite.take() {
+                if !self.overwrite.is_empty() {
+                    let asked = self.overwrite.remove(0);
                     self.overwrite(s, asked)?;
                 } else if let Some(id) = self.picking.pop() {
                     self.pick(s, id, &format!("/t/{id}.txt"))?;
@@ -8168,7 +8166,8 @@ mod tests {
                     w.send(&mut s, Message::QuitDiscardAll { counted })?;
                 }
                 16 | 17 => {
-                    if let Some(asked) = w.overwrite.take() {
+                    if !w.overwrite.is_empty() {
+                        let asked = w.overwrite.remove(0);
                         if kind == 16 {
                             w.abandon(&mut s, asked.0)?;
                         } else {

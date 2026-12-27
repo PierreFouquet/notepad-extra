@@ -109,7 +109,7 @@ keeps it when the file is saved, and never loses a letter by saving in one that 
   that unsaved edits will be lost, so there is only one.
 - The question about unsaved changes goes away in the same cases as the one about a large file, and
   also when the tab has none any more, because Undo has taken them back. The file is not read again
-  then. If large files are waiting for an answer, it comes before them.
+  then. If the app is asking about something else already, it comes first (ADR-0275).
 - Afterwards the tab is not unsaved, and its undo history is empty.
 - In an `Untitled` tab it does nothing.
 - `Reload`, after another program changed the file, keeps the encoding unless the bytes show a different

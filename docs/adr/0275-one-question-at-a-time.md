@@ -29,7 +29,7 @@ The window shows one question at a time, and the others wait.
   file, or quitting asks once more.
 - A save can also find out right before it writes that the file has changed (ADR-0271). It then asks at once,
   as if that had been known when the user pressed `Save`.
-- Several large files are asked about in the order in which they were opened (#148).
+- Several large files keep the order in which they were opened (#148).
 - Each question is there once. One that has no point any more goes away, also while it waits: its tab was
   closed or saved, or nothing is unsaved.
 

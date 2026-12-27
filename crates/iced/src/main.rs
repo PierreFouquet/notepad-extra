@@ -36,7 +36,7 @@ use notepad_core::{DiskMeta, DiskStatus, Effect, FileToRead, FindOption, Look, T
 use std::borrow::Cow;
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::io::ErrorKind;
-use std::mem::discriminant;
+use std::mem::{Discriminant, discriminant};
 use std::ops::RangeInclusive;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -467,14 +467,10 @@ enum Message {
         file: FileToRead,
         result: Result<(DiskMeta, Vec<u8>), String>,
     },
-    /// The user said yes to loading the first file that waits in [`Shell::confirm_load`]
-    /// (#102, #212). It is read again (#210) and loads like any other file. The next one
-    /// waiting then gets the bar (#148). The number is the [`PendingLoad::id`] of the file
-    /// that the bar showed.
+    /// The user said yes to loading the file of the [`PendingLoad`] with this id
+    /// (#102, #212). It is read again (#210) and loads like any other file.
     LoadConfirmed(u64),
-    /// The user said no: drop the first file that waits and leave the tabs as they are.
-    /// The next one waiting then gets the bar (#148). The number is the id of the file
-    /// that the bar showed, as above.
+    /// The user said no to loading that file. The tabs stay as they are.
     LoadCancelled(u64),
     /// The "save as" dialog for document `id` was closed (`None` = cancelled).
     SavePicked {
@@ -767,8 +763,41 @@ enum OverwriteChoice {
     Cancel,
 }
 
+/// A question that the user has to answer. It is a bar in the window, not a native dialog
+/// (ADR-0007), and the window shows one at a time (ADR-0275).
+#[derive(Debug, Clone)]
+enum Question {
+    Close(PendingClose),
+    /// Quit, although these documents are unsaved (#69)? The question comes with the core's
+    /// [`Effect::ConfirmQuit`], and [`Shell::refresh_questions`] keeps the list right.
+    Quit(Vec<TabId>),
+    Load(PendingLoad),
+    Overwrite(PendingOverwrite),
+}
+
+impl Question {
+    /// What tells one question from another: its kind, and the tab or the file it is about.
+    fn key(&self) -> (Discriminant<Question>, u64) {
+        let about = match self {
+            Question::Close(close) => close.id,
+            Question::Quit(_) => 0,
+            Question::Load(load) => load.id,
+            Question::Overwrite(save) => save.id,
+        };
+        (discriminant(self), about)
+    }
+
+    /// The tab whose file it would load again or overwrite.
+    fn tab_of_file(&self) -> Option<TabId> {
+        match self {
+            Question::Load(load) => load.file.tab,
+            Question::Overwrite(save) => Some(save.id),
+            Question::Close(_) | Question::Quit(_) => None,
+        }
+    }
+}
+
 /// A document that waits for the user's answer to "close with unsaved changes?" (#31).
-/// The question is a bar in the window, not a native dialog (ADR-0007).
 #[derive(Debug, Clone)]
 struct PendingClose {
     id: TabId,
@@ -792,8 +821,7 @@ const LARGE_FILE_LINE_BYTES: usize = 500_000;
 
 /// A file that is loaded only if the user says yes, because it is large (#102, #236) or
 /// because "Reopen as…" would throw away the unsaved changes of its tab (#212). It does
-/// not hold the text, because a yes loads what is in the file by then (#210). The
-/// question is a bar in the window (ADR-0007).
+/// not hold the text, because a yes loads what is in the file by then (#210).
 #[derive(Debug, Clone)]
 struct PendingLoad {
     /// A different number for each waiting file, so that an answer only counts for the
@@ -981,8 +1009,7 @@ fn splice_buffer(
 
 /// A document whose save waits for an answer. The file has changed on disk since we
 /// loaded or saved it (#51, ADR-0271), or some of its bytes could not be read (#214,
-/// ADR-0224), so the core sent [`Effect::ConfirmOverwrite`] instead of writing. The
-/// question is a bar in the window, like [`PendingClose`].
+/// ADR-0224), so the core sent [`Effect::ConfirmOverwrite`] instead of writing.
 #[derive(Debug, Clone)]
 struct PendingOverwrite {
     id: TabId,
@@ -1207,25 +1234,11 @@ struct Shell {
     /// selected (#231). A word and a match are selected in the same way, but only the word
     /// becomes the new search text.
     word_clicked: bool,
-    /// The tab that waits for an answer before it closes, if any (#31). [`Shell::view`]
-    /// shows the bar for it.
-    confirm_close: Option<PendingClose>,
-    /// Which documents are unsaved while *quitting* waits for an answer (#69), or
-    /// `None` if nobody wants to quit. The question comes with the core's
-    /// [`Effect::ConfirmQuit`], [`Shell::refresh_questions`] keeps the list right, and
-    /// [`Shell::view`] shows the bar with their number.
-    confirm_quit: Option<Vec<TabId>>,
-    /// Large files that wait for the user's answer (#102), the oldest first. In front of
-    /// them are the others, which "Reopen as…" wants to load into a tab with unsaved
-    /// changes (#212), because the user has just asked for them. [`Shell::view`] shows the
-    /// bar for the first one. There can be several, from one drop or from the command line
-    /// (#148, ADR-0048). An answer takes the first one out, and the next one gets the bar.
-    confirm_load: VecDeque<PendingLoad>,
-    /// The id for the next file in [`Shell::confirm_load`] (#148).
+    /// The questions that wait for an answer. [`Shell::view`] shows the first one, and
+    /// [`Shell::ask`] says where a new one goes (ADR-0275).
+    questions: VecDeque<Question>,
+    /// The id for the next [`PendingLoad`] (#148).
     next_load_id: u64,
-    /// The save that waits for an answer, if any (see [`PendingOverwrite`]).
-    /// [`Shell::view`] shows the bar for it.
-    confirm_overwrite: Option<PendingOverwrite>,
     /// Whether a dragged file is over the window (#42). [`Shell::view`] then shows the
     /// "drop to open" overlay.
     drag_hover: bool,
@@ -1355,11 +1368,8 @@ impl Shell {
                 field_history: Default::default(),
                 replaced: None,
                 word_clicked: false,
-                confirm_close: None,
-                confirm_quit: None,
-                confirm_load: VecDeque::new(),
+                questions: VecDeque::new(),
                 next_load_id: 0,
-                confirm_overwrite: None,
                 drag_hover: false,
                 context_menu: None,
                 cursor_in_editor: Point::ORIGIN,
@@ -1417,17 +1427,17 @@ impl Shell {
             );
         let notices = self.notices();
         let task = self.dispatch(message);
-        // A question that appears closes an open menu. Otherwise the first click on an
-        // answer would only do that (#291).
-        if self.notices() != notices {
-            self.close_menus();
-        }
         if changes_state {
             self.repaint_nudge = self.repaint_nudge.wrapping_add(1);
         }
         if moves_caret_or_text {
             self.refresh_readouts();
             self.refresh_questions();
+        }
+        // A question that appears closes an open menu. Otherwise the first click on an
+        // answer would only do that (#291).
+        if self.notices() != notices {
+            self.close_menus();
         }
         task
     }
@@ -1438,15 +1448,12 @@ impl Shell {
         self.tabs_menu_open = false;
     }
 
-    /// Which questions the window asks, and whether it shows an error or "Drop files to
+    /// Which question the window asks, and whether it shows an error or "Drop files to
     /// open". It is only there to be compared with an earlier one, so that a new question
     /// is noticed.
     fn notices(&self) -> impl PartialEq + use<> {
         (
-            self.confirm_close.as_ref().map(|close| close.id),
-            self.confirm_quit.as_ref().map(Vec::len),
-            self.confirm_load.front().map(|load| load.id),
-            self.confirm_overwrite.as_ref().map(|save| save.id),
+            self.questions.front().map(Question::key),
             self.announces_disk_change(),
             self.error.is_some(),
             self.drag_hover,
@@ -1454,13 +1461,18 @@ impl Shell {
     }
 
     /// Whether the window says that the file of the active tab has changed on disk (#51).
-    /// It does not while it asks whether to load that file again (#236), while the tab is
-    /// being saved (#334), or while a tab or the app waits for a save to close (#207).
+    /// It does not while it asks whether to load that file again (#236) or whether to
+    /// overwrite a file, which can be that of another tab (#218), while the tab is being
+    /// saved (#334), or while a tab or the app waits for a save to close (#207).
     fn announces_disk_change(&self) -> bool {
         let doc = self.core.active_doc();
-        let question = self.confirm_load.front();
+        let is_asked = match self.questions.front() {
+            Some(Question::Load(load)) => load.file.tab == Some(doc.id),
+            Some(Question::Overwrite(_)) => true,
+            _ => false,
+        };
         doc.disk_status.is_announced()
-            && question.is_none_or(|p| p.file.tab != Some(doc.id))
+            && !is_asked
             && !self.core.is_being_saved(doc.id)
             && !self.core.closing_waits_for_save()
     }
@@ -1523,7 +1535,7 @@ impl Shell {
                 // The file picker takes the place of a question about overwriting this
                 // tab's file (#51). If the user picks the same file, the core asks again
                 // if it has to (#214). A question about another tab stays.
-                self.confirm_overwrite.take_if(|pending| pending.id == id);
+                self.take_overwrite(id);
                 self.apply_core(core::Message::SaveAsRequested { id }, Resync::No)
             }
             // Undo and redo change the text in the core. It returns the exact edit
@@ -1547,7 +1559,7 @@ impl Shell {
             Message::TabClosed(id) => self.apply_core(core::Message::TabClosed(id), Resync::No),
             Message::CloseChoiceMade { id, choice } => {
                 // The bar may be about another tab by now. That question stays.
-                self.confirm_close.take_if(|pending| pending.id == id);
+                self.take_question(|q| matches!(q, Question::Close(close) if close.id == id));
                 match choice {
                     CloseChoice::Save => {
                         self.apply_core(core::Message::TabCloseSave(id), Resync::No)
@@ -1564,7 +1576,7 @@ impl Shell {
             // the answer goes back to the core.
             Message::QuitRequested => self.apply_core(core::Message::QuitRequested, Resync::No),
             Message::QuitChoiceMade(choice) => {
-                self.confirm_quit = None;
+                self.take_question(|q| matches!(q, Question::Quit(_)));
                 match choice {
                     QuitChoice::SaveAll => self.apply_core(core::Message::QuitSaveAll, Resync::No),
                     QuitChoice::DiscardAll { counted } => {
@@ -1630,9 +1642,8 @@ impl Shell {
 
             Message::FileRead { file, result } => self.load_file(file, result, false),
 
-            // Load the first file that waits, but only if the answer was meant for it. The
-            // others keep their turn. The file is read here and not in the background
-            // (ADR-0048).
+            // Load the file that the answer was meant for, if it still waits. The others keep
+            // their turn. The file is read here and not in the background (ADR-0048).
             Message::LoadConfirmed(id) => match self.take_load(id) {
                 Some(p) => {
                     let path = &p.file.path;
@@ -1696,17 +1707,17 @@ impl Shell {
                     // another program (ADR-0044).
                     Ok(disk) => {
                         self.error = None;
-                        // The file now has the text of the tab, so the question whether to
-                        // load it again has no point any more.
-                        self.confirm_load.retain(|p| p.file.tab != Some(id));
-                        // A question about overwriting this file is no longer true (#214).
-                        // The core ends what waited for the save itself.
-                        self.confirm_overwrite.take_if(|pending| pending.id == id);
+                        // The file now has the text of the tab, so nobody has to be asked any
+                        // more whether to load it again or to overwrite it (#214). The core ends
+                        // what waited for the save itself.
+                        self.questions.retain(|q| q.tab_of_file() != Some(id));
                         // If another tab asks about this file, the answer covers this save too.
-                        if let Some(question) = &mut self.confirm_overwrite
-                            && question.path.as_ref() == Some(&path)
-                        {
-                            question.look = Some(disk.look());
+                        for question in &mut self.questions {
+                            if let Question::Overwrite(other) = question
+                                && other.path.as_ref() == Some(&path)
+                            {
+                                other.look = Some(disk.look());
+                            }
                         }
                         core::Message::FileSaved {
                             id,
@@ -1742,11 +1753,13 @@ impl Shell {
                 looks,
                 may_be_others,
             } => {
-                // The question about overwriting is about the file as it is seen first.
-                if let Some(question) = &mut self.confirm_overwrite
-                    && let Some(look) = question.path.as_ref().and_then(|path| looks.get(path))
-                {
-                    question.look.get_or_insert(*look);
+                // A question about overwriting is about the file as it is seen first.
+                for question in &mut self.questions {
+                    if let Question::Overwrite(save) = question
+                        && let Some(look) = save.path.as_ref().and_then(|path| looks.get(path))
+                    {
+                        save.look.get_or_insert(*look);
+                    }
                 }
                 // Copy what is needed from the tabs. `self.core` must not be borrowed any
                 // more when `apply_core` is called below.
@@ -1845,8 +1858,7 @@ impl Shell {
             // (#207). A click may come after the bar has moved on to another file, and
             // then it counts for nothing (ADR-0007).
             Message::OverwriteChoiceMade { id, choice } => {
-                let asked = self.confirm_overwrite.take_if(|pending| pending.id == id);
-                let Some(PendingOverwrite { look, .. }) = asked else {
+                let Some(PendingOverwrite { look, .. }) = self.take_overwrite(id) else {
                     return Task::none();
                 };
                 let answer = match choice {
@@ -2184,16 +2196,19 @@ impl Shell {
             .cloned()
     }
 
-    /// Whether a question about opening the file at `path` is waiting already (#410), by
-    /// this path or by another one (ADR-0221). By another path only if the file has the
-    /// same time, size and contents, so that the disk is not asked about every file that
+    /// The place of the question about opening the file at `path`, if there is one already
+    /// (#410), by this path or by another one (ADR-0221). By another path only if the file has
+    /// the same time, size and contents, so that the disk is not asked about every file that
     /// waits.
-    fn waits_to_open(&self, path: &Path, disk: DiskMeta) -> bool {
+    fn waits_to_open(&self, path: &Path, disk: DiskMeta) -> Option<usize> {
         let real = |path: &Path| path.canonicalize().ok();
-        let mut waiting = self.confirm_load.iter().filter(|p| p.file.tab.is_none());
-        waiting.any(|p| {
-            p.file.path == path
-                || p.disk == disk && real(&p.file.path).is_some_and(|open| Some(open) == real(path))
+        self.questions.iter().position(|question| match question {
+            Question::Load(p) if p.file.tab.is_none() => {
+                p.file.path == path
+                    || p.disk == disk
+                        && real(&p.file.path).is_some_and(|open| Some(open) == real(path))
+            }
+            _ => false,
         })
     }
 
@@ -2253,7 +2268,7 @@ impl Shell {
                 return Task::none();
             }
             // Only what was read last for a tab counts, so an older question goes.
-            self.confirm_load.retain(|p| p.file.tab != Some(id));
+            self.take_question(|q| matches!(q, Question::Load(p) if p.file.tab == Some(id)));
         }
         // It may have got a tab since it was read or since the question came up, or a tab
         // may have opened it by another path (ADR-0221).
@@ -2277,8 +2292,8 @@ impl Shell {
             }
         };
         self.error = None;
-        // Ask first. A large file goes behind those already waiting (#148), any other
-        // one in front of them (#212). The text is dropped, and `LoadConfirmed` reads the
+        // Ask first, before everything else that waits (ADR-0275). But several files that are
+        // opened keep their order (#148). The text is dropped, and `LoadConfirmed` reads the
         // file again (#210).
         if !agreed {
             let scan = large_file_scan(&content);
@@ -2286,10 +2301,18 @@ impl Shell {
             // that there are unsaved edits.
             let reopened = matches!(file.decode, core::Decode::Strict(_));
             if scan.is_some() || (reopened && loses_edits(&self.core, &file)) {
-                if file.tab.is_none() && self.waits_to_open(&file.path, disk) {
-                    return Task::none();
+                let mut place = 0;
+                if file.tab.is_none() {
+                    let opens =
+                        |q: &&Question| matches!(q, Question::Load(p) if p.file.tab.is_none());
+                    place = self.questions.iter().take_while(opens).count();
+                    match self.waits_to_open(&file.path, disk) {
+                        Some(old) if old < place => return Task::none(),
+                        // It is asked about already, but behind something else.
+                        Some(old) => drop(self.questions.remove(old)),
+                        None => {}
+                    }
                 }
-                let place = scan.map_or(0, |_| self.confirm_load.len());
                 let pending = PendingLoad {
                     id: self.next_load_id,
                     file,
@@ -2297,7 +2320,7 @@ impl Shell {
                     disk,
                 };
                 self.next_load_id += 1;
-                self.confirm_load.insert(place, pending);
+                self.questions.insert(place, Question::Load(pending));
                 return Task::none();
             }
         }
@@ -2392,34 +2415,61 @@ impl Shell {
     /// [`Resync::No`]: that text *came from* the editor and must not be written over
     /// it.
     fn apply_core(&mut self, msg: core::Message, resync: Resync) -> Task<Message> {
+        // What comes when a file has been written, the user has not just asked for.
+        let by_itself = matches!(msg, core::Message::FileSaved { .. });
         let effects = core::update(&mut self.core, msg);
         if self.next_is_replacement() == [false, false] {
             self.replaced = None;
         }
         self.sync_editor_cache(resync);
         self.refresh_watched();
-        let tasks: Vec<Task<Message>> = effects.into_iter().map(|e| self.run_effect(e)).collect();
-        Task::batch(tasks)
+        let tasks = effects.into_iter().map(|e| self.run_effect(e, by_itself));
+        Task::batch(tasks.collect::<Vec<_>>())
     }
 
-    /// Close the question about overwriting the file of document `id`, if it is open,
+    /// Close the question about overwriting the file of document `id`, if there is one,
     /// because the file has been read again and the question was about the file as it was
     /// before (#214). That counts as cancelled, so nothing waits any longer for this save.
     fn withdraw_overwrite_question(&mut self, id: TabId) -> Task<Message> {
-        match self.confirm_overwrite.take_if(|pending| pending.id == id) {
+        match self.take_overwrite(id) {
             Some(_) => self.apply_core(core::Message::SaveAbandoned { id }, Resync::No),
             None => Task::none(),
         }
     }
 
-    /// Take the first file that waits, if `id` is its id (#148, ADR-0048). The bar only
-    /// ever shows the first one, so an answer with another id is an old one, such
-    /// as the second of two clicks that arrived together. It is ignored.
+    /// Ask `question`, before the others because the user has just asked for it, or after them
+    /// if it comes up `by_itself` (ADR-0275). If it is there already, the new one takes its
+    /// place, or comes first.
+    fn ask(&mut self, question: Question, by_itself: bool) {
+        let end = self.questions.len();
+        let same = |q: &Question| q.key() == question.key();
+        let old = self.questions.iter().position(same).unwrap_or(end);
+        self.questions.remove(old); // nothing if it is not there
+        let place = if by_itself { old } else { 0 };
+        self.questions.insert(place, question);
+    }
+
+    /// Take out the question that is `wanted`, for its answer or because it has no point any
+    /// more. A click can come when the question is gone or another one is shown. It counts
+    /// only for the one it names (ADR-0007).
+    fn take_question(&mut self, wanted: impl Fn(&Question) -> bool) -> Option<Question> {
+        let place = self.questions.iter().position(wanted)?;
+        self.questions.remove(place)
+    }
+
+    /// Take out the question about overwriting the file of document `id`.
+    fn take_overwrite(&mut self, id: TabId) -> Option<PendingOverwrite> {
+        match self.take_question(|q| matches!(q, Question::Overwrite(save) if save.id == id))? {
+            Question::Overwrite(save) => Some(save),
+            _ => None,
+        }
+    }
+
+    /// Take out the question about loading the file with this `id` (#148, ADR-0048).
     fn take_load(&mut self, id: u64) -> Option<PendingLoad> {
-        if self.confirm_load.front()?.id == id {
-            self.confirm_load.pop_front()
-        } else {
-            None
+        match self.take_question(|q| matches!(q, Question::Load(load) if load.id == id))? {
+            Question::Load(load) => Some(load),
+            _ => None,
         }
     }
 
@@ -2461,9 +2511,8 @@ impl Shell {
             // 1. Remove the buffers of closed tabs, and the questions about them.
             let live: HashSet<TabId> = self.core.docs.iter().map(|d| d.id).collect();
             self.editors.retain(|id, _| live.contains(id));
-            self.confirm_load
-                .retain(|p| p.file.tab.is_none_or(|id| live.contains(&id)));
-            self.confirm_overwrite.take_if(|p| !live.contains(&p.id));
+            self.questions
+                .retain(|q| q.tab_of_file().is_none_or(|id| live.contains(&id)));
 
             // 2. Create a buffer for each tab that has none.
             for doc in &self.core.docs {
@@ -2668,8 +2717,9 @@ impl Shell {
         }
     }
 
-    /// Carry out one [`Effect`] from the core.
-    fn run_effect(&mut self, effect: Effect) -> Task<Message> {
+    /// Carry out one [`Effect`] from the core. `by_itself` is for a question, see
+    /// [`Shell::ask`].
+    fn run_effect(&mut self, effect: Effect, by_itself: bool) -> Task<Message> {
         match effect {
             Effect::SetTitle { title, dirty } => {
                 self.title = format_title(&title, dirty);
@@ -2727,21 +2777,18 @@ impl Shell {
             // Ask about unsaved changes with a bar in the window (see
             // [`PendingClose`]). Its buttons send a [`Message::CloseChoiceMade`].
             Effect::ConfirmClose { id, title } => {
-                self.confirm_close = Some(PendingClose { id, title });
+                self.ask(Question::Close(PendingClose { id, title }), by_itself);
                 Task::none()
             }
             // Ask before quitting with a bar in the window (#69, ADR-0171). Its buttons
             // send a [`Message::QuitChoiceMade`].
             Effect::ConfirmQuit => {
-                self.confirm_quit = Some(self.core.unsaved());
+                self.ask(Question::Quit(self.core.unsaved()), by_itself);
                 Task::none()
             }
             // Ask before writing over a file, with a bar in the window (see
             // [`PendingOverwrite`]).
             Effect::ConfirmOverwrite { id, title } => {
-                // There is one bar. A question about another document gives way, and
-                // that counts as cancelled. Otherwise a tab or the app that waited for
-                // it would close with some later save.
                 let doc = self.core.docs.iter().find(|d| d.id == id);
                 let path = doc.and_then(|doc| doc.path.clone());
                 let look = look_at_file(path.clone());
@@ -2751,13 +2798,8 @@ impl Shell {
                     path,
                     look: None,
                 };
-                let cancelled = match self.confirm_overwrite.replace(question) {
-                    Some(old) if old.id != id => {
-                        self.apply_core(core::Message::SaveAbandoned { id: old.id }, Resync::No)
-                    }
-                    _ => Task::none(),
-                };
-                cancelled.chain(look)
+                self.ask(Question::Overwrite(question), by_itself);
+                look
             }
             // The core says it is safe to exit (#69). Closing the only window ends the
             // app.
@@ -2810,12 +2852,15 @@ impl Shell {
     /// about a large file stays.
     fn refresh_questions(&mut self) {
         let core = &self.core;
-        self.confirm_close.take_if(|tab| !core.is_unsaved(tab.id));
-        self.confirm_load
-            .retain(|load| load.scan.is_some() || loses_edits(core, &load.file));
-        if self.confirm_quit.is_some() {
-            self.confirm_quit = Some(core.unsaved()).filter(|ids| !ids.is_empty());
-        }
+        self.questions.retain_mut(|question| match question {
+            Question::Close(close) => core.is_unsaved(close.id),
+            Question::Quit(unsaved) => {
+                *unsaved = core.unsaved();
+                !unsaved.is_empty()
+            }
+            Question::Load(load) => load.scan.is_some() || loses_edits(core, &load.file),
+            Question::Overwrite(_) => true,
+        });
     }
 
     /// The font of the interface (#61), from the setting `ui_font`. `view` and its
@@ -3406,21 +3451,15 @@ impl Shell {
         // shown. Otherwise what comes after them would move, and iced would forget its
         // state (ADR-0226).
         let mut questions = column![].width(Fill);
-        if self.confirm_close.is_some() {
-            questions = questions.push(self.confirm_bar());
+        if let Some(question) = self.questions.front() {
+            questions = questions.push(match question {
+                Question::Close(close) => self.confirm_bar(close),
+                Question::Quit(unsaved) => self.quit_confirm_bar(unsaved),
+                Question::Load(load) => self.load_confirm_bar(load),
+                Question::Overwrite(save) => self.overwrite_confirm_bar(save),
+            });
         }
-        if self.confirm_quit.is_some() {
-            questions = questions.push(self.quit_confirm_bar());
-        }
-        if !self.confirm_load.is_empty() {
-            questions = questions.push(self.load_confirm_bar());
-        }
-        // The bars for files that changed on disk (#51). The question about a save over a
-        // file takes the place of the bar for the active tab. It can be about another tab
-        // (#218).
-        if self.confirm_overwrite.is_some() {
-            questions = questions.push(self.overwrite_confirm_bar());
-        } else if self.announces_disk_change() {
+        if self.announces_disk_change() {
             questions = questions.push(self.disk_change_bar());
         }
         let find_bar = if self.core.find.open {
@@ -3497,10 +3536,7 @@ impl Shell {
     /// The bar that asks "close with unsaved changes?" (#31, ADR-0007). Its buttons,
     /// Save, Don't Save and Cancel, send a [`CloseChoice`] with the id of the document.
     /// So the right tab closes, even if the tabs have moved meanwhile.
-    fn confirm_bar(&self) -> Element<'_, Message> {
-        let Some(pending) = &self.confirm_close else {
-            return row![].into(); // `view` only calls this while the question is open
-        };
+    fn confirm_bar<'a>(&'a self, pending: &'a PendingClose) -> Element<'a, Message> {
         let id = pending.id;
         let ui = self.ui_font();
         let t = self.tokens();
@@ -3538,10 +3574,7 @@ impl Shell {
     /// The bar that asks before quitting with unsaved changes (#69, ADR-0171). It is
     /// like [`Shell::confirm_bar`], but for all documents. Its buttons, Save all,
     /// Discard all and Cancel, send a [`QuitChoice`].
-    fn quit_confirm_bar(&self) -> Element<'_, Message> {
-        let Some(unsaved) = &self.confirm_quit else {
-            return row![].into(); // `view` only calls this while the question is open
-        };
+    fn quit_confirm_bar<'a>(&'a self, unsaved: &'a Vec<TabId>) -> Element<'a, Message> {
         let (dirty, counted) = (unsaved.len(), unsaved.clone());
         let ui = self.ui_font();
         let t = self.tokens();
@@ -3568,16 +3601,15 @@ impl Shell {
         pause(unsaved, bar)
     }
 
-    /// The bar for the first file of [`Shell::confirm_load`]. If a yes loses unsaved
-    /// edits, it says so, and the button is red.
-    fn load_confirm_bar(&self) -> Element<'_, Message> {
-        let Some(pending) = self.confirm_load.front() else {
-            return row![].into(); // `view` only calls this while a file waits
-        };
+    /// The bar for a file that is only loaded after a yes. If that loses unsaved edits, it
+    /// says so, and the button is red.
+    fn load_confirm_bar<'a>(&'a self, pending: &'a PendingLoad) -> Element<'a, Message> {
         let ui = self.ui_font();
         let t = self.tokens();
         let loses_edits = loses_edits(&self.core, &pending.file);
-        let prompt = load_prompt(pending, loses_edits, self.confirm_load.len() - 1);
+        let is_large = |q: &&Question| matches!(q, Question::Load(p) if p.scan.is_some());
+        let waiting = self.questions.iter().skip(1).filter(is_large).count();
+        let prompt = load_prompt(pending, loses_edits, waiting);
         let label = if pending.file.tab.is_none() {
             "Open anyway"
         } else {
@@ -3609,7 +3641,7 @@ impl Shell {
         .padding(10)
         .style(theme::card(t));
         // What the words depend on.
-        let says = (loses_edits, self.confirm_load.len());
+        let says = (loses_edits, waiting);
         pause((pending.id, says), bar)
     }
 
@@ -3683,10 +3715,7 @@ impl Shell {
     /// The bar that asks before a save writes over a file (see [`PendingOverwrite`]) and
     /// says why. Overwrite writes anyway, Save As writes to another file, and Cancel does
     /// not write.
-    fn overwrite_confirm_bar(&self) -> Element<'_, Message> {
-        let Some(pending) = &self.confirm_overwrite else {
-            return row![].into(); // `view` only calls this while the question is open
-        };
+    fn overwrite_confirm_bar<'a>(&'a self, pending: &'a PendingOverwrite) -> Element<'a, Message> {
         let ui = self.ui_font();
         let t = self.tokens();
         let id = pending.id;
@@ -4424,6 +4453,41 @@ mod tests {
     //! state.
     use super::*;
 
+    impl Shell {
+        /// The tab that the window asks about closing.
+        pub(crate) fn asks_to_close(&self) -> Option<TabId> {
+            match self.questions.front()? {
+                Question::Close(close) => Some(close.id),
+                _ => None,
+            }
+        }
+
+        /// The documents that the question about quitting counts, if the window asks it.
+        pub(crate) fn asks_to_quit(&self) -> Option<Vec<TabId>> {
+            match self.questions.front()? {
+                Question::Quit(unsaved) => Some(unsaved.clone()),
+                _ => None,
+            }
+        }
+
+        /// The document whose file the window asks to overwrite.
+        pub(crate) fn asks_to_overwrite(&self) -> Option<TabId> {
+            match self.questions.front()? {
+                Question::Overwrite(save) => Some(save.id),
+                _ => None,
+            }
+        }
+
+        /// The files that wait to be loaded, in their order.
+        pub(crate) fn asks_to_load(&self) -> Vec<&PendingLoad> {
+            let loads = self.questions.iter().filter_map(|question| match question {
+                Question::Load(load) => Some(load),
+                _ => None,
+            });
+            loads.collect()
+        }
+    }
+
     /// What a click on the `×` of the tab at `index` sends.
     pub(super) fn close_tab(shell: &Shell, index: usize) -> Message {
         Message::TabClosed(shell.core.docs[index].id)
@@ -4811,13 +4875,13 @@ mod tests {
         };
 
         // The first change: nothing is being written, so this one is.
-        let first = shell.run_effect(Effect::SavePreferences(a.clone()));
+        let first = shell.run_effect(Effect::SavePreferences(a.clone()), false);
         assert!(shell.prefs_writing);
         assert!(shell.pending_prefs.is_none());
 
         // Two more while that runs. They start no write, and only the *latest* is kept.
         for prefs in [b, c.clone()] {
-            let write = shell.run_effect(Effect::SavePreferences(prefs));
+            let write = shell.run_effect(Effect::SavePreferences(prefs), false);
             assert_eq!(write.units(), 0, "a second write at the same time");
         }
         assert_eq!(shell.pending_prefs.as_ref(), Some(&c));
@@ -5316,7 +5380,7 @@ mod tests {
         });
         assert_eq!(shell.active_editor().text().trim_end(), "two three one");
         assert_eq!(shell.title, "\u{2022} note.txt — Notepad Extra");
-        assert_eq!(shell.confirm_close.as_ref().map(|c| c.id), Some(id));
+        assert_eq!(shell.asks_to_close(), Some(id));
     }
 
     #[test]
@@ -5412,7 +5476,7 @@ mod tests {
             choice: CloseChoice::Discard,
         });
         assert!(!is_open(&shell, first));
-        assert_eq!(shell.confirm_close.as_ref().map(|c| c.id), Some(second));
+        assert_eq!(shell.asks_to_close(), Some(second));
     }
 
     #[test]
@@ -5483,7 +5547,7 @@ mod tests {
         let _ = shell.update(close_tab(&shell, 0));
         // The tab is still there, and the bar asks first.
         assert!(shell.core.active_doc().dirty());
-        assert!(shell.confirm_close.is_some());
+        assert!(shell.asks_to_close().is_some());
     }
 
     #[test]
@@ -5496,7 +5560,7 @@ mod tests {
         let _ = shell.update(Message::NewTab); // doc 1, pristine blank, active
         let _ = shell.update(close_tab(&shell, 0)); // close the clean loaded tab
         assert_eq!(shell.core.docs.len(), 1);
-        assert!(shell.confirm_close.is_none());
+        assert!(shell.asks_to_close().is_none());
     }
 
     #[test]
@@ -5514,7 +5578,7 @@ mod tests {
         let _ = shell.update(Message::NewTab);
         let _ = shell.update(close_tab(&shell, 1));
         assert_eq!(shell.core.active, 0, "focus falls back to the survivor");
-        assert!(shell.confirm_close.is_none());
+        assert!(shell.asks_to_close().is_none());
 
         // The caret of the other tab has not moved.
         let restored = shell.active_editor().cursor();
@@ -5528,12 +5592,12 @@ mod tests {
         let _ = shell.update(Message::Edit(paste("stay")));
         let id = shell.core.active_doc().id;
         let _ = shell.update(close_tab(&shell, 0));
-        assert!(shell.confirm_close.is_some());
+        assert!(shell.asks_to_close().is_some());
         let _ = shell.update(Message::CloseChoiceMade {
             id,
             choice: CloseChoice::Cancel,
         });
-        assert!(shell.confirm_close.is_none());
+        assert!(shell.asks_to_close().is_none());
         assert_eq!(shell.core.docs.len(), 1);
         assert!(shell.core.active_doc().dirty());
         assert_eq!(shell.active_editor().text().trim_end(), "stay");
@@ -5548,7 +5612,7 @@ mod tests {
             let _ = shell.update(Message::Edit(paste("two ")));
             id
         });
-        let asks_about = |shell: &Shell| shell.confirm_close.as_ref().map(|close| close.id);
+        let asks_about = |shell: &Shell| shell.asks_to_close();
         // Undo in another tab does not count, and neither do its changes.
         let _ = shell.update(close_tab(&shell, 0));
         let _ = shell.update(Message::Undo);
@@ -5582,14 +5646,14 @@ mod tests {
         let _ = shell.update(Message::Edit(paste("throwaway"))); // doc 1 dirty
         let id = shell.core.active_doc().id;
         let _ = shell.update(close_tab(&shell, 1)); // asks
-        assert!(shell.confirm_close.is_some());
+        assert!(shell.asks_to_close().is_some());
         let _ = shell.update(Message::TabSelected(0)); // look at doc 0 before answering
         let _ = shell.update(Message::CloseChoiceMade {
             id,
             choice: CloseChoice::Discard,
         });
         assert_eq!(shell.core.docs.len(), 1);
-        assert!(shell.confirm_close.is_none());
+        assert!(shell.asks_to_close().is_none());
         // The editor shows the document that is left.
         assert_eq!(shell.active_editor().text().trim_end(), "keep");
     }
@@ -5717,9 +5781,9 @@ mod tests {
             result: read_as(big),
         });
         // The file waits for the answer. Nothing is loaded or shaped.
-        let pending = shell
-            .confirm_load
-            .front()
+        let pending = *shell
+            .asks_to_load()
+            .first()
             .expect("a many-line file arms the confirm bar");
         assert_eq!(pending.scan.unwrap().lines, LARGE_FILE_LINES);
         assert_eq!(
@@ -5744,9 +5808,9 @@ mod tests {
             file: FileToRead::opening("/tmp/wide.csv"),
             result: read_as(wide),
         });
-        let pending = shell
-            .confirm_load
-            .front()
+        let pending = *shell
+            .asks_to_load()
+            .first()
             .expect("a many-megabyte file arms the confirm bar");
         assert_eq!(pending.scan.unwrap().lines, 40_000);
         assert!(
@@ -5775,9 +5839,9 @@ mod tests {
             file: FileToRead::opening("/tmp/oneline.txt"),
             result: read_as(long),
         });
-        let pending = shell
-            .confirm_load
-            .front()
+        let pending = *shell
+            .asks_to_load()
+            .first()
             .expect("an enormous single line arms the confirm bar");
         assert_eq!(pending.scan.unwrap().lines, 1);
         assert_eq!(
@@ -5843,7 +5907,10 @@ mod tests {
             file: FileToRead::opening("/tmp/small.txt"),
             result: read_as("just a few lines\nnothing huge\n"),
         });
-        assert!(shell.confirm_load.is_empty(), "no prompt for a small file");
+        assert!(
+            shell.asks_to_load().is_empty(),
+            "no prompt for a small file"
+        );
         assert_eq!(
             shell.active_editor().text().trim_end(),
             "just a few lines\nnothing huge"
@@ -5864,7 +5931,7 @@ mod tests {
         std::fs::write(&path, &newer).expect("change the file");
 
         let _ = shell.update(Message::LoadConfirmed(front_id(&shell)));
-        assert!(shell.confirm_load.is_empty(), "nothing asks again");
+        assert!(shell.asks_to_load().is_empty(), "nothing asks again");
         let doc = shell.core.active_doc();
         assert_eq!(doc.title(), "oneline.txt");
         assert!(doc.content() == newer, "the tab has the newer text");
@@ -5885,7 +5952,7 @@ mod tests {
         let path = ask_about_long_line(&mut shell, dir.path(), "oneline.txt");
         std::fs::remove_file(&path).expect("delete the file");
         let _ = shell.update(Message::LoadConfirmed(front_id(&shell)));
-        assert!(shell.confirm_load.is_empty());
+        assert!(shell.asks_to_load().is_empty());
         assert!(shell.error.is_some(), "the error is shown");
         assert_eq!(shell.core.docs.len(), 1);
         assert_eq!(shell.core.active_doc().title(), "Untitled");
@@ -5896,7 +5963,7 @@ mod tests {
         let (mut shell, id) = asking_to_load_again(path.to_str().unwrap(), false);
         std::fs::write(&path, [0xFF]).expect("change the file");
         let _ = shell.update(Message::LoadConfirmed(front_id(&shell)));
-        assert!(shell.confirm_load.is_empty());
+        assert!(shell.asks_to_load().is_empty());
         assert!(shell.error.is_some(), "the refusal is shown");
         assert_eq!(shell.core.docs[0].content(), "small");
         assert_eq!(shell.editors[&id].text(), "small");
@@ -5911,7 +5978,7 @@ mod tests {
         let (mut shell, _) = Shell::new();
         read_gated(&mut shell, "/dev/null", "a".repeat(LARGE_FILE_LINE_BYTES));
         let _ = shell.update(Message::LoadConfirmed(front_id(&shell)));
-        assert!(shell.confirm_load.is_empty());
+        assert!(shell.asks_to_load().is_empty());
         assert!(shell.error.is_some(), "the error is shown");
         assert_eq!(shell.core.docs.len(), 1);
         assert_eq!(shell.core.active_doc().title(), "Untitled");
@@ -5926,7 +5993,7 @@ mod tests {
         let bytes = [start, &[b'a'; LARGE_FILE_LINE_BYTES][..]].concat();
         std::fs::write(&path, bytes).expect("write the file");
         drop_file(&mut shell, &path);
-        assert_eq!(shell.confirm_load.len(), 1);
+        assert_eq!(shell.asks_to_load().len(), 1);
         assert!(shell.error.is_none(), "nothing is open yet");
         // The yes reads the file again. By now it is short, which is quicker to lay out.
         std::fs::write(&path, start).expect("change the file");
@@ -5938,18 +6005,21 @@ mod tests {
     #[test]
     fn cancelling_a_large_open_loads_nothing() {
         let (mut shell, _) = Shell::new();
-        shell.confirm_load.push_back(PendingLoad {
-            id: 0,
-            file: FileToRead::opening("/tmp/huge.log"),
-            scan: Some(scan("", LARGE_FILE_LINES)),
-            disk: DiskMeta {
-                modified: None,
-                len: 0,
-                hash: 0,
-            },
-        });
+        shell.ask(
+            Question::Load(PendingLoad {
+                id: 0,
+                file: FileToRead::opening("/tmp/huge.log"),
+                scan: Some(scan("", LARGE_FILE_LINES)),
+                disk: DiskMeta {
+                    modified: None,
+                    len: 0,
+                    hash: 0,
+                },
+            }),
+            true,
+        );
         let _ = shell.update(Message::LoadCancelled(front_id(&shell)));
-        assert!(shell.confirm_load.is_empty(), "cancelling clears the bar");
+        assert!(shell.asks_to_load().is_empty(), "cancelling clears the bar");
         assert_eq!(shell.core.docs.len(), 1);
         assert_eq!(
             shell.active_editor().text().trim_end(),
@@ -5978,13 +6048,13 @@ mod tests {
 
     /// The id of the file that the bar shows, which is the one its buttons answer for.
     fn front_id(shell: &Shell) -> u64 {
-        shell.confirm_load.front().expect("a file is waiting").id
+        shell.asks_to_load().first().expect("a file is waiting").id
     }
 
     /// The files that wait for an answer, in their order.
     fn queued(shell: &Shell) -> Vec<&Path> {
         shell
-            .confirm_load
+            .asks_to_load()
             .iter()
             .map(|p| p.file.path.as_path())
             .collect()
@@ -6009,7 +6079,7 @@ mod tests {
 
         // Now the second file is opened. The first was never loaded.
         let _ = shell.update(Message::LoadConfirmed(front_id(&shell)));
-        assert!(shell.confirm_load.is_empty());
+        assert!(shell.asks_to_load().is_empty());
         assert_eq!(shell.core.active_doc().title(), "wide.txt");
         assert_eq!(shell.core.docs.len(), 1, "it reused the blank tab");
     }
@@ -6028,7 +6098,7 @@ mod tests {
             "the second file is still offered after the first opens"
         );
         let _ = shell.update(Message::LoadCancelled(front_id(&shell)));
-        assert!(shell.confirm_load.is_empty());
+        assert!(shell.asks_to_load().is_empty());
         assert_eq!(shell.core.docs.len(), 1);
     }
 
@@ -6081,7 +6151,7 @@ mod tests {
         let mac = "abcdefghijk\r".repeat(LARGE_FILE_LINES);
         assert_eq!(mac.len(), 600_000);
         read_gated(&mut shell, "/tmp/mac.txt", mac);
-        let pending = shell.confirm_load.front().expect("gated");
+        let pending = *shell.asks_to_load().first().expect("gated");
         assert_eq!(pending.scan.unwrap().lines, LARGE_FILE_LINES);
         assert_eq!(
             load_prompt(pending, false, 0),
@@ -6102,7 +6172,7 @@ mod tests {
         let (mut shell, _) = Shell::new();
         let mac = "abcdefghijk\r".repeat(45_000);
         read_gated(&mut shell, "/tmp/mac.txt", mac);
-        let pending = shell.confirm_load.front().expect("gated");
+        let pending = *shell.asks_to_load().first().expect("gated");
         assert_eq!(pending.scan.unwrap().lines, 45_000);
         assert!(pending.scan.unwrap().cr_joined);
         assert_eq!(
@@ -6134,7 +6204,7 @@ mod tests {
         assert_eq!(shell.core.docs.len(), 1, "the second file was not opened");
 
         let _ = shell.update(Message::LoadCancelled(front_id(&shell)));
-        assert!(shell.confirm_load.is_empty());
+        assert!(shell.asks_to_load().is_empty());
     }
 
     #[test]
@@ -6200,7 +6270,7 @@ mod tests {
             "/tmp/mac.txt",
             format!("{}\r", "a".repeat(199)).repeat(42_000),
         );
-        let pending = shell.confirm_load.front().expect("gated");
+        let pending = *shell.asks_to_load().first().expect("gated");
         assert_eq!(pending.scan.unwrap().lines, 42_000);
         assert_eq!(
             load_prompt(pending, false, 0),
@@ -6293,7 +6363,7 @@ mod tests {
         );
         // The quit bar shows, with the number of unsaved documents.
         let id = shell.core.active_doc().id;
-        assert_eq!(shell.confirm_quit, Some(vec![id]));
+        assert_eq!(shell.asks_to_quit(), Some(vec![id]));
         assert_eq!(shell.core.docs.len(), 1);
         let _ = shell.view(); // the quit bar can be built
     }
@@ -6307,7 +6377,7 @@ mod tests {
             "the app exits"
         );
         assert!(
-            shell.confirm_quit.is_none(),
+            shell.asks_to_quit().is_none(),
             "a clean quit raises no prompt"
         );
         // Without this, `run` would take the end for a lost connection (#187).
@@ -6322,7 +6392,7 @@ mod tests {
         let _ = shell.update(Message::Edit(paste("two"))); // doc 1 dirty
         let _ = shell.update(Message::QuitRequested);
         let both = shell.core.docs.iter().map(|doc| doc.id).collect();
-        assert_eq!(shell.confirm_quit, Some(both));
+        assert_eq!(shell.asks_to_quit(), Some(both));
         let _ = shell.view();
     }
 
@@ -6331,10 +6401,10 @@ mod tests {
         let (mut shell, _) = Shell::new();
         let _ = shell.update(Message::Edit(paste("stay")));
         let _ = shell.update(Message::QuitRequested);
-        assert!(shell.confirm_quit.is_some());
+        assert!(shell.asks_to_quit().is_some());
         let cancel = Message::QuitChoiceMade(QuitChoice::Cancel);
         assert!(!update_and_finish(&mut shell, cancel), "the app stays open");
-        assert!(shell.confirm_quit.is_none());
+        assert!(shell.asks_to_quit().is_none());
         assert_eq!(shell.core.docs.len(), 1);
         assert!(shell.core.active_doc().dirty(), "the doc keeps its changes");
         assert_eq!(shell.active_editor().text().trim_end(), "stay");
@@ -6345,7 +6415,7 @@ mod tests {
         let (mut shell, _) = Shell::new();
         let _ = shell.update(Message::Edit(paste("throwaway")));
         let _ = shell.update(Message::QuitRequested);
-        assert!(shell.confirm_quit.is_some());
+        assert!(shell.asks_to_quit().is_some());
         let counted = shell.core.unsaved();
         let discard_all = Message::QuitChoiceMade(QuitChoice::DiscardAll { counted });
         assert!(update_and_finish(&mut shell, discard_all), "the app exits");
@@ -6379,7 +6449,7 @@ mod tests {
         let _ = shell.update(Message::QuitChoiceMade(QuitChoice::SaveAll)); // → save picker
         let cancel = Message::SavePicked { id, path: None };
         assert!(!update_and_finish(&mut shell, cancel), "the app stays open");
-        assert!(shell.confirm_quit.is_none(), "the question is answered");
+        assert!(shell.asks_to_quit().is_none(), "the question is answered");
         assert_eq!(shell.core.docs.len(), 1, "still open");
         assert!(shell.core.active_doc().dirty(), "the changes are kept");
         // A later save of the same tab must not end the app by surprise.
@@ -7879,7 +7949,7 @@ mod tests {
             assert_eq!(shell.core.docs[0].content(), "small", "disk = {disk}");
 
             let _ = shell.update(Message::LoadConfirmed(front_id(&shell)));
-            assert!(shell.confirm_load.is_empty());
+            assert!(shell.asks_to_load().is_empty());
             assert_eq!(shell.core.docs.len(), 2, "disk = {disk}");
             let doc = &shell.core.docs[0];
             assert_eq!(doc.id, id);
@@ -7930,7 +8000,7 @@ mod tests {
         saved(&mut shell, id, "/tmp/b.txt", changed_meta());
         for text in ["old".to_string(), "a".repeat(LARGE_FILE_LINE_BYTES)] {
             let _ = shell.update(reload_result("/tmp/a.txt", id, &text, true));
-            assert!(shell.confirm_load.is_empty());
+            assert!(shell.asks_to_load().is_empty());
             assert_eq!(shell.core.active_doc().content(), "mine");
         }
     }
@@ -7947,12 +8017,12 @@ mod tests {
         let _ = shell.update(Message::TabSelected(0));
         checked(&mut shell, id, Some(changed_meta()));
         let _ = shell.update(Message::Save);
-        assert_eq!(shell.confirm_overwrite.as_ref().map(|p| p.id), Some(id));
+        assert_eq!(shell.asks_to_overwrite(), Some(id));
 
         let _ = shell.update(reload_result("/tmp/other.txt", other, "newer", true));
-        assert!(shell.confirm_overwrite.is_some(), "that was another tab");
+        assert!(shell.asks_to_overwrite().is_some(), "that was another tab");
         let _ = shell.update(Message::LoadConfirmed(front_id(&shell)));
-        assert!(shell.confirm_overwrite.is_none());
+        assert!(shell.asks_to_overwrite().is_none());
     }
 
     #[test]
@@ -7977,10 +8047,10 @@ mod tests {
         let old = front_id(&shell);
         let big = "b".repeat(LARGE_FILE_LINE_BYTES);
         let _ = shell.update(reload_result("/tmp/grown.log", id, &big, false));
-        assert_eq!(shell.confirm_load.len(), 1);
+        assert_eq!(shell.asks_to_load().len(), 1);
         assert_ne!(front_id(&shell), old);
         let _ = shell.update(reload_result("/tmp/grown.log", id, "cut", true));
-        assert!(shell.confirm_load.is_empty());
+        assert!(shell.asks_to_load().is_empty());
         assert_eq!(shell.core.docs[0].content(), "cut");
 
         let (mut shell, id) = asking_to_load_again("/tmp/grown.log", false);
@@ -7992,7 +8062,7 @@ mod tests {
             },
             result: Err("gone".to_string()),
         });
-        assert!(shell.confirm_load.is_empty());
+        assert!(shell.asks_to_load().is_empty());
         assert_eq!(shell.error.as_deref(), Some("gone"));
     }
 
@@ -8016,7 +8086,7 @@ mod tests {
         update_and_finish(&mut shell, reopen.clone());
         assert_eq!(shell.core.active_doc().content(), "mine café");
         let _ = shell.update(Message::LoadCancelled(front_id(&shell)));
-        assert!(shell.confirm_load.is_empty());
+        assert!(shell.asks_to_load().is_empty());
         let doc = shell.core.active_doc();
         assert_eq!((doc.content(), doc.dirty()), ("mine café", true));
         assert_eq!(shell.status().encoding, "Windows-1252");
@@ -8026,7 +8096,7 @@ mod tests {
         let _ = shell.update(Message::NewTab);
         std::fs::write(&path, b"\xe9t\xe9").expect("change the file");
         let _ = shell.update(Message::LoadConfirmed(front_id(&shell)));
-        assert!(shell.confirm_load.is_empty(), "nothing asks again");
+        assert!(shell.asks_to_load().is_empty(), "nothing asks again");
         assert_eq!(shell.core.active_doc().content(), "");
         let doc = &shell.core.docs[0];
         assert_eq!((doc.content(), doc.dirty()), ("été", false));
@@ -8044,7 +8114,7 @@ mod tests {
         update_and_finish(&mut shell, reopen.clone());
         assert_eq!(queued(&shell), [path.as_path()]);
         assert!(!update_and_finish(&mut shell, Message::Undo));
-        assert!(shell.confirm_load.is_empty());
+        assert!(shell.asks_to_load().is_empty());
         assert_eq!(shell.active_editor().text(), "café");
         assert_eq!(shell.status().encoding, "Windows-1252");
 
@@ -8089,7 +8159,7 @@ mod tests {
         let mut shell = edited_file(&path, b"caf\xe9");
         let reopen = Message::ReopenAs("UTF-8".to_string());
         update_and_finish(&mut shell, reopen.clone());
-        assert!(shell.confirm_load.is_empty());
+        assert!(shell.asks_to_load().is_empty());
         assert!(shell.error.is_some(), "the refusal is shown");
         assert_eq!(shell.core.active_doc().content(), "mine café");
 
@@ -8112,11 +8182,11 @@ mod tests {
         update_and_finish(&mut shell, Message::ReopenAs("UTF-8".to_string()));
         assert_eq!(queued(&shell), [path.as_path()]);
         assert!(
-            shell.confirm_load[0].scan.is_some(),
+            shell.asks_to_load()[0].scan.is_some(),
             "it says that the file is large"
         );
         let _ = shell.update(Message::LoadConfirmed(front_id(&shell)));
-        assert!(shell.confirm_load.is_empty(), "nothing asks again");
+        assert!(shell.asks_to_load().is_empty(), "nothing asks again");
         assert_eq!(shell.core.active_doc().char_count(), LARGE_FILE_LINE_BYTES);
     }
 
@@ -9617,16 +9687,19 @@ mod tests {
         std::fs::create_dir(dir.path().join("sub")).expect("a folder");
         let (mut shell, _) = Shell::new();
         for (id, name) in (0..).zip(["a.txt", "a.txt", "sub/../a.txt"]) {
-            shell.confirm_load.push_back(PendingLoad {
-                id,
-                file: FileToRead::opening(dir.path().join(name)),
-                scan: Some(scan("", LARGE_FILE_LINES)),
-                disk: DiskMeta {
-                    modified: None,
-                    len: 0,
-                    hash: 0,
-                },
-            });
+            shell.ask(
+                Question::Load(PendingLoad {
+                    id,
+                    file: FileToRead::opening(dir.path().join(name)),
+                    scan: Some(scan("", LARGE_FILE_LINES)),
+                    disk: DiskMeta {
+                        modified: None,
+                        len: 0,
+                        hash: 0,
+                    },
+                }),
+                true,
+            );
         }
         let _ = shell.update(Message::LoadConfirmed(0));
         let _ = shell.update(Message::Edit(paste("mine, ")));
@@ -9714,7 +9787,7 @@ mod tests {
         for path in ["/nowhere/a.txt", "/nowhere/b.txt"] {
             read_gated(&mut shell, path, "a".repeat(LARGE_FILE_LINE_BYTES));
         }
-        assert_eq!(shell.confirm_load.len(), 2);
+        assert_eq!(shell.asks_to_load().len(), 2);
     }
 
     #[test]
@@ -9734,13 +9807,14 @@ mod tests {
 
         let other = dir.path().join("sub/../a.txt");
         drop_file(&mut shell, &other);
-        assert_eq!(queued(&shell), [&path, &other]);
+        assert_eq!(queued(&shell), [&other, &path]);
 
         // The other way round, the question about opening it does not stand for loading
         // its tab again.
-        let _ = shell.update(Message::LoadCancelled(front_id(&shell)));
+        let load = shell.asks_to_load()[1].id;
+        let _ = shell.update(Message::LoadCancelled(load));
         update_and_finish(&mut shell, Message::ReloadChangedFile(id));
-        assert_eq!(queued(&shell), [&other, &path]);
+        assert_eq!(queued(&shell), [&path, &other]);
     }
 
     #[test]
@@ -10800,13 +10874,14 @@ mod tests {
         // Ctrl+S now asks before it writes over the newer file.
         let _ = shell.update(Message::Save);
         assert!(
-            shell.confirm_overwrite.is_some(),
+            shell.asks_to_overwrite().is_some(),
             "a stale save arms the overwrite bar rather than writing"
         );
-        let _ = shell.view();
+        assert!(!offers_reload(&shell), "one card about the file is enough");
         // Cancel does not write. The text and the file stay as they are.
         let _ = answer_overwrite(&mut shell, OverwriteChoice::Cancel);
-        assert!(shell.confirm_overwrite.is_none());
+        assert!(shell.asks_to_overwrite().is_none());
+        assert!(offers_reload(&shell));
         assert!(
             shell.core.active_doc().dirty(),
             "the buffer keeps its unsaved edits"
@@ -10823,7 +10898,7 @@ mod tests {
 
     /// The document that the overwrite bar is about, if it is shown.
     fn overwrite_question(shell: &Shell) -> Option<TabId> {
-        shell.confirm_overwrite.as_ref().map(|pending| pending.id)
+        shell.asks_to_overwrite()
     }
 
     /// The path of document `id`.
@@ -10837,6 +10912,17 @@ mod tests {
     fn written(shell: &mut Shell, id: TabId) {
         let path = path_of(shell, id);
         saved(shell, id, path.to_str().unwrap(), changed_meta());
+    }
+
+    /// The write of document `id` is done, and it was this `text`.
+    fn written_as(shell: &mut Shell, id: TabId, text: &str) {
+        let _ = shell.update(Message::Saved {
+            id,
+            path: path_of(shell, id),
+            content: text.into(),
+            encoding: core::FileEncoding::default(),
+            result: Ok(changed_meta()),
+        });
     }
 
     /// The write of document `id` has failed.
@@ -11053,11 +11139,11 @@ mod tests {
             id
         });
         let _ = shell.update(Message::QuitRequested);
-        assert_eq!(shell.confirm_quit, Some(vec![first, second]));
+        assert_eq!(shell.asks_to_quit(), Some(vec![first, second]));
         written(&mut shell, first);
-        assert_eq!(shell.confirm_quit, Some(vec![second]));
+        assert_eq!(shell.asks_to_quit(), Some(vec![second]));
         written(&mut shell, second);
-        assert_eq!(shell.confirm_quit, None);
+        assert_eq!(shell.asks_to_quit(), None);
     }
 
     #[test]
@@ -11098,7 +11184,7 @@ mod tests {
         let _ = shell.update(Message::Edit(paste("typed later")));
         assert!(!close(&mut shell, second));
         assert_eq!(overwrite_question(&shell), None);
-        assert_eq!(shell.confirm_quit, Some(vec![shell.core.active_doc().id]));
+        assert_eq!(shell.asks_to_quit(), Some(vec![shell.core.active_doc().id]));
 
         // Without another file, the app closes.
         let (mut shell, _) = Shell::new();
@@ -11133,21 +11219,6 @@ mod tests {
     }
 
     #[test]
-    fn a_question_about_another_file_cancels_the_overwrite_question_it_replaces() {
-        let (mut shell, _) = Shell::new();
-        let first = open_edited_and_changed(&mut shell, "/tmp/first.txt");
-        let second = open_edited_and_changed(&mut shell, "/tmp/second.txt");
-        let _ = shell.update(Message::CloseChoiceMade {
-            id: first,
-            choice: CloseChoice::Save,
-        });
-        let _ = shell.update(Message::Save);
-        assert_eq!(overwrite_question(&shell), Some(second));
-        written(&mut shell, first);
-        assert!(is_open(&shell, first), "its close was called off");
-    }
-
-    #[test]
     fn save_as_in_the_overwrite_question_is_about_the_file_it_names() {
         let (mut shell, _) = Shell::new();
         let id = open_edited_and_changed(&mut shell, "/tmp/note.txt");
@@ -11158,12 +11229,15 @@ mod tests {
         assert_eq!(overwrite_question(&shell), Some(id));
         // The one in the question asks for a place for the tab it names. There is no such tab
         // here, so there is nothing to ask for, although another tab is active.
-        shell.confirm_overwrite = Some(PendingOverwrite {
-            id: id + 100,
-            title: "closed.txt".into(),
-            path: None,
-            look: None,
-        });
+        shell.ask(
+            Question::Overwrite(PendingOverwrite {
+                id: id + 100,
+                title: "closed.txt".into(),
+                path: None,
+                look: None,
+            }),
+            false,
+        );
         let task = answer_overwrite(&mut shell, OverwriteChoice::SaveAs);
         assert_eq!(task.units(), 0, "no file picker for the active tab");
     }
@@ -11280,10 +11354,10 @@ mod tests {
                 let _ = shell.update(reload_result(path, id, "all of it", disk));
                 if !disk {
                     // "Reopen as…" asks first, because of the unsaved changes (#212).
-                    assert_eq!(overwrite_question(&shell), Some(id), "{step}");
+                    assert_eq!(shell.questions.len(), 2, "{step}");
                     let _ = shell.update(Message::LoadConfirmed(front_id(&shell)));
                 }
-                assert_eq!(overwrite_question(&shell), None, "{step}");
+                assert!(shell.questions.is_empty(), "{step}");
                 // The tab no longer waits for a save to close.
                 written(&mut shell, id);
                 assert!(is_open(&shell, id), "{step}");
@@ -11402,8 +11476,8 @@ mod tests {
                 });
                 let step = format!("quit = {quit}, newer = {newer}");
                 assert_eq!(overwrite_question(&shell), None, "{step}");
-                assert_eq!(shell.confirm_quit.is_some(), quit && newer, "{step}");
-                assert_eq!(shell.confirm_close.is_some(), !quit && newer, "{step}");
+                assert_eq!(shell.asks_to_quit().is_some(), quit && newer, "{step}");
+                assert_eq!(shell.asks_to_close().is_some(), !quit && newer, "{step}");
                 assert_eq!(is_open(&shell, id), quit || newer, "{step}");
                 // Quitting closes the window before anything else happens.
                 let actions = iced_test::runtime::task::into_stream(task).expect("a task");
@@ -11536,7 +11610,7 @@ mod tests {
         let _ = shell.update(Message::Edit(paste("!")));
         let _ = shell.update(Message::Save);
         assert!(
-            shell.confirm_overwrite.is_none(),
+            shell.asks_to_overwrite().is_none(),
             "a normal save writes straight through"
         );
     }
@@ -11596,7 +11670,7 @@ mod tests {
 
         let _ = shell.update(Message::Edit(paste("!")));
         let _ = shell.update(Message::Save);
-        assert!(shell.confirm_overwrite.is_none(), "the save asks nothing");
+        assert!(shell.asks_to_overwrite().is_none(), "the save asks nothing");
     }
 
     #[test]
@@ -11813,7 +11887,7 @@ mod tests {
         check_file(&mut shell, &path);
         assert!(!shell.core.active_doc().disk_status.is_announced());
         let _ = shell.update(Message::Save);
-        assert!(shell.confirm_overwrite.is_some());
+        assert!(shell.asks_to_overwrite().is_some());
     }
 
     #[cfg(unix)]
@@ -12199,7 +12273,7 @@ mod tests {
                 let _ = shell.update(Message::Edit(paste("mine, ")));
                 let _ = shell.update(Message::Save);
                 assert!(
-                    shell.confirm_overwrite.is_some(),
+                    shell.asks_to_overwrite().is_some(),
                     "a save asks after {what} (deleted: {deleted})"
                 );
             }
@@ -12421,14 +12495,14 @@ mod tests {
         let choice = CloseChoice::Discard;
         let _ = shell.update(Message::CloseChoiceMade { id, choice });
         let _ = shell.update(Message::QuitRequested);
-        assert_eq!(shell.confirm_quit.as_ref().map(Vec::len), Some(1));
+        assert_eq!(shell.asks_to_quit().as_ref().map(Vec::len), Some(1));
         // The save ends while the user thinks about the answer.
         std::fs::write(&path, "their text").expect("change the file");
         for message in finish(save) {
             update_and_finish(&mut shell, message);
         }
         assert_eq!(shell.core.docs.len(), 2);
-        assert_eq!(shell.confirm_quit, Some(shell.core.unsaved()));
+        assert_eq!(shell.asks_to_quit(), Some(shell.core.unsaved()));
         assert_eq!(shell.core.unsaved().len(), 2);
     }
 
@@ -12438,13 +12512,13 @@ mod tests {
         let _ = shell.update(Message::Edit(paste("mine, ")));
         let save = shell.update(Message::Save);
         let _ = shell.update(Message::QuitRequested);
-        assert!(shell.confirm_quit.is_some());
+        assert!(shell.asks_to_quit().is_some());
         // The save works while the question is open, and nothing is unsaved any more.
         for message in finish(save) {
             update_and_finish(&mut shell, message);
         }
         assert!(!shell.core.active_doc().dirty());
-        assert_eq!(shell.confirm_quit, None);
+        assert_eq!(shell.asks_to_quit(), None);
     }
 
     #[test]
@@ -12470,26 +12544,65 @@ mod tests {
 
     #[test]
     fn a_tab_asks_once_about_the_save_of_another_tab() {
-        let (mut shell, path, _dir) = open_a_real_file();
-        let first = shell.core.active_doc().id;
-        let _ = shell.update(Message::NewTab);
-        let _ = shell.update(Message::Edit(paste("a second tab")));
-        let id = shell.core.active_doc().id;
-        let picked = Some(path.clone());
-        update_and_finish(&mut shell, Message::SavePicked { id, path: picked });
-        // It saves once more, and the first tab asks before that is done.
-        let _ = shell.update(Message::Edit(paste("!")));
-        let slow = shell.update(Message::Save);
-        let _ = shell.update(Message::TabSelected(0));
-        update_and_finish(&mut shell, Message::Save);
-        assert_eq!(overwrite_question(&shell), Some(first));
-        let ended = finish(slow);
-        assert_eq!(text_in(&path).as_deref(), Some("a second tab!"));
-        deliver(&mut shell, ended);
-        let (id, choice) = (first, OverwriteChoice::Overwrite);
-        update_and_finish(&mut shell, Message::OverwriteChoiceMade { id, choice });
-        assert_eq!(overwrite_question(&shell), None);
-        assert_eq!(text_in(&path).as_deref(), Some("hello"));
+        // The question is open when that save ends, or waits behind another one.
+        for waits in [false, true] {
+            let (mut shell, path, _dir) = open_a_real_file();
+            let first = shell.core.active_doc().id;
+            let _ = shell.update(Message::NewTab);
+            let _ = shell.update(Message::Edit(paste("a second tab")));
+            let id = shell.core.active_doc().id;
+            let picked = Some(path.clone());
+            update_and_finish(&mut shell, Message::SavePicked { id, path: picked });
+            // It saves once more, and the first tab asks before that is done.
+            let _ = shell.update(Message::Edit(paste("!")));
+            let slow = shell.update(Message::Save);
+            let _ = shell.update(Message::TabSelected(0));
+            update_and_finish(&mut shell, Message::Save);
+            assert_eq!(overwrite_question(&shell), Some(first));
+            if waits {
+                read_gated(&mut shell, "/tmp/a.log", "x\n".repeat(LARGE_FILE_LINES));
+            }
+            let ended = finish(slow);
+            assert_eq!(text_in(&path).as_deref(), Some("a second tab!"));
+            deliver(&mut shell, ended);
+            if waits {
+                let _ = shell.update(Message::LoadCancelled(front_id(&shell)));
+            }
+            let (id, choice) = (first, OverwriteChoice::Overwrite);
+            update_and_finish(&mut shell, Message::OverwriteChoiceMade { id, choice });
+            assert_eq!(overwrite_question(&shell), None);
+            assert_eq!(text_in(&path).as_deref(), Some("hello"));
+        }
+    }
+
+    #[test]
+    fn a_question_that_waits_is_about_the_file_as_it_was_when_it_came_up() {
+        for changes_again in [false, true] {
+            let (mut shell, path, _dir) = open_a_real_file();
+            let id = shell.core.active_doc().id;
+            let _ = shell.update(Message::Edit(paste("mine, ")));
+            std::fs::write(&path, "their text").expect("change the file");
+            check_file(&mut shell, &path);
+            // Nobody has reported this version yet.
+            std::fs::write(&path, "their newer text").expect("change the file");
+            // Another question comes before the app has looked at the file.
+            let look = shell.update(Message::Save);
+            read_gated(&mut shell, "/tmp/a.log", "x\n".repeat(LARGE_FILE_LINES));
+            let look = finish(look);
+            deliver(&mut shell, look);
+            if changes_again {
+                std::fs::write(&path, "their newest text").expect("change the file");
+            }
+            let _ = shell.update(Message::LoadCancelled(front_id(&shell)));
+            let choice = OverwriteChoice::Overwrite;
+            update_and_finish(&mut shell, Message::OverwriteChoiceMade { id, choice });
+            let (question, text) = match changes_again {
+                true => (Some(id), "their newest text"),
+                false => (None, "mine, hello"),
+            };
+            assert_eq!(overwrite_question(&shell), question);
+            assert_eq!(text_in(&path).as_deref(), Some(text));
+        }
     }
 
     #[test]
@@ -13128,6 +13241,695 @@ mod tests {
         let _ = shell.update(close_tab(&shell, 2));
         assert_eq!(shell.core.docs.len(), 2, "the clean tab closed");
         assert_eq!(&shell.watched[..], [PathBuf::from("/tmp/a.txt")]);
+    }
+
+    mod questions {
+        //! The window asks one question at a time (#305, ADR-0275).
+        use super::*;
+        use proptest::prelude::*;
+
+        /// The questions that wait for an answer, in short. The window shows the first one.
+        fn asked(shell: &Shell) -> Vec<String> {
+            let name = |path: &Path| path.file_name().unwrap().to_string_lossy().into_owned();
+            let in_short = |question: &Question| match question {
+                Question::Close(close) => format!("close {}", close.title),
+                Question::Quit(_) => "quit".to_string(),
+                Question::Load(load) if load.file.tab.is_none() => {
+                    format!("open {}", name(&load.file.path))
+                }
+                Question::Load(load) if load.scan.is_none() => {
+                    format!("reopen {}", name(&load.file.path))
+                }
+                Question::Load(load) => format!("load {}", name(&load.file.path)),
+                Question::Overwrite(save) => format!("overwrite {}", save.title),
+            };
+            shell.questions.iter().map(in_short).collect()
+        }
+
+        /// The user presses this button in the question that the window shows.
+        enum Answer {
+            /// `Save`, `Save all`, `Overwrite`, `Open anyway` or `Load anyway`.
+            Yes,
+            /// `Don’t Save` or `Discard all`, and `Cancel` where there is no such button.
+            No,
+            Cancel,
+        }
+
+        fn answer(shell: &Shell, answer: Answer) -> Message {
+            match shell.questions.front().expect("a question") {
+                Question::Close(close) => Message::CloseChoiceMade {
+                    id: close.id,
+                    choice: match answer {
+                        Answer::Yes => CloseChoice::Save,
+                        Answer::No => CloseChoice::Discard,
+                        Answer::Cancel => CloseChoice::Cancel,
+                    },
+                },
+                Question::Quit(unsaved) => Message::QuitChoiceMade(match answer {
+                    Answer::Yes => QuitChoice::SaveAll,
+                    Answer::No => QuitChoice::DiscardAll {
+                        counted: unsaved.clone(),
+                    },
+                    Answer::Cancel => QuitChoice::Cancel,
+                }),
+                Question::Load(load) => match answer {
+                    Answer::Yes => Message::LoadConfirmed(load.id),
+                    Answer::No | Answer::Cancel => Message::LoadCancelled(load.id),
+                },
+                Question::Overwrite(save) => Message::OverwriteChoiceMade {
+                    id: save.id,
+                    choice: match answer {
+                        Answer::Yes => OverwriteChoice::Overwrite,
+                        Answer::No | Answer::Cancel => OverwriteChoice::Cancel,
+                    },
+                },
+            }
+        }
+
+        fn answers(shell: &mut Shell, by: Answer) {
+            let message = answer(shell, by);
+            let _ = shell.update(message);
+        }
+
+        /// A window with these files, each with an edit and changed by another program.
+        fn with_changed_files<const N: usize>(names: [&str; N]) -> (Shell, [TabId; N]) {
+            let (mut shell, _) = Shell::new();
+            let ids =
+                names.map(|name| open_edited_and_changed(&mut shell, &format!("/tmp/{name}")));
+            (shell, ids)
+        }
+
+        fn select(shell: &mut Shell, id: TabId) {
+            let index = shell.core.docs.iter().position(|doc| doc.id == id);
+            let _ = shell.update(Message::TabSelected(index.expect("an open tab")));
+        }
+
+        /// `Reopen as…` has read the file of tab `id`.
+        fn reopened(shell: &Shell, id: TabId) -> Message {
+            reload_result(path_of(shell, id).to_str().unwrap(), id, "text", false)
+        }
+
+        fn large(name: &str) -> Message {
+            Message::FileRead {
+                file: FileToRead::opening(format!("/tmp/{name}")),
+                result: read_as("x\n".repeat(LARGE_FILE_LINES)),
+            }
+        }
+
+        /// Tab `id` is closed with `Save`, and nothing asks about its file.
+        fn closes_and_saves(shell: &mut Shell, id: TabId) {
+            let choice = CloseChoice::Save;
+            let _ = shell.update(Message::TabClosed(id));
+            let _ = shell.update(Message::CloseChoiceMade { id, choice });
+        }
+
+        #[test]
+        fn what_the_user_asks_for_comes_first_and_the_open_question_comes_back() {
+            let (mut shell, [a, b]) = with_changed_files(["a.txt", "b.txt"]);
+            let steps = [
+                (Message::Save, "overwrite b.txt"),
+                (Message::TabClosed(a), "close a.txt"),
+                (Message::QuitRequested, "quit"),
+                (large("one.log"), "open one.log"),
+                (reopened(&shell, b), "reopen b.txt"),
+                (large("two.log"), "open two.log"),
+                (Message::TabClosed(b), "close b.txt"),
+            ];
+            let mut all = vec![];
+            for (message, question) in steps {
+                let _ = shell.update(message);
+                all.insert(0, question);
+                assert_eq!(asked(&shell), all);
+            }
+            // Each question is there once, although the user asks for the same again.
+            for (message, question) in [
+                (Message::QuitRequested, "quit"),
+                (large("one.log"), "open one.log"),
+            ] {
+                let _ = shell.update(message);
+                all.retain(|other| *other != question);
+                all.insert(0, question);
+                assert_eq!(asked(&shell), all);
+            }
+
+            // The window shows only the first one.
+            let mut ui = iced_test::simulator(shell.view());
+            assert!(ui.find("Open anyway").is_ok());
+            for button in ["Discard all", "Don’t Save", "Load anyway", "Overwrite"] {
+                assert!(ui.find(button).is_err(), "{button}");
+            }
+            drop(ui);
+            while !all.is_empty() {
+                answers(&mut shell, Answer::Cancel);
+                all.remove(0);
+                assert_eq!(asked(&shell), all);
+            }
+        }
+
+        #[test]
+        fn saving_another_changed_file_does_not_cancel_the_first_question() {
+            let (mut shell, [first, _]) = with_changed_files(["first.txt", "second.txt"]);
+            closes_and_saves(&mut shell, first);
+            let _ = shell.update(Message::Save);
+            assert_eq!(
+                asked(&shell),
+                ["overwrite second.txt", "overwrite first.txt"]
+            );
+            answers(&mut shell, Answer::Cancel);
+            assert_eq!(asked(&shell), ["overwrite first.txt"]);
+            answers(&mut shell, Answer::Yes);
+            written(&mut shell, first);
+            assert!(!is_open(&shell, first), "it still closes");
+        }
+
+        #[test]
+        fn a_question_that_comes_up_by_itself_waits_for_the_answer_to_the_open_one() {
+            // The tab was edited while it was saved for closing.
+            let (mut shell, _) = Shell::new();
+            let [slow, other] = ["/tmp/slow.txt", "/tmp/other.txt"].map(|path| {
+                let id = open_file(&mut shell, path, "text");
+                let _ = shell.update(Message::Edit(paste("!")));
+                id
+            });
+            closes_and_saves(&mut shell, slow);
+            select(&mut shell, slow);
+            let _ = shell.update(Message::Edit(paste("typed later")));
+            let _ = shell.update(Message::TabClosed(other));
+            written_as(&mut shell, slow, "!text");
+            assert_eq!(asked(&shell), ["close other.txt", "close slow.txt"]);
+            answers(&mut shell, Answer::No);
+            assert_eq!(asked(&shell), ["close slow.txt"]);
+            answers(&mut shell, Answer::No);
+            assert!(!is_open(&shell, slow) && !is_open(&shell, other));
+
+            // "Save all" goes on with the next changed file, and quitting asks once more.
+            let (mut shell, [first, second]) = with_changed_files(["first.txt", "second.txt"]);
+            let _ = shell.update(Message::QuitRequested);
+            answers(&mut shell, Answer::Yes);
+            answers(&mut shell, Answer::Yes);
+            let _ = shell.update(large("large.log"));
+            written(&mut shell, first);
+            assert_eq!(asked(&shell), ["open large.log", "overwrite second.txt"]);
+            answers(&mut shell, Answer::Cancel);
+            answers(&mut shell, Answer::Yes);
+            select(&mut shell, first);
+            let _ = shell.update(Message::Edit(paste("typed later")));
+            let _ = shell.update(large("large.log"));
+            written(&mut shell, second);
+            assert_eq!(asked(&shell), ["open large.log", "quit"]);
+            answers(&mut shell, Answer::Cancel);
+            assert_eq!(shell.asks_to_quit(), Some(vec![first]));
+        }
+
+        /// The question comes from the user's own save, and only later because the file is looked
+        /// at right before it is written (ADR-0271).
+        #[test]
+        fn a_save_that_finds_a_changed_file_asks_at_once() {
+            let (mut shell, _) = Shell::new();
+            let [a, b] = ["/tmp/a.txt", "/tmp/b.txt"].map(|path| {
+                let id = open_file(&mut shell, path, "text");
+                let _ = shell.update(Message::Edit(paste("!")));
+                id
+            });
+            let _ = shell.update(Message::TabClosed(a));
+            let _ = shell.update(Message::Save);
+            let _ = shell.update(Message::Saved {
+                id: b,
+                path: path_of(&shell, b),
+                content: "!text".into(),
+                encoding: core::FileEncoding::default(),
+                result: Err(NotSaved::Changed(Ok(changed_meta()))),
+            });
+            assert_eq!(asked(&shell), ["overwrite b.txt", "close a.txt"]);
+        }
+
+        #[test]
+        fn a_question_that_comes_up_again_by_itself_stays_where_it_is() {
+            let (mut shell, [first, second]) = with_changed_files(["first.txt", "second.txt"]);
+            let _ = shell.update(large("large.log"));
+            let _ = shell.update(Message::Save);
+            let _ = shell.update(Message::QuitRequested);
+            answers(&mut shell, Answer::Yes);
+            let all = [
+                "overwrite first.txt",
+                "overwrite second.txt",
+                "open large.log",
+            ];
+            assert_eq!(asked(&shell), all);
+            answers(&mut shell, Answer::Yes);
+            // Now "Save all" asks about the second file too.
+            written(&mut shell, first);
+            assert_eq!(asked(&shell), all[1..]);
+            assert!(shell.core.is_unsaved(second));
+        }
+
+        #[test]
+        fn a_question_that_waits_goes_away_when_it_has_no_point_any_more() {
+            type Ends = fn(&mut Shell, TabId);
+            let closes: Ends = |shell, id| {
+                let _ = shell.update(Message::CloseChoiceMade {
+                    id,
+                    choice: CloseChoice::Discard,
+                });
+            };
+            let is_saved: Ends = |shell, id| written(shell, id);
+            let undoes: Ends = |shell, id| {
+                select(shell, id);
+                let _ = shell.update(Message::Undo);
+            };
+            let is_read: Ends = |shell, id| {
+                let path = path_of(shell, id);
+                let _ = shell.update(reload_result(path.to_str().unwrap(), id, "new", true));
+            };
+            for (what, ends, left) in [
+                ("its tab is closed", closes, &["open large.log"][..]),
+                ("its tab is saved", is_saved, &["open large.log"]),
+                ("its file is read again", is_read, &["open large.log"]),
+                (
+                    "Undo",
+                    undoes,
+                    // The file has changed, with or without unsaved changes in the tab.
+                    &["open large.log", "overwrite a.txt"],
+                ),
+            ] {
+                let (mut shell, [id]) = with_changed_files(["a.txt"]);
+                for message in [
+                    Message::Save,
+                    Message::QuitRequested,
+                    Message::TabClosed(id),
+                    reopened(&shell, id),
+                    large("large.log"),
+                ] {
+                    let _ = shell.update(message);
+                }
+                assert_eq!(asked(&shell).len(), 5);
+                ends(&mut shell, id);
+                assert_eq!(asked(&shell), left, "{what}");
+            }
+        }
+
+        #[test]
+        fn a_question_that_gets_its_turn_closes_an_open_menu() {
+            let (mut shell, _) = Shell::new();
+            let _ = shell.update(Message::Edit(paste("text")));
+            let id = shell.core.active_doc().id;
+            let _ = shell.update(large("large.log"));
+            let _ = shell.update(Message::TabClosed(id));
+            let _ = shell.update(Message::ContextMenuOpened);
+            // Undo takes the changes back.
+            let _ = shell.update(Message::Undo);
+            assert_eq!(asked(&shell), ["open large.log"]);
+            assert!(shell.context_menu.is_none());
+        }
+
+        #[test]
+        fn a_file_that_the_user_opens_or_loads_is_asked_about_first() {
+            let (mut shell, [a]) = with_changed_files(["a.txt"]);
+            for (message, all) in [
+                (large("one.log"), &["open one.log"][..]),
+                // One after the other, as when several are dropped.
+                (large("two.log"), &["open one.log", "open two.log"]),
+                (large("one.log"), &["open one.log", "open two.log"]),
+                (
+                    reopened(&shell, a),
+                    &["reopen a.txt", "open one.log", "open two.log"],
+                ),
+                (
+                    large("two.log"),
+                    &["open two.log", "reopen a.txt", "open one.log"],
+                ),
+                (
+                    large("three.log"),
+                    &[
+                        "open two.log",
+                        "open three.log",
+                        "reopen a.txt",
+                        "open one.log",
+                    ],
+                ),
+            ] {
+                let _ = shell.update(message);
+                assert_eq!(asked(&shell), all);
+            }
+            // Only the large ones are counted as such.
+            let says = load_prompt(shell.asks_to_load()[0], false, 2);
+            assert!(says.ends_with("2 more large files are waiting."));
+            assert!(iced_test::simulator(shell.view()).find(says).is_ok());
+        }
+
+        const FILES: [&str; 3] = ["a.txt", "b.txt", "c.txt"];
+
+        /// A window with three files, and what is outside of it in the random test below.
+        struct World {
+            shell: Shell,
+            dir: tempfile::TempDir,
+            /// What the app has read and written, but has not heard of yet.
+            results: Vec<Message>,
+            /// The tabs that the user wants to close, and whether they want to quit. Whatever may
+            /// call that off takes it back here.
+            closing: HashSet<TabId>,
+            quits: bool,
+            has_quit: bool,
+        }
+
+        impl World {
+            fn new() -> Self {
+                let dir = tempfile::tempdir().expect("a folder");
+                let (mut shell, _) = Shell::new();
+                for path in FILES.map(|name| dir.path().join(name)) {
+                    std::fs::write(&path, "text").expect("a file");
+                    drop_file(&mut shell, &path);
+                }
+                World {
+                    shell,
+                    dir,
+                    results: vec![],
+                    closing: HashSet::new(),
+                    quits: false,
+                    has_quit: false,
+                }
+            }
+
+            /// Something has happened to tab `id` that can call off closing it, and quitting.
+            fn may_stay_open(&mut self, id: TabId) {
+                self.closing.remove(&id);
+                self.quits = false;
+            }
+
+            /// Hand `message` to the app. The questions may only change as ADR-0275 says.
+            fn send(&mut self, message: Message) -> Result<(), TestCaseError> {
+                let sent: String = format!("{message:?}").chars().take(80).collect();
+                // The user has not just asked for something that may need an answer.
+                let by_itself = matches!(
+                    message,
+                    Message::Saved { result: Ok(_), .. }
+                        | Message::Edit(_)
+                        | Message::Undo
+                        | Message::TabSelected(_)
+                        | Message::DiskEvent { .. }
+                        | Message::DiskChangeObserved { .. }
+                );
+                let (mut is_answer, mut opened, mut held_back) = (false, None, None);
+                // The tab whose file has been read or written.
+                let mut tab = None;
+                match &message {
+                    Message::TabClosed(id) => {
+                        self.closing.insert(*id);
+                    }
+                    Message::CloseChoiceMade { id, choice } => {
+                        is_answer = true;
+                        if let CloseChoice::Cancel = choice {
+                            self.closing.remove(id);
+                        }
+                    }
+                    Message::QuitRequested => self.quits = true,
+                    Message::QuitChoiceMade(choice) => {
+                        is_answer = true;
+                        match choice {
+                            QuitChoice::SaveAll => {}
+                            QuitChoice::DiscardAll { .. } => self.closing.clear(),
+                            QuitChoice::Cancel => self.quits = false,
+                        }
+                    }
+                    Message::OverwriteChoiceMade { id, choice } => {
+                        is_answer = true;
+                        if let OverwriteChoice::Cancel = choice {
+                            self.may_stay_open(*id);
+                        }
+                    }
+                    Message::LoadCancelled(_) => is_answer = true,
+                    Message::LoadConfirmed(_) => {
+                        is_answer = true;
+                        tab = self.shell.asks_to_load()[0].file.tab;
+                        self.closing.retain(|id| Some(*id) != tab);
+                        self.quits = false;
+                    }
+                    Message::FileRead { file, .. } => {
+                        match file.tab {
+                            Some(id) => {
+                                tab = file.tab;
+                                self.closing.remove(&id);
+                            }
+                            None => opened = file.path.file_name().map(|name| name.to_owned()),
+                        }
+                        self.quits = false;
+                    }
+                    Message::FileDropped(_) => {
+                        self.closing.clear();
+                        self.quits = false;
+                    }
+                    Message::Saved { id, result, .. } => match result {
+                        Ok(_) => tab = Some(*id),
+                        Err(NotSaved::Changed(_)) => held_back = Some(*id),
+                        Err(NotSaved::Failed(_)) => self.may_stay_open(*id),
+                    },
+                    _ => {}
+                }
+                let title = |id| {
+                    let doc = self.shell.core.docs.iter().find(|doc| Some(doc.id) == id);
+                    doc.map(|doc| doc.title().into_owned())
+                };
+                let of_file = title(tab);
+
+                let before = asked(&self.shell);
+                let task = self.shell.update(message);
+                let after = asked(&self.shell);
+                let core = &self.shell.core;
+                let parts = |question: &String| {
+                    let (kind, name) = question.split_once(' ').unwrap_or((question, ""));
+                    (kind.to_string(), name.to_string())
+                };
+                let has_no_point = |question: &String| {
+                    let (kind, name) = parts(question);
+                    // Several tabs can be called "Untitled".
+                    let mut docs = core.docs.iter().filter(|doc| doc.title() == name);
+                    match kind.as_str() {
+                        "quit" => core.unsaved().is_empty(),
+                        "close" | "reopen" => !docs.any(|doc| doc.dirty()),
+                        "load" | "overwrite" => docs.next().is_none(),
+                        _ => false,
+                    }
+                };
+                for question in &after {
+                    prop_assert!(!has_no_point(question), "{question} stays after {sent}");
+                }
+                for question in before.iter().filter(|q| !after.contains(q)) {
+                    if is_answer && *question == before[0] {
+                        continue;
+                    }
+                    let (kind, name) = parts(question);
+                    let is_of_file = of_file.as_ref() == Some(&name) && kind != "close";
+                    let may_go = is_of_file || has_no_point(question);
+                    prop_assert!(may_go, "{question} is lost after {sent}");
+                    // Nobody has to answer it any more, so nothing closes because of it.
+                    match kind.as_str() {
+                        "quit" => self.quits = false,
+                        "close" => {
+                            for doc in core.docs.iter().filter(|doc| doc.title() == name) {
+                                self.closing.remove(&doc.id);
+                            }
+                        }
+                        _ => {}
+                    }
+                }
+
+                let is_new = |question: &&String| !before.contains(question);
+                let mut expected = before.clone();
+                expected.retain(|question| after.contains(question));
+                let new = after.iter().find(is_new);
+                let opened = opened.map(|name| format!("open {}", name.display()));
+                if by_itself {
+                    expected.extend(after.iter().filter(is_new).cloned());
+                } else if let Some(file) = opened.filter(|file| after.contains(file)) {
+                    // Several files that are opened one after the other keep their order.
+                    let is_file = |question: &&String| question.starts_with("open");
+                    let files = expected.iter().take_while(is_file).count();
+                    if !expected[..files].contains(&file) {
+                        expected.retain(|question| *question != file);
+                        expected.insert(files, file);
+                    }
+                } else if let Some(wanted) = new.or(after.first()) {
+                    // It comes first, and can have been there already.
+                    expected.retain(|question| question != wanted);
+                    expected.insert(0, wanted.clone());
+                }
+                prop_assert_eq!(&after, &expected, "after {}", sent);
+
+                if let Some(id) = held_back
+                    && self.shell.error.is_some()
+                {
+                    self.may_stay_open(id); // there was no tab to ask about any more
+                }
+                self.run(task);
+                // A text whose save has failed can come back in a tab of its own (ADR-0274). The
+                // user does not want it. To save it, a real file picker would open.
+                let docs = &self.shell.core.docs;
+                if let Some(doc) = docs.iter().find(|doc| doc.path.is_none() && doc.dirty())
+                    && self.shell.asks_to_close() != Some(doc.id)
+                {
+                    let (id, choice) = (doc.id, CloseChoice::Discard);
+                    self.send(Message::TabClosed(id))?;
+                    self.send(Message::CloseChoiceMade { id, choice })?;
+                }
+                Ok(())
+            }
+
+            /// Do what the app has asked for. It hears of the result later. This must never be a
+            /// file picker, which would open on the screen.
+            fn run(&mut self, task: Task<Message>) {
+                use iced_test::futures::futures::executor::block_on_stream;
+                use iced_test::runtime::{Action, task::into_stream, window};
+                for action in into_stream(task).into_iter().flat_map(block_on_stream) {
+                    match action {
+                        Action::Output(message) => {
+                            let picks = matches!(message, Message::SavePicked { .. });
+                            assert!(!picks, "a file picker was asked for");
+                            self.results.push(message);
+                        }
+                        Action::Window(window::Action::GetLatest(answer)) => {
+                            let _ = answer.send(Some(iced::window::Id::unique()));
+                        }
+                        Action::Window(window::Action::Close(_)) => self.has_quit = true,
+                        _ => {}
+                    }
+                }
+            }
+
+            /// One thing that the user, the drives or other programs do.
+            fn step(&mut self, n: usize, kind: u8, file: usize) -> Result<(), TestCaseError> {
+                let path = self.dir.path().join(FILES[file]);
+                let core = &self.shell.core;
+                let doc = &core.docs[file.min(core.docs.len() - 1)];
+                let (id, active) = (doc.id, core.active_doc());
+                let message = match kind {
+                    0..=3 => Message::TabSelected(file),
+                    4..=7 if active.path.is_some() => Message::Edit(paste(&format!("{n} "))),
+                    8 => Message::Undo,
+                    9..=11 if active.path.is_some() => Message::Save,
+                    12..=14 => {
+                        let question = format!("close {}", doc.title());
+                        let asks = doc.dirty();
+                        self.send(Message::TabClosed(id))?;
+                        let is_first = asked(&self.shell).first() == Some(&question);
+                        prop_assert!(is_first || !asks, "{} is not asked", question);
+                        return Ok(());
+                    }
+                    15 | 16 => {
+                        let asks = !core.unsaved().is_empty();
+                        self.send(Message::QuitRequested)?;
+                        prop_assert!(self.shell.asks_to_quit().is_some() || !asks);
+                        return Ok(());
+                    }
+                    17..=22 if !self.shell.questions.is_empty() => {
+                        let by = [Answer::Yes, Answer::No, Answer::Cancel];
+                        let by = by.into_iter().nth(file).expect("an answer");
+                        answer(&self.shell, by)
+                    }
+                    23 | 24 => {
+                        std::fs::write(&path, format!("other {n}")).expect("a file");
+                        return Ok(());
+                    }
+                    25 | 26 => watched(&path),
+                    27..=32 if !self.results.is_empty() => {
+                        self.results.remove(n % self.results.len())
+                    }
+                    33 => {
+                        for result in &mut self.results {
+                            if let Message::Saved { result, .. } = result {
+                                *result = Err(NotSaved::Failed("disk full".into()));
+                            }
+                        }
+                        return Ok(());
+                    }
+                    34 | 35 => large(["one.log", "two.log", "three.log"][file]),
+                    36 if doc.path.is_some() => {
+                        let path = path_of(&self.shell, id);
+                        let text = "x\n".repeat(LARGE_FILE_LINES);
+                        reload_result(path.to_str().unwrap(), id, &text, true)
+                    }
+                    37 if active.path.is_some() => Message::ReopenAs("UTF-8".into()),
+                    38 if doc.disk_status.is_announced() => Message::ReloadChangedFile(id),
+                    39 => Message::FileDropped(path),
+                    _ => return Ok(()),
+                };
+                self.send(message)
+            }
+
+            /// The user says yes to everything until nothing is left to answer, and every save
+            /// works.
+            fn finish(&mut self) -> Result<(), TestCaseError> {
+                for _ in 0..1000 {
+                    let next = if self.has_quit {
+                        return Ok(());
+                    } else if !self.shell.questions.is_empty() {
+                        answer(&self.shell, Answer::Yes)
+                    } else if !self.results.is_empty() {
+                        self.results.remove(0)
+                    } else {
+                        return Ok(());
+                    };
+                    self.send(next)?;
+                }
+                Err(TestCaseError::fail("it never ends"))
+            }
+        }
+
+        /// What happens in the random test. Often a question comes up by itself soon while another
+        /// one is open.
+        fn steps() -> impl Strategy<Value = Vec<(u8, usize)>> {
+            let type_in = |file| [(0, file), (4, 0)];
+            // `a.txt` is edited while it is saved for closing.
+            let closes = [
+                &type_in(0)[..],
+                &[(12, 0), (17, 0)],
+                &type_in(0),
+                &type_in(1),
+                &[(12, 1)],
+            ];
+            // `a.txt` and `b.txt` have changed, and "Save all" has asked about the first.
+            let changes = |file| [(23, file), (25, file), (27, 0)];
+            let saves_all = [
+                &type_in(0)[..],
+                &changes(0),
+                &type_in(1),
+                &changes(1),
+                &[(15, 0), (17, 0), (17, 0)],
+                &type_in(2),
+                &[(12, 2)],
+            ];
+            let start = prop_oneof![
+                Just(vec![]),
+                Just(closes.concat()),
+                Just(saves_all.concat()),
+            ];
+            let steps = proptest::collection::vec((0u8..40, 0usize..3), 0..60);
+            (start, steps).prop_map(|(start, steps)| [start, steps].concat())
+        }
+
+        proptest! {
+            /// Whatever is asked and answered in any order while files are read and written: no
+            /// question goes away without an answer while it has a point, only what the user does
+            /// brings another one to the front, and each gets its turn. In the end every tab that
+            /// should close is closed, and the app has quit if it should.
+            #[test]
+            fn every_question_gets_its_turn(steps in steps()) {
+                let mut world = World::new();
+                for (n, (kind, file)) in steps.into_iter().enumerate() {
+                    world.step(n, kind, file)?;
+                    if world.has_quit {
+                        return Ok(());
+                    }
+                }
+                world.finish()?;
+                if world.has_quit {
+                    return Ok(());
+                }
+                prop_assert!(!world.quits, "quitting is forgotten");
+                prop_assert!(!world.shell.core.closing_waits_for_save(), "something waits");
+                let stays = world.closing.iter().find(|id| is_open(&world.shell, **id));
+                prop_assert_eq!(stays, None, "closing is forgotten");
+            }
+        }
     }
 }
 
@@ -14027,7 +14829,10 @@ mod ui_tests {
             file: FileToRead::opening("/tmp/huge.log"),
             result: read_as(big),
         });
-        assert!(!shell.confirm_load.is_empty(), "the big file armed the bar");
+        assert!(
+            !shell.asks_to_load().is_empty(),
+            "the big file armed the bar"
+        );
 
         let mut ui = after_the_pause(simulator(shell.view()));
         // Both buttons have to be there.
@@ -14040,7 +14845,7 @@ mod ui_tests {
             let _ = shell.update(message);
         }
 
-        assert!(shell.confirm_load.is_empty(), "Cancel dismissed the bar");
+        assert!(shell.asks_to_load().is_empty(), "Cancel dismissed the bar");
         assert_eq!(shell.core.docs.len(), 1, "nothing was opened");
         assert_eq!(
             shell.active_editor().text().trim_end(),
@@ -14064,7 +14869,7 @@ mod ui_tests {
             result: read_as(long),
         });
         assert!(
-            !shell.confirm_load.is_empty(),
+            !shell.asks_to_load().is_empty(),
             "the long line armed the bar"
         );
 
@@ -14076,7 +14881,7 @@ mod ui_tests {
         }
 
         assert!(
-            shell.confirm_load.is_empty(),
+            shell.asks_to_load().is_empty(),
             "Open anyway dismissed the bar"
         );
         assert_eq!(
@@ -14100,8 +14905,8 @@ mod ui_tests {
                 result: read_as(big),
             });
         }
-        let front = load_prompt(&shell.confirm_load[0], false, 1);
-        let back = load_prompt(&shell.confirm_load[1], false, 1);
+        let front = load_prompt(shell.asks_to_load()[0], false, 1);
+        let back = load_prompt(shell.asks_to_load()[1], false, 1);
         let mut ui = simulator(shell.view());
         assert!(
             ui.find(front.as_str()).is_ok(),
@@ -14143,7 +14948,7 @@ mod ui_tests {
         for message in ui.into_messages() {
             let _ = shell.update(message);
         }
-        assert!(shell.confirm_load.is_empty(), "nothing left waiting");
+        assert!(shell.asks_to_load().is_empty(), "nothing left waiting");
         assert_eq!(shell.core.active_doc().title(), "oneline.txt");
     }
 
@@ -14287,7 +15092,7 @@ mod ui_tests {
         }
 
         let _ = shell.update(Message::Save);
-        assert!(shell.confirm_overwrite.is_some(), "the save asks");
+        assert!(shell.asks_to_overwrite().is_some(), "the save asks");
     }
 
     #[test]
@@ -14312,7 +15117,7 @@ mod ui_tests {
         assert!(simulator(shell.view()).find("Keep in editor").is_err());
 
         let _ = shell.update(Message::Save);
-        assert!(shell.confirm_overwrite.is_none(), "the save asks nothing");
+        assert!(shell.asks_to_overwrite().is_none(), "the save asks nothing");
     }
 
     #[test]
@@ -14450,7 +15255,7 @@ mod ui_tests {
         });
         let _ = shell.update(checked(&shell, None));
         let warns = |shell: &Shell| {
-            let prompt = load_prompt(&shell.confirm_load[0], true, 0);
+            let prompt = load_prompt(shell.asks_to_load()[0], true, 0);
             simulator(shell.view()).find(prompt.as_str()).is_ok()
         };
         assert!(!warns(&shell), "nothing would be lost yet");
@@ -14516,7 +15321,7 @@ mod ui_tests {
         for message in ui.into_messages() {
             update_and_finish(&mut shell, message);
         }
-        assert!(shell.confirm_overwrite.is_none());
+        assert!(shell.asks_to_overwrite().is_none());
         assert_eq!(std::fs::read_to_string(&path).unwrap(), "theirs");
     }
 
@@ -14524,12 +15329,15 @@ mod ui_tests {
     fn overwrite_bar_save_as_button_is_about_the_file_it_names() {
         let (mut shell, _) = Shell::new();
         let id = shell.core.active_doc().id;
-        shell.confirm_overwrite = Some(PendingOverwrite {
-            id,
-            title: "note.txt".into(),
-            path: None,
-            look: None,
-        });
+        shell.ask(
+            Question::Overwrite(PendingOverwrite {
+                id,
+                title: "note.txt".into(),
+                path: None,
+                look: None,
+            }),
+            false,
+        );
 
         let mut ui = after_the_pause(simulator(shell.view()));
         ui.click("Save As\u{2026}").expect("the Save As… button");
@@ -14560,7 +15368,7 @@ mod ui_tests {
         for message in ui.into_messages() {
             update_and_finish(&mut shell, message);
         }
-        assert!(shell.confirm_overwrite.is_none());
+        assert!(shell.asks_to_overwrite().is_none());
         assert_eq!(std::fs::read_to_string(&path).unwrap(), "ours");
     }
 
@@ -14598,12 +15406,15 @@ mod ui_tests {
         // The answers used to be squeezed or pushed over the edge (#214).
         let (mut shell, _) = Shell::new();
         let id = shell.core.active_doc().id;
-        shell.confirm_overwrite = Some(PendingOverwrite {
-            id,
-            title: "a file with quite a long name, as they often are.txt".into(),
-            path: None,
-            look: None,
-        });
+        shell.ask(
+            Question::Overwrite(PendingOverwrite {
+                id,
+                title: "a file with quite a long name, as they often are.txt".into(),
+                path: None,
+                look: None,
+            }),
+            false,
+        );
         let bounds = |width: f32, answer: &str| {
             let size = iced::Size::new(width, 700.0);
             let mut ui =

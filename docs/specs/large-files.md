@@ -54,8 +54,12 @@ that nobody sits in front of a frozen window and wonders why.
   the chosen encoding.
 - `Cancel` opens nothing and changes nothing. After `Reload`, the app says again that the file
   changed.
-- Several large files wait in a row. The question says `1 more large file is waiting.` or
-  `N more large files are waiting.`, and the next one is asked about after each answer.
+- Several large files wait in a row, in the order in which they were opened. The question says
+  `1 more large file is waiting.` or `N more large files are waiting.`, and the next one is asked about
+  after each answer.
+- If the app is asking about something else when a large file is opened or loaded again, the question about
+  the file comes first, and the other one comes back after it (ADR-0275). So does a file that is opened
+  again while it waits behind another question.
 - An answer counts only for the file that was shown when it was given, and only when the question has been
   on the screen for half a second. So a second click while the first file loads does not answer for the
   next one (ADR-0273).
@@ -144,6 +148,7 @@ that nobody sits in front of a frozen window and wonders why.
   `tests::a_question_about_loading_again_does_not_stand_for_opening_the_file`,
   `tests::a_waiting_file_that_measured_differently_is_not_looked_up`,
   `tests::two_large_files_that_are_gone_are_still_two`,
+  `tests::questions::a_file_that_the_user_opens_or_loads_is_asked_about_first`,
   `ui_tests::large_file_bar_shows_the_file_its_buttons_answer_for`,
   `ui_tests::large_file_bar_offers_the_next_queued_file_after_cancel`.
 - Editing: `text_editor::tests::many_lines_go_in_and_out_at_once`,
@@ -180,4 +185,4 @@ that nobody sits in front of a frozen window and wonders why.
 | #524 | The test for #321 allows 5 seconds instead of 1, so that it does not fail on a busy computer | accepted |
 | #486 | All fonts are tried only once for each character that no font has. So a line of words with such characters, for example rare Chinese ones, no longer freezes the app for seconds | accepted |
 | #305 | The app ignores an answer that comes within about half a second after a question or message with buttons appears (ADR-0273). So a double click on `Open anyway` or `Load anyway` no longer answers for the next file too | accepted |
-| #305 | The question about a large file that was just opened comes before one about something else, which waits until it is answered (ADR-0275) | accepted |
+| #305 | The question about a large file that was just opened or loaded again comes before one about something else, which waits until it is answered (ADR-0275) | accepted |

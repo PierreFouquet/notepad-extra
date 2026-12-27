@@ -1474,10 +1474,10 @@ pub(crate) mod tests {
         app.clicks("About");
         app.event(Event::Window(window::Event::CloseRequested));
         assert!(!app.shell.core.about_open());
-        assert!(app.shell.confirm_quit.is_some());
+        assert!(app.shell.asks_to_quit().is_some());
         app.pauses();
         app.clicks("Cancel");
-        assert!(app.shell.confirm_quit.is_none(), "one click is enough");
+        assert!(app.shell.asks_to_quit().is_none(), "one click is enough");
     }
 
     #[test]
@@ -1490,7 +1490,7 @@ pub(crate) mod tests {
         app.clicks("Cancel");
         assert!(!app.shell.core.about_open());
         assert!(
-            app.shell.confirm_quit.is_some(),
+            app.shell.asks_to_quit().is_some(),
             "the click was for the panel"
         );
     }
@@ -2039,7 +2039,7 @@ pub(crate) mod tests {
             let events = [before, vec![character("a"), close()]].concat();
             app.events(&events);
             assert_eq!(app.text(), "a", "{events:?}");
-            let asked = app.shell.confirm_quit.as_ref().map(Vec::len);
+            let asked = app.shell.asks_to_quit().map(|ids| ids.len());
             assert_eq!(asked, Some(1), "{events:?}");
         }
     }
@@ -2075,12 +2075,12 @@ pub(crate) mod tests {
             }
             app.carry_out(messages);
             app.draws();
-            let asked = app.shell.confirm_quit.as_ref().map(Vec::len);
+            let asked = app.shell.asks_to_quit().map(|ids| ids.len());
             assert_eq!(asked, Some(if is_saved { 1 } else { 2 }), "{is_saved}");
             // The next answer is about all that is unsaved.
             app.pauses();
             app.clicks_at(place);
-            assert_eq!(app.shell.confirm_quit, None);
+            assert_eq!(app.shell.asks_to_quit(), None);
         }
     }
 
@@ -2096,7 +2096,7 @@ pub(crate) mod tests {
         events.extend(click_at(place));
         app.events(&events);
         assert_eq!(app.text(), "catx");
-        assert_eq!(app.shell.confirm_quit, None);
+        assert_eq!(app.shell.asks_to_quit(), None);
     }
 
     /// #448. The click on "Discard all" waits for the letter, and then for the click on "Wrap".
@@ -2114,7 +2114,7 @@ pub(crate) mod tests {
         app.events(&events);
         app.draws();
         assert_eq!(app.text(), "xy");
-        let asked = app.shell.confirm_quit.as_ref().map(Vec::len);
+        let asked = app.shell.asks_to_quit().map(|ids| ids.len());
         assert_eq!(asked, Some(2));
     }
 
@@ -2130,7 +2130,7 @@ pub(crate) mod tests {
         let mut events = vec![ctrl("q")];
         events.extend(click_at(place));
         app.events(&events);
-        assert!(app.shell.confirm_quit.is_some());
+        assert!(app.shell.asks_to_quit().is_some());
     }
 
     /// #432. Dropping a file that is open goes to its tab, and a new size of the window
@@ -2499,7 +2499,7 @@ pub(crate) mod tests {
     /// All texts, what is copied and what is open, and at the end a letter for whoever has
     /// the keyboard.
     fn state_of(app: &mut App) -> String {
-        let asked = app.shell.confirm_quit.clone();
+        let asked = app.shell.asks_to_quit();
         app.types("!");
         let core = &app.shell.core;
         let texts: Vec<_> = core.docs.iter().map(|doc| doc.content()).collect();

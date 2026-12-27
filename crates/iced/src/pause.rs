@@ -433,7 +433,7 @@ mod tests {
         // The app looks whether a file that was gone is really there again.
         let there = tempfile::NamedTempFile::new().expect("a file");
         type Way<'a> = (&'a str, App, &'a dyn Fn(&mut App), &'a [&'a str]);
-        let ways: [Way; 14] = [
+        let ways: [Way; 13] = [
             (
                 "Overwrite for the first of two files while quitting",
                 with_question(|app| {
@@ -490,27 +490,21 @@ mod tests {
                 &["Overwrite", "Save As…", "Cancel"],
             ),
             (
-                "the question about another tab comes back when its save ends",
+                "a question about another tab, which has waited",
                 with_question(|app| {
                     let slow = app.opens("slow.txt");
                     app.closes_and_saves(slow);
                     app.types("y");
                     app.opens("b.txt");
                     app.closes(1);
+                    app.send(saved(app, slow, "xtext"));
                 }),
-                &|app| app.send(saved(app, app.shell.core.docs[0].id, "xtext")),
+                &|app| {
+                    let id = app.shell.core.docs[1].id;
+                    let choice = CloseChoice::Discard;
+                    app.send(Message::CloseChoiceMade { id, choice });
+                },
                 &["Don’t Save", "Cancel"],
-            ),
-            (
-                "the same above the question about quitting",
-                with_question(|app| {
-                    let slow = app.opens("slow.txt");
-                    app.closes_and_saves(slow);
-                    app.send(Message::QuitRequested);
-                    app.types("y");
-                }),
-                &|app| app.send(saved(app, app.shell.core.docs[0].id, "xtext")),
-                &["Don’t Save", "Discard all"],
             ),
             (
                 "Discard all when a letter makes another document unsaved",
@@ -644,16 +638,16 @@ mod tests {
         let by_finger = |place| tap(place).to_vec();
         for presses in [by_mouse as fn(Point) -> Vec<Event>, by_finger] {
             let mut app = with_question(|app| {
-                let slow = app.opens("slow.txt");
-                app.closes_and_saves(slow);
-                app.types("y");
+                app.opens("slow.txt");
+                app.closes(0);
                 app.opens("b.txt");
+                app.send(Message::Save);
                 app.closes(1);
             });
-            let slow = app.shell.core.docs[0].id;
+            let b = app.shell.core.docs[1].id;
             let place = app.place_of("Don’t Save");
             app.events(&[moved(place), presses(place)[0].clone()]);
-            app.send(saved(&app, slow, "xtext"));
+            app.send(saved(&app, b, "xtext"));
             let place = app.place_of("Don’t Save");
             app.event(moved(place));
             app.pauses();
@@ -714,7 +708,7 @@ mod tests {
             app.opens("b.txt");
             app.send(Message::QuitRequested);
         });
-        let asked = app.shell.confirm_quit.clone();
+        let asked = app.shell.asks_to_quit();
         let changes_a = [
             Message::TabSelected(0),
             Message::SetEncoding("UTF-16 LE".into()),
@@ -722,7 +716,7 @@ mod tests {
         let undoes_b = [Message::TabSelected(1), Message::Undo];
         app.carry_out([changes_a, undoes_b].concat());
         app.draws();
-        let asks = app.shell.confirm_quit.clone();
+        let asks = app.shell.asks_to_quit();
         assert_eq!(asks.as_ref().map(Vec::len), Some(1));
         assert_ne!(asks, asked);
         assert!(!app.answers("Discard all"));
@@ -736,7 +730,7 @@ mod tests {
         app.draws();
         assert!(!app.answers("Overwrite"));
 
-        // The one above it is gone, and it takes that place.
+        // It has waited, and the one before it is answered.
         let mut app = with_question(|app| {
             app.opens("a.txt");
             app.send(Message::QuitRequested);
@@ -807,19 +801,19 @@ mod tests {
     }
 
     #[test]
-    fn a_question_that_is_pushed_down_has_a_new_pause() {
+    fn a_message_that_is_pushed_down_has_a_new_pause() {
         let mut app = with_question(|app| {
+            app.opens_changed("a.txt");
             app.send(large("short.txt"));
             app.send(large(&"a long name ".repeat(20)));
-            asks_to_overwrite(app);
         });
-        let place = app.place_of("Overwrite");
-        // The next question about a large file needs more lines.
+        let place = app.place_of("Reload");
+        // The next question needs more lines, and this message is below it.
         app.send(Message::LoadCancelled(0));
-        assert!(app.place_of("Overwrite").y > place.y);
-        assert!(!app.answers("Overwrite"));
+        assert!(app.place_of("Reload").y > place.y);
+        assert!(!app.answers("Reload"));
         app.pauses();
-        assert!(app.answers("Overwrite"));
+        assert!(app.answers("Reload"));
     }
 
     #[test]
@@ -847,7 +841,16 @@ mod tests {
             app.send(Message::ToggleAbout);
             app.send(Message::ToggleAbout);
         });
-        same("a question below it", &|app| {
+        same("a question that waits", &|app| {
+            let id = app.shell.core.docs[0].id;
+            let choice = CloseChoice::Save;
+            app.send(Message::CloseChoiceMade { id, choice });
+            app.send(Message::TabSelected(0));
+            app.types("y");
+            app.send(saved(app, id, "xtext"));
+            assert_eq!(app.shell.questions.len(), 2);
+        });
+        same("a message below it", &|app| {
             app.send(Message::FileRead {
                 file: FileToRead::opening(path("b.txt")),
                 result: Err("it is gone".into()),

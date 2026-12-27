@@ -56,7 +56,8 @@ The app shows which files have unsaved changes and asks before it throws any of 
   is for that tab too. If the app has just asked about another tab, that question stays open.
 - The text can still be edited while the question is shown. When nothing is left to save, because Undo
   has taken the changes back or the file was saved, the question goes away and the tab stays open.
-- Closing another unsaved tab replaces the question.
+- If another unsaved tab is closed while the question is open, the app asks about that one first; see
+  [several questions](#several-questions).
 
 ### Quitting
 
@@ -98,11 +99,25 @@ The app shows which files have unsaved changes and asks before it throws any of 
   one is unsaved by then, which can happen in a busy app, the app asks again, even if the number is the same.
 - `Cancel` leaves everything as it was.
 
+### Several questions
+
+- The window shows one question at a time, whatever it is about (ADR-0275). The others wait. Only for
+  [large files](large-files.md) does it say how many.
+- What the user has just asked for comes first: closing a tab, quitting, a save over a changed file,
+  `Reopen as…`, `Reload` or opening a large file. The question that was open comes back after the answer.
+- A question that comes up by itself waits until the others are answered. That is so when a file has been
+  written and its tab was edited meanwhile, when `Save all` goes on with the next changed file, and when
+  quitting asks once more.
+- If a save finds out only right before it writes that the file has changed, its question comes first too.
+- A question that waits goes away when it has no point any more, for example because its tab was closed
+  or saved.
+- A tab or the app that waits for the answer to a question does not close before that. Files that wait to
+  be opened do not hold up quitting.
+- The message that the file of the active tab has changed is no question of this kind. It stays below the
+  question; see [changes from outside](changes-from-outside.md).
+
 ### Known problems
 
-- #305: a tab that was edited while it was saved for closing is asked about again as soon as the file is
-  written. This question takes the place of one about another tab, which then goes away without an
-  answer. That tab stays open and unsaved, and has to be closed again.
 - #465: if two tabs have the same file by different paths, which happens with hard links or after
   `Save As` onto a link to an open file, one does not know that the other is being saved. `Save all`
   can lose one of the two texts. If the two writes overlap, the file ends up with a mix of both.
@@ -212,10 +227,18 @@ The app shows which files have unsaved changes and asks before it throws any of 
   `tests::quitting_clean_exits_without_a_prompt`, `tests::discarding_all_on_quit_exits`,
   `tests::saving_all_on_quit_writes_each_dirty_doc`,
   `tests::cancelling_a_save_picker_during_quit_keeps_the_app`.
+- Several questions:
+  `tests::questions::what_the_user_asks_for_comes_first_and_the_open_question_comes_back`,
+  `tests::questions::a_question_that_comes_up_by_itself_waits_for_the_answer_to_the_open_one`,
+  `tests::questions::a_save_that_finds_a_changed_file_asks_at_once`,
+  `tests::questions::a_question_that_comes_up_again_by_itself_stays_where_it_is`,
+  `tests::questions::a_question_that_waits_goes_away_when_it_has_no_point_any_more`,
+  `tests::questions::a_question_that_gets_its_turn_closes_an_open_menu`,
+  `tests::questions::every_question_gets_its_turn` (random orders).
 - Half a second before an answer: `pause::tests::no_button_does_anything_before_the_pause_is_over`,
   `pause::tests::what_takes_the_place_of_a_question_has_a_pause_of_its_own`,
   `pause::tests::a_question_with_the_same_words_can_be_another_one`,
-  `pause::tests::a_question_that_is_pushed_down_has_a_new_pause`,
+  `pause::tests::a_message_that_is_pushed_down_has_a_new_pause`,
   `pause::tests::a_question_that_was_covered_has_a_pause_when_it_can_be_seen`,
   `pause::tests::a_question_has_a_pause_when_the_window_comes_to_the_front`,
   `pause::tests::what_leaves_the_question_as_it_is_does_not_begin_the_pause_again`,

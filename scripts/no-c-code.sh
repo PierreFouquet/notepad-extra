@@ -34,20 +34,23 @@ printf '0 cc v1.0.0 \n%s\n' "$DEPENDENT"
 exit "${STATUS:-0}"
 END
   chmod +x "$dir/cargo"
-  # reports <exit status> <line of cargo tree> [exit status of cargo]
+  # reports <exit status> <line of cargo tree> [exit status of cargo] [words of the report]
   reports() {
-    local status=0
-    PATH="$dir:$PATH" DEPENDENT="$2" STATUS="${3:-0}" \
-      bash "$dir/scripts/no-c-code.sh" >/dev/null 2>&1 || status=$?
-    [ "$status" = "$1" ] || {
-      echo "self-test: FAIL: \"$2\": expected exit status $1, got $status" >&2
+    local report status=0 words="${4:-}"
+    report="$(PATH="$dir:$PATH" DEPENDENT="$2" STATUS="${3:-0}" bash "$dir/scripts/no-c-code.sh" 2>&1)" ||
+      status=$?
+    if [ "$status" != "$1" ] || [[ $report != *"$words"* ]]; then
+      echo "self-test: FAIL: \"$2\": expected exit status $1 and \"$words\", got $status and: $report" >&2
       failures=$((failures + 1))
-    }
+    fi
   }
   reports 0 '1 wayland-backend v0.3.0 client_system,dlopen'
   reports 1 '1 wayland-backend v0.3.0 client_system,log'
-  reports 1 '1 onig_sys v69.0.0 '
-  reports 101 '1 wayland-backend v0.3.0 ' 101
+  # cargo sorts the features, so "log" is not always the last one.
+  reports 1 '1 wayland-backend v0.3.0 client_system,log,rwh_06'
+  reports 1 '1 onig_sys v69.0.0 ' 0 $'\nonig_sys v69.0.0'
+  reports 1 '1 onig_sys v69.0.0 ' 0 'cargo tree --target all --invert <crate>'
+  reports 101 '1 wayland-backend v0.3.0 ' 101 'run `cargo check` first'
   # Without `cc` in Cargo.lock, cargo is not asked.
   : >"$dir/Cargo.lock"
   reports 0 '' 101
@@ -66,12 +69,17 @@ grep -qx 'name = "cc"' Cargo.lock || { echo "no crate compiles C code with cc"; 
 
 found="$(cargo tree --quiet --locked --workspace \
   --target={x86_64,aarch64}-{unknown-linux-gnu,pc-windows-msvc,apple-darwin} \
-  --invert cc --depth 1 --prefix depth --format ' {p} {f}')"
+  --invert cc --depth 1 --prefix depth --format ' {p} {f}')" || {
+  status=$?
+  echo 'If Cargo.lock is out of date, run `cargo check` first.' >&2
+  exit "$status"
+}
 # The lines at depth 1 are the crates that depend on cc.
 bad="$(awk '$1 == 1 && !($2 == "wayland-backend" && !/[ ,]log(,| |$)/)' <<<"$found" | sort -u)"
 if [ -n "$bad" ]; then
   echo "error: these crates would compile C code (AGENTS.md §1, ADR-0002):" >&2
-  echo "$bad" >&2
+  sed 's/^1 //' <<<"$bad" >&2
+  echo 'cargo tree --target all --invert <crate> shows what brings one in.' >&2
   exit 1
 fi
 echo "no crate compiles C code with cc"

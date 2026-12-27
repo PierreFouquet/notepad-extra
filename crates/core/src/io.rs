@@ -183,6 +183,8 @@ fn write_into(
 #[cfg(target_os = "linux")]
 fn wait_for_folders(path: &Path, wait: impl Fn(&File) -> io::Result<()>) -> io::Result<()> {
     use std::os::unix::fs::MetadataExt;
+    // A broken disk that a stick is mounted on can answer even this with an error, so that counts
+    // as another drive.
     let drive = |folder: &Path| folder.metadata().map(|folder| folder.dev()).ok();
     let of_the_file = path.parent().and_then(drive);
     path.ancestors()
@@ -1302,11 +1304,8 @@ mod tests {
                 }
             };
             while_saving(change_link, || {
-                // Linux itself sometimes gives this answer while a link is replaced (#491).
-                let refused = Err(io::Error::from(Errno::ISDIR).into());
                 for _ in 0..5_000 {
-                    let saved = swap_in(&link, b"", None, |_| Ok(()));
-                    assert!(saved == Ok(false) || saved == refused, "save: {saved:?}");
+                    assert_eq!(swap_in(&link, b"", None, |_| Ok(())), Ok(false));
                 }
             });
         }
@@ -1719,14 +1718,35 @@ mod tests {
         }
 
         /// The computer's own disk can be broken while a save to a stick works. `/dev/shm` is a
-        /// drive of its own, as a stick is.
+        /// drive of its own, as a stick is, but only a folder in some sandboxes for packages.
         #[test]
         fn a_save_waits_for_no_folder_of_another_drive() {
             let drive = Path::new("/dev/shm");
+            let number = |folder: &Path| fs::metadata(folder).expect("metadata").dev();
+            let is_a_drive = number(drive) != number(Path::new("/dev"));
+            check_that_waiting_shows(is_a_drive);
+            if !is_a_drive {
+                return;
+            }
             let dir = tempdir_in(drive).expect("tempdir");
             let path = dir.path().join("a.txt");
             let waits = waits_of(&path);
             assert_eq!(waits, [&path, dir.path(), drive].map(identity));
+        }
+
+        /// On overlay drives, a file can have another number than its folder (ADR-0264). Here it
+        /// has none, because it is not there.
+        #[test]
+        fn the_number_of_the_file_does_not_decide_which_folders_are_waited_for() {
+            let dir = tempdir().expect("tempdir");
+            let waits = RefCell::new(Vec::new());
+            let wait = |folder: &File| {
+                waits.borrow_mut().push(folder.metadata()?.ino());
+                Ok(())
+            };
+            let folder = dir.path().canonicalize().expect("its real path");
+            wait_for_folders(&folder.join("a.txt"), wait).expect("wait");
+            assert_eq!(waits.into_inner(), it_and_its_folders(&folder));
         }
 
         /// How many bytes this thread has thrown away before they were on a disk, for example

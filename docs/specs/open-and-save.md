@@ -94,7 +94,8 @@ How files are opened and saved. The app changes nothing in them that the user di
   Windows it cannot wait while another program has the new file open and lets nobody write to it.
 - On Linux, a save also waits until the name of the file is on the drive, and the name of each folder above it
   there. So a file on a stick with FAT or exFAT is not gone if the stick is pulled out right after the save, even
-  if the file is new, or if a folder above it was made or moved a moment before (ADR-0264).
+  if the file is new, or if a folder above it was made or moved a moment before. When a save has to write into
+  the old file, an error of a folder does not count (ADR-0264).
 - After a save the tab is no longer unsaved, and Undo still works. What was changed while the file
   was being written is unsaved then; see [unsaved changes](unsaved-changes.md).
 - Only one save of a file runs at a time, also if two tabs have the file by the same path. A save that
@@ -262,6 +263,7 @@ How files are opened and saved. The app changes nothing in them that the user di
   `io::tests::replacing::a_save_into_an_old_file_waits_for_the_folders_too_but_not_for_their_answer`,
   `io::tests::replacing::a_save_through_a_link_waits_for_the_folders_of_the_file`,
   `io::tests::replacing::a_save_waits_for_no_folder_of_another_drive`,
+  `io::tests::replacing::the_number_of_the_file_does_not_decide_which_folders_are_waited_for`,
   `io::tests::replacing::an_error_of_any_wait_of_a_new_file_is_an_error_of_the_save`,
   `io::tests::replacing::a_save_waits_for_the_text_and_then_for_the_swap`, on Windows
   `io::tests::replacing_on_windows::a_save_waits_for_the_text_and_then_for_the_swap` and

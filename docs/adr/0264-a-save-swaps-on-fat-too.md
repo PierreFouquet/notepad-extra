@@ -56,7 +56,7 @@ takes its place.
   for 1 KB, and 2.6 ms instead of 1.7 ms for 100 KB. For 12 MB, 35 instead of 34 ms, it hardly shows. The
   order of the two waits makes no difference there. On a virtual stick that writes 20 MB a second, the first of
   the two took 1 to 9 ms. A real stick or a hard disk takes longer.
-- If the wait for the folder fails, the save still waits for the file. On FAT, only that writes down where the
+- If the wait for a folder fails, the save still waits for the file. On FAT, only that writes down where the
   new text is, and the old text is free as soon as the save ends. When it was left out, the file could not be
   read at 116 of 262 moments after such a save, and with it at none of 259.
 - If one of these waits fails, the save fails although the new text is in the file. The tab stays unsaved,
@@ -82,7 +82,8 @@ takes its place.
   that it had failed, although the text was on the stick.
 - The save compares the number of the drive between folders and not with that of the file, because on overlay
   drives a file can have another one than its folder. On btrfs, each subvolume has its own number, so the
-  waits stop at its top folder.
+  waits stop at its top folder. If a folder with a subvolume in it has just been moved, a power cut can bring it
+  back to its old place, with the whole new text in it.
 - Without the waits for the folders, a new file could be gone, or could not be read, although the save was done:
   on FAT if a folder above it was new or had to grow. On exFAT that was only seen if one had to grow. With them
   it was whole at every moment after the save, on FAT16, FAT32, exFAT and ext4.
@@ -102,11 +103,11 @@ takes its place.
 - A save that writes into the old file waits for the folders too. On FAT and exFAT it does so if the name of the
   file has more than 234 letters, because the name of the new file is 21 letters longer, and in the two rare
   cases named above. When it waited only for the text, and a folder above the file had just been moved, a text
-  with such a long name was gone or could not be read at 11 of 23 moments after the save. With the folders it
+  with such a long name was gone or could not be read at 11 of 25 moments after the save. With the folders it
   was whole at each of 13.
 - There, an error of a folder is not an error of the save. Many of the drives where a save writes into the old
   file are provided by a program. If the program answers each wait for a folder with an error, no save would
   work. How long the waits take on a network drive was not measured.
 - On such a drive, the first save of a new file can report an error although the text is in it. The next save
   works. This was tried with a small drive of that kind.
-- On Windows and macOS, a save waits for no folder of a new file. Nobody has tried whether that would help there.
+- On Windows and macOS, a save waits for no folder. Nobody has tried whether that would help there.

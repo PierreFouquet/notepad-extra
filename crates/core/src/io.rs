@@ -1017,38 +1017,6 @@ mod tests {
         }
 
         #[test]
-        fn a_change_while_the_new_file_is_being_written_is_noticed() {
-            let dir = tempdir().expect("tempdir");
-            let path = dir.path().join("a.txt");
-            let new = vec![b'n'; 50_000_000];
-            let new_file_is_half = || {
-                let names = names_in(dir.path());
-                let temp = names.iter().find(|name| *name != "a.txt")?;
-                let len = fs::metadata(dir.path().join(temp)).ok()?.len();
-                Some((1..new.len() as u64).contains(&len))
-            };
-            // It counts only if the save was still writing after the change.
-            let changes_meanwhile = || {
-                fs::write(&path, "old").expect("seed the file");
-                let old = read_fingerprint(&path).expect("read it");
-                std::thread::scope(|scope| {
-                    let save = || super::super::write_file_bytes(&path, &new, Some(old.into()));
-                    let saving = scope.spawn(save);
-                    while new_file_is_half() != Some(true) && !saving.is_finished() {}
-                    fs::write(&path, "theirs").expect("another program writes it");
-                    let in_time = new_file_is_half() == Some(true);
-                    let saved = saving.join().expect("the save");
-                    in_time.then_some(saved)
-                })
-            };
-            let saved = (0..100).find_map(|_| changes_meanwhile());
-            let theirs = read_fingerprint(&path);
-            assert_eq!(saved, Some(Err(NotSaved::Changed(theirs))));
-            assert_eq!(fs::read(&path).expect("read"), b"theirs");
-            assert_eq!(names_in(dir.path()), ["a.txt"]);
-        }
-
-        #[test]
         fn a_save_looks_again_if_a_link_is_changed_meanwhile() {
             // The system needs a moment for each of the folders, and the link is changed
             // meanwhile. No name can be longer than these two, so no new file can be made
@@ -1420,6 +1388,19 @@ mod tests {
             let expected = [(new, "old"), (new, "new"), (folder, "new")];
             let expected = expected.map(|(file, text)| (file, text.to_owned(), true));
             assert_eq!(waits.into_inner(), expected);
+        }
+
+        #[test]
+        fn a_change_while_a_save_waits_for_the_disk_is_noticed() {
+            let dir = tempdir().expect("tempdir");
+            let path = dir.path().join("a.txt");
+            fs::write(&path, "old").expect("seed the file");
+            let old = read_fingerprint(&path).expect("read it");
+            let another_program_writes = |_: &File| fs::write(&path, "theirs");
+            let saved = swap_in(&path, b"new", Some(old.into()), another_program_writes);
+            assert_eq!(saved, Err(NotSaved::Changed(read_fingerprint(&path))));
+            assert_eq!(fs::read_to_string(&path).expect("read"), "theirs");
+            assert_eq!(names_in(dir.path()), ["a.txt"]);
         }
 
         #[test]

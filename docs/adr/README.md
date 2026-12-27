@@ -255,6 +255,8 @@ Code, scripts and rules point to a decision by its number, such as ADR-0030.
 | [0250](0250-keep-mine-holds-until-a-save-or-a-load.md) | "Keep mine" holds until the text is saved or loaded again | accepted |
 | [0252](0252-the-core-says-where-the-caret-goes.md) | A change by the core is made in the editor's copy, and the core says where the caret goes | accepted |
 | [0259](0259-a-large-file-is-guessed-from-its-first-part.md) | The encoding of a large file is guessed from its first part | accepted |
+| [0261](0261-shift-tab-works-on-the-carets-line.md) | Without several lines selected, Shift+Tab works on the caret's line | accepted |
 | [0263](0263-cosmic-text-with-fixes-not-yet-released.md) | Our copy of cosmic-text may carry small fixes of our own | accepted |
 | [0265](0265-each-dependency-list-holds-what-its-reader-needs.md) | Each dependency list holds the crates that its reader needs | accepted |
+| [0266](0266-a-tab-is-drawn-four-columns-wide.md) | A tab is drawn four columns wide | accepted |
 | [0269](0269-a-save-is-done-when-the-text-is-on-the-drive.md) | A save is done when the text is on the drive | accepted |

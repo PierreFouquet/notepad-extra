@@ -31,6 +31,7 @@ new file, because it may stay there too.
 - Many programs let others write to a file that they have open, for example those made with Python. Then the
   save works, and nothing is lost. An empty file can stay beside the old one.
 - A new file that stays has the whole new text in it. If the drive was nearly full, the next save fails too,
-  because there is no room, until somebody deletes that file. That is why the message names it.
+  because there is no room, until somebody deletes that file. That was so in a trial, and it is why the
+  message names the file.
 - Nobody has tried how long a real virus scanner keeps a file open. If users often see this error, asking for
   the free room is worth another look.

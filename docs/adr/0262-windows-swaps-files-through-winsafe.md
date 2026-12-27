@@ -93,12 +93,13 @@ the others, a save writes into the old file in more cases, or swaps where it did
   the cases above. In three trials on GitHub's machines with Windows, a program was ended in the middle of its
   saves. The old code damaged the file in 213 of 4,660 cases, the new one in none of 6,486. On a full disk
   the old text stayed.
-- A save of a small file took 0.7 to 2.0 ms there, and 0.1 to 0.6 ms with the old code. Of 800 saves that
+- A save of a small file took 0.7 to 2.0 ms there, and 0.1 to 0.6 ms with the old code. Of 1,000 saves that
   nothing disturbed, all swapped. The save changed a little between the trials, but the swap itself did not.
-- In the third trial, a program opened every new file for 20 ms and let nobody delete it meanwhile. All 400
-  saves worked, and nothing was left beside the file. On a disk with room for only one more copy, a program
-  never let go of the new file. The save failed, and the old text stayed. Since then, a save empties the new
-  file, and works if that program lets others write to it (ADR-0272).
+- In the third and the fifth trial, a program opened every new file for 20 ms and let nobody delete it
+  meanwhile. All 800 saves worked, and nothing was left beside the file.
+- In the fifth trial, a program never let go of the new file, on a disk with room for only one more copy. If
+  it let others write to that file, the save took about a second and worked, and an empty file stayed beside
+  the new text. If not, the save failed, the old text stayed, and the message named the new file (ADR-0272).
 - If a program opens the old file right after the swap and keeps it open, the old text stays beside the file
   under a name such as `notes.txt.525d152d2504878b.old`. The save has worked, so the app does not mention it.
 - Windows swaps in two steps: it renames the old file, then the new one. For that moment there is no file
@@ -137,8 +138,8 @@ the others, a save writes into the old file in more cases, or swaps where it did
   file itself was for fewer people.
 - A file that was moved into a folder where nobody may delete files can keep the rights that it had. If the
   user may delete this file but no new one, every save leaves an empty file behind. The app can only ask
-  whether it may delete the new file once that is there. Before it asked, three saves left three files with
-  the whole text in a trial.
+  whether it may delete the new file once that is there. In the fifth trial, such a save worked on a nearly
+  full disk. Without asking, it had lost the old text there, and the whole new one stayed in the second file.
 - A save needs room for the old and the new text at the same time, as on Linux.
 - If a virus scanner has the old file open when a save starts, this one save writes into it, and a crash can
   cut it off.

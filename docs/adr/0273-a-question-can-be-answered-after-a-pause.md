@@ -26,9 +26,8 @@ Two other ways were possible:
 
 ## Decision
 
-Every question and every message with buttons is put into one widget, `pause`. It keeps clicks and taps
-from the buttons until the question has been on the screen for half a second. A click counts only if the
-button went down after that.
+Every question and every message with buttons is put into one widget, `pause`. No click or tap answers it
+until it has been on the screen for half a second. A click counts only if the button went down after that.
 
 The time runs from the second frame, because only then is it sure that the first one was drawn. It ends
 with the frame after the one in which the half second was up. If the app was busy, that frame comes late,
@@ -40,20 +39,28 @@ The pause begins again when
 - it is about another file with the same name, or about as many unsaved documents, but not the same ones;
 - its answers get another place, for example because the question above it has come or gone. A question goes
   away by itself when a save ends (#338), and then the next one moves up to where its answers were;
-- it went away and is back.
+- it went away and is back;
+- something was above it at the pointer: an open list, a menu or a panel. For the user it appears when that
+  is gone.
 
 It does not begin again when the user types, selects another tab or changes the theme and the words stay
 the same. Nor does it if the file changes once more while the app already says that it changed.
 Otherwise nobody could answer while a program writes to the file all the time.
 
-During the pause the buttons look as they always do. Another look would be a new element (ADR-0118).
+During the pause the buttons look as they always do, and go down under a click. Another look would
+be a new element (ADR-0118).
+
+Two of these choices have been put to the maintainer, who has not answered yet: that the pause begins again
+when a question only moves, and that a button that does not count yet looks like one that does.
 
 ## Consequences
 
 - The core does not know about the pause and needs no clock.
 - After the pause, a button works without moving the pointer.
-- A click that was made while the app was busy is ignored too, even if the question had been there for a
-  long time. The user has to click once more.
+- If the app gets busy before the half second is over, a click from that time is ignored, however long that
+  takes. The user has to click once more. Later, a click counts even in a busy app.
+- A tap comes without a movement before it, and an open list keeps it for itself. So `Keyboard` tells the
+  widgets first that the pointer is there. Otherwise a question behind the list would not hear of it.
 - The `×` of an error waits as well, because an error with other words can take its place.
 - A new question or message with buttons has to be put into `pause` by hand. No test finds one that is
   not.

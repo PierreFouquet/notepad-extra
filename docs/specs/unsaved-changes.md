@@ -45,7 +45,8 @@ The app shows which files have unsaved changes and asks before it throws any of 
 - Closing the tab again before it is saved starts over: the question comes back, and the earlier
   answer no longer closes the tab.
 - No answer counts until the question has been on the screen for half a second. So a double click on
-  one question does not answer the next (ADR-0273).
+  one question does not answer the next (ADR-0273). If a list, a menu or a panel is above it at
+  the pointer, that time begins when that is gone.
 - `Don’t Save` closes the tab and throws the changes away.
 - `Cancel` leaves everything as it was.
 - The question is about the tab it names, even if another tab was selected in the meantime. The answer
@@ -166,6 +167,7 @@ The app shows which files have unsaved changes and asks before it throws any of 
   `ui_tests::discard_all_does_not_drop_what_the_question_had_not_counted`,
   `keyboard::tests::discard_all_right_after_a_letter_in_another_tab_asks_again`,
   `keyboard::tests::discard_all_right_after_a_letter_in_the_same_tab_quits`,
+  `keyboard::tests::discard_all_that_waits_twice_is_about_what_the_window_said_first`,
   `keyboard::tests::a_click_right_after_ctrl_q_does_not_discard_anything`,
   `tests::the_question_about_quitting_counts_again_when_a_save_ends`,
   `ui_tests::the_question_about_quitting_says_how_many_documents_are_unsaved_now`,
@@ -208,10 +210,12 @@ The app shows which files have unsaved changes and asks before it throws any of 
   `pause::tests::what_takes_the_place_of_a_question_has_a_pause_of_its_own`,
   `pause::tests::a_question_with_the_same_words_can_be_another_one`,
   `pause::tests::a_question_that_is_pushed_down_has_a_new_pause`,
+  `pause::tests::a_question_that_was_covered_has_a_pause_when_it_can_be_seen`,
   `pause::tests::what_leaves_the_question_as_it_is_does_not_begin_the_pause_again`,
   `pause::tests::a_click_that_waited_while_the_app_was_busy_does_nothing`,
   `pause::tests::a_button_that_is_held_down_since_before_the_question_does_nothing`,
-  `pause::tests::the_button_looks_the_same_during_the_pause`.
+  `pause::tests::the_button_looks_the_same_during_the_pause`,
+  `pause::tests::a_button_goes_down_during_the_pause_too`.
 - Many tabs: `stress::quitting_with_thousands_of_dirty_tabs_confirms_with_the_full_count`,
   `stress::save_all_quit_across_many_tabs_exits_exactly_once`.
 - A text that was kept with `Keep mine`: `app::tests::a_text_that_was_kept_is_unsaved`,

@@ -130,8 +130,8 @@ decision to the user.
   again since then, or has only touched it, the app asks again. So `Overwrite` does nothing for a file that
   changes faster than the user can answer, such as a log that gets a line each second. `Save As…` with the
   same name overwrites such a file.
-- If the tab was closed with `Don’t Save` during the save, has loaded the new version meanwhile, or has gone
-  to another file, nobody can be asked. The file is left alone then, a message says so, and neither the tab
+- If the tab was closed with `Don’t Save` during the save, was loaded again meanwhile, or has gone to
+  another file, nobody can be asked. The file is left alone then, a message says so, and neither the tab
   closes nor the app quits. In the first two cases the text that the user had saved is lost.
 - `Cancel` writes nothing, and the announcement is shown again.
 - The question goes away if the file is loaded again instead.

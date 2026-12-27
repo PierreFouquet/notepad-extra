@@ -61,8 +61,8 @@ overwriting.
   be lost.
 - If a save has failed and left only a part of the text in the file, the next one asks, as if another program
   had done that.
-- If the tab was closed with `Don’t Save` during its save, has loaded the new version meanwhile, or has gone
-  to another file, there is no question that could be asked. The file is left alone then, and a message says
+- If the tab was closed with `Don’t Save` during its save, was loaded again meanwhile, or has gone to
+  another file, there is no question that could be asked. The file is left alone then, and a message says
   so. The app does not write what the tab has now, because nobody has saved that. In the first two cases the
   text that the user had saved is lost, against ADR-0249: it is in no file and in no tab. A tab that has gone
   to another file still has its text.

@@ -546,9 +546,9 @@ pub enum Message {
     /// the [`Effect::WriteFile`] expected there. `found` is what it is now, as for
     /// [`Message::DiskChanged`]. The user is asked about it (ADR-0271). If the tab was going to
     /// close or the app to quit after this save, that waits for the answer. If the tab is closed,
-    /// has gone to another file or has loaded this version meanwhile, the user is only told, and
-    /// closing and quitting are called off. If a second save of the document waits for the same
-    /// file, that one asks if it has to.
+    /// has gone to another file or was loaded again meanwhile, the user is only told, and closing
+    /// and quitting are called off. If a second save of the document waits for the same file, that
+    /// one asks if it has to.
     SaveHeldBack {
         id: TabId,
         path: PathBuf,
@@ -1089,7 +1089,7 @@ pub fn update(state: &mut State, message: Message) -> Vec<Effect> {
             let Some(index) = state.saves.iter().position(|save| save.path == path) else {
                 return vec![]; // nothing has asked for this write
             };
-            state.saves.remove(index);
+            let held_back = state.saves.remove(index);
             // The tab can be closed by now or have gone to another file.
             let is_its_file = |d: &&Document| d.id == id && d.path.as_ref() == Some(&path);
             let mut fx = vec![];
@@ -1104,11 +1104,11 @@ pub fn update(state: &mut State, message: Message) -> Vec<Effect> {
             }
             let doc = state.docs.iter().find(is_its_file);
             let can_ask =
-                |d: &&Document| d.disk_status.save_asks() && file_of(state, d) == Some(&path);
+                |d: &&Document| d.loaded <= held_back.revision && !state.is_being_saved(id);
             let Some(doc) = doc.filter(can_ask) else {
-                // There is no tab to ask about, or its text is another one by now, because it
-                // has loaded the new version. The file stays as the other program has left it,
-                // and nothing closes, as after a save that failed.
+                // There is no tab to ask about, or the text that was saved is not in it any more,
+                // because the file was loaded again. The file stays as the other program has left
+                // it, and nothing closes, as after a save that failed.
                 state.pending_close.retain(|&pending| pending != id);
                 state.pending_quit = None;
                 fx.push(Effect::ShowError(format!(
@@ -5407,14 +5407,24 @@ mod tests {
             update(&mut s, write_done(&fx));
             assert!(!s.docs[0].dirty());
         }
+
+        // The user already knows that the file is gone, but has learned it after the save.
+        let mut s = State::default();
+        load_with_meta(&mut s, "/t/a.txt", "old", meta(1, 3));
+        let id = s.active_doc().id;
+        let save = type_and_save(&mut s, "mine");
+        update(&mut s, Message::DiskChanged { id, meta: GONE });
+        update(&mut s, Message::KeepMine { id });
+        let fx = update(&mut s, held_back(&save, GONE));
+        assert_eq!(fx, [ask_to_overwrite(id, "a.txt")]);
     }
 
     #[test]
     fn a_save_that_was_held_back_writes_nothing_that_was_never_saved() {
-        // The user has loaded the new version during the save, and types. The text that was
-        // saved is in no tab any more (ADR-0249). A question would be about the wrong text, also
-        // if parts of the new version could not be read (ADR-0224).
-        for lossy in [false, true] {
+        // The user has loaded the file again during the save, and types. The text that was saved
+        // is in no tab any more (ADR-0249). A question would be about the wrong text, also if
+        // parts of the file could not be read (ADR-0224), or if it has changed after it was loaded.
+        for (lossy, found) in [(false, 2), (true, 2), (false, 3)] {
             let mut s = State::default();
             load_with_meta(&mut s, "/t/a.txt", "old", meta(1, 3));
             let id = s.active_doc().id;
@@ -5429,7 +5439,7 @@ mod tests {
             };
             update(&mut s, reloaded);
             update(&mut s, Message::Edited("half a sen".into()));
-            let fx = update(&mut s, held_back(&save, Ok(meta(2, 6))));
+            let fx = update(&mut s, held_back(&save, Ok(meta(found, 6))));
             let error = "Failed to save file: another program has changed /t/a.txt";
             assert_eq!(fx, [Effect::ShowError(error.into())]);
             assert!(s.active_doc().dirty() && !s.closing_waits_for_save());
@@ -7204,18 +7214,16 @@ mod tests {
             let has_file = |d: &Document| d.id == id && d.path.as_ref() == Some(&path);
             let is_its_save = |save: &Save| save.id == Some(id) && save.path == path;
             let goes_elsewhere = |save: &Save| save.id == Some(id) && save.path != path;
-            let answered = true;
-            let has_nothing_to_ask = |d: &Document| match found {
-                Ok(file) => d.file_is_unchanged(&file),
-                Err(look) => d.disk_status == DiskStatus::Gone { answered, look },
-            };
+            let held_back = s.saves.iter().find(|save| save.path == path);
+            let revision = held_back.map(|save| save.revision);
+            let was_loaded = |d: &Document| Some(d.loaded) > revision;
             if !s.docs.iter().any(has_file)
-                || s.docs.iter().any(|d| d.id == id && has_nothing_to_ask(d))
+                || s.docs.iter().any(|d| d.id == id && was_loaded(d))
                 || !s.saves.iter().any(is_its_save)
                 || s.saves.iter().any(goes_elsewhere)
             {
-                // The tab has another file, is on its way to one, or knows what is there by now,
-                // for example because it was loaded again: nobody is asked.
+                // The tab has another file, is on its way to one, or was loaded again: nobody
+                // is asked.
                 self.may_stay_open(id);
             }
             let file = path.clone();

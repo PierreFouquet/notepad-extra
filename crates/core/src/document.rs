@@ -85,6 +85,9 @@ pub struct Document {
     /// Goes up with every change of the text or the encoding. A save, or an answer of the
     /// user, keeps the number to say which text it is about (#353).
     pub(crate) revision: u64,
+    /// The `revision` of the last load. The text of an older save is not in the tab any more,
+    /// and not in its undo history either (#211).
+    pub(crate) loaded: u64,
 }
 
 /// Counts for the whole document: two that the status bar shows (ADR-0122), and the
@@ -151,6 +154,7 @@ impl Document {
             },
             outdated: false,
             revision: 0,
+            loaded: 0,
         }
     }
 
@@ -381,6 +385,7 @@ impl Document {
         self.disk_status = DiskStatus::InSync;
         self.disk = disk;
         self.revision += 1;
+        self.loaded = self.revision;
     }
 
     /// A copy of the text, to be written to the file. What is typed from now on is a

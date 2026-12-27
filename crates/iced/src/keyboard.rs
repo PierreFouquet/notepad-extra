@@ -316,7 +316,12 @@ impl Widget<Message, Theme, Renderer> for Keyboard<'_> {
         } else {
             std::mem::take(&mut state.waiting)
         };
-        for event in waiting.iter().chain([event]) {
+        // A frame goes before what has waited. It would use up what that asks of the next one,
+        // such as to show a caret that stays where it is (#284).
+        let is_frame = matches!(event, Event::Window(window::Event::RedrawRequested(_)));
+        let first = is_frame.then_some(event);
+        let last = (!is_frame).then_some(event);
+        for event in first.into_iter().chain(&waiting).chain(last) {
             let state = tree.state.downcast_mut::<State>();
             let pointer = follow(state.pointer, event);
             // iced only knows where the pointer is after everything that has arrived.
@@ -2209,6 +2214,49 @@ mod tests {
             state_of(&mut app)
         });
         assert_eq!(after[0], after[1]);
+    }
+
+    /// What has waited is given out together with a frame. That must not use up what it asks of
+    /// the next one: to show a caret that stays where it is (#284), and not to follow a click
+    /// sideways (#229).
+    #[test]
+    fn what_has_waited_moves_the_view_as_it_does_in_an_idle_app() {
+        let named = |key| simulator::press_key(key, None);
+        let to_the_end = vec![
+            with(Modifiers::COMMAND, character("a")),
+            named(Named::ArrowRight),
+        ];
+        let wheel = |y| {
+            let delta = iced::mouse::ScrollDelta::Lines { x: 0.0, y };
+            Event::Mouse(iced::mouse::Event::WheelScrolled { delta })
+        };
+        let in_the_second_line = IN_THE_FIRST_LINE + Vector::new(0.0, 25.0);
+        let click = click_at(in_the_second_line).collect::<Vec<_>>();
+        let many = "a\n".repeat(200);
+        let long = "0123456789".repeat(60);
+        let long = format!("{long}\nshort\n{long}\n");
+        for (text, before, events) in [
+            (&many, to_the_end, vec![wheel(30.0), named(Named::Delete)]),
+            (&many, vec![], vec![wheel(-30.0), named(Named::Backspace)]),
+            (
+                &long,
+                vec![named(Named::End)],
+                [vec![named(Named::ArrowLeft)], click].concat(),
+            ),
+        ] {
+            let [busy, idle] = [events.len(), 1].map(|at_once| {
+                let mut app = App::start();
+                app.send(opened("/tmp/notes.txt", text));
+                app.event(moved(IN_THE_TEXT));
+                before.iter().for_each(|event| app.event(event.clone()));
+                events.chunks(at_once).for_each(|events| app.events(events));
+                app.draws();
+                // One more click tells which part of the text is in view.
+                app.clicks_at(IN_THE_FIRST_LINE);
+                app.shell.active_editor().cursor()
+            });
+            assert_eq!(busy, idle, "{before:?}, then {events:?}");
+        }
     }
 
     /// #526. What the shell asks for the search field comes when the bar is closed again.

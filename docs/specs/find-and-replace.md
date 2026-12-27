@@ -100,6 +100,8 @@ Finding text in the active tab, replacing it, and going to a line by its number.
 - #245: one match reads `1 matches`.
 - #475: in a regular expression, `\n\r` counts as two line endings, so `^$` finds an empty line between
   the two. Elsewhere it is one ending (ADR-0223).
+- #530: after a double-click in a field with the button still down, Delete and a move of the pointer
+  close the app, and what was not saved is lost.
 
 ## Out of scope
 

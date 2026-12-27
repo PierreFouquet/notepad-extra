@@ -1170,8 +1170,9 @@ struct Shell {
     /// their tab, and the numbers of their undo steps. They were made one after the
     /// other, and nothing else has changed that text or a field since.
     replaced: Option<(TabId, RangeInclusive<u64>)>,
-    /// Whether a word was double-clicked since a match was last selected (#231). Both are
-    /// selected in the same way, but only the word becomes the new search text.
+    /// Whether a word was double-clicked, and since then nothing was clicked and no match was
+    /// selected (#231). A word and a match are selected in the same way, but only the word
+    /// becomes the new search text.
     word_clicked: bool,
     /// The tab that waits for an answer before it closes, if any (#31). [`Shell::view`]
     /// shows the bar for it.
@@ -1542,7 +1543,11 @@ impl Shell {
                 // Moving the caret or selecting must not reach the core. Only a real
                 // edit changes the text, and perhaps the dirty flag.
                 let is_edit = action.is_edit();
-                self.word_clicked |= matches!(action, text_editor::Action::SelectWord);
+                match action {
+                    text_editor::Action::SelectWord => self.word_clicked = true,
+                    text_editor::Action::Click(_) => self.word_clicked = false,
+                    _ => {}
+                }
                 self.active_editor_mut().perform(action);
                 if is_edit {
                     // A real edit closes the error banner, and the status bar (Ln/Col,
@@ -2396,9 +2401,9 @@ impl Shell {
         let editor = self.active_editor();
         let (caret, selection) = caret_and_selection(self.core.active_doc(), editor);
         let (start, end) = selection.unwrap_or((caret, caret));
-        // The caret can be in the middle of selected words or lines (#220), so ask the
-        // editor at which end it is. After a triple click both ends are the clicked place,
-        // and the caret goes to the end (#331).
+        // The caret can be in the middle of selected lines (#220), so ask the editor at which
+        // end it is. After a triple click both ends are the clicked place, and the caret goes
+        // to the end (#331).
         let Cursor {
             position: at,
             selection: anchor,
@@ -6501,20 +6506,37 @@ mod tests {
     /// user wants to search for now, also instead of a regular expression (#231, #307).
     #[test]
     fn ctrl_f_takes_over_a_double_click_on_the_match_and_not_the_match_alone() {
-        let mut shell = shell_to_replace("cat dog cow dug", "d.g", "");
-        let _ = shell.update(Message::ToggleOption(FindOption::Regex));
+        use text_editor::Action;
+        let click = || Action::Click(iced::Point::ORIGIN);
         let ctrl_f = |shell: &mut Shell| {
             let _ = shell.update(Message::OpenFind(FindField::Find));
             shell.core.find.query.clone()
         };
-        assert_eq!(ctrl_f(&mut shell), "d.g");
-        let _ = shell.update(Message::Edit(text_editor::Action::SelectWord));
+        for (actions, query) in [
+            (vec![], "d.g"),
+            (vec![click(), Action::SelectWord], "dog"),
+            (vec![Action::SelectWord, Action::Scroll { lines: 1 }], "dog"),
+            // After the click somewhere else, the match is selected by dragging.
+            (vec![Action::SelectWord, click()], "d.g"),
+        ] {
+            let mut shell = shell_to_replace("cat dog cow dug", "d.g", "");
+            let _ = shell.update(Message::ToggleOption(FindOption::Regex));
+            let on_the_match = shell.active_editor().cursor();
+            for action in &actions {
+                let _ = shell.update(Message::Edit(action.clone()));
+            }
+            shell.active_editor_mut().move_to(on_the_match);
+            let selected = shell.active_editor().selection();
+            assert_eq!(selected.as_deref(), Some("dog"), "{actions:?}");
+            assert_eq!(ctrl_f(&mut shell), query, "after {actions:?}");
+        }
+
         // The next match is selected by the search again.
+        let mut shell = shell_to_replace("cat dog cow dug", "d.g", "");
+        let _ = shell.update(Message::ToggleOption(FindOption::Regex));
+        let _ = shell.update(Message::Edit(Action::SelectWord));
         let _ = shell.update(Message::FindNext);
         assert_eq!(ctrl_f(&mut shell), "d.g");
-        let _ = shell.update(Message::Edit(text_editor::Action::SelectWord));
-        assert_eq!(shell.active_editor().selection().as_deref(), Some("dug"));
-        assert_eq!(ctrl_f(&mut shell), "dug");
     }
 
     /// `Next`, `Prev`, `Replace`, Ctrl+F and a text operation go by all that is selected after

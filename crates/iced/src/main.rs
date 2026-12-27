@@ -569,13 +569,11 @@ enum Message {
     /// Cut: copy the selection to the clipboard, delete it and close the menu. The
     /// deletion is an ordinary edit, so it can be undone.
     ContextCut,
-    /// Paste: start to read the clipboard and close the menu. The text comes with
-    /// [`Message::ContextPasteReady`].
-    ContextPaste,
-    /// The clipboard has been read for a paste from the menu. `None` or an empty text
-    /// does nothing. Otherwise it goes the same way as Ctrl+V, so it is one step to
-    /// undo.
-    ContextPasteReady(Option<String>),
+    /// Paste, and close the menu. The menu sends it without text, and the widget around
+    /// the window puts in what the clipboard holds, before any key that comes after the
+    /// click (#525). `None` or an empty text pastes nothing. Otherwise it goes the same way
+    /// as Ctrl+V, so it is one step to undo.
+    ContextPaste(Option<String>),
     /// Select the whole text and close the menu.
     ContextSelectAll,
 
@@ -1897,20 +1895,17 @@ impl Shell {
                     _ => Task::none(),
                 }
             }
-            // Paste: read the clipboard in the background. The text comes with
-            // `ContextPasteReady`.
-            Message::ContextPaste => {
-                self.context_menu = None;
-                iced::clipboard::read().map(Message::ContextPasteReady)
-            }
             // Send the text the same way as Ctrl+V, so that it is one step to undo. If
             // the clipboard is empty or cannot be read, there is nothing to paste.
-            Message::ContextPasteReady(Some(text)) if !text.is_empty() => {
-                self.dispatch(Message::Edit(text_editor::Action::Edit(
-                    text_editor::Edit::Paste(std::sync::Arc::new(text)),
-                )))
+            Message::ContextPaste(text) => {
+                self.context_menu = None;
+                match text.filter(|text| !text.is_empty()) {
+                    Some(text) => self.dispatch(Message::Edit(text_editor::Action::Edit(
+                        text_editor::Edit::Paste(std::sync::Arc::new(text)),
+                    ))),
+                    None => Task::none(),
+                }
             }
-            Message::ContextPasteReady(_) => Task::none(),
             // Select All only selects, it is no edit. The widget has an action for it.
             Message::ContextSelectAll => {
                 self.context_menu = None;
@@ -3712,7 +3707,7 @@ impl Shell {
             column![
                 item("Cut", Message::ContextCut),
                 item("Copy", Message::ContextCopy),
-                item("Paste", Message::ContextPaste),
+                item("Paste", Message::ContextPaste(None)),
                 item("Select All", Message::ContextSelectAll),
             ]
             .spacing(2),
@@ -4983,7 +4978,7 @@ mod tests {
             Message::MenusDismissed,
             Message::ContextCopy,
             Message::ContextCut,
-            Message::ContextPaste,
+            Message::ContextPaste(None),
             Message::ContextSelectAll,
         ] {
             let _ = shell.update(Message::ContextMenuOpened);
@@ -5029,24 +5024,19 @@ mod tests {
         // The text from the clipboard goes in as one ordinary edit: at the caret, *and*
         // it reaches the core as `Edited`, so it can be undone like text that was
         // typed. A clipboard that is empty or cannot be read changes nothing.
-        use iced_test::runtime::clipboard::Action::Read;
         let (mut shell, _) = Shell::new();
         let _ = shell.update(Message::Edit(paste("start ")));
-        let asked = clipboard_action(shell.update(Message::ContextPaste));
-        assert!(matches!(asked, Some(Read { .. })), "paste asks: {asked:?}");
-        let _ = shell.update(Message::ContextPasteReady(Some("END".to_string())));
+        let _ = shell.update(Message::ContextPaste(Some("END".to_string())));
         assert_eq!(shell.active_editor().text().trim_end(), "start END");
         // The core has the same text as the widget. Without that, the paste could not
         // be undone.
         assert_eq!(shell.core.active_doc().content().trim_end(), "start END");
 
-        // The caret goes before the text, where a stray "Delete" would do harm too.
-        let _ = shell.update(Message::Edit(text_editor::Action::Move(
-            text_editor::Motion::DocumentStart,
-        )));
+        // With all of it selected, an empty paste could take the selection away.
+        let _ = shell.update(Message::Edit(text_editor::Action::SelectAll));
         let before = shell.active_editor().text();
-        let _ = shell.update(Message::ContextPasteReady(None));
-        let _ = shell.update(Message::ContextPasteReady(Some(String::new())));
+        let _ = shell.update(Message::ContextPaste(None));
+        let _ = shell.update(Message::ContextPaste(Some(String::new())));
         assert_eq!(
             shell.active_editor().text(),
             before,
@@ -8794,7 +8784,7 @@ mod tests {
         ] {
             for message in [
                 Message::Edit(paste(pasted)), // Ctrl+V
-                Message::ContextPasteReady(Some(pasted.to_string())),
+                Message::ContextPaste(Some(pasted.to_string())),
             ] {
                 let (mut shell, _) = Shell::new();
                 let _ = shell.update(Message::FileRead {

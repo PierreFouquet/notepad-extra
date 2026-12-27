@@ -14413,16 +14413,14 @@ mod ui_tests {
             let mut ui = Simulator::with_size(iced::Settings::default(), size, shell.view());
             ui.find(label).is_ok()
         };
+        assert!(!shows(&shell, "file-7.txt"), "at first there is no room");
         let _ = shell.update(Message::WindowResized(4000.0));
-        assert!(shows(&shell, "file-2.txt"), "a wide window has every tab");
+        assert!(shows(&shell, "file-7.txt"), "a wide window has every tab");
 
         let _ = shell.update(Message::WindowResized(600.0));
         assert!(!shows(&shell, "file-2.txt"), "a narrow one does not");
 
-        let more = (1..10)
-            .map(|hidden| format!("\u{25be} {hidden} more"))
-            .find(|label| shows(&shell, label))
-            .expect("the button for the other tabs");
+        let more = format!("\u{25be} {} more", shell.tab_split().overflow.len());
         let size = iced::Size::new(600.0, 768.0);
         let mut ui = Simulator::with_size(iced::Settings::default(), size, shell.view());
         ui.click(more.as_str()).expect("the button");

@@ -6051,6 +6051,233 @@ mod tests {
         assert!(line == 1 && (4..=6).contains(&column), "{line}, {column}");
     }
 
+    // --- Characters that no font has (#486) ---
+
+    mod without_a_font {
+        use super::*;
+        use iced_graphics::text::cosmic_text::{Attrs, Buffer, Fallback, Family, FontSystem};
+        use iced_graphics::text::cosmic_text::{Metrics, PlatformFallback};
+        use iced_graphics::text::cosmic_text::{Shaping, Stretch, Style, fontdb};
+        use proptest::prelude::*;
+        use std::sync::Arc;
+
+        /// U+31350 is a rare Chinese character, and U+0378 stands for nothing yet.
+        const RARE: &str = "\u{31350}";
+        const UNKNOWN: &str = "\u{378}";
+
+        /// Each glyph with its font and its place.
+        type Glyphs = Vec<(fontdb::ID, u16, std::ops::Range<usize>, u32)>;
+
+        /// The font for icons has no letters, so they have to come from the other fonts. Only
+        /// fonts of the same style and stretch are tried, and the one that is asked for.
+        const ICONS: Attrs = Attrs::new().family(Family::Name(crate::fonts::SYMBOL_FAMILY));
+        const APP: Attrs = Attrs::new().family(Family::Name(crate::fonts::BUNDLED_FAMILY));
+
+        fn glyphs(fonts: &mut FontSystem, text: &str, attrs: &Attrs) -> Glyphs {
+            let mut buffer = Buffer::new(fonts, Metrics::new(16.0, 20.0));
+            buffer.set_text(fonts, text, attrs, Shaping::Advanced, None);
+            buffer.shape_until_scroll(fonts, false);
+            let rows = buffer.layout_runs();
+            rows.flat_map(|row| row.glyphs)
+                .map(|g| (g.font_id, g.glyph_id, g.start..g.end, g.x.to_bits()))
+                .collect()
+        }
+
+        /// How many letters are drawn as a box.
+        fn boxes(fonts: &mut FontSystem, text: &str, attrs: &Attrs) -> usize {
+            let glyphs = glyphs(fonts, text, attrs);
+            glyphs.iter().filter(|(_, glyph, ..)| *glyph == 0).count()
+        }
+
+        /// Only one of the fonts that iced brings, also under the name of a font that is tried
+        /// before most others.
+        fn only(family: &str) -> fontdb::Database {
+            let mut fonts = iced_graphics::text::font_system().write().unwrap();
+            let all = fonts.raw().db();
+            let face = all.faces().find(|face| face.families[0].0 == family);
+            let data = all.with_face_data(face.unwrap().id, |data, _| data.to_vec());
+            let mut only = fontdb::Database::new();
+            only.load_font_data(data.unwrap());
+            let mut face = only.faces().next().unwrap().clone();
+            face.families[0].0 = PlatformFallback.common_fallback()[0].into();
+            only.push_face_info(face);
+            only
+        }
+
+        fn icons() -> fontdb::Database {
+            only(crate::fonts::SYMBOL_FAMILY)
+        }
+
+        fn with_only(fonts: fontdb::Database) -> FontSystem {
+            FontSystem::new_with_locale_and_db("en-US".into(), fonts)
+        }
+
+        /// All fonts are tried only once for each character that none of them has. Each time took
+        /// milliseconds on a computer with hundreds of fonts, and a line of 40 KB half a minute.
+        #[test]
+        fn a_line_of_words_that_no_font_has_opens_quickly() {
+            let mut fonts = icons();
+            let face = Arc::new(crate::fonts::BUNDLED_FONT_FACES[0]);
+            for _ in 0..200 {
+                fonts.load_font_source(fontdb::Source::Binary(face.clone()));
+            }
+            let mut fonts = with_only(fonts);
+            // Alone, before a blank, inside a word, with a mark, both at once, a sign of which the
+            // font has only one part, and a Thai letter that is drawn as two.
+            let text = format!(
+                "{RARE}{RARE} {UNKNOWN} a{RARE}c {RARE}\u{301} a{UNKNOWN}\u{301}c a\u{2226}c \u{e33} "
+            );
+            let started = Instant::now();
+            let boxes = boxes(&mut fonts, &text.repeat(500), &ICONS);
+            let elapsed = started.elapsed();
+            assert!(
+                boxes >= 4_500,
+                "only {boxes} boxes, so a font has some of them"
+            );
+            assert!(elapsed < Duration::from_secs(4), "it took {elapsed:?}");
+        }
+
+        /// A character that is found in one place can be missing in another: before its font is
+        /// loaded, in italic or condensed text, or as a bracket in a line that runs the other
+        /// way, if the font has only its mirror image. And if a font has only one part of a word,
+        /// that part is found the next time too. A mark at the start of a word can take the next
+        /// ones from their letter, and then the letter is found without them.
+        #[test]
+        fn a_character_that_was_missing_once_is_drawn_where_a_font_has_it() {
+            let letter = "\u{634}";
+            // The mirror image of U+2215, which DejaVu Sans Mono has.
+            let (slash, mirrored) = ("\u{29f5}", "\u{202e}\u{29f5}");
+            // The font does not have this letter, but it has an O with a macron and the accent.
+            let (composed, in_a_word) = ("\u{1e52}", "\u{1e52}\u{378}");
+            // Behind two marks it is drawn as one with them, and U+0659 is in no font.
+            let (behind_one, behind_two) = ("\u{659}\u{1e52}", "\u{64b}\u{659}\u{1e52}");
+            // The font has this Greek letter only in one piece, and the rules for Korean words
+            // do not put the two parts together.
+            let (in_parts, after_korean) = ("(\u{3b1}\u{345}", "(\u{ac00},\u{3b1}\u{345}");
+            // The mark behind the pawn is in no font.
+            let (marked, after_a_mark) = ("\u{265f}\u{659}", "\u{61a}\u{265f}\u{659}");
+            let normal = &ICONS;
+            let (italic, condensed) = (
+                &ICONS.style(Style::Italic),
+                &ICONS.stretch(Stretch::Condensed),
+            );
+            let mut fonts = with_only(icons());
+            let without_letters = fonts.db().len();
+            for (is_loaded, text, attrs, expected) in [
+                (false, letter, normal, 1),
+                (true, letter, italic, 1),
+                (true, letter, condensed, 1),
+                (true, letter, normal, 0),
+                (true, slash, normal, 1),
+                (true, mirrored, normal, 0),
+                (true, in_a_word, normal, 1),
+                (true, composed, normal, 0),
+                (true, behind_two, normal, 3),
+                (true, behind_one, normal, 1),
+                (true, after_korean, normal, 3),
+                (true, in_parts, normal, 0),
+                (true, marked, normal, 2),
+                (true, after_a_mark, normal, 2),
+            ] {
+                if is_loaded && fonts.db().len() == without_letters {
+                    let face = crate::fonts::BUNDLED_FONT_FACES[0].to_vec();
+                    fonts.db_mut().load_font_data(face);
+                }
+                let boxes = boxes(&mut fonts, text, attrs);
+                assert_eq!(boxes, expected, "{text:?}, {attrs:?}, {is_loaded}");
+            }
+        }
+
+        /// A font of another style and weight is only tried if it is asked for. So what was
+        /// missing in one font is found when the user picks the other one.
+        #[test]
+        fn a_character_is_found_when_its_font_is_picked() {
+            let mut fonts = icons();
+            fonts.load_font_data(crate::fonts::BUNDLED_FONT_FACES[3].to_vec());
+            let mut fonts = with_only(fonts);
+            let boxes = [ICONS, APP].map(|attrs| boxes(&mut fonts, "a", &attrs));
+            assert_eq!(boxes, [1, 0]);
+        }
+
+        /// The mark at the start of each word takes the one behind the pawn. In the first word that
+        /// one is in no font. In the second it is, so the first mark is drawn there too, also with
+        /// a character that nobody sees and that is not in both fonts.
+        #[test]
+        fn a_character_is_not_missing_because_of_its_neighbour() {
+            let picked = Attrs::new().family(Family::Name("Fira Sans"));
+            let mut both = only("Fira Sans");
+            both.load_font_data(crate::fonts::BUNDLED_FONT_FACES[0].to_vec());
+            for hidden in [
+                "",
+                "\u{200d}",
+                "\u{34f}",
+                "\u{fe00}",
+                "\u{e0067}",
+                "\u{e0100}",
+            ] {
+                let mut fonts = with_only(both.clone());
+                let words =
+                    ["\u{659}", "\u{65a}"].map(|mark| format!("\u{64b}{hidden}\u{2659}{mark}"));
+                let boxes = words.map(|word| boxes(&mut fonts, &word, &picked));
+                assert_eq!(boxes, [2, 0], "{hidden:?}");
+            }
+        }
+
+        /// In a font without rules for Tamil, such as the one for icons, the parts of a word can
+        /// change places. Then one of them ends before it starts, so it has no text of its own.
+        #[test]
+        fn a_word_whose_parts_are_out_of_order_is_laid_out() {
+            let word = "\u{bc8}\u{200c}\u{bcb}\u{bcb}";
+            let glyphs = glyphs(&mut with_only(icons()), word, &ICONS);
+            let places = glyphs
+                .iter()
+                .map(|(_, _, place, _)| (place.start, place.end));
+            assert_eq!(places.collect::<Vec<_>>(), [(3, 0), (0, 12), (0, 12)]);
+        }
+
+        /// A text and its font, or `None` to load another font.
+        fn step() -> impl Strategy<Value = Option<(String, Attrs<'static>)>> {
+            let parts = vec![
+                "a", "-", " ", RARE, UNKNOWN, "\u{301}", "\u{1e52}", "\u{634}", "\u{29f5}",
+                "\u{e800}", "\u{e33}",
+            ];
+            let text = prop::collection::vec(prop::sample::select(parts), 1..5);
+            let families = prop::sample::select(vec![ICONS, APP]);
+            let styles = prop::sample::select(vec![Style::Normal, Style::Italic, Style::Oblique]);
+            let text = (text, families, styles)
+                .prop_map(|(text, attrs, style)| Some((text.concat(), attrs.style(style))));
+            prop_oneof![1 => Just(None), 6 => text]
+        }
+
+        proptest! {
+            #![proptest_config(ProptestConfig::with_cases(64))]
+
+            /// Whatever was laid out before, a text looks the same as with fonts that have not
+            /// been used yet.
+            #[test]
+            fn what_is_remembered_changes_no_text(steps in prop::collection::vec(step(), 1..12)) {
+                let mut used = with_only(icons());
+                // The bold and slanted one first, because it is only tried if it is asked for.
+                let mut faces = crate::fonts::BUNDLED_FONT_FACES.iter().rev();
+                used.db_mut().load_font_data(faces.next().unwrap().to_vec());
+                for step in steps {
+                    let Some((text, attrs)) = step else {
+                        if let Some(face) = faces.next() {
+                            used.db_mut().load_font_data(face.to_vec());
+                        }
+                        continue;
+                    };
+                    let mut fresh = with_only(used.db().clone());
+                    prop_assert_eq!(
+                        glyphs(&mut used, &text, &attrs),
+                        glyphs(&mut fresh, &text, &attrs),
+                        "{:?} in {:?}", text, attrs
+                    );
+                }
+            }
+        }
+    }
+
     // --- Lines that hold text of both directions (#149) ---
 
     /// The Hebrew word "shalom", four letters written from right to left.

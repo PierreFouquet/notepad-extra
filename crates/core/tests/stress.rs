@@ -791,10 +791,10 @@ fn typing_at_the_top_of_a_200k_line_document_lands_single_char_edits() {
 #[test]
 fn a_reload_that_keeps_the_encoding_does_not_guess_it() {
     // A guess that is thrown away would not change any result, but it takes 20 to 50
-    // times as long as reading the text (1 MB, debug build). The limit is a part of the
-    // time for the guess on the same machine (ADR-0247).
+    // times as long as reading the text (240 KB, debug build, all of which the guess looks
+    // at). The limit is a part of the time for the guess on the same machine (ADR-0247).
     let encoding = FileEncoding::from_label("Windows-1252").unwrap();
-    let bytes = b"Die Pr\xfcfung l\xe4uft.\n".repeat(50_000);
+    let bytes = b"Die Pr\xfcfung l\xe4uft.\n".repeat(12_000);
     let time = |decode: Decode| {
         let bytes = bytes.clone();
         let started = Instant::now();
@@ -810,6 +810,37 @@ fn a_reload_that_keeps_the_encoding_does_not_guess_it() {
         kept < guessed / 4,
         "keeping the encoding took {kept:?}, guessing it {guessed:?}: `Reload` guesses again (#386)"
     );
+}
+
+// ---- Guessing the encoding of a large file (#377) ----
+
+#[test]
+fn the_guess_for_a_large_file_looks_only_at_its_first_part() {
+    // The guess takes 20 to 50 times as long as reading the text (debug build). Made from
+    // all of these 4 MB, it would take 16 times as long as for the 256 KB (ADR-0259).
+    let encoding = FileEncoding::from_label("Windows-1252").unwrap();
+    let time = |bytes: &[u8]| {
+        // The fastest of three, so that a short pause of the machine does not count.
+        let times = [(); 3].map(|()| {
+            let bytes = bytes.to_vec();
+            let started = Instant::now();
+            assert_eq!(Decode::Detect.decode(bytes).unwrap().1, encoding);
+            started.elapsed()
+        });
+        times.into_iter().min().unwrap()
+    };
+    let small = b"Die Pr\xfcfung l\xe4uft.\n".repeat(13_000);
+    let limit = 4 * time(&small);
+    let accents = small.repeat(16);
+    // With one accent, there is never enough to stop, but lines of ASCII are left out.
+    let ascii = [&b"caf\xe9\n"[..], &b"It is being checked\n".repeat(208_000)].concat();
+    for (what, bytes) in [("accents", accents), ("ASCII", ascii)] {
+        let took = time(&bytes);
+        assert!(
+            took < limit,
+            "4 MB of {what} took {took:?}, the limit is {limit:?}: all of it is guessed from (#377)"
+        );
+    }
 }
 
 // ---- Bracket matching (#41) ----

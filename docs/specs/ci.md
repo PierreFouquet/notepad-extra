@@ -1,7 +1,7 @@
 # CI
 
 Status: accepted
-Issue: #157, #27, #45, #98, #129, #133, #142, #149, #177, #202, #203, #445, #301, #274, #273
+Issue: #157, #27, #45, #98, #129, #133, #142, #149, #177, #202, #203, #445, #301, #274, #273, #270
 
 What GitHub checks automatically, and when. The [spec for tests](tests.md) says what the tests
 cover.
@@ -110,3 +110,4 @@ cover.
 | #301 | `audit.yml` loses its weekly run. A workflow of its own does the same check, with the same steps, every Monday and by hand (ADR-0109) | accepted |
 | #274 | The format of the fuzz crate is checked too, and `license-audit.sh` and `packaging-deps.sh` stop when `Cargo.lock` is out of date | accepted |
 | #273 | CI fails if a crate in the build compiles C code, on Linux, Windows or macOS (ADR-0002) | accepted |
+| #270 | The test of the supported systems reads only what has an effect in the workflows, not the wording of their comments | accepted |

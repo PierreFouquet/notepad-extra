@@ -5,7 +5,9 @@ work of others, listed here with their notices and licence texts. Where one of t
 offers a choice of licences, Notepad Extra takes a permissive one. The texts of the other
 choices are here too where a crate ships them.
 
-This file is for Linux, Windows and macOS, so parts of it are not in every build.
+This file is for Linux, Windows and macOS, so parts of it are not in every build. It goes
+by whole crates, and the app does not use every part of each, for example most of the
+Wayland protocols.
 
 ================================================================================
 For:
@@ -129,7 +131,7 @@ License: GPL-2+
 For:
   Rust's standard library, and the crates of others in it
 
-Rust's standard library is built into the program. It is MIT OR Apache-2.0, and so are the
+Rust's standard library, as of Rust 1.101.0, is built into the program. It is MIT OR Apache-2.0, and so are the
 crates of others in it, apart from the parts that have their own text in this file.
 Notepad Extra uses them under the MIT license:
 
@@ -15291,10 +15293,10 @@ Only in the AppImage: its runtime
 An AppImage starts with a small program of its own, type2-runtime, release 20251108
 (https://github.com/AppImage/type2-runtime), built on Alpine Linux 3.21. No other package
 has it. Linked into it are musl 1.2.5, libfuse 3.15.0 with a change by the runtime's
-authors, squashfuse 0.5.2, zstd 1.5.6, zlib 1.3.1 and mimalloc.
+authors, squashfuse 0.5.2, zstd 1.5.6, zlib 1.3.1 and mimalloc 2.1.7.
 
-================================================================================
-For:
+--------------------------------------------------------------------------------
+For the AppImage's runtime:
   type2-runtime: LICENSE
 
 MIT License
@@ -15334,8 +15336,8 @@ the following terms:
 * zlib, licensed under the terms of
   https://zlib.net/zlib_license.html
 
-================================================================================
-For:
+--------------------------------------------------------------------------------
+For the AppImage's runtime:
   type2-runtime: the head of src/runtime/runtime.c
 
 /**************************************************************************
@@ -15372,8 +15374,8 @@ For:
  *
  **************************************************************************/
 
-================================================================================
-For:
+--------------------------------------------------------------------------------
+For the AppImage's runtime:
   libfuse 3.15.0: LICENSE and the notice in its files
 
 Copyright (C) 2001-2007  Miklos Szeredi <miklos@szeredi.hu>
@@ -15392,8 +15394,8 @@ All other files may be used only under the terms of the GNU General
 Public License, version 2 ("GPL"). The full text of this license can
 be found in the GPL2.txt file.
 
-================================================================================
-For:
+--------------------------------------------------------------------------------
+For the AppImage's runtime:
   libfuse 3.15.0: LGPL2.txt
 
                   GNU LESSER GENERAL PUBLIC LICENSE
@@ -15899,8 +15901,8 @@ necessary.  Here is a sample; alter the names:
 
 That's all there is to it!
 
-================================================================================
-For:
+--------------------------------------------------------------------------------
+For the AppImage's runtime:
   squashfuse 0.5.2: LICENSE
 
 The squashfuse distribution as a whole is copyright Dave
@@ -15935,8 +15937,8 @@ THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF
 THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
-================================================================================
-For:
+--------------------------------------------------------------------------------
+For the AppImage's runtime:
   zstd 1.5.6: LICENSE
 
 BSD License
@@ -15970,8 +15972,8 @@ ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
 SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
-================================================================================
-For:
+--------------------------------------------------------------------------------
+For the AppImage's runtime:
   zlib 1.3.1: LICENSE
 
 Copyright notice:
@@ -15997,9 +15999,9 @@ Copyright notice:
   Jean-loup Gailly        Mark Adler
   jloup@gzip.org          madler@alumni.caltech.edu
 
-================================================================================
-For:
-  mimalloc 2.1: LICENSE
+--------------------------------------------------------------------------------
+For the AppImage's runtime:
+  mimalloc 2.1.7: LICENSE
 
 MIT License
 
@@ -16023,8 +16025,8 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
-================================================================================
-For:
+--------------------------------------------------------------------------------
+For the AppImage's runtime:
   musl 1.2.5: COPYRIGHT
 
 musl as a whole is licensed under the following standard MIT license:

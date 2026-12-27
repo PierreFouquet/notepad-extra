@@ -1,4 +1,4 @@
-Rust's standard library is built into the program. It is MIT OR Apache-2.0, and so are the
+Rust's standard library, as of Rust 1.101.0, is built into the program. It is MIT OR Apache-2.0, and so are the
 crates of others in it, apart from the parts that have their own text in this file.
 Notepad Extra uses them under the MIT license:
 

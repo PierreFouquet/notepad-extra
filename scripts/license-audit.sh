@@ -22,7 +22,7 @@
 #   scripts/license-audit.sh --check      # for CI: fail if one of them is out of date
 #   scripts/license-audit.sh --self-test  # the script's own test, offline
 #
-# In every other mode the script also fails if a crate needs a person to look at its licence.
+# Except with --texts and --self-test, the script also fails if a crate needs a person to look at its licence.
 # That goes for every crate in Cargo.lock, whatever system it is for: ADR-0265.
 #
 # Platform: the list is for Linux on x86_64, whatever machine this runs on, or for the
@@ -199,6 +199,8 @@ render_texts() (
             ;;
           *)
             echo "error: $name $version holds a font that this script does not know: $file" >&2
+            echo "If it is built into the app, put its notice in packaging/licences/ and name both in" \
+              "scripts/license-audit.sh; if not, name the font there as not built in." >&2
             exit 1
             ;;
         esac
@@ -217,8 +219,6 @@ render_texts() (
         notices=$((notices + 1))
         awk '/<copyright>/ { inside = 1 }
           inside { line = $0; gsub(/<\/?copyright>|<!\[CDATA\[|\]\]>/, "", line); print line }
-          !inside && /SPDX-(FileCopyrightText|License-Identifier)/ {
-            line = $0; sub(/^[ \t]*(<!--)?[ \t]*/, "", line); sub(/[ \t]*(-->)?[ \t]*$/, "", line); print line }
           /<\/copyright>/ { inside = 0 }' "$dir/$file" >"$tmp/$notices" || exit
         [ ! -s "$tmp/$notices" ] || printf '%s %s: %s\t%s\n' "$name" "$version" "$file" "$tmp/$notices"
       done < <(cd "$dir" && find . -name tests -prune -o -name '*.xml' -print | sed 's,^\./,,' | sort)
@@ -249,7 +249,9 @@ work of others, listed here with their notices and licence texts. Where one of t
 offers a choice of licences, Notepad Extra takes a permissive one. The texts of the other
 choices are here too where a crate ships them.
 
-This file is for Linux, Windows and macOS, so parts of it are not in every build.
+This file is for Linux, Windows and macOS, so parts of it are not in every build. It goes
+by whole crates, and the app does not use every part of each, for example most of the
+Wayland protocols.
 EOF
   # Texts that differ only in spaces and line breaks are one.
   awk -F'\t' '{
@@ -275,26 +277,28 @@ EOF
       }
     }' "$tmp/list" || exit
   printf '\n================================================================================\n'
-  cat packaging/licences/syntaxes-and-themes.txt
+  cat packaging/licences/syntaxes-and-themes.txt || exit
   printf '\n================================================================================\n'
-  cat "$runtime"
+  cat "$runtime" || exit
 )
 
 texts_self_test() {
   local dir texts failed
   dir="$(mktemp -d)"
-  mkdir -p "$dir"/{plain/LICENSES,wrapped,bare,unused}
+  mkdir -p "$dir"/{plain/LICENSES,wrapped,bare,unused,iced_graphics/fonts}
+  : >"$dir/iced_graphics/fonts/FiraSans-Regular.ttf"
   printf 'The text in a folder of licences.\n' >"$dir/plain/LICENSES/Other.txt"
   printf '<p><copyright><![CDATA[\nCopyright of a protocol\n]]></copyright></p>\n' >"$dir/plain/protocol.xml"
   printf 'Do as you like.\nNo warranty.\n' >"$dir/plain/LICENSE"
   printf 'Do as you\r\nlike.   No warranty.\r\n\r\n' >"$dir/wrapped/LICENSE-MIT"
   printf 'Only for the tests.\n' >"$dir/unused/LICENSE"
-  # cargo builds three of these four crates into the app.
+  # cargo builds all of these crates into the app but unused.
   cat >"$dir/cargo" <<EOF
 #!/usr/bin/env bash
 [[ \${CARGO_NET_OFFLINE:-} == true ]] || exit 101
-[[ \$1 != tree ]] || { printf '%s v1.0.0 []\n' plain wrapped bare; exit; }
-for name in plain wrapped bare unused; do
+[[ \$1 != tree ]] || { printf '%s v1.0.0 []\n' plain wrapped bare
+  printf 'iced_graphics v1.0.0 [%s]\n' "\$(cat "$dir/features" 2>/dev/null)"; exit; }
+for name in plain wrapped bare iced_graphics unused; do
   printf '{"id": "%s", "name": "%s", "version": "1.0.0", "license": "%s", "authors": ["Ann", "Bo"], "manifest_path": "$dir/%s/Cargo.toml"}' \
     "\$name" "\$name" "\$(cat "$dir/licence")" "\$name"
 done | jq -s '{workspace_members: [], packages: .}'
@@ -329,6 +333,15 @@ EOF
   mv "$dir/bare" "$dir/gone"
   fails "a crate whose folder is not there" "the folder of bare 1.0.0 is not there"
   mv "$dir/gone" "$dir/bare"
+  echo fira-sans >"$dir/features"
+  fails "Fira Sans built into the app" "Fira Sans of iced_graphics is built in now"
+  rm "$dir/features"
+  # A cat that cannot read the notices of the syntaxes.
+  printf '#!/usr/bin/env bash\n[[ $* != *syntaxes-and-themes.txt ]] || { echo no notices >&2; exit 1; }\nexec %s "$@"\n' \
+    "$(command -v cat)" >"$dir/cat"
+  chmod +x "$dir/cat"
+  fails "notices of the syntaxes that cannot be read" "no notices"
+  rm "$dir/cat"
   echo Zlib >"$dir/licence"
   fails "a crate without a licence file and without a standard text" "bare 1.0.0 ships no licence file"
   rm -r "$dir"
@@ -412,7 +425,8 @@ Gentoo #13) and the umbrella dependency strategy (#17). Regenerate with
 
 Every crate below is licensed under a permissive, GPL-3.0-or-later-compatible
 licence that Debian (DFSG) and Fedora both accept. Dual \`… OR …\` crates are
-shipped under their permissive branch.
+shipped under their permissive branch. One exception is inside a crate: KDE's blur protocol
+in \`wayland-protocols-plasma\` is LGPL-2.1-or-later only (ADR-0278).
 
 ## Summary by licence
 

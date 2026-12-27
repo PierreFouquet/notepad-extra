@@ -112,6 +112,7 @@ Fourteen ready-made changes to text, such as sorting lines or changing capitals,
   `tests::a_text_operation_changes_only_the_word_or_line_that_was_clicked`,
   `tests::a_line_operation_keeps_whole_lines_selected_for_the_next_one`,
   `tests::a_word_selection_made_longer_with_the_keyboard_counts_in_full`,
+  `tests::find_and_text_operations_go_by_what_was_selected_with_clicks`,
   `textops::tests::reversed_and_out_of_range_selection_never_panics`,
   `textops::tests::empty_document_is_left_empty`.
 - The caret at its end of the selection:

@@ -6517,6 +6517,64 @@ mod tests {
         assert_eq!(ctrl_f(&mut shell), "dug");
     }
 
+    /// `Next`, `Prev`, `Replace`, Ctrl+F and a text operation go by all that is selected after
+    /// a double-click or a triple-click, also if Shift and an arrow key have changed it (#231,
+    /// #307, #311).
+    #[test]
+    fn find_and_text_operations_go_by_what_was_selected_with_clicks() {
+        use text_editor::{Action, Motion};
+        let click = |actions: &[Action]| {
+            let mut shell = shell_to_replace("a dog\na dog, b dog\na dog", "dog", "X");
+            // Before the `g` of the first `dog` in the second line.
+            shell.active_editor_mut().move_to(Cursor {
+                position: Position { line: 1, column: 4 },
+                selection: None,
+            });
+            for action in actions {
+                let _ = shell.update(Message::Edit(action.clone()));
+            }
+            shell
+        };
+        let by = |motion| vec![Action::SelectWord, Action::Select(motion)];
+        for (actions, selected, next, changed) in [
+            (vec![Action::SelectWord], "dog", 15, "a DOG, b dog"),
+            (by(Motion::Left), "do", 15, "a DOg, b dog"),
+            (by(Motion::Right), "dog,", 15, "a DOG, b dog"),
+            (by(Motion::WordRight), "dog, b", 15, "a DOG, B dog"),
+            (by(Motion::End), "dog, b dog", 21, "a DOG, B DOG"),
+            (by(Motion::Home), "a ", 8, "A dog, b dog"),
+            (vec![Action::SelectLine], "a dog, b dog", 21, "A DOG, B DOG"),
+        ] {
+            let mut shell = click(&actions);
+            let is_selected = |shell: &Shell| {
+                let selection = shell.active_editor().selection();
+                assert_eq!(selection.as_deref(), Some(selected), "{actions:?}");
+            };
+            is_selected(&shell);
+            for (step, start) in [(Message::FindNext, next), (Message::FindPrev, 2)] {
+                let _ = shell.update(step.clone());
+                let found = shell.core.find.current.map(|m| m.start);
+                assert_eq!(found, Some(start), "{step:?} after {actions:?}");
+                shell = click(&actions);
+            }
+            let _ = shell.update(Message::ReplaceOne);
+            let text = shell.core.active_doc().content();
+            assert_eq!(text, "a dog\na X, b dog\na dog", "{actions:?}");
+
+            let mut shell = click(&actions);
+            let _ = shell.update(Message::OpenFind(FindField::Find));
+            assert_eq!(shell.core.find.query, selected, "{actions:?}");
+            is_selected(&shell);
+
+            let mut shell = click(&actions);
+            let _ = shell.update(Message::SelectTextOp("UPPERCASE".into()));
+            let text = shell.core.active_doc().content();
+            assert_eq!(text, format!("a dog\n{changed}\na dog"), "{actions:?}");
+            let selection = shell.active_editor().selection();
+            assert_eq!(selection, Some(selected.to_uppercase()), "{actions:?}");
+        }
+    }
+
     #[test]
     fn opening_find_ignores_a_multiline_selection() {
         // Only a selection *within one line* becomes the search text (#97 item 1). With

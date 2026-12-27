@@ -3725,7 +3725,7 @@ impl Shell {
         .style(theme::card(t));
         // What the words depend on.
         let says = doc.map(|doc| (doc.lossy(), doc.disk_status.save_asks()));
-        pause((id, &pending.title, says), bar)
+        pause((id, says), bar)
     }
 
     /// The overlay that shows while a file is dragged over the window (#42). It dims

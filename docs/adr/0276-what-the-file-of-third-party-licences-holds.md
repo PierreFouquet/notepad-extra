@@ -8,7 +8,7 @@ Governs: scripts/license-audit.sh, packaging/licences, packaging/THIRD-PARTY-LIC
 ## Context
 
 The packages carry the licence texts of what is built into the app. They come from the licence files
-of the crates. 28 of the 222 crates of others ship none: ten of iced, sixteen of objc2, which only
+of the crates. 28 of the 223 crates of others ship none: ten of iced, sixteen of objc2, which only
 macOS uses, `dispatch`, also only macOS, and clipboard-win, only Windows. MIT asks for its text and
 the copyright line with every copy.
 

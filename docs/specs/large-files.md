@@ -157,3 +157,4 @@ that nobody sits in front of a frozen window and wonders why.
 | #321 | A double-click or Ctrl+Left in a long line of flag emoji no longer freezes the app | accepted |
 | #294 | A long run of characters that no font has, such as a block of zero bytes, no longer takes four times as long when it is twice as long. 40 KB of them open in at most a few seconds, and not in minutes | accepted |
 | #524 | The test for #321 allows 5 seconds instead of 1, so that it does not fail on a busy computer | accepted |
+| #486 | All fonts are tried only once for each character that no font has. So a line of words with such characters, for example rare Chinese ones, no longer freezes the app for seconds | accepted |

@@ -35,6 +35,7 @@ The app shows which files have unsaved changes and asks before it throws any of 
   overwrites it; see [changes from outside](changes-from-outside.md) and [encodings](encodings.md).
 - The tab stays open and unsaved if the file picker is closed without a choice, if the question about
   overwriting is cancelled, or if the save fails. A later save does not close it.
+- The tab also stays open if its file is opened again before it is written; see [tabs](tabs.md).
 - Several tabs can be closed with `Save` one right after the other. Each one closes when its own file
   is written, and a save that is cancelled or fails keeps only its own tab open.
 - The text can still be edited while the file is being written. If the tab is unsaved when that is
@@ -78,6 +79,8 @@ The app shows which files have unsaved changes and asks before it throws any of 
 
 ### Known problems
 
+- #516: a file that is opened while the app waits for a save before it closes goes away with the
+  app.
 - #305: a double click on `Overwrite` while quitting also answers the question about the next file,
   which appears between the two clicks.
 - #305, too: when the tab that is being closed is not the active one, a double click on `Overwrite`

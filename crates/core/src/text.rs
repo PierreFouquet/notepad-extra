@@ -2,6 +2,8 @@
 //! window.
 
 use std::borrow::Cow;
+use std::path::Path;
+
 use unicode_segmentation::UnicodeSegmentation;
 
 /// A file's line ending. In memory the text uses `\n` only (see
@@ -82,19 +84,12 @@ impl EndOfLine {
 }
 
 /// The last part of a path. It splits at both `/` and `\`, so a Windows path on
-/// Linux also gives the bare file name, and the other way round.
-pub fn basename(path: &str) -> &str {
-    path.rsplit(['/', '\\']).next().unwrap_or(path)
-}
-
-/// The extension of a file name without its dot, or `None` for a name without one
-/// and for dotfiles such as `.bashrc`.
-pub fn extension_of(path: &str) -> Option<&str> {
-    let name = basename(path);
-    match name.rfind('.') {
-        Some(i) if i > 0 && i + 1 < name.len() => Some(&name[i + 1..]),
-        _ => None,
-    }
+/// Linux also gives the bare file name, and the other way round. A name that is not
+/// UTF-8 has `\u{FFFD}` where it cannot be read, and only then is it a new string.
+pub fn basename(path: &Path) -> Cow<'_, str> {
+    let bytes = path.as_os_str().as_encoded_bytes();
+    let mut parts = bytes.rsplit(|&b| b == b'/' || b == b'\\');
+    String::from_utf8_lossy(parts.next().unwrap_or(bytes))
 }
 
 /// What a double-click at `at` in `line` selects, as its start and its end, all counted in
@@ -241,19 +236,11 @@ mod tests {
 
     #[test]
     fn basename_handles_both_separators() {
-        assert_eq!(basename("/home/p/notes.txt"), "notes.txt");
-        assert_eq!(basename(r"C:\Users\p\notes.txt"), "notes.txt");
-        assert_eq!(basename("bare.txt"), "bare.txt");
-        assert_eq!(basename("/trailing/dir/"), "");
-    }
-
-    #[test]
-    fn extension_rules() {
-        assert_eq!(extension_of("a/b/main.rs"), Some("rs"));
-        assert_eq!(extension_of("archive.tar.gz"), Some("gz"));
-        assert_eq!(extension_of("Dockerfile"), None);
-        assert_eq!(extension_of(".bashrc"), None);
-        assert_eq!(extension_of("ends.with.dot."), None);
+        let name = |path: &'static str| basename(Path::new(path));
+        assert_eq!(name("/home/p/notes.txt"), "notes.txt");
+        assert_eq!(name(r"C:\Users\p\notes.txt"), "notes.txt");
+        assert_eq!(name("bare.txt"), "bare.txt");
+        assert_eq!(name("/trailing/dir/"), "");
     }
 
     #[test]

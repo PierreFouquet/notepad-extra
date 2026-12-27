@@ -14374,6 +14374,75 @@ mod ui_tests {
         assert_eq!(std::fs::read_to_string(&path).unwrap(), "hello");
     }
 
+    #[test]
+    fn save_in_the_toolbar_writes_the_file() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let path = dir.path().join("note.txt");
+        let mut shell = shell_with_an_unsaved_file(&path);
+
+        let mut ui = simulator(shell.view());
+        ui.click("Save").expect("the Save toolbar button");
+        for message in ui.into_messages() {
+            update_and_finish(&mut shell, message);
+        }
+
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "xhello");
+    }
+
+    #[test]
+    fn a_save_that_the_encoding_refuses_says_so_in_the_window() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let path = dir.path().join("note.txt");
+        let mut shell = shell_with_an_unsaved_file(&path);
+        // Windows-1252 has no way to write a Cyrillic letter.
+        let typed = text_editor::Edit::Insert('\u{44b}');
+        let _ = shell.update(Message::Edit(text_editor::Action::Edit(typed)));
+        let _ = shell.update(Message::SetEncoding("Windows-1252".to_string()));
+        update_and_finish(&mut shell, Message::Save);
+
+        let error = format!("Error: {}", shell.error.as_ref().expect("an error"));
+        assert!(simulator(shell.view()).find(error.as_str()).is_ok());
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "hello");
+    }
+
+    #[test]
+    fn the_tabs_follow_the_size_of_the_window_and_more_lists_the_others() {
+        let mut shell = shell_with_ten_files();
+        let shows = |shell: &Shell, label: &str| {
+            let size = iced::Size::new(shell.window_width, 768.0);
+            let mut ui = Simulator::with_size(iced::Settings::default(), size, shell.view());
+            ui.find(label).is_ok()
+        };
+        let _ = shell.update(Message::WindowResized(4000.0));
+        assert!(shows(&shell, "file-2.txt"), "a wide window has every tab");
+
+        let _ = shell.update(Message::WindowResized(600.0));
+        assert!(!shows(&shell, "file-2.txt"), "a narrow one does not");
+
+        let more = (1..10)
+            .map(|hidden| format!("\u{25be} {hidden} more"))
+            .find(|label| shows(&shell, label))
+            .expect("the button for the other tabs");
+        let size = iced::Size::new(600.0, 768.0);
+        let mut ui = Simulator::with_size(iced::Settings::default(), size, shell.view());
+        ui.click(more.as_str()).expect("the button");
+        for message in ui.into_messages() {
+            let _ = shell.update(message);
+        }
+        assert!(shows(&shell, "file-2.txt"), "the menu lists it");
+    }
+
+    #[test]
+    fn the_status_bar_is_right_immediately_after_the_start() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let path = dir.path().join("a.rs");
+        std::fs::write(&path, "fn a() {}\n// b\n").expect("write the file");
+        let (shell, _) = Shell::boot_with(core::Preferences::default(), vec![path]);
+        let mut ui = simulator(shell.view());
+        assert!(ui.find("3 lines").is_ok(), "the lines of the file");
+        assert!(ui.find("Rust").is_ok(), "and its language");
+    }
+
     /// The zoom buttons start inside the outline around them, and the ones at its ends
     /// follow its round corners. Otherwise they cover it (#253).
     #[test]

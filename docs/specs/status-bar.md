@@ -88,6 +88,7 @@ file is stored. An error is shown there too.
 - Errors: `tests::a_failed_read_surfaces_an_error_without_touching_docs`,
   `tests::a_real_edit_clears_the_error_banner_but_a_cursor_move_does_not`,
   `tests::dismissing_the_error_restores_the_status_row_without_touching_the_doc`.
+- After the start: `ui_tests::the_status_bar_is_right_immediately_after_the_start`.
 - No test: the wording of the bar, and the second row in a narrow window.
 - First contact: `evals/status-bar.md`.
 

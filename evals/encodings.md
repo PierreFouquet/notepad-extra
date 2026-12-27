@@ -23,6 +23,12 @@ an `ü`:
 - On Windows, in PowerShell:
   `[IO.File]::WriteAllBytes("$pwd\server.log", [byte[]](71, 114, 195, 182, 195, 159, 101, 32, 103, 101, 112, 114, 195))`
 
+A log `chinese.log` in GBK. It ends in the middle of a letter too:
+
+- On Linux or macOS: `printf '2026-12-26 \267\376\316\361\322\321\306\364\266\257\n2026-12-26 \264\355\316\363\241' > chinese.log`
+- On Windows, in PowerShell:
+  `[IO.File]::WriteAllBytes("$pwd\chinese.log", [byte[]](50, 48, 50, 54, 45, 49, 50, 45, 50, 54, 32, 183, 254, 206, 241, 210, 209, 198, 244, 182, 175, 10, 50, 48, 50, 54, 45, 49, 50, 45, 50, 54, 32, 180, 237, 206, 243, 161))`
+
 A file `broken.txt`, which says it is UTF-8 and has one byte that UTF-8 does not allow:
 
 - On Linux or macOS: `printf '\357\273\277one \377 two\n' > broken.txt`
@@ -48,6 +54,10 @@ A file `broken.txt`, which says it is UTF-8 and has one byte that UTF-8 does not
 14. Save it, and then use `Save As` with the same file. Let the file picker replace the file if it asks.
     Decide against it each time the app itself asks.
 15. Save it again, and this time go through with it. Then save it once more.
+16. Open `chinese.log` and find out which encoding it has.
+17. Let the program write the rest of the letter, and load the file again when the app offers it:
+    - On Linux or macOS: `printf '\243\n' >> chinese.log`
+    - On Windows, in PowerShell: `$f = [IO.File]::Open("$pwd\chinese.log", "Append"); $f.Write([byte[]](163, 10), 0, 2); $f.Close()`
 
 ## Expected
 
@@ -70,3 +80,6 @@ A file `broken.txt`, which says it is UTF-8 and has one byte that UTF-8 does not
 14. The app asks both times before it writes, and says that something would be lost. The file on the
     disk is not changed.
 15. The file is saved after the answer. The next save asks nothing.
+16. It shows `2026-12-26 服务已启动`, and below that `2026-12-26 错误` with one replacement character `�`. A message
+    says that parts of the file could not be read. Once it is closed, the status bar shows GBK.
+17. The replacement character is now the full stop `。`, and no message says that something could not be read.

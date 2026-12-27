@@ -18,6 +18,18 @@ keeps it when the file is saved, and never loses a letter by saving in one that 
   bytes that cannot be read. If there is no earlier one, the encoding is guessed, and `Reload` finds the
   right one once the letter is complete.
 - If a byte that is not valid UTF-8 is anywhere else, the encoding is guessed too (#462).
+- A text in `GBK`, `Shift_JIS`, `Big5`, `EUC-JP` or `EUC-KR` that ends in the middle of a letter is recognised as
+  well, unless it has only a few different letters (ADR-0267). With 20 or more different ones nearly every text is
+  recognised, with fewer than five only one in five. A log that says the same thing again and again has few,
+  however long it is.
+- If such a text is not recognised, it opens in a wrong encoding, mostly `Windows-1252`, and `Reload` keeps that
+  when the letter is complete. `Reopen as…` corrects it then for `GBK` and `Shift_JIS`. The other three are not in
+  the list (#299), so the tab has to be closed and the file opened again.
+- The cut letter is shown as one `�` and counts as [bytes that cannot be read](#bytes-that-cannot-be-read). So the
+  app says so and asks before the first save. In all of these encodings but `GBK`, that save is then refused, and
+  the message does not say that the `�` is the reason. If you have changed nothing, `Reload` helps, once the letter
+  is complete. It drops your own changes, and Undo does not bring them back. To keep them, delete the `�` and save
+  again. Or keep the `�` too, in a file with another name: choose `UTF-8` in the list first, and then `Save As…`.
 - In a large file the guess is made from the first part, so that the file opens faster: from 1 MB of words,
   not counting those that hold only ASCII. If the rest of the file does not fit, more of it is looked at, up
   to the whole file (ADR-0259).
@@ -72,8 +84,8 @@ keeps it when the file is saved, and never loses a letter by saving in one that 
 - UTF-8 and UTF-16 have every character, so a save in one of them is never refused for this reason.
 - `GBK`, `Shift_JIS`, `EUC-JP` and `Big5` have every character that a file in them can be read with. So
   such a file can be saved again whatever is in it (ADR-0243). Only a `�` that stands for bytes that could
-  not be read is refused in the last three, because they do not have that character. The app still asks
-  first whether to overwrite the file.
+  not be read is refused in the last three and in `EUC-KR`, because they do not have that character. The app
+  still asks first whether to overwrite the file.
 - If the text has a character that GBK itself lacks, such as `ö` or an emoji, a save in `GBK` writes
   GB 18030, which is GBK with more characters. The app does not say so, and the status bar still says
   `GBK`. This is also so if the character was just typed, or if the file had another encoding before. A
@@ -125,8 +137,6 @@ keeps it when the file is saved, and never loses a letter by saving in one that 
   that there are unsaved ones.
 - #450: a short Japanese text in `Shift_JIS`, such as `これは日本語です。`, can open as `windows-1251`, with
   Cyrillic letters. `Reopen as…` with `Shift_JIS` shows it as it should be.
-- #468: a log in `Shift_JIS`, `GBK` or the like that is opened while its last letter is only half written
-  opens as `Windows-1252`, and `Reload` keeps that when the letter is complete. `Reopen as…` corrects it then.
 - #462: a UTF-8 file in which one byte does not fit opens in a wrong encoding, mostly `Windows-1252`, where
   every `ü` becomes `Ã¼`. `Reopen as…` refuses `UTF-8` for it.
 - A large file can open in a wrong encoding if the letters that show the right one come late, for example
@@ -166,6 +176,11 @@ keeps it when the file is saved, and never loses a letter by saving in one that 
   `encoding::tests::a_guess_that_does_not_fit_is_made_again_from_twice_as_much`,
   `encoding::tests::owned_and_borrowed_decoders_agree`,
   `stress::the_guess_for_a_large_file_looks_only_at_its_first_part`.
+- Ending in the middle of a letter: `encoding::tests::a_text_that_is_cut_off_in_a_letter_is_recognised`,
+  `encoding::tests::a_large_log_that_is_cut_off_is_recognised_by_its_first_part`,
+  `encoding::tests::a_text_that_only_looks_cut_off_in_a_letter_keeps_its_encoding`,
+  `encoding::tests::a_jumble_has_ten_pairs_or_four_and_a_third_of_signs`,
+  `app::tests::a_log_that_is_opened_in_the_middle_of_a_letter_is_right_after_a_reload`.
 - Every file opens: `encoding::tests::decode_never_panics`,
   `tests::dropping_a_binary_file_opens_it`,
   `tests::opening_non_utf8_bytes_opens_lossily_without_error`.
@@ -262,3 +277,4 @@ keeps it when the file is saved, and never loses a letter by saving in one that 
 | #214 | The app goes on asking until the file is saved, or read again without such bytes. Undo, `Keep mine` and removing every `�` do not end it | accepted |
 | #214 | `Save As` onto the same file asks too before bytes that could not be read are lost (ADR-0224) | accepted |
 | #377 | For a large file that is not UTF-8, the encoding is guessed from its first part only, so that it opens faster (ADR-0259) | accepted |
+| #468 | A log in `Shift_JIS`, `GBK` or the like that ends in the middle of a letter opens in the right encoding, with one `�` at the end, unless it has only a few different letters. No other file of up to 1 MB with a real text is recognised worse than before. A few larger logs that repeat one message are (ADR-0267). The app says that a part could not be read, and asks before it saves the log. `Shift_JIS`, `Big5`, `EUC-JP` and `EUC-KR` refuse that save | accepted |

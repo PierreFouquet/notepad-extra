@@ -325,7 +325,8 @@ fn replaceable(path: &Path) -> Option<(String, u32)> {
     let file = file.GetFileInformationByHandle().ok()?;
     let attributes = file.dwFileAttributes;
     // Any other attribute says that there is more to the file, for example that it is
-    // compressed, encrypted or stored elsewhere.
+    // compressed or stored elsewhere. An encrypted file may be open to more users than a new
+    // one, which is encrypted for the user who saves.
     let usual = FILE_ATTRIBUTE::NORMAL
         | FILE_ATTRIBUTE::ARCHIVE
         | FILE_ATTRIBUTE::HIDDEN
@@ -1278,6 +1279,8 @@ mod tests {
             let long_ago = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000_000);
             for rights in [GUESTS_MAY_READ, ONLY_EVERYONE] {
                 let dir = tempdir().expect("tempdir");
+                // As on a drive that is not searched. New files get this from their folder.
+                set_attributes(dir.path(), FILE_ATTRIBUTE::NOT_CONTENT_INDEXED);
                 let path = dir.path().join("a.txt");
                 let stream = dir.path().join("a.txt:note");
                 fs::write(&path, "old").expect("seed the file");
@@ -1288,7 +1291,8 @@ mod tests {
                     .expect("set the times");
                 drop(file);
                 run(Command::new("icacls").arg(&path).args(rights));
-                set_attributes(&path, FILE_ATTRIBUTE::ARCHIVE | FILE_ATTRIBUTE::HIDDEN);
+                let hidden = FILE_ATTRIBUTE::ARCHIVE | FILE_ATTRIBUTE::HIDDEN;
+                set_attributes(&path, hidden | FILE_ATTRIBUTE::NOT_CONTENT_INDEXED);
 
                 let belongings = || {
                     let created = fs::metadata(&path).expect("metadata").created();
@@ -1371,8 +1375,8 @@ mod tests {
             let dir = tempdir().expect("tempdir");
             let path = dir.path().join("a.txt");
             fs::write(&path, "old").expect("seed the file");
-            // A new file could have this one too, so only a look at the old one finds it.
-            set_attributes(&path, FILE_ATTRIBUTE::TEMPORARY);
+            // A new file gets these too, so only a look at the old one finds the unusual one.
+            set_attributes(&path, FILE_ATTRIBUTE::ARCHIVE | FILE_ATTRIBUTE::TEMPORARY);
             check_written_in_place(&path, &["a.txt"]);
             assert!(attributes(&path).has(FILE_ATTRIBUTE::TEMPORARY));
 

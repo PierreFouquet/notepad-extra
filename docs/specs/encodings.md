@@ -103,8 +103,9 @@ keeps it when the file is saved, and never loses a letter by saving in one that 
 - If the reopening is refused, it does not ask, because nothing is lost.
 - If the file is very large, it asks too; see [large files](large-files.md). That question also says
   that unsaved edits will be lost, so there is only one.
-- The question about unsaved changes goes away in the same cases as the one about a large file. If
-  large files are waiting for an answer, it comes before them.
+- The question about unsaved changes goes away in the same cases as the one about a large file, and
+  also when the tab has none any more, because Undo has taken them back. The file is not read again
+  then. If large files are waiting for an answer, it comes before them.
 - Afterwards the tab is not unsaved, and its undo history is empty.
 - In an `Untitled` tab it does nothing.
 - `Reload`, after another program changed the file, keeps the encoding unless the bytes show a different
@@ -118,8 +119,6 @@ keeps it when the file is saved, and never loses a letter by saving in one that 
   next save writes that half.
 - #305: in a window that is lower than about 520 px and only just wide enough for the question, a
   double click on an entry of `Reopen as…` also answers it, and the changes are lost.
-- #338: after Undo has taken the changes back, the question before `Reopen as…` stays and still says
-  that there are unsaved ones.
 - #450: a short Japanese text in `Shift_JIS`, such as `これは日本語です。`, can open as `windows-1251`, with
   Cyrillic letters. `Reopen as…` with `Shift_JIS` shows it as it should be.
 - #468: a log in `Shift_JIS`, `GBK` or the like that is opened while its last letter is only half written
@@ -210,6 +209,7 @@ keeps it when the file is saved, and never loses a letter by saving in one that 
   `encoding::tests::decode_strict_never_blocks_a_total_single_byte_code_page` (only for
   Windows-1252), `encoding::tests::utf16_reopened_without_a_bom_saves_without_adding_one`.
 - Unsaved changes: `tests::reopening_asks_before_it_loses_unsaved_changes`,
+  `tests::the_question_before_reopening_goes_away_with_the_unsaved_changes`,
   `tests::reopening_asks_about_an_encoding_that_was_picked_and_not_saved`,
   `tests::a_refused_reopening_does_not_ask_and_keeps_the_changes`,
   `tests::reopening_a_large_file_with_unsaved_changes_asks_once`,

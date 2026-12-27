@@ -47,8 +47,9 @@ The app shows which files have unsaved changes and asks before it throws any of 
 - `Cancel` leaves everything as it was.
 - The question is about the tab it names, even if another tab was selected in the meantime. The answer
   is for that tab too. If the app has just asked about another tab, that question stays open.
-- The text can still be edited while the question is shown. Closing another unsaved tab replaces the
-  question.
+- The text can still be edited while the question is shown. When nothing is left to save, because Undo
+  has taken the changes back or the file was saved, the question goes away and the tab stays open.
+- Closing another unsaved tab replaces the question.
 
 ### Quitting
 
@@ -151,6 +152,7 @@ The app shows which files have unsaved changes and asks before it throws any of 
   `app::tests::each_tab_closed_with_save_waits_for_its_own_file`,
   `app::tests::closing_with_save_during_a_save_asks_nothing_more`,
   `tests::an_answer_about_one_tab_leaves_the_question_about_another_open`,
+  `tests::the_question_about_a_tab_goes_away_when_nothing_is_left_to_save`,
   `tests::cancelling_the_save_picker_during_close_does_not_close_later`,
   `tests::dialogs_writes_and_the_watcher_answer_for_their_own_tab`,
   `tests::saving_via_the_shell_closes_the_tab_after_the_write_lands`.
@@ -160,6 +162,7 @@ The app shows which files have unsaved changes and asks before it throws any of 
   `app::tests::discard_all_for_fewer_documents_than_are_unsaved_asks_again`,
   `ui_tests::discard_all_does_not_drop_more_than_the_question_said`,
   `ui_tests::the_question_about_quitting_says_how_many_documents_are_unsaved_now`,
+  `tests::the_quit_bar_does_not_count_tabs_that_close_after_a_slow_save`,
   `app::tests::save_all_on_quit_writes_every_titled_doc_then_exits`,
   `app::tests::save_all_on_quit_picks_a_path_for_an_untitled_doc_then_exits`,
   `app::tests::save_all_fires_only_for_dirty_docs`,

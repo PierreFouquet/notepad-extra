@@ -31,4 +31,4 @@ file.
 - In the lists for the distributions (`scripts/packaging-deps.sh`), the copy is missing from the
   downloads for Gentoo, is still named among the bundled crates for Fedora and openSUSE, and is
   marked PATCHED in the report for Debian, which has to apply the same patch to its own package.
-- The only copy today is cosmic-text (ADR-0099).
+- The only copy today is cosmic-text (ADR-0263).

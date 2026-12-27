@@ -2473,9 +2473,14 @@ impl Shell {
         }
     }
 
-    /// The current match, if it is still what is selected in the editor.
+    /// The current match, if it is still what is selected in the editor. After another tab the
+    /// search has none, but its match is still selected in this one (#541).
     fn selected_match(&self) -> Option<core::find::Match> {
-        let current = self.core.find.current?;
+        let find = &self.core.find;
+        let current = find.current.or_else(|| {
+            let matcher = core::find::Matcher::new(&find.query, find.options).ok()?;
+            matcher.find_from(self.core.active_doc().content(), self.selection().0)
+        })?;
         (self.cursor_at(current.start, current.end) == self.active_editor().cursor())
             .then_some(current)
     }
@@ -6607,6 +6612,21 @@ mod tests {
                     "{field:?} after {actions:?}"
                 );
             }
+        }
+
+        // It still is after another tab.
+        for field in [FindField::Find, FindField::Replace] {
+            let mut shell = shell_to_replace("cat dog cow dug", "d.g", "");
+            let _ = shell.update(Message::ToggleOption(FindOption::Regex));
+            let _ = shell.update(Message::NewTab);
+            let _ = shell.update(Message::TabSelected(0));
+            let selected = shell.active_editor().selection();
+            assert_eq!(selected.as_deref(), Some("dog"));
+            assert_eq!(
+                open(&mut shell, field),
+                "d.g",
+                "{field:?} after another tab"
+            );
         }
 
         // The next match is selected by the search again.

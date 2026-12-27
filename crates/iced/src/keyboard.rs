@@ -2132,6 +2132,26 @@ mod tests {
         assert_eq!(pastes.count(), 1, "{messages:?}");
     }
 
+    /// #529. The second click closed the tab that had taken the place.
+    #[test]
+    fn a_double_click_on_the_close_button_of_a_tab_closes_one_tab() {
+        let names = ["one.txt", "two.txt", "six.txt"];
+        for (n, name) in names.into_iter().enumerate() {
+            let mut app = App::start();
+            for name in names {
+                app.send(opened(&format!("/tmp/{name}"), ""));
+            }
+            // The first `×` is the one of `one.txt`, and the names are equally long.
+            let close = app.place_of("\u{00d7}") + (app.place_of(name) - app.place_of("one.txt"));
+            let clicks: Vec<_> = click_at(close).chain(simulator::click()).collect();
+            app.arrives(&clicks);
+            let open = app.shell.core.docs.iter().map(|doc| doc.title());
+            let mut left = names.to_vec();
+            left.remove(n);
+            assert_eq!(open.collect::<Vec<_>>(), left);
+        }
+    }
+
     /// #335. The other tab was closed.
     #[test]
     fn a_click_on_a_tab_is_none_on_the_one_that_the_pointer_goes_to() {

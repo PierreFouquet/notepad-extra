@@ -47,7 +47,15 @@ If the system does not know the ordinary wait either, the save counts as done, a
 - `rustix` and `errno`, which it needs, are new in the Mac version. Both are pure Rust. `Cargo.lock` had them
   already, because of Linux. If the standard library asks for the ordinary wait itself one day, the Mac
   version needs neither.
-- All this comes from the source code of Rust, of macOS and of its clients for Windows shares and WebDAV.
-  SQLite and Go also ask for the ordinary wait on a Mac if the strict one is refused, and somebody [has
-  measured](https://github.com/openai/tart/issues/1408) that Apple's VirtioFS refuses only the
-  strict one. A save to a full drive was never tried on a Mac.
+- Saving to a full drive was tried on GitHub's Macs on 2026-12-27, with a text of 2 MB. The Macs served
+  the drives to themselves: a small WebDAV server that answers that it is full, on macOS 15.8, 26.7 and
+  27.0, and a Windows share from Samba on a full disk, on 26.7 only. Both drives refused the strict wait,
+  and the ordinary one gave the error of a full drive (`ENOSPC`). Without it, both saves counted as done,
+  although nothing of the text had arrived on the WebDAV drive, and less than half on the share. With it,
+  both failed. With room on the drive, the whole text arrived.
+- Not tried: a real NAS, a real Windows server, a drive that says it has more room than it has, and the app
+  itself, because the trial called only the function that saves.
+- What this says about other answers and other drives comes from the source code of Rust, of macOS and of
+  its clients for Windows shares and WebDAV. SQLite and Go also ask for the ordinary wait on a Mac if the
+  strict one is refused, and somebody [has measured](https://github.com/openai/tart/issues/1408) that
+  Apple's VirtioFS refuses only the strict one.

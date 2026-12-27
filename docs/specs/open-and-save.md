@@ -230,8 +230,9 @@ How files are opened and saved. The app changes nothing in them that the user di
   cannot put anything there.
 - No test: a save to a disk with no room for even an empty file, and one to a real drive that is full
   and on which a save does not swap (#407). The second was tried by hand with the app, on NFS and on a
-  Windows share in a virtual machine (#490), but never on a Mac. For a Mac, the tests check only when the
-  second way to wait is asked for, and that the system answers it (#502).
+  Windows share in a virtual machine (#490). On a Mac, only the function that saves was tried, on a WebDAV
+  drive and a Windows share that the Mac served to itself (#502, ADR-0270). For a Mac, the tests check only
+  when the second way to wait is asked for, and that the system answers it.
 - No test: that a save swaps on each of the file systems in ADR-0241. If the usual folder for tests is
   on another one, the tests use `/dev/shm`.
 - Only if the program with the tests is on a disk and not in memory, and waiting is not switched off, as some

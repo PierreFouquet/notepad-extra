@@ -24,7 +24,7 @@ cover.
 
 - A workflow that runs on PRs has no `schedule` (ADR-0109).
 - In the workflows that run on PRs, a newer push to a PR cancels the older runs for that PR. Their
-  other runs, on `main`, weekly or started by hand, are never cancelled by another (ADR-0244).
+  other runs, on `main` or started by hand, are never cancelled by another (ADR-0244).
 - Rust is the newest stable release (ADR-0206). Only the fuzz job uses nightly.
 - The builds, lints and tests of `native-ci.yml` use the committed lockfiles and fail if one is out
   of date (ADR-0197).

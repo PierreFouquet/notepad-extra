@@ -8,7 +8,9 @@ use core::{mem, ops::Range};
 use fontdb::Family;
 use unicode_script::Script;
 
-use crate::{BuildHasher, Font, FontMatchKey, FontSystem, HashMap, ShapeBuffer};
+use crate::{
+    BuildHasher, ClustersWithoutFont, Font, FontMatchKey, FontSystem, HashMap, ShapeBuffer,
+};
 
 #[cfg(not(any(all(unix, not(target_os = "android")), target_os = "windows")))]
 #[path = "other.rs"]
@@ -267,6 +269,11 @@ impl<'a> FontFallbackIter<'a> {
 
     pub fn shape_caches(&mut self) -> &mut ShapeBuffer {
         &mut self.font_system.shape_buffer
+    }
+
+    // NOTEPAD-EXTRA(#486)
+    pub(crate) fn without_font(&mut self) -> &mut ClustersWithoutFont {
+        &mut self.font_system.without_font
     }
 
     fn face_contains_family(&self, id: fontdb::ID, family_name: &str) -> bool {

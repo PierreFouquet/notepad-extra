@@ -2576,6 +2576,7 @@ impl Shell {
     /// Replace one match or all, as `message` says, and add the step to
     /// [`Shell::replaced`].
     fn replace(&mut self, message: core::Message) -> Task<Message> {
+        let one = matches!(message, core::Message::ReplaceNext { .. });
         let [before, _] = self.core.active_doc().next_steps();
         // `apply_core` clears `replaced`, because the new step is not in it yet.
         let row = self.replaced.clone();
@@ -2587,6 +2588,11 @@ impl Shell {
         {
             let first = row.map_or(step, |(_, steps)| *steps.start());
             self.replaced = Some((doc.id, first..=step));
+            // After the last match, what `Replace` has put in stays selected. It is no
+            // match, but the user has not selected it (#547).
+            if one {
+                self.search_selected.insert(doc.id);
+            }
         }
         task
     }
@@ -6683,6 +6689,17 @@ mod tests {
         let _ = shell.update(Message::FindNext);
         let _ = shell.update(Message::SelectTextOp("UPPERCASE".into()));
         assert_eq!(open(&mut shell, FindField::Find), "DUG");
+
+        // After the last match, the new text is selected (#547). The user has not selected it,
+        // until they double-click it.
+        let mut shell = shell_to_replace("one cat two", "cat", "cow");
+        let _ = shell.update(Message::ReplaceOne);
+        let selected = shell.active_editor().selection();
+        assert_eq!(selected.as_deref(), Some("cow"));
+        assert_eq!(open(&mut shell, FindField::Replace), "cat");
+        let _ = shell.update(Message::Edit(Action::SelectWord));
+        let taken = shell.active_editor().selection();
+        assert_eq!(Some(open(&mut shell, FindField::Find)), taken);
 
         // The next match is selected by the search again.
         let mut shell = shell_to_replace("cat dog cow dug", "d.g", "");

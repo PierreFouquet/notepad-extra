@@ -82,6 +82,11 @@ And the code is not shorter. What this way does while saves run was not measured
   `notes.txt.525d152d2504878b.tmp` (new) and `notes.txt.525d152d2504878b.old` (old). That was so in 71 of
   the 5,651 cases, and both texts were whole each time. The app does not put that right at the next start.
   A crash at another moment of a save can leave one of the two behind.
+- No power cut was tried. The nearest to it was a drive that was taken away while saves ran. In 48 tries no
+  file was damaged, and in 2 of them there was no file under the name.
+- A save does not wait for the swap to be on the drive, nor for the streams that Windows copies. If the power
+  fails right after a save, the old text can be back under the name, with the new one beside it. On Linux a
+  save does not wait for the renaming either.
 - Another program that opens the file in that moment does not find it, and shortly before and after, it can
   hear that the file is in use. In a trial, a program read the file all the time while saves ran without a
   pause. Of its 63,310 looks, 2,113 found no file, and 5,274 were refused (error 32). With the old code
@@ -99,8 +104,9 @@ And the code is not shorter. What this way does while saves run was not measured
   can swap such a file, for example in a OneDrive folder. In a trial with a stand-in for such a folder, the
   file no longer had the hidden mark of the cloud after that. Nobody has tried a real one yet.
 - Until the swap, the new file has the access rights that the folder gives it. While it is written nobody
-  else can open it. But if the app stops in the middle of a save, whoever may read files in this folder can
-  read what is left behind, even if the file itself was for fewer people.
+  else can open it. But whoever may read files in this folder can open it in the moment between that and the
+  swap, and can read what is left behind if the app stops in the middle of a save. That is so even if the
+  file itself was for fewer people.
 - A file that was moved into a folder where nobody may delete files can keep the rights that it had. If the
   user may delete this file but no new one, Windows refuses the swap, and every save leaves the new file
   behind. The app cannot see that before it has made the new file.

@@ -9,8 +9,8 @@ Governs: crates/core/src/encoding.rs
 
 A log that another program is still writing can end in the middle of a letter. ADR-0248 allows that for
 UTF-8. In `GBK`, `Shift_JIS`, `Big5`, `EUC-JP` and `EUC-KR` most letters have two bytes too, and there half
-a letter at the end ruled out the right encoding. Every such log opened as Windows-1252, with `·þÎñ` in the
-place of `服务`, and `Reload` kept that when the letter was complete (ADR-0247).
+a letter at the end ruled out the right encoding. Every such log opened in a wrong one, mostly as Windows-1252,
+with `·þÎñ` in the place of `服务`, and `Reload` kept that when the letter was complete (ADR-0247).
 
 The `chardetng` crate can also guess without knowing that the file ends there. Then half a letter rules
 out nothing. But the crate uses the end of the file to recognise other short texts. The maintainer agreed to
@@ -31,7 +31,8 @@ The second guess counts if all of this is true:
   ten. Four are enough if at least a third of the different bytes that are not ASCII are signs.
 
 The cut letter becomes one `�`. In a large file, it does not count against the encoding that the first part
-shows (ADR-0259), if the text looks like a jumble in Windows-1252.
+shows (ADR-0259), if the text looks like a jumble in Windows-1252. Whether all of the file would be taken for
+Windows-1252 is not checked there, because that takes as long as a guess from the whole file.
 
 ## Consequences
 
@@ -53,13 +54,31 @@ shows (ADR-0259), if the text looks like a jumble in Windows-1252.
   that ends in a letter like `ä`. The maintainer accepted that on 2026-12-27.
 - Every part of the rule is needed. Without the pairs, `German (Bone, »ß«` would open as Korean. With four pairs
   and no share of signs, a line with all the letters of Spanish would open as Chinese.
-- 523 of the whole files opened in a wrong encoding before and now open in another wrong one, nearly all with a
-  row of signs at the end, such as `°·°·`.
+- 523 of the whole files with a real text and 288,717 of the made-up ones opened in a wrong encoding before and
+  now open in another wrong one. The real ones nearly all have a row of signs at the end, such as `°·°·`, and the
+  made-up ones have an alphabet, such as the Polish one. Before, they were Windows-1252 and were saved without a
+  question and with the bytes they had. Now the app says that a part could not be read and asks first, and if they
+  open in another encoding than `GBK`, the save is refused. "Reopen as…" with Windows-1252 brings the old state back.
+- A small condition does not leave these files as they were. The best one that we tried asks for a quarter of
+  signs also with ten pairs. It spares 38 % of them and costs 1 in 460 of the logs that are recognised.
+- One made-up file of more than 1 MB was right before and is not now: 80,000 lines `ﾌｧｲﾙ ﾋﾗｹﾏｾﾝ ｴﾗｰﾃﾞｽ` in
+  `Shift_JIS` and then `ﾌｧｲ` without a line break. It opens as `GBK`. With `ﾌｧｲﾙ` at the end it did so before too.
 - When the rest of the letter has been written, `Reload` shows the whole text, because it keeps the encoding.
-- A very short log still opens as Windows-1252, and `Reload` keeps that. "Reopen as…" corrects it, once the letter
-  is complete.
-- So does one that ends after two of the four bytes that some letters have in GB 18030, because the second one is
-  ASCII.
+- A log with only a few different letters often still opens in a wrong encoding, because a few pairs say too little.
+  The length matters less. Of 239,463 real texts that were cut off, up to six lines each, this many are recognised:
+
+  | Different letters and signs that are not ASCII | up to 4 | 5 to 9 | 10 to 19 | 20 and more |
+  | --- | --- | --- | --- | --- |
+  | Recognised | 18 % | 64 % | 89 % | 98 % |
+
+  A log of 1,000 rows that all say the same has only a few. We made some with six messages in each encoding and cut
+  them off in each letter: 28 of 45 are recognised in `GBK`, 37 of 46 in `Big5`, 64 of 77 in `Shift_JIS`, 33 of 66 in
+  `EUC-KR` and 77 of 77 in `EUC-JP`. With all six messages in one log, all are.
+- The others mostly open as Windows-1252, but also as ISO-8859-5, windows-1251 or `Shift_JIS`. `Reload` keeps that,
+  unless the new bytes do not fit. Once the letter is complete, "Reopen as…" corrects it for `GBK` and `Shift_JIS`.
+  The other three are not in the list (#299), so the file has to be closed and opened again.
+- A text can also open in a wrong encoding if it ends after two of the four bytes that some letters have in
+  GB 18030, because the second one is ASCII, or after two of the three that rare letters have in `EUC-JP`.
 - The half letter counts as bytes that could not be read, so the app says so and asks before the first save
   (ADR-0224). In `Shift_JIS`, `Big5`, `EUC-JP` and `EUC-KR` that save is refused, because they do not have the
   `�` (ADR-0036). As Windows-1252, the file was saved with the bytes it had. The maintainer accepted this too.

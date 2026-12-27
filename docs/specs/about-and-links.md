@@ -1,7 +1,7 @@
 # About and links
 
 Status: accepted
-Issue: #157, #4, #40
+Issue: #157, #4, #40, #204
 
 A small panel says which version of the app this is and under which licence, and leads to the
 project's pages.
@@ -80,3 +80,4 @@ project's pages.
 | #293 | A click on the text or the empty space of the panel does nothing. Only `Close`, Escape and a click outside the panel close it | accepted |
 | #388 | While the panel is open, nothing behind it reacts to the pointer: no button lights up, and the wheel does not scroll the text | accepted |
 | #460 | Closing the window while the panel is open closes the panel too, so the question about unsaved changes is in front | accepted |
+| #204 | A button `Third-party licenses` in the panel opens the licence texts of the libraries in the app in a new tab (ADR-0277) | accepted |

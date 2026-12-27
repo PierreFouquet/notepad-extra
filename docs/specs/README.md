@@ -11,7 +11,7 @@ written. If the behaviour changes, the change also edits the contract. A new are
 
 | Spec | Status | Issue |
 | --- | --- | --- |
-| [About and links](about-and-links.md) | accepted | #157, #4, #40 |
+| [About and links](about-and-links.md) | accepted | #157, #4, #40, #204 |
 | [Changes from outside](changes-from-outside.md) | accepted | #157, #51, #127, #143, #171, #175 |
 | [CI](ci.md) | accepted | #157, #27, #45, #98, #129, #133, #142, #149, #177, #202, #203, #445, #301, #274, #273, #270, #275, #576 |
 | [Dependencies and licences](dependencies-and-licences.md) | accepted | #157, #17, #47, #129, #131, #145, #149, #159, #168, #198, #204, #316, #471 |

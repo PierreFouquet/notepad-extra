@@ -43,9 +43,8 @@ How files are opened and saved. The app changes nothing in them that the user di
   FAT12 or FAT16 if its 512 places for names are used up. A long name takes several of them.
 - After a crash, that second file can be left beside the first, under a name like
   `notes.txt.525d152d2504878b.tmp`. It can hold the last changes, which are nowhere else, so look into
-  it before you delete it. On a drive with FAT, first copy the file itself to another drive: the two can
-  share one place there, and then whoever deletes the second one also destroys the file. On exFAT and ext2,
-  it can happen that only the second one is left, with all of the new text (ADR-0264).
+  it before you delete it. On exFAT and ext2, it can happen that only this second file is left, with all of
+  the new text (ADR-0264).
 - After such a save, another program that still has the file open goes on with the old one, and what it
   writes there is lost, for example more lines of a log. If the file itself, and not its folder, is
   shared with a container such as Docker's, the container keeps the old text until it is started again

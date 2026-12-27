@@ -288,13 +288,13 @@ fn swap_in(
     }
     // Without these waits, a power cut right after the save can bring the old text back. They come
     // in this order and while `old_file` is still open (ADR-0264).
-    wait(&file)?;
     if let Some(folder) = target.parent() {
         match File::open(folder) {
             Err(e) if e.kind() == PermissionDenied => {} // the user may not list the folder
             folder => wait(&folder?)?,
         }
     }
+    wait(&file)?;
     Ok(true)
 }
 
@@ -1385,7 +1385,7 @@ mod tests {
             };
             assert_eq!(swap_in(&path, b"new", None, wait), Ok(true));
             let (new, folder) = (identity(&path), identity(dir.path()));
-            let expected = [(new, "old"), (new, "new"), (folder, "new")];
+            let expected = [(new, "old"), (folder, "new"), (new, "new")];
             let expected = expected.map(|(file, text)| (file, text.to_owned(), true));
             assert_eq!(waits.into_inner(), expected);
         }

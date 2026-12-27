@@ -41,7 +41,10 @@ before (ADR-0007).
 
 ## Consequences
 
-- No question goes away without an answer while it still has a point.
+- No question goes away without an answer because another one comes up.
+- Quitting and closing a tab only wait for unsaved changes. If the app asks about overwriting a file whose tab
+  has none, the question goes away with the tab or the app, as before. That is a
+  [known problem](../specs/unsaved-changes.md#known-problems).
 - A tab or the app that waits for an answer waits until its question gets its turn.
 - Each question has its half second when it gets its turn (ADR-0273).
 - If a question about overwriting was open before `Save all`, cancelling it keeps the app open, because
@@ -49,4 +52,4 @@ before (ADR-0007).
 - Nothing says that a question waits, except for large files. That would be a new element (ADR-0118).
 - `Overwrite` is about the file as it was when the question came up, and not when it got its turn. If the
   file has changed since then, the app asks again (ADR-0271).
-- Files that wait to be opened do not hold up quitting.
+- Files that wait to be opened do not hold up quitting. They did not before either.

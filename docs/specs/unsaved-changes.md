@@ -87,7 +87,8 @@ The app shows which files have unsaved changes and asks before it throws any of 
   there is none, the app closes.
 - If a file is opened or dropped while the app waits for a save or an answer before it closes, the app stays
   open with that file. The same goes for `Open anyway` in the question about a large file. Saves that are
-  running go on, and a question that is open stays.
+  running go on, and a question that is open stays. If `Save all` has not asked about a changed file yet, it no
+  longer does. That file is not overwritten, and its tab stays unsaved.
 - The text can still be edited in the meantime. If something is unsaved when the last file is written,
   the app asks again instead of closing.
 - Quitting again before everything is saved starts over too, so that `Cancel` keeps the app open.
@@ -122,6 +123,8 @@ The app shows which files have unsaved changes and asks before it throws any of 
 
 ### Known problems
 
+- If the app asks about overwriting a file whose tab has no unsaved changes, closing the app or the tab does
+  not wait for the answer. The text of the tab is lost then, although the user has just wanted to save it.
 - #465: if two tabs have the same file by different paths, which happens with hard links or after
   `Save As` onto a link to an open file, one does not know that the other is being saved. `Save all`
   can lose one of the two texts. If the two writes overlap, the file ends up with a mix of both.
@@ -278,4 +281,4 @@ The app shows which files have unsaved changes and asks before it throws any of 
 | #516 | If a file is opened while the app waits for a save or an answer before it closes, the app stays open with that file. That is so too if the file takes the place of the last tab that quitting waited for | accepted |
 | #305 | The app ignores an answer that comes within about half a second after a question or message with buttons appears (ADR-0273). So a double click on `Overwrite` or `Don’t Save` no longer answers the next question too | accepted |
 | #305 | The half second before an answer also begins again when the window comes to the front, because another window can have been above the question (ADR-0273). So the click that brings the window to the front does not answer it | accepted |
-| #305 | The window shows one question at a time (ADR-0275). What the user has just asked for comes first. A question that comes up by itself waits until the open one is answered, and none goes away without an answer | accepted |
+| #305 | The window shows one question at a time (ADR-0275). What the user has just asked for comes first. A question that comes up by itself waits until the open one is answered, and no question takes the place of another one any more | accepted |

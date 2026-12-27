@@ -1,7 +1,7 @@
 # CI
 
 Status: accepted
-Issue: #157, #27, #45, #98, #129, #133, #142, #149, #177, #202, #203, #445
+Issue: #157, #27, #45, #98, #129, #133, #142, #149, #177, #202, #203, #445, #576
 
 What GitHub checks automatically, and when. The [spec for tests](tests.md) says what the tests
 cover.
@@ -103,3 +103,4 @@ cover.
 | #157 | Written down as it is today | accepted |
 | #445 | A newer push to a PR also cancels the older runs of `native-ci.yml` and `audit.yml`, not only those of `packaging.yml` | accepted |
 | #446 | `restart-unstarted.yml` starts no job for a run whose PR has a newer commit | accepted |
+| #576 | A run in which a job got no machine is also restarted if GitHub's list of runs lacks it. That no longer counts as a newer run | accepted |

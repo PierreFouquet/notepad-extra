@@ -32,9 +32,9 @@ How files are opened and saved. The app changes nothing in them that the user di
 - A language that was chosen by hand stays (ADR-0065).
 - Closing the file picker without a choice changes nothing, and the tab stays unsaved.
 - Folders in the chosen path that do not exist are created.
-- If the file was changed by another program, `Save` asks before it overwrites it; see [changes from
-  outside](changes-from-outside.md). It also asks if parts of the file could not be read, and so does
-  `Save As` onto the same file; see [encodings](encodings.md).
+- If the file was changed by another program, `Save` asks before it overwrites it, even if the change came
+  right before; see [changes from outside](changes-from-outside.md). It also asks if parts of the file could
+  not be read, and so does `Save As` onto the same file; see [encodings](encodings.md).
 - On Linux, the old text stays in the file until all of the new one is on the disk (ADR-0236). So if the
   disk is full, or the app or the computer stops in the middle of a save, the old text is still there.
   The new text goes into a second file first, so the disk needs room for both. On a full one, even a
@@ -66,7 +66,8 @@ How files are opened and saved. The app changes nothing in them that the user di
   with the text as it was at that `Save` (ADR-0249). If nothing was changed since the save that is just
   running, nothing more is done.
 - What was saved gets to the file even if the tab is closed with `Don’t Save`, loaded again or saved
-  under another name in the meantime.
+  under another name in the meantime. Only if another program has changed the file by then, it is left
+  alone; see [changes from outside](changes-from-outside.md).
 - If two tabs have the file by the same path, the second one asks before it overwrites what the first
   one has saved or is just saving (ADR-0221).
 - `Save As` does not wait for a save to the old file. The tab belongs to the new file, whichever of
@@ -96,14 +97,24 @@ How files are opened and saved. The app changes nothing in them that the user di
 - When a save fails, the text stays in the tab. The tab is unsaved until a save or `Reload` works, also
   if nothing was changed before or Undo brings the older text back, because the file can be empty or
   cut off now. If another save of the same file was waiting, that one is done now.
-- If a failed save has left something else in the file, the app says that the file has changed; see
+- If a tab was closed with `Don’t Save`, or its file was loaded again, while a save was running, and that save
+  does not work, the text comes back as a new tab. It does not matter if another program has changed the file or
+  the disk is full. If the app cannot start the thread that writes, or that breaks off, the text is gone.
+  The new tab is unsaved and `Untitled`, so `Save` asks for a place first. It has the encoding and the line
+  ending of the save, but not the language. It comes after the other tabs and is not selected, and the app
+  does not quit then. Nothing comes back if the tab has meanwhile gone to another file with this text or a newer
+  one (ADR-0274).
+- If the file was loaded again and the tab was saved after that, only the text of the later save can come back.
+  The older one is gone if its save does not work.
+- If the tab is still open and was not loaded again, nothing comes back, also if the user has undone the saved
+  text in the meantime and typed something else.
+- If a failed save has left something else in the file, the app says that the file has changed, and the next
+  save asks first, because the app cannot tell whose text that is; see
   [changes from outside](changes-from-outside.md).
 - When one of several files cannot be read, the others still open.
 
 ### Known problems
 
-- #211: if another program changed the file a moment ago, `Save` overwrites the change
-  without asking.
 - #357: in an `LF` file, a lone carriage return that ends up right before a line break is saved as a
   Windows line ending, for example when it is pasted at the end of a line.
 - #370: a line ending of the classic Mac OS that is cut or copied and pasted again becomes a `\n`.
@@ -216,6 +227,15 @@ How files are opened and saved. The app changes nothing in them that the user di
   `tests::shift_variants_select_the_secondary_intent`.
 - A failed save: `app::tests::after_a_save_that_failed_no_text_counts_as_saved`,
   `tests::a_write_that_panics_has_failed`.
+- A text that comes back:
+  `app::tests::a_saved_text_that_no_tab_has_any_more_comes_back_as_an_unsaved_tab`,
+  `app::tests::a_saved_text_comes_back_only_if_it_would_be_lost`,
+  `app::tests::a_saved_text_does_not_come_back_if_the_tab_has_gone_to_another_file_with_it`,
+  `app::tests::a_saved_text_comes_back_if_the_file_that_had_it_can_be_cut_off`,
+  `app::tests::of_two_saves_that_are_given_up_the_newer_text_comes_back`,
+  `tests::the_question_about_quitting_counts_a_text_that_comes_back`,
+  `app::tests::a_tab_closes_and_the_app_quits_only_while_the_files_hold_the_text`,
+  `tests::a_saved_text_whose_tab_is_closed_is_shown_in_a_new_tab`.
 - No test: a failed save shows its message.
 - No test: a save fails with a message if the system has no thread for it.
 - No test: a save through a link of another user in `/tmp`, which needs a second user and a setting of
@@ -263,3 +283,6 @@ How files are opened and saved. The app changes nothing in them that the user di
 | #490 | A save always waits until the text is on the drive, also where it writes into the old file, and on every system. So a full network drive no longer passes for a save that worked: the message shows, and the text stays in the tab as unsaved. What cannot be waited for, such as a pipe, is not an error (ADR-0269). Full Windows shares and WebDAV drives on a Mac follow with #502. On Windows, a full network drive that refuses to wait still passes for a save that worked (#510) | accepted |
 | #498 | On Linux, a save does not take the encryption off a file that was moved out of an encrypted folder. A new file would not be encrypted there, so the save writes into the old one, as it does where a new file would lose something else (ADR-0236) | accepted |
 | #502 | On a Mac, a save to a Windows share or a WebDAV drive that is full fails too, and the text stays in the tab as unsaved. These drives refuse the strictest way to wait, so the save then asks for the ordinary one. This takes the `rustix` crate, which is new in the Mac version. On a drive that refuses both, a save still counts as done (ADR-0270) | accepted |
+| #211 | Right before each save, the app looks at the file once more, and asks if another program changed or moved it (ADR-0271); see [changes from outside](changes-from-outside.md) | accepted |
+| #211 | If a tab was closed with `Don’t Save` while a save was running, and that save does not work, for example because another program has changed the file or the disk is full, the text comes back as a new unsaved tab without a file (ADR-0274) | accepted |
+| #211 | The same if the file was loaded again while the save was running. If the tab is also saved again in that time, only the later text can come back | accepted |

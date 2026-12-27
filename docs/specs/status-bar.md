@@ -48,6 +48,7 @@ file is stored. An error is shown there too.
   bar, with `×` at the end.
 - It stays until the user presses `×`, or types, deletes or pastes in the text, or a later open, save
   or reload works. Moving the caret, Undo and the text operations do not remove it.
+- The `×` works when the message has been on the screen for half a second (ADR-0273).
 - An error never changes a document.
 
 ### Known problems
@@ -88,6 +89,8 @@ file is stored. An error is shown there too.
 - Errors: `tests::a_failed_read_surfaces_an_error_without_touching_docs`,
   `tests::a_real_edit_clears_the_error_banner_but_a_cursor_move_does_not`,
   `tests::dismissing_the_error_restores_the_status_row_without_touching_the_doc`.
+- Half a second before the `×` works: `pause::tests::no_button_does_anything_before_the_pause_is_over`,
+  `pause::tests::an_error_in_the_place_of_another_one_has_a_new_pause`.
 - No test: the wording of the bar, and the second row in a narrow window.
 - First contact: `evals/status-bar.md`.
 
@@ -97,3 +100,4 @@ file is stored. An error is shown there too.
 | --- | --- | --- |
 | #157 | Written down as it is today | accepted |
 | #155 | In text with single carriage returns, the status bar and `Go to line:` count the lines that the editor shows | accepted |
+| #305 | The app ignores an answer that comes within about half a second after a question or message with buttons appears (ADR-0273). That is so for the `×` of an error too | accepted |

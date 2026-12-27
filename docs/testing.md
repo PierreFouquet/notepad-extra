@@ -23,10 +23,11 @@ display and no graphics card. Most tests are there.
 [`native-ci.yml`](../.github/workflows/native-ci.yml) runs all of these on every PR except the
 packages, which [`packaging.yml`](../.github/workflows/packaging.yml) installs and opens.
 
-Two checks have separate workflows, because they run on a schedule (ADR-0109):
+Two checks run every week. Each has a workflow for that which does not run on PRs (ADR-0109):
 
 - [`audit.yml`](../.github/workflows/audit.yml) looks for known problems in our dependencies with
-  `cargo audit`, every week and on every PR (#129, ADR-0196).
+  `cargo audit`, on every PR (#129, ADR-0196).
+  [`audit-weekly.yml`](../.github/workflows/audit-weekly.yml) does the same every week.
 - [`os-floors.yml`](../.github/workflows/os-floors.yml) checks which systems are still supported, every
   week and never on a PR (#177, ADR-0083). If you change the floors file, the script or the workflow, run
   the script's two commands from `AGENTS.md` §6 yourself. Its `--self-test` works offline, with made-up

@@ -1,0 +1,23 @@
+name: "audit-weekly"
+
+# The check of audit.yml every week, because an advisory can appear while nothing changes
+# here (ADR-0196). Not for pull requests, so that it may have a `schedule` (ADR-0109).
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "0 7 * * 1" # Mondays, 07:00 UTC
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  audit:
+    name: "dependency vulnerability audit (#129)"
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/audit

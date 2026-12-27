@@ -188,7 +188,7 @@ The top-level `THIRD-PARTY.md` lists this copy, for people who check the licence
 - **`cargo audit`** compares only packages from crates.io, so on its own it skips this copy.
   `bash scripts/vendored-crates.sh audit` runs it with a copy of `Cargo.lock` in which cosmic-text
   comes from crates.io, so a known problem in 0.15.0 still fails CI. `audit.yml` does this on every
-  PR and every week.
+  PR, and `audit-weekly.yml` every week.
 - **Debian (#7)** builds with its own packages of the crates, so it would have to apply
   `notepad-extra.patch` to its `rust-cosmic-text`.
 

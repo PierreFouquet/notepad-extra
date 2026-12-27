@@ -1,0 +1,24 @@
+# The steps of the RustSec advisory check (#129), for audit.yml and audit-weekly.yml.
+name: "audit"
+description: "cargo audit, for Cargo.lock and for the crates under vendor/"
+runs:
+  using: composite
+  steps:
+    - uses: dtolnay/rust-toolchain@stable
+    - uses: swatinem/rust-cache@v2
+    # Built from its crates.io source, not through `taiki-e/install-action`: ADR-0112.
+    - name: install cargo-audit
+      shell: bash
+      run: cargo install cargo-audit --locked
+    # Checks the committed Cargo.lock against the RustSec advisory database. Known,
+    # assessed advisories are ignored by their ID in `.cargo/audit.toml`: ADR-0100.
+    - name: cargo audit
+      shell: bash
+      run: cargo audit
+    # `cargo audit` matches advisories only against crates.io packages, so a
+    # crate patched in from vendor/ would never fail it (#149, ADR-0098). This audits
+    # a copy of Cargo.lock in which each vendored crate keeps its crates.io
+    # source, so advisories for the release it was made from still apply.
+    - name: cargo audit, patched crates as their crates.io release
+      shell: bash
+      run: bash scripts/vendored-crates.sh audit

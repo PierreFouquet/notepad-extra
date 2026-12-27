@@ -1,5 +1,5 @@
 # Settings for `cargo audit`, which compares `Cargo.lock` with the list of known security
-# problems (RustSec). .github/workflows/audit.yml runs it (#129).
+# problems (RustSec). .github/actions/audit runs it (#129).
 #
 # An advisory listed here no longer fails the check. Each one needs a section in
 # docs/advisories.md, which has the reason, the condition that ends it and the rules

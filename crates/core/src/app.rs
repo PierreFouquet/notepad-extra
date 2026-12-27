@@ -276,6 +276,11 @@ impl State {
             || self.pending_close.iter().any(is_open)
     }
 
+    /// Whether document `id` is open and has unsaved changes.
+    pub fn is_unsaved(&self, id: TabId) -> bool {
+        self.docs.iter().any(|d| d.id == id && d.dirty())
+    }
+
     /// How many documents have unsaved changes.
     pub fn unsaved_count(&self) -> usize {
         self.docs.iter().filter(|d| d.dirty()).count()
@@ -3098,6 +3103,9 @@ mod tests {
         update(&mut s, Message::Edited("y".into())); // doc 2: dirty
         let fx = update(&mut s, Message::QuitRequested);
         assert_eq!(confirm_quit(&fx), Some(2), "two of the three are dirty");
+        let unsaved: Vec<bool> = s.docs.iter().map(|d| s.is_unsaved(d.id)).collect();
+        assert_eq!(unsaved, [false, true, true]);
+        assert!(!s.is_unsaved(s.next_id), "there is no such tab");
     }
 
     #[test]

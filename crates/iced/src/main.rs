@@ -1031,6 +1031,12 @@ fn large_file_scan(content: &str) -> Option<LargeFileScan> {
     )
 }
 
+/// Whether loading `file` throws away unsaved changes, because it replaces the text of a
+/// tab that has some.
+fn loses_edits(core: &core::State, file: &FileToRead) -> bool {
+    file.tab.is_some_and(|id| core.is_unsaved(id))
+}
+
 /// What the bar for a waiting file says. If the file is not large, that is only what a
 /// yes loses (#212). For a large one (#102, ADR-0048) it is which limit the file is over,
 /// in words the user knows, and what opening it costs. With many lines it gives the
@@ -1196,7 +1202,7 @@ struct Shell {
     confirm_close: Option<PendingClose>,
     /// How many documents are unsaved while *quitting* waits for an answer (#69), or
     /// `None` if nobody wants to quit. The question comes with the core's
-    /// [`Effect::ConfirmQuit`], [`Shell::update`] keeps the number right (#448), and
+    /// [`Effect::ConfirmQuit`], [`Shell::refresh_questions`] keeps the number right, and
     /// [`Shell::view`] shows the bar for it.
     confirm_quit: Option<usize>,
     /// Large files that wait for the user's answer (#102), the oldest first. In front of
@@ -1367,8 +1373,8 @@ impl Shell {
 
     /// Where every message from iced comes in. After [`Shell::dispatch`] has handled
     /// it, [`Shell::repaint_nudge`] is counted up, so that the next frame redraws the
-    /// whole window (ADR-0072), and the [`Readouts`] and the number in the question about
-    /// quitting are refreshed for that frame (#126, #448, ADR-0162).
+    /// whole window (ADR-0072), and the [`Readouts`] and the questions about unsaved
+    /// changes are refreshed for that frame (#126, #448, ADR-0162).
     ///
     /// Two messages get neither. [`Message::EditorCursorMoved`] comes with *every*
     /// movement of the pointer over the editor and only notes where it is (#97 item 3).
@@ -1408,10 +1414,7 @@ impl Shell {
         }
         if moves_caret_or_text {
             self.refresh_readouts();
-            if self.confirm_quit.is_some() {
-                let dirty = self.core.unsaved_count();
-                self.confirm_quit = (dirty > 0).then_some(dirty);
-            }
+            self.refresh_questions();
         }
         task
     }
@@ -2240,7 +2243,7 @@ impl Shell {
             // Only "Reopen as…" decodes strictly. The bar with "Reload" has already said
             // that there are unsaved edits.
             let reopened = matches!(file.decode, core::Decode::Strict(_));
-            if scan.is_some() || (reopened && self.loses_edits(&file)) {
+            if scan.is_some() || (reopened && loses_edits(&self.core, &file)) {
                 let place = scan.map_or(0, |_| self.confirm_load.len());
                 let pending = PendingLoad {
                     id: self.next_load_id,
@@ -2361,13 +2364,6 @@ impl Shell {
             Some(_) => self.apply_core(core::Message::SaveAbandoned { id }, Resync::No),
             None => Task::none(),
         }
-    }
-
-    /// Whether loading `file` throws away unsaved changes, because it replaces the text
-    /// of a tab that has some.
-    fn loses_edits(&self, file: &FileToRead) -> bool {
-        let docs = &self.core.docs;
-        docs.iter().any(|d| Some(d.id) == file.tab && d.dirty())
     }
 
     /// Take the first file that waits, if `id` is its id (#148, ADR-0048). The bar only
@@ -2751,6 +2747,20 @@ impl Shell {
     /// opens go straight to `dispatch`.
     fn refresh_readouts(&mut self) {
         self.readouts = Readouts::of(self.core.active_doc(), self.active_editor());
+    }
+
+    /// Count again for the question about quitting (#448), and take back each question
+    /// about unsaved changes that are saved or undone by now (#338). One about a large
+    /// file stays.
+    fn refresh_questions(&mut self) {
+        let core = &self.core;
+        self.confirm_close.take_if(|tab| !core.is_unsaved(tab.id));
+        self.confirm_load
+            .retain(|load| load.scan.is_some() || loses_edits(core, &load.file));
+        if self.confirm_quit.is_some() {
+            let dirty = core.unsaved_count();
+            self.confirm_quit = (dirty > 0).then_some(dirty);
+        }
     }
 
     /// The font of the interface (#61), from the setting `ui_font`. `view` and its
@@ -3506,7 +3516,7 @@ impl Shell {
         };
         let ui = self.ui_font();
         let t = self.tokens();
-        let loses_edits = self.loses_edits(&pending.file);
+        let loses_edits = loses_edits(&self.core, &pending.file);
         let prompt = load_prompt(pending, loses_edits, self.confirm_load.len() - 1);
         let label = if pending.file.tab.is_none() {
             "Open anyway"
@@ -5441,6 +5451,38 @@ mod tests {
     }
 
     #[test]
+    fn the_question_about_a_tab_goes_away_when_nothing_is_left_to_save() {
+        // Regression (#338): it stayed and offered "Don't Save" in red.
+        let (mut shell, _) = Shell::new();
+        let [first, second] = ["/tmp/first.txt", "/tmp/second.txt"].map(|path| {
+            let id = open_file(&mut shell, path, "one");
+            let _ = shell.update(Message::Edit(paste("two ")));
+            id
+        });
+        let asks_about = |shell: &Shell| shell.confirm_close.as_ref().map(|close| close.id);
+        // Undo in another tab does not count, and neither do its changes.
+        let _ = shell.update(Message::TabClosed(0));
+        let _ = shell.update(Message::Undo);
+        assert_eq!(asks_about(&shell), Some(first));
+        let _ = shell.update(Message::Redo);
+        let _ = shell.update(Message::TabSelected(0));
+        let _ = shell.update(Message::Undo);
+        assert_eq!(asks_about(&shell), None);
+        // It does not come back with the changes, and no tab has closed.
+        let _ = shell.update(Message::Redo);
+        assert_eq!(asks_about(&shell), None);
+        assert!(is_open(&shell, first) && is_open(&shell, second));
+
+        // Ctrl+S leaves nothing to save either.
+        let _ = shell.update(Message::TabClosed(0));
+        assert_eq!(asks_about(&shell), Some(first));
+        let _ = shell.update(Message::Save);
+        written(&mut shell, first);
+        assert_eq!(asks_about(&shell), None);
+        assert!(is_open(&shell, first));
+    }
+
+    #[test]
     fn discarding_via_the_shell_removes_the_tab_and_resyncs_the_editor() {
         let (mut shell, _) = Shell::new();
         let _ = shell.update(Message::FileRead {
@@ -6176,6 +6218,28 @@ mod tests {
         let _ = shell.update(Message::QuitRequested);
         assert_eq!(shell.confirm_quit, Some(2), "both unsaved docs are counted");
         let _ = shell.view();
+    }
+
+    #[test]
+    fn the_quit_bar_does_not_count_tabs_that_close_after_a_slow_save() {
+        // Regression (#338): the number was the one from before the files were written.
+        let (mut shell, _) = Shell::new();
+        let ids = ["/tmp/a.txt", "/tmp/b.txt", "/tmp/c.txt"].map(|path| {
+            let id = open_file(&mut shell, path, "one");
+            let _ = shell.update(Message::Edit(paste("two ")));
+            id
+        });
+        for id in [ids[0], ids[1]] {
+            let choice = CloseChoice::Save;
+            let _ = shell.update(Message::CloseChoiceMade { id, choice });
+        }
+        let _ = shell.update(Message::QuitRequested);
+        assert_eq!(shell.confirm_quit, Some(3));
+        for (id, left) in [(ids[0], 2), (ids[1], 1)] {
+            written(&mut shell, id);
+            assert!(!is_open(&shell, id));
+            assert_eq!(shell.confirm_quit, Some(left));
+        }
     }
 
     #[test]
@@ -7851,6 +7915,28 @@ mod tests {
     }
 
     #[test]
+    fn the_question_before_reopening_goes_away_with_the_unsaved_changes() {
+        // Regression (#338): it still said that they will be lost.
+        let dir = tempfile::tempdir().expect("tempdir");
+        let path = dir.path().join("cafe.txt");
+        let mut shell = edited_file(&path, b"caf\xe9");
+        let reopen = Message::ReopenAs("ISO-8859-2".to_string());
+        update_and_finish(&mut shell, reopen.clone());
+        assert_eq!(queued(&shell), [path.as_path()]);
+        assert!(!update_and_finish(&mut shell, Message::Undo));
+        assert!(shell.confirm_load.is_empty());
+        assert_eq!(shell.active_editor().text(), "café");
+        assert_eq!(shell.status().encoding, "Windows-1252");
+
+        // A large file is asked about in any case.
+        let _ = shell.update(Message::Redo);
+        std::fs::write(&path, "a".repeat(LARGE_FILE_LINE_BYTES)).expect("change the file");
+        update_and_finish(&mut shell, reopen);
+        let _ = shell.update(Message::Undo);
+        assert_eq!(queued(&shell), [path.as_path()]);
+    }
+
+    #[test]
     fn reopening_asks_about_an_encoding_that_was_picked_and_not_saved() {
         // That makes a tab unsaved without an edit, and closing the tab asks too.
         let dir = tempfile::tempdir().expect("tempdir");
@@ -9413,7 +9499,7 @@ mod tests {
             shell.confirm_load.push_back(PendingLoad {
                 id,
                 file: FileToRead::opening(dir.path().join(name)),
-                scan: None,
+                scan: Some(scan("", LARGE_FILE_LINES)),
             });
         }
         let _ = shell.update(Message::LoadConfirmed(0));

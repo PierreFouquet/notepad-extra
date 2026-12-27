@@ -253,3 +253,4 @@ open. While the About panel is open, only Escape works; see [About and links](ab
 | #527 | A letter typed right after scrolling brings the caret back into view, even while the app is busy | accepted |
 | #526 | What is typed after a double-click on `Find` goes into the text, even if the app was busy at the double-click | accepted |
 | #367 | A digit or a sign that a key types only with Shift counts in a shortcut while Shift is held, such as the `0` for Ctrl+`0` on a French keyboard. The `0` of the number pad counts with Num Lock on | accepted |
+| #525 | `Paste` in the right-click menu reads the clipboard at once, as Ctrl+V does, so what is typed right after it comes after the pasted text | accepted |

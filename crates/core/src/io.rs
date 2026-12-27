@@ -329,7 +329,7 @@ fn swap_in_with(
 /// its place would lose something, or if this cannot be found out (ADR-0262).
 #[cfg(windows)]
 fn replaceable(path: &Path) -> Option<(String, u32)> {
-    use co::{DISPOSITION, FILE_ATTRIBUTE, GENERIC};
+    use co::FILE_ATTRIBUTE;
     use std::os::windows::fs::OpenOptionsExt;
 
     let target = path.canonicalize().ok()?.into_os_string();
@@ -349,19 +349,8 @@ fn replaceable(path: &Path) -> Option<(String, u32)> {
     // It is shared with nobody, so this fails if another program has the file open. After a
     // swap, that program would go on with the old one. It also fails if the user may not write
     // to the file, and replacing it might not need that right.
-    let (file, _) = winsafe::HFILE::CreateFile(
-        &target,
-        GENERIC::READ | GENERIC::WRITE,
-        None,
-        None,
-        DISPOSITION::OPEN_EXISTING,
-        FILE_ATTRIBUTE::NORMAL,
-        None,
-        None,
-        None,
-    )
-    .ok()?;
-    let file = file.GetFileInformationByHandle().ok()?;
+    let file = winsafe::File::open(&target, winsafe::FileAccess::ExistingRW).ok()?;
+    let file = file.hfile().GetFileInformationByHandle().ok()?;
     let attributes = file.dwFileAttributes;
     // Any other attribute says that there is more to the file, for example that it is
     // compressed or stored elsewhere. An encrypted file may be open to more users than a new

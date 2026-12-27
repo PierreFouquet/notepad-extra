@@ -9482,12 +9482,16 @@ mod tests {
         let (mut shell, _) = Shell::new();
         let wide = ask_about_long_line(&mut shell, dir.path(), "wide.txt");
 
-        let mut others = vec!["wide.txt", "wide.txt", "./wide.txt", "sub/../wide.txt"];
         #[cfg(unix)]
-        {
-            std::os::unix::fs::symlink("wide.txt", dir.path().join("link.txt")).expect("a link");
-            others.push("link.txt");
-        }
+        std::os::unix::fs::symlink("wide.txt", dir.path().join("link.txt")).expect("a link");
+        let others = [
+            "wide.txt",
+            "wide.txt",
+            "./wide.txt",
+            "sub/../wide.txt",
+            #[cfg(unix)]
+            "link.txt",
+        ];
         for other in others {
             drop_file(&mut shell, &dir.path().join(other));
             assert_eq!(queued(&shell), [&wide], "{other}");

@@ -75,7 +75,8 @@ The app shows which files have unsaved changes and asks before it throws any of 
   to its file first. That answer no longer counts if something is changed before that, if the user
   saves, or if a tab with unsaved changes is being closed. The app then asks again if anything is
   still unsaved (ADR-0171). If another program has changed a file that is still to be written, the app asks
-  before it overwrites that, and waits for the answer.
+  before it overwrites that, and waits for the answer. `Overwrite` counts as a save, so after that the app
+  asks again about everything that is still unsaved.
 - `Cancel` leaves everything as it was.
 
 ### Known problems

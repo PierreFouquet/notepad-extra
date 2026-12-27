@@ -16,14 +16,15 @@ wrote over the other text, or made a second copy of the file in the old place.
 ## Decision
 
 Right before each save, the app looks at the time and the size of the file once more. If they are not those
-that the tab knows, the file is read. If its content is another one too, or if the file is gone, nothing is
-written, and the app asks, as it does for a change that the watch has reported.
+that the tab knows, the file is read, and looked at again after that. If its content is another one too, or
+if the file is gone, nothing is written, and the app asks, as it does for a change that the watch has
+reported.
 
 The tab knows the file as it was loaded or saved last. Two answers of the user change that:
 
 - After `Keep in editor` the tab knows that the file is gone.
-- `Overwrite` is about the file as it was when the question came up. If it has changed again since then, the
-  app asks again.
+- `Overwrite` is about the file as it was when the question came up. If it has changed again since then, or
+  was only touched, the app asks again.
 
 `Save As` asks nothing and does not look, because the system's own dialog has already asked about
 overwriting.
@@ -36,6 +37,10 @@ overwriting.
   one has written.
 - Some drives round the time of a file, or change it when the file is closed. There the next save reads the
   file once, finds its own text and writes. So does a save to a file that was only touched.
+- Reading a large file from a slow drive can take seconds. The look after it finds what another program has
+  done meanwhile. If the file was only touched again, it is read again, but not more than three times. After
+  that the save fails with a message, or a program that touches the file all the time would hold it up for
+  ever.
 - `Effect::WriteFile` says which file is expected, and the thread that writes compares. What it finds goes to
   the core as if the watch had reported it. So there is one question and one place that decides, and the
   core still needs no access to the disk (ADR-0004).
@@ -45,18 +50,21 @@ overwriting.
   when that is complete, so it is about 0.1 ms. Where the text goes into the old file, it is as short until
   the file is emptied. What another program writes there while the save is running is still lost.
 - The look sees only what the drive says. A change that keeps the size within one step of the clock is not
-  noticed (#505), nor is one right after a save of the app (#500). By the manual, Linux can remember the time
-  and the size of a file on a network drive for up to a minute, so what another computer has just changed
-  there can still be lost (#523).
-- The user cannot overwrite a file that another program changes faster than they can answer, such as a log
-  that grows all the time. The question comes back each time. `Save As…` and `Cancel` still work. Without the
+  noticed (#505), nor is one right after a save of the app (#500).
+- What another computer has just changed on a network drive can still be lost, because Linux can remember the
+  time and the size of a file there for up to a minute. This can be cured, but that is left to #523: by the
+  manual of NFS, Linux asks the server each time a file is opened, so a look at the opened file would do.
+- `Overwrite` does nothing for a file that another program changes faster than the user can answer. A log
+  that gets one line a second is enough. The question comes back each time. Such a file can only be
+  overwritten with `Save As…` and its own name, because a save after that dialog does not look. Without the
   look after `Overwrite` the first answer would do, but a change that the user was never asked about would
   be lost.
 - If a save has failed and left only a part of the text in the file, the next one asks, as if another program
   had done that.
 - If the tab was closed with `Don’t Save` during its save, or has gone to another file, there is no question
-  that could be asked. The file is left alone then, and a message says so. In that case the text that the
-  user has saved before is not written, against ADR-0249.
+  that could be asked. The file is left alone then, and a message says so. After `Don’t Save` the text that
+  the user had saved is lost, against ADR-0249: it is in no file and in no tab. A tab that has gone to
+  another file still has its text.
 - If two tabs have one file under different names (#465), the second one asks about what the first one has
   saved, although the app does not know that it is one file. That does not help if both save at the same time.
 - A pipe or a device is written without a look, because a look could not be followed by a read. That would

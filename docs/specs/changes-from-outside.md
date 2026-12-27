@@ -113,9 +113,12 @@ decision to the user.
   folder that was moved is not made again before the user has answered.
 - The app's own saves are no reason to ask, not even on a drive that rounds the time of a file. Nor is a
   file that was only touched.
-- Only what another program writes in the moment after that look can still be lost. That is about 0.1 ms.
-  Where the text goes straight into the old file, it is the whole time of the save; see [opening and
+- Only what another program writes in the moment after the last look can still be lost. That is about
+  0.1 ms. Where the text goes straight into the old file, it is the whole time of the save; see [opening and
   saving](open-and-save.md).
+- If the time of the file is another one, the app reads the file before it writes, and looks again after
+  that. If the file was touched again each time, the save fails after the third time, with `Error: Failed to
+  save file: another program keeps changing it`.
 - If parts of the file could not be read, the question says that as well; see
   [encodings](encodings.md).
 - The question goes away when the file is read again, and then it counts as cancelled. It also goes
@@ -124,10 +127,12 @@ decision to the user.
 - Each answer is about the tab the question names, even if another one is active. `Overwrite` writes
   its text, and `Save As…` shows the file picker for it.
 - `Overwrite` is about the file as it was when the question came up. If another program has changed it
-  again since then, the app asks again. So a file that changes faster than the user can answer, such as a
-  busy log, cannot be overwritten.
+  again since then, or has only touched it, the app asks again. So `Overwrite` does nothing for a file that
+  changes faster than the user can answer, such as a log that gets a line each second. `Save As…` with the
+  same name overwrites such a file.
 - If the tab was closed with `Don’t Save` during the save, or has gone to another file, nobody can be asked.
-  The file is left alone then, a message says so, and the app does not quit.
+  The file is left alone then, a message says so, and the app does not quit. After `Don’t Save`, the text
+  that the user had saved is lost.
 - `Cancel` writes nothing, and the announcement is shown again.
 - The question goes away if the file is loaded again instead.
 - A tab that was going to close, or the app if it was going to quit, does so once the file is
@@ -152,8 +157,8 @@ decision to the user.
   announced. The app only notices them when the tab is saved.
 - #523: on Linux, what another computer changes on a network drive may not be announced. The app notices it
   when the tab is saved, but Linux can remember the time and the size of such a file for up to a minute. A
-  change that is newer than that can be overwritten without asking. That is known from the manual and the
-  code. Nobody has tried it yet.
+  change that is newer than that can be overwritten without asking. A look at the opened file would find it.
+  All of that is known from the manual and the code. Nobody has tried it yet.
 - #506: if a network drive was away and is back, the app may not notice changes there until a file is
   opened or closed.
 - #424: if a drive no longer answers, the window can stand still when a file from it is opened or loaded
@@ -177,7 +182,8 @@ decision to the user.
   gets its old content back. If parts of the file could not be read, the app asks about overwriting it
   even after `Keep in editor`.
 - #305: a double click on `Overwrite` while quitting also answers the question about the next file,
-  which appears between the two clicks.
+  which appears between the two clicks. If the file has changed again since the question came up, a double
+  click also answers the second question about it, and the newer change is overwritten.
 - #305, too: when the tab that is being closed is not the active one, a double click on `Overwrite`
   can press `Reload` in the announcement for the active tab. Its unsaved text is then gone.
 - #319: an Arabic or Hebrew file name turns the whole question around.
@@ -344,13 +350,15 @@ decision to the user.
   `app::tests::two_saves_that_find_another_file_ask_once`,
   `io::tests::a_save_leaves_a_file_alone_that_is_not_the_expected_one`,
   `io::tests::replacing::a_change_while_the_new_file_is_being_written_is_noticed`,
+  `io::tests::a_change_while_a_save_reads_the_file_is_noticed`,
   `io::tests::replacing::a_pipe_is_written_to_and_stays`.
 - The app's own saves: `tests::the_apps_own_saves_are_no_reason_to_ask`,
   `tests::a_tab_asks_once_about_the_save_of_another_tab`,
   `app::tests::a_save_that_has_waited_expects_what_the_one_before_has_written`,
   `io::tests::a_save_reads_the_file_only_if_a_look_shows_something_else`.
 - `Overwrite` is about one version of the file:
-  `tests::overwrite_is_about_the_file_as_it_was_when_the_question_came_up`.
+  `tests::overwrite_is_about_the_file_as_it_was_when_the_question_came_up`,
+  `tests::a_save_of_another_file_does_not_touch_an_open_question`.
 - A question that goes away:
   `tests::reading_a_file_again_takes_back_the_question_about_overwriting_it`,
   `tests::reading_another_file_again_leaves_the_overwrite_question`,

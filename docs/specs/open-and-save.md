@@ -96,9 +96,9 @@ How files are opened and saved. The app changes nothing in them that the user di
   opened, or saved without a problem. Moving the caret does not remove it.
 - When a save fails, the text stays in the tab. The tab is unsaved until a save or `Reload` works, also
   if nothing was changed before or Undo brings the older text back, because the file can be empty or
-  cut off now. If another save of the same file was waiting, that one is done now. If the failed one has left
-  something else in the file, the next save asks first, because the app cannot tell whose text that is.
-- If a failed save has left something else in the file, the app says that the file has changed; see
+  cut off now. If another save of the same file was waiting, that one is done now.
+- If a failed save has left something else in the file, the app says that the file has changed, and the next
+  save asks first, because the app cannot tell whose text that is; see
   [changes from outside](changes-from-outside.md).
 - When one of several files cannot be read, the others still open.
 

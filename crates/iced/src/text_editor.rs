@@ -4010,6 +4010,13 @@ mod tests {
 
     // --- A key shows the caret (#284, #365) ---
 
+    /// With this key, Home and End go to the start and the end of the text.
+    const JUMP: keyboard::Modifiers = if cfg!(target_os = "macos") {
+        keyboard::Modifiers::ALT
+    } else {
+        keyboard::Modifiers::CTRL
+    };
+
     /// A key that acts at the caret brings it back into view, up and down and sideways, also
     /// if the caret cannot go any further, or if Delete leaves it where it is (#284, #365).
     /// Copying does not.
@@ -4019,11 +4026,6 @@ mod tests {
         use keyboard::{Key, Modifiers};
         let (start, end) = (Motion::DocumentStart, Motion::DocumentEnd);
         let (plain, shift) = (Modifiers::empty(), Modifiers::SHIFT);
-        let jump = if cfg!(target_os = "macos") {
-            Modifiers::ALT
-        } else {
-            Modifiers::CTRL
-        };
         for line_numbers in [true, false] {
             let mut window = Window::new(long_line("word").repeat(100).trim_end());
             window.line_numbers = line_numbers;
@@ -4049,14 +4051,14 @@ mod tests {
                 })
             };
             for (at, key, modifiers) in [
-                (start, Home, jump),
-                (start, Home, jump | shift),
+                (start, Home, JUMP),
+                (start, Home, JUMP | shift),
                 (start, ArrowLeft, plain),
                 (start, ArrowUp, plain),
                 (start, Backspace, plain),
                 (start, Delete, plain),
-                (end, End, jump),
-                (end, End, jump | shift),
+                (end, End, JUMP),
+                (end, End, JUMP | shift),
                 (end, ArrowRight, plain),
                 // Without End before it, Down would go to the start of the line. That is a bug
                 // of cosmic-text (#499).
@@ -4257,8 +4259,8 @@ mod tests {
         use keyboard::{Key, Modifiers, key::Named};
         let text = ("word ".repeat(40) + "\n").repeat(100);
         for (key, modifiers, line, steps) in [
-            (Named::Home, Modifiers::CTRL, 0, 200.0),
-            (Named::End, Modifiers::CTRL, 100, -200.0),
+            (Named::Home, JUMP, 0, 200.0),
+            (Named::End, JUMP, 100, -200.0),
             (Named::Delete, Modifiers::empty(), 50, 200.0),
             (Named::Delete, Modifiers::empty(), 50, -200.0),
         ] {
@@ -4406,10 +4408,7 @@ mod tests {
                 window.wrapping = wrapping;
                 let click = Point::new(80.0, 15.0);
                 window.drag(click, click);
-                for (key, modifiers) in [
-                    (End, Modifiers::CTRL),
-                    (Home, Modifiers::CTRL | Modifiers::SHIFT),
-                ] {
+                for (key, modifiers) in [(End, JUMP), (Home, JUMP | Modifiers::SHIFT)] {
                     window.press(Key::Named(key), modifiers);
                     window.next_frame(false);
                 }
@@ -4435,7 +4434,7 @@ mod tests {
     /// in each run.
     #[test]
     fn any_actions_between_two_frames_leave_a_view_that_can_show_the_caret() {
-        use keyboard::{Key, Modifiers, key::Named};
+        use keyboard::{Key, key::Named};
         let mut state = 0x9E37_79BC_u64;
         let mut random = move |below: usize| {
             state ^= state << 13;
@@ -4484,7 +4483,7 @@ mod tests {
             }
             window.height = 200.0;
             for key in [Named::End, Named::Home] {
-                window.press(Key::Named(key), Modifiers::CTRL);
+                window.press(Key::Named(key), JUMP);
                 window.next_frame(false);
                 let left = window.content.0.borrow().editor.rows_to_caret();
                 assert_eq!(left, 0, "round {round}, {key:?} after {done:?}");

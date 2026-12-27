@@ -11616,7 +11616,8 @@ mod ui_tests {
     }
 
     /// Whatever is under the pointer does not get the click that closes the list, with either
-    /// button (#292). The next click, on `New`, is an ordinary one again.
+    /// button (#292). The next click, on `New`, is an ordinary one again. After one on the
+    /// text, it waits for the text's report of where the pointer is, so it sends nothing here.
     #[test]
     fn a_click_beside_an_open_dropdown_only_closes_it() {
         use iced::mouse::Button;
@@ -11654,8 +11655,13 @@ mod ui_tests {
                     click_with(&mut ui, place, button);
                     click_at(&mut ui, new);
                     let messages = sent(ui);
+                    let expected = match messages[..] {
+                        [Message::NewTab] => what != "the text",
+                        [] => what == "the text",
+                        _ => false,
+                    };
                     assert!(
-                        matches!(messages[..], [Message::NewTab]),
+                        expected,
                         "{dropdown} was open, then a click on {what} ({button:?}) and one on New, \
                          which should send only NewTab: {messages:?}"
                     );

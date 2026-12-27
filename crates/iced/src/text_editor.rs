@@ -4057,9 +4057,6 @@ mod tests {
                 (end, End, JUMP),
                 (end, End, JUMP | shift),
                 (end, ArrowRight, plain),
-                // Without End before it, Down would go to the start of the line. That is a bug
-                // of cosmic-text (#499).
-                (end, End, plain),
                 (end, ArrowDown, plain),
                 (end, Delete, plain),
             ] {
@@ -5782,6 +5779,276 @@ mod tests {
         let selection = content.selection().expect("select-all yields a selection");
         assert_eq!(selection.len(), 250_001, "every character round-trips");
         assert!(selection.ends_with('Z'));
+    }
+
+    // --- Up and Down (#499) ---
+
+    /// With no row above or below, Up and Down leave the caret where it is, whatever has
+    /// brought it there. cosmic-text looked for it only on one side of a letter, did not find
+    /// it at the end of the text, and went on from the start of the line.
+    #[test]
+    fn up_in_the_first_row_and_down_in_the_last_one_leave_the_caret_alone() {
+        let rows = "word ".repeat(9);
+        let hyphens = "ab-".repeat(15);
+        let hebrew = format!("{HEB}\n{HEB} {HEB} {HEB}");
+        let ends_in_hebrew = format!("ab {HEB}");
+        let ends_in_english = format!("{HEB} ab");
+        for text in [
+            "one\ntwo\nthree",
+            "one\n",
+            "",
+            &rows,
+            &hyphens,
+            &hebrew,
+            &ends_in_hebrew,
+            &ends_in_english,
+        ] {
+            for before in [Motion::Home, Motion::End] {
+                for (edge, key) in [
+                    (Motion::DocumentStart, Motion::Up),
+                    (Motion::DocumentEnd, Motion::Down),
+                ] {
+                    for action in [Action::Move, Action::Select] {
+                        let mut content = lay_out_at(100.0, Wrapping::Word, text);
+                        content.perform(Action::Move(before));
+                        content.perform(Action::Move(edge));
+                        let caret = content.cursor();
+                        let last = action(key);
+                        content.perform(last.clone());
+                        let what = format!("{last:?} after {before:?} and {edge:?} in {text:?}");
+                        assert_eq!(content.cursor(), caret, "{what}");
+                    }
+                }
+            }
+        }
+        // In between too, where a word runs against its line.
+        for text in [format!("ab {HEB} cd"), format!("{HEB} ab {HEB}")] {
+            let mut content = lay_out_at(400.0, Wrapping::None, &text);
+            for column in (0..=text.len()).filter(|column| text.is_char_boundary(*column)) {
+                for key in [Motion::Up, Motion::Down] {
+                    put_caret(&mut content, 0, column);
+                    content.perform(Action::Move(key));
+                    let after = content.cursor().position.column;
+                    assert_eq!(after, column, "{key:?} in {text:?}");
+                }
+            }
+        }
+    }
+
+    /// Up, Down, Home and End start from the row and the place where the caret is, also at the
+    /// two ends of a line, and a Hebrew line is no different.
+    #[test]
+    fn a_key_goes_on_from_the_row_and_the_place_of_the_caret() {
+        use Motion::{DocumentEnd, DocumentStart, Down, End, Home, Left, Right, Up};
+        let english = "abcd\nabcd\nabcd".to_owned();
+        let hebrew = format!("{HEB}\n{HEB}\n{HEB}");
+        let ends_in_hebrew = format!("ab {HEB}\nab {HEB}");
+        let ends_in_accents = "abx\u{302}\u{323}\nabx\u{302}\u{323}cd".to_owned();
+        // Three rows of three words.
+        let rows = "word ".repeat(9).trim_end().to_owned();
+        for (text, motions, line, column) in [
+            // From the start of a line to the end of the one before, and the other way round.
+            (&english, vec![DocumentStart, Down, Left, Down], 1, 4),
+            (&english, vec![DocumentEnd, Home, Left, Up], 0, 4),
+            (&english, vec![DocumentStart, End, Right, Down], 2, 0),
+            (&hebrew, vec![DocumentStart, Down, Right, Down], 1, 8),
+            (&hebrew, vec![DocumentEnd, Home, Right, Up], 0, 8),
+            (&hebrew, vec![DocumentStart, End, Left, Down], 2, 0),
+            (&hebrew, vec![DocumentStart, Home, Down], 1, 0),
+            (&hebrew, vec![DocumentEnd, End, Up], 1, 8),
+            (&hebrew, vec![DocumentStart, Home, Left, Down], 1, 2),
+            (&ends_in_hebrew, vec![Home, DocumentEnd, Up], 0, 11),
+            (
+                &ends_in_accents,
+                vec![Down, DocumentStart, End, Right, Left, Down],
+                1,
+                7,
+            ),
+            // Over the blank at which a line wraps, into the next row.
+            (&rows, vec![DocumentStart, End, Right, Down], 0, 30),
+            (&rows, vec![DocumentStart, End, Right, End], 0, 29),
+            // The last row of a line that wraps.
+            (&rows, vec![Home, DocumentEnd, Up], 0, 29),
+            (&rows, vec![Home, DocumentEnd, Home], 0, 30),
+            (&rows, vec![Home, DocumentEnd, End], 0, 44),
+        ] {
+            let mut content = lay_out_at(150.0, Wrapping::Word, text);
+            for &motion in &motions {
+                content.perform(Action::Move(motion));
+            }
+            let position = content.cursor().position;
+            assert_eq!(
+                position,
+                Position { line, column },
+                "{motions:?} in {text:?}"
+            );
+        }
+    }
+
+    /// Down and Up keep the caret at its place also in a word that runs against its line, such as
+    /// a number in a Hebrew line, whichever way the caret has come there.
+    #[test]
+    fn down_and_up_keep_the_place_in_a_word_that_runs_against_its_line() {
+        for (line, word) in [
+            (format!("{HEB} 1234 {HEB}"), 9..13),
+            (format!("{HEB} abcd {HEB}"), 9..13),
+            (format!("ab {HEB} cd"), 3..11),
+        ] {
+            let text = format!("{line}\n{line}");
+            // The ends of the word are at the same place on the screen as what is beside it.
+            let inside = (word.start + 1..word.end).filter(|&column| line.is_char_boundary(column));
+            for column in inside {
+                for way in [[Motion::Left, Motion::Right], [Motion::Right, Motion::Left]] {
+                    let mut content = lay_out_at(400.0, Wrapping::None, &text);
+                    put_caret(&mut content, 0, column);
+                    for motion in way {
+                        content.perform(Action::Move(motion));
+                    }
+                    for (key, line) in [(Motion::Down, 1), (Motion::Up, 0)] {
+                        content.perform(Action::Move(key));
+                        let expected = Position { line, column };
+                        let at = content.cursor().position;
+                        assert_eq!(at, expected, "{key:?} after {way:?} in {text:?}");
+                    }
+                }
+            }
+        }
+    }
+
+    /// In front of the first letter of a line, the caret is in front of all of its glyphs, also if
+    /// it has come from the line before.
+    #[test]
+    fn up_and_down_from_a_first_letter_of_several_glyphs_go_to_the_start() {
+        let text = "abcdef\nx\u{302}\u{323}yz\nabcdef";
+        for (key, line) in [(Motion::Up, 0), (Motion::Down, 2)] {
+            let mut content = lay_out_at(400.0, Wrapping::None, text);
+            for motion in [Motion::DocumentStart, Motion::End, Motion::Right, key] {
+                content.perform(Action::Move(motion));
+            }
+            let expected = Position { line, column: 0 };
+            assert_eq!(content.cursor().position, expected, "{key:?}");
+        }
+    }
+
+    /// A letter with accents or points can have several glyphs. The caret is in front of all of them
+    /// or behind all of them, also in a word that runs against its line.
+    #[test]
+    fn down_and_up_keep_the_place_beside_a_letter_of_several_glyphs() {
+        let accents = "x\u{302}\u{323}yz\u{302}\u{323}";
+        let points = "\u{5e9}\u{5b8}\u{5c1}\u{5dc}\u{5d5}\u{5b9}\u{5dd}";
+        for (line, columns) in [
+            (format!("ab{accents}cd"), [2, 7, 8, 13]),
+            (format!("{HEB}{points}{HEB}"), [8, 14, 16, 20]),
+            // The ends of the word are at the same place on the screen as what is beside it.
+            (format!("{HEB} {accents}q {HEB}"), [14, 15, 15, 20]),
+            (format!("ab {points}{HEB} cd"), [9, 11, 15, 17]),
+        ] {
+            let text = format!("{line}\n{line}");
+            for column in columns {
+                for way in [[Motion::Left, Motion::Right], [Motion::Right, Motion::Left]] {
+                    let mut content = lay_out_at(400.0, Wrapping::None, &text);
+                    put_caret(&mut content, 0, column);
+                    for motion in way {
+                        content.perform(Action::Move(motion));
+                    }
+                    for (key, line) in [(Motion::Down, 1), (Motion::Up, 0)] {
+                        content.perform(Action::Move(key));
+                        let expected = Position { line, column };
+                        let at = content.cursor().position;
+                        assert_eq!(at, expected, "{key:?} after {way:?} in {text:?}");
+                    }
+                }
+            }
+        }
+    }
+
+    /// With less than a page left, a page key goes as far as it can. A short row in between does not
+    /// change the column.
+    #[test]
+    fn a_page_key_goes_to_the_first_or_the_last_row_and_keeps_the_column() {
+        use Motion::{Down, PageDown, PageUp, Up};
+        for (keys, line) in [
+            (vec![PageDown], 2),
+            (vec![Down, PageDown], 2),
+            (vec![Down, PageDown, PageUp], 0),
+            (vec![PageDown, Up, Up, Up, PageDown], 2),
+        ] {
+            let mut content = lay_out_at(400.0, Wrapping::None, "abcdef\na\nabcdef");
+            put_caret(&mut content, 0, 4);
+            for &key in &keys {
+                content.perform(Action::Move(key));
+            }
+            let expected = Position { line, column: 4 };
+            assert_eq!(content.cursor().position, expected, "{keys:?}");
+        }
+        // The same if the last row is the short one, and the caret has already stopped there.
+        for (stop, back, line, text) in [(Down, Up, 0, "abcdef\na"), (Up, Down, 1, "a\nabcdef")] {
+            let mut content = lay_out_at(400.0, Wrapping::None, text);
+            put_caret(&mut content, line, 4);
+            for key in [stop, stop, back] {
+                content.perform(Action::Move(key));
+            }
+            let expected = Position { line, column: 4 };
+            assert_eq!(content.cursor().position, expected, "{back:?} in {text:?}");
+        }
+    }
+
+    /// Page Down in the last row and Page Up in the first one look for the caret once, and not
+    /// once for each row of the window. In a long line, that takes a while.
+    #[test]
+    fn a_page_key_with_nowhere_to_go_costs_no_more_than_an_arrow_key() {
+        let mut content = lay_out_at(400.0, Wrapping::None, &"word ".repeat(4_000));
+        for (arrow, page) in [
+            (Motion::Down, Motion::PageDown),
+            (Motion::Up, Motion::PageUp),
+        ] {
+            let mut time = |key: Motion| {
+                let once = |_| {
+                    let start = std::time::Instant::now();
+                    content.perform(Action::Move(key));
+                    start.elapsed()
+                };
+                (0..20).map(once).min().unwrap()
+            };
+            // The window has 48 rows.
+            let (arrow_time, page_time) = (time(arrow), time(page));
+            assert!(
+                page_time < arrow_time * 10,
+                "{page:?} took {page_time:?}, {arrow:?} {arrow_time:?}"
+            );
+        }
+    }
+
+    /// Between two blanks at which a line wraps, and between two letters that share a glyph, no
+    /// glyph starts or ends at the caret. A key still goes on from its row.
+    #[test]
+    fn a_key_goes_on_from_its_row_where_no_glyph_starts_or_ends() {
+        let word = lay_out_at(400.0, Wrapping::None, "word");
+        let width = word.0.borrow().editor.buffer().lines[0]
+            .layout_opt()
+            .unwrap()[0]
+            .w;
+        // Four rows of one word, and the blanks are in none of them.
+        let text = ["word"; 4].join("  ");
+        for (key, column) in [
+            (Motion::Up, 4),
+            (Motion::Down, 16),
+            (Motion::Home, 6),
+            (Motion::End, 10),
+        ] {
+            let mut content = lay_out_at(width + 1.0, Wrapping::Word, &text);
+            put_caret(&mut content, 0, 11);
+            content.perform(Action::Move(key));
+            assert_eq!(content.cursor().position.column, column, "{key:?}");
+        }
+
+        // Many fonts have one glyph for lam and alef, the two letters in the middle.
+        let word = "\u{633}\u{644}\u{627}\u{645}";
+        let mut content = lay_out_at(400.0, Wrapping::None, &format!("{word}\n{word}"));
+        put_caret(&mut content, 0, 4);
+        content.perform(Action::Move(Motion::Down));
+        let Position { line, column } = content.cursor().position;
+        assert!(line == 1 && (4..=6).contains(&column), "{line}, {column}");
     }
 
     // --- Lines that hold text of both directions (#149) ---

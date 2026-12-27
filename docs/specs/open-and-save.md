@@ -122,9 +122,9 @@ How files are opened and saved. The app changes nothing in them that the user di
   changes the encoding cannot be reached until the message is closed.
 - #397: on Windows and macOS, a save empties the file and then fills it. If the disk is full or the
   app is ended in the middle of it, the file can be left incomplete (ADR-0236).
-- #407: on Linux, the same can happen on Windows shares, NTFS disks, NFS, ZFS and sshfs. A swap was tried
-  on these and lost something, so they stay as they are (ADR-0241). It can also happen on types that nobody
-  has tried yet (#437), such as most of those that a program provides instead of the system (FUSE).
+- #437: on Linux, the same can happen on types of drives that nobody has tried yet, such as most of those
+  that a program provides instead of the system (FUSE). It can also happen on Windows shares, NTFS disks,
+  NFS, ZFS and sshfs. A swap was tried on these and lost something, so they stay as they are (ADR-0241).
 - #510: on Windows, a save to a network drive that is full can still look as if it had worked, if the drive
   refuses to wait. The tab counts as saved, but the file on the drive is cut off. There is no second way to
   wait there (ADR-0269).

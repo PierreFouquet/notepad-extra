@@ -973,17 +973,17 @@ EUC-KR: 다른 프로그램이 파일을 변경했습니다. 다시 불러올까
 
     #[test]
     fn a_jumble_has_ten_pairs_or_four_and_a_third_of_signs() {
-        // The numbers of ADR-0267, each just met and just missed. In Windows-1252, `·` and `°`
-        // are signs and the others are letters.
+        // The numbers of ADR-0267, each just met and just missed. `€` is 80, the first sign in
+        // Windows-1252, `¿` is BF, the last one, and `À` is C0, the first letter.
         for (text, jumble) in [
             // Ten different pairs, with one sign.
-            ("À· Á· Â· Ã· Ä· Å· Æ· Ç· È· É·", true),
-            ("À· Á· Â· Ã· Ä· Å· Æ· Ç· È· À·", false),
+            ("À¿ Á¿ Â¿ Ã¿ Ä¿ Å¿ Æ¿ Ç¿ È¿ É¿", true),
+            ("À¿ Á¿ Â¿ Ã¿ Ä¿ Å¿ Æ¿ Ç¿ È¿ À¿", false),
             // Four pairs, with two signs among six different ones, and among seven.
-            ("À· Á· Â° Ã°", true),
-            ("À· Á· Â° Ã° Ä", false),
+            ("À¿ Á¿ Â€ Ã€", true),
+            ("À¿ Á¿ Â€ Ã€ Ä", false),
             // Three pairs.
-            ("À· Á· Â°", false),
+            ("À¿ Á¿ Â€", false),
         ] {
             let bytes = save(text, WINDOWS_1252).unwrap();
             assert_eq!(looks_cut_off(&bytes), jumble, "{text}");

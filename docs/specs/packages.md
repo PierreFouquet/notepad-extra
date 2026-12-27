@@ -121,4 +121,4 @@ GitHub in the [spec for releases](releases.md).
 | #361 | The download of a system's image is tried up to three times, like the install. A check that still fails only because of a server may be started once more (ADR-0240) | accepted |
 | #389 | The man page names every shortcut of the app. Ctrl+Q was missing, and Tab and Shift+Tab are new (#223) | accepted |
 | #428 | The download of an image and the two installs are tried again by one script, and its self-test covers all three | accepted |
-| #572 | The source of the AppImage's runtime and of the libfuse in it is on the release page next to the AppImage, as the LGPL asks. Without it there is no AppImage (ADR-0279) | accepted |
+| #572 | The source of the AppImage's runtime and of the libfuse in it is on the release page next to the AppImage, because libfuse is under the LGPL. Without it there is no AppImage (ADR-0279) | accepted |

@@ -379,17 +379,21 @@ impl Widget<Message, Theme, Renderer> for Keyboard<'_> {
                         self.clicks_wait = true;
                         // The key may have changed the text of the field. After a double-click
                         // a drag looks for the word where it was, and panics if that is behind
-                        // the end now (#530). So the field sees the button let go.
+                        // the end now (#530). So the field sees the button let go. All other
+                        // widgets see it too, but nobody has clicked: what they send is dropped.
                         if tree.state.downcast_ref::<State>().may_drag {
                             let button = mouse::Button::Left;
                             let let_go = Event::Mouse(mouse::Event::ButtonReleased(button));
-                            let mut messages = Vec::new();
-                            let mut next = Shell::new(&mut messages);
-                            self.pass_on(
-                                tree, &let_go, layout, cursor, renderer, clipboard, &mut next,
+                            self.content.as_widget_mut().update(
+                                &mut tree.children[0],
+                                &let_go,
+                                layout,
+                                cursor,
+                                renderer,
+                                clipboard,
+                                &mut Shell::new(&mut Vec::new()),
                                 viewport,
                             );
-                            own.merge(next, |message| message);
                         }
                     }
                     // Before the text is drawn again, it does not know where its lines are after
@@ -2424,7 +2428,8 @@ mod tests {
         assert_eq!(app.shell.core.find.query, "b");
     }
 
-    /// #530. For the field, the first finger or the left button is still down.
+    /// #530. For the field, the first finger or the left button is still down. A press before
+    /// the drag can have given the keyboard to the text.
     #[test]
     fn a_drag_in_a_field_ends_with_a_key_also_after_a_press_somewhere_else() {
         let second = Event::Touch(touch::Event::FingerPressed {
@@ -2434,23 +2439,54 @@ mod tests {
         // On the way there the pointer selects nothing more in the field.
         let to_the_right = IN_THE_TEXT + Vector::new(400.0, 0.0);
         let [there, right, ..] = drag(Button::Right, to_the_right, to_the_right);
-        for (finger, press, expected) in [
+        for (finger, before, after, expected) in [
             // This puts the caret at the end.
-            (true, vec![second], "cat do!"),
+            (true, vec![], vec![second], "cat do!"),
             // This opens a menu in front of all else.
-            (false, vec![there, right], "cat !"),
+            (false, vec![], vec![there, right], "cat !"),
+            (true, click_at(IN_THE_TEXT).collect(), vec![], "cat !"),
         ] {
             let mut app = App::start();
             app.shortcut("f");
             app.types("cat dog");
+            app.events(&before);
             let end = app.place_of(FindField::Find.id());
             app.events(&double_click_held(finger, end));
-            press.into_iter().for_each(|event| app.event(event));
+            app.events(&after);
             app.presses(Named::Backspace);
             app.event(pointer(finger, end - Vector::new(90.0, 0.0))[1].clone());
             app.types("!");
             assert_eq!(app.shell.core.find.query, expected, "finger: {finger}");
         }
+    }
+
+    /// The widgets see the button let go, and one of them may be a button that is held.
+    #[test]
+    fn a_key_that_ends_a_drag_in_a_field_clicks_nothing() {
+        let mut app = App::start();
+        app.shortcut("f");
+        app.clicks("About");
+        let link = app.place_of("License");
+        app.events(&[moved(link), Event::Mouse(ButtonPressed(Button::Left))]);
+        let sent = app.messages(&[simulator::press_key(Named::Escape, None)]);
+        assert!(matches!(sent[..], [Message::Escape]), "{sent:?}");
+
+        // The same with a menu in front, where a finger is on an entry.
+        let mut app = App::start();
+        app.shortcut("f");
+        app.types("cat dog");
+        let end = app.place_of(FindField::Find.id());
+        app.events(&double_click_held(false, end));
+        let to_the_right = IN_THE_TEXT + Vector::new(400.0, 0.0);
+        let [there, right, ..] = drag(Button::Right, to_the_right, to_the_right);
+        app.events(&[there, right]);
+        let [press, ..] = pointer(true, app.menu_entry("Select All"));
+        app.event(press);
+        app.presses(Named::Backspace);
+        assert!(app.shell.context_menu.is_some(), "nothing was chosen");
+        app.event(moved(end - Vector::new(90.0, 0.0)));
+        app.types("!");
+        assert_eq!(app.shell.core.find.query, "cat !");
     }
 
     /// Many press Ctrl for Ctrl+C a little before they let go of the button.
@@ -2644,18 +2680,21 @@ mod tests {
             (0..4usize, -0.5..0.5f32, any::<bool>()).prop_map(Ok),
             (0..KEYS).prop_map(Err)
         ];
-        let drag = (-0.5..0.5f32, any::<[bool; 2]>(), vec(step, 1..6));
-        // Each field once. Two clicks at the same place in it could be a double-click or not.
+        let drag = (-0.5..0.5f32, any::<[bool; 3]>(), vec(step, 1..6));
+        // Each field once. Two clicks at the same place could be a double-click or not.
         let drags = (Just([0, 1, 2]).prop_shuffle(), vec(drag, 1..4));
         let config = ProptestConfig::with_cases(32);
         proptest!(config, |((fields, drags) in drags)| {
             let mut apps = [App::start(), App::start()];
-            for (field, (x, [twice, finger], steps)) in fields.into_iter().zip(drags) {
+            for (field, (x, [twice, finger, from_text], steps)) in fields.into_iter().zip(drags) {
                 let press = double_click_held(finger, at(field, x));
                 let [_, _, let_go] = pointer(finger, at(field, x));
                 for app in &mut apps {
                     app.shortcut(FIELDS[field].0);
                     app.types("cat, dog");
+                    if from_text {
+                        app.clicks_at(IN_THE_TEXT + Vector::new(20.0 * field as f32, 0.0));
+                    }
                     app.events(if twice { &press } else { &press[..2] });
                 }
                 for step in steps {

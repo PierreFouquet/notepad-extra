@@ -142,6 +142,7 @@ Finding text in the active tab, replacing it, and going to a line by its number.
   `keyboard::tests::a_key_that_changes_a_field_ends_the_drag_there`,
   `keyboard::tests::a_word_taken_over_during_a_drag_in_the_field_ends_it`,
   `keyboard::tests::a_drag_in_a_field_ends_with_a_key_also_after_a_press_somewhere_else`,
+  `keyboard::tests::a_key_that_ends_a_drag_in_a_field_clicks_nothing`,
   `keyboard::tests::a_key_that_changes_nothing_leaves_a_drag_in_a_field_alone`,
   `keyboard::tests::a_drag_in_the_text_goes_on_after_a_letter`,
   `keyboard::tests::a_click_counts_when_the_button_is_let_go_and_not_at_a_letter_before_that`,

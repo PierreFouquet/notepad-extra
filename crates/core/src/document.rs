@@ -329,7 +329,8 @@ impl Document {
     }
 
     /// The title of the tab and the window: the file name without its folder
-    /// (ADR-0040). A document without a file has the name the app gave it, or `Untitled`. A
+    /// (ADR-0040). A document without a file has the name the app gave it (ADR-0277), or
+    /// `Untitled`. A
     /// name that is not UTF-8 has `\u{FFFD}` where it cannot be read, and only then is it a
     /// new string. The shell adds " — Notepad Extra".
     pub fn title(&self) -> Cow<'_, str> {

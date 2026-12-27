@@ -211,8 +211,8 @@ pub struct State {
     /// [`Message::SaveAbandoned`] and [`Message::SaveFailed`] take it out if that save is
     /// cancelled or fails, and so does the app whenever it asks again
     /// ([`Effect::ConfirmClose`]). Otherwise the next ordinary save of that document
-    /// would close its tab. [`Message::OpenPathChosen`] takes it out too, if it opens the
-    /// file of that tab.
+    /// would close its tab. [`Message::OpenPathChosen`] and [`Message::LicencesOpened`] take
+    /// it out too, if they go to that tab.
     pending_close: Vec<TabId>,
     /// The documents that are being saved before the app quits (#69). `None` if the
     /// app is not quitting. Each [`Message::FileSaved`] takes one out, and so does closing
@@ -220,7 +220,8 @@ pub struct State {
     /// after the last of `saves`. A [`Message::SaveAbandoned`] for one of them, or for one that
     /// "Save all" has yet to come to, calls quitting off, and so does any
     /// [`Message::SaveFailed`] unless the same document has a newer save for that file. So does
-    /// a [`Message::SaveHeldBack`] that nobody can be asked about, and a file that opens (#516).
+    /// a [`Message::SaveHeldBack`] that nobody can be asked about, a file that opens (#516) and
+    /// [`Message::LicencesOpened`].
     /// The app then stays open (ADR-0042).
     pending_quit: Option<Vec<TabId>>,
     /// Whether that is for "Save all". Only then does the app ask about overwriting files
@@ -908,11 +909,7 @@ fn apply(state: &mut State, message: Message) -> Vec<Effect> {
         Message::OpenPathChosen(path) => {
             state.pending_quit = None;
             match state.tab_of(&path) {
-                Some(index) => {
-                    let id = state.docs[index].id;
-                    state.pending_close.retain(|&pending| pending != id);
-                    apply(state, Message::TabSelected(index))
-                }
+                Some(index) => go_to_tab(state, index),
                 None => vec![Effect::ReadFile(FileToRead::opening(path))],
             }
         }
@@ -1547,9 +1544,7 @@ fn apply(state: &mut State, message: Message) -> Vec<Effect> {
                 .iter()
                 .position(|d| d.path.is_none() && d.name == Some(LICENCES_TITLE));
             if let Some(index) = open {
-                let id = state.docs[index].id;
-                state.pending_close.retain(|&pending| pending != id);
-                return apply(state, Message::TabSelected(index));
+                return go_to_tab(state, index);
             }
             let mut doc = Document::blank(state.alloc_id());
             doc.name = Some(LICENCES_TITLE);
@@ -1772,6 +1767,13 @@ fn remove_doc(state: &mut State, index: usize) {
     if let Some(pending) = &mut state.pending_quit {
         pending.retain(|&pending| pending != id);
     }
+}
+
+/// Select the tab at `index`, which the user has asked for, so it no longer waits to close (#409).
+fn go_to_tab(state: &mut State, index: usize) -> Vec<Effect> {
+    let id = state.docs[index].id;
+    state.pending_close.retain(|&pending| pending != id);
+    apply(state, Message::TabSelected(index))
 }
 
 /// Add `doc` as the last tab and make it the active one. An untouched blank tab that is

@@ -97,11 +97,14 @@ How files are opened and saved. The app changes nothing in them that the user di
 - When a save fails, the text stays in the tab. The tab is unsaved until a save or `Reload` works, also
   if nothing was changed before or Undo brings the older text back, because the file can be empty or
   cut off now. If another save of the same file was waiting, that one is done now.
-- If a save fails or is held back, and no tab has its text any more, the text comes back as a new tab. This
-  happens if the tab was closed with `Don’t Save`, or its file was loaded again, while the save was running.
-  The new tab is unsaved and `Untitled`, so `Save` asks for a place first. It has the encoding and the line
-  ending of the save. It comes after the other tabs and is not selected, and the app does not quit then
-  (ADR-0249).
+- If a tab was closed with `Don’t Save`, or its file was loaded again, while a save was running, and that save
+  does not work, the text comes back as a new tab. It does not matter why, for example because the disk is full
+  or because another program has changed the file. The new tab is unsaved and `Untitled`, so `Save` asks for a
+  place first. It has the encoding and the line ending of the save, but not the language. It comes after the
+  other tabs and is not selected, and the app does not quit then. Nothing comes back if the tab has meanwhile
+  saved this text or a newer one to any file (ADR-0274).
+- If the tab is still open and was not loaded again, nothing comes back, also if the user has undone the saved
+  text in the meantime and typed something else.
 - If a failed save has left something else in the file, the app says that the file has changed, and the next
   save asks first, because the app cannot tell whose text that is; see
   [changes from outside](changes-from-outside.md).
@@ -274,4 +277,5 @@ How files are opened and saved. The app changes nothing in them that the user di
 | #498 | On Linux, a save does not take the encryption off a file that was moved out of an encrypted folder. A new file would not be encrypted there, so the save writes into the old one, as it does where a new file would lose something else (ADR-0236) | accepted |
 | #502 | On a Mac, a save to a Windows share or a WebDAV drive that is full fails too, and the text stays in the tab as unsaved. These drives refuse the strictest way to wait, so the save then asks for the ordinary one. This takes the `rustix` crate, which is new in the Mac version. On a drive that refuses both, a save still counts as done (ADR-0270) | accepted |
 | #211 | Right before each save, the app looks at the file once more, and asks if another program changed or moved it (ADR-0271); see [changes from outside](changes-from-outside.md) | accepted |
-| #211 | If a save fails or is held back, and no tab has its text any more, the text comes back as a new unsaved tab without a file. This happens if the tab was closed with `Don’t Save`, or its file was loaded again, while the save was running (ADR-0249) | accepted |
+| #211 | If a tab was closed with `Don’t Save` while a save was running, and that save does not work, for whatever reason, the text comes back as a new unsaved tab without a file (ADR-0274) | accepted |
+| #211 | The same if the file was loaded again while the save was running | proposed |

@@ -2857,6 +2857,7 @@ mod tests {
     //! malformed, if a known change or an issue has lost its marker, or if a marker's
     //! issue has no row in VENDORED.md.
     use super::*;
+    use crate::tests::content_of;
 
     /// The issue number of a `// NOTEPAD-EXTRA(#NN)` line, or `None` if the line is not a
     /// correct marker. Nothing may follow the `)`, because the reason belongs in the
@@ -3012,7 +3013,7 @@ mod tests {
     fn line_numbers_are_drawn_in_their_colour_from_the_style() {
         let text = Color::from_rgb8(1, 2, 3);
         let muted = Color::from_rgb8(4, 5, 6);
-        let mut content = Content::<iced::Renderer>::with_text("a\nb\nc");
+        let mut content = content_of("a\nb\nc");
         content.perform(Action::Move(Motion::Down));
         let mut element: Element<'_, (), iced::Theme, iced::Renderer> = text_editor(&content)
             .line_numbers(true)
@@ -3089,7 +3090,7 @@ mod tests {
     #[test]
     fn huge_multiline_buffer_opens_scrolls_edits_and_round_trips() {
         let text = "let value = 0;\n".repeat(8_000);
-        let mut content = Content::<iced::Renderer>::with_text(&text);
+        let mut content = content_of(&text);
         // The text ends with a line break, so there is one more line, an empty one.
         assert_eq!(content.line_count(), 8_001);
 
@@ -3125,7 +3126,7 @@ mod tests {
     fn many_lines_go_in_and_out_at_once() {
         let half = "let value = 0;\n".repeat(50_000);
         let paste = || Action::Edit(Edit::Paste(Arc::new(half.clone())));
-        let mut content = Content::<iced::Renderer>::with_text("last");
+        let mut content = content_of("last");
         let started = Instant::now();
         content.perform(Action::Move(Motion::DocumentStart));
         content.perform(paste());
@@ -3141,13 +3142,14 @@ mod tests {
         assert!(elapsed < Duration::from_secs(5), "it took {elapsed:?}");
     }
 
-    /// Loads the app's own fonts. Nothing else does that in a test, and the computer may not
-    /// have them.
-    fn load_own_fonts() {
+    /// A font system that has the app's own fonts and nothing else.
+    fn only_own_fonts() -> iced_graphics::text::cosmic_text::FontSystem {
+        use iced_graphics::text::cosmic_text::{FontSystem, fontdb::Database};
+        let mut faces = Database::new();
         for face in crate::fonts::BUNDLED_FONT_FACES {
-            let mut fonts = iced_graphics::text::font_system().write().unwrap();
-            fonts.load_font((*face).into());
+            faces.load_font_data(face.to_vec());
         }
+        FontSystem::new_with_locale_and_db("en-US".into(), faces)
     }
 
     /// Scrolling a long way skips the lines in between and does not lay them out, up as well as
@@ -3157,6 +3159,7 @@ mod tests {
     fn scrolling_a_long_way_skips_the_lines_in_between() {
         use iced_graphics::text::cosmic_text::{self, Attrs, AttrsList, Buffer};
         use iced_graphics::text::cosmic_text::{Edit as _, Metrics, Shaping};
+        crate::fonts::load_bundled();
         let mut fonts = iced_graphics::text::font_system().write().unwrap();
         let mut buffer = Buffer::new(fonts.raw(), Metrics::new(16.0, 20.8));
         buffer.set_size(fonts.raw(), Some(400.0), Some(200.0));
@@ -3187,10 +3190,9 @@ mod tests {
         }
     }
 
-    /// Lays `text` out in the font of this name. The app's own fonts are there too.
+    /// Lays `text` out in the font of this name.
     fn laid_out(text: &str, font: &'static str) -> Content<iced::Renderer> {
-        load_own_fonts();
-        let mut content = Content::<iced::Renderer>::with_text(text);
+        let mut content = content_of(text);
         content.0.get_mut().editor.update(
             Size::new(500.0, 200.0),
             iced::Font::with_name(font),
@@ -3207,13 +3209,8 @@ mod tests {
     /// each font that it tries takes time (#486), and some computers have hundreds.
     #[test]
     fn a_long_line_that_no_font_has_opens_quickly() {
-        use iced_graphics::text::cosmic_text::{Attrs, Buffer, Family, FontSystem, Metrics};
-        use iced_graphics::text::cosmic_text::{Shaping, fontdb::Database};
-        let mut faces = Database::new();
-        for face in crate::fonts::BUNDLED_FONT_FACES {
-            faces.load_font_data(face.to_vec());
-        }
-        let mut fonts = FontSystem::new_with_locale_and_db("en-US".into(), faces);
+        use iced_graphics::text::cosmic_text::{Attrs, Buffer, Family, Metrics, Shaping};
+        let mut fonts = only_own_fonts();
         let mut buffer = Buffer::new(&mut fonts, Metrics::new(16.0, 20.0));
         let attrs = Attrs::new().family(Family::Name("DejaVu Sans Mono"));
         let zeros = "\0".repeat(40_000);
@@ -3268,7 +3265,7 @@ mod tests {
     #[test]
     fn the_word_before_many_flags_is_found_quickly() {
         let text = format!("one two {}", "\u{1F1EC}\u{1F1E7}".repeat(6_000));
-        let mut content = Content::<iced::Renderer>::with_text(&text);
+        let mut content = content_of(&text);
         let tries = (0..3).map(|_| {
             content.perform(Action::Move(Motion::End));
             let started = Instant::now();
@@ -3403,7 +3400,7 @@ mod tests {
         let text: String = (0..300)
             .map(|i| format!("{}\n", "word ".repeat(i % 13)))
             .collect();
-        let content = Content::<iced::Renderer>::with_text(&text);
+        let content = content_of(&text);
         let mut internal = content.0.borrow_mut();
         let line_count = internal.editor.line_count();
 
@@ -3448,7 +3445,7 @@ mod tests {
         // One line far wider than the simulator's window of 1024 px, and enough short
         // lines to scroll it out of view.
         let text = format!("{}\n{}", "x".repeat(400), "short\n".repeat(200));
-        let mut content = Content::<iced::Renderer>::with_text(&text);
+        let mut content = content_of(&text);
         let lay_out = |content: &Content<iced::Renderer>, wrapping: Wrapping| {
             let element: Element<'_, (), iced::Theme, iced::Renderer> = text_editor(content)
                 .wrapping(wrapping)
@@ -3508,7 +3505,7 @@ mod tests {
             "short\n".repeat(150),
             "short\n".repeat(60)
         );
-        let mut content = Content::<iced::Renderer>::with_text(&text);
+        let mut content = content_of(&text);
         let lay_out = |content: &Content<iced::Renderer>| {
             let element: Element<'_, (), iced::Theme, iced::Renderer> = text_editor(content)
                 .wrapping(Wrapping::None)
@@ -3576,7 +3573,7 @@ mod tests {
 
         fn new(text: &str) -> Self {
             Self {
-                content: Content::with_text(text),
+                content: content_of(text),
                 width: 400.0,
                 height: 200.0,
                 line_numbers: true,
@@ -3968,7 +3965,7 @@ mod tests {
     #[test]
     fn a_double_click_selects_only_the_word_it_touches() {
         for column in [10, 12, 15] {
-            let mut content = Content::<iced::Renderer>::with_text("The quick brown fox");
+            let mut content = content_of("The quick brown fox");
             put_caret(&mut content, 0, column);
             content.perform(Action::SelectWord);
             assert_eq!(content.selection().as_deref(), Some("brown"), "at {column}");
@@ -3985,7 +3982,7 @@ mod tests {
             }
         }
         // Where no word is, it is the text up to the words beside it, also by letters.
-        let mut content = Content::<iced::Renderer>::with_text("one ++ two");
+        let mut content = content_of("one ++ two");
         put_caret(&mut content, 0, 5);
         content.perform(Action::SelectWord);
         assert_eq!(content.selection().as_deref(), Some("one ++ two"));
@@ -3998,7 +3995,7 @@ mod tests {
     #[test]
     fn a_double_click_on_an_empty_line_selects_nothing() {
         for select in [Action::SelectWord, Action::SelectLine] {
-            let mut content = Content::<iced::Renderer>::with_text("one\n\ntwo");
+            let mut content = content_of("one\n\ntwo");
             put_caret(&mut content, 1, 0);
             content.perform(select.clone());
             assert_eq!(content.selection(), None, "{select:?}");
@@ -4662,7 +4659,7 @@ mod tests {
 
         // Next to a longer line there is room to keep it clear of the scrollbar too, which
         // begins 7 px before the edge of the window.
-        window.content = Content::with_text(&format!("{line}\n{line}xxx"));
+        window.content = content_of(&format!("{line}\n{line}xxx"));
         window.width = 5.0 + line_width + 2.0 + 5.0;
         window.content.perform(Action::Move(Motion::End));
         let (caret, _) = window.caret_and_text();
@@ -4892,10 +4889,7 @@ mod tests {
     #[test]
     fn a_letter_may_reach_a_pixel_over_the_left_edge() {
         use iced_core::renderer::Headless;
-        load_own_fonts();
         let mut window = Window::new(&format!("\u{38e}{}", "\u{2588}".repeat(500)));
-        let font = iced::Font::with_name(crate::fonts::BUNDLED_FAMILY);
-        window.renderer = iced::Renderer::new(font, Pixels(16.0));
         window.line_numbers = false;
         window.text_size = 40.0;
         // Whether there is anything of the row in these columns.
@@ -5014,7 +5008,7 @@ mod tests {
 
     /// A text, laid out in a window `width` wide and high enough for all of it.
     fn lay_out_at(width: f32, wrapping: Wrapping, text: &str) -> Content<iced::Renderer> {
-        let mut content = Content::<iced::Renderer>::with_text(text);
+        let mut content = content_of(text);
         content.0.get_mut().editor.update(
             Size::new(width, 1_000.0),
             iced::Font::DEFAULT,
@@ -5120,7 +5114,7 @@ mod tests {
     fn the_theme_can_change_while_the_caret_is_out_of_sight() {
         use crate::highlight::{Settings, SyntectHighlighter, to_format};
         use notepad_syntax::ThemeMode;
-        let mut content = Content::<iced::Renderer>::with_text(&"fn main() {}\n".repeat(200));
+        let mut content = content_of(&"fn main() {}\n".repeat(200));
         for theme in [ThemeMode::Light, ThemeMode::Dark, ThemeMode::Dark] {
             let syntax = "Rust";
             let element: Element<'_, (), iced::Theme, iced::Renderer> = text_editor(&content)
@@ -5386,7 +5380,7 @@ mod tests {
             window.next_frame(false);
             window.wheel(3.0);
             window.next_frame(false);
-            window.content = Content::with_text(&long_line(&HEB.repeat(2)));
+            window.content = content_of(&long_line(&HEB.repeat(2)));
             check(&mut window, &format!("a Hebrew text in place of {word:?}"));
         }
     }
@@ -5413,7 +5407,7 @@ mod tests {
             "blank\n\nlines\n\n",
             "unicode ✓ 🙂\r\nsecond ✓",
         ] {
-            let content = Content::<iced::Renderer>::with_text(input);
+            let content = content_of(input);
             let text = content.text();
             assert_eq!(text, input, "round-trip of {input:?}");
             // It gets its memory at once (#126). A text that grows line by line has room to
@@ -5468,7 +5462,7 @@ mod tests {
             "\r\r\n\n",
             "unicode ✓ 🙂\r\nsecond ✓\rשלום",
         ] {
-            let content = Content::<iced::Renderer>::with_text(text);
+            let content = content_of(text);
             for offset in (0..=text.len()).filter(|&o| text.is_char_boundary(o)) {
                 let (position, into) = content.position_of(offset);
                 assert_eq!(
@@ -5486,7 +5480,7 @@ mod tests {
 
         // Out of range. A column gives the end of its line, a line or an offset gives
         // the end of the text.
-        let content = Content::<iced::Renderer>::with_text("ab\rc");
+        let content = content_of("ab\rc");
         assert_eq!(content.offset_of(at(0, 99)), 2);
         assert_eq!(content.offset_of(at(9, 0)), 4);
         assert_eq!(content.position_of(99), (at(1, 1), 0));
@@ -5494,7 +5488,7 @@ mod tests {
         // The editor's lines depend on how the text came about. After Enter at the start
         // of "c", the `\r` and the new `\n` are two endings, and a line starts at offset
         // 3. If the same text is opened, they are one ending, and offset 3 is inside it.
-        let mut content = Content::<iced::Renderer>::with_text("ab\rc");
+        let mut content = content_of("ab\rc");
         content.move_to(Cursor {
             position: at(1, 0),
             selection: None,
@@ -5547,7 +5541,7 @@ mod tests {
                 start in "[ab\r\n]{0,6}",
                 ops in prop::collection::vec(op(), 0..16),
             ) {
-                let mut content = Content::<iced::Renderer>::with_text(&start);
+                let mut content = content_of(&start);
                 for op in ops {
                     content.perform(match op {
                         Op::Paste(s) => Action::Edit(Edit::Paste(Arc::new(s))),
@@ -5611,7 +5605,7 @@ mod tests {
             ("select all", |c| c.perform(Action::SelectAll)),
         ];
         for (how, select) in selections {
-            let mut content = Content::<iced::Renderer>::with_text("abcdef\nghi");
+            let mut content = content_of("abcdef\nghi");
             select(&mut content);
             assert!(
                 content.cursor().selection.is_some(),
@@ -5631,7 +5625,7 @@ mod tests {
             );
         }
         // `move_to` with a selection still sets it.
-        let mut content = Content::<iced::Renderer>::with_text("abcdef");
+        let mut content = content_of("abcdef");
         content.move_to(Cursor {
             position: at(0, 3),
             selection: Some(at(0, 1)),
@@ -5681,7 +5675,7 @@ mod tests {
         ];
         let at = |line, column| Position { line, column };
         for (actions, selected) in cases {
-            let mut content = Content::<iced::Renderer>::with_text("foo bar baz\nqux quux\n");
+            let mut content = content_of("foo bar baz\nqux quux\n");
             content.move_to(Cursor {
                 position: at(0, 5),
                 selection: None,
@@ -5701,7 +5695,7 @@ mod tests {
         }
 
         // A selection that is set by its two ends has exactly these.
-        let mut content = Content::<iced::Renderer>::with_text("foo bar");
+        let mut content = content_of("foo bar");
         content.perform(SelectLine);
         content.move_to(Cursor {
             position: at(0, 1),
@@ -5715,7 +5709,7 @@ mod tests {
     #[test]
     fn selection_bounds_cost_nothing_with_everything_selected() {
         let text = "some words\n".repeat(2_000);
-        let mut content = Content::<iced::Renderer>::with_text(&text);
+        let mut content = content_of(&text);
         content.perform(Action::SelectAll);
         let end = Position {
             line: 2_000,
@@ -5752,7 +5746,7 @@ mod tests {
             out
         }
 
-        let mut content = Content::<iced::Renderer>::with_text("alpha\r\nbeta");
+        let mut content = content_of("alpha\r\nbeta");
         assert_eq!(content.text(), upstream(&content));
 
         content.perform(Action::Move(Motion::DocumentEnd));
@@ -5770,7 +5764,7 @@ mod tests {
     #[test]
     fn single_enormous_line_opens_edits_and_stays_one_line() {
         let text = "a".repeat(250_000);
-        let mut content = Content::<iced::Renderer>::with_text(&text);
+        let mut content = content_of(&text);
         assert_eq!(
             content.line_count(),
             1,
@@ -6131,7 +6125,7 @@ mod tests {
         // The editor uses Advanced shaping. Basic shaping does not reorder text, so for
         // that only the direction of the line is checked.
         use iced_graphics::text::cosmic_text as ct;
-        let mut font_system = ct::FontSystem::new();
+        let mut font_system = only_own_fonts();
         let attrs = ct::AttrsList::new(&ct::Attrs::new());
         for (label, line, rtl) in mixed_direction_lines() {
             for shaping in [ct::Shaping::Advanced, ct::Shaping::Basic] {
@@ -6180,7 +6174,7 @@ mod tests {
         for (label, line, _) in mixed_direction_lines() {
             for wrapping in [Wrapping::None, Wrapping::Word] {
                 let document = format!("first line\n{line}\nlast line");
-                let content = Content::<iced::Renderer>::with_text(&document);
+                let content = content_of(&document);
                 let element: Element<'_, (), iced::Theme, iced::Renderer> = text_editor(&content)
                     .wrapping(wrapping)
                     .height(Length::Fill)
@@ -6206,7 +6200,7 @@ mod tests {
             let _ui = iced_test::simulator(element);
         };
 
-        let mut pasted = Content::<iced::Renderer>::with_text("abc");
+        let mut pasted = content_of("abc");
         lay_out(&pasted);
         pasted.perform(Action::Move(Motion::DocumentEnd));
         pasted.perform(Action::Edit(Edit::Paste(Arc::new(format!(
@@ -6215,7 +6209,7 @@ mod tests {
         lay_out(&pasted);
         assert_eq!(pasted.text(), format!("abc\u{2029}{HEB}"));
 
-        let mut typed = Content::<iced::Renderer>::with_text("abc");
+        let mut typed = content_of("abc");
         typed.perform(Action::Move(Motion::DocumentEnd));
         typed.perform(Action::Edit(Edit::Insert('\u{2029}')));
         lay_out(&typed);

@@ -2086,8 +2086,8 @@ mod tests {
     fn file_saved(
         id: TabId,
         path: impl Into<PathBuf>,
-        disk: Option<DiskMeta>,
         content: impl Into<String>,
+        disk: Option<DiskMeta>,
     ) -> Message {
         Message::FileSaved {
             id,
@@ -2679,7 +2679,7 @@ mod tests {
     fn a_write_that_nothing_has_asked_for_is_a_noop() {
         let mut s = State::default();
         update(&mut s, Message::Edited("unsaved".into()));
-        let fx = update(&mut s, file_saved(9999, "/tmp/x.rs", None, ""));
+        let fx = update(&mut s, file_saved(9999, "/tmp/x.rs", "", None));
         assert!(fx.is_empty());
         assert!(s.active_doc().dirty());
         assert_eq!(s.active_doc().language(), "Plain Text"); // untouched
@@ -2728,7 +2728,7 @@ mod tests {
             path: new.clone(),
         };
         update(&mut s, chosen);
-        let done = file_saved(id, new, Some(meta(3, 3)), s.active_doc().content());
+        let done = file_saved(id, new, s.active_doc().content(), Some(meta(3, 3)));
         update(&mut s, done);
         assert_eq!(s.active_doc().language(), "Python");
         assert_eq!(s.active_doc().title(), "caf\u{FFFD}.py");
@@ -6248,7 +6248,7 @@ mod tests {
         assert_eq!(status(&s), [DiskStatus::InSync; 3], "nothing has changed");
         let save = |s: &mut State, id, disk| {
             save_as(s, id, "/t/a.txt");
-            let done = file_saved(id, "/t/a.txt", disk, "mine");
+            let done = file_saved(id, "/t/a.txt", "mine", disk);
             update(s, done);
         };
 
@@ -7942,7 +7942,7 @@ mod tests {
                 let newest = self.saved.entry(id).or_default();
                 *newest = revision.max(*newest);
                 let (disk, file) = (Some(file_with(&content)), path.clone());
-                let done = file_saved(id, path, disk, content);
+                let done = file_saved(id, path, content, disk);
                 self.send(s, done)?;
                 let has_file = |d: &Document| d.id == id && d.path.as_ref() == Some(&file);
                 if s.docs.iter().any(has_file) {
@@ -8456,7 +8456,7 @@ mod tests {
                         found,
                         content: c,
                     },
-                    _ => file_saved(id, path, None, c),
+                    _ => file_saved(id, path, c, None),
                 }
             }),
             // Quitting (#69): ask, discard all, save all. The stream goes on after an

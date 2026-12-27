@@ -248,6 +248,7 @@ How files are opened and saved. The app changes nothing in them that the user di
   `io::tests::replacing_on_windows::only_an_ntfs_drive_in_or_at_the_computer_is_known_to_be_safe`,
   `io::tests::replacing_on_windows::a_program_that_looks_at_every_new_file_only_delays_the_save`,
   `io::tests::replacing_on_windows::the_old_text_stays_unless_the_new_file_can_be_emptied`,
+  `io::tests::replacing_on_windows::a_new_file_that_stays_is_empty_after_any_error`,
   `io::tests::a_change_is_tried_again_only_while_another_program_has_the_file_open`,
   `io::tests::replacing_on_windows::a_read_only_file_is_not_replaced`,
   `io::tests::replacing_on_windows::a_file_whose_name_is_not_unicode_is_saved`.

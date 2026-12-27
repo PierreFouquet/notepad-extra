@@ -33,5 +33,8 @@ new file, because it may stay there too.
 - A new file that stays has the whole new text in it. If the drive was nearly full, the next save fails too,
   because there is no room, until somebody deletes that file. That was so in a trial, and it is why the
   message names the file.
+- If the file has changed, the app asks about that (ADR-0271), and no message names the new file. After any
+  other error none does either. The save empties the new file then too. Only if the other program does not
+  allow that, the new text stays there without a word, until somebody deletes the file.
 - Nobody has tried how long a real virus scanner keeps a file open. If users often see this error, asking for
   the free room is worth another look.

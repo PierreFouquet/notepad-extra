@@ -446,14 +446,14 @@ fn swap_in_with(
         let message = format!("{error}. The old text is now in {}", name(&backup));
         return Err(io::Error::other(message).into());
     }
+    // The new file takes up room that the text may need in the old one, or in the next new one.
+    // Emptying it frees that even while another program has it open and lets nobody delete it.
+    let emptied = while_others_look(|| File::create(&temp.0).map(drop));
     looked?;
     if !is_refusal(&error) {
         return Err(error.into());
     }
-    // The new file takes up room that the text may need in the old one. Emptying it frees that
-    // even while another program has it open and lets nobody delete it. If that program does not
-    // let others write either, the old text has to stay (ADR-0272).
-    let emptied = while_others_look(|| File::create(&temp.0).map(drop));
+    // If that program does not let others write either, the old text has to stay (ADR-0272).
     emptied.map(|()| false).map_err(|e| {
         let message = format!("{e}. The new text may still be in {}", name(&temp.0));
         io::Error::other(message).into()
@@ -2285,6 +2285,33 @@ mod tests {
                 }
                 let new = fs::read_to_string(dir.path().join(&names[1])).expect("read");
                 assert_eq!(new, left);
+            }
+        }
+
+        /// After these errors, no message names the new file. So no text must be left in it.
+        #[test]
+        fn a_new_file_that_stays_is_empty_after_any_error() {
+            for changed in [true, false] {
+                let dir = tempdir().expect("tempdir");
+                let path = dir.path().join("a.txt");
+                fs::write(&path, "old").expect("seed the file");
+                let old = read_fingerprint(&path).expect("read it");
+                let held = std::cell::OnceCell::new();
+                let saved = save_with(&path, Some(old.into()), |old, new, _| {
+                    let read_write = FILE_SHARE::READ | FILE_SHARE::WRITE;
+                    held.get_or_init(|| open_as_another(new, read_write));
+                    if changed {
+                        fs::write(old, "theirs").expect("another program writes");
+                        return Err(ERROR::SHARING_VIOLATION);
+                    }
+                    Err(ERROR::IO_DEVICE)
+                });
+                let theirs = NotSaved::Changed(read_fingerprint(&path));
+                assert_eq!(saved, Err(if changed { theirs } else { failed(1117) }));
+                let names = names_in(dir.path());
+                assert_eq!(names.len(), 2, "{names:?}");
+                let new = fs::read_to_string(dir.path().join(&names[1])).expect("read");
+                assert_eq!(new, "");
             }
         }
 

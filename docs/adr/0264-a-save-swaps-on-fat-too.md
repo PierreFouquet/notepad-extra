@@ -28,7 +28,8 @@ takes its place.
 - A save also swaps in a new file on FAT and exFAT. There it may lose "hidden" and "system", and on exFAT
   the file gets the letters with which its name was typed, such as `notes.txt` for `Notes.txt`.
 - After the swap, a save waits for the disk again before it closes the old file, first for the folder and
-  then for the new file. It does so on every type of drive on which it swaps.
+  then for the new file. It does so on every type of drive on which it swaps. On Windows it waits only for
+  the new file (ADR-0262).
 
 ## Consequences
 

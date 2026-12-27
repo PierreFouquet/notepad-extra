@@ -11567,16 +11567,22 @@ mod ui_tests {
         Point::new(label.x + label.width + 40.0, label.center_y())
     }
 
+    /// The window follows the pointer itself, so [`Simulator::point_at`] is not enough.
+    fn move_to(ui: &mut Simulator<'_, Message>, at: Point) {
+        ui.point_at(at);
+        let moved = iced::mouse::Event::CursorMoved { position: at };
+        let _ = ui.simulate([iced::Event::Mouse(moved)]);
+    }
+
     /// Move the pointer to `at` and click. A list picks what was last moved over.
     fn click_at(ui: &mut Simulator<'_, Message>, at: Point) {
         click_with(ui, at, iced::mouse::Button::Left);
     }
 
     fn click_with(ui: &mut Simulator<'_, Message>, at: Point, button: iced::mouse::Button) {
-        use iced::mouse::Event::{ButtonPressed, ButtonReleased, CursorMoved};
+        use iced::mouse::Event::{ButtonPressed, ButtonReleased};
 
-        ui.point_at(at);
-        let _ = ui.simulate([iced::Event::Mouse(CursorMoved { position: at })]);
+        move_to(ui, at);
         let _ =
             ui.simulate([ButtonPressed(button), ButtonReleased(button)].map(iced::Event::Mouse));
     }
@@ -11593,10 +11599,10 @@ mod ui_tests {
             let dropdown = dropdown_at(&mut ui, "Language:");
             click_at(&mut ui, dropdown);
             let in_the_list = Point::new(dropdown.x, dropdown.y + 200.0);
-            ui.point_at(in_the_list);
+            move_to(&mut ui, in_the_list);
             let _ = ui.simulate(events);
             click_at(&mut ui, in_the_list);
-            match ui.into_messages().last() {
+            match sent(ui).pop() {
                 Some(Message::SetLanguage(name)) => name,
                 other => panic!("nothing was picked from the list: {other:?}"),
             }
@@ -11638,6 +11644,7 @@ mod ui_tests {
         for label in ["New", "Wrap", "file-0.txt"] {
             places.push((label, ui.find(label).expect(label).bounds().center()));
         }
+        let new = ui.find("New").expect("New").bounds().center();
 
         for (dropdown, on_it) in dropdowns {
             for &(what, place) in &places {
@@ -11645,7 +11652,7 @@ mod ui_tests {
                     let mut ui = simulator(shell.view());
                     click_at(&mut ui, on_it);
                     click_with(&mut ui, place, button);
-                    let _ = ui.click("New").expect("New");
+                    click_at(&mut ui, new);
                     let messages = sent(ui);
                     assert!(
                         matches!(messages[..], [Message::NewTab]),
@@ -11663,7 +11670,7 @@ mod ui_tests {
         let mut ui = simulator(shell.view());
         let dropdown = dropdown_at(&mut ui, "Editor font:");
         click_at(&mut ui, dropdown);
-        ui.point_at(Point::new(700.0, 600.0));
+        move_to(&mut ui, Point::new(700.0, 600.0));
         let _ = ui.simulate([wheel(-3.0)]);
         let messages = sent(ui);
         assert!(messages.is_empty(), "the wheel sent {messages:?}");
@@ -11787,31 +11794,33 @@ mod ui_tests {
         places.push(("a dropdown", dropdown_at(&mut ui, "Language:")));
         places.push(("the text", Point::new(400.0, 600.0)));
         drop(ui);
-        let clicks = [Button::Left, Button::Right]
-            .map(|button| [ButtonPressed(button), ButtonReleased(button)].map(iced::Event::Mouse));
-
         for open in [Message::ContextMenuOpened, Message::ToggleTabsMenu] {
             for &(what, place) in &places {
-                let _ = shell.update(open.clone());
-                let mut ui = simulator(shell.view());
-                ui.point_at(place);
-                let _ = ui.simulate(clicks.concat());
-                let messages = sent(ui);
-                let context = format!("{open:?}, then two clicks on {what}: {messages:?}");
-                assert!(
-                    matches!(
-                        messages[..],
-                        [Message::MenusDismissed, Message::MenusDismissed]
-                    ),
-                    "{context}"
-                );
-                for message in messages {
-                    let _ = shell.update(message);
+                for button in [Button::Left, Button::Right] {
+                    let _ = shell.update(open.clone());
+                    let mut ui = simulator(shell.view());
+                    move_to(&mut ui, place);
+                    let click = [ButtonPressed(button), ButtonReleased(button)];
+                    let _ =
+                        ui.simulate([click, click].concat().into_iter().map(iced::Event::Mouse));
+                    let messages = sent(ui);
+                    let context =
+                        format!("{open:?}, then two clicks on {what} ({button:?}): {messages:?}");
+                    assert!(
+                        matches!(
+                            messages[..],
+                            [Message::MenusDismissed, Message::MenusDismissed]
+                        ),
+                        "{context}"
+                    );
+                    for message in messages {
+                        let _ = shell.update(message);
+                    }
+                    assert!(
+                        shell.context_menu.is_none() && !shell.tabs_menu_open,
+                        "{context}"
+                    );
                 }
-                assert!(
-                    shell.context_menu.is_none() && !shell.tabs_menu_open,
-                    "{context}"
-                );
             }
         }
     }
@@ -11821,7 +11830,7 @@ mod ui_tests {
         let mut shell = shell_with_ten_files();
         let sent_by_the_wheel = |shell: &Shell| {
             let mut ui = simulator(shell.view());
-            ui.point_at(Point::new(400.0, 600.0));
+            move_to(&mut ui, Point::new(400.0, 600.0));
             let _ = ui.simulate([wheel(-3.0)]);
             sent(ui)
         };
@@ -11855,7 +11864,7 @@ mod ui_tests {
             let mut ui = simulator(shell.view());
             let name = format!("file-{hidden}.txt");
             let entry = ui.find(name.as_str()).expect("the entry").bounds();
-            ui.point_at(entry.center());
+            move_to(&mut ui, entry.center());
             let _ = ui.simulate(events);
             click_at(&mut ui, entry.center());
             match sent(ui)[..] {
@@ -11889,18 +11898,26 @@ mod ui_tests {
 
         let hidden = shell.tab_split().overflow[0];
         let _ = shell.update(Message::ToggleTabsMenu);
-        let mut ui = simulator(shell.view());
         let name = format!("file-{hidden}.txt");
-        let entry = ui.find(name.as_str()).expect("the entry").bounds();
-        click_at(&mut ui, entry.center());
+        let entry = simulator(shell.view()).find(name.as_str());
+        let entry = entry.expect("the entry").bounds();
+        let after_a_click_at = |place| {
+            let mut ui = simulator(shell.view());
+            click_at(&mut ui, place);
+            sent(ui)
+        };
+        let messages = after_a_click_at(entry.center());
+        assert!(
+            matches!(messages[..], [Message::TabSelected(tab)] if tab == hidden),
+            "{messages:?}"
+        );
         // The `×` is at the right end of the list, which is 260 px wide and ends 8 px
         // before the window does.
-        click_at(&mut ui, Point::new(1024.0 - 8.0 - 20.0, entry.center_y()));
-        let messages = sent(ui);
-        let [Message::TabSelected(chosen), Message::TabClosed(closed)] = messages[..] else {
-            panic!("{messages:?}");
-        };
-        assert_eq!([chosen, closed], [hidden, hidden]);
+        let messages = after_a_click_at(Point::new(1024.0 - 8.0 - 20.0, entry.center_y()));
+        assert!(
+            matches!(messages[..], [Message::TabClosed(tab)] if tab == hidden),
+            "{messages:?}"
+        );
     }
 
     /// Otherwise the menu would take the first click on an answer, lie on top of a file that

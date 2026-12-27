@@ -10,7 +10,7 @@ use crate::text_editor::{Binding, KeyPress, Status};
 use crate::{Message, on_key, on_window_event};
 use iced::advanced::widget::operation::{Focusable, focusable::focus};
 use iced::advanced::widget::{Id, Operation, Tree, tree};
-use iced::advanced::{Clipboard, Layout, Shell, Widget};
+use iced::advanced::{Clipboard, Layout, Overlay, Shell, Widget};
 use iced::advanced::{input_method, layout, mouse, overlay, renderer};
 use iced::keyboard::{self, Key, Modifiers, key::Named};
 use iced::{Element, Event, Length, Point, Rectangle, Renderer, Size, Theme, Vector};
@@ -83,10 +83,6 @@ struct Keyboard<'a> {
 /// What is remembered from one event to the next.
 #[derive(Default)]
 struct State {
-    /// The list of a dropdown is open. The shell does not know, but iced asks this widget
-    /// for the list before each update. A tooltip would count as a list too, and nothing
-    /// typed would reach the text while it is shown (ADR-0226).
-    list_open: bool,
     /// The screen when the keyboard was last given out.
     seen: Option<Screen>,
     /// The events that wait until the window is made anew, in their order.
@@ -95,26 +91,19 @@ struct State {
     pointer: Option<Point>,
 }
 
-impl State {
-    /// Where the pointer is at `event`. iced only knows where it is `now`, after everything
-    /// that has arrived.
-    fn pointer_at(&mut self, event: &Event, now: mouse::Cursor) -> mouse::Cursor {
-        self.pointer = match event {
-            // While a list is open, iced hides the pointer from everything else (#292).
-            _ if self.list_open => None,
-            Event::Mouse(mouse::Event::CursorMoved { position })
-            | Event::Touch(
-                touch::Event::FingerPressed { position, .. }
-                | touch::Event::FingerMoved { position, .. }
-                | touch::Event::FingerLifted { position, .. }
-                | touch::Event::FingerLost { position, .. },
-            ) => Some(*position),
-            Event::Mouse(mouse::Event::CursorLeft) => None,
-            // The same place has other numbers then.
-            Event::Window(window::Event::Rescaled(_)) => None,
-            _ => self.pointer,
-        };
-        self.pointer.map_or(now, mouse::Cursor::Available)
+/// Where `event` leaves the pointer that was at `before`.
+fn follow(before: Option<Point>, event: &Event) -> Option<Point> {
+    match event {
+        Event::Mouse(mouse::Event::CursorMoved { position })
+        | Event::Touch(
+            touch::Event::FingerPressed { position, .. }
+            | touch::Event::FingerMoved { position, .. }
+            | touch::Event::FingerLifted { position, .. }
+            | touch::Event::FingerLost { position, .. },
+        ) => Some(*position),
+        // With another scale, the same place has other numbers.
+        Event::Mouse(mouse::Event::CursorLeft) | Event::Window(window::Event::Rescaled(_)) => None,
+        _ => before,
     }
 }
 
@@ -173,20 +162,39 @@ impl Keyboard<'_> {
         }
     }
 
-    /// Carry out the shortcut that `event` is or what the window asks for, or give it to the
-    /// widget it is for.
+    /// Give `event` to the widget it is for, or carry out the shortcut that it is or what the
+    /// window asks for.
     #[allow(clippy::too_many_arguments)] // as in `Widget::update`
     fn pass_on(
         &mut self,
         tree: &mut Tree,
         event: &Event,
         layout: Layout<'_>,
-        cursor: mouse::Cursor,
+        mut cursor: mouse::Cursor,
         renderer: &Renderer,
         clipboard: &mut dyn Clipboard,
         shell: &mut Shell<'_, Message>,
         viewport: &Rectangle,
     ) {
+        let content = self.content.as_widget_mut();
+        let inner = &mut tree.children[0];
+        let mut menu_open = self.screen.menu_open;
+        // An open list or menu gets each event first. The shell does not know of a list. A
+        // tooltip would count as one too, and nothing typed would reach the text while it is
+        // shown (ADR-0226).
+        if let Some(mut list) = content.overlay(inner, layout, renderer, viewport, Vector::ZERO) {
+            let list = list.as_overlay_mut();
+            let node = list.layout(renderer, viewport.size());
+            let layout = Layout::new(&node);
+            list.update(event, layout, cursor, renderer, clipboard, shell);
+            if shell.is_event_captured() {
+                return;
+            }
+            menu_open = true;
+            if list.mouse_interaction(layout, cursor, renderer) != mouse::Interaction::None {
+                cursor = mouse::Cursor::Unavailable;
+            }
+        }
         let shortcut = matches!(
             event,
             Event::Keyboard(keyboard::Event::KeyPressed { modifiers, .. })
@@ -208,7 +216,6 @@ impl Keyboard<'_> {
             }
             _ => event,
         };
-        let menu_open = self.screen.menu_open || tree.state.downcast_ref::<State>().list_open;
         // Of an input method only the finished word is typed. The rest goes through, or
         // the unfinished one would stay on the screen.
         let typed = matches!(
@@ -227,8 +234,6 @@ impl Keyboard<'_> {
                     ..
                 })
         );
-        let content = self.content.as_widget_mut();
-        let inner = &mut tree.children[0];
         let mut before = Look::default();
         if may_take_it || shortcut || typed && menu_open {
             content.operate(inner, layout, renderer, &mut before);
@@ -298,10 +303,6 @@ impl Widget<Message, Theme, Renderer> for Keyboard<'_> {
         self.give_out(tree, layout, renderer);
         let state = tree.state.downcast_mut::<State>();
         let waiting = std::mem::take(&mut state.waiting);
-        // An open list keeps a click for itself. Its message tells that there was one.
-        if state.list_open && !shell.is_empty() {
-            self.keys_wait = true;
-        }
         for event in waiting.iter().chain([event]) {
             let state = tree.state.downcast_mut::<State>();
             let waits = match event {
@@ -314,7 +315,9 @@ impl Widget<Message, Theme, Renderer> for Keyboard<'_> {
                 state.waiting.push(event.clone());
                 continue;
             }
-            let cursor = state.pointer_at(event, cursor);
+            state.pointer = follow(state.pointer, event);
+            // iced only knows where the pointer is after everything that has arrived.
+            let cursor = state.pointer.map_or(cursor, mouse::Cursor::Available);
             // With one shell for all, a widget that keeps one event for itself would hide
             // the next one from the others.
             let mut messages = Vec::new();
@@ -322,10 +325,6 @@ impl Widget<Message, Theme, Renderer> for Keyboard<'_> {
             self.pass_on(
                 tree, event, layout, cursor, renderer, clipboard, &mut own, viewport,
             );
-            // It can have opened or closed a list, and no message tells.
-            if is_click(event) {
-                let _ = self.overlay(tree, layout, renderer, viewport, Vector::ZERO);
-            }
             // Without a message the window is not made anew.
             if !own.is_empty() {
                 match event {
@@ -433,21 +432,53 @@ impl Widget<Message, Theme, Renderer> for Keyboard<'_> {
         viewport: &Rectangle,
         translation: Vector,
     ) -> Option<overlay::Element<'b, Message, Theme, Renderer>> {
-        let list = self.content.as_widget_mut().overlay(
-            &mut tree.children[0],
-            layout,
-            renderer,
-            viewport,
-            translation,
-        );
-        tree.state.downcast_mut::<State>().list_open = list.is_some();
-        list
+        let content = self.content.as_widget_mut();
+        let inner = &mut tree.children[0];
+        let list = content.overlay(inner, layout, renderer, viewport, translation)?;
+        Some(overlay::Element::new(Box::new(Above(list))))
+    }
+}
+
+/// An open list or menu, or two of them. iced gives it all events that have arrived before the
+/// window gets the first one. So it leaves them alone, and [`Keyboard::pass_on`] gives it each
+/// one when its turn comes. None of them opens one of its own.
+struct Above<'a>(overlay::Element<'a, Message, Theme, Renderer>);
+
+impl Overlay<Message, Theme, Renderer> for Above<'_> {
+    fn layout(&mut self, renderer: &Renderer, bounds: Size) -> layout::Node {
+        self.0.as_overlay_mut().layout(renderer, bounds)
+    }
+
+    fn operate(&mut self, layout: Layout<'_>, renderer: &Renderer, operation: &mut dyn Operation) {
+        self.0.as_overlay_mut().operate(layout, renderer, operation);
+    }
+
+    fn mouse_interaction(
+        &self,
+        layout: Layout<'_>,
+        cursor: mouse::Cursor,
+        renderer: &Renderer,
+    ) -> mouse::Interaction {
+        let list = self.0.as_overlay();
+        list.mouse_interaction(layout, cursor, renderer)
+    }
+
+    fn draw(
+        &self,
+        renderer: &mut Renderer,
+        theme: &Theme,
+        style: &renderer::Style,
+        layout: Layout<'_>,
+        cursor: mouse::Cursor,
+    ) {
+        let list = self.0.as_overlay();
+        list.draw(renderer, theme, style, layout, cursor);
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::types;
+    use super::{follow, types};
     use crate::{FindField, Message, Shell, on_event};
     use iced::advanced::renderer::Headless;
     use iced::advanced::{Clipboard, clipboard, input_method};
@@ -604,15 +635,12 @@ mod tests {
         }
 
         fn draws(&mut self) {
-            self.event(Event::Window(
-                window::Event::RedrawRequested(Instant::now()),
-            ));
+            self.event(frame());
         }
 
         /// When the widgets want to be drawn again, asked with a new frame.
         fn next_redraw(&mut self) -> window::RedrawRequest {
-            let frame = Event::Window(window::Event::RedrawRequested(Instant::now()));
-            match self.widgets(&[frame], &mut Vec::new()).0 {
+            match self.widgets(&[frame()], &mut Vec::new()).0 {
                 State::Updated { redraw_request, .. } => redraw_request,
                 State::Outdated => panic!("a frame changes nothing on the screen"),
             }
@@ -646,11 +674,7 @@ mod tests {
 
         /// The same with the key at `place`, which types `letter`.
         fn shortcut_at(&mut self, place: Code, letter: &str) {
-            let mut press = character(letter);
-            if let Event::Keyboard(KeyEvent::KeyPressed { physical_key, .. }) = &mut press {
-                *physical_key = Physical::Code(place);
-            }
-            self.holds(Modifiers::COMMAND, press);
+            self.holds(Modifiers::COMMAND, at_key(place, letter));
         }
 
         fn clicks_at(&mut self, place: Point) {
@@ -683,6 +707,13 @@ mod tests {
                 .expect("it is on the screen")
                 .bounds()
                 .center()
+        }
+
+        /// The entry with this text in the right-click menu, which has to be open.
+        fn menu_entry(&self, label: &str) -> Point {
+            // The simulator says where it was before the menu was moved to the pointer.
+            let menu = self.shell.context_menu.expect("the menu is open");
+            self.place_of(label) + (menu - Point::ORIGIN)
         }
 
         /// The dropdown `Editor font:`. Its list covers none of the places in these tests.
@@ -735,6 +766,19 @@ mod tests {
         simulator::press_key(Key::Character(c.into()), Some(c.into()))
     }
 
+    /// The press of the key at `place`, which types `c`.
+    fn at_key(place: Code, c: &str) -> Event {
+        let mut press = character(c);
+        if let Event::Keyboard(KeyEvent::KeyPressed { physical_key, .. }) = &mut press {
+            *physical_key = Physical::Code(place);
+        }
+        press
+    }
+
+    fn frame() -> Event {
+        Event::Window(window::Event::RedrawRequested(Instant::now()))
+    }
+
     fn ctrl(key: &str) -> Event {
         with(Modifiers::COMMAND, character(key))
     }
@@ -751,6 +795,12 @@ mod tests {
         let press = Event::Mouse(ButtonPressed(button));
         let release = Event::Mouse(ButtonReleased(button));
         [moved(from), press, moved(to), release]
+    }
+
+    fn tap(position: Point) -> [Event; 2] {
+        let id = touch::Finger(0);
+        let press = touch::Event::FingerPressed { id, position };
+        [press, touch::Event::FingerLifted { id, position }].map(Event::Touch)
     }
 
     fn tab() -> Event {
@@ -1464,12 +1514,8 @@ mod tests {
         assert!(!app.shell.core.find.open);
         // A tap is a click too.
         let mut app = App::start();
-        let (id, position) = (touch::Finger(0), app.place_of("Find"));
-        app.events(&[
-            Event::Touch(touch::Event::FingerPressed { id, position }),
-            Event::Touch(touch::Event::FingerLifted { id, position }),
-            character("c"),
-        ]);
+        let tap = tap(app.place_of("Find"));
+        app.events(&[&tap[..], &[character("c")]].concat());
         assert_eq!(app.shell.core.find.query, "c");
     }
 
@@ -1486,8 +1532,12 @@ mod tests {
         );
         let click = simulator::click().chain([character("a"), character("b")]);
         let messages = app.messages(&click.collect::<Vec<_>>());
+        // The list is closed when the button is let go, and the text hears of that.
         assert!(
-            matches!(messages[..], [Message::SetLanguage(_)]),
+            matches!(
+                messages[..],
+                [Message::SetLanguage(_), Message::EditorCursorMoved(_)]
+            ),
             "{messages:?}"
         );
         app.carry_out(messages);
@@ -1583,11 +1633,7 @@ mod tests {
         };
         let selected = |app: App| app.shell.active_editor().selection();
         let click: Vec<_> = click_at(IN_THE_TEXT).collect();
-        let (id, position) = (touch::Finger(0), App::start().place_of("Find"));
-        let tap = [
-            Event::Touch(touch::Event::FingerPressed { id, position }),
-            Event::Touch(touch::Event::FingerLifted { id, position }),
-        ];
+        let tap = tap(App::start().place_of("Find"));
         let drag = drag(Button::Left, IN_THE_TEXT, IN_THE_FIRST_LINE);
         for at_once in [2, 3, 9] {
             for mut app in after(&click, at_once) {
@@ -1726,6 +1772,80 @@ mod tests {
         assert_eq!(app.text(), "scat");
     }
 
+    /// #432 and #335. iced gives an open list or menu all that has arrived before anything
+    /// else gets it, and tells it where the pointer is after that.
+    #[test]
+    fn a_click_in_an_open_menu_keeps_its_place_and_its_turn() {
+        let text = || {
+            let mut app = App::start();
+            app.types("one two");
+            app.shortcut("a");
+            app
+        };
+        let menu = || {
+            let mut app = text();
+            app.event(moved(IN_THE_TEXT));
+            app.event(Event::Mouse(ButtonPressed(Button::Right)));
+            app
+        };
+        let list = || {
+            let mut app = text();
+            app.clicks_at(app.dropdown());
+            app
+        };
+        let in_the_list = list().dropdown() + Vector::new(0.0, 80.0);
+        let beside = IN_THE_TEXT + Vector::new(200.0, 0.0);
+        let mut in_the_menu = vec![beside];
+        let entries = ["Cut", "Copy", "Paste", "Select All"];
+        in_the_menu.extend(entries.map(|entry| menu().menu_entry(entry)));
+
+        let click = |at| click_at(at).collect::<Vec<_>>();
+        let letter = [character("a")];
+        let keys = [character("x"), simulator::press_key(Named::Backspace, None)];
+        for (start, places) in [
+            (&menu as &dyn Fn() -> App, &in_the_menu),
+            (&list, &vec![beside, in_the_list]),
+        ] {
+            for (n, &place) in places.iter().enumerate() {
+                let next = places[(n + 1) % places.len()];
+                for events in [
+                    [&keys, &click(place)[..], &letter].concat(),
+                    [&[ctrl("z")], &click(place)[..], &letter].concat(),
+                    [&click(place)[..], &[moved(next)]].concat(),
+                ] {
+                    assert_eq!(busy(start, &events), idle(start, &events), "{events:?}");
+                }
+            }
+        }
+    }
+
+    /// #335. The other tab was closed.
+    #[test]
+    fn a_click_on_a_tab_is_none_on_the_one_that_the_pointer_goes_to() {
+        let mut app = App::start();
+        app.send(opened("/tmp/one.txt", "one"));
+        app.send(opened("/tmp/two.txt", "two"));
+        let [one, two] = ["one.txt", "two.txt"].map(|name| app.place_of(name));
+        // The first `×` is the one of `one.txt`.
+        let close_two = app.place_of("\u{00d7}") + (two - one);
+        app.clicks_and("one.txt", &[moved(close_two)]);
+        assert_eq!((app.shell.core.docs.len(), app.text()), (2, "one"));
+    }
+
+    #[test]
+    fn the_pointer_is_where_the_finger_is() {
+        let (id, position) = (touch::Finger(0), IN_THE_TEXT);
+        for event in [
+            touch::Event::FingerPressed { id, position },
+            touch::Event::FingerMoved { id, position },
+            touch::Event::FingerLifted { id, position },
+            touch::Event::FingerLost { id, position },
+        ] {
+            let at = follow(Some(BESIDE_THE_BUTTONS), &Event::Touch(event));
+            assert_eq!(at, Some(IN_THE_TEXT), "{event:?}");
+        }
+    }
+
     /// #432. While the app draws, more keys can come.
     #[test]
     fn keys_that_wait_come_before_new_ones() {
@@ -1757,6 +1877,20 @@ mod tests {
         )
     }
 
+    /// The app after all `events` have arrived at once.
+    fn busy(start: &dyn Fn() -> App, events: &[Event]) -> String {
+        let mut app = start();
+        app.events(events);
+        state_of(&mut app)
+    }
+
+    /// The app after the `events` have arrived one by one.
+    fn idle(start: &dyn Fn() -> App, events: &[Event]) -> String {
+        let mut app = start();
+        events.iter().for_each(|event| app.event(event.clone()));
+        state_of(&mut app)
+    }
+
     /// #432. Each group of events arrives at once in one app, and one by one in the other.
     /// At the end the window is asked to close.
     #[test]
@@ -1783,11 +1917,6 @@ mod tests {
             let last = groups.len() - 1;
             for (n, (before, drags, after, (pointer, frame))) in groups.into_iter().enumerate() {
                 let mut events: Vec<_> = before.into_iter().map(key).collect();
-                // An open menu hears of a click before the keys that came before it
-                // (ADR-0237).
-                if drags.is_some() && busy.shell.context_menu.is_some() {
-                    events.clear();
-                }
                 if let Some((button, from, to)) = drags {
                     // Two clicks at the same place could be a double-click.
                     let from = from + Vector::new(n as f32 * 7.0 - 14.0, 0.0);

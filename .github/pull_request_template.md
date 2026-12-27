@@ -42,12 +42,12 @@ window. Tick the kinds of tests that fit this change, and say why the others do 
 
 `AGENTS.md` §6 has all commands. Run them with the newest stable Rust (`rustup update stable`).
 
-- [ ] `cargo fmt --all -- --check` is clean.
+- [ ] `cargo fmt --all -- --check` is clean, and so is `cargo fmt --manifest-path crates/core/fuzz/Cargo.toml -- --check`.
 - [ ] `cargo clippy --locked --workspace --all-targets -- -D warnings` is clean.
 - [ ] `cargo test --locked --workspace --all-targets` passes. For a small change the affected crates are enough, named here: …
 - [ ] Coverage is at least 99 %, in total and in each file: `bash scripts/coverage.sh`, and with `PROPTEST_CASES=1` too.
 - [ ] The fuzz targets still build: `cargo metadata --locked --manifest-path crates/core/fuzz/Cargo.toml` and `cargo check --locked --manifest-path crates/core/fuzz/Cargo.toml` pass. The lockfile there is made again if the core's dependencies changed.
-- [ ] Dependencies touched: `LICENSE_AUDIT_ONLINE=1 bash scripts/license-audit.sh --check`, `PACKAGING_DEPS_ONLINE=1 bash scripts/packaging-deps.sh --check` and `cargo audit` are clean, and so are `bash scripts/vendored-crates.sh check` and `audit` if `vendor/` changed. A library that the app loads while it runs is in the deb and rpm lists. Or N/A.
+- [ ] Dependencies touched: `LICENSE_AUDIT_ONLINE=1 bash scripts/license-audit.sh --check`, `PACKAGING_DEPS_ONLINE=1 bash scripts/packaging-deps.sh --check` and `cargo audit` are clean, `bash scripts/no-c-code.sh` passes, and so are `bash scripts/vendored-crates.sh check` and `audit` if `vendor/` changed. A library that the app loads while it runs is in the deb and rpm lists. Or N/A.
 - [ ] Shell touched: the window opens, `bash packaging/smoke-linux.sh binary target/debug/notepad-extra`. Or N/A.
 - [ ] Planning docs: `bash scripts/planning-docs.sh --check` passes.
 - [ ] Packaging files touched: `appstreamcli validate --no-net …` and `desktop-file-validate …` pass. The `packaging.yml` jobs are green on the PR.

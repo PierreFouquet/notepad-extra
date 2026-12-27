@@ -10011,6 +10011,14 @@ mod tests {
         );
     }
 
+    /// The lines of a workflow without its comments.
+    fn without_comments(yaml: &str) -> String {
+        yaml.lines()
+            .filter(|line| !line.trim_start().starts_with('#'))
+            .flat_map(|line| [line.split(" #").next().unwrap_or(line).trim_end(), "\n"])
+            .collect()
+    }
+
     /// The oldest supported version of each system, its floor, is written down once, in
     /// `packaging/support-floors.toml`, and copied by hand to the places that need it
     /// (#135, ADR-0078). Those are the bundle metadata for macOS
@@ -10186,9 +10194,8 @@ mod tests {
                 format!("        platform: [\"ubuntu-{ubuntu}\", \"ubuntu-{ubuntu}-arm\"]\n"),
             ),
         ] {
-            // From the start of a line, so that a comment does not count.
             assert!(
-                read(workflow).contains(&format!("\n{runners}")),
+                without_comments(&read(workflow)).contains(&runners),
                 "{workflow} no longer builds on the ubuntu_min that the floors file names: {runners:?}"
             );
         }

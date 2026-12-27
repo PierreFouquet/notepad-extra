@@ -54,10 +54,15 @@ that nobody sits in front of a frozen window and wonders why.
   the chosen encoding.
 - `Cancel` opens nothing and changes nothing. After `Reload`, the app says again that the file
   changed.
-- Several large files wait in a row. The question says `1 more large file is waiting.` or
-  `N more large files are waiting.`, and the next one is asked about after each answer.
-- An answer counts only for the file that was shown when it was given. A second, late click does not
-  answer for the next file.
+- Several large files wait in a row, in the order in which they were opened. The question says
+  `1 more large file is waiting.` or `N more large files are waiting.`, and the next one is asked about
+  after each answer.
+- If the app is asking about something else when a large file is opened or loaded again, the question about
+  the file comes first, and the other one comes back after it (ADR-0275). So does a file that is opened
+  again while it waits behind another question.
+- An answer counts only for the file that was shown when it was given, and only when the question has been
+  on the screen for half a second. So a second click while the first file loads does not answer for the
+  next one (ADR-0273).
 - The question about an open file goes away if its tab is closed or saved, or if its file is read
   once more.
 
@@ -88,8 +93,6 @@ that nobody sits in front of a frozen window and wonders why.
 - #366: a very large text from a command or a pipe, as with `notepad-extra <(some command)`, cannot
   be opened. It can be read only once, and the app has done that before it asks. A yes shows an
   error.
-- #305: a second click on `Open anyway` or `Load anyway` while the first file loads also answers for
-  the next one.
 - #323: `Load anyway` while the tab is still being saved to the same file can read a file that is
   only half written. The tab then counts as unsaved, but the next save writes that half.
 - #138: a jump far down in a file with highlighting, for example with Ctrl+End, can take very long:
@@ -137,6 +140,7 @@ that nobody sits in front of a frozen window and wonders why.
   `tests::saving_a_tab_withdraws_the_question_about_loading_it_again`,
   `tests::a_file_that_arrives_after_its_tab_was_saved_under_another_name_is_ignored`,
   `tests::a_question_about_loading_again_goes_when_its_tab_has_no_use_for_it`.
+- Half a second before an answer: the tests are in the spec for [unsaved changes](unsaved-changes.md).
 - Several files: `tests::a_second_gated_file_waits_behind_the_first_instead_of_replacing_it`,
   `tests::opening_one_gated_file_still_offers_the_next`,
   `tests::an_answer_for_a_file_the_bar_no_longer_shows_is_ignored`,
@@ -144,6 +148,7 @@ that nobody sits in front of a frozen window and wonders why.
   `tests::a_question_about_loading_again_does_not_stand_for_opening_the_file`,
   `tests::a_waiting_file_that_measured_differently_is_not_looked_up`,
   `tests::two_large_files_that_are_gone_are_still_two`,
+  `tests::questions::a_file_that_the_user_opens_or_loads_is_asked_about_first`,
   `ui_tests::large_file_bar_shows_the_file_its_buttons_answer_for`,
   `ui_tests::large_file_bar_offers_the_next_queued_file_after_cancel`.
 - Editing: `text_editor::tests::many_lines_go_in_and_out_at_once`,
@@ -179,3 +184,5 @@ that nobody sits in front of a frozen window and wonders why.
 | #410 | A large file that is opened again while its question waits is not asked about again | accepted |
 | #524 | The test for #321 allows 5 seconds instead of 1, so that it does not fail on a busy computer | accepted |
 | #486 | All fonts are tried only once for each character that no font has. So a line of words with such characters, for example rare Chinese ones, no longer freezes the app for seconds | accepted |
+| #305 | The app ignores an answer that comes within about half a second after a question or message with buttons appears (ADR-0273). So a double click on `Open anyway` or `Load anyway` no longer answers for the next file too | accepted |
+| #305 | The question about a large file that was just opened or loaded again comes before one about something else, which waits until it is answered (ADR-0275) | accepted |

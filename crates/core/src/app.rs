@@ -215,12 +215,13 @@ pub struct State {
     /// file of that tab.
     pending_close: Vec<TabId>,
     /// The documents that are being saved before the app quits (#69). `None` if the
-    /// app is not quitting. Each [`Message::FileSaved`] takes one out, and
-    /// [`go_on_quitting`] says what comes after the last one and after the last of
-    /// `saves`. A [`Message::SaveAbandoned`] for one of them calls quitting off, and so
-    /// does any [`Message::SaveFailed`] unless the same document has a newer save for that
-    /// file. So does a [`Message::SaveHeldBack`] that nobody can be asked about. The app then
-    /// stays open (ADR-0042).
+    /// app is not quitting. Each [`Message::FileSaved`] takes one out, and so does closing
+    /// its tab ([`remove_doc`]). [`go_on_quitting`] says what comes after the last one and
+    /// after the last of `saves`. A [`Message::SaveAbandoned`] for one of them, or for one that
+    /// "Save all" has yet to come to, calls quitting off, and so does any
+    /// [`Message::SaveFailed`] unless the same document has a newer save for that file. So does
+    /// a [`Message::SaveHeldBack`] that nobody can be asked about, and a file that opens (#516).
+    /// The app then stays open (ADR-0042).
     pending_quit: Option<Vec<TabId>>,
     /// Whether that is for "Save all". Only then does the app ask about overwriting files
     /// that have changed on disk (ADR-0171).
@@ -293,14 +294,20 @@ impl State {
         self.font_size
     }
 
-    /// Whether a tab or the app is about to close and waits for an open document to be
-    /// saved first. A tab that was closed in the meantime does not count, unless its file
-    /// is still being written and the app waits for that.
+    /// Whether a tab or the app is about to close and waits for a save first.
     pub fn closing_waits_for_save(&self) -> bool {
-        let is_open = |id: &TabId| self.docs.iter().any(|d| d.id == *id);
-        let quitting = self.pending_quit.as_ref();
-        quitting.is_some_and(|ids| !self.saves.is_empty() || ids.iter().any(is_open))
-            || self.pending_close.iter().any(is_open)
+        self.pending_quit.is_some() || !self.pending_close.is_empty()
+    }
+
+    /// Whether document `id` is open and has unsaved changes.
+    pub fn is_unsaved(&self, id: TabId) -> bool {
+        self.docs.iter().any(|d| d.id == id && d.dirty())
+    }
+
+    /// The documents with unsaved changes.
+    pub fn unsaved(&self) -> Vec<TabId> {
+        let unsaved = self.docs.iter().filter(|d| d.dirty());
+        unsaved.map(|d| d.id).collect()
     }
 
     /// Whether a save of document `id` has not ended yet. Until then, a change of its file
@@ -483,14 +490,16 @@ pub enum Message {
     OpenRequested,
     /// The user has chosen a file to open, in the dialog or by dropping it. If it is open
     /// already, this goes to its tab (ADR-0221), and a tab that was going to close after
-    /// a save stays open (#409). Otherwise the shell reads it ([`Effect::ReadFile`]).
+    /// a save stays open (#409). Otherwise the shell reads it ([`Effect::ReadFile`]). If the
+    /// app was going to quit after a save, it stays open too (#516).
     OpenPathChosen(PathBuf),
     /// The shell has read a file that the user chose or dropped. It has detected
     /// `encoding` from the bytes ([`crate::encoding::decode`]). `lossy` says whether
     /// some of them are not valid in it, so that `content` has U+FFFD in their place
     /// (#214). `disk` is the file's fingerprint at that moment, and what the watch
     /// reports later is compared with it (#51). `None` if the shell could not get one.
-    /// If the file has got a tab in the meantime, this only goes to it (ADR-0221).
+    /// If the file has got a tab in the meantime, this only goes to it (ADR-0221). If not, and
+    /// the app is going to quit after a save, it stays open (#516).
     FileLoaded {
         path: PathBuf,
         content: String,
@@ -602,15 +611,16 @@ pub enum Message {
     QuitRequested,
     /// The user chose to quit without saving (#69): [`Effect::Quit`] follows at once, or
     /// after the last save that is still on its way (#353). If something is changed until
-    /// then, [`Effect::ConfirmQuit`] asks again.
-    QuitDiscardAll,
+    /// then, [`Effect::ConfirmQuit`] asks again. It also does if a document is unsaved that
+    /// is not in `counted`, the ones that the question was about (#448).
+    QuitDiscardAll { counted: Vec<TabId> },
     /// The user chose to save every unsaved document before quitting (#69). Each
     /// one is written, or a path is asked for first if it has none
     /// (`PickSavePath`). After that come the ones that a save has to ask about first,
-    /// with one [`Effect::ConfirmOverwrite`] at a time. The [`Message::FileSaved`]
-    /// for the last one quits the app, or asks again with [`Effect::ConfirmQuit`] if
-    /// something is unsaved by then. If one save is cancelled or fails
-    /// ([`Message::SaveAbandoned`], [`Message::SaveFailed`]), the app stays open.
+    /// with one [`Effect::ConfirmOverwrite`] at a time. When the last one is saved or
+    /// closed, the app quits, or asks again with [`Effect::ConfirmQuit`] if something is
+    /// unsaved by then. If one save is cancelled or fails ([`Message::SaveAbandoned`],
+    /// [`Message::SaveFailed`]), the app stays open.
     QuitSaveAll,
 
     // ---- Find / Replace / Go-to-line (#33) ----
@@ -833,14 +843,13 @@ pub enum Effect {
     /// also comes after [`Message::TabCloseSave`] if there are some again when the file
     /// is written. The shell asks what to do and answers with
     /// [`Message::TabCloseSave`], [`Message::TabCloseDiscard`], or nothing to cancel.
-    /// `title` is the document's name, for the question.
-    ConfirmClose { id: TabId, title: String },
-    /// The user wants to quit while `dirty` documents have unsaved changes (#69). This
-    /// also comes after [`Message::QuitSaveAll`] if something is still unsaved when the
-    /// last file is written. The shell shows one question for all of them, with their
+    ConfirmClose { id: TabId },
+    /// The user wants to quit while documents have unsaved changes (#69). This also comes
+    /// after [`Message::QuitSaveAll`] if something is still unsaved when the last file is
+    /// written. The shell shows one question for all of [`State::unsaved`], with their
     /// number and the buttons "Save all", "Discard all" and "Cancel". It answers with
     /// [`Message::QuitSaveAll`], [`Message::QuitDiscardAll`], or nothing to cancel.
-    ConfirmQuit { dirty: usize },
+    ConfirmQuit,
     /// A save would overwrite the file of document `id`, which has changed on disk
     /// since we loaded or saved it (ADR-0271), or has bytes that could not be read
     /// ([`Document::lossy`], ADR-0224), or both. The shell must ask the user first.
@@ -867,6 +876,14 @@ pub enum Effect {
 
 /// Apply `message` to `state`, returning the effects the shell must run.
 pub fn update(state: &mut State, message: Message) -> Vec<Effect> {
+    let mut effects = apply(state, message);
+    // Any message can end what quitting waits for (#313).
+    effects.extend(go_on_quitting(state));
+    effects
+}
+
+/// What `message` does, without [the next step of quitting](go_on_quitting).
+fn apply(state: &mut State, message: Message) -> Vec<Effect> {
     match message {
         Message::NewTab => {
             let id = state.alloc_id();
@@ -878,15 +895,19 @@ pub fn update(state: &mut State, message: Message) -> Vec<Effect> {
 
         Message::OpenRequested => vec![Effect::PickOpenPath],
 
-        Message::OpenPathChosen(path) => match state.tab_of(&path) {
-            Some(index) => {
-                // The user has asked for the file, so its tab no longer waits to close (#409).
-                let id = state.docs[index].id;
-                state.pending_close.retain(|&pending| pending != id);
-                update(state, Message::TabSelected(index))
+        // The user has asked for the file, so neither the app (#516) nor its tab (#409) waits
+        // to close any more.
+        Message::OpenPathChosen(path) => {
+            state.pending_quit = None;
+            match state.tab_of(&path) {
+                Some(index) => {
+                    let id = state.docs[index].id;
+                    state.pending_close.retain(|&pending| pending != id);
+                    apply(state, Message::TabSelected(index))
+                }
+                None => vec![Effect::ReadFile(FileToRead::opening(path))],
             }
-            None => vec![Effect::ReadFile(FileToRead::opening(path))],
-        },
+        }
 
         Message::FileLoaded {
             path,
@@ -898,8 +919,9 @@ pub fn update(state: &mut State, message: Message) -> Vec<Effect> {
             // It may have got a tab while it was being read (ADR-0221). `disk` may be out
             // of date by now, so it says nothing about that tab.
             if let Some(index) = state.tab_of(&path) {
-                return update(state, Message::TabSelected(index));
+                return apply(state, Message::TabSelected(index));
             }
+            state.pending_quit = None; // the user may have agreed to load it only now (#516)
             let (eol, normalized) = EndOfLine::normalize(content);
             let language = notepad_syntax::detect(&path.to_string_lossy());
 
@@ -910,7 +932,7 @@ pub fn update(state: &mut State, message: Message) -> Vec<Effect> {
                 // The file takes the place of the untouched blank tab (ADR-0039), and a
                 // language picked there is dropped (ADR-0132). The file still gets an id
                 // of its own: a save dialog may be open for the blank tab.
-                state.docs.clear();
+                remove_doc(state, 0);
             }
             let id = state.alloc_id();
             let mut doc = Document::blank(id);
@@ -1035,7 +1057,7 @@ pub fn update(state: &mut State, message: Message) -> Vec<Effect> {
                 let same_file = |d: &&Document| d.id != id && d.path.as_ref() == Some(&path);
                 let others = state.docs.iter().filter(same_file).map(|d| d.id);
                 for id in others.collect::<Vec<_>>() {
-                    update(state, Message::DiskChanged { id, meta: Ok(disk) });
+                    apply(state, Message::DiskChanged { id, meta: Ok(disk) });
                 }
             }
             let mut question = None;
@@ -1082,7 +1104,6 @@ pub fn update(state: &mut State, message: Message) -> Vec<Effect> {
             let mut fx = title_effect(state);
             fx.extend(next_write(state, &path));
             fx.extend(question);
-            fx.extend(go_on_quitting(state));
             fx
         }
 
@@ -1123,7 +1144,7 @@ pub fn update(state: &mut State, message: Message) -> Vec<Effect> {
             let is_its_file = |d: &&Document| d.id == id && d.path.as_ref() == Some(&path);
             let mut fx = vec![];
             if state.docs.iter().any(|d| is_its_file(&d)) {
-                fx = update(state, Message::DiskChanged { id, meta: found });
+                fx = apply(state, Message::DiskChanged { id, meta: found });
             }
             let is_newer = |save: &Save| save.id == Some(id) && save.path == path;
             if state.docs.iter().any(|d| is_its_file(&d) && d.lossy())
@@ -1163,7 +1184,6 @@ pub fn update(state: &mut State, message: Message) -> Vec<Effect> {
                 if can_wait {
                     // "Save all" asks about one file after the other.
                     pending.retain(|&pid| pid != id);
-                    fx.extend(go_on_quitting(state));
                     return fx;
                 }
                 pending.push(id);
@@ -1174,12 +1194,15 @@ pub fn update(state: &mut State, message: Message) -> Vec<Effect> {
 
         Message::SaveAbandoned { id } => {
             state.pending_close.retain(|&pending| pending != id);
-            // If a save is cancelled while all documents are saved for quitting (#69),
-            // the app does not quit, and every tab stays open (ADR-0042).
-            if state
-                .pending_quit
-                .as_ref()
-                .is_some_and(|pending| pending.contains(&id))
+            // If a save is cancelled while all documents are saved for quitting (#69), the app
+            // does not quit, and every tab stays open (ADR-0042). That goes for one that "Save
+            // all" has not come to yet, too: its question can be older (ADR-0275).
+            let is_left = state.saves_all && state.is_unsaved(id);
+            if is_left
+                || state
+                    .pending_quit
+                    .as_ref()
+                    .is_some_and(|pending| pending.contains(&id))
             {
                 state.pending_quit = None;
             }
@@ -1230,9 +1253,12 @@ pub fn update(state: &mut State, message: Message) -> Vec<Effect> {
             quit_or_ask(state)
         }
 
-        Message::QuitDiscardAll => {
-            state.pending_close.clear();
-            state.discarded = state.docs.iter().map(|d| (d.id, d.revision)).collect();
+        Message::QuitDiscardAll { counted } => {
+            state.discarded.clear(); // an earlier answer no longer counts
+            if state.unsaved().iter().all(|id| counted.contains(id)) {
+                state.pending_close.clear();
+                state.discarded = state.docs.iter().map(|d| (d.id, d.revision)).collect();
+            }
             quit_or_ask(state)
         }
 
@@ -1253,7 +1279,6 @@ pub fn update(state: &mut State, message: Message) -> Vec<Effect> {
             }
             state.pending_quit = Some(pending);
             state.saves_all = true;
-            effects.extend(go_on_quitting(state));
             effects
         }
 
@@ -1646,8 +1671,7 @@ fn quit_or_ask(state: &mut State) -> Vec<Effect> {
     state.saves_all = false;
     let is_given_up = |d: &Document| state.discarded.contains(&(d.id, d.revision));
     if state.docs.iter().any(|d| d.dirty() && !is_given_up(d)) {
-        let dirty = state.docs.iter().filter(|d| d.dirty()).count();
-        return vec![Effect::ConfirmQuit { dirty }];
+        return vec![Effect::ConfirmQuit];
     }
     if state.saves.is_empty() {
         return vec![Effect::Quit];
@@ -1714,10 +1738,7 @@ fn close_or_ask(state: &mut State, index: usize) -> Option<Effect> {
     state.pending_close.retain(|&pending| pending != doc.id);
     if doc.dirty() {
         state.discarded.clear();
-        return Some(Effect::ConfirmClose {
-            id: doc.id,
-            title: doc.title().into_owned(),
-        });
+        return Some(Effect::ConfirmClose { id: doc.id });
     }
     if state.is_being_saved(doc.id) {
         state.pending_close.push(doc.id);
@@ -1728,11 +1749,21 @@ fn close_or_ask(state: &mut State, index: usize) -> Option<Effect> {
     None
 }
 
-/// Remove the document at `index`. If it was the only one, a blank one takes its
+/// Take the document at `index` out of the list. It needs no saving any more, so nothing
+/// waits for that (#313). A save that is running already goes on (ADR-0249).
+fn remove_doc(state: &mut State, index: usize) {
+    let id = state.docs.remove(index).id;
+    state.pending_close.retain(|&pending| pending != id);
+    if let Some(pending) = &mut state.pending_quit {
+        pending.retain(|&pending| pending != id);
+    }
+}
+
+/// Close the document at `index`. If it was the only one, a blank one takes its
 /// place. `active` stays inside the list, and if an earlier tab is removed, the
 /// same document stays active. The caller updates find and the title.
 fn close_doc_at(state: &mut State, index: usize) {
-    state.docs.remove(index);
+    remove_doc(state, index);
     if state.docs.is_empty() {
         let id = state.alloc_id();
         state.docs.push(Document::blank(id));
@@ -2515,7 +2546,7 @@ mod tests {
         update(&mut s, Message::Edited("newer".into()));
         let fx = update(&mut s, write_done(&save));
         assert_eq!(s.active_doc().id, id, "the new text would be lost");
-        assert_eq!(confirm_close(&fx), Some((id, "a.txt")));
+        assert_eq!(confirm_close(&fx), Some(id));
         // The user presses "Cancel". A later save then does not close the tab.
         let save = update(&mut s, Message::SaveRequested);
         update(&mut s, write_done(&save));
@@ -2531,7 +2562,7 @@ mod tests {
         update(&mut s, Message::Edited("newer".into()));
         let fx = update(&mut s, write_done(&save));
         assert!(!has_quit(&fx), "the new text would be lost");
-        assert_eq!(confirm_quit(&fx), Some(1));
+        assert_eq!(confirm_quit(&s, &fx), Some(1));
     }
 
     #[test]
@@ -3084,10 +3115,10 @@ mod tests {
         update(s, Message::TabClosed(id))
     }
 
-    /// The `(id, title)` of the `ConfirmClose` among the effects, if there is one.
-    fn confirm_close(fx: &[Effect]) -> Option<(TabId, &str)> {
+    /// The tab of the `ConfirmClose` among the effects, if there is one.
+    fn confirm_close(fx: &[Effect]) -> Option<TabId> {
         fx.iter().find_map(|e| match e {
-            Effect::ConfirmClose { id, title } => Some((*id, title.as_str())),
+            Effect::ConfirmClose { id } => Some(*id),
             _ => None,
         })
     }
@@ -3110,11 +3141,10 @@ mod tests {
         let id = s.active_doc().id;
         update(&mut s, Message::NewTab); // another tab is active
         let fx = close_tab(&mut s, 0);
-        // The tab stays, and the shell is asked to show the question with the
-        // document's name.
+        // The tab stays, and the shell is asked to show the question about it.
         assert_eq!(s.docs.len(), 2);
         assert!(s.docs[0].dirty());
-        assert_eq!(confirm_close(&fx), Some((id, "a.txt")));
+        assert_eq!(confirm_close(&fx), Some(id));
     }
 
     #[test]
@@ -3338,13 +3368,16 @@ mod tests {
         fx.iter().any(|e| matches!(e, Effect::Quit))
     }
 
-    /// The number of unsaved documents in the `ConfirmQuit` among the effects, if
-    /// there is one.
-    fn confirm_quit(fx: &[Effect]) -> Option<usize> {
-        fx.iter().find_map(|e| match e {
-            Effect::ConfirmQuit { dirty } => Some(*dirty),
-            _ => None,
-        })
+    /// The number of unsaved documents that the question about quitting is about, if the
+    /// effects ask it.
+    fn confirm_quit(s: &State, fx: &[Effect]) -> Option<usize> {
+        fx.contains(&Effect::ConfirmQuit).then(|| s.unsaved().len())
+    }
+
+    /// The user answers "Discard all", and the question has counted all that is unsaved.
+    fn discard_all(s: &mut State) -> Vec<Effect> {
+        let counted = s.unsaved();
+        update(s, Message::QuitDiscardAll { counted })
     }
 
     #[test]
@@ -3364,7 +3397,7 @@ mod tests {
         // The shell is asked to show the question, and nothing else happens. As
         // when closing one unsaved tab, no document goes away before the user has
         // answered.
-        assert_eq!(confirm_quit(&fx), Some(1));
+        assert_eq!(confirm_quit(&s, &fx), Some(1));
         assert!(!has_quit(&fx));
         assert_eq!(s.docs.len(), 1);
         assert!(s.active_doc().dirty());
@@ -3378,7 +3411,7 @@ mod tests {
         update(&mut s, Message::Edited("unsaved".into()));
         update(&mut s, Message::AboutOpened);
         let fx = update(&mut s, Message::QuitRequested);
-        assert_eq!(confirm_quit(&fx), Some(1));
+        assert_eq!(confirm_quit(&s, &fx), Some(1));
         assert!(!s.about_open());
     }
 
@@ -3391,15 +3424,54 @@ mod tests {
         update(&mut s, Message::NewTab);
         update(&mut s, Message::Edited("y".into())); // doc 2: dirty
         let fx = update(&mut s, Message::QuitRequested);
-        assert_eq!(confirm_quit(&fx), Some(2), "two of the three are dirty");
+        assert_eq!(confirm_quit(&s, &fx), Some(2), "two of the three are dirty");
+        let unsaved: Vec<bool> = s.docs.iter().map(|d| s.is_unsaved(d.id)).collect();
+        assert_eq!(unsaved, [false, true, true]);
+        assert!(!s.is_unsaved(s.next_id), "there is no such tab");
     }
 
     #[test]
     fn discard_all_on_quit_exits() {
         let mut s = State::default();
         update(&mut s, Message::Edited("throwaway".into()));
-        let fx = update(&mut s, Message::QuitDiscardAll);
+        let fx = discard_all(&mut s);
         assert_eq!(fx, vec![Effect::Quit]);
+    }
+
+    #[test]
+    fn discard_all_asks_again_about_a_document_that_the_question_had_not_counted() {
+        // Regression (#448): the text that the question had not counted was gone.
+        let mut s = State::default();
+        load(&mut s, "/t/a.txt", "a");
+        let a = s.active_doc().id;
+        update(&mut s, Message::Edited("counted".into()));
+        let save = update(&mut s, Message::TabCloseSave(a));
+        load(&mut s, "/t/b.txt", "b");
+        update(&mut s, Message::Edited("not counted".into()));
+        let b = s.active_doc().id;
+        let discard = |s: &mut State, counted: &[TabId]| {
+            let counted = counted.to_vec();
+            update(s, Message::QuitDiscardAll { counted })
+        };
+        let fx = discard(&mut s, &[a]);
+        assert_eq!(fx, [Effect::ConfirmQuit]);
+        assert_eq!(s.unsaved().len(), 2);
+        // Nothing else has changed: the first tab still closes when it is saved.
+        let mut cancelled = s.clone();
+        update(&mut cancelled, write_done(&save));
+        assert_eq!(cancelled.docs.len(), 1);
+        // For both, the app waits for the save. An answer about fewer after that asks again too.
+        assert_eq!(discard(&mut s, &[a, b]), []);
+        let fx = discard(&mut s, &[a]);
+        assert_eq!(fx, [Effect::ConfirmQuit]);
+        assert_eq!(s.unsaved().len(), 2);
+        assert!(!has_quit(&update(&mut s, write_done(&save))));
+        // As many are unsaved as the question said, but another one.
+        let fx = discard(&mut s, &[a]);
+        assert_eq!(fx, [Effect::ConfirmQuit]);
+        assert_eq!(s.unsaved().len(), 1);
+        // If fewer are unsaved than the question said, nothing more is lost.
+        assert!(has_quit(&discard(&mut s, &[a, b])));
     }
 
     #[test]
@@ -3561,9 +3633,9 @@ mod tests {
             let fx = update(&mut s, Message::QuitRequested);
             if expected == 0 {
                 prop_assert!(has_quit(&fx));
-                prop_assert!(confirm_quit(&fx).is_none());
+                prop_assert!(confirm_quit(&s, &fx).is_none());
             } else {
-                prop_assert_eq!(confirm_quit(&fx), Some(expected));
+                prop_assert_eq!(confirm_quit(&s, &fx), Some(expected));
                 prop_assert!(!has_quit(&fx));
             }
         }
@@ -5398,9 +5470,10 @@ mod tests {
         let mut s = State::default();
         let id = kept_mine(&mut s);
         let fx = close_tab(&mut s, 0);
-        assert!(matches!(fx.as_slice(), [Effect::ConfirmClose { id: asked, .. }] if *asked == id));
+        assert!(matches!(fx.as_slice(), [Effect::ConfirmClose { id: asked }] if *asked == id));
         let fx = update(&mut s, Message::QuitRequested);
-        assert_eq!(fx, [Effect::ConfirmQuit { dirty: 1 }]);
+        assert_eq!(fx, [Effect::ConfirmQuit]);
+        assert_eq!(s.unsaved().len(), 1);
         // An edit that is taken back does not make it a saved one either.
         update(&mut s, Message::Edited("abcd".into()));
         update(&mut s, Message::Undo);
@@ -5744,9 +5817,13 @@ mod tests {
             let save = type_and_save(&mut s, "mine\n");
             way(&mut s, id);
             let selected = s.active_doc().id;
-            update(&mut s, Message::QuitDiscardAll);
+            let counted = s.unsaved();
+            discard_all(&mut s);
             let fx = update(&mut s, end(&save));
             assert!(!fx.contains(&Effect::Quit) && !s.closing_waits_for_save());
+            // "Discard all" for the question from before is not about this text.
+            let fx = update(&mut s, Message::QuitDiscardAll { counted });
+            assert_eq!(fx, [Effect::ConfirmQuit]);
 
             let doc = s.docs.last().expect("a tab");
             let new_tab = doc.id;
@@ -5757,7 +5834,7 @@ mod tests {
             // The app asks about it, and a save asks for a name. So the file of the other
             // program is never overwritten without a question.
             let fx = update(&mut s, Message::QuitRequested);
-            assert!(matches!(fx[..], [Effect::ConfirmQuit { .. }]), "{fx:?}");
+            assert_eq!(fx, [Effect::ConfirmQuit]);
             let fx = update(&mut s, Message::TabCloseSave(new_tab));
             assert_eq!(fx, [Effect::PickSavePath { id: new_tab }]);
         }
@@ -5998,7 +6075,7 @@ mod tests {
         // The app quits while a file is being saved, with and without unsaved text in it.
         for (text, quit) in [
             ("old", Message::QuitRequested),
-            ("mine", Message::QuitDiscardAll),
+            ("mine", Message::QuitDiscardAll { counted: vec![id] }),
         ] {
             let mut s = opened.clone();
             let save = type_and_save(&mut s, text);
@@ -6311,6 +6388,124 @@ mod tests {
     }
 
     #[test]
+    fn closing_the_tab_that_quitting_waits_for_goes_on_with_the_next_file() {
+        // Regression (#313): the app asked about nothing more and stayed open.
+        let mut s = State::default();
+        let [a, b] = ["/t/a.txt", "/t/b.txt"].map(|path| edited_and_changed_on_disk(&mut s, path));
+        assert_eq!(asked(&update(&mut s, Message::QuitSaveAll)), [a]);
+        let fx = update(&mut s, Message::TabCloseDiscard(a));
+        assert_eq!((asked(&fx), has_quit(&fx)), (vec![b], false));
+        // An answer about the closed tab can still arrive, and does not matter.
+        update(&mut s, Message::SaveAbandoned { id: a });
+        let answer = Message::OverwriteConfirmed { id: a, look: None };
+        assert_eq!(update(&mut s, answer), []);
+        // Without a next file, the app closes.
+        let mut last = s.clone();
+        assert!(has_quit(&update(&mut last, Message::TabCloseDiscard(b))));
+        assert!(has_quit(&saved(&mut s, b, "/t/b.txt")));
+
+        // The file picker is open for an `Untitled` tab. Without its text, the tab closes
+        // without a question. The answer from the picker comes later.
+        for text in ["scratch", ""] {
+            let mut s = State::default();
+            let c = edited_and_changed_on_disk(&mut s, "/t/c.txt");
+            update(&mut s, Message::NewTab);
+            let untitled = s.active_doc().id;
+            update(&mut s, Message::Edited("scratch".into()));
+            let fx = update(&mut s, Message::QuitSaveAll);
+            assert_eq!(fx, [Effect::PickSavePath { id: untitled }]);
+            update(&mut s, Message::Edited(text.into()));
+            let close = match text {
+                "" => Message::TabClosed(untitled),
+                _ => Message::TabCloseDiscard(untitled),
+            };
+            assert_eq!(asked(&update(&mut s, close)), [c]);
+            update(&mut s, Message::SaveAbandoned { id: untitled });
+            assert!(has_quit(&saved(&mut s, c, "/t/c.txt")));
+        }
+
+        // A file takes the place of the tab. That keeps the app open (#516).
+        let mut s = State::default();
+        update(&mut s, Message::Edited("a".into()));
+        update(&mut s, Message::QuitSaveAll);
+        update(&mut s, Message::Edited("".into()));
+        assert!(!has_quit(&load(&mut s, "/t/d.txt", "d")));
+        assert_eq!(s.docs.len(), 1);
+        assert!(!s.closing_waits_for_save());
+    }
+
+    #[test]
+    fn a_file_that_is_opened_while_the_app_waits_to_close_keeps_it_open() {
+        // Regression (#516): the app closed as soon as the save was done.
+        let quits = |s: &State| {
+            let counted = s.unsaved();
+            [Message::QuitSaveAll, Message::QuitDiscardAll { counted }]
+        };
+        let file = |path: &str| Message::OpenPathChosen(path.into());
+        for way in 0..2 {
+            let mut s = State::default();
+            load(&mut s, "/t/a.txt", "a");
+            update(&mut s, Message::Edited("mine".into()));
+            let writes = update(&mut s, Message::SaveRequested);
+            let quit = quits(&s)[way].clone();
+            assert!(!has_quit(&update(&mut s, quit)), "it waits for the save");
+
+            // Without a file, it closes.
+            assert!(has_quit(&update(&mut s.clone(), write_done(&writes))));
+            // The save can end before the new file is read. Its own file needs no reading.
+            for path in ["/t/b.txt", "/t/a.txt"] {
+                let mut s = s.clone();
+                update(&mut s, file(path));
+                assert!(!has_quit(&update(&mut s, write_done(&writes))), "{path}");
+                assert!(s.docs.iter().all(|d| !d.dirty()));
+                // The next Ctrl+Q closes the app as always.
+                assert!(has_quit(&update(&mut s, Message::QuitRequested)));
+            }
+            // A large file opens when the user agrees, and was asked for before that.
+            load(&mut s, "/t/large.txt", "large");
+            assert!(!has_quit(&update(&mut s, write_done(&writes))));
+        }
+    }
+
+    #[test]
+    fn closing_a_tab_does_not_quit_before_the_other_tabs_are_done() {
+        let mut s = State::default();
+        let changed = edited_and_changed_on_disk(&mut s, "/t/a.txt");
+        load(&mut s, "/t/b.txt", "b");
+        let slow = s.active_doc().id;
+        update(&mut s, Message::Edited("slow".into()));
+        let [first, second] = ["first", "second"].map(|text| {
+            update(&mut s, Message::NewTab);
+            update(&mut s, Message::Edited(text.into()));
+            s.active_doc().id
+        });
+        let writes_slow = update(&mut s, Message::QuitSaveAll);
+        assert_eq!(writes(&writes_slow), [("/t/b.txt", "slow")]);
+        let nothing_more = |s: &mut State, message| {
+            let fx = update(s, message);
+            assert_eq!(fx, title_effect(s));
+            assert!(s.closing_waits_for_save());
+        };
+        // A file picker is still open for the second tab.
+        let mut other = s.clone();
+        nothing_more(&mut other, write_done(&writes_slow));
+        nothing_more(&mut other, Message::TabCloseDiscard(first));
+        let fx = update(&mut other, Message::TabCloseDiscard(second));
+        assert_eq!(asked(&fx), [changed]);
+        // The write of a closed tab is not cut off (ADR-0249).
+        for id in [first, slow, second] {
+            nothing_more(&mut s, Message::TabCloseDiscard(id));
+        }
+        assert_eq!(asked(&update(&mut s, write_done(&writes_slow))), [changed]);
+        // A tab that was changed since then is asked about.
+        update(&mut s, Message::NewTab);
+        update(&mut s, Message::Edited("typed later".into()));
+        let fx = update(&mut s, Message::TabCloseDiscard(changed));
+        assert_eq!((has_quit(&fx), confirm_quit(&s, &fx)), (false, Some(1)));
+        assert!(!s.closing_waits_for_save());
+    }
+
+    #[test]
     fn quitting_asks_again_about_what_was_typed_while_a_question_was_open() {
         let mut s = State::default();
         let a = edited_and_changed_on_disk(&mut s, "/t/a.txt");
@@ -6319,7 +6514,7 @@ mod tests {
         update(&mut s, Message::Edited("typed later".into()));
         let fx = saved(&mut s, a, "/t/a.txt");
         assert!(!has_quit(&fx), "the new text would be lost");
-        assert_eq!(confirm_quit(&fx), Some(1));
+        assert_eq!(confirm_quit(&s, &fx), Some(1));
     }
 
     #[test]
@@ -6335,10 +6530,8 @@ mod tests {
 
         let id = edited_and_changed_on_disk(&mut s, "/t/b.txt");
         update(&mut s, Message::QuitSaveAll);
-        assert_eq!(
-            confirm_quit(&update(&mut s, Message::QuitRequested)),
-            Some(1)
-        );
+        let fx = update(&mut s, Message::QuitRequested);
+        assert_eq!(confirm_quit(&s, &fx), Some(1));
         assert!(!has_quit(&saved(&mut s, id, "/t/b.txt")));
     }
 
@@ -6388,8 +6581,8 @@ mod tests {
             update(&mut s, Message::SaveAbandoned { id: a });
             assert!(!s.closing_waits_for_save());
         }
-        update(&mut s, Message::QuitSaveAll);
         // Without the tab there is no save left to wait for.
+        update(&mut s, Message::TabCloseSave(a));
         update(&mut s, Message::TabCloseDiscard(a));
         assert!(!s.closing_waits_for_save());
     }
@@ -6560,25 +6753,35 @@ mod tests {
     }
 
     #[test]
-    fn a_waiting_question_does_not_end_quitting_when_it_is_abandoned() {
-        // The question about `b` was open before the user quit, and the one about `a`
-        // takes its place. That ends the earlier save of `b`, and not the one that
-        // quitting has not started yet.
+    fn cancelling_a_question_from_before_save_all_keeps_the_app_open_too() {
+        // The question about `b` was open before the user quit. The one about `a` comes first,
+        // and "Save all" would ask about `b` after that.
         let mut s = State::default();
         let a = edited_and_changed_on_disk(&mut s, "/t/a.txt");
         let b = edited_and_changed_on_disk(&mut s, "/t/b.txt");
         assert_eq!(asked(&update(&mut s, Message::SaveRequested)), [b]);
         assert_eq!(asked(&update(&mut s, Message::QuitSaveAll)), [a]);
         update(&mut s, Message::SaveAbandoned { id: b });
-        assert_eq!(asked(&saved(&mut s, a, "/t/a.txt")), [b]);
+        let fx = saved(&mut s, a, "/t/a.txt");
+        assert_eq!(fx, title_effect(&s), "nothing asks again");
+
+        // After "Discard all", the changes in `b` do not matter.
+        let first = type_and_save(&mut s, "one");
+        assert_eq!(asked(&first), [b]);
+        update(&mut s, Message::TabSelected(0));
+        let write = type_and_save(&mut s, "two");
+        let counted = s.unsaved();
+        assert_eq!(update(&mut s, Message::QuitDiscardAll { counted }), []);
+        update(&mut s, Message::SaveAbandoned { id: b });
+        assert!(update(&mut s, write_done(&write)).contains(&Effect::Quit));
     }
 
     proptest! {
         /// Whatever the order of messages, a file that another program has changed, or
         /// that has bytes that could not be read (#214), is written only after
         /// "Overwrite" or to a path that the user has just picked. If that is the file
-        /// with the unreadable bytes itself, the app asks all the same. There is never
-        /// more than one question about overwriting at a time, and the app quits only
+        /// with the unreadable bytes itself, the app asks all the same. No message brings
+        /// up more than one question about overwriting, and the app quits only
         /// when nothing is unsaved. The test keeps a list of the unreadable files itself
         /// and does not ask `lossy()`. Some saves find a version that nobody has reported
         /// (#211).
@@ -6820,7 +7023,7 @@ mod tests {
         assert!(s.active_doc().dirty(), "the file will hold \"new\"");
         assert!(confirm_close(&close_tab(&mut s, 0)).is_some());
         let fx = update(&mut s, Message::QuitRequested);
-        assert_eq!(confirm_quit(&fx), Some(1));
+        assert_eq!(confirm_quit(&s, &fx), Some(1));
         update(&mut s, write_done(&save));
         assert!(s.active_doc().dirty());
 
@@ -6879,17 +7082,15 @@ mod tests {
         update(&mut s, Message::Edited("given up".into()));
         let (id, meta) = (s.active_doc().id, Ok(meta(9, 9)));
         update(&mut s, Message::DiskChanged { id, meta });
-        assert_eq!(update(&mut s, Message::QuitDiscardAll), []);
+        assert_eq!(discard_all(&mut s), []);
         assert!(s.closing_waits_for_save());
         let fx = update(&mut s, write_done(&save));
         assert_eq!(writes(&fx), [("/t/a.txt", "newer")]);
         assert!(!has_quit(&fx));
         // Quitting once more starts over.
-        assert_eq!(
-            confirm_quit(&update(&mut s, Message::QuitRequested)),
-            Some(2)
-        );
-        assert_eq!(update(&mut s, Message::QuitDiscardAll), []);
+        let asks = update(&mut s, Message::QuitRequested);
+        assert_eq!(confirm_quit(&s, &asks), Some(2));
+        assert_eq!(discard_all(&mut s), []);
         let fx = update(&mut s, write_done(&fx));
         assert!(has_quit(&fx) && asked(&fx).is_empty() && confirm_close(&fx).is_none());
     }
@@ -6897,10 +7098,11 @@ mod tests {
     #[test]
     fn save_all_waits_for_a_save_that_the_user_adds() {
         let mut s = State::default();
+        load(&mut s, "/t/b.txt", "b");
         load(&mut s, "/t/a.txt", "a");
         update(&mut s, Message::Edited("one".into()));
         let of_a = update(&mut s, Message::QuitSaveAll);
-        load(&mut s, "/t/b.txt", "b");
+        update(&mut s, Message::TabSelected(0));
         let of_b = type_and_save(&mut s, "two");
         let fx = update(&mut s, write_done(&of_a));
         assert_eq!(fx, title_effect(&s), "it does not ask about \"two\"");
@@ -6916,11 +7118,11 @@ mod tests {
         load(&mut s, "/t/a.txt", "old");
         let save = type_and_save(&mut s, "new");
         update(&mut s, Message::QuitRequested);
-        assert_eq!(update(&mut s, Message::QuitDiscardAll), []);
+        assert_eq!(discard_all(&mut s), []);
         update(&mut s, Message::Edited("new sentence".into()));
         let fx = update(&mut s, write_done(&save));
         assert!(!has_quit(&fx));
-        assert_eq!(confirm_quit(&fx), Some(2), "it asks about both again");
+        assert_eq!(confirm_quit(&s, &fx), Some(2), "it asks about both again");
         // "Save all" saves both, with a question about the file that has changed.
         let mut other = s.clone();
         let id = other.docs[0].id;
@@ -6938,14 +7140,14 @@ mod tests {
         let fx = update(&mut both_changed, Message::QuitSaveAll);
         assert_eq!(asked(&fx), [id]);
         // The next answer counts for the sentence too.
-        assert!(has_quit(&update(&mut s, Message::QuitDiscardAll)));
+        assert!(has_quit(&discard_all(&mut s)));
 
         // Another encoding is a change as well.
         let save = update(&mut s, Message::SaveRequested);
-        update(&mut s, Message::QuitDiscardAll);
+        discard_all(&mut s);
         update(&mut s, Message::SetEncoding("Windows-1252".into()));
         let fx = update(&mut s, write_done(&save));
-        assert_eq!((has_quit(&fx), confirm_quit(&fx)), (false, Some(2)));
+        assert_eq!((has_quit(&fx), confirm_quit(&s, &fx)), (false, Some(2)));
     }
 
     #[test]
@@ -6965,7 +7167,7 @@ mod tests {
             (Message::TabClosed(s.docs[0].id), false),
         ] {
             let mut s = s.clone();
-            update(&mut s, Message::QuitDiscardAll);
+            discard_all(&mut s);
             if is_changed {
                 let meta = Ok(meta(2, 2));
                 update(&mut s, Message::DiskChanged { id: b, meta });
@@ -6973,7 +7175,7 @@ mod tests {
             let fx = update(&mut s, message);
             assert_eq!((fx.len(), writes(&fx).len()), (1, 0), "a question: {fx:?}");
             let fx = update(&mut s, write_done(&save));
-            assert_eq!((has_quit(&fx), confirm_quit(&fx)), (false, Some(1)));
+            assert_eq!((has_quit(&fx), confirm_quit(&s, &fx)), (false, Some(1)));
         }
     }
 
@@ -6988,7 +7190,7 @@ mod tests {
         update(&mut s, Message::Edited("saved after all".into()));
         load(&mut s, "/t/a.txt", "old");
         let save = type_and_save(&mut s, "new");
-        update(&mut s, Message::QuitDiscardAll);
+        discard_all(&mut s);
         let path = PathBuf::from("/t/new.txt");
         for answer in [
             Message::OverwriteConfirmed { id, look: None },
@@ -6998,7 +7200,7 @@ mod tests {
             let second = update(&mut s, answer);
             assert!(!has_quit(&update(&mut s, write_done(&save))));
             let fx = update(&mut s, write_done(&second));
-            assert_eq!((has_quit(&fx), confirm_quit(&fx)), (false, Some(1)));
+            assert_eq!((has_quit(&fx), confirm_quit(&s, &fx)), (false, Some(1)));
         }
     }
 
@@ -7011,12 +7213,12 @@ mod tests {
         let id = s.active_doc().id;
         load(&mut s, "/t/a.txt", "old");
         let save = type_and_save(&mut s, "new");
-        update(&mut s, Message::QuitDiscardAll);
+        discard_all(&mut s);
         let path = PathBuf::from("/t/d.txt");
         let fx = update(&mut s, Message::SavePathChosen { id, path });
         assert_eq!(asked(&fx), [id]);
         let fx = update(&mut s, write_done(&save));
-        assert_eq!((has_quit(&fx), confirm_quit(&fx)), (false, Some(1)));
+        assert_eq!((has_quit(&fx), confirm_quit(&s, &fx)), (false, Some(1)));
     }
 
     #[test]
@@ -7032,12 +7234,13 @@ mod tests {
         update(&mut s, Message::DiskChanged { id, meta });
         update(&mut s, Message::TabSelected(0));
         update(&mut s, Message::QuitSaveAll); // the next answer takes its place
-        for message in [Message::QuitRequested, Message::QuitDiscardAll] {
+        let discard_all = Message::QuitDiscardAll { counted: vec![] };
+        for message in [Message::QuitRequested, discard_all] {
             let mut s = s.clone();
             assert_eq!(update(&mut s, message), []);
             update(&mut s, Message::Edited("typed".into()));
             let fx = update(&mut s, write_done(&save));
-            assert_eq!((asked(&fx), confirm_quit(&fx)), (vec![], Some(1)));
+            assert_eq!((asked(&fx), confirm_quit(&s, &fx)), (vec![], Some(1)));
         }
     }
 
@@ -7289,7 +7492,7 @@ mod tests {
             update(&mut s, Message::TabSelected(0));
             let first = type_and_save(&mut s, "first");
             update(&mut s, Message::TabCloseSave(id));
-            update(&mut s, Message::QuitDiscardAll);
+            discard_all(&mut s);
             type_and_save(&mut s, "first and more");
             let half = Ok(meta(9, 1));
             update(&mut s, Message::DiskChanged { id, meta: half });
@@ -7309,7 +7512,7 @@ mod tests {
                 Message::QuitRequested
             };
             let fx = update(&mut s, later);
-            assert!(confirm_close(&fx).is_some() || confirm_quit(&fx) == Some(1));
+            assert!(confirm_close(&fx).is_some() || confirm_quit(&s, &fx) == Some(1));
         }
     }
 
@@ -7387,8 +7590,10 @@ mod tests {
         /// The files that hold or have held something that no save has put there.
         strange: HashSet<PathBuf>,
         running: Vec<Running>,
-        /// The open questions, the first one with what was in the file when it came up.
-        overwrite: Option<(TabId, Option<String>)>,
+        /// The questions about overwriting, each with what was in the file when it came up. The
+        /// window shows the first one, and the others wait (ADR-0275).
+        overwrite: Vec<(TabId, Option<String>)>,
+        /// The open file pickers.
         picking: Vec<TabId>,
         /// The file that a tab was sent to last.
         place: HashMap<TabId, PathBuf>,
@@ -7436,6 +7641,11 @@ mod tests {
         text.map(|text| file_with(text)).ok_or(GONE_LOOK)
     }
 
+    /// Whether document `id` is open.
+    fn is_in(s: &State, id: TabId) -> bool {
+        s.docs.iter().any(|d| d.id == id)
+    }
+
     impl World {
         /// Send `message` and carry out its effects as the shell does. No text may be lost
         /// on the way.
@@ -7443,7 +7653,12 @@ mod tests {
             // The tab that the user saves with this.
             let saves = match &message {
                 Message::SaveRequested => Some(s.active_doc().id),
-                Message::TabCloseSave(id) | Message::OverwriteConfirmed { id, .. } => Some(*id),
+                Message::TabCloseSave(id) => Some(*id),
+                Message::OverwriteConfirmed { id, .. } => {
+                    // Without a file there is nothing to overwrite: its "Save As" has failed.
+                    let doc = s.docs.iter().find(|d| d.id == *id);
+                    doc.and_then(|doc| file_of(s, doc)).map(|_| *id)
+                }
                 Message::SavePathChosen { id, path } => {
                     self.known.remove(&(*id, path.clone()));
                     self.place.insert(*id, path.clone());
@@ -7452,6 +7667,7 @@ mod tests {
                 _ => None,
             };
             let is_held_back = matches!(message, Message::SaveHeldBack { .. });
+            let by_itself = matches!(message, Message::FileSaved { .. });
             for doc in &s.docs {
                 if saves == Some(doc.id) || matches!(message, Message::QuitSaveAll) {
                     let text = (doc.id, doc.content().to_string());
@@ -7460,18 +7676,25 @@ mod tests {
                 }
             }
             let saves_all = matches!(message, Message::QuitSaveAll);
-            if let Message::QuitSaveAll | Message::QuitRequested | Message::QuitDiscardAll = message
+            if let Message::QuitSaveAll | Message::QuitRequested | Message::QuitDiscardAll { .. } =
+                message
             {
                 self.save_all = saves_all;
             }
-            // The question about a file can still be open after its tab is closed (#218).
-            let is_open = |id| s.docs.iter().any(|d| d.id == id);
-            if saves.is_some_and(is_open) || matches!(message, Message::SaveAsRequested { .. }) {
+            // An answer can still come after its tab is closed, for example from the file picker.
+            if saves.is_some_and(|id| is_in(s, id))
+                || matches!(message, Message::SaveAsRequested { .. })
+            {
                 self.given_up.clear();
             }
             let discards = matches!(message, Message::TabCloseDiscard(_));
             let (before, files) = (s.docs.clone(), self.files.clone());
             let effects = update(s, message);
+            let asks = effects
+                .iter()
+                .any(|e| matches!(e, Effect::ConfirmOverwrite { .. }));
+            // The question about a file goes away with its tab (#313).
+            self.overwrite.retain(|asked| is_in(s, asked.0));
             for doc in &before {
                 let Some(path) = self.place.get(&doc.id).cloned() else {
                     continue;
@@ -7511,11 +7734,11 @@ mod tests {
                         });
                     }
                     Effect::PickSavePath { id } => self.picking.push(id),
-                    Effect::ConfirmClose { id, .. } => {
+                    Effect::ConfirmClose { id } => {
                         self.given_up.clear();
                         prop_assert!(self.closing.remove(&id).is_some(), "nobody has closed it");
                     }
-                    Effect::ConfirmQuit { .. } => {
+                    Effect::ConfirmQuit => {
                         self.given_up.clear();
                         prop_assert!(self.quitting.take().is_some(), "nobody has quit");
                     }
@@ -7523,20 +7746,19 @@ mod tests {
                         let is_users = saves.is_some() || is_held_back;
                         prop_assert!(is_users || self.save_all, "nobody has saved it");
                         let there = self.files.get(&self.place[&id]).cloned();
-                        if let Some((old, _)) = self.overwrite.replace((id, there))
-                            && old != id
-                        {
-                            // Only the user's own save may call quitting off with that.
-                            let quitting = self.quitting;
-                            self.abandon(s, old)?;
-                            if !is_users {
-                                self.quitting = quitting;
-                            }
+                        // One that is there already is about the file as it was then.
+                        let old = self.overwrite.iter().position(|asked| asked.0 == id);
+                        if !by_itself {
+                            let old = old.map(|old| self.overwrite.remove(old));
+                            self.overwrite.insert(0, old.unwrap_or((id, there)));
+                        } else if old.is_none() {
+                            self.overwrite.push((id, there));
                         }
                     }
                     Effect::Quit => {
                         prop_assert!(self.quitting.is_some(), "nobody has quit");
                         prop_assert!(self.running.is_empty(), "a write is cut off");
+                        prop_assert!(!asks, "the app does not wait for the answer");
                         for doc in &s.docs {
                             let given_up = self.given_up.get(&doc.id).map(String::as_str);
                             let is_lost = doc.dirty() && given_up != Some(doc.content());
@@ -7548,7 +7770,7 @@ mod tests {
                 }
             }
             for doc in before {
-                if s.docs.iter().any(|d| d.id == doc.id) {
+                if is_in(s, doc.id) {
                     continue;
                 }
                 prop_assert!(
@@ -7564,6 +7786,15 @@ mod tests {
                 let replaced = !doc.dirty() && other_tab.is_some_and(|(id, _)| *id != Some(doc.id));
                 prop_assert!(discards || told || in_file || replaced, "a text is lost");
             }
+            // Whatever waits can still go on: its save is on its way, or the user is asked.
+            for id in s.pending_quit.iter().flatten().chain(&s.pending_close) {
+                let is_asked = self.overwrite.iter().any(|asked| asked.0 == *id);
+                let is_asked = is_asked || self.picking.contains(id);
+                let goes_on = is_in(s, *id) && (is_asked || s.is_being_saved(*id));
+                prop_assert!(goes_on, "{} waits for nothing", id);
+            }
+            let is_done = s.pending_quit == Some(vec![]) && s.saves.is_empty();
+            prop_assert!(!is_done, "quitting waits for nothing");
             for doc in &s.docs {
                 let Some(path) = &doc.path else { continue };
                 let unreported = self.unreported.contains(path);
@@ -7589,9 +7820,13 @@ mod tests {
             self.quitting = self.quitting.map(|_| false);
         }
 
-        /// The question about overwriting is cancelled, or another one takes its place.
+        /// The question about overwriting is cancelled, or the file picker is closed.
         fn abandon(&mut self, s: &mut State, id: TabId) -> Result<(), TestCaseError> {
             self.may_stay_open(id);
+            if self.save_all && s.is_unsaved(id) {
+                // "Save all" cannot save everything any more, so nothing more comes of it.
+                (self.quitting, self.save_all) = (None, false);
+            }
             self.send(s, Message::SaveAbandoned { id })
         }
 
@@ -7599,8 +7834,44 @@ mod tests {
         fn pick(&mut self, s: &mut State, id: TabId, path: &str) -> Result<(), TestCaseError> {
             let path = PathBuf::from(path);
             self.picking.retain(|&picking| picking != id);
-            self.overwrite.take_if(|asked| asked.0 == id);
+            self.overwrite.retain(|asked| asked.0 != id);
             self.send(s, Message::SavePathChosen { id, path })
+        }
+
+        /// The user opens the file at `path`. It takes the place of an empty tab that is alone.
+        fn open(&mut self, s: &mut State, path: PathBuf) -> Result<(), TestCaseError> {
+            // Neither the app nor the tab with the file closes any more (#409, #516).
+            self.quitting = None;
+            if let Some(index) = s.tab_of(&path) {
+                self.closing.remove(&s.docs[index].id);
+            }
+            self.send(s, Message::OpenPathChosen(path.clone()))?;
+            // While it is being written, the app would read a part of it.
+            let is_written = |write: &Running| write.path == path && write.old.is_some();
+            let is_written = self.running.iter().any(is_written);
+            let content = self.files.get(&path).cloned();
+            let Some(content) = content.filter(|_| !is_written) else {
+                return Ok(());
+            };
+            if s.tab_of(&path).is_none() {
+                self.place.insert(s.next_id, path.clone());
+                let known = vec![Some(content.clone())];
+                self.known.insert((s.next_id, path.clone()), known);
+                if let [doc] = &s.docs[..]
+                    && doc.is_pristine_blank()
+                    && !s.is_being_saved(doc.id)
+                {
+                    self.closing.insert(doc.id, true);
+                }
+            }
+            let loaded = Message::FileLoaded {
+                path,
+                disk: Some(file_with(&content)),
+                content,
+                encoding: FileEncoding::default(),
+                lossy: false,
+            };
+            self.send(s, loaded)
         }
 
         /// The user knows from now on that the file of tab `id` has the text `there`. A save
@@ -7712,10 +7983,10 @@ mod tests {
                 self.files.insert(path.clone(), content.clone());
                 // What has waited may write over that, and so may an answer that comes later.
                 let there = Some(content.clone());
-                if let Some((id, asked_about)) = &mut self.overwrite
-                    && self.place.get(id) == Some(&path)
-                {
-                    asked_about.clone_from(&there);
+                for (id, asked_about) in &mut self.overwrite {
+                    if self.place.get(id) == Some(&path) {
+                        asked_about.clone_from(&there);
+                    }
                 }
                 for save in s.saves.iter().filter(|save| save.path == path) {
                     if let Some(Effect::WriteFile { id, .. }) = save.waiting {
@@ -7756,7 +8027,13 @@ mod tests {
                 self.look(s, &path);
             }
             self.running.remove(index);
-            if self.newest.get(&path) == Some(&(Some(id), content.clone())) {
+            // A newer save of the tab can have the same text and still go on.
+            let is_next = |save: &Save| save.id == Some(id) && save.waiting.is_some();
+            let goes_on = s
+                .saves
+                .iter()
+                .any(|save| save.path == path && is_next(save));
+            if !goes_on && self.newest.get(&path) == Some(&(Some(id), content.clone())) {
                 self.newest.remove(&path);
             }
             let save = s.saves.iter().find(|save| save.path == path).cloned();
@@ -7802,7 +8079,8 @@ mod tests {
         /// The user goes on until nothing is left to answer, and every write works.
         fn finish(&mut self, s: &mut State) -> Result<(), TestCaseError> {
             while !self.has_quit {
-                if let Some(asked) = self.overwrite.take() {
+                if !self.overwrite.is_empty() {
+                    let asked = self.overwrite.remove(0);
                     self.overwrite(s, asked)?;
                 } else if let Some(id) = self.picking.pop() {
                     self.pick(s, id, &format!("/t/{id}.txt"))?;
@@ -7816,9 +8094,27 @@ mod tests {
         }
     }
 
-    /// What the user, the drives and other programs do, one after the other, for [`play`].
+    /// What the user, the drives and other programs do, one after the other, for [`play`]. In
+    /// half of the cases the app waits for a file picker and two questions from the start:
+    /// something is typed in each tab, the two files change, and the user quits with
+    /// "Save all".
     fn steps() -> impl Strategy<Value = Vec<(u8, usize)>> {
-        prop::collection::vec((0u8..32, 0usize..4), 0..60)
+        let quit = [
+            (4, 0),
+            (0, 0),
+            (20, 0),
+            (4, 1),
+            (0, 0),
+            (20, 1),
+            (4, 2),
+            (0, 0),
+            (15, 0),
+        ];
+        let steps = prop::collection::vec((0u8..35, 0usize..4), 0..60);
+        (any::<bool>(), steps).prop_map(move |(quits, steps)| {
+            let start = if quits { &quit[..] } else { &[] };
+            [start, &steps].concat()
+        })
     }
 
     /// Play these steps with three tabs, and let every write end after that.
@@ -7855,12 +8151,10 @@ mod tests {
                     w.send(&mut s, Message::TabCloseSave(id))?;
                 }
                 11 => {
-                    w.may_stay_open(id); // quitting can be waiting for this tab (#313)
                     w.closing.insert(id, true);
                     w.send(&mut s, Message::TabClosed(id))?;
                 }
                 12 => {
-                    w.may_stay_open(id);
                     w.closing.insert(id, true);
                     w.send(&mut s, Message::TabCloseDiscard(id))?;
                 }
@@ -7894,13 +8188,18 @@ mod tests {
                 }
                 16 if tab < 2 => {
                     w.quitting = Some(true);
-                    w.closing.clear();
-                    let texts = s.docs.iter().map(|d| (d.id, d.content().to_string()));
-                    w.given_up = texts.collect();
-                    w.send(&mut s, Message::QuitDiscardAll)?;
+                    let mut counted = s.unsaved();
+                    // The question may not have counted one (#448). That answer does not count.
+                    if tab == 0 || counted.pop().is_none() {
+                        w.closing.clear();
+                        let texts = s.docs.iter().map(|d| (d.id, d.content().to_string()));
+                        w.given_up = texts.collect();
+                    }
+                    w.send(&mut s, Message::QuitDiscardAll { counted })?;
                 }
                 16 | 17 => {
-                    if let Some(asked) = w.overwrite.take() {
+                    if !w.overwrite.is_empty() {
+                        let asked = w.overwrite.remove(0);
                         if kind == 16 {
                             w.abandon(&mut s, asked.0)?;
                         } else {
@@ -7942,7 +8241,14 @@ mod tests {
                     let fails = (serial % 3 > 0).then_some(rest);
                     w.end(&mut s, tab, Some(fails))?;
                 }
-                22.. if tab < w.running.len() => w.end(&mut s, tab, None)?,
+                22..=26 if tab < w.running.len() => w.end(&mut s, tab, None)?,
+                // A file picker is closed without a choice.
+                32 if tab < w.picking.len() => {
+                    let id = w.picking.remove(tab);
+                    w.abandon(&mut s, id)?;
+                }
+                33 if s.docs.len() < 6 => w.send(&mut s, Message::NewTab)?,
+                34 if s.docs.len() < 6 => w.open(&mut s, path)?,
                 _ => {}
             }
             if w.has_quit {
@@ -7995,7 +8301,7 @@ mod tests {
         // The coverage check runs the test above with one case only (ADR-0105).
         use proptest::strategy::ValueTree;
         let mut runner = proptest::test_runner::TestRunner::deterministic();
-        for _ in 0..500 {
+        for _ in 0..2000 {
             let steps = steps().new_tree(&mut runner).unwrap().current();
             play(&steps).unwrap_or_else(|e| panic!("{e} after {steps:?}"));
         }
@@ -8268,7 +8574,8 @@ mod tests {
             // `Effect::Quit`, because the core never ends the app itself.
             prop_oneof![
                 Just(Message::QuitRequested),
-                Just(Message::QuitDiscardAll),
+                prop::collection::vec(1u64..6, 0..4)
+                    .prop_map(|counted| Message::QuitDiscardAll { counted }),
                 Just(Message::QuitSaveAll),
             ],
             // A file to open (#209). There are only a few names, so that some of the files

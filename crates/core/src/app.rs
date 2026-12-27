@@ -217,10 +217,11 @@ pub struct State {
     /// The documents that are being saved before the app quits (#69). `None` if the
     /// app is not quitting. Each [`Message::FileSaved`] takes one out, and so does closing
     /// its tab ([`remove_doc`]). [`go_on_quitting`] says what comes after the last one and
-    /// after the last of `saves`. A [`Message::SaveAbandoned`] for one of them calls
-    /// quitting off, and so does any [`Message::SaveFailed`] unless the same document has a
-    /// newer save for that file. So does a [`Message::SaveHeldBack`] that nobody can be asked
-    /// about, and a file that opens (#516). The app then stays open (ADR-0042).
+    /// after the last of `saves`. A [`Message::SaveAbandoned`] for one of them, or for one that
+    /// "Save all" has yet to come to, calls quitting off, and so does any
+    /// [`Message::SaveFailed`] unless the same document has a newer save for that file. So does
+    /// a [`Message::SaveHeldBack`] that nobody can be asked about, and a file that opens (#516).
+    /// The app then stays open (ADR-0042).
     pending_quit: Option<Vec<TabId>>,
     /// Whether that is for "Save all". Only then does the app ask about overwriting files
     /// that have changed on disk (ADR-0171).
@@ -1194,12 +1195,15 @@ fn apply(state: &mut State, message: Message) -> Vec<Effect> {
 
         Message::SaveAbandoned { id } => {
             state.pending_close.retain(|&pending| pending != id);
-            // If a save is cancelled while all documents are saved for quitting (#69),
-            // the app does not quit, and every tab stays open (ADR-0042).
-            if state
-                .pending_quit
-                .as_ref()
-                .is_some_and(|pending| pending.contains(&id))
+            // If a save is cancelled while all documents are saved for quitting (#69), the app
+            // does not quit, and every tab stays open (ADR-0042). That goes for one that "Save
+            // all" has not come to yet, too: its question can be older (ADR-0275).
+            let is_left = state.saves_all && state.is_unsaved(id);
+            if is_left
+                || state
+                    .pending_quit
+                    .as_ref()
+                    .is_some_and(|pending| pending.contains(&id))
             {
                 state.pending_quit = None;
             }
@@ -6739,17 +6743,27 @@ mod tests {
     }
 
     #[test]
-    fn a_waiting_question_does_not_end_quitting_when_it_is_abandoned() {
-        // The question about `b` was open before the user quit, and the one about `a`
-        // takes its place. That ends the earlier save of `b`, and not the one that
-        // quitting has not started yet.
+    fn cancelling_a_question_from_before_save_all_keeps_the_app_open_too() {
+        // The question about `b` was open before the user quit. The one about `a` comes first,
+        // and "Save all" would ask about `b` after that.
         let mut s = State::default();
         let a = edited_and_changed_on_disk(&mut s, "/t/a.txt");
         let b = edited_and_changed_on_disk(&mut s, "/t/b.txt");
         assert_eq!(asked(&update(&mut s, Message::SaveRequested)), [b]);
         assert_eq!(asked(&update(&mut s, Message::QuitSaveAll)), [a]);
         update(&mut s, Message::SaveAbandoned { id: b });
-        assert_eq!(asked(&saved(&mut s, a, "/t/a.txt")), [b]);
+        let fx = saved(&mut s, a, "/t/a.txt");
+        assert_eq!(fx, title_effect(&s), "nothing asks again");
+
+        // After "Discard all", the changes in `b` do not matter.
+        let first = type_and_save(&mut s, "one");
+        assert_eq!(asked(&first), [b]);
+        update(&mut s, Message::TabSelected(0));
+        let write = type_and_save(&mut s, "two");
+        let counted = s.unsaved();
+        assert_eq!(update(&mut s, Message::QuitDiscardAll { counted }), []);
+        update(&mut s, Message::SaveAbandoned { id: b });
+        assert!(update(&mut s, write_done(&write)).contains(&Effect::Quit));
     }
 
     proptest! {
@@ -7795,6 +7809,10 @@ mod tests {
         /// The question about overwriting is cancelled, or the file picker is closed.
         fn abandon(&mut self, s: &mut State, id: TabId) -> Result<(), TestCaseError> {
             self.may_stay_open(id);
+            if self.save_all && s.is_unsaved(id) {
+                // "Save all" cannot save everything any more, so nothing more comes of it.
+                (self.quitting, self.save_all) = (None, false);
+            }
             self.send(s, Message::SaveAbandoned { id })
         }
 

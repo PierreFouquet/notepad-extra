@@ -79,7 +79,8 @@ The app shows which files have unsaved changes and asks before it throws any of 
 - If two unsaved tabs have the same file, the app writes the first one and then asks before it
   overwrites that with the text of the second (ADR-0221).
 - The app stays open (ADR-0042) if one of the file pickers is closed without a choice, if a question
-  about overwriting is cancelled, or if one save fails. Files that were already written stay saved.
+  about overwriting is cancelled, or if one save fails. Files that were already written stay saved. For
+  `Save all` that also goes for a question about overwriting that was open before.
 - A tab that is closed in the meantime needs no saving any more. This holds for the one the app asks
   about, and for an `Untitled` one while its file picker is open. Quitting goes on with the next file. If
   there is none, the app closes.
@@ -205,7 +206,7 @@ The app shows which files have unsaved changes and asks before it throws any of 
   `tests::the_overwrite_question_goes_away_with_its_tab_and_quitting_goes_on`,
   `app::tests::quitting_asks_again_about_what_was_typed_while_a_question_was_open`,
   `app::tests::asking_again_to_close_or_quit_starts_over`,
-  `app::tests::a_waiting_question_does_not_end_quitting_when_it_is_abandoned`,
+  `app::tests::cancelling_a_question_from_before_save_all_keeps_the_app_open_too`,
   `app::tests::quitting_waits_for_a_save_that_is_running`,
   `app::tests::what_is_typed_after_discard_all_is_asked_about`,
   `app::tests::whoever_goes_on_saving_after_discard_all_is_asked_again`,

@@ -2090,6 +2090,25 @@ pub(crate) mod tests {
         assert_eq!(app.shell.confirm_quit, None);
     }
 
+    /// #448. The click on "Discard all" waits for the letter, and then for the click on "Wrap".
+    #[test]
+    fn discard_all_that_waits_twice_is_about_what_the_window_said_first() {
+        let mut app = App::start();
+        app.types("a");
+        app.event(ctrl("n"));
+        app.event(Event::Window(window::Event::CloseRequested));
+        app.pauses();
+        let mut events = vec![character("x")];
+        events.extend(click_at(app.place_of("Wrap")));
+        events.push(character("y"));
+        events.extend(click_at(app.place_of("Discard all")));
+        app.events(&events);
+        app.draws();
+        assert_eq!(app.text(), "xy");
+        let asked = app.shell.confirm_quit.as_ref().map(Vec::len);
+        assert_eq!(asked, Some(2));
+    }
+
     /// #448. A click from before there was a question is no answer to it.
     #[test]
     fn a_click_right_after_ctrl_q_does_not_discard_anything() {

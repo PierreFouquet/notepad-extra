@@ -50,7 +50,7 @@ differently.
 - The words are put together, and the crate gets them in one piece, because each call costs it extra time. With
   a call for each word, some files took up to 1.7 times as long as before.
 - If the file has bytes further down that are not valid in the guessed encoding, the guess is made again from
-  twice as much, and so on up to the whole file.
+  twice as much, and so on up to the whole file. Half a letter at the very end mostly does not count (ADR-0267).
 
 ## Consequences
 

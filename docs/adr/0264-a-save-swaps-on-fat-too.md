@@ -29,8 +29,6 @@ takes its place.
   the file gets the letters with which its name was typed, such as `notes.txt` for `Notes.txt`.
 - After the swap, a save waits for the disk again before it closes the old file, first for the folder and
   then for the new file. It does so on every type of drive on which it swaps.
-- A save of a new file waits on Linux for the file and then for its folder. For each folder that it has made,
-  it also waits for the folder around that one. It does so on every type of drive.
 
 ## Consequences
 
@@ -75,13 +73,19 @@ takes its place.
   sets permissions only if they differ. If they may not be set, it writes into the old file as before. It
   also does that if somebody has mounted a FAT drive with the type `msdos`, which knows only short names,
   and the name of the new file is cut down to that of the old one. Desktops use the type `vfat`.
-- A new file needs these waits too (#552). Without them it could be gone, or could not be read, although the save
-  was done: on FAT if its folder was new or had to grow, and on exFAT if its folder had to grow. With them it
-  was whole at every moment after the save, on FAT16, FAT32, exFAT and ext4.
-- Waiting for the folder of the file alone is not enough. In a new folder inside a new folder, the file was
-  still gone at one moment on FAT16 and on FAT32, because the name of the outer one was not on the drive.
-- On the laptop with ext4, the first save of 1 KB took 1.10 ms instead of 1.07 ms, and 1.35 ms instead of
-  1.26 ms with two new folders.
-- A folder that is there when the save starts counts as on the drive, also if an earlier save that failed, or
-  another program, has made it a moment ago.
+- A save is done only when the text is on the drive (ADR-0269), and a file without its name is not. So on
+  Linux, a save of a new file waits for the file, then for its folder and for each folder above it, up to `/`,
+  on every type of drive (#552).
+- Without the waits for the folders, a new file could be gone, or could not be read, although the save was done:
+  on FAT if a folder above it was new or had to grow. On exFAT that was only seen if one had to grow. With them
+  it was whole at every moment after the save, on FAT16, FAT32, exFAT and ext4.
+- The wait for the folder of the file alone is not enough, and neither are waits for only the folders that the
+  save has made. Another program, such as the file dialog, can have made a folder a moment before, and its name
+  may not be on the drive yet.
+- The waits cost little on the laptop's SSD with ext4. A first save of 1 KB took 0.99 ms instead of 0.94 ms,
+  and 1.08 ms instead of 0.96 ms ten folders deeper. While other programs were writing to the same drive, a save
+  deep down could take 15 ms. A memory stick or a hard disk was not measured.
+- On a drive that a program provides, the first save of a new file can report an error although the text is in
+  it, if that program answers a wait for a folder with an error. This comes from reading source code, not from
+  a trial.
 - On Windows and macOS, a save waits for no folder of a new file. Nobody has tried whether that would help there.

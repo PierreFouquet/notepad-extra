@@ -14277,6 +14277,103 @@ mod ui_tests {
         assert_eq!(std::fs::read_to_string(&path).unwrap(), "ours");
     }
 
+    // ---- The questions about closing and quitting, with real clicks (#442) ----
+
+    /// A shell with an unsaved edit in the file at `path`, which holds `hello`.
+    fn shell_with_an_unsaved_file(path: &Path) -> Shell {
+        std::fs::write(path, "hello").expect("seed file");
+        let (mut shell, _) = Shell::new();
+        update_and_finish(&mut shell, Message::FileDropped(path.to_path_buf()));
+        let typed = text_editor::Edit::Insert('x');
+        let _ = shell.update(Message::Edit(text_editor::Action::Edit(typed)));
+        shell
+    }
+
+    #[test]
+    fn save_in_the_question_about_closing_writes_the_file_and_closes_the_tab() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let path = dir.path().join("note.txt");
+        let mut shell = shell_with_an_unsaved_file(&path);
+        let _ = shell.update(close_tab(&shell, 0));
+
+        let mut ui = simulator(shell.view());
+        let question = ui
+            .find("\u{201c}note.txt\u{201d} has unsaved changes.")
+            .expect("the question")
+            .bounds();
+        // The toolbar has a `Save` too, so point at the first button beside the question.
+        let save = Point::new(question.x + question.width + 23.0, question.center_y());
+        click_at(&mut ui, save);
+        for message in sent(ui) {
+            update_and_finish(&mut shell, message);
+        }
+
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "xhello");
+        assert_eq!(
+            shell.core.active_doc().title(),
+            "Untitled",
+            "the tab closed"
+        );
+    }
+
+    #[test]
+    fn cancel_in_the_question_about_closing_keeps_the_tab_and_its_text() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let path = dir.path().join("note.txt");
+        let mut shell = shell_with_an_unsaved_file(&path);
+        let _ = shell.update(close_tab(&shell, 0));
+
+        let mut ui = simulator(shell.view());
+        ui.click("Cancel").expect("the Cancel button");
+        for message in ui.into_messages() {
+            update_and_finish(&mut shell, message);
+        }
+
+        assert!(shell.confirm_close.is_none(), "the question is gone");
+        assert_eq!(shell.core.active_doc().content(), "xhello");
+        assert!(shell.core.active_doc().dirty());
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "hello");
+    }
+
+    #[test]
+    fn save_all_in_the_question_about_quitting_writes_the_file_and_quits() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let path = dir.path().join("note.txt");
+        let mut shell = shell_with_an_unsaved_file(&path);
+        let _ = shell.update(Message::QuitRequested);
+
+        let mut ui = simulator(shell.view());
+        ui.click("Save all").expect("the Save all button");
+        let mut ended = false;
+        for message in ui.into_messages() {
+            ended |= update_and_finish(&mut shell, message);
+        }
+
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "xhello");
+        assert!(ended, "the app quit");
+    }
+
+    #[test]
+    fn cancel_in_the_question_about_quitting_keeps_the_app_and_the_text() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let path = dir.path().join("note.txt");
+        let mut shell = shell_with_an_unsaved_file(&path);
+        let _ = shell.update(Message::QuitRequested);
+
+        let mut ui = simulator(shell.view());
+        ui.click("Cancel").expect("the Cancel button");
+        let mut ended = false;
+        for message in ui.into_messages() {
+            ended |= update_and_finish(&mut shell, message);
+        }
+
+        assert!(!ended, "the app goes on");
+        assert!(shell.confirm_quit.is_none(), "the question is gone");
+        assert_eq!(shell.core.active_doc().content(), "xhello");
+        assert!(shell.core.active_doc().dirty());
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "hello");
+    }
+
     /// The zoom buttons start inside the outline around them, and the ones at its ends
     /// follow its round corners. Otherwise they cover it (#253).
     #[test]

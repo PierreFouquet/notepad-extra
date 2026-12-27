@@ -250,4 +250,6 @@ open. While the About panel is open, only Escape works; see [About and links](ab
 | #223 | Shift+Tab with nothing selected, or with a selection within one line, takes one level away from the caret's line | accepted |
 | #432 | What is typed right after a shortcut or a click goes to where the cursor is after it, even while the app is busy | accepted |
 | #335 | On a busy computer, a quick drag starts at the letter on which the button was pressed, and a click counts on what was under the pointer when it was made | accepted |
+| #527 | A letter typed right after scrolling brings the caret back into view, even while the app is busy | accepted |
+| #526 | What is typed after a double-click on `Find` goes into the text, even if the app was busy at the double-click | accepted |
 | #367 | A digit or a sign that a key types only with Shift counts in a shortcut while Shift is held, such as the `0` for Ctrl+`0` on a French keyboard. The `0` of the number pad counts with Num Lock on | accepted |

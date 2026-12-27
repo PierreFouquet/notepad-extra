@@ -256,11 +256,14 @@ mod tests {
             id
         }
 
+        /// A click on the `×` of the tab at `index`.
+        fn closes(&mut self, index: usize) {
+            self.send(Message::TabClosed(self.shell.core.docs[index].id));
+        }
+
         /// Close the tab `id` and save it. This is done when the write is.
         fn closes_and_saves(&mut self, id: TabId) {
-            let docs = &self.shell.core.docs;
-            let index = docs.iter().position(|doc| doc.id == id).unwrap();
-            self.send(Message::TabClosed(index));
+            self.send(Message::TabClosed(id));
             let choice = CloseChoice::Save;
             self.send(Message::CloseChoiceMade { id, choice });
         }
@@ -339,7 +342,7 @@ mod tests {
         type Ask = fn(&mut App);
         let close: Ask = |app| {
             app.opens("a.txt");
-            app.send(Message::TabClosed(0));
+            app.closes(0);
         };
         let quit: Ask = |app| {
             app.opens("a.txt");
@@ -450,7 +453,7 @@ mod tests {
                     app.opens_changed("second.txt");
                     app.send(Message::QuitRequested);
                     app.send(Message::QuitChoiceMade(QuitChoice::SaveAll));
-                    app.send(Message::TabClosed(0));
+                    app.closes(0);
                 }),
                 &|app| {
                     let id = app.shell.core.docs[0].id;
@@ -466,7 +469,7 @@ mod tests {
                     app.closes_and_saves(slow);
                     app.types("y");
                     app.opens("b.txt");
-                    app.send(Message::TabClosed(1));
+                    app.closes(1);
                 }),
                 &|app| app.send(saved(app, app.shell.core.docs[0].id, "xtext")),
                 &["Don’t Save", "Cancel"],
@@ -583,7 +586,7 @@ mod tests {
             app.closes_and_saves(slow);
             app.types("y");
             app.opens("b.txt");
-            app.send(Message::TabClosed(1));
+            app.closes(1);
         });
         let slow = app.shell.core.docs[0].id;
         let place = app.place_of("Don’t Save");
@@ -613,10 +616,29 @@ mod tests {
         let mut app = with_question(|app| {
             app.opens("here/notes.txt");
             app.opens("there/notes.txt");
-            app.send(Message::TabClosed(0));
+            app.closes(0);
         });
-        app.send(Message::TabClosed(1));
+        app.closes(1);
         assert!(!app.answers("Don’t Save"));
+
+        // One document is unsaved as before, but another one.
+        let mut app = with_question(|app| {
+            app.send(opened(&path("a.txt"), "text"));
+            app.opens("b.txt");
+            app.send(Message::QuitRequested);
+        });
+        let asked = app.shell.confirm_quit.clone();
+        let changes_a = [
+            Message::TabSelected(0),
+            Message::SetEncoding("UTF-16 LE".into()),
+        ];
+        let undoes_b = [Message::TabSelected(1), Message::Undo];
+        app.carry_out([changes_a, undoes_b].concat());
+        app.draws();
+        let asks = app.shell.confirm_quit.clone();
+        assert_eq!(asks.as_ref().map(Vec::len), Some(1));
+        assert_ne!(asks, asked);
+        assert!(!app.answers("Discard all"));
 
         // It goes away and comes back before the window is drawn.
         let mut app = with_question(asks_to_overwrite);
@@ -631,7 +653,7 @@ mod tests {
         let mut app = with_question(|app| {
             app.opens("a.txt");
             app.send(Message::QuitRequested);
-            app.send(Message::TabClosed(0));
+            app.closes(0);
         });
         let id = app.shell.core.active_doc().id;
         let choice = CloseChoice::Cancel;

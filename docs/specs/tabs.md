@@ -48,7 +48,9 @@ belongs to its file, so switching away and back changes nothing.
 
 ### Closing
 
-- Every tab has a `×`. It closes that tab, active or not.
+- Every tab has a `×`. It closes that tab, active or not. A busy app can get both clicks of a
+  double-click on a `×` of the strip before it draws again. Only that tab closes then, and not the one
+  that takes its place.
 - A tab without unsaved changes closes at once, or as soon as its file is written. One with unsaved
   changes asks first; see [unsaved changes](unsaved-changes.md).
 - When the active tab closes, the tab on its right becomes active, or the last tab if there is none.
@@ -70,7 +72,9 @@ belongs to its file, so switching away and back changes nothing.
 
 ### Known problems
 
-- #529: a double-click on the `×` of a tab while the app is busy also closes the tab that takes its place.
+- #542: a double-click on the `×` of a tab also closes the next one if that brings its `×` under the
+  pointer: in the menu of `▾ N more`, and on the strip if the names are equally long and the app is not
+  busy.
 - #244: in a narrow window the `×` of the active tab can be cut off.
 - #252: in the menu of `▾ N more`, the scroll bar covers the `×` of the entries.
 - #517: a file that is opened while it is being saved for the first time gets a second tab or an
@@ -122,7 +126,9 @@ belongs to its file, so switching away and back changes nothing.
   `app::tests::closing_a_clean_tab_needs_no_confirmation`,
   `app::tests::closing_last_tab_leaves_a_fresh_blank`,
   `app::tests::closing_a_tab_before_a_middle_active_shifts_focus_left`,
-  `tests::closing_the_active_tab_keeps_the_survivor_caret`.
+  `tests::closing_the_active_tab_keeps_the_survivor_caret`,
+  `app::tests::a_second_close_of_the_same_tab_closes_nothing`,
+  `keyboard::tests::a_double_click_on_the_close_button_of_a_tab_closes_one_tab`.
 - Tabs that do not fit: `tests::tab_overflow_splits_inline_vs_dropdown_and_keeps_active_visible`,
   `ui_tests::a_click_on_an_entry_of_an_open_menu_chooses_it`,
   `ui_tests::a_click_beside_an_open_menu_only_closes_it`,
@@ -145,3 +151,4 @@ belongs to its file, so switching away and back changes nothing.
 | #209 | Opening a file that is already open goes to its tab. If two tabs still end up with one file, both are told about changes (ADR-0221) | accepted |
 | #409 | Opening a file whose tab waits for a save to close it keeps the tab open | accepted |
 | #199 | A file whose name is not valid UTF-8 is shown with its name and a replacement character, and gets its language | accepted |
+| #529 | A click on the `×` of a tab names its document, so a double-click on the strip in a busy app no longer closes the next tab too | accepted |

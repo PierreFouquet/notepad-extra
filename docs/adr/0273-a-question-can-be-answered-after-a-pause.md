@@ -37,7 +37,7 @@ and the clicks from before it arrive right after it.
 The pause begins again when
 
 - the words change: the next file, another kind of question, or a number;
-- it is about another file with the same name;
+- it is about another file with the same name, or about as many unsaved documents, but not the same ones;
 - the question gets another place, for example because one above it has come or gone;
 - it went away and is back.
 

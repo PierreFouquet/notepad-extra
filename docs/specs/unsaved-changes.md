@@ -65,7 +65,8 @@ The app shows which files have unsaved changes and asks before it throws any of 
   `Discard all` and `Cancel`. Only unsaved tabs are counted.
 - The text can still be edited while the question is shown, and the number follows. When nothing is
   unsaved any more, the question goes away and the app stays open.
-- This question can also be answered only after half a second, and again after each new number.
+- This question can also be answered only after half a second, and that time begins again when other
+  documents are unsaved.
 - `Save all` saves every unsaved tab, asks for a place for each `Untitled` one, and closes the app
   after the last file is written.
 - Files that another program has changed, or with parts that could not be read, come last. The app
@@ -84,8 +85,8 @@ The app shows which files have unsaved changes and asks before it throws any of 
   to its file first. That answer no longer counts if something is changed before that, if the user
   saves, or if a tab with unsaved changes is being closed. The app then asks again if anything is
   still unsaved (ADR-0171).
-- `Discard all` counts only for the number of documents that the question said when the user clicked. In a
-  busy app, a click can come before the new number is shown. If more are unsaved by then, the app asks again.
+- `Discard all` only counts for the documents that the question was about when the user clicked. If another
+  one is unsaved by then, which can happen in a busy app, the app asks again, even if the number is the same.
 - `Cancel` leaves everything as it was.
 
 ### Known problems
@@ -161,9 +162,10 @@ The app shows which files have unsaved changes and asks before it throws any of 
 - Quitting: `app::tests::quit_exits_iff_nothing_is_dirty`,
   `app::tests::quit_confirm_counts_only_the_dirty_documents`,
   `app::tests::discard_all_on_quit_exits`,
-  `app::tests::discard_all_for_fewer_documents_than_are_unsaved_asks_again`,
-  `ui_tests::discard_all_does_not_drop_more_than_the_question_said`,
+  `app::tests::discard_all_asks_again_about_a_document_that_the_question_had_not_counted`,
+  `ui_tests::discard_all_does_not_drop_what_the_question_had_not_counted`,
   `keyboard::tests::discard_all_right_after_a_letter_in_another_tab_asks_again`,
+  `keyboard::tests::discard_all_right_after_a_letter_in_the_same_tab_quits`,
   `keyboard::tests::a_click_right_after_ctrl_q_does_not_discard_anything`,
   `tests::the_question_about_quitting_counts_again_when_a_save_ends`,
   `ui_tests::the_question_about_quitting_says_how_many_documents_are_unsaved_now`,
@@ -229,7 +231,7 @@ The app shows which files have unsaved changes and asks before it throws any of 
 | #209 | If two tabs have the same file, `Save all` asks before it writes the text of one over what the other has just saved (ADR-0221) | accepted |
 | #353 | Only one save of a file runs at a time. A save that comes while the file is being written waits, and then only the newest text is written, or nothing if nothing has changed since. After `Save As` the tab belongs to the new file, whichever save ends last. While a save is running, a tab that was changed since it started counts as unsaved, and quitting waits for the save | accepted |
 | #214 | If parts of a file could not be read, the app asks before the first save over it. This also holds for closing and quitting (ADR-0224); see [encodings](encodings.md) | accepted |
-| #448 | While the app asks about quitting, the question always says how many documents are unsaved now, and it goes away when none is. `Discard all` is an answer for as many documents as the question said. If more are unsaved by then, the app asks again | accepted |
+| #448 | While the app asks about quitting, the question always says how many documents are unsaved now, and it goes away when none is. `Discard all` only counts for the documents the user was asked about. If another one has changed, the app asks again | accepted |
 | #338 | The question about closing a tab goes away when nothing is left to save, for example because Undo has taken the changes back. The tab stays open | accepted |
 | #313 | If a tab that quitting waits for is closed, quitting goes on with the next file instead of stopping, and closes the app if there is none. That is so for the tab the app asks about, and for an `Untitled` one while its file picker is open | accepted |
 | #305 | The app ignores an answer that comes within about half a second after a question or message with buttons appears (ADR-0273). So a double click on `Overwrite` or `Don’t Save` no longer answers the next question too | accepted |

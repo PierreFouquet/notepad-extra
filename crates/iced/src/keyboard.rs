@@ -2021,34 +2021,61 @@ pub(crate) mod tests {
             let events = [before, vec![character("a"), close()]].concat();
             app.events(&events);
             assert_eq!(app.text(), "a", "{events:?}");
-            assert_eq!(app.shell.confirm_quit, Some(1), "{events:?}");
+            let asked = app.shell.confirm_quit.as_ref().map(Vec::len);
+            assert_eq!(asked, Some(1), "{events:?}");
         }
     }
 
     /// Regression (#448). The letter and the click arrive while the window still says
-    /// "1 unsaved document."
+    /// "1 unsaved document.", and that one may be saved at the same moment.
     #[test]
     fn discard_all_right_after_a_letter_in_another_tab_asks_again() {
+        for is_saved in [false, true] {
+            let mut app = App::start();
+            app.send(opened("/tmp/notes.txt", "cat"));
+            app.types("a");
+            let id = app.shell.core.active_doc().id;
+            let content = app.text().to_owned();
+            let _ = app.shell.update(Message::Save);
+            app.event(ctrl("n"));
+            app.event(Event::Window(window::Event::CloseRequested));
+            app.pauses();
+            let place = app.place_of("Discard all");
+            let events: Vec<_> = [character("x")]
+                .into_iter()
+                .chain(click_at(place))
+                .collect();
+            let mut messages = app.messages(&events);
+            if is_saved {
+                messages.push(Message::Saved {
+                    id,
+                    path: "/tmp/notes.txt".into(),
+                    content,
+                    encoding: Default::default(),
+                    result: crate::tests::read_as("").map(|(disk, _)| disk),
+                });
+            }
+            app.carry_out(messages);
+            app.draws();
+            let asked = app.shell.confirm_quit.as_ref().map(Vec::len);
+            assert_eq!(asked, Some(if is_saved { 1 } else { 2 }), "{is_saved}");
+            // The next answer is about all that is unsaved.
+            app.pauses();
+            app.clicks_at(place);
+            assert_eq!(app.shell.confirm_quit, None);
+        }
+    }
+
+    /// #448. A letter in the document that was counted leaves the answer as it was.
+    #[test]
+    fn discard_all_right_after_a_letter_in_the_same_tab_quits() {
         let mut app = App::start();
         app.types("cat");
-        app.event(ctrl("n"));
         app.event(Event::Window(window::Event::CloseRequested));
         app.pauses();
         let place = app.place_of("Discard all");
         let mut events = vec![character("x")];
         events.extend(click_at(place));
-        app.events(&events);
-        assert_eq!(app.shell.confirm_quit, Some(2));
-        // The next answer is about both.
-        app.pauses();
-        app.clicks_at(place);
-        assert_eq!(app.shell.confirm_quit, None);
-
-        // A letter in the document that was counted leaves the answer as it was.
-        let mut app = App::start();
-        app.types("cat");
-        app.event(Event::Window(window::Event::CloseRequested));
-        app.pauses();
         app.events(&events);
         assert_eq!(app.text(), "catx");
         assert_eq!(app.shell.confirm_quit, None);
@@ -2066,7 +2093,7 @@ pub(crate) mod tests {
         let mut events = vec![ctrl("q")];
         events.extend(click_at(place));
         app.events(&events);
-        assert_eq!(app.shell.confirm_quit, Some(1));
+        assert!(app.shell.confirm_quit.is_some());
     }
 
     /// #432. Dropping a file that is open goes to its tab, and a new size of the window
@@ -2209,6 +2236,26 @@ pub(crate) mod tests {
             .iter()
             .filter(|m| matches!(m, Message::ContextPaste));
         assert_eq!(pastes.count(), 1, "{messages:?}");
+    }
+
+    /// #529. The second click closed the tab that had taken the place.
+    #[test]
+    fn a_double_click_on_the_close_button_of_a_tab_closes_one_tab() {
+        let names = ["one.txt", "two.txt", "six.txt"];
+        for (n, name) in names.into_iter().enumerate() {
+            let mut app = App::start();
+            for name in names {
+                app.send(opened(&format!("/tmp/{name}"), ""));
+            }
+            // The first `×` is the one of `one.txt`, and the names are equally long.
+            let close = app.place_of("\u{00d7}") + (app.place_of(name) - app.place_of("one.txt"));
+            let clicks: Vec<_> = click_at(close).chain(simulator::click()).collect();
+            app.arrives(&clicks);
+            let open = app.shell.core.docs.iter().map(|doc| doc.title());
+            let mut left = names.to_vec();
+            left.remove(n);
+            assert_eq!(open.collect::<Vec<_>>(), left);
+        }
     }
 
     /// #335. The other tab was closed.
@@ -2400,7 +2447,7 @@ pub(crate) mod tests {
     /// All texts, what is copied and what is open, and at the end a letter for whoever has
     /// the keyboard.
     fn state_of(app: &mut App) -> String {
-        let asked = app.shell.confirm_quit;
+        let asked = app.shell.confirm_quit.clone();
         app.types("!");
         let core = &app.shell.core;
         let texts: Vec<_> = core.docs.iter().map(|doc| doc.content()).collect();

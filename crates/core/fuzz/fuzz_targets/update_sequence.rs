@@ -29,7 +29,7 @@ const MESSAGES: &[Make] = &[
     |_| Ok(Message::Undo),
     |_| Ok(Message::Redo),
     |u| Ok(Message::TabSelected(u.int_in_range(0usize..=8)?)),
-    |u| Ok(Message::TabClosed(u.int_in_range(0usize..=8)?)),
+    |u| Ok(Message::TabClosed(arb_id(u)?)),
     |u| {
         Ok(Message::FileLoaded {
             path: arb_path(u)?,
@@ -140,7 +140,7 @@ const MESSAGES: &[Make] = &[
     |_| Ok(Message::QuitRequested),
     |u| {
         Ok(Message::QuitDiscardAll {
-            dirty: u.int_in_range(0..=8)?,
+            counted: vec![arb_id(u)?, arb_id(u)?],
         })
     },
     |_| Ok(Message::QuitSaveAll),

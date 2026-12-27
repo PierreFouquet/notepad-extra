@@ -89,10 +89,61 @@ pub fn available_families() -> &'static [String] {
     })
 }
 
+/// Give iced the fonts of [`BUNDLED_FAMILY`], also as its default font and its monospace one. A
+/// test needs that before its first text, because the computer may have other fonts or none at
+/// all (#504).
+#[cfg(test)]
+pub fn load_bundled() {
+    static ONCE: std::sync::Once = std::sync::Once::new();
+    ONCE.call_once(|| {
+        let mut system = iced_graphics::text::font_system().write().unwrap();
+        for face in BUNDLED_FONT_FACES {
+            system.load_font((*face).into());
+        }
+        let fonts = system.raw().db_mut();
+        fonts.set_sans_serif_family(BUNDLED_FAMILY);
+        fonts.set_monospace_family(BUNDLED_FAMILY);
+    });
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use iced::font::Family;
+
+    /// Checks that iced has the app's own font files, and that a text for which no font is set is
+    /// in this font and not in one of the computer (#504).
+    fn check_the_default_fonts() {
+        use iced_graphics::text::cosmic_text::{Family, fontdb::Source};
+        let mut system = iced_graphics::text::font_system().write().unwrap();
+        let db = system.raw().db();
+        // The computer may have this font too, but iced reads that one from a file.
+        let own = db.faces().filter(|face| {
+            face.families[0].0 == BUNDLED_FAMILY && matches!(face.source, Source::Binary(_))
+        });
+        assert_eq!(own.count(), BUNDLED_FONT_FACES.len());
+        for family in [Family::SansSerif, Family::Monospace] {
+            assert_eq!(db.family_name(&family), BUNDLED_FAMILY, "{family:?}");
+        }
+    }
+
+    #[test]
+    fn a_test_with_the_app_draws_in_the_bundled_font() {
+        // The fonts are the same for the whole process, so this needs one of its own.
+        if crate::tests::alone("fonts::tests::a_test_with_the_app_draws_in_the_bundled_font") {
+            let _ = crate::Shell::new();
+            check_the_default_fonts();
+        }
+    }
+
+    #[test]
+    fn a_test_with_only_an_editor_draws_in_the_bundled_font() {
+        if crate::tests::alone("fonts::tests::a_test_with_only_an_editor_draws_in_the_bundled_font")
+        {
+            let _ = crate::tests::content_of("");
+            check_the_default_fonts();
+        }
+    }
 
     /// Whether `bytes` start like a TrueType or OpenType file (`sfnt`).
     fn is_sfnt(bytes: &[u8]) -> bool {

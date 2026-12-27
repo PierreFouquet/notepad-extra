@@ -329,20 +329,17 @@ fn swap_in_with(
 /// its place would lose something, or if this cannot be found out (ADR-0262).
 #[cfg(windows)]
 fn replaceable(path: &Path) -> Option<(String, u32)> {
-    use co::{DISPOSITION, DRIVE, FILE_ATTRIBUTE, FILE_VOL, GENERIC};
+    use co::{DISPOSITION, FILE_ATTRIBUTE, GENERIC};
     use std::os::windows::fs::OpenOptionsExt;
 
     let target = path.canonicalize().ok()?.into_os_string();
     let target = target.into_string().ok()?;
     let root = winsafe::GetVolumePathName(&target).ok()?;
-    let (mut name, mut marks) = (String::new(), FILE_VOL::default());
+    let (mut name, mut marks) = (String::new(), co::FILE_VOL::default());
     let root = Some(root.as_str());
     winsafe::GetVolumeInformation(root, None, None, None, Some(&mut marks), Some(&mut name))
         .ok()?;
-    // A server can call its drive NTFS too, even one that runs Linux. So can a program that
-    // provides a drive, but it has no journal of all changes, as NTFS has.
-    let is_ntfs = name == "NTFS" && marks.has(FILE_VOL::SUPPORTS_USN_JOURNAL);
-    if !is_ntfs || ![DRIVE::FIXED, DRIVE::REMOVABLE].contains(&winsafe::GetDriveType(root)) {
+    if !is_ntfs_here(&name, marks, winsafe::GetDriveType(root)) {
         return None;
     }
     // Where the user may not delete files, Windows does not swap them, and the new one could
@@ -383,6 +380,17 @@ fn replaceable(path: &Path) -> Option<(String, u32)> {
     // it, and writing into it would set it.
     let attributes = attributes & !FILE_ATTRIBUTE::NORMAL | FILE_ATTRIBUTE::ARCHIVE;
     Some((target, attributes.raw()))
+}
+
+/// Whether a drive is an NTFS drive in or at this computer, by what Windows says about it. The
+/// name is not enough, because a server can call its drive NTFS too, even one that runs Linux.
+/// So can a program that provides a drive, but by default such a drive has no journal of all
+/// changes. The journal is not enough either, because ReFS has one too.
+#[cfg(windows)]
+fn is_ntfs_here(name: &str, marks: co::FILE_VOL, kind: co::DRIVE) -> bool {
+    let has_journal = marks.has(co::FILE_VOL::SUPPORTS_USN_JOURNAL);
+    let is_here = [co::DRIVE::FIXED, co::DRIVE::REMOVABLE].contains(&kind);
+    name == "NTFS" && has_journal && is_here
 }
 
 /// Always `false`. On macOS a new file would lose tags and access rights, and the standard
@@ -1644,6 +1652,22 @@ mod tests {
             assert!(attributes(&path).has(FILE_ATTRIBUTE::READONLY));
             assert_eq!(names_in(dir.path()), ["a.txt"]);
             set_attributes(&path, FILE_ATTRIBUTE::NORMAL); // or it could not be removed
+        }
+
+        #[test]
+        fn only_an_ntfs_drive_in_or_at_the_computer_is_known_to_be_safe() {
+            use co::{DRIVE, FILE_VOL};
+            let journal = FILE_VOL::SUPPORTS_USN_JOURNAL;
+            for (name, marks, kind, expected) in [
+                ("NTFS", journal, DRIVE::FIXED, true),
+                ("NTFS", journal, DRIVE::REMOVABLE, true),
+                ("ReFS", journal, DRIVE::FIXED, false),
+                ("NTFS", FILE_VOL::NAMED_STREAMS, DRIVE::FIXED, false),
+                ("NTFS", journal, DRIVE::REMOTE, false),
+            ] {
+                let known = is_ntfs_here(name, marks, kind);
+                assert_eq!(known, expected, "{name} {marks} {kind}");
+            }
         }
 
         /// A server can say NTFS too. Every Windows can reach its own drives as if they were on

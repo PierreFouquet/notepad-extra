@@ -216,6 +216,7 @@ How files are opened and saved. The app changes nothing in them that the user di
   `io::tests::replacing_on_windows::a_file_is_saved_where_only_a_new_one_may_not_be_deleted`,
   `io::tests::replacing_on_windows::a_file_that_the_user_may_only_read_is_not_replaced`,
   `io::tests::replacing_on_windows::a_file_on_a_network_drive_is_not_replaced`,
+  `io::tests::replacing_on_windows::only_an_ntfs_drive_in_or_at_the_computer_is_known_to_be_safe`,
   `io::tests::replacing_on_windows::a_program_that_looks_at_every_new_file_only_delays_the_save`,
   `io::tests::replacing_on_windows::the_old_text_stays_if_a_program_does_not_let_go_of_the_new_file`,
   `io::tests::a_change_is_tried_again_only_while_another_program_has_the_file_open`,
@@ -281,9 +282,9 @@ How files are opened and saved. The app changes nothing in them that the user di
   fails if the save does not ask for it any more. The save itself was tried by hand in a virtual machine,
   on ext4 and through overlayfs. On f2fs, a save writes into the old file in any case (#407), so there it
   was tried with a copy of the code that swaps on f2fs too.
-- No test: on Windows, a full disk, a drive without NTFS and one that a program provides, since a test may
-  not make drives. Nor an app that is ended in the middle of a save. The tests for Windows need NTFS where
-  the temporary files are.
+- No test: on Windows, a save on a full disk, on a drive without NTFS and on one that a program provides, since
+  a test may not make drives. Nor an app that is ended in the middle of a save. The tests for Windows need NTFS
+  where the temporary files are.
 - No test: on Windows, nobody else can open the new file while it is written, and the text is on the drive
   before the swap.
 - Only if the user may make symbolic links, as on GitHub's machines: on Windows a link stays. Only for an

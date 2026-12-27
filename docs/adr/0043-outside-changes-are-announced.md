@@ -23,9 +23,8 @@ open and can be saved elsewhere.
   events and checks that the text stays the same.
 - A document without unsaved changes also waits for an answer, although loading it would lose
   nothing. #51 leaves room for a preference that loads such files without asking.
-- A user who keeps their own version of a changed file accepts the file as it is now. The same
-  change is not announced again, and the next save overwrites it. If the file is gone, the answer
-  holds until it is there again (#278).
+- A user who keeps their own version of a changed file is not told about it again until they save it or
+  load the file (ADR-0250). If the file is gone, the answer holds until it is there again (#278).
 - The decision is made in the core (ADR-0004), so every case is tested without touching a file.
 - ADR-0044 says how a change is recognised, and ADR-0130 what a save does. ADR-0133 says that a
   document whose file is gone counts as unsaved.

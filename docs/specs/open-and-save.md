@@ -285,4 +285,4 @@ How files are opened and saved. The app changes nothing in them that the user di
 | #502 | On a Mac, a save to a Windows share or a WebDAV drive that is full fails too, and the text stays in the tab as unsaved. These drives refuse the strictest way to wait, so the save then asks for the ordinary one. This takes the `rustix` crate, which is new in the Mac version. On a drive that refuses both, a save still counts as done (ADR-0270) | accepted |
 | #211 | Right before each save, the app looks at the file once more, and asks if another program changed or moved it (ADR-0271); see [changes from outside](changes-from-outside.md) | accepted |
 | #211 | If a tab was closed with `Don’t Save` while a save was running, and that save does not work, for example because another program has changed the file or the disk is full, the text comes back as a new unsaved tab without a file (ADR-0274) | accepted |
-| #211 | The same if the file was loaded again while the save was running | proposed |
+| #211 | The same if the file was loaded again while the save was running. If the tab is also saved again in that time, only the later text can come back | accepted |

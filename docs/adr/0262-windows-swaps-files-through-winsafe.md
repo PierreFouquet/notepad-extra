@@ -103,6 +103,7 @@ of its own. With the others, a save writes into the old file in more cases, or s
   the old text stayed.
 - A save of a small file took 0.7 to 2.0 ms there, and 0.1 to 0.6 ms with the old code. Of 1,000 saves that
   nothing disturbed, all swapped. The save changed a little between the trials, but the swap itself did not.
+  The wait after the swap came last, and took about 0.1 ms.
 - In the third and the fifth trial, a program opened every new file for 20 ms and let nobody delete it
   meanwhile. All 800 saves worked, and nothing was left beside the file.
 - In the fifth trial, a program never let go of the new file, on a disk with room for only one more copy. If
@@ -115,23 +116,40 @@ of its own. With the others, a save writes into the old file in more cases, or s
   `notes.txt.525d152d2504878b.tmp` (new) and `notes.txt.525d152d2504878b.old` (old). That was so in 81 of
   the 6,486 cases, and both texts were whole each time. The app does not put that right at the next start.
   A crash at another moment of a save can leave one of the two behind.
-- No power cut was tried. The nearest to it was a drive that was taken away while saves ran. In 48 tries no
-  file was damaged, and in 2 of them there was no file under the name.
+- No real power cut was tried. In the seventh trial, a small NTFS disk in a file stood in for it. Right after a
+  save, the whole disk was copied past NTFS, and Windows opened the copy as after a power cut. That was done
+  160 times for each way to save, 120 times on x64 and 40 times on ARM:
+  - With the wait after the swap, the file had the new text each time, as with the old code.
+  - Without that wait, it had the old text in 156 cases, and the new one was beside it.
+  - A text that was written and never flushed was missing each time, and one after which the whole drive was
+    flushed was there each time. So this way of trying can see the fault.
+  - It shows nothing about a real drive, which has a memory of its own and may lose what it has reported as
+    written. It also shows only the moment right after a save.
+- In an earlier trial, a small disk was taken away while saves ran. In 48 tries no file was damaged, and in
+  2 of them there was no file under the name.
 - How a save waits for the swap:
   - It flushes the new file. Microsoft says that this stores
     [every change to the metadata of a file](https://learn.microsoft.com/en-us/windows/win32/fileio/file-caching),
-    but not whether its new name is one of them if another function has given it. A trial has to show that.
+    but not whether its new name is one of them if another function has given it. The seventh trial showed
+    that it is. A flush of the folder instead did the same.
   - `ReplaceFileW` has a flag for waiting, but Microsoft calls it
     ["not supported"](https://learn.microsoft.com/en-us/windows/win32/api/winbase/nf-winbase-replacefilew).
   - [`MoveFileEx`](https://learn.microsoft.com/en-us/windows/win32/api/winbase/nf-winbase-movefileexw) can wait
     until a file is moved on the drive, but the new file would then lose what belonged to the old one.
-  - The save does not wait for the extra streams that Windows copies into the new file.
-- Another program that opens the file in that moment does not find it, and shortly before and after, it can
-  hear that the file is in use. In a trial, a program read the file all the time while saves ran without a
-  pause. Of its 63,310 looks, 2,113 found no file, and 5,274 were refused (error 32). With the old code
-  neither happened, but 3,941 of 29,692 looks found an empty or cut-off text. Now 27 did, from saves that
-  wrote into the old file because the reader had it open. A swap cannot do that, because the new text is
-  whole before it gets the name.
+- If the power goes right after a save, an extra stream of the file can be damaged, for example the note that
+  the file was downloaded. The text itself is whole. Windows copies the streams into the new file, and the
+  save does not wait for them. The old code did not touch them.
+  - In the seventh trial this was so in all 160 cases. The stream had 100,000 bytes. After the power cut it was
+    there and not empty, but it did not hold the same as before. The trial did not record what it held instead.
+  - A small stream, such as that note, was not tried. How long the danger lasts was not measured either. The
+    copies were made up to 0.1 s after the save.
+  - `winsafe` 0.0.29 cannot list the streams of a file, so the save does not know for which ones to wait.
+- Another program that opens the file in the moment of the swap does not find it, and shortly before and
+  after, it can hear that the file is in use. In a trial, a program read the file all the time while saves
+  ran without a pause. Of its 63,310 looks, 2,113 found no file, and 5,274 were refused (error 32). With the
+  old code neither happened, but 3,941 of 29,692 looks found an empty or cut-off text. Now 27 did, from
+  saves that wrote into the old file because the reader had it open. A swap cannot do that, because the new
+  text is whole before it gets the name.
 - Our own watch looks at a file only after its folder has been quiet for a moment (ADR-0045), and not while
   its tab is being saved. If a second tab still finds it missing, the end of the swap makes it look again.
 - The new file belongs to the user who saves. If the old one belonged to somebody else, that is lost,

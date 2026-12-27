@@ -10,6 +10,7 @@ use crate::find::{self, Match, Matcher, SearchError, SearchOptions};
 use crate::prefs::Preferences;
 use crate::text::EndOfLine;
 use notepad_syntax::ThemeMode;
+use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
@@ -28,20 +29,26 @@ pub struct DiskMeta {
     /// The time of the last change, or `None` if the system gives none. Then only
     /// `len` and `hash` are compared.
     pub modified: Option<SystemTime>,
-    /// The file's length in bytes.
+    /// The file's length in bytes, as the system gives it. For files such as
+    /// `/proc/version` that is 0.
     pub len: u64,
-    /// A hash of the file's bytes. The shell has them in memory anyway, so it needs
-    /// no extra read. This decides whether the *content* is different.
+    /// A hash of the file's bytes ([`crate::io::hash_bytes`]). The shell has them in memory
+    /// anyway, so it needs no extra read. This decides whether the *content* is different.
     pub hash: u64,
 }
 
 impl DiskMeta {
-    /// Whether both are of the same *content*: the same hash and length. The time
-    /// does not count, so a file that was only touched is unchanged here.
+    /// Whether both are of the same *content*. The time does not count, so a file that was
+    /// only touched is unchanged here. Nor does `len`, which can be from before the last
+    /// bytes were read.
     pub(crate) fn same_content(&self, other: &DiskMeta) -> bool {
-        self.hash == other.hash && self.len == other.len
+        self.hash == other.hash
     }
 }
+
+/// What a look at a file shows without reading it: its time and size, or why the app cannot
+/// tell. The time is `None` if the system gives none.
+pub type Look = Result<(Option<SystemTime>, u64), ErrorKind>;
 
 /// How a document relates to its file on disk (#51). The shell shows a bar for what is
 /// [announced](DiskStatus::is_announced). Why a change is only marked: ADR-0043.
@@ -52,27 +59,46 @@ pub enum DiskStatus {
     InSync,
     /// The file has changed on disk since we loaded or saved it. The text stays as
     /// it is, and the shell offers to load the file again or to keep the text. This
-    /// holds the file's new fingerprint, so that "Keep mine"
-    /// ([`Message::KeepMine`]) can remember it and the same change is not reported
-    /// again.
+    /// holds the file's new fingerprint.
     Modified(DiskMeta),
+    /// The file has changed, and the user has answered "Keep mine"
+    /// ([`Message::KeepMine`]). That holds until the text is saved or the file is loaded
+    /// again, whatever else happens to the file (ADR-0250). This holds its fingerprint as
+    /// it was seen last.
+    Kept(DiskMeta),
     /// The file was deleted or renamed, or it cannot be read. The text stays in memory,
     /// and the tab does not count as unsaved yet, though it should (#208, ADR-0133).
     Gone {
         /// Whether the user has answered "Keep in editor" ([`Message::KeepMine`]).
-        /// That holds until the file is there again.
+        /// That holds until the file can be read again or `look` changes (#431).
         answered: bool,
+        /// What there was to see of the file.
+        look: Look,
     },
 }
 
 impl DiskStatus {
     /// Whether the file was changed or is gone, and the user has not answered that yet.
-    /// Then a save has to ask before it writes (ADR-0130).
     pub fn is_announced(&self) -> bool {
         matches!(
             self,
-            DiskStatus::Modified(_) | DiskStatus::Gone { answered: false }
+            DiskStatus::Modified(_)
+                | DiskStatus::Gone {
+                    answered: false,
+                    ..
+                }
         )
+    }
+
+    /// Whether a save has to ask before it writes over the file (ADR-0130). It still does
+    /// after "Keep mine" (ADR-0250). After "Keep in editor" it does not if the file is
+    /// missing. One that cannot be read may still be written, and then it would be lost.
+    pub fn save_asks(&self) -> bool {
+        match self {
+            DiskStatus::InSync => false,
+            DiskStatus::Modified(_) | DiskStatus::Kept(_) => true,
+            DiskStatus::Gone { answered, look } => !answered || *look != Err(ErrorKind::NotFound),
+        }
     }
 }
 
@@ -568,8 +594,9 @@ pub enum Message {
     // ---- Text operations (#54) ----
     /// Run a text operation in the active document, as one undo step.
     /// `selection` is what is selected in the editor, as bytes with the caret second. The
-    /// shell gets it from its widget, because the core has none. If both are the same,
-    /// nothing is selected, and that means the whole document.
+    /// shell gets it from its widget, because the core has none. If both are the same, that
+    /// is the caret. It means the whole document, or for
+    /// [`crate::textops::TextOp::Unindent`] the line of the caret.
     TextOperation {
         op: crate::textops::TextOp,
         selection: (usize, usize),
@@ -633,24 +660,28 @@ pub enum Message {
     /// The shell's watch has noticed a change to the file of document `id`. This
     /// only *marks* the tab and never changes its text.
     ///
-    /// * `Some` is the file's new fingerprint, to compare with the remembered one.
+    /// * `Ok` is the file's new fingerprint, to compare with the remembered one.
     ///   If both are equal, it was our own write or the file is back. If the
     ///   content is the same, only the new time is remembered. In both cases the
     ///   status becomes [`DiskStatus::InSync`]. If the content is different, it
-    ///   becomes [`DiskStatus::Modified`].
-    /// * `None` means that the file was deleted or renamed, or that it is there but
-    ///   cannot be read: [`DiskStatus::Gone`]. This is always announced, even after the
-    ///   user has answered it. So do not send it again for a file that is still not there.
-    DiskChanged { id: TabId, meta: Option<DiskMeta> },
+    ///   becomes [`DiskStatus::Modified`], or stays [`DiskStatus::Kept`].
+    /// * `Err` means that the file was deleted or renamed, or that it is there but
+    ///   cannot be read: [`DiskStatus::Gone`]. After "Keep in editor" this is announced
+    ///   again only if the file looks different now.
+    DiskChanged {
+        id: TabId,
+        meta: Result<DiskMeta, Look>,
+    },
     /// The user wants to load the file of document `id` again after it changed on
     /// disk, and to drop unsaved edits. [`Effect::ReadFile`] reads it, and
     /// [`Message::FileReloaded`] brings the text. Until then the text and the
     /// reported change stay. Nothing happens for a tab without a path.
     ReloadFromDisk { id: TabId },
     /// The user wants to keep the text of document `id`, whose file was changed or is
-    /// gone. This is remembered, so that the same change is not announced again. The
-    /// text stays, and it is still unsaved if it was before. The next save writes the
-    /// file without asking, unless some of its bytes could not be read (ADR-0224).
+    /// gone. The text stays, and nothing more is announced: for a changed file until it is
+    /// saved or loaded again (ADR-0250), for a missing one until it is there again. After a
+    /// change the text counts as unsaved, because the file has another one. While the file
+    /// is missing it does not yet, though it should (#208).
     KeepMine { id: TabId },
     /// The user agreed to overwrite the file of document `id` (see
     /// [`Effect::ConfirmOverwrite`]). The [`Effect::WriteFile`] that was held back
@@ -933,11 +964,11 @@ pub fn update(state: &mut State, message: Message) -> Vec<Effect> {
                 return vec![]; // nothing has asked for this write
             };
             // For another tab with this file, the save is a change from outside (ADR-0221).
-            if disk.is_some() {
+            if let Some(disk) = disk {
                 let same_file = |d: &&Document| d.id != id && d.path.as_ref() == Some(&path);
                 let others = state.docs.iter().filter(same_file).map(|d| d.id);
                 for id in others.collect::<Vec<_>>() {
-                    update(state, Message::DiskChanged { id, meta: disk });
+                    update(state, Message::DiskChanged { id, meta: Ok(disk) });
                 }
             }
             let mut question = None;
@@ -1055,6 +1086,8 @@ pub fn update(state: &mut State, message: Message) -> Vec<Effect> {
 
         // ---- Quitting with unsaved changes (#69) ----
         Message::QuitRequested => {
+            // The question would be behind the About panel (#460).
+            state.about_open = false;
             state.discarded.clear(); // an earlier answer no longer counts
             quit_or_ask(state)
         }
@@ -1247,30 +1280,49 @@ pub fn update(state: &mut State, message: Message) -> Vec<Effect> {
         }
 
         // ---- Files changed by another program (#51) ----
-        // The watch reports the file's new fingerprint, or `None` if the file was
+        // The watch reports the file's new fingerprint, or `Err` if the file was
         // deleted, renamed or cannot be read. Compare it with the remembered one (ADR-0044) and
         // only *mark* the tab. Never touch the text here (ADR-0043).
         Message::DiskChanged { id, meta } => {
             let Some(doc) = state.doc_mut(id) else {
                 return vec![]; // the tab was closed before the event arrived
             };
+            let was_dirty = doc.dirty();
+            let kept = matches!(doc.disk_status, DiskStatus::Kept(_));
             match meta {
+                Err(_) if kept => {}
                 // The text stays in memory, and the shell offers Save As. The tab
                 // should count as unsaved then, but does not yet (#208, ADR-0133).
-                None => doc.disk_status = DiskStatus::Gone { answered: false },
+                Err(look) => {
+                    let as_answered = DiskStatus::Gone {
+                        answered: true,
+                        look,
+                    };
+                    if doc.disk_status != as_answered {
+                        doc.disk_status = DiskStatus::Gone {
+                            answered: false,
+                            look,
+                        };
+                    }
+                }
                 // Our own write, a file that is back, or only a new time (`touch`).
                 // Clear any status and tell the user nothing. The time is remembered,
                 // so that the shell's quick check matches next time.
-                Some(fresh) if doc.file_is_unchanged(&fresh) => {
+                Ok(fresh) if doc.file_is_unchanged(&fresh) => {
                     doc.disk = Some(fresh);
                     doc.disk_status = DiskStatus::InSync;
                 }
-                // The content is different. Mark the tab, and keep the new fingerprint
-                // for "Keep mine". The text is not touched, so unsaved edits stay, and
-                // the shell shows the bar that asks what to do.
-                Some(fresh) => doc.disk_status = DiskStatus::Modified(fresh),
+                // After "Keep mine" nothing more is announced (ADR-0250).
+                Ok(fresh) if kept => doc.disk_status = DiskStatus::Kept(fresh),
+                // The content is different. Mark the tab. The text is not touched, so
+                // unsaved edits stay, and the shell shows the bar that asks what to do.
+                Ok(fresh) => doc.disk_status = DiskStatus::Modified(fresh),
             }
-            vec![] // the bar is derived from `disk_status` in the shell's view
+            // The shell's view derives the bar from `disk_status`.
+            if doc.dirty() != was_dirty {
+                return title_effect(state);
+            }
+            vec![]
         }
 
         // Load the file again and drop unsaved edits. The shell answers with
@@ -1280,22 +1332,18 @@ pub fn update(state: &mut State, message: Message) -> Vec<Effect> {
             None => vec![],
         },
 
-        // Keep the text and not the changed file. Remember the file's new
-        // fingerprint, or that it is gone, so that the same change is not announced
-        // again. The tab stays unsaved if it was, and the next save writes the file
-        // without asking, unless some of its bytes could not be read (ADR-0224).
+        // Keep the text and not the changed file, and announce nothing more. The tab is
+        // unsaved from now on (ADR-0250).
         Message::KeepMine { id } => {
-            if let Some(doc) = state.doc_mut(id) {
-                match &mut doc.disk_status {
-                    DiskStatus::Modified(fresh) => {
-                        doc.disk = Some(*fresh);
-                        doc.disk_status = DiskStatus::InSync;
-                    }
-                    DiskStatus::Gone { answered } => *answered = true,
-                    DiskStatus::InSync => {}
-                }
+            let Some(doc) = state.doc_mut(id) else {
+                return vec![];
+            };
+            match &mut doc.disk_status {
+                DiskStatus::Modified(file) => doc.disk_status = DiskStatus::Kept(*file),
+                DiskStatus::Gone { answered, .. } => *answered = true,
+                DiskStatus::InSync | DiskStatus::Kept(_) => {}
             }
-            vec![]
+            title_effect(state)
         }
 
         // The user agreed to overwrite the file (#51, #214), so write it now.
@@ -1385,8 +1433,8 @@ fn file_of<'a>(state: &'a State, doc: &'a Document) -> Option<&'a PathBuf> {
     state.saving_to(doc.id).or(doc.path.as_ref())
 }
 
-/// Whether a save has to ask before it overwrites the file of `doc`: the watch has
-/// reported a change to it (ADR-0130), it has bytes that could not be read (ADR-0224), or
+/// Whether a save has to ask before it overwrites the file of `doc`: another program has
+/// changed it ([`DiskStatus::save_asks`]), it has bytes that could not be read (ADR-0224), or
 /// another tab is saving to it (ADR-0221). While `doc` itself is being saved, a reported
 /// change can be that save, and the bytes are replaced already.
 fn needs_an_answer(state: &State, doc: &Document) -> bool {
@@ -1395,7 +1443,7 @@ fn needs_an_answer(state: &State, doc: &Document) -> bool {
     };
     match state.saves.iter().rfind(|save| save.path == *path) {
         Some(newest) => newest.id != Some(doc.id),
-        None => doc.disk_status.is_announced() || doc.lossy(),
+        None => doc.disk_status.save_asks() || doc.lossy(),
     }
 }
 
@@ -1762,9 +1810,9 @@ fn replace_all_matches(state: &mut State, mut selection: (usize, usize)) -> Vec<
 
 /// Run a text operation (#54) in the active document, as one undo step.
 /// `selection` is what is selected in the editor, as bytes with the caret second. If both
-/// are the same, that means the whole document. If the operation changes nothing, there
-/// is no undo step and no effect. Otherwise the changed text is selected again, or the
-/// caret stays in its line ([`crate::textops::apply_to`]).
+/// are the same, that is the caret. What the operation changes then, and what is selected
+/// afterwards, is up to [`crate::textops::apply_to`]. If it changes nothing, there is no
+/// undo step and no effect.
 fn text_operation(
     state: &mut State,
     op: crate::textops::TextOp,
@@ -1801,6 +1849,9 @@ mod tests {
             },
         )
     }
+
+    /// The file is not there.
+    const GONE: Result<DiskMeta, Look> = Err(Err(ErrorKind::NotFound));
 
     /// A made-up fingerprint for the tests about changed files (#51). `hash` stands
     /// for the hash of the bytes and also gives the time.
@@ -1912,7 +1963,7 @@ mod tests {
         };
         // Another program changes the file. What was read before says nothing about that.
         let (id, changed) = (s.docs[0].id, meta(2, 15));
-        let meta = Some(changed);
+        let meta = Ok(changed);
         update(&mut s, Message::DiskChanged { id, meta });
         for message in [Message::OpenPathChosen(a()), read_twice] {
             update(&mut s, Message::TabSelected(1));
@@ -3050,6 +3101,17 @@ mod tests {
         assert_eq!(s.docs.len(), 1);
         assert!(s.active_doc().dirty());
         assert_eq!(s.pending_quit, None);
+    }
+
+    /// The panel covers the question (#460).
+    #[test]
+    fn quitting_closes_the_about_panel() {
+        let mut s = State::default();
+        update(&mut s, Message::Edited("unsaved".into()));
+        update(&mut s, Message::AboutOpened);
+        let fx = update(&mut s, Message::QuitRequested);
+        assert_eq!(confirm_quit(&fx), Some(1));
+        assert!(!s.about_open());
     }
 
     #[test]
@@ -4317,7 +4379,7 @@ mod tests {
             &mut s,
             Message::DiskChanged {
                 id,
-                meta: Some(meta(2, 4)), // different content
+                meta: Ok(meta(2, 4)), // different content
             },
         );
         assert!(
@@ -4346,7 +4408,7 @@ mod tests {
             &mut s,
             Message::DiskChanged {
                 id,
-                meta: Some(meta(2, 9)),
+                meta: Ok(meta(2, 9)),
             },
         );
         assert_eq!(s.active_doc().disk_status, DiskStatus::Modified(meta(2, 9)));
@@ -4363,7 +4425,7 @@ mod tests {
         let mut s = State::default();
         load_with_meta(&mut s, "/t/a.txt", "abc", meta(1, 3));
         let id = s.active_doc().id;
-        let changed = Some(meta(2, 9));
+        let changed = Ok(meta(2, 9));
         update(&mut s, Message::DiskChanged { id, meta: changed });
         // We save over that, and the shell reports the new fingerprint of the file.
         let fx = update(&mut s, Message::OverwriteConfirmed { id });
@@ -4376,7 +4438,7 @@ mod tests {
             &mut s,
             Message::DiskChanged {
                 id,
-                meta: Some(meta(5, 3)),
+                meta: Ok(meta(5, 3)),
             },
         );
         assert_eq!(s.active_doc().disk_status, DiskStatus::InSync);
@@ -4388,18 +4450,18 @@ mod tests {
         // The remembered time is UNIX_EPOCH + 1 s (from `meta(1, 3)`).
         load_with_meta(&mut s, "/t/a.txt", "abc", meta(1, 3));
         let id = s.active_doc().id;
-        // The same hash and length, so the same content, and only a newer time, as
-        // `touch` gives.
+        // The same hash, so the same content, and only a newer time, as `touch` gives. The
+        // size is newer too: another program wrote the last letter while the file was read.
         let touched = DiskMeta {
             modified: Some(SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(99)),
-            len: 3,
+            len: 4,
             hash: 1,
         };
         update(
             &mut s,
             Message::DiskChanged {
                 id,
-                meta: Some(touched),
+                meta: Ok(touched),
             },
         );
         assert_eq!(
@@ -4419,10 +4481,13 @@ mod tests {
         let mut s = State::default();
         load_with_meta(&mut s, "/t/a.txt", "abc", meta(1, 3));
         let id = s.active_doc().id;
-        update(&mut s, Message::DiskChanged { id, meta: None });
+        update(&mut s, Message::DiskChanged { id, meta: GONE });
         assert_eq!(
             s.active_doc().disk_status,
-            DiskStatus::Gone { answered: false }
+            DiskStatus::Gone {
+                answered: false,
+                look: Err(ErrorKind::NotFound)
+            }
         );
         assert_eq!(s.active_doc().disk_meta(), None);
         assert_eq!(
@@ -4460,7 +4525,7 @@ mod tests {
             &mut s,
             Message::DiskChanged {
                 id,
-                meta: Some(meta(2, 3)),
+                meta: Ok(meta(2, 3)),
             },
         );
         // The user clicks Reload: the core asks the shell to re-read the file, in the same
@@ -4737,38 +4802,134 @@ mod tests {
         assert!(update(&mut s, Message::ReloadFromDisk { id }).is_empty());
     }
 
-    #[test]
-    fn keep_mine_adopts_the_disk_baseline_and_stops_re_prompting() {
-        let mut s = State::default();
-        load_with_meta(&mut s, "/t/a.txt", "abc", meta(1, 3));
-        update(&mut s, Message::Edited("mine".into()));
+    /// A clean tab with the file `/t/a.txt`, which another program has changed, and the
+    /// answer "Keep mine". Returns the id of the document.
+    fn kept_mine(s: &mut State) -> TabId {
+        load_with_meta(s, "/t/a.txt", "abc", meta(1, 3));
         let id = s.active_doc().id;
-        let fresh = meta(2, 9);
-        update(
-            &mut s,
-            Message::DiskChanged {
-                id,
-                meta: Some(fresh),
-            },
-        );
-        assert_eq!(s.active_doc().disk_status, DiskStatus::Modified(fresh));
+        let changed = Ok(meta(2, 9));
+        update(s, Message::DiskChanged { id, meta: changed });
+        assert!(s.active_doc().disk_status.is_announced());
+        assert!(!s.active_doc().dirty(), "nothing was edited or answered");
+        let fx = update(s, Message::KeepMine { id });
+        let title = "a.txt".into();
+        assert_eq!(fx, [Effect::SetTitle { title, dirty: true }]);
+        id
+    }
 
-        assert!(update(&mut s, Message::KeepMine { id }).is_empty());
-        assert_eq!(s.active_doc().disk_status, DiskStatus::InSync);
-        assert_eq!(s.active_doc().content(), "mine", "the buffer is kept");
-        assert!(s.active_doc().dirty(), "and stays dirty for the next save");
-        assert_eq!(s.active_doc().disk_meta(), Some(&fresh), "baseline adopted");
+    #[test]
+    fn a_file_is_read_again_only_if_something_new_can_be_in_it() {
+        let opened = || {
+            let mut s = State::default();
+            load_with_meta(&mut s, "/t/a.txt", "abc", meta(1, 3));
+            s
+        };
+        let nothing_new = |s: &State, now: DiskMeta| {
+            let look = Ok((now.modified, now.len));
+            s.active_doc().nothing_new(look)
+        };
+        let s = opened();
+        assert!(nothing_new(&s, meta(1, 3)));
+        assert!(!nothing_new(&s, meta(2, 3)), "another time");
+        assert!(!nothing_new(&s, meta(1, 4)), "another size");
+        assert!(!s.active_doc().nothing_new(Err(ErrorKind::NotFound)));
 
-        // When the watch reports the same state again, the user must not be asked
-        // again.
-        update(
-            &mut s,
-            Message::DiskChanged {
+        // It is known to have changed. With another size than at first it cannot have its old
+        // content back, so a log that grows is not read each time (#309).
+        for answered in [false, true] {
+            let mut s = opened();
+            let id = s.active_doc().id;
+            let changed = Ok(meta(2, 9));
+            update(&mut s, Message::DiskChanged { id, meta: changed });
+            if answered {
+                update(&mut s, Message::KeepMine { id });
+            }
+            assert!(nothing_new(&s, meta(2, 9)));
+            assert!(nothing_new(&s, meta(3, 12)), "it grows");
+            assert!(!nothing_new(&s, meta(3, 3)), "the old size");
+        }
+
+        // Whatever is there after the file was gone is new.
+        let mut s = opened();
+        let id = s.active_doc().id;
+        update(&mut s, Message::DiskChanged { id, meta: GONE });
+        assert!(!nothing_new(&s, meta(1, 3)));
+    }
+
+    #[test]
+    fn after_keep_mine_nothing_is_announced_but_a_save_asks() {
+        // Regression (#329): each new line in a log brought the message back.
+        let mut s = State::default();
+        let id = kept_mine(&mut s);
+        for file in [Ok(meta(2, 9)), Ok(meta(3, 12)), GONE, Ok(meta(4, 5)), GONE] {
+            update(&mut s, Message::DiskChanged { id, meta: file });
+            let doc = s.active_doc();
+            assert!(!doc.disk_status.is_announced(), "the file is now {file:?}");
+            assert_eq!((doc.content(), doc.dirty()), ("abc", true));
+            let fx = update(&mut s, Message::SaveRequested);
+            assert_eq!(fx, [ask_to_overwrite(id, "a.txt")], "{file:?}");
+        }
+    }
+
+    #[test]
+    fn keep_mine_ends_when_the_file_and_the_text_are_the_same_again() {
+        type End = fn(TabId) -> Message;
+        let ends: [(&str, End); 3] = [
+            ("saved", |id| Message::OverwriteConfirmed { id }),
+            ("loaded again", |id| Message::FileReloaded {
                 id,
-                meta: Some(fresh),
-            },
-        );
-        assert_eq!(s.active_doc().disk_status, DiskStatus::InSync);
+                content: "new".into(),
+                encoding: FileEncoding::default(),
+                lossy: false,
+                disk: Some(meta(2, 9)),
+            }),
+            ("has its old content back", |id| Message::DiskChanged {
+                id,
+                meta: Ok(meta(1, 3)),
+            }),
+        ];
+        for (what, end) in ends {
+            let mut s = State::default();
+            let id = kept_mine(&mut s);
+            let mut fx = update(&mut s, end(id));
+            if !writes(&fx).is_empty() {
+                fx = update(&mut s, write_done(&fx));
+            }
+            let title = "a.txt".into();
+            assert_eq!(
+                fx,
+                [Effect::SetTitle {
+                    title,
+                    dirty: false
+                }],
+                "{what}"
+            );
+            let doc = s.active_doc();
+            let now = (doc.disk_status, doc.dirty());
+            assert_eq!(now, (DiskStatus::InSync, false), "{what}");
+            let changed = Ok(meta(7, 7));
+            update(&mut s, Message::DiskChanged { id, meta: changed });
+            assert!(s.active_doc().disk_status.is_announced(), "{what}");
+        }
+    }
+
+    #[test]
+    fn a_text_that_was_kept_is_unsaved() {
+        // Regression (#404): closing the tab or quitting asked nothing, and the text was gone,
+        // because the file has the one of the other program.
+        let mut s = State::default();
+        let id = kept_mine(&mut s);
+        let fx = update(&mut s, Message::TabClosed(0));
+        assert!(matches!(fx.as_slice(), [Effect::ConfirmClose { id: asked, .. }] if *asked == id));
+        let fx = update(&mut s, Message::QuitRequested);
+        assert_eq!(fx, [Effect::ConfirmQuit { dirty: 1 }]);
+        // An edit that is taken back does not make it a saved one either.
+        update(&mut s, Message::Edited("abcd".into()));
+        update(&mut s, Message::Undo);
+        assert!(s.active_doc().dirty());
+        // "Save all" does not overwrite the file without asking.
+        let fx = update(&mut s, Message::QuitSaveAll);
+        assert_eq!(fx, [ask_to_overwrite(id, "a.txt")]);
     }
 
     #[test]
@@ -4795,19 +4956,52 @@ mod tests {
         // It is deleted again after it was back with the content we know, and again after
         // it was back with another one.
         for back in [known, meta(2, 9)] {
-            update(&mut s, Message::DiskChanged { id, meta: None });
+            update(&mut s, Message::DiskChanged { id, meta: GONE });
             assert!(save_asks(&mut s), "gone, before the answer");
             update(&mut s, Message::KeepMine { id });
-            let answered = DiskStatus::Gone { answered: true };
-            assert_eq!(s.active_doc().disk_status, answered);
             assert!(!save_asks(&mut s), "gone, after the answer");
 
-            let meta = Some(back);
+            let meta = Ok(back);
             update(&mut s, Message::DiskChanged { id, meta });
             assert_eq!(save_asks(&mut s), back != known, "back as {back:?}");
         }
-        update(&mut s, Message::DiskChanged { id, meta: None });
+        update(&mut s, Message::DiskChanged { id, meta: GONE });
         assert!(save_asks(&mut s), "gone once more");
+    }
+
+    #[test]
+    fn keep_in_editor_holds_for_a_file_that_cannot_be_read_until_it_looks_different() {
+        // Regression (#431): the message came back with each change in the folder.
+        let time = |s| SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(s);
+        let looks: [Look; 5] = [
+            Ok((Some(time(1)), 5)),
+            Ok((Some(time(2)), 5)),
+            Ok((Some(time(2)), 6)),
+            Err(ErrorKind::TimedOut),
+            Err(ErrorKind::NotFound),
+        ];
+        let mut s = State::default();
+        load_with_meta(&mut s, "/t/a.log", "abc", meta(1, 3));
+        update(&mut s, Message::Edited("mine".into()));
+        let id = s.active_doc().id;
+        for look in looks {
+            let report = Message::DiskChanged {
+                id,
+                meta: Err(look),
+            };
+            update(&mut s, report.clone());
+            assert!(s.active_doc().disk_status.is_announced(), "{look:?}");
+            assert_eq!(asked(&update(&mut s, Message::SaveRequested)), [id]);
+            update(&mut s, Message::KeepMine { id });
+            update(&mut s, report);
+            assert!(!s.active_doc().disk_status.is_announced(), "{look:?}");
+            // Only a missing file cannot be lost. One that cannot be read can be, and the
+            // user was not told that there is one.
+            let fx = update(&mut s.clone(), Message::SaveRequested);
+            let is_missing = look == Err(ErrorKind::NotFound);
+            assert_eq!(written(&fx).is_empty(), !is_missing, "{look:?}");
+            assert_eq!(asked(&fx).is_empty(), is_missing, "{look:?}");
+        }
     }
 
     #[test]
@@ -4821,7 +5015,7 @@ mod tests {
             &mut s,
             Message::DiskChanged {
                 id,
-                meta: Some(meta(2, 9)),
+                meta: Ok(meta(2, 9)),
             },
         );
 
@@ -4860,7 +5054,7 @@ mod tests {
             state,
             Message::DiskChanged {
                 id,
-                meta: Some(meta(2, 9)),
+                meta: Ok(meta(2, 9)),
             },
         );
         id
@@ -4951,7 +5145,7 @@ mod tests {
         let b = edited_and_changed_on_disk(&mut s, "/t/b.txt");
         // A file that was only read is left alone, although it has changed on disk.
         load_with_meta(&mut s, "/t/log.txt", "old", meta(1, 3));
-        let (id, meta) = (s.active_doc().id, Some(meta(2, 9)));
+        let (id, meta) = (s.active_doc().id, Ok(meta(2, 9)));
         update(&mut s, Message::DiskChanged { id, meta });
 
         // The file that nobody else has changed is written at once.
@@ -5294,7 +5488,7 @@ mod tests {
             Message::SetEncoding("UTF-8".into()),
             Message::DiskChanged {
                 id,
-                meta: Some(meta(2, 9)),
+                meta: Ok(meta(2, 9)),
             },
             Message::KeepMine { id },
         ];
@@ -5395,8 +5589,9 @@ mod tests {
                     6 => Message::QuitSaveAll,
                     7 => Message::SaveAbandoned { id },
                     8 => Message::TabCloseDiscard(id),
-                    9 => Message::DiskChanged { id, meta: None },
-                    10 => Message::DiskChanged { id, meta: Some(meta(serial as u64, 5)) },
+                    9 if serial % 2 == 0 => Message::DiskChanged { id, meta: GONE },
+                    9 => Message::DiskChanged { id, meta: Err(Ok((None, 5))) }, // unreadable
+                    10 => Message::DiskChanged { id, meta: Ok(meta(serial as u64, 5)) },
                     11 => Message::KeepMine { id },
                     12 | 13 => Message::FileReloaded {
                         id,
@@ -5414,7 +5609,14 @@ mod tests {
                 };
                 let mut has_to_ask = unreadable.clone();
                 if kind != 14 {
-                    let changed = s.docs.iter().filter(|d| d.disk_status.is_announced());
+                    let nothing_to_lose = |d: &&Document| match d.disk_status {
+                        DiskStatus::InSync => true,
+                        DiskStatus::Gone { answered, look } => {
+                            answered && look == Err(ErrorKind::NotFound)
+                        }
+                        DiskStatus::Modified(_) | DiskStatus::Kept(_) => false,
+                    };
+                    let changed = s.docs.iter().filter(|d| !nothing_to_lose(d));
                     has_to_ask.extend(changed.map(|d| d.id));
                 }
                 // A save that waits for a running one has had its answer already. After
@@ -5475,7 +5677,7 @@ mod tests {
         let first = type_and_save(&mut s, "one");
         assert_eq!(writes(&first), [("/t/a.txt", "one")]);
         // The watch can report this write before the shell does. That is no reason to ask.
-        let meta = Some(meta(3, 3));
+        let meta = Ok(meta(3, 3));
         update(&mut s, Message::DiskChanged { id, meta });
         assert_eq!(type_and_save(&mut s, "one two"), []);
         assert_eq!(type_and_save(&mut s, "one two three"), []);
@@ -5647,7 +5849,7 @@ mod tests {
         update(&mut s, Message::Edited("newest".into()));
         load_with_meta(&mut s, "/t/b.txt", "b", meta(1, 1));
         update(&mut s, Message::Edited("given up".into()));
-        let (id, meta) = (s.active_doc().id, Some(meta(9, 9)));
+        let (id, meta) = (s.active_doc().id, Ok(meta(9, 9)));
         update(&mut s, Message::DiskChanged { id, meta });
         assert_eq!(update(&mut s, Message::QuitDiscardAll), []);
         assert!(s.closing_waits_for_save());
@@ -5694,7 +5896,7 @@ mod tests {
         // "Save all" saves both, with a question about the file that has changed.
         let mut other = s.clone();
         let id = other.docs[0].id;
-        update(&mut other, Message::DiskChanged { id, meta: None });
+        update(&mut other, Message::DiskChanged { id, meta: GONE });
         let mut both_changed = other.clone();
         let fx = update(&mut other, Message::QuitSaveAll);
         assert_eq!(asked(&update(&mut other, write_done(&fx))), [id]);
@@ -5702,7 +5904,7 @@ mod tests {
         let second = both_changed.docs[1].id;
         let gone = Message::DiskChanged {
             id: second,
-            meta: None,
+            meta: GONE,
         };
         update(&mut both_changed, gone);
         let fx = update(&mut both_changed, Message::QuitSaveAll);
@@ -5737,7 +5939,7 @@ mod tests {
             let mut s = s.clone();
             update(&mut s, Message::QuitDiscardAll);
             if is_changed {
-                let meta = Some(meta(2, 2));
+                let meta = Ok(meta(2, 2));
                 update(&mut s, Message::DiskChanged { id: b, meta });
             }
             let fx = update(&mut s, message);
@@ -5796,7 +5998,7 @@ mod tests {
         let mut s = State::default();
         load_with_meta(&mut s, "/t/b.txt", "b", meta(1, 1));
         let id = s.active_doc().id;
-        let meta = Some(meta(2, 2));
+        let meta = Ok(meta(2, 2));
         load(&mut s, "/t/a.txt", "a");
         let save = update(&mut s, Message::SaveRequested);
         update(&mut s, Message::DiskChanged { id, meta });
@@ -5825,8 +6027,12 @@ mod tests {
         for index in 0..4 {
             update(&mut s, Message::TabSelected(index));
             update(&mut s, Message::Edited(format!("text {index}")));
-            let id = s.active_doc().id;
-            update(&mut s, Message::KeepMine { id });
+            // Each tab knows its file as it is now.
+            let (id, meta) = (
+                s.active_doc().id,
+                s.active_doc().disk.ok_or(Err(ErrorKind::NotFound)),
+            );
+            update(&mut s, Message::DiskChanged { id, meta });
         }
         let fx = update(&mut s, Message::QuitSaveAll);
         assert_eq!(
@@ -5958,7 +6164,7 @@ mod tests {
             assert_eq!(update(&mut s, close.clone()), []);
             // The watch can have seen the file while it was half written. That is still
             // the app's own doing and no reason to ask.
-            let half = Some(meta(9, 1));
+            let half = Ok(meta(9, 1));
             update(&mut s, Message::DiskChanged { id, meta: half });
             let second = update(&mut s, write_failed(&first));
             assert_eq!(writes(&second), [("/t/a.txt", "one two")]);
@@ -6027,7 +6233,7 @@ mod tests {
             update(&mut s, Message::TabCloseSave(id));
             update(&mut s, Message::QuitDiscardAll);
             type_and_save(&mut s, "first and more");
-            let half = Some(meta(9, 1));
+            let half = Ok(meta(9, 1));
             update(&mut s, Message::DiskChanged { id, meta: half });
             let second = update(&mut s, write_failed(&first));
             update(&mut s, write_failed(&second));
@@ -6059,7 +6265,7 @@ mod tests {
         let of_a = update(&mut s, Message::QuitSaveAll);
         assert_eq!(writes(&of_a), [("/t/a.txt", "a text")]);
         update(&mut s, write_done(&of_a));
-        let half = Some(meta(9, 1));
+        let half = Ok(meta(9, 1));
         update(&mut s, Message::DiskChanged { id: b, meta: half });
         let second = update(&mut s, write_failed(&first));
         assert_eq!((writes(&second).len(), asked(&second)), (1, vec![]));
@@ -6299,6 +6505,7 @@ mod tests {
         /// The watch looks at the file at `path` and tells every tab that has it.
         fn look(&self, s: &mut State, path: &Path) {
             let meta = self.files.get(path).map(|text| file_with(text));
+            let meta = meta.ok_or(Err(ErrorKind::NotFound));
             let same_file = s.docs.iter().filter(|d| d.path.as_deref() == Some(path));
             for id in same_file.map(|d| d.id).collect::<Vec<_>>() {
                 update(s, Message::DiskChanged { id, meta });
@@ -6556,7 +6763,7 @@ mod tests {
             &mut s,
             Message::DiskChanged {
                 id,
-                meta: Some(meta(2, 9)),
+                meta: Ok(meta(2, 9)),
             },
         );
         let fx = update(
@@ -6600,7 +6807,7 @@ mod tests {
                 &mut s,
                 Message::DiskChanged {
                     id: 9999,
-                    meta: None
+                    meta: GONE
                 }
             )
             .is_empty()
@@ -6622,7 +6829,7 @@ mod tests {
             &mut s,
             Message::DiskChanged {
                 id,
-                meta: Some(meta(4, 3)),
+                meta: Ok(meta(4, 3)),
             },
         );
         assert_eq!(s.active_doc().disk_status, DiskStatus::InSync, "no alarm");
@@ -6633,7 +6840,7 @@ mod tests {
             &mut s,
             Message::DiskChanged {
                 id,
-                meta: Some(meta(5, 3)),
+                meta: Ok(meta(5, 3)),
             },
         );
         assert_eq!(s.active_doc().disk_status, DiskStatus::Modified(meta(5, 3)));
@@ -6652,7 +6859,7 @@ mod tests {
             &mut s,
             Message::DiskChanged {
                 id: closed,
-                meta: Some(meta(2, 9)),
+                meta: Ok(meta(2, 9)),
             },
         );
         // Tab B: unsaved and changed on disk too. An answer that wrongly reached B
@@ -6664,7 +6871,7 @@ mod tests {
             &mut s,
             Message::DiskChanged {
                 id: open,
-                meta: Some(meta(4, 9)),
+                meta: Ok(meta(4, 9)),
             },
         );
         update(&mut s, Message::TabClosed(0)); // A is clean: it closes at once
@@ -6720,10 +6927,10 @@ mod tests {
             let id = s.active_doc().id;
             for v in verdicts {
                 let msg = match v {
-                    None => Message::DiskChanged { id, meta: None },
+                    None => Message::DiskChanged { id, meta: GONE },
                     Some((h, l)) => Message::DiskChanged {
                         id,
-                        meta: Some(DiskMeta { modified: None, len: l, hash: h }),
+                        meta: Ok(DiskMeta { modified: None, len: l, hash: h }),
                     },
                 };
                 update(&mut s, msg);
@@ -6876,11 +7083,11 @@ mod tests {
             // mine and overwrite. The ids are small, so that some are real and some
             // are not.
             prop_oneof![
-                (0u64..8).prop_map(|id| Message::DiskChanged { id, meta: None }),
+                (0u64..8).prop_map(|id| Message::DiskChanged { id, meta: GONE }),
                 (0u64..8, any::<u64>(), 0u64..64).prop_map(|(id, hash, len)| {
                     Message::DiskChanged {
                         id,
-                        meta: Some(DiskMeta {
+                        meta: Ok(DiskMeta {
                             modified: None,
                             len,
                             hash,
@@ -6912,6 +7119,8 @@ mod tests {
                     Just(crate::textops::TextOp::TrimTrailingWhitespace),
                     (1usize..9).prop_map(|width| crate::textops::TextOp::TabsToSpaces { width }),
                     (1usize..9).prop_map(|width| crate::textops::TextOp::SpacesToTabs { width }),
+                    Just(crate::textops::TextOp::Indent),
+                    (1usize..9).prop_map(|width| crate::textops::TextOp::Unindent { width }),
                 ],
                 arb_selection(),
             )
@@ -7026,7 +7235,7 @@ mod tests {
         let gone: BTreeSet<bool> = drawn
             .iter()
             .filter_map(|message| match message {
-                Message::DiskChanged { meta, .. } => Some(meta.is_none()),
+                Message::DiskChanged { meta, .. } => Some(meta.is_err()),
                 _ => None,
             })
             .collect();
@@ -7348,6 +7557,74 @@ mod tests {
     }
 
     #[test]
+    fn indenting_and_unindenting_keep_the_lines_selected_and_are_one_undo_step_each() {
+        // #223. The selection goes from inside the first line to the start of the last.
+        use crate::textops::TextOp;
+        let mut s = State::default();
+        let texts = [
+            "one\n\ntwo\nsix",
+            "\tone\n\n\ttwo\nsix",
+            "\t\tone\n\n\t\ttwo\nsix",
+        ];
+        update(&mut s, Message::Edited(texts[0].into()));
+        let mut selection = (1, 9);
+        let unindent = TextOp::Unindent { width: 4 };
+        for (op, want, selected) in [
+            (TextOp::Indent, texts[1], (0, 11)),
+            (TextOp::Indent, texts[2], (0, 13)),
+            (unindent, texts[1], (0, 11)),
+        ] {
+            let fx = update(&mut s, Message::TextOperation { op, selection });
+            assert_eq!(s.active_doc().content(), want);
+            selection = reveal(&fx).unwrap();
+            assert_eq!(selection, selected);
+        }
+        for want in [texts[2], texts[1], texts[0]] {
+            update(&mut s, Message::Undo);
+            assert_eq!(s.active_doc().content(), want);
+        }
+        // Nothing to take away is no step, and the selection stays as it is.
+        let selection = (1, 9);
+        let op = unindent;
+        assert_eq!(update(&mut s, Message::TextOperation { op, selection }), []);
+        update(&mut s, Message::Redo);
+        assert_eq!(s.active_doc().content(), texts[1]);
+    }
+
+    #[test]
+    fn unindenting_the_line_of_the_caret_is_one_undo_step() {
+        // #223
+        let mut s = State::default();
+        update(&mut s, Message::Edited("\ta\n\t\tb\n\tc".into()));
+        let op = crate::textops::TextOp::Unindent { width: 4 };
+        for (at, want, caret) in [(6, "\ta\n\tb\n\tc", 5), (5, "\ta\nb\n\tc", 4)] {
+            let selection = (at, at);
+            let fx = update(&mut s, Message::TextOperation { op, selection });
+            assert_eq!(s.active_doc().content(), want);
+            assert_eq!(reveal(&fx), Some((caret, caret)));
+        }
+        update(&mut s, Message::Undo);
+        assert_eq!(s.active_doc().content(), "\ta\n\tb\n\tc");
+        update(&mut s, Message::Undo);
+        assert_eq!(s.active_doc().content(), "\ta\n\t\tb\n\tc");
+    }
+
+    /// Before #289 the second tab joined the first one's step, because it only adds text
+    /// right behind it.
+    #[test]
+    fn indenting_twice_is_two_steps_even_if_only_one_line_gets_a_tab() {
+        let mut s = State::default();
+        update(&mut s, Message::Edited("\nfoo".into()));
+        let op = crate::textops::TextOp::Indent;
+        for selection in [(0, 4), (0, 5)] {
+            update(&mut s, Message::TextOperation { op, selection });
+        }
+        assert_eq!(s.active_doc().content(), "\n\t\tfoo");
+        update(&mut s, Message::Undo);
+        assert_eq!(s.active_doc().content(), "\n\tfoo");
+    }
+
+    #[test]
     fn a_text_operation_ends_a_line_at_a_single_cr() {
         // Regression (#235): only `\n` ended a line here, so a file from the classic
         // Mac OS was one line. When lines change places, the endings stay where they
@@ -7538,6 +7815,8 @@ mod tests {
             Just(TextOp::TrimTrailingWhitespace),
             Just(TextOp::TabsToSpaces { width: 2 }),
             Just(TextOp::SpacesToTabs { width: 2 }),
+            Just(TextOp::Indent),
+            Just(TextOp::Unindent { width: 2 }),
         ]
     }
 

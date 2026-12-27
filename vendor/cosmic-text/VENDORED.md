@@ -1,7 +1,7 @@
 # Vendored crate: `vendor/cosmic-text`
 
-This is **cosmic-text 0.15.0** with two fixes by its own authors that are not in 0.15, and two small
-fixes of our own (ADR-0263).
+This is **cosmic-text 0.15.0** with three fixes by its own authors that are not in 0.15, three small fixes of
+our own (ADR-0263), and tabs of four columns (ADR-0266).
 `[patch.crates-io]` in the root `Cargo.toml` makes the workspace use it instead of the release on
 crates.io. It is a dependency and not a member of the workspace (`exclude = ["vendor"]`), so our
 formatting, clippy and tests do not run on it.
@@ -40,6 +40,14 @@ The picture stays the same, with one rare exception. It was so in 47,369 words o
 on them is missing there, and the next font has the mark but does not join the letters. The smallest one is
 Arabic lam and alef with a Tibetan mark. In one of the three, the old order of the glyphs made iced panic.
 
+The third one is about the scroll position, which can be behind the last line right after lines were deleted
+(#284). The next frame puts it right, but not in a text area without any height, where no text fits. There it
+stayed, and iced looks for the lines on screen from that place on. So the app crashed when the text was
+selected from its end to its start, the view stood further down, and Delete was pressed in such a low window.
+The authors' cure is
+[`83e8bd2`](https://github.com/pop-os/cosmic-text/commit/83e8bd237a415fe31a736e28e1e1931d7f9e64bc)
+("fix: clamp scroll.line to a valid range"). It is in 0.19.0, which iced 0.14 cannot use.
+
 ### Our own fixes
 
 - **Many lines at once (#469).** `insert_at` put each pasted line into the list of lines by itself, and
@@ -47,11 +55,27 @@ Arabic lam and alef with a Tibetan mark. In one of the three, the old order of t
   took 12.8 s in a release build, and now takes 0.08 s.
 - **Words in a line of flags (#321).** The start of the word before the caret was looked for from the end
   of the line. In a row of flag emoji, `unicode-segmentation` then counts all the flags before each one
-  again. A double-click in a line of 128 KB took 6.6 s, and Ctrl+Left 2.1 s. From the start of the line it
-  is fast.
+  again. Ctrl+Left in a line of 128 KB took 2.1 s. From the start of the line it is fast. cosmic-text looks
+  for the word under a double-click in the same slow way, but the app does not use that, because it finds
+  that word itself (#307).
+- **A long way through the text (#284).** `Action::Scroll` laid out every line on the way. A new theme,
+  language or font takes the layout from all lines that are not on screen. After that, bringing back the
+  caret from the other end of 200,000 wrapped lines took 14 s in a release build, and now takes 2 to 6 ms.
+  If the way is longer than the view is high, whole lines are skipped now. A line that is not laid out
+  counts as one row. So right after a new theme, language or font, a single long movement can go much
+  further than asked, for example a fast flick on a touch pad. With paragraphs of 8 rows, 20 rows up became
+  115. That stops once the lines were on screen. The scrollbar counts in the same way, so the view goes
+  where its handle is. The way is added up in `f64`. With `f32`, 49,000 rows ended 20 rows too early.
 
-On the main branch of cosmic-text (`f9a7e68`, 2026-12-15) neither is fixed. Neither has been offered to
-its authors yet. Both changes also fit there.
+On the main branch of cosmic-text (`f9a7e68`, 2026-12-15) none of the three is fixed. None has been offered
+to its authors yet. All three changes also fit there.
+
+### Tabs of four columns
+
+cosmic-text draws a tab eight columns wide, but the text operations of the app count four (#470,
+ADR-0266). cosmic-text has `Buffer::set_tab_width` for that. The app cannot call it: iced does not pass a
+width on, and `iced_graphics::text::Editor::buffer` lends the buffer only for reading. So the copy starts
+with four. There is nothing here to offer to the authors.
 
 ## What differs from the release
 
@@ -70,9 +94,10 @@ The exact difference is in [`notepad-extra.patch`](notepad-extra.patch). In word
   and `shape_run` puts the glyphs of the next font in all at once and sorts them.
 - **`src/lib.rs`** has the type `HashSet`, from the same commit.
 - **`src/edit/editor.rs`**: `delete_range` takes the lines out with one `drain`, and `insert_at` puts
-  them in with one `splice` (#469).
-- **`src/edit/mod.rs`** and **`src/buffer.rs`**: `selection_bounds` and `Motion::PreviousWord` go through
-  the words forwards (#321).
+  them in with one `splice` (#469). `Action::Scroll` skips whole lines on a long way (#284).
+- **`src/buffer.rs`** has the commit `83e8bd2`, unchanged: `shape_until_scroll` starts by bringing the scroll
+  position back to the last line (#284). Our own changes are that `Motion::PreviousWord` goes through the words
+  forwards (#321), and that `Buffer::new_empty` sets `tab_width` to 4 instead of 8 (#470).
 - **`Cargo.toml`** is the published one without the sections `[[test]]`, `[[bench]]`,
   `[dev-dependencies.*]` and `[profile.test]`. They are only for building cosmic-text on its own, and
   name files that are not copied here. A `NOTEPAD-EXTRA(#149)` comment at the top says so.
@@ -120,6 +145,6 @@ The top-level `THIRD-PARTY.md` lists this copy, for people who check the licence
 ## When to drop it
 
 Delete `vendor/cosmic-text` and the `[patch.crates-io]` entry as soon as the iced we use depends on a
-cosmic-text release with `1e0074c` and `2b4c6be`, and with fixes for #469 and #321. Then regenerate
-`Cargo.lock` and run `scripts/packaging-deps.sh`. The tests for #149, #294, #469 and #321 in
-`crates/iced/src/text_editor.rs` must still pass.
+cosmic-text release with `1e0074c`, `2b4c6be` and `83e8bd2`, and with fixes for #469, #321 and #284, and lets the app
+choose how wide a tab is. Then regenerate `Cargo.lock` and run `scripts/packaging-deps.sh`. The tests for
+#149, #294, #469, #321, #284 and #470 in `crates/iced/src/text_editor.rs` must still pass.

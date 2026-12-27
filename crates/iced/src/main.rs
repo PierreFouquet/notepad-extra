@@ -10018,11 +10018,13 @@ mod tests {
                 .take_while(|line| {
                     line.is_empty() || line.starts_with("   ") || line.starts_with("  #")
                 })
-                .map(str::trim_start)
-                .filter(|line| !line.starts_with('#'))
+                .filter(|line| !line.trim_start().starts_with('#'))
+                // Without the comment at the end of a line.
+                .map(|line| line.split(" #").next().unwrap_or(line))
             {
-                if let Some(minutes) = line.strip_prefix("timeout-minutes:") {
-                    time_limit = minutes.split_whitespace().next().map(str::to_owned);
+                // Four spaces in front: the limit of the job, not the one of a step.
+                if let Some(minutes) = line.strip_prefix("    timeout-minutes:") {
+                    time_limit = Some(minutes.trim().to_owned());
                 }
                 // A machine is named like `ubuntu-22.04-arm` or `macos-latest`.
                 for word in line.split(|c: char| !(c.is_ascii_alphanumeric() || ".-".contains(c))) {

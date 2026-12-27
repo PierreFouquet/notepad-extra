@@ -835,7 +835,7 @@ pub fn update(state: &mut State, message: Message) -> Vec<Effect> {
                 return update(state, Message::TabSelected(index));
             }
             let (eol, normalized) = EndOfLine::normalize(content);
-            let language = notepad_syntax::detect(path.to_str().unwrap_or(""));
+            let language = notepad_syntax::detect(&path.to_string_lossy());
 
             let takes_place = state.docs.len() == 1
                 && state.docs[0].is_pristine_blank()
@@ -982,7 +982,7 @@ pub fn update(state: &mut State, message: Message) -> Vec<Effect> {
                 if let Some(doc) = state.doc_mut(id) {
                     // After Save As the file may have another name, so detect the
                     // language again. One that the user picked stays (ADR-0065).
-                    doc.detected_lang = notepad_syntax::detect(path.to_str().unwrap_or(""));
+                    doc.detected_lang = notepad_syntax::detect(&path.to_string_lossy());
                     doc.path = Some(path.clone());
                     doc.mark_saved(content, encoding);
                     doc.outdated = is_saving; // a newer save has another text or file
@@ -1382,7 +1382,7 @@ pub fn update(state: &mut State, message: Message) -> Vec<Effect> {
 fn title_effect(state: &State) -> Vec<Effect> {
     let doc = state.active_doc();
     vec![Effect::SetTitle {
-        title: doc.title().to_string(),
+        title: doc.title().into_owned(),
         dirty: doc.dirty(),
     }]
 }
@@ -1451,7 +1451,7 @@ fn needs_an_answer(state: &State, doc: &Document) -> bool {
 fn confirm_overwrite(doc: &Document) -> Effect {
     Effect::ConfirmOverwrite {
         id: doc.id,
-        title: doc.title().to_string(),
+        title: doc.title().into_owned(),
     }
 }
 
@@ -1544,7 +1544,7 @@ fn close_or_ask(state: &mut State, index: usize) -> Option<Effect> {
         state.discarded.clear();
         return Some(Effect::ConfirmClose {
             id: doc.id,
-            title: doc.title().to_string(),
+            title: doc.title().into_owned(),
         });
     }
     if state.is_being_saved(doc.id) {
@@ -1930,8 +1930,10 @@ mod tests {
         let save = save_as(&mut s, blank, "/tmp/note.txt");
         load(&mut s, "/tmp/a.txt", "a");
         update(&mut s, write_done(&save));
-        let tabs: Vec<_> = s.docs.iter().map(|d| (d.title(), d.content())).collect();
-        assert_eq!(tabs, [("note.txt", ""), ("a.txt", "a")]);
+        let tabs: Vec<_> = (s.docs.iter())
+            .map(|d| (d.title().into_owned(), d.content()))
+            .collect();
+        assert_eq!(tabs, [("note.txt".into(), ""), ("a.txt".into(), "a")]);
     }
 
     #[test]
@@ -2452,6 +2454,51 @@ mod tests {
             !title.contains('/'),
             "the title must not leak any directory component"
         );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_file_whose_name_is_not_utf_8_gets_its_language() {
+        use std::ffi::OsStr;
+        use std::os::unix::ffi::OsStrExt;
+        let path = |bytes: &[u8]| PathBuf::from(OsStr::from_bytes(bytes));
+
+        // When it is loaded.
+        let mut s = State::default();
+        let fx = update(
+            &mut s,
+            Message::FileLoaded {
+                path: path(b"/old/caf\xe9.rs"),
+                content: "fn main() {}".to_string(),
+                encoding: FileEncoding::default(),
+                lossy: false,
+                disk: None,
+            },
+        );
+        assert_eq!(s.active_doc().language(), "Rust");
+        assert!(matches!(
+            &fx[..],
+            [Effect::SetTitle { title, .. }] if title == "caf\u{FFFD}.rs"
+        ));
+
+        // And when it is saved under another name.
+        let id = s.active_doc().id;
+        let new = path(b"/old/caf\xe9.py");
+        let chosen = Message::SavePathChosen {
+            id,
+            path: new.clone(),
+        };
+        update(&mut s, chosen);
+        let done = Message::FileSaved {
+            id,
+            path: new,
+            disk: Some(meta(3, 3)),
+            content: s.active_doc().content().into(),
+            encoding: FileEncoding::default(),
+        };
+        update(&mut s, done);
+        assert_eq!(s.active_doc().language(), "Python");
+        assert_eq!(s.active_doc().title(), "caf\u{FFFD}.py");
     }
 
     // ---- Language selection (#32) -----------------------------------------
@@ -6467,7 +6514,7 @@ mod tests {
         let save = save_as(&mut s, blank, "/t/blank.txt");
         load(&mut s, "/t/a.txt", "a");
         update(&mut s, write_done(&save));
-        let titles: Vec<&str> = s.docs.iter().map(Document::title).collect();
+        let titles: Vec<_> = s.docs.iter().map(Document::title).collect();
         assert_eq!(titles, ["blank.txt", "a.txt"]);
     }
 

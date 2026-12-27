@@ -739,13 +739,12 @@ enum CloseChoice {
 
 /// The user's answer to the quit-with-unsaved prompt (#69). The same as
 /// [`CloseChoice`], but for all documents.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone)]
 enum QuitChoice {
     /// Save every dirty document, then quit.
     SaveAll,
-    /// Discard every unsaved change and quit. The question said that `dirty` documents
-    /// have some.
-    DiscardAll { dirty: usize },
+    /// Discard every unsaved change and quit. The question has `counted` these documents.
+    DiscardAll { counted: Vec<TabId> },
     /// Keep the app open.
     Cancel,
 }
@@ -1196,11 +1195,11 @@ struct Shell {
     /// The tab that waits for an answer before it closes, if any (#31). [`Shell::view`]
     /// shows the bar for it.
     confirm_close: Option<PendingClose>,
-    /// How many documents are unsaved while *quitting* waits for an answer (#69), or
+    /// Which documents are unsaved while *quitting* waits for an answer (#69), or
     /// `None` if nobody wants to quit. The question comes with the core's
-    /// [`Effect::ConfirmQuit`], [`Shell::update`] keeps the number right (#448), and
-    /// [`Shell::view`] shows the bar for it.
-    confirm_quit: Option<usize>,
+    /// [`Effect::ConfirmQuit`], [`Shell::update`] keeps the list right (#448), and
+    /// [`Shell::view`] shows the bar with their number.
+    confirm_quit: Option<Vec<TabId>>,
     /// Large files that wait for the user's answer (#102), the oldest first. In front of
     /// them are the others, which "Reopen as…" wants to load into a tab with unsaved
     /// changes (#212), because the user has just asked for them. [`Shell::view`] shows the
@@ -1411,8 +1410,7 @@ impl Shell {
         if moves_caret_or_text {
             self.refresh_readouts();
             if self.confirm_quit.is_some() {
-                let dirty = self.core.unsaved_count();
-                self.confirm_quit = (dirty > 0).then_some(dirty);
+                self.confirm_quit = Some(self.core.unsaved()).filter(|ids| !ids.is_empty());
             }
         }
         task
@@ -1430,7 +1428,7 @@ impl Shell {
     fn notices(&self) -> impl PartialEq + use<> {
         (
             self.confirm_close.as_ref().map(|close| close.id),
-            self.confirm_quit,
+            self.confirm_quit.as_ref().map(Vec::len),
             self.confirm_load.front().map(|load| load.id),
             self.confirm_overwrite.as_ref().map(|save| save.id),
             self.announces_disk_change(),
@@ -1554,8 +1552,8 @@ impl Shell {
                 self.confirm_quit = None;
                 match choice {
                     QuitChoice::SaveAll => self.apply_core(core::Message::QuitSaveAll, Resync::No),
-                    QuitChoice::DiscardAll { dirty } => {
-                        self.apply_core(core::Message::QuitDiscardAll { dirty }, Resync::No)
+                    QuitChoice::DiscardAll { counted } => {
+                        self.apply_core(core::Message::QuitDiscardAll { counted }, Resync::No)
                     }
                     QuitChoice::Cancel => Task::none(),
                 }
@@ -2706,8 +2704,8 @@ impl Shell {
             }
             // Ask before quitting with a bar in the window (#69, ADR-0171). Its buttons
             // send a [`Message::QuitChoiceMade`].
-            Effect::ConfirmQuit { dirty } => {
-                self.confirm_quit = Some(dirty);
+            Effect::ConfirmQuit { .. } => {
+                self.confirm_quit = Some(self.core.unsaved());
                 Task::none()
             }
             // Ask before writing over a file, with a bar in the window (see
@@ -3443,7 +3441,8 @@ impl Shell {
             find_open: self.core.find.open,
             covered: self.core.about_open(),
         };
-        keyboard::keyboard(float(content.into(), in_front), screen, self.confirm_quit)
+        let unsaved = self.confirm_quit.as_deref().unwrap_or_default();
+        keyboard::keyboard(float(content.into(), in_front), screen, unsaved)
     }
 
     /// The bar that asks "close with unsaved changes?" (#31, ADR-0007). Its buttons,
@@ -3491,9 +3490,10 @@ impl Shell {
     /// like [`Shell::confirm_bar`], but for all documents. Its buttons, Save all,
     /// Discard all and Cancel, send a [`QuitChoice`].
     fn quit_confirm_bar(&self) -> Element<'_, Message> {
-        let Some(dirty) = self.confirm_quit else {
+        let Some(unsaved) = &self.confirm_quit else {
             return row![].into(); // `view` only calls this while the question is open
         };
+        let (dirty, counted) = (unsaved.len(), unsaved.clone());
         let ui = self.ui_font();
         let t = self.tokens();
         let noun = if dirty == 1 { "document" } else { "documents" };
@@ -3506,7 +3506,7 @@ impl Shell {
                     .on_press(Message::QuitChoiceMade(QuitChoice::SaveAll)),
                 button(text("Discard all").font(ui))
                     .style(theme::danger(t))
-                    .on_press(Message::QuitChoiceMade(QuitChoice::DiscardAll { dirty })),
+                    .on_press(Message::QuitChoiceMade(QuitChoice::DiscardAll { counted })),
                 button(text("Cancel").font(ui))
                     .style(theme::ghost(t))
                     .on_press(Message::QuitChoiceMade(QuitChoice::Cancel)),
@@ -6183,7 +6183,8 @@ mod tests {
             "the app stays open"
         );
         // The quit bar shows, with the number of unsaved documents.
-        assert_eq!(shell.confirm_quit, Some(1));
+        let id = shell.core.active_doc().id;
+        assert_eq!(shell.confirm_quit, Some(vec![id]));
         assert_eq!(shell.core.docs.len(), 1);
         let _ = shell.view(); // the quit bar can be built
     }
@@ -6211,7 +6212,8 @@ mod tests {
         let _ = shell.update(Message::NewTab);
         let _ = shell.update(Message::Edit(paste("two"))); // doc 1 dirty
         let _ = shell.update(Message::QuitRequested);
-        assert_eq!(shell.confirm_quit, Some(2), "both unsaved docs are counted");
+        let both = shell.core.docs.iter().map(|doc| doc.id).collect();
+        assert_eq!(shell.confirm_quit, Some(both));
         let _ = shell.view();
     }
 
@@ -6235,7 +6237,8 @@ mod tests {
         let _ = shell.update(Message::Edit(paste("throwaway")));
         let _ = shell.update(Message::QuitRequested);
         assert!(shell.confirm_quit.is_some());
-        let discard_all = Message::QuitChoiceMade(QuitChoice::DiscardAll { dirty: 1 });
+        let counted = shell.core.unsaved();
+        let discard_all = Message::QuitChoiceMade(QuitChoice::DiscardAll { counted });
         assert!(update_and_finish(&mut shell, discard_all), "the app exits");
     }
 
@@ -10840,9 +10843,9 @@ mod tests {
             id
         });
         let _ = shell.update(Message::QuitRequested);
-        assert_eq!(shell.confirm_quit, Some(2));
+        assert_eq!(shell.confirm_quit, Some(vec![first, second]));
         written(&mut shell, first);
-        assert_eq!(shell.confirm_quit, Some(1));
+        assert_eq!(shell.confirm_quit, Some(vec![second]));
         written(&mut shell, second);
         assert_eq!(shell.confirm_quit, None);
     }
@@ -12637,27 +12640,34 @@ mod ui_tests {
     }
 
     /// Regression (#448): in a busy app, a click can come before the new number is drawn.
+    /// The number alone would not do: here it is 1 both times.
     #[test]
-    fn discard_all_does_not_drop_more_than_the_question_said() {
-        let (mut shell, _) = Shell::new();
-        let _ = shell.update(Message::NewTab);
-        type_into(&mut shell, 1);
-        let _ = shell.update(Message::QuitRequested);
-        let click = |shell: &Shell| {
-            let mut ui = simulator(shell.view());
-            ui.click("Discard all").expect("Discard all");
-            let messages: Vec<Message> = ui.into_messages().collect();
-            messages
-        };
-        let messages = click(&shell);
-        type_into(&mut shell, 0);
-        for message in messages {
-            assert!(!update_and_finish(&mut shell, message), "it asks again");
+    fn discard_all_does_not_drop_what_the_question_had_not_counted() {
+        for takes_back in [false, true] {
+            let (mut shell, _) = Shell::new();
+            let _ = shell.update(Message::NewTab);
+            type_into(&mut shell, 1);
+            let _ = shell.update(Message::QuitRequested);
+            let click = |shell: &Shell| {
+                let mut ui = simulator(shell.view());
+                ui.click("Discard all").expect("Discard all");
+                let messages: Vec<Message> = ui.into_messages().collect();
+                messages
+            };
+            let messages = click(&shell);
+            type_into(&mut shell, 0);
+            if takes_back {
+                let _ = shell.update(Message::TabSelected(1));
+                let _ = shell.update(Message::Undo);
+            }
+            for message in messages {
+                assert!(!update_and_finish(&mut shell, message), "it asks again");
+            }
+            // The next answer is about all that is unsaved.
+            let messages = click(&shell);
+            let mut ends = messages.into_iter();
+            assert!(ends.any(|message| update_and_finish(&mut shell, message)));
         }
-        // The next answer is about both.
-        let messages = click(&shell);
-        let mut ends = messages.into_iter();
-        assert!(ends.any(|message| update_and_finish(&mut shell, message)));
     }
 
     #[test]

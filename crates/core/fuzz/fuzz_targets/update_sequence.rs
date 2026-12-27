@@ -140,7 +140,7 @@ const MESSAGES: &[Make] = &[
     |_| Ok(Message::QuitRequested),
     |u| {
         Ok(Message::QuitDiscardAll {
-            dirty: u.int_in_range(0..=8)?,
+            counted: vec![arb_id(u)?, arb_id(u)?],
         })
     },
     |_| Ok(Message::QuitSaveAll),

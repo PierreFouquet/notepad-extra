@@ -1,6 +1,6 @@
 # ADR-0130: Save asks before it overwrites a file that was changed outside the app
 
-Status: accepted
+Status: superseded by ADR-0271
 Date: 2026-07-19
 Issue: #51
 Governs: crates/core/src/app.rs, crates/iced/src/main.rs

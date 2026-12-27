@@ -47,8 +47,8 @@ decision to the user.
 - It is not shown while the tab itself is being saved, while the app asks about overwriting a file, or
   while a tab or the app waits for a save before it closes. It comes back afterwards, but not for what
   the tab has saved itself.
-- While a tab is being saved, the app does not look at its file. It does so once the save has ended or
-  failed.
+- While a tab is being saved, nothing is announced for it. The app looks at its file once the save has
+  ended or failed.
 - A changed file, with nothing unsaved in the tab: `“name” changed on disk.` with `Reload` and
   `Keep mine`.
 - A changed file, with unsaved edits in the tab:
@@ -107,6 +107,18 @@ decision to the user.
 - `Save`, while a change is announced or after `Keep mine`, asks first:
   `“name” changed on disk since you opened it. Overwrite it?` with `Overwrite`, `Save As…` and
   `Cancel`. `Save` in the question about closing a tab and `Save all` when quitting ask the same.
+- Right before it writes, the app looks at the time and the size of the file once more (ADR-0271). If
+  another program has changed, moved or deleted it, and the user was not asked about that yet, nothing is
+  written, and the app asks the same question. So it does not matter whether the change was announced. A
+  folder that was moved is not made again before the user has answered.
+- The app's own saves are no reason to ask, not even on a drive that rounds the time of a file. Nor is a
+  file that was only touched.
+- Only what another program writes in the moment after the last look can still be lost. That is about
+  0.1 ms. Where the text goes straight into the old file, it is the whole time of the save; see [opening and
+  saving](open-and-save.md).
+- If the time of the file is another one, the app reads the file before it writes, and looks again after
+  that. If the file was touched again each time, the save fails after the third time, with `Error: Failed to
+  save file: another program keeps changing it`.
 - If parts of the file could not be read, the question says that as well; see
   [encodings](encodings.md).
 - The question goes away when the file is read again, and then it counts as cancelled. It also goes
@@ -114,6 +126,14 @@ decision to the user.
   What was typed since that save began stays unsaved.
 - Each answer is about the tab the question names, even if another one is active. `Overwrite` writes
   its text, and `Save As…` shows the file picker for it.
+- `Overwrite` is about the file as it was when the question came up. If another program has changed it
+  again since then, or has only touched it, the app asks again. So `Overwrite` does nothing for a file that
+  changes faster than the user can answer, such as a log that gets a line each second. `Save As…` with the
+  same name overwrites such a file.
+- If the tab was closed with `Don’t Save` during the save, was loaded again meanwhile, or has gone to
+  another file, nobody can be asked. The file is left alone then, a message says so, and neither the tab
+  closes nor the app quits. In the first two cases the text that the user had saved comes back as a new
+  unsaved tab; see [opening and saving](open-and-save.md).
 - `Cancel` writes nothing, and the announcement is shown again.
 - The question goes away if the file is loaded again instead.
 - A tab that was going to close, or the app if it was going to quit, does so once the file is
@@ -129,23 +149,24 @@ decision to the user.
 - #323: text that is typed while `Reload` reads the file, or saved to the same file while `Reload`
   or `Reopen as…` reads it, is replaced by the older text from the disk, and nothing says so.
 - #328: if a file was gone and a save makes it again, the app can say for a moment that it was deleted.
-- #385: if a folder above the one of an open file is renamed, the app does not notice. On Windows that is
-  also so for the folder of the file itself. `Save` makes the old folder again and writes a second copy
-  there. If another folder has taken the old name, `Save` overwrites the file in it without asking.
+- #385: if a folder above the one of an open file is renamed, nothing is announced, and the app only
+  notices it when the tab is saved. On Windows that is also so for the folder of the file itself.
 - #521: if a drive is taken away while another program is still using it, for example a terminal in one of
-  its folders, the app does not notice, neither then nor when the drive is back. If the file has changed
-  in between, `Save` overwrites it without asking.
+  its folders, nothing is announced, neither then nor when the drive is back. The app only notices a change
+  when the tab is saved.
 - #522: on Linux, if the app may enter the folder of a file but not list it, changes to the file are not
-  noticed, and `Save` overwrites them without asking.
-- #523: on Linux, what another computer changes on a network drive may not be noticed, and `Save` then
-  overwrites it without asking. That is known from the manual and the code. Nobody has tried it yet.
+  announced. The app only notices them when the tab is saved.
+- #523: on Linux, what another computer changes on a network drive may not be announced. The app notices it
+  when the tab is saved, but Linux can remember the time and the size of such a file for up to a minute. A
+  change that is newer than that can be overwritten without asking. A look at the opened file would find it.
+  All of that is known from the manual and the code. Nobody has tried it yet.
 - #506: if a network drive was away and is back, the app may not notice changes there until a file is
   opened or closed.
 - #424: if a drive no longer answers, the window can stand still when a file from it is opened or loaded
   again, or when such a file was only touched or is gone. Once the app knows that such a file has changed,
   opening any file can do the same. If any file is then opened or closed, or if the folder of one is
-  deleted or made again, changes to files on other drives are not noticed either until the drive answers,
-  and `Save` overwrites them without asking. If the drive only gives up after a while, that takes several
+  deleted or made again, changes to files on other drives are not announced either until the drive answers.
+  Only `Save` notices them. If the drive only gives up after a while, that takes several
   times as long, because the app asks it nine times about a file that is three folders deep.
 - #505: on a drive that only knows the time to the second or to two seconds, such as FAT, a change is
   never noticed if it keeps the size of the file and comes within that time after the version that the
@@ -155,15 +176,15 @@ decision to the user.
   or saved. `Save` then overwrites the other file without asking.
 - #500: if another program changes the file right after the app has saved it, and the size stays the same,
   that is never noticed. The next `Save` overwrites it without asking.
-- #211: a change is noticed a moment late, and a `Save` in that moment overwrites it without asking.
 - #465: if two tabs have one file through hard links in two folders, what one of them saves is
-  not announced in the other, and `Save` there overwrites it without asking.
+  not announced in the other. `Save` there asks, but if both save at the same time, one text is lost.
 - #218: the question about overwriting stays when another tab is selected or when its own
   tab is closed. For a file that was deleted it also says that it changed. It also stays when the file
   gets its old content back. If parts of the file could not be read, the app asks about overwriting it
   even after `Keep in editor`.
 - #305: a double click on `Overwrite` while quitting also answers the question about the next file,
-  which appears between the two clicks.
+  which appears between the two clicks. If the file has changed again since the question came up, a double
+  click also answers the second question about it, and the newer change is overwritten.
 - #305, too: when the tab that is being closed is not the active one, a double click on `Overwrite`
   can press `Reload` in the announcement for the active tab. Its unsaved text is then gone.
 - #319: an Arabic or Hebrew file name turns the whole question around.
@@ -320,6 +341,27 @@ decision to the user.
   `tests::an_answer_to_a_question_that_is_gone_does_nothing`,
   `app::tests::a_changed_file_is_never_overwritten_without_an_answer`,
   `app::tests::answers_to_a_disk_prompt_for_a_closed_tab_touch_nothing`.
+- The look right before a save: `tests::a_save_asks_about_a_change_that_the_watch_has_not_reported`,
+  `tests::a_file_that_the_user_has_kept_in_the_editor_is_written_without_a_question`,
+  `tests::a_save_through_another_name_of_the_file_is_not_lost`,
+  `app::tests::a_save_expects_the_file_that_the_user_knows`,
+  `app::tests::a_save_over_a_file_that_nobody_has_reported_asks_first`,
+  `app::tests::a_save_that_was_held_back_writes_nothing_that_was_never_saved`,
+  `app::tests::a_save_that_no_tab_can_ask_about_leaves_the_file_and_says_so`,
+  `app::tests::two_saves_that_find_another_file_ask_once`,
+  `io::tests::a_save_leaves_a_file_alone_that_is_not_the_expected_one`,
+  `io::tests::replacing::a_change_while_a_save_waits_for_the_disk_is_noticed`, on Windows
+  `io::tests::replacing_on_windows::a_change_while_a_save_waits_for_the_drive_is_noticed` and
+  `io::tests::replacing_on_windows::a_change_between_two_tries_to_swap_is_noticed`,
+  `io::tests::a_change_while_a_save_reads_the_file_is_noticed`,
+  `io::tests::replacing::a_pipe_is_written_to_and_stays`.
+- The app's own saves: `tests::the_apps_own_saves_are_no_reason_to_ask`,
+  `tests::a_tab_asks_once_about_the_save_of_another_tab`,
+  `app::tests::a_save_that_has_waited_expects_what_the_one_before_has_written`,
+  `io::tests::a_save_reads_the_file_only_if_a_look_shows_something_else`.
+- `Overwrite` is about one version of the file:
+  `tests::overwrite_is_about_the_file_as_it_was_when_the_question_came_up`,
+  `tests::a_save_of_another_file_does_not_touch_an_open_question`.
 - A question that goes away:
   `tests::reading_a_file_again_takes_back_the_question_about_overwriting_it`,
   `tests::reading_another_file_again_leaves_the_overwrite_question`,
@@ -375,3 +417,4 @@ decision to the user.
 | #334 | While a tab is being saved, it does not say that its file has changed, and does not offer `Reload`. If another program has changed the file during the save, the tab says so when the save is done | accepted |
 | #214 | If parts of a file could not be read, the app asks before the first save over it. This also holds for closing and quitting (ADR-0224); see [encodings](encodings.md) | accepted |
 | #214 | An open question about overwriting a file goes away by itself when the file is read again or an earlier save of it is done. This holds for a file that changed on disk and for one with parts that could not be read. Reading it again also calls off a close or a quit that waited for the answer | accepted |
+| #211 | Right before each save, the app looks at the file's time and size once more, and asks if another program changed or moved it. Before, it relied on the last report, which could be a second old (ADR-0271) | accepted |

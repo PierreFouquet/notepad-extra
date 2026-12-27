@@ -75,6 +75,13 @@ that nobody sits in front of a frozen window and wonders why.
 - In an open file without highlighting, pasting, deleting or changing many lines at once takes a fraction
   of a second, and so does undoing it: about 0.1 s for 50,000 lines, and 0.4 s for 200,000. With
   highlighting, #138 comes on top.
+- A character that no font has, such as a rare Chinese one, is looked for in all fonts of the computer when
+  it is laid out for the first time. That takes 3 to 5 ms with 678 fonts, so a line with thousands of
+  different ones still takes some seconds. One long run of zero bytes can take that long too: 200 KB about
+  7 seconds with 334 fonts that all lack them. After that both are fast, until a font is loaded, another one
+  is picked, or there have been more than 10,000 different ones.
+- One case stays as slow as the first time: a letter that a font draws as one with its accent, with a second
+  mark on it that no font has. It is looked for in all fonts each time, which takes about 2 ms with 576 fonts.
 
 ### Known problems
 
@@ -91,9 +98,6 @@ that nobody sits in front of a frozen window and wonders why.
 - #139: without line wrapping, changing the size of the window is slow: about half a second for each
   step at 200,000 lines.
 - #162: the time and memory that opening needs are being looked into.
-- #486: a line of characters that no font has freezes the app far below these limits, if each of them
-  is a word of its own, such as rare Chinese characters: 40 KB take 43 seconds with 678 fonts. One long
-  run of them, such as zero bytes, is much faster, but 200 KB can still take 13 seconds with 360 fonts.
 - #391: the question says that a file with classic Mac OS line endings is `edited as one very long
   line`. The status bar, `Go to line:` and the text operations count its lines like those of any other
   file.
@@ -145,7 +149,18 @@ that nobody sits in front of a frozen window and wonders why.
 - Editing: `text_editor::tests::many_lines_go_in_and_out_at_once`,
   `text_editor::tests::the_word_before_many_flags_is_found_quickly`.
 - Characters that no font has: `text_editor::tests::a_long_line_that_no_font_has_opens_quickly`,
-  `text_editor::tests::characters_from_another_font_stay_in_their_place`.
+  `text_editor::tests::characters_from_another_font_stay_in_their_place`,
+  `text_editor::tests::without_a_font::a_line_of_words_that_no_font_has_opens_quickly`,
+  `text_editor::tests::without_a_font::a_character_that_was_missing_once_is_drawn_where_a_font_has_it`,
+  `text_editor::tests::without_a_font::a_character_is_found_when_its_font_is_picked`,
+  `text_editor::tests::without_a_font::a_character_is_not_missing_because_of_its_neighbour`,
+  `text_editor::tests::without_a_font::a_word_whose_parts_are_out_of_order_is_laid_out`,
+  `text_editor::tests::without_a_font::what_is_remembered_changes_no_text`.
+- No test: how much of this is remembered at most, because only cosmic-text itself can see that.
+- No test: a word of one character is not checked for neighbours, and nothing is looked up for a word that
+  lacks nothing. Both only save time, up to a tenth.
+- No test: that some more characters that nobody sees, such as U+200C, do not count as missing. It shows only
+  with fonts that the app does not bring.
 - No test: a large file on the command line asks when the window opens.
 - No test: `Load anyway` is red when edits would be lost.
 - No test: the measured times and the memory for opening.
@@ -163,3 +178,4 @@ that nobody sits in front of a frozen window and wonders why.
 | #294 | A long run of characters that no font has, such as a block of zero bytes, no longer takes four times as long when it is twice as long. 40 KB of them open in at most a few seconds, and not in minutes | accepted |
 | #410 | A large file that is opened again while its question waits is not asked about again | accepted |
 | #524 | The test for #321 allows 5 seconds instead of 1, so that it does not fail on a busy computer | accepted |
+| #486 | All fonts are tried only once for each character that no font has. So a line of words with such characters, for example rare Chinese ones, no longer freezes the app for seconds | accepted |

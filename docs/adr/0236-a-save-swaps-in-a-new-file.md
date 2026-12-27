@@ -2,7 +2,7 @@
 
 Status: accepted
 Date: 2026-12-26
-Issue: #216, #498
+Issue: #216, #397, #498
 Governs: crates/core/src/io.rs
 
 ## Context
@@ -19,9 +19,10 @@ find the copy.
 ## Decision
 
 A save writes a new file beside the old one, waits until it is on the disk, and then renames it to
-the old name. The new file gets the permissions of the old one. A symbolic link stays, and the file
-behind it is replaced. If the system refuses to follow the link, as many do in `/tmp` with one from
-another user, the save fails as before.
+the old name. Since #528 it waits once more after that, until the new name is on the disk too (ADR-0264).
+The new file gets the permissions of the old one. A symbolic link stays, and the file behind it is
+replaced. If the system refuses to follow the link, as many do in `/tmp` with one from another user, the
+save fails as before.
 
 Where that would lose something, the save writes into the old file as before:
 
@@ -33,8 +34,9 @@ Where that would lose something, the save writes into the old file as before:
   read-only except for this one file, or because the name of the new file would be too long. Or it
   cannot take the old one's place, because something is mounted on that file or because files in the
   folder may not be renamed.
-- The system is Windows or macOS. Access rights, tags and the like would be lost there, and Rust's
-  standard library does not show them. On Windows it does not show hard links and owners either.
+- The system is macOS. Access rights, tags and the like would be lost there, and Rust's standard library
+  does not show them. On Windows, a function of the system keeps most of them, and ADR-0262 says when a
+  save uses it.
 
 A file that the user may not write to is not replaced. If the new file cannot be made or swapped in for
 any other reason, such as a disk that is full or fails, the save fails and the old file stays.
@@ -50,7 +52,7 @@ fails, and the file stays as it is.
   new text or a part of it. The app does not remove it.
 - Two more things leave such a file behind: closing the app while it writes a file or the settings, and
   a save in a folder where files may be added but not removed (`chattr +a`).
-- In the cases above, so always on Windows and macOS (#397), a save can still leave a cut-off file.
+- In the cases above, so always on macOS (#397), a save can still leave a cut-off file.
 - A save needs room for the old and the new text at the same time. On a full disk, even one that
   makes the file shorter fails. The old text stays.
 - Another program that has the file open keeps the old one. It goes on reading the old text, and what
@@ -58,7 +60,8 @@ fails, and the file stays as it is.
   which the file itself is mounted also keeps the old text until it is started again. Neither the
   standard library nor `rustix` can tell a save about them.
 - The date on which the file was created and the flags that `chattr` sets are lost, and so are the
-  `trusted.*` attributes, which Linux shows only to root.
+  `trusted.*` attributes, which Linux shows only to root. ADR-0241 says what else is lost on some types
+  of drives.
 - A save waits for the disk, in the background. On a virtual machine it took 0.3 ms longer for 100 KB
   and 5 to 10 ms longer for 12 MB, but a virtual disk can say that it is done before the real one is. A
   hard disk takes longer. Since #490, a save that writes into the old file waits too (ADR-0269).

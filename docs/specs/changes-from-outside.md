@@ -115,7 +115,8 @@ decision to the user.
 - Each answer is about the tab the question names, even if another one is active. `Overwrite` writes
   its text, and `Save As…` shows the file picker for it.
 - `Cancel` writes nothing, and the announcement is shown again.
-- The question goes away if the file is loaded again instead.
+- The question goes away if the file is loaded again instead, or if its tab is closed. When quitting,
+  the app then goes on with the next file; see [unsaved changes](unsaved-changes.md).
 - A tab that was going to close, or the app if it was going to quit, does so once the file is
   written, under its own name or a new one. `Cancel`, or closing the file picker without a choice,
   calls that off.
@@ -158,10 +159,10 @@ decision to the user.
 - #211: a change is noticed a moment late, and a `Save` in that moment overwrites it without asking.
 - #465: if two tabs have one file through hard links in two folders, what one of them saves is
   not announced in the other, and `Save` there overwrites it without asking.
-- #218: the question about overwriting stays when another tab is selected or when its own
-  tab is closed. For a file that was deleted it also says that it changed. It also stays when the file
-  gets its old content back. If parts of the file could not be read, the app asks about overwriting it
-  even after `Keep in editor`.
+- #218: the question about overwriting stays when another tab is selected. For a file that was
+  deleted it also says that it changed. It also stays when the file gets its old content back. If
+  parts of the file could not be read, the app asks about overwriting it even after `Keep in
+  editor`.
 - #305: a double click on `Overwrite` while quitting also answers the question about the next file,
   which appears between the two clicks.
 - #305, too: when the tab that is being closed is not the active one, a double click on `Overwrite`
@@ -318,6 +319,7 @@ decision to the user.
   `tests::save_as_in_the_toolbar_takes_the_place_of_the_question_about_its_tab`,
   `tests::a_question_about_another_file_cancels_the_overwrite_question_it_replaces`,
   `tests::an_answer_to_a_question_that_is_gone_does_nothing`,
+  `tests::the_overwrite_question_goes_away_with_its_tab_and_quitting_goes_on`,
   `app::tests::a_changed_file_is_never_overwritten_without_an_answer`,
   `app::tests::answers_to_a_disk_prompt_for_a_closed_tab_touch_nothing`.
 - A question that goes away:

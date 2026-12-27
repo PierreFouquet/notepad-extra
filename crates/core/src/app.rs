@@ -453,8 +453,6 @@ struct Save {
     /// The line ending and the encoding that it has. The text comes back from the shell.
     eol: EndOfLine,
     encoding: FileEncoding,
-    /// Whether the document has got this text or a newer one into a file since.
-    is_safe: bool,
     /// The [`Effect::WriteFile`] for the shell, with the text of the moment when the user
     /// saved. `None` once the shell has it.
     waiting: Option<Effect>,
@@ -1041,20 +1039,17 @@ pub fn update(state: &mut State, message: Message) -> Vec<Effect> {
                 }
             }
             let mut question = None;
-            let saved = state.saves.remove(index);
+            let saved = state.saves.remove(index).id;
             // What has waited for this save may write over it.
             for save in state.saves.iter_mut().filter(|save| save.path == path) {
                 if let Some(Effect::WriteFile { expected, .. }) = &mut save.waiting {
                     *expected = expected.and(disk).map(Expected::from);
                 }
             }
-            if saved.id == Some(id) {
-                let others = state.saves.iter_mut().enumerate();
-                for (at, other) in others.filter(|(_, other)| other.id == Some(id)) {
-                    other.is_safe |= other.revision <= saved.revision;
-                    if at < index {
-                        other.id = None; // it went to a file that the tab leaves now
-                    }
+            if saved == Some(id) {
+                // The older saves went to a file that the tab leaves now.
+                for older in &mut state.saves[..index] {
+                    older.id.take_if(|doc| *doc == id);
                 }
                 let is_saving = state.is_being_saved(id);
                 if let Some(doc) = state.doc_mut(id) {
@@ -1600,13 +1595,14 @@ fn needs_an_answer(state: &State, doc: &Document) -> bool {
 }
 
 /// Put the text of `save`, which did not get into its file, into a new unsaved tab, if tab `id`
-/// was closed or loaded again since. That is not needed if the tab has saved this text or a newer
-/// one to any file, or is just doing so. The new tab has no file and is not selected (ADR-0274).
+/// was closed or loaded again since. That is not needed if the tab has gone to another file with
+/// this text or a newer one, or is just saving one. The new tab has no file and is not selected
+/// (ADR-0274).
 fn bring_back(state: &mut State, id: TabId, save: &Save, content: String) {
     let is_open = |doc: &Document| doc.id == id && doc.loaded <= save.revision;
     let has_it = |other: &Save| other.id == Some(id) && other.revision >= save.revision;
-    let is_safe = save.is_safe || state.docs.iter().any(is_open) || state.saves.iter().any(has_it);
-    if is_safe || content.is_empty() {
+    let is_safe = state.docs.iter().any(is_open) || state.saves.iter().any(has_it);
+    if is_safe || save.id.is_none() || content.is_empty() {
         return;
     }
     let mut doc = Document::blank(state.alloc_id());
@@ -1690,7 +1686,6 @@ fn write(
         revision: doc.revision,
         eol: doc.eol,
         encoding: doc.encoding,
-        is_safe: false,
         waiting: Some(Effect::WriteFile {
             id,
             path: path.clone(),
@@ -5790,10 +5785,20 @@ mod tests {
         update(&mut s, held_back(&save, GONE));
         assert_eq!(s.docs.len(), tabs + 1);
         assert_eq!(s.docs[tabs].content(), "second");
+
+        // An older one that goes on does not have the text.
+        load(&mut s, "/t/d.txt", "old");
+        let id = s.active_doc().id;
+        type_and_save(&mut s, "first");
+        update(&mut s, Message::Edited("third".into()));
+        let moved = save_as(&mut s, id, "/t/e.txt");
+        update(&mut s, Message::TabCloseDiscard(id));
+        update(&mut s, write_failed(&moved));
+        assert_eq!(s.docs.last().map(Document::content), Some("third"));
     }
 
     #[test]
-    fn a_saved_text_does_not_come_back_if_the_tab_has_saved_it_to_any_file() {
+    fn a_saved_text_does_not_come_back_if_the_tab_has_gone_to_another_file_with_it() {
         // The drive hangs, so the user saves the text somewhere else and closes the tab.
         for is_done in [false, true] {
             let mut s = State::default();
@@ -5816,27 +5821,31 @@ mod tests {
                 assert_eq!((s.docs.len(), last.content()), (2, "second"));
             }
         }
-        // The old file gets its text, and the new one does not. Then only a newer text is lost,
-        // whichever of the two saves ends first.
-        for (newest, tabs) in [("first", 1), ("second", 2)] {
-            for old_ends_first in [true, false] {
-                let mut s = State::default();
-                load(&mut s, "/t/a.txt", "old");
-                let id = s.active_doc().id;
-                let first = type_and_save(&mut s, "first");
-                update(&mut s, Message::Edited(newest.into()));
-                let moved = save_as(&mut s, id, "/t/b.txt");
-                update(&mut s, Message::TabCloseDiscard(id));
-                let mut ends = [write_done(&first), write_failed(&moved)];
-                if !old_ends_first {
-                    ends.reverse();
-                }
-                for end in ends {
-                    update(&mut s, end);
-                }
-                let last = s.docs.last().expect("a tab").content();
-                assert_eq!((s.docs.len(), last == newest), (tabs, tabs == 2));
+    }
+
+    #[test]
+    fn a_saved_text_comes_back_if_the_file_that_had_it_can_be_cut_off() {
+        // The user goes to another file and back to the first one, which has the text by then. The
+        // last save writes it once more and breaks off in the middle.
+        for back_ends_first in [true, false] {
+            let mut s = State::default();
+            load(&mut s, "/t/a.txt", "old");
+            let id = s.active_doc().id;
+            let first = type_and_save(&mut s, "mine");
+            let moved = save_as(&mut s, id, "/t/b.txt");
+            save_as(&mut s, id, "/t/a.txt");
+            let back = update(&mut s, write_done(&first));
+            update(&mut s, Message::TabCloseDiscard(id));
+            let mut ends = [write_failed(&back), write_failed(&moved)];
+            if !back_ends_first {
+                ends.reverse();
             }
+            for end in ends {
+                assert_eq!(s.docs.len(), 1, "the other save goes on");
+                update(&mut s, end);
+            }
+            let last = s.docs.last().expect("a tab");
+            assert_eq!((s.docs.len(), last.content()), (2, "mine"));
         }
     }
 

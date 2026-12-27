@@ -82,10 +82,14 @@ takes its place.
 - The wait for the folder of the file alone is not enough, and neither are waits for only the folders that the
   save has made. Another program, such as the file dialog, can have made a folder a moment before, and its name
   may not be on the drive yet.
+- A save that swaps still waits for the folder of the file only, so for a file that is there already, this can
+  happen too (#571).
 - The waits cost little on the laptop's SSD with ext4. A first save of 1 KB took 0.99 ms instead of 0.94 ms,
   and 1.08 ms instead of 0.96 ms ten folders deeper. While other programs were writing to the same drive, a save
-  deep down could take 15 ms. A memory stick or a hard disk was not measured.
+  deep down could take 15 ms. On a virtual FAT32 drive that was made slow, 20 ms for each flush, it took 192 ms
+  instead of 136 ms, and 384 ms ten folders deeper: each folder above the file costs about one flush. A real
+  stick or a hard disk was not measured.
 - On a drive that a program provides, the first save of a new file can report an error although the text is in
-  it, if that program answers a wait for a folder with an error. This comes from reading source code, not from
-  a trial.
+  it, if that program answers a wait for a folder with an error. The next save works. This was tried with a
+  small drive of that kind.
 - On Windows and macOS, a save waits for no folder of a new file. Nobody has tried whether that would help there.

@@ -413,7 +413,7 @@ mod tests {
         // The app looks whether a file that was gone is really there again.
         let there = tempfile::NamedTempFile::new().expect("a file");
         type Way<'a> = (&'a str, App, &'a dyn Fn(&mut App), &'a [&'a str]);
-        let ways: [Way; 12] = [
+        let ways: [Way; 13] = [
             (
                 "Overwrite for the first of two files while quitting",
                 with_question(|app| {
@@ -481,6 +481,16 @@ mod tests {
                 }),
                 &|app| app.send(saved(app, app.shell.core.docs[0].id, "xtext")),
                 &["Don’t Save", "Discard all"],
+            ),
+            (
+                "Discard all when a letter makes another document unsaved",
+                with_question(|app| {
+                    app.opens("a.txt");
+                    app.send(opened(&path("b.txt"), "text"));
+                    app.send(Message::QuitRequested);
+                }),
+                &|app| app.types("x"),
+                &["Save all", "Discard all"],
             ),
             (
                 "Don’t Save when the save ends and the question goes away",
@@ -599,24 +609,29 @@ mod tests {
 
     #[test]
     fn a_button_that_is_held_down_since_before_the_question_does_nothing() {
-        let [press, release] = click().collect::<Vec<_>>().try_into().unwrap();
         // Pressed for the question about `b.txt`, and let go in the one about `slow.txt`.
-        let mut app = with_question(|app| {
-            let slow = app.opens("slow.txt");
-            app.closes_and_saves(slow);
-            app.types("y");
-            app.opens("b.txt");
-            app.closes(1);
-        });
-        let slow = app.shell.core.docs[0].id;
-        let place = app.place_of("Don’t Save");
-        app.events(&[moved(place), press.clone()]);
-        app.send(saved(&app, slow, "xtext"));
-        app.event(moved(app.place_of("Don’t Save")));
-        app.pauses();
-        assert!(app.messages(std::slice::from_ref(&release)).is_empty());
-        assert!(app.answers("Don’t Save"));
+        let by_mouse = |_| click().collect();
+        let by_finger = |place| tap(place).to_vec();
+        for presses in [by_mouse as fn(Point) -> Vec<Event>, by_finger] {
+            let mut app = with_question(|app| {
+                let slow = app.opens("slow.txt");
+                app.closes_and_saves(slow);
+                app.types("y");
+                app.opens("b.txt");
+                app.closes(1);
+            });
+            let slow = app.shell.core.docs[0].id;
+            let place = app.place_of("Don’t Save");
+            app.events(&[moved(place), presses(place)[0].clone()]);
+            app.send(saved(&app, slow, "xtext"));
+            let place = app.place_of("Don’t Save");
+            app.event(moved(place));
+            app.pauses();
+            assert!(app.messages(&presses(place)[1..]).is_empty());
+            assert!(app.answers("Don’t Save"));
+        }
 
+        let [press, release] = click().collect::<Vec<_>>().try_into().unwrap();
         // Pressed during the pause.
         let mut app = App::start();
         asks_to_overwrite(&mut app);
@@ -640,6 +655,19 @@ mod tests {
         });
         app.closes(1);
         assert!(!app.answers("Don’t Save"));
+
+        // Two files with the same name have changed.
+        let mut app = with_question(|app| {
+            app.opens_changed("here/notes.txt");
+            app.opens_changed("there/notes.txt");
+        });
+        app.send(Message::TabSelected(0));
+        assert!(!app.answers("Reload"));
+        app.send(Message::Save);
+        app.pauses();
+        app.carry_out(vec![Message::TabSelected(1), Message::Save]);
+        app.draws();
+        assert!(!app.answers("Overwrite"));
 
         // One document is unsaved as before, but another one.
         let mut app = with_question(|app| {
@@ -709,6 +737,19 @@ mod tests {
     }
 
     #[test]
+    fn an_error_in_the_place_of_another_one_has_a_new_pause() {
+        let fails = |name: &str| Message::FileRead {
+            file: FileToRead::opening(path("a.txt")),
+            result: Err(name.into()),
+        };
+        let mut app = with_question(|app| app.send(fails("one")));
+        let close = Point::new(1253.0, app.place_of("Error: one").y);
+        assert_eq!(app.asks_for(close), "[DismissError]");
+        app.send(fails("two"));
+        assert_eq!(app.asks_for(close), "[]");
+    }
+
+    #[test]
     fn a_question_that_is_pushed_down_has_a_new_pause() {
         let mut app = with_question(|app| {
             app.send(large("short.txt"));
@@ -758,7 +799,12 @@ mod tests {
     fn the_button_looks_the_same_during_the_pause() {
         let mut app = App::start();
         app.event(Event::Window(window::Event::Unfocused));
-        asks_to_overwrite(&mut app);
+        app.opens_changed("a.txt");
+        app.carry_out(vec![Message::Save]);
+        let first = app.frame();
+        // Nothing else asks for the second one.
+        let next = app.redraw_after(&[first]);
+        assert_eq!(next, window::RedrawRequest::NextFrame);
         let button = app.place_of("Overwrite") - Vector::new(50.0, 14.0);
         let beside = app.pixels_at(button);
         app.event(moved(app.place_of("Overwrite")));

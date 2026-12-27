@@ -135,8 +135,9 @@ impl From<io::Error> for NotSaved {
 /// crash leaves the old text whole. Where that would lose something, and on macOS, the
 /// `bytes` are written into the old file (ADR-0236, ADR-0262). A link stays, and the file
 /// behind it is saved. Either way, `Ok` means that the `bytes` are on the drive, except where the
-/// system cannot wait for that, as with a pipe (ADR-0269). On Linux, that goes for the name of a
-/// file that is new or takes the place of the old one too, and of each folder above it.
+/// system cannot wait for that, as with a pipe (ADR-0269). On Linux, so are the names of the file
+/// and of each folder above it there. If the `bytes` went into an old file, an error of a folder
+/// does not count (ADR-0264).
 pub fn write_file_bytes(
     path: &Path,
     bytes: &[u8],
@@ -156,24 +157,37 @@ fn write_into(
     bytes: &[u8],
     wait: impl Fn(&File) -> io::Result<()>,
 ) -> Result<(), NotSaved> {
-    // Without the waits for the folders, FAT can lose a new file that was saved. Each of them can
-    // be new too, whoever has made it (ADR-0264). Only tried on Linux.
-    let is_new = cfg!(target_os = "linux") && !path.exists();
+    #[cfg(target_os = "linux")]
+    let is_new = !path.exists();
     create_parent(path)?;
     let mut file = File::create(path)?;
     file.write_all(bytes)?;
     wait(&file)?;
-    if is_new {
-        wait_for_folders(&path.canonicalize()?, &wait)?;
+    #[cfg(target_os = "linux")]
+    {
+        // Without these waits, FAT can lose a file that was saved. Each folder can be new too,
+        // whoever has made it (ADR-0264). Only tried on Linux.
+        let waited = path
+            .canonicalize()
+            .and_then(|path| wait_for_folders(&path, &wait));
+        // Some drives answer this with an error each time, and no save would work there.
+        if is_new {
+            waited?;
+        }
     }
     Ok(())
 }
 
-/// Wait until the name of the file at `path` is on the disk, and that of each folder above it. A
-/// folder that the user may not list cannot be waited for.
+/// Wait until the name of the file at `path` is on its drive, and that of each folder above it
+/// there. A folder that the user may not list cannot be waited for.
+#[cfg(target_os = "linux")]
 fn wait_for_folders(path: &Path, wait: impl Fn(&File) -> io::Result<()>) -> io::Result<()> {
+    use std::os::unix::fs::MetadataExt;
+    let drive = |folder: &Path| folder.metadata().map(|folder| folder.dev()).ok();
+    let of_the_file = path.parent().and_then(drive);
     path.ancestors()
         .skip(1)
+        .take_while(|folder| drive(folder) == of_the_file)
         .try_for_each(|folder| match File::open(folder) {
             Err(e) if e.kind() == io::ErrorKind::PermissionDenied => Ok(()),
             folder => wait(&folder?),
@@ -1269,7 +1283,7 @@ mod tests {
         fn a_save_looks_again_if_a_link_is_changed_meanwhile() {
             // The system needs a moment for each of the folders, and the link is changed
             // meanwhile. No name can be longer than these two, so no new file can be made
-            // beside them, which makes the saves quick.
+            // beside them, and the save ends there. That makes it quick.
             let names = ["a", "b"].map(|letter| letter.repeat(255));
             let dir = tempdir().expect("tempdir");
             let folder = dir.path().join("folder/".repeat(50));
@@ -1291,8 +1305,8 @@ mod tests {
                 // Linux itself sometimes gives this answer while a link is replaced (#491).
                 let refused = Err(io::Error::from(Errno::ISDIR).into());
                 for _ in 0..5_000 {
-                    let saved = write_file_bytes(&link, b"");
-                    assert!(saved.is_ok() || saved == refused, "save: {saved:?}");
+                    let saved = swap_in(&link, b"", None, |_| Ok(()));
+                    assert!(saved == Ok(false) || saved == refused, "save: {saved:?}");
                 }
             });
         }
@@ -1659,14 +1673,15 @@ mod tests {
 
         #[test]
         fn an_error_of_any_wait_is_an_error_of_the_save_and_leaves_a_whole_text() {
-            for case in 0..3 {
-                let dir = tempdir().expect("tempdir");
-                let path = dir.path().join("a.txt");
+            let dir = tempdir().expect("tempdir");
+            let path = dir.path().join("a.txt");
+            fs::write(&path, "old").expect("seed the file");
+            let last = it_and_its_folders(&path).len() + 1;
+            // If the wait for a folder fails, the save still waits for the file.
+            for (failing, all_waits, text_left) in
+                [(1, 1, "old"), (2, 3, "new"), (last, last, "new")]
+            {
                 fs::write(&path, "old").expect("seed the file");
-                let last = it_and_its_folders(&path).len() + 1;
-                // If the wait for a folder fails, the save still waits for the file.
-                let (failing, all_waits, text_left) =
-                    [(1, 1, "old"), (2, 3, "new"), (last, last, "new")][case];
                 let waits = Cell::new(0);
                 let wait = |_: &File| {
                     waits.set(waits.get() + 1);
@@ -1681,6 +1696,37 @@ mod tests {
                 assert_eq!(fs::read_to_string(&path).expect("read"), text_left);
                 assert_eq!(names_in(dir.path()), ["a.txt"]);
             }
+        }
+
+        /// The name of the file is in the folder of the file, not in the one of the link.
+        #[test]
+        fn a_save_through_a_link_waits_for_the_folders_of_the_file() {
+            let dir = tempdir().expect("tempdir");
+            let path = dir.path().join("x/a.txt");
+            fs::create_dir(dir.path().join("x")).expect("a folder");
+            fs::write(&path, "old").expect("seed the file");
+            let link = dir.path().join("link");
+            symlink("x/a.txt", &link).expect("a link");
+            let waits = RefCell::new(Vec::new());
+            let wait = |file: &File| {
+                waits.borrow_mut().push(file.metadata()?.ino());
+                Ok(())
+            };
+            assert_eq!(swap_in(&link, b"new", None, wait), Ok(true));
+            let mut expected = it_and_its_folders(&path);
+            expected.push(identity(&path));
+            assert_eq!(waits.into_inner(), expected);
+        }
+
+        /// The computer's own disk can be broken while a save to a stick works. `/dev/shm` is a
+        /// drive of its own, as a stick is.
+        #[test]
+        fn a_save_waits_for_no_folder_of_another_drive() {
+            let drive = Path::new("/dev/shm");
+            let dir = tempdir_in(drive).expect("tempdir");
+            let path = dir.path().join("a.txt");
+            let waits = waits_of(&path);
+            assert_eq!(waits, [&path, dir.path(), drive].map(identity));
         }
 
         /// How many bytes this thread has thrown away before they were on a disk, for example
@@ -1711,7 +1757,9 @@ mod tests {
         /// The file at `path` and the folders above it that may be listed, from the inside out.
         fn it_and_its_folders(path: &Path) -> Vec<u64> {
             let path = path.canonicalize().expect("its real path");
-            let folders = path.ancestors().skip(1);
+            let drive = |folder: &Path| fs::metadata(folder).expect("metadata").dev();
+            let its = drive(path.parent().expect("its folder"));
+            let folders = path.ancestors().skip(1).take_while(|f| drive(f) == its);
             let listed = folders.filter(|folder| File::open(folder).is_ok());
             std::iter::once(path.as_path())
                 .chain(listed)
@@ -1732,11 +1780,16 @@ mod tests {
         }
 
         #[test]
-        fn a_file_that_is_there_waits_for_no_folder() {
+        fn a_save_into_an_old_file_waits_for_the_folders_too_but_not_for_their_answer() {
             let dir = tempdir().expect("tempdir");
             let path = dir.path().join("a.txt");
             fs::write(&path, "old").expect("seed the file");
-            assert_eq!(waits_of(&path), [identity(&path)]);
+            assert_eq!(waits_of(&path), it_and_its_folders(&path));
+            let no_folder = |file: &File| match file.metadata()?.is_dir() {
+                true => Err(Errno::IO.into()),
+                false => Ok(()),
+            };
+            assert_eq!(write_into(&path, b"new", no_folder), Ok(()));
         }
 
         /// The name of the file is in the folder of the file, not in the one of the link.

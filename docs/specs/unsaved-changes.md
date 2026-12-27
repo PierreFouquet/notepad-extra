@@ -47,7 +47,8 @@ The app shows which files have unsaved changes and asks before it throws any of 
   answer no longer closes the tab.
 - No answer counts until the question has been on the screen for half a second. So a double click on
   one question does not answer the next (ADR-0273). If a list, a menu or a panel is above it at
-  the pointer, that time begins when that is gone.
+  the pointer, that time begins when that is gone. It also begins again when the window comes to the
+  front, because another window can have been above the question.
 - `Don’t Save` closes the tab and throws the changes away. A save that is still running goes on. If it does
   not work, its text comes back as a new tab; see [opening and saving](open-and-save.md).
 - `Cancel` leaves everything as it was.
@@ -213,6 +214,7 @@ The app shows which files have unsaved changes and asks before it throws any of 
   `pause::tests::a_question_with_the_same_words_can_be_another_one`,
   `pause::tests::a_question_that_is_pushed_down_has_a_new_pause`,
   `pause::tests::a_question_that_was_covered_has_a_pause_when_it_can_be_seen`,
+  `pause::tests::a_question_has_a_pause_when_the_window_comes_to_the_front`,
   `pause::tests::what_leaves_the_question_as_it_is_does_not_begin_the_pause_again`,
   `pause::tests::a_click_that_waited_while_the_app_was_busy_does_nothing`,
   `pause::tests::a_button_that_is_held_down_since_before_the_question_does_nothing`,
@@ -242,3 +244,4 @@ The app shows which files have unsaved changes and asks before it throws any of 
 | #313 | If a tab that quitting waits for is closed, quitting goes on with the next file instead of stopping, and closes the app if there is none. That is so for the tab the app asks about, and for an `Untitled` one while its file picker is open | accepted |
 | #313 | The app also closes if a file opens in the place of the last tab that quitting waited for. That is an `Untitled` tab whose text was deleted again while its file picker is open | proposed |
 | #305 | The app ignores an answer that comes within about half a second after a question or message with buttons appears (ADR-0273). So a double click on `Overwrite` or `Don’t Save` no longer answers the next question too | accepted |
+| #305 | The half second before an answer also begins again when the window comes to the front, because another window can have been above the question (ADR-0273). So the click that brings the window to the front does not answer it | proposed |

@@ -16,7 +16,8 @@ pub const PAUSE: Duration = Duration::from_millis(500);
 
 /// Put the pause around `question`, which can be any message with buttons. `asked` is what it
 /// says, and which document it is about if the words do not tell. When that changes, the question
-/// moves, or something is above it at the pointer, the pause begins again.
+/// moves, something is above it at the pointer, or the window comes to the front, the pause begins
+/// again.
 pub fn pause<'a, Message: 'a>(
     asked: impl Hash,
     question: impl Into<Element<'a, Message>>,
@@ -115,6 +116,10 @@ impl<Message> Widget<Message, Theme, Renderer> for Pause<'_, Message> {
             *state = State::new(self.asked, layout.bounds());
         }
         match event {
+            // Another window can have been above it until now.
+            Event::Window(window::Event::Focused) => {
+                *state = State::new(self.asked, layout.bounds());
+            }
             Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left))
             | Event::Touch(touch::Event::FingerPressed { .. }) => {
                 state.pressed = matches!(state.seen, Seen::Ready);
@@ -848,6 +853,34 @@ mod tests {
                 result: Err("it is gone".into()),
             });
         });
+    }
+
+    /// Nobody can read a question while another window is above it. The click that brings the
+    /// window to the front comes together with the focus.
+    #[test]
+    fn a_question_has_a_pause_when_the_window_comes_to_the_front() {
+        let mut app = with_question(|app| {
+            app.event(Event::Window(window::Event::Unfocused));
+            app.opens_changed("a.txt");
+        });
+        let focus = Event::Window(window::Event::Focused);
+        let reload = app.place_of("Reload");
+        let at_once = [focus.clone()].into_iter().chain(click_at(reload));
+        assert!(app.messages(&at_once.collect::<Vec<_>>()).is_empty());
+        app.waits(DOUBLE_CLICK);
+        assert!(!app.answers("Reload"));
+        app.pauses();
+        assert!(app.answers("Reload"));
+
+        // The button went down before the window had the focus.
+        let [press, release] = click().collect::<Vec<_>>().try_into().unwrap();
+        assert!(app.messages(&[press, focus.clone(), release]).is_empty());
+
+        // The pause ends by itself.
+        app.pauses();
+        assert_eq!(app.redraw_after(&[focus]), window::RedrawRequest::NextFrame);
+        app.pauses();
+        assert!(app.answers("Reload"));
     }
 
     /// The pause ends by itself, also in a window that is not in front, and then nothing is

@@ -41,7 +41,9 @@ The pause begins again when
   away by itself when a save ends (#338), and then the next one moves up to where its answers were;
 - it went away and is back, for example after `Overwrite`, because the file has changed again (ADR-0271);
 - something was above it at the pointer: an open list, a menu or a panel. For the user it appears when that
-  is gone.
+  is gone;
+- the window comes to the front, because another window can have been above the question until then. The click
+  that brings it to the front would otherwise answer a question that nobody had seen.
 
 It does not begin again when the user types, selects another tab or changes the theme and the words stay
 the same. Nor does it if the file changes once more while the app already says that it changed.
@@ -53,12 +55,26 @@ be a new element (ADR-0118).
 Two of these choices have been put to the maintainer, who has not answered yet: that the pause begins again
 when a question only moves, and that a button that does not count yet looks like one that does.
 
+The pause when the window comes to the front has been put to the maintainer as well, also without an answer
+so far. The app learns only that its window has the focus, and not whether the question could be seen before.
+It could remember that a question had been on the screen for half a second when the window lost the focus, and
+let that one be answered at once. But then a question must know whether it appeared in front, and on X11 a
+window can be told twice that it has no focus. After a mistake there, a click could throw a text away. Without
+it, a mistake costs one more click.
+
 ## Consequences
 
 - The core does not know about the pause and needs no clock.
 - After the pause, a button works without moving the pointer.
 - If the app gets busy before the half second is over, a click from that time is ignored, however long that
   takes. The user has to click once more. Later, a click counts even in a busy app.
+- With two windows side by side, the first click on a button of a question does nothing if the other window
+  had the focus. That is so even if the user has read the question before.
+- That the window comes to the front was tried on X11 with one window manager (metacity): with another window
+  above the question, with one beside it, with a question that had been seen before, and with a minimised
+  window. Each time the focus came before the click. Wayland, Windows and macOS report the focus with the
+  same event, but were not tried.
+- A window that lies above the question without having the focus is not noticed.
 - A tap comes without a movement before it, and an open list keeps it for itself. So `Keyboard` tells the
   widgets first that the pointer is there. Otherwise a question behind the list would not hear of it.
 - The `×` of an error waits as well, because an error with other words can take its place.

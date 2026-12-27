@@ -1715,6 +1715,10 @@ impl Shell {
                     }
                 };
                 let next = self.apply_core(ended, Resync::No);
+                // If a text has come back as a tab (ADR-0274), an open question about quitting
+                // is about that too.
+                let unsaved = self.core.docs.iter().filter(|d| d.dirty()).count();
+                self.confirm_quit = self.confirm_quit.map(|asked| asked.max(unsaved));
                 // The watch was not listened to during the save, so look at the file now
                 // (#334). Closing the app does not wait for that.
                 let doc = self.core.docs.iter().find(|d| d.id == id);
@@ -12190,6 +12194,28 @@ mod tests {
                 ]
             );
         }
+    }
+
+    #[test]
+    fn the_question_about_quitting_counts_a_text_that_comes_back() {
+        let (mut shell, path, _dir) = open_a_real_file();
+        let id = shell.core.active_doc().id;
+        let _ = shell.update(Message::Edit(paste("mine, ")));
+        let save = shell.update(Message::Save);
+        let _ = shell.update(Message::NewTab);
+        let _ = shell.update(Message::Edit(paste("another text")));
+        let _ = shell.update(Message::TabClosed(0));
+        let choice = CloseChoice::Discard;
+        let _ = shell.update(Message::CloseChoiceMade { id, choice });
+        let _ = shell.update(Message::QuitRequested);
+        assert_eq!(shell.confirm_quit, Some(1));
+        // The save ends while the user thinks about the answer.
+        std::fs::write(&path, "their text").expect("change the file");
+        for message in finish(save) {
+            update_and_finish(&mut shell, message);
+        }
+        assert_eq!(shell.core.docs.len(), 2);
+        assert_eq!(shell.confirm_quit, Some(2));
     }
 
     #[test]

@@ -41,7 +41,10 @@ fuzz_target!(|bytes: &[u8]| {
     // which is fine.
     let label = enc.label();
     if let Some(parsed) = FileEncoding::from_label(label) {
-        assert_eq!(parsed, enc, "label {label:?} round-trips to a different encoding");
+        assert_eq!(
+            parsed, enc,
+            "label {label:?} round-trips to a different encoding"
+        );
     }
 
     // Reloading a changed file that had any encoding of the list: any bytes are read

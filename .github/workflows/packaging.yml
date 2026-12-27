@@ -80,10 +80,9 @@ jobs:
   # ---- Linux ---------------------------------------------------------------
   linux-build:
     name: "deb, rpm, AppImage — build (${{ matrix.arch }})"
-    # Built on ubuntu-22.04 on purpose (#135, ADR-0086): its glibc 2.35 is the lowest of
-    # any supported distro. Mirrors release.yml. Do not bump the runner alone: it moves
-    # together with the floor in packaging/support-floors.toml, by 2027-04-17 (ADR-0081),
-    # and a test checks it against that floor.
+    # Built on ubuntu-22.04 on purpose (ADR-0086). Mirrors release.yml. Do not bump the
+    # runner alone: it moves together with the floor in packaging/support-floors.toml, by
+    # 2027-04-17 (ADR-0081), and a test checks it against that floor.
     strategy:
       fail-fast: false
       matrix:

@@ -10261,6 +10261,78 @@ mod tests {
         assert_eq!(installed, TOOLS);
     }
 
+    /// GitHub switches a workflow with a `schedule` off after two quiet months, and its
+    /// checks on pull requests with it (#301, ADR-0109).
+    #[test]
+    fn a_workflow_that_runs_on_pull_requests_has_no_schedule() {
+        let folder =
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../.github/workflows");
+        let mut scheduled = 0;
+        for file in std::fs::read_dir(folder).unwrap() {
+            let file = file.unwrap().path();
+            let yaml = std::fs::read_to_string(&file).unwrap();
+            let has = |key: &str| yaml.lines().any(|line| line.trim().starts_with(key));
+            if has("schedule:") {
+                scheduled += 1;
+                assert!(!has("pull_request"), "{}", file.display());
+            }
+        }
+        assert!(scheduled > 0, "no weekly workflow was looked at");
+    }
+
+    /// What users download has to come from the machines on which pull requests test the
+    /// packages (#275, ADR-0182). For each system this compares every machine that the two
+    /// build jobs name, and their time limits.
+    #[test]
+    fn both_workflows_build_on_the_same_machines() {
+        let workflows =
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../.github/workflows");
+        let build_job = |file: &str, job: &str| {
+            let yaml = without_comments(&std::fs::read_to_string(workflows.join(file)).unwrap());
+            let mut machines = std::collections::BTreeSet::new();
+            let mut time_limit = None;
+            // The lines of the job, up to the next key that is indented as little as its name.
+            for line in yaml
+                .lines()
+                .skip_while(|line| *line != format!("  {job}:"))
+                .skip(1)
+                .take_while(|line| line.is_empty() || line.starts_with("   "))
+            {
+                // Four spaces in front: the limit of the job, not the one of a step.
+                if let Some(minutes) = line.strip_prefix("    timeout-minutes:") {
+                    time_limit = Some(minutes.trim().to_owned());
+                }
+                // A machine is named like `ubuntu-22.04-arm` or `macos-latest`.
+                for word in line.split(|c: char| !(c.is_ascii_alphanumeric() || ".-".contains(c))) {
+                    let named = ["ubuntu-", "windows-", "macos-"]
+                        .iter()
+                        .any(|system| word.len() > system.len() && word.starts_with(system));
+                    if named {
+                        machines.insert(word.to_owned());
+                    }
+                }
+            }
+            assert_eq!(
+                machines.len(),
+                2,
+                "{file}, {job}: one machine for each chip, not {machines:?}"
+            );
+            assert!(time_limit.is_some(), "{file}, {job}: no time limit");
+            (machines, time_limit)
+        };
+        for (released, tested) in [
+            ("publish-linux", "linux-build"),
+            ("publish-macos", "macos-build"),
+            ("publish-windows", "windows-build"),
+        ] {
+            assert_eq!(
+                build_job("release.yml", released),
+                build_job("packaging.yml", tested),
+                "{released} in release.yml and {tested} in packaging.yml differ"
+            );
+        }
+    }
+
     /// The released exe must start on a Windows without the Visual C++ Redistributable
     /// (#184, ADR-0074). The setting for that is in `.cargo/config.toml`. A `RUSTFLAGS`
     /// variable, or moving the file, turns it off without any message.
@@ -10272,6 +10344,14 @@ mod tests {
             static_runtime,
             "the C runtime is linked dynamically, so the exe needs VCRUNTIME140.dll"
         );
+    }
+
+    /// The lines of a workflow without its comments.
+    fn without_comments(yaml: &str) -> String {
+        yaml.lines()
+            .filter(|line| !line.trim_start().starts_with('#'))
+            .flat_map(|line| [line.split(" #").next().unwrap_or(line).trim_end(), "\n"])
+            .collect()
     }
 
     /// The oldest supported version of each system, its floor, is written down once, in
@@ -10432,8 +10512,8 @@ mod tests {
         );
 
         // Linux: the glibc of the build runner is the oldest one that the packages work
-        // with, so the two change together. Both workflows have to build on the oldest
-        // supported Ubuntu and name its glibc.
+        // with, so the two change together (ADR-0086). Both workflows have to build on the
+        // oldest supported Ubuntu.
         let ubuntu = floor("ubuntu_min");
         let glibc = floor("linux_min_glibc");
         for (workflow, runners) in [
@@ -10449,31 +10529,11 @@ mod tests {
                 format!("        platform: [\"ubuntu-{ubuntu}\", \"ubuntu-{ubuntu}-arm\"]\n"),
             ),
         ] {
-            let yaml = read(workflow);
-            for needle in [runners, format!("glibc {glibc}")] {
-                assert!(
-                    yaml.contains(&needle),
-                    "{workflow} no longer builds on the glibc baseline {needle:?} the floors file names"
-                );
-            }
+            assert!(
+                without_comments(&read(workflow)).contains(&runners),
+                "{workflow} no longer builds on the ubuntu_min that the floors file names: {runners:?}"
+            );
         }
-        // release.yml says on which distributions that glibc is enough.
-        let release = read(".github/workflows/release.yml");
-        let distros = release
-            .split_once("any supported distro (")
-            .and_then(|(_, rest)| rest.split_once(')'))
-            .map(|(list, _)| list)
-            .expect("release.yml names the distros its glibc covers: `any supported distro (…)`");
-        assert_eq!(
-            distros,
-            format!(
-                "Debian {}, Ubuntu {ubuntu}, Fedora {}, Leap {}",
-                floor("debian_min"),
-                floor("fedora_min"),
-                floor("opensuse_leap_min")
-            ),
-            "release.yml's distro list must match packaging/support-floors.toml"
-        );
 
         // Docs: the README names every floor. The download table at the end of the
         // release notes names the three that people need to choose a file.

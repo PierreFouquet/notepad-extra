@@ -18,10 +18,9 @@ env:
 
 jobs:
   # ---- Linux: .deb + .rpm + .AppImage, per arch --------------------------
-  # Built on ubuntu-22.04 on purpose (#135, ADR-0086): its glibc 2.35 is the lowest of
-  # any supported distro (Debian 13, Ubuntu 22.04, Fedora 44, Leap 16.0). Do not bump
-  # the runner alone: it moves together with the floor in packaging/support-floors.toml,
-  # by 2027-04-17 (ADR-0081), and a test checks it against that floor.
+  # Built on ubuntu-22.04 on purpose (ADR-0086). Do not bump the runner alone: it moves
+  # together with the floor in packaging/support-floors.toml, by 2027-04-17 (ADR-0081),
+  # and a test checks it against that floor.
   # deb + rpm must succeed; the AppImage step is isolated (continue-on-error), so that
   # its failure never discards the deb/rpm (ADR-0090).
   publish-linux:

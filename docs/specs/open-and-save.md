@@ -168,6 +168,8 @@ How files are opened and saved. The app changes nothing in them that the user di
 - #510: on Windows, a save to a network drive that is full can still look as if it had worked, if the drive
   refuses to wait. The tab counts as saved, but the file on the drive is cut off. There is no second way to
   wait there (ADR-0269).
+- #397: on Windows, a power cut right after a save can bring the old text back. The save waits until the new
+  text is on the drive, but not until the two files are swapped there (ADR-0262).
 - #465: if two tabs have one file under different names, for example through a hard link, neither knows
   that the other is saving it; see [unsaved changes](unsaved-changes.md).
 - #424: if a file is on a drive that hangs, the window can stand still; see [changes from

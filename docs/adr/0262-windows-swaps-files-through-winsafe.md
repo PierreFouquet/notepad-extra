@@ -110,9 +110,16 @@ of its own. With the others, a save writes into the old file in more cases, or s
   A crash at another moment of a save can leave one of the two behind.
 - No power cut was tried. The nearest to it was a drive that was taken away while saves ran. In 48 tries no
   file was damaged, and in 2 of them there was no file under the name.
-- A save does not wait for the swap to be on the drive, nor for the streams that Windows copies. If the power
-  fails right after a save, the old text can be back under the name, with the new one beside it. On Linux a
-  save does not wait for the renaming either.
+- A save on Windows waits for the text, but not for the swap, nor for the streams that Windows copies. If the
+  power fails right after a save, the old text can be back under the name, with the new one beside it. On
+  Linux a save waits for the swap too (ADR-0264). For Windows it is not clear yet what would help:
+  - `ReplaceFileW` has a flag for it, but Microsoft calls it
+    ["not supported"](https://learn.microsoft.com/en-us/windows/win32/api/winbase/nf-winbase-replacefilew).
+  - [`MoveFileEx`](https://learn.microsoft.com/en-us/windows/win32/api/winbase/nf-winbase-movefileexw) can wait
+    until a file is moved on the drive, but the new file would then lose what belonged to the old one.
+  - The save could wait for the new file once more after the swap. Microsoft says that this stores
+    [every change to the metadata of a file](https://learn.microsoft.com/en-us/windows/win32/fileio/file-caching),
+    but not whether its new name is one of them if another function has given it. Nobody has tried it.
 - Another program that opens the file in that moment does not find it, and shortly before and after, it can
   hear that the file is in use. In a trial, a program read the file all the time while saves ran without a
   pause. Of its 63,310 looks, 2,113 found no file, and 5,274 were refused (error 32). With the old code

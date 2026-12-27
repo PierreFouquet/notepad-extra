@@ -63,7 +63,8 @@ How files are opened and saved. The app changes nothing in them that the user di
   saved it. If it was opened through a symbolic link, the link stays.
 - A crash on Windows can leave the second file there too. In the moment of the swap there is no file
   under the name. If the crash comes right then, both texts are beside it: the new one in a file like
-  `notes.txt.525d152d2504878b.tmp`, the old one in `notes.txt.525d152d2504878b.old.tmp`.
+  `notes.txt.525d152d2504878b.tmp`, the old one in `notes.txt.525d152d2504878b.old.tmp`. Another program
+  that opens the file in that moment does not find it, or hears that it is in use.
 - On Windows, the text goes straight into the old file if a swap is not known to be safe. Then a full disk
   or a crash can still leave it incomplete. That is so on network drives and on drives without NTFS, such
   as a USB stick with FAT, if the file has a second name (a hard link), is compressed or encrypted, or is

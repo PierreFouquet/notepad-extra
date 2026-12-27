@@ -38,7 +38,8 @@ before:
   one.
 - The file has any other mark than "hidden", "system", "changed since the last backup" and "not in the
   search index", for example because it is compressed or encrypted. A new file would only be encrypted for
-  the user who saves, and the old one may let in others too.
+  the user who saves, and the old one may let in others too. In a trial, two users could read a file, and
+  after a swap only one could.
 - A new file in this folder does not get the same marks as the old one. "Not in the search index" is one
   that a new file only has if its folder has it.
 - The file's path is not valid Unicode, because `winsafe` takes paths as text.
@@ -48,22 +49,34 @@ before:
 If the new file cannot be written or swapped in for any other reason, such as a full disk, the save fails
 and the old file stays.
 
+Another way was built and not taken. There the old file gets a second name (a hard link), Windows swaps
+under that one, and a single rename puts the new file under the real name. So there always is a file under
+the name. But by default Windows allows no second name for a file that a cloud keeps. Many people have their
+documents in a OneDrive folder, and a save there would write into the old file as before. A crash can also
+leave the second name behind. Every later save of that file would then write into the old one, without a word.
+And the code is not shorter. What this way does while saves run was not measured.
+
 ## Consequences
 
 - On an NTFS drive in the computer, a file always holds the whole old text or the whole new one, except in
-  the cases above. In a trial on GitHub's machines with Windows, a program was ended in the middle of its
-  saves about 2,000 times with the old code and with the new one. The old code damaged the file 129 times,
-  the new one never. On a full disk the old text stayed.
-- A save of a small file took 1.4 to 1.8 ms there, and 0.3 to 0.6 ms with the old code. Of 100 saves in a
-  row, all swapped.
+  the cases above. In two trials on GitHub's machines with Windows, a program was ended in the middle of its
+  saves. The old code damaged the file in 183 of 3,783 cases, the new one in none of 5,651. On a full disk
+  the old text stayed.
+- A save of a small file took 0.7 to 2.0 ms there, and 0.1 to 0.6 ms with the old code. Of 600 saves that
+  nothing disturbed, all swapped.
 - Windows swaps in two steps: it renames the old file, then the new one. For that moment there is no file
   under the name. If the app or the computer stops right then, both texts are whole, but under names such as
-  `notes.txt.525d152d2504878b.tmp` (new) and `notes.txt.525d152d2504878b.old.tmp` (old). That was so in 25
-  of the 2,304 times in the trial. The app does not put that right at the next start. A crash at another
-  moment of a save can leave one of the two behind.
-- Another program that looks for the file in that moment does not find it. Our own watch looks at a file
-  only after its folder has been quiet for a moment (ADR-0045), and not while its tab is being saved. If a
-  second tab still finds it missing, the end of the swap makes it look again.
+  `notes.txt.525d152d2504878b.tmp` (new) and `notes.txt.525d152d2504878b.old.tmp` (old). That was so in 71
+  of the 5,651 cases, and both texts were whole each time. The app does not put that right at the next start.
+  A crash at another moment of a save can leave one of the two behind.
+- Another program that opens the file in that moment does not find it, and shortly before and after, it can
+  hear that the file is in use. In a trial, a program read the file all the time while saves ran without a
+  pause. Of its 63,310 looks, 2,113 found no file, and 5,274 were refused (error 32). With the old code
+  neither happened, but 3,941 of 29,692 looks found an empty or cut-off text. Now 27 did, from saves that
+  wrote into the old file because the reader had it open. A swap cannot do that, because the new text is
+  whole before it gets the name.
+- Our own watch looks at a file only after its folder has been quiet for a moment (ADR-0045), and not while
+  its tab is being saved. If a second tab still finds it missing, the end of the swap makes it look again.
 - The new file belongs to the user who saves. If the old one belonged to somebody else, that is lost,
   although the access rights stay. `ReplaceFileW` does not keep the owner, and `winsafe` with this feature
   cannot show it. The same goes for the extended attributes in which the Linux subsystem of Windows (WSL)

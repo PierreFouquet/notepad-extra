@@ -371,6 +371,10 @@ impl Widget<Message, Theme, Renderer> for Keyboard<'_> {
             }
             shell.merge(own, |message| message);
         }
+        // iced leaves an open list or menu out of this frame if it has taken one of these.
+        if !waiting.is_empty() {
+            shell.request_redraw();
+        }
     }
 
     fn tag(&self) -> tree::Tag {
@@ -512,14 +516,14 @@ impl Overlay<Message, Theme, Renderer> for Above<'_> {
 mod tests {
     use super::{follow, types};
     use crate::{FindField, Message, Shell, on_event};
-    use iced::advanced::renderer::Headless;
+    use iced::advanced::renderer::{Headless, Style};
     use iced::advanced::{Clipboard, InputMethod, clipboard, input_method};
     use iced::event::Status;
     use iced::keyboard::key::{Code, Named, Physical};
     use iced::keyboard::{Event as KeyEvent, Key, Modifiers};
     use iced::mouse::{Button, Cursor, Event::ButtonPressed, Event::ButtonReleased};
     use iced::mouse::{Event::CursorLeft, Event::CursorMoved};
-    use iced::{Event, Font, Pixels, Point, Settings, Size, Vector};
+    use iced::{Color, Event, Font, Pixels, Point, Settings, Size, Theme, Vector};
     use iced::{touch, window};
     use iced_test::futures::futures::{FutureExt, StreamExt, executor::block_on};
     use iced_test::runtime::user_interface::{Cache, State, UserInterface};
@@ -668,6 +672,47 @@ mod tests {
 
         fn draws(&mut self) {
             self.event(frame());
+        }
+
+        /// 100 pixels in a row from `place` on, once no widget asks for the next frame any more.
+        fn pixels_at(&mut self, place: Point) -> Vec<u8> {
+            loop {
+                let mut ui = UserInterface::build(
+                    self.shell.view(),
+                    SIZE,
+                    std::mem::take(&mut self.cache),
+                    &mut self.renderer,
+                );
+                let mut messages = Vec::new();
+                let (state, _) = ui.update(
+                    &[frame()],
+                    self.cursor,
+                    &mut self.renderer,
+                    &mut self.clipboard,
+                    &mut messages,
+                );
+                let style = Style {
+                    text_color: Color::BLACK,
+                };
+                ui.draw(&mut self.renderer, &Theme::Light, &style, self.cursor);
+                self.cache = ui.into_cache();
+                if !messages.is_empty() {
+                    self.carry_out(messages);
+                    continue;
+                }
+                match state {
+                    State::Updated { redraw_request, .. }
+                        if redraw_request != window::RedrawRequest::NextFrame =>
+                    {
+                        break;
+                    }
+                    _ => {}
+                }
+            }
+            let size = Size::new(SIZE.width as u32, SIZE.height as u32);
+            let picture = self.renderer.screenshot(size, 1.0, Color::WHITE);
+            let at = 4 * (place.y as usize * size.width as usize + place.x as usize);
+            picture[at..at + 400].to_vec()
         }
 
         /// When the widgets want to be drawn again, asked with a new frame.
@@ -1973,6 +2018,22 @@ mod tests {
             app.carry_out(messages);
         }
         assert_eq!(app.text(), "a");
+    }
+
+    /// iced leaves an open menu out of a frame in which something in it was pressed.
+    #[test]
+    fn an_open_menu_stays_on_the_screen_after_a_click_in_it_has_waited() {
+        let mut app = App::start();
+        app.event(moved(IN_THE_TEXT));
+        app.event(Event::Mouse(ButtonPressed(Button::Right)));
+        let on_copy = app.menu_entry("Copy");
+        let label = on_copy - Vector::new(70.0, 0.0);
+        let text = app.pixels_at(label + Vector::new(300.0, 0.0));
+        assert!(app.pixels_at(label) != text);
+        // The button is still held down.
+        let press = Event::Mouse(ButtonPressed(Button::Left));
+        app.arrives(&[ctrl("0"), moved(on_copy), press]);
+        assert!(app.pixels_at(label) != text, "the menu is gone");
     }
 
     /// The wheel stops at the first line, but only once the text is laid out again. Until

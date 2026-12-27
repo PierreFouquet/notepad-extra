@@ -102,7 +102,8 @@ open. While the About panel is open, only Escape works; see [About and links](ab
   a tab comes right after fewer than four spaces, they are one level together. A line that starts with
   neither stays as it is.
 - If the selection of several lines ends right at the start of a line, neither key changes that line.
-- Afterwards the same lines are selected from start to end, so the key can be pressed again.
+- Afterwards the same lines are selected as a whole, so the key can be pressed again. The caret is at the
+  same end of them as before.
 - If nothing is selected, or only something within one line, Shift+Tab does the same to the line with the
   caret, wherever the caret is in it. The caret and the selection stay beside the same text (ADR-0261).
 - Each press is one step for Undo, and one that changes nothing is none.

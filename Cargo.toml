@@ -11,7 +11,7 @@ resolver = "2"
 
 # cosmic-text 0.15.0 with a few fixes that are in no release yet, and with tabs of four
 # columns (#470). Without the fixes, some lines crash the text widgets (#149) or freeze them
-# (#294, #321, #469). Why a patched copy: ADR-0098, ADR-0263, ADR-0266. What it changes and
+# (#284, #294, #321, #469). Why a patched copy: ADR-0098, ADR-0263, ADR-0266. What it changes and
 # when to drop it: vendor/cosmic-text/VENDORED.md.
 [patch.crates-io]
 cosmic-text = { path = "vendor/cosmic-text" }

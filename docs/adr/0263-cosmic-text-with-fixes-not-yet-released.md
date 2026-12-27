@@ -2,7 +2,7 @@
 
 Status: accepted
 Date: 2026-12-26
-Issue: #469, #321, #294
+Issue: #469, #321, #294, #284
 Governs: vendor/cosmic-text, Cargo.toml
 
 ## Context
@@ -15,7 +15,12 @@ seconds as well, because the words are counted from the wrong end (#321).
 Both can only be cured inside cosmic-text, with a few lines each. Without a fix there, the app would have
 to rebuild the whole text of the editor after a large paste. That takes seconds too, and the view jumps.
 
-A third freeze, with a long line of characters that no font has (#294), its authors have cured in their
+Later one more was found. After a new theme, language or font, dragging the scrollbar a long way froze a
+large file for seconds, and so did a key that brings back the caret from far away. cosmic-text lays out
+every line on the way (#284). The widget cannot set the scroll position itself, because iced lets it only
+read the buffer.
+
+Another freeze, with a long line of characters that no font has (#294), its authors have cured in their
 commit `2b4c6be`. Like `1e0074c`, it is in no release that we can use.
 
 ## Decision
@@ -25,7 +30,7 @@ this app, and is prepared so that it can be offered to the authors of cosmic-tex
 only a fix by its authors goes into a copy, as before (ADR-0098).
 
 `vendor/cosmic-text` is 0.15.0 with the commits `1e0074c` (#149) and `2b4c6be` (#294) of its authors, and
-with our own fixes for #469 and #321.
+with our own fixes for #469, #321 and #284.
 
 ## Consequences
 

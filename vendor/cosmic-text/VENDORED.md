@@ -1,6 +1,6 @@
 # Vendored crate: `vendor/cosmic-text`
 
-This is **cosmic-text 0.15.0** with two fixes by its own authors that are not in 0.15, two small fixes of
+This is **cosmic-text 0.15.0** with two fixes by its own authors that are not in 0.15, three small fixes of
 our own (ADR-0263), and tabs of four columns (ADR-0266).
 `[patch.crates-io]` in the root `Cargo.toml` makes the workspace use it instead of the release on
 crates.io. It is a dependency and not a member of the workspace (`exclude = ["vendor"]`), so our
@@ -50,9 +50,15 @@ Arabic lam and alef with a Tibetan mark. In one of the three, the old order of t
   again. Ctrl+Left in a line of 128 KB took 2.1 s. From the start of the line it is fast. cosmic-text looks
   for the word under a double-click in the same slow way, but the app does not use that, because it finds
   that word itself (#307).
+- **A long way through the text (#284).** `Action::Scroll` laid out every line on the way. A new theme,
+  language or font takes the layout from all lines that are not on screen. After that, bringing back the
+  caret from the other end of 200,000 wrapped lines took 14 s in a release build, and now takes 3 to 5 ms.
+  If the way is longer than the view is high, whole lines are skipped now. A line that is not laid out
+  counts as one row, so the view can stop short of the place, and whoever scrolls has to look again. The
+  way is added up in `f64`. With `f32`, 49,000 rows ended 20 rows too early.
 
-On the main branch of cosmic-text (`f9a7e68`, 2026-12-15) neither is fixed. Neither has been offered to
-its authors yet. Both changes also fit there.
+On the main branch of cosmic-text (`f9a7e68`, 2026-12-15) none of the three is fixed. None has been offered
+to its authors yet. All three changes also fit there.
 
 ### Tabs of four columns
 
@@ -78,7 +84,7 @@ The exact difference is in [`notepad-extra.patch`](notepad-extra.patch). In word
   and `shape_run` puts the glyphs of the next font in all at once and sorts them.
 - **`src/lib.rs`** has the type `HashSet`, from the same commit.
 - **`src/edit/editor.rs`**: `delete_range` takes the lines out with one `drain`, and `insert_at` puts
-  them in with one `splice` (#469).
+  them in with one `splice` (#469). `Action::Scroll` skips whole lines on a long way (#284).
 - **`src/buffer.rs`**: `Motion::PreviousWord` goes through the words forwards (#321), and
   `Buffer::new_empty` sets `tab_width` to 4 instead of 8 (#470).
 - **`Cargo.toml`** is the published one without the sections `[[test]]`, `[[bench]]`,
@@ -128,6 +134,6 @@ The top-level `THIRD-PARTY.md` lists this copy, for people who check the licence
 ## When to drop it
 
 Delete `vendor/cosmic-text` and the `[patch.crates-io]` entry as soon as the iced we use depends on a
-cosmic-text release with `1e0074c` and `2b4c6be`, and with fixes for #469 and #321, and lets the app
+cosmic-text release with `1e0074c` and `2b4c6be`, and with fixes for #469, #321 and #284, and lets the app
 choose how wide a tab is. Then regenerate `Cargo.lock` and run `scripts/packaging-deps.sh`. The tests for
-#149, #294, #469, #321 and #470 in `crates/iced/src/text_editor.rs` must still pass.
+#149, #294, #469, #321, #284 and #470 in `crates/iced/src/text_editor.rs` must still pass.

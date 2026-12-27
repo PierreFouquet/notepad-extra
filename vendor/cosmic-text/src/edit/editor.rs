@@ -881,6 +881,31 @@ impl<'buffer> Edit<'buffer> for Editor<'buffer> {
                     let mut scroll = buffer.scroll();
                     //TODO: align to layout lines
                     scroll.vertical += pixels;
+                    // NOTEPAD-EXTRA(#284): on a way longer than the view is high, skip whole lines
+                    // instead of laying them out. One that is not laid out counts as one row. With
+                    // `f32`, the rounding errors would add up to many rows.
+                    if buffer.size().1.is_some_and(|height| pixels.abs() > height) {
+                        let line_height = buffer.metrics().line_height;
+                        let height_of = |line: usize| {
+                            let height =
+                                buffer.lines[line].layout_opt().map_or(line_height, |rows| {
+                                    let heights = rows.iter().map(|row| row.line_height_opt);
+                                    heights.map(|height| height.unwrap_or(line_height)).sum()
+                                });
+                            f64::from(height)
+                        };
+                        let mut way = f64::from(scroll.vertical);
+                        while scroll.line > 0 && way <= -height_of(scroll.line - 1) {
+                            scroll.line -= 1;
+                            way += height_of(scroll.line);
+                        }
+                        while scroll.line + 1 < buffer.lines.len() && way >= height_of(scroll.line)
+                        {
+                            way -= height_of(scroll.line);
+                            scroll.line += 1;
+                        }
+                        scroll.vertical = way as f32;
+                    }
                     buffer.set_scroll(scroll);
                 });
             }

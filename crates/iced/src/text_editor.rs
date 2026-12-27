@@ -1581,15 +1581,21 @@ where
         );
 
         // NOTEPAD-EXTRA(#284)
-        // cosmic-text scrolls up or down to the caret only after it has moved. If the caret's
-        // line has to be laid out again, as after Delete, its row is known only once the line
-        // is on screen, so this looks twice.
+        // cosmic-text scrolls up or down to the caret only after it has moved. How many rows a
+        // line has is known only once it is laid out, and until then it counts as one. So this
+        // goes on until no row is missing. From below, it may have to turn back once, when it
+        // knows in which row of its line the caret is. A second time means that the caret's row
+        // does not fit into the view. It also ends if the view does not move any more.
         if internal.show_caret {
-            for _ in 0..2 {
+            let (mut way, mut turns, mut last_top) = (0, 0, None);
+            loop {
                 let lines = internal.editor.rows_to_caret();
-                if lines == 0 {
+                let top = internal.editor.visible_line_tops(0.0).next();
+                turns += i32::from(way * lines.signum() < 0);
+                if lines == 0 || turns > 1 || top == last_top {
                     break;
                 }
+                (way, last_top) = (lines.signum(), top);
                 internal.editor.perform(Action::Scroll { lines });
                 internal.editor.update(
                     Size::new(bounds_width, viewport.height),
@@ -3137,6 +3143,38 @@ mod tests {
         }
     }
 
+    /// Scrolling a long way skips the lines in between and does not lay them out, up as well as
+    /// down (#284). With 200,000 lines of two rows, laying them out took 14 s in a release build.
+    #[test]
+    fn scrolling_a_long_way_skips_the_lines_in_between() {
+        use iced_graphics::text::cosmic_text::{self, Attrs, Buffer, Edit as _, Metrics, Shaping};
+        let mut fonts = iced_graphics::text::font_system().write().unwrap();
+        let mut buffer = Buffer::new(fonts.raw(), Metrics::new(16.0, 20.8));
+        buffer.set_size(fonts.raw(), Some(400.0), Some(200.0));
+        let text = "x\n".repeat(50_000);
+        buffer.set_text(fonts.raw(), &text, &Attrs::new(), Shaping::Advanced, None);
+        let mut editor = cosmic_text::Editor::new(buffer);
+        // The line at the top after going so many rows, and how many lines are laid out.
+        let mut after = |rows: f32| {
+            let pixels = rows * 20.8;
+            editor.action(fonts.raw(), cosmic_text::Action::Scroll { pixels });
+            editor.shape_as_needed(fonts.raw(), false);
+            editor.with_buffer(|buffer| {
+                let lines = buffer.lines.iter();
+                let laid_out = lines.filter(|line| line.layout_opt().is_some()).count();
+                let top = buffer.scroll();
+                (top.line as f32 + top.vertical / 20.8, laid_out)
+            })
+        };
+        let (down, up) = (after(49_000.0), after(-48_000.0));
+        // The other tests need the fonts too, also if this one fails.
+        drop(fonts);
+        for ((top, laid_out), line) in [(down, 49_000.0), (up, 1_000.0)] {
+            assert!((top - line).abs() < 0.1, "at line {top}, not {line}");
+            assert!(laid_out < 50, "{laid_out} lines are laid out");
+        }
+    }
+
     /// Lays `text` out in the font of this name. The app's own fonts are there too.
     fn laid_out(text: &str, font: &'static str) -> Content<iced::Renderer> {
         load_own_fonts();
@@ -4136,6 +4174,84 @@ mod tests {
             let letter = editor.glyph_bounds(100, 2_001);
             let (_, y, _) = letter.unwrap_or_else(|| panic!("out of view, {steps} steps away"));
             assert!((-0.1..170.0).contains(&y), "at {y}, {steps} steps away");
+        }
+    }
+
+    /// A key moves the view by whole rows. In a window that has got lower than two rows, the
+    /// caret's row may not fit in completely then. The view stops with a part of it, and does not
+    /// go up and down forever (#284).
+    #[test]
+    fn a_key_shows_a_part_of_the_caret_where_whole_rows_do_not_fit() {
+        use keyboard::{Key, Modifiers, key::Named::Home};
+        for (rows, steps) in [(1.2, -5), (1.2, 5), (0.5, -5), (0.5, 5)] {
+            let mut window = Window::new(&"word ".repeat(1_000));
+            window.wrapping = Wrapping::Word;
+            window.drag(Point::new(80.0, 10.0), Point::new(80.0, 10.0));
+            let line_height = window.content.0.borrow().editor.line_height();
+            // At the lower edge the row ends with the view, so at the upper one there is half a row.
+            window.height = 10.0 + 5.5 * line_height;
+            put_caret(&mut window.content, 0, 2_501);
+            window.press(Key::Named(Home), Modifiers::empty());
+            window.next_frame(false);
+            window.height = 10.0 + rows * line_height;
+            window.content.perform(Action::Scroll { lines: steps });
+            window.next_frame(false);
+            window.press(Key::Named(Home), Modifiers::empty());
+            window.next_frame(false);
+            let column = window.content.cursor().position.column;
+            let editor = &window.content.0.borrow().editor;
+            let row = editor.glyph_bounds(0, column);
+            let top = row.map(|(_, y, _)| y / line_height);
+            let what = format!("{rows} rows high, from {steps} rows away: {top:?}");
+            assert!(top.is_some_and(|top| -1.0 < top && top < rows), "{what}");
+        }
+    }
+
+    /// After a new font, language or theme, only the lines on screen are laid out again. A key
+    /// shows the caret all the same, and the view then stands where it would stand without the
+    /// change (#284, #365). The lines in between are not all laid out for that, which would take
+    /// seconds in a large file.
+    #[test]
+    fn a_key_shows_the_caret_when_the_lines_in_between_are_not_laid_out() {
+        use keyboard::{Key, Modifiers, key::Named};
+        let text = ("word ".repeat(40) + "\n").repeat(100);
+        for (key, modifiers, line, steps) in [
+            (Named::Home, Modifiers::CTRL, 0, 200.0),
+            (Named::End, Modifiers::CTRL, 100, -200.0),
+            (Named::Delete, Modifiers::empty(), 50, 200.0),
+            (Named::Delete, Modifiers::empty(), 50, -200.0),
+        ] {
+            let what = format!("{key:?} in line {line}, {steps} steps away");
+            // Where the view is after the key, and how many lines are laid out.
+            let view_after = |new_font: bool| {
+                let mut window = Window::new(&text);
+                window.wrapping = Wrapping::Word;
+                let click = Point::new(80.0, 15.0);
+                window.drag(click, click);
+                put_caret(&mut window.content, line, if line == 50 { 101 } else { 0 });
+                window.next_frame(false);
+                window.wheel(steps);
+                window.next_frame(false);
+                if new_font {
+                    for font in [iced::Font::MONOSPACE, iced::Font::DEFAULT] {
+                        window.renderer = iced::Renderer::new(font, Pixels(16.0));
+                        window.next_frame(false);
+                    }
+                }
+                window.press(Key::Named(key), modifiers);
+                window.next_frame(false);
+                let editor = &window.content.0.borrow().editor;
+                assert_eq!(editor.rows_to_caret(), 0, "out of view: {what}, {new_font}");
+                let buffer = editor.buffer();
+                let lines = buffer.lines.iter();
+                let laid_out = lines.filter(|line| line.layout_opt().is_some()).count();
+                let scroll = buffer.scroll();
+                ((scroll.line, scroll.vertical.round()), laid_out)
+            };
+            let (view, _) = view_after(false);
+            let (view_after_a_new_font, laid_out) = view_after(true);
+            assert_eq!(view_after_a_new_font, view, "{what}");
+            assert!(laid_out < 30, "{laid_out} lines are laid out: {what}");
         }
     }
 

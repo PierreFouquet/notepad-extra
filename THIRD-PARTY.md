@@ -25,14 +25,14 @@ crates, those for Windows and macOS too.
   them are marked `// NOTEPAD-EXTRA(#NN)`.
 - **With the GPL:** MIT code may be part of a GPL program. The parts by iced keep the MIT notice.
 
-### `vendor/cosmic-text/`: cosmic-text 0.15.0 with four fixes
+### `vendor/cosmic-text/`: cosmic-text 0.15.0 with five fixes
 
 - **From:** [cosmic-text](https://github.com/pop-os/cosmic-text) **0.15.0** as published on crates.io
   (`c82ee1c` in its repository). `[patch.crates-io]` in the root `Cargo.toml` makes the workspace use this
   copy.
 - **Licence:** MIT OR Apache-2.0. Both texts, `LICENSE-MIT` and `LICENSE-APACHE`, are in the folder.
-- **Our changes:** two commits by its own authors, and two small fixes of our own for places where the app
-  froze (#469, #321).
+- **Our changes:** two commits by its own authors, and three small fixes of our own for places where the
+  app froze (#469, #321, #284).
   [`1e0074c`](https://github.com/pop-os/cosmic-text/commit/1e0074c83926041c16f9ee76afafe91819927013) stops a
   crash with text in both directions (#149), and
   [`2b4c6be`](https://github.com/pop-os/cosmic-text/commit/2b4c6bee34d7636ff9253d4465aef6f377b6ba38) a freeze

@@ -423,3 +423,4 @@ decision to the user.
 | #211 | Right before each save, the app looks at the file's time and size once more, and asks if another program changed or moved it. Before, it relied on the last report, which could be a second old (ADR-0271) | accepted |
 | #313 | The question about overwriting a file goes away with its tab, and quitting goes on | accepted |
 | #305 | The app ignores an answer that comes within about half a second after a question or message with buttons appears (ADR-0273). So a double click on `Overwrite` no longer overwrites the next file, nor presses `Reload` in the announcement for another one | accepted |
+| #305 | If the user saves another changed file while the app asks about overwriting one, the first question waits (ADR-0275). It no longer counts as cancelled | accepted |

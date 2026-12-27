@@ -180,3 +180,4 @@ that nobody sits in front of a frozen window and wonders why.
 | #524 | The test for #321 allows 5 seconds instead of 1, so that it does not fail on a busy computer | accepted |
 | #486 | All fonts are tried only once for each character that no font has. So a line of words with such characters, for example rare Chinese ones, no longer freezes the app for seconds | accepted |
 | #305 | The app ignores an answer that comes within about half a second after a question or message with buttons appears (ADR-0273). So a double click on `Open anyway` or `Load anyway` no longer answers for the next file too | accepted |
+| #305 | The question about a large file that was just opened comes before one about something else, which waits until it is answered (ADR-0275) | accepted |

@@ -1,6 +1,6 @@
 # ADR-0273: A question can be answered half a second after it is on the screen
 
-Status: proposed
+Status: accepted
 Date: 2026-12-27
 Issue: #305
 Governs: crates/iced/src/pause.rs, crates/iced/src/main.rs
@@ -52,15 +52,11 @@ Otherwise nobody could answer while a program writes to the file all the time.
 During the pause the buttons look as they always do, and go down under a click. Another look would
 be a new element (ADR-0118).
 
-Two of these choices have been put to the maintainer, who has not answered yet: that the pause begins again
-when a question only moves, and that a button that does not count yet looks like one that does.
-
-The pause when the window comes to the front has been put to the maintainer as well, also without an answer
-so far. The app learns only that its window has the focus, and not whether the question could be seen before.
-It could remember that a question had been on the screen for half a second when the window lost the focus, and
-let that one be answered at once. But then a question must know whether it appeared in front, and on X11 a
-window can be told twice that it has no focus. After a mistake there, a click could throw a text away. Without
-it, a mistake costs one more click.
+When the window comes to the front, the app learns only that it has the focus, and not whether the question
+could be seen before. It could remember that a question had been on the screen for half a second when the
+window lost the focus, and let that one be answered at once. But then a question must know whether it appeared
+in front, and on X11 a window can be told twice that it has no focus. After a mistake there, a click could
+throw a text away. Without it, a mistake costs one more click.
 
 ## Consequences
 

@@ -10924,7 +10924,9 @@ mod tests {
             let (mut shell, _) = Shell::new();
             let id = open_file(&mut shell, path.to_str().expect("a UTF-8 path"), "old");
             let encoding = shell.core.active_doc().encoding;
-            let text = "new".to_string();
+            // Not as long as "old". Both writes can get the same time, and then only the length
+            // tells them apart (#583).
+            let text = "newer".to_string();
             let _ = shell.update(Message::SavePicked {
                 id,
                 path: Some(path.clone()),

@@ -120,3 +120,4 @@ A change has every kind that applies to it (ADR-0103):
 | #570 | The time limit for a line of characters that no font has is a multiple of the time that the same line takes with one font on the same machine, so it does not fail on a slow one | accepted |
 | #442 | The buttons, messages and window sizes that the issue names each have a test that fails when they break, with a real click where a button is meant. Older tests that have never been seen to fail are tried by breaking the app: one that notices nothing gets a real check or goes | accepted |
 | #269 | The setup that the tests write out again and again, such as an opened file, a finished save or a click that goes back to the shell, has one helper of each kind at the top of the test module that uses it | accepted |
+| #583 | The test that the app does not take its own save for a change by another program saves a text of another length, so that it notices this bug in every run | accepted |

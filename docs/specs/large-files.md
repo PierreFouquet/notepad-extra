@@ -78,7 +78,8 @@ that nobody sits in front of a frozen window and wonders why.
 - A character that no font has, such as a rare Chinese one, is looked for in all fonts of the computer when
   it is laid out for the first time. That takes 3 to 5 ms with 678 fonts, so a line with thousands of
   different ones still takes some seconds. One long run of zero bytes can take that long too: 200 KB about
-  7 seconds with 334 fonts that all lack them. After that, until a font is loaded, both are fast.
+  7 seconds with 334 fonts that all lack them. After that both are fast, until a font is loaded, another one
+  is picked, or there have been more than 10,000 different ones.
 
 ### Known problems
 
@@ -149,10 +150,12 @@ that nobody sits in front of a frozen window and wonders why.
   `text_editor::tests::characters_from_another_font_stay_in_their_place`,
   `text_editor::tests::without_a_font::a_line_of_words_that_no_font_has_opens_quickly`,
   `text_editor::tests::without_a_font::a_character_that_was_missing_once_is_drawn_where_a_font_has_it`,
+  `text_editor::tests::without_a_font::a_character_is_found_when_its_font_is_picked`,
+  `text_editor::tests::without_a_font::a_character_is_not_missing_because_of_its_neighbour`,
+  `text_editor::tests::without_a_font::a_word_whose_parts_are_out_of_order_is_laid_out`,
   `text_editor::tests::without_a_font::what_is_remembered_changes_no_text`.
 - No test: how much of this is remembered at most, because only cosmic-text itself can see that. And that a
-  font has to lack a letter, and not only its neighbour in the same syllable. That takes a Devanagari font, for
-  example, and the app brings none.
+  word of one character is not checked for neighbours. That changes only the time, by up to a tenth.
 - No test: a large file on the command line asks when the window opens.
 - No test: `Load anyway` is red when edits would be lost.
 - No test: the measured times and the memory for opening.

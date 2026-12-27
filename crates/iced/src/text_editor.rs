@@ -6055,7 +6055,8 @@ mod tests {
 
     mod without_a_font {
         use super::*;
-        use iced_graphics::text::cosmic_text::{Attrs, Buffer, Family, FontSystem, Metrics};
+        use iced_graphics::text::cosmic_text::{Attrs, Buffer, Fallback, Family, FontSystem};
+        use iced_graphics::text::cosmic_text::{Metrics, PlatformFallback};
         use iced_graphics::text::cosmic_text::{Shaping, Stretch, Style, fontdb};
         use proptest::prelude::*;
         use std::sync::Arc;
@@ -6067,13 +6068,14 @@ mod tests {
         /// Each glyph with its font and its place.
         type Glyphs = Vec<(fontdb::ID, u16, std::ops::Range<usize>, u32)>;
 
-        /// Lays `text` out in the font for icons, which has no letters, so that they have to
-        /// come from the other fonts. Only fonts of the same style and stretch are tried.
-        fn glyphs(fonts: &mut FontSystem, text: &str, style: Style, stretch: Stretch) -> Glyphs {
-            let family = Family::Name(crate::fonts::SYMBOL_FAMILY);
-            let attrs = Attrs::new().family(family).style(style).stretch(stretch);
+        /// The font for icons has no letters, so they have to come from the other fonts. Only
+        /// fonts of the same style and stretch are tried, and the one that is asked for.
+        const ICONS: Attrs = Attrs::new().family(Family::Name(crate::fonts::SYMBOL_FAMILY));
+        const APP: Attrs = Attrs::new().family(Family::Name(crate::fonts::BUNDLED_FAMILY));
+
+        fn glyphs(fonts: &mut FontSystem, text: &str, attrs: &Attrs) -> Glyphs {
             let mut buffer = Buffer::new(fonts, Metrics::new(16.0, 20.0));
-            buffer.set_text(fonts, text, &attrs, Shaping::Advanced, None);
+            buffer.set_text(fonts, text, attrs, Shaping::Advanced, None);
             buffer.shape_until_scroll(fonts, false);
             let rows = buffer.layout_runs();
             rows.flat_map(|row| row.glyphs)
@@ -6081,23 +6083,36 @@ mod tests {
                 .collect()
         }
 
-        /// Only the font for icons.
-        fn icons() -> fontdb::Database {
+        /// How many letters are drawn as a box.
+        fn boxes(fonts: &mut FontSystem, text: &str, attrs: &Attrs) -> usize {
+            let glyphs = glyphs(fonts, text, attrs);
+            glyphs.iter().filter(|(_, glyph, ..)| *glyph == 0).count()
+        }
+
+        /// Only one of the fonts that iced brings, also under the name of a font that is tried
+        /// before most others.
+        fn only(family: &str) -> fontdb::Database {
             let mut fonts = iced_graphics::text::font_system().write().unwrap();
             let all = fonts.raw().db();
-            let mut faces = all.faces();
-            let icons = faces.find(|face| face.families[0].0 == crate::fonts::SYMBOL_FAMILY);
-            let data = all.with_face_data(icons.unwrap().id, |data, _| data.to_vec());
+            let face = all.faces().find(|face| face.families[0].0 == family);
+            let data = all.with_face_data(face.unwrap().id, |data, _| data.to_vec());
             let mut only = fontdb::Database::new();
             only.load_font_data(data.unwrap());
+            let mut face = only.faces().next().unwrap().clone();
+            face.families[0].0 = PlatformFallback.common_fallback()[0].into();
+            only.push_face_info(face);
             only
+        }
+
+        fn icons() -> fontdb::Database {
+            only(crate::fonts::SYMBOL_FAMILY)
         }
 
         fn with_only(fonts: fontdb::Database) -> FontSystem {
             FontSystem::new_with_locale_and_db("en-US".into(), fonts)
         }
 
-        /// All fonts are tried only once for each word that none of them has. Each time took
+        /// All fonts are tried only once for each character that none of them has. Each time took
         /// milliseconds on a computer with hundreds of fonts, and a line of 40 KB half a minute.
         #[test]
         fn a_line_of_words_that_no_font_has_opens_quickly() {
@@ -6107,14 +6122,14 @@ mod tests {
                 fonts.load_font_source(fontdb::Source::Binary(face.clone()));
             }
             let mut fonts = with_only(fonts);
-            // Alone, before a blank, inside a word, and with a mark.
-            let text = format!("{RARE}{RARE} {UNKNOWN} a{RARE}c {RARE}\u{301} ").repeat(500);
+            // Alone, before a blank, inside a word, with a mark, and a Thai letter that is drawn
+            // as two.
+            let text = format!("{RARE}{RARE} {UNKNOWN} a{RARE}c {RARE}\u{301} \u{e33} ");
             let started = Instant::now();
-            let glyphs = glyphs(&mut fonts, &text, Style::Normal, Stretch::Normal);
+            let boxes = boxes(&mut fonts, &text.repeat(500), &ICONS);
             let elapsed = started.elapsed();
-            let boxes = glyphs.iter().filter(|(_, glyph, ..)| *glyph == 0).count();
             assert!(
-                boxes >= 2_500,
+                boxes >= 3_500,
                 "only {boxes} boxes, so a font has some of them"
             );
             assert!(elapsed < Duration::from_secs(4), "it took {elapsed:?}");
@@ -6134,43 +6149,84 @@ mod tests {
             let (composed, in_a_word) = ("\u{1e52}", "\u{1e52}\u{378}");
             // The mark behind the pawn is in no font.
             let (marked, after_a_mark) = ("\u{265f}\u{659}", "\u{61a}\u{265f}\u{659}");
-            let (normal, italic) = (Style::Normal, Style::Italic);
+            let normal = &ICONS;
+            let (italic, condensed) = (
+                &ICONS.style(Style::Italic),
+                &ICONS.stretch(Stretch::Condensed),
+            );
             let mut fonts = with_only(icons());
-            for (is_loaded, text, style, stretch, boxes) in [
-                (false, letter, normal, Stretch::Normal, 1),
-                (true, letter, italic, Stretch::Normal, 1),
-                (true, letter, normal, Stretch::Condensed, 1),
-                (true, letter, normal, Stretch::Normal, 0),
-                (true, slash, normal, Stretch::Normal, 1),
-                (true, mirrored, normal, Stretch::Normal, 0),
-                (true, in_a_word, normal, Stretch::Normal, 1),
-                (true, composed, normal, Stretch::Normal, 0),
-                (true, marked, normal, Stretch::Normal, 2),
-                (true, after_a_mark, normal, Stretch::Normal, 2),
+            let without_letters = fonts.db().len();
+            for (is_loaded, text, attrs, expected) in [
+                (false, letter, normal, 1),
+                (true, letter, italic, 1),
+                (true, letter, condensed, 1),
+                (true, letter, normal, 0),
+                (true, slash, normal, 1),
+                (true, mirrored, normal, 0),
+                (true, in_a_word, normal, 1),
+                (true, composed, normal, 0),
+                (true, marked, normal, 2),
+                (true, after_a_mark, normal, 2),
             ] {
-                if is_loaded && fonts.db().len() == 1 {
+                if is_loaded && fonts.db().len() == without_letters {
                     let face = crate::fonts::BUNDLED_FONT_FACES[0].to_vec();
                     fonts.db_mut().load_font_data(face);
                 }
-                let glyphs = glyphs(&mut fonts, text, style, stretch);
-                let found = glyphs.iter().filter(|(_, glyph, ..)| *glyph == 0).count();
-                assert_eq!(
-                    found, boxes,
-                    "{text:?}, {style:?}, {stretch:?}, {is_loaded}"
-                );
+                let boxes = boxes(&mut fonts, text, attrs);
+                assert_eq!(boxes, expected, "{text:?}, {attrs:?}, {is_loaded}");
             }
         }
 
-        /// A text and its style, or `None` to load another font.
-        fn step() -> impl Strategy<Value = Option<(String, Style)>> {
+        /// A font of another style and weight is only tried if it is asked for. So what was
+        /// missing in one font is found when the user picks the other one.
+        #[test]
+        fn a_character_is_found_when_its_font_is_picked() {
+            let mut fonts = icons();
+            fonts.load_font_data(crate::fonts::BUNDLED_FONT_FACES[3].to_vec());
+            let mut fonts = with_only(fonts);
+            let boxes = [ICONS, APP].map(|attrs| boxes(&mut fonts, "a", &attrs));
+            assert_eq!(boxes, [1, 0]);
+        }
+
+        /// The mark at the start of each word takes the one behind the pawn, and that one is in
+        /// no font. The first one is there, so it is drawn when it is alone, also with a joiner,
+        /// which no font here has and nobody would see.
+        #[test]
+        fn a_character_is_not_missing_because_of_its_neighbour() {
+            let picked = Attrs::new().family(Family::Name("Fira Sans"));
+            for alone in ["\u{64b}", "\u{64b}\u{200d}"] {
+                let mut fonts = only("Fira Sans");
+                fonts.load_font_data(crate::fonts::BUNDLED_FONT_FACES[0].to_vec());
+                let mut fonts = with_only(fonts);
+                let word = format!("{alone}\u{2659}\u{659}");
+                let boxes = [&word, alone].map(|text| boxes(&mut fonts, text, &picked));
+                assert_eq!(boxes, [2, 0], "{alone:?}");
+            }
+        }
+
+        /// In a font without rules for Tamil, such as the one for icons, the parts of a word can
+        /// change places. Then one of them ends before it starts, so it has no text of its own.
+        #[test]
+        fn a_word_whose_parts_are_out_of_order_is_laid_out() {
+            let word = "\u{bc8}\u{200c}\u{bcb}\u{bcb}";
+            let glyphs = glyphs(&mut with_only(icons()), word, &ICONS);
+            let places = glyphs
+                .iter()
+                .map(|(_, _, place, _)| (place.start, place.end));
+            assert_eq!(places.collect::<Vec<_>>(), [(3, 0), (0, 12), (0, 12)]);
+        }
+
+        /// A text and its font, or `None` to load another font.
+        fn step() -> impl Strategy<Value = Option<(String, Attrs<'static>)>> {
             let parts = vec![
                 "a", "-", " ", RARE, UNKNOWN, "\u{301}", "\u{1e52}", "\u{634}", "\u{29f5}",
-                "\u{e800}",
+                "\u{e800}", "\u{e33}",
             ];
             let text = prop::collection::vec(prop::sample::select(parts), 1..5);
-            let styles = vec![Style::Normal, Style::Italic, Style::Oblique];
-            let text = (text, prop::sample::select(styles))
-                .prop_map(|(text, style)| Some((text.concat(), style)));
+            let families = prop::sample::select(vec![ICONS, APP]);
+            let styles = prop::sample::select(vec![Style::Normal, Style::Italic, Style::Oblique]);
+            let text = (text, families, styles)
+                .prop_map(|(text, attrs, style)| Some((text.concat(), attrs.style(style))));
             prop_oneof![1 => Just(None), 6 => text]
         }
 
@@ -6182,9 +6238,11 @@ mod tests {
             #[test]
             fn what_is_remembered_changes_no_text(steps in prop::collection::vec(step(), 1..12)) {
                 let mut used = with_only(icons());
-                let mut faces = crate::fonts::BUNDLED_FONT_FACES.iter();
+                // The bold and slanted one first, because it is only tried if it is asked for.
+                let mut faces = crate::fonts::BUNDLED_FONT_FACES.iter().rev();
+                used.db_mut().load_font_data(faces.next().unwrap().to_vec());
                 for step in steps {
-                    let Some((text, style)) = step else {
+                    let Some((text, attrs)) = step else {
                         if let Some(face) = faces.next() {
                             used.db_mut().load_font_data(face.to_vec());
                         }
@@ -6192,9 +6250,9 @@ mod tests {
                     };
                     let mut fresh = with_only(used.db().clone());
                     prop_assert_eq!(
-                        glyphs(&mut used, &text, style, Stretch::Normal),
-                        glyphs(&mut fresh, &text, style, Stretch::Normal),
-                        "{:?} in {:?}", text, style
+                        glyphs(&mut used, &text, &attrs),
+                        glyphs(&mut fresh, &text, &attrs),
+                        "{:?} in {:?}", text, attrs
                     );
                 }
             }

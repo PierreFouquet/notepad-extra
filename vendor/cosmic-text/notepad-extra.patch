@@ -392,7 +392,7 @@ index 869833e..1486d3d 100644
          self.data.data.data()
      }
 diff --git a/src/font/system.rs b/src/font/system.rs
-index 7ec0cfe..1fe56c6 100644
+index 7ec0cfe..e1ee4ef 100644
 --- a/src/font/system.rs
 +++ b/src/font/system.rs
 @@ -1,4 +1,4 @@
@@ -401,20 +401,19 @@ index 7ec0cfe..1fe56c6 100644
  use alloc::boxed::Box;
  use alloc::collections::BTreeSet;
  use alloc::string::String;
-@@ -81,6 +81,12 @@ impl FontCachedCodepointSupportInfo {
+@@ -81,6 +81,11 @@ impl FontCachedCodepointSupportInfo {
      }
  }
  
 +// NOTEPAD-EXTRA(#486)
-+/// The clusters that no font has. The key is the style and the stretch, which decide which fonts
-+/// are tried, and whether the text runs from right to left.
-+pub(crate) type ClustersWithoutFont =
-+    HashMap<(fontdb::Style, fontdb::Stretch, bool), HashSet<String>>;
++/// The clusters that no font has. The key is what the fonts to try are chosen by, and whether the
++/// text runs from right to left.
++pub(crate) type ClustersWithoutFont = HashMap<(FontMatchAttrs, bool), HashSet<String>>;
 +
  /// Access to the system fonts.
  pub struct FontSystem {
      /// The locale of the system.
-@@ -106,6 +112,9 @@ pub struct FontSystem {
+@@ -106,6 +111,9 @@ pub struct FontSystem {
      /// Cache for font matches.
      font_matches_cache: HashMap<FontMatchAttrs, Arc<Vec<FontMatchKey>>>,
  
@@ -424,7 +423,7 @@ index 7ec0cfe..1fe56c6 100644
      /// Scratch buffer for shaping and laying out.
      pub(crate) shape_buffer: ShapeBuffer,
  
-@@ -215,6 +224,7 @@ impl FontSystem {
+@@ -215,6 +223,7 @@ impl FontSystem {
              per_script_monospace_font_ids,
              font_cache: HashMap::default(),
              font_matches_cache: HashMap::default(),
@@ -432,10 +431,11 @@ index 7ec0cfe..1fe56c6 100644
              font_codepoint_support_info_cache: HashMap::default(),
              monospace_fallbacks_buffer: BTreeSet::default(),
              #[cfg(feature = "shape-run-cache")]
-@@ -243,6 +253,7 @@ impl FontSystem {
+@@ -243,6 +252,8 @@ impl FontSystem {
      /// Get a mutable reference to the database.
      pub fn db_mut(&mut self) -> &mut fontdb::Database {
          self.font_matches_cache.clear();
++        // NOTEPAD-EXTRA(#486)
 +        self.without_font.clear();
          &mut self.db
      }
@@ -454,7 +454,7 @@ index 1ce9f14..ba4caaf 100644
 +#[cfg(not(feature = "std"))]
 +type HashSet<T> = hashbrown::HashSet<T, BuildHasher>;
 diff --git a/src/shape.rs b/src/shape.rs
-index ff654b1..65a54ef 100644
+index ff654b1..73ad3d7 100644
 --- a/src/shape.rs
 +++ b/src/shape.rs
 @@ -4,9 +4,11 @@
@@ -463,15 +463,15 @@ index ff654b1..65a54ef 100644
  use crate::{
 -    math, Align, AttrsList, CacheKeyFlags, Color, Font, FontSystem, LayoutGlyph, LayoutLine,
 -    Metrics, Wrap,
-+    math, Align, AttrsList, CacheKeyFlags, Color, Font, FontSystem, HashMap, HashSet, LayoutGlyph,
-+    LayoutLine, Metrics, Wrap,
++    math, Align, AttrsList, CacheKeyFlags, Color, Font, FontMatchAttrs, FontSystem, HashSet,
++    LayoutGlyph, LayoutLine, Metrics, Wrap,
  };
 +use alloc::string::String;
 +use alloc::sync::Arc;
  #[cfg(not(feature = "std"))]
  use alloc::vec::Vec;
  
-@@ -81,6 +83,12 @@ impl Shaping {
+@@ -81,6 +83,17 @@ impl Shaping {
  
  const NUM_SHAPE_PLANS: usize = 6;
  
@@ -481,10 +481,15 @@ index ff654b1..65a54ef 100644
 +const MAX_CLUSTERS_WITHOUT_FONT: usize = 10_000;
 +const MAX_CLUSTER_LEN: usize = 64;
 +
++/// Whether `c` only joins or changes the characters beside it. No font has to have it.
++const fn is_invisible(c: char) -> bool {
++    matches!(c, '\u{200c}' | '\u{200d}' | '\u{fe00}'..='\u{fe0f}' | '\u{e0100}'..='\u{e01ef}')
++}
++
  /// A set of buffers containing allocations for shaped text.
  #[derive(Default)]
  pub struct ShapeBuffer {
-@@ -123,7 +131,7 @@ fn shape_fallback(
+@@ -123,7 +136,7 @@ fn shape_fallback(
      start_run: usize,
      end_run: usize,
      span_rtl: bool,
@@ -493,7 +498,7 @@ index ff654b1..65a54ef 100644
      let run = &line[start_run..end_run];
  
      let font_scale = font.metrics().units_per_em as f32;
-@@ -200,14 +208,15 @@ fn shape_fallback(
+@@ -200,14 +213,15 @@ fn shape_fallback(
      let glyph_infos = glyph_buffer.glyph_infos();
      let glyph_positions = glyph_buffer.glyph_positions();
  
@@ -511,51 +516,78 @@ index ff654b1..65a54ef 100644
          }
  
          let attrs = attrs_list.get_span(start_glyph);
-@@ -321,9 +330,43 @@ fn shape_run(
+@@ -269,6 +283,27 @@ fn shape_fallback(
+     missing
+ }
+ 
++// NOTEPAD-EXTRA(#486)
++/// The clusters among `glyphs` that are still `missing`: where each one starts, and its text.
++fn missing_clusters<'a>(
++    line: &'a str,
++    glyphs: &'a [ShapeGlyph],
++    missing: &'a HashSet<usize>,
++) -> impl Iterator<Item = (usize, &'a str)> {
++    let clusters = glyphs.chunk_by(|a, b| a.start == b.start);
++    clusters.filter_map(|glyphs| {
++        let start = glyphs[0].start;
++        if !missing.contains(&start) {
++            return None;
++        }
++        // The clusters of a word can be out of order, and then this one ends before it starts.
++        let text = line.get(start..glyphs[0].end)?;
++        // If the word begins with a mark, `harfrust` takes later marks from their letter and puts
++        // them into that first cluster. Then the letter is not missing because of them.
++        (glyphs.len() >= text.chars().count()).then_some((start, text))
++    })
++}
++
+ fn shape_run(
+     glyphs: &mut Vec<ShapeGlyph>,
+     font_system: &mut FontSystem,
+@@ -321,9 +356,42 @@ fn shape_run(
          )
      };
  
 +    // NOTEPAD-EXTRA(#486): here and in the loop
 +    // Do not try all fonts again for a cluster that none of them has.
-+    let key = (attrs.style, attrs.stretch, span_rtl);
-+    let without_font = font_iter.without_font().entry(key).or_default();
-+    let mut unknown = HashMap::default();
-+    let mut tried: Vec<Arc<Font>> = Vec::new();
-+    for glyphs in glyphs[glyph_start..].chunk_by(|a, b| a.start == b.start) {
-+        let start = glyphs[0].start;
-+        let cluster = &line[start..glyphs[0].end];
-+        // If the run begins with a mark, `harfrust` puts later marks into that first cluster, and
-+        // its glyphs are not those of its text.
-+        let is_whole = glyphs.len() == cluster.chars().count();
-+        if !missing.contains(&start) || !is_whole {
-+            continue;
-+        }
-+        if without_font.contains(cluster) {
++    let key = (FontMatchAttrs::from(&attrs), span_rtl);
++    if let Some(known) = font_iter.without_font().get(&key) {
++        let starts: Vec<_> = missing_clusters(line, &glyphs[glyph_start..], &missing)
++            .filter(|(_, text)| known.contains(*text))
++            .map(|(start, _)| start)
++            .collect();
++        for start in starts {
 +            missing.remove(&start);
-+        } else if cluster.len() <= MAX_CLUSTER_LEN {
-+            unknown.entry(cluster).or_insert(start);
 +        }
 +    }
++    let mut tried: Vec<Arc<Font>> = Vec::new();
 +
      //TODO: improve performance!
      while !missing.is_empty() {
          let Some(font) = font_iter.next() else {
-+            // A cluster can also be missing because of its neighbours. So it only counts as one
-+            // without a font if there is a character in it that the font does not know.
-+            for font in &tried {
-+                let charmap = font.charmap();
-+                unknown.retain(|cluster, _| cluster.chars().any(|c| charmap.map(c).is_none()));
++            let mut unknown: HashSet<_> = missing_clusters(line, &glyphs[glyph_start..], &missing)
++                .map(|(_, text)| text)
++                .filter(|text| text.len() <= MAX_CLUSTER_LEN)
++                .collect();
++            // A cluster can also be missing because of its neighbours. So if it has any, it only
++            // counts as one without a font if each font lacks one of its characters.
++            if !unknown.contains(&line[start_run..end_run]) {
++                for font in &tried {
++                    let charmap = font.charmap();
++                    let lacks = |c| !is_invisible(c) && charmap.map(c).is_none();
++                    unknown.retain(|text| text.chars().any(lacks));
++                }
 +            }
 +            let without_font = font_iter.without_font().entry(key).or_default();
 +            if without_font.len() + unknown.len() > MAX_CLUSTERS_WITHOUT_FONT {
 +                without_font.clear();
 +            }
-+            let clusters = unknown.into_keys().map(String::from);
-+            without_font.extend(clusters.take(MAX_CLUSTERS_WITHOUT_FONT));
++            let unknown = unknown.into_iter().take(MAX_CLUSTERS_WITHOUT_FONT);
++            without_font.extend(unknown.map(String::from));
              break;
          };
  
-@@ -344,57 +387,39 @@ fn shape_run(
+@@ -344,57 +412,38 @@ fn shape_run(
              span_rtl,
          );
  
@@ -564,7 +596,6 @@ index ff654b1..65a54ef 100644
 -        while fb_i < fb_glyphs.len() {
 -            let start = fb_glyphs[fb_i].start;
 -            let end = fb_glyphs[fb_i].end;
-+        unknown.retain(|_, start| fb_missing.contains(start));
 +        tried.push(font);
  
 -            // Skip clusters that are not missing, or where the fallback font is missing
@@ -640,7 +671,7 @@ index ff654b1..65a54ef 100644
          }
      }
  
-@@ -906,12 +931,11 @@ impl ShapeLine {
+@@ -906,12 +955,11 @@ impl ShapeLine {
          }
      }
  
@@ -657,7 +688,7 @@ index ff654b1..65a54ef 100644
      pub fn new(
          font_system: &mut FontSystem,
          line: &str,
-@@ -927,10 +951,6 @@ impl ShapeLine {
+@@ -927,10 +975,6 @@ impl ShapeLine {
      /// See [`Self::new`].
      ///
      /// Reuses as much of the pre-existing internal allocations as possible.
@@ -668,7 +699,7 @@ index ff654b1..65a54ef 100644
      pub fn build(
          &mut self,
          font_system: &mut FontSystem,
-@@ -955,10 +975,12 @@ impl ShapeLine {
+@@ -955,10 +999,12 @@ impl ShapeLine {
  
          log::trace!("Line {}: '{}'", if rtl { "RTL" } else { "LTR" }, line);
  
@@ -684,7 +715,7 @@ index ff654b1..65a54ef 100644
              let line_range = para_info.range.clone();
              let levels = Self::adjust_levels(&unicode_bidi::Paragraph::new(&bidi, para_info));
  
-@@ -982,7 +1004,7 @@ impl ShapeLine {
+@@ -982,7 +1028,7 @@ impl ShapeLine {
                          line,
                          attrs_list,
                          start..i,
@@ -693,7 +724,7 @@ index ff654b1..65a54ef 100644
                          run_level,
                          shaping,
                      );
-@@ -997,7 +1019,7 @@ impl ShapeLine {
+@@ -997,7 +1043,7 @@ impl ShapeLine {
                  line,
                  attrs_list,
                  start..line_range.end,

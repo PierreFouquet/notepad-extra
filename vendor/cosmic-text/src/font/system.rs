@@ -82,10 +82,9 @@ impl FontCachedCodepointSupportInfo {
 }
 
 // NOTEPAD-EXTRA(#486)
-/// The clusters that no font has. The key is the style and the stretch, which decide which fonts
-/// are tried, and whether the text runs from right to left.
-pub(crate) type ClustersWithoutFont =
-    HashMap<(fontdb::Style, fontdb::Stretch, bool), HashSet<String>>;
+/// The clusters that no font has. The key is what the fonts to try are chosen by, and whether the
+/// text runs from right to left.
+pub(crate) type ClustersWithoutFont = HashMap<(FontMatchAttrs, bool), HashSet<String>>;
 
 /// Access to the system fonts.
 pub struct FontSystem {
@@ -253,6 +252,7 @@ impl FontSystem {
     /// Get a mutable reference to the database.
     pub fn db_mut(&mut self) -> &mut fontdb::Database {
         self.font_matches_cache.clear();
+        // NOTEPAD-EXTRA(#486)
         self.without_font.clear();
         &mut self.db
     }

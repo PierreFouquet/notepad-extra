@@ -47,7 +47,8 @@ before:
 - A new file in this folder does not get the same marks as the old one. "Not in the search index" is one
   that a new file only has if its folder has it.
 - The file's path is not valid Unicode, because `winsafe` takes paths as text.
-- No new file can be made in the folder, or Windows refuses the swap.
+- No new file can be made in the folder, or Windows refuses the swap. A name with 235 letters or more, for
+  example, mostly leaves no room for the longer name of the new file.
 
 Backup programs take away the mark "changed since the last backup". Every new file has it, and writing into
 a file sets it. So an old file without it is swapped too, and has it after that.

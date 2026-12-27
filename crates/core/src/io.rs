@@ -295,7 +295,6 @@ fn swap_in_with(
     }
     write_to_disk(file, bytes)?;
 
-    // This name is as long as that of the new file, so it is not too long either.
     let backup = temp.0.with_extension("old");
     let [new, old] = [&temp.0, &backup].map(|path| path.to_string_lossy());
     let from_code = |code: ERROR| io::Error::from_raw_os_error(code.raw() as i32);
@@ -1550,16 +1549,21 @@ mod tests {
 
         #[test]
         fn a_file_is_saved_where_no_other_can_be_made_beside_it() {
-            // A name has at most 255 letters. The first one leaves no room for the longer name
-            // of another file, and the second one just enough.
-            for len in [255, 234] {
-                let dir = tempdir().expect("tempdir");
+            let dir = tempdir().expect("tempdir");
+            // Written like this, a path may be longer than usual.
+            let folder = dir.path().canonicalize().expect("the folder");
+            // A name has at most 255 letters, and the other two files need 21 more than this one.
+            for (len, fits) in [(234, true), (255, false)] {
                 let name = "a".repeat(len);
-                let path = dir.path().join(&name);
+                let path = folder.join(&name);
                 fs::write(&path, "old").expect("seed the file");
-                write_file_bytes(&path, b"new").expect("save");
-                assert_eq!(fs::read(&path).expect("read"), b"new");
-                assert_eq!(names_in(dir.path()), [name]);
+                if fits {
+                    check_replaced(&path);
+                } else {
+                    check_written_in_place(&path, &[&name]);
+                }
+                assert_eq!(names_in(&folder), [name]);
+                fs::remove_file(&path).expect("make room for the next one");
             }
         }
 

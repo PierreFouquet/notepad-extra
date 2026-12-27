@@ -59,8 +59,8 @@ verdict() {
   runs="$(get "repos/$REPO/actions/workflows/$(jq .workflow_id <<<"$run")/runs?$(
     jq -r '@uri "branch=\(.head_branch)&event=\(.event)&per_page=30"' <<<"$run"
   )")"
-  if jq -e --argjson run "$run" 'any(.workflow_runs[];
-      .head_repository.id == $run.head_repository.id and .id > $run.id)' <<<"$runs" >/dev/null; then
+  if ! jq -e --argjson run "$run" 'all(.workflow_runs[];
+      .head_repository.id != $run.head_repository.id or .id <= $run.id)' <<<"$runs" >/dev/null; then
     echo "a newer run has taken its place"
     return
   fi
@@ -188,6 +188,7 @@ self_test() {
   NEWER='{"id": 9, "head_repository": {"id": 2}},' RUNS="unstarted/success" \
     check "a newer run of a fork's branch" 1 "$other"
   OWN="" RUNS="unstarted/success" check "a list that lacks the run itself" 1 "$other"
+  OWN="0," RUNS="unstarted" check "an answer that jq cannot read" 0 "a newer run"
 
   rm -r "$dir"
   # GitHub works out the condition of the job, so only its text can be held against what

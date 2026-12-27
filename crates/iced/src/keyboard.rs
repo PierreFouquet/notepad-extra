@@ -535,8 +535,9 @@ impl Overlay<Message, Theme, Renderer> for Above<'_> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::{follow, types};
+    use crate::pause::PAUSE;
     use crate::tests::keep;
     use crate::{FindField, Message, Shell, on_event};
     use iced::advanced::renderer::{Headless, Style};
@@ -574,16 +575,18 @@ mod tests {
     /// The app without its window. Unlike iced's `Simulator` it keeps what the widgets
     /// remember from one event to the next, and it moves the caret when the shell asks
     /// for that.
-    struct App {
-        shell: Shell,
+    pub(crate) struct App {
+        pub(crate) shell: Shell,
         cache: Cache,
         renderer: iced::Renderer,
         cursor: Cursor,
         clipboard: Copied,
+        /// The time of the last frame. Nothing here waits for a real clock.
+        now: Instant,
     }
 
     impl App {
-        fn start() -> Self {
+        pub(crate) fn start() -> Self {
             let renderer = block_on(<iced::Renderer as Headless>::new(
                 Font::MONOSPACE,
                 Pixels(16.0),
@@ -595,18 +598,19 @@ mod tests {
                 renderer: renderer.expect("the software renderer"),
                 cursor: Cursor::Unavailable,
                 clipboard: Copied::default(),
+                now: Instant::now(),
             };
             app.send(Message::WindowResized(SIZE.width));
             app
         }
 
-        fn event(&mut self, event: Event) {
+        pub(crate) fn event(&mut self, event: Event) {
             self.events(&[event]);
         }
 
         /// One round of iced's own loop: the events that have arrived, all their messages,
         /// and then a new frame.
-        fn events(&mut self, events: &[Event]) {
+        pub(crate) fn events(&mut self, events: &[Event]) {
             if self.arrives(events) {
                 self.draws();
             }
@@ -624,7 +628,7 @@ mod tests {
 
         /// The messages of the widgets, then those of the shell's subscription. As in iced,
         /// the widgets only hear where the pointer is after all events.
-        fn messages(&mut self, events: &[Event]) -> Vec<Message> {
+        pub(crate) fn messages(&mut self, events: &[Event]) -> Vec<Message> {
             for event in events {
                 match event {
                     Event::Mouse(CursorMoved { position })
@@ -665,12 +669,12 @@ mod tests {
             updated
         }
 
-        fn send(&mut self, message: Message) {
+        pub(crate) fn send(&mut self, message: Message) {
             self.carry_out(vec![message]);
             self.draws();
         }
 
-        fn carry_out(&mut self, messages: Vec<Message>) {
+        pub(crate) fn carry_out(&mut self, messages: Vec<Message>) {
             let mut operations = Vec::new();
             for message in messages {
                 let Some(mut actions) = task::into_stream(self.shell.update(message)) else {
@@ -694,13 +698,48 @@ mod tests {
             self.cache = ui.into_cache();
         }
 
-        fn draws(&mut self) {
-            self.event(frame());
+        pub(crate) fn draws(&mut self) {
+            let frame = self.frame();
+            self.event(frame);
+        }
+
+        /// The next frame, 10 ms after the last one.
+        pub(crate) fn frame(&mut self) -> Event {
+            self.now += Duration::from_millis(10);
+            Event::Window(window::Event::RedrawRequested(self.now))
+        }
+
+        /// Nothing happens for this long. As in iced, only the frames are drawn that the
+        /// widgets have asked for.
+        pub(crate) fn waits(&mut self, time: Duration) {
+            let end = self.now + time;
+            loop {
+                match self.next_redraw() {
+                    window::RedrawRequest::NextFrame if self.now < end => {}
+                    // `next_redraw` takes a frame 10 ms later.
+                    window::RedrawRequest::At(at) if at <= end => {
+                        self.now = self.now.max(at - Duration::from_millis(10));
+                    }
+                    _ => break,
+                }
+            }
+            self.now = end;
+        }
+
+        /// Nothing happens until the questions on the screen can be answered.
+        pub(crate) fn pauses(&mut self) {
+            self.waits(PAUSE + Duration::from_millis(50));
+        }
+
+        /// The app is busy for this long, and draws nothing.
+        pub(crate) fn hangs(&mut self, time: Duration) {
+            self.now += time;
         }
 
         /// 100 pixels in a row from `place` on, once no widget asks for the next frame any more.
-        fn pixels_at(&mut self, place: Point) -> Vec<u8> {
+        pub(crate) fn pixels_at(&mut self, place: Point) -> Vec<u8> {
             loop {
+                let frame = self.frame();
                 let mut ui = UserInterface::build(
                     self.shell.view(),
                     SIZE,
@@ -709,7 +748,7 @@ mod tests {
                 );
                 let mut messages = Vec::new();
                 let (state, _) = ui.update(
-                    &[frame()],
+                    &[frame],
                     self.cursor,
                     &mut self.renderer,
                     &mut self.clipboard,
@@ -740,14 +779,19 @@ mod tests {
         }
 
         /// When the widgets want to be drawn again, asked with a new frame.
-        fn next_redraw(&mut self) -> window::RedrawRequest {
-            match self.widgets(&[frame()], &mut Vec::new()).0 {
+        pub(crate) fn next_redraw(&mut self) -> window::RedrawRequest {
+            let frame = self.frame();
+            self.redraw_after(&[frame])
+        }
+
+        pub(crate) fn redraw_after(&mut self, events: &[Event]) -> window::RedrawRequest {
+            match self.widgets(events, &mut Vec::new()).0 {
                 State::Updated { redraw_request, .. } => redraw_request,
-                State::Outdated => panic!("a frame changes nothing on the screen"),
+                State::Outdated => panic!("the events change nothing on the screen"),
             }
         }
 
-        fn types(&mut self, text: &str) {
+        pub(crate) fn types(&mut self, text: &str) {
             simulator::typewrite(text).for_each(|event| self.event(event));
         }
 
@@ -798,7 +842,7 @@ mod tests {
             self.events(&click.collect::<Vec<_>>());
         }
 
-        fn place_of<S>(&self, on: S) -> Point
+        pub(crate) fn place_of<S>(&self, on: S) -> Point
         where
             S: Selector + Send,
             S::Output: Bounded + Clone + Send + Sync + 'static,
@@ -823,7 +867,7 @@ mod tests {
             self.place_of("Editor font:") + Vector::new(80.0, 0.0)
         }
 
-        fn text(&self) -> &str {
+        pub(crate) fn text(&self) -> &str {
             self.shell.core.active_doc().content()
         }
 
@@ -864,7 +908,7 @@ mod tests {
     }
 
     /// The press of a key that types `c`.
-    fn character(c: &str) -> Event {
+    pub(crate) fn character(c: &str) -> Event {
         simulator::press_key(Key::Character(c.into()), Some(c.into()))
     }
 
@@ -877,19 +921,15 @@ mod tests {
         press
     }
 
-    fn frame() -> Event {
-        Event::Window(window::Event::RedrawRequested(Instant::now()))
-    }
-
     fn ctrl(key: &str) -> Event {
         with(Modifiers::COMMAND, character(key))
     }
 
-    fn moved(position: Point) -> Event {
+    pub(crate) fn moved(position: Point) -> Event {
         Event::Mouse(CursorMoved { position })
     }
 
-    fn click_at(place: Point) -> impl Iterator<Item = Event> {
+    pub(crate) fn click_at(place: Point) -> impl Iterator<Item = Event> {
         std::iter::once(moved(place)).chain(simulator::click())
     }
 
@@ -899,7 +939,7 @@ mod tests {
         [moved(from), press, moved(to), release]
     }
 
-    fn tap(position: Point) -> [Event; 2] {
+    pub(crate) fn tap(position: Point) -> [Event; 2] {
         let id = touch::Finger(0);
         let press = touch::Event::FingerPressed { id, position };
         [press, touch::Event::FingerLifted { id, position }].map(Event::Touch)
@@ -959,7 +999,7 @@ mod tests {
     }
 
     /// Open a file, as after a choice in the file dialog.
-    fn opened(path: &str, text: &str) -> Message {
+    pub(crate) fn opened(path: &str, text: &str) -> Message {
         Message::FileRead {
             file: FileToRead::opening(path),
             result: crate::tests::read_as(text),
@@ -967,7 +1007,7 @@ mod tests {
     }
 
     /// Another program has written to the file of the active tab, so a question appears.
-    fn changed_on_disk(app: &App) -> Message {
+    pub(crate) fn changed_on_disk(app: &App) -> Message {
         let doc = app.shell.core.active_doc();
         Message::DiskChangeObserved {
             id: doc.id,
@@ -1434,6 +1474,7 @@ mod tests {
         app.event(Event::Window(window::Event::CloseRequested));
         assert!(!app.shell.core.about_open());
         assert!(app.shell.confirm_quit.is_some());
+        app.pauses();
         app.clicks("Cancel");
         assert!(app.shell.confirm_quit.is_none(), "one click is enough");
     }
@@ -1444,6 +1485,7 @@ mod tests {
         app.types("cat");
         app.event(Event::Window(window::Event::CloseRequested));
         app.clicks("About");
+        app.pauses();
         app.clicks("Cancel");
         assert!(!app.shell.core.about_open());
         assert!(
@@ -2008,12 +2050,14 @@ mod tests {
         app.types("cat");
         app.event(ctrl("n"));
         app.event(Event::Window(window::Event::CloseRequested));
+        app.pauses();
         let place = app.place_of("Discard all");
         let mut events = vec![character("x")];
         events.extend(click_at(place));
         app.events(&events);
         assert_eq!(app.shell.confirm_quit, Some(2));
         // The next answer is about both.
+        app.pauses();
         app.clicks_at(place);
         assert_eq!(app.shell.confirm_quit, None);
 
@@ -2021,6 +2065,7 @@ mod tests {
         let mut app = App::start();
         app.types("cat");
         app.event(Event::Window(window::Event::CloseRequested));
+        app.pauses();
         app.events(&events);
         assert_eq!(app.text(), "catx");
         assert_eq!(app.shell.confirm_quit, None);
@@ -2033,6 +2078,7 @@ mod tests {
         app.types("cat");
         app.event(Event::Window(window::Event::CloseRequested));
         let place = app.place_of("Discard all");
+        app.pauses();
         app.clicks("Cancel");
         let mut events = vec![ctrl("q")];
         events.extend(click_at(place));
@@ -2216,7 +2262,8 @@ mod tests {
         app.arrives(&vec![[ctrl("n"), character("a")]; 5].concat());
         for _ in 0..5 {
             let mut messages = Vec::new();
-            let (state, _) = app.widgets(&[frame()], &mut messages);
+            let frame = app.frame();
+            let (state, _) = app.widgets(&[frame], &mut messages);
             let State::Updated { input_method, .. } = state else {
                 panic!("a frame changes nothing on the screen");
             };

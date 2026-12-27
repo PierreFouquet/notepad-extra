@@ -75,6 +75,10 @@ mod failure;
 // Gives the keyboard to the text or to a field of the find bar (#221).
 mod keyboard;
 
+// The pause before a question or another message with buttons can be answered (ADR-0273).
+mod pause;
+use pause::pause;
+
 // What build.rs embeds in the Windows exe (#193), included here for its tests.
 #[cfg(test)]
 #[path = "../windows_resource.rs"]
@@ -796,8 +800,7 @@ struct PendingLoad {
     /// A different number for each waiting file, so that an answer only counts for the
     /// file it was given for (#148). The bar for the next file appears in the same
     /// place with the same buttons. Without the id, two clicks that arrive together would
-    /// answer for two files. A click that waits while the first file loads still answers
-    /// for the next one (#305).
+    /// answer for two files. A later one comes too early for the next file ([`pause`]).
     id: u64,
     file: FileToRead,
     /// What was measured, for the prompt. `None` if the file is not large.
@@ -1446,8 +1449,7 @@ impl Shell {
 
     /// Whether the window says that the file of the active tab has changed on disk (#51).
     /// It does not while it asks whether to load that file again (#236), while the tab is
-    /// being saved, or while a tab or the app waits for a save to close: the second click
-    /// of a double click on "Overwrite" would press its "Reload" (#207, #334).
+    /// being saved (#334), or while a tab or the app waits for a save to close (#207).
     fn announces_disk_change(&self) -> bool {
         let doc = self.core.active_doc();
         let question = self.confirm_load.front();
@@ -2395,8 +2397,7 @@ impl Shell {
 
     /// Take the first file that waits, if `id` is its id (#148, ADR-0048). The bar only
     /// ever shows the first one, so an answer with another id is an old one, such
-    /// as the second of two clicks that arrived together. It is ignored. A click that
-    /// waited while a file loaded has the new id (#305).
+    /// as the second of two clicks that arrived together. It is ignored.
     fn take_load(&mut self, id: u64) -> Option<PendingLoad> {
         if self.confirm_load.front()?.id == id {
             self.confirm_load.pop_front()
@@ -3203,15 +3204,15 @@ impl Shell {
             // A read or save error takes the place of the status bar, with a `×` to
             // close it (#97 item 7, ADR-0166). An edit closes it too (see
             // `Message::Edit` in `dispatch`).
-            Some(e) => row![
-                text(format!("Error: {e}")).font(ui).width(Fill),
-                button(text("\u{00d7}").font(ui))
-                    .style(theme::ghost(t))
-                    .on_press(Message::DismissError),
-            ]
-            .spacing(16)
-            .align_y(iced::Alignment::Center)
-            .into(),
+            Some(e) => {
+                let bar = row![
+                    text(format!("Error: {e}")).font(ui).width(Fill),
+                    button(text("\u{00d7}").font(ui))
+                        .style(theme::ghost(t))
+                        .on_press(Message::DismissError),
+                ];
+                pause(e, bar.spacing(16).align_y(iced::Alignment::Center))
+            }
             None => {
                 let s = self.status();
                 // On the left: where the caret is, how much is selected, and how large
@@ -3476,9 +3477,9 @@ impl Shell {
         let ui = self.ui_font();
         let t = self.tokens();
         let prompt = format!("\u{201c}{}\u{201d} has unsaved changes.", pending.title);
-        container(
+        let bar = container(
             row![
-                text(prompt).font(ui),
+                text(prompt.clone()).font(ui),
                 button(text("Save").font(ui))
                     .style(theme::accent(t))
                     .on_press(Message::CloseChoiceMade {
@@ -3502,8 +3503,8 @@ impl Shell {
             .align_y(iced::Alignment::Center),
         )
         .padding(10)
-        .style(theme::card(t))
-        .into()
+        .style(theme::card(t));
+        pause((id, &prompt), bar)
     }
 
     /// The bar that asks before quitting with unsaved changes (#69, ADR-0171). It is
@@ -3517,9 +3518,9 @@ impl Shell {
         let t = self.tokens();
         let noun = if dirty == 1 { "document" } else { "documents" };
         let prompt = format!("{dirty} unsaved {noun}.");
-        container(
+        let bar = container(
             row![
-                text(prompt).font(ui),
+                text(prompt.clone()).font(ui),
                 button(text("Save all").font(ui))
                     .style(theme::accent(t))
                     .on_press(Message::QuitChoiceMade(QuitChoice::SaveAll)),
@@ -3534,8 +3535,8 @@ impl Shell {
             .align_y(iced::Alignment::Center),
         )
         .padding(10)
-        .style(theme::card(t))
-        .into()
+        .style(theme::card(t));
+        pause(&prompt, bar)
     }
 
     /// The bar for the first file of [`Shell::confirm_load`]. If a yes loses unsaved
@@ -3559,12 +3560,11 @@ impl Shell {
         } else {
             yes.style(theme::accent(t))
         };
-        container(
+        let bar = container(
             row![
                 // If the text took the width that is left, the answers would be at the right
-                // edge. In a low window the list of "Reopen as…" covers them there, and the
-                // second of two quick clicks in it would answer (#212).
-                text(prompt).font(ui),
+                // edge and not beside it (#212).
+                text(prompt.clone()).font(ui),
                 row![
                     yes,
                     button(text("Cancel").font(ui))
@@ -3578,8 +3578,8 @@ impl Shell {
             .wrap(),
         )
         .padding(10)
-        .style(theme::card(t))
-        .into()
+        .style(theme::card(t));
+        pause((pending.id, &prompt), bar)
     }
 
     /// The bar for a file that changed on disk (#51, ADR-0043), from the [`DiskStatus`]
@@ -3641,10 +3641,12 @@ impl Shell {
                     .on_press(Message::KeepMyChanges(id, doc.disk_status)),
             ],
         };
-        container(inner.spacing(8).align_y(iced::Alignment::Center))
+        let bar = container(inner.spacing(8).align_y(iced::Alignment::Center))
             .padding(10)
-            .style(theme::card(t))
-            .into()
+            .style(theme::card(t));
+        // What the words depend on.
+        let says = (&name, discriminant(&doc.disk_status), doc.dirty());
+        pause((id, says), bar)
     }
 
     /// The bar that asks before a save writes over a file (see [`PendingOverwrite`]) and
@@ -3671,9 +3673,9 @@ impl Shell {
             _ => format!("{name} changed on disk since you opened it. Overwrite it?"),
         };
         let answer = move |choice| Message::OverwriteChoiceMade { id, choice };
-        container(
+        let bar = container(
             row![
-                text(prompt).font(ui),
+                text(prompt.clone()).font(ui),
                 button(text("Overwrite").font(ui))
                     .style(theme::danger(t))
                     .on_press(answer(OverwriteChoice::Overwrite)),
@@ -3689,8 +3691,8 @@ impl Shell {
             .wrap(),
         )
         .padding(10)
-        .style(theme::card(t))
-        .into()
+        .style(theme::card(t));
+        pause((id, &prompt), bar)
     }
 
     /// The overlay that shows while a file is dragged over the window (#42). It dims
@@ -12731,8 +12733,10 @@ mod tests {
 mod ui_tests {
     use super::tests::{GONE, keep, read_as, update_and_finish, watched};
     use super::*;
+    use iced::window;
     use iced_test::runtime::user_interface::{Cache, UserInterface};
     use iced_test::{Simulator, simulator};
+    use std::time::{Duration, Instant};
 
     /// Settings that load the built-in font, which is the default for the interface. Then the
     /// place of everything does not depend on the fonts of the machine. iced has one font
@@ -12745,6 +12749,17 @@ mod ui_tests {
                 .collect(),
             ..iced::Settings::default()
         }
+    }
+
+    /// The same window after its questions were on the screen for long enough to be answered
+    /// (#305).
+    fn after_the_pause(mut ui: Simulator<'_, Message>) -> Simulator<'_, Message> {
+        let start = Instant::now();
+        for ms in [0, 10, 510, 520] {
+            let frame = window::Event::RedrawRequested(start + Duration::from_millis(ms));
+            let _ = ui.simulate([iced::Event::Window(frame)]);
+        }
+        ui
     }
 
     /// The file of the active tab was checked after a report of the watch, and `meta` is
@@ -12814,7 +12829,7 @@ mod ui_tests {
         type_into(&mut shell, 1);
         let _ = shell.update(Message::QuitRequested);
         let click = |shell: &Shell| {
-            let mut ui = simulator(shell.view());
+            let mut ui = after_the_pause(simulator(shell.view()));
             ui.click("Discard all").expect("Discard all");
             let messages: Vec<Message> = ui.into_messages().collect();
             messages
@@ -13608,7 +13623,7 @@ mod ui_tests {
         });
         assert!(!shell.confirm_load.is_empty(), "the big file armed the bar");
 
-        let mut ui = simulator(shell.view());
+        let mut ui = after_the_pause(simulator(shell.view()));
         // Both buttons have to be there.
         assert!(
             ui.find("Open anyway").is_ok(),
@@ -13647,7 +13662,7 @@ mod ui_tests {
             "the long line armed the bar"
         );
 
-        let mut ui = simulator(shell.view());
+        let mut ui = after_the_pause(simulator(shell.view()));
         ui.click("Open anyway")
             .expect("the large-file Open anyway button");
         for message in ui.into_messages() {
@@ -13709,14 +13724,14 @@ mod ui_tests {
             });
         }
 
-        let mut ui = simulator(shell.view());
+        let mut ui = after_the_pause(simulator(shell.view()));
         ui.click("Cancel").expect("the first file's Cancel button");
         for message in ui.into_messages() {
             let _ = shell.update(message);
         }
         assert_eq!(shell.core.docs.len(), 1, "the first file was not opened");
 
-        let mut ui = simulator(shell.view());
+        let mut ui = after_the_pause(simulator(shell.view()));
         ui.click("Open anyway")
             .expect("the bar is back for the second file");
         for message in ui.into_messages() {
@@ -13758,7 +13773,7 @@ mod ui_tests {
         std::fs::write(&path, "hello").expect("write the file");
         for (answer, text) in [("Cancel", "xhello"), ("Load anyway", "hello")] {
             let mut shell = shell_asking_to_reopen(path.to_str().unwrap(), "hello".to_string());
-            let mut ui = simulator(shell.view());
+            let mut ui = after_the_pause(simulator(shell.view()));
             let prompt = "\u{201c}note.txt\u{201d} has unsaved changes. Loading it again will \
                           lose them.";
             let question = ui.find(prompt).expect("the question").bounds();
@@ -13777,9 +13792,9 @@ mod ui_tests {
     #[test]
     fn a_double_click_in_the_list_of_reopen_as_does_not_answer_the_question() {
         // The first click picks an encoding, and the question can be there before the
-        // second. In a window this low, the list reaches as high up as the answers. If
-        // they are at the right edge, the second click loses the edits. In a window that
-        // is only just wide enough for the question, it still does (#305).
+        // second. In a window this low, the list reaches as high up as the answers. They
+        // are not under it, because they are not at the right edge. In a window that is only
+        // just wide enough for the question they are, and only the pause helps (#305).
         let click_at = |ui: &mut iced_test::Simulator<'_, Message>, at: Point| {
             ui.point_at(at);
             // A list picks what the pointer last moved over.
@@ -13807,7 +13822,7 @@ mod ui_tests {
                         .any(|m| matches!(m, Message::ReopenAs(_))),
                     "there is an entry at {entry:?}"
                 );
-                let mut ui = window(iced::Settings::default());
+                let mut ui = after_the_pause(window(iced::Settings::default()));
                 click_at(&mut ui, entry);
                 for message in ui.into_messages() {
                     assert!(
@@ -13846,7 +13861,7 @@ mod ui_tests {
     fn disk_changed_bar_keep_mine_button_dismisses_it() {
         // Regression (#329): the bar came back with the next line in a log.
         let (mut shell, _) = shell_with_disk_change("/tmp/note.log");
-        let mut ui = simulator(shell.view());
+        let mut ui = after_the_pause(simulator(shell.view()));
         // The bar has to be there, with both choices.
         assert!(
             ui.find("Reload").is_ok(),
@@ -13882,7 +13897,7 @@ mod ui_tests {
         });
         let _ = shell.update(checked(&shell, None));
 
-        let mut ui = simulator(shell.view());
+        let mut ui = after_the_pause(simulator(shell.view()));
         ui.click("Keep in editor")
             .expect("the Keep in editor button");
         for message in ui.into_messages() {
@@ -13900,7 +13915,7 @@ mod ui_tests {
         // Every button of the three bars, in each of two tabs (#393, #447).
         let answers_to = |shell: &Shell, buttons: Vec<(&str, Message)>| {
             for (label, answer) in buttons {
-                let mut ui = simulator(shell.view());
+                let mut ui = after_the_pause(simulator(shell.view()));
                 ui.click(label).expect(label);
                 let messages: Vec<Message> = ui.into_messages().collect();
                 assert_eq!(format!("{messages:?}"), format!("{:?}", [answer]));
@@ -13964,7 +13979,7 @@ mod ui_tests {
     #[test]
     fn cancelling_the_reload_of_a_large_file_keeps_the_text_and_the_announcement() {
         let mut shell = shell_asking_to_reload("/tmp/note.txt");
-        let mut ui = simulator(shell.view());
+        let mut ui = after_the_pause(simulator(shell.view()));
         assert!(
             ui.find("Reload").is_err(),
             "the question takes the place of the announcement"
@@ -13986,7 +14001,7 @@ mod ui_tests {
         let path = dir.path().join("note.txt");
         std::fs::write(&path, "a".repeat(LARGE_FILE_LINE_BYTES)).expect("write the file");
         let mut shell = shell_asking_to_reload(path.to_str().unwrap());
-        let mut ui = simulator(shell.view());
+        let mut ui = after_the_pause(simulator(shell.view()));
         ui.click("Load anyway").expect("the Load anyway button");
         for message in ui.into_messages() {
             let _ = shell.update(message);
@@ -14004,7 +14019,7 @@ mod ui_tests {
         let path = dir.path().join("note.txt");
         let mut shell = shell_asking_to_reload(path.to_str().unwrap());
         let _ = shell.update(checked(&shell, None));
-        let mut ui = simulator(shell.view());
+        let mut ui = after_the_pause(simulator(shell.view()));
         ui.click("Load anyway").expect("the Load anyway button");
         for message in ui.into_messages() {
             let _ = shell.update(message);
@@ -14060,7 +14075,7 @@ mod ui_tests {
         update_and_finish(&mut shell, watched(&path));
         assert_eq!(shell.active_editor().text(), "old", "nobody has asked yet");
 
-        let mut ui = simulator(shell.view());
+        let mut ui = after_the_pause(simulator(shell.view()));
         ui.click("Reload").expect("the Reload button");
         for message in ui.into_messages() {
             update_and_finish(&mut shell, message);
@@ -14091,7 +14106,7 @@ mod ui_tests {
         let dir = tempfile::tempdir().expect("tempdir");
         let path = dir.path().join("note.txt");
         let mut shell = shell_with_overwrite_question(&path);
-        let mut ui = simulator(shell.view());
+        let mut ui = after_the_pause(simulator(shell.view()));
         ui.click("Cancel").expect("the overwrite Cancel button");
         for message in ui.into_messages() {
             update_and_finish(&mut shell, message);
@@ -14109,7 +14124,7 @@ mod ui_tests {
             title: "note.txt".into(),
         });
 
-        let mut ui = simulator(shell.view());
+        let mut ui = after_the_pause(simulator(shell.view()));
         ui.click("Save As\u{2026}").expect("the Save As… button");
         let messages: Vec<Message> = ui.into_messages().collect();
         assert!(
@@ -14133,7 +14148,7 @@ mod ui_tests {
         let other = dir.path().join("other.txt");
         std::fs::write(&other, "other").expect("seed file");
         update_and_finish(&mut shell, Message::FileDropped(other));
-        let mut ui = simulator(shell.view());
+        let mut ui = after_the_pause(simulator(shell.view()));
         ui.click("Overwrite").expect("the Overwrite button");
         for message in ui.into_messages() {
             update_and_finish(&mut shell, message);
@@ -14203,7 +14218,8 @@ mod ui_tests {
         let error = "a ".repeat(200);
         shell.error = Some(error.clone());
         let size = iced::Size::new(600.0, 700.0);
-        let mut ui = iced_test::Simulator::with_size(with_built_in_font(), size, shell.view());
+        let ui = iced_test::Simulator::with_size(with_built_in_font(), size, shell.view());
+        let mut ui = after_the_pause(ui);
         let shown = format!("Error: {error}");
         let text = ui.find(shown.as_str()).expect("the error").bounds();
         // The middle of the `×`: 12 px of padding, and half of the button.

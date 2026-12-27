@@ -1,0 +1,736 @@
+//! A pause before a question can be answered (#305, ADR-0273).
+//!
+//! A question often appears where another one was. Without the pause, the second click of a
+//! double click would answer it.
+
+use iced::advanced::widget::{Operation, Tree, tree};
+use iced::advanced::{Clipboard, Layout, Shell, Widget};
+use iced::advanced::{layout, mouse, renderer};
+use iced::{Element, Event, Length, Rectangle, Renderer, Size, Theme};
+use iced::{touch, window};
+use std::hash::{DefaultHasher, Hash, Hasher};
+use std::time::{Duration, Instant};
+
+/// How long a question has to be on the screen before a click can answer it.
+pub const PAUSE: Duration = Duration::from_millis(500);
+
+/// Put the pause around `question`, which can be any message with buttons. `asked` is what it
+/// says, and which document it is about if the words do not tell. When that changes, or the
+/// question moves, the pause begins again.
+pub fn pause<'a, Message: 'a>(
+    asked: impl Hash,
+    question: impl Into<Element<'a, Message>>,
+) -> Element<'a, Message> {
+    let mut hasher = DefaultHasher::new();
+    asked.hash(&mut hasher);
+    Element::new(Pause {
+        question: question.into(),
+        asked: hasher.finish(),
+    })
+}
+
+struct Pause<'a, Message> {
+    question: Element<'a, Message>,
+    asked: u64,
+}
+
+/// What is remembered of the question from one event to the next.
+struct State {
+    asked: u64,
+    place: Rectangle,
+    seen: Seen,
+    /// The button of the mouse went down in the question when it could be answered, and is
+    /// still down.
+    pressed: bool,
+}
+
+/// How long the question has been on the screen. Only frames tell the time: iced does not say
+/// when a click was made, and in a busy app that can be long ago.
+#[derive(Clone, Copy)]
+enum Seen {
+    NotYet,
+    /// The frame of this moment draws it. That can take a while.
+    IsDrawn(Instant),
+    /// It has been there at least since this moment.
+    Since(Instant),
+    /// The time was up in the frame of this moment. A click from before that, which has waited
+    /// while the app was busy, comes before the next frame.
+    LongEnough(Instant),
+    /// It can be answered.
+    Ready,
+}
+
+impl State {
+    fn new(asked: u64, place: Rectangle) -> Self {
+        State {
+            asked,
+            place,
+            seen: Seen::NotYet,
+            pressed: false,
+        }
+    }
+}
+
+impl Seen {
+    /// The frame of the moment `now` is drawn. iced can announce the same one several times.
+    fn after_frame(self, now: Instant) -> Self {
+        match self {
+            Seen::NotYet => Seen::IsDrawn(now),
+            Seen::IsDrawn(first) if first < now => Seen::Since(now),
+            Seen::Since(seen) if seen + PAUSE <= now => Seen::LongEnough(now),
+            Seen::LongEnough(frame) if frame < now => Seen::Ready,
+            unchanged => unchanged,
+        }
+    }
+
+    /// When the next frame is needed.
+    fn next_frame(self) -> window::RedrawRequest {
+        match self {
+            Seen::NotYet | Seen::IsDrawn(_) | Seen::LongEnough(_) => {
+                window::RedrawRequest::NextFrame
+            }
+            Seen::Since(seen) => window::RedrawRequest::At(seen + PAUSE),
+            Seen::Ready => window::RedrawRequest::Wait,
+        }
+    }
+}
+
+impl<Message> Widget<Message, Theme, Renderer> for Pause<'_, Message> {
+    fn update(
+        &mut self,
+        tree: &mut Tree,
+        event: &Event,
+        layout: Layout<'_>,
+        cursor: mouse::Cursor,
+        renderer: &Renderer,
+        clipboard: &mut dyn Clipboard,
+        shell: &mut Shell<'_, Message>,
+        viewport: &Rectangle,
+    ) {
+        let state = tree.state.downcast_mut::<State>();
+        if state.place != layout.bounds() {
+            *state = State::new(self.asked, layout.bounds());
+        }
+        // Without the pointer, a click is nowhere near a button. A button that was pressed
+        // before the pause learns that it is let go, and does nothing.
+        let counts = match event {
+            Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left))
+            | Event::Touch(touch::Event::FingerPressed { .. }) => {
+                state.pressed = matches!(state.seen, Seen::Ready);
+                state.pressed
+            }
+            Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left))
+            | Event::Touch(touch::Event::FingerLifted { .. } | touch::Event::FingerLost { .. }) => {
+                std::mem::take(&mut state.pressed)
+            }
+            Event::Window(window::Event::RedrawRequested(now)) => {
+                state.seen = state.seen.after_frame(*now);
+                shell.request_redraw_at(state.seen.next_frame());
+                true
+            }
+            _ => true,
+        };
+        let cursor = if counts {
+            cursor
+        } else {
+            mouse::Cursor::Unavailable
+        };
+        self.question.as_widget_mut().update(
+            &mut tree.children[0],
+            event,
+            layout,
+            cursor,
+            renderer,
+            clipboard,
+            shell,
+            viewport,
+        );
+    }
+
+    fn tag(&self) -> tree::Tag {
+        tree::Tag::of::<State>()
+    }
+
+    fn state(&self) -> tree::State {
+        tree::State::new(State::new(self.asked, Rectangle::default()))
+    }
+
+    fn diff(&self, tree: &mut Tree) {
+        let state = tree.state.downcast_mut::<State>();
+        if state.asked != self.asked {
+            *state = State::new(self.asked, state.place);
+        }
+        tree.diff_children(std::slice::from_ref(&self.question));
+    }
+
+    // The rest is only handed on.
+
+    fn children(&self) -> Vec<Tree> {
+        vec![Tree::new(&self.question)]
+    }
+
+    fn size(&self) -> Size<Length> {
+        self.question.as_widget().size()
+    }
+
+    fn layout(
+        &mut self,
+        tree: &mut Tree,
+        renderer: &Renderer,
+        limits: &layout::Limits,
+    ) -> layout::Node {
+        let question = self.question.as_widget_mut();
+        question.layout(&mut tree.children[0], renderer, limits)
+    }
+
+    fn operate(
+        &mut self,
+        tree: &mut Tree,
+        layout: Layout<'_>,
+        renderer: &Renderer,
+        operation: &mut dyn Operation,
+    ) {
+        let question = self.question.as_widget_mut();
+        question.operate(&mut tree.children[0], layout, renderer, operation);
+    }
+
+    fn mouse_interaction(
+        &self,
+        tree: &Tree,
+        layout: Layout<'_>,
+        cursor: mouse::Cursor,
+        viewport: &Rectangle,
+        renderer: &Renderer,
+    ) -> mouse::Interaction {
+        let question = self.question.as_widget();
+        question.mouse_interaction(&tree.children[0], layout, cursor, viewport, renderer)
+    }
+
+    fn draw(
+        &self,
+        tree: &Tree,
+        renderer: &mut Renderer,
+        theme: &Theme,
+        style: &renderer::Style,
+        layout: Layout<'_>,
+        cursor: mouse::Cursor,
+        viewport: &Rectangle,
+    ) {
+        let question = self.question.as_widget();
+        let tree = &tree.children[0];
+        question.draw(tree, renderer, theme, style, layout, cursor, viewport);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::PAUSE;
+    use crate::keyboard::tests::{App, changed_on_disk, click_at, moved, opened, tap};
+    use crate::tests::read_as;
+    use crate::{CloseChoice, LARGE_FILE_LINE_BYTES, Message, OverwriteChoice, QuitChoice};
+    use iced::{Event, Point, Vector, window};
+    use iced_test::simulator::click;
+    use notepad_core::{Decode, DiskMeta, FileEncoding, FileToRead, TabId};
+    use std::time::Duration;
+
+    /// The time between the two clicks of a slow double click.
+    const DOUBLE_CLICK: Duration = Duration::from_millis(120);
+
+    /// The path of a file that is not on this computer, so that nothing here is written.
+    fn path(name: &str) -> String {
+        format!("/no such folder/{name}")
+    }
+
+    impl App {
+        /// Open a file with unsaved edits.
+        fn opens(&mut self, name: &str) -> TabId {
+            self.send(opened(&path(name), "text"));
+            self.types("x");
+            self.shell.core.active_doc().id
+        }
+
+        /// The same, and another program has changed the file.
+        fn opens_changed(&mut self, name: &str) -> TabId {
+            let id = self.opens(name);
+            self.send(changed_on_disk(self));
+            id
+        }
+
+        /// Close the tab `id` and save it. This is done when the write is.
+        fn closes_and_saves(&mut self, id: TabId) {
+            let docs = &self.shell.core.docs;
+            let index = docs.iter().position(|doc| doc.id == id).unwrap();
+            self.send(Message::TabClosed(index));
+            let choice = CloseChoice::Save;
+            self.send(Message::CloseChoiceMade { id, choice });
+        }
+
+        /// What a click at `place` asks the app for, without doing it.
+        fn asks_for(&mut self, place: Point) -> String {
+            let messages = self.messages(&click_at(place).collect::<Vec<_>>());
+            format!("{messages:?}")
+        }
+
+        /// Whether a click on `button` does something.
+        fn answers(&mut self, button: &str) -> bool {
+            let place = self.place_of(button);
+            self.asks_for(place) != "[]"
+        }
+    }
+
+    /// The write of the document `id` is done. It had the text `content`.
+    fn saved(app: &App, id: TabId, content: &str) -> Message {
+        let doc = app.shell.core.docs.iter().find(|doc| doc.id == id).unwrap();
+        Message::Saved {
+            id,
+            path: doc.path.clone().unwrap(),
+            content: content.into(),
+            encoding: doc.encoding,
+            result: Ok(DiskMeta {
+                modified: None,
+                len: 5,
+                hash: 5,
+            }),
+        }
+    }
+
+    /// The file of the active tab was read again, as after `Reopen as…`.
+    fn read_again(app: &App, text: String) -> Message {
+        let doc = app.shell.core.active_doc();
+        Message::FileRead {
+            file: FileToRead {
+                tab: Some(doc.id),
+                decode: Decode::Strict(FileEncoding::default()),
+                ..FileToRead::opening(doc.path.clone().unwrap())
+            },
+            result: read_as(text),
+        }
+    }
+
+    fn overwrite(id: TabId) -> Message {
+        let choice = OverwriteChoice::Overwrite;
+        Message::OverwriteChoiceMade { id, choice }
+    }
+
+    fn large(name: &str) -> Message {
+        opened(&path(name), &"a".repeat(LARGE_FILE_LINE_BYTES))
+    }
+
+    /// The file of the active tab is gone.
+    fn deleted(app: &App) -> Message {
+        let mut gone = changed_on_disk(app);
+        if let Message::DiskChangeObserved { meta, .. } = &mut gone {
+            *meta = Err(crate::tests::GONE);
+        }
+        gone
+    }
+
+    /// A window with a question that was on the screen for long enough.
+    fn with_question(ask: impl FnOnce(&mut App)) -> App {
+        let mut app = App::start();
+        ask(&mut app);
+        app.pauses();
+        app
+    }
+
+    /// Each question and message, with its buttons and what they send.
+    #[test]
+    fn no_button_does_anything_before_the_pause_is_over() {
+        type Ask = fn(&mut App);
+        let close: Ask = |app| {
+            app.opens("a.txt");
+            app.send(Message::TabClosed(0));
+        };
+        let quit: Ask = |app| {
+            app.opens("a.txt");
+            app.send(Message::QuitRequested);
+        };
+        let large: Ask = |app| app.send(large("large.txt"));
+        let overwrite: Ask = |app| {
+            app.opens_changed("a.txt");
+            app.send(Message::Save);
+        };
+        let changed: Ask = |app| {
+            app.opens_changed("a.txt");
+        };
+        let deleted: Ask = |app| {
+            app.send(opened(&path("a.txt"), "text"));
+            app.send(deleted(app));
+        };
+        let error: Ask = |app| {
+            app.send(Message::FileRead {
+                file: FileToRead::opening(path("a.txt")),
+                result: Err("it is gone".into()),
+            });
+        };
+        for (ask, button, message) in [
+            (close, "Save", "CloseChoiceMade"),
+            (close, "Don’t Save", "CloseChoiceMade"),
+            (close, "Cancel", "CloseChoiceMade"),
+            (quit, "Save all", "QuitChoiceMade"),
+            (quit, "Discard all", "QuitChoiceMade"),
+            (quit, "Cancel", "QuitChoiceMade"),
+            (large, "Open anyway", "LoadConfirmed"),
+            (large, "Cancel", "LoadCancelled"),
+            (overwrite, "Overwrite", "OverwriteChoiceMade"),
+            (overwrite, "Save As…", "OverwriteChoiceMade"),
+            (overwrite, "Cancel", "OverwriteChoiceMade"),
+            (changed, "Reload", "ReloadChangedFile"),
+            (changed, "Keep mine", "KeepMyChanges"),
+            (changed, "Save As…", "SaveTabAs"),
+            (deleted, "Save As…", "SaveTabAs"),
+            (deleted, "Keep in editor", "KeepMyChanges"),
+            (error, "×", "DismissError"),
+        ] {
+            let mut app = App::start();
+            ask(&mut app);
+            // The toolbar has a `Save` too, and the tab a `×`.
+            let place = match button {
+                "Save" => app.place_of("Don’t Save") - Vector::new(80.0, 0.0),
+                "×" => Point::new(1253.0, app.place_of("Error: it is gone").y),
+                _ => app.place_of(button),
+            };
+            app.event(moved(place));
+            let mut answers = || {
+                let by_click = app.messages(&click().collect::<Vec<_>>());
+                let by_finger = app.messages(&tap(place));
+                app.waits(DOUBLE_CLICK);
+                format!("{by_click:?}{by_finger:?}")
+            };
+            for _ in 0..4 {
+                assert_eq!(answers(), "[][]", "{button}");
+            }
+            answers();
+            let answers = answers();
+            assert_eq!(answers.matches(message).count(), 2, "{button}: {answers}");
+        }
+    }
+
+    /// The ways in from #305. In each, something takes the place of a question, and the second
+    /// click of a double click, or one that was meant for the old question, comes 0.12 s later.
+    #[test]
+    fn what_takes_the_place_of_a_question_has_a_pause_of_its_own() {
+        // The app looks whether a file that was gone is really there again.
+        let there = tempfile::NamedTempFile::new().expect("a file");
+        type Way<'a> = (&'a str, App, &'a dyn Fn(&mut App), &'a [&'a str]);
+        let ways: [Way; 10] = [
+            (
+                "Overwrite for the first of two files while quitting",
+                with_question(|app| {
+                    app.opens_changed("first.txt");
+                    app.opens_changed("second.txt");
+                    app.send(Message::QuitRequested);
+                    app.send(Message::QuitChoiceMade(QuitChoice::SaveAll));
+                }),
+                &|app| {
+                    let first = app.shell.core.docs[0].id;
+                    app.send(overwrite(first));
+                    app.send(saved(app, first, "xtext"));
+                },
+                &["Overwrite", "Save As…", "Cancel"],
+            ),
+            (
+                "Overwrite for a file whose tab is being closed",
+                with_question(|app| {
+                    let notes = app.opens_changed("notes.txt");
+                    app.opens_changed("shopping.txt");
+                    app.closes_and_saves(notes);
+                }),
+                &|app| {
+                    let notes = app.shell.core.docs[0].id;
+                    app.send(overwrite(notes));
+                    app.send(saved(app, notes, "xtext"));
+                },
+                &["Reload", "Keep mine", "Save As…"],
+            ),
+            (
+                "Don’t Save for the file that quitting asks about",
+                with_question(|app| {
+                    app.opens_changed("first.txt");
+                    app.opens_changed("second.txt");
+                    app.send(Message::QuitRequested);
+                    app.send(Message::QuitChoiceMade(QuitChoice::SaveAll));
+                    app.send(Message::TabClosed(0));
+                }),
+                &|app| {
+                    let id = app.shell.core.docs[0].id;
+                    let choice = CloseChoice::Discard;
+                    app.send(Message::CloseChoiceMade { id, choice });
+                },
+                &["Overwrite", "Save As…", "Cancel"],
+            ),
+            (
+                "the question about another tab comes back when its save ends",
+                with_question(|app| {
+                    let slow = app.opens("slow.txt");
+                    app.closes_and_saves(slow);
+                    app.types("y");
+                    app.opens("b.txt");
+                    app.send(Message::TabClosed(1));
+                }),
+                &|app| app.send(saved(app, app.shell.core.docs[0].id, "xtext")),
+                &["Don’t Save", "Cancel"],
+            ),
+            (
+                "the same above the question about quitting",
+                with_question(|app| {
+                    let slow = app.opens("slow.txt");
+                    app.closes_and_saves(slow);
+                    app.send(Message::QuitRequested);
+                    app.types("y");
+                }),
+                &|app| app.send(saved(app, app.shell.core.docs[0].id, "xtext")),
+                &["Don’t Save", "Discard all"],
+            ),
+            (
+                "Load anyway for the first of two files",
+                with_question(|app| {
+                    for name in ["one.txt", "two.txt"] {
+                        app.opens(name);
+                        app.send(read_again(app, "a".repeat(LARGE_FILE_LINE_BYTES)));
+                    }
+                }),
+                &|app| app.send(Message::LoadConfirmed(0)),
+                &["Load anyway", "Cancel"],
+            ),
+            (
+                "an entry of Reopen as…, with a large file that waits",
+                with_question(|app| {
+                    app.opens("slow.txt");
+                    app.send(large("large.txt"));
+                }),
+                &|app| app.send(read_again(app, "text".into())),
+                &["Load anyway", "Cancel"],
+            ),
+            (
+                "Keep in editor when there is a new file",
+                with_question(|app| {
+                    app.send(opened(there.path().to_str().unwrap(), "text"));
+                    app.send(deleted(app));
+                }),
+                &|app| app.send(changed_on_disk(app)),
+                &["Reload", "Keep mine"],
+            ),
+            (
+                "Keep mine when the file is deleted",
+                with_question(|app| {
+                    app.opens_changed("a.txt");
+                }),
+                &|app| app.send(deleted(app)),
+                &["Save As…", "Keep in editor"],
+            ),
+            (
+                "Reload when a letter is typed",
+                with_question(|app| {
+                    app.send(opened(&path("a.txt"), "text"));
+                    app.send(changed_on_disk(app));
+                }),
+                &|app| app.types("x"),
+                &["Reload", "Keep mine"],
+            ),
+        ];
+        for (way, mut app, happens, buttons) in ways {
+            happens(&mut app);
+            app.waits(DOUBLE_CLICK);
+            for button in buttons {
+                assert!(!app.answers(button), "{way}: {button} at once");
+            }
+            app.pauses();
+            for button in buttons {
+                assert!(app.answers(button), "{way}: {button} later");
+            }
+        }
+    }
+
+    /// A changed file, with the question whether to overwrite it.
+    fn asks_to_overwrite(app: &mut App) {
+        app.opens_changed("a.txt");
+        app.send(Message::Save);
+    }
+
+    /// A click can wait while the app is busy, and nothing says when it was made.
+    #[test]
+    fn a_click_that_waited_while_the_app_was_busy_does_nothing() {
+        let long = PAUSE * 4;
+        let mut app = App::start();
+        app.opens_changed("a.txt");
+        app.carry_out(vec![Message::Save]);
+        app.hangs(long);
+        assert!(!app.answers("Overwrite"), "it is not on the screen yet");
+        // iced can announce a frame several times.
+        let first = app.frame();
+        app.events(&vec![first; 3]);
+        app.hangs(long);
+        assert!(!app.answers("Overwrite"), "it took long to draw");
+        app.draws();
+        app.hangs(long);
+        let late = app.frame();
+        app.events(&vec![late; 3]);
+        assert!(
+            !app.answers("Overwrite"),
+            "the click is older than the frame"
+        );
+        app.waits(DOUBLE_CLICK);
+        assert!(app.answers("Overwrite"));
+    }
+
+    #[test]
+    fn a_button_that_is_held_down_since_before_the_question_does_nothing() {
+        let [press, release] = click().collect::<Vec<_>>().try_into().unwrap();
+        // Pressed for the question about `b.txt`, and let go in the one about `slow.txt`.
+        let mut app = with_question(|app| {
+            let slow = app.opens("slow.txt");
+            app.closes_and_saves(slow);
+            app.types("y");
+            app.opens("b.txt");
+            app.send(Message::TabClosed(1));
+        });
+        let slow = app.shell.core.docs[0].id;
+        let place = app.place_of("Don’t Save");
+        app.events(&[moved(place), press.clone()]);
+        app.send(saved(&app, slow, "xtext"));
+        app.event(moved(app.place_of("Don’t Save")));
+        app.pauses();
+        assert!(app.messages(std::slice::from_ref(&release)).is_empty());
+        assert!(app.answers("Don’t Save"));
+
+        // Pressed during the pause.
+        let mut app = App::start();
+        asks_to_overwrite(&mut app);
+        app.events(&[moved(app.place_of("Overwrite")), press.clone()]);
+        app.pauses();
+        assert!(app.messages(std::slice::from_ref(&release)).is_empty());
+
+        // An ordinary click may be slow.
+        app.event(press);
+        app.pauses();
+        assert_eq!(app.messages(&[release]).len(), 1);
+    }
+
+    #[test]
+    fn a_question_with_the_same_words_can_be_another_one() {
+        // Two files with the same name.
+        let mut app = with_question(|app| {
+            app.opens("here/notes.txt");
+            app.opens("there/notes.txt");
+            app.send(Message::TabClosed(0));
+        });
+        app.send(Message::TabClosed(1));
+        assert!(!app.answers("Don’t Save"));
+
+        // It goes away and comes back before the window is drawn.
+        let mut app = with_question(asks_to_overwrite);
+        let id = app.shell.core.active_doc().id;
+        let choice = OverwriteChoice::Cancel;
+        app.carry_out(vec![Message::OverwriteChoiceMade { id, choice }]);
+        app.carry_out(vec![Message::Save]);
+        app.draws();
+        assert!(!app.answers("Overwrite"));
+
+        // The one above it is gone, and it takes that place.
+        let mut app = with_question(|app| {
+            app.opens("a.txt");
+            app.send(Message::QuitRequested);
+            app.send(Message::TabClosed(0));
+        });
+        let id = app.shell.core.active_doc().id;
+        let choice = CloseChoice::Cancel;
+        app.send(Message::CloseChoiceMade { id, choice });
+        assert!(!app.answers("Discard all"));
+    }
+
+    /// The announcement is as wide as its words, so other words mostly give it another place
+    /// too. Here the window is not drawn with them, and only the words tell.
+    #[test]
+    fn an_announcement_that_said_something_else_in_between_has_a_new_pause() {
+        let there = tempfile::NamedTempFile::new().expect("a file");
+        let mut app = with_question(|app| {
+            app.send(opened(there.path().to_str().unwrap(), "text"));
+            app.send(deleted(app));
+        });
+        app.carry_out(vec![changed_on_disk(&app)]);
+        app.carry_out(vec![deleted(&app)]);
+        app.draws();
+        assert!(!app.answers("Keep in editor"));
+
+        // With unsaved changes, and without them again.
+        let mut app = with_question(|app| {
+            app.send(opened(&path("a.txt"), "text"));
+            app.send(changed_on_disk(app));
+        });
+        for encoding in ["UTF-16 LE", "UTF-8"] {
+            app.carry_out(vec![Message::SetEncoding(encoding.into())]);
+        }
+        app.draws();
+        assert!(!app.shell.core.active_doc().dirty());
+        assert!(!app.answers("Keep mine"));
+    }
+
+    #[test]
+    fn a_question_that_is_pushed_down_has_a_new_pause() {
+        let mut app = with_question(|app| {
+            app.send(large("short.txt"));
+            app.send(large(&"a long name ".repeat(20)));
+            asks_to_overwrite(app);
+        });
+        let place = app.place_of("Overwrite");
+        // The next question about a large file needs more lines.
+        app.send(Message::LoadCancelled(0));
+        assert!(app.place_of("Overwrite").y > place.y);
+        assert!(!app.answers("Overwrite"));
+        app.pauses();
+        assert!(app.answers("Overwrite"));
+    }
+
+    #[test]
+    fn what_leaves_the_question_as_it_is_does_not_begin_the_pause_again() {
+        let same = |what: &str, happens: &dyn Fn(&mut App)| {
+            let mut app = with_question(|app| {
+                app.opens("other.txt");
+                asks_to_overwrite(app);
+            });
+            happens(&mut app);
+            assert!(app.answers("Overwrite"), "{what}");
+        };
+        same("a letter", &|app| app.types("y"));
+        same("another theme", &|app| app.send(Message::ToggleTheme));
+        same("another tab", &|app| app.send(Message::TabSelected(0)));
+        same("the file changes again", &|app| {
+            let mut again = changed_on_disk(app);
+            if let Message::DiskChangeObserved { meta: Ok(meta), .. } = &mut again {
+                meta.hash += 1;
+            }
+            app.send(again);
+        });
+        same("a question below it", &|app| {
+            app.send(Message::FileRead {
+                file: FileToRead::opening(path("b.txt")),
+                result: Err("it is gone".into()),
+            });
+        });
+    }
+
+    /// The pause ends by itself, also in a window that is not in front, and then nothing is
+    /// drawn any more.
+    #[test]
+    fn the_button_looks_the_same_during_the_pause() {
+        let mut app = App::start();
+        app.event(Event::Window(window::Event::Unfocused));
+        asks_to_overwrite(&mut app);
+        let button = app.place_of("Overwrite") - Vector::new(50.0, 14.0);
+        let beside = app.pixels_at(button);
+        app.event(moved(app.place_of("Overwrite")));
+        let during = app.pixels_at(button);
+        assert_ne!(during, beside, "it lights up under the pointer");
+        // In the middle of the pause, it lights up as soon as the pointer comes.
+        app.waits(DOUBLE_CLICK);
+        assert!(matches!(app.next_redraw(), window::RedrawRequest::At(_)));
+        let pointer = moved(app.place_of("Overwrite"));
+        let comes = [moved(Point::ORIGIN), app.frame(), pointer];
+        assert_eq!(app.redraw_after(&comes), window::RedrawRequest::NextFrame);
+        app.pauses();
+        assert_eq!(app.next_redraw(), window::RedrawRequest::Wait);
+        assert!(app.answers("Overwrite"));
+        assert_eq!(app.pixels_at(button), during);
+    }
+}

@@ -107,11 +107,15 @@ How files are opened and saved. The app changes nothing in them that the user di
 - When a save fails, the text stays in the tab. The tab is unsaved until a save or `Reload` works, also
   if nothing was changed before or Undo brings the older text back, because the file can be empty or
   cut off now. If another save of the same file was waiting, that one is done now.
-- If a save fails or is held back, and no tab has its text any more, the text comes back as a new tab. This
-  happens if the tab was closed with `Don’t Save`, or its file was loaded again, while the save was running.
+- If a tab was closed with `Don’t Save`, or its file was loaded again, while a save was running, and that save
+  does not work, the text comes back as a new tab. It does not matter if another program has changed the file or
+  the disk is full. Only if the app cannot start the thread that writes, or that breaks off, the text is gone.
   The new tab is unsaved and `Untitled`, so `Save` asks for a place first. It has the encoding and the line
-  ending of the save. It comes after the other tabs and is not selected, and the app does not quit then
-  (ADR-0249).
+  ending of the save, but not the language. It comes after the other tabs and is not selected, and the app
+  does not quit then. Nothing comes back if the tab has meanwhile saved this text or a newer one to any file
+  (ADR-0274).
+- If the tab is still open and was not loaded again, nothing comes back, also if the user has undone the saved
+  text in the meantime and typed something else.
 - If a failed save has left something else in the file, the app says that the file has changed, and the next
   save asks first, because the app cannot tell whose text that is; see
   [changes from outside](changes-from-outside.md).
@@ -240,6 +244,9 @@ How files are opened and saved. The app changes nothing in them that the user di
 - A text that comes back:
   `app::tests::a_saved_text_that_no_tab_has_any_more_comes_back_as_an_unsaved_tab`,
   `app::tests::a_saved_text_comes_back_only_if_it_would_be_lost`,
+  `app::tests::a_saved_text_does_not_come_back_if_the_tab_has_saved_it_to_any_file`,
+  `app::tests::of_two_saves_that_are_given_up_the_newer_text_comes_back`,
+  `tests::the_question_about_quitting_counts_a_text_that_comes_back`,
   `app::tests::a_tab_closes_and_the_app_quits_only_while_the_files_hold_the_text`,
   `tests::a_saved_text_whose_tab_is_closed_is_shown_in_a_new_tab`.
 - No test: a failed save shows its message.
@@ -260,15 +267,15 @@ How files are opened and saved. The app changes nothing in them that the user di
   Windows share in a virtual machine (#490). On a Mac, only the function that saves was tried, on a WebDAV
   drive and a Windows share that the Mac served to itself (#502, ADR-0270). For a Mac, the tests check only
   when the second way to wait is asked for, and that the system answers it.
-- No test: that a save swaps on each of the file systems named above, so nothing notices if one is taken
-  off the list, or if a wrong one such as NTFS is put on it. Mounting such a drive takes root and a Linux with its driver, and Linux 7.3 no longer has
-  the one for bcachefs. If the usual folder for tests is on another file system, the tests use `/dev/shm`.
-  f2fs, bcachefs, FAT and exFAT were tried by hand, on virtual drives in a virtual machine and not on real
-  ones (#437). To do that again, copy the program with the tests into a folder on such a drive, set `TMPDIR`
-  to that folder, make `/dev/shm` read-only and run the tests of `io.rs` as an ordinary user. If a type is
-  not on the list, more than 20 of them fail then. On bcachefs two fail in any case, because it allows longer
-  names than they expect. On FAT and exFAT ten do, because these have no permissions, links, pipes or
-  times before 1980.
+- No test: that a save swaps on each of the file systems named above, so nothing notices if one is taken off the
+  list, or if a wrong one such as NTFS is put on it. Mounting such a drive takes root and a Linux with its
+  driver, and Linux 7.3 no longer has the one for bcachefs. If the usual folder for tests is on another file
+  system, the tests use `/dev/shm`. f2fs, bcachefs, FAT and exFAT were tried by hand, on virtual drives in a
+  virtual machine and not on real ones (#437). To do that again, copy the program with the tests into a folder
+  on such a drive, set `TMPDIR` to that folder, make `/dev/shm` read-only and run the tests of `io.rs` as an
+  ordinary user. If a type is not on the list, more than 20 of them fail then. On bcachefs two fail in any case,
+  because it allows longer names than they expect. On FAT and exFAT ten do, because these have no permissions,
+  links, pipes or times before 1980.
 - No test: a save on a FAT drive that belongs to root and to which everybody may write, or on one that is
   mounted with the type `msdos`, which has only short names (ADR-0264). Both were tried by hand in the
   virtual machine too.
@@ -303,6 +310,7 @@ How files are opened and saved. The app changes nothing in them that the user di
 | #498 | On Linux, a save does not take the encryption off a file that was moved out of an encrypted folder. A new file would not be encrypted there, so the save writes into the old one, as it does where a new file would lose something else (ADR-0236) | accepted |
 | #502 | On a Mac, a save to a Windows share or a WebDAV drive that is full fails too, and the text stays in the tab as unsaved. These drives refuse the strictest way to wait, so the save then asks for the ordinary one. This takes the `rustix` crate, which is new in the Mac version. On a drive that refuses both, a save still counts as done (ADR-0270) | accepted |
 | #211 | Right before each save, the app looks at the file once more, and asks if another program changed or moved it (ADR-0271); see [changes from outside](changes-from-outside.md) | accepted |
-| #211 | If a save fails or is held back, and no tab has its text any more, the text comes back as a new unsaved tab without a file. This happens if the tab was closed with `Don’t Save`, or its file was loaded again, while the save was running (ADR-0249) | accepted |
+| #211 | If a tab was closed with `Don’t Save` while a save was running, and that save does not work, for example because another program has changed the file or the disk is full, the text comes back as a new unsaved tab without a file (ADR-0274) | accepted |
+| #211 | The same if the file was loaded again while the save was running | proposed |
 | #407 | On Linux, a save also swaps on FAT and exFAT. There it loses the hidden and the system attribute, and on exFAT the file gets the letters with which its name was typed (ADR-0264) | accepted |
 | #528 | On Linux, a save that swaps in a new file then waits until the swap is on the disk too, in the file and in its folder. So a power cut right after a save no longer brings the old text back. This takes 1 to 9 ms longer, on every type of drive (ADR-0264) | accepted |

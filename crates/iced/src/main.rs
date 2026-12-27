@@ -427,7 +427,7 @@ enum Message {
     Undo,
     Redo,
     TabSelected(usize),
-    TabClosed(usize),
+    TabClosed(TabId),
     /// The user answered the close-with-unsaved prompt for document `id` (#31).
     CloseChoiceMade {
         id: TabId,
@@ -1531,7 +1531,7 @@ impl Shell {
             // own buffer, caret and scroll position (see `sync_editor_cache`). A tab
             // with unsaved changes does not close yet, there is only a question
             // (`ConfirmClose`). Until the user answers, the caret must not move.
-            Message::TabClosed(i) => self.apply_core(core::Message::TabClosed(i), Resync::No),
+            Message::TabClosed(id) => self.apply_core(core::Message::TabClosed(id), Resync::No),
             Message::CloseChoiceMade { id, choice } => {
                 // The bar may be about another tab by now. That question stays.
                 self.confirm_close.take_if(|pending| pending.id == id);
@@ -1708,19 +1708,17 @@ impl Shell {
                         path,
                         found,
                         content,
-                        encoding,
                     },
                     Err(NotSaved::Failed(e)) => {
                         self.error = Some(e);
-                        core::Message::SaveFailed {
-                            id,
-                            path,
-                            content,
-                            encoding,
-                        }
+                        core::Message::SaveFailed { id, path, content }
                     }
                 };
                 let next = self.apply_core(ended, Resync::No);
+                // If a text has come back as a tab (ADR-0274), an open question about quitting
+                // is about that too.
+                let unsaved = self.core.docs.iter().filter(|d| d.dirty()).count();
+                self.confirm_quit = self.confirm_quit.map(|asked| asked.max(unsaved));
                 // The watch was not listened to during the save, so look at the file now
                 // (#334). Closing the app does not wait for that.
                 let doc = self.core.docs.iter().find(|d| d.id == id);
@@ -2861,6 +2859,7 @@ impl Shell {
     /// UTF-8.
     fn tab_widget<'a>(
         i: usize,
+        id: TabId,
         name: Cow<'a, str>,
         active: bool,
         ui: iced::Font,
@@ -2878,7 +2877,7 @@ impl Shell {
                     .on_press(Message::TabSelected(i)),
                 button(text("\u{00d7}").font(ui))
                     .style(theme::tab_close(t))
-                    .on_press(Message::TabClosed(i)),
+                    .on_press(Message::TabClosed(id)),
             ]
             .spacing(2)
             .align_y(iced::Alignment::Center)
@@ -2946,6 +2945,7 @@ impl Shell {
             // (#126).
             tabs = tabs.push(Self::tab_widget(
                 i,
+                self.core.docs[i].id,
                 split.names[i].clone(),
                 i == active,
                 ui,
@@ -2988,7 +2988,7 @@ impl Shell {
                         .on_press(Message::TabSelected(i)),
                     button(text("\u{00d7}").font(ui))
                         .style(theme::tab_close(t))
-                        .on_press(Message::TabClosed(i)),
+                        .on_press(Message::TabClosed(self.core.docs[i].id)),
                 ]
                 .spacing(4)
                 .align_y(iced::Alignment::Center),
@@ -4400,6 +4400,11 @@ mod tests {
     //! state.
     use super::*;
 
+    /// What a click on the `×` of the tab at `index` sends.
+    pub(super) fn close_tab(shell: &Shell, index: usize) -> Message {
+        Message::TabClosed(shell.core.docs[index].id)
+    }
+
     /// Do the work that `task` has in the background, such as writing a file, and return
     /// the messages about its results.
     fn finish(task: Task<Message>) -> Vec<Message> {
@@ -5267,7 +5272,7 @@ mod tests {
         let id = open_file(&mut shell, "/tmp/note.txt", "one");
         let _ = shell.update(Message::Edit(paste("two ")));
         let content = shell.core.active_doc().content().to_string();
-        let _ = shell.update(Message::TabClosed(0));
+        let _ = shell.update(close_tab(&shell, 0));
         let _ = shell.update(Message::CloseChoiceMade {
             id,
             choice: CloseChoice::Save,
@@ -5371,8 +5376,8 @@ mod tests {
             let _ = shell.update(Message::Edit(paste("two ")));
             id
         });
-        let _ = shell.update(Message::TabClosed(0));
-        let _ = shell.update(Message::TabClosed(1));
+        let _ = shell.update(close_tab(&shell, 0));
+        let _ = shell.update(close_tab(&shell, 1));
         let _ = shell.update(Message::CloseChoiceMade {
             id: first,
             choice: CloseChoice::Discard,
@@ -5446,7 +5451,7 @@ mod tests {
         let (mut shell, _) = Shell::new();
         let _ = shell.update(Message::Edit(paste("unsaved")));
         assert!(shell.core.active_doc().dirty());
-        let _ = shell.update(Message::TabClosed(0));
+        let _ = shell.update(close_tab(&shell, 0));
         // The tab is still there, and the bar asks first.
         assert!(shell.core.active_doc().dirty());
         assert!(shell.confirm_close.is_some());
@@ -5460,7 +5465,7 @@ mod tests {
             result: read_as("aaa"),
         }); // doc 0, clean
         let _ = shell.update(Message::NewTab); // doc 1, pristine blank, active
-        let _ = shell.update(Message::TabClosed(0)); // close the clean loaded tab
+        let _ = shell.update(close_tab(&shell, 0)); // close the clean loaded tab
         assert_eq!(shell.core.docs.len(), 1);
         assert!(shell.confirm_close.is_none());
     }
@@ -5478,7 +5483,7 @@ mod tests {
         // A new blank tab becomes active and is closed again. It is untouched, so
         // nothing asks.
         let _ = shell.update(Message::NewTab);
-        let _ = shell.update(Message::TabClosed(1));
+        let _ = shell.update(close_tab(&shell, 1));
         assert_eq!(shell.core.active, 0, "focus falls back to the survivor");
         assert!(shell.confirm_close.is_none());
 
@@ -5493,7 +5498,7 @@ mod tests {
         let (mut shell, _) = Shell::new();
         let _ = shell.update(Message::Edit(paste("stay")));
         let id = shell.core.active_doc().id;
-        let _ = shell.update(Message::TabClosed(0));
+        let _ = shell.update(close_tab(&shell, 0));
         assert!(shell.confirm_close.is_some());
         let _ = shell.update(Message::CloseChoiceMade {
             id,
@@ -5515,7 +5520,7 @@ mod tests {
         let _ = shell.update(Message::NewTab); // doc 1, active
         let _ = shell.update(Message::Edit(paste("throwaway"))); // doc 1 dirty
         let id = shell.core.active_doc().id;
-        let _ = shell.update(Message::TabClosed(1)); // asks
+        let _ = shell.update(close_tab(&shell, 1)); // asks
         assert!(shell.confirm_close.is_some());
         let _ = shell.update(Message::TabSelected(0)); // look at doc 0 before answering
         let _ = shell.update(Message::CloseChoiceMade {
@@ -5540,7 +5545,7 @@ mod tests {
         let _ = shell.update(Message::TabSelected(0)); // focus doc 0
         let _ = shell.update(Message::Edit(paste("edited"))); // doc 0 dirty
         let id = shell.core.active_doc().id;
-        let _ = shell.update(Message::TabClosed(0)); // asks
+        let _ = shell.update(close_tab(&shell, 0)); // asks
         let _ = shell.update(Message::TabSelected(1)); // look at doc 1 before answering
         let _ = shell.update(Message::CloseChoiceMade {
             id,
@@ -5559,7 +5564,7 @@ mod tests {
         let (mut shell, _) = Shell::new();
         let _ = shell.update(Message::Edit(paste("scratch"))); // untitled, dirty
         let id = shell.core.active_doc().id;
-        let _ = shell.update(Message::TabClosed(0)); // asks
+        let _ = shell.update(close_tab(&shell, 0)); // asks
         let _ = shell.update(Message::CloseChoiceMade {
             id,
             choice: CloseChoice::Save,
@@ -5585,7 +5590,7 @@ mod tests {
 
         // The first tab waits for its save to close. A folder cannot be written, so the
         // save fails, and the next one must not close the tab.
-        let _ = shell.update(Message::TabClosed(0));
+        let _ = shell.update(close_tab(&shell, 0));
         let choice = CloseChoice::Save;
         let _ = shell.update(Message::CloseChoiceMade { id, choice });
         for path in [dir.path(), &path] {
@@ -7731,7 +7736,7 @@ mod tests {
         let a = shell.core.active_doc().id;
         let _ = shell.update(Message::NewTab);
         let _ = shell.update(Message::Edit(paste("b")));
-        let _ = shell.update(Message::TabClosed(0));
+        let _ = shell.update(close_tab(&shell, 0));
         assert_eq!(shell.core.docs.len(), 1);
         let caret = shell.active_editor().cursor().position;
         assert_eq!((caret.line, caret.column), (0, 1));
@@ -7860,7 +7865,7 @@ mod tests {
             "/tmp/new.log",
             "b".repeat(LARGE_FILE_LINE_BYTES),
         );
-        let _ = shell.update(Message::TabClosed(0));
+        let _ = shell.update(close_tab(&shell, 0));
         assert_eq!(
             queued(&shell),
             [Path::new("/tmp/new.log")],
@@ -10570,7 +10575,7 @@ mod tests {
         let _ = shell.update(Message::TabSelected(0));
         let task = shell.update(Message::SaveTabAs(second));
         assert_eq!(task.units(), 1, "the file picker opens");
-        let _ = shell.update(Message::TabClosed(1));
+        let _ = shell.update(close_tab(&shell, 1));
         let task = shell.update(Message::SaveTabAs(second));
         assert_eq!(task.units(), 0, "no file picker for the active tab");
     }
@@ -11950,7 +11955,7 @@ mod tests {
         type Act = fn(&mut Shell, &Path);
         let acts: [(&str, Act); 3] = [
             ("closing a tab", |shell, _| {
-                let _ = shell.update(Message::TabClosed(1));
+                let _ = shell.update(close_tab(shell, 1));
             }),
             ("opening a file", |shell, dir| {
                 let path = dir.join("new.txt");
@@ -12065,7 +12070,7 @@ mod tests {
             ("closing the tab", |id| {
                 let choice = CloseChoice::Save;
                 vec![
-                    Message::TabClosed(0),
+                    Message::TabClosed(id),
                     Message::CloseChoiceMade { id, choice },
                 ]
             }),
@@ -12171,7 +12176,7 @@ mod tests {
             let id = shell.core.active_doc().id;
             let _ = shell.update(Message::Edit(paste("mine, ")));
             let save = shell.update(Message::Save);
-            let _ = shell.update(Message::TabClosed(0));
+            let _ = shell.update(close_tab(&shell, 0));
             let choice = CloseChoice::Discard;
             let _ = shell.update(Message::CloseChoiceMade { id, choice });
             std::fs::write(&path, "their text").expect("change the file");
@@ -12196,6 +12201,28 @@ mod tests {
                 ]
             );
         }
+    }
+
+    #[test]
+    fn the_question_about_quitting_counts_a_text_that_comes_back() {
+        let (mut shell, path, _dir) = open_a_real_file();
+        let id = shell.core.active_doc().id;
+        let _ = shell.update(Message::Edit(paste("mine, ")));
+        let save = shell.update(Message::Save);
+        let _ = shell.update(Message::NewTab);
+        let _ = shell.update(Message::Edit(paste("another text")));
+        let _ = shell.update(close_tab(&shell, 0));
+        let choice = CloseChoice::Discard;
+        let _ = shell.update(Message::CloseChoiceMade { id, choice });
+        let _ = shell.update(Message::QuitRequested);
+        assert_eq!(shell.confirm_quit, Some(1));
+        // The save ends while the user thinks about the answer.
+        std::fs::write(&path, "their text").expect("change the file");
+        for message in finish(save) {
+            update_and_finish(&mut shell, message);
+        }
+        assert_eq!(shell.core.docs.len(), 2);
+        assert_eq!(shell.confirm_quit, Some(2));
     }
 
     #[test]
@@ -12287,6 +12314,7 @@ mod tests {
     /// change once.
     struct SharedFile {
         shell: Shell,
+        id: TabId,
         path: PathBuf,
         _dir: tempfile::TempDir,
         /// What the tab has loaded or saved last, and the time of the file then.
@@ -12298,6 +12326,9 @@ mod tests {
         touched: bool,
         /// What the app has not heard of yet.
         results: Vec<Message>,
+        /// Whether the file was loaded again during a save. Then the tab does not have that
+        /// text any more.
+        is_replaced: bool,
     }
 
     impl SharedFile {
@@ -12314,7 +12345,16 @@ mod tests {
                 let (disk, bytes) = result.as_ref().expect("the bytes of the file");
                 self.known = String::from_utf8(bytes.clone()).expect("UTF-8");
                 self.known_time = disk.modified.expect("a time");
+                self.is_replaced = self.shell.core.is_being_saved(self.id);
             }
+            let not_written = match &message {
+                Message::Saved {
+                    content,
+                    result: Err(_),
+                    ..
+                } => Some(content.clone()),
+                _ => None,
+            };
             let before = self.on_disk();
             let look = core::io::look_of(std::fs::metadata(&self.path));
             let results = finish(self.shell.update(message));
@@ -12331,6 +12371,14 @@ mod tests {
             }
             if can_ask && overwrite_question(&self.shell).is_some() {
                 self.asked_about = self.on_disk();
+            }
+            if let Some(text) = not_written {
+                let core = &self.shell.core;
+                let has_it = |doc: &core::Document| {
+                    doc.id == self.id && !self.is_replaced || doc.dirty() && doc.content() == text
+                };
+                let is_kept = core.docs.iter().any(has_it) || core.is_being_saved(self.id);
+                assert!(is_kept, "{text:?} was saved and is lost");
             }
         }
 
@@ -12381,12 +12429,14 @@ mod tests {
         #[test]
         fn no_content_of_another_program_is_lost_in_any_order(
             steps in proptest::collection::vec(0u8..20, 0..60),
+            end in 0u8..4,
         ) {
             let (shell, path, dir) = open_a_real_file();
             let id = shell.core.active_doc().id;
             let known_time = std::fs::metadata(&path).and_then(|file| file.modified());
             let mut file = SharedFile {
                 shell,
+                id,
                 path,
                 _dir: dir,
                 known: "hello".into(),
@@ -12394,6 +12444,7 @@ mod tests {
                 asked_about: None,
                 touched: false,
                 results: Vec::new(),
+                is_replaced: false,
             };
             for (n, step) in steps.into_iter().enumerate() {
                 let time = std::time::UNIX_EPOCH + std::time::Duration::from_secs(n as u64);
@@ -12438,9 +12489,27 @@ mod tests {
                     _ => {}
                 }
             }
-            file.catch_up();
-            file.send(Message::Save, false);
-            file.catch_up();
+            // The user closes the tab with "Don't Save" or loads the file again, and saves may
+            // still be running. Or the user saves once more.
+            match end {
+                0 => {
+                    let choice = CloseChoice::Discard;
+                    file.send(Message::TabClosed(id), false);
+                    file.send(Message::CloseChoiceMade { id, choice }, false);
+                }
+                1 if file.on_disk().is_some() => {
+                    file.send(Message::ReloadChangedFile(id), false);
+                    file.hear(file.results.len() - 1);
+                }
+                _ => {
+                    file.catch_up();
+                    file.send(Message::Save, false);
+                    file.catch_up();
+                }
+            }
+            while !file.results.is_empty() {
+                file.hear(0);
+            }
         }
     }
 
@@ -12834,7 +12903,7 @@ mod tests {
         );
         // Closing `b.txt` (tab 2, which has no unsaved changes, so nothing asks) makes
         // the list shorter again. `a.txt` is still open, with its edits.
-        let _ = shell.update(Message::TabClosed(2));
+        let _ = shell.update(close_tab(&shell, 2));
         assert_eq!(shell.core.docs.len(), 2, "the clean tab closed");
         assert_eq!(&shell.watched[..], [PathBuf::from("/tmp/a.txt")]);
     }
@@ -12852,7 +12921,7 @@ mod tests {
 /// sends the wrong message or none, nothing changes, and the check after it fails.
 #[cfg(test)]
 mod ui_tests {
-    use super::tests::{GONE, read_as, update_and_finish, watched};
+    use super::tests::{GONE, close_tab, read_as, update_and_finish, watched};
     use super::*;
     use iced_test::runtime::user_interface::{Cache, UserInterface};
     use iced_test::{Simulator, simulator};
@@ -13404,7 +13473,7 @@ mod ui_tests {
             let _ = shell.update(Message::ContextSelectAll);
         }
 
-        let hidden = shell.tab_split().overflow[0];
+        let hidden = shell.tab_split().overflow[1];
         let _ = shell.update(Message::ToggleTabsMenu);
         let name = format!("file-{hidden}.txt");
         let entry = simulator(shell.view()).find(name.as_str());
@@ -13423,7 +13492,7 @@ mod ui_tests {
         // before the window does.
         let messages = after_a_click_at(Point::new(1024.0 - 8.0 - 20.0, entry.center_y()));
         assert!(
-            matches!(messages[..], [Message::TabClosed(tab)] if tab == hidden),
+            matches!(messages[..], [Message::TabClosed(tab)] if tab == shell.core.docs[hidden].id),
             "{messages:?}"
         );
     }
@@ -13538,7 +13607,7 @@ mod ui_tests {
             let _ = shell.update(checked(&shell, None));
             let _ = shell.update(Message::KeepMyChanges(id));
             for (what, message) in [
-                ("closing a tab", Message::TabClosed(unsaved)),
+                ("closing a tab", close_tab(&shell, unsaved)),
                 ("quitting", Message::QuitRequested),
                 ("another program", checked(&shell, Some(changed))),
                 ("overwriting", Message::Save),
@@ -13568,7 +13637,7 @@ mod ui_tests {
         let _ = shell.update(Message::ToggleTabsMenu);
         while let Some(&hidden) = shell.tab_split().overflow.first() {
             assert!(shell.tabs_menu_open);
-            let _ = shell.update(Message::TabClosed(hidden));
+            let _ = shell.update(close_tab(&shell, hidden));
         }
 
         let mut ui = simulator(shell.view());

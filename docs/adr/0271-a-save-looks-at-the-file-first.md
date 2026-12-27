@@ -64,7 +64,7 @@ overwriting.
 - If the tab was closed with `Don’t Save` during its save, was loaded again meanwhile, or has gone to
   another file, there is no question that could be asked. The file is left alone then, and a message says
   so. The app does not write what the tab has now, because nobody has saved that. In the first two cases the
-  text that the user had saved comes back as a new unsaved tab (ADR-0249). A tab that has gone to another file
+  text that the user had saved comes back as a new unsaved tab (ADR-0274). A tab that has gone to another file
   still has its text.
 - If two tabs have one file under different names (#465), the second one asks about what the first one has
   saved, although the app does not know that it is one file. That does not help if both save at the same time.

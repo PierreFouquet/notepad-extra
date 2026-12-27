@@ -29,7 +29,7 @@ const MESSAGES: &[Make] = &[
     |_| Ok(Message::Undo),
     |_| Ok(Message::Redo),
     |u| Ok(Message::TabSelected(u.int_in_range(0usize..=8)?)),
-    |u| Ok(Message::TabClosed(u.int_in_range(0usize..=8)?)),
+    |u| Ok(Message::TabClosed(arb_id(u)?)),
     |u| {
         Ok(Message::FileLoaded {
             path: arb_path(u)?,
@@ -68,7 +68,6 @@ const MESSAGES: &[Make] = &[
             id: arb_id(u)?,
             path: arb_path(u)?,
             content: String::arbitrary(u)?,
-            encoding: FileEncoding::default(),
         })
     },
     // Find, Replace and Go to line (#33). The check of `find.current` below
@@ -157,7 +156,6 @@ const MESSAGES: &[Make] = &[
             path: arb_path(u)?,
             found: arb_file(u)?,
             content: String::arbitrary(u)?,
-            encoding: FileEncoding::default(),
         })
     },
     |u| Ok(Message::ReloadFromDisk { id: arb_id(u)? }),

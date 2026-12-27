@@ -263,3 +263,4 @@ Code, scripts and rules point to a decision by its number, such as ADR-0030.
 | [0269](0269-a-save-is-done-when-the-text-is-on-the-drive.md) | A save is done when the text is on the drive | accepted |
 | [0270](0270-on-a-mac-a-save-has-a-second-way-to-wait.md) | On a Mac, a save asks for the ordinary wait if the strict one is refused | accepted |
 | [0271](0271-a-save-looks-at-the-file-first.md) | A save looks at the file right before it writes | accepted |
+| [0274](0274-a-saved-text-comes-back-as-a-tab.md) | A saved text whose tab is gone comes back as an unsaved tab | accepted |

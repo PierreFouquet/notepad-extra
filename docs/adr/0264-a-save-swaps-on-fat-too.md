@@ -52,7 +52,7 @@ takes its place.
   order of the two waits makes no difference there. A stick or a hard disk takes longer.
 - If one of the two waits fails, the save fails although the new text is in the file. The tab stays unsaved,
   and the next save asks first, as after any save that has failed (ADR-0271). If the tab is gone by then, the
-  text comes back as a new one (ADR-0249).
+  text comes back as a new one (ADR-0274).
 - On FAT, exFAT, f2fs and bcachefs, the date on which a file was created becomes that of the save now, as
   ADR-0236 says for every swap. Before, it stayed. Windows shows this date in the properties of a file.
 - Desktops mount FAT in a way that shows only `.bat`, `.com` and `.exe` files as executable (`showexec`). After

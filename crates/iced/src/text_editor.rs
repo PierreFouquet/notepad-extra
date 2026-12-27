@@ -3829,8 +3829,9 @@ mod tests {
     }
 
     /// After scrolling sideways, a click on a line number goes to the start of the row and
-    /// shows it, also if the hand moves a little. At the edge of the text, when there are no
-    /// line numbers, a click takes the character there (#318).
+    /// shows it, also if the hand moves a little. A right-click there and a click below the
+    /// editor leave the view alone. At the edge of the text, when there are no line numbers, a
+    /// click takes the character there (#318).
     #[test]
     fn a_click_on_a_line_number_goes_to_the_start_of_the_row() {
         for moved_by in [0.0, 2.0] {
@@ -3839,6 +3840,19 @@ mod tests {
             window.drag(click, click);
             let (_, start) = window.caret_and_text();
             window.scroll_sideways(200.0);
+            let (_, away) = window.caret_and_text();
+            for (button, y, x) in [
+                (mouse::Button::Right, 15.0, 100.0),
+                (mouse::Button::Left, 230.0, 140.0),
+            ] {
+                let at = Point::new(10.0, y);
+                window.mouse(&[(mouse::Event::ButtonPressed(button), at)]);
+                // The click outside takes the focus away, and one in the text brings it back.
+                window.drag(Point::new(x, 15.0), Point::new(x, 15.0));
+                let (_, text) = window.caret_and_text();
+                let what = format!("{button:?} at {at}");
+                assert!(begins_at(text, away), "{what}: from {away} to {text}");
+            }
             window.drag(Point::new(10.0, 15.0), Point::new(10.0 + moved_by, 15.0));
             let cursor = window.content.cursor();
             assert_eq!((cursor.position.line, cursor.position.column), (0, 0));
@@ -4687,12 +4701,13 @@ mod tests {
 
     /// The text is cut off a pixel before its left edge, because a letter can reach a little
     /// over it, as this one does with its accent in the app's own font. Scrolled sideways, it is
-    /// cut off right at the edge, or a strip of the letter before would be there (#411).
+    /// cut off right at the edge, or a strip of the letter before would be there. On the right,
+    /// the text goes on to the last pixel of the text area (#411).
     #[test]
     fn a_letter_may_reach_a_pixel_over_the_left_edge() {
         use iced_core::renderer::Headless;
         load_own_fonts();
-        let mut window = Window::new(&format!("\u{38e}{}", "m".repeat(500)));
+        let mut window = Window::new(&format!("\u{38e}{}", "\u{2588}".repeat(500)));
         let font = iced::Font::with_name(crate::fonts::BUNDLED_FAMILY);
         window.renderer = iced::Renderer::new(font, Pixels(16.0));
         window.line_numbers = false;
@@ -4706,9 +4721,11 @@ mod tests {
             let mut rows = (10..60).map(|y| &picture[y * 400..][columns.clone()]);
             rows.any(|row| row.iter().any(|pixel| *pixel != [255; 4]))
         };
-        // The text area begins at 5.
+        // The text area goes from 5 to 395.
         assert!(!drawn(&mut window, 2..4), "too much of the letter");
         assert!(drawn(&mut window, 4..5), "the accent is cut off");
+        assert!(drawn(&mut window, 394..395), "the last pixel is cut off");
+        assert!(!drawn(&mut window, 395..399), "too much on the right");
         window.scroll_sideways_from(10.0, 100.0);
         assert!(!drawn(&mut window, 2..5), "a strip of the letter before");
         assert!(drawn(&mut window, 5..30), "no text");

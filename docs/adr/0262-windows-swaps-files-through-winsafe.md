@@ -1,0 +1,78 @@
+# ADR-0262: On Windows, a save lets the system swap the files, through the winsafe crate
+
+Status: accepted
+Date: 2026-12-26
+Issue: #397
+Governs: crates/core/Cargo.toml, crates/core/src/io.rs
+
+## Context
+
+On Linux, a save writes a new file and renames it to the name of the old one (ADR-0236). On Windows a
+renamed file would lose the access rights, the creation time and the extra streams of the old one. A
+stream is a second content under the same name. Windows keeps in one, for example, that a file was
+downloaded. So a save on Windows still emptied the old file and then filled it, and a full disk or a
+crash cut the text off.
+
+Windows has a function for this, `ReplaceFileW`. It swaps the new file in and gives it what belonged to
+the old one. But our own code allows no `unsafe`, and Rust's standard library does not offer this
+function. The crates `tempfile`, `atomicwrites` and `atomic-write-file` only rename, and Microsoft's own
+crates have the function only as `unsafe`.
+
+## Decision
+
+On Windows, `notepad-core` uses the crate `winsafe`, with its feature `kernel` and nothing else. No other
+system gets it.
+
+A save writes a new file beside the old one, waits until it is on the drive, and lets `ReplaceFileW` swap
+the two. It always names a path for the old file. By Microsoft's description the old text would otherwise
+be gone if the swap fails halfway. After a good swap, the save deletes the old file there. If Windows
+stops after it has moved the old file away (error 1177), the save gives it its name back.
+
+A save swaps only where nothing is known to get lost. In all other cases it writes into the old file as
+before:
+
+- The drive does not have the file system NTFS, or it is not in or at this computer. A server can call
+  its drive NTFS too, so the kind of drive counts as well.
+- The file has a second name (a hard link).
+- Another program has the file open, whatever it does with it. After a swap it would go on with the old
+  one.
+- The file has any other mark than "hidden", "system", "changed since the last backup" and "not in the
+  search index", for example because it is compressed, encrypted or stored in a cloud. The same goes if a
+  new file in this folder does not get the same marks as the old one.
+- The file's path is not valid Unicode, because `winsafe` takes paths as text.
+- No new file can be made in the folder, or Windows refuses the swap because a program has just opened one
+  of the two files.
+
+If the new file cannot be written or swapped in for any other reason, such as a full disk, the save fails
+and the old file stays.
+
+## Consequences
+
+- On an NTFS drive in the computer, a file always holds the whole old text or the whole new one, except in
+  the cases above.
+- Windows swaps in two steps: it renames the old file, then the new one. For that moment there is no file
+  under the name. If the app or the computer stops right then, both texts are whole, but under names such as
+  `notes.txt.525d152d2504878b.tmp` (new) and `notes.txt.525d152d2504878b.old.tmp` (old). The app does not
+  put that right at the next start. A crash at another moment of a save can leave one of the two behind.
+- Another program that looks for the file in that moment does not find it. Our own watch looks at a file
+  only after its folder has been quiet for a moment (ADR-0045), and not while its tab is being saved. If a
+  second tab still finds it missing, the end of the swap makes it look again.
+- The new file belongs to the user who saves. If the old one belonged to somebody else, that is lost,
+  although the access rights stay. By Microsoft's description, `ReplaceFileW` does not keep the owner, and
+  `winsafe` with this feature cannot show it. The same goes for the settings that log each access, and
+  probably for the extended attributes in which the Linux subsystem of Windows (WSL) keeps permissions.
+- Windows hides from most programs that a file is kept in a cloud, once it is on the computer. So a save
+  can swap such a file, for example in a OneDrive folder. Nobody has tried that yet.
+- Until the swap, the new file has the access rights that the folder gives it. While it is written nobody
+  else can open it. But if the app stops in the middle of a save, whoever may read files in this folder can
+  read what is left behind, even if the file itself was for fewer people.
+- A save needs room for the old and the new text at the same time, as on Linux.
+- If a virus scanner has the file open at that moment, this one save writes into the old file, and a crash
+  can cut it off.
+- `winsafe` 0.0.29 is pure Rust, brings no other crate, and its licence (MIT) fits. It is new in the
+  lockfiles and in Gentoo's list of downloads, but in no Linux package. While its version starts with 0.0,
+  cargo takes no newer one by itself, because each can change its functions. Raising it is a change of its
+  own.
+- Drives with ReFS, which include Microsoft's "Dev Drive", FAT and exFAT, and all network drives still
+  save as before. Each can follow once it was tried (ADR-0241, #437).
+- On macOS nothing changes.

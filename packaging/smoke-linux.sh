@@ -207,6 +207,13 @@ as_user() {
     timeout "$UP_SECONDS" "${@:2}"
 }
 
+# has_licences <command...>: the command writes the file of the third-party licences
+# as the package carries it, which must be the one in the repository (#204).
+has_licences() {
+  "$@" | cmp - "$ROOT/packaging/THIRD-PARTY-LICENSES.txt" ||
+    fail "the package lacks the third-party licences, or has others"
+}
+
 # Start the command on both display servers, and on X11 with the name of a Wayland
 # display that is gone, which must not keep the app from X11 (#192).
 launch_everywhere() {
@@ -226,6 +233,9 @@ smoke_appimage() {
   appimage="$(built "$WORK"/unpacked/*)"
   # No chmod: a user double-clicks what the archive holds.
   [ -x "$appimage" ] || fail "the unpacked $(basename "$appimage") is not executable"
+  local licences=usr/share/licenses/notepad-extra/THIRD-PARTY-LICENSES.txt
+  (cd "$WORK" && "$appimage" --appimage-extract "$licences" >/dev/null)
+  has_licences cat "$WORK/squashfs-root/$licences"
   # FUSE needs the device, open to every user as udev leaves it on a desktop, and the
   # right to mount, which a container lacks.
   start_container "the libraries of a desktop" "$DESKTOP_LIBRARIES && chmod 666 /dev/fuse" \
@@ -256,6 +266,9 @@ case "$FORMAT" in
     start_container "the .deb" \
       'apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends /pkg/*.deb' \
       -v "$(dirname "$PACKAGE"):/pkg:ro"
+    # Read from the package: an image can leave out /usr/share/doc when it installs.
+    has_licences "${ENGINE[@]}" exec "$CONTAINER" sh -c \
+      'dpkg-deb --fsys-tarfile /pkg/*.deb | tar -xO --wildcards "*usr/share/doc/notepad-extra/THIRD-PARTY-LICENSES.txt"'
     launch_everywhere deb -- notepad-extra
     ;;
   rpm)
@@ -268,6 +281,7 @@ case "$FORMAT" in
         zypper --non-interactive install --no-recommends --allow-unsigned-rpm /pkg/*.rpm
       else dnf install -y --refresh --nogpgcheck --setopt=install_weak_deps=False /pkg/*.rpm; fi' \
       -v "$(dirname "$PACKAGE"):/pkg:ro"
+    has_licences "${ENGINE[@]}" exec "$CONTAINER" cat /usr/share/licenses/notepad-extra/THIRD-PARTY-LICENSES.txt
     launch_everywhere rpm -- notepad-extra
     ;;
   appimage)

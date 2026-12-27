@@ -32,6 +32,9 @@ hdiutil attach -nobrowse -readonly -mountpoint "$WORK/image" "${DMGS[0]}" >/dev/
 APP="$WORK/Notepad Extra.app"
 ditto "$WORK/image/Notepad Extra.app" "$APP"
 
+cmp "$APP/Contents/Resources/THIRD-PARTY-LICENSES.txt" "$ROOT/packaging/THIRD-PARTY-LICENSES.txt" ||
+  fail "the app lacks the third-party licences, or has others" # (#204)
+
 # The check behind the "is damaged and can't be opened" dialog (ADR-0091). An app signed
 # only by the linker fails it with "code has no resources but signature indicates they
 # must be present".

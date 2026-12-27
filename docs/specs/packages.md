@@ -28,6 +28,8 @@ GitHub in the [spec for releases](releases.md).
   (ADR-0179).
 - It describes the app in the same words as the others.
 - It carries the text of the licence. The bare `.exe` cannot; its About panel names the licence.
+- It carries `THIRD-PARTY-LICENSES.txt`, the licence texts of what is built into the app, next to our
+  licence (in the `.deb` next to the copyright file). The bare `.exe` does not yet (#204).
 - It holds nothing that only tests need (ADR-0213).
 - It is made by one of the scripts in `packaging/`, with tools of a pinned version (ADR-0182,
   ADR-0085).
@@ -81,7 +83,7 @@ GitHub in the [spec for releases](releases.md).
   each one track them.
 - Paid signatures for Windows and macOS (ADR-0186, ADR-0091).
 - A portable version that keeps its settings next to the program (#24).
-- The licence texts of the crates and the font inside the packages (#204).
+- The licence texts of other people's code in the portable `.exe` (#204).
 
 ## Acceptance
 
@@ -94,7 +96,9 @@ GitHub in the [spec for releases](releases.md).
   engine, and no condition in it switches a download off.
 - Libraries: `both_linux_packages_declare_every_library_opened_at_runtime`.
 - Words, licence and version: `every_package_describes_the_app_in_the_same_words`,
-  `every_package_carries_the_licence`, `shipped_metadata_matches_the_crate_version`.
+  `every_package_carries_the_licences`, `shipped_metadata_matches_the_crate_version`.
+- The licence texts of other people's code: `every_package_carries_the_licences`, and the
+  `smoke-*` scripts compare the file in the package with the one in the repository.
 - The man page: `tests::the_man_page_names_every_shortcut`.
 - Tools: `the_packaging_tools_are_installed_at_their_pinned_versions`.
 - C runtime on Windows: `the_windows_exe_carries_its_own_c_runtime`.

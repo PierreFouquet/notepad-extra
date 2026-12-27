@@ -53,18 +53,25 @@ because a change in the text or another tab would have to be taken out of that o
 - A new text field that should have its own Undo has to be in `FindField`. Otherwise Ctrl+Z changes the
   document while the caret is in it.
 - While the app is busy, iced hands over several events at once, and the widgets still show the window from
-  before the first one. So a key after a shortcut or a click, and a click after a key, wait in this widget
-  until the window is made anew (#432). What comes after them waits too, so the order stays. Ctrl+C and
-  Ctrl+X take what is selected at once and not with a message, so they wait for every message before them.
+  before the first one. So a key after a shortcut or a click, and a click after either of them, wait in this
+  widget until the window is made anew (#432). What comes after them waits too, so the order stays. Only a
+  frame does not wait, or an input method would be switched off for a moment. Ctrl+C and Ctrl+X take what is
+  selected at once and not with a message, so they wait for every message before them.
+- The second click of a double-click does not wait for the first. It is for what the user saw, and not for
+  what has come to that place. iced itself says what a double-click is, so the widgets see the same ones.
 - A click counts where the pointer was when it was made. iced only says where it is after all events, so this
   widget follows it.
+- iced gives an open list or menu all events that have arrived before it gives the window the first one. So
+  this widget keeps them back from it, and gives it each event itself when its turn comes. Otherwise a letter
+  typed right before a click on `Select All` would take the place of the whole text.
 - What the window itself reports comes through this widget too: a dropped file, a new size, the request to
   close. From a subscription it overtook the keys that waited, and the window closed without asking about
-  them. Only the mouse wheel still comes from there, because an open list keeps it for itself (ADR-0072).
-- Some things still do not keep to the order. An open list or right-click menu gets all events first, so a
-  letter typed right before the click that closes it can end up in the text. And what is done in the
-  background is ready whenever it is ready: a letter typed at the moment when a file has been read goes into
-  its new tab, and one typed right after `Paste` in the right-click menu can end up before the pasted text.
+  them. Only the mouse wheel still comes from there (ADR-0072).
+- Some things still do not keep to the order. What is done in the background is ready whenever it is ready: a
+  letter typed at the moment when a file has been read goes into its new tab, and one typed right after
+  `Paste` in the right-click menu can end up before the pasted text (#525). After a double-click on `Find`
+  in a busy app, nothing has the keyboard (#526). And the view does not go back to the caret for a letter
+  typed right after scrolling (#527).
 - A key after a letter does not wait. Nor does one after zooming, `F3`, or Undo and Redo in the text: they
   leave the keyboard where it is, and while the key is held they come faster than a long text can be
   drawn. A new shortcut of that kind belongs on their list in `keyboard.rs`.

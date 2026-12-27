@@ -35,6 +35,8 @@ open. While the About panel is open, only Escape works; see [About and links](ab
   it was made. So a letter typed right after Ctrl+Z is not what it takes back (ADR-0237), what is typed right
   after Ctrl+F goes into the search field, and Ctrl+X right after Ctrl+A cuts everything. The same goes for
   what is typed right after a click, such as the one on `About` or on a dropdown.
+- While the app is busy, the second click of a double-click goes to what the first one was on, and not to
+  what has come to that place.
 - Closing the window or dropping a file onto it keeps its place in this order too, so the app asks about what
   was typed right before.
 - A file opens as soon as it has been read. What is typed at that moment goes into its tab.
@@ -128,6 +130,11 @@ open. While the About panel is open, only Escape works; see [About and links](ab
   instead of selecting everything.
 - #367: Ctrl+Q does nothing where the Q key types a sign, as on a Greek keyboard. On a few keyboards, such
   as the Armenian one, only the number pad has the signs for zooming.
+- #525: while the app is busy, what is typed right after `Paste` in the right-click menu can end up in
+  front of the pasted text.
+- #526: after a double-click on `Find` while the app is busy, nothing that is typed arrives until a click in
+  the text.
+- #527: a letter typed right after scrolling while the app is busy is in the text, but out of sight.
 - #300: how many spaces Shift+Tab takes for one level cannot be changed.
 - #311: after a double-click, Shift with an arrow key goes on by whole words, so the selection stays
   as it is until the caret reaches the end of the word.
@@ -177,7 +184,13 @@ open. While the About panel is open, only Escape works; see [About and links](ab
   `keyboard::tests::ctrl_c_and_ctrl_x_take_what_the_keys_before_them_have_selected`,
   `keyboard::tests::closing_the_window_asks_about_what_was_typed_right_before`,
   `keyboard::tests::what_the_window_reports_keeps_its_place_between_the_keys`,
-  `keyboard::tests::two_clicks_at_once_both_go_to_what_was_there`,
+  `keyboard::tests::a_double_click_goes_to_what_was_there`,
+  `keyboard::tests::a_click_right_after_another_one_goes_to_what_is_there_then`,
+  `keyboard::tests::a_click_in_an_open_menu_keeps_its_place_and_its_turn`,
+  `keyboard::tests::a_click_on_a_tab_is_none_on_the_one_that_the_pointer_goes_to`,
+  `keyboard::tests::the_pointer_is_where_the_finger_is`,
+  `keyboard::tests::an_input_method_stays_on_while_keys_wait`,
+  `keyboard::tests::many_moves_behind_a_click_that_waits_cost_little`,
   `keyboard::tests::keys_that_wait_come_before_new_ones`,
   `keyboard::tests::a_shortcut_that_is_held_does_not_wait_for_each_step_to_be_drawn`.
 - Other keyboards: `tests::a_letter_that_is_not_latin_counts_as_the_place_of_its_key`,
@@ -236,4 +249,5 @@ open. While the About panel is open, only Escape works; see [About and links](ab
 | #223 | Tab types a tab character; with several lines selected Tab indents them and Shift+Tab takes one level away, as in Notepad++ | accepted |
 | #223 | Shift+Tab with nothing selected, or with a selection within one line, takes one level away from the caret's line | accepted |
 | #432 | What is typed right after a shortcut or a click goes to where the cursor is after it, even while the app is busy | accepted |
+| #335 | On a busy computer, a quick drag starts at the letter on which the button was pressed, and a click counts on what was under the pointer when it was made | accepted |
 | #367 | A digit or a sign that a key types only with Shift counts in a shortcut while Shift is held, such as the `0` for Ctrl+`0` on a French keyboard. The `0` of the number pad counts with Num Lock on | accepted |

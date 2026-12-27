@@ -2081,6 +2081,18 @@ mod tests {
         update(state, file_loaded(path, content, Some(disk)));
     }
 
+    /// The file of document `id` was read again and holds `content`, as UTF-8 and without
+    /// a byte that could not be read. `disk` is its fingerprint.
+    fn file_reloaded(id: TabId, content: impl Into<String>, disk: Option<DiskMeta>) -> Message {
+        Message::FileReloaded {
+            id,
+            content: content.into(),
+            encoding: FileEncoding::default(),
+            lossy: false,
+            disk,
+        }
+    }
+
     /// The write of `content` to `path` for document `id` is done, as UTF-8. `disk` is
     /// the fingerprint of the file after that.
     fn file_saved(
@@ -2416,14 +2428,8 @@ mod tests {
 
     /// The file of document `id` was read again and holds `text`.
     fn load_again(state: &mut State, id: TabId, text: &str) {
-        let reloaded = Message::FileReloaded {
-            id,
-            content: text.into(),
-            encoding: FileEncoding::default(),
-            lossy: false,
-            disk: Some(meta(9, text.len() as u64)),
-        };
-        update(state, reloaded);
+        let disk = Some(meta(9, text.len() as u64));
+        update(state, file_reloaded(id, text, disk));
     }
 
     /// The user picks `path` for document `id` in the save dialog.
@@ -2551,16 +2557,7 @@ mod tests {
         update(&mut s, Message::Edited("new".into()));
         let save = update(&mut s, Message::SaveRequested);
         let id = s.active_doc().id;
-        update(
-            &mut s,
-            Message::FileReloaded {
-                id,
-                content: "old".into(),
-                encoding: FileEncoding::default(),
-                lossy: false,
-                disk: None,
-            },
-        );
+        update(&mut s, file_reloaded(id, "old", None));
         update(&mut s, write_done(&save));
         assert_eq!(s.active_doc().content(), "old");
         assert!(s.active_doc().dirty());
@@ -5056,16 +5053,7 @@ mod tests {
         assert_eq!(s.active_doc().content(), "old");
         assert_eq!(s.active_doc().disk_status, DiskStatus::Modified(meta(2, 3)));
         // The shell sends back the new text and the new fingerprint.
-        update(
-            &mut s,
-            Message::FileReloaded {
-                id,
-                content: "new from disk".into(),
-                encoding,
-                lossy: false,
-                disk: Some(meta(2, 3)),
-            },
-        );
+        update(&mut s, file_reloaded(id, "new from disk", Some(meta(2, 3))));
         assert_eq!(s.active_doc().content(), "new from disk");
         assert_eq!(s.active_doc().disk_status, DiskStatus::InSync);
         assert_eq!(s.active_doc().disk_meta(), Some(&meta(2, 3)));
@@ -5403,12 +5391,8 @@ mod tests {
         type End = fn(TabId) -> Message;
         let ends: [(&str, End); 3] = [
             ("saved", |id| Message::OverwriteConfirmed { id, look: None }),
-            ("loaded again", |id| Message::FileReloaded {
-                id,
-                content: "new".into(),
-                encoding: FileEncoding::default(),
-                lossy: false,
-                disk: Some(meta(2, 9)),
+            ("loaded again", |id| {
+                file_reloaded(id, "new", Some(meta(2, 9)))
             }),
             ("has its old content back", |id| {
                 disk_changed(id, Ok(meta(1, 3)))
@@ -8104,14 +8088,7 @@ mod tests {
                         w.learn(&s, id, &path, Some(content.clone()));
                         let saved = w.texts.iter().filter(|(tab, _)| *tab == id);
                         w.replaced.extend(saved.cloned());
-                        let encoding = FileEncoding::default();
-                        let read = Message::FileReloaded {
-                            id,
-                            content,
-                            encoding,
-                            lossy: false,
-                            disk,
-                        };
+                        let read = file_reloaded(id, content, disk);
                         w.send(&mut s, read)?;
                     }
                 }
@@ -8356,16 +8333,7 @@ mod tests {
             )
             .is_empty()
         );
-        update(
-            &mut s,
-            Message::FileReloaded {
-                id: closed,
-                content: "from disk".into(),
-                encoding: FileEncoding::default(),
-                lossy: false,
-                disk: Some(meta(2, 9)),
-            },
-        );
+        update(&mut s, file_reloaded(closed, "from disk", Some(meta(2, 9))));
         let doc = s.active_doc();
         assert_eq!(doc.disk_status, DiskStatus::Modified(meta(4, 9)));
         assert_eq!(doc.disk, Some(meta(3, 3)));
@@ -9413,13 +9381,7 @@ mod tests {
                     }
                     Rewrite::Reload(content) => {
                         let id = s.active_doc().id;
-                        update(&mut s, Message::FileReloaded {
-                            id,
-                            content,
-                            encoding: FileEncoding::default(),
-                            lossy: false,
-                            disk: None,
-                        });
+                        update(&mut s, file_reloaded(id, content, None));
                         rebaseline(&s, &mut saved);
                         // The file still gets the text from before.
                         let of_doc = running.iter_mut().filter(|(doc, ..)| *doc == id);

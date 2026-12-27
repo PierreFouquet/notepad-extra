@@ -58,7 +58,7 @@ index e1edbd2..8a4eece 100644
 -[profile.test]
 -opt-level = 1
 diff --git a/src/buffer.rs b/src/buffer.rs
-index 369f861..6b940df 100644
+index 369f861..88648f0 100644
 --- a/src/buffer.rs
 +++ b/src/buffer.rs
 @@ -260,7 +260,8 @@ impl Buffer {
@@ -86,7 +86,7 @@ index 369f861..6b940df 100644
          let old_scroll = self.scroll;
  
          loop {
-@@ -493,30 +502,43 @@ impl Buffer {
+@@ -493,30 +502,47 @@ impl Buffer {
          font_system: &mut FontSystem,
          cursor: Cursor,
      ) -> Option<LayoutCursor> {
@@ -96,38 +96,43 @@ index 369f861..6b940df 100644
 +        let mut starts = None;
 +        let mut before = None;
          for (layout_i, layout_line) in layout.iter().enumerate() {
-             for (glyph_i, glyph) in layout_line.glyphs.iter().enumerate() {
+-            for (glyph_i, glyph) in layout_line.glyphs.iter().enumerate() {
 -                let cursor_end =
 -                    Cursor::new_with_affinity(cursor.line, glyph.end, Affinity::Before);
 -                let cursor_start =
 -                    Cursor::new_with_affinity(cursor.line, glyph.start, Affinity::After);
 -                let (cursor_left, cursor_right) = if glyph.level.is_ltr() {
 -                    (cursor_start, cursor_end)
++            let mut glyph_i = 0;
++            // A letter can have several glyphs, such as one for each accent.
++            for letter in layout_line.glyphs.chunk_by(|a, b| a.start == b.start) {
++                let glyph = &letter[0];
++                let next_i = glyph_i + letter.len();
 +                // The glyphs of a row are in the order in which its line runs.
 +                let (start_i, end_i) = if glyph.level.is_rtl() == rtl {
-+                    (glyph_i, glyph_i + 1)
++                    (glyph_i, next_i)
                  } else {
 -                    (cursor_end, cursor_start)
-+                    (glyph_i + 1, glyph_i)
++                    (next_i, glyph_i)
                  };
 -                if cursor == cursor_left {
 -                    return Some(LayoutCursor::new(cursor.line, layout_i, glyph_i));
 -                }
 -                if cursor == cursor_right {
 -                    return Some(LayoutCursor::new(cursor.line, layout_i, glyph_i + 1));
++                glyph_i = next_i;
 +                if glyph.start == cursor.index {
 +                    let place = LayoutCursor::new(cursor.line, layout_i, start_i);
 +                    if cursor.affinity == Affinity::After {
 +                        return Some(place);
 +                    }
-+                    // A letter can have several glyphs. It starts at the first one.
-+                    starts = starts.or(Some(place));
++                    starts = Some(place);
 +                } else if glyph.start < cursor.index {
 +                    let place = LayoutCursor::new(cursor.line, layout_i, end_i);
 +                    if cursor.affinity == Affinity::Before && glyph.end == cursor.index {
 +                        return Some(place);
 +                    }
-+                    if before.map_or(true, |(start, _)| start <= glyph.start) {
++                    if before.map_or(true, |(start, _)| start < glyph.start) {
 +                        before = Some((glyph.start, place));
 +                    }
                  }
@@ -145,7 +150,7 @@ index 369f861..6b940df 100644
      }
  
      /// Shape the provided line index and return the result
-@@ -993,6 +1015,8 @@ impl Buffer {
+@@ -993,6 +1019,8 @@ impl Buffer {
      ) -> Option<(Cursor, Option<i32>)> {
          match motion {
              Motion::LayoutCursor(layout_cursor) => {
@@ -154,7 +159,7 @@ index 369f861..6b940df 100644
                  let layout = self.line_layout(font_system, layout_cursor.line)?;
  
                  let layout_line = match layout.get(layout_cursor.layout) {
-@@ -1005,16 +1029,17 @@ impl Buffer {
+@@ -1005,16 +1033,17 @@ impl Buffer {
                      },
                  };
  
@@ -182,7 +187,7 @@ index 369f861..6b940df 100644
  
                  if cursor.line != layout_cursor.line
                      || cursor.index != new_index
-@@ -1114,6 +1139,9 @@ impl Buffer {
+@@ -1114,6 +1143,9 @@ impl Buffer {
                  } else if layout_cursor.line > 0 {
                      layout_cursor.line -= 1;
                      layout_cursor.layout = usize::MAX;
@@ -192,7 +197,7 @@ index 369f861..6b940df 100644
                  }
  
                  if let Some(cursor_x) = cursor_x_opt {
-@@ -1143,6 +1171,9 @@ impl Buffer {
+@@ -1143,6 +1175,9 @@ impl Buffer {
                  } else if layout_cursor.line + 1 < self.lines.len() {
                      layout_cursor.line += 1;
                      layout_cursor.layout = 0;
@@ -202,7 +207,36 @@ index 369f861..6b940df 100644
                  }
  
                  if let Some(cursor_x) = cursor_x_opt {
-@@ -1250,9 +1281,10 @@ impl Buffer {
+@@ -1227,18 +1262,28 @@ impl Buffer {
+                 match lines.cmp(&0) {
+                     cmp::Ordering::Less => {
+                         for _ in 0..-lines {
++                            let from = cursor;
+                             (cursor, cursor_x_opt) =
+                                 self.cursor_motion(font_system, cursor, cursor_x_opt, Motion::Up)?;
++                            // NOTEPAD-EXTRA(#499): in the first row, looking for it again is no use
++                            if cursor == from {
++                                break;
++                            }
+                         }
+                     }
+                     cmp::Ordering::Greater => {
+                         for _ in 0..lines {
++                            let from = cursor;
+                             (cursor, cursor_x_opt) = self.cursor_motion(
+                                 font_system,
+                                 cursor,
+                                 cursor_x_opt,
+                                 Motion::Down,
+                             )?;
++                            // NOTEPAD-EXTRA(#499): the same in the last row
++                            if cursor == from {
++                                break;
++                            }
+                         }
+                     }
+                     cmp::Ordering::Equal => {}
+@@ -1250,9 +1295,10 @@ impl Buffer {
                      cursor.index = line
                          .text()
                          .unicode_word_indices()

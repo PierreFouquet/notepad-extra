@@ -237,7 +237,10 @@ The keys are in [Keyboard shortcuts](keyboard-shortcuts.md).
   `text_editor::tests::a_key_goes_on_from_the_row_and_the_place_of_the_caret`,
   `text_editor::tests::a_key_goes_on_from_its_row_where_no_glyph_starts_or_ends`,
   `text_editor::tests::down_and_up_keep_the_place_in_a_word_that_runs_against_its_line`,
-  `text_editor::tests::up_and_down_from_a_first_letter_of_several_glyphs_go_to_the_start`.
+  `text_editor::tests::up_and_down_from_a_first_letter_of_several_glyphs_go_to_the_start`,
+  `text_editor::tests::down_and_up_keep_the_place_beside_a_letter_of_several_glyphs`,
+  `text_editor::tests::a_page_key_goes_to_the_first_or_the_last_row_and_keeps_the_column`,
+  `text_editor::tests::a_page_key_with_nowhere_to_go_costs_no_more_than_an_arrow_key`.
 - Selection: `text_editor::tests::selection_bounds_cover_what_is_selected_and_not_where_the_click_was`,
   `ui_tests::a_text_operation_after_a_double_or_triple_click_changes_what_is_selected`,
   `tests::buffer_sync::the_buffer_always_holds_the_documents_text`.
@@ -303,4 +306,4 @@ The keys are in [Keyboard shortcuts](keyboard-shortcuts.md).
 | #412 | The whole window is also drawn again when several messages come in between two frames, as with a step of the mouse wheel or while typing fast (ADR-0072) | accepted |
 | #374 | A selected line break shows as a narrow block at the end of its line, so a selected empty line looks selected too | accepted |
 | #230 | Near the right or the bottom edge of the window, the right-click menu opens to the other side of the pointer, so that it is not cut off | accepted |
-| #499 | After Home and Ctrl+End, Down leaves the caret at the end of the text. It no longer jumps to the start of the last line | accepted |
+| #499 | After Home and Ctrl+End, Down leaves the caret at the end of the text. It no longer jumps to the start of the last line. In lines with Hebrew or Arabic words, Up and Down no longer go one letter too far | accepted |

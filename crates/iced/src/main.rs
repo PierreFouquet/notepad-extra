@@ -1684,8 +1684,15 @@ impl Shell {
             // The save dialog was cancelled. The core has to know, so that it forgets a
             // "save before closing". Otherwise a later, unrelated save would close the
             // tab (#31).
+            // But a question about overwriting can have come up meanwhile. It is still
+            // there to answer, so the core is not told (#575).
             Message::SavePicked { id, path: None } => {
-                self.apply_core(core::Message::SaveAbandoned { id }, Resync::No)
+                let asks = |q: &Question| matches!(q, Question::Overwrite(save) if save.id == id);
+                if self.questions.iter().any(asks) {
+                    Task::none()
+                } else {
+                    self.apply_core(core::Message::SaveAbandoned { id }, Resync::No)
+                }
             }
 
             Message::Saved {
@@ -2959,9 +2966,9 @@ impl Shell {
             .docs
             .iter()
             .map(|doc| {
-                // `dirty()` only reads a flag (#126). Only the marker, and a name that
+                // `unsaved()` only reads flags (#126). Only the marker, and a name that
                 // is not UTF-8, need a new string.
-                if doc.dirty() {
+                if doc.unsaved() {
                     Cow::Owned(format!("{} \u{2022}", doc.title()))
                 } else {
                     doc.title()
@@ -11269,6 +11276,35 @@ mod tests {
     }
 
     #[test]
+    fn a_closed_file_picker_leaves_the_question_that_came_up_meanwhile() {
+        // Regression (#575): the tab has the loaded text, so only the question keeps it
+        // open.
+        let (mut shell, _) = Shell::new();
+        let id = open_file(&mut shell, "/tmp/note.txt", "hello");
+        checked(&mut shell, id, Some(changed_meta()));
+        let _ = shell.update(Message::SaveTabAs(id));
+        let _ = shell.update(Message::Save);
+        let _ = shell.update(Message::SavePicked { id, path: None });
+        assert_eq!(overwrite_question(&shell), Some(id));
+        assert!(shell.core.is_unsaved(id));
+        let _ = answer_overwrite(&mut shell, OverwriteChoice::Cancel);
+        assert!(!shell.core.is_unsaved(id));
+    }
+
+    #[test]
+    fn reopening_asks_while_the_app_asks_about_overwriting_the_file() {
+        // Regression (#575): the loaded text, which the user has just wanted to save, was
+        // replaced without a word.
+        let (mut shell, _) = Shell::new();
+        let id = open_file(&mut shell, "/tmp/note.txt", "hello");
+        checked(&mut shell, id, Some(changed_meta()));
+        let _ = shell.update(Message::Save);
+        let _ = shell.update(reload_result("/tmp/note.txt", id, "other", false));
+        assert_eq!(shell.asks_to_load().len(), 1);
+        assert_eq!(shell.core.active_doc().content(), "hello");
+    }
+
+    #[test]
     fn cancelling_the_overwrite_question_calls_off_the_close_that_waits_for_it() {
         let (mut shell, _) = Shell::new();
         let id = open_edited_and_changed(&mut shell, "/tmp/note.txt");
@@ -11657,6 +11693,7 @@ mod tests {
         let _ = shell.update(Message::Save);
         assert_eq!(overwrite_question(&shell), Some(id));
         // "Reopen as…" with an encoding that has all of the bytes ends it.
+        let _ = answer_overwrite(&mut shell, OverwriteChoice::Cancel);
         let latin = core::FileEncoding::from_label("Windows-1252").unwrap();
         let _ = shell.update(read(core::Decode::Strict(latin)));
         assert_eq!(shell.core.active_doc().content(), "Ã¼ cafÃ");
@@ -13623,8 +13660,15 @@ mod tests {
                 (
                     "Undo",
                     undoes,
-                    // The file has changed, with or without unsaved changes in the tab.
-                    &["open large.log", "overwrite a.txt"],
+                    // While the app asks about overwriting the file, the tab stays
+                    // unsaved (#575).
+                    &[
+                        "open large.log",
+                        "reopen a.txt",
+                        "close a.txt",
+                        "quit",
+                        "overwrite a.txt",
+                    ],
                 ),
             ] {
                 let (mut shell, [id]) = with_changed_files(["a.txt"]);
@@ -13846,13 +13890,21 @@ mod tests {
                     let mut docs = core.docs.iter().filter(|doc| doc.title() == name);
                     match kind.as_str() {
                         "quit" => core.unsaved().is_empty(),
-                        "close" | "reopen" => !docs.any(|doc| doc.dirty()),
+                        "close" | "reopen" => !docs.any(|doc| doc.unsaved()),
                         "load" | "overwrite" => docs.next().is_none(),
                         _ => false,
                     }
                 };
                 for question in &after {
                     prop_assert!(!has_no_point(question), "{question} stays after {sent}");
+                }
+                // Until the answer, the tab needs a question before it closes (#575).
+                for question in &self.shell.questions {
+                    if let Question::Overwrite(save) = question {
+                        let id = save.id;
+                        let is_covered = core.is_unsaved(id) || core.is_being_saved(id);
+                        prop_assert!(is_covered, "{} can close after {sent}", save.title);
+                    }
                 }
                 for question in before.iter().filter(|q| !after.contains(q)) {
                     if is_answer && *question == before[0] {
@@ -13949,7 +14001,7 @@ mod tests {
                     9..=11 if active.path.is_some() => Message::Save,
                     12..=14 => {
                         let question = format!("close {}", doc.title());
-                        let asks = doc.dirty();
+                        let asks = doc.unsaved();
                         self.send(Message::TabClosed(id))?;
                         let is_first = asked(&self.shell).first() == Some(&question);
                         prop_assert!(is_first || !asks, "{} is not asked", question);
@@ -14192,6 +14244,55 @@ mod ui_tests {
             let mut ends = messages.into_iter();
             assert!(ends.any(|message| update_and_finish(&mut shell, message)));
         }
+    }
+
+    /// Regression (#575): the tab has the loaded text, so it closed at once, and the text
+    /// that the user had just wanted to save was gone.
+    #[test]
+    fn a_tab_does_not_close_while_the_window_asks_about_overwriting_its_file() {
+        let (mut shell, _) = Shell::new();
+        let _ = shell.update(Message::FileRead {
+            file: FileToRead::opening("/tmp/a.txt"),
+            result: read_as("mine"),
+        });
+        let changed = DiskMeta {
+            hash: 1,
+            ..watch::fingerprint(Path::new(""), b"other")
+        };
+        let message = checked(&shell, Some(changed));
+        let _ = shell.update(message);
+        let click = |shell: &mut Shell, button: &str| {
+            let mut ui = after_the_pause(simulator(shell.view()));
+            ui.click(button).expect(button);
+            for message in ui.into_messages().collect::<Vec<_>>() {
+                assert!(!update_and_finish(shell, message), "the app closed");
+            }
+        };
+        let shows = |shell: &Shell, text: &str| simulator(shell.view()).find(text).is_ok();
+        let question = "\u{201c}a.txt\u{201d} changed on disk since you opened it. Overwrite it?";
+        assert!(shows(&shell, "a.txt"));
+        // Not through `click`: the look at the file that follows would report it as gone.
+        let mut ui = simulator(shell.view());
+        ui.click("Save").expect("Save in the toolbar");
+        for message in ui.into_messages().collect::<Vec<_>>() {
+            let _ = shell.update(message);
+        }
+        assert!(shows(&shell, question));
+        assert!(shows(&shell, "a.txt \u{2022}"));
+
+        click(&mut shell, "\u{00d7}");
+        assert!(shows(&shell, "\u{201c}a.txt\u{201d} has unsaved changes."));
+        click(&mut shell, "Cancel");
+        let _ = shell.update(Message::QuitRequested);
+        assert!(shows(&shell, "1 unsaved document."));
+        click(&mut shell, "Cancel");
+        assert!(shows(&shell, question));
+
+        // After "Cancel" all is as it was before "Save".
+        click(&mut shell, "Cancel");
+        assert!(shows(&shell, "a.txt"));
+        click(&mut shell, "\u{00d7}");
+        assert!(shows(&shell, "Untitled"), "the tab has closed");
     }
 
     #[test]

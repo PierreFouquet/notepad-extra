@@ -89,6 +89,9 @@ pub struct Document {
     /// The `revision` of the last load. The text of an older save is not in the tab any more,
     /// and not in its undo history either (#211).
     pub(crate) loaded: u64,
+    /// Whether the app asks whether to overwrite a file with this text, and has no
+    /// answer yet.
+    pub(crate) asks_to_overwrite: bool,
 }
 
 /// Counts for the whole document: two that the status bar shows (ADR-0122), and the
@@ -156,6 +159,7 @@ impl Document {
             outdated: false,
             revision: 0,
             loaded: 0,
+            asks_to_overwrite: false,
         }
     }
 
@@ -243,6 +247,12 @@ impl Document {
             || self.encoding != self.saved.encoding
             || self.outdated
             || matches!(self.disk_status, DiskStatus::Kept(_))
+    }
+
+    /// Whether closing it needs a question: it is [`Document::dirty`], or the app waits
+    /// for an answer about overwriting a file with its text.
+    pub fn unsaved(&self) -> bool {
+        self.dirty() || self.asks_to_overwrite
     }
 
     /// The encoding that the file had when it was last loaded or saved. Another one may

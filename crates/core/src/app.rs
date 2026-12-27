@@ -299,14 +299,14 @@ impl State {
         self.pending_quit.is_some() || !self.pending_close.is_empty()
     }
 
-    /// Whether document `id` is open and has unsaved changes.
+    /// Whether document `id` is open and [unsaved](Document::unsaved).
     pub fn is_unsaved(&self, id: TabId) -> bool {
-        self.docs.iter().any(|d| d.id == id && d.dirty())
+        self.docs.iter().any(|d| d.id == id && d.unsaved())
     }
 
-    /// The documents with unsaved changes.
+    /// The [unsaved](Document::unsaved) documents.
     pub fn unsaved(&self) -> Vec<TabId> {
-        let unsaved = self.docs.iter().filter(|d| d.dirty());
+        let unsaved = self.docs.iter().filter(|d| d.unsaved());
         unsaved.map(|d| d.id).collect()
     }
 
@@ -876,9 +876,15 @@ pub enum Effect {
 
 /// Apply `message` to `state`, returning the effects the shell must run.
 pub fn update(state: &mut State, message: Message) -> Vec<Effect> {
+    let was_asked = state.active_doc().asks_to_overwrite;
     let mut effects = apply(state, message);
     // Any message can end what quitting waits for (#313).
     effects.extend(go_on_quitting(state));
+    // A question about overwriting puts the "•" on a tab that has no other reason for it.
+    let doc = state.active_doc();
+    if doc.asks_to_overwrite != was_asked && !doc.dirty() {
+        effects.extend(title_effect(state));
+    }
     effects
 }
 
@@ -1036,10 +1042,13 @@ fn apply(state: &mut State, message: Message) -> Vec<Effect> {
             state.discarded.clear(); // also if it only asks
             let is_lost = |doc: &&Document| doc.lossy() && doc.path.as_ref() == Some(&path);
             let is_saved = |save: &Save| save.id == Some(id) && save.path == path;
-            match state.docs.iter().find(|d| d.id == id).filter(is_lost) {
-                Some(doc) if !state.saves.iter().any(is_saved) => vec![confirm_overwrite(doc)],
-                _ => Vec::from_iter(write(state, id, path, None)),
-            }
+            let asks = state.docs.iter().any(|d| d.id == id && is_lost(&d))
+                && !state.saves.iter().any(is_saved);
+            Vec::from_iter(if asks {
+                confirm_overwrite(state, id)
+            } else {
+                write(state, id, path, None)
+            })
         }
 
         Message::FileSaved {
@@ -1059,6 +1068,10 @@ fn apply(state: &mut State, message: Message) -> Vec<Effect> {
                 for id in others.collect::<Vec<_>>() {
                     apply(state, Message::DiskChanged { id, meta: Ok(disk) });
                 }
+            }
+            // The shell takes back a question about this tab, so no answer comes.
+            if let Some(doc) = state.doc_mut(id) {
+                doc.asks_to_overwrite = false;
             }
             let mut question = None;
             let saved = state.saves.remove(index).id;
@@ -1178,7 +1191,6 @@ fn apply(state: &mut State, message: Message) -> Vec<Effect> {
                 )));
                 return fx;
             };
-            let question = confirm_overwrite(doc);
             let can_wait = state.saves_all && doc.dirty() && !state.pending_close.contains(&id);
             if let Some(pending) = &mut state.pending_quit {
                 if can_wait {
@@ -1188,7 +1200,7 @@ fn apply(state: &mut State, message: Message) -> Vec<Effect> {
                 }
                 pending.push(id);
             }
-            fx.push(question);
+            fx.extend(confirm_overwrite(state, id));
             fx
         }
 
@@ -1205,6 +1217,9 @@ fn apply(state: &mut State, message: Message) -> Vec<Effect> {
                     .is_some_and(|pending| pending.contains(&id))
             {
                 state.pending_quit = None;
+            }
+            if let Some(doc) = state.doc_mut(id) {
+                doc.asks_to_overwrite = false;
             }
             vec![]
         }
@@ -1271,7 +1286,7 @@ fn apply(state: &mut State, message: Message) -> Vec<Effect> {
                 // Of two tabs with one file, the second one waits too, because the file is
                 // being saved by then. There is a question about it once that is done.
                 let doc = &state.docs[index];
-                if doc.dirty() && !needs_an_answer(state, doc) {
+                if doc.unsaved() && !needs_an_answer(state, doc) {
                     let id = doc.id;
                     pending.push(id);
                     effects.extend(save(state, id));
@@ -1550,7 +1565,7 @@ fn title_effect(state: &State) -> Vec<Effect> {
     let doc = state.active_doc();
     vec![Effect::SetTitle {
         title: doc.title().into_owned(),
-        dirty: doc.dirty(),
+        dirty: doc.unsaved(),
     }]
 }
 
@@ -1588,7 +1603,7 @@ fn save(state: &mut State, id: TabId) -> Option<Effect> {
     state.discarded.clear();
     let doc = state.docs.iter().find(|d| d.id == id)?;
     if needs_an_answer(state, doc) {
-        return Some(confirm_overwrite(doc));
+        return confirm_overwrite(state, id);
     }
     match file_of(state, doc).cloned() {
         Some(path) => {
@@ -1636,11 +1651,17 @@ fn bring_back(state: &mut State, id: TabId, save: &Save, content: String) {
     state.docs.push(doc);
 }
 
-fn confirm_overwrite(doc: &Document) -> Effect {
-    Effect::ConfirmOverwrite {
-        id: doc.id,
+/// Ask whether to overwrite the file of document `id`. Until the answer, the document
+/// counts as unsaved, so that neither its tab nor the app closes without a question
+/// (#575). Every answer ends that: [`write`], [`Message::SaveAbandoned`] and, if the
+/// shell takes the question back, [`Message::FileSaved`].
+fn confirm_overwrite(state: &mut State, id: TabId) -> Option<Effect> {
+    let doc = state.doc_mut(id)?;
+    doc.asks_to_overwrite = true;
+    Some(Effect::ConfirmOverwrite {
+        id,
         title: doc.title().into_owned(),
-    }
+    })
 }
 
 /// The next step of quitting (#69), once nothing in `pending_quit` is being saved any
@@ -1651,12 +1672,13 @@ fn go_on_quitting(state: &mut State) -> Vec<Effect> {
     if state.pending_quit != Some(vec![]) || !state.saves.is_empty() {
         return vec![]; // not quitting, or a save has not ended
     }
-    let is_left = |d: &&Document| d.dirty() && needs_an_answer(state, d);
+    let is_left = |d: &&Document| d.unsaved() && needs_an_answer(state, d);
     if state.saves_all
         && let Some(doc) = state.docs.iter().find(is_left)
     {
-        state.pending_quit = Some(vec![doc.id]);
-        return vec![confirm_overwrite(doc)];
+        let id = doc.id;
+        state.pending_quit = Some(vec![id]);
+        return Vec::from_iter(confirm_overwrite(state, id));
     }
     // The user can go on typing while a question is open, so ask again if something
     // is unsaved now.
@@ -1670,7 +1692,7 @@ fn quit_or_ask(state: &mut State) -> Vec<Effect> {
     state.pending_quit = None;
     state.saves_all = false;
     let is_given_up = |d: &Document| state.discarded.contains(&(d.id, d.revision));
-    if state.docs.iter().any(|d| d.dirty() && !is_given_up(d)) {
+    if state.docs.iter().any(|d| d.unsaved() && !is_given_up(d)) {
         return vec![Effect::ConfirmQuit];
     }
     if state.saves.is_empty() {
@@ -1693,6 +1715,7 @@ fn write(
 ) -> Option<Effect> {
     state.discarded.clear();
     let doc = state.docs.iter_mut().find(|d| d.id == id)?;
+    doc.asks_to_overwrite = false;
     // The newest one of the document counts too: after "Save As" it can have to come back
     // to `path`, although that file is just getting this very text.
     let of_file_or_doc = |save: &&Save| save.path == path || save.id == Some(id);
@@ -1736,7 +1759,7 @@ fn next_write(state: &mut State, path: &Path) -> Option<Effect> {
 fn close_or_ask(state: &mut State, index: usize) -> Option<Effect> {
     let doc = &state.docs[index];
     state.pending_close.retain(|&pending| pending != doc.id);
-    if doc.dirty() {
+    if doc.unsaved() {
         state.discarded.clear();
         return Some(Effect::ConfirmClose { id: doc.id });
     }
@@ -5034,10 +5057,13 @@ mod tests {
         // (ADR-0271).
         assert_eq!(
             update(&mut s, Message::SaveRequested),
-            [Effect::ConfirmOverwrite {
-                id,
-                title: "a.txt".into()
-            }]
+            [
+                ask_to_overwrite(id, "a.txt"),
+                Effect::SetTitle {
+                    title: "a.txt".into(),
+                    dirty: true
+                }
+            ]
         );
     }
 
@@ -5494,8 +5520,8 @@ mod tests {
         let save_asks = |s: &mut State| {
             let fx = update(s, Message::SaveRequested);
             match fx.as_slice() {
-                [Effect::ConfirmOverwrite { .. }] => true,
-                [Effect::WriteFile { .. }] => {
+                [Effect::ConfirmOverwrite { .. }, ..] => true,
+                [Effect::WriteFile { .. }, ..] => {
                     // It fails, so that the tab still knows the file as it was before.
                     update(s, write_failed(&fx));
                     false
@@ -6653,7 +6679,11 @@ mod tests {
         let mut s = State::default();
         load_lossy(&mut s, "/t/old.txt");
         let id = s.active_doc().id;
-        let question = vec![ask_to_overwrite(id, "old.txt")];
+        let title = Effect::SetTitle {
+            title: "old.txt".into(),
+            dirty: true,
+        };
+        let question = vec![ask_to_overwrite(id, "old.txt"), title];
         assert_eq!(update(&mut s, Message::SaveRequested), question);
         // Cancelled, so the next save asks again.
         update(&mut s, Message::SaveAbandoned { id });
@@ -6662,7 +6692,8 @@ mod tests {
         assert_eq!(written(&fx), [id]);
         // The write failed, so the bytes are still there.
         update(&mut s, write_failed(&fx));
-        assert_eq!(update(&mut s, Message::SaveRequested), question);
+        // The tab has its "•" already now.
+        assert_eq!(update(&mut s, Message::SaveRequested), question[..1]);
         update(&mut s, Message::OverwriteConfirmed { id, look: None });
         saved(&mut s, id, "/t/old.txt");
         // Now the file holds what the tab holds.
@@ -6774,6 +6805,194 @@ mod tests {
         assert_eq!(update(&mut s, Message::QuitDiscardAll { counted }), []);
         update(&mut s, Message::SaveAbandoned { id: b });
         assert!(update(&mut s, write_done(&write)).contains(&Effect::Quit));
+    }
+
+    // ---- A file is unsaved while the app asks about overwriting it (#575) ----
+
+    /// A tab with the loaded text, whose file another program has changed. Ctrl+S has asked
+    /// whether to overwrite it.
+    fn asked_about_the_loaded_text(state: &mut State) -> TabId {
+        load_with_meta(state, "/t/a.txt", "mine", meta(1, 4));
+        let id = state.active_doc().id;
+        let meta = Ok(meta(2, 9));
+        update(state, Message::DiskChanged { id, meta });
+        assert!(!state.is_unsaved(id), "nothing to lose yet");
+        assert_eq!(asked(&update(state, Message::SaveRequested)), [id]);
+        id
+    }
+
+    #[test]
+    fn quitting_waits_for_the_answer_about_overwriting() {
+        let mut s = State::default();
+        let id = asked_about_the_loaded_text(&mut s);
+        assert_eq!(
+            update(&mut s, Message::QuitRequested),
+            [Effect::ConfirmQuit]
+        );
+        assert_eq!(s.unsaved(), [id]);
+    }
+
+    #[test]
+    fn closing_the_tab_waits_for_the_answer_about_overwriting() {
+        let mut s = State::default();
+        let id = asked_about_the_loaded_text(&mut s);
+        let fx = update(&mut s, Message::TabClosed(id));
+        assert_eq!(fx, [Effect::ConfirmClose { id }]);
+        assert_eq!(s.active_doc().id, id);
+    }
+
+    #[test]
+    fn save_all_waits_for_the_answer_about_overwriting() {
+        let mut s = State::default();
+        let id = asked_about_the_loaded_text(&mut s);
+        load(&mut s, "/t/b.txt", "old");
+        update(&mut s, Message::Edited("new".into()));
+        assert_eq!(
+            update(&mut s, Message::QuitRequested),
+            [Effect::ConfirmQuit]
+        );
+        let fx = update(&mut s, Message::QuitSaveAll);
+        let fx = update(&mut s, write_done(&fx));
+        assert_eq!(asked(&fx), [id]);
+        assert!(!has_quit(&fx));
+    }
+
+    #[test]
+    fn the_tab_has_a_dot_while_the_app_asks_about_overwriting_its_file() {
+        let mut s = State::default();
+        load_with_meta(&mut s, "/t/a.txt", "mine", meta(1, 4));
+        let (id, meta) = (s.active_doc().id, Ok(meta(2, 9)));
+        update(&mut s, Message::DiskChanged { id, meta });
+        let title = |dirty| Effect::SetTitle {
+            title: "a.txt".into(),
+            dirty,
+        };
+        let fx = update(&mut s, Message::SaveRequested);
+        assert!(fx.contains(&title(true)), "{fx:?}");
+        let fx = update(&mut s, Message::SaveAbandoned { id });
+        assert_eq!(fx, [title(false)]);
+    }
+
+    #[test]
+    fn after_cancel_the_loaded_text_is_saved_again() {
+        // Also if the question has come up twice.
+        let mut s = State::default();
+        let id = asked_about_the_loaded_text(&mut s);
+        assert_eq!(asked(&update(&mut s, Message::SaveRequested)), [id]);
+        update(&mut s, Message::SaveAbandoned { id });
+        assert!(!s.is_unsaved(id));
+        assert_eq!(update(&mut s, Message::QuitRequested), [Effect::Quit]);
+    }
+
+    #[test]
+    fn an_answer_that_writes_ends_the_wait_and_a_failed_write_is_unsaved() {
+        let mut s = State::default();
+        let id = asked_about_the_loaded_text(&mut s);
+        let message = Message::OverwriteConfirmed { id, look: None };
+        let fx = update(&mut s, message);
+        assert!(!s.is_unsaved(id), "it is being written");
+        update(&mut s, write_done(&fx));
+        assert!(!s.is_unsaved(id));
+
+        let mut s = State::default();
+        let id = asked_about_the_loaded_text(&mut s);
+        let message = Message::OverwriteConfirmed { id, look: None };
+        let fx = update(&mut s, message);
+        update(&mut s, write_failed(&fx));
+        assert!(s.is_unsaved(id), "the file does not have the text");
+    }
+
+    #[test]
+    fn save_as_waits_until_a_file_is_picked_or_not() {
+        for picks in [false, true] {
+            let mut s = State::default();
+            let id = asked_about_the_loaded_text(&mut s);
+            update(&mut s, Message::SaveAsRequested { id });
+            assert!(s.is_unsaved(id), "the file picker is open");
+            if picks {
+                let fx = save_as(&mut s, id, "/t/new.txt");
+                assert!(!s.is_unsaved(id), "it is being written");
+                update(&mut s, write_done(&fx));
+            } else {
+                update(&mut s, Message::SaveAbandoned { id });
+            }
+            assert!(!s.is_unsaved(id));
+        }
+    }
+
+    #[test]
+    fn a_question_that_a_finished_save_has_taken_away_leaves_no_mark() {
+        // "Save As" is on its way when the user picks the own file again, which has
+        // unreadable bytes. When the first write is done, the shell drops the question.
+        let mut s = State::default();
+        load_lossy(&mut s, "/t/a.txt");
+        let id = s.active_doc().id;
+        let elsewhere = save_as(&mut s, id, "/t/elsewhere.txt");
+        assert_eq!(asked(&save_as(&mut s, id, "/t/a.txt")), [id]);
+        update(&mut s, write_done(&elsewhere));
+        assert!(!s.is_unsaved(id));
+    }
+
+    #[test]
+    fn a_save_that_finds_a_changed_file_makes_the_loaded_text_unsaved() {
+        for save_all in [false, true] {
+            let mut s = State::default();
+            load_with_meta(&mut s, "/t/a.txt", "mine", meta(1, 4));
+            let id = s.active_doc().id;
+            let write = update(&mut s, Message::SaveRequested);
+            if save_all {
+                update(&mut s, Message::QuitRequested);
+                update(&mut s, Message::QuitSaveAll);
+            }
+            let fx = update(&mut s, held_back(&write, Ok(meta(2, 9))));
+            assert_eq!(asked(&fx), [id]);
+            assert!(s.is_unsaved(id));
+        }
+    }
+
+    #[test]
+    fn save_all_writes_a_file_that_was_asked_about_if_it_needs_no_answer() {
+        // The file has the old content again, so "Save all" writes without asking. The
+        // question that is still open does not stop it, and the app quits when that is done.
+        let mut s = State::default();
+        let id = asked_about_the_loaded_text(&mut s);
+        let meta = Ok(meta(1, 4));
+        update(&mut s, Message::DiskChanged { id, meta });
+        update(&mut s, Message::QuitRequested);
+        let fx = update(&mut s, Message::QuitSaveAll);
+        assert_eq!(written(&fx), [id]);
+        assert!(has_quit(&update(&mut s, write_done(&fx))));
+    }
+
+    #[test]
+    fn discard_all_gives_up_a_text_that_waits_for_an_answer() {
+        let mut s = State::default();
+        asked_about_the_loaded_text(&mut s);
+        update(&mut s, Message::QuitRequested);
+        let counted = s.unsaved();
+        let fx = update(&mut s, Message::QuitDiscardAll { counted });
+        assert_eq!(fx, [Effect::Quit]);
+    }
+
+    #[test]
+    fn cancelling_the_overwrite_after_save_all_keeps_the_app_open() {
+        let mut s = State::default();
+        let id = asked_about_the_loaded_text(&mut s);
+        update(&mut s, Message::QuitRequested);
+        assert_eq!(asked(&update(&mut s, Message::QuitSaveAll)), [id]);
+        assert!(!has_quit(&update(&mut s, Message::SaveAbandoned { id })));
+        assert!(!s.closing_waits_for_save());
+    }
+
+    #[test]
+    fn cancelling_an_older_question_about_the_loaded_text_keeps_the_app_open() {
+        // "Save all" has asked about the other file first.
+        let mut s = State::default();
+        let first = edited_and_changed_on_disk(&mut s, "/t/first.txt");
+        let id = asked_about_the_loaded_text(&mut s);
+        assert_eq!(asked(&update(&mut s, Message::QuitSaveAll)), [first]);
+        update(&mut s, Message::SaveAbandoned { id });
+        assert!(!s.closing_waits_for_save());
     }
 
     proptest! {
@@ -7372,7 +7591,7 @@ mod tests {
                 look: None,
             },
         );
-        assert_eq!((fx, s.saves.len()), (vec![], 3));
+        assert_eq!((fx, s.saves.len()), (title_effect(&s), 3));
         assert!(
             s.saves
                 .iter()
@@ -7761,7 +7980,7 @@ mod tests {
                         prop_assert!(!asks, "the app does not wait for the answer");
                         for doc in &s.docs {
                             let given_up = self.given_up.get(&doc.id).map(String::as_str);
-                            let is_lost = doc.dirty() && given_up != Some(doc.content());
+                            let is_lost = doc.unsaved() && given_up != Some(doc.content());
                             prop_assert!(!is_lost, "a text is lost");
                         }
                         self.has_quit = true;
@@ -7785,6 +8004,8 @@ mod tests {
                 let other_tab = place.and_then(|path| self.newest.get(path));
                 let replaced = !doc.dirty() && other_tab.is_some_and(|(id, _)| *id != Some(doc.id));
                 prop_assert!(discards || told || in_file || replaced, "a text is lost");
+                let waits = doc.asks_to_overwrite && !by_itself;
+                prop_assert!(discards || !waits, "closed before the answer");
             }
             // Whatever waits can still go on: its save is on its way, or the user is asked.
             for id in s.pending_quit.iter().flatten().chain(&s.pending_close) {
@@ -7796,6 +8017,14 @@ mod tests {
             let is_done = s.pending_quit == Some(vec![]) && s.saves.is_empty();
             prop_assert!(!is_done, "quitting waits for nothing");
             for doc in &s.docs {
+                let is_asked = self.overwrite.iter().any(|asked| asked.0 == doc.id);
+                let waits = is_asked || self.picking.contains(&doc.id);
+                prop_assert!(waits || !doc.asks_to_overwrite, "a mark stays behind");
+                let is_covered = doc.unsaved() || s.is_being_saved(doc.id);
+                prop_assert!(
+                    !is_asked || is_covered,
+                    "asked about a tab that is not unsaved"
+                );
                 let Some(path) = &doc.path else { continue };
                 let unreported = self.unreported.contains(path);
                 if doc.dirty() || doc.disk_status != DiskStatus::InSync || unreported {
@@ -8006,6 +8235,7 @@ mod tests {
                     content,
                     encoding,
                 };
+                self.overwrite.retain(|asked| asked.0 != id);
                 self.send(s, done)?;
                 let has_file = |d: &Document| d.id == id && d.path.as_ref() == Some(&file);
                 if s.docs.iter().any(has_file) {
@@ -8167,6 +8397,10 @@ mod tests {
                         w.learn(&s, id, &path, Some(content.clone()));
                         let saved = w.texts.iter().filter(|(tab, _)| *tab == id);
                         w.replaced.extend(saved.cloned());
+                        if w.overwrite.iter().any(|asked| asked.0 == id) {
+                            w.overwrite.retain(|asked| asked.0 != id);
+                            w.abandon(&mut s, id)?;
+                        }
                         let encoding = FileEncoding::default();
                         let read = Message::FileReloaded {
                             id,
@@ -8245,7 +8479,9 @@ mod tests {
                 // A file picker is closed without a choice.
                 32 if tab < w.picking.len() => {
                     let id = w.picking.remove(tab);
-                    w.abandon(&mut s, id)?;
+                    if !w.overwrite.iter().any(|asked| asked.0 == id) {
+                        w.abandon(&mut s, id)?;
+                    }
                 }
                 33 if s.docs.len() < 6 => w.send(&mut s, Message::NewTab)?,
                 34 if s.docs.len() < 6 => w.open(&mut s, path)?,

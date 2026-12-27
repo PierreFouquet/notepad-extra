@@ -22,6 +22,11 @@ The app shows which files have unsaved changes and asks before it throws any of 
   has changed the file.
 - After `Keep mine`, for a file that another program has changed, the tab is unsaved until it is saved or
   loaded again, because its text is in no file (ADR-0250).
+- While the app asks whether to overwrite a file with the text of a tab, that tab is unsaved, even if
+  its text is the loaded one. So closing the tab, quitting and `Save all` ask as for every unsaved tab, and
+  `Reopen as…` asks before it loads the file. That
+  lasts until the text is being written or the question is cancelled. After `Save As…` it lasts until a file
+  is picked or the file picker is closed. After `Cancel` all is as it was before the save.
 - Changing the language, the zoom or any other setting does not make a tab unsaved.
 - An unsaved tab has ` •` after its name, and the window title has `• ` in front of it.
 
@@ -123,8 +128,6 @@ The app shows which files have unsaved changes and asks before it throws any of 
 
 ### Known problems
 
-- #575: if the app asks about overwriting a file whose tab has no unsaved changes, closing the app or the tab does
-  not wait for the answer. The text of the tab is lost then, although the user has just wanted to save it.
 - #465: if two tabs have the same file by different paths, which happens with hard links or after
   `Save As` onto a link to an open file, one does not know that the other is being saved. `Save all`
   can lose one of the two texts. If the two writes overlap, the file ends up with a mix of both.
@@ -258,6 +261,22 @@ The app shows which files have unsaved changes and asks before it throws any of 
   `pause::tests::a_button_goes_down_during_the_pause_too`.
 - Many tabs: `stress::quitting_with_thousands_of_dirty_tabs_confirms_with_the_full_count`,
   `stress::save_all_quit_across_many_tabs_exits_exactly_once`.
+- While the app asks about overwriting a file: `app::tests::quitting_waits_for_the_answer_about_overwriting`,
+  `app::tests::closing_the_tab_waits_for_the_answer_about_overwriting`,
+  `app::tests::save_all_waits_for_the_answer_about_overwriting`,
+  `app::tests::the_tab_has_a_dot_while_the_app_asks_about_overwriting_its_file`,
+  `app::tests::after_cancel_the_loaded_text_is_saved_again`,
+  `app::tests::an_answer_that_writes_ends_the_wait_and_a_failed_write_is_unsaved`,
+  `app::tests::save_as_waits_until_a_file_is_picked_or_not`,
+  `app::tests::a_question_that_a_finished_save_has_taken_away_leaves_no_mark`,
+  `app::tests::a_save_that_finds_a_changed_file_makes_the_loaded_text_unsaved`,
+  `app::tests::save_all_writes_a_file_that_was_asked_about_if_it_needs_no_answer`,
+  `app::tests::discard_all_gives_up_a_text_that_waits_for_an_answer`,
+  `app::tests::cancelling_the_overwrite_after_save_all_keeps_the_app_open`,
+  `app::tests::cancelling_an_older_question_about_the_loaded_text_keeps_the_app_open`,
+  `tests::a_closed_file_picker_leaves_the_question_that_came_up_meanwhile`,
+  `tests::reopening_asks_while_the_app_asks_about_overwriting_the_file`,
+  `ui_tests::a_tab_does_not_close_while_the_window_asks_about_overwriting_its_file`.
 - A text that was kept with `Keep mine`: `app::tests::a_text_that_was_kept_is_unsaved`,
   `tests::reopening_asks_before_it_loses_a_text_that_was_kept`.
 - No test: the wording of the question about closing a tab.

@@ -1,7 +1,7 @@
 # CI
 
 Status: accepted
-Issue: #157, #27, #45, #98, #129, #133, #142, #149, #177, #202, #203, #445, #301, #274, #273, #270
+Issue: #157, #27, #45, #98, #129, #133, #142, #149, #177, #202, #203, #445, #301, #274, #273, #270, #275
 
 What GitHub checks automatically, and when. The [spec for tests](tests.md) says what the tests
 cover.
@@ -111,3 +111,4 @@ cover.
 | #274 | The format of the fuzz crate is checked too, and `license-audit.sh` and `packaging-deps.sh` stop when `Cargo.lock` is out of date | accepted |
 | #273 | CI fails if a crate in the build compiles C code, on Linux, Windows or macOS (ADR-0002) | accepted |
 | #270 | The test of the supported systems reads only what has an effect in the workflows, not the wording of their comments | accepted |
+| #275 | A test compares the build machines and time limits of all three systems in `release.yml` and `packaging.yml`, not only the Linux machines | accepted |

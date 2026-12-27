@@ -344,17 +344,8 @@ fn may_delete(path: &Path) -> bool {
 fn replaceable(path: &Path) -> Option<(String, u32)> {
     use co::FILE_ATTRIBUTE;
 
-    let target = path.canonicalize().ok()?;
-    // `a.txt:note` is an extra stream of `a.txt`. The full path may leave out which stream it is,
-    // and then the swap would replace the text of the file itself.
-    let is_stream = |path: &Path| {
-        let name = path.file_name().unwrap_or_default();
-        name.to_string_lossy().contains(':')
-    };
-    if is_stream(path) || is_stream(&target) {
-        return None;
-    }
-    let target = target.into_os_string().into_string().ok()?;
+    let target = path.canonicalize().ok()?.into_os_string();
+    let target = target.into_string().ok()?;
     let root = winsafe::GetVolumePathName(&target).ok()?;
     let (mut name, mut marks) = (String::new(), co::FILE_VOL::default());
     let root = Some(root.as_str());
@@ -1496,7 +1487,7 @@ mod tests {
             assert_eq!(names_in(&dir.path().join("real")), ["a.txt"]);
         }
 
-        /// `a.txt:note` is a second text in `a.txt`.
+        /// `a.txt:note` is a second text in `a.txt`. Windows does not swap it.
         #[test]
         fn a_save_to_an_extra_stream_leaves_the_file_itself_alone() {
             let dir = tempdir().expect("tempdir");

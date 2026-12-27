@@ -51,11 +51,9 @@ before:
 - A new file in this folder does not get the same marks as the old one. "Not in the search index" is one
   that a new file only has if its folder has it.
 - The file's path is not valid Unicode, because `winsafe` takes paths as text.
-- The path names an extra stream of a file, such as `notes.txt:note`. By Microsoft's description, the full
-  path of an open stream only names the file. The new file would then take the place of the whole file, and
-  the text of the file itself would be gone.
 - No new file can be made in the folder, or Windows refuses the swap. A name with 235 letters or more, for
-  example, mostly leaves no room for the longer name of the new file.
+  example, mostly leaves no room for the longer name of the new file. And Windows does not swap an extra
+  stream of a file, such as `notes.txt:note`.
 
 Backup programs take away the mark "changed since the last backup". Every new file has it, and writing into
 a file sets it. So an old file without it is swapped too, and has it after that.
@@ -88,7 +86,6 @@ the others, a save writes into the old file in more cases, or swaps where it did
 - The name NTFS is not enough. The drive also has to be one that can keep a journal of all changes.
 - If another program is in the way, a save tries again, for no more than two seconds in all.
 - A file without the mark "changed since the last backup" is swapped too.
-- An extra stream of a file is not swapped.
 
 ## Consequences
 

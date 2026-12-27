@@ -3463,7 +3463,7 @@ impl Shell {
             find_open: self.core.find.open,
             covered: self.core.about_open(),
         };
-        keyboard::keyboard(float(content.into(), in_front), screen, self.confirm_quit)
+        keyboard::keyboard(float(content.into(), in_front), screen)
     }
 
     /// The bar that asks "close with unsaved changes?" (#31, ADR-0007). Its buttons,

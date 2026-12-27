@@ -1088,15 +1088,15 @@ pub fn update(state: &mut State, message: Message) -> Vec<Effect> {
             let Some(index) = state.saves.iter().position(|save| save.path == path) else {
                 return vec![]; // nothing has asked for this write
             };
-            let held = state.saves.remove(index).id;
+            state.saves.remove(index);
             // The tab can be closed by now or have gone to another file.
-            let is_its_file = |d: &&Document| held == Some(d.id) && d.path.as_ref() == Some(&path);
+            let is_its_file = |d: &&Document| d.id == id && d.path.as_ref() == Some(&path);
             let mut fx = vec![];
             if state.docs.iter().any(|d| is_its_file(&d)) {
                 fx = update(state, Message::DiskChanged { id, meta: found });
             }
             let next = state.saves.iter().find(|save| save.path == path);
-            let is_last = next.is_none_or(|next| next.id != held);
+            let is_last = next.is_none_or(|next| next.id != Some(id));
             fx.extend(next_write(state, &path));
             if !is_last {
                 return fx; // the newer save of the same document asks if it has to
@@ -5318,6 +5318,12 @@ mod tests {
         assert_eq!(asked(&fx), [id]);
         let fx = update(&mut s, Message::OverwriteConfirmed { id, look: None });
         assert_eq!(writes(&fx), [("/t/a.txt", "one two three")]);
+        // The tab goes to another file and comes back to this one, where the dialog asks.
+        let moved = save_as(&mut s, id, "/t/new.txt");
+        update(&mut s, write_done(&moved));
+        assert_eq!(save_as(&mut s, id, "/t/a.txt"), []);
+        let back = update(&mut s, held_back(&fx, theirs));
+        assert_eq!((back.len(), expected(&back)), (1, None));
     }
 
     #[test]

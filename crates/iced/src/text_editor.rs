@@ -147,7 +147,9 @@ pub trait ScrollOffset {
     /// The lines on screen, each with its index and the y of its top. Like the caret's
     /// y, it is counted from the top of the view, which is `viewport_height` high. A
     /// wrapped line appears once, with its first row, so it gets one number (#41).
+    // NOTEPAD-EXTRA(#381)
     fn visible_line_tops(&self, viewport_height: f32) -> impl Iterator<Item = (usize, f32)>;
+    // NOTEPAD-EXTRA(#41)
     /// Where the character at byte `byte_col` of `line` is, as `(x, y, width)`, for the
     /// box around a bracket (#41). The y is counted from the top of the view. `None` if
     /// the character is not on screen, or if the line ends there.
@@ -236,17 +238,19 @@ impl ScrollOffset for iced_graphics::text::Editor {
 
         VerticalExtent {
             content_height: rows as f32 * line_height,
-            // NOTEPAD-EXTRA(#34)
             scroll_top: rows_above as f32 * line_height + scroll.vertical,
         }
     }
 
+    // NOTEPAD-EXTRA(#34)
     fn line_height(&self) -> f32 {
         self.buffer().metrics().line_height
     }
 
     // NOTEPAD-EXTRA(#41)
+    // NOTEPAD-EXTRA(#381)
     fn visible_line_tops(&self, viewport_height: f32) -> impl Iterator<Item = (usize, f32)> {
+        // NOTEPAD-EXTRA(#41)
         let buffer = self.buffer();
         let line_height = buffer.metrics().line_height;
         let scroll = buffer.scroll();
@@ -257,6 +261,7 @@ impl ScrollOffset for iced_graphics::text::Editor {
         // Do not use `layout_runs` for this. It stops at the first line that is not laid
         // out yet, so the line numbers would lag behind an edit or a scroll.
         let mut y = -scroll.vertical;
+        // NOTEPAD-EXTRA(#381)
         let lines = buffer.lines.iter().enumerate().skip(scroll.line);
         lines
             .map(move |(i, line)| {
@@ -723,6 +728,7 @@ where
     /// The width of the strip with the line numbers, or `0.0` when they are off (#41).
     fn gutter_width(&self, editor: &Renderer::Editor, renderer: &Renderer) -> f32 {
         let text_size = self.text_size.unwrap_or_else(|| renderer.default_size());
+        // NOTEPAD-EXTRA(#79)
         geometry::gutter_width(self.line_numbers, editor.line_count(), text_size.0)
     }
 
@@ -745,9 +751,9 @@ where
             ..inner
         };
         let text_bounds = inset_left(inner, gutter.width);
+        // NOTEPAD-EXTRA(#229)
         // `visible_width()` knows only the visible lines, and the scrollbar shows just that.
         let mut content_width = editor.visible_width(None);
-        // NOTEPAD-EXTRA(#229)
         // A line that does not fit gets room for the caret behind its last character.
         if content_width > text_bounds.width {
             content_width += CARET_MARGIN;
@@ -760,6 +766,7 @@ where
             gutter,
             text_bounds,
             text_origin: text_bounds.position() - Vector::new(offset, 0.0),
+            // NOTEPAD-EXTRA(#285)
             horizontal_bar: horizontal_bar(bounds, text_bounds, content_width, offset),
         }
     }
@@ -782,8 +789,10 @@ where
         // Do not ask for the caret here while something is selected. It would copy a list of
         // all selected rows in every frame (#325).
         let caret = if cursor.selection.is_none()
+            // NOTEPAD-EXTRA(#381)
             && let Some(Selection::Caret(caret)) = editor.caret_or_selection()
         {
+            // NOTEPAD-EXTRA(#229)
             Some(caret)
         } else {
             None
@@ -794,9 +803,11 @@ where
         let last_x = state.last_caret.and_then(|(_, x)| x);
         let x = caret.map(|caret| caret.x).or(last_x);
         let scrolled = std::mem::take(&mut state.scrolled);
+        // NOTEPAD-EXTRA(#229)
         let Some((last, _)) = state.last_caret.replace((cursor, x)) else {
             return;
         };
+        // NOTEPAD-EXTRA(#284)
         let has_moved = last != cursor;
         if !has_moved && !show_caret && (last_x == x || scrolled) {
             return;
@@ -814,6 +825,7 @@ where
         let Some(caret) = caret.or_else(|| place_of(cursor.position)) else {
             return;
         };
+        // NOTEPAD-EXTRA(#228)
         let EditorGeometry {
             text_bounds,
             text_origin,
@@ -821,6 +833,7 @@ where
             ..
         } = self.geometry(editor, renderer, bounds, state);
 
+        // NOTEPAD-EXTRA(#229)
         // With wrapping on, a row that fits is shown from its start. Only the caret in a word
         // wider than the window needs scrolling.
         if self.wrapping != Wrapping::None
@@ -840,7 +853,9 @@ where
         // The other end counts only when it is new, or when nothing has moved. If it did while
         // a selection shrinks, the view would jump back to it as soon as both ends fit. The
         // caret comes last, so that it is in view if they do not.
+        // NOTEPAD-EXTRA(#284)
         if (cursor.selection != last.selection || !has_moved)
+            // NOTEPAD-EXTRA(#229)
             && let Some(other) = cursor.selection.and_then(place_of)
         {
             offset = show(offset, other.x);
@@ -942,9 +957,9 @@ where
         renderer: &Renderer,
         // NOTEPAD-EXTRA(#228)
         text_origin: Point,
+        // NOTEPAD-EXTRA(#381)
     ) -> InputMethod<&'b str>
     where
-        // NOTEPAD-EXTRA(#381)
         Renderer::Editor: ScrollOffset,
     {
         let Some(Focus {
@@ -1036,7 +1051,6 @@ where
                 .editor
                 .line(line)
                 .map_or("".into(), |line| line.text);
-            // NOTEPAD-EXTRA(#322)
             // In an empty line there is nothing to select. The editor would keep an empty
             // selection, and Copy would then empty the clipboard.
             if text.is_empty() {
@@ -1153,7 +1167,6 @@ where
             })
             .sum();
 
-        // NOTEPAD-EXTRA(#126)
         let mut contents = String::with_capacity(capacity);
         for i in 0..count {
             let Some(line) = editor.line(i) else {
@@ -1410,11 +1423,13 @@ fn horizontal_bar(
         // In the padding, just inside the border, like the one on the right. Further up, it
         // would lie over the last row.
         y: bounds.y + bounds.height - thickness - 1.0,
+        // NOTEPAD-EXTRA(#34)
         width: text_bounds.width,
         height: thickness,
     };
     // NOTEPAD-EXTRA(#79)
     let thumb = geometry::scroll_thumb(text_bounds.width, content_width, offset, track.width);
+    // NOTEPAD-EXTRA(#34)
     Some(BarGeometry {
         track,
         thumb: Rectangle {
@@ -1435,10 +1450,12 @@ fn vertical_bar(
     text_bounds: Rectangle,
     extent: VerticalExtent,
 ) -> Option<BarGeometry> {
+    // NOTEPAD-EXTRA(#126)
     let VerticalExtent {
         content_height,
         scroll_top,
     } = extent;
+    // NOTEPAD-EXTRA(#34)
     if content_height <= text_bounds.height + 1.0 {
         return None;
     }
@@ -1452,6 +1469,7 @@ fn vertical_bar(
     // NOTEPAD-EXTRA(#79)
     let thumb =
         geometry::scroll_thumb(text_bounds.height, content_height, scroll_top, track.height);
+    // NOTEPAD-EXTRA(#34)
     Some(BarGeometry {
         track,
         thumb: Rectangle {
@@ -1659,11 +1677,13 @@ where
             }
         }
 
-        // NOTEPAD-EXTRA(#126)
+        // NOTEPAD-EXTRA(#34)
         if self.wrapping == Wrapping::None {
             let content_width = internal.editor.min_bounds().width;
+            // NOTEPAD-EXTRA(#126)
             let visible_extent = viewport.width.max(content_width);
             if content_width > bounds_width {
+                // NOTEPAD-EXTRA(#34)
                 // A line wider than all before it has come into view.
                 internal.editor.update(
                     Size::new(content_width, viewport.height),
@@ -1673,6 +1693,7 @@ where
                     self.wrapping,
                     state.highlighter.borrow_mut().deref_mut(),
                 );
+                // NOTEPAD-EXTRA(#126)
             } else if bounds_width > visible_extent && internal.editor.visible_runs_include_rtl() {
                 // Right-to-left text is on screen, and the width is larger than what is
                 // visible (see above).
@@ -1779,6 +1800,7 @@ where
         // events that need it: a press over the widget, and a movement while a thumb is
         // held. Letting go of a thumb does not need it.
         {
+            // NOTEPAD-EXTRA(#34)
             if let Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left)) = event
                 && state.thumb_drag.is_some()
             {
@@ -1786,6 +1808,7 @@ where
                 shell.request_redraw();
                 return;
             }
+            // NOTEPAD-EXTRA(#126)
             let may_touch_thumb = match event {
                 Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)) => {
                     cursor.is_over(bounds)
@@ -1836,7 +1859,9 @@ where
                                 let along = position.x - grab - bar.track.x;
                                 let travel = bar.track.width - bar.thumb.width;
                                 state.horizontal_offset =
+                                    // NOTEPAD-EXTRA(#79)
                                     geometry::scroll_offset(along, travel, bar.max_offset);
+                                // NOTEPAD-EXTRA(#34)
                                 shell.request_redraw();
                                 return;
                             }
@@ -1847,7 +1872,9 @@ where
                                 let along = position.y - grab - bar.track.y;
                                 let travel = bar.track.height - bar.thumb.height;
                                 let desired =
+                                    // NOTEPAD-EXTRA(#79)
                                     geometry::scroll_offset(along, travel, bar.max_offset);
+                                // NOTEPAD-EXTRA(#34)
                                 // The editor scrolls by whole lines, so turn the wanted
                                 // position into a number of lines from here.
                                 let delta_lines =
@@ -2271,7 +2298,6 @@ where
                     );
                 }
             }
-            // NOTEPAD-EXTRA(#33)
             Some(Selection::Caret(position)) => {
                 if let Some(focus) = state.focus.as_ref()
                     && focus.is_cursor_visible()
@@ -2300,6 +2326,7 @@ where
                 }
                 // NOTEPAD-EXTRA(#33)
             }
+            // NOTEPAD-EXTRA(#381)
             None => {}
         }
 
@@ -2390,11 +2417,13 @@ where
                 faint(style.value, 0.1),
             );
             for (line_i, top) in internal.editor.visible_line_tops(text_bounds.height) {
+                // NOTEPAD-EXTRA(#283)
                 let row = Rectangle {
                     y: gutter.y + top,
                     height: line_h,
                     ..gutter
                 };
+                // NOTEPAD-EXTRA(#41)
                 let color = if line_i == active {
                     style.value
                 } else {
@@ -2427,6 +2456,7 @@ where
                         shaping: text::Shaping::Basic,
                         wrapping: Wrapping::None,
                     },
+                    // NOTEPAD-EXTRA(#283)
                     Point::new(left, row.y),
                     color,
                     row,
@@ -2461,6 +2491,7 @@ where
         let bounds = layout.bounds();
         if let Some(position) = cursor.position_over(bounds) {
             let editor = &self.content.0.borrow().editor;
+            // NOTEPAD-EXTRA(#228)
             let EditorGeometry {
                 text_bounds,
                 horizontal_bar,
@@ -2682,8 +2713,8 @@ impl<Message> Update<Message> {
         match event {
             Event::Mouse(event) => match event {
                 mouse::Event::ButtonPressed(mouse::Button::Left) => {
+                    // NOTEPAD-EXTRA(#228)
                     if let Some(cursor_position) = cursor.position_over(bounds) {
-                        // NOTEPAD-EXTRA(#228)
                         let cursor_position = Point::ORIGIN + (cursor_position - text_origin);
 
                         let click = mouse::Click::new(

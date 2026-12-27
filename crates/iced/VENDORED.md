@@ -48,7 +48,12 @@ that line is changed.
 that `Cargo.lock` names, after `rustfmt` with our settings. Every block of lines that differs needs
 a marker inside it, so put the marker directly above what you change. A marker beside the block,
 with an unchanged line in between, does not count. Where lines of iced's are left out, the marker
-goes where they were. One marker is enough for a block, however long it is. CI runs the script.
+goes where they were. CI runs the script.
+
+A marker holds until the next one, or until the end of its block, so a change for another issue
+inside a block gets a marker of its own, and where the first issue goes on after it, repeat that
+one. The script asks for only one marker in each block, so it does not see if one of these is
+missing.
 
 Tests in `text_editor.rs` fail if a marker looks any different, if an important change or an issue
 loses its marker, or if a marker's issue has no row here.

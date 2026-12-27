@@ -47,7 +47,7 @@ git_diff() ( # git_diff DIR: compares DIR/theirs with DIR/ours, whatever git is 
 )
 
 compare() { # compare THEIRS OURS: fails and lists the blocks without a marker
-  local theirs=$1 ours=$2 tmp marks hunks line from kind first last found mark
+  local theirs=$1 ours=$2 tmp marks hunks line from first last to found mark
   local status=0 blocks=0 rc=0
   [ -f "$theirs" ] || { echo "error: iced's file is not there: $theirs" >&2; return 1; }
   [ -f "$ours" ] || { echo "error: our file is not there: $ours" >&2; return 1; }

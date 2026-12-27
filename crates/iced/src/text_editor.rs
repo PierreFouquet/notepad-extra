@@ -5882,6 +5882,83 @@ mod tests {
         }
     }
 
+    /// Down and Up keep the caret at its place also in a word that runs against its line, such as
+    /// a number in a Hebrew line, whichever way the caret has come there.
+    #[test]
+    fn down_and_up_keep_the_place_in_a_word_that_runs_against_its_line() {
+        for (line, word) in [
+            (format!("{HEB} 1234 {HEB}"), 9..13),
+            (format!("{HEB} abcd {HEB}"), 9..13),
+            (format!("ab {HEB} cd"), 3..11),
+        ] {
+            let text = format!("{line}\n{line}");
+            // The ends of the word are at the same place on the screen as what is beside it.
+            let inside = (word.start + 1..word.end).filter(|&column| line.is_char_boundary(column));
+            for column in inside {
+                for way in [[Motion::Left, Motion::Right], [Motion::Right, Motion::Left]] {
+                    let mut content = lay_out_at(400.0, Wrapping::None, &text);
+                    put_caret(&mut content, 0, column);
+                    for motion in way {
+                        content.perform(Action::Move(motion));
+                    }
+                    for (key, line) in [(Motion::Down, 1), (Motion::Up, 0)] {
+                        content.perform(Action::Move(key));
+                        let expected = Position { line, column };
+                        let at = content.cursor().position;
+                        assert_eq!(at, expected, "{key:?} after {way:?} in {text:?}");
+                    }
+                }
+            }
+        }
+    }
+
+    /// In front of the first letter of a line, the caret is in front of all of its glyphs, also if
+    /// it has come from the line before.
+    #[test]
+    fn up_and_down_from_a_first_letter_of_several_glyphs_go_to_the_start() {
+        let text = "abcdef\nx\u{302}\u{323}yz\nabcdef";
+        for (key, line) in [(Motion::Up, 0), (Motion::Down, 2)] {
+            let mut content = lay_out_at(400.0, Wrapping::None, text);
+            for motion in [Motion::DocumentStart, Motion::End, Motion::Right, key] {
+                content.perform(Action::Move(motion));
+            }
+            let expected = Position { line, column: 0 };
+            assert_eq!(content.cursor().position, expected, "{key:?}");
+        }
+    }
+
+    /// Between two blanks at which a line wraps, and between two letters that share a glyph, no
+    /// glyph starts or ends at the caret. A key still goes on from its row.
+    #[test]
+    fn a_key_goes_on_from_its_row_where_no_glyph_starts_or_ends() {
+        let word = lay_out_at(400.0, Wrapping::None, "word");
+        let width = word.0.borrow().editor.buffer().lines[0]
+            .layout_opt()
+            .unwrap()[0]
+            .w;
+        // Four rows of one word, and the blanks are in none of them.
+        let text = ["word"; 4].join("  ");
+        for (key, column) in [
+            (Motion::Up, 4),
+            (Motion::Down, 16),
+            (Motion::Home, 6),
+            (Motion::End, 10),
+        ] {
+            let mut content = lay_out_at(width + 1.0, Wrapping::Word, &text);
+            put_caret(&mut content, 0, 11);
+            content.perform(Action::Move(key));
+            assert_eq!(content.cursor().position.column, column, "{key:?}");
+        }
+
+        // Many fonts have one glyph for lam and alef, the two letters in the middle.
+        let word = "\u{633}\u{644}\u{627}\u{645}";
+        let mut content = lay_out_at(400.0, Wrapping::None, &format!("{word}\n{word}"));
+        put_caret(&mut content, 0, 4);
+        content.perform(Action::Move(Motion::Down));
+        let Position { line, column } = content.cursor().position;
+        assert!(line == 1 && (4..=6).contains(&column), "{line}, {column}");
+    }
+
     // --- Characters that no font has (#486) ---
 
     mod without_a_font {

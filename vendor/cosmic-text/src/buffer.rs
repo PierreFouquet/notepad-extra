@@ -505,7 +505,8 @@ impl Buffer {
         // NOTEPAD-EXTRA(#499): to the end of the function
         let rtl = self.line_shape(font_system, cursor.line)?.rtl;
         let layout = self.line_layout(font_system, cursor.line)?;
-        let mut other_side = None;
+        let mut starts = None;
+        let mut before = None;
         for (layout_i, layout_line) in layout.iter().enumerate() {
             for (glyph_i, glyph) in layout_line.glyphs.iter().enumerate() {
                 // The glyphs of a row are in the order in which its line runs.
@@ -514,25 +515,30 @@ impl Buffer {
                 } else {
                     (glyph_i + 1, glyph_i)
                 };
-                for (index, affinity, i) in [
-                    (glyph.start, Affinity::After, start_i),
-                    (glyph.end, Affinity::Before, end_i),
-                ] {
-                    if cursor.index == index {
-                        let place = LayoutCursor::new(cursor.line, layout_i, i);
-                        if cursor.affinity == affinity {
-                            return Some(place);
-                        }
-                        other_side = Some(place);
+                if glyph.start == cursor.index {
+                    let place = LayoutCursor::new(cursor.line, layout_i, start_i);
+                    if cursor.affinity == Affinity::After {
+                        return Some(place);
+                    }
+                    // A letter can have several glyphs. It starts at the first one.
+                    starts = starts.or(Some(place));
+                } else if glyph.start < cursor.index {
+                    let place = LayoutCursor::new(cursor.line, layout_i, end_i);
+                    if cursor.affinity == Affinity::Before && glyph.end == cursor.index {
+                        return Some(place);
+                    }
+                    if before.map_or(true, |(start, _)| start <= glyph.start) {
+                        before = Some((glyph.start, place));
                     }
                 }
             }
         }
 
-        // At the end of a line no glyph starts, and at its start none ends.
-        // Fall back to start of line
-        //TODO: should this be the end of the line?
-        Some(other_side.unwrap_or(LayoutCursor::new(cursor.line, 0, 0)))
+        // Nothing is on the caret's own side: at the start and the end of a line, between two
+        // letters that share a glyph, and at blanks that were dropped at a wrap. Then it is in
+        // front of the next glyph, or else behind the last one that starts before it.
+        let place = starts.or(before.map(|(_, place)| place));
+        Some(place.unwrap_or(LayoutCursor::new(cursor.line, 0, 0)))
     }
 
     /// Shape the provided line index and return the result
@@ -1009,6 +1015,8 @@ impl Buffer {
     ) -> Option<(Cursor, Option<i32>)> {
         match motion {
             Motion::LayoutCursor(layout_cursor) => {
+                // NOTEPAD-EXTRA(#499)
+                let rtl = self.line_shape(font_system, layout_cursor.line)?.rtl;
                 let layout = self.line_layout(font_system, layout_cursor.line)?;
 
                 let layout_line = match layout.get(layout_cursor.layout) {
@@ -1021,16 +1029,17 @@ impl Buffer {
                     },
                 };
 
-                let (new_index, new_affinity) =
-                    layout_line.glyphs.get(layout_cursor.glyph).map_or_else(
-                        || {
-                            layout_line
-                                .glyphs
-                                .last()
-                                .map_or((0, Affinity::After), |glyph| (glyph.end, Affinity::Before))
-                        },
-                        |glyph| (glyph.start, Affinity::After),
-                    );
+                // NOTEPAD-EXTRA(#499): in front of the glyph, or behind the last one. A glyph that
+                // runs against its line has its end in front.
+                let next = layout_line.glyphs.get(layout_cursor.glyph);
+                let glyph = next.or(layout_line.glyphs.last());
+                let (new_index, new_affinity) = glyph.map_or((0, Affinity::After), |glyph| {
+                    if next.is_some() == (glyph.level.is_rtl() == rtl) {
+                        (glyph.start, Affinity::After)
+                    } else {
+                        (glyph.end, Affinity::Before)
+                    }
+                });
 
                 if cursor.line != layout_cursor.line
                     || cursor.index != new_index

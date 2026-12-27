@@ -234,7 +234,10 @@ The keys are in [Keyboard shortcuts](keyboard-shortcuts.md).
   `text_editor::tests::a_key_right_after_the_wheel_brings_the_caret_into_view`,
   `text_editor::tests::the_caret_stays_in_view_when_the_text_around_it_changes`.
 - Up and Down: `text_editor::tests::up_in_the_first_row_and_down_in_the_last_one_leave_the_caret_alone`,
-  `text_editor::tests::a_key_goes_on_from_the_row_and_the_place_of_the_caret`.
+  `text_editor::tests::a_key_goes_on_from_the_row_and_the_place_of_the_caret`,
+  `text_editor::tests::a_key_goes_on_from_its_row_where_no_glyph_starts_or_ends`,
+  `text_editor::tests::down_and_up_keep_the_place_in_a_word_that_runs_against_its_line`,
+  `text_editor::tests::up_and_down_from_a_first_letter_of_several_glyphs_go_to_the_start`.
 - Selection: `text_editor::tests::selection_bounds_cover_what_is_selected_and_not_where_the_click_was`,
   `ui_tests::a_text_operation_after_a_double_or_triple_click_changes_what_is_selected`,
   `tests::buffer_sync::the_buffer_always_holds_the_documents_text`.

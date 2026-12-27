@@ -1,0 +1,63 @@
+# ADR-0267: A Chinese, Japanese or Korean text may end in the middle of a letter
+
+Status: accepted
+Date: 2026-12-26
+Issue: #468
+Governs: crates/core/src/encoding.rs
+
+## Context
+
+A log that another program is still writing can end in the middle of a letter. ADR-0248 allows that for
+UTF-8. In `GBK`, `Shift_JIS`, `Big5`, `EUC-JP` and `EUC-KR` most letters have two bytes too, and there half
+a letter at the end ruled out the right encoding. Every such log opened as Windows-1252, with `·þÎñ` in the
+place of `服务`, and `Reload` kept that when the letter was complete (ADR-0247).
+
+The `chardetng` crate can also guess without knowing that the file ends there. Then half a letter rules
+out nothing. But the crate uses the end of the file to recognise other short texts. The maintainer agreed to
+a second guess like that only if no other short file is recognised worse than before, and only if the first
+guess is Windows-1252 and the last byte is not ASCII. We measured this with lines from the translations of
+free programs, in 38 languages and in the old encodings of each. These two conditions are not enough: of
+3.5 million texts that were not cut off, 3,420 were right before and wrong afterwards, such as `Più` and `«V»`.
+
+## Decision
+
+The second guess counts if all of this is true:
+
+- The first guess is Windows-1252, and the last byte is not ASCII.
+- In the second guess, all bytes are valid, and the file ends in the middle of a letter.
+- The text looks like a jumble in Windows-1252. There, the bytes from C0 on are nearly all letters, and those
+  from 80 to BF are nearly all signs. In a Chinese, Japanese or Korean text they stand side by side, as in
+  `·þÎñ`. So we count the different pairs of a letter and a sign that are next to each other. There have to be
+  ten. Four are enough if at least a third of the different bytes that are not ASCII are signs.
+
+The cut letter becomes one `�`. In a large file, it does not count against the encoding that the first part
+shows (ADR-0259), if the text looks like a jumble in Windows-1252.
+
+## Consequences
+
+- This is what the app read rightly in our measurement, before and after:
+
+  | Files | Number | Read rightly before | Now |
+  | --- | --- | --- | --- |
+  | Whole ones, up to 4 KB, some with a row of signs at the end | 19,064,121 | 13,966,696 | the same |
+  | Whole ones that we made up from alphabets, ornaments and character tables | 8,812,607 | 2,002,467 | 2,002,330 |
+  | Cut off, up to 20 bytes | 878,798 | 0 | 207,686 (24 %) |
+  | Cut off, 21 to 50 bytes | 1,067,706 | 0 | 512,894 (48 %) |
+  | Cut off, 51 to 100 bytes | 264,637 | 0 | 229,050 (87 %) |
+  | Cut off, 101 to 400 bytes | 52,152 | 0 | 49,785 (95 %) |
+  | Cut off, several lines, up to 4 KB | 143,660 | 0 | 140,675 (98 %) |
+- No whole file with a real text is recognised worse. The 137 made-up ones that are have the alphabet of
+  Swedish, Finnish or Dutch and the ornament `°º¤ø,¸¸,ø¤º°` in one line, three times the same, and then a line
+  that ends in a letter like `ä`.
+- Every part of the rule is needed. Without the pairs, `German (Bone, »ß«` would open as Korean. With four pairs
+  and no share of signs, a line with all the letters of Spanish would open as Chinese.
+- 523 of the whole files opened in a wrong encoding before and now open in another wrong one, nearly all with a
+  row of signs at the end, such as `°·°·`.
+- When the rest of the letter has been written, `Reload` shows the whole text, because it keeps the encoding.
+- A very short log still opens as Windows-1252, and `Reload` keeps that. "Reopen as…" corrects it, once the letter
+  is complete.
+- So does one that ends after two of the four bytes that some letters have in GB 18030, because the second one is
+  ASCII.
+- The half letter counts as bytes that could not be read, so the app says so and asks before the first save
+  (ADR-0224). In `Shift_JIS`, `Big5`, `EUC-JP` and `EUC-KR` that save is refused, because they do not have the
+  `�` (ADR-0036). As Windows-1252, the file was saved with the bytes it had.

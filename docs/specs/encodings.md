@@ -258,3 +258,4 @@ keeps it when the file is saved, and never loses a letter by saving in one that 
 | #214 | The app goes on asking until the file is saved, or read again without such bytes. Undo, `Keep mine` and removing every `�` do not end it | accepted |
 | #214 | `Save As` onto the same file asks too before bytes that could not be read are lost (ADR-0224) | accepted |
 | #377 | For a large file that is not UTF-8, the encoding is guessed from its first part only, so that it opens faster (ADR-0259) | accepted |
+| #468 | A log in `Shift_JIS`, `GBK` or the like that ends in the middle of a letter opens in the right encoding, with one `�` at the end, unless it is very short. No other short file is recognised worse than before (ADR-0267) | accepted |

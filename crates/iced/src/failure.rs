@@ -20,6 +20,9 @@ use std::time::{Duration, Instant};
 /// packaging tests should still see it (ADR-0075).
 const PANIC_EXIT_CODE: u8 = 101;
 
+/// How each line starts that the app itself writes to stderr. The package tests look for it.
+pub const PREFIX: &str = "notepad-extra: ";
+
 thread_local! {
     /// Where the last panic on this thread happened. Only a panic hook learns that.
     static PANICKED_AT: RefCell<String> = const { RefCell::new(String::new()) };
@@ -52,7 +55,7 @@ pub fn run<E: Error>(app: impl FnOnce() -> Result<(), E>, report: impl FnOnce(&s
             let reason = format!("{error} ({error:?})");
             // Not `eprintln!`, which panics when nobody reads stderr any more, and
             // would do so before the dialog.
-            let _ = writeln!(std::io::stderr(), "notepad-extra: {reason}");
+            let _ = writeln!(std::io::stderr(), "{PREFIX}{reason}");
             report(&excerpt(&reason));
             ExitCode::FAILURE
         }
@@ -252,15 +255,19 @@ pub(crate) mod tests {
         const NAME: &str = "failure::tests::an_error_return_is_written_to_stderr_and_reported_even_if_that_is_closed";
         if std::env::var_os(IN_CHILD).is_some() {
             assert_eq!(outcome(no_threads).1.len(), 1);
+            outcome(|| panic!("a panic"));
             return;
         }
         let stderr = run_in_child(NAME, |_| ()).stderr;
         let stderr = String::from_utf8_lossy(&stderr);
         assert!(
-            stderr.lines().any(|line| line.starts_with("notepad-extra: ")
-                && line.contains("no more threads")),
+            stderr
+                .lines()
+                .any(|line| line.starts_with(PREFIX) && line.contains("no more threads")),
             "{stderr}"
         );
+        // Rust words this one, and the panic hook has to leave it in place.
+        assert!(stderr.contains("panicked at"), "{stderr}");
 
         let (reader, writer) = std::io::pipe().unwrap();
         drop(reader);

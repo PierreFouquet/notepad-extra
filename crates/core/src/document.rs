@@ -393,7 +393,7 @@ impl Document {
     /// user types on while the file is being written (#163).
     pub(crate) fn text_to_save(&mut self) -> String {
         self.outdated = self.dirty();
-        self.history.mark_saved();
+        self.history.end_typing();
         self.content.clone()
     }
 

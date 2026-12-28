@@ -235,3 +235,9 @@ pub(super) fn ask_to_overwrite(id: TabId, name: &str) -> Effect {
         path: Path::new("/t").join(name),
     }
 }
+
+#[test]
+#[should_panic(expected = "expected WriteFile")]
+fn a_test_that_waits_for_a_write_fails_if_there_is_none() {
+    write_done(&[]);
+}

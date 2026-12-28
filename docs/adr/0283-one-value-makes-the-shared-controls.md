@@ -1,6 +1,6 @@
 # ADR-0283: One value holds the font and the colours and makes the shared controls
 
-Status: proposed
+Status: accepted
 Date: 2026-12-28
 Issue: #261
 Governs: crates/iced/src/chrome.rs

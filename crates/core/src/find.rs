@@ -310,6 +310,8 @@ fn count_newlines(bytes: &[u8]) -> usize {
 ///
 /// Whole blocks of [`NEWLINE_BLOCK`] bytes are only counted. Just the block with
 /// the right `\n` is searched byte by byte (ADR-0135).
+///
+/// The app itself uses [`crate::Document::line_start`].
 pub fn goto_line_offset(text: &str, line: usize) -> usize {
     let line = line.max(1);
     if line == 1 {
@@ -427,12 +429,12 @@ mod tests {
         Matcher::new(pattern, SearchOptions::default()).expect("compiles")
     }
 
-    // ---- compilation & errors ------------------------------------------------
-
-    /// Every match, to compare with and to look at.
+    /// All matches in a list.
     fn find_all(m: &Matcher, text: &str) -> Vec<Match> {
         m.matches(text).collect()
     }
+
+    // ---- compilation & errors ------------------------------------------------
 
     #[test]
     fn empty_pattern_is_a_named_error() {
@@ -782,8 +784,7 @@ mod tests {
         assert_eq!(goto_line_offset("a\n", 2), 2);
     }
 
-    /// The simple versions that the ones working in blocks are compared with
-    /// (ADR-0137).
+    /// The simple versions that the faster ones are compared with (ADR-0137).
     mod reference {
         use super::super::Matcher;
 
@@ -883,7 +884,7 @@ mod tests {
     }
 
     #[test]
-    fn match_helpers_report_shape() {
+    fn a_match_is_empty_if_it_ends_where_it_starts() {
         let m = Match { start: 3, end: 3 };
         assert!(m.is_empty());
         let n = Match { start: 3, end: 6 };

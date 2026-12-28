@@ -235,9 +235,8 @@ mod tests {
 
     proptest! {
         /// `normalize` gives the same as the simple version, for any text: with a lone
-        /// `\r`, with characters of several
-        /// bytes, and with `\r\r\n`, which becomes `\r\n` because the result is not
-        /// searched again.
+        /// `\r`, with characters of several bytes, and with `\r\r\n`, which becomes
+        /// `\r\n` because the result is not searched again.
         #[test]
         fn normalize_matches_the_reference(s in "[a-c\r\né😀]{0,60}") {
             let (eol, out) = EndOfLine::normalize(s.clone());

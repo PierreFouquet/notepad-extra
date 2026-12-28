@@ -111,6 +111,8 @@ GitHub in the [spec for releases](releases.md).
   `every_package_carries_the_licences`, `shipped_metadata_matches_the_crate_version`.
 - The licence texts of other people's code: `every_package_carries_the_licences`, and the
   `smoke-*` scripts compare the file in the package with the one in the repository.
+- The licences of the themes and languages: `every_built_in_theme_and_language_has_a_known_licence`
+  and `the_notices_of_the_syntaxes_and_themes_are_up_to_date`.
 - The man page: `shortcuts::tests::the_man_page_names_every_shortcut`.
 - Tools: `the_packaging_tools_are_installed_at_their_pinned_versions`.
 - The source next to the AppImage: `packaging/appimage/fetch.sh --self-test`. A wrong sum, or a

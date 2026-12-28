@@ -37,13 +37,17 @@ The list it points to (<https://aka.ms/vs/17/redistribution>) does not name the 
   that it offers, or BSL-1.0, with the authors from its manifest. Today that is `dispatch` and
   clipboard-win. The script fails for a crate that offers neither.
 - Microsoft's C runtime has no text in the file.
+- `two-face` lists the licences of only some of the syntax definitions and themes that are built
+  in. The others that ask for a notice have theirs in `syntaxes-and-themes-by-hand.txt`, copied from
+  the projects they come from (#650). `crates/syntax/tests/sources.txt` says for each theme and
+  language where it comes from, and a test fails for one that is not there.
 - Notices at the top of source files are not collected. The Wayland protocol files are the exception,
   because for some of them the file itself is the only place that names a licence.
 
 ## Consequences
 
 - The file stays true without work when a crate is updated. A new notice of iced or objc2 has to be
-  copied by hand.
+  copied by hand, and so does the notice of a theme or language that `two-face` does not list.
 - The file is not complete in the strict sense: a notice at the top of a source file can be missing,
   and Microsoft's C runtime is not in it. A distribution that wants the notices reads the sources.
 - A GPL program may be linked with Microsoft's C runtime and passed on, says the GNU project

@@ -38,15 +38,23 @@ In the core:
   | `closing.rs` | `TabClosed`, `TabCloseDiscard`, `TabCloseSave`, `Quit…` |
   | `outside_changes.rs` | `DiskChanged`, `ReloadFromDisk`, `KeepMine` |
 
+- A group changes its own fields of `State`. Others call a function there, as `after_rewrite` calls
+  `find_bar::recount`.
 - `app/test_support.rs` holds the helpers that the tests of several of them use.
 - `apply` has one short line for each message of a group, which calls one function of its module.
 
 In the shell:
 
-- `tab_bar.rs`, `toolbar.rs`, `find_bar.rs`, `status_bar.rs`, `context_menu.rs`, `about.rs`,
-  `questions.rs` and `opening.rs` each hold how their part is drawn, what its messages do, and its tests.
-- `main.rs` keeps the start of the app, `Shell` itself, and handing each message to the right part.
-- The controls that several parts use have a shared file of their own (#261).
+- `tab_bar.rs`, `toolbar.rs`, `controls_bar.rs`, `find_bar.rs`, `status_bar.rs`, `context_menu.rs`,
+  `about.rs`, `questions.rs` and `opening.rs` each hold how their part is drawn, what its messages do, and
+  its tests.
+- `saving.rs` (the save dialog, writing a file and what comes after it) and `outside_changes.rs` (what
+  the file watch reports, and the bar about it) do the same for what the core has under these names.
+- `main.rs` keeps the start of the app, `Shell` itself, the editor and the order of the parts in the
+  window, and it hands each message to the right part. Each part has a fixed place in that order, even
+  while it is not shown (ADR-0226).
+- The controls that several parts use have a shared file of their own (#261). The helpers that the tests
+  of several parts use are in `test_support.rs`.
 
 ## Consequences
 
@@ -56,9 +64,9 @@ in its own file. A group that is added to `app.rs` and not to its own file is a 
 Two other ways were looked at.
 
 - Nesting the messages, such as `Message::Find(find_bar::Message)`, so that `apply` has one line for each
-  group. It changes the public interface of the core, so the shell, the fuzz target and the tests would
-  all change with it, and the random tests would have to draw two levels of messages. That is more than a
-  move, and it does not make any file shorter than the move alone does.
+  group. `app.rs` would get shorter still, because the messages of a group would be in its file too. But it
+  changes the public interface of the core, so the shell, the fuzz target and the tests would all change
+  with it, and the random tests would have to draw two levels of messages. That is more than a move.
 - Methods on the state of a group, such as `FindState::next(text, selection)`, that return what they
   found and leave the effects to `apply`. Their interface is smaller, but the bodies would have to be
   written again and `apply` would keep part of each command.

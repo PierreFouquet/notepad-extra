@@ -3,7 +3,7 @@
 Status: superseded by ADR-0247
 Date: 2026-12-26
 Issue: #213, #287
-Governs: crates/core/src/document.rs, crates/core/src/app.rs
+Governs: crates/core/src/document.rs, crates/core/src/app.rs, crates/core/src/app/outside_changes.rs
 
 ## Context
 

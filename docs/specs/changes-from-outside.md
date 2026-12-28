@@ -259,22 +259,22 @@ decision to the user.
   `tests::a_file_that_cannot_be_read_yet_does_not_hold_up_the_others`,
   `tests::a_file_that_is_being_read_is_looked_at_again_only_after_that`,
   `tests::a_read_that_never_ends_is_no_obstacle_for_the_next_file_of_the_tab`.
-- What is not announced: `app::tests::our_own_write_is_not_seen_as_an_external_change`,
-  `app::tests::a_touch_with_no_content_change_does_not_prompt`,
+- What is not announced: `app::outside_changes::tests::our_own_write_is_not_seen_as_an_external_change`,
+  `app::outside_changes::tests::a_touch_with_no_content_change_does_not_prompt`,
   `tests::a_file_is_not_read_again_until_it_changes_again`,
   `tests::a_growing_file_is_read_once_and_not_for_each_new_line`,
   `tests::a_kept_file_that_has_its_old_size_again_is_read_only_once`,
-  `app::tests::a_file_is_read_again_only_if_something_new_can_be_in_it`,
+  `app::outside_changes::tests::a_file_is_read_again_only_if_something_new_can_be_in_it`,
   `tests::a_check_reports_the_size_of_the_text_it_has_read`,
   `tests::our_own_save_is_not_mistaken_for_an_external_change`,
   `tests::a_check_after_our_own_save_finds_nothing_new`,
   `tests::a_new_watch_does_not_announce_our_own_save`,
   `tests::a_new_watch_does_not_repeat_what_was_answered`,
   `tests::a_new_watch_announces_nothing_for_a_pipe_or_a_system_file_that_stays_the_same`.
-- The text stays: `app::tests::what_the_watch_finds_never_changes_the_text`,
-  `app::tests::external_change_while_clean_marks_modified_without_touching_the_buffer`,
-  `app::tests::external_change_while_dirty_preserves_unsaved_edits`,
-  `app::tests::a_deleted_file_is_marked_gone_and_keeps_the_buffer`.
+- The text stays: `app::outside_changes::tests::what_the_watch_finds_never_changes_the_text`,
+  `app::outside_changes::tests::external_change_while_clean_marks_modified_without_touching_the_buffer`,
+  `app::outside_changes::tests::external_change_while_dirty_preserves_unsaved_edits`,
+  `app::outside_changes::tests::a_deleted_file_is_marked_gone_and_keeps_the_buffer`.
 - The announcement: `tests::a_disk_change_marks_a_clean_tab_as_changed`,
   `tests::a_deleted_file_marks_the_tab_gone_and_keeps_the_text`,
   `tests::dialogs_writes_and_the_watcher_answer_for_their_own_tab`,
@@ -284,9 +284,9 @@ decision to the user.
   `tests::the_file_is_looked_at_after_a_save_and_not_during_it`,
   `tests::what_another_program_writes_during_a_save_is_announced_after_it`,
   `tests::a_check_that_ends_after_a_save_does_not_announce_it`,
-  `app::tests::closing_waits_for_a_save_until_it_is_done_or_called_off`.
+  `app::closing::tests::closing_waits_for_a_save_until_it_is_done_or_called_off`.
 - Two tabs with one file: `tests::every_tab_with_the_file_is_told_about_a_change`,
-  `app::tests::what_one_tab_saves_has_changed_on_disk_for_another_with_the_same_file`.
+  `app::saving::tests::what_one_tab_saves_has_changed_on_disk_for_another_with_the_same_file`.
 - The announcement goes away: `tests::a_file_moved_away_and_back_is_no_longer_announced`,
   `tests::an_announcement_goes_away_only_when_the_file_has_its_old_content_back`,
   `tests::a_change_during_a_reload_stays_announced`,
@@ -294,8 +294,8 @@ decision to the user.
   `tests::a_slow_check_does_not_announce_a_change_that_is_gone_again`,
   `tests::an_announcement_stays_if_the_file_is_gone_before_the_check_ends`,
   `tests::a_save_after_the_look_ends_the_message_that_the_file_is_gone`.
-- Answers: `app::tests::reload_from_disk_emits_a_reload_then_replaces_the_buffer`,
-  `app::tests::a_reload_announces_the_new_text_before_anything_else`,
+- Answers: `app::outside_changes::tests::reload_from_disk_emits_a_reload_then_replaces_the_buffer`,
+  `app::opening::tests::a_reload_announces_the_new_text_before_anything_else`,
   `tests::buffer_sync::every_tabs_buffer_holds_its_documents_text`,
   `tests::a_reload_puts_the_caret_at_the_start`,
   `tests::a_reload_that_lands_after_a_tab_switch_rebuilds_the_reloaded_tabs_buffer`,
@@ -304,11 +304,11 @@ decision to the user.
   `questions::ui_tests::cancelling_the_reload_of_a_large_file_keeps_the_text_and_the_announcement`,
   `questions::ui_tests::the_question_about_another_tab_warns_about_its_edits_and_hides_no_announcement`,
   `questions::ui_tests::load_anyway_for_a_deleted_file_shows_the_error_and_the_announcement`,
-  `app::tests::after_keep_mine_nothing_is_announced_but_a_save_asks`,
-  `app::tests::keep_mine_ends_when_the_file_and_the_text_are_the_same_again`,
-  `app::tests::a_text_that_was_kept_is_unsaved`,
-  `app::tests::keep_in_editor_remembers_that_the_file_is_gone`,
-  `app::tests::keep_in_editor_holds_for_a_file_that_cannot_be_read_until_it_looks_different`,
+  `app::outside_changes::tests::after_keep_mine_nothing_is_announced_but_a_save_asks`,
+  `app::outside_changes::tests::keep_mine_ends_when_the_file_and_the_text_are_the_same_again`,
+  `app::outside_changes::tests::a_text_that_was_kept_is_unsaved`,
+  `app::outside_changes::tests::keep_in_editor_remembers_that_the_file_is_gone`,
+  `app::outside_changes::tests::keep_in_editor_holds_for_a_file_that_cannot_be_read_until_it_looks_different`,
   `tests::keep_in_editor_ends_when_the_file_is_there_again`,
   `tests::a_slow_check_does_not_bring_a_deleted_file_back`,
   `tests::a_file_that_is_back_only_while_it_is_read_stays_gone`,
@@ -326,16 +326,16 @@ decision to the user.
   `tests::keep_mine_is_for_the_file_that_the_bar_names`,
   `tests::keep_mine_is_for_what_the_bar_said`,
   `tests::save_as_in_the_bar_is_for_the_file_that_the_bar_names`,
-  `app::tests::answers_to_a_disk_prompt_for_a_closed_tab_touch_nothing`.
+  `app::outside_changes::tests::answers_to_a_disk_prompt_for_a_closed_tab_touch_nothing`.
 - Half a second before an answer: most of the tests are in the spec for [unsaved changes](unsaved-changes.md).
   `pause::tests::a_question_that_said_something_else_in_between_has_a_new_pause`.
-- The encoding after `Reload`: `app::tests::a_reload_recognises_the_encoding_again_if_the_bytes_show_a_different_one`,
-  `app::tests::a_reload_does_not_use_an_encoding_that_was_not_saved`,
-  `app::tests::a_reload_keeps_the_encoding_if_the_bytes_show_no_other`,
-  `app::tests::a_reload_cannot_see_every_new_encoding`,
-  `app::tests::one_byte_that_does_not_fit_makes_a_reload_guess`,
-  `app::tests::a_growing_log_ends_up_right_wherever_it_was_cut_off`,
-  `app::tests::a_growing_log_in_an_old_encoding_keeps_it_wherever_it_was_cut_off`,
+- The encoding after `Reload`: `app::outside_changes::tests::a_reload_recognises_the_encoding_again_if_the_bytes_show_a_different_one`,
+  `app::outside_changes::tests::a_reload_does_not_use_an_encoding_that_was_not_saved`,
+  `app::outside_changes::tests::a_reload_keeps_the_encoding_if_the_bytes_show_no_other`,
+  `app::outside_changes::tests::a_reload_cannot_see_every_new_encoding`,
+  `app::outside_changes::tests::one_byte_that_does_not_fit_makes_a_reload_guess`,
+  `app::outside_changes::tests::a_growing_log_ends_up_right_wherever_it_was_cut_off`,
+  `app::outside_changes::tests::a_growing_log_in_an_old_encoding_keeps_it_wherever_it_was_cut_off`,
   `encoding::tests::owned_and_borrowed_decoders_agree`,
   `stress::a_reload_that_keeps_the_encoding_does_not_guess_it`,
   `tests::a_file_saved_in_another_encoding_by_another_program_survives_reload_and_save`,
@@ -343,8 +343,8 @@ decision to the user.
   `tests::a_reload_keeps_the_encoding_the_file_was_reopened_in`.
 - The user and another program change one file, in random orders:
   `tests::no_content_of_another_program_is_lost_in_any_order`.
-- Saving over a change: `app::tests::a_save_asks_before_it_overwrites_a_changed_file`,
-  `app::tests::save_as_to_a_new_path_ignores_what_is_known_about_the_old_file`,
+- Saving over a change: `app::saving::tests::a_save_asks_before_it_overwrites_a_changed_file`,
+  `app::saving::tests::save_as_to_a_new_path_ignores_what_is_known_about_the_old_file`,
   `questions::tests::saving_over_a_changed_file_shows_the_overwrite_bar_and_cancel_closes_it`,
   `questions::tests::loading_a_tab_again_withdraws_the_question_about_overwriting_its_file`,
   `questions::ui_tests::overwrite_bar_cancel_button_abandons_the_write`,
@@ -355,16 +355,16 @@ decision to the user.
   `questions::tests::saving_another_changed_file_does_not_cancel_the_first_question`,
   `questions::tests::an_answer_to_a_question_that_is_gone_does_nothing`,
   `questions::tests::the_overwrite_question_goes_away_with_its_tab_and_quitting_goes_on`,
-  `app::tests::a_changed_file_is_never_overwritten_without_an_answer`,
-  `app::tests::answers_to_a_disk_prompt_for_a_closed_tab_touch_nothing`.
+  `app::saving::tests::a_changed_file_is_never_overwritten_without_an_answer`,
+  `app::outside_changes::tests::answers_to_a_disk_prompt_for_a_closed_tab_touch_nothing`.
 - The look right before a save: `tests::a_save_asks_about_a_change_that_the_watch_has_not_reported`,
   `tests::a_file_that_the_user_has_kept_in_the_editor_is_written_without_a_question`,
   `tests::a_save_through_another_name_of_the_file_is_not_lost`,
-  `app::tests::a_save_expects_the_file_that_the_user_knows`,
-  `app::tests::a_save_over_a_file_that_nobody_has_reported_asks_first`,
-  `app::tests::a_save_that_was_held_back_writes_nothing_that_was_never_saved`,
-  `app::tests::a_save_that_no_tab_can_ask_about_leaves_the_file_and_says_so`,
-  `app::tests::two_saves_that_find_another_file_ask_once`,
+  `app::saving::tests::a_save_expects_the_file_that_the_user_knows`,
+  `app::saving::tests::a_save_over_a_file_that_nobody_has_reported_asks_first`,
+  `app::saving::tests::a_save_that_was_held_back_writes_nothing_that_was_never_saved`,
+  `app::saving::tests::a_save_that_no_tab_can_ask_about_leaves_the_file_and_says_so`,
+  `app::saving::tests::two_saves_that_find_another_file_ask_once`,
   `io::tests::a_save_leaves_a_file_alone_that_is_not_the_expected_one`,
   `io::tests::replacing::a_change_while_a_save_waits_for_the_disk_is_noticed`, on Windows
   `io::tests::replacing_on_windows::a_change_while_a_save_waits_for_the_drive_is_noticed` and
@@ -373,7 +373,7 @@ decision to the user.
   `io::tests::replacing::a_pipe_is_written_to_and_stays`.
 - The app's own saves: `tests::the_apps_own_saves_are_no_reason_to_ask`,
   `questions::tests::a_tab_asks_once_about_the_save_of_another_tab`,
-  `app::tests::a_save_that_has_waited_expects_what_the_one_before_has_written`,
+  `app::saving::tests::a_save_that_has_waited_expects_what_the_one_before_has_written`,
   `io::tests::a_save_reads_the_file_only_if_a_look_shows_something_else`.
 - `Overwrite` is about one version of the file:
   `questions::tests::overwrite_is_about_the_file_as_it_was_when_the_question_came_up`,
@@ -441,3 +441,4 @@ decision to the user.
 | #305 | The app ignores an answer that comes within about half a second after a question or message with buttons appears (ADR-0273). So a double click on `Overwrite` no longer overwrites the next file, nor presses `Reload` in the announcement for another one | accepted |
 | #305 | If the user saves another changed file while the app asks about overwriting one, the first question waits (ADR-0275). It no longer counts as cancelled | accepted |
 | #258 | The core itself says when it puts another text into a tab that is open, so the shell no longer has to know which message does that. The app does the same as before | accepted |
+| #616 | What the file watch reports, `Reload` and `Keep mine` are handled in a file of their own in the core, `crates/core/src/app/outside_changes.rs`, with their tests (ADR-0280). The app does the same as before. No new test: the tests move with the code | accepted |

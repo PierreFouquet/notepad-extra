@@ -83,7 +83,7 @@ Every change to the text can be taken back, one step at a time, and brought back
 - What is kept: `history::tests::the_undo_stack_drops_its_oldest_steps_at_the_limit`,
   `history::tests::a_new_edit_after_undo_clears_the_redo_future`,
   `history::tests::undo_and_redo_with_nothing_to_undo_or_redo_do_nothing`,
-  `app::tests::a_reloaded_file_replaces_the_text_and_its_line_ending`,
+  `app::opening::tests::a_reloaded_file_replaces_the_text_and_its_line_ending`,
   `document::tests::undo_and_redo_apply_in_place_and_track_the_dirty_flag`.
 - Long documents: `stress::edit_storm_then_full_undo_walks_back_consistently`,
   `tests::undo_redo_on_a_large_document_does_not_rebuild_the_buffer`.

@@ -99,12 +99,12 @@ belongs to its file, so switching away and back changes nothing.
 
 - Start, new and opened files: `app::tests::starts_with_one_blank_untitled_tab`,
   `tests::new_tab_adds_and_focuses_a_blank_buffer`, `ui_tests::clicking_new_opens_a_second_tab`,
-  `app::tests::opening_into_an_untouched_blank_tab_reuses_it`,
+  `app::opening::tests::opening_into_an_untouched_blank_tab_reuses_it`,
   `app::tests::a_save_of_the_blank_tab_does_not_reach_the_file_that_took_its_place`,
-  `app::tests::opening_after_edit_adds_a_tab`,
-  `app::tests::dropping_many_files_reuses_the_blank_once_then_appends`,
-  `app::tests::a_blank_tab_whose_encoding_was_picked_does_not_count_as_untouched`.
-- A file that is already open: `app::tests::a_file_that_is_open_is_not_opened_again`,
+  `app::opening::tests::opening_after_edit_adds_a_tab`,
+  `app::opening::tests::dropping_many_files_reuses_the_blank_once_then_appends`,
+  `app::opening::tests::a_blank_tab_whose_encoding_was_picked_does_not_count_as_untouched`.
+- A file that is already open: `app::opening::tests::a_file_that_is_open_is_not_opened_again`,
   `app::tests::there_is_always_a_tab_and_the_active_one_exists`,
   `tests::opening_a_file_that_is_open_goes_to_its_tab`,
   `tests::opening_a_file_that_is_open_checks_it_on_the_disk`,
@@ -128,11 +128,11 @@ belongs to its file, so switching away and back changes nothing.
   `app::language_and_encoding::tests::language_override_is_per_tab_and_restored_on_switch`,
   `app::find_bar::tests::switching_tabs_makes_find_search_the_new_document`.
 - Closing: `tab_bar::ui_tests::clicking_the_close_button_in_a_tab_closes_a_clean_tab`,
-  `app::tests::closing_a_clean_tab_needs_no_confirmation`,
-  `app::tests::closing_the_last_tab_leaves_a_new_blank_one`,
-  `app::tests::closing_a_tab_left_of_the_active_one_keeps_the_same_tab_active`,
+  `app::closing::tests::closing_a_clean_tab_needs_no_confirmation`,
+  `app::closing::tests::closing_the_last_tab_leaves_a_new_blank_one`,
+  `app::closing::tests::closing_a_tab_left_of_the_active_one_keeps_the_same_tab_active`,
   `tests::closing_the_active_tab_keeps_the_caret_of_the_tab_that_stays`,
-  `app::tests::a_second_close_of_the_same_tab_closes_nothing`,
+  `app::closing::tests::a_second_close_of_the_same_tab_closes_nothing`,
   `keyboard::tests::a_double_click_on_the_close_button_of_a_tab_closes_one_tab`.
 - Tabs that do not fit: `tab_bar::tests::tab_overflow_splits_inline_vs_dropdown_and_keeps_active_visible`,
   `ui_tests::a_click_on_an_entry_of_an_open_menu_chooses_it`,

@@ -24,14 +24,14 @@ fn shipped_metadata_matches_the_crate_version() {
     .expect("read metainfo.xml");
     assert!(
         metainfo.contains(&format!(r#"<release version="{version}""#)),
-        "metainfo.xml has no <release> entry for {version}. Raise it with the version"
+        "metainfo.xml has no <release> entry for {version}. Add one when the version goes up"
     );
 
     let man = std::fs::read_to_string(root.join("packaging/linux/notepad-extra.1"))
         .expect("read man page");
     assert!(
         man.contains(&format!("notepad-extra {version}")),
-        "man page .TH line is not at {version}. Raise it with the version"
+        "the .TH line of the man page does not say {version}. Change it with the version"
     );
 }
 

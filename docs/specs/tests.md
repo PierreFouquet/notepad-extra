@@ -67,8 +67,8 @@ A change has every kind that applies to it (ADR-0103):
 ## Acceptance
 
 - Coverage: `scripts/coverage.sh`, as it is and with `PROPTEST_CASES=1`.
-- Stress: `hundreds_of_open_operations_stay_bounded`, `million_line_paste_round_trips`,
-  `closing_thousands_of_dirty_tabs_via_discard_is_bounded`,
+- Stress: `hundreds_of_opened_files_get_a_tab_each`, `million_line_paste_round_trips`,
+  `closing_thousands_of_unsaved_tabs_asks_for_each_and_leaves_one`,
   `catastrophic_regex_pattern_stays_linear`.
 - Time limits: `status_and_dirty_on_a_200k_line_document_cost_nothing_per_message`,
   `undo_and_redo_between_unsaved_states_copy_nothing`,

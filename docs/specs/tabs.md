@@ -140,7 +140,7 @@ belongs to its file, so switching away and back changes nothing.
   `ui_tests::the_wheel_scrolls_a_long_list_of_tabs`,
   `ui_tests::closing_a_saved_tab_in_the_list_leaves_the_list_open`,
   `ui_tests::a_question_an_error_a_drag_or_a_resize_closes_an_open_menu`.
-- Many tabs: `stress::hundreds_of_open_operations_stay_bounded`.
+- Many tabs: `stress::hundreds_of_opened_files_get_a_tab_each`.
 - A window of another size, and `▾ N more`:
   `ui_tests::the_tabs_follow_the_size_of_the_window_and_more_lists_the_others`.
 - No test: the tab on the right becomes active when the active tab in the middle closes.

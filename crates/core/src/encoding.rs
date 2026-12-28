@@ -973,7 +973,7 @@ EUC-KR: 다른 프로그램이 파일을 변경했습니다. 다시 불러올까
     }
 
     #[test]
-    fn a_jumble_has_ten_pairs_or_four_and_a_third_of_signs() {
+    fn a_jumble_has_ten_pairs_of_a_letter_and_a_sign_or_four_and_many_signs() {
         // The numbers of ADR-0267, each just met and just missed. `€` is 80, the first sign in
         // Windows-1252, `¿` is BF, the last one, and `À` is C0, the first letter.
         for (text, jumble) in [
@@ -1071,8 +1071,8 @@ EUC-KR: 다른 프로그램이 파일을 변경했습니다. 다시 불러올까
     fn decode_strict_keeps_a_bom_that_is_not_the_wanted_encoding() {
         // FF FE is the BOM of UTF-16 LE and not of Windows-1252, so it is ordinary
         // text here.
-        let (text, enc) =
-            decode_strict(&[0xFF, 0xFE, b'h'], fe("Windows-1252")).expect("1252 is total");
+        let (text, enc) = decode_strict(&[0xFF, 0xFE, b'h'], fe("Windows-1252"))
+            .expect("every byte is a character in Windows-1252");
         assert_eq!(text, "ÿþh", "a foreign BOM decodes as text");
         assert!(!enc.bom, "a foreign BOM is not reported as this file's BOM");
     }
@@ -1437,7 +1437,7 @@ EUC-KR: 다른 프로그램이 파일을 변경했습니다. 다시 불러올까
     }
 
     #[test]
-    fn unicode_targets_never_reject() {
+    fn utf_8_and_utf_16_can_save_emoji_kanji_and_accents() {
         let text = "emoji 😀 kanji 日本 accents éàü";
         assert!(encode_for_save(text, fe("UTF-8")).is_ok());
         assert!(encode_for_save(text, fe("UTF-8 BOM")).is_ok());
@@ -1446,7 +1446,7 @@ EUC-KR: 다른 프로그램이 파일을 변경했습니다. 다시 불러올까
     }
 
     #[test]
-    fn utf8_bom_flag_controls_the_signature() {
+    fn utf_8_is_saved_with_a_bom_only_if_that_was_chosen() {
         assert_eq!(encode_for_save("x", fe("UTF-8")).unwrap(), b"x");
         assert_eq!(
             encode_for_save("x", fe("UTF-8 BOM")).unwrap(),
@@ -1543,7 +1543,7 @@ EUC-KR: 다른 프로그램이 파일을 변경했습니다. 다시 불러올까
     }
 
     #[test]
-    fn decode_strict_never_blocks_a_total_single_byte_code_page() {
+    fn every_byte_can_be_read_as_windows_1252() {
         // Every byte is a character in Windows-1252, so reopening as that always
         // works, even for a binary file.
         let bytes: Vec<u8> = (0u8..=255).collect();

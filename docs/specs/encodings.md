@@ -177,7 +177,7 @@ keeps it when the file is saved, and never loses a letter by saving in one that 
 - Ending in the middle of a letter: `encoding::tests::a_text_that_is_cut_off_in_a_letter_is_recognised`,
   `encoding::tests::a_large_log_that_is_cut_off_is_recognised_by_its_first_part`,
   `encoding::tests::a_text_that_only_looks_cut_off_in_a_letter_keeps_its_encoding`,
-  `encoding::tests::a_jumble_has_ten_pairs_or_four_and_a_third_of_signs`,
+  `encoding::tests::a_jumble_has_ten_pairs_of_a_letter_and_a_sign_or_four_and_many_signs`,
   `app::tests::a_log_that_is_opened_in_the_middle_of_a_letter_is_right_after_a_reload`.
 - Every file opens: `encoding::tests::decode_never_panics`,
   `tests::dropping_a_binary_file_opens_it`,
@@ -208,7 +208,7 @@ keeps it when the file is saved, and never loses a letter by saving in one that 
   `app::language_and_encoding::tests::set_encoding_on_an_untitled_buffer_converts`,
   `app::language_and_encoding::tests::convert_then_save_clears_the_dirty_marker`,
   `app::language_and_encoding::tests::a_convert_leaves_the_eol_untouched`,
-  `encoding::tests::utf8_bom_flag_controls_the_signature`,
+  `encoding::tests::utf_8_is_saved_with_a_bom_only_if_that_was_chosen`,
   `encoding::tests::windows_1252_round_trips_via_forced_decode`,
   `encoding::tests::iso_8859_variants_round_trip`, `encoding::tests::shift_jis_and_gbk_round_trip`.
 - What can be read can be saved: `encoding::tests::whatever_a_file_can_be_read_with_can_be_saved`,
@@ -219,7 +219,7 @@ keeps it when the file is saved, and never loses a letter by saving in one that 
 - A refused save: `encoding::tests::lossy_legacy_save_is_blocked_with_a_named_error`,
   `encoding::tests::lossy_count_is_accurate`,
   `encoding::tests::a_missing_character_that_the_library_reports_as_another_one_is_counted`,
-  `encoding::tests::unicode_targets_never_reject`,
+  `encoding::tests::utf_8_and_utf_16_can_save_emoji_kanji_and_accents`,
   `encoding::tests::a_save_that_would_change_a_character_is_refused`,
   `encoding::tests::a_save_reads_back_as_the_same_text_or_is_refused`,
   `encoding::tests::a_save_whose_bytes_look_like_a_bom_is_not_refused`,
@@ -234,8 +234,8 @@ keeps it when the file is saved, and never loses a letter by saving in one that 
   `encoding::tests::decode_strict_blocks_invalid_utf8`,
   `encoding::tests::a_replacement_character_in_the_file_does_not_count_as_malformed`,
   `encoding::tests::decode_strict_blocks_odd_length_utf16`,
-  `encoding::tests::decode_strict_never_blocks_a_total_single_byte_code_page` (only for
-  Windows-1252), `encoding::tests::utf16_reopened_without_a_bom_saves_without_adding_one`.
+  `encoding::tests::every_byte_can_be_read_as_windows_1252`,
+  `encoding::tests::utf16_reopened_without_a_bom_saves_without_adding_one`.
 - Unsaved changes: `tests::reopening_asks_before_it_loses_unsaved_changes`,
   `tests::the_question_before_reopening_goes_away_with_the_unsaved_changes`,
   `tests::reopening_asks_about_an_encoding_that_was_picked_and_not_saved`,

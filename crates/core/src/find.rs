@@ -524,7 +524,7 @@ mod tests {
     }
 
     #[test]
-    fn count_and_ordinal_handles_zero_width_matches() {
+    fn count_and_ordinal_handles_empty_matches() {
         // `a*` gives an empty match at 0, "aa" at 1..3 and an empty match at 4.
         // There is none at 3, because the engine reports no empty match where the
         // last match ended. That makes three matches with different starts, each

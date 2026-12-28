@@ -493,7 +493,7 @@ mod tests {
     /// A change at or after the current line does nothing, however large its number,
     /// because the highlighter has not come that far yet.
     #[test]
-    fn change_line_is_bounded() {
+    fn change_line_never_goes_past_the_next_line_to_highlight() {
         let mut hl = SyntectHighlighter::new(&settings("Rust"));
         for i in 0..5 {
             let _ = hl.highlight_line(&format!("let x{i} = {i};")).count();

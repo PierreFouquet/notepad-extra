@@ -3031,7 +3031,7 @@ mod tests {
     // the unsafe URL would never run and count as not covered. Clippy does not see
     // that it is used again.
     #[allow(clippy::needless_borrows_for_generic_args)]
-    fn open_external_spawns_iff_the_url_is_safe() {
+    fn open_external_starts_a_program_only_for_a_safe_url() {
         // The URL is checked before anything is started: an unsafe one never gets
         // there, a safe one does, with the arguments from `opener_argv`. A stand-in
         // counts the calls, so no browser opens.

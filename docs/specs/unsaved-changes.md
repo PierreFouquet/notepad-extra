@@ -191,7 +191,7 @@ The app shows which files have unsaved changes and asks before it throws any of 
   `tests::the_question_about_closing_a_tab_has_the_name_that_the_tab_has_now`,
   `tests::cancelling_the_save_picker_during_close_does_not_close_later`,
   `tests::dialogs_writes_and_the_watcher_answer_for_their_own_tab`,
-  `tests::saving_via_the_shell_closes_the_tab_after_the_write_lands`.
+  `tests::a_tab_closed_with_save_goes_once_the_file_is_written`.
 - Quitting: `app::tests::quitting_asks_exactly_when_something_is_unsaved`,
   `app::tests::quit_confirm_counts_only_the_dirty_documents`,
   `app::tests::discard_all_on_quit_exits`,

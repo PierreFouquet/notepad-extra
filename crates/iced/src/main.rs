@@ -4943,7 +4943,7 @@ mod tests {
     }
 
     #[test]
-    fn saving_via_the_shell_closes_the_tab_after_the_write_lands() {
+    fn a_tab_closed_with_save_goes_once_the_file_is_written() {
         let (mut shell, _) = Shell::new();
         let _ = shell.update(file_read("/tmp/doc.txt", read_as("orig"))); // doc 0, clean, titled
         let _ = shell.update(Message::Core(core::Message::NewTab)); // doc 1 (blank), active
@@ -7547,14 +7547,17 @@ mod tests {
 
         // Opening a file counts.
         let _ = shell.update(file_read("/tmp/x.rs", read_as("fn main() {}\n")));
-        assert_ne!(shell.repaint_nudge, base, "opening a file must count");
+        assert_ne!(
+            shell.repaint_nudge, base,
+            "opening a file must redraw the whole window"
+        );
         let after_open = shell.repaint_nudge;
 
         // So does a message that has nothing to do with the file or its language.
         let _ = shell.update(Message::Core(core::Message::ToggleWordWrap));
         assert_ne!(
             shell.repaint_nudge, after_open,
-            "every update that redraws must count, not only a change of language"
+            "wrapping must redraw the whole window, not only a change of language"
         );
         let after_toggle = shell.repaint_nudge;
 
@@ -7570,7 +7573,7 @@ mod tests {
         let _ = shell.update(Message::EditorCursorMoved(Point::new(3.0, 4.0)));
         assert_eq!(
             shell.repaint_nudge, after_toggle,
-            "a pointer movement must not count"
+            "a pointer movement must not redraw the whole window"
         );
         assert_eq!(
             shell.status(),
@@ -7628,7 +7631,7 @@ mod tests {
         assert_eq!(
             shell.core.active_doc().manual_lang,
             Some("Python"),
-            "a separator must not change the language"
+            "a group header must not change the language"
         );
     }
 
@@ -7928,7 +7931,7 @@ mod tests {
         assert_eq!(
             (shell.status().line, shell.status().column),
             (2, 5),
-            "nor must a change of the window's size"
+            "a change of the window's size must not work out the status bar again"
         );
         assert!(shell.active_bracket().is_none());
         // Scrolling redraws the window but moves no caret. One step of the wheel sends
@@ -8272,7 +8275,7 @@ mod tests {
     }
 
     #[test]
-    fn open_find_is_idempotent() {
+    fn pressing_ctrl_f_again_does_not_close_the_find_bar() {
         // Ctrl+F opens the bar. Pressing it again must not close it, unlike the button
         // in the toolbar (`ToggleFind`).
         let (mut shell, _) = Shell::new();
@@ -8797,7 +8800,7 @@ mod tests {
     }
 
     #[test]
-    fn rapid_repeated_drops_stay_well_behaved() {
+    fn forty_files_dropped_one_after_the_other_all_open() {
         // Many files dropped one after the other (#42) must all open, without a panic
         // and without losing a tab.
         let dir = tempfile::tempdir().expect("tempdir");
@@ -12001,12 +12004,12 @@ mod tests {
         let _ = shell.update(Message::Core(core::Message::NewTab)); // untitled: nothing new to watch
         assert!(
             Arc::ptr_eq(&before, &shell.watched),
-            "an edit and an untitled tab leave the watched set untouched: no rebuild"
+            "an edit or a tab without a file must not make the list of watched files again"
         );
         let _ = shell.update(file_read("/tmp/b.txt", read_as(b"b")));
         assert!(
             !Arc::ptr_eq(&before, &shell.watched),
-            "a new titled tab re-keys the watch"
+            "a new tab with a file must be watched too"
         );
         assert_eq!(
             &shell.watched[..],

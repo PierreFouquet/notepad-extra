@@ -645,7 +645,7 @@ mod tests {
     }
 
     #[test]
-    fn zero_width_matches_navigate_and_wrap() {
+    fn find_next_gets_past_empty_matches_and_goes_on_at_the_top() {
         let mut s = State::default();
         update(&mut s, Message::Edited("aa".into()));
         update(&mut s, Message::FindOpened);
@@ -737,7 +737,7 @@ mod tests {
     }
 
     #[test]
-    fn clearing_query_resets_the_readout() {
+    fn clearing_the_query_clears_the_count_and_the_error() {
         let mut s = State::default();
         update(&mut s, Message::Edited("aaa".into()));
         find_for(&mut s, "a");
@@ -986,7 +986,7 @@ mod tests {
     }
 
     #[test]
-    fn editing_refreshes_the_readout_while_the_bar_is_open() {
+    fn an_edit_counts_the_matches_again_while_the_bar_is_open() {
         let mut s = State::default();
         update(&mut s, Message::Edited("foo".into()));
         find_for(&mut s, "foo");

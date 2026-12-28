@@ -54,7 +54,7 @@ fn write_done(effect: Effect) -> Message {
 }
 
 #[test]
-fn hundreds_of_open_operations_stay_bounded() {
+fn hundreds_of_opened_files_get_a_tab_each() {
     let mut s = State::default();
     for i in 0..500 {
         update(
@@ -203,7 +203,7 @@ fn rapid_tab_switch_storm_stays_consistent() {
 }
 
 #[test]
-fn closing_thousands_of_dirty_tabs_via_discard_is_bounded() {
+fn closing_thousands_of_unsaved_tabs_asks_for_each_and_leaves_one() {
     // Every tab is unsaved, so each one must ask before it closes, and is then
     // closed with "Don't Save". Closing goes on long after the last tab, and that
     // must do no harm (#31).
@@ -292,7 +292,7 @@ fn save_all_quit_across_many_tabs_exits_exactly_once() {
 }
 
 #[test]
-fn many_large_tabs_are_retained_then_freed() {
+fn many_large_tabs_keep_their_text_until_they_are_closed() {
     // Many large tabs, standing in for a test of the memory they use: open a few
     // hundred, check that every text is still whole, then close them all and check
     // that only one tab is left in the list (#31).
@@ -338,7 +338,7 @@ fn catastrophic_regex_pattern_stays_linear() {
 }
 
 #[test]
-fn replace_all_on_a_huge_document_is_bounded_and_undoable() {
+fn replace_all_in_a_huge_document_is_undone_in_one_step() {
     let mut s = State::default();
     let huge = "foo bar\n".repeat(500_000); // 4 MB, half a million matches
     update(&mut s, Message::Edited(huge));
@@ -474,7 +474,7 @@ fn rapid_zoom_storm_leaves_editing_intact() {
 }
 
 #[test]
-fn monotonic_zoom_to_each_extreme_settles_exactly_on_the_bound() {
+fn zooming_far_past_a_limit_stops_at_the_limit() {
     // Go far past each end: the size must stop at the limit, and not jump back,
     // underflow or overflow.
     let mut s = State::default();
@@ -855,7 +855,7 @@ fn unbalanced_bracket_storm_scans_fully_without_panicking() {
 }
 
 #[test]
-fn sweeping_the_caret_across_a_huge_bracket_document_stays_bounded() {
+fn a_bracket_beside_its_partner_is_found_without_reading_the_whole_line() {
     // The shell looks for the pair after every message, and only the way to the other
     // bracket may cost time (AGENTS.md §4). Here that is one character, in a line of a
     // million. Reading the whole line for each of the 10,000 places took two minutes.

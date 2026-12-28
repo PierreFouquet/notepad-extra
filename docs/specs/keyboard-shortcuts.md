@@ -216,7 +216,7 @@ open. While the About panel is open, only Escape works; see [About and links](ab
   `app::text_operations::tests::unindenting_the_line_of_the_caret_is_one_undo_step`,
   `app::text_operations::tests::indenting_twice_is_two_steps_even_if_only_one_line_gets_a_tab`.
 - No test: while an input method puts a word together, it gets Tab first, like every other key.
-- Find bar: `tests::open_find_is_idempotent`,
+- Find bar: `tests::pressing_ctrl_f_again_does_not_close_the_find_bar`,
   `ui_tests::the_fields_of_the_find_bar_have_the_ids_that_the_shortcuts_focus`,
   `ui_tests::each_find_field_has_its_own_id`,
   `tests::opening_find_prefills_from_a_single_line_selection`.

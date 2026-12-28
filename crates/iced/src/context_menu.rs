@@ -117,6 +117,22 @@ mod tests {
     }
 
     #[test]
+    fn cut_copy_and_paste_close_the_menu_after_they_did_something_too() {
+        let (mut shell, _) = Shell::new();
+        for action in [
+            Message::ContextCopy,
+            Message::ContextCut,
+            Message::ContextPaste(Some("pasted".to_string())),
+        ] {
+            let _ = shell.update(Message::Edit(paste("text")));
+            let _ = shell.update(Message::Edit(text_editor::Action::SelectAll));
+            let _ = shell.update(Message::ContextMenuOpened);
+            let _ = shell.update(action.clone());
+            assert!(shell.context_menu.is_none(), "{action:?}");
+        }
+    }
+
+    #[test]
     fn right_click_opens_the_menu_at_the_tracked_cursor() {
         // The menu opens where the pointer is. That is the position from the last
         // `EditorCursorMoved`, not a fixed corner (#97 item 3).
@@ -282,6 +298,23 @@ mod ui_tests {
                 "the pointer at {pointer:?} in a window {width} wide: {messages:?}"
             );
             let _ = shell.update(Message::MenusDismissed);
+        }
+    }
+
+    #[test]
+    fn each_entry_sends_its_own_message() {
+        let (mut shell, _) = Shell::new();
+        let _ = shell.update(Message::ContextMenuOpened);
+        for (entry, message) in [
+            ("Cut", "[ContextCut]"),
+            ("Copy", "[ContextCopy]"),
+            ("Paste", "[ContextPaste(None)]"),
+            ("Select All", "[ContextSelectAll]"),
+        ] {
+            let mut ui = Simulator::new(shell.view());
+            let place = ui.find(entry).expect(entry).bounds().center();
+            click_at(&mut ui, place);
+            assert_eq!(format!("{:?}", sent(ui)), message, "{entry}");
         }
     }
 

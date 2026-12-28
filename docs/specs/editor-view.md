@@ -258,6 +258,8 @@ The keys are in [Keyboard shortcuts](keyboard-shortcuts.md).
   `keyboard::tests::typing_does_not_reach_the_text_while_a_dropdown_is_open`,
   `keyboard::tests::typing_does_not_reach_the_text_while_a_menu_is_open`.
 - Right-click menu: `context_menu::tests::right_click_opens_the_menu_and_every_action_closes_it`,
+  `context_menu::tests::cut_copy_and_paste_close_the_menu_after_they_did_something_too`,
+  `context_menu::ui_tests::each_entry_sends_its_own_message`,
   `context_menu::tests::right_click_opens_the_menu_at_the_tracked_cursor`,
   `keyboard::tests::a_right_click_right_after_closing_the_menu_opens_it_at_the_pointer`,
   `context_menu::tests::context_select_all_selects_the_whole_buffer`,

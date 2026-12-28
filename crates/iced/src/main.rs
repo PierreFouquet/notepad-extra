@@ -3587,6 +3587,7 @@ mod ui_tests {
             ("New", "[Core(NewTab)]"),
             ("Open", "[Core(OpenRequested)]"),
             ("Save", "[Core(SaveRequested)]"),
+            ("Save As", "[SaveAs]"),
             ("Undo", "[Core(Undo)]"),
             ("Redo", "[Core(Redo)]"),
             ("A\u{2212}", "[Core(ZoomOut)]"),

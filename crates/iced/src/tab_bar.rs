@@ -271,8 +271,14 @@ mod tests {
         assert_eq!(visible, vec![0, 4]);
         assert_eq!(overflow, vec![1, 2, 3]);
 
-        // All tabs fit: all are on the strip and none in the menu.
-        let (visible, overflow) = split_tabs_for_width(&widths, 10_000.0, 40.0, 3);
+        // With 310px a third tab would fit, but then there would be no room for the `▾`
+        // button, and nobody could reach the other two.
+        let (visible, overflow) = split_tabs_for_width(&widths, 310.0, 40.0, 0);
+        assert_eq!((visible, overflow), (vec![0, 1], vec![2, 3, 4]));
+
+        // All tabs just fit: all are on the strip and none in the menu, so there is no
+        // button that needs room.
+        let (visible, overflow) = split_tabs_for_width(&widths, 500.0, 40.0, 3);
         assert_eq!(visible, vec![0, 1, 2, 3, 4]);
         assert!(overflow.is_empty(), "no dropdown when the tabs all fit");
     }

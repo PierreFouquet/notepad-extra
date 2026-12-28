@@ -147,6 +147,8 @@ belongs to its file, so switching away and back changes nothing.
 - No test: the system is asked for real paths only if a file has the same time and size as that of a
   tab, or if the file of a tab is known to have changed. Other capital letters are tested only on a disk
   that does not tell them apart.
+- No test: the window of the running app follows the title after a change. The window check looks at
+  the title only at the start, and `evals/unsaved-changes.md` looks at the `•`.
 - First contact: `evals/tabs.md`.
 
 ## Changes

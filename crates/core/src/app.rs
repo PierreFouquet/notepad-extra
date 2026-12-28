@@ -4277,7 +4277,7 @@ mod tests {
         update(&mut s, Message::Undo);
         update(&mut s, Message::Undo);
 
-        // A text operation, from the saved text and then on the unsaved one.
+        // A text operation.
         update(&mut s, find_next.clone());
         let fx = [apply(0, "a b\na", "A B\nA"), reveal(0, 0)];
         check(&mut s, uppercase, &fx, (0, None, 0));

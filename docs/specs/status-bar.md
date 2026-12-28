@@ -93,7 +93,7 @@ file is stored. An error is shown there too.
 - In a narrow window: `status_bar::ui_tests::the_status_bar_has_two_rows_in_a_narrow_window`.
 - Half a second before the `×` works: `pause::tests::no_button_does_anything_before_the_pause_is_over`,
   `pause::tests::an_error_in_the_place_of_another_one_has_a_new_pause`.
-- No test: the wording of the bar, and the second row in a narrow window.
+- No test: the wording of the bar.
 - First contact: `evals/status-bar.md`.
 
 ## Changes

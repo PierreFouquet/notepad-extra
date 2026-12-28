@@ -1,7 +1,7 @@
 //! The menu that a right click on the text opens (#97 item 3, ADR-0161): Cut, Copy, Paste and
 //! Select All, and what Cut, Copy and Paste do. The arms in `dispatch` that note the pointer,
-//! open and close the menu and select all are short and stay there. So does [`super::lifted`],
-//! which the list of tabs uses too.
+//! open and close the menu and select all are short and stay there. [`super::lifted`] is in
+//! `main.rs`, because the list of tabs uses it too.
 
 use super::{Chrome, Message, Shell, lifted, text_editor, theme};
 use iced::widget::{column, container, scrollable};

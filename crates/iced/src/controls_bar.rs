@@ -223,6 +223,8 @@ mod tests {
         assert!(!is_group_header("Rust"), "a language is not a header");
     }
 
+    // ---- The font pickers (#61) ----
+
     #[test]
     fn font_pickers_change_the_core_fonts_independently() {
         // Each picker changes its own setting and leaves the other alone. Both start

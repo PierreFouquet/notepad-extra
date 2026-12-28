@@ -5,7 +5,6 @@
 //! either.
 
 use super::*;
-use crate::large_file::tests::long_line;
 use std::io::ErrorKind;
 use std::path::Path;
 
@@ -243,27 +242,9 @@ pub(crate) fn paste_exactly(s: &str) -> text_editor::Action {
     paste(&core::EndOfLine::Crlf.join(s))
 }
 
-/// Opens a file called `name` in `dir` that is over the limit for a single line, as
-/// far as the question. One long line loads quickly, so a test can say yes to it.
-pub(crate) fn ask_about_long_line(shell: &mut Shell, dir: &Path, name: &str) -> PathBuf {
-    let path = dir.join(name);
-    std::fs::write(&path, long_line("a")).expect("write the file");
-    drop_file(shell, &path);
-    path
-}
-
 /// The id of the file that the bar shows, which is the one its buttons answer for.
 pub(crate) fn front_id(shell: &Shell) -> u64 {
     shell.asks_to_load().first().expect("a file is waiting").id
-}
-
-/// The files that wait for an answer, in their order.
-pub(crate) fn queued(shell: &Shell) -> Vec<&Path> {
-    shell
-        .asks_to_load()
-        .iter()
-        .map(|p| p.file.path.as_path())
-        .collect()
 }
 
 /// The two selections that come from a click (#220): a double-click selects a word, a

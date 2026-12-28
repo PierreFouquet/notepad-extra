@@ -7,6 +7,8 @@
 //! controls bar.
 
 use super::{Chrome, Message, Shell, core, theme};
+#[cfg(doc)]
+use crate::buffers::Buffers;
 use crate::pause::pause;
 use iced::widget::{Space, column, container, pick_list, row};
 use iced::{Element, Fill};

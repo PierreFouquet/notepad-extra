@@ -101,6 +101,7 @@ impl Shell {
         Task::batch(checks)
     }
 
+    /// [`Message::DiskChangeObserved`]: the file has been read, and `meta` is what was found.
     pub(super) fn disk_change_observed(
         &mut self,
         id: TabId,

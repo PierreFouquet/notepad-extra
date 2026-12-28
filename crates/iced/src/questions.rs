@@ -8,6 +8,8 @@
 //! has to ask, is in `opening.rs`. The bar about a file that has changed on disk is not one
 //! of the questions. It is in `outside_changes.rs`.
 
+#[cfg(doc)]
+use super::Effect;
 use super::{CloseChoice, Message, OverwriteChoice, Question, QuitChoice, Shell, core, theme};
 use crate::pause::pause;
 use iced::widget::{container, row};
@@ -687,6 +689,24 @@ mod tests {
             shell.active_editor().text().trim_end(),
             "just a few lines\nnothing huge"
         );
+    }
+
+    /// Opens a file called `name` in `dir` that is over the limit for a single line, as
+    /// far as the question. One long line loads quickly, so a test can say yes to it.
+    fn ask_about_long_line(shell: &mut Shell, dir: &Path, name: &str) -> PathBuf {
+        let path = dir.join(name);
+        std::fs::write(&path, long_line("a")).expect("write the file");
+        drop_file(shell, &path);
+        path
+    }
+
+    /// The files that wait for an answer, in their order.
+    fn queued(shell: &Shell) -> Vec<&Path> {
+        shell
+            .asks_to_load()
+            .iter()
+            .map(|p| p.file.path.as_path())
+            .collect()
     }
 
     #[test]
@@ -3492,6 +3512,8 @@ mod ui_tests {
         }
     }
 
+    // ---- Loading a large file again (#236) ----
+
     /// [`shell_with_disk_change`] after Reload was chosen and the file turned out to be
     /// large (#236). Only a test that says yes needs a real file at `path`.
     fn shell_asking_to_reload(path: &str) -> Shell {
@@ -3582,6 +3604,8 @@ mod ui_tests {
         );
     }
 
+    // ---- Overwriting a file, with real clicks (#51, #218) ----
+
     /// A shell that asks whether to write "ours" over the file at `path`, in which
     /// another program has put "theirs".
     fn shell_with_overwrite_question(path: &Path) -> Shell {
@@ -3652,6 +3676,37 @@ mod ui_tests {
         assert!(shell.asks_to_overwrite().is_none());
         assert_eq!(std::fs::read_to_string(&path).unwrap(), "ours");
     }
+
+    #[test]
+    fn a_narrow_window_shows_every_answer_of_the_overwrite_question() {
+        // The answers used to be squeezed or pushed over the edge (#214).
+        let (mut shell, _) = Shell::new();
+        let id = shell.core.active_doc().id;
+        shell.ask(
+            Question::Overwrite(PendingOverwrite {
+                id,
+                path: PathBuf::from("/tmp/a file with quite a long name, as they often are.txt"),
+                look: None,
+            }),
+            false,
+        );
+        let bounds = |width: f32, answer: &str| {
+            let size = iced::Size::new(width, 700.0);
+            let mut ui =
+                iced_test::Simulator::with_size(iced::Settings::default(), size, shell.view());
+            ui.find(answer).expect("the answer").bounds()
+        };
+        for answer in ["Overwrite", "Save As\u{2026}", "Cancel"] {
+            let natural = bounds(4000.0, answer).width;
+            let narrow = bounds(600.0, answer);
+            assert!(
+                (narrow.width - natural).abs() < 0.5 && narrow.x + narrow.width < 600.0,
+                "{answer} needs {natural} px and is at {narrow:?}"
+            );
+        }
+    }
+
+    // ---- Closing and quitting, with real clicks (#31, #69) ----
 
     #[test]
     fn save_in_the_question_about_closing_writes_the_file_and_closes_the_tab() {
@@ -3734,34 +3789,5 @@ mod ui_tests {
         assert_eq!(shell.core.active_doc().content(), "xhello");
         assert!(shell.core.active_doc().dirty());
         assert_eq!(std::fs::read_to_string(&path).unwrap(), "hello");
-    }
-
-    #[test]
-    fn a_narrow_window_shows_every_answer_of_the_overwrite_question() {
-        // The answers used to be squeezed or pushed over the edge (#214).
-        let (mut shell, _) = Shell::new();
-        let id = shell.core.active_doc().id;
-        shell.ask(
-            Question::Overwrite(PendingOverwrite {
-                id,
-                path: PathBuf::from("/tmp/a file with quite a long name, as they often are.txt"),
-                look: None,
-            }),
-            false,
-        );
-        let bounds = |width: f32, answer: &str| {
-            let size = iced::Size::new(width, 700.0);
-            let mut ui =
-                iced_test::Simulator::with_size(iced::Settings::default(), size, shell.view());
-            ui.find(answer).expect("the answer").bounds()
-        };
-        for answer in ["Overwrite", "Save As\u{2026}", "Cancel"] {
-            let natural = bounds(4000.0, answer).width;
-            let narrow = bounds(600.0, answer);
-            assert!(
-                (narrow.width - natural).abs() < 0.5 && narrow.x + narrow.width < 600.0,
-                "{answer} needs {natural} px and is at {narrow:?}"
-            );
-        }
     }
 }

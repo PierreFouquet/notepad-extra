@@ -2842,6 +2842,44 @@ mod tests {
         }
     }
 
+    #[test]
+    fn a_wheel_scroll_forces_a_full_repaint() {
+        // An open dropdown sends no message when it is scrolled. The subscription sends
+        // `ScrollNudge` instead, so that `update` redraws the whole window. Otherwise
+        // old rows would stay on screen, some of them twice (ADR-0072).
+        let id = iced::window::Id::unique();
+        let status = iced::event::Status::Ignored;
+        let scroll = iced::Event::Mouse(iced::mouse::Event::WheelScrolled {
+            delta: iced::mouse::ScrollDelta::Lines { x: 0.0, y: -3.0 },
+        });
+        assert!(matches!(
+            on_event(scroll, status, id),
+            Some(Message::ScrollNudge)
+        ));
+
+        // `update` counts up the nudge for it, so the next frame redraws the whole window.
+        let (mut shell, _) = Shell::new();
+        let before = shell.repaint_nudge;
+        let _ = shell.update(Message::ScrollNudge);
+        assert_ne!(shell.repaint_nudge, before);
+        // A few more frames after the scroll do the same: while the counter is not 0,
+        // `subscription` sends a `ScrollSettle` with each frame.
+        assert!(shell.scroll_settle > 0, "a scroll starts the extra redraws");
+        // Each of them counts up the nudge again, and `scroll_settle` down. At 0 the app
+        // only redraws when something happens.
+        let mut guard = 0;
+        while shell.scroll_settle > 0 {
+            let prev = shell.repaint_nudge;
+            let _ = shell.update(Message::ScrollSettle);
+            assert_ne!(
+                shell.repaint_nudge, prev,
+                "each tick after a scroll redraws the window"
+            );
+            guard += 1;
+            assert!(guard < 10, "the extra redraws must end");
+        }
+    }
+
     // ---- Light / Dark theme (#36) ----
 
     #[test]
@@ -3335,44 +3373,6 @@ mod tests {
         // A window event that does not matter gives nothing.
         let other = iced::Event::Window(iced::window::Event::Unfocused);
         assert!(on_window_event(&other).is_none());
-    }
-
-    #[test]
-    fn a_wheel_scroll_forces_a_full_repaint() {
-        // An open dropdown sends no message when it is scrolled. The subscription sends
-        // `ScrollNudge` instead, so that `update` redraws the whole window. Otherwise
-        // old rows would stay on screen, some of them twice (ADR-0072).
-        let id = iced::window::Id::unique();
-        let status = iced::event::Status::Ignored;
-        let scroll = iced::Event::Mouse(iced::mouse::Event::WheelScrolled {
-            delta: iced::mouse::ScrollDelta::Lines { x: 0.0, y: -3.0 },
-        });
-        assert!(matches!(
-            on_event(scroll, status, id),
-            Some(Message::ScrollNudge)
-        ));
-
-        // `update` counts up the nudge for it, so the next frame redraws the whole window.
-        let (mut shell, _) = Shell::new();
-        let before = shell.repaint_nudge;
-        let _ = shell.update(Message::ScrollNudge);
-        assert_ne!(shell.repaint_nudge, before);
-        // A few more frames after the scroll do the same: while the counter is not 0,
-        // `subscription` sends a `ScrollSettle` with each frame.
-        assert!(shell.scroll_settle > 0, "a scroll starts the extra redraws");
-        // Each of them counts up the nudge again, and `scroll_settle` down. At 0 the app
-        // only redraws when something happens.
-        let mut guard = 0;
-        while shell.scroll_settle > 0 {
-            let prev = shell.repaint_nudge;
-            let _ = shell.update(Message::ScrollSettle);
-            assert_ne!(
-                shell.repaint_nudge, prev,
-                "each tick after a scroll redraws the window"
-            );
-            guard += 1;
-            assert!(guard < 10, "the extra redraws must end");
-        }
     }
 
     // ---- External-change watch (#51) ----
@@ -4381,7 +4381,10 @@ mod ui_tests {
         let _ = shell.update(Message::OpenFind(FindField::Find));
         let mut ui = simulator(shell.view());
         let parts = ["New", "Language:", "changed.txt", "Reload", ".*", "LF"];
-        let places = parts.map(|text| ui.find(text).expect(text).bounds().y);
+        let [bars @ .., status] = parts.map(|part| ui.find(part).expect(part).bounds().y);
+        let text = iced_test::selector::id(keyboard::TEXT);
+        let text = ui.find(text).expect("the text").bounds().y;
+        let places = [&bars[..], &[text, status]].concat();
         assert!(places.is_sorted_by(|a, b| a < b), "{places:?}");
     }
 

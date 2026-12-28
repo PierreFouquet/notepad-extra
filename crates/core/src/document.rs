@@ -13,13 +13,7 @@
 //! * whether the text is the same as the saved one ([`Document::dirty`]). A second
 //!   copy of the text is kept only while the two differ (ADR-0020).
 //!
-//! The text changes only through the methods of `Document`. A load counts
-//! everything once. An edit, undo, redo or replace gives one changed place, an
-//! [`Edit`], and only the lines it touches are counted again.
-//!
-//! Words can be counted line by line because no word contains a line break (UAX
-//! #29, rules WB3, WB3a and WB3b). So the words of a text are the words of its
-//! lines added up, and an edit only changes the counts of the lines it touches.
+//! The text changes only through the methods of `Document`.
 
 use crate::app::{DiskMeta, DiskStatus, Expected, Look, TabId};
 use crate::encoding::FileEncoding;
@@ -32,14 +26,17 @@ use unicode_segmentation::UnicodeSegmentation;
 
 /// One open document.
 ///
-/// The text is private. Read it with [`Document::content`], and change it only
-/// through [`Document::load`], [`Document::commit`], [`Document::undo`] and
-/// [`Document::redo`], which update everything that depends on it (ADR-0018).
+/// The text is private. Read it with [`Document::content`]. Only methods of
+/// `Document` change it, and they update everything that depends on it (ADR-0018).
+/// From outside the core, that happens through [`crate::update`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Document {
     pub id: TabId,
     /// `None` until the document is first saved.
     pub path: Option<PathBuf>,
+    /// The title of a document that the app itself filled, such as the licences of the
+    /// libraries. It counts only while there is no `path`.
+    pub(crate) name: Option<&'static str>,
     /// The text, with `\n` line endings only (see [`EndOfLine`]). Private: a change
     /// that does not go through a method here leaves the values below wrong
     /// (ADR-0018).
@@ -89,6 +86,9 @@ pub struct Document {
     /// The `revision` of the last load. The text of an older save is not in the tab any more,
     /// and not in its undo history either (#211).
     pub(crate) loaded: u64,
+    /// Set while the app waits for an answer: may this text go over a file? After an answer
+    /// that opens the file picker, it is set until that is closed.
+    pub(crate) asks_to_overwrite: bool,
 }
 
 /// Counts for the whole document: two that the status bar shows (ADR-0122), and the
@@ -138,6 +138,7 @@ impl Document {
         Document {
             id,
             path: None,
+            name: None,
             content: String::new(),
             eol: EndOfLine::default(),
             detected_lang: notepad_syntax::PLAIN_TEXT,
@@ -156,6 +157,7 @@ impl Document {
             outdated: false,
             revision: 0,
             loaded: 0,
+            asks_to_overwrite: false,
         }
     }
 
@@ -232,13 +234,30 @@ impl Document {
         (line, offset - self.line_starts[line])
     }
 
-    /// Whether there are unsaved changes, which the tab shows as "•": the text
+    /// Whether the document is unsaved, which the tab shows as "•". So it is if the text
     /// differs from the saved one, or another encoding was chosen and the file is
-    /// not converted yet. Changing the text back clears it (ADR-0019), but not while the
+    /// not converted yet. Changing the text back clears that (ADR-0019), but not while the
     /// changes are being saved, nor after a save that failed (#353). A text that was kept
-    /// with "Keep mine" is unsaved as well, because the file has another one (ADR-0250).
+    /// with "Keep mine" is unsaved as well, because the file has another one (ADR-0250),
+    /// and so is one that the app asks about writing over a file (#575).
     /// O(1) (#126, #140).
     pub fn dirty(&self) -> bool {
+        self.asks_to_overwrite || self.has_changes()
+    }
+
+    /// Whether the app asks whether to overwrite a file with this text.
+    pub fn asks_to_overwrite(&self) -> bool {
+        self.asks_to_overwrite
+    }
+
+    /// Whether reading the file again loses something. A question about overwriting does
+    /// not count while the file still has what was read from it.
+    pub fn loses_changes_if_read_again(&self) -> bool {
+        self.has_changes() || self.asks_to_overwrite && self.disk_status != DiskStatus::InSync
+    }
+
+    /// [`Document::dirty`] without the question about overwriting.
+    fn has_changes(&self) -> bool {
         self.saved.text.is_some()
             || self.encoding != self.saved.encoding
             || self.outdated
@@ -325,10 +344,14 @@ impl Document {
     }
 
     /// The title of the tab and the window: the file name without its folder
-    /// (ADR-0040), or `Untitled`. A name that is not UTF-8 has `\u{FFFD}` where it cannot
-    /// be read, and only then is it a new string. The shell adds " — Notepad Extra".
+    /// (ADR-0040). A document without a file has the name the app gave it (ADR-0277), or
+    /// `Untitled`. A name that is not UTF-8 has `\u{FFFD}` where it cannot be read, and only
+    /// then is it a new string. The shell adds " — Notepad Extra".
     pub fn title(&self) -> Cow<'_, str> {
-        let name = self.path.as_deref().map(text::basename).unwrap_or_default();
+        let name = match &self.path {
+            Some(path) => text::basename(path),
+            None => Cow::Borrowed(self.name.unwrap_or_default()),
+        };
         if name.is_empty() {
             Cow::Borrowed("Untitled")
         } else {
@@ -353,7 +376,7 @@ impl Document {
 
     /// Take `text` as the new content and as the saved text: a file is opened,
     /// reloaded after a change by another program, or reopened in another encoding.
-    /// This counts everything once and empties the history. `text` is moved and not
+    /// It empties the history and costs O(length of `text`). `text` is moved and not
     /// copied, and a clean document keeps no second copy (ADR-0020). The caller
     /// sets the path and the language, because a reload keeps them and a load does
     /// not.
@@ -381,7 +404,7 @@ impl Document {
         self.content = text;
         self.eol = eol;
         self.encoding = encoding;
-        self.history = History::new(); // the loaded text is the saved one
+        self.history = History::new();
         self.disk_status = DiskStatus::InSync;
         self.disk = disk;
         self.revision += 1;
@@ -393,15 +416,16 @@ impl Document {
     /// user types on while the file is being written (#163).
     pub(crate) fn text_to_save(&mut self) -> String {
         self.outdated = self.dirty();
-        self.history.mark_saved();
+        self.history.end_typing();
         self.content.clone()
     }
 
     /// The file now holds `text` in this `encoding`, so they are the saved ones. The
-    /// "•" goes if the document has not changed since [`Document::text_to_save`]. If
-    /// it has, `text` is moved here to compare with (#163). The copy of the older text
-    /// is dropped (ADR-0020).
+    /// "•" goes if the document has not changed since [`Document::text_to_save`].
+    /// `text` is taken by value, so it is not copied (#163).
     pub(crate) fn mark_saved(&mut self, text: String, encoding: FileEncoding) {
+        // The document may have changed during the save, so keep `text` to compare
+        // with (#163). `refresh_dirty` drops it again if it has not (ADR-0020).
         self.saved = Baseline {
             text: Some(text),
             encoding,
@@ -417,8 +441,7 @@ impl Document {
     /// `false`, and records nothing, if the text is the same, as after a mere move of the
     /// caret.
     ///
-    /// [`crate::History::diff_as_typed`] finds the one place that changed, and only the
-    /// lines there are counted again. `new_content` is moved and not copied (#126).
+    /// `new_content` is moved and not copied (#126).
     pub(crate) fn commit(&mut self, new_content: String) -> bool {
         let Some(edit) = self.history.diff_as_typed(&self.content, &new_content) else {
             return false;
@@ -465,7 +488,8 @@ impl Document {
     /// * line starts: those in the removed text go, those in the new text come in,
     ///   and all later ones move by the difference in length;
     /// * words: the touched lines are counted before and after. That is enough,
-    ///   because no word reaches over a line break (see the top of this file);
+    ///   because no word contains a line break (UAX #29, rules WB3, WB3a and WB3b):
+    ///   the words of a text are the words of its lines added up;
     /// * unsaved or not: worked out again, see [`Document::refresh_dirty`].
     ///
     /// The cost depends on the edit, the lines it touches and the number of lines
@@ -942,7 +966,8 @@ mod tests {
         // edit keeps that memory as the saved text (#140). So the load must give
         // back what is not needed.
         let cp1252 = FileEncoding::from_label("Windows-1252").unwrap();
-        let (text, encoding) = crate::encoding::decode_strict(b"caf\xe9", cp1252).unwrap();
+        let read = crate::Decode::Strict(cp1252).decode(b"caf\xe9".to_vec());
+        let (text, encoding, _) = read.unwrap();
         assert!(
             text.capacity() > text.len(),
             "the decode leaves slack to trim"

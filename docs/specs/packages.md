@@ -1,7 +1,7 @@
 # Packages
 
 Status: accepted
-Issue: #157, #43, #44, #110, #124, #183, #184, #186, #188, #189, #190, #191, #193, #194, #195, #198, #200
+Issue: #157, #43, #44, #110, #124, #183, #184, #186, #188, #189, #190, #191, #193, #194, #195, #198, #200, #204
 
 What a user can download, what is in each file, and what is tested before it ships. Which systems
 they are for is in the [spec for supported systems](supported-systems.md), and how they get onto
@@ -28,6 +28,9 @@ GitHub in the [spec for releases](releases.md).
   (ADR-0179).
 - It describes the app in the same words as the others.
 - It carries the text of the licence. The bare `.exe` cannot; its About panel names the licence.
+- It carries `THIRD-PARTY-LICENSES.txt`, the licence texts of what is built into the app, next to our
+  licence (in the `.deb` next to the copyright file, which names it). The bare `.exe` has the text in
+  its [About panel](about-and-links.md#the-licences-of-the-libraries).
 - It holds nothing that only tests need (ADR-0213).
 - It is made by one of the scripts in `packaging/`, with tools of a pinned version (ADR-0182,
   ADR-0085).
@@ -81,7 +84,6 @@ GitHub in the [spec for releases](releases.md).
   each one track them.
 - Paid signatures for Windows and macOS (ADR-0186, ADR-0091).
 - A portable version that keeps its settings next to the program (#24).
-- The licence texts of the crates and the font inside the packages (#204).
 
 ## Acceptance
 
@@ -92,10 +94,18 @@ GitHub in the [spec for releases](releases.md).
 - Downloads of an image, and the installs: `packaging/try-again.sh --self-test`.
 - No test: `packaging.yml` runs that self-test, downloads the image that the test uses, with the same
   engine, and no condition in it switches a download off.
+- What counts as a crash: `the_package_tests_look_for_what_the_app_writes_when_it_fails`, and
+  `an_error_return_is_written_to_stderr_and_reported_even_if_that_is_closed`.
+- What a failed test on Linux prints of a log: `a_failed_package_test_shows_how_far_the_app_got`.
+- No test: the time and the load that `smoke-linux.sh` prints when it fails.
+- No test: the message for a Wayland display that is gone. The app panics right after it, and the
+  package tests find that too.
 - Libraries: `both_linux_packages_declare_every_library_opened_at_runtime`.
 - Words, licence and version: `every_package_describes_the_app_in_the_same_words`,
-  `every_package_carries_the_licence`, `shipped_metadata_matches_the_crate_version`.
-- The man page: `tests::the_man_page_names_every_shortcut`.
+  `every_package_carries_the_licences`, `shipped_metadata_matches_the_crate_version`.
+- The licence texts of other people's code: `every_package_carries_the_licences`, and the
+  `smoke-*` scripts compare the file in the package with the one in the repository.
+- The man page: `shortcuts::tests::the_man_page_names_every_shortcut`.
 - Tools: `the_packaging_tools_are_installed_at_their_pinned_versions`.
 - C runtime on Windows: `the_windows_exe_carries_its_own_c_runtime`.
 - Name and icon of the window: `window_settings_carry_the_desktop_entry_app_id`,
@@ -112,3 +122,7 @@ GitHub in the [spec for releases](releases.md).
 | #361 | The download of a system's image is tried up to three times, like the install. A check that still fails only because of a server may be started once more (ADR-0240) | accepted |
 | #389 | The man page names every shortcut of the app. Ctrl+Q was missing, and Tab and Shift+Tab are new (#223) | accepted |
 | #428 | The download of an image and the two installs are tried again by one script, and its self-test covers all three | accepted |
+| #204 | Every package but the portable `.exe` carries the licence texts of what is built into the app | accepted |
+| #276 | The two Linux package tests take the window title, the pattern for a crash and the filter for Wayland lines from one file that both read, and a test fails if one of the four package tests no longer looks for what the app writes | accepted |
+| #205 | The test of the `.dmg` mounts and unmounts the image with `diskutil`, because macOS 27 deprecates `hdiutil` | accepted |
+| #591 | A failed Linux package test also prints the lines of the Wayland protocol, which say how far the app got | accepted |

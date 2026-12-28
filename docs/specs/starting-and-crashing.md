@@ -74,12 +74,12 @@ the app has to end.
   `tests::arg_names_a_file_skips_launcher_tokens`, `tests::boot_ignores_launcher_injected_args`.
 - Preferences: `prefs::tests::corrupt_input_recovers_to_defaults`,
   `prefs::tests::missing_fields_fall_back_per_field`,
-  `tests::a_missing_config_loads_defaults_like_first_run`,
-  `tests::a_corrupt_config_loads_defaults_without_panicking`.
+  `prefs_file::tests::a_missing_config_loads_defaults_like_first_run`,
+  `prefs_file::tests::a_corrupt_config_loads_defaults_without_panicking`.
 - Wayland and X11: `display::tests::a_wayland_display_nobody_answers_at_is_dead_only_next_to_x11`,
   `display::tests::the_new_start_opens_the_same_files_without_the_variable`,
   `display::tests::a_live_or_absent_wayland_display_is_left_alone`.
-- Windows: `tests::the_windows_exe_carries_its_own_c_runtime`.
+- Windows: `packaging::the_windows_exe_carries_its_own_c_runtime`.
 - Errors: `failure::tests::a_normal_exit_reports_nothing`,
   `failure::tests::an_error_return_is_reported_with_its_cause_and_fails`,
   `failure::tests::a_panic_is_reported_with_its_message_and_place_and_keeps_rusts_exit_code`,

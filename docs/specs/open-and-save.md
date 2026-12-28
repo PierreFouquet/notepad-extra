@@ -216,6 +216,11 @@ How files are opened and saved. The app changes nothing in them that the user di
   `io::tests::replacing::two_saves_at_once_do_not_mix`,
   `io::tests::replacing::a_save_looks_again_if_a_link_is_changed_meanwhile`,
   `io::tests::replacing::a_save_ends_if_it_finds_another_file_each_time_it_looks`.
+- The time that the tab remembers: `io::tests::a_save_gives_back_what_is_in_the_file_after_it`,
+  `io::tests::a_save_into_a_file_gives_its_time_from_before_the_wait_for_the_drive` (not on Windows),
+  `io::tests::replacing::a_save_that_swaps_gives_the_time_of_the_new_file_from_before_the_swap`
+  and `tests::a_save_remembers_the_time_of_what_it_wrote_and_not_of_the_file_now_at_its_path` (both
+  only on Linux), `tests::our_own_save_is_not_mistaken_for_an_external_change`.
 - What a save keeps:
   `io::tests::replacing::a_new_file_with_the_old_permissions_takes_the_place_of_the_old_one`,
   `io::tests::replacing::a_link_stays_and_the_file_behind_it_is_replaced`,
@@ -291,7 +296,7 @@ How files are opened and saved. The app changes nothing in them that the user di
   `tests::a_drive_that_hangs_holds_up_neither_the_window_nor_other_files`.
 - The same bytes: `app::tests::load_then_save_round_trips_bytes`,
   `encoding::tests::valid_utf8_round_trips_byte_identically`.
-- Line endings: `text::tests::detect_prefers_crlf_when_present`,
+- Line endings: `text::tests::a_text_with_any_crlf_counts_as_crlf`,
   `text::tests::crlf_round_trips_through_lf_and_join`, `text::tests::lf_join_is_identity`,
   `app::tests::crlf_document_is_written_back_with_crlf`,
   `tests::text_pasted_with_windows_line_endings_is_saved_with_the_files_own`,
@@ -301,8 +306,8 @@ How files are opened and saved. The app changes nothing in them that the user di
 - Messages: `tests::a_real_edit_clears_the_error_banner_but_a_cursor_move_does_not`,
   `tests::dismissing_the_error_restores_the_status_row_without_touching_the_doc`,
   `io::tests::write_file_bytes_reports_an_error_when_the_write_itself_fails`.
-- Keys: `tests::command_char_accelerators_map_to_their_intents`,
-  `tests::shift_variants_select_the_secondary_intent`.
+- Keys: `shortcuts::tests::command_char_accelerators_map_to_their_intents`,
+  `shortcuts::tests::shift_variants_select_the_secondary_intent`.
 - A failed save: `app::tests::after_a_save_that_failed_no_text_counts_as_saved`,
   `tests::a_write_that_panics_has_failed`.
 - A text that comes back:
@@ -314,7 +319,9 @@ How files are opened and saved. The app changes nothing in them that the user di
   `tests::the_question_about_quitting_counts_a_text_that_comes_back`,
   `app::tests::a_tab_closes_and_the_app_quits_only_while_the_files_hold_the_text`,
   `tests::a_saved_text_whose_tab_is_closed_is_shown_in_a_new_tab`.
-- No test: a failed save shows its message.
+- `Save` in the toolbar: `ui_tests::save_in_the_toolbar_writes_the_file_and_leaves_the_caret`.
+- A failed save shows its message:
+  `ui_tests::a_save_that_the_encoding_refuses_says_so_in_the_window`.
 - No test: a save fails with a message if the system has no thread for it.
 - No test: a save through a link of another user in `/tmp`, which needs a second user and a setting of
   the system.
@@ -357,6 +364,8 @@ How files are opened and saved. The app changes nothing in them that the user di
   a test may not make drives. Nor an app that is ended in the middle of a save. The tests for Windows need NTFS
   where the temporary files are.
 - No test: on Windows, nobody else can read the new file while it is written.
+- No test: on Windows, a save takes the time of a new file after it is closed, and that of the old file after
+  the wait for the drive. On every system, the time is taken after the text was written, and not before.
 - Only if the user may make symbolic links, as on GitHub's machines: on Windows a link stays, and a save
   through a link to an extra stream leaves the file itself alone. Only for an administrator, as there: a file
   on a network drive is not replaced. Elsewhere these tests say that they see nothing, or too little.
@@ -391,3 +400,4 @@ How files are opened and saved. The app changes nothing in them that the user di
 | #552 | On Linux, a save of a new file waits until its name is on the drive too, and the name of each folder above it. So a new file on a stick is no longer gone if the stick is pulled out right after the save (ADR-0264) | accepted |
 | #571 | On Linux, every save waits for all folders above the file, as the first save of a new file does. So a text is no longer lost if a folder above the file was made or moved a moment before (ADR-0264) | accepted |
 | #571 | These waits stop at the top folder of the drive that the file is on. So a save to a stick no longer says that it has failed because the computer's own disk has had an error (ADR-0264) | accepted |
+| #500 | After a save, the tab remembers the time of the file that the save wrote, and not of the one that is at its path by then. So a version that another program writes right after it is noticed, if the clock for the times has moved on (ADR-0044) | accepted |

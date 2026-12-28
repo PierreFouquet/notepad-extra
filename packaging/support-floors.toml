@@ -12,9 +12,9 @@
 #
 # Format: only `key = "string"` lines and comments. No tables, no values that are not
 # strings, and no comment after a value. The scripts and the test that checks the copies
-# (`declared_os_floors_match_the_support_floors_file` in crates/iced/src/main.rs) read the
-# file themselves and understand nothing else. Dates are written as YYYY-MM-DD, or as
-# YYYY-MM where the vendor has announced no day.
+# (`declared_os_floors_match_the_support_floors_file` in crates/iced/src/packaging.rs)
+# read the file themselves and understand nothing else. Dates are written as YYYY-MM-DD,
+# or as YYYY-MM where the vendor has announced no day.
 #
 # Where the copies are. The test fails if one of them differs from this file:
 #   macos_min_version  -> crates/iced/Cargo.toml [package.metadata.bundle.osx] minimum_system_version

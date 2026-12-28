@@ -1,7 +1,7 @@
 # Preferences
 
 Status: accepted
-Issue: #157, #38, #61, #96
+Issue: #157, #38, #61, #96, #260, #262
 
 The app remembers a few settings from one start to the next. There is no settings window and no
 button to save them: a setting is changed where it is used, and kept from then on.
@@ -69,28 +69,34 @@ button to save them: a setting is changed where it is used, and kept from then o
 
 ## Acceptance
 
-- What is remembered: `prefs::tests::default_matches_a_fresh_state`,
+- What is remembered: `prefs::tests::the_file_of_the_first_start_is_exactly_this`,
+  `prefs::tests::every_changed_setting_is_saved_and_loaded`,
+  `prefs::tests::a_setting_is_saved_even_if_it_stays_as_it_is`,
   `prefs::tests::round_trips_through_json`, `prefs::tests::json_round_trips_any_prefs`,
-  `app::tests::preferences_snapshot_reflects_the_live_prefs`,
   `app::tests::apply_preferences_restores_zoom_and_wrap`,
   `app::tests::apply_preferences_restores_theme`,
   `tests::boot_with_no_files_keeps_the_single_untitled_tab`,
-  `tests::preferences_persist_across_a_simulated_restart`.
-- The file: `tests::config_path_lands_in_a_per_user_notepad_extra_dir`,
-  `tests::a_missing_config_loads_defaults_like_first_run`,
+  `tests::preferences_persist_across_a_simulated_restart`,
+  `keyboard::tests::the_window_goes_by_the_right_settings`.
+- The file: `prefs_file::tests::the_settings_file_is_in_the_folder_that_this_system_has_for_them`,
+  `prefs_file::tests::a_missing_config_loads_defaults_like_first_run`,
   `io::tests::atomic_write_then_read_roundtrip_and_creates_dirs`.
 - Damaged or incomplete files: `prefs::tests::missing_fields_fall_back_per_field`,
   `prefs::tests::corrupt_input_recovers_to_defaults`,
   `prefs::tests::wrong_typed_field_recovers_to_defaults`,
   `prefs::tests::unknown_fields_are_ignored_forward_compat`,
+  `prefs::tests::each_missing_field_gets_its_first_value`,
+  `prefs::tests::nothing_gets_into_the_state_as_the_file_has_it`,
   `prefs::tests::parsing_arbitrary_text_never_panics`,
   `app::tests::apply_preferences_clamps_out_of_range_font_size`,
-  `tests::a_corrupt_config_loads_defaults_without_panicking`.
+  `prefs_file::tests::a_corrupt_config_loads_defaults_without_panicking`.
 - Saving safely: `io::tests::atomic_write_overwrites_and_leaves_no_temp`,
   `io::tests::replacing::a_save_that_ends_halfway_leaves_the_old_file_whole` (only on Linux),
   `io::tests::atomic_write_replaces_the_old_file_and_never_writes_into_it`,
-  `tests::concurrent_pref_writes_coalesce_to_the_latest_snapshot`.
-- No test: the exact folder on each system.
+  `prefs_file::tests::concurrent_pref_writes_coalesce_to_the_latest_snapshot`,
+  `prefs_file::tests::changes_during_a_write_are_written_next_and_only_the_newest`,
+  `prefs_file::tests::a_write_replaces_the_old_file_and_always_ends`,
+  `tests::the_shell_writes_the_users_settings_one_at_a_time`.
 - No test: the app goes on working when the settings cannot be saved.
 - First contact: `evals/preferences.md`.
 
@@ -99,3 +105,5 @@ button to save them: a setting is changed where it is used, and kept from then o
 | Issue | Change | Status |
 | --- | --- | --- |
 | #157 | Written down as it is today | accepted |
+| #262 | The core keeps the settings in one place: a new one needs its field, its first value and the message that changes it. The app and the file do not change | accepted |
+| #260 | One part of the issue: where the settings file is, and that only one write of it runs at a time, are in a file of their own, `crates/iced/src/prefs_file.rs`, not in `main.rs`. The app and the file do not change. The other parts of the issue come later | accepted |

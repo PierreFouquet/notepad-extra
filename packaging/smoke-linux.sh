@@ -32,7 +32,7 @@ done
 FORMAT="${1:-}"
 IMAGE="${2:-}"
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-TITLE="Untitled — Notepad Extra"
+. "$ROOT/packaging/smoke-common.sh"
 X_DISPLAY="" # chosen by Xvfb, so that several smokes can run at once
 WAYLAND_SOCKET_NAME="wayland-smoke"
 UP_SECONDS=8 # how long each launch has to stay up
@@ -50,15 +50,17 @@ cleanup() {
 }
 trap cleanup EXIT
 
-# fail <reason> [log file]: stop, and show the end of the log that explains it, without
-# the Wayland protocol lines that would push the explanation out: `[1234.567] …`, or
-# `[12:34:56.789012] …` from libwayland 1.26 on.
+# fail <reason> [log file]: stop, and show the end of the log that explains it.
 fail() {
   echo "FAILED: $1" >&2
   if [ -s "${2:-}" ]; then
     echo "--- the end of $(basename "$2"):" >&2
-    { grep -vE '^\[[ 0-9:]+\.[0-9]+\]' "$2" || true; } | tail -n 20 >&2
+    end_of_log <"$2" >&2
   fi
+  # To tell a late start from an app that hangs, and a busy machine from both. Before
+  # version 1.26, libwayland writes the clock's microseconds modulo 2^32.
+  echo "--- now it is $(date -u +%T), or $(($(date +%s%6N) % 4294967296 / 1000)) for an older" \
+    "libwayland; load: $(cut -d ' ' -f 1-3 /proc/loadavg)" >&2
   exit 1
 }
 
@@ -126,7 +128,7 @@ launch() {
   done
   wait "$app" || code=$?
   [ "$code" = 124 ] || fail "$label on $backend exited early (code $code)" "$WORK/app.log"
-  ! grep -qE 'panicked at|^notepad-extra: ' "$WORK/app.log" ||
+  ! grep -qE "$CRASH" "$WORK/app.log" ||
     fail "$label on $backend ended in an error" "$WORK/app.log"
   [ "$seen" = yes ] || fail "$label on $backend stayed up but showed no window, or a blank one" "$WORK/app.log"
   echo "ok: $label opened its window on $backend"
@@ -207,6 +209,13 @@ as_user() {
     timeout "$UP_SECONDS" "${@:2}"
 }
 
+# has_licences <command...>: the command writes the file of the third-party licences
+# as the package carries it, which must be the one in the repository (#204).
+has_licences() {
+  "$@" | cmp - "$ROOT/packaging/THIRD-PARTY-LICENSES.txt" ||
+    fail "the package lacks the third-party licences, or has others"
+}
+
 # Start the command on both display servers, and on X11 with the name of a Wayland
 # display that is gone, which must not keep the app from X11 (#192).
 launch_everywhere() {
@@ -226,6 +235,9 @@ smoke_appimage() {
   appimage="$(built "$WORK"/unpacked/*)"
   # No chmod: a user double-clicks what the archive holds.
   [ -x "$appimage" ] || fail "the unpacked $(basename "$appimage") is not executable"
+  local licences=usr/share/licenses/notepad-extra/THIRD-PARTY-LICENSES.txt
+  (cd "$WORK" && "$appimage" --appimage-extract "$licences" >/dev/null)
+  has_licences cat "$WORK/squashfs-root/$licences"
   # FUSE needs the device, open to every user as udev leaves it on a desktop, and the
   # right to mount, which a container lacks.
   start_container "the libraries of a desktop" "$DESKTOP_LIBRARIES && chmod 666 /dev/fuse" \
@@ -256,6 +268,9 @@ case "$FORMAT" in
     start_container "the .deb" \
       'apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends /pkg/*.deb' \
       -v "$(dirname "$PACKAGE"):/pkg:ro"
+    # Read from the package: an image can leave out /usr/share/doc when it installs.
+    has_licences "${ENGINE[@]}" exec "$CONTAINER" sh -c \
+      'dpkg-deb --fsys-tarfile /pkg/*.deb | tar -xO --wildcards "*usr/share/doc/notepad-extra/THIRD-PARTY-LICENSES.txt"'
     launch_everywhere deb -- notepad-extra
     ;;
   rpm)
@@ -268,6 +283,7 @@ case "$FORMAT" in
         zypper --non-interactive install --no-recommends --allow-unsigned-rpm /pkg/*.rpm
       else dnf install -y --refresh --nogpgcheck --setopt=install_weak_deps=False /pkg/*.rpm; fi' \
       -v "$(dirname "$PACKAGE"):/pkg:ro"
+    has_licences "${ENGINE[@]}" exec "$CONTAINER" cat /usr/share/licenses/notepad-extra/THIRD-PARTY-LICENSES.txt
     launch_everywhere rpm -- notepad-extra
     ;;
   appimage)

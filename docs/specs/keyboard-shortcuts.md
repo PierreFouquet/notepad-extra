@@ -1,7 +1,7 @@
 # Keyboard shortcuts
 
 Status: accepted
-Issue: #157, #39, #69, #97, #128
+Issue: #157, #39, #69, #97, #128, #260
 
 Every key and combination that does something in the app. On a Mac, Cmd takes the place of Ctrl
 except where the tables say otherwise.
@@ -58,7 +58,7 @@ open. While the About panel is open, only Escape works; see [About and links](ab
   table above. For A, C and X, see #375 below.
 - Find, Replace and Go to line open the same bar, each with its own field ready for typing. The old text
   there is selected, so typing replaces it. Pressing one again never closes the bar.
-- Text selected on one line is put into the search field when the bar opens. Ctrl+F does
+- Text selected on one line is put into the search field when the bar opens. Ctrl+F and Ctrl+H do
   that too while it is open (see [find and replace](find-and-replace.md#the-find-bar)).
 - F3 and Shift+F3 also work while the find bar is closed, with the last search text.
 - Quit asks about unsaved changes first, like closing the window.
@@ -155,12 +155,12 @@ open. While the About panel is open, only Escape works; see [About and links](ab
 
 ## Acceptance
 
-- The first table: `tests::command_char_accelerators_map_to_their_intents`,
-  `tests::shift_variants_select_the_secondary_intent`,
-  `tests::zoom_accelerators_cover_both_glyphs_of_each_key`,
-  `tests::f3_and_escape_fire_without_the_command_modifier`,
-  `tests::accelerators_ignore_the_letter_case_of_the_key`,
-  `tests::plain_keys_and_unbound_accelerators_are_left_alone`,
+- The first table: `shortcuts::tests::command_char_accelerators_map_to_their_intents`,
+  `shortcuts::tests::shift_variants_select_the_secondary_intent`,
+  `shortcuts::tests::zoom_accelerators_cover_both_glyphs_of_each_key`,
+  `shortcuts::tests::f3_and_escape_fire_without_the_command_modifier`,
+  `shortcuts::tests::accelerators_ignore_the_letter_case_of_the_key`,
+  `shortcuts::tests::plain_keys_and_unbound_accelerators_are_left_alone`,
   `tests::on_event_leaves_keys_and_window_events_alone`,
   `keyboard::tests::a_shortcut_works_once_whatever_is_open`,
   `keyboard::tests::no_shortcut_does_anything_behind_the_about_panel`.
@@ -192,16 +192,16 @@ open. While the About panel is open, only Escape works; see [About and links](ab
   `keyboard::tests::many_moves_behind_a_click_that_waits_cost_little`,
   `keyboard::tests::keys_that_wait_come_before_new_ones`,
   `keyboard::tests::a_shortcut_that_is_held_does_not_wait_for_each_step_to_be_drawn`.
-- Other keyboards: `tests::a_letter_that_is_not_latin_counts_as_the_place_of_its_key`,
-  `tests::a_latin_letter_or_a_sign_counts_wherever_its_key_is`,
-  `tests::a_digit_or_sign_that_needs_shift_or_num_lock_counts_with_it`,
+- Other keyboards: `shortcuts::tests::a_letter_that_is_not_latin_counts_as_the_place_of_its_key`,
+  `shortcuts::tests::a_latin_letter_or_a_sign_counts_wherever_its_key_is`,
+  `shortcuts::tests::a_digit_or_sign_that_needs_shift_or_num_lock_counts_with_it`,
   `keyboard::tests::ctrl_and_0_on_the_number_pad_bring_the_normal_size_back`,
   `keyboard::tests::select_all_copy_and_paste_work_with_a_russian_keyboard`.
 - Nothing is typed: `keyboard::tests::a_key_with_ctrl_cmd_or_alt_types_nothing_in_the_text`,
   `keyboard::tests::a_shortcut_types_nothing_into_a_field_of_the_find_bar`,
   `keyboard::tests::a_key_that_is_no_character_keeps_its_meaning_with_ctrl_or_cmd`,
   `keyboard::tests::which_keys_type_depends_on_the_system`,
-  `tests::ctrl_and_alt_together_are_no_shortcut_on_windows`.
+  `shortcuts::tests::ctrl_and_alt_together_are_no_shortcut_on_windows`.
 - Tab: `keyboard::tests::tab_types_a_tab_as_any_key_types_its_letter`,
   `keyboard::tests::tab_and_shift_tab_move_the_selected_lines_and_can_be_pressed_again`,
   `keyboard::tests::shift_tab_in_one_line_takes_a_level_from_that_line`,
@@ -254,3 +254,4 @@ open. While the About panel is open, only Escape works; see [About and links](ab
 | #526 | What is typed after a double-click on `Find` goes into the text, even if the app was busy at the double-click | accepted |
 | #367 | A digit or a sign that a key types only with Shift counts in a shortcut while Shift is held, such as the `0` for Ctrl+`0` on a French keyboard. The `0` of the number pad counts with Num Lock on | accepted |
 | #525 | `Paste` in the right-click menu reads the clipboard at once, as Ctrl+V does, so what is typed right after it comes after the pasted text | accepted |
+| #260 | One part of the issue: the table of the shortcuts, and what turns a key press into a message, are in a file of their own, `crates/iced/src/shortcuts.rs`, not in `main.rs`. No key does anything else than before. The other parts of the issue are changes of their own | accepted |

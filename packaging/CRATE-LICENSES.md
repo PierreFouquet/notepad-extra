@@ -16,7 +16,8 @@ Gentoo #13) and the umbrella dependency strategy (#17). Regenerate with
 
 Every crate below is licensed under a permissive, GPL-3.0-or-later-compatible
 licence that Debian (DFSG) and Fedora both accept. Dual `… OR …` crates are
-shipped under their permissive branch.
+shipped under their permissive branch. One exception is inside a crate: KDE's blur protocol
+in `wayland-protocols-plasma` is LGPL-2.1-or-later only (ADR-0278).
 
 ## Summary by licence
 

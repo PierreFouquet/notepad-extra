@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// NOTEPAD-EXTRA(#77)
 //
 // Vendored from iced 0.14 (`iced_widget::text_editor`) — https://github.com/iced-rs/iced
 // — with local extensions; see the VENDORED FORK note below and
@@ -65,6 +66,7 @@
 //! Local changes are marked `// NOTEPAD-EXTRA(#NN)` with the number of their issue.
 //! `crates/iced/VENDORED.md` says for each issue what was changed, where and why, and
 //! how to move the copy to a newer iced.
+// NOTEPAD-EXTRA(#34)
 use iced_core::alignment;
 use iced_core::clipboard::{self, Clipboard};
 use iced_core::input_method;
@@ -107,6 +109,7 @@ pub use text::editor::{Action, Cursor, Edit, Line, LineEnding, Motion, Position,
 /// it. Right at the edge, the vertical scrollbar would cover it.
 const CARET_MARGIN: f32 = 6.0;
 
+// NOTEPAD-EXTRA(#34)
 /// Creates a new [`TextEditor`] with the given [`Content`], like
 /// `iced::widget::text_editor`. It is here so that our copy of the widget is used in
 /// the same way as iced's (#34).
@@ -120,6 +123,7 @@ pub fn text_editor<Message>(content: &Content) -> TextEditor<'_, highlighter::Pl
 /// has it in its cosmic-text buffer.
 // NOTEPAD-EXTRA(#34)
 pub trait ScrollOffset {
+    // NOTEPAD-EXTRA(#126)
     /// How far the text is scrolled down, in pixels. If you also need the height, call
     /// [`ScrollOffset::vertical_extent`] once instead (#126).
     fn scroll_top(&self) -> f32 {
@@ -135,13 +139,17 @@ pub trait ScrollOffset {
     /// every line of the text, so call it once and use both numbers. With wrapping off
     /// it is O(1).
     fn vertical_extent(&self) -> VerticalExtent;
+    // NOTEPAD-EXTRA(#34)
     /// The height of a row in pixels. Dragging the vertical scrollbar needs it, because
     /// `Action::Scroll` counts in lines (#34).
     fn line_height(&self) -> f32;
+    // NOTEPAD-EXTRA(#41)
     /// The lines on screen, each with its index and the y of its top. Like the caret's
     /// y, it is counted from the top of the view, which is `viewport_height` high. A
     /// wrapped line appears once, with its first row, so it gets one number (#41).
+    // NOTEPAD-EXTRA(#381)
     fn visible_line_tops(&self, viewport_height: f32) -> impl Iterator<Item = (usize, f32)>;
+    // NOTEPAD-EXTRA(#41)
     /// Where the character at byte `byte_col` of `line` is, as `(x, y, width)`, for the
     /// box around a bracket (#41). The y is counted from the top of the view. `None` if
     /// the character is not on screen, or if the line ends there.
@@ -155,6 +163,7 @@ pub trait ScrollOffset {
     /// With `row`, only the row at that y counts. Like the caret's y, it is counted from the
     /// top of the view.
     fn visible_width(&self, row: Option<f32>) -> f32;
+    // NOTEPAD-EXTRA(#126)
     /// Whether right-to-left text is on screen (#126). cosmic-text puts it at the right
     /// edge of the width it was given, so `layout` must then not leave that width larger
     /// than what is visible (ADR-0071). It looks only at the lines on screen.
@@ -179,10 +188,10 @@ pub trait ScrollOffset {
     fn selected_line_breaks(&self, width: f32) -> impl Iterator<Item = Rectangle>;
 }
 
+// NOTEPAD-EXTRA(#126)
 /// What the vertical scrollbar needs to know (#34), from
 /// [`ScrollOffset::vertical_extent`].
 #[derive(Debug, Clone, Copy, PartialEq)]
-// NOTEPAD-EXTRA(#126)
 pub struct VerticalExtent {
     /// The height of the whole text in pixels, on screen or not.
     pub content_height: f32,
@@ -192,6 +201,7 @@ pub struct VerticalExtent {
 
 // NOTEPAD-EXTRA(#34)
 impl ScrollOffset for iced_graphics::text::Editor {
+    // NOTEPAD-EXTRA(#126)
     fn vertical_extent(&self) -> VerticalExtent {
         // The scroll position is not `scroll.vertical` alone. That only says how far the
         // view has moved into `scroll.line`, the first line on screen, so the thumb
@@ -232,11 +242,15 @@ impl ScrollOffset for iced_graphics::text::Editor {
         }
     }
 
+    // NOTEPAD-EXTRA(#34)
     fn line_height(&self) -> f32 {
         self.buffer().metrics().line_height
     }
 
+    // NOTEPAD-EXTRA(#41)
+    // NOTEPAD-EXTRA(#381)
     fn visible_line_tops(&self, viewport_height: f32) -> impl Iterator<Item = (usize, f32)> {
+        // NOTEPAD-EXTRA(#41)
         let buffer = self.buffer();
         let line_height = buffer.metrics().line_height;
         let scroll = buffer.scroll();
@@ -247,6 +261,7 @@ impl ScrollOffset for iced_graphics::text::Editor {
         // Do not use `layout_runs` for this. It stops at the first line that is not laid
         // out yet, so the line numbers would lag behind an edit or a scroll.
         let mut y = -scroll.vertical;
+        // NOTEPAD-EXTRA(#381)
         let lines = buffer.lines.iter().enumerate().skip(scroll.line);
         lines
             .map(move |(i, line)| {
@@ -277,10 +292,12 @@ impl ScrollOffset for iced_graphics::text::Editor {
         runs.map(width).fold(0.0, f32::max)
     }
 
+    // NOTEPAD-EXTRA(#126)
     fn visible_runs_include_rtl(&self) -> bool {
         self.buffer().layout_runs().any(|run| run.rtl)
     }
 
+    // NOTEPAD-EXTRA(#41)
     fn glyph_bounds(&self, line: usize, byte_col: usize) -> Option<(f32, f32, f32)> {
         for run in self.buffer().layout_runs() {
             if run.line_i != line {
@@ -468,11 +485,11 @@ fn caret_x(glyphs: &[LayoutGlyph], rtl: bool, column: usize, line_end: usize) ->
     }
 }
 
-/// The brackets to highlight (#41). Like iced's `Cursor`, a position is a line and a byte
-/// column in it. The shell gets it from the core's byte offset with `editor_position`
-/// (#153).
-#[derive(Debug, Clone, Copy, PartialEq)]
 // NOTEPAD-EXTRA(#41)
+/// The brackets to highlight (#41). Like iced's `Cursor`, a position is a line and a byte
+/// column in it. The shell gets it from the core's byte offsets
+/// ([`crate::buffers`], #153).
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub struct BracketHighlight {
     /// The bracket next to the caret.
     pub here: Position,
@@ -492,6 +509,7 @@ fn inset_left(rect: Rectangle, gutter: f32) -> Rectangle {
     }
 }
 
+// NOTEPAD-EXTRA(#41)
 /// `color`, but partly transparent. For the band on the caret's line, the thin line beside
 /// the line numbers and the boxes around brackets (#41), which must not distract from the
 /// text. Made from the theme's own colours, it fits light and dark themes. Text would be
@@ -533,6 +551,7 @@ fn faint(color: Color, alpha: f32) -> Color {
 ///     }
 /// }
 /// ```
+// NOTEPAD-EXTRA(#34)
 pub struct TextEditor<'a, Highlighter, Message, Theme = iced::Theme, Renderer = iced::Renderer>
 where
     Highlighter: text::Highlighter,
@@ -552,6 +571,7 @@ where
     padding: Padding,
     wrapping: Wrapping,
     class: Theme::Class<'a>,
+    // NOTEPAD-EXTRA(#34)
     // The type stays as iced has it (ADR-0068). Our clippy job would reject it.
     #[allow(clippy::type_complexity)]
     key_binding: Option<Box<dyn Fn(KeyPress) -> Option<Binding<Message>> + 'a>>,
@@ -594,6 +614,7 @@ where
             highlighter_settings: (),
             highlighter_format: |_highlight, _theme| highlighter::Format::default(),
             last_status: None,
+            // NOTEPAD-EXTRA(#41)
             line_numbers: false,
             active_line: false,
             bracket: None,
@@ -707,6 +728,7 @@ where
     /// The width of the strip with the line numbers, or `0.0` when they are off (#41).
     fn gutter_width(&self, editor: &Renderer::Editor, renderer: &Renderer) -> f32 {
         let text_size = self.text_size.unwrap_or_else(|| renderer.default_size());
+        // NOTEPAD-EXTRA(#79)
         geometry::gutter_width(self.line_numbers, editor.line_count(), text_size.0)
     }
 
@@ -729,13 +751,14 @@ where
             ..inner
         };
         let text_bounds = inset_left(inner, gutter.width);
+        // NOTEPAD-EXTRA(#229)
         // `visible_width()` knows only the visible lines, and the scrollbar shows just that.
         let mut content_width = editor.visible_width(None);
-        // NOTEPAD-EXTRA(#229)
         // A line that does not fit gets room for the caret behind its last character.
         if content_width > text_bounds.width {
             content_width += CARET_MARGIN;
         }
+        // NOTEPAD-EXTRA(#228)
         let max_offset = (content_width - text_bounds.width).max(0.0);
         let offset = state.horizontal_offset.clamp(0.0, max_offset);
 
@@ -743,6 +766,7 @@ where
             gutter,
             text_bounds,
             text_origin: text_bounds.position() - Vector::new(offset, 0.0),
+            // NOTEPAD-EXTRA(#285)
             horizontal_bar: horizontal_bar(bounds, text_bounds, content_width, offset),
         }
     }
@@ -759,13 +783,16 @@ where
     {
         // NOTEPAD-EXTRA(#284)
         let show_caret = std::mem::take(&mut self.content.0.borrow_mut().show_caret);
+        // NOTEPAD-EXTRA(#229)
         let editor = &self.content.0.borrow().editor;
         let cursor = editor.cursor();
         // Do not ask for the caret here while something is selected. It would copy a list of
         // all selected rows in every frame (#325).
         let caret = if cursor.selection.is_none()
+            // NOTEPAD-EXTRA(#381)
             && let Some(Selection::Caret(caret)) = editor.caret_or_selection()
         {
+            // NOTEPAD-EXTRA(#229)
             Some(caret)
         } else {
             None
@@ -776,14 +803,17 @@ where
         let last_x = state.last_caret.and_then(|(_, x)| x);
         let x = caret.map(|caret| caret.x).or(last_x);
         let scrolled = std::mem::take(&mut state.scrolled);
+        // NOTEPAD-EXTRA(#229)
         let Some((last, _)) = state.last_caret.replace((cursor, x)) else {
             return;
         };
+        // NOTEPAD-EXTRA(#284)
         let has_moved = last != cursor;
         if !has_moved && !show_caret && (last_x == x || scrolled) {
             return;
         }
 
+        // NOTEPAD-EXTRA(#229)
         // An end of a selection is at the right edge of the character before it.
         let place_of = |end: Position| match end.column.checked_sub(1) {
             Some(before) => {
@@ -795,6 +825,7 @@ where
         let Some(caret) = caret.or_else(|| place_of(cursor.position)) else {
             return;
         };
+        // NOTEPAD-EXTRA(#228)
         let EditorGeometry {
             text_bounds,
             text_origin,
@@ -802,6 +833,7 @@ where
             ..
         } = self.geometry(editor, renderer, bounds, state);
 
+        // NOTEPAD-EXTRA(#229)
         // With wrapping on, a row that fits is shown from its start. Only the caret in a word
         // wider than the window needs scrolling.
         if self.wrapping != Wrapping::None
@@ -821,7 +853,9 @@ where
         // The other end counts only when it is new, or when nothing has moved. If it did while
         // a selection shrinks, the view would jump back to it as soon as both ends fit. The
         // caret comes last, so that it is in view if they do not.
+        // NOTEPAD-EXTRA(#284)
         if (cursor.selection != last.selection || !has_moved)
+            // NOTEPAD-EXTRA(#229)
             && let Some(other) = cursor.selection.and_then(place_of)
         {
             offset = show(offset, other.x);
@@ -841,6 +875,7 @@ where
         theme: iced_highlighter::Theme,
     ) -> TextEditor<'a, iced_highlighter::Highlighter, Message, Theme, Renderer>
     where
+        // NOTEPAD-EXTRA(#34)
         Renderer: text::Renderer<Font = iced_core::Font>,
     {
         self.highlight_with::<iced_highlighter::Highlighter>(
@@ -878,6 +913,7 @@ where
             highlighter_settings: settings,
             highlighter_format: to_format,
             last_status: self.last_status,
+            // NOTEPAD-EXTRA(#41)
             line_numbers: self.line_numbers,
             active_line: self.active_line,
             bracket: self.bracket,
@@ -919,7 +955,9 @@ where
         &self,
         state: &'b State<Highlighter>,
         renderer: &Renderer,
+        // NOTEPAD-EXTRA(#228)
         text_origin: Point,
+        // NOTEPAD-EXTRA(#381)
     ) -> InputMethod<&'b str>
     where
         Renderer::Editor: ScrollOffset,
@@ -932,6 +970,7 @@ where
             return InputMethod::Disabled;
         };
 
+        // NOTEPAD-EXTRA(#228)
         let internal = self.content.0.borrow_mut();
 
         // NOTEPAD-EXTRA(#228)
@@ -961,6 +1000,7 @@ where
 }
 
 /// The content of a [`TextEditor`].
+// NOTEPAD-EXTRA(#34)
 pub struct Content<R = iced::Renderer>(RefCell<Internal<R>>)
 where
     R: text::Renderer;
@@ -1004,13 +1044,13 @@ where
     pub fn perform(&mut self, action: Action) {
         let internal = self.0.get_mut();
 
+        // NOTEPAD-EXTRA(#322)
         if matches!(action, Action::SelectWord | Action::SelectLine) {
             let Position { line, column } = internal.editor.cursor().position;
             let text = internal
                 .editor
                 .line(line)
                 .map_or("".into(), |line| line.text);
-            // NOTEPAD-EXTRA(#322)
             // In an empty line there is nothing to select. The editor would keep an empty
             // selection, and Copy would then empty the clipboard.
             if text.is_empty() {
@@ -1102,6 +1142,7 @@ where
     /// Returns the text of the [`Content`].
     // NOTEPAD-EXTRA(#126)
     pub fn text(&self) -> String {
+        // NOTEPAD-EXTRA(#126)
         // The shell calls this on every keystroke, so it must stay at one borrow and one
         // allocation. `self.line()` would copy each line, while `editor.line()` only
         // borrows it.
@@ -1112,6 +1153,7 @@ where
         let editor = &internal.editor;
         let count = editor.line_count();
 
+        // NOTEPAD-EXTRA(#126)
         let capacity = (0..count)
             .map_while(|i| editor.line(i))
             .enumerate()
@@ -1131,6 +1173,7 @@ where
                 break;
             };
             contents.push_str(&line.text);
+            // NOTEPAD-EXTRA(#126)
             if i + 1 < count {
                 contents.push_str(separator(line.ending));
             }
@@ -1299,7 +1342,8 @@ pub struct State<Highlighter: text::Highlighter> {
     last_click: Option<mouse::Click>,
     drag_click: Option<mouse::click::Kind>,
     partial_scroll: f32,
-    /// How far the text was last scrolled sideways, in pixels (#34). It can be more than
+    // NOTEPAD-EXTRA(#34)
+    /// How far the text was last scrolled sideways, in pixels. It can be more than
     /// the lines now on screen need, so only [`TextEditor::geometry`] knows where the
     /// text is drawn (#228). Why not cosmic-text's own `scroll.horizontal`: ADR-0175.
     horizontal_offset: f32,
@@ -1325,6 +1369,7 @@ pub struct State<Highlighter: text::Highlighter> {
     highlighter_format_address: usize,
 }
 
+// NOTEPAD-EXTRA(#34)
 /// The scrollbar thumb that the pointer holds. `grab` is how far from the start of the
 /// thumb it took hold, so that the thumb does not jump.
 #[derive(Debug, Clone, Copy)]
@@ -1378,11 +1423,13 @@ fn horizontal_bar(
         // In the padding, just inside the border, like the one on the right. Further up, it
         // would lie over the last row.
         y: bounds.y + bounds.height - thickness - 1.0,
+        // NOTEPAD-EXTRA(#34)
         width: text_bounds.width,
         height: thickness,
     };
     // NOTEPAD-EXTRA(#79)
     let thumb = geometry::scroll_thumb(text_bounds.width, content_width, offset, track.width);
+    // NOTEPAD-EXTRA(#34)
     Some(BarGeometry {
         track,
         thumb: Rectangle {
@@ -1395,6 +1442,7 @@ fn horizontal_bar(
     })
 }
 
+// NOTEPAD-EXTRA(#34)
 /// The scrollbar along the right edge of `bounds`, in the padding just inside the
 /// border. `None` if the text fits.
 fn vertical_bar(
@@ -1402,10 +1450,12 @@ fn vertical_bar(
     text_bounds: Rectangle,
     extent: VerticalExtent,
 ) -> Option<BarGeometry> {
+    // NOTEPAD-EXTRA(#126)
     let VerticalExtent {
         content_height,
         scroll_top,
     } = extent;
+    // NOTEPAD-EXTRA(#34)
     if content_height <= text_bounds.height + 1.0 {
         return None;
     }
@@ -1419,6 +1469,7 @@ fn vertical_bar(
     // NOTEPAD-EXTRA(#79)
     let thumb =
         geometry::scroll_thumb(text_bounds.height, content_height, scroll_top, track.height);
+    // NOTEPAD-EXTRA(#34)
     Some(BarGeometry {
         track,
         thumb: Rectangle {
@@ -1458,6 +1509,7 @@ impl Focus {
     }
 }
 
+// NOTEPAD-EXTRA(#34)
 impl<Highlighter: text::Highlighter> operation::Focusable for State<Highlighter> {
     fn is_focused(&self) -> bool {
         self.focus.is_some()
@@ -1478,6 +1530,7 @@ where
     Highlighter: text::Highlighter,
     Theme: Catalog,
     Renderer: text::Renderer,
+    // NOTEPAD-EXTRA(#34)
     Renderer::Editor: ScrollOffset,
 {
     fn tag(&self) -> widget::tree::Tag {
@@ -1491,8 +1544,10 @@ where
             last_click: None,
             drag_click: None,
             partial_scroll: 0.0,
+            // NOTEPAD-EXTRA(#34)
             horizontal_offset: 0.0,
             thumb_drag: None,
+            // NOTEPAD-EXTRA(#229)
             last_caret: Some((
                 Cursor {
                     position: Position { line: 0, column: 0 },
@@ -1500,6 +1555,7 @@ where
                 },
                 Some(0.0),
             )),
+            // NOTEPAD-EXTRA(#381)
             scrolled: false,
             last_theme: RefCell::default(),
             highlighter: RefCell::new(Highlighter::new(&self.highlighter_settings)),
@@ -1520,6 +1576,7 @@ where
         tree: &mut widget::Tree,
         renderer: &Renderer,
         limits: &layout::Limits,
+        // NOTEPAD-EXTRA(#34)
     ) -> iced_core::layout::Node {
         let mut internal = self.content.0.borrow_mut();
         let state = tree.state.downcast_mut::<State<Highlighter>>();
@@ -1545,9 +1602,11 @@ where
             .min_height(self.min_height)
             .max_height(self.max_height);
 
+        // NOTEPAD-EXTRA(#34)
         let font = self.font.unwrap_or_else(|| renderer.default_font());
         let text_size = self.text_size.unwrap_or_else(|| renderer.default_size());
-        // The line numbers take their space from the text (#41). The editor must wrap at
+        // NOTEPAD-EXTRA(#41)
+        // The line numbers take their space from the text. The editor must wrap at
         // the width that is left, or the end of each line would be out of sight.
         let gutter = self.gutter_width(&internal.editor, renderer);
         let viewport = {
@@ -1555,8 +1614,9 @@ where
             Size::new((v.width - gutter).max(0.0), v.height)
         };
 
-        // Without wrapping, the editor must get the width of the text, not of the window
-        // (#34). iced repaints only the area it was given here. With a smaller one, what
+        // NOTEPAD-EXTRA(#34)
+        // Without wrapping, the editor must get the width of the text, not of the window.
+        // iced repaints only the area it was given here. With a smaller one, what
         // comes into view when scrolling sideways stays smeared (ADR-0175).
         //
         // NOTEPAD-EXTRA(#126)
@@ -1572,7 +1632,9 @@ where
         };
 
         internal.editor.update(
+            // NOTEPAD-EXTRA(#126)
             Size::new(bounds_width, viewport.height),
+            // NOTEPAD-EXTRA(#34)
             font,
             text_size,
             self.line_height,
@@ -1615,10 +1677,13 @@ where
             }
         }
 
+        // NOTEPAD-EXTRA(#34)
         if self.wrapping == Wrapping::None {
             let content_width = internal.editor.min_bounds().width;
+            // NOTEPAD-EXTRA(#126)
             let visible_extent = viewport.width.max(content_width);
             if content_width > bounds_width {
+                // NOTEPAD-EXTRA(#34)
                 // A line wider than all before it has come into view.
                 internal.editor.update(
                     Size::new(content_width, viewport.height),
@@ -1628,6 +1693,7 @@ where
                     self.wrapping,
                     state.highlighter.borrow_mut().deref_mut(),
                 );
+                // NOTEPAD-EXTRA(#126)
             } else if bounds_width > visible_extent && internal.editor.visible_runs_include_rtl() {
                 // Right-to-left text is on screen, and the width is larger than what is
                 // visible (see above).
@@ -1722,7 +1788,8 @@ where
             ..
         } = self.geometry(&self.content.0.borrow().editor, renderer, bounds, state);
 
-        // --- Dragging a scrollbar (#34) ---
+        // NOTEPAD-EXTRA(#34)
+        // --- Dragging a scrollbar ---
         // This must come before the editor gets the event, or a click on a thumb would
         // move the caret. The two thumbs work differently: the editor scrolls up and
         // down itself, by whole lines (`Action::Scroll`), and we scroll sideways, by
@@ -1733,6 +1800,7 @@ where
         // events that need it: a press over the widget, and a movement while a thumb is
         // held. Letting go of a thumb does not need it.
         {
+            // NOTEPAD-EXTRA(#34)
             if let Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left)) = event
                 && state.thumb_drag.is_some()
             {
@@ -1740,6 +1808,7 @@ where
                 shell.request_redraw();
                 return;
             }
+            // NOTEPAD-EXTRA(#126)
             let may_touch_thumb = match event {
                 Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)) => {
                     cursor.is_over(bounds)
@@ -1757,6 +1826,7 @@ where
                 };
                 let vertical_bar = vertical_bar(bounds, text_bounds, extent);
 
+                // NOTEPAD-EXTRA(#34)
                 match event {
                     Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)) => {
                         if let Some(position) = cursor.position() {
@@ -1789,7 +1859,9 @@ where
                                 let along = position.x - grab - bar.track.x;
                                 let travel = bar.track.width - bar.thumb.width;
                                 state.horizontal_offset =
+                                    // NOTEPAD-EXTRA(#79)
                                     geometry::scroll_offset(along, travel, bar.max_offset);
+                                // NOTEPAD-EXTRA(#34)
                                 shell.request_redraw();
                                 return;
                             }
@@ -1800,7 +1872,9 @@ where
                                 let along = position.y - grab - bar.track.y;
                                 let travel = bar.track.height - bar.thumb.height;
                                 let desired =
+                                    // NOTEPAD-EXTRA(#79)
                                     geometry::scroll_offset(along, travel, bar.max_offset);
+                                // NOTEPAD-EXTRA(#34)
                                 // The editor scrolls by whole lines, so turn the wanted
                                 // position into a number of lines from here.
                                 let delta_lines =
@@ -1808,6 +1882,7 @@ where
                                 if delta_lines != 0 {
                                     // NOTEPAD-EXTRA(#381)
                                     state.scrolled = true;
+                                    // NOTEPAD-EXTRA(#34)
                                     shell.publish(on_edit(Action::Scroll { lines: delta_lines }));
                                 }
                                 shell.request_redraw();
@@ -1838,10 +1913,10 @@ where
             text_origin
         };
 
-        // NOTEPAD-EXTRA(#228)
         if let Some(update) = Update::from_event(
             event,
             state,
+            // NOTEPAD-EXTRA(#228)
             bounds,
             text_origin,
             cursor,
@@ -1917,8 +1992,8 @@ where
                         clipboard: &mut dyn Clipboard,
                         shell: &mut Shell<'_, Message>,
                     ) {
+                        // NOTEPAD-EXTRA(#284)
                         let mut publish = |action| {
-                            // NOTEPAD-EXTRA(#284)
                             if matches!(
                                 action,
                                 Action::Move(_) | Action::Select(_) | Action::Edit(_)
@@ -2087,14 +2162,17 @@ where
             text_origin,
             horizontal_bar,
         } = self.geometry(&internal.editor, renderer, bounds, state);
+        // NOTEPAD-EXTRA(#41)
         let text_size = self.text_size.unwrap_or_else(|| renderer.default_size());
         let line_h = f32::from(self.line_height.to_absolute(text_size));
+        // NOTEPAD-EXTRA(#228)
         let translation = text_origin - Point::ORIGIN;
 
         // NOTEPAD-EXTRA(#381)
         let selection = internal.editor.caret_or_selection();
 
-        // --- The caret's line (#41), behind the text ---
+        // NOTEPAD-EXTRA(#41)
+        // --- The caret's line, behind the text ---
         // A faint band across the text area. There is none while text is selected,
         // because the selection has its own colour.
         if self.active_line
@@ -2117,7 +2195,8 @@ where
             }
         }
 
-        // --- Matching brackets (#41), behind the text ---
+        // NOTEPAD-EXTRA(#41)
+        // --- Matching brackets, behind the text ---
         // A faint box behind the bracket next to the caret, and one behind its partner.
         // A bracket that is not on screen gets none.
         if let Some(bracket) = self.bracket {
@@ -2163,6 +2242,7 @@ where
                     Text {
                         content: placeholder.into_owned(),
                         bounds: text_bounds.size(),
+                        // NOTEPAD-EXTRA(#41)
                         size: text_size,
                         line_height: self.line_height,
                         font,
@@ -2204,7 +2284,9 @@ where
             Some(Selection::Range(ranges)) => {
                 for range in ranges
                     .into_iter()
+                    // NOTEPAD-EXTRA(#374)
                     .chain(line_breaks)
+                    // NOTEPAD-EXTRA(#33)
                     .filter_map(|range| text_bounds.intersection(&(range + translation)))
                 {
                     renderer.fill_quad(
@@ -2242,14 +2324,18 @@ where
                         );
                     }
                 }
+                // NOTEPAD-EXTRA(#33)
             }
+            // NOTEPAD-EXTRA(#381)
             None => {}
         }
 
-        // --- Vertical scrollbar (#34) ---
+        // NOTEPAD-EXTRA(#34)
+        // --- Vertical scrollbar ---
         // NOTEPAD-EXTRA(#126)
         // One `vertical_extent()` per frame: with wrapping on it walks every line.
         if let Some(bar) = vertical_bar(bounds, text_bounds, internal.editor.vertical_extent()) {
+            // NOTEPAD-EXTRA(#34)
             let radius = bar.track.width / 2.0;
             renderer.fill_quad(
                 renderer::Quad {
@@ -2275,7 +2361,8 @@ where
             );
         }
 
-        // --- Horizontal scrollbar (#34) ---
+        // NOTEPAD-EXTRA(#34)
+        // --- Horizontal scrollbar ---
         if let Some(bar) = horizontal_bar {
             let radius = bar.track.height / 2.0;
             renderer.fill_quad(
@@ -2302,7 +2389,8 @@ where
             );
         }
 
-        // --- Line numbers (#41) ---
+        // NOTEPAD-EXTRA(#41)
+        // --- Line numbers ---
         // One number per line, aligned to the right. A wrapped line has it at its first
         // row. The caret's line has the full text colour, the others a quieter one.
         if gutter.width > 0.0 {
@@ -2313,6 +2401,7 @@ where
             // only to a text whose clip rectangle reaches beyond it, so the clip rectangle must
             // be the row and not `gutter`.
             renderer.start_layer(gutter);
+            // NOTEPAD-EXTRA(#41)
             // A thin line between the numbers and the text. It must be in the layer too.
             // Outside it, iced would redraw it, and every number beside it, whenever the
             // caret blinks.
@@ -2328,17 +2417,20 @@ where
                 faint(style.value, 0.1),
             );
             for (line_i, top) in internal.editor.visible_line_tops(text_bounds.height) {
+                // NOTEPAD-EXTRA(#283)
                 let row = Rectangle {
                     y: gutter.y + top,
                     height: line_h,
                     ..gutter
                 };
+                // NOTEPAD-EXTRA(#41)
                 let color = if line_i == active {
                     style.value
                 } else {
                     // NOTEPAD-EXTRA(#239)
                     style.line_number
                 };
+                // NOTEPAD-EXTRA(#41)
                 let label = (line_i + 1).to_string();
                 // Do not use `Alignment::Right`. iced would draw the number to the left
                 // of the position, but repaint the area to the right of it. So the
@@ -2355,6 +2447,7 @@ where
                         // says, and the end would be out of sight. It must not be infinite,
                         // or iced would draw every number again with each blink of the caret.
                         bounds: Size::new(2.0 * est_w, line_h),
+                        // NOTEPAD-EXTRA(#41)
                         size: text_size,
                         line_height: self.line_height,
                         font,
@@ -2363,6 +2456,7 @@ where
                         shaping: text::Shaping::Basic,
                         wrapping: Wrapping::None,
                     },
+                    // NOTEPAD-EXTRA(#283)
                     Point::new(left, row.y),
                     color,
                     row,
@@ -2374,17 +2468,20 @@ where
 
     fn mouse_interaction(
         &self,
+        // NOTEPAD-EXTRA(#34)
         tree: &widget::Tree,
         layout: Layout<'_>,
         cursor: mouse::Cursor,
         _viewport: &Rectangle,
+        // NOTEPAD-EXTRA(#41)
         renderer: &Renderer,
     ) -> mouse::Interaction {
         let is_disabled = self.on_edit.is_none();
+        // NOTEPAD-EXTRA(#34)
         let state = tree.state.downcast_ref::<State<Highlighter>>();
 
         // Over a scrollbar thumb the pointer is a hand and not the text cursor, which
-        // shows that the thumb can be dragged (#34).
+        // shows that the thumb can be dragged.
         if state.thumb_drag.is_some() {
             return mouse::Interaction::Grabbing;
         }
@@ -2394,11 +2491,13 @@ where
         let bounds = layout.bounds();
         if let Some(position) = cursor.position_over(bounds) {
             let editor = &self.content.0.borrow().editor;
+            // NOTEPAD-EXTRA(#228)
             let EditorGeometry {
                 text_bounds,
                 horizontal_bar,
                 ..
             } = self.geometry(editor, renderer, bounds, state);
+            // NOTEPAD-EXTRA(#34)
             let vertical_bar = vertical_bar(bounds, text_bounds, editor.vertical_extent());
             let over = |bar: BarGeometry| bar.thumb.contains(position);
             if horizontal_bar.is_some_and(over) || vertical_bar.is_some_and(over) {
@@ -2438,6 +2537,7 @@ where
     Message: 'a,
     Theme: Catalog + 'a,
     Renderer: text::Renderer,
+    // NOTEPAD-EXTRA(#34)
     Renderer::Editor: ScrollOffset,
 {
     fn from(text_editor: TextEditor<'a, Highlighter, Message, Theme, Renderer>) -> Self {
@@ -2603,6 +2703,7 @@ impl<Message> Update<Message> {
         event: &Event,
         state: &State<H>,
         bounds: Rectangle,
+        // NOTEPAD-EXTRA(#228)
         text_origin: Point,
         cursor: mouse::Cursor,
         key_binding: Option<&dyn Fn(KeyPress) -> Option<Binding<Message>>>,
@@ -2612,8 +2713,8 @@ impl<Message> Update<Message> {
         match event {
             Event::Mouse(event) => match event {
                 mouse::Event::ButtonPressed(mouse::Button::Left) => {
+                    // NOTEPAD-EXTRA(#228)
                     if let Some(cursor_position) = cursor.position_over(bounds) {
-                        // NOTEPAD-EXTRA(#228)
                         let cursor_position = Point::ORIGIN + (cursor_position - text_origin);
 
                         let click = mouse::Click::new(
@@ -2632,8 +2733,8 @@ impl<Message> Update<Message> {
                 mouse::Event::ButtonReleased(mouse::Button::Left) => Some(Update::Release),
                 mouse::Event::CursorMoved { .. } => match state.drag_click {
                     Some(mouse::click::Kind::Single) => {
-                        // NOTEPAD-EXTRA(#228)
                         let cursor_position =
+                            // NOTEPAD-EXTRA(#228)
                             Point::ORIGIN + (cursor.position_over(bounds)? - text_origin);
 
                         Some(Update::Drag(cursor_position))
@@ -2847,6 +2948,7 @@ pub(crate) fn convert_macos_shortcut(
     Some(keyboard::Key::Named(key))
 }
 
+// NOTEPAD-EXTRA(#78)
 #[cfg(test)]
 mod tests {
     //! Tests of the widget without a window. The sums for the line numbers and the
@@ -2978,10 +3080,11 @@ mod tests {
         // them off (#283), showing the caret when it has not moved (#284), the place of the
         // bottom scrollbar (#285), a double-click on a word (#307), a click on a line number
         // (#318), a double-click on an empty line (#322), selected line breaks (#374), where
-        // the caret is (#381), cutting off the text (#411) and room for wide digits (#427).
+        // the caret is (#381), cutting off the text (#411), room for wide digits (#427), the
+        // licence text (#77) and these tests (#78).
         for expected in [
-            25u32, 33, 34, 41, 79, 126, 137, 153, 220, 228, 229, 239, 283, 284, 285, 307, 318, 322,
-            374, 381, 411, 427,
+            25u32, 33, 34, 41, 77, 78, 79, 126, 137, 153, 220, 228, 229, 239, 283, 284, 285, 307,
+            318, 322, 374, 381, 411, 427,
         ] {
             assert!(
                 issues.contains(&expected),
@@ -3286,6 +3389,7 @@ mod tests {
     #[test]
     fn rewrites_in_place_keep_the_scroll_position() {
         use crate::{Message, Shell};
+        use notepad_core as core;
         let text: String = (0..2_000).map(|i| format!("line {i}\n")).collect();
         let (mut shell, _) = Shell::new();
         let _ = shell.update(Message::FileRead {
@@ -3295,7 +3399,7 @@ mod tests {
         let id = shell.core.active_doc().id;
         // What a frame does: the editor scrolls until a moved caret is visible.
         let frame = |shell: &mut Shell| {
-            let editor = &mut shell.editors.get_mut(&id).unwrap().0.get_mut().editor;
+            let editor = &mut shell.buffers.get_mut(id).0.get_mut().editor;
             editor.update(
                 Size::new(400.0, 200.0),
                 iced_core::Font::default(),
@@ -3311,7 +3415,7 @@ mod tests {
             line: 1_000,
             column: 0,
         };
-        shell.editors.get_mut(&id).unwrap().move_to(Cursor {
+        shell.buffers.get_mut(id).move_to(Cursor {
             position: caret,
             selection: None,
         });
@@ -3321,7 +3425,11 @@ mod tests {
         // "line 995" is on screen, five lines above the caret.
         let _ = shell.update(Message::FindQueryChanged("line 995\n".into()));
         let _ = shell.update(Message::ReplaceQueryChanged("LINE 995\n".into()));
-        for step in [Message::ReplaceAll, Message::Undo, Message::Redo] {
+        for step in [
+            Message::ReplaceAll,
+            Message::Core(core::Message::Undo),
+            Message::Core(core::Message::Redo),
+        ] {
             let shown = format!("{step:?}");
             let _ = shell.update(step);
             assert_eq!(frame(&mut shell), scrolled, "the view moved after {shown}");
@@ -3330,7 +3438,7 @@ mod tests {
         // Every line changes, so the edit goes from the first line to the last (#281, #344).
         let _ = shell.update(Message::FindQueryChanged("line".into()));
         let _ = shell.update(Message::ReplaceQueryChanged("row  ".into()));
-        shell.editors.get_mut(&id).unwrap().move_to(Cursor {
+        shell.buffers.get_mut(id).move_to(Cursor {
             position: caret,
             selection: None,
         });
@@ -3353,13 +3461,16 @@ mod tests {
                 column: 0,
             }),
         };
-        shell.editors.get_mut(&id).unwrap().move_to(upwards);
+        shell.buffers.get_mut(id).move_to(upwards);
         for label in ["lowercase", "Reverse Lines"] {
             let _ = shell.update(Message::SelectTextOp(label.into()));
             assert_eq!(frame(&mut shell), scrolled, "the view moved after {label}");
-            assert_eq!(shell.editors[&id].cursor(), upwards, "after {label}");
+            assert_eq!(shell.buffers.get(id).cursor(), upwards, "after {label}");
         }
-        assert_eq!(shell.editors[&id].text(), shell.core.active_doc().content());
+        assert_eq!(
+            shell.buffers.get(id).text(),
+            shell.core.active_doc().content()
+        );
     }
 
     // --- Scrollbar inputs (#126) ---

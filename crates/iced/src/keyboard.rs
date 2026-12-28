@@ -6,8 +6,9 @@
 //! back. Why not a `focus` after each message: ADR-0226. It also keeps a key pressed with
 //! Ctrl or Alt from typing (ADR-0227).
 
+use crate::shortcuts::on_key;
 use crate::text_editor::{Binding, KeyPress, Status};
-use crate::{Message, on_key, on_window_event};
+use crate::{Message, on_window_event};
 use iced::advanced::widget::operation::{Focusable, focusable::focus};
 use iced::advanced::widget::{Id, Operation, Tree, tree};
 use iced::advanced::{Clipboard, Layout, Overlay, Shell, Widget, clipboard};
@@ -15,7 +16,7 @@ use iced::advanced::{input_method, layout, mouse, overlay, renderer};
 use iced::keyboard::{self, Key, Modifiers, key::Named};
 use iced::{Element, Event, Length, Point, Rectangle, Renderer, Size, Theme, Vector};
 use iced::{touch, window};
-use notepad_core::TabId;
+use notepad_core::{self as core, TabId};
 use std::env::consts::OS;
 
 /// The id of the text.
@@ -272,12 +273,13 @@ impl Keyboard<'_> {
             // the key is held, more often than a long text can be drawn.
             self.keys_wait = !matches!(
                 message,
-                Message::ZoomIn
-                    | Message::ZoomOut
-                    | Message::ZoomReset
-                    | Message::Undo
-                    | Message::Redo
-                    | Message::FindNext
+                Message::Core(
+                    core::Message::ZoomIn
+                        | core::Message::ZoomOut
+                        | core::Message::ZoomReset
+                        | core::Message::Undo
+                        | core::Message::Redo
+                ) | Message::FindNext
                     | Message::FindPrev
             );
             shell.publish(message);
@@ -589,7 +591,7 @@ pub(crate) mod tests {
     use iced_test::runtime::{Action, task};
     use iced_test::selector::{Bounded, Selector};
     use iced_test::{Simulator, simulator};
-    use notepad_core::{DiskMeta, FileToRead};
+    use notepad_core::{self as core, DiskMeta, FileToRead};
     use proptest::collection::vec;
     use proptest::prelude::*;
     use proptest::{option, sample};
@@ -1162,7 +1164,7 @@ pub(crate) mod tests {
         app.presses(Named::Escape);
         app.types("a");
         app.shortcut("f");
-        app.send(Message::CloseFind);
+        app.send(Message::Core(core::Message::FindClosed));
         app.types("b");
         app.shortcut("f");
         app.clicks("Find");
@@ -1250,7 +1252,7 @@ pub(crate) mod tests {
     fn the_find_bar_opened_right_after_a_new_tab_has_the_keyboard() {
         let mut app = App::start();
         // Both messages arrive before the widgets get another event.
-        let _ = app.shell.update(Message::NewTab);
+        let _ = app.shell.update(Message::Core(core::Message::NewTab));
         app.send(Message::OpenFind(FindField::Find));
         app.types("a");
         assert_eq!(app.shell.core.find.query, "a");
@@ -1331,7 +1333,7 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn ctrl_f_takes_over_newly_selected_text_while_the_bar_is_open() {
+    fn ctrl_f_and_ctrl_h_take_over_newly_selected_text_while_the_bar_is_open() {
         // Regression (#231): the old search text stayed.
         let mut app = App::start();
         app.types("cat dog cat dog");
@@ -1347,20 +1349,28 @@ pub(crate) mod tests {
         app.shortcut("z");
         assert_eq!(app.shell.core.find.query, "cat", "Undo in the field");
 
-        // Ctrl+H and Ctrl+G only move the caret.
+        // Ctrl+G only moves the caret.
         app.types("fox");
-        for key in ["h", "g"] {
-            select(&mut app, 4..7);
-            app.shortcut(key);
-            assert_eq!(app.shell.core.find.query, "catfox", "Ctrl+{key}");
-        }
-        // And from a field, Ctrl+F does the same.
+        select(&mut app, 4..7);
+        app.shortcut("g");
+        assert_eq!(app.shell.core.find.query, "catfox");
+
+        // Ctrl+H takes the text over too, and the caret goes to `Replace with` (#508).
         select(&mut app, 4..7);
         app.shortcut("h");
+        assert_eq!(app.shell.core.find.query, "dog");
+        app.types("cow");
+        assert_eq!(app.shell.core.find.replacement, "cow");
+
+        // And from a field, neither does.
+        select(&mut app, 0..3);
+        app.shortcut("g");
         app.shortcut("f");
         app.types("fox");
-        app.shortcut("f");
-        assert_eq!(app.shell.core.find.query, "fox");
+        for key in ["h", "f"] {
+            app.shortcut(key);
+            assert_eq!(app.shell.core.find.query, "fox", "Ctrl+{key}");
+        }
 
         // What a regular expression has found does not take its place.
         app.types("d.g");
@@ -1762,12 +1772,12 @@ pub(crate) mod tests {
         let mut app = App::start();
         app.send(opened("/tmp/notes.txt", "a cat"));
         let dropdown = app.place_of("Language:") + Vector::new(80.0, 0.0);
-        let size = app.shell.core.font_size();
+        let size = app.shell.core.preferences().font_size;
         let zooms = |app: &mut App, when: &str| {
             app.shortcut("=");
-            assert_eq!(app.shell.core.font_size(), size + 1, "{when}");
+            assert_eq!(app.shell.core.preferences().font_size, size + 1, "{when}");
             app.shortcut("0");
-            assert_eq!(app.shell.core.font_size(), size, "{when}");
+            assert_eq!(app.shell.core.preferences().font_size, size, "{when}");
         };
         zooms(&mut app, "at the start");
         app.clicks_at(dropdown);
@@ -1792,9 +1802,9 @@ pub(crate) mod tests {
     #[test]
     fn ctrl_and_0_on_the_number_pad_bring_the_normal_size_back() {
         let mut app = App::start();
-        let size = app.shell.core.font_size();
+        let size = app.shell.core.preferences().font_size;
         app.shortcut("=");
-        assert_ne!(app.shell.core.font_size(), size);
+        assert_ne!(app.shell.core.preferences().font_size, size);
         app.holds(
             Modifiers::COMMAND,
             Event::Keyboard(KeyEvent::KeyPressed {
@@ -1807,7 +1817,7 @@ pub(crate) mod tests {
                 repeat: false,
             }),
         );
-        assert_eq!(app.shell.core.font_size(), size);
+        assert_eq!(app.shell.core.preferences().font_size, size);
         assert_eq!(app.text(), "");
     }
 
@@ -1968,7 +1978,16 @@ pub(crate) mod tests {
     #[test]
     fn a_shortcut_that_is_held_does_not_wait_for_each_step_to_be_drawn() {
         let f3 = simulator::press_key(Named::F3, None);
-        for press in [ctrl("="), ctrl("-"), ctrl("z"), ctrl("y"), f3] {
+        let back = with(Modifiers::SHIFT, f3.clone());
+        for press in [
+            ctrl("="),
+            ctrl("-"),
+            ctrl("0"),
+            ctrl("z"),
+            ctrl("y"),
+            f3,
+            back,
+        ] {
             assert_eq!(App::start().messages(&vec![press; 9]).len(), 9);
         }
     }
@@ -2113,7 +2132,9 @@ pub(crate) mod tests {
             app.types("a");
             let id = app.shell.core.active_doc().id;
             let content = app.text().to_owned();
-            let _ = app.shell.update(Message::Save);
+            let _ = app
+                .shell
+                .update(Message::Core(core::Message::SaveRequested));
             app.event(ctrl("n"));
             app.event(Event::Window(window::Event::CloseRequested));
             app.pauses();
@@ -3375,7 +3396,7 @@ pub(crate) mod tests {
             ("the list of tabs", Message::ToggleTabsMenu),
             ("no list of tabs", Message::ToggleTabsMenu),
             ("the About panel", Message::ToggleAbout),
-            ("no About panel", Message::CloseAbout),
+            ("no About panel", Message::Core(core::Message::AboutClosed)),
             ("a dragged file", Message::FilesHovered),
             ("no dragged file", Message::FilesHoveredLeft),
         ] {
@@ -3385,5 +3406,60 @@ pub(crate) mod tests {
                 assert_eq!(click(&mut app), column, "{what}");
             }
         }
+    }
+
+    /// The shell reads the setting that belongs to each place. Colours, the font of the text
+    /// and what the two font pickers show would need pictures, and have no test (ADR-0108).
+    #[test]
+    fn the_window_goes_by_the_right_settings() {
+        // The caret's line and column after a click this far from the editor's top left corner.
+        let click = |changes: &[Message], x: f32, y: f32| {
+            let mut app = App::start();
+            app.send(opened(
+                "/tmp/notes.txt",
+                &format!("{}\nend", "m ".repeat(300)),
+            ));
+            changes.iter().for_each(|change| app.send(change.clone()));
+            let editor = Simulator::with_size(Settings::default(), SIZE, app.shell.view())
+                .find(iced_test::selector::id(super::TEXT))
+                .expect("the editor")
+                .bounds();
+            app.clicks_at(editor.position() + Vector::new(x, y));
+            let caret = app.shell.active_editor().cursor().position;
+            (caret.line, caret.column)
+        };
+        let (_, column) = click(&[], 200.0, 14.0);
+        // The third row is below the text, unless the first line wraps.
+        assert_eq!(click(&[], 200.0, 50.0).0, 1, "no wrapping");
+        assert_eq!(
+            click(&[Message::Core(core::Message::ToggleWordWrap)], 200.0, 50.0).0,
+            0
+        );
+        let without_numbers = click(
+            &[Message::Core(core::Message::ToggleLineNumbers)],
+            200.0,
+            14.0,
+        );
+        assert!(without_numbers.1 > column, "the text moves to the left");
+        let larger = [
+            Message::Core(core::Message::ZoomIn),
+            Message::Core(core::Message::ZoomIn),
+            Message::Core(core::Message::ZoomIn),
+        ];
+        assert!(click(&larger, 200.0, 14.0).1 < column, "larger letters");
+
+        let mut app = App::start();
+        for change in [
+            Message::Core(core::Message::ZoomIn),
+            Message::Core(core::Message::ToggleTheme),
+            Message::Core(core::Message::SetEditorFont("One".into())),
+            Message::Core(core::Message::SetUiFont("Two".into())),
+        ] {
+            app.send(change);
+        }
+        app.place_of("15 pt");
+        app.place_of("\u{2600} Light");
+        assert_eq!(app.shell.tokens().app_bg, crate::theme::DARK.app_bg);
+        assert_eq!(app.shell.ui_font(), crate::fonts::resolve("Two"));
     }
 }

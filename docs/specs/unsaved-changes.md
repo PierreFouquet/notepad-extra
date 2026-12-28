@@ -22,6 +22,13 @@ The app shows which files have unsaved changes and asks before it throws any of 
   has changed the file.
 - After `Keep mine`, for a file that another program has changed, the tab is unsaved until it is saved or
   loaded again, because its text is in no file (ADR-0250).
+- While the app asks whether to overwrite a file with the text of a tab, that tab is unsaved, even if
+  its text is the loaded one. That lasts until the text is being written or the question is cancelled. After
+  `Save As…` it lasts until a file is picked or the file picker is closed. After `Cancel` all is as it was
+  before the save. During that time closing the tab, quitting and `Save all` ask as for every unsaved tab.
+  `Reopen as…` asks too, if another program has changed the file since the tab has read it.
+- If the `Save As…` of an `Untitled` tab fails while that question is open, the tab has no file. `Overwrite`
+  then asks for a place, like `Save` on an `Untitled` tab.
 - Changing the language, the zoom or any other setting does not make a tab unsaved.
 - An unsaved tab has ` •` after its name, and the window title has `• ` in front of it.
 
@@ -123,8 +130,6 @@ The app shows which files have unsaved changes and asks before it throws any of 
 
 ### Known problems
 
-- #575: if the app asks about overwriting a file whose tab has no unsaved changes, closing the app or the tab does
-  not wait for the answer. The text of the tab is lost then, although the user has just wanted to save it.
 - #465: if two tabs have the same file by different paths, which happens with hard links or after
   `Save As` onto a link to an open file, one does not know that the other is being saved. `Save all`
   can lose one of the two texts. If the two writes overlap, the file ends up with a mix of both.
@@ -258,8 +263,44 @@ The app shows which files have unsaved changes and asks before it throws any of 
   `pause::tests::a_button_goes_down_during_the_pause_too`.
 - Many tabs: `stress::quitting_with_thousands_of_dirty_tabs_confirms_with_the_full_count`,
   `stress::save_all_quit_across_many_tabs_exits_exactly_once`.
+- While the app asks about overwriting a file: `app::tests::quitting_waits_for_the_answer_about_overwriting`,
+  `app::tests::closing_the_tab_waits_for_the_answer_about_overwriting`,
+  `app::tests::save_all_waits_for_the_answer_about_overwriting`,
+  `app::tests::the_tab_has_a_dot_while_the_app_asks_about_overwriting_its_file`,
+  `app::tests::after_cancel_the_loaded_text_is_saved_again`,
+  `app::tests::an_answer_that_writes_ends_the_wait_and_a_failed_write_is_unsaved`,
+  `app::tests::save_as_waits_until_a_file_is_picked_or_not`,
+  `app::tests::a_question_that_a_finished_save_has_taken_away_leaves_no_mark`,
+  `app::tests::a_save_of_another_file_leaves_the_question_about_overwriting`,
+  `tests::a_save_of_another_file_that_ends_leaves_the_question_about_overwriting`,
+  `app::tests::an_older_save_leaves_the_question_while_another_tab_waits_to_write_the_file`,
+  `app::tests::a_save_that_finds_a_changed_file_makes_the_loaded_text_unsaved`,
+  `app::tests::save_all_writes_a_file_that_was_asked_about_if_it_needs_no_answer`,
+  `app::tests::discard_all_gives_up_a_text_that_waits_for_an_answer`,
+  `app::tests::cancelling_the_overwrite_after_save_all_keeps_the_app_open`,
+  `app::tests::cancelling_an_older_question_about_the_loaded_text_keeps_the_app_open`,
+  `tests::a_closed_file_picker_leaves_the_question_that_came_up_meanwhile`,
+  `tests::a_closed_file_picker_calls_off_closing_and_quitting_although_the_question_stays`,
+  `tests::a_closed_file_picker_ends_the_wait_of_its_tab_while_another_tab_is_asked_about`,
+  `app::tests::a_closed_file_picker_leaves_the_tab_unsaved_while_the_question_stays`,
+  `app::tests::reading_again_loses_nothing_while_the_file_has_what_was_read`,
+  `tests::a_reload_can_find_bytes_that_the_tab_could_not_have_before`,
+  `tests::the_message_about_a_changed_file_offers_save_as_while_the_app_asks_about_overwriting`,
+  `tests::questions::undo_takes_no_question_away_while_the_app_asks_about_overwriting`,
+  `tests::reopening_asks_while_the_app_asks_about_overwriting_the_file`,
+  `ui_tests::a_tab_does_not_close_while_the_window_asks_about_overwriting_its_file`.
+- `Overwrite` after a failed `Save As…`: `app::tests::overwrite_after_the_save_as_has_failed_asks_for_a_place`,
+  `app::tests::overwrite_after_discard_all_and_a_failed_save_as_does_not_quit_without_the_text`,
+  `app::tests::overwrite_after_save_all_and_a_failed_save_as_saves_and_keeps_the_app_open`,
+  `app::tests::no_mark_stays_behind_when_the_save_as_fails_while_the_app_asks_about_overwriting`,
+  `app::tests::no_text_is_lost_when_overwrite_takes_back_discard_all_after_the_save_as_has_failed`.
 - A text that was kept with `Keep mine`: `app::tests::a_text_that_was_kept_is_unsaved`,
   `tests::reopening_asks_before_it_loses_a_text_that_was_kept`.
+- The buttons of the two questions, clicked in the window:
+  `ui_tests::save_in_the_question_about_closing_writes_the_file_and_closes_the_tab`,
+  `ui_tests::cancel_in_the_question_about_closing_keeps_the_tab_and_its_text`,
+  `ui_tests::save_all_in_the_question_about_quitting_writes_the_file_and_quits`,
+  `ui_tests::cancel_in_the_question_about_quitting_keeps_the_app_and_the_text`.
 - No test: the wording of the question about closing a tab.
 - First contact: `evals/unsaved-changes.md`.
 
@@ -282,3 +323,5 @@ The app shows which files have unsaved changes and asks before it throws any of 
 | #305 | The app ignores an answer that comes within about half a second after a question or message with buttons appears (ADR-0273). So a double click on `Overwrite` or `Don’t Save` no longer answers the next question too | accepted |
 | #305 | The half second before an answer also begins again when the window comes to the front, because another window can have been above the question (ADR-0273). So the click that brings the window to the front does not answer it | accepted |
 | #305 | The window shows one question at a time (ADR-0275). What the user has just asked for comes first. A question that comes up by itself waits until the open one is answered, and no question takes the place of another one any more | accepted |
+| #575 | While the app asks whether to overwrite a file, its tab counts as unsaved. So closing the tab, quitting and `Save all` wait for the answer, also if the text is the loaded one. After `Cancel` all is as it was before the save | accepted |
+| #558 | If the `Save As…` of an `Untitled` tab fails while the app asks whether to overwrite that file, `Overwrite` asks for a place, like `Save` on an `Untitled` tab. Until now it did nothing, and after `Discard all` the app then quit without the text | accepted |

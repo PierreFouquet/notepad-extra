@@ -21,6 +21,18 @@ fn regex_opts() -> SearchOptions {
     }
 }
 
+/// The file at `path` was read and holds `content`, as UTF-8 and without a byte that could
+/// not be read. There is no fingerprint.
+fn file_loaded(path: impl Into<PathBuf>, content: impl Into<String>) -> Message {
+    Message::FileLoaded {
+        path: path.into(),
+        content: content.into(),
+        encoding: FileEncoding::default(),
+        lossy: false,
+        disk: None,
+    }
+}
+
 /// The message that the file of an [`Effect::WriteFile`] is written.
 fn write_done(effect: Effect) -> Message {
     match effect {
@@ -47,13 +59,10 @@ fn hundreds_of_open_operations_stay_bounded() {
     for i in 0..500 {
         update(
             &mut s,
-            Message::FileLoaded {
-                path: PathBuf::from(format!("/tmp/file{i}.txt")),
-                content: format!("contents of file {i}\n"),
-                encoding: FileEncoding::default(),
-                lossy: false,
-                disk: None,
-            },
+            file_loaded(
+                format!("/tmp/file{i}.txt"),
+                format!("contents of file {i}\n"),
+            ),
         );
         assert!(!s.docs.is_empty());
         assert!(s.active < s.docs.len());
@@ -177,13 +186,7 @@ fn rapid_tab_switch_storm_stays_consistent() {
     for i in 0..200 {
         update(
             &mut s,
-            Message::FileLoaded {
-                path: PathBuf::from(format!("/tmp/tab{i}.txt")),
-                content: format!("content {i}\n"),
-                encoding: FileEncoding::default(),
-                lossy: false,
-                disk: None,
-            },
+            file_loaded(format!("/tmp/tab{i}.txt"), format!("content {i}\n")),
         );
     }
     assert_eq!(s.docs.len(), 200);
@@ -257,13 +260,7 @@ fn save_all_quit_across_many_tabs_exits_exactly_once() {
     for i in 0..n {
         update(
             &mut s,
-            Message::FileLoaded {
-                path: PathBuf::from(format!("/tmp/q{i}.txt")),
-                content: format!("base {i}\n"),
-                encoding: FileEncoding::default(),
-                lossy: false,
-                disk: None,
-            },
+            file_loaded(format!("/tmp/q{i}.txt"), format!("base {i}\n")),
         );
         update(&mut s, Message::Edited(format!("edit {i}"))); // the active tab is unsaved now
     }
@@ -302,16 +299,7 @@ fn many_large_tabs_are_retained_then_freed() {
     let mut s = State::default();
     let big = "lorem ipsum dolor sit amet\n".repeat(2000); // ~54 KB per tab
     for i in 0..250 {
-        update(
-            &mut s,
-            Message::FileLoaded {
-                path: PathBuf::from(format!("/tmp/big{i}.txt")),
-                content: big.clone(),
-                encoding: FileEncoding::default(),
-                lossy: false,
-                disk: None,
-            },
-        );
+        update(&mut s, file_loaded(format!("/tmp/big{i}.txt"), big.clone()));
     }
     assert_eq!(s.docs.len(), 250);
     for doc in &s.docs {
@@ -333,14 +321,20 @@ fn many_large_tabs_are_retained_then_freed() {
 fn catastrophic_regex_pattern_stays_linear() {
     // `(a+)+$` is the best-known pattern that takes exponential time. An engine
     // that backtracks practically never finishes on a long run of 'a' that does not
-    // end the line. The `regex` crate works without backtracking and answers at
-    // once. The test here is that it finishes at all, without a panic.
+    // end the line. The `regex` crate works without backtracking, and all of this takes
+    // about 3 ms (debug build). A search that starts anew at each letter takes 15 s, and
+    // an engine that gives up after some steps misses the match in the last text.
+    let started = Instant::now();
     let m = Matcher::new(r"(a+)+$", regex_opts()).expect("compiles");
     let evil = format!("{}!", "a".repeat(100_000)); // the '!' defeats the `$`
-    assert_eq!(m.count(&evil), 0);
-    // Another well-known one. It only has to finish.
+    assert_eq!(m.matches(&evil).count(), 0);
+    // Another well-known one.
     let m2 = Matcher::new(r"(x+x+)+y", regex_opts()).expect("compiles");
-    let _ = m2.count(&"x".repeat(100_000));
+    let run = "x".repeat(100_000);
+    assert_eq!(m2.matches(&run).count(), 0);
+    assert_eq!(m2.matches(&format!("{run}y")).count(), 1);
+    let elapsed = started.elapsed();
+    assert!(elapsed < Duration::from_secs(2), "it took {elapsed:?}");
 }
 
 #[test]
@@ -379,7 +373,7 @@ fn find_in_a_single_enormous_line() {
     // only one line.
     let line = "ab".repeat(1_000_000);
     let m = Matcher::new("ab", SearchOptions::default()).expect("compiles");
-    assert_eq!(m.count(&line), 1_000_000);
+    assert_eq!(m.matches(&line).count(), 1_000_000);
     assert_eq!(goto_line_offset(&line, 5), 0);
     // The last match ends where the text ends.
     let last = m.matches(&line).last().expect("a match");
@@ -424,16 +418,7 @@ fn status_on_a_huge_single_line_stays_correct() {
     // the length + 1, and with the whole line selected, every character is counted.
     let mut s = State::default();
     let huge = "x".repeat(1_000_000);
-    update(
-        &mut s,
-        Message::FileLoaded {
-            path: PathBuf::from("/tmp/big.txt"),
-            content: huge.clone(),
-            encoding: FileEncoding::default(),
-            lossy: false,
-            disk: None,
-        },
-    );
+    update(&mut s, file_loaded("/tmp/big.txt", huge.clone()));
     let doc = s.active_doc();
     let end = doc.content().len();
     let st = status(doc, end, None);
@@ -452,16 +437,7 @@ fn status_on_a_million_line_document_stays_correct() {
     // so the caret at the end of the text is in line 1,000,001, column 1.
     let mut s = State::default();
     let content = "a\n".repeat(1_000_000);
-    update(
-        &mut s,
-        Message::FileLoaded {
-            path: PathBuf::from("/tmp/lines.txt"),
-            content,
-            encoding: FileEncoding::default(),
-            lossy: false,
-            disk: None,
-        },
-    );
+    update(&mut s, file_loaded("/tmp/lines.txt", content));
     let doc = s.active_doc();
     let st = status(doc, doc.content().len(), None);
     assert_eq!(st.lines, 1_000_001);
@@ -505,11 +481,11 @@ fn monotonic_zoom_to_each_extreme_settles_exactly_on_the_bound() {
     for _ in 0..10_000 {
         update(&mut s, Message::ZoomIn);
     }
-    assert_eq!(s.font_size(), State::MAX_FONT_SIZE);
+    assert_eq!(s.preferences().font_size, State::MAX_FONT_SIZE);
     for _ in 0..10_000 {
         update(&mut s, Message::ZoomOut);
     }
-    assert_eq!(s.font_size(), State::MIN_FONT_SIZE);
+    assert_eq!(s.preferences().font_size, State::MIN_FONT_SIZE);
 }
 
 // ---- The remembered counts and the line index (#126) ----
@@ -520,16 +496,7 @@ fn monotonic_zoom_to_each_extreme_settles_exactly_on_the_bound() {
 fn two_hundred_thousand_lines() -> State {
     let mut s = State::default();
     let content = "lorem ipsum dolor sit amet\n".repeat(200_000);
-    update(
-        &mut s,
-        Message::FileLoaded {
-            path: PathBuf::from("/tmp/big.txt"),
-            content: content.clone(),
-            encoding: FileEncoding::default(),
-            lossy: false,
-            disk: None,
-        },
-    );
+    update(&mut s, file_loaded("/tmp/big.txt", content.clone()));
     update(&mut s, Message::Edited(format!("{content}x")));
     assert!(s.active_doc().dirty());
     s
@@ -820,31 +787,30 @@ fn a_reload_that_keeps_the_encoding_does_not_guess_it() {
 #[test]
 fn the_guess_for_a_large_file_looks_only_at_its_first_part() {
     // The guess takes 20 to 50 times as long as reading the text (debug build). It is made
-    // from 1 MB, so for 8 MB it takes about 4 times as long as for the 256 KB. Made from all of
-    // them, it would take about 26 times as long (ADR-0259).
+    // from 1 MB, so for 8 MB it takes 5 to 7 times as long as for the 256 KB. Made from all of
+    // them, it would take 18 times as long or more (ADR-0259).
     let encoding = FileEncoding::from_label("Windows-1252").unwrap();
     let time = |bytes: &[u8]| {
-        // The fastest of three, so that a short pause of the machine does not count.
-        let times = [(); 3].map(|()| {
-            let bytes = bytes.to_vec();
-            let started = Instant::now();
-            assert_eq!(Decode::Detect.decode(bytes).unwrap().1, encoding);
-            started.elapsed()
-        });
-        times.into_iter().min().unwrap()
+        let bytes = bytes.to_vec();
+        let started = Instant::now();
+        assert_eq!(Decode::Detect.decode(bytes).unwrap().1, encoding);
+        started.elapsed()
     };
     // Some old files have `\r` as line ends.
     let small = b"Gr\xfc\xdfe f\xfcr \xc4nne.\r".repeat(16_000);
-    let once = time(&small);
     let accents = small.repeat(32);
     // With one accent, there is never enough to stop, but words of ASCII are left out. Looking
-    // for them takes about as long as the 256 KB, and guessing from them 6 times as long.
+    // for them takes about as long as the 256 KB, and guessing from them 8 to 11 times
+    // as long.
     let ascii = [&b"caf\xe9\n"[..], &b"It is being checked\n".repeat(416_000)].concat();
-    for (what, bytes, limit) in [("accents", accents, 12 * once), ("ASCII", ascii, 3 * once)] {
-        let took = time(&bytes);
+    for (what, bytes, limit) in [("accents", accents, 12), ("ASCII", ascii, 3)] {
+        // The two are timed in turns, and one turn of three within the limit is enough. So neither
+        // a short pause nor other programs that start in the middle make this fail (#593).
+        let turns = [(); 3].map(|()| (time(&small), time(&bytes)));
         assert!(
-            took < limit,
-            "8 MB of {what} took {took:?}, the limit is {limit:?}: all of it is guessed from (#377)"
+            turns.iter().any(|(small, large)| *large < limit * *small),
+            "8 MB of {what} took {limit} times as long as 256 KB with accents, or longer, in each turn \
+             (256 KB, 8 MB): {turns:?}. All of it is guessed from (#377)"
         );
     }
 }

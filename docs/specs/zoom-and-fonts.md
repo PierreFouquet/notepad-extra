@@ -59,7 +59,7 @@ window use.
   `app::tests::zoom_in_clamps_at_the_maximum_and_cannot_overflow`,
   `app::tests::zoom_stays_in_range_and_reset_is_exact`,
   `tests::zoom_messages_change_the_core_font_size_without_touching_the_buffer`,
-  `tests::zoom_accelerators_cover_both_glyphs_of_each_key`.
+  `shortcuts::tests::zoom_accelerators_cover_both_glyphs_of_each_key`.
 - The outline: `ui_tests::the_zoom_buttons_leave_their_outline_visible`.
 - No test: the outline looks whole on screen and the buttons in it touch each other, also while one is
   pointed at or pressed.
@@ -74,7 +74,7 @@ window use.
   `fonts::tests::resolve_maps_a_name_to_that_family`,
   `fonts::tests::resolve_trims_and_defaults_empty_to_the_bundled_family`.
 - `Iced-Icons`: `fonts::tests::the_font_for_iceds_symbols_is_not_offered`,
-  `tests::saved_settings_with_the_font_for_iceds_symbols_get_the_built_in_one`.
+  `prefs_file::tests::saved_settings_with_the_font_for_iceds_symbols_get_the_built_in_one`.
 - Remembering: `tests::preferences_persist_across_a_simulated_restart`.
 - No test: which font is shown when the remembered one is missing.
 - No test: `UI font:` leaves the editor alone on screen, and the size leaves the toolbar alone.

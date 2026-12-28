@@ -343,9 +343,3 @@ pub(super) fn type_and_save(state: &mut State, text: &str) -> Vec<Effect> {
     update(state, Message::Edited(text.into()));
     update(state, Message::SaveRequested)
 }
-
-#[test]
-#[should_panic(expected = "expected WriteFile")]
-fn a_test_that_waits_for_a_write_fails_if_there_is_none() {
-    write_done(&[]);
-}

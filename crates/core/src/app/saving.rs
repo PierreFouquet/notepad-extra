@@ -2193,4 +2193,11 @@ mod tests {
         let fx = overwrite(&mut s, id, None);
         assert_eq!(fx, [Effect::PickSavePath { id }]);
     }
+
+    #[test]
+    #[should_panic(expected = "expected WriteFile")]
+    fn a_write_that_was_not_asked_for_cannot_be_reported_as_done() {
+        // Otherwise a test whose save asks a question would go on as if the file was written.
+        write_done(&[]);
+    }
 }

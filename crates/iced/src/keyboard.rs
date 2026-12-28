@@ -3394,4 +3394,48 @@ pub(crate) mod tests {
             }
         }
     }
+
+    /// The shell reads the setting that belongs to each place. Colours, the font of the text
+    /// and what the two font pickers show would need pictures, and have no test (ADR-0108).
+    #[test]
+    fn the_window_goes_by_the_right_settings() {
+        // The caret's line and column after a click this far from the editor's top left corner.
+        let click = |changes: &[Message], x: f32, y: f32| {
+            let mut app = App::start();
+            app.send(opened(
+                "/tmp/notes.txt",
+                &format!("{}\nend", "m ".repeat(300)),
+            ));
+            changes.iter().for_each(|change| app.send(change.clone()));
+            let editor = Simulator::with_size(Settings::default(), SIZE, app.shell.view())
+                .find(iced_test::selector::id(super::TEXT))
+                .expect("the editor")
+                .bounds();
+            app.clicks_at(editor.position() + Vector::new(x, y));
+            let caret = app.shell.active_editor().cursor().position;
+            (caret.line, caret.column)
+        };
+        let (_, column) = click(&[], 200.0, 14.0);
+        // The third row is below the text, unless the first line wraps.
+        assert_eq!(click(&[], 200.0, 50.0).0, 1, "no wrapping");
+        assert_eq!(click(&[Message::ToggleWordWrap], 200.0, 50.0).0, 0);
+        let without_numbers = click(&[Message::ToggleLineNumbers], 200.0, 14.0);
+        assert!(without_numbers.1 > column, "the text moves to the left");
+        let larger = [Message::ZoomIn, Message::ZoomIn, Message::ZoomIn];
+        assert!(click(&larger, 200.0, 14.0).1 < column, "larger letters");
+
+        let mut app = App::start();
+        for change in [
+            Message::ZoomIn,
+            Message::ToggleTheme,
+            Message::SetEditorFont("One".into()),
+            Message::SetUiFont("Two".into()),
+        ] {
+            app.send(change);
+        }
+        app.place_of("15 pt");
+        app.place_of("\u{2600} Light");
+        assert_eq!(app.shell.tokens().app_bg, crate::theme::DARK.app_bg);
+        assert_eq!(app.shell.ui_font(), crate::fonts::resolve("Two"));
+    }
 }

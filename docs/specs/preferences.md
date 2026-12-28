@@ -76,7 +76,8 @@ button to save them: a setting is changed where it is used, and kept from then o
   `app::tests::apply_preferences_restores_zoom_and_wrap`,
   `app::tests::apply_preferences_restores_theme`,
   `tests::boot_with_no_files_keeps_the_single_untitled_tab`,
-  `tests::preferences_persist_across_a_simulated_restart`.
+  `tests::preferences_persist_across_a_simulated_restart`,
+  `keyboard::tests::the_window_goes_by_the_right_settings`.
 - The file: `tests::config_path_lands_in_a_per_user_notepad_extra_dir`,
   `tests::a_missing_config_loads_defaults_like_first_run`,
   `io::tests::atomic_write_then_read_roundtrip_and_creates_dirs`.

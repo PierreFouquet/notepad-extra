@@ -1233,6 +1233,8 @@ mod tests {
         update(&mut s, write_failed(&fx));
         assert_eq!(update(&mut s, Message::SaveRequested), question);
         overwrite(&mut s, id, None);
+        let same = save_as(&mut s, id, "/t/old.txt");
+        assert_eq!(same, [], "it is being written, so nothing is asked");
         saved(&mut s, id, "/t/old.txt");
         // Now the file holds what the tab holds.
         assert_eq!(written(&update(&mut s, Message::SaveRequested)), [id]);

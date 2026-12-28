@@ -4846,8 +4846,8 @@ mod tests {
 
     #[test]
     fn the_shell_writes_the_users_settings_one_at_a_time() {
-        // The effect and the message reach the user's file. The writes are really done, so
-        // the user's own settings must not be in reach.
+        // The effect reaches the user's file. The writes are really done, so the user's own
+        // settings must not be in reach.
         if !alone("tests::the_shell_writes_the_users_settings_one_at_a_time") {
             return;
         }

@@ -12,15 +12,25 @@ pub struct PrefsFile {
     /// `None` if the system names no folder for settings.
     path: Option<PathBuf>,
     /// Shared with the running write.
-    queue: Arc<Mutex<Queue>>,
+    writes: Arc<Mutex<Writes>>,
 }
 
 #[derive(Default)]
-struct Queue {
+struct Writes {
     /// Whether a write runs.
-    writing: bool,
+    running: bool,
     /// The newest settings that no write has taken yet.
     waiting: Option<core::Preferences>,
+}
+
+impl Writes {
+    /// Take what waits. With nothing left, no write runs any more. Both happen under one
+    /// lock: a change that came in between would never be written.
+    fn next(&mut self) -> Option<core::Preferences> {
+        let next = self.waiting.take();
+        self.running = next.is_some();
+        next
+    }
 }
 
 impl PrefsFile {
@@ -39,7 +49,7 @@ impl PrefsFile {
     pub fn at(path: Option<PathBuf>) -> Self {
         PrefsFile {
             path,
-            queue: Default::default(),
+            writes: Default::default(),
         }
     }
 
@@ -70,15 +80,15 @@ impl PrefsFile {
         let Some(path) = self.path.clone() else {
             return Task::none();
         };
-        let mut queue = self.queue.lock().unwrap();
-        queue.waiting = Some(prefs);
-        if queue.writing {
+        let mut writes = self.writes.lock().unwrap();
+        writes.waiting = Some(prefs);
+        if writes.running {
             return Task::none();
         }
-        queue.writing = true;
-        let queue = Arc::clone(&self.queue);
+        writes.running = true;
+        let writes = Arc::clone(&self.writes);
         Task::future(async move {
-            write_all(&queue, |prefs| {
+            write_all(&writes, |prefs| {
                 // A temporary file takes the place of the real one, so a crash cannot
                 // leave half a file, which would reset all settings (ADR-0052).
                 let _ = core::io::write_file_atomic(&path, &prefs.to_json());
@@ -90,18 +100,13 @@ impl PrefsFile {
 
 /// Hand `write` what waits, one after the other, until nothing waits. The lock is free
 /// while `write` runs, because [`PrefsFile::save`] takes it on the thread that draws.
-fn write_all(queue: &Mutex<Queue>, mut write: impl FnMut(core::Preferences)) {
-    while let Some(prefs) = next_to_write(queue) {
+fn write_all(writes: &Mutex<Writes>, mut write: impl FnMut(core::Preferences)) {
+    loop {
+        // Not `while let`, which would keep the lock while `write` runs.
+        let next = writes.lock().unwrap().next();
+        let Some(prefs) = next else { return };
         write(prefs);
     }
-}
-
-/// Take what waits. With nothing left, no write runs any more.
-fn next_to_write(queue: &Mutex<Queue>) -> Option<core::Preferences> {
-    let mut queue = queue.lock().unwrap();
-    let next = queue.waiting.take();
-    queue.writing = next.is_some();
-    next
 }
 
 /// Where the user's file is, or `None` if there is no folder for settings.
@@ -189,8 +194,8 @@ mod tests {
         // The task is not run: `write_all` stands in for it, with a `write` of its own.
         let _task = file.save::<()>(size(15));
         let mut written = Vec::new();
-        write_all(&file.queue, |prefs| {
-            assert!(file.queue.try_lock().is_ok(), "locked during a write");
+        write_all(&file.writes, |prefs| {
+            assert!(file.writes.try_lock().is_ok(), "locked during a write");
             if written.is_empty() {
                 for font_size in [16, 18] {
                     let write = file.save::<()>(size(font_size));
@@ -212,7 +217,7 @@ mod tests {
             let file = PrefsFile::at(path);
             finish(file.save::<()>(prefs));
             assert!(
-                !file.queue.lock().unwrap().writing,
+                !file.writes.lock().unwrap().running,
                 "no other write would ever start"
             );
         };

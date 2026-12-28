@@ -20,12 +20,6 @@ The app has a light and a dark look, and one button to change between them.
 - The theme is remembered and used at the next start.
 - A preferences file from before there were themes starts in the light one.
 
-### Known problems
-
-- #362: comments in highlighted code are faint, with a contrast of 2.9 to 1 in the light theme and 3.0 in
-  the dark one. In the light theme they are fainter still while they are selected, with 2.2, and so are
-  HTML tags and lists in Markdown, with 2.3 and 2.4. The rule for selected code is 3.
-
 ## Out of scope
 
 - Following the light or dark setting of the system (#87).
@@ -47,6 +41,9 @@ The app has a light and a dark look, and one button to change between them.
 - Code colours: `tests::theme_mode_defaults_to_light`,
   `tests::paired_highlight_themes_load_and_differ`, `tests::paired_themes_have_readable_contrast`,
   `highlight::tests::theme_mode_changes_the_palette`.
+- Faint code colours made stronger:
+  `tests::every_stronger_colour_takes_the_place_of_one_in_the_theme`,
+  `highlight::tests::only_blanks_have_the_faint_colour_of_a_markdown_line`.
 - No test: the wording of the button.
 - Text that can be read: `theme::tests::the_text_of_every_style_stands_out_from_its_background`, for
   the editor with its line numbers, buttons, tabs, fields, dropdowns, cards, pills, the labels in the
@@ -73,4 +70,5 @@ The app has a light and a dark look, and one button to change between them.
 | #239 | The line numbers have a contrast of at least 4.5 to 1, in both themes | accepted |
 | #237 | Selected text has a background of its own, pale blue in the light theme and dark blue in the dark one. Plain text has a contrast of at least 4.5 to 1 with it, in the editor and in text fields. Highlighted code keeps its own colours, and some of them have less | accepted |
 | #260 | One part of the issue: which colours each theme has, and the `iced::Theme` made of them, are in `crates/iced/src/theme.rs`, not in `main.rs`. No colour changes. The other parts of the issue are changes of their own | accepted |
+| #362 | Six faint colours of highlighted code are a little stronger, so that all of it has a contrast of at least 3 to 1 while it is selected, in both themes | accepted |
 | #255 | Every style of the app is in `crates/iced/src/theme.rs`, also those of the message for dropped files and of the window's background. The `×` of a tab gets the corners of controls and that message those of cards, as `docs/design/app.md` says. Nothing else looks different. The shades that the editor widget mixes from the colours of the theme stay in `text_editor.rs`, because that is iced's file | accepted |

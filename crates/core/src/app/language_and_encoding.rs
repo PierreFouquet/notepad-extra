@@ -1,6 +1,7 @@
-//! The language and the encoding of a tab in the core (#32, #50): what the two pickers in the
-//! status bar choose for the active document. [`apply`](super::apply) hands each of their
-//! messages to one function here. "Reopen as…" reads the file again and is not here.
+//! The language and the encoding of a tab in the core (#32, #50): what the `Language:` picker in
+//! the controls bar and the encoding picker in the status bar choose for the active document.
+//! [`apply`](super::apply) hands each of their messages to one function here. "Reopen as…" reads
+//! the file again and is not here.
 
 #[cfg(doc)]
 use super::Message;
@@ -158,8 +159,7 @@ mod tests {
     fn set_encoding_on_a_clean_titled_tab_converts_and_dirties() {
         // The picker always converts, even in a clean tab that has a file: it sets
         // the encoding for the next save and the tab becomes unsaved. The file is
-        // not read again. A wrongly detected encoding is corrected with `ReopenAs`,
-        // tested below.
+        // not read again. A wrongly detected encoding is corrected with `ReopenAs`.
         let mut s = State::default();
         load(&mut s, "/t/mojibake.txt", "text"); // clean, has a path
         let fx = update(&mut s, Message::SetEncoding("Windows-1252".into()));
@@ -239,7 +239,7 @@ mod tests {
                 write_file(&save),
                 Some(Effect::WriteFile { eol: EndOfLine::Crlf, encoding, .. }) if *encoding == enc("Windows-1252")
             ),
-            "CRLF is restored on save: {save:?}"
+            "the save keeps CRLF and uses the new encoding: {save:?}"
         );
     }
 

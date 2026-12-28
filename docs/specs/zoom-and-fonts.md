@@ -57,7 +57,7 @@ window use.
   `app::settings::tests::zoom_reset_returns_to_the_default_from_either_side`,
   `app::settings::tests::zoom_out_clamps_at_the_minimum_never_zero_or_negative`,
   `app::settings::tests::zoom_in_clamps_at_the_maximum_and_cannot_overflow`,
-  `app::tests::zoom_stays_in_range_and_reset_is_exact`,
+  `app::settings::tests::zoom_stays_in_range_and_reset_is_exact`,
   `tests::zoom_messages_change_the_core_font_size_without_touching_the_buffer`,
   `tests::zoom_accelerators_cover_both_glyphs_of_each_key`.
 - The outline: `ui_tests::the_zoom_buttons_leave_their_outline_visible`.

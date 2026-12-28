@@ -119,6 +119,7 @@ pub(super) fn set_ui_font(state: &mut State, name: String) -> Vec<Effect> {
 mod tests {
     use super::super::{Message, update};
     use super::*;
+    use proptest::prelude::*;
 
     // ---- Light / Dark theme (#36) -----------------------------------------
 
@@ -229,6 +230,30 @@ mod tests {
             update(&mut s, Message::ZoomIn);
         }
         assert_eq!(s.preferences().font_size, State::MAX_FONT_SIZE);
+    }
+
+    proptest! {
+        /// However zooming in, out and reset are mixed, the font size stays in its
+        /// range, and a reset always gives the default. The saved settings (#38)
+        /// rely on both.
+        #[test]
+        fn zoom_stays_in_range_and_reset_is_exact(ops in prop::collection::vec(0u8..3, 0..300)) {
+            let mut s = State::default();
+            for op in ops {
+                let msg = match op {
+                    0 => Message::ZoomIn,
+                    1 => Message::ZoomOut,
+                    _ => Message::ZoomReset,
+                };
+                let is_reset = matches!(msg, Message::ZoomReset);
+                update(&mut s, msg);
+                prop_assert!(s.preferences().font_size >= State::MIN_FONT_SIZE);
+                prop_assert!(s.preferences().font_size <= State::MAX_FONT_SIZE);
+                if is_reset {
+                    prop_assert_eq!(s.preferences().font_size, State::DEFAULT_FONT_SIZE);
+                }
+            }
+        }
     }
 
     // ---- Word wrap (#34) ----

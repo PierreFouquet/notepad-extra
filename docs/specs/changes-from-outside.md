@@ -128,7 +128,8 @@ decision to the user.
   [encodings](encodings.md).
 - The question goes away when the file is read again, and then it counts as cancelled. It also goes
   away when a save of the file that was still running is done, and then closing or quitting goes on.
-  What was typed since that save began stays unsaved.
+  What was typed since that save began stays unsaved. The question stays if the tab has another file by
+  now, for example after `Save As…`, or if another tab is about to write over the same one.
 - Each answer is about the tab the question names, even if another one is active. `Overwrite` writes
   its text, and `Save As…` shows the file picker for it.
 - `Overwrite` is about the file as it was when the question came up. If another program has changed it

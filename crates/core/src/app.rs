@@ -361,7 +361,7 @@ struct Save {
     /// Whether it looks at the file before it writes. All saves do but those of "Save As",
     /// whose dialog has asked (ADR-0271).
     looks: bool,
-    /// What it expects to find, once the shell has it.
+    /// What it expects to find. The shell gets it with the write.
     expected: Option<Expected>,
     /// The [`Effect::WriteFile`] for the shell, with the text of the moment when the user
     /// saved. `None` once the shell has it.
@@ -944,12 +944,9 @@ fn apply(state: &mut State, message: Message) -> Vec<Effect> {
             let mut question = None;
             let saved = state.saves.remove(index).id;
             // What has waited for this save may write over it.
-            for save in state.saves.iter_mut().filter(|save| save.path == path) {
-                if save.looks
-                    && let Some(Effect::WriteFile { expected, .. }) = &mut save.waiting
-                {
-                    *expected = disk.map(Expected::from);
-                }
+            let waiting = state.saves.iter_mut().filter(|save| save.path == path);
+            for save in waiting.filter(|save| save.looks) {
+                save.expected = disk.map(Expected::from);
             }
             if saved == Some(id) {
                 // The older saves went to a file that the tab leaves now.
@@ -1610,14 +1607,14 @@ fn write(
         eol: doc.eol,
         encoding: doc.encoding,
         looks,
-        expected: None, // set by `next_write`
+        expected,
         waiting: Some(Effect::WriteFile {
             id,
             path: path.clone(),
             content: doc.text_to_save(),
             eol: doc.eol,
             encoding: doc.encoding,
-            expected,
+            expected: None, // set by `next_write`
         }),
     });
     next_write(state, &path)
@@ -1627,9 +1624,9 @@ fn write(
 /// if there is none (#353).
 fn next_write(state: &mut State, path: &Path) -> Option<Effect> {
     let oldest = state.saves.iter_mut().find(|save| save.path == path)?;
-    let write = oldest.waiting.take();
-    if let Some(Effect::WriteFile { expected, .. }) = &write {
-        oldest.expected = *expected;
+    let mut write = oldest.waiting.take();
+    if let Some(Effect::WriteFile { expected, .. }) = &mut write {
+        *expected = oldest.expected;
     }
     write
 }

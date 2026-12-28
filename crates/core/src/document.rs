@@ -425,8 +425,7 @@ impl Document {
     /// `false`, and records nothing, if the text is the same, as after a mere move of the
     /// caret.
     ///
-    /// [`crate::History::diff_as_typed`] finds the one place that changed, and only the
-    /// lines there are counted again. `new_content` is moved and not copied (#126).
+    /// `new_content` is moved and not copied (#126).
     pub(crate) fn commit(&mut self, new_content: String) -> bool {
         let Some(edit) = self.history.diff_as_typed(&self.content, &new_content) else {
             return false;

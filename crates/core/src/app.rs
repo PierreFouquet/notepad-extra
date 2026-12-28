@@ -366,9 +366,8 @@ impl State {
     }
 
     /// Apply the settings that were loaded at the start (#38). The file may have
-    /// been edited by hand, so the font size goes through [`State::set_font_size`],
-    /// which brings it into its range. This does not ask for a save, because
-    /// nothing has changed.
+    /// been edited by hand, so a font size outside the zoom range is moved into it.
+    /// This does not ask for a save, because nothing has changed.
     pub fn apply_preferences(&mut self, prefs: &Preferences) {
         self.set_font_size(prefs.font_size);
         self.word_wrap = prefs.word_wrap;

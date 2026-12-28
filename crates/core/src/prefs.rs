@@ -208,7 +208,10 @@ mod tests {
             Message::SetUiFont(State::DEFAULT_UI_FONT.into()),
         ] {
             let effects = update(&mut state, message);
-            assert!(matches!(effects[..], [Effect::SavePreferences(_)]));
+            assert_eq!(
+                effects,
+                [Effect::SavePreferences(state.preferences().clone())]
+            );
         }
     }
 
@@ -217,6 +220,10 @@ mod tests {
         let changed: serde_json::Value = serde_json::from_str(ALL_CHANGED).unwrap();
         let first: serde_json::Value = serde_json::from_str(FIRST_START).unwrap();
         for name in first.as_object().unwrap().keys() {
+            assert!(
+                name == "version" || changed[name] != first[name],
+                "{name} is not changed"
+            );
             let mut file = changed.clone();
             file.as_object_mut().unwrap().remove(name);
             let mut expected = changed.clone();

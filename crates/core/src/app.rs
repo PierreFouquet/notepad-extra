@@ -2989,7 +2989,6 @@ mod tests {
         let fx = update(&mut s, Message::ToggleTheme);
         assert_eq!(s.preferences().theme, ThemeMode::Dark);
         assert_eq!(fx, vec![Effect::SavePreferences(s.preferences().clone())]);
-        assert_eq!(s.preferences().theme, ThemeMode::Dark);
 
         let fx = update(&mut s, Message::ToggleTheme);
         assert_eq!(
@@ -4731,17 +4730,6 @@ mod tests {
     }
 
     // ---- Saved settings (#38) ----
-
-    #[test]
-    fn preferences_snapshot_reflects_the_live_prefs() {
-        let mut s = State::default();
-        update(&mut s, Message::ToggleWordWrap);
-        update(&mut s, Message::ZoomIn);
-        let prefs = s.preferences();
-        assert_eq!(prefs.font_size, s.preferences().font_size);
-        assert!(prefs.word_wrap);
-        assert_eq!(prefs.version, crate::prefs::CURRENT_VERSION);
-    }
 
     #[test]
     fn apply_preferences_restores_zoom_and_wrap() {

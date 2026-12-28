@@ -73,7 +73,6 @@ button to save them: a setting is changed where it is used, and kept from then o
   `prefs::tests::every_changed_setting_is_saved_and_loaded`,
   `prefs::tests::a_setting_is_saved_even_if_it_stays_as_it_is`,
   `prefs::tests::round_trips_through_json`, `prefs::tests::json_round_trips_any_prefs`,
-  `app::tests::preferences_snapshot_reflects_the_live_prefs`,
   `app::tests::apply_preferences_restores_zoom_and_wrap`,
   `app::tests::apply_preferences_restores_theme`,
   `tests::boot_with_no_files_keeps_the_single_untitled_tab`,

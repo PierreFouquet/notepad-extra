@@ -190,10 +190,10 @@ mod tests {
         );
         // The next save uses the new encoding.
         let save = update(&mut s, Message::SaveRequested);
-        match write_file(&save) {
-            Some(Effect::WriteFile { encoding, .. }) => assert_eq!(*encoding, enc("Windows-1252")),
-            other => panic!("expected WriteFile with the new encoding, got {other:?}"),
-        }
+        assert!(
+            matches!(write_file(&save), Some(Effect::WriteFile { encoding, .. }) if *encoding == enc("Windows-1252")),
+            "expected WriteFile with the new encoding, got {save:?}"
+        );
     }
 
     #[test]
@@ -234,13 +234,13 @@ mod tests {
         update(&mut s, Message::SetEncoding("Windows-1252".into()));
         assert_eq!(s.active_doc().eol, EndOfLine::Crlf, "EOL is unchanged");
         let save = update(&mut s, Message::SaveRequested);
-        match write_file(&save) {
-            Some(Effect::WriteFile { eol, encoding, .. }) => {
-                assert_eq!(*eol, EndOfLine::Crlf, "CRLF is restored on save");
-                assert_eq!(*encoding, enc("Windows-1252"));
-            }
-            other => panic!("expected WriteFile, got {other:?}"),
-        }
+        assert!(
+            matches!(
+                write_file(&save),
+                Some(Effect::WriteFile { eol: EndOfLine::Crlf, encoding, .. }) if *encoding == enc("Windows-1252")
+            ),
+            "CRLF is restored on save: {save:?}"
+        );
     }
 
     #[test]

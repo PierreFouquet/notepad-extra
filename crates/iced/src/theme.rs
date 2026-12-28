@@ -1,11 +1,13 @@
 //! The app's colours and styles (#70). Every colour of the interface is defined
 //! here, once for the light theme and once for the dark one (ADR-0233). The shell
-//! styles its buttons, bars and cards from [`Tokens`]. The [`iced::Theme`] built
-//! from the same colours in `main.rs` covers the rest, such as the boxes around
+//! styles its buttons, bars and cards from [`Tokens`]. [`iced_theme`] makes an
+//! [`iced::Theme`] of the same colours, which covers the rest, such as the boxes around
 //! matching brackets in the editor.
-use crate::text_editor;
+use crate::{APP_NAME, text_editor};
 use iced::widget::{button, container, text_input};
 use iced::{Background, Border, Color, Shadow, border};
+use notepad_core as core;
+use std::sync::OnceLock;
 
 /// The colours of one theme. What each name is for: `docs/design/app.md`. It is
 /// `Copy`, so every `.style()` closure can take its own.
@@ -113,6 +115,45 @@ pub const DARK: Tokens = Tokens {
     danger: rgb(0xe5534b),
     overlay: Color::from_rgba(0.0, 0.0, 0.0, 0.5),
 };
+
+/// The colours of the interface for `mode` (#70). [`crate::Shell::tokens`] and [`iced_theme`]
+/// both take them from here, so they cannot disagree about which theme is on.
+pub fn tokens_for(mode: core::ThemeMode) -> Tokens {
+    match mode {
+        core::ThemeMode::Light => LIGHT,
+        core::ThemeMode::Dark => DARK,
+    }
+}
+
+/// The `iced::Theme` for `mode` (#36, #70), built **once** per mode. Callers get a
+/// clone of its `Arc` (#126, ADR-0162). iced asks the app for its theme on every frame,
+/// and `iced::Theme::custom` mixes dozens of colours, for every state of every widget
+/// (`palette::Extended::generate`).
+pub fn iced_theme(mode: core::ThemeMode) -> iced::Theme {
+    static LIGHT_THEME: OnceLock<iced::Theme> = OnceLock::new();
+    static DARK_THEME: OnceLock<iced::Theme> = OnceLock::new();
+    let cell = match mode {
+        core::ThemeMode::Light => &LIGHT_THEME,
+        core::ThemeMode::Dark => &DARK_THEME,
+    };
+    cell.get_or_init(|| {
+        let t = tokens_for(mode);
+        iced::Theme::custom(
+            APP_NAME.to_owned(),
+            iced::theme::Palette {
+                background: t.app_bg,
+                text: t.text,
+                primary: t.accent,
+                success: t.accent,
+                // We have no colour of our own for a warning, so this is the red for
+                // danger. Nothing in the interface uses `warning`.
+                warning: t.danger,
+                danger: t.danger,
+            },
+        )
+    })
+    .clone()
+}
 
 // ---- Buttons --------------------------------------------------------------
 

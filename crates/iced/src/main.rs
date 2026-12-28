@@ -1309,7 +1309,7 @@ impl Shell {
     /// Everything in [`Shell::view`] that we style ourselves takes them from here.
     /// [`Shell::theme`] has the same colours for the rest.
     fn tokens(&self) -> theme::Tokens {
-        tokens_for(self.core.preferences().theme)
+        theme::tokens_for(self.core.preferences().theme)
     }
 
     /// The background of the window, in the colour `app_bg` like the interface on it
@@ -1329,10 +1329,10 @@ impl Shell {
     /// change of theme shows at once. The colours of the highlighted code are chosen in
     /// [`Shell::view`], by the same `ThemeMode`.
     ///
-    /// Each theme is built once ([`app_theme`], ADR-0162). A custom `iced::Theme` is an
+    /// Each theme is built once ([`theme::iced_theme`], ADR-0162). A custom `iced::Theme` is an
     /// `Arc`, so handing out a clone costs next to nothing.
     fn theme(&self) -> iced::Theme {
-        app_theme(self.core.preferences().theme)
+        theme::iced_theme(self.core.preferences().theme)
     }
 
     /// The active tab's editor buffer. There is always one (#94): with every
@@ -4033,45 +4033,6 @@ fn textop_from_label(label: &str) -> Option<core::TextOp> {
         "Spaces → Tabs" => SpacesToTabs { width },
         _ => return None,
     })
-}
-
-/// The colours of the interface for `mode` (#70). [`Shell::tokens`] and [`app_theme`]
-/// both take them from here, so they cannot disagree about which theme is on.
-fn tokens_for(mode: core::ThemeMode) -> theme::Tokens {
-    match mode {
-        core::ThemeMode::Light => theme::LIGHT,
-        core::ThemeMode::Dark => theme::DARK,
-    }
-}
-
-/// The `iced::Theme` for `mode` (#36, #70), built **once** per mode. Callers get a
-/// clone of its `Arc` (#126, ADR-0162). iced asks the app for its theme on every frame,
-/// and `iced::Theme::custom` mixes dozens of colours, for every state of every widget
-/// (`palette::Extended::generate`).
-fn app_theme(mode: core::ThemeMode) -> iced::Theme {
-    static LIGHT: OnceLock<iced::Theme> = OnceLock::new();
-    static DARK: OnceLock<iced::Theme> = OnceLock::new();
-    let cell = match mode {
-        core::ThemeMode::Light => &LIGHT,
-        core::ThemeMode::Dark => &DARK,
-    };
-    cell.get_or_init(|| {
-        let t = tokens_for(mode);
-        iced::Theme::custom(
-            APP_NAME.to_owned(),
-            iced::theme::Palette {
-                background: t.app_bg,
-                text: t.text,
-                primary: t.accent,
-                success: t.accent,
-                // We have no colour of our own for a warning, so this is the red for
-                // danger. Nothing in the interface uses `warning`.
-                warning: t.danger,
-                danger: t.danger,
-            },
-        )
-    })
-    .clone()
 }
 
 /// The display name in the About panel (#40) and of the two iced themes.

@@ -3389,6 +3389,7 @@ mod tests {
     #[test]
     fn rewrites_in_place_keep_the_scroll_position() {
         use crate::{Message, Shell};
+        use notepad_core as core;
         let text: String = (0..2_000).map(|i| format!("line {i}\n")).collect();
         let (mut shell, _) = Shell::new();
         let _ = shell.update(Message::FileRead {
@@ -3424,7 +3425,11 @@ mod tests {
         // "line 995" is on screen, five lines above the caret.
         let _ = shell.update(Message::FindQueryChanged("line 995\n".into()));
         let _ = shell.update(Message::ReplaceQueryChanged("LINE 995\n".into()));
-        for step in [Message::ReplaceAll, Message::Undo, Message::Redo] {
+        for step in [
+            Message::ReplaceAll,
+            Message::Core(core::Message::Undo),
+            Message::Core(core::Message::Redo),
+        ] {
             let shown = format!("{step:?}");
             let _ = shell.update(step);
             assert_eq!(frame(&mut shell), scrolled, "the view moved after {shown}");

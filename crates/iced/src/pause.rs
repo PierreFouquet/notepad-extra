@@ -234,7 +234,7 @@ mod tests {
     use iced::{Event, Point, Vector, window};
     use iced_test::simulator::click;
     use notepad_core::io::NotSaved;
-    use notepad_core::{Decode, DiskMeta, FileEncoding, FileToRead, TabId};
+    use notepad_core::{self as core, Decode, DiskMeta, FileEncoding, FileToRead, TabId};
     use std::path::PathBuf;
     use std::time::Duration;
 
@@ -263,12 +263,14 @@ mod tests {
 
         /// A click on the `×` of the tab at `index`.
         fn closes(&mut self, index: usize) {
-            self.send(Message::TabClosed(self.shell.core.docs[index].id));
+            self.send(Message::Core(core::Message::TabClosed(
+                self.shell.core.docs[index].id,
+            )));
         }
 
         /// Close the tab `id` and save it. This is done when the write is.
         fn closes_and_saves(&mut self, id: TabId) {
-            self.send(Message::TabClosed(id));
+            self.send(Message::Core(core::Message::TabClosed(id)));
             let choice = CloseChoice::Save;
             self.send(Message::CloseChoiceMade { id, choice });
         }
@@ -365,12 +367,12 @@ mod tests {
         };
         let quit: Ask = |app| {
             app.opens("a.txt");
-            app.send(Message::QuitRequested);
+            app.send(Message::Core(core::Message::QuitRequested));
         };
         let large: Ask = |app| app.send(large("large.txt"));
         let overwrite: Ask = |app| {
             app.opens_changed("a.txt");
-            app.send(Message::Save);
+            app.send(Message::Core(core::Message::SaveRequested));
         };
         let changed: Ask = |app| {
             app.opens_changed("a.txt");
@@ -397,7 +399,7 @@ mod tests {
             (overwrite, "Overwrite", "OverwriteChoiceMade"),
             (overwrite, "Save As…", "OverwriteChoiceMade"),
             (overwrite, "Cancel", "OverwriteChoiceMade"),
-            (changed, "Reload", "ReloadChangedFile"),
+            (changed, "Reload", "ReloadFromDisk"),
             (changed, "Keep mine", "KeepMyChanges"),
             (changed, "Save As…", "SaveTabAs"),
             (deleted, "Save As…", "SaveTabAs"),
@@ -441,7 +443,7 @@ mod tests {
                 with_question(|app| {
                     app.opens_changed("first.txt");
                     app.opens_changed("second.txt");
-                    app.send(Message::QuitRequested);
+                    app.send(Message::Core(core::Message::QuitRequested));
                     app.send(Message::QuitChoiceMade(QuitChoice::SaveAll));
                 }),
                 &|app| {
@@ -480,7 +482,7 @@ mod tests {
                 with_question(|app| {
                     app.opens_changed("first.txt");
                     app.opens_changed("second.txt");
-                    app.send(Message::QuitRequested);
+                    app.send(Message::Core(core::Message::QuitRequested));
                     app.send(Message::QuitChoiceMade(QuitChoice::SaveAll));
                     app.closes(0);
                 }),
@@ -513,7 +515,7 @@ mod tests {
                 with_question(|app| {
                     app.opens("a.txt");
                     app.send(opened(&path("b.txt"), "text"));
-                    app.send(Message::QuitRequested);
+                    app.send(Message::Core(core::Message::QuitRequested));
                 }),
                 &|app| app.types("x"),
                 &["Save all", "Discard all"],
@@ -522,10 +524,10 @@ mod tests {
                 "Don’t Save when the save ends and the question goes away",
                 with_question(|app| {
                     app.opens("a.txt");
-                    app.send(Message::Save);
+                    app.send(Message::Core(core::Message::SaveRequested));
                     app.closes(0);
                     app.opens("b.txt");
-                    app.send(Message::QuitRequested);
+                    app.send(Message::Core(core::Message::QuitRequested));
                 }),
                 &|app| app.send(saved(app, app.shell.core.docs[0].id, "xtext")),
                 &["Discard all", "Cancel"],
@@ -534,7 +536,7 @@ mod tests {
                 "Cancel when the same happens above a changed file",
                 with_question(|app| {
                     app.opens("shopping.txt");
-                    app.send(Message::Save);
+                    app.send(Message::Core(core::Message::SaveRequested));
                     app.closes(0);
                     app.opens_changed("b.txt");
                 }),
@@ -604,7 +606,7 @@ mod tests {
     /// A changed file, with the question whether to overwrite it.
     fn asks_to_overwrite(app: &mut App) {
         app.opens_changed("a.txt");
-        app.send(Message::Save);
+        app.send(Message::Core(core::Message::SaveRequested));
     }
 
     /// A click can wait while the app is busy, and nothing says when it was made.
@@ -613,7 +615,7 @@ mod tests {
         let long = PAUSE * 4;
         let mut app = App::start();
         app.opens_changed("a.txt");
-        app.carry_out(vec![Message::Save]);
+        app.carry_out(vec![Message::Core(core::Message::SaveRequested)]);
         app.hangs(long);
         assert!(!app.answers("Overwrite"), "it is not on the screen yet");
         // iced can announce a frame several times.
@@ -643,7 +645,7 @@ mod tests {
                 app.opens("slow.txt");
                 app.closes(0);
                 app.opens("b.txt");
-                app.send(Message::Save);
+                app.send(Message::Core(core::Message::SaveRequested));
                 app.closes(1);
             });
             let b = app.shell.core.docs[1].id;
@@ -689,9 +691,12 @@ mod tests {
         });
         app.send(Message::TabSelected(0));
         assert!(!app.answers("Reload"));
-        app.send(Message::Save);
+        app.send(Message::Core(core::Message::SaveRequested));
         app.pauses();
-        app.carry_out(vec![Message::TabSelected(1), Message::Save]);
+        app.carry_out(vec![
+            Message::TabSelected(1),
+            Message::Core(core::Message::SaveRequested),
+        ]);
         app.draws();
         assert!(!app.answers("Overwrite"));
 
@@ -708,14 +713,14 @@ mod tests {
         let mut app = with_question(|app| {
             app.send(opened(&path("a.txt"), "text"));
             app.opens("b.txt");
-            app.send(Message::QuitRequested);
+            app.send(Message::Core(core::Message::QuitRequested));
         });
         let asked = app.shell.asks_to_quit();
         let changes_a = [
             Message::TabSelected(0),
-            Message::SetEncoding("UTF-16 LE".into()),
+            Message::Core(core::Message::SetEncoding("UTF-16 LE".into())),
         ];
-        let undoes_b = [Message::TabSelected(1), Message::Undo];
+        let undoes_b = [Message::TabSelected(1), Message::Core(core::Message::Undo)];
         app.carry_out([changes_a, undoes_b].concat());
         app.draws();
         let asks = app.shell.asks_to_quit();
@@ -728,14 +733,14 @@ mod tests {
         let id = app.shell.core.active_doc().id;
         let choice = OverwriteChoice::Cancel;
         app.carry_out(vec![Message::OverwriteChoiceMade { id, choice }]);
-        app.carry_out(vec![Message::Save]);
+        app.carry_out(vec![Message::Core(core::Message::SaveRequested)]);
         app.draws();
         assert!(!app.answers("Overwrite"));
 
         // It has waited, and the one before it is answered.
         let mut app = with_question(|app| {
             app.opens("a.txt");
-            app.send(Message::QuitRequested);
+            app.send(Message::Core(core::Message::QuitRequested));
             app.closes(0);
         });
         let id = app.shell.core.active_doc().id;
@@ -790,7 +795,9 @@ mod tests {
                 ask(app);
             });
             for encoding in ["UTF-16 LE", "UTF-8"] {
-                app.carry_out(vec![Message::SetEncoding(encoding.into())]);
+                app.carry_out(vec![Message::Core(core::Message::SetEncoding(
+                    encoding.into(),
+                ))]);
             }
             app.draws();
             assert!(!app.shell.core.active_doc().dirty());
@@ -803,7 +810,7 @@ mod tests {
                 file: FileToRead::opening(path("a.txt")),
                 result: read_as(b"\xef\xbb\xbfte\xffxt"),
             });
-            app.send(Message::Save);
+            app.send(Message::Core(core::Message::SaveRequested));
         });
         app.carry_out(vec![deleted(&app)]);
         app.carry_out(vec![keep(&app.shell)]);
@@ -851,7 +858,9 @@ mod tests {
             assert!(app.answers("Overwrite"), "{what}");
         };
         same("a letter", &|app| app.types("y"));
-        same("another theme", &|app| app.send(Message::ToggleTheme));
+        same("another theme", &|app| {
+            app.send(Message::Core(core::Message::ToggleTheme))
+        });
         same("another tab", &|app| app.send(Message::TabSelected(0)));
         same("the file changes again", &|app| {
             let mut again = changed_on_disk(app);
@@ -917,7 +926,7 @@ mod tests {
         let mut app = App::start();
         app.event(Event::Window(window::Event::Unfocused));
         app.opens_changed("a.txt");
-        app.carry_out(vec![Message::Save]);
+        app.carry_out(vec![Message::Core(core::Message::SaveRequested)]);
         let first = app.frame();
         // Nothing else asks for the second one.
         let next = app.redraw_after(&[first]);
@@ -968,7 +977,7 @@ mod tests {
         let about: fn(&mut App) = |app| app.send(Message::ToggleAbout);
         let by_mouse: fn(Point) -> Vec<Event> = |place| click_at(place).collect();
         let by_finger: fn(Point) -> Vec<Event> = |place| tap(place).to_vec();
-        for (opens, closes) in [(list, "SetLanguage"), (about, "CloseAbout")] {
+        for (opens, closes) in [(list, "SetLanguage"), (about, "AboutClosed")] {
             for clicks in [by_mouse, by_finger] {
                 let mut app = App::start();
                 app.opens("minutes of the meeting.txt");

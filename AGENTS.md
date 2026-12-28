@@ -445,6 +445,8 @@ bash scripts/packaging-deps.sh --self-test    # the same for the dependency list
 cargo audit                                   # RustSec advisories (needs cargo-audit); .cargo/audit.toml holds the assessed ignores
 bash scripts/vendored-crates.sh check         # each vendor/<crate> == its crates.io release (sha256-checked) + its notepad-extra.patch
 bash scripts/vendored-crates.sh audit         # cargo audit with vendored crates checked as the crates.io release they came from
+bash scripts/editor-marks.sh                  # each difference of the editor widget from iced's file has its marker (ADR-0068)
+bash scripts/editor-marks.sh --self-test      # that script's own test, offline
 bash scripts/os-floors.sh --self-test         # the floor check's own tests, offline (needs jq)
 bash packaging/smoke-matrix.sh --self-test    # every supported system leads to its CI jobs (needs jq)
 bash packaging/try-again.sh --self-test       # a system's image and the installs in it are tried three times
@@ -499,8 +501,9 @@ OS_FLOORS_ONLINE=1 bash scripts/os-floors.sh  # exit status sums 1 (a floor is d
   checksum and for `cargo audit`, which a copy does not get (CI runs `check` in the
   licence job and `audit` in `.github/actions/audit`). Today: `vendor/cosmic-text` (ADR-0263, ADR-0266).
 - **Vendored widget.** Every divergence from upstream iced is marked
-  `// NOTEPAD-EXTRA(#NN)`, with nothing after it. Some older ones are not yet
-  (#266). What was changed and why is in the issue's row in
+  `// NOTEPAD-EXTRA(#NN)`, with nothing after it. `scripts/editor-marks.sh`
+  compares the copy with iced's file and fails if a block of lines that differs
+  has no marker in it. What was changed and why is in the issue's row in
   `crates/iced/VENDORED.md` (ADR-0068). Tests
   in `text_editor.rs` enforce that the markers are well-formed, that one sits
   above each anchored divergence, that every catalogued issue still has a marker

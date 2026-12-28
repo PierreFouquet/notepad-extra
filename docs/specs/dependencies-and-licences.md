@@ -1,7 +1,7 @@
 # Dependencies and licences
 
 Status: accepted
-Issue: #157, #17, #47, #129, #131, #145, #149, #159, #168, #198, #204, #316, #471
+Issue: #157, #17, #47, #129, #131, #145, #149, #159, #168, #198, #204, #266, #316, #471
 
 Which code from others the project uses, under which conditions, and how that is checked.
 
@@ -58,8 +58,8 @@ Which code from others the project uses, under which conditions, and how that is
   offered to them (ADR-0263), and one line that is no fix: how wide a tab is drawn (ADR-0266).
 - Each copy under `vendor/` is exactly that release plus the recorded patch, and says when it can
   go.
-- The editor widget is a copy of iced's with every change marked (ADR-0068). Some older changes are
-  not marked yet (#266).
+- The editor widget is a copy of iced's with every change marked (ADR-0068). A check compares it with
+  iced's file and fails if a difference has no marker.
 
 ### Known security problems
 
@@ -88,7 +88,8 @@ Which code from others the project uses, under which conditions, and how that is
 - Patched crates: `scripts/vendored-crates.sh check`, `scripts/vendored-crates.sh audit`.
 - Security: `.github/workflows/audit.yml`, every week `audit-weekly.yml`.
 - Libraries opened at run time: `both_linux_packages_declare_every_library_opened_at_runtime`.
-- Marked changes in the editor widget: `every_documented_divergence_issue_has_a_marker`.
+- Marked changes in the editor widget: `scripts/editor-marks.sh`, `scripts/editor-marks.sh --self-test`,
+  `every_documented_divergence_issue_has_a_marker`.
 - Tools: `the_packaging_tools_are_installed_at_their_pinned_versions`.
 - No crate compiles C code with `cc`: `scripts/no-c-code.sh`, `scripts/no-c-code.sh --self-test`.
 - That a new crate is needed, is pure Rust and opens no connection is checked by a reviewer.
@@ -108,3 +109,4 @@ Which code from others the project uses, under which conditions, and how that is
 | #473 | The crates are on their newest releases, `notify` 9.0.1 among them (ADR-0214) | accepted |
 | #488 | `proc-macro2` is on its newest release, 1.0.112 (ADR-0214) | accepted |
 | #204 | One generated file holds the licence texts of everything that is built into the app, and the licence check fails when it is out of date | accepted |
+| #266 | Every difference between our editor widget and iced's has its marker, and a script that compares the two checks it | accepted |

@@ -156,9 +156,12 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt # editor-marks.sh formats iced's file before it compares
       - uses: swatinem/rust-cache@v2
       - name: self-tests of the scripts below
         run: |
+          bash scripts/editor-marks.sh --self-test
           bash scripts/no-c-code.sh --self-test
           bash scripts/license-audit.sh --self-test
           bash scripts/packaging-deps.sh --self-test
@@ -178,6 +181,12 @@ jobs:
       # notepad-extra.patch, file for file.
       - name: patched crates match their release plus the recorded patch
         run: bash scripts/vendored-crates.sh check
+      # The editor widget is a copy of iced's. Fails if a difference from the release in
+      # Cargo.lock has no NOTEPAD-EXTRA marker (#266, ADR-0068).
+      - name: the editor widget marks every difference from iced
+        run: |
+          cargo fetch --locked
+          bash scripts/editor-marks.sh
 
   # restart-unstarted.yml only ever runs from main, so this is what checks a change to
   # the script it calls (#202).

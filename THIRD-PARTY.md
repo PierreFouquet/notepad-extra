@@ -25,8 +25,8 @@ takes the notice of iced from the end of this file.
   as the licence asks, and the text is below.
 - **Our changes:** scrollbars (#34), line numbers, the band on the current line and matching brackets (#41),
   a selection that stays visible without focus (#33), and more. All of them are listed in
-  [crates/iced/VENDORED.md](crates/iced/VENDORED.md), with how to move to a newer iced. In the file most of
-  them are marked `// NOTEPAD-EXTRA(#NN)`.
+  [crates/iced/VENDORED.md](crates/iced/VENDORED.md), with how to move to a newer iced. In the file they are
+  marked `// NOTEPAD-EXTRA(#NN)`.
 - **With the GPL:** MIT code may be part of a GPL program. The parts by iced keep the MIT notice.
 
 ### `vendor/cosmic-text/`: cosmic-text 0.15.0 with eight fixes

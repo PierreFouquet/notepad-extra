@@ -50,7 +50,8 @@ overwriting.
   when that is complete, so it is about 0.1 ms. Where the text goes into the old file, it is as short until
   the file is emptied. What another program writes there while the save is running is still lost.
 - The look sees only what the drive says. A change that keeps the size within one step of the clock is not
-  noticed (#505), nor is one right after a save of the app (#500).
+  noticed (#505). One that is written into a file right after a save wrote into it can be missed too
+  (ADR-0044).
 - What another computer has just changed on a network drive can still be lost, because Linux can remember the
   time and the size of a file there for up to a minute. This can be cured, but that is left to #523: by the
   manual of NFS, Linux asks the server each time a file is opened, so a look at the opened file would do.

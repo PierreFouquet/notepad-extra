@@ -1275,7 +1275,8 @@ fn apply(state: &mut State, message: Message) -> Vec<Effect> {
         Message::FindOpened => {
             state.find.open = true;
             // Count the matches, but leave the caret alone (ADR-0129).
-            refresh_find(state, false)
+            refresh_find(state, false);
+            vec![]
         }
 
         Message::FindOpenedWith(query) => {
@@ -1284,7 +1285,8 @@ fn apply(state: &mut State, message: Message) -> Vec<Effect> {
             state.find.open = true;
             state.find.query = query;
             state.find.current = None;
-            refresh_find(state, false)
+            refresh_find(state, false);
+            vec![]
         }
 
         Message::FindClosed => {
@@ -1295,7 +1297,8 @@ fn apply(state: &mut State, message: Message) -> Vec<Effect> {
 
         Message::FindQueryChanged(query) => {
             state.find.query = query;
-            refresh_find(state, true)
+            refresh_find(state, true);
+            reveal_match(state)
         }
 
         Message::ReplaceTextChanged(text) => {
@@ -1310,7 +1313,8 @@ fn apply(state: &mut State, message: Message) -> Vec<Effect> {
                 FindOption::WholeWord => options.whole_word = !options.whole_word,
                 FindOption::Regex => options.regex = !options.regex,
             }
-            refresh_find(state, true)
+            refresh_find(state, true);
+            reveal_match(state)
         }
 
         Message::FindNext { selection } => navigate(state, selection, true),
@@ -1851,7 +1855,7 @@ fn after_rewrite(
     (start, end): (usize, usize),
 ) -> Vec<Effect> {
     state.find.current = highlight;
-    let _ = refresh_find(state, false);
+    refresh_find(state, false);
     let id = state.active_doc().id;
     let mut fx = Vec::from_iter(edit.map(|edit| Effect::ApplyEdit { id, edit }));
     fx.push(Effect::RevealRange { start, end });
@@ -1879,17 +1883,19 @@ fn compile_query(find: &mut FindState) -> Option<Matcher> {
 }
 
 /// Count the matches in the active document again, after the query, an option or
-/// the text changed. With `select_first`, also go to the first match (for searching
-/// while the user types) and return an [`Effect::RevealRange`]. Otherwise `current`
-/// stays as it is. This does nothing while the bar is closed, so typing in a huge
-/// file costs nothing extra.
-fn refresh_find(state: &mut State, select_first: bool) -> Vec<Effect> {
+/// the text changed. With `select_first`, the first match becomes the highlighted one
+/// (for searching while the user types). Otherwise `current` stays as it is. The matches
+/// are not counted while the bar is closed, so typing in a huge file costs nothing extra.
+fn refresh_find(state: &mut State, select_first: bool) {
+    if select_first {
+        state.find.current = None;
+    }
     if !state.find.open {
-        return vec![];
+        return;
     }
     let Some(matcher) = compile_query(&mut state.find) else {
         state.find.set_readout(0, None, 0);
-        return vec![];
+        return;
     };
     let content = state.docs[state.active].content();
     let current = if select_first {
@@ -1900,14 +1906,15 @@ fn refresh_find(state: &mut State, select_first: bool) -> Vec<Effect> {
     // Get both numbers in one pass over the text (#126), and not in one pass each.
     let (count, ordinal) = matcher.count_and_ordinal(content, current.map(|h| h.start));
     state.find.set_readout(count, current, ordinal);
-    current
-        .filter(|_| select_first)
-        .map(|h| Effect::RevealRange {
-            start: h.start,
-            end: h.end,
-        })
-        .into_iter()
-        .collect()
+}
+
+/// Select the highlighted match in the editor, if there is one.
+fn reveal_match(state: &State) -> Vec<Effect> {
+    let reveal = |hit: Match| Effect::RevealRange {
+        start: hit.start,
+        end: hit.end,
+    };
+    Vec::from_iter(state.find.current.map(reveal))
 }
 
 /// Another document has become active, or the text of the active one has changed:
@@ -1916,7 +1923,7 @@ fn refresh_find(state: &mut State, select_first: bool) -> Vec<Effect> {
 /// huge file costs nothing extra.
 fn resync_find_after_doc_change(state: &mut State) {
     state.find.current = None;
-    let _ = refresh_find(state, false);
+    refresh_find(state, false);
 }
 
 /// Find Next and Find Previous. Goes from `selection` to the next match in that
@@ -1953,12 +1960,7 @@ fn navigate(state: &mut State, selection: (usize, usize), forward: bool) -> Vec<
     let ordinal = next.map_or(0, |(_, ordinal)| ordinal);
     let next = next.map(|(hit, _)| hit);
     state.find.set_readout(count, next, ordinal);
-    next.map(|h| Effect::RevealRange {
-        start: h.start,
-        end: h.end,
-    })
-    .into_iter()
-    .collect()
+    reveal_match(state)
 }
 
 /// `selection` from its start to its end.
@@ -4081,6 +4083,20 @@ mod tests {
         update(&mut s, Message::FindQueryChanged(String::new()));
         assert_eq!(find_next(&mut s), []);
         assert_eq!((s.find.count, s.find.ordinal), (0, 0));
+    }
+
+    #[test]
+    fn a_new_search_while_the_bar_is_closed_drops_the_old_highlight() {
+        let mut s = State::default();
+        update(&mut s, Message::Edited("a b".into()));
+        find_for(&mut s, "a");
+        update(&mut s, Message::FindClosed);
+        // Find Next highlights a match also while the bar is closed.
+        find_next(&mut s);
+        assert_eq!(s.find.current, Some(Match { start: 0, end: 1 }));
+        assert_eq!(update(&mut s, Message::FindQueryChanged("b".into())), []);
+        update(&mut s, Message::FindOpened);
+        assert_eq!((s.find.current, s.find.ordinal), (None, 0));
     }
 
     #[test]
@@ -9298,11 +9314,6 @@ mod tests {
             let mut s = State::default();
             let mut shown = ("Untitled".to_string(), false);
             for m in seq {
-                // The shell never sends these while the bar is closed.
-                let needs_bar = matches!(m, Message::FindQueryChanged(_) | Message::FindOptionToggled(_));
-                if needs_bar && !s.find.open {
-                    continue;
-                }
                 let what = format!("{m:?}");
                 for effect in update(&mut s, m) {
                     if let Effect::SetTitle { title, dirty } = effect {

@@ -3,7 +3,7 @@
 Status: accepted
 Date: 2026-12-28
 Issue: #559, #617
-Governs: packaging/try-again.sh, packaging/apt-install.sh, packaging/smoke-linux.sh, packaging/smoke-desktop.sh, .github/workflows/native-ci.yml, .github/workflows/packaging.yml, AGENTS.md
+Governs: packaging/try-again.sh, packaging/apt-install.sh, packaging/smoke-common.sh, packaging/smoke-linux.sh, packaging/smoke-desktop.sh, .github/workflows/native-ci.yml, .github/workflows/packaging.yml, AGENTS.md
 
 ## Context
 
@@ -26,8 +26,9 @@ when the job ended after 55 minutes with a limit of 45.
 
 This replaces ADR-0240.
 
-Every command that asks a server for an image or a package goes through `packaging/try-again.sh`. It
-has up to three tries, and a try that runs into its time limit is stopped and counts as failed.
+Every download of a system's image, and every install from the servers of a Linux system, goes
+through `packaging/try-again.sh`. It has up to three tries, and a try that runs into its time limit is
+stopped and counts as failed.
 
 | What | Pauses | Limit of a try |
 | --- | --- | --- |
@@ -41,16 +42,20 @@ The image of a package check (`linux-smoke`) has 20 minutes: a healthy download 
 The maintainer decided on 28 December 2026 that the limit also covers the downloads and installs for
 the other Linux systems ("Yes"), and set the two long limits ("Perhaps 20 mins would work better?").
 
-The longest healthy ones seen were 3 minutes for the index and 10 and a half for the download on a
+The longest healthy ones seen were 3 minutes for the index and 32 and a half for the download on a
 runner when Ubuntu's mirror was slow, under 3 minutes for most images, 7 and a half for an install in
 a container and at least 3 and a half for a desktop.
+
+One healthy download on a runner took 32 minutes and 26 seconds, longer than a try. It still ends
+well: the try is stopped at 20 minutes and the next one goes on where it was, so the whole fits into
+the job's limit.
 
 On a runner, `packaging/apt-install.sh` fetches the index and downloads in one try, and then installs
 from what was downloaded. They are one try because `apt-get update` ends with 0 when it cannot reach
 a server. The install asks no server and is never stopped, so dpkg is not either, and a next try
-keeps what is downloaded already. The script runs as root, so that the KILL can reach apt-get. In a
-container the limit is inside it, because stopping `docker exec` leaves its command running, and apt
-installs start with `dpkg --configure -a`. Every try fetches the index of the distribution again.
+keeps what is downloaded already. In a container the limit is inside it, because stopping
+`docker exec` leaves its command running, and apt first finishes what a stopped try left. Every try
+fetches the index of the distribution again.
 
 The test itself, which starts the app and looks for its window, is never tried again.
 
@@ -72,7 +77,9 @@ The PR says so. AGENTS.md §2 rule 6 has the conditions.
   that install with apt on a runner or in a container may run for 70 or 75 minutes.
 - A package check tries two formats one after the other. If the distribution's server is dead, both
   hang, and the job's limit cuts the second one. The log of the first is there.
-- A download slower than any seen so far is stopped once or twice and goes on where it was.
+- A download on a runner that takes longer than a try is stopped and goes on where it was. In a
+  container of Debian or Ubuntu it starts again, because their images delete all downloaded packages
+  at each `apt-get update`.
 - A package manager other than apt that is stopped while it installs may leave work half done in the
   container. The next try may then fail.
 - zypper and dnf have to be told to fetch the index, because they would otherwise keep the one they

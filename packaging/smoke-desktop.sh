@@ -155,8 +155,7 @@ if in_container test -e /usr/bin/apt-get; then
     sway) packages="sway" ;;
     *) echo "unknown desktop '$DESKTOP'" >&2; exit 2 ;;
   esac
-  # A try that was stopped can leave dpkg half done.
-  install="dpkg --configure -a && apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+  install="$APT_READY && apt-get install -y --no-install-recommends \
     dbus procps libglib2.0-bin libcap2-bin libgl1-mesa-dri xvfb x11-utils $packages /target/debian/$package"
 else
   package="$(built "$HERE"/../target/generate-rpm/*.rpm)"

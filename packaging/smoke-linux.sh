@@ -163,7 +163,7 @@ DESKTOP_LIBRARIES='
 if [ -e /ostree ]; then
   echo "a complete desktop system"
 elif command -v apt-get; then
-  dpkg --configure -a && apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+  '"$APT_READY"' && apt-get install -y --no-install-recommends \
     libx11-6 libx11-xcb1 libxcb1 libxcursor1 libxi6 libxkbcommon0 libxkbcommon-x11-0 \
     libwayland-client0 libfontconfig1 fuse3
 elif command -v zypper; then
@@ -267,7 +267,7 @@ case "$FORMAT" in
     PACKAGE="$(built "$ROOT"/target/debian/*.deb)"
     start_display_servers
     start_container "the .deb" \
-      'dpkg --configure -a && apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends /pkg/*.deb' \
+      "$APT_READY && apt-get install -y --no-install-recommends /pkg/*.deb" \
       -v "$(dirname "$PACKAGE"):/pkg:ro"
     # Read from the package: an image can leave out /usr/share/doc when it installs.
     has_licences "${ENGINE[@]}" exec "$CONTAINER" sh -c \

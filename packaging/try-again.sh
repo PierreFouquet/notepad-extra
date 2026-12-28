@@ -108,9 +108,9 @@ EOF
   # job limits and the life of the container leave room for the tries, and apt in a container
   # first finishes what a stopped try left.
   local steps
-  steps="$(grep -hoE 'timeout-minutes: .*ADR-0281|"\$IMAGE" sleep [0-9]+\)|dpkg --configure -a && apt-get update|bash packaging/(smoke-(linux|desktop)|apt-install)|"\$again" [0-9]+ [0-9]+ .*|try-again\.sh"? [0-9]+ [0-9]+ .*(pull|sh -c)' \
+  steps="$(grep -hoE 'timeout-minutes: .*ADR-0281|"\$IMAGE" sleep [0-9]+\)|^APT_READY=.*|\$APT_READY.* && apt-get install|bash packaging/(smoke-(linux|desktop)|apt-install)|"\$again" [0-9]+ [0-9]+ .*|try-again\.sh"? [0-9]+ [0-9]+ .*(pull|sh -c)' \
     .github/workflows/native-ci.yml .github/workflows/packaging.yml packaging/apt-install.sh \
-    packaging/smoke-linux.sh packaging/smoke-desktop.sh)"
+    packaging/smoke-common.sh packaging/smoke-linux.sh packaging/smoke-desktop.sh)"
   diff - <(echo "$steps") <<'EOF' ||
 timeout-minutes: ${{ startsWith(matrix.os, 'ubuntu') && 70 || 45 }} # apt's tries: ADR-0281
 bash packaging/apt-install
@@ -125,12 +125,13 @@ try-again.sh 15 300 docker pull
 bash packaging/smoke-desktop
 bash packaging/apt-install
 "$again" 15 1200 sh -c 'apt-get update && apt-get install -y --no-install-recommends --download-only "$@"' _ "$@"
-dpkg --configure -a && apt-get update
+APT_READY='export DEBIAN_FRONTEND=noninteractive; dpkg --configure -a; apt-get update && apt-get install -y --no-install-recommends --fix-broken'
+$APT_READY"' && apt-get install
 "$IMAGE" sleep 5400)
 try-again.sh" 60 1260 "${ENGINE[@]}" exec "$CONTAINER" timeout -k 30 1200 sh -c
-dpkg --configure -a && apt-get update
+$APT_READY && apt-get install
 "$IMAGE" sleep 1800)
-dpkg --configure -a && apt-get update
+$APT_READY && apt-get install
 try-again.sh" 60 360 docker exec "$CONTAINER" timeout -k 30 300 sh -c
 EOF
     { echo "self-test: FAIL: an image or an install is not tried again (<: expected)" >&2; exit 1; }

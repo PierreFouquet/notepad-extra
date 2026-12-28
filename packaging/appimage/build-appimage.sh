@@ -6,6 +6,9 @@
 # linuxdeploy is downloaded when needed. It is an AppImage too, and with
 # APPIMAGE_EXTRACT_AND_RUN it also runs in a container without FUSE. It needs no plugin
 # for a GPU, because iced draws without one here.
+#
+# It also puts source-of-appimage-runtime-<release>.tar next to the AppImage, which
+# release.yml publishes with it. Without it there is no AppImage (#572, ADR-0279).
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -23,7 +26,8 @@ BIN="$ROOT/target/release/notepad-extra"
 
 # --- fill the AppDir, with the same layout as the .deb and .rpm ---
 # An AppImage from an earlier build goes first, so that a failure below leaves none.
-rm -f "$ROOT"/target/appimage/*.AppImage "$ROOT"/target/appimage/*.AppImage.tar.gz
+rm -f "$ROOT"/target/appimage/*.AppImage "$ROOT"/target/appimage/*.AppImage.tar.gz \
+  "$ROOT"/target/appimage/source-of-appimage-*
 APPDIR="$ROOT/target/appimage/AppDir"
 rm -rf "$APPDIR"
 install -Dm755 "$BIN"                                       "$APPDIR/usr/bin/notepad-extra"
@@ -37,16 +41,15 @@ for pair in 32x32:32x32 64x64:64x64 128x128:128x128 "128x128@2x:256x256"; do
   install -Dm644 "$ROOT/icons/$src.png" "$APPDIR/usr/share/icons/hicolor/$dst/apps/$APPID.png"
 done
 
-# --- the tools, downloaded when needed, for this machine's CPU ---
+# --- downloads, kept in tools/ and checked on every run ---
 TOOLS="$ROOT/target/appimage/tools"; mkdir -p "$TOOLS"
-# fetch <file> <url> <sha256>
-fetch() {
-  [ -x "$1" ] && return
-  echo "==> fetching $2"
-  curl -fsSL --retry 5 -o "$1" "$2"
-  echo "$3  $1" | sha256sum --check --quiet
-  chmod +x "$1"
-}
+# shellcheck source=packaging/appimage/fetch.sh
+. packaging/appimage/fetch.sh
+
+# The source comes first: if it fails, nothing is built.
+fetch_sources "$TOOLS" "$ROOT/target/appimage"
+
+# The tools, for this machine's CPU.
 LD="$TOOLS/linuxdeploy-$LINUXDEPLOY-$ARCH.AppImage"
 sha256="LINUXDEPLOY_SHA256_$ARCH"
 fetch "$LD" "https://github.com/linuxdeploy/linuxdeploy/releases/download/$LINUXDEPLOY/linuxdeploy-$ARCH.AppImage" "${!sha256}"
@@ -55,6 +58,7 @@ fetch "$LD" "https://github.com/linuxdeploy/linuxdeploy/releases/download/$LINUX
 export LDAI_RUNTIME_FILE="$TOOLS/runtime-$APPIMAGE_RUNTIME-$ARCH"
 sha256="APPIMAGE_RUNTIME_SHA256_$ARCH"
 fetch "$LDAI_RUNTIME_FILE" "https://github.com/AppImage/type2-runtime/releases/download/$APPIMAGE_RUNTIME/runtime-$ARCH" "${!sha256}"
+chmod +x "$LD" "$LDAI_RUNTIME_FILE"
 
 # --- build (linuxdeploy writes the AppImage into the current folder) ---
 cd "$ROOT/target/appimage"

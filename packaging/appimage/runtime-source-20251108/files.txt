@@ -1,0 +1,19 @@
+# What goes into source-of-appimage-runtime-20251108.tar: sha256, name in the archive, address.
+# Fetched and checked by packaging/appimage/fetch.sh (#572, ADR-0279). alpine/ is Alpine's patches,
+# from branch 3.21-stable of its aports as it was when the runtime was built. zlib and zstd have none.
+4c4f6df4647c9f01f871d7edd3716d8aeeffda9d22ffbebe3fccd95a6ab52c95  type2-runtime-20251108.tar.gz  https://github.com/AppImage/type2-runtime/archive/refs/tags/20251108.tar.gz
+70589cfd5e1cff7ccd6ac91c86c01be340b227285c5e200baa284e401eea2ca0  fuse-3.15.0.tar.xz  https://github.com/libfuse/libfuse/releases/download/fuse-3.15.0/fuse-3.15.0.tar.xz
+db0238c5981dabbd80ee09ae15387f390091668ca060a7bc38047912491443d3  squashfuse-0.5.2.tar.gz  https://github.com/vasi/squashfuse/archive/0.5.2.tar.gz
+a9a118bbe84d8764da0ea0d28b3ab3fae8477fc7e4085d90102b8596fc7c75e4  musl-1.2.5.tar.gz  https://distfiles.alpinelinux.org/distfiles/v3.21/musl-1.2.5.tar.gz
+9a93b2b7dfdac77ceba5a558a580e74667dd6fede4585b91eefb60f03b72df23  zlib-1.3.1.tar.gz  https://distfiles.alpinelinux.org/distfiles/v3.21/zlib-1.3.1.tar.gz
+30f35f71c1203369dc979ecde0400ffea93c27391bfd2ac5a9715d2173d92ff7  zstd-1.5.6.tar.gz  https://distfiles.alpinelinux.org/distfiles/v3.21/zstd-1.5.6.tar.gz
+0eed39319f139afde8515010ff59baf24de9e47ea316a315398e8027d198202d  mimalloc-2.1.7.tar.gz  https://distfiles.alpinelinux.org/distfiles/v3.21/mimalloc-2.1.7.tar.gz
+ab382da2bb5e1cc32d8904be28fb13f8ad3ce813967bd4bf7f5b1c6baee33e17  alpine/musl/CVE-2025-26519.patch  https://raw.githubusercontent.com/alpinelinux/aports/efd4d5df7be0ea48d98512671f676fc5ceb14899/main/musl/CVE-2025-26519.patch
+2a65e03b94217063d72fe998e5fb2e25cd01716078a3ba1b0ab574ab205111e6  alpine/musl/handle-aux-at_base.patch  https://raw.githubusercontent.com/alpinelinux/aports/efd4d5df7be0ea48d98512671f676fc5ceb14899/main/musl/handle-aux-at_base.patch
+1321d542b40921a4c248bb2d15dbd03fcbbf008c8725eb2043d3cab62faeba48  alpine/musl/isatty-glibc-align.patch  https://raw.githubusercontent.com/alpinelinux/aports/efd4d5df7be0ea48d98512671f676fc5ceb14899/main/musl/isatty-glibc-align.patch
+7f5806124d4a89536e53a07bfe95fcd0a8f1b7a27fc0dfc89c78c724dea1c924  alpine/musl/ldso-fix-non-functional-fix-to-early-dynamic-PAGE_SI.patch  https://raw.githubusercontent.com/alpinelinux/aports/efd4d5df7be0ea48d98512671f676fc5ceb14899/main/musl/ldso-fix-non-functional-fix-to-early-dynamic-PAGE_SI.patch
+28efacd507c01b89e1725ed33723f3f9fdfe6cb83eb78ffea1e2acb7fda8a52c  alpine/musl/loongarch64-Add-lsx-and-lasx-vector-structure-defini.patch  https://raw.githubusercontent.com/alpinelinux/aports/efd4d5df7be0ea48d98512671f676fc5ceb14899/main/musl/loongarch64-Add-lsx-and-lasx-vector-structure-defini.patch
+1efb4604e0b28b84e10faf37d17bad448510e73f6a3db89c8be47d38b9e85138  alpine/musl/loongarch64-add-TLSDESC-support.patch  https://raw.githubusercontent.com/alpinelinux/aports/efd4d5df7be0ea48d98512671f676fc5ceb14899/main/musl/loongarch64-add-TLSDESC-support.patch
+8849080b49dff046b1f29db24e54ffe6262b5884078091994db77efdafca2505  alpine/musl/loongarch64-add-bits-hwcap.h.patch  https://raw.githubusercontent.com/alpinelinux/aports/efd4d5df7be0ea48d98512671f676fc5ceb14899/main/musl/loongarch64-add-bits-hwcap.h.patch
+d73f85a90fe52930dd8b5d16cb7f3369a994918c0e41ae3c3dc9a25df4b45099  alpine/musl/loongarch64-add-fpu-and-simd-context-to-signal.h.patch  https://raw.githubusercontent.com/alpinelinux/aports/efd4d5df7be0ea48d98512671f676fc5ceb14899/main/musl/loongarch64-add-fpu-and-simd-context-to-signal.h.patch
+bbf09f82b9a187399f33f6cc4136bd088f475d769f385aa1f08d0850473b04ae  alpine/mimalloc2/cmake-add-insecure-suffix.patch  https://raw.githubusercontent.com/alpinelinux/aports/5a1a5dc3216a69e3cd66a57ee07cb5ef01b8be39/community/mimalloc2/cmake-add-insecure-suffix.patch

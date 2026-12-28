@@ -1,7 +1,7 @@
 # Packages
 
 Status: accepted
-Issue: #157, #43, #44, #110, #124, #183, #184, #186, #188, #189, #190, #191, #193, #194, #195, #198, #200, #204
+Issue: #157, #43, #44, #110, #124, #183, #184, #186, #188, #189, #190, #191, #193, #194, #195, #198, #200, #204, #572
 
 What a user can download, what is in each file, and what is tested before it ships. Which systems
 they are for is in the [spec for supported systems](supported-systems.md), and how they get onto
@@ -46,6 +46,11 @@ GitHub in the [spec for releases](releases.md).
   names them in a way that Fedora and openSUSE both understand (ADR-0088).
 - The AppImage starts after unpacking, without `chmod` (ADR-0089). It works with FUSE and without
   it. It uses the X11, Wayland, keyboard and font libraries that a desktop normally has.
+- The AppImage starts with a small program of the AppImage project, its runtime, which has libfuse
+  linked into it. libfuse is under the LGPL-2.1, so the release page also offers the source of
+  everything in the runtime, with a script that builds it again, as one file,
+  `source-of-appimage-runtime-<release>.tar`. So does each run of the package checks, next to its
+  AppImage. If its files cannot be fetched and checked, there is no AppImage (ADR-0279).
 - All three need glibc 2.35 or newer (ADR-0086).
 
 ### macOS
@@ -108,6 +113,14 @@ GitHub in the [spec for releases](releases.md).
   `smoke-*` scripts compare the file in the package with the one in the repository.
 - The man page: `shortcuts::tests::the_man_page_names_every_shortcut`.
 - Tools: `the_packaging_tools_are_installed_at_their_pinned_versions`.
+- The source next to the AppImage: `packaging/appimage/fetch.sh --self-test`. A wrong sum, or a
+  runtime that is built from a file that is not listed, gives no archive, and the same files give the
+  same bytes. `packaging.yml` runs it on every pull request, and the AppImage build, which checks the
+  real files. `a_workflow_that_offers_the_appimage_offers_its_source` holds that both workflows upload
+  it.
+- No test: that the runtime can be built again from the archive. It is tried by hand, in a container,
+  when the runtime is raised.
+- No test: that the upload in `release.yml` works, and in the right order.
 - C runtime on Windows: `the_windows_exe_carries_its_own_c_runtime`.
 - Name and icon of the window: `window_settings_carry_the_desktop_entry_app_id`,
   `window_icon_decodes_from_the_embedded_png`.
@@ -127,5 +140,6 @@ GitHub in the [spec for releases](releases.md).
 | #276 | The two Linux package tests take the window title, the pattern for a crash and the filter for Wayland lines from one file that both read, and a test fails if one of the four package tests no longer looks for what the app writes | accepted |
 | #205 | The test of the `.dmg` mounts and unmounts the image with `diskutil`, because macOS 27 deprecates `hdiutil` | accepted |
 | #591 | A failed Linux package test also prints the lines of the Wayland protocol, which say how far the app got | accepted |
+| #572 | The source of everything in the AppImage's runtime is on the release page next to the AppImage, as one archive with a script that builds the runtime again, because it contains libfuse, which is under the LGPL. Without it there is no AppImage. The AppImages that the package checks keep on GitHub have it next to them too. Releases that are already out stay as they are (ADR-0279) | accepted |
 | #559 | A download or an install in a package test that hangs is stopped after some minutes and counts as a failed try, on every Linux system ("Yes"). A try may take 20 minutes, for the image and for an install, and 5 in the checks with a desktop | accepted |
 | #564 | The `.dmg` for Apple's own chips is built on `macos-26`, and every package is built on a machine named by its version. A test fails if a build job, or any Mac or Windows job in `packaging.yml` or `release.yml`, is on a name that can move by itself | accepted |

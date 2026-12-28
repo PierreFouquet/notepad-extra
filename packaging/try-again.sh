@@ -103,6 +103,10 @@ EOF
   ! grep -rnE '(apt-get|apt) .*(update|install|upgrade)' .github ||
     { echo "self-test: FAIL: apt is not run through packaging/apt-install.sh" >&2; exit 1; }
 
+  # A call without the limit fails only when it runs, which for release.yml is at a release.
+  ! grep -rnE '(try-again\.sh|\$again)"? [0-9]+ ([^0-9]|$)' .github packaging ||
+    { echo "self-test: FAIL: a call has no time limit" >&2; exit 1; }
+
   # Every image and every install goes through this script, with its limits. Without it a
   # check still works, but with a single try: `docker run` downloads the image itself. The
   # job limits and the life of the container leave room for the tries, and apt in a container

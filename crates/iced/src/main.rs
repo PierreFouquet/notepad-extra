@@ -1469,7 +1469,7 @@ impl Shell {
     /// Everything in [`Shell::view`] that we style ourselves takes them from here.
     /// [`Shell::theme`] has the same colours for the rest.
     fn tokens(&self) -> theme::Tokens {
-        tokens_for(self.core.theme())
+        tokens_for(self.core.preferences().theme)
     }
 
     /// The background of the window, in the colour `app_bg` like the interface on it
@@ -1492,7 +1492,7 @@ impl Shell {
     /// Each theme is built once ([`app_theme`], ADR-0162). A custom `iced::Theme` is an
     /// `Arc`, so handing out a clone costs next to nothing.
     fn theme(&self) -> iced::Theme {
-        app_theme(self.core.theme())
+        app_theme(self.core.preferences().theme)
     }
 
     /// The active tab's editor buffer. There is always one (#94): with every
@@ -2850,7 +2850,7 @@ impl Shell {
     /// parts put it on every widget, so that a newly picked font shows at once. iced
     /// cannot change its default font while the app runs.
     fn ui_font(&self) -> iced::Font {
-        fonts::resolve(self.core.ui_font())
+        fonts::resolve(&self.core.preferences().ui_font)
     }
 
     /// What the language picker shows as chosen (#32): the language the active tab
@@ -2871,7 +2871,7 @@ impl Shell {
                 .padding([4, 9])
                 .on_press(msg)
         };
-        let size = format!("{} pt", self.core.font_size());
+        let size = format!("{} pt", self.core.preferences().font_size);
         let left = border::left(theme::SEGMENT_CORNER);
         let right = border::right(theme::SEGMENT_CORNER);
         container(
@@ -3071,7 +3071,7 @@ impl Shell {
         // The theme button (#36) names the theme it switches *to* (ADR-0167). Both
         // symbols, moon and sun, are in the built-in DejaVu Sans Mono. The 🌙 emoji is
         // not, so the moon is ☾.
-        let theme_label = if self.core.theme() == core::ThemeMode::Dark {
+        let theme_label = if self.core.preferences().theme == core::ThemeMode::Dark {
             "\u{2600} Light" // ☀, a click switches to light
         } else {
             "\u{263E} Dark" // ☾, a click switches to dark
@@ -3138,7 +3138,7 @@ impl Shell {
                 // Word wrap (#34), in the accent colour while it is on.
                 bw(4),
                 button(text("Wrap").font(ui))
-                    .style(theme::toggle(t, self.core.word_wrap()))
+                    .style(theme::toggle(t, self.core.preferences().word_wrap))
                     .on_press(Message::ToggleWordWrap)
                     .into(),
             ),
@@ -3146,7 +3146,7 @@ impl Shell {
                 // Line numbers (#41), in the accent colour while they show.
                 bw(1),
                 button(text("#").font(ui))
-                    .style(theme::toggle(t, self.core.show_line_numbers()))
+                    .style(theme::toggle(t, self.core.preferences().show_line_numbers))
                     .on_press(Message::ToggleLineNumbers)
                     .into(),
             ),
@@ -3202,16 +3202,16 @@ impl Shell {
             .id(keyboard::TEXT)
             .on_action(Message::Edit)
             .key_binding(keyboard::in_the_text)
-            .font(fonts::resolve(self.core.editor_font()))
-            .size(f32::from(self.core.font_size()))
-            .wrapping(if self.core.word_wrap() {
+            .font(fonts::resolve(&self.core.preferences().editor_font))
+            .size(f32::from(self.core.preferences().font_size))
+            .wrapping(if self.core.preferences().word_wrap {
                 Wrapping::Word
             } else {
                 Wrapping::None
             })
             // Line numbers follow the setting (#41). The current line and matching
             // brackets are always highlighted.
-            .line_numbers(self.core.show_line_numbers())
+            .line_numbers(self.core.preferences().show_line_numbers)
             .active_line(true)
             .bracket_match(self.active_bracket())
             // Syntax highlighting (#32, ADR-0062), in the language of the active tab.
@@ -3224,7 +3224,7 @@ impl Shell {
                     // The colours of the code go with the theme of the interface (#36,
                     // ADR-0153): GitHub-light in the light one, Monokai in the dark
                     // one.
-                    theme: self.core.theme(),
+                    theme: self.core.preferences().theme,
                 },
                 highlight::to_format,
             )
@@ -3360,7 +3360,7 @@ impl Shell {
             dropdown(
                 pick_list(
                     families,
-                    Some(self.core.editor_font().to_string()),
+                    Some(self.core.preferences().editor_font.clone()),
                     Message::SetEditorFont,
                 )
                 // A fixed width, so that a font with a long name does not make the
@@ -3377,7 +3377,7 @@ impl Shell {
             dropdown(
                 pick_list(
                     families,
-                    Some(self.core.ui_font().to_string()),
+                    Some(self.core.preferences().ui_font.clone()),
                     Message::SetUiFont,
                 )
                 .width(Length::Fixed(200.0)),
@@ -8623,12 +8623,15 @@ mod tests {
         // afterwards.
         let (mut shell, _) = Shell::new();
         let _ = shell.update(Message::Edit(paste("keep me")));
-        let base = shell.core.font_size();
+        let base = shell.core.preferences().font_size;
 
         let _ = shell.update(Message::ZoomIn);
-        assert_eq!(shell.core.font_size(), base + 1);
+        assert_eq!(shell.core.preferences().font_size, base + 1);
         let _ = shell.update(Message::ZoomReset);
-        assert_eq!(shell.core.font_size(), core::State::DEFAULT_FONT_SIZE);
+        assert_eq!(
+            shell.core.preferences().font_size,
+            core::State::DEFAULT_FONT_SIZE
+        );
 
         // The text and the dirty flag are as before.
         assert_text_and_caret_kept(&shell);
@@ -8641,12 +8644,12 @@ mod tests {
         // the text that was typed has to stay.
         let (mut shell, _) = Shell::new();
         let _ = shell.update(Message::Edit(paste("keep me")));
-        assert!(!shell.core.word_wrap(), "starts off");
+        assert!(!shell.core.preferences().word_wrap, "starts off");
 
         let _ = shell.update(Message::ToggleWordWrap);
-        assert!(shell.core.word_wrap());
+        assert!(shell.core.preferences().word_wrap);
         let _ = shell.update(Message::ToggleWordWrap);
-        assert!(!shell.core.word_wrap());
+        assert!(!shell.core.preferences().word_wrap);
 
         // The text and the dirty flag are as before, and the view can be built with and
         // without word wrap.
@@ -8665,13 +8668,13 @@ mod tests {
         // has to stay. At the start the line numbers show.
         let (mut shell, _) = Shell::new();
         let _ = shell.update(Message::Edit(paste("keep me")));
-        assert!(shell.core.show_line_numbers(), "starts on");
+        assert!(shell.core.preferences().show_line_numbers, "starts on");
 
         let _ = shell.update(Message::ToggleLineNumbers);
-        assert!(!shell.core.show_line_numbers());
+        assert!(!shell.core.preferences().show_line_numbers);
         let _ = shell.view(); // the view without line numbers can be built
         let _ = shell.update(Message::ToggleLineNumbers);
-        assert!(shell.core.show_line_numbers());
+        assert!(shell.core.preferences().show_line_numbers);
         let _ = shell.view(); // the view with line numbers can be built
 
         assert_text_and_caret_kept(&shell);
@@ -8689,7 +8692,11 @@ mod tests {
         let (mut shell, _) = Shell::new();
         let _ = shell.update(Message::Edit(paste("keep me")));
 
-        assert_eq!(shell.core.theme(), core::ThemeMode::Light, "starts light");
+        assert_eq!(
+            shell.core.preferences().theme,
+            core::ThemeMode::Light,
+            "starts light"
+        );
         let light = shell.theme().palette();
         assert_eq!(
             light.background,
@@ -8705,7 +8712,7 @@ mod tests {
         let _ = shell.view(); // the light view can be built
 
         let _ = shell.update(Message::ToggleTheme);
-        assert_eq!(shell.core.theme(), core::ThemeMode::Dark);
+        assert_eq!(shell.core.preferences().theme, core::ThemeMode::Dark);
         let dark = shell.theme().palette();
         assert_eq!(
             dark.background,
@@ -8724,7 +8731,7 @@ mod tests {
         let _ = shell.view(); // the dark view can be built
 
         let _ = shell.update(Message::ToggleTheme);
-        assert_eq!(shell.core.theme(), core::ThemeMode::Light);
+        assert_eq!(shell.core.preferences().theme, core::ThemeMode::Light);
         assert_eq!(shell.theme().palette().background, theme::LIGHT.app_bg);
 
         // The text and the dirty flag are as before.
@@ -9030,13 +9037,13 @@ mod tests {
         let _ = session1.update(Message::ZoomIn);
         let _ = session1.update(Message::SetEditorFont("Fira Code".into()));
         let _ = session1.update(Message::SetUiFont("Inter".into()));
-        let saved_size = session1.core.font_size();
+        let saved_size = session1.core.preferences().font_size;
         assert_ne!(
             saved_size,
             core::State::DEFAULT_FONT_SIZE,
             "zoom actually moved"
         );
-        save(Some(path.clone()), session1.core.preferences());
+        save(Some(path.clone()), session1.core.preferences().clone());
         // A save that fails has to end as well, or no other would ever start (ADR-0051).
         save(None, core::Preferences::default());
         save(Some(old.join("below-a-file")), core::Preferences::default());
@@ -9044,14 +9051,22 @@ mod tests {
         // Session 2, after the "restart", has to have the saved settings, not the
         // defaults.
         let (session2, _) = Shell::boot_with(load_preferences_from(&path), Vec::new());
-        assert_eq!(session2.core.font_size(), saved_size, "zoom restored");
-        assert!(session2.core.word_wrap(), "word-wrap restored");
         assert_eq!(
-            session2.core.editor_font(),
+            session2.core.preferences().font_size,
+            saved_size,
+            "zoom restored"
+        );
+        assert!(session2.core.preferences().word_wrap, "word-wrap restored");
+        assert_eq!(
+            session2.core.preferences().editor_font,
             "Fira Code",
             "editor font restored"
         );
-        assert_eq!(session2.core.ui_font(), "Inter", "UI font restored");
+        assert_eq!(
+            session2.core.preferences().ui_font,
+            "Inter",
+            "UI font restored"
+        );
         assert_eq!(load_preferences_from(&old), core::Preferences::default());
     }
 
@@ -9080,20 +9095,24 @@ mod tests {
         // Each picker changes its own setting and leaves the other alone. Both start
         // with the built-in font.
         let (mut shell, _) = Shell::new();
-        assert_eq!(shell.core.editor_font(), fonts::BUNDLED_FAMILY);
-        assert_eq!(shell.core.ui_font(), fonts::BUNDLED_FAMILY);
+        assert_eq!(shell.core.preferences().editor_font, fonts::BUNDLED_FAMILY);
+        assert_eq!(shell.core.preferences().ui_font, fonts::BUNDLED_FAMILY);
 
         let _ = shell.update(Message::SetEditorFont("Iosevka".into()));
-        assert_eq!(shell.core.editor_font(), "Iosevka");
+        assert_eq!(shell.core.preferences().editor_font, "Iosevka");
         assert_eq!(
-            shell.core.ui_font(),
+            shell.core.preferences().ui_font,
             fonts::BUNDLED_FAMILY,
             "UI font untouched by the editor picker"
         );
 
         let _ = shell.update(Message::SetUiFont("Noto Sans".into()));
-        assert_eq!(shell.core.ui_font(), "Noto Sans");
-        assert_eq!(shell.core.editor_font(), "Iosevka", "editor font untouched");
+        assert_eq!(shell.core.preferences().ui_font, "Noto Sans");
+        assert_eq!(
+            shell.core.preferences().editor_font,
+            "Iosevka",
+            "editor font untouched"
+        );
     }
 
     #[test]
@@ -9107,8 +9126,11 @@ mod tests {
         shell
             .core
             .apply_preferences(&load_preferences_from(&missing));
-        assert_eq!(shell.core.font_size(), core::State::DEFAULT_FONT_SIZE);
-        assert!(!shell.core.word_wrap());
+        assert_eq!(
+            shell.core.preferences().font_size,
+            core::State::DEFAULT_FONT_SIZE
+        );
+        assert!(!shell.core.preferences().word_wrap);
     }
 
     #[test]
@@ -9121,8 +9143,11 @@ mod tests {
 
         let (mut shell, _) = Shell::new();
         shell.core.apply_preferences(&load_preferences_from(&path));
-        assert_eq!(shell.core.font_size(), core::State::DEFAULT_FONT_SIZE);
-        assert!(!shell.core.word_wrap());
+        assert_eq!(
+            shell.core.preferences().font_size,
+            core::State::DEFAULT_FONT_SIZE
+        );
+        assert!(!shell.core.preferences().word_wrap);
     }
 
     // ---- Opening and saving files (#29) ----

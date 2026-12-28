@@ -481,11 +481,11 @@ fn monotonic_zoom_to_each_extreme_settles_exactly_on_the_bound() {
     for _ in 0..10_000 {
         update(&mut s, Message::ZoomIn);
     }
-    assert_eq!(s.font_size(), State::MAX_FONT_SIZE);
+    assert_eq!(s.preferences().font_size, State::MAX_FONT_SIZE);
     for _ in 0..10_000 {
         update(&mut s, Message::ZoomOut);
     }
-    assert_eq!(s.font_size(), State::MIN_FONT_SIZE);
+    assert_eq!(s.preferences().font_size, State::MIN_FONT_SIZE);
 }
 
 // ---- The remembered counts and the line index (#126) ----

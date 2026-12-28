@@ -407,7 +407,7 @@ fn both_workflows_build_on_the_same_machines() {
             if let Some(minutes) = line.strip_prefix("    timeout-minutes:") {
                 time_limit = Some(minutes.trim().to_owned());
             }
-            // A machine is named like `ubuntu-22.04-arm` or `macos-latest`.
+            // A machine is named like `ubuntu-22.04-arm` or `macos-26`.
             for word in line.split(|c: char| !(c.is_ascii_alphanumeric() || ".-".contains(c))) {
                 let named = ["ubuntu-", "windows-", "macos-"]
                     .iter()
@@ -429,7 +429,7 @@ fn both_workflows_build_on_the_same_machines() {
         let yaml = without_comments(&std::fs::read_to_string(workflows.join(file)).unwrap());
         for moving in ["macos-latest", "windows-latest"] {
             assert!(
-                !yaml.contains(moving),
+                !yaml.to_lowercase().contains(moving), // GitHub ignores the case
                 "{file}: GitHub moves {moving} to another system by itself"
             );
         }

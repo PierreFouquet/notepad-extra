@@ -17,7 +17,7 @@ pub const CURRENT_VERSION: u32 = 1;
 
 /// The settings, as [`State`] holds them and as they are saved in a JSON file. A new
 /// one is a field here and its first value in [`Preferences::default`]. If not every
-/// value makes sense, [`Preferences::make_valid`] corrects it. A file that lacks a
+/// value makes sense, `make_valid` corrects it. A file that lacks a
 /// field gets its first value, and keeps all the others (ADR-0050).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]

@@ -35,6 +35,11 @@ iced = { version = "0.14", default-features = false, features = [
     "advanced",
 ] }
 
+# The licences of the libraries are built into the program compressed, and the About panel
+# shows them (ADR-0277). build.rs compresses them and src/licences.rs unpacks them.
+# syntect brings it anyway.
+flate2 = "1"
+
 # For our copy of iced's editor widget, src/text_editor.rs (#34, ADR-0068). It reads the
 # scroll position from `iced_graphics::text::Editor::buffer().scroll()`. Both must be
 # exactly the versions that iced uses itself, or their types would not match iced's.
@@ -71,6 +76,9 @@ unexpected_cfgs = { level = "warn", check-cfg = [
 [lints.cargo]
 redundant_homepage = "deny"
 
+[build-dependencies]
+flate2 = "1"
+
 [dev-dependencies]
 # Files and folders for tests that really write to the disk, such as the one that saves the
 # preferences and reads them back (#38).
@@ -103,6 +111,8 @@ maintainer = "Pierre Fouquet <pierrefouquet93@gmail.com>"
 section = "editors"
 priority = "optional"
 license-file = ["../../LICENSE", "0"]
+# The `Copyright:` line of the .deb's copyright file, and a comment below it.
+copyright = "Pierre Fouquet\nComment: The licences of what is built into the program are in THIRD-PARTY-LICENSES.txt, next to this file."
 extended-description = """\
 Notepad Extra is a small, fast, fully offline text and code editor for Windows, \
 macOS and Linux, inspired by Notepad++. It offers tabbed editing, syntax \
@@ -122,6 +132,7 @@ assets = [
     ["../../packaging/linux/io.github.PierreFouquet.NotepadExtra.desktop", "usr/share/applications/io.github.PierreFouquet.NotepadExtra.desktop", "644"],
     ["../../packaging/linux/io.github.PierreFouquet.NotepadExtra.metainfo.xml", "usr/share/metainfo/io.github.PierreFouquet.NotepadExtra.metainfo.xml", "644"],
     ["../../packaging/linux/notepad-extra.1", "usr/share/man/man1/notepad-extra.1", "644"],
+    ["../../packaging/THIRD-PARTY-LICENSES.txt", "usr/share/doc/notepad-extra/THIRD-PARTY-LICENSES.txt", "644"],
     ["../../icons/32x32.png", "usr/share/icons/hicolor/32x32/apps/io.github.PierreFouquet.NotepadExtra.png", "644"],
     ["../../icons/64x64.png", "usr/share/icons/hicolor/64x64/apps/io.github.PierreFouquet.NotepadExtra.png", "644"],
     ["../../icons/128x128.png", "usr/share/icons/hicolor/128x128/apps/io.github.PierreFouquet.NotepadExtra.png", "644"],
@@ -140,6 +151,7 @@ assets = [
     { source = "packaging/linux/io.github.PierreFouquet.NotepadExtra.desktop", dest = "/usr/share/applications/io.github.PierreFouquet.NotepadExtra.desktop", mode = "644" },
     { source = "packaging/linux/io.github.PierreFouquet.NotepadExtra.metainfo.xml", dest = "/usr/share/metainfo/io.github.PierreFouquet.NotepadExtra.metainfo.xml", mode = "644" },
     { source = "LICENSE", dest = "/usr/share/licenses/notepad-extra/LICENSE", mode = "644" },
+    { source = "packaging/THIRD-PARTY-LICENSES.txt", dest = "/usr/share/licenses/notepad-extra/THIRD-PARTY-LICENSES.txt", mode = "644" },
     { source = "packaging/linux/notepad-extra.1", dest = "/usr/share/man/man1/notepad-extra.1", mode = "644" },
     { source = "icons/32x32.png", dest = "/usr/share/icons/hicolor/32x32/apps/io.github.PierreFouquet.NotepadExtra.png", mode = "644" },
     { source = "icons/64x64.png", dest = "/usr/share/icons/hicolor/64x64/apps/io.github.PierreFouquet.NotepadExtra.png", mode = "644" },

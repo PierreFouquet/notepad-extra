@@ -6,7 +6,8 @@ upstream's code in passing.
 
 ## What you check
 
-- Each difference from upstream has a marker, and a row in the `VENDORED.md` next to it.
+- Each difference from upstream has a marker, and a row in the `VENDORED.md` next to it
+  (`scripts/editor-marks.sh` looks for the markers in the editor widget).
 - Each is still needed. If a newer release has the fix, the difference goes.
 - Could the change live in our own code instead of the fork?
 - Has the fix been offered upstream, or is there a reason why not?

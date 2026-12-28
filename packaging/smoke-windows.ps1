@@ -144,6 +144,10 @@ foreach ($old in (Resolve-Path $Released).Path, (New-OtherBuild $msi)) {
   if ($entry.Count -ne 1 -or $entry[0].PSChildName -eq $other[0].PSChildName) {
     throw "the .msi did not replace $name"
   }
+  $licences = "THIRD-PARTY-LICENSES.txt"
+  if ((Get-FileHash "$folder\$licences").Hash -ne (Get-FileHash "packaging\$licences").Hash) {
+    throw "the .msi installed other third-party licences"
+  }
   if ((Get-FileHash $exe).Hash -ne (Get-FileHash target\release\notepad-extra.exe).Hash) {
     throw "the installed exe is still the one of $name"
   }

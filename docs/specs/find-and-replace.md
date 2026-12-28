@@ -163,6 +163,7 @@ Finding text in the active tab, replacing it, and going to a line by its number.
   `app::tests::clearing_query_resets_the_readout`, `find::tests::empty_pattern_is_a_named_error`,
   `app::tests::editing_refreshes_the_readout_while_the_bar_is_open`,
   `app::tests::switching_tabs_repoints_find_at_the_new_document`,
+  `app::tests::a_new_document_repoints_find_at_its_text`,
   `tests::f3_and_escape_fire_without_the_command_modifier`,
   `tests::finding_in_text_with_a_cr_selects_the_match_and_typing_replaces_it`.
 - Options: `find::tests::case_insensitive_is_the_default`,

@@ -2544,7 +2544,7 @@ mod tests {
         assert!(!s.active_doc().dirty());
         let failed = Message::SaveFailed {
             id,
-            path: "/t/b.txt".into(),
+            path: "/u/a.txt".into(),
             content: "other".into(),
         };
         let before = format!("{s:?}");

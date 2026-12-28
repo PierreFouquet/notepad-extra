@@ -83,7 +83,7 @@ the libraries in the app, and leads to the project's pages.
   `keyboard::tests::the_question_about_quitting_is_not_behind_the_about_panel`.
 - A click outside the panel: `keyboard::tests::a_click_beside_the_about_panel_only_closes_it`.
 - The version: `tests::about_version_is_resolved_from_the_workspace_version`,
-  `tests::shipped_metadata_matches_the_crate_version`.
+  `packaging::shipped_metadata_matches_the_crate_version`.
 - The links: `app::tests::open_url_emits_an_effect_only_for_a_safe_https_link`,
   `app::tests::open_url_drops_unsafe_links_in_the_core`, `io::tests::safe_url_accepts_https_only`,
   `io::tests::opener_argv_builds_a_command_for_safe_https`,

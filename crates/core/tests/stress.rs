@@ -809,8 +809,8 @@ fn the_guess_for_a_large_file_looks_only_at_its_first_part() {
         let turns = [(); 3].map(|()| (time(&small), time(&bytes)));
         assert!(
             turns.iter().any(|(small, large)| *large < limit * *small),
-            "8 MB of {what} took {limit} times as long as 256 KB with accents, or longer, in each turn: \
-             {turns:?}. All of it is guessed from (#377)"
+            "8 MB of {what} took {limit} times as long as 256 KB with accents, or longer, in each turn \
+             (256 KB, 8 MB): {turns:?}. All of it is guessed from (#377)"
         );
     }
 }

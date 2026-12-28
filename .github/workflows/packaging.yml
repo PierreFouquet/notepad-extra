@@ -47,7 +47,7 @@ jobs:
   metadata:
     name: "metainfo + desktop validate"
     runs-on: ubuntu-latest
-    timeout-minutes: 45 # three tries of the download take up to 31 (ADR-0281)
+    timeout-minutes: 70 # apt's tries: ADR-0281
     steps:
       - uses: actions/checkout@v7
       - name: install validators
@@ -121,7 +121,7 @@ jobs:
       matrix:
         include: ${{ fromJson(needs.releases.outputs.systems) }}
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 45
+    timeout-minutes: 75 # the tries of an install: ADR-0281
     env:
       IMAGE: ${{ matrix.image }}
       FORMATS: ${{ matrix.formats }}

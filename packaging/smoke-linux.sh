@@ -188,11 +188,11 @@ start_container() {
   shift 2
   # label=disable: SELinux, where the host has it, would keep the mounts from the container.
   CONTAINER="$("${ENGINE[@]}" run -d --rm --security-opt label=disable "$@" \
-    -v /tmp/.X11-unix:/tmp/.X11-unix -v "$WORK:/run/smoke" "$IMAGE" sleep 1800)"
+    -v /tmp/.X11-unix:/tmp/.X11-unix -v "$WORK:/run/smoke" "$IMAGE" sleep 5400)" # longer than three tries of the install
   # A distribution's mirrors can be in the middle of an update (#200). Every try has to
   # fetch the index again, which zypper and dnf do only when told to.
   # The limit is inside the container, because stopping `exec` leaves its command running.
-  "$ROOT/packaging/try-again.sh" 60 660 "${ENGINE[@]}" exec "$CONTAINER" timeout -k 30 600 sh -c "$install" ||
+  "$ROOT/packaging/try-again.sh" 60 1260 "${ENGINE[@]}" exec "$CONTAINER" timeout -k 30 1200 sh -c "$install" ||
     fail "$what did not install in $IMAGE"
   # A normal user, written by hand because not every image has useradd.
   "${ENGINE[@]}" exec "$CONTAINER" sh -c 'echo "smoke:x:1234:1234::/tmp/smoke:/bin/sh" >>/etc/passwd

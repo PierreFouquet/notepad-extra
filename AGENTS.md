@@ -38,7 +38,7 @@ render shell), [`crates/iced/VENDORED.md`](crates/iced/VENDORED.md) (the forked
 3. Tests run before you submit and MUST pass. Every test is a real test: it fails
    if the behaviour it names regresses (§2 rule 5).
 4. CI MUST be green before a PR merges. A red run is fixed and pushed; never
-   skipped, disabled, quarantined or retried away. Two exceptions, each once for a run, as
+   skipped, disabled, quarantined or retried away. Two exceptions, together once for a run, as
    §2 rule 6 says: a package check that failed only because of a server outside, and a job
    that froze on a Mac.
 5. The app is fully offline (no runtime network, ever; ADR-0001), pure Rust (no C
@@ -427,9 +427,9 @@ installs `dtolnay/rust-toolchain@stable`, so `rustup update stable` first. A
 clippy or coverage pass on an older toolchain is not evidence (ADR-0206). Never add
 a `schedule` trigger to a workflow that gates PRs; scheduled work gets its own
 workflow file (ADR-0109).
-On macOS, install a newer bash, GNU sed and coreutils first (`brew install bash gnu-sed
-coreutils`, and put the `gnubin` folders that brew names into `PATH`): some of the scripts need bash 4.4, and macOS
-has 3.2. A clone made on Windows before #308 keeps CRLF line endings, and some checks fail
+On macOS, install a newer bash, GNU sed and coreutils first
+(`brew install bash gnu-sed coreutils`, and put the `gnubin` folders that brew names into
+`PATH`): some of the scripts need bash 4.4, and macOS has 3.2. A clone made on Windows before #308 keeps CRLF line endings, and some checks fail
 there. Commit your changes, then run `git rm -rq --cached . && git reset --hard` once.
 
 ```bash

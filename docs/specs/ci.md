@@ -121,5 +121,5 @@ cover.
 | #270 | The test of the supported systems reads only what has an effect in the workflows, not the wording of their comments | accepted |
 | #275 | A test compares the build machines and time limits of all three systems in `release.yml` and `packaging.yml`, not only the Linux machines | accepted |
 | #576 | A run in which a job got no machine is also restarted if GitHub's list of runs lacks it. That no longer counts as a newer run | accepted |
-| #559 | An `apt-get update` or download on a runner that gets no answer is stopped after a few minutes and tried again, up to three times | accepted |
+| #559 | An `apt-get update` or download on a runner that gets no answer is stopped after a few minutes and tried again, up to three times. A try of a download may take 20 minutes ("Perhaps 20 mins would work better?") | accepted |
 | #617 | A job that froze on a Mac may be started again without asking, once for a run, and the PR says so | accepted |

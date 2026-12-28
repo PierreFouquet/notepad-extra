@@ -32,21 +32,23 @@ has up to three tries, and a try that runs into its time limit is stopped and co
 | What | Pauses | Limit of a try |
 | --- | --- | --- |
 | download of a system's image | 15 s, 1 min | 5 min |
-| `apt-get update` on a runner | 15 s, 1 min | 5 min |
-| download of the runner's packages | 15 s, 1 min | 10 min |
-| install in a container of a package test | 1 min, 4 min | 10 min |
+| index and download of the runner's packages | 15 s, 1 min | 20 min |
+| install in a container of a package test | 1 min, 4 min | 20 min |
 | install in a container with a desktop | 1 min, 4 min | 5 min |
 
-The limits are well above what healthy runs have needed: 3 minutes for the index and 9 minutes for
-the packages on a runner when Ubuntu's mirror was slow, under 3 minutes for an image, about 7
-minutes for an install in a container and 2 minutes for a desktop.
+The maintainer decided on 28 December 2026 that the limit also covers the downloads and installs for
+the other Linux systems ("Yes"), and set the two long limits ("Perhaps 20 mins would work better?").
 
-On a runner, `packaging/apt-install.sh` asks the server in two steps, the index and the download, and
-then installs from what was downloaded. Only the first two are stopped and tried again, so dpkg is
-never stopped, and a next try keeps what is downloaded already. The script runs as root, so that the
-limit can stop apt-get. In a container the limit is inside it, because stopping `docker exec` leaves
-its command running, and apt installs start with `dpkg --configure -a`. Every try fetches the index
-of the distribution again.
+The longest healthy ones seen were 3 minutes for the index and 10 and a half for the download on a
+runner when Ubuntu's mirror was slow, under 3 minutes for most images, 7 and a half for an install in
+a container and at least 3 and a half for a desktop.
+
+On a runner, `packaging/apt-install.sh` fetches the index and downloads in one try, and then installs
+from what was downloaded. They are one try because `apt-get update` ends with 0 when it cannot reach
+a server. The install asks no server and is never stopped, so dpkg is not either, and a next try
+keeps what is downloaded already. The script runs as root, so that the KILL can reach apt-get. In a
+container the limit is inside it, because stopping `docker exec` leaves its command running, and apt
+installs start with `dpkg --configure -a`. Every try fetches the index of the distribution again.
 
 The test itself, which starts the app and looks for its window, is never tried again.
 
@@ -62,9 +64,12 @@ The PR says so. AGENTS.md §2 rule 6 has the conditions.
 
 - A package that cannot be installed still fails, with the reason, but at least five minutes later.
   An image that cannot be downloaded fails at least 75 seconds later.
-- A server that never answers makes a check fail in about half an hour or less, with a log that says
-  which command was stopped. If two commands of one job hang for two tries each, the job's own limit
-  can still come first.
+- A server that never answers turns a check red only after more than an hour: about 62 minutes for
+  apt on a runner, 66 for an install in a container. That is later than the 45 minutes of #559. What
+  we gain is that a server which comes back within that time no longer makes the run red. So the jobs
+  that install with apt on a runner or in a container may run for 70 or 75 minutes.
+- A package check tries two formats one after the other. If the distribution's server is dead, both
+  hang, and the job's limit cuts the second one. The log of the first is there.
 - A download slower than any seen so far is stopped once or twice and goes on where it was.
 - A package manager other than apt that is stopped while it installs may leave work half done in the
   container. The next try may then fail.

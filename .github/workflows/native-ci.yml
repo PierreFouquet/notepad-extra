@@ -56,7 +56,7 @@ jobs:
       matrix:
         os: [ubuntu-latest, ubuntu-24.04-arm, macos-latest, macos-26-intel, windows-latest, windows-11-arm]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 45
+    timeout-minutes: ${{ startsWith(matrix.os, 'ubuntu') && 70 || 45 }} # apt's tries: ADR-0281
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable

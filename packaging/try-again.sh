@@ -19,7 +19,9 @@ try_again() {
     said="$(timeout -k "${TRY_KILL_AFTER:-30}" "$limit" "$@" 2>&1)" || status=$?
     [ "$status" -ne 0 ] || return 0
     case "$status" in
-      124 | 137) echo "Try $try of 3 was stopped at its time limit:" >&2 ;;
+      124) echo "Try $try of 3 was stopped at its time limit:" >&2 ;;
+      # The KILL after the limit, or somebody else's, for example when memory runs out.
+      137) echo "Try $try of 3 was stopped (status 137):" >&2 ;;
       *) echo "Try $try of 3 failed:" >&2 ;;
     esac
     tail -n 20 <<<"$said" >&2
@@ -34,7 +36,7 @@ self_test() {
   # In place of the real ones. Like docker, the first gives its reason on stderr.
   server() { [ "$try" -eq "$works" ] || { echo "<$1>: 502 Bad Gateway" >&2; return 1; }; }
   sleep() { echo "sleep $*"; }
-  timeout() { shift 3; "$@"; } # it cannot start a function; the real one is tried below
+  timeout() { echo "$1 $2 $3"; shift 3; "$@"; } # it cannot start a function; the real one is below
   # check <the try that works>: compare the log with the one on standard input.
   check() {
     local works="$1"
@@ -43,18 +45,24 @@ self_test() {
   }
   check 1 </dev/null
   local two_failures="Try 1 of 3 failed:
+-k 30 60
 <two words>: 502 Bad Gateway
 Trying again in 15 s
 sleep 15
 Try 2 of 3 failed:
+-k 30 60
 <two words>: 502 Bad Gateway
 Trying again in 60 s
 sleep 60"
   check 3 <<<"$two_failures"
   check 4 <<<"$two_failures
 Try 3 of 3 failed:
+-k 30 60
 <two words>: 502 Bad Gateway
 status 1"
+  diff <(echo "Try 1 of 3 was stopped (status 137):") \
+    <(try_again 0 60 sh -c 'exit 137' 2>&1 | head -n 1) ||
+    { echo "self-test: FAIL: status 137 is not told apart from the time limit (<: expected)" >&2; exit 1; }
 
   # The script itself, as the checks call it: it hands the words of the command on as they
   # are, and of what a failed try said it shows the last 20 lines.
@@ -67,14 +75,16 @@ status 1"
 
   # A command that hangs is stopped and tried again, also one that ignores TERM (#559).
   # The first try hangs, the second works. The few small files stay in the temporary folder.
+  # After a KILL, the status and so the first line depend on the system's `timeout`.
   local work hang number=0
   work="$(mktemp -d)"
   # Without the limit, or without the KILL after it, the try goes on and says so.
   for hang in 'sleep 5; echo went on' 'trap "" TERM; sleep 5; echo went on'; do
     number=$((number + 1))
-    diff <(printf 'Try 1 of 3 was stopped at its time limit:\nasked\nTrying again in 0 s\n') \
+    diff <(printf 'Try 1 of 3 was stopped\nasked\nTrying again in 0 s\n') \
       <(TRY_KILL_AFTER=1 bash packaging/try-again.sh 0 1 bash -c \
-        "[ ! -e \"\$1\" ] || exit 0; : >\"\$1\"; echo asked; $hang" _ "$work/tried-$number" 2>&1) ||
+        "[ ! -e \"\$1\" ] || exit 0; : >\"\$1\"; echo asked; $hang" _ "$work/tried-$number" 2>&1 |
+        sed '1s/was stopped.*/was stopped/') ||
       { echo "self-test: FAIL: a try that hangs is not stopped and tried again (<: expected): $hang" >&2; exit 1; }
   done
 
@@ -90,28 +100,37 @@ EOF
     { echo "self-test: FAIL: apt-install.sh asks apt-get for something else (<: expected)" >&2; exit 1; }
 
   # No workflow asks a server with apt by itself: it would wait until the job's time limit.
-  ! grep -rnE '(apt-get|apt) +(-[^ ]+ +)*(update|install|upgrade)' .github ||
+  ! grep -rnE '(apt-get|apt) .*(update|install|upgrade)' .github ||
     { echo "self-test: FAIL: apt is not run through packaging/apt-install.sh" >&2; exit 1; }
 
   # Every image and every install goes through this script, with its limits. Without it a
-  # check still works, but with a single try: `docker run` downloads the image itself.
+  # check still works, but with a single try: `docker run` downloads the image itself. The
+  # job limits and the life of the container leave room for the tries, and apt in a container
+  # first finishes what a stopped try left.
   local steps
-  steps="$(grep -hoE 'bash packaging/(smoke-(linux|desktop)|apt-install)|"\$again" [0-9]+ [0-9]+ .*|try-again\.sh"? [0-9]+ [0-9]+ .*(pull|sh -c)' \
+  steps="$(grep -hoE 'timeout-minutes: .*ADR-0281|"\$IMAGE" sleep [0-9]+\)|dpkg --configure -a && apt-get update|bash packaging/(smoke-(linux|desktop)|apt-install)|"\$again" [0-9]+ [0-9]+ .*|try-again\.sh"? [0-9]+ [0-9]+ .*(pull|sh -c)' \
     .github/workflows/native-ci.yml .github/workflows/packaging.yml packaging/apt-install.sh \
     packaging/smoke-linux.sh packaging/smoke-desktop.sh)"
   diff - <(echo "$steps") <<'EOF' ||
+timeout-minutes: ${{ startsWith(matrix.os, 'ubuntu') && 70 || 45 }} # apt's tries: ADR-0281
 bash packaging/apt-install
 bash packaging/smoke-linux
+timeout-minutes: 70 # apt's tries: ADR-0281
 bash packaging/apt-install
+timeout-minutes: 75 # the tries of an install: ADR-0281
 bash packaging/apt-install
 try-again.sh 15 300 ${CONTAINER_ENGINE:-docker} pull
 bash packaging/smoke-linux
 try-again.sh 15 300 docker pull
 bash packaging/smoke-desktop
 bash packaging/apt-install
-"$again" 15 300 apt-get update
-"$again" 15 600 apt-get install -y --no-install-recommends --download-only "$@"
-try-again.sh" 60 660 "${ENGINE[@]}" exec "$CONTAINER" timeout -k 30 600 sh -c
+"$again" 15 1200 sh -c 'apt-get update && apt-get install -y --no-install-recommends --download-only "$@"' _ "$@"
+dpkg --configure -a && apt-get update
+"$IMAGE" sleep 5400)
+try-again.sh" 60 1260 "${ENGINE[@]}" exec "$CONTAINER" timeout -k 30 1200 sh -c
+dpkg --configure -a && apt-get update
+"$IMAGE" sleep 1800)
+dpkg --configure -a && apt-get update
 try-again.sh" 60 360 docker exec "$CONTAINER" timeout -k 30 300 sh -c
 EOF
     { echo "self-test: FAIL: an image or an install is not tried again (<: expected)" >&2; exit 1; }

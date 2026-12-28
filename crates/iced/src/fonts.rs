@@ -106,7 +106,7 @@ pub fn load_bundled() {
     });
 }
 
-/// A family that is like the built-in one with every letter twice as wide, so that a test can
+/// A family that is like the built-in one with every letter twice as large, so that a test can
 /// tell by the layout whether a text is in the font that was picked. Call this in a process of
 /// its own: the fonts are the same for the whole process.
 #[cfg(test)]
@@ -114,21 +114,14 @@ pub fn load_wide() -> &'static str {
     const NAME: &str = "Wide Test Font";
     load_bundled();
     let mut bytes = BUNDLED_FONT_FACES[0].to_vec();
-    let number = |b: &[u8], at: usize| usize::from(u16::from_be_bytes([b[at], b[at + 1]]));
-    let long = |b: &[u8], at: usize| number(b, at) << 16 | number(b, at + 2);
-    // The list of the tables, 16 bytes for each: its name, a checksum, its place and length.
-    let table = |b: &[u8], name: &[u8]| {
-        let entry = (0..number(b, 4)).map(|i| 12 + 16 * i);
-        let entry = entry.into_iter().find(|&at| &b[at..at + 4] == name);
-        long(b, entry.expect("the table") + 8)
-    };
-    // `hhea` says how many letters `hmtx` gives a width, in 4 bytes each.
-    let letters = number(&bytes, table(&bytes, b"hhea") + 34);
-    let widths = table(&bytes, b"hmtx");
-    for at in (0..letters).map(|i| widths + 4 * i) {
-        let width = u16::try_from(2 * number(&bytes, at)).expect("a width");
-        bytes[at..at + 2].copy_from_slice(&width.to_be_bytes());
-    }
+    // The list of the tables comes first, with the name of each, a checksum and its place. `head`
+    // says how many units the size of a letter has. With half of them, each letter is twice as
+    // large.
+    let entry = bytes.windows(4).position(|name| name == b"head");
+    let place = entry.expect("the table") + 8;
+    let head = u32::from_be_bytes(bytes[place..place + 4].try_into().unwrap()) as usize;
+    let units = u16::from_be_bytes([bytes[head + 18], bytes[head + 19]]);
+    bytes[head + 18..head + 20].copy_from_slice(&(units / 2).to_be_bytes());
     let mut system = iced_graphics::text::font_system().write().unwrap();
     let db = system.raw().db_mut();
     db.load_font_data(bytes);

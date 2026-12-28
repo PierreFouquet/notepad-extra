@@ -16,8 +16,8 @@ file of its own (#616).
 
 `Chrome`, a small `Copy` value, holds the interface font and the colours. Its methods make a text, a
 button, a text field, a dropdown and the layer that closes a menu. A part of the window asks for it
-once and hands it on. The font cannot be read from it, and a test reads the sources for a text, a
-field or a dropdown that is made elsewhere.
+once and hands it on. The font in it is private, so that no part makes a control of its own with it,
+and a test reads the sources for a text, a button, a field or a dropdown that is made elsewhere.
 
 A button takes its style from `theme.rs` as it is, such as `theme::ghost`. So the kinds of buttons
 stay listed in one place.
@@ -27,6 +27,8 @@ either, but each call passes it, and the colours for a field or a dropdown, one 
 
 ## Consequences
 
-- A change to all buttons, such as an explanation on those without words (#246), has one place.
+- A change to all buttons, such as the size of their text, has one place. An explanation on those
+  without words (#246) is more than that: iced puts it around the button, and each call has to say
+  the words.
 - A control that takes no font, such as a card or a bar, stays a style in `theme.rs`.
 - A new kind of control with text goes into `chrome.rs`, and into the test that reads the sources.

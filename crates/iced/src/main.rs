@@ -2869,8 +2869,8 @@ impl Shell {
 
         // While a menu is open, a see-through layer covers the whole window, and only the
         // menu is above it. A click beside the menu lands on that layer, which closes the
-        // menu and keeps the click to itself (#291). So no button lights up below it, and the
-        // wheel does not scroll the text.
+        // menu and keeps the click to itself (#291). It also hides the pointer from what is
+        // below, so no button lights up there, and the wheel does not scroll the text.
         let mut in_front = Vec::new();
         if menu_open {
             in_front.push(chrome.dismiss_layer(Message::MenusDismissed));
@@ -14679,8 +14679,11 @@ mod ui_tests {
     fn texts(shell: &Shell) -> Vec<(String, iced::Size)> {
         use iced_test::selector::Candidate;
 
+        // So wide that no text gets less room because another one needs more.
+        let size = iced::Size::new(8000.0, 1000.0);
+        let mut ui = Simulator::with_size(iced::Settings::default(), size, shell.view());
         let mut texts = Vec::new();
-        let _ = simulator(shell.view()).find(|found: Candidate<'_>| {
+        let _ = ui.find(|found: Candidate<'_>| {
             if let Candidate::Text {
                 content, bounds, ..
             } = found
@@ -14695,7 +14698,10 @@ mod ui_tests {
     }
 
     /// Every part of the window takes its controls from [`Chrome`], with the font that is set
-    /// now: with one whose letters are twice as wide, no text keeps its size.
+    /// now: with one whose letters are twice as large, no text keeps its size. What is in a field
+    /// or a dropdown is not among the texts. A text that is as wide as the room it gets, such as
+    /// a name in the list of tabs or the error line, changes with that room whatever its font is.
+    /// For those there is the test in `chrome.rs` that reads the sources.
     #[test]
     fn every_text_of_the_window_is_in_the_picked_font() {
         // The fonts are the same for the whole process, so this needs one of its own.
@@ -14703,23 +14709,60 @@ mod ui_tests {
             return;
         }
         let wide = fonts::load_wide();
-        let states: [(&str, &[Message]); 4] = [
-            ("find", &[Message::ToggleFind]),
-            ("About", &[Message::ToggleAbout]),
-            ("menu", &[Message::ContextMenuOpened]),
+        let changed = DiskMeta {
+            modified: None,
+            len: 9,
+            hash: 9,
+        };
+        let type_a_letter =
+            || Message::Edit(text_editor::Action::Edit(text_editor::Edit::Insert('!')));
+        let open_a_file = || file_read("/tmp/note.txt", read_as(b"hello"));
+        // Each part of the window that is not always there.
+        for (state, open) in [
             (
-                "question",
-                &[
-                    Message::Edit(text_editor::Action::Edit(text_editor::Edit::Insert('!'))),
-                    Message::Core(core::Message::QuitRequested),
-                ],
+                "find",
+                (&|s: &mut Shell| send([Message::ToggleFind], s)) as &dyn Fn(&mut Shell),
             ),
-        ];
-        for (state, messages) in states {
+            ("About", &|s| send([Message::ToggleAbout], s)),
+            ("menu", &|s| send([Message::ContextMenuOpened], s)),
+            ("list of tabs", &|s| {
+                send((0..20).map(|_| Message::Core(core::Message::NewTab)), s);
+                send([Message::ToggleTabsMenu], s);
+            }),
+            ("a file over the window", &|s| {
+                send([Message::FilesHovered], s)
+            }),
+            ("closing", &|s| {
+                send([type_a_letter()], s);
+                send([close_tab(s, 0)], s);
+            }),
+            ("quitting", &|s| {
+                let quit = Message::Core(core::Message::QuitRequested);
+                send([type_a_letter(), quit], s);
+            }),
+            ("large file", &|s| {
+                send([file_read("/tmp/huge.log", read_as(many_lines()))], s);
+            }),
+            ("overwriting", &|s| {
+                let question = PendingOverwrite {
+                    id: s.core.active_doc().id,
+                    title: "note.txt".into(),
+                    path: None,
+                    look: None,
+                };
+                s.ask(Question::Overwrite(question), false);
+            }),
+            ("changed file", &|s| {
+                send([open_a_file()], s);
+                send([checked(s, Some(changed)), type_a_letter()], s);
+            }),
+            ("deleted file", &|s| {
+                send([open_a_file()], s);
+                send([checked(s, None)], s);
+            }),
+        ] {
             let (mut shell, _) = Shell::new();
-            for message in messages {
-                let _ = shell.update(message.clone());
-            }
+            open(&mut shell);
             let normal = texts(&shell);
             let _ = shell.update(Message::Core(core::Message::SetUiFont(wide.into())));
             let broad = texts(&shell);

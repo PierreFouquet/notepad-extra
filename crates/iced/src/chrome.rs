@@ -181,7 +181,10 @@ mod tests {
     #[test]
     fn a_control_that_is_made_by_hand_is_noticed() {
         for made in [
-            "button(text(label).font(ui))",
+            "button(\"Save\")",
+            "iced::widget::button(name)",
+            "iced::widget::Text::new(name)",
+            "TextInput::new(\"Find\", q)",
             "row![text(\"a\")]",
             "widget::text(a)",
             "let f = text_input(\"Find\", q);",
@@ -194,6 +197,8 @@ mod tests {
         }
         for fine in [
             "chrome.text(label)",
+            "chrome.button(\"Save\", theme::ghost(t))",
+            "fn option_button(label: &str) {",
             "self.active_editor().text()",
             "licences::text()",
             "fn text(&self) -> String {",
@@ -217,8 +222,9 @@ mod tests {
         &source[..marks.find(starts_tests).unwrap_or(source.len())]
     }
 
-    /// The calls in `source`, above its tests, that make a text, a field or a dropdown without
-    /// [`Chrome`].
+    /// The calls in `source`, above its tests, that make a text, a button, a field or a dropdown
+    /// without [`Chrome`]. A string that stands in a row or a container as it is, such as
+    /// `row!["Name"]`, is not among them. The test of the window sees those.
     fn bare_controls(source: &str) -> Vec<String> {
         let code: String = above_the_tests(source)
             .lines()
@@ -227,7 +233,16 @@ mod tests {
             .join("\n");
         let is_name = |c: char| c.is_alphanumeric() || c == '_';
         let mut found = Vec::new();
-        for call in ["text(", "text_input(", "pick_list("] {
+        for call in [
+            "text(",
+            "button(",
+            "text_input(",
+            "pick_list(",
+            "Text::new(",
+            "Button::new(",
+            "TextInput::new(",
+            "PickList::new(",
+        ] {
             for (at, _) in code.match_indices(call) {
                 let before = &code[..at];
                 // A method, part of a longer name, the definition of a function, or one of

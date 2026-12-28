@@ -1,7 +1,7 @@
 # Large files
 
 Status: accepted
-Issue: #157, #80, #102, #126, #148
+Issue: #157, #80, #102, #126, #148, #260
 
 A very large file takes long to open and needs a lot of memory. The app says so and asks first, so
 that nobody sits in front of a frozen window and wonders why.
@@ -116,14 +116,15 @@ that nobody sits in front of a frozen window and wonders why.
 - When it asks: `tests::opening_a_many_line_file_asks_before_loading`,
   `tests::opening_a_many_megabyte_file_asks_before_loading`,
   `tests::opening_one_enormous_line_asks_before_loading`,
-  `tests::a_file_just_under_every_threshold_is_not_gated`,
+  `large_file::tests::a_file_just_under_every_threshold_is_not_gated`,
+  `large_file::tests::each_limit_is_reached_at_its_number_and_not_one_before`,
   `tests::an_ordinary_file_opens_without_asking`,
-  `tests::line_endings_count_the_lines_the_editor_shows`,
+  `large_file::tests::line_endings_count_the_lines_the_editor_shows`,
   `tests::reading_an_open_file_again_asks_first_if_it_is_large`.
 - What it says: `tests::a_cr_only_file_reports_its_real_line_count`,
   `tests::a_cr_joined_long_line_stays_gated_and_says_why`,
   `tests::a_cr_joined_file_over_the_size_gate_still_warns_about_the_long_line`,
-  `tests::only_lone_crs_that_make_the_long_line_change_the_phrasing`,
+  `large_file::tests::only_lone_crs_that_make_the_long_line_change_the_phrasing`,
   `tests::the_prompt_says_how_many_more_large_files_are_waiting`,
   `tests::the_prompt_fits_a_file_that_is_already_open`,
   `ui_tests::the_question_about_another_tab_warns_about_its_edits_and_hides_no_announcement`.
@@ -186,3 +187,4 @@ that nobody sits in front of a frozen window and wonders why.
 | #486 | All fonts are tried only once for each character that no font has. So a line of words with such characters, for example rare Chinese ones, no longer freezes the app for seconds | accepted |
 | #305 | The app ignores an answer that comes within about half a second after a question or message with buttons appears (ADR-0273). So a double click on `Open anyway` or `Load anyway` no longer answers for the next file too | accepted |
 | #305 | The question about a large file that was just opened or loaded again comes before one about something else, which waits until it is answered (ADR-0275) | accepted |
+| #260 | One part of the issue: the limits for a large file, what counts as a line and how the reason is put into words are in a file of their own, `crates/iced/src/large_file.rs`, not in `main.rs`. When the app asks and what it says do not change. The other parts of the issue come later | accepted |

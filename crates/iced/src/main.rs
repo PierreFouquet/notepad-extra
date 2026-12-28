@@ -78,6 +78,10 @@ mod failure;
 mod prefs_file;
 use prefs_file::PrefsFile;
 
+// When a file is large enough to ask before it opens (#102).
+mod large_file;
+use large_file::why_large;
+
 // The licences of the libraries in the app, which build.rs compresses (ADR-0277).
 mod licences;
 
@@ -651,21 +655,6 @@ impl Question {
     }
 }
 
-/// A file with this many lines or more opens only after the user agrees (#102,
-/// ADR-0048). When a text is loaded, `text_editor` shapes *every line* of it, which
-/// means finding the place of each character, and the first `update` lays them all out
-/// again. That takes about 56 µs and 37 KB of memory per line. Scrolling and editing
-/// are cheap afterwards.
-const LARGE_FILE_LINES: usize = 50_000;
-/// The same limit for the size of the decoded text (#102, #126). Shaping costs more the
-/// longer the lines are, so this catches files with fewer but longer lines (ADR-0048).
-const LARGE_FILE_BYTES: usize = 8 * 1024 * 1024;
-/// The same limit for a single line, in bytes (#102). One huge line opens *fast*, but
-/// then every edit shapes the whole line again (ADR-0048), and the core counts the
-/// words in it again (`Document::splice`, #126). The core only ends a line at `\n`, so
-/// the line is measured that way too, and a lone `\r` does not make it shorter (#148).
-const LARGE_FILE_LINE_BYTES: usize = 500_000;
-
 /// A file that is loaded only if the user says yes, because it is large (#102, #236) or
 /// because "Reopen as…" would throw away the unsaved changes of its tab (#212). It does
 /// not hold the text, because a yes loads what is in the file by then (#210).
@@ -677,24 +666,10 @@ struct PendingLoad {
     /// answer for two files. A later one comes too early for the next file ([`pause`]).
     id: u64,
     file: FileToRead,
-    /// What was measured, for the prompt. `None` if the file is not large.
-    scan: Option<LargeFileScan>,
+    /// What is large about it, for the prompt. `None` if the file is not large.
+    large: Option<String>,
     /// The file as it was read, to tell whether it is opened again (#410).
     disk: DiskMeta,
-}
-
-/// What [`large_file_scan`] measured in a text that is over one of the limits.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-struct LargeFileScan {
-    /// The size of the decoded text.
-    bytes: usize,
-    /// The lines the editor will show. A line ends at `\n`, at `\r\n` or at a lone
-    /// `\r`, because cosmic-text ends a line there too. So a file from classic Mac OS
-    /// (CR only) counts with its real number of lines, not as one (#148).
-    lines: usize,
-    /// A line is over the limit, but only for the core. The core ends lines at `\n`
-    /// alone, so for it lone `\r`s join lines that are short in the editor (#148).
-    cr_joined: bool,
 }
 
 /// A document whose save waits for an answer. The file has changed on disk since we
@@ -710,54 +685,6 @@ struct PendingOverwrite {
     look: Option<Look>,
 }
 
-/// Measure a decoded text against the limits for large files (#102), in one pass.
-/// Returns `Some` if the user should be asked first: at [`LARGE_FILE_LINES`] lines, at
-/// [`LARGE_FILE_BYTES`] bytes, or with a line of [`LARGE_FILE_LINE_BYTES`] bytes.
-/// Otherwise `None`, and the file opens at once. The lines are counted even if the size
-/// alone decides, because the prompt shows the number.
-///
-/// What a line is differs between the limits (#148, ADR-0048). The number of lines is
-/// that of the editor: [`str::lines`] ends a line at `\n` and `\r\n`, and the split
-/// below adds the lone `\r`. The longest line is that of the core, which ends lines
-/// only at `\n`. The line endings of this text are not unified yet, but `str::lines`
-/// already leaves out the `\r` of a `\r\n`, so the lengths are those that the core will
-/// see.
-fn large_file_scan(content: &str) -> Option<LargeFileScan> {
-    let mut lines = 0usize;
-    let mut longest = 0usize;
-    let mut longest_shown = 0usize;
-    if content.contains('\r') {
-        for line in content.lines() {
-            longest = longest.max(line.len());
-            for shown in line.split('\r') {
-                lines += 1;
-                longest_shown = longest_shown.max(shown.len());
-            }
-        }
-        // A lone `\r` at the very end finishes the last line, as a `\n` would. It does
-        // not start another one, so take back the empty piece that `split` gave.
-        if content.ends_with('\r') {
-            lines -= 1;
-        }
-    } else {
-        // Text without a `\r`, the usual case. One look at the whole text tells, and
-        // then each line does not have to be searched again.
-        for line in content.lines() {
-            lines += 1;
-            longest = longest.max(line.len());
-        }
-        longest_shown = longest;
-    }
-    let long_line = longest >= LARGE_FILE_LINE_BYTES;
-    (lines >= LARGE_FILE_LINES || long_line || content.len() >= LARGE_FILE_BYTES).then_some(
-        LargeFileScan {
-            bytes: content.len(),
-            lines,
-            cr_joined: long_line && longest_shown < LARGE_FILE_LINE_BYTES,
-        },
-    )
-}
-
 /// Whether loading `file` throws away unsaved changes, because it replaces the text of a
 /// tab that has some.
 fn loses_edits(core: &core::State, file: &FileToRead) -> bool {
@@ -766,12 +693,8 @@ fn loses_edits(core: &core::State, file: &FileToRead) -> bool {
 }
 
 /// What the bar for a waiting file says. If the file is not large, that is only what a
-/// yes loses (#212). For a large one (#102, ADR-0048) it is which limit the file is over,
-/// in words the user knows, and what opening it costs. With many lines it gives the
-/// lines and the size, and if only the size is over the limit, the size. One huge line
-/// is called that, because "1 lines" would mislead. If the core sees a huge line only
-/// because the line endings are lone `\r`s, the text says so, whichever limit the file
-/// is over (#148). `loses_edits` says whether a yes throws away unsaved edits, and
+/// yes loses (#212). For a large one (#102, ADR-0048) it is what is large about it and
+/// what opening it costs. `loses_edits` says whether a yes throws away unsaved edits, and
 /// `waiting` is the number of large files that come after this one.
 fn load_prompt(pending: &PendingLoad, loses_edits: bool, waiting: usize) -> String {
     let path = &pending.file.path;
@@ -779,29 +702,10 @@ fn load_prompt(pending: &PendingLoad, loses_edits: bool, waiting: usize) -> Stri
         || path.display().to_string(),
         |n| n.to_string_lossy().into_owned(),
     );
-    let Some(scan) = pending.scan else {
+    let Some(reason) = &pending.large else {
         return format!(
             "\u{201c}{name}\u{201d} has unsaved changes. Loading it again will lose them."
         );
-    };
-    // In MiB, like the limit `LARGE_FILE_BYTES`.
-    let size = format!("{:.1} MiB", scan.bytes as f64 / (1024.0 * 1024.0));
-    // On screen this is many short lines. Only the core has one long one.
-    const CR: &str =
-        "uses classic Mac OS (CR) line endings, which are edited as one very long line";
-    let scale = if scan.lines >= LARGE_FILE_LINES {
-        format!("has {} lines ({size})", scan.lines)
-    } else if scan.bytes >= LARGE_FILE_BYTES {
-        format!("is {size}")
-    } else if scan.cr_joined {
-        CR.to_string()
-    } else {
-        "has a very long line".to_string()
-    };
-    let cr = if scan.cr_joined && !scale.starts_with("uses") {
-        format!(" and {CR}")
-    } else {
-        String::new()
     };
     let cost = if pending.file.tab.is_none() {
         "Opening it may take a while and, for the largest files, use several GB of memory."
@@ -818,7 +722,7 @@ fn load_prompt(pending: &PendingLoad, loses_edits: bool, waiting: usize) -> Stri
         1 => " 1 more large file is waiting.".to_string(),
         n => format!(" {n} more large files are waiting."),
     };
-    format!("\u{201c}{name}\u{201d} {scale}{cr}. {cost}{edits}{queue}")
+    format!("\u{201c}{name}\u{201d} {reason}. {cost}{edits}{queue}")
 }
 
 /// The tabs of one frame (#70): the name of each, which ones are on the strip and which
@@ -1846,11 +1750,11 @@ impl Shell {
         // opened keep their order (#148). The text is dropped, and `LoadConfirmed` reads the
         // file again (#210).
         if !agreed {
-            let scan = large_file_scan(&content);
+            let large = why_large(&content);
             // Only "Reopen as…" decodes strictly. The bar with "Reload" has already said
             // that there are unsaved edits.
             let reopened = matches!(file.decode, core::Decode::Strict(_));
-            if scan.is_some() || (reopened && loses_edits(&self.core, &file)) {
+            if large.is_some() || (reopened && loses_edits(&self.core, &file)) {
                 let mut place = 0;
                 if file.tab.is_none() {
                     let opens =
@@ -1866,7 +1770,7 @@ impl Shell {
                 let pending = PendingLoad {
                     id: self.next_load_id,
                     file,
-                    scan,
+                    large,
                     disk,
                 };
                 self.next_load_id += 1;
@@ -2315,7 +2219,7 @@ impl Shell {
                 *unsaved = core.unsaved();
                 !unsaved.is_empty()
             }
-            Question::Load(load) => load.scan.is_some() || loses_edits(core, &load.file),
+            Question::Load(load) => load.large.is_some() || loses_edits(core, &load.file),
             Question::Overwrite(_) => true,
         });
     }
@@ -3108,7 +3012,7 @@ impl Shell {
         let ui = self.ui_font();
         let t = self.tokens();
         let loses_edits = loses_edits(&self.core, &pending.file);
-        let is_large = |q: &&Question| matches!(q, Question::Load(p) if p.scan.is_some());
+        let is_large = |q: &&Question| matches!(q, Question::Load(p) if p.large.is_some());
         let waiting = self.questions.iter().skip(1).filter(is_large).count();
         let prompt = load_prompt(pending, loses_edits, waiting);
         let label = if pending.file.tab.is_none() {
@@ -3831,6 +3735,7 @@ mod tests {
     //! Tests of the shell without a window or a GPU: they send messages and check the
     //! state.
     use super::*;
+    use crate::large_file::tests::{long_line, many_lines};
     use crate::text_editor::Position;
 
     impl Shell {
@@ -5092,36 +4997,19 @@ mod tests {
     // (#102), and 50,000 lines a quarter of that. So loading is tested with one long
     // line, which is shaped quickly, and asking with many lines that are only counted.
 
-    /// A text of `lines` lines, each `line_bytes` bytes long including its `\n`.
-    fn lines_of(lines: usize, line_bytes: usize) -> String {
-        format!("{}\n", "a".repeat(line_bytes - 1)).repeat(lines)
-    }
-
-    /// What the scan returns for `text` if it is large and has `lines` lines, none of
-    /// them long only because of `\r`.
-    fn scan(text: &str, lines: usize) -> LargeFileScan {
-        LargeFileScan {
-            bytes: text.len(),
-            lines,
-            cr_joined: false,
-        }
-    }
-
     #[test]
     fn opening_a_many_line_file_asks_before_loading() {
         let (mut shell, _) = Shell::new();
-        let big = "x\n".repeat(LARGE_FILE_LINES);
         // The lines are short, so only the limit for the *number of lines* is reached:
         // 100 KB is far below the limit for the size, and no line is near the one for a
         // single line.
-        assert!(big.len() < LARGE_FILE_BYTES);
+        let big = many_lines();
         let _ = shell.update(file_read("/tmp/huge.log", read_as(big)));
         // The file waits for the answer. Nothing is loaded or shaped.
         let pending = *shell
             .asks_to_load()
             .first()
             .expect("a many-line file arms the confirm bar");
-        assert_eq!(pending.scan.unwrap().lines, LARGE_FILE_LINES);
         assert_eq!(
             load_prompt(pending, false, 0),
             "\u{201c}huge.log\u{201d} has 50000 lines (0.1 MiB). Opening it may take a while \
@@ -5138,18 +5026,12 @@ mod tests {
         // the limit for the *size* is reached. More text costs more to shape: 200,000
         // lines of 60 bytes took 7.5 GB of memory (#126).
         let (mut shell, _) = Shell::new();
-        let wide = lines_of(40_000, 256);
-        assert!(wide.len() >= LARGE_FILE_BYTES && wide.len() < 2 * LARGE_FILE_BYTES);
+        let wide = format!("{}\n", "a".repeat(255)).repeat(40_000);
         let _ = shell.update(file_read("/tmp/wide.csv", read_as(wide)));
         let pending = *shell
             .asks_to_load()
             .first()
             .expect("a many-megabyte file arms the confirm bar");
-        assert_eq!(pending.scan.unwrap().lines, 40_000);
-        assert!(
-            pending.scan.unwrap().lines < LARGE_FILE_LINES,
-            "the line gate did not trip"
-        );
         assert_eq!(
             load_prompt(pending, false, 0),
             "\u{201c}wide.csv\u{201d} is 9.8 MiB. Opening it may take a while and, for the \
@@ -5166,14 +5048,12 @@ mod tests {
         // separate limit, although this is only 1 line (#102). 500 KB are below the
         // limit for the size, so only this one is reached.
         let (mut shell, _) = Shell::new();
-        let long = "a".repeat(LARGE_FILE_LINE_BYTES);
-        assert!(long.len() < LARGE_FILE_BYTES);
+        let long = long_line("a");
         let _ = shell.update(file_read("/tmp/oneline.txt", read_as(long)));
         let pending = *shell
             .asks_to_load()
             .first()
             .expect("an enormous single line arms the confirm bar");
-        assert_eq!(pending.scan.unwrap().lines, 1);
         assert_eq!(
             load_prompt(pending, false, 0),
             "\u{201c}oneline.txt\u{201d} has a very long line. Opening it may take a while \
@@ -5181,53 +5061,6 @@ mod tests {
         );
         assert_eq!(shell.active_editor().text().trim_end(), "");
         let _ = shell.view(); // the bar can be built, here with a long line
-    }
-
-    #[test]
-    fn a_file_just_under_every_threshold_is_not_gated() {
-        // First a text that is below all three limits: one line too few, almost the
-        // full size, and no long line. Then each limit is reached on its own. So if one
-        // is missing or compares the wrong way, its case fails. (This only calls the
-        // scan. Really shaping 50,000 lines in a debug build would take tens of
-        // seconds.)
-        let under_lines = LARGE_FILE_LINES - 1;
-        let line_bytes = (LARGE_FILE_BYTES - 1) / under_lines; // 167 → 8.35 MB total
-        let under = lines_of(under_lines, line_bytes);
-        assert!(under.len() < LARGE_FILE_BYTES);
-        assert_eq!(under.lines().count(), under_lines);
-        assert_eq!(large_file_scan(&under), None, "just under all three: opens");
-
-        // One line more reaches the limit for the lines.
-        let one_more_line = format!("{under}z\n");
-        assert!(one_more_line.len() < LARGE_FILE_BYTES);
-        assert_eq!(
-            large_file_scan(&one_more_line),
-            Some(scan(&one_more_line, LARGE_FILE_LINES))
-        );
-
-        // The missing bytes on the last line, which is still short, and as many lines
-        // as before. This reaches the limit for the size.
-        let pad = LARGE_FILE_BYTES - under.len();
-        assert!(pad + line_bytes < LARGE_FILE_LINE_BYTES);
-        let heavier = format!("{}{}\n", &under[..under.len() - 1], "b".repeat(pad));
-        assert_eq!(heavier.len(), LARGE_FILE_BYTES);
-        assert_eq!(heavier.lines().count(), under_lines);
-        assert_eq!(large_file_scan(&heavier), Some(scan(&heavier, under_lines)));
-
-        // One line as long as the limit for a single line, in place of the last 3,000
-        // short ones. That is fewer lines and fewer bytes than `under`, so only this
-        // limit can be reached.
-        let stretched = format!(
-            "{}{}\n",
-            &under[..under.len() - 3_000 * line_bytes],
-            "c".repeat(LARGE_FILE_LINE_BYTES)
-        );
-        assert!(stretched.len() < under.len());
-        assert_eq!(stretched.lines().count(), under_lines - 2_999);
-        assert_eq!(
-            large_file_scan(&stretched),
-            Some(scan(&stretched, under_lines - 2_999))
-        );
     }
 
     #[test]
@@ -5257,7 +5090,7 @@ mod tests {
         let path = ask_about_long_line(&mut shell, dir.path(), "oneline.txt");
         // Still over the limit, and longer than before. The user has said yes, so
         // nothing asks a second time.
-        let newer = "b".repeat(LARGE_FILE_LINE_BYTES + 1);
+        let newer = long_line("b") + "b";
         std::fs::write(&path, &newer).expect("change the file");
 
         let _ = shell.update(Message::LoadConfirmed(front_id(&shell)));
@@ -5306,10 +5139,7 @@ mod tests {
         // (#210). `/dev/null` is no normal file either, but reading it ends at once. So
         // this fails without the check, where a pipe would hang the test.
         let (mut shell, _) = Shell::new();
-        let _ = shell.update(file_read(
-            "/dev/null",
-            read_as("a".repeat(LARGE_FILE_LINE_BYTES)),
-        ));
+        let _ = shell.update(file_read("/dev/null", read_as(long_line("a"))));
         let _ = shell.update(Message::LoadConfirmed(front_id(&shell)));
         assert!(shell.asks_to_load().is_empty());
         assert!(shell.error.is_some(), "the error is shown");
@@ -5323,7 +5153,7 @@ mod tests {
         let dir = tempfile::tempdir().expect("tempdir");
         let path = dir.path().join("huge.log");
         let start = b"\xEF\xBB\xBF\xFF";
-        let bytes = [start, &[b'a'; LARGE_FILE_LINE_BYTES][..]].concat();
+        let bytes = [start, long_line("a").as_bytes()].concat();
         std::fs::write(&path, bytes).expect("write the file");
         drop_file(&mut shell, &path);
         assert_eq!(shell.asks_to_load().len(), 1);
@@ -5342,7 +5172,7 @@ mod tests {
             Question::Load(PendingLoad {
                 id: 0,
                 file: FileToRead::opening("/tmp/huge.log"),
-                scan: Some(scan("", LARGE_FILE_LINES)),
+                large: why_large(&many_lines()),
                 disk: DiskMeta {
                     modified: None,
                     len: 0,
@@ -5365,7 +5195,7 @@ mod tests {
     /// far as the question. One long line loads quickly, so a test can say yes to it.
     fn ask_about_long_line(shell: &mut Shell, dir: &Path, name: &str) -> PathBuf {
         let path = dir.join(name);
-        std::fs::write(&path, "a".repeat(LARGE_FILE_LINE_BYTES)).expect("write the file");
+        std::fs::write(&path, long_line("a")).expect("write the file");
         drop_file(shell, &path);
         path
     }
@@ -5391,10 +5221,7 @@ mod tests {
         // would neither open nor be mentioned (#148).
         let dir = tempfile::tempdir().expect("tempdir");
         let (mut shell, _) = Shell::new();
-        let _ = shell.update(file_read(
-            "/tmp/many.log",
-            read_as("x\n".repeat(LARGE_FILE_LINES)),
-        ));
+        let _ = shell.update(file_read("/tmp/many.log", read_as(many_lines())));
         let wide = ask_about_long_line(&mut shell, dir.path(), "wide.txt");
         assert_eq!(queued(&shell), [Path::new("/tmp/many.log"), &wide]);
 
@@ -5416,10 +5243,7 @@ mod tests {
         let dir = tempfile::tempdir().expect("tempdir");
         let (mut shell, _) = Shell::new();
         ask_about_long_line(&mut shell, dir.path(), "wide.txt");
-        let _ = shell.update(file_read(
-            "/tmp/many.log",
-            read_as("x\n".repeat(LARGE_FILE_LINES)),
-        ));
+        let _ = shell.update(file_read("/tmp/many.log", read_as(many_lines())));
         let _ = shell.update(Message::LoadConfirmed(front_id(&shell)));
         assert_eq!(shell.core.active_doc().title(), "wide.txt");
         assert_eq!(
@@ -5433,56 +5257,15 @@ mod tests {
     }
 
     #[test]
-    fn line_endings_count_the_lines_the_editor_shows() {
-        // cosmic-text ends a line at `\n`, at `\r\n` and also at a lone `\r`. So the
-        // same text costs the same to shape with each of them, and has to give the same
-        // number of lines (#148). Each case is right at the limit, so a count that is
-        // off by one gives another result.
-        for ending in ["\n", "\r\n", "\r"] {
-            let line = format!("x{ending}");
-            let ended = line.repeat(LARGE_FILE_LINES);
-            assert_eq!(
-                large_file_scan(&ended),
-                Some(scan(&ended, LARGE_FILE_LINES)),
-                "{ending:?}: a final line ending does not start another line"
-            );
-            let open = format!("{}x", line.repeat(LARGE_FILE_LINES - 1));
-            assert_eq!(
-                large_file_scan(&open),
-                Some(scan(&open, LARGE_FILE_LINES)),
-                "{ending:?}: an unterminated last line counts"
-            );
-            assert_eq!(
-                large_file_scan(&line.repeat(LARGE_FILE_LINES - 1)),
-                None,
-                "{ending:?}: one line under the gate"
-            );
-        }
-        // A lone `\r` right before a `\r\n` ends a line too: first "x", then an empty
-        // line.
-        let pair = "x\r\r\n";
-        let pairs = pair.repeat(LARGE_FILE_LINES / 2);
-        assert_eq!(
-            large_file_scan(&pairs),
-            Some(scan(&pairs, LARGE_FILE_LINES))
-        );
-        assert_eq!(
-            large_file_scan(&pair.repeat(LARGE_FILE_LINES / 2 - 1)),
-            None
-        );
-    }
-
-    #[test]
     fn a_cr_only_file_reports_its_real_line_count() {
         // A file from classic Mac OS: 600 KB in lines of 12 bytes that end in a lone
         // `\r`. For `str::lines` that is one line of 600 KB, but the editor shows
         // 50,000 short ones. So the prompt must not say "has a very long line" (#148).
         let (mut shell, _) = Shell::new();
-        let mac = "abcdefghijk\r".repeat(LARGE_FILE_LINES);
+        let mac = "abcdefghijk\r".repeat(50_000);
         assert_eq!(mac.len(), 600_000);
         let _ = shell.update(file_read("/tmp/mac.txt", read_as(mac)));
         let pending = *shell.asks_to_load().first().expect("gated");
-        assert_eq!(pending.scan.unwrap().lines, LARGE_FILE_LINES);
         assert_eq!(
             load_prompt(pending, false, 0),
             "\u{201c}mac.txt\u{201d} has 50000 lines (0.6 MiB) and uses classic Mac OS (CR) \
@@ -5503,8 +5286,6 @@ mod tests {
         let mac = "abcdefghijk\r".repeat(45_000);
         let _ = shell.update(file_read("/tmp/mac.txt", read_as(mac)));
         let pending = *shell.asks_to_load().first().expect("gated");
-        assert_eq!(pending.scan.unwrap().lines, 45_000);
-        assert!(pending.scan.unwrap().cr_joined);
         assert_eq!(
             load_prompt(pending, false, 0),
             "\u{201c}mac.txt\u{201d} uses classic Mac OS (CR) line endings, which are edited \
@@ -5544,14 +5325,14 @@ mod tests {
         let pending = PendingLoad {
             id: 0,
             file: FileToRead::opening("/tmp/huge.log"),
-            scan: Some(scan("", LARGE_FILE_LINES)),
+            large: why_large(&many_lines()),
             disk: DiskMeta {
                 modified: None,
                 len: 0,
                 hash: 0,
             },
         };
-        let base = "\u{201c}huge.log\u{201d} has 50000 lines (0.0 MiB). Opening it may take a \
+        let base = "\u{201c}huge.log\u{201d} has 50000 lines (0.1 MiB). Opening it may take a \
                     while and, for the largest files, use several GB of memory.";
         assert_eq!(load_prompt(&pending, false, 0), base);
         assert_eq!(
@@ -5572,14 +5353,14 @@ mod tests {
                 tab: Some(1),
                 ..FileToRead::opening("/tmp/huge.log")
             },
-            scan: Some(scan("", LARGE_FILE_LINES)),
+            large: why_large(&many_lines()),
             disk: DiskMeta {
                 modified: None,
                 len: 0,
                 hash: 0,
             },
         };
-        let base = "\u{201c}huge.log\u{201d} has 50000 lines (0.0 MiB). Loading it again may \
+        let base = "\u{201c}huge.log\u{201d} has 50000 lines (0.1 MiB). Loading it again may \
                     take a while and, for the largest files, use several GB of memory.";
         assert_eq!(load_prompt(&pending, false, 0), base);
         assert_eq!(
@@ -5600,35 +5381,12 @@ mod tests {
             read_as(format!("{}\r", "a".repeat(199)).repeat(42_000)),
         ));
         let pending = *shell.asks_to_load().first().expect("gated");
-        assert_eq!(pending.scan.unwrap().lines, 42_000);
         assert_eq!(
             load_prompt(pending, false, 0),
             "\u{201c}mac.txt\u{201d} is 8.0 MiB and uses classic Mac OS (CR) line endings, \
              which are edited as one very long line. Opening it may take a while and, for \
              the largest files, use several GB of memory."
         );
-    }
-
-    #[test]
-    fn only_lone_crs_that_make_the_long_line_change_the_phrasing() {
-        let half = "c".repeat(LARGE_FILE_LINE_BYTES / 2);
-        // Two lines that are short on screen, but one long line for the core, because
-        // of the lone `\r`.
-        assert_eq!(
-            large_file_scan(&format!("{half}\r{half}")),
-            Some(LargeFileScan {
-                bytes: LARGE_FILE_LINE_BYTES + 1,
-                lines: 2,
-                cr_joined: true,
-            })
-        );
-        // A line that is long on screen as well stays "a very long line", even if there
-        // are lone `\r`s elsewhere in the file.
-        let long = "c".repeat(LARGE_FILE_LINE_BYTES);
-        for (start, lines) in [("a\rb\n", 3), ("a\r", 2)] {
-            let text = format!("{start}{long}");
-            assert_eq!(large_file_scan(&text), Some(scan(&text, lines)));
-        }
     }
 
     // ---- Quitting and closing the window (#69) ----
@@ -7344,7 +7102,7 @@ mod tests {
         let (mut shell, _) = Shell::new();
         let id = open_file(&mut shell, path, "small");
         let _ = shell.update(Message::Core(core::Message::NewTab));
-        let big = "a".repeat(LARGE_FILE_LINE_BYTES);
+        let big = long_line("a");
         let _ = shell.update(reload_result(id, path, &big, disk));
         (shell, id)
     }
@@ -7357,7 +7115,7 @@ mod tests {
         // by then, and the tab gets that text (#210).
         let dir = tempfile::tempdir().expect("tempdir");
         let path = dir.path().join("grown.log");
-        let newer = "b".repeat(LARGE_FILE_LINE_BYTES);
+        let newer = long_line("b");
         std::fs::write(&path, &newer).expect("write the file");
         for disk in [true, false] {
             let (mut shell, id) = asking_to_load_again(path.to_str().unwrap(), disk);
@@ -7388,10 +7146,7 @@ mod tests {
         for path in ["/tmp/grown.log", "/tmp/other.log"] {
             let (mut shell, id) = asking_to_load_again("/tmp/grown.log", true);
             let question = front_id(&shell);
-            let _ = shell.update(file_read(
-                "/tmp/new.log",
-                read_as("b".repeat(LARGE_FILE_LINE_BYTES)),
-            ));
+            let _ = shell.update(file_read("/tmp/new.log", read_as(long_line("b"))));
             let _ = shell.update(Message::TabSelected(0));
             let _ = shell.update(Message::Edit(paste("mine ")));
             saved(&mut shell, id, path, changed_meta());
@@ -7413,7 +7168,7 @@ mod tests {
         let (mut shell, _) = Shell::new();
         let id = open_file(&mut shell, "/tmp/a.txt", "mine");
         saved(&mut shell, id, "/tmp/b.txt", changed_meta());
-        for text in ["old".to_string(), "a".repeat(LARGE_FILE_LINE_BYTES)] {
+        for text in ["old".to_string(), long_line("a")] {
             let _ = shell.update(reload_result(id, "/tmp/a.txt", &text, true));
             assert!(shell.asks_to_load().is_empty());
             assert_eq!(shell.core.active_doc().content(), "mine");
@@ -7444,10 +7199,7 @@ mod tests {
     fn a_question_about_loading_again_goes_when_its_tab_has_no_use_for_it() {
         // Closing the tab.
         let (mut shell, _) = asking_to_load_again("/tmp/grown.log", true);
-        let _ = shell.update(file_read(
-            "/tmp/new.log",
-            read_as("b".repeat(LARGE_FILE_LINE_BYTES)),
-        ));
+        let _ = shell.update(file_read("/tmp/new.log", read_as(long_line("b"))));
         let _ = shell.update(close_tab(&shell, 0));
         assert_eq!(
             queued(&shell),
@@ -7459,7 +7211,7 @@ mod tests {
         // again, or cannot be read.
         let (mut shell, id) = asking_to_load_again("/tmp/grown.log", false);
         let old = front_id(&shell);
-        let big = "b".repeat(LARGE_FILE_LINE_BYTES);
+        let big = long_line("b");
         let _ = shell.update(reload_result(id, "/tmp/grown.log", &big, false));
         assert_eq!(shell.asks_to_load().len(), 1);
         assert_ne!(front_id(&shell), old);
@@ -7535,7 +7287,7 @@ mod tests {
 
         // A large file is asked about in any case.
         let _ = shell.update(Message::Core(core::Message::Redo));
-        std::fs::write(&path, "a".repeat(LARGE_FILE_LINE_BYTES)).expect("change the file");
+        std::fs::write(&path, long_line("a")).expect("change the file");
         update_and_finish(&mut shell, reopen);
         let _ = shell.update(Message::Core(core::Message::Undo));
         assert_eq!(queued(&shell), [path.as_path()]);
@@ -7601,19 +7353,19 @@ mod tests {
         let dir = tempfile::tempdir().expect("tempdir");
         let path = dir.path().join("grown.txt");
         let mut shell = edited_file(&path, b"small");
-        std::fs::write(&path, "a".repeat(LARGE_FILE_LINE_BYTES)).expect("change the file");
+        std::fs::write(&path, long_line("a")).expect("change the file");
         update_and_finish(
             &mut shell,
             Message::Core(core::Message::ReopenAs("UTF-8".to_string())),
         );
         assert_eq!(queued(&shell), [path.as_path()]);
         assert!(
-            shell.asks_to_load()[0].scan.is_some(),
+            shell.asks_to_load()[0].large.is_some(),
             "it says that the file is large"
         );
         let _ = shell.update(Message::LoadConfirmed(front_id(&shell)));
         assert!(shell.asks_to_load().is_empty(), "nothing asks again");
-        assert_eq!(shell.core.active_doc().char_count(), LARGE_FILE_LINE_BYTES);
+        assert_eq!(shell.core.active_doc().char_count(), long_line("a").len());
     }
 
     #[test]
@@ -7622,10 +7374,7 @@ mod tests {
         let dir = tempfile::tempdir().expect("tempdir");
         let path = dir.path().join("cafe.txt");
         let mut shell = edited_file(&path, b"caf\xe9");
-        let _ = shell.update(file_read(
-            "/tmp/many.log",
-            read_as("x\n".repeat(LARGE_FILE_LINES)),
-        ));
+        let _ = shell.update(file_read("/tmp/many.log", read_as(many_lines())));
         // The second pick takes the place of the first.
         for encoding in ["ISO-8859-2", "ISO-8859-15"] {
             update_and_finish(
@@ -8836,7 +8585,7 @@ mod tests {
                 Question::Load(PendingLoad {
                     id,
                     file: FileToRead::opening(dir.path().join(name)),
-                    scan: Some(scan("", LARGE_FILE_LINES)),
+                    large: why_large(&many_lines()),
                     disk: DiskMeta {
                         modified: None,
                         len: 0,
@@ -8915,7 +8664,7 @@ mod tests {
         std::fs::create_dir(dir.path().join("sub")).expect("a folder");
         let (mut shell, _) = Shell::new();
         let wide = ask_about_long_line(&mut shell, dir.path(), "wide.txt");
-        std::fs::write(&wide, "b".repeat(LARGE_FILE_LINE_BYTES)).expect("change the file");
+        std::fs::write(&wide, long_line("b")).expect("change the file");
 
         // By the very same path the disk is not needed.
         drop_file(&mut shell, &wide);
@@ -8930,7 +8679,7 @@ mod tests {
         // Neither has a real path any more, and that does not make them one file.
         let (mut shell, _) = Shell::new();
         for path in ["/nowhere/a.txt", "/nowhere/b.txt"] {
-            let _ = shell.update(file_read(path, read_as("a".repeat(LARGE_FILE_LINE_BYTES))));
+            let _ = shell.update(file_read(path, read_as(long_line("a"))));
         }
         assert_eq!(shell.asks_to_load().len(), 2);
     }
@@ -8945,7 +8694,7 @@ mod tests {
         std::fs::write(&path, "old").expect("seed the file");
         let (mut shell, _) = Shell::new();
         drop_file(&mut shell, &path);
-        std::fs::write(&path, "a".repeat(LARGE_FILE_LINE_BYTES)).expect("change the file");
+        std::fs::write(&path, long_line("a")).expect("change the file");
         let id = shell.core.active_doc().id;
         update_and_finish(
             &mut shell,
@@ -9110,7 +8859,7 @@ mod tests {
         // that into the file. A file with a very long line is read by `Load anyway`.
         let dir = tempfile::tempdir().expect("tempdir");
         let path = dir.path().join("cafe.txt");
-        for tail in [String::new(), "a".repeat(LARGE_FILE_LINE_BYTES)] {
+        for tail in [String::new(), long_line("a")] {
             std::fs::write(&path, "café").expect("write the file");
             let (mut shell, _) = Shell::new();
             drop_file(&mut shell, &path);
@@ -11202,10 +10951,7 @@ mod tests {
             update_and_finish(&mut shell, Message::Core(core::Message::SaveRequested));
             assert_eq!(overwrite_question(&shell), Some(first));
             if waits {
-                let _ = shell.update(file_read(
-                    "/tmp/a.log",
-                    read_as("x\n".repeat(LARGE_FILE_LINES)),
-                ));
+                let _ = shell.update(file_read("/tmp/a.log", read_as(many_lines())));
             }
             let ended = finish(slow);
             assert_eq!(text_in(&path).as_deref(), Some("a second tab!"));
@@ -11232,10 +10978,7 @@ mod tests {
             std::fs::write(&path, "their newer text").expect("change the file");
             // Another question comes before the app has looked at the file.
             let look = shell.update(Message::Core(core::Message::SaveRequested));
-            let _ = shell.update(file_read(
-                "/tmp/a.log",
-                read_as("x\n".repeat(LARGE_FILE_LINES)),
-            ));
+            let _ = shell.update(file_read("/tmp/a.log", read_as(many_lines())));
             let look = finish(look);
             deliver(&mut shell, look);
             if changes_again {
@@ -11955,7 +11698,7 @@ mod tests {
                 Question::Load(load) if load.file.tab.is_none() => {
                     format!("open {}", name(&load.file.path))
                 }
-                Question::Load(load) if load.scan.is_none() => {
+                Question::Load(load) if load.large.is_none() => {
                     format!("reopen {}", name(&load.file.path))
                 }
                 Question::Load(load) => format!("load {}", name(&load.file.path)),
@@ -12028,10 +11771,7 @@ mod tests {
         }
 
         fn large(name: &str) -> Message {
-            file_read(
-                format!("/tmp/{name}"),
-                read_as("x\n".repeat(LARGE_FILE_LINES)),
-            )
+            file_read(format!("/tmp/{name}"), read_as(many_lines()))
         }
 
         /// Tab `id` is closed with `Save`, and nothing asks about its file.
@@ -12612,7 +12352,7 @@ mod tests {
                     34 | 35 => large(["one.log", "two.log", "three.log"][file]),
                     36 if doc.path.is_some() => {
                         let path = path_of(&self.shell, id);
-                        let text = "x\n".repeat(LARGE_FILE_LINES);
+                        let text = many_lines();
                         reload_result(id, path.to_str().unwrap(), &text, true)
                     }
                     37 if active.path.is_some() => {
@@ -12721,6 +12461,7 @@ mod ui_tests {
         GONE, close_tab, file_read, file_read_again, keep, read_as, update_and_finish, watched,
     };
     use super::*;
+    use crate::large_file::tests::{long_line, many_lines};
     use iced::window;
     use iced_test::runtime::user_interface::{Cache, UserInterface};
     use iced_test::{Simulator, simulator};
@@ -13704,10 +13445,7 @@ mod ui_tests {
                 ("quitting", Message::Core(core::Message::QuitRequested)),
                 ("another program", checked(&shell, Some(changed))),
                 ("overwriting", Message::Core(core::Message::SaveRequested)),
-                (
-                    "a large file",
-                    read(read_as("x\n".repeat(LARGE_FILE_LINES))),
-                ),
+                ("a large file", read(read_as(many_lines()))),
                 ("an error", read(Err("it is gone".into()))),
                 ("a file dragged over the window", Message::FilesHovered),
                 ("a new size of the window", Message::WindowResized(640.0)),
@@ -13829,7 +13567,7 @@ mod ui_tests {
         // The user cancels, so the text is never shaped and the test stays fast,
         // although the limit and the Cancel button are the real ones.
         let (mut shell, _) = Shell::new();
-        let big = "x\n".repeat(LARGE_FILE_LINES);
+        let big = many_lines();
         let _ = shell.update(file_read("/tmp/huge.log", read_as(big)));
         assert!(
             !shell.asks_to_load().is_empty(),
@@ -13861,7 +13599,7 @@ mod ui_tests {
         // here, which would take many seconds with 50,000 lines in a debug build.
         let dir = tempfile::tempdir().expect("tempdir");
         let path = dir.path().join("oneline.txt");
-        let long = "a".repeat(LARGE_FILE_LINE_BYTES);
+        let long = long_line("a");
         std::fs::write(&path, &long).expect("write the file");
         let (mut shell, _) = Shell::new();
         let _ = shell.update(file_read(path, read_as(long)));
@@ -13881,7 +13619,7 @@ mod ui_tests {
         );
         assert_eq!(
             shell.active_editor().text().trim_end().len(),
-            LARGE_FILE_LINE_BYTES,
+            long_line("a").len(),
             "Open anyway loaded the whole line into the editor"
         );
     }
@@ -13892,8 +13630,8 @@ mod ui_tests {
         // one, and say how many others there are (#148).
         let (mut shell, _) = Shell::new();
         for (path, big) in [
-            ("/tmp/huge.log", "x\n".repeat(LARGE_FILE_LINES)),
-            ("/tmp/oneline.txt", "a".repeat(LARGE_FILE_LINE_BYTES)),
+            ("/tmp/huge.log", many_lines()),
+            ("/tmp/oneline.txt", long_line("a")),
         ] {
             let _ = shell.update(file_read(path, read_as(big)));
         }
@@ -13914,13 +13652,10 @@ mod ui_tests {
         // one.
         let dir = tempfile::tempdir().expect("tempdir");
         let path = dir.path().join("oneline.txt");
-        let long = "a".repeat(LARGE_FILE_LINE_BYTES);
+        let long = long_line("a");
         std::fs::write(&path, &long).expect("write the file");
         let (mut shell, _) = Shell::new();
-        for (path, big) in [
-            (Path::new("/tmp/huge.log"), "x\n".repeat(LARGE_FILE_LINES)),
-            (&path, long),
-        ] {
+        for (path, big) in [(Path::new("/tmp/huge.log"), many_lines()), (&path, long)] {
             let _ = shell.update(file_read(path, read_as(big)));
         }
 
@@ -13988,7 +13723,7 @@ mod ui_tests {
             })]);
             let _ = ui.simulate(simulator::click());
         };
-        for text in ["hello".to_string(), "a".repeat(LARGE_FILE_LINE_BYTES)] {
+        for text in ["hello".to_string(), long_line("a")] {
             let shell = shell_asking_to_reopen("/tmp/note.txt", text);
             let window = || {
                 let size = iced::Size::new(1024.0, 420.0);
@@ -14140,7 +13875,7 @@ mod ui_tests {
             id,
             path,
             core::Decode::Keep(core::FileEncoding::default()),
-            read_as("a".repeat(LARGE_FILE_LINE_BYTES)),
+            read_as(long_line("a")),
         ));
         shell
     }
@@ -14166,12 +13901,12 @@ mod ui_tests {
     fn load_anyway_button_reloads_a_large_file() {
         let dir = tempfile::tempdir().expect("tempdir");
         let path = dir.path().join("note.txt");
-        std::fs::write(&path, "a".repeat(LARGE_FILE_LINE_BYTES)).expect("write the file");
+        std::fs::write(&path, long_line("a")).expect("write the file");
         let mut shell = shell_asking_to_reload(path.to_str().unwrap());
         let mut ui = after_the_pause(simulator(shell.view()));
         ui.click("Load anyway").expect("the Load anyway button");
         send(ui.into_messages(), &mut shell);
-        assert_eq!(shell.active_editor().text().len(), LARGE_FILE_LINE_BYTES);
+        assert_eq!(shell.active_editor().text().len(), long_line("a").len());
         let mut ui = simulator(shell.view());
         assert!(ui.find("Load anyway").is_err(), "the question is gone");
         assert!(ui.find("Reload").is_err(), "and so is the announcement");

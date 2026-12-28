@@ -8,13 +8,9 @@
 //!    reading and writing files ([`core::io`]), the window title. What comes of them
 //!    goes back to the core as new messages.
 //!
-//! Each tab has its own editor buffer, a [`text_editor::Content`] stored by
-//! [`TabId`] (#94, ADR-0041). The active tab's buffer is the one on screen. Switching
-//! tabs shows another buffer, so every tab keeps its caret and its scroll position. A
-//! buffer is only rebuilt when the core says that it has put another text into the
-//! document ([`Effect::TextReplaced`], after a reload or a reopen). Undo, redo, replace
-//! and the text operations change the buffer in place: see
-//! [`Shell::apply_edit_to_buffer`] (#137, ADR-0252).
+//! Each tab has its own editor buffer ([`buffers`], #94, ADR-0041). The active tab's
+//! buffer is the one on screen. Switching tabs shows another buffer, so every tab keeps
+//! its caret and its scroll position.
 //!
 //! The shell never decides what happens, so [`Shell::apply_core`] and most of the rest
 //! can be tested below without a window.
@@ -47,7 +43,10 @@ use std::sync::{Arc, OnceLock};
 // (#34) and more added. The `text_editor` function, `Cursor` and `Position` are the
 // same as in iced.
 mod text_editor;
-use text_editor::{BracketHighlight, Cursor, Position, text_editor};
+
+mod buffers;
+use buffers::{Buffers, Readouts};
+use text_editor::{BracketHighlight, Cursor, text_editor};
 
 // Fonts (#61, ADR-0061): the one font family that is built into the app, and the way
 // from the name of a family, picked or saved, to an `iced::Font`.
@@ -795,150 +794,6 @@ struct LargeFileScan {
     cr_joined: bool,
 }
 
-/// The (line, byte column) just after `text`, if `text` begins at `start`. Only for
-/// text without a `\r`, where the core and the buffer have the same lines.
-fn end_of(start: Position, text: &str) -> Position {
-    match text.rfind('\n') {
-        None => Position {
-            line: start.line,
-            column: start.column + text.len(),
-        },
-        Some(last) => Position {
-            line: start.line + text.matches('\n').count(),
-            column: text.len() - last - 1,
-        },
-    }
-}
-
-/// Where [`editor_position`] puts an offset between the two bytes of a line ending
-/// (`\r\n`, `\n\r`), where the caret cannot be (#153).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Round {
-    /// At the end of the line's text. This is for the start of a selection, which then
-    /// still covers the offset.
-    Back,
-    /// At the start of the next line. This is for the end of a selection, or a caret.
-    Forward,
-}
-
-/// The position in `editor` of byte `offset` of `doc`'s text, which is the text
-/// `editor` holds. Without a `\r`, both have the same lines, and the line index finds
-/// the place in O(log n) (#126). With a `\r`, only the buffer knows its own lines, and
-/// going through them takes O(lines) (#153, ADR-0027). With the line index, the caret
-/// could land past the end of a line, and the next key press would panic inside
-/// cosmic-text.
-fn editor_position(
-    doc: &core::Document,
-    editor: &text_editor::Content,
-    offset: usize,
-    round: Round,
-) -> Position {
-    if !doc.has_cr() {
-        let (line, column) = doc.line_col_of(offset);
-        return Position { line, column };
-    }
-    match editor.position_of(offset) {
-        (position, 0) => position,
-        (position, _) if round == Round::Back => position,
-        (position, _) => Position {
-            line: position.line + 1,
-            column: 0,
-        },
-    }
-}
-
-/// The byte offset in `doc`'s text of `position` in `editor`, which holds that text. It
-/// is the reverse of [`editor_position`] and has the same two ways (#153).
-fn doc_offset(doc: &core::Document, editor: &text_editor::Content, position: Position) -> usize {
-    if doc.has_cr() {
-        editor.offset_of(position)
-    } else {
-        doc.offset_at(position.line, position.column)
-    }
-}
-
-/// Where the caret is, and what is selected if anything is, as byte offsets in `doc`'s
-/// text, which `editor` holds. The selection goes from its start to its end. The caret
-/// can be in the middle of it, for example after a triple-click (#220).
-fn caret_and_selection(
-    doc: &core::Document,
-    editor: &text_editor::Content,
-) -> (usize, Option<(usize, usize)>) {
-    let at = editor.cursor().position;
-    let caret = doc_offset(doc, editor, at);
-    // An end on the caret's own line is found from the caret. In text with a `\r`, each
-    // use of `doc_offset` walks the lines again (ADR-0027).
-    let offset = |end: Position| {
-        if end.line == at.line {
-            caret - at.column + end.column
-        } else {
-            doc_offset(doc, editor, end)
-        }
-    };
-    let selection = editor
-        .selection_bounds()
-        .map(|(start, end)| (offset(start), offset(end)));
-    (caret, selection)
-}
-
-/// Where an edit goes in a buffer that still holds the text from before it, for text
-/// with a `\r` (#153): the start, the end of the text to remove, and the text to
-/// insert. Both positions come from the buffer's own lines
-/// ([`text_editor::Content::position_of`]), because the core's line index does not know
-/// the breaks at `\r`.
-///
-/// The core compares bytes, so an edit can begin or end between the two bytes of a
-/// `\r\n` or `\n\r`, where the caret cannot be. Then the whole line ending is replaced,
-/// and the byte of it that should stay is inserted again. That byte is read from
-/// `text`, the core's text after the edit: before `edit.at` and after the inserted text
-/// nothing has changed.
-fn cr_edit_span(
-    content: &text_editor::Content,
-    text: &str,
-    edit: core::Edit,
-) -> (Position, Position, String) {
-    let (start, back) = content.position_of(edit.at);
-    let removed_to = edit.at + edit.removed.len();
-    let (removed_end, ahead) = match content.position_of(removed_to) {
-        (end, 0) => (end, 0),
-        (end, _) => {
-            let next = Position {
-                line: end.line + 1,
-                column: 0,
-            };
-            (next, content.offset_of(next) - removed_to)
-        }
-    };
-    let inserted_to = edit.at + edit.inserted.len();
-    let inserted = [
-        &text[edit.at - back..edit.at],
-        edit.inserted.as_str(),
-        &text[inserted_to..inserted_to + ahead],
-    ]
-    .concat();
-    (start, removed_end, inserted)
-}
-
-/// Replace the text from `start` to `removed_end` in the buffer with `inserted`
-/// (ADR-0252). Both positions are those from before the edit. The caret is then at the
-/// end of `inserted`, until the core's [`Effect::RevealRange`] says where it goes.
-fn splice_buffer(
-    content: &mut text_editor::Content,
-    start: Position,
-    removed_end: Position,
-    inserted: String,
-) {
-    content.move_to(Cursor {
-        position: removed_end,
-        selection: (removed_end != start).then_some(start),
-    });
-    content.perform(text_editor::Action::Edit(if inserted.is_empty() {
-        text_editor::Edit::Delete
-    } else {
-        text_editor::Edit::Paste(Arc::new(inserted))
-    }));
-}
-
 /// A document whose save waits for an answer. The file has changed on disk since we
 /// loaded or saved it (#51, ADR-0271), or some of its bytes could not be read (#214,
 /// ADR-0224), so the core sent [`Effect::ConfirmOverwrite`] instead of writing.
@@ -1063,70 +918,6 @@ fn load_prompt(pending: &PendingLoad, loses_edits: bool, waiting: usize) -> Stri
     format!("\u{201c}{name}\u{201d} {scale}{cr}. {cost}{edits}{queue}")
 }
 
-/// What [`Shell::view`] shows that depends on the caret. It is worked out **once after
-/// a message**, and `view` only reads it (#126, ADR-0162).
-///
-/// `view` runs after every batch of messages, even when only the pointer moved over the
-/// editor. So it must not work this out itself: [`core::brackets::match_at`] walks from
-/// the caret to the matching bracket. If there is none, it walks to the end of the
-/// document, or to its start for a closing bracket.
-/// (The caret blinks every 500 ms. That redraws the widgets that are there, with their
-/// `draw` and `layout`, and does not run `view`.)
-///
-/// The caret only moves in [`Shell::dispatch`], through `Content::perform` or
-/// `move_to`. The document, the active tab, the language and the encoding only change
-/// through `apply_core`. So [`Shell::update`] works this out again after every message
-/// that can change any of them, and not after the others (see there).
-#[derive(Debug, Clone, PartialEq)]
-struct Readouts {
-    /// What the status bar shows for the active document (#37/#55).
-    status: core::StatusBar,
-    /// The bracket pair next to the caret (#41), in the widget's coordinates, or
-    /// `None` when the caret touches no bracket or something is selected (#363).
-    bracket: Option<BracketHighlight>,
-}
-
-impl Readouts {
-    /// Work out both for `doc` and its editor buffer. This needs no renderer, so tests
-    /// can call it. The widget counts in lines and byte columns, the core in bytes.
-    /// [`caret_and_selection`] gives what [`core::status()`] and
-    /// [`core::brackets::match_at`] take, and [`editor_position`] turns the brackets
-    /// back. With the document's line index that is O(1) and O(log n) (#126), but not
-    /// if the text holds a `\r` (#153).
-    ///
-    /// If the text holds a `\r`, only the editor knows its lines, so their numbers come
-    /// from there (ADR-0223).
-    fn of(doc: &core::Document, editor: &text_editor::Content) -> Self {
-        let (caret, selection) = caret_and_selection(doc, editor);
-        let to_pos = |off: usize| editor_position(doc, editor, off, Round::Back);
-        let status = if doc.has_cr() {
-            let at = editor.cursor().position;
-            let before_caret = &doc.content()[caret - at.column..caret];
-            core::StatusBar {
-                line: at.line + 1,
-                column: before_caret.chars().count() + 1,
-                lines: editor.line_count(),
-                // Asked about byte 0, the core has no column to count. Its line can be
-                // the whole text up to the caret.
-                ..core::status(doc, 0, selection)
-            }
-        } else {
-            core::status(doc, caret, selection)
-        };
-        let bracket = match selection {
-            None => core::brackets::match_at(doc.content(), caret),
-            Some(_) => None,
-        };
-        Readouts {
-            status,
-            bracket: bracket.map(|m| BracketHighlight {
-                here: to_pos(m.here),
-                partner: m.partner.map(to_pos),
-            }),
-        }
-    }
-}
-
 /// The tabs of one frame (#70): the name of each, which ones are on the strip and which
 /// behind `▾ N more`. Worked out once per [`Shell::view`], for [`Shell::tab_strip`] and
 /// for [`Shell::tabs_overflow_menu`] (ADR-0162). A tab without unsaved changes borrows
@@ -1145,11 +936,10 @@ struct TabSplit<'a> {
 /// the editor buffers, the last error and which bars and menus are open.
 struct Shell {
     core: core::State,
-    /// The editor buffer of each tab, by [`TabId`] (#94, ADR-0041). It also holds that
-    /// tab's caret and scroll position. [`Shell::sync_editor_cache`] keeps exactly one
-    /// for each document in `core.docs`. So there is always one for the active tab,
-    /// which [`Shell::active_editor`] relies on.
-    editors: HashMap<TabId, text_editor::Content>,
+    /// The editor buffer of each tab, with its caret and scroll position.
+    /// [`Shell::sync_editor_cache`] keeps one for each document in `core.docs`. So
+    /// there is always one for the active tab, which [`Shell::active_editor`] relies on.
+    buffers: Buffers,
     title: String,
     error: Option<String>,
     /// The text of the go-to-line field. It becomes a number only when it is submitted.
@@ -1280,21 +1070,17 @@ impl Shell {
         #[cfg(test)]
         fonts::load_bundled();
         let core = core::State::default();
-        // Store the buffer of the first document here, because `active_editor` needs
-        // one even before the first `apply_core` (#94).
-        let mut editors = HashMap::new();
-        editors.insert(
-            core.active_doc().id,
-            text_editor::Content::with_text(core.active_doc().content()),
-        );
+        // `active_editor` needs the first buffer even before the first `apply_core` (#94).
+        let mut buffers = Buffers::default();
+        buffers.sync(&core.docs);
         let title = window_title(&core);
         // The first frame is drawn before any `update`, so the readouts have to be
         // there already (#126).
-        let readouts = Readouts::of(core.active_doc(), &editors[&core.active_doc().id]);
+        let readouts = buffers.readouts(core.active_doc());
         (
             Shell {
                 core,
-                editors,
+                buffers,
                 title,
                 error: None,
                 goto_input: String::new(),
@@ -1444,18 +1230,12 @@ impl Shell {
     /// `apply_core`, [`Shell::sync_editor_cache`] adds one for each document in
     /// `core.docs` that lacks it, and the active document is one of them.
     fn active_editor(&self) -> &text_editor::Content {
-        self.editors
-            .get(&self.core.active_doc().id)
-            .expect("active tab has an editor buffer")
+        self.buffers.get(self.core.active_doc().id)
     }
 
-    /// The same buffer as [`Shell::active_editor`], to be changed. The `id` is copied
-    /// first, so that `core` is no longer borrowed when `editors` is.
+    /// The same buffer as [`Shell::active_editor`], to be changed.
     fn active_editor_mut(&mut self) -> &mut text_editor::Content {
-        let id = self.core.active_doc().id;
-        self.editors
-            .get_mut(&id)
-            .expect("active tab has an editor buffer")
+        self.buffers.get_mut(self.core.active_doc().id)
     }
 
     fn dispatch(&mut self, message: Message) -> Task<Message> {
@@ -1960,17 +1740,13 @@ impl Shell {
                 self.replace(core::Message::ReplaceAll { selection })
             }
             Message::GoToSubmit => match self.goto_input.trim().parse::<usize>() {
-                // Only the editor knows the lines of text with a `\r` (ADR-0223).
-                Ok(line) if self.core.active_doc().has_cr() => {
-                    let editor = self.active_editor_mut();
-                    let line = line.clamp(1, editor.line_count()) - 1;
-                    editor.move_to(Cursor {
-                        position: Position { line, column: 0 },
-                        selection: None,
-                    });
-                    Task::none()
+                Ok(line) => {
+                    if self.buffers.go_to_line(self.core.active_doc(), line) {
+                        Task::none()
+                    } else {
+                        self.apply_core(core::Message::GoToLine(line))
+                    }
                 }
-                Ok(line) => self.apply_core(core::Message::GoToLine(line)),
                 Err(_) => Task::none(), // not a number: do nothing
             },
 
@@ -2359,99 +2135,31 @@ impl Shell {
         }
     }
 
-    /// Bring the editor buffers in line with the core's documents (#94, ADR-0041), in
-    /// two steps. Both are skipped if there is already one buffer for each document
-    /// (#126).
-    ///
-    /// 1. **Remove** the buffers of closed tabs, so that they do not pile up, and the
-    ///    questions whether to load their files again (#236) or to overwrite them (#313).
-    /// 2. **Create** a buffer for each tab that has none, from its document's text: a
-    ///    new tab, an opened file, the first document, or one whose buffer was dropped
-    ///    for [`Effect::TextReplaced`]. A tab that has a buffer keeps it, with its
-    ///    caret and scroll position, even when it becomes the active one.
-    ///
-    /// Undo, redo, replace and the text operations need no new buffer. They reach it as
-    /// an exact edit ([`Shell::apply_edit_to_buffer`], #137). Neither does `Edited`,
-    /// whose text *came from* the editor.
+    /// Bring the editor buffers in line with the core's documents. When a tab has been
+    /// opened or closed, or lacks its buffer, also drop the questions whether to load a
+    /// closed tab's file again (#236) or to overwrite it (#313). This runs for every
+    /// message to the core, so it does nothing else then (#126).
     fn sync_editor_cache(&mut self) {
-        // The usual case (#126): as many buffers as documents, and every document has
-        // one. The ids are unique, so nothing is missing and nothing is left over. That
-        // is so for every message that opens or closes no tab. This runs for *every*
-        // message to the core, even for each key press, so it must not build the
-        // `HashSet` that step 1 needs.
-        let in_step = self.editors.len() == self.core.docs.len()
-            && self
-                .core
-                .docs
-                .iter()
-                .all(|d| self.editors.contains_key(&d.id));
-        if !in_step {
-            // 1. Remove the buffers of closed tabs, and the questions about them.
-            let live: HashSet<TabId> = self.core.docs.iter().map(|d| d.id).collect();
-            self.editors.retain(|id, _| live.contains(id));
+        if self.buffers.sync(&self.core.docs) {
+            let docs = &self.core.docs;
+            let is_open = |id| docs.iter().any(|d| d.id == id);
             self.questions
-                .retain(|q| q.tab_of_file().is_none_or(|id| live.contains(&id)));
-
-            // 2. Create a buffer for each tab that has none.
-            for doc in &self.core.docs {
-                self.editors
-                    .entry(doc.id)
-                    .or_insert_with(|| text_editor::Content::with_text(doc.content()));
-            }
+                .retain(|q| q.tab_of_file().is_none_or(is_open));
         }
-    }
-
-    /// Make the edit that the core has made to document `id` (undo, redo, replace, a
-    /// text operation) in that tab's editor buffer too (#137, ADR-0252).
-    ///
-    /// The buffer still holds the text from before the edit. If that text has no `\r`,
-    /// its lines are those of the core's text. Then the line index finds the start of
-    /// the edit in O(log n), and the removed text itself tells where the end is. The
-    /// old text has no `\r` if neither the document now nor the removed text has one.
-    /// That costs a look at a flag and at the removed text, O(edit). With a `\r`, both
-    /// ends come from the buffer's own lines ([`cr_edit_span`], #153, ADR-0027).
-    fn apply_edit_to_buffer(&mut self, id: TabId, edit: core::Edit) {
-        let Some(doc) = self.core.docs.iter().find(|d| d.id == id) else {
-            return;
-        };
-        let Some(content) = self.editors.get_mut(&id) else {
-            return;
-        };
-        let (start, removed_end, inserted) = if doc.has_cr() || edit.removed.contains('\r') {
-            cr_edit_span(content, doc.content(), edit)
-        } else {
-            let (line, column) = doc.line_col_of(edit.at);
-            let start = Position { line, column };
-            (start, end_of(start, &edit.removed), edit.inserted)
-        };
-        splice_buffer(content, start, removed_end, inserted);
     }
 
     /// What is selected in the active document, as byte offsets with the caret second. If
     /// nothing is selected, both are the caret.
     fn selection(&self) -> (usize, usize) {
-        let editor = self.active_editor();
-        let (caret, selection) = caret_and_selection(self.core.active_doc(), editor);
-        let (start, end) = selection.unwrap_or((caret, caret));
-        // The caret can be in the middle of selected lines (#220), so ask the editor at which
-        // end it is. After a triple click both ends are the clicked place, and the caret goes
-        // to the end (#331).
-        let Cursor {
-            position: at,
-            selection: anchor,
-        } = editor.cursor();
-        let backwards = anchor.is_some_and(|a| (at.line, at.column) < (a.line, a.column));
-        if backwards {
-            (end, start)
-        } else {
-            (start, end)
-        }
+        self.buffers.selection(self.core.active_doc())
     }
 
     /// The current match, if it is still what is selected in the editor.
     fn selected_match(&self) -> Option<core::find::Match> {
         let current = self.core.find.current?;
-        (self.cursor_at(current.start, current.end) == self.active_editor().cursor())
+        let doc = self.core.active_doc();
+        self.buffers
+            .is_selected(doc, current.start, current.end)
             .then_some(current)
     }
 
@@ -2460,18 +2168,6 @@ impl Shell {
     fn search_from(&self) -> (usize, usize) {
         self.selected_match()
             .map_or_else(|| self.selection(), |m| (m.start, m.end))
-    }
-
-    /// The caret of the editor at byte `end`, with everything from `start` selected.
-    fn cursor_at(&self, start: usize, end: usize) -> Cursor {
-        let doc = self.core.active_doc();
-        let editor = self.active_editor();
-        let round = |back| if back { Round::Back } else { Round::Forward };
-        Cursor {
-            position: editor_position(doc, editor, end, round(end < start)),
-            selection: (start != end)
-                .then(|| editor_position(doc, editor, start, round(start < end))),
-        }
     }
 
     /// The text that is selected in the editor, if it is within one line.
@@ -2636,24 +2332,22 @@ impl Shell {
                 Task::future(async move { write.await.unwrap_or(failed) })
             }
             Effect::TextReplaced { id } => {
-                self.editors.remove(&id);
-                self.sync_editor_cache();
+                if let Some(doc) = self.core.docs.iter().find(|d| d.id == id) {
+                    self.buffers.load(doc);
+                }
                 Task::none()
             }
             Effect::ApplyEdit { id, edit } => {
-                self.apply_edit_to_buffer(id, edit);
+                if let Some(doc) = self.core.docs.iter().find(|d| d.id == id) {
+                    self.buffers.apply(doc, edit);
+                }
                 Task::none()
             }
             // Select a range of bytes in the editor, or only move the caret if the
-            // range is empty, as for go-to-line. The core counts in the same text that
-            // the editor holds. `editor_position` turns the offsets into the widget's
-            // lines and columns. It uses the line index and does not read the text
-            // (#126), but if the text holds a `\r`, it goes through the buffer's own
-            // lines (#153). The range is shown also if it is already selected (#284).
+            // range is empty, as for go-to-line. The range is shown also if it is
+            // already selected (#284).
             Effect::RevealRange { start, end } => {
-                let cursor = self.cursor_at(start, end);
-                self.active_editor_mut().move_to(cursor);
-                self.active_editor().show_caret();
+                self.buffers.reveal(self.core.active_doc(), start, end);
                 // Without a match, only what was selected before can still be selected, after
                 // `All` or a text operation. So the note stays as it is.
                 if self.core.find.current == Some(core::find::Match { start, end }) {
@@ -2711,7 +2405,7 @@ impl Shell {
     }
 
     /// What the status bar shows for the active document (#37, #55). [`Shell::update`]
-    /// has worked it out after the last message ([`Readouts::of`]). This only reads it,
+    /// has worked it out after the last message ([`Buffers::readouts`]). This only reads it,
     /// so `view` may call it on every frame (#126).
     fn status(&self) -> &core::StatusBar {
         &self.readouts.status
@@ -2735,7 +2429,7 @@ impl Shell {
     /// or change the document. [`Shell::boot_with`] calls it too, because the files it
     /// opens go straight to `dispatch`.
     fn refresh_readouts(&mut self) {
-        self.readouts = Readouts::of(self.core.active_doc(), self.active_editor());
+        self.readouts = self.buffers.readouts(self.core.active_doc());
     }
 
     /// Look again what is unsaved for the question about quitting (#448), and take back
@@ -4397,6 +4091,7 @@ mod tests {
     //! Tests of the shell without a window or a GPU: they send messages and check the
     //! state.
     use super::*;
+    use crate::text_editor::Position;
 
     impl Shell {
         /// The tab that the window asks about closing.
@@ -5242,40 +4937,40 @@ mod tests {
         let first = shell.core.active_doc().id;
         let _ = shell.update(Message::Core(core::Message::NewTab));
         let second = shell.core.active_doc().id;
-        let ids = |shell: &Shell| {
-            let mut ids: Vec<TabId> = shell.editors.keys().copied().collect();
+        let ids = |shell: &mut Shell| {
+            let mut ids: Vec<TabId> = shell.buffers.map().keys().copied().collect();
             ids.sort_unstable();
             ids
         };
-        assert_eq!(ids(&shell), vec![first, second]);
+        assert_eq!(ids(&mut shell), vec![first, second]);
 
         // A buffer without a document is removed with the next message. `FindClosed`
         // changes nothing in the core here, but it goes through all of `apply_core`.
-        shell.editors.insert(u64::MAX, content_of("ghost"));
+        shell.buffers.map().insert(u64::MAX, content_of("ghost"));
         let _ = shell.update(Message::Core(core::Message::FindClosed));
-        assert_eq!(ids(&shell), vec![first, second], "an orphan is pruned");
+        assert_eq!(ids(&mut shell), vec![first, second], "an orphan is pruned");
 
         // A missing buffer is made again from the document's text.
-        shell.editors.remove(&first);
+        shell.buffers.map().remove(&first);
         let _ = shell.update(Message::Core(core::Message::FindClosed));
         assert_eq!(
-            ids(&shell),
+            ids(&mut shell),
             vec![first, second],
             "a missing one is recreated"
         );
 
         // As many buffers as documents, but one belongs to no document and one is
         // missing. Comparing only the numbers would not notice that.
-        let stray = shell.editors.remove(&first).expect("recreated above");
-        shell.editors.insert(u64::MAX, stray);
+        let stray = shell.buffers.map().remove(&first).expect("recreated above");
+        shell.buffers.map().insert(u64::MAX, stray);
         let _ = shell.update(Message::Core(core::Message::FindClosed));
         assert_eq!(
-            ids(&shell),
+            ids(&mut shell),
             vec![first, second],
             "a swapped key is reconciled, not mistaken for in-step"
         );
         assert_eq!(
-            shell.editors[&first].text().trim_end(),
+            shell.buffers.get(first).text().trim_end(),
             "",
             "the buffer comes back from the (blank) document, not the stray"
         );
@@ -5938,7 +5633,7 @@ mod tests {
         assert!(shell.asks_to_load().is_empty());
         assert!(shell.error.is_some(), "the refusal is shown");
         assert_eq!(shell.core.docs[0].content(), "small");
-        assert_eq!(shell.editors[&id].text(), "small");
+        assert_eq!(shell.buffers.get(id).text(), "small");
     }
 
     #[cfg(unix)]
@@ -7123,107 +6818,12 @@ mod tests {
 
     // ---- Edits by the core, made in the buffer in place (#137) ----
 
-    /// A buffer that holds `text`, with the caret at `line` and `column`.
-    fn buffer_at(text: &str, (line, column): (usize, usize)) -> text_editor::Content {
-        let mut content = content_of(text);
-        content.move_to(Cursor {
-            position: Position { line, column },
-            selection: None,
-        });
-        content
-    }
-
     fn caret_of(content: &text_editor::Content) -> ((usize, usize), Option<(usize, usize)>) {
         let c = content.cursor();
         (
             (c.position.line, c.position.column),
             c.selection.map(|p| (p.line, p.column)),
         )
-    }
-
-    fn core_edit(at: usize, removed: &str, inserted: &str) -> core::Edit {
-        core::Edit {
-            at,
-            removed: removed.to_string(),
-            inserted: inserted.to_string(),
-        }
-    }
-
-    #[test]
-    fn splicing_an_edit_rewrites_exactly_its_span() {
-        // Replace over several lines, delete over several lines, insert lines:
-        // afterwards the buffer holds exactly the core's text.
-        let cases = [
-            ("abc\ndef\nghi", core_edit(1, "bc\nd", "X")),
-            ("abc\ndef\nghi", core_edit(2, "c\ndef\ng", "")),
-            ("abc\ndef", core_edit(3, "", "\nnew\nlines")),
-            ("abc", core_edit(0, "abc", "x\ny")),
-            ("", core_edit(0, "", "fresh")),
-            ("tab\tsé\nש", core_edit(4, "sé", "SÉ")),
-        ];
-        for (text, edit) in cases {
-            let mut expected = text.to_string();
-            edit.apply(&mut expected);
-            let mut content = content_of(text);
-            let (line, column) = core::find::line_col_of(&expected, edit.at);
-            let start = Position { line, column };
-            let removed_end = end_of(start, &edit.removed);
-            splice_buffer(&mut content, start, removed_end, edit.inserted.clone());
-            assert_eq!(content.text(), expected, "{edit:?} on {text:?}");
-        }
-    }
-
-    #[test]
-    fn splicing_an_edit_into_text_with_a_cr_follows_the_buffers_own_lines() {
-        // The editor ends a line at a lone `\r`, and takes `\r\n` and `\n\r` as one
-        // line ending each. So the place of the edit has to come from the buffer's own
-        // lines. The core can end an edit in the middle of such a pair, where the caret
-        // cannot be. Then the whole line ending is replaced (#153).
-        let cases = [
-            // Lone CRs (a CR-only file): the edit is on the editor's line 2.
-            ("one\rtwo\rthree", core_edit(8, "three", "3")),
-            // Removes the `\n` of a `\r\n`, so it begins inside the line ending.
-            ("one\r\ntwo", core_edit(4, "\n", " ")),
-            // Removes the `\r` of a `\r\n`, so it ends inside the line ending.
-            ("one\r\ntwo", core_edit(3, "\r", "")),
-            // Inserts between the two bytes of a `\n\r`.
-            ("a\n\rb", core_edit(2, "", "X")),
-            // Begins inside one `\r\n` and ends inside the next.
-            ("a\r\n\r\nb", core_edit(2, "\n\r", "")),
-            (
-                "mixed\r\nendings\nhere\rand\n\rthere",
-                core_edit(15, "here\rand", "H"),
-            ),
-            ("x\ry\rz", core_edit(1, "\r", "\n\r\n")),
-        ];
-        for (text, edit) in cases {
-            let mut expected = text.to_string();
-            edit.apply(&mut expected);
-            let mut content = content_of(text);
-            let (start, removed_end, inserted) = cr_edit_span(&content, &expected, edit.clone());
-            splice_buffer(&mut content, start, removed_end, inserted);
-            assert_eq!(content.text(), expected, "{edit:?} on {text:?}");
-        }
-
-        // The buffer's lines depend on how the text was typed, and not only on the
-        // text. Enter at the start of "b" leaves `\r` and `\n` as two line endings. So
-        // offset 2 begins a line here. If the buffer were built from "a\r\nb", offset 2
-        // would be inside one `\r\n`.
-        let mut content = buffer_at("a\rb", (1, 0));
-        content.perform(text_editor::Action::Edit(text_editor::Edit::Enter));
-        assert_eq!(content.text(), "a\r\nb");
-        assert_eq!(content.line_count(), 3);
-        let (start, removed_end, inserted) = cr_edit_span(&content, "a\rb", core_edit(2, "\n", ""));
-        assert_eq!(
-            (start, removed_end, inserted.as_str()),
-            (
-                Position { line: 1, column: 0 },
-                Position { line: 2, column: 0 },
-                ""
-            )
-        );
-        splice_buffer(&mut content, start, removed_end, inserted);
-        assert_eq!(content.text(), "a\rb");
     }
 
     #[test]
@@ -7693,6 +7293,7 @@ mod tests {
         //! The selection that the shell works out is the text that the editor copies (#220).
         //! The status bar and Go to line count the lines that the editor shows (#155).
         use super::*;
+        use crate::buffers::tests::check_places;
         use proptest::prelude::*;
 
         #[derive(Debug, Clone)]
@@ -7830,15 +7431,9 @@ mod tests {
                     let editor = shell.active_editor();
                     let text = editor.text();
                     prop_assert_eq!(&text, doc.content(), "after {}", shown);
-                    // The caret has to give an offset in the core's text that splits
-                    // its line just where the caret does, and that offset has to give
-                    // the same position again (#153).
+                    check_places(doc, editor, &shown)?;
                     let caret = editor.cursor().position;
-                    let offset = doc_offset(doc, editor, caret);
                     let line = editor.line(caret.line).expect("the caret's line");
-                    prop_assert!(text.is_char_boundary(offset), "after {}", shown);
-                    prop_assert!(text[..offset].ends_with(&line.text[..caret.column]), "after {}", shown);
-                    prop_assert!(text[offset..].starts_with(&line.text[caret.column..]), "after {}", shown);
                     let column = line.text[..caret.column].chars().count();
                     prop_assert_eq!(
                         line_numbers(&shell),
@@ -7849,23 +7444,6 @@ mod tests {
                         let line = line.min(editor.line_count()) - 1;
                         prop_assert_eq!(caret, Position { line, column: 0 }, "after {}", shown);
                     }
-                    prop_assert_eq!(
-                        editor_position(doc, editor, offset, Round::Forward),
-                        caret,
-                        "after {}", shown
-                    );
-                    // What counts as selected is the text that the editor would copy
-                    // (#220). It copies every line ending as `\n`, so with a `\r` in
-                    // the text, compare without the line endings.
-                    let breaks: &[char] = if doc.has_cr() { &['\r', '\n'] } else { &[] };
-                    let (_, selection) = caret_and_selection(doc, editor);
-                    let selected = selection.map_or("", |(start, end)| &text[start..end]);
-                    let no_breaks = |s: &str| s.replace(breaks, "");
-                    prop_assert_eq!(
-                        no_breaks(selected),
-                        no_breaks(&editor.selection().unwrap_or_default()),
-                        "after {}", shown
-                    );
                 }
             }
         }
@@ -7896,8 +7474,9 @@ mod tests {
 
         /// The caret of each tab's buffer.
         fn carets(shell: &Shell) -> HashMap<TabId, Position> {
-            let buffers = shell.editors.iter();
-            buffers.map(|(id, c)| (*id, c.cursor().position)).collect()
+            let ids = shell.core.docs.iter().map(|doc| doc.id);
+            ids.map(|id| (id, shell.buffers.get(id).cursor().position))
+                .collect()
         }
 
         proptest! {
@@ -7943,9 +7522,9 @@ mod tests {
                             Some(id)
                         }
                     };
-                    prop_assert_eq!(shell.editors.len(), shell.core.docs.len(), "after {}", shown);
+                    prop_assert_eq!(shell.buffers.map().len(), shell.core.docs.len(), "after {}", shown);
                     for doc in &shell.core.docs {
-                        let buffer = &shell.editors[&doc.id];
+                        let buffer = shell.buffers.get(doc.id);
                         prop_assert_eq!(buffer.text(), doc.content(), "after {}", shown);
                         if let Some(caret) = before.get(&doc.id)
                             && moved != Some(doc.id)
@@ -8022,7 +7601,7 @@ mod tests {
             inserted: "!".to_string(),
         };
         let _ = shell.run_effect(Effect::ApplyEdit { id, edit }, false);
-        assert_eq!(shell.editors[&id].text(), "one!");
+        assert_eq!(shell.buffers.get(id).text(), "one!");
         assert_eq!(shell.active_editor().text(), "two");
     }
 
@@ -8061,7 +7640,7 @@ mod tests {
             (0, 1),
             "the surviving tab's buffer was not rebuilt"
         );
-        assert_eq!(shell.editors.len(), 1, "no buffer for the closed tab");
+        assert_eq!(shell.buffers.map().len(), 1, "no buffer for the closed tab");
     }
 
     /// A shell with two tabs, the file at `path` and an active blank one. The first tab's
@@ -8102,7 +7681,7 @@ mod tests {
                 Some(&watch::fingerprint(&path, newer.as_bytes())),
                 "the next change is compared with the text in the tab (disk = {disk})"
             );
-            assert_eq!(shell.editors[&id].text(), doc.content());
+            assert_eq!(shell.buffers.get(id).text(), doc.content());
             assert_eq!(shell.core.active_doc().content(), "");
         }
     }
@@ -8240,7 +7819,7 @@ mod tests {
         let doc = &shell.core.docs[0];
         assert_eq!((doc.content(), doc.dirty()), ("été", false));
         assert_eq!(doc.encoding.label(), "ISO-8859-2");
-        assert_eq!(shell.editors[&doc.id].text(), "été");
+        assert_eq!(shell.buffers.get(doc.id).text(), "été");
     }
 
     #[test]
@@ -12213,7 +11792,7 @@ mod tests {
             assert!(shell.error.is_some());
             let tabs = shell.core.docs.iter();
             let tabs: Vec<_> = tabs
-                .map(|d| (d.title(), d.dirty(), shell.editors[&d.id].text()))
+                .map(|d| (d.title(), d.dirty(), shell.buffers.get(d.id).text()))
                 .collect();
             let shown = |text: &str| text.to_string();
             assert_eq!(

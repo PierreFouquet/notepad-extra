@@ -487,8 +487,8 @@ fn caret_x(glyphs: &[LayoutGlyph], rtl: bool, column: usize, line_end: usize) ->
 
 // NOTEPAD-EXTRA(#41)
 /// The brackets to highlight (#41). Like iced's `Cursor`, a position is a line and a byte
-/// column in it. The shell gets it from the core's byte offset with `editor_position`
-/// (#153).
+/// column in it. The shell gets it from the core's byte offsets
+/// ([`crate::buffers`], #153).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct BracketHighlight {
     /// The bracket next to the caret.
@@ -3398,7 +3398,7 @@ mod tests {
         let id = shell.core.active_doc().id;
         // What a frame does: the editor scrolls until a moved caret is visible.
         let frame = |shell: &mut Shell| {
-            let editor = &mut shell.editors.get_mut(&id).unwrap().0.get_mut().editor;
+            let editor = &mut shell.buffers.get_mut(id).0.get_mut().editor;
             editor.update(
                 Size::new(400.0, 200.0),
                 iced_core::Font::default(),
@@ -3414,7 +3414,7 @@ mod tests {
             line: 1_000,
             column: 0,
         };
-        shell.editors.get_mut(&id).unwrap().move_to(Cursor {
+        shell.buffers.get_mut(id).move_to(Cursor {
             position: caret,
             selection: None,
         });
@@ -3437,7 +3437,7 @@ mod tests {
         // Every line changes, so the edit goes from the first line to the last (#281, #344).
         let _ = shell.update(Message::FindQueryChanged("line".into()));
         let _ = shell.update(Message::ReplaceQueryChanged("row  ".into()));
-        shell.editors.get_mut(&id).unwrap().move_to(Cursor {
+        shell.buffers.get_mut(id).move_to(Cursor {
             position: caret,
             selection: None,
         });
@@ -3460,13 +3460,16 @@ mod tests {
                 column: 0,
             }),
         };
-        shell.editors.get_mut(&id).unwrap().move_to(upwards);
+        shell.buffers.get_mut(id).move_to(upwards);
         for label in ["lowercase", "Reverse Lines"] {
             let _ = shell.update(Message::SelectTextOp(label.into()));
             assert_eq!(frame(&mut shell), scrolled, "the view moved after {label}");
-            assert_eq!(shell.editors[&id].cursor(), upwards, "after {label}");
+            assert_eq!(shell.buffers.get(id).cursor(), upwards, "after {label}");
         }
-        assert_eq!(shell.editors[&id].text(), shell.core.active_doc().content());
+        assert_eq!(
+            shell.buffers.get(id).text(),
+            shell.core.active_doc().content()
+        );
     }
 
     // --- Scrollbar inputs (#126) ---

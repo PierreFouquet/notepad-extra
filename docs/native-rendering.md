@@ -50,8 +50,8 @@ The core works out what to show, and the shell draws it (ADR-0004):
 - **Line numbers and the caret's line:** these depend only on the layout, so the widget does them alone.
   The width of the strip comes from the core (`geometry::gutter_width`, ADR-0070).
 - **Moving the caret:** find, replace and go-to-line send `Effect::RevealRange` with byte offsets. Use
-  `editor_position` and `doc_offset` in `main.rs` to convert between offsets and editor positions, and do
-  not work out columns yourself. Text with a `\r` needs special care, and they take it (ADR-0027).
+  `Buffers` (`crates/iced/src/buffers.rs`), which knows where an offset is in the editor, and do not work
+  out columns yourself. Text with a `\r` needs special care, and it takes it (ADR-0027).
 
 ## Why something is not redrawn
 

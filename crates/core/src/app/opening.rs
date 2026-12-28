@@ -151,7 +151,6 @@ fn show_new_document(state: &mut State, doc: Document) {
 
 #[cfg(test)]
 mod tests {
-    use super::super::test_support::read_again;
     use super::super::test_support::*;
     use super::super::{DiskStatus, update};
     use super::*;
@@ -178,6 +177,15 @@ mod tests {
         assert_eq!(s.active_doc().title(), "hello.rs");
         assert_eq!(s.active_doc().language(), "Rust");
         assert!(!s.active_doc().dirty());
+    }
+
+    #[test]
+    fn the_fingerprint_of_a_loaded_file_is_kept() {
+        let mut s = State::default();
+        let m = meta(7, 3);
+        load_with_meta(&mut s, "/t/a.txt", "abc", m);
+        assert_eq!(s.active_doc().disk_meta(), Some(&m));
+        assert_eq!(s.active_doc().disk_status, DiskStatus::InSync);
     }
 
     #[test]
@@ -346,6 +354,52 @@ mod tests {
         update(&mut s, write_done(&save));
         let titles: Vec<_> = s.docs.iter().map(Document::title).collect();
         assert_eq!(titles, ["blank.txt", "a.txt"]);
+    }
+
+    #[test]
+    fn a_save_of_the_blank_tab_does_not_reach_the_file_that_took_its_place() {
+        let mut s = State::default();
+        let blank = s.active_doc().id;
+        update(&mut s, Message::SaveRequested);
+        load(&mut s, "/tmp/a.txt", "a");
+        assert_eq!(
+            save_as(&mut s, blank, "/tmp/note.txt"),
+            [],
+            "nothing is written"
+        );
+        assert_eq!(s.docs.len(), 1);
+        assert_eq!(s.active_doc().title(), "a.txt");
+
+        // If the empty text is being written when the file comes, the blank tab stays.
+        let mut s = State::default();
+        let blank = s.active_doc().id;
+        let save = save_as(&mut s, blank, "/tmp/note.txt");
+        load(&mut s, "/tmp/a.txt", "a");
+        update(&mut s, write_done(&save));
+        let tabs: Vec<_> = (s.docs.iter())
+            .map(|d| (d.title().into_owned(), d.content()))
+            .collect();
+        assert_eq!(tabs, [("note.txt".into(), ""), ("a.txt".into(), "a")]);
+    }
+
+    #[test]
+    fn a_file_takes_the_place_of_a_blank_tab_only_if_that_is_alone() {
+        let mut s = State::default();
+        update(&mut s, Message::NewTab);
+        load(&mut s, "/t/a.txt", "a");
+        assert_eq!(s.docs.len(), 3);
+    }
+
+    #[test]
+    fn a_file_that_is_read_again_during_its_save_is_unsaved_even_if_its_tab_is_not_active() {
+        // The file gets the text of the save, and the tab has another one by then.
+        let mut s = State::default();
+        load(&mut s, "/t/a.txt", "a");
+        let id = s.active_doc().id;
+        type_and_save(&mut s, "mine");
+        load(&mut s, "/t/b.txt", "b");
+        loaded_again(&mut s, id, false);
+        assert!(s.is_unsaved(id));
     }
 
     #[test]
@@ -523,10 +577,10 @@ mod tests {
         // The message names the file that was read, also if another tab is active.
         let id = s.active_doc().id;
         assert!(errors(&load(&mut s, "/t/fine.txt", "fine")).is_empty());
-        let fx = read_again(&mut s, id, true);
+        let fx = loaded_again(&mut s, id, true);
         assert_eq!(errors(&fx).len(), 1);
         assert!(errors(&fx)[0].starts_with("Parts of \u{201c}old.txt\u{201d} could not be read "));
-        assert!(errors(&read_again(&mut s, id, false)).is_empty());
+        assert!(errors(&loaded_again(&mut s, id, false)).is_empty());
     }
 
     const LICENCES: &str = "Licences\nof others\n";

@@ -1,9 +1,10 @@
 //! Closing tabs and quitting in the core (#31, #69). [`apply`](super::apply) hands each of their
 //! messages to one function here.
 //!
-//! If something is unsaved, a tab closes and the app quits only after the user has answered. Both
-//! wait for the saves that have not ended. The writing itself, and the question about
-//! overwriting a file, are in [`saving`](super::saving).
+//! A tab with unsaved changes closes only after the user has answered, and the app quits without a
+//! question only if no tab has any. A tab waits for its own save, but not after "Don't Save". The
+//! app waits for every save (ADR-0249). The writing itself, and the question about overwriting a
+//! file, are in [`saving`](super::saving).
 
 #[cfg(doc)]
 use super::Message;
@@ -814,6 +815,25 @@ mod tests {
             let fx = update(&mut s, write_done(&save));
             assert_eq!((asked(&fx), has_quit(&fx)), (next, id == b));
         }
+    }
+
+    #[test]
+    fn a_save_that_was_held_back_does_not_end_the_wait_for_another_tab() {
+        let mut s = State::default();
+        load_with_meta(&mut s, "/t/clean.txt", "old", meta(1, 3));
+        let clean = s.active_doc().id;
+        let of_clean = update(&mut s, Message::SaveRequested);
+        update(&mut s, Message::NewTab);
+        update(&mut s, Message::Edited("scratch".into()));
+        let untitled = s.active_doc().id;
+        let fx = update(&mut s, Message::QuitSaveAll);
+        assert_eq!(fx, [Effect::PickSavePath { id: untitled }]);
+        let fx = update(&mut s, held_back(&of_clean, Ok(meta(2, 9))));
+        assert_eq!(asked(&fx), [clean]);
+        // The file picker is still open, so the app does not ask about its tab again.
+        let save = overwrite(&mut s, clean, None);
+        assert_eq!(update(&mut s, write_done(&save)), []);
+        assert!(has_quit(&saved(&mut s, untitled, "/t/new.txt")));
     }
 
     #[test]
@@ -2404,12 +2424,6 @@ mod tests {
 
     #[test]
     fn no_text_is_lost_in_the_same_random_saves_as_every_time() {
-        // The coverage check runs the test above with one case only (ADR-0105).
-        use proptest::strategy::ValueTree;
-        let mut runner = proptest::test_runner::TestRunner::deterministic();
-        for _ in 0..2000 {
-            let steps = steps().new_tree(&mut runner).unwrap().current();
-            play(&steps).unwrap_or_else(|e| panic!("{e} after {steps:?}"));
-        }
+        check_the_same_rows(2000, steps(), |steps| play(&steps));
     }
 }

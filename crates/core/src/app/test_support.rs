@@ -1,8 +1,10 @@
-//! What the tests of `app` and of its modules share: messages that the shell would send
-//! and what the effects say.
+//! What the tests of `app` and of its modules share: messages that the shell would send,
+//! what the user does, tabs that are in a certain state, and what the effects say.
 
 use super::saving::file_of;
 use super::*;
+use proptest::strategy::{Strategy, ValueTree};
+use proptest::test_runner::{TestCaseError, TestRunner};
 
 /// The file at `path` was read and holds `content`, as UTF-8 and without a byte that
 /// could not be read. `disk` is its fingerprint.
@@ -154,6 +156,20 @@ pub(super) const GONE: Result<DiskMeta, Look> = Err(GONE_LOOK);
 
 pub(super) const GONE_LOOK: Look = Err(ErrorKind::NotFound);
 
+/// The document, the file, the text and the encoding of the first write in `fx`.
+fn first_write(fx: &[Effect]) -> (TabId, PathBuf, String, FileEncoding) {
+    match write_file(fx).cloned() {
+        Some(Effect::WriteFile {
+            id,
+            path,
+            content,
+            encoding,
+            ..
+        }) => (id, path, content, encoding),
+        other => panic!("expected WriteFile, got {other:?}"),
+    }
+}
+
 /// The shell has carried out the first write in `fx`: the file holds just what it
 /// was given there.
 pub(super) fn write_done(fx: &[Effect]) -> Message {
@@ -162,21 +178,13 @@ pub(super) fn write_done(fx: &[Effect]) -> Message {
 
 /// Like [`write_done`], and `disk` is what the file looks like now.
 pub(super) fn write_done_as(fx: &[Effect], disk: DiskMeta) -> Message {
-    match write_file(fx).cloned() {
-        Some(Effect::WriteFile {
-            id,
-            path,
-            content,
-            encoding,
-            ..
-        }) => Message::FileSaved {
-            id,
-            path,
-            disk: Some(disk),
-            content,
-            encoding,
-        },
-        other => panic!("expected WriteFile, got {other:?}"),
+    let (id, path, content, encoding) = first_write(fx);
+    Message::FileSaved {
+        id,
+        path,
+        disk: Some(disk),
+        content,
+        encoding,
     }
 }
 
@@ -188,27 +196,19 @@ pub(super) fn abandon(state: &mut State, id: TabId) -> Vec<Effect> {
 
 /// The shell could not carry out the first write in `fx`.
 pub(super) fn write_failed(fx: &[Effect]) -> Message {
-    match write_done(fx) {
-        Message::FileSaved {
-            id, path, content, ..
-        } => Message::SaveFailed { id, path, content },
-        _ => unreachable!("write_done gives a FileSaved"),
-    }
+    let (id, path, content, _) = first_write(fx);
+    Message::SaveFailed { id, path, content }
 }
 
 /// The file was not the expected one, but `found`, so the shell has left out the first
 /// write in `fx`.
 pub(super) fn held_back(fx: &[Effect], found: Result<DiskMeta, Look>) -> Message {
-    match write_done(fx) {
-        Message::FileSaved {
-            id, path, content, ..
-        } => Message::SaveHeldBack {
-            id,
-            path,
-            found,
-            content,
-        },
-        _ => unreachable!("write_done gives a FileSaved"),
+    let (id, path, content, _) = first_write(fx);
+    Message::SaveHeldBack {
+        id,
+        path,
+        found,
+        content,
     }
 }
 
@@ -301,7 +301,7 @@ pub(super) fn load_lossy(state: &mut State, path: &str) -> Vec<Effect> {
 }
 
 /// The file of document `id` was read again.
-pub(super) fn read_again(state: &mut State, id: TabId, lossy: bool) -> Vec<Effect> {
+pub(super) fn loaded_again(state: &mut State, id: TabId, lossy: bool) -> Vec<Effect> {
     update(
         state,
         Message::FileReloaded {
@@ -342,4 +342,18 @@ pub(super) fn writes(fx: &[Effect]) -> Vec<(&str, &str)> {
 pub(super) fn type_and_save(state: &mut State, text: &str) -> Vec<Effect> {
     update(state, Message::Edited(text.into()));
     update(state, Message::SaveRequested)
+}
+
+/// Runs the `check` of a random test on `count` random rows, which are the same every time. The
+/// coverage check runs the random tests with one case only (ADR-0105).
+pub(super) fn check_the_same_rows<Row: Clone + std::fmt::Debug>(
+    count: usize,
+    rows: impl Strategy<Value = Row>,
+    check: impl Fn(Row) -> Result<(), TestCaseError>,
+) {
+    let mut runner = TestRunner::deterministic();
+    for _ in 0..count {
+        let row = rows.new_tree(&mut runner).unwrap().current();
+        check(row.clone()).unwrap_or_else(|e| panic!("{e} after {row:?}"));
+    }
 }

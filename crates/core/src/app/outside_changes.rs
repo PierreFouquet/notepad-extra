@@ -2,9 +2,10 @@
 //! "Keep mine". [`apply`](super::apply) hands each of their messages to one function here. A change
 //! only marks the tab and never changes its text (ADR-0043).
 //!
-//! `DiskStatus` and `DiskMeta`, which saving reads too, are in `app`. The question before a save
-//! writes over a changed file is part of saving, and what a file that was read again does to its
-//! tab is in the `opening` module.
+//! A save reports a change here too: to the other tabs with its file, and to its own tab if the file
+//! was not the expected one. The question about overwriting that file is in
+//! [`saving`](super::saving). [`opening`](super::opening) puts the text that "Reload" has read into
+//! the tab. `DiskStatus` and `DiskMeta`, which saving reads too, are in `app`.
 
 #[cfg(doc)]
 use super::Message;
@@ -87,15 +88,6 @@ mod tests {
     use std::io::ErrorKind;
     use std::path::PathBuf;
     use std::time::SystemTime;
-
-    #[test]
-    fn the_fingerprint_of_a_loaded_file_is_kept() {
-        let mut s = State::default();
-        let m = meta(7, 3);
-        load_with_meta(&mut s, "/t/a.txt", "abc", m);
-        assert_eq!(s.active_doc().disk_meta(), Some(&m));
-        assert_eq!(s.active_doc().disk_status, DiskStatus::InSync);
-    }
 
     #[test]
     fn external_change_while_clean_marks_modified_without_touching_the_buffer() {
@@ -563,6 +555,35 @@ mod tests {
         let id = s.active_doc().id;
         update(&mut s, disk_changed(id, GONE));
         assert!(!nothing_new(&s, meta(1, 3)));
+    }
+
+    #[test]
+    fn the_newest_report_is_remembered_whatever_was_answered() {
+        for answered in [false, true] {
+            let mut s = State::default();
+            load_with_meta(&mut s, "/t/a.txt", "abc", meta(1, 3));
+            let id = s.active_doc().id;
+            for file in [meta(2, 9), meta(3, 12)] {
+                update(&mut s, disk_changed(id, Ok(file)));
+                assert_eq!(s.active_doc().disk_meta(), Some(&file), "{answered}");
+                if answered {
+                    update(&mut s, Message::KeepMine { id });
+                }
+            }
+        }
+
+        let mut s = State::default();
+        load_with_meta(&mut s, "/t/a.txt", "abc", meta(1, 3));
+        let id = s.active_doc().id;
+        for look in [GONE_LOOK, Err(ErrorKind::TimedOut)] {
+            update(&mut s, disk_changed(id, Err(look)));
+            assert_eq!(s.active_doc().last_look(), Some(look));
+        }
+
+        // The file is back before "Keep in editor" gets here, so there is nothing to answer.
+        update(&mut s, disk_changed(id, Ok(meta(1, 3))));
+        update(&mut s, Message::KeepMine { id });
+        assert_eq!(s.active_doc().disk_status, DiskStatus::InSync);
     }
 
     #[test]

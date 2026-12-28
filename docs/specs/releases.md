@@ -26,7 +26,7 @@ How a version gets to its users. What the files are is in the [spec for packages
   (ADR-0182).
 - Every release has the `.deb`, the `.rpm`, the `.dmg`, the `.msi` and the `.exe` for both chips.
   The AppImage may be missing if its tool failed (ADR-0090).
-  It comes with two files of source, and it is also missing if they cannot be fetched, checked or
+  It comes with three files of source, and it is also missing if they cannot be fetched, checked or
   uploaded (ADR-0279).
 - A failure on one system does not stop the others.
 - A manual run builds the same files and publishes nothing.

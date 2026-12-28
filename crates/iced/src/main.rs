@@ -3966,6 +3966,7 @@ mod tests {
     //! Tests of the shell without a window or a GPU: they send messages and check the
     //! state.
     use super::*;
+    use crate::keyboard::tests::{App, opened};
     use crate::text_editor::Position;
 
     impl Shell {
@@ -5980,89 +5981,39 @@ mod tests {
         assert_eq!(shell.core.find.current.map(|m| m.start), Some(8));
     }
 
-    /// Draws `view` again and again and keeps the state of the widgets from one frame to
-    /// the next, as in the app.
-    struct Frames {
-        cache: iced_test::runtime::user_interface::Cache,
-        renderer: iced::Renderer,
-    }
-
-    impl Frames {
-        fn new() -> Self {
-            Frames {
-                cache: Default::default(),
-                renderer: iced::Renderer::new(iced::Font::DEFAULT, iced::Pixels(16.0)),
-            }
-        }
-
-        fn next(&mut self, shell: &Shell) {
-            let window = iced::Size::new(1024.0, 768.0);
-            let cache = std::mem::take(&mut self.cache);
-            let mut ui = iced_test::runtime::UserInterface::build(
-                shell.view(),
-                window,
-                cache,
-                &mut self.renderer,
-            );
-            let now = std::time::Instant::now();
-            let _ = ui.update(
-                &[iced::Event::Window(iced::window::Event::RedrawRequested(
-                    now,
-                ))],
-                iced::mouse::Cursor::Unavailable,
-                &mut self.renderer,
-                &mut iced::advanced::clipboard::Null,
-                &mut Vec::new(),
-            );
-            self.cache = ui.into_cache();
-        }
-
-        /// The first line of the active tab that is on the screen. The caret moves there.
-        fn first_line(&mut self, shell: &mut Shell) -> usize {
-            self.next(shell);
-            let top = text_editor::Action::Click(Point::new(5.0, 5.0));
-            shell.active_editor_mut().perform(top);
-            shell.active_editor().cursor().position.line
-        }
+    /// The first line of the active tab that is on the screen. The caret moves there.
+    fn first_line_in_view(app: &mut App) -> usize {
+        let editor = app.shell.active_editor_mut();
+        editor.perform(text_editor::Action::Click(Point::new(5.0, 5.0)));
+        editor.cursor().position.line
     }
 
     /// `Next` scrolls back to a match that is still selected, if it is the only one (#284).
     #[test]
     fn find_next_scrolls_back_to_the_only_match() {
-        let (mut shell, _) = Shell::new();
+        let mut app = App::start();
         let text = format!("needle\n{}", "short\n".repeat(200));
-        let _ = shell.update(Message::Edit(paste(&text)));
-        let _ = shell.update(Message::ToggleFind);
-        let _ = shell.update(Message::FindQueryChanged("needle".into()));
-
-        let mut frames = Frames::new();
-        frames.next(&shell);
-        let scroll = text_editor::Action::Scroll { lines: 100 };
-        let _ = shell.update(Message::Edit(scroll));
-        frames.next(&shell);
-        let _ = shell.update(Message::FindNext);
-        assert_eq!(frames.first_line(&mut shell), 0);
+        app.send(Message::Edit(paste(&text)));
+        app.send(Message::ToggleFind);
+        app.send(Message::FindQueryChanged("needle".into()));
+        app.send(Message::Edit(text_editor::Action::Scroll { lines: 100 }));
+        app.send(Message::FindNext);
+        assert_eq!(first_line_in_view(&mut app), 0);
     }
 
     /// `Go` scrolls back to the line that the caret is in, whatever ends the lines (#605).
     #[test]
     fn go_to_line_scrolls_back_to_the_line_of_the_caret() {
         for ending in ["\n", "\r"] {
-            let (mut shell, _) = Shell::new();
-            open_file(
-                &mut shell,
+            let mut app = App::start();
+            app.send(opened(
                 "/tmp/lines.txt",
                 &format!("short{ending}").repeat(200),
-            );
-            let mut frames = Frames::new();
-            frames.next(&shell);
-            let scroll = text_editor::Action::Scroll { lines: 100 };
-            let _ = shell.update(Message::Edit(scroll));
-            frames.next(&shell);
-            assert_eq!(shell.active_editor().cursor().position.line, 0);
-            let _ = shell.update(Message::GoToInputChanged("1".into()));
-            let _ = shell.update(Message::GoToSubmit);
-            assert_eq!(frames.first_line(&mut shell), 0, "{ending:?}");
+            ));
+            app.send(Message::Edit(text_editor::Action::Scroll { lines: 100 }));
+            app.send(Message::GoToInputChanged("1".into()));
+            app.send(Message::GoToSubmit);
+            assert_eq!(first_line_in_view(&mut app), 0, "{ending:?}");
         }
     }
 

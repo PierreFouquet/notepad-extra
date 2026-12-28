@@ -4716,9 +4716,12 @@ mod tests {
 
     #[test]
     fn font_name_is_trimmed() {
-        let mut s = State::default();
-        update(&mut s, Message::SetEditorFont("  JetBrains Mono  ".into()));
-        assert_eq!(s.preferences().editor_font, "JetBrains Mono");
+        // One space at one end, and white space that is not a space.
+        for name in ["  JetBrains Mono  ", "JetBrains Mono ", "\tJetBrains Mono"] {
+            let mut s = State::default();
+            update(&mut s, Message::SetEditorFont(name.into()));
+            assert_eq!(s.preferences().editor_font, "JetBrains Mono", "{name:?}");
+        }
     }
 
     #[test]

@@ -12,13 +12,13 @@ use serde::{Deserialize, Serialize};
 
 /// The version number written to the file. Raise it only when an existing field
 /// changes its meaning and [`Preferences::migrated`] has to convert it. A new field
-/// needs no new number, because an older file gets its default (ADR-0050).
+/// needs no new number, because an older file gets its first value (ADR-0050).
 pub const CURRENT_VERSION: u32 = 1;
 
 /// The settings, as [`State`] holds them and as they are saved in a JSON file. A new
 /// one is a field here and its first value in [`Preferences::default`]. If not every
-/// value makes sense, `make_valid` corrects it. A file that lacks a
-/// field gets its first value, and keeps all the others (ADR-0050).
+/// value makes sense, `make_valid` corrects it. A file that lacks a field gets its
+/// first value, and keeps all the others (ADR-0050).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Preferences {
@@ -81,8 +81,8 @@ impl Preferences {
 
     /// Correct values that make no sense, from a file edited by hand or from a
     /// change. A [`State`] does this to all settings it takes (ADR-0050). The font
-    /// size moves into the zoom range. Spaces around a font name are cut off, and an empty name
-    /// becomes the default font.
+    /// size moves into the zoom range. Spaces around a font name are cut off, and an
+    /// empty name becomes the default font.
     pub(crate) fn make_valid(&mut self) {
         self.version = CURRENT_VERSION;
         self.font_size = self
@@ -244,7 +244,10 @@ mod tests {
             font_size: 0,
             editor_font: "  ".to_string(),
             ui_font: " Inter ".to_string(),
-            ..Preferences::default()
+            // Every value of these makes sense.
+            word_wrap: false,
+            show_line_numbers: true,
+            theme: ThemeMode::Light,
         });
         let prefs = state.preferences();
         assert_eq!(prefs.version, CURRENT_VERSION);

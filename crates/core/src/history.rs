@@ -175,7 +175,8 @@ pub struct History {
     clean: Clean,
     next_id: u64,
     /// Whether typing right behind the newest step may join it. An undo, a redo, a
-    /// save, a deletion, a new line or a change by the core ends that (ADR-0024).
+    /// save, a deletion, a new line or a change by the core ends that (ADR-0024). So
+    /// while this is set, the newest step is typing and not the saved one.
     coalescible: bool,
 }
 
@@ -298,18 +299,13 @@ impl History {
 
     /// The step that `edit` should join, or `None` if it becomes a new one. Both
     /// must be typing without a line break, and `edit` must be right behind the step.
-    /// The step must not be the saved one either, or the text would still count as
-    /// saved after the edit.
     fn coalescible_top(&mut self, edit: &Edit, typing: bool) -> Option<&mut Entry> {
         if !self.coalescible || !typing {
             return None;
         }
-        let clean = self.clean;
-        self.undo.back_mut().filter(|top| {
-            top.edit.removed.is_empty()
-                && edit.at == top.edit.at + top.edit.inserted.len()
-                && !matches!(clean, Clean::At(id) if id == top.id)
-        })
+        self.undo
+            .back_mut()
+            .filter(|top| edit.at == top.edit.at + top.edit.inserted.len())
     }
 
     /// Drop the oldest steps once there are more than [`MAX_UNDO`]. If the saved

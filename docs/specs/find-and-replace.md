@@ -253,3 +253,4 @@ Finding text in the active tab, replacing it, and going to a line by its number.
 | #530 | With the button still down after a double-click in a field, a key that changes the text there no longer makes the app close at the next move of the pointer. Such a key ends the selecting with the pointer, as letting go of the button does | accepted |
 | #544 | After a tap on a field with a finger, what is typed goes only into that field and not into the text too | accepted |
 | #605 | In a file with old Mac line endings, `Go` scrolls back to the line also if the caret is already in it, as it does with other line endings | accepted |
+| #475 | In a regular expression, an empty match between the `\n` and the `\r` of a `\n\r` that is one line ending is left out, by `Next`, `Prev`, the count, `Replace` and `All`. So `^$` finds no empty line there | accepted |

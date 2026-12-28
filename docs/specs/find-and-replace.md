@@ -16,10 +16,10 @@ Finding text in the active tab, replacing it, and going to a line by its number.
   the same when it opens the bar.
 - `×` closes the bar. So does Escape, unless the About panel is open, which then closes first.
 - If text within one line is selected when the bar opens, it is filled into `Find`. A selection over
-  several lines is not. The same happens when the bar is open and Ctrl+F is pressed in the text, unless
-  what is selected there is the match that the search has found, from left to right as the search
-  selects it. A double-click on that match does take it over. Ctrl+Z in the field brings the old search
-  text back.
+  several lines is not. The same happens when the bar is open and Ctrl+F or Ctrl+H is pressed in the
+  text, unless the search or `Replace` has selected what is selected there, also after a look at another
+  tab. What the user then selects, with a double-click, by dragging or with the keys, is taken over, also
+  if it is the same match. Ctrl+Z in the `Find` field brings the old search text back.
 - Opening the bar does not move the caret.
 - After a click on a button, a dropdown or the scrollbar, typing still goes into the field that had the
   cursor, and the cursor is at the end of it. So the next letter does not replace the selected match. A
@@ -126,8 +126,8 @@ Finding text in the active tab, replacing it, and going to a line by its number.
   `tests::opening_find_prefills_from_a_single_line_selection`,
   `tests::opening_find_takes_over_a_double_clicked_word`,
   `tests::opening_find_ignores_a_multiline_selection`,
-  `keyboard::tests::ctrl_f_takes_over_newly_selected_text_while_the_bar_is_open`,
-  `tests::ctrl_f_takes_over_a_double_click_on_the_match_and_not_the_match_alone`,
+  `keyboard::tests::ctrl_f_and_ctrl_h_take_over_newly_selected_text_while_the_bar_is_open`,
+  `tests::ctrl_f_and_ctrl_h_take_over_a_double_click_on_the_match_and_not_the_match_alone`,
   `app::tests::opening_the_bar_does_not_move_the_caret_on_a_residual_query`,
   `app::tests::seeding_the_query_from_a_selection_counts_without_revealing`,
   `app::tests::closing_the_bar_drops_the_highlight`.
@@ -239,8 +239,11 @@ Finding text in the active tab, replacing it, and going to a line by its number.
 | #231 | `Next`, `Prev` and `Replace` start at the caret or at what is selected, and not at the top of the text | accepted |
 | #231 | Ctrl+F takes over newly selected text also while the bar is open | accepted |
 | #379 | In a regular expression, `^` and `$` also see the end of a line at a single carriage return, and `.` stops there. In `\r\n`, `$` matches before the two and not between them | accepted |
+| #508 | Ctrl+H takes over newly selected text while the bar is open, as Ctrl+F does | accepted |
 | #497 | After `Replace` replaced an empty match, as `$` finds it, an empty match right behind the inserted text is passed over, as `Next` does with an empty match that is selected | accepted |
 | #514 | `Replace` always goes on right behind the new text, and always passes over an empty match there, as `All` and the count do | accepted |
 | #520 | `Replace` hands over the exact place it changed, without comparing the texts, so that after Undo the caret is behind the match that came back, also between equal letters | accepted |
+| #541 | After a look at another tab, Ctrl+F and Ctrl+H still leave the search text alone if what is selected is the match that the search found | accepted |
+| #547 | After `Replace` of the last match, Ctrl+F and Ctrl+H leave the search text alone, although the new text is selected | accepted |
 | #530 | With the button still down after a double-click in a field, a key that changes the text there no longer makes the app close at the next move of the pointer. Such a key ends the selecting with the pointer, as letting go of the button does | accepted |
 | #544 | After a tap on a field with a finger, what is typed goes only into that field and not into the text too | accepted |

@@ -653,6 +653,21 @@ mod tests {
         }
     }
 
+    /// The app reads a file to check it. If that counted, each check would lead to the next.
+    #[test]
+    fn reading_a_file_is_not_a_change() {
+        use notify::event::{AccessKind, AccessMode};
+        let (tx, rx) = std::sync::mpsc::channel();
+        let mut forward = forward_to(tx);
+        // What Linux reports when a file is opened to be read.
+        let read = EventKind::Access(AccessKind::Open(AccessMode::Any));
+        for (kind, file) in [(read, "read.txt"), (EventKind::Any, "written.txt")] {
+            forward(Ok(Event::new(kind).add_path(file.into())));
+        }
+        let passed_on: Vec<PathBuf> = rx.try_iter().flat_map(|event| event.paths).collect();
+        assert_eq!(passed_on, [PathBuf::from("written.txt")]);
+    }
+
     /// An event does not make the app ask the disk what its folder is called, because there
     /// can be hundreds of thousands a second (#330). The folder stays as the event writes it,
     /// here through a link, and is looked up for the report.

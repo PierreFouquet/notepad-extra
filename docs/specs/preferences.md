@@ -32,9 +32,8 @@ button to save them: a setting is changed where it is used, and kept from then o
   closed. It is read once, at the start.
 - Deleting it brings back the settings of the first start.
 - If it is a symbolic link, the link stays and the file behind it is saved. If no new file can take
-  that file's place, the setting is not saved. That is so if the file or its folder is read-only, the
-  folder is missing, the name is too long for the new file, or the link leads to a folder, a pipe, a
-  device or back to itself.
+  that file's place, for example because the file or its folder is read-only, the setting is not saved
+  (ADR-0236).
 
 ### When something is wrong
 
@@ -93,14 +92,15 @@ button to save them: a setting is changed where it is used, and kept from then o
   `io::tests::replacing::a_save_that_ends_halfway_leaves_the_old_file_whole` (only on Linux),
   `io::tests::atomic_write_replaces_the_old_file_and_never_writes_into_it`,
   `io::tests::atomic_write_keeps_a_link_and_replaces_the_file_behind_it`,
-  `io::tests::atomic_write_replaces_a_read_only_file_that_is_no_link` (not on Windows),
-  `io::tests::atomic_write_fails_for_a_link_that_leads_to_no_file_it_may_write` (both not on
+  `io::tests::atomic_write_replaces_a_read_only_file_that_is_no_link`,
+  `io::tests::atomic_write_fails_for_a_link_that_leads_to_no_file_it_may_write` (all three not on
   Windows), `io::tests::replacing_on_windows::a_link_to_the_settings_stays` (only on Windows),
   `prefs_file::tests::concurrent_pref_writes_coalesce_to_the_latest_snapshot`,
   `prefs_file::tests::changes_during_a_write_are_written_next_and_only_the_newest`,
   `prefs_file::tests::a_write_replaces_the_old_file_and_always_ends`,
   `tests::the_shell_writes_the_users_settings_one_at_a_time`.
 - No test: the app goes on working when the settings cannot be saved.
+- No test: a link of another user in `/tmp`, which needs a second user and a setting of the system.
 - First contact: `evals/preferences.md`.
 
 ## Changes

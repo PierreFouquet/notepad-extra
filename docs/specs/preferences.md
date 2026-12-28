@@ -95,6 +95,7 @@ button to save them: a setting is changed where it is used, and kept from then o
   `io::tests::replacing::a_save_that_ends_halfway_leaves_the_old_file_whole` (only on Linux),
   `io::tests::atomic_write_replaces_the_old_file_and_never_writes_into_it`,
   `prefs_file::tests::concurrent_pref_writes_coalesce_to_the_latest_snapshot`,
+  `prefs_file::tests::changes_during_a_write_are_written_next_and_only_the_newest`,
   `prefs_file::tests::a_write_replaces_the_old_file_and_always_ends`,
   `tests::the_shell_writes_the_users_settings_one_at_a_time`.
 - No test: the app goes on working when the settings cannot be saved.

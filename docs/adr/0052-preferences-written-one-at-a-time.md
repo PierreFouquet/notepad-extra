@@ -22,5 +22,5 @@ its place in one step.
 
 - The file always ends up with the last state, and a burst of changes costs few writes.
 - After a crash the file holds either the old settings or the new ones, never half.
-- The end of a write has to be reported even when it failed or there was nowhere to write to.
-  Otherwise the waiting state would never be written.
+- A write that ends looks for a newer state before it stops, also after it has failed. Otherwise
+  that state would never be written.

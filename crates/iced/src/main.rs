@@ -686,11 +686,6 @@ enum Message {
     /// label it does not know.
     ReopenAs(String),
 
-    // ---- Preferences persistence (#38) ----
-    /// A preferences write finished. The result is ignored, also a failure
-    /// (ADR-0051).
-    PreferencesSaved,
-
     // ---- About dialog + external links (#40) ----
     /// Show or hide the About panel.
     ToggleAbout,
@@ -2141,13 +2136,6 @@ impl Shell {
             // core does nothing for a tab without a file.
             Message::ReopenAs(label) => self.apply_core(core::Message::ReopenAs(label), Resync::No),
 
-            // The settings have been written (#38), or could not be (ADR-0051). Those
-            // that have waited are written now.
-            Message::PreferencesSaved => self
-                .prefs_file
-                .written()
-                .map(|()| Message::PreferencesSaved),
-
             // ---- About dialog + external links (#40) ----
             Message::ToggleAbout => {
                 let msg = if self.core.about_open() {
@@ -2828,10 +2816,7 @@ impl Shell {
             // app.
             Effect::Quit => request_exit(),
             // Write the settings to their file in the background (#38).
-            Effect::SavePreferences(prefs) => self
-                .prefs_file
-                .save(prefs)
-                .map(|()| Message::PreferencesSaved),
+            Effect::SavePreferences(prefs) => self.prefs_file.save(prefs),
             // Open a link from the About panel in the system's browser, in the
             // background (#40, ADR-0009). The core has checked the URL, and
             // `open_external` checks it again. The result is ignored (ADR-0170).
@@ -4876,10 +4861,7 @@ mod tests {
         let write = shell.run_effect(Effect::SavePreferences(size(18)), false);
         assert_eq!(write.units(), 0, "a second write at the same time");
 
-        assert!(matches!(finish(first)[..], [Message::PreferencesSaved]));
-        assert_eq!(PrefsFile::of_user().load(), size(15));
-        let second = shell.update(Message::PreferencesSaved);
-        assert!(matches!(finish(second)[..], [Message::PreferencesSaved]));
+        assert!(finish(first).is_empty());
         assert_eq!(
             PrefsFile::of_user().load(),
             size(18),
@@ -8852,9 +8834,8 @@ mod tests {
             core::State::DEFAULT_FONT_SIZE,
             "zoom actually moved"
         );
-        let mut file = PrefsFile::at(Some(path.clone()));
-        let write = file.save(session1.core.preferences().clone());
-        assert_eq!(finish(write).len(), 1);
+        let file = PrefsFile::at(Some(path.clone()));
+        finish(file.save::<()>(session1.core.preferences().clone()));
 
         // Session 2, after the "restart", has to have the saved settings, not the
         // defaults.

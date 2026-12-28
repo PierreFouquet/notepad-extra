@@ -5,14 +5,21 @@ use crate::fonts;
 use iced::Task;
 use notepad_core as core;
 use std::path::PathBuf;
+use std::sync::{Arc, Mutex};
 
 /// The file of the settings, as one run of the app uses it.
 pub struct PrefsFile {
     /// `None` if the system names no folder for settings.
     path: Option<PathBuf>,
+    /// Shared with the running write.
+    queue: Arc<Mutex<Queue>>,
+}
+
+#[derive(Default)]
+struct Queue {
     /// Whether a write runs.
     writing: bool,
-    /// The newest settings that came while a write ran.
+    /// The newest settings that no write has taken yet.
     waiting: Option<core::Preferences>,
 }
 
@@ -27,8 +34,7 @@ impl PrefsFile {
     pub fn at(path: Option<PathBuf>) -> Self {
         PrefsFile {
             path,
-            writing: false,
-            waiting: None,
+            queue: Default::default(),
         }
     }
 
@@ -39,7 +45,7 @@ impl PrefsFile {
         let Some(Ok(text)) = self.path.as_deref().map(core::io::read_file) else {
             return core::Preferences::default();
         };
-        // Broken contents are dealt with in here.
+        // `from_json` deals with broken contents.
         let mut prefs = core::Preferences::from_json(&text);
         // Version 0.6.1 and older offered this font. In it no label can be read (#280).
         for font in [&mut prefs.editor_font, &mut prefs.ui_font] {
@@ -50,45 +56,47 @@ impl PrefsFile {
         prefs
     }
 
-    /// Write `prefs` in the background. When the write has ended, the task gives one value,
-    /// also if it failed or there is no folder (ADR-0051), and [`PrefsFile::written`] has
-    /// to be called then. While a write runs, the task is empty and `prefs` waits, in place
-    /// of what waited before (ADR-0052).
-    pub fn save(&mut self, prefs: core::Preferences) -> Task<()> {
-        if self.writing {
-            self.waiting = Some(prefs);
-            Task::none()
-        } else {
-            self.writing = true;
-            write_task(self.path.clone(), prefs)
+    /// Write `prefs` in the background, with a task that has to be run and gives nothing.
+    /// Only one write runs at a time, and the newest settings are the ones written last
+    /// (ADR-0052): while a write runs, the task is empty, and the running one goes on with
+    /// them. Missing folders are made. A failure is not reported (ADR-0051). Without a
+    /// path, nothing happens.
+    pub fn save<T: Send + 'static>(&self, prefs: core::Preferences) -> Task<T> {
+        let Some(path) = self.path.clone() else {
+            return Task::none();
+        };
+        let mut queue = self.queue.lock().unwrap();
+        queue.waiting = Some(prefs);
+        if queue.writing {
+            return Task::none();
         }
-    }
-
-    /// The running write has ended. Writes what has waited for it, as
-    /// [`PrefsFile::save`] does.
-    pub fn written(&mut self) -> Task<()> {
-        self.writing = false;
-        match self.waiting.take() {
-            Some(prefs) => self.save(prefs),
-            None => Task::none(),
-        }
+        queue.writing = true;
+        let queue = Arc::clone(&self.queue);
+        Task::future(async move {
+            write_all(&queue, |prefs| {
+                // A temporary file takes the place of the real one, so a crash cannot
+                // leave half a file, which would reset all settings (ADR-0052).
+                let _ = core::io::write_file_atomic(&path, &prefs.to_json());
+            });
+        })
+        .discard()
     }
 }
 
-/// Write the settings. They go to a temporary file first, which then takes the place of
-/// the real one. So a crash cannot leave half a file, which would reset all settings
-/// (#96, ADR-0052). Missing folders are made.
-///
-/// The task has to give its value even without a path or after a failure (ADR-0051).
-/// Without it, no other write would ever start.
-fn write_task(path: Option<PathBuf>, prefs: core::Preferences) -> Task<()> {
-    match path {
-        Some(path) => Task::perform(
-            async move { core::io::write_file_atomic(&path, &prefs.to_json()) },
-            |_| (),
-        ),
-        None => Task::done(()),
+/// Hand `write` what waits, one after the other, until nothing waits. The lock is free
+/// while `write` runs, because [`PrefsFile::save`] takes it on the thread that draws.
+fn write_all(queue: &Mutex<Queue>, mut write: impl FnMut(core::Preferences)) {
+    while let Some(prefs) = next_to_write(queue) {
+        write(prefs);
     }
+}
+
+/// Take what waits. With nothing left, no write runs any more.
+fn next_to_write(queue: &Mutex<Queue>) -> Option<core::Preferences> {
+    let mut queue = queue.lock().unwrap();
+    let next = queue.waiting.take();
+    queue.writing = next.is_some();
+    next
 }
 
 /// Where the user's file is, or `None` if there is no folder for settings.
@@ -143,53 +151,52 @@ mod tests {
     use super::*;
     use crate::tests::finish;
 
+    fn size(font_size: u16) -> core::Preferences {
+        core::Preferences {
+            font_size,
+            ..Default::default()
+        }
+    }
+
     #[test]
     fn concurrent_pref_writes_coalesce_to_the_latest_snapshot() {
         // While the settings are being written, more changes must not start more
-        // writes. Only the newest are kept, and they are written when the running write
-        // is done (#96, ADR-0052).
+        // writes, and the newest are the ones in the file afterwards (#96, ADR-0052).
         let dir = tempfile::tempdir().expect("tempdir");
-        let mut file = PrefsFile::at(Some(dir.path().join("preferences.json")));
-        let a = core::Preferences {
-            font_size: 14,
-            ..Default::default()
-        };
-        let b = core::Preferences {
-            font_size: 16,
-            ..Default::default()
-        };
-        let c = core::Preferences {
-            font_size: 18,
-            ..Default::default()
-        };
+        let file = PrefsFile::at(Some(dir.path().join("preferences.json")));
 
-        // The first change: nothing is being written, so this one is.
-        let first = file.save(a.clone());
-        assert!(file.writing);
-        assert!(file.waiting.is_none());
-
-        // Two more while that runs. They start no write, and only the *latest* is kept.
-        for prefs in [b, c.clone()] {
-            let write = file.save(prefs);
+        let first = file.save::<()>(size(15));
+        for font_size in [16, 18] {
+            let write = file.save::<()>(size(font_size));
             assert_eq!(write.units(), 0, "a second write at the same time");
         }
-        assert_eq!(file.waiting.as_ref(), Some(&c));
+        assert!(finish(first).is_empty());
+        assert_eq!(file.load(), size(18), "not the newest settings");
 
-        // The write is done, and the next start would read it. Now the one that was kept
-        // is written, and nothing waits any more.
-        assert_eq!(finish(first).len(), 1);
-        assert_eq!(file.load(), a);
-        let second = file.written();
-        assert_eq!(finish(second).len(), 1);
-        assert_eq!(file.load(), c, "not the newest settings");
-        assert!(file.writing);
-        assert!(file.waiting.is_none());
+        // Nothing runs any more, so the next change is written again.
+        finish(file.save::<()>(size(20)));
+        assert_eq!(file.load(), size(20));
+    }
 
-        // That write is done as well, and nothing waits, so nothing is written any
-        // more.
-        assert_eq!(file.written().units(), 0);
-        assert!(!file.writing);
-        assert!(file.waiting.is_none());
+    #[test]
+    fn changes_during_a_write_are_written_next_and_only_the_newest() {
+        let file = PrefsFile::at(Some("not written".into()));
+        // The task is not run: `write_all` stands in for it, with a `write` of its own.
+        let _task = file.save::<()>(size(15));
+        let mut written = Vec::new();
+        write_all(&file.queue, |prefs| {
+            assert!(file.queue.try_lock().is_ok(), "locked during a write");
+            if written.is_empty() {
+                for font_size in [16, 18] {
+                    let write = file.save::<()>(size(font_size));
+                    assert_eq!(write.units(), 0, "a second write at the same time");
+                }
+            }
+            written.push(prefs.font_size);
+        });
+        assert_eq!(written, [15, 18]);
+        let next = file.save::<()>(size(20));
+        assert_eq!(next.units(), 1, "nothing is written any more");
     }
 
     #[test]
@@ -197,8 +204,12 @@ mod tests {
         let dir = tempfile::tempdir().expect("tempdir");
         let path = dir.path().join("notepad-extra").join("preferences.json");
         let save = |path, prefs| {
-            let write = PrefsFile::at(path).save(prefs);
-            assert_eq!(finish(write).len(), 1);
+            let file = PrefsFile::at(path);
+            finish(file.save::<()>(prefs));
+            assert!(
+                !file.queue.lock().unwrap().writing,
+                "no other write would ever start"
+            );
         };
         save(Some(path.clone()), core::Preferences::default());
         // The file gets a second name, to see that it is replaced and not written over
@@ -206,16 +217,12 @@ mod tests {
         let old = dir.path().join("old.json");
         std::fs::hard_link(&path, &old).expect("second name");
 
-        let new = core::Preferences {
-            font_size: 18,
-            ..Default::default()
-        };
-        save(Some(path.clone()), new.clone());
+        save(Some(path.clone()), size(18));
         // A save that fails has to end as well, or no other would ever start (ADR-0051).
         save(None, core::Preferences::default());
         save(Some(old.join("below-a-file")), core::Preferences::default());
 
-        assert_eq!(PrefsFile::at(Some(path)).load(), new);
+        assert_eq!(PrefsFile::at(Some(path)).load(), size(18));
         assert_eq!(
             PrefsFile::at(Some(old)).load(),
             core::Preferences::default()

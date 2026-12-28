@@ -39,7 +39,8 @@ In the core:
   | `outside_changes.rs` | `DiskChanged`, `ReloadFromDisk`, `KeepMine` |
 
 - A group changes its own fields of `State`. Others call a function there, as `after_rewrite` calls
-  `find_bar::recount`.
+  `find_bar::recount`. The documents and the active tab belong to no group, so every group may change
+  them.
 - `app/test_support.rs` holds the helpers that the tests of several of them use.
 - `apply` has one short line for each message of a group, which calls one function of its module.
 

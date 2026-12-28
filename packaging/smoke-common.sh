@@ -2,7 +2,7 @@
 # What packaging/smoke-linux.sh and smoke-desktop.sh both look for. Each reads this file.
 
 TITLE="Untitled — Notepad Extra" # the window of a start without a file
-# What a crash, or an app that gives up, writes. A test in crates/iced/src/main.rs holds
+# What a crash, or an app that gives up, writes. A test in crates/iced/src/packaging.rs holds
 # this, and the same pattern in smoke-macos.sh and smoke-windows.ps1, to what the app writes.
 CRASH='panicked at|^notepad-extra: '
 # The lines of the Wayland protocol in the app's log, which push the explanation of a

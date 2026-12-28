@@ -88,6 +88,10 @@ use pause::pause;
 #[path = "../windows_resource.rs"]
 mod windows_resource;
 
+// Tests of what goes into the packages.
+#[cfg(test)]
+mod packaging;
+
 // Notices when another program changes an open file (#51). It watches the files with
 // `notify` and reports the changed ones as `Message::DiskEvent`. What a change means is
 // decided in `notepad_core` (ADR-0004).
@@ -10004,42 +10008,6 @@ mod tests {
             "the version in the About panel, unless this was built with another one in the \
              environment variable NOTEPAD_EXTRA_VERSION"
         );
-    }
-
-    /// The package tests take an app for crashed by what it wrote to stderr. Each of them
-    /// has to look for what the app writes (#276). The two for Linux share one file.
-    #[test]
-    fn the_package_tests_look_for_what_the_app_writes_when_it_fails() {
-        let pattern = format!("panicked at|^{}", crate::failure::PREFIX);
-        for (script, text, expected) in [
-            (
-                "smoke-common.sh",
-                include_str!("../../../packaging/smoke-common.sh"),
-                format!("\nCRASH='{pattern}'\n"),
-            ),
-            (
-                "smoke-linux.sh",
-                include_str!("../../../packaging/smoke-linux.sh"),
-                r#"grep -qE "$CRASH" "$WORK/app.log""#.into(),
-            ),
-            (
-                "smoke-desktop.sh",
-                include_str!("../../../packaging/smoke-desktop.sh"),
-                r#"grep -qE "$CRASH" "$HOME/app.log""#.into(),
-            ),
-            (
-                "smoke-macos.sh",
-                include_str!("../../../packaging/smoke-macos.sh"),
-                format!(r#"grep -qE '{pattern}' "$WORK/stderr""#),
-            ),
-            (
-                "smoke-windows.ps1",
-                include_str!("../../../packaging/smoke-windows.ps1"),
-                format!(r#"Select-String "{pattern}""#),
-            ),
-        ] {
-            assert!(text.contains(&expected), "{script}: no {expected:?}");
-        }
     }
 
     #[test]

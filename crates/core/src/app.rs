@@ -1577,10 +1577,9 @@ fn quit_or_ask(state: &mut State) -> Vec<Effect> {
 
 /// Save document `id` to `path`, with the text, the line endings and the encoding that it
 /// has now. One that `looks` writes only if the file there is the `expected` one
-/// ([`Effect::WriteFile`]). If the file is
-/// being written already, there is no effect yet, and the save waits for [`next_write`]. An
-/// older one of this document that still waits is dropped (#353). Why it keeps the text of this
-/// moment: ADR-0249.
+/// ([`Effect::WriteFile`]). If the file is being written already, there is no effect yet, and
+/// the save waits for [`next_write`]. An older one of this document that still waits is
+/// dropped (#353). Why it keeps the text of this moment: ADR-0249.
 fn write(
     state: &mut State,
     id: TabId,

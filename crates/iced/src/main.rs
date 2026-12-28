@@ -13744,6 +13744,86 @@ mod ui_tests {
         assert_eq!(shell.core.docs.len(), 2, "New opened a second tab");
     }
 
+    /// Every button and list whose command the core carries out sends the message for that
+    /// command (#259).
+    #[test]
+    fn each_button_and_list_sends_the_message_for_its_command() {
+        let (mut shell, _) = Shell::new();
+        let clicked = |shell: &Shell, place: &dyn Fn(&mut Simulator<'_, Message>) -> Point| {
+            let mut ui = simulator(shell.view());
+            let place = place(&mut ui);
+            click_at(&mut ui, place);
+            format!("{:?}", sent(ui))
+        };
+        let on = |shell: &Shell, label: &str| {
+            clicked(shell, &|ui| ui.find(label).expect(label).bounds().center())
+        };
+        let size = format!("{} pt", shell.core.preferences().font_size);
+        for (label, message) in [
+            ("New", "[NewTab]"),
+            ("Open", "[Open]"),
+            ("Save", "[Save]"),
+            ("Undo", "[Undo]"),
+            ("Redo", "[Redo]"),
+            ("A\u{2212}", "[ZoomOut]"),
+            (size.as_str(), "[ZoomReset]"),
+            ("A+", "[ZoomIn]"),
+            ("Wrap", "[ToggleWordWrap]"),
+            ("#", "[ToggleLineNumbers]"),
+            ("\u{263e} Dark", "[ToggleTheme]"),
+        ] {
+            assert_eq!(on(&shell, label), message, "{label}");
+        }
+        let id = shell.core.active_doc().id;
+        assert_eq!(on(&shell, "\u{00d7}"), format!("[TabClosed({id:?})]"));
+
+        // A choice in each list: the entry below it, or above it in the status bar.
+        let mut ui = simulator(shell.view());
+        let encoding = dropdown_at(&mut ui, "LF");
+        // The picker "Reopen as…" is the last one in the status bar.
+        let reopen = Point::new(970.0, encoding.y);
+        let editor_font = dropdown_at(&mut ui, "Editor font:");
+        let ui_font = dropdown_at(&mut ui, "UI font:");
+        drop(ui);
+        for (list, below, message) in [
+            (editor_font, 40.0, "[SetEditorFont("),
+            (ui_font, 40.0, "[SetUiFont("),
+            (encoding, -40.0, "[SetEncoding("),
+            (reopen, -40.0, "[ReopenAs("),
+        ] {
+            let mut ui = simulator(shell.view());
+            click_at(&mut ui, list);
+            click_at(&mut ui, list + Vector::new(0.0, below));
+            let messages = format!("{:?}", sent(ui));
+            assert!(messages.starts_with(message), "{message}: {messages}");
+        }
+
+        let _ = shell.update(Message::ToggleFind);
+        for (label, message) in [
+            ("Aa", "[ToggleOption(CaseSensitive)]"),
+            ("W", "[ToggleOption(WholeWord)]"),
+            (".*", "[ToggleOption(Regex)]"),
+        ] {
+            assert_eq!(on(&shell, label), message, "{label}");
+        }
+        // The `\u{00d7}` of the find bar is right after `.*`.
+        let close = clicked(&shell, &|ui| {
+            let regex = ui.find(".*").expect(".*").bounds();
+            Point::new(regex.x + regex.width + 24.0, regex.center_y())
+        });
+        assert_eq!(close, "[CloseFind]");
+
+        let _ = shell.update(Message::ToggleAbout);
+        for (label, message) in [
+            ("Homepage", format!("[OpenLink({HOMEPAGE_URL:?})]")),
+            ("License", format!("[OpenLink({LICENSE_URL:?})]")),
+            ("Report an issue", format!("[OpenLink({ISSUES_URL:?})]")),
+            ("Close", "[CloseAbout]".to_string()),
+        ] {
+            assert_eq!(on(&shell, label), message, "{label}");
+        }
+    }
+
     /// Type a letter into the tab at `index`.
     fn type_into(shell: &mut Shell, index: usize) {
         let _ = shell.update(Message::TabSelected(index));

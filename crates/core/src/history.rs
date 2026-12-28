@@ -41,11 +41,11 @@ impl Edit {
 /// The smallest change in one place that turns `old` into `new`: what is left
 /// without the start and the end they share. `None` if they are equal. It never
 /// splits a character, even when two different ones share some of their bytes.
-///
-/// This reads the whole document on every keystroke, so [`common_prefix`] and
-/// [`common_suffix`] compare it in blocks (ADR-0125). Do not add an `old == new`
-/// before them: the first one already finds that out.
+/// It costs O(length of the texts).
 pub fn diff(old: &str, new: &str) -> Option<Edit> {
+    // This reads the whole document on every keystroke, so `common_prefix` and
+    // `common_suffix` compare it in blocks (ADR-0125). Do not add an `old == new`
+    // before them: `shared_start` already finds that out.
     let (ob, nb) = (old.as_bytes(), new.as_bytes());
     let p = shared_start(old, new);
     if p == ob.len() && p == nb.len() {

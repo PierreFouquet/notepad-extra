@@ -10,10 +10,6 @@
 //!
 //! Columns and lengths are counted in **characters**, not bytes, so an emoji is one
 //! column (ADR-0126).
-//!
-//! The shell calls this after almost every message, so it must never read the whole
-//! document (#126). The totals and the line of the caret come from what the
-//! [`Document`] keeps ready. Only the caret's own line and the selection are read.
 
 use crate::document::Document;
 use crate::find;
@@ -52,7 +48,12 @@ pub struct StatusBar {
 /// Any offsets are allowed: they are moved to a character boundary inside the text,
 /// so this never panics. If both ends of the selection are the same, it is empty and
 /// gives `selection: 0`.
+///
+/// It costs O(caret's line + selection) (#126).
 pub fn status(doc: &Document, caret: usize, selection: Option<(usize, usize)>) -> StatusBar {
+    // The shell calls this after almost every message, so nothing here may go through
+    // the whole document (#126): the totals and the line starts are kept ready in
+    // `doc`. Only the caret's line and the selection are read.
     let text = doc.content();
     let (line, column) = char_position(doc, caret);
     StatusBar {

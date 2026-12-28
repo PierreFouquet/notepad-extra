@@ -10,18 +10,19 @@ use crate::app::State;
 use notepad_syntax::ThemeMode;
 use serde::{Deserialize, Serialize};
 
-/// The version number written to the file. Raise it only when an existing field
-/// changes its meaning and [`Preferences::migrated`] has to convert it. A new field
-/// with a `#[serde(default)]` needs no new number (ADR-0050).
+/// The version number written to the file.
+// Raise it only when an existing field changes its meaning and
+// `Preferences::migrated` has to convert it. A new field with a `#[serde(default)]`
+// needs no new number (ADR-0050).
 pub const CURRENT_VERSION: u32 = 1;
 
-/// The settings as they are saved in a JSON file. Every field needs a `serde`
-/// default. Without one, a file that lacks the field cannot be read at all, and all
-/// the other settings in it are lost too (ADR-0050).
+/// The settings as they are saved in a JSON file. A field that the file lacks gets
+/// its default.
+// Every field needs a `serde` default. Without one, a file that lacks the field
+// cannot be read at all, and all the other settings in it are lost too (ADR-0050).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Preferences {
-    /// Version number of the file, always [`CURRENT_VERSION`] after loading. Used
-    /// by [`Preferences::migrated`].
+    /// Version number of the file, always [`CURRENT_VERSION`] after loading.
     #[serde(default = "default_version")]
     pub version: u32,
     /// Editor font size in points (#35). [`State::apply_preferences`] moves a value
@@ -101,8 +102,9 @@ impl Preferences {
     /// The settings as JSON, laid out so that people can read and edit the file
     /// (ADR-0157).
     ///
-    /// This cannot fail, because all fields are simple values.
+    /// It cannot fail.
     pub fn to_json(&self) -> String {
+        // All fields are simple values, so there is nothing that can fail.
         serde_json::to_string_pretty(self).unwrap_or_default()
     }
 

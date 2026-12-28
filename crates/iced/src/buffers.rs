@@ -70,9 +70,7 @@ impl Buffers {
     /// operation) in its buffer too (#137, ADR-0252). The caret is then at the end of
     /// what was inserted, until [`Buffers::reveal`] says where it goes.
     pub(crate) fn apply(&mut self, doc: &core::Document, edit: core::Edit) {
-        let Some(content) = self.0.get_mut(&doc.id) else {
-            return;
-        };
+        let content = self.get_mut(doc.id);
         // The buffer still holds the text from before the edit. If that text has no
         // `\r`, its lines are those of the core's text. Then the line index finds the
         // start of the edit in O(log n), and the removed text itself tells where the end

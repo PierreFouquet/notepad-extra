@@ -43,10 +43,12 @@ use std::sync::{Arc, OnceLock};
 // (#34) and more added. The `text_editor` function, `Cursor` and `Position` are the
 // same as in iced.
 mod text_editor;
+use text_editor::{BracketHighlight, Cursor, text_editor};
 
+// The editor buffer of each tab, and where a place in the text is in it (ADR-0041,
+// ADR-0027).
 mod buffers;
 use buffers::{Buffers, Readouts};
-use text_editor::{BracketHighlight, Cursor, text_editor};
 
 // Fonts (#61, ADR-0061): the one font family that is built into the app, and the way
 // from the name of a family, picked or saved, to an `iced::Font`.
@@ -6066,6 +6068,22 @@ mod tests {
         assert_eq!(shell.core.active_doc().content(), "a\rX\nb");
     }
 
+    /// With the caret behind a match that is no longer selected, `Prev` finds that match.
+    #[test]
+    fn prev_finds_the_match_before_the_caret_if_it_is_not_selected_any_more() {
+        let (mut shell, _) = Shell::new();
+        let _ = shell.update(Message::Edit(paste("foo bar foo")));
+        let _ = shell.update(Message::FindQueryChanged("foo".into()));
+        let _ = shell.update(Message::FindNext);
+        let _ = shell.update(Message::FindNext);
+        assert_eq!(shell.selection(), (8, 11), "the second match");
+        let right = text_editor::Action::Move(text_editor::Motion::Right);
+        let _ = shell.update(Message::Edit(right));
+        assert_eq!(shell.selection(), (11, 11));
+        let _ = shell.update(Message::FindPrev);
+        assert_eq!(shell.selection(), (8, 11));
+    }
+
     #[test]
     fn go_to_line_moves_the_editor_cursor() {
         let (mut shell, _) = Shell::new();
@@ -7240,7 +7258,11 @@ mod tests {
                     );
                     if let Some(line) = went_to {
                         let line = line.min(editor.line_count()) - 1;
-                        prop_assert_eq!(caret, Position { line, column: 0 }, "after {}", shown);
+                        let there = Cursor {
+                            position: Position { line, column: 0 },
+                            selection: None,
+                        };
+                        prop_assert_eq!(editor.cursor(), there, "after {}", shown);
                     }
                 }
             }

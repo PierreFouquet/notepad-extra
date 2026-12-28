@@ -13863,8 +13863,10 @@ mod ui_tests {
         assert_eq!(shell.core.docs.len(), 2, "New opened a second tab");
     }
 
-    /// Every button and list whose command the core carries out sends the message for that
-    /// command (#259).
+    /// The toolbar, the lists, the find bar and the About panel send the core's message for
+    /// each command, and a list sends what was chosen (#259). The `×` of a tab in the list
+    /// of tabs is held by `a_click_on_an_entry_of_an_open_menu_chooses_it`, and `Reload` by
+    /// `disk_changed_bar_reload_button_loads_the_file_again`.
     #[test]
     fn each_button_and_list_sends_the_message_for_its_command() {
         let (mut shell, _) = Shell::new();
@@ -13904,17 +13906,23 @@ mod ui_tests {
         let editor_font = dropdown_at(&mut ui, "Editor font:");
         let ui_font = dropdown_at(&mut ui, "UI font:");
         drop(ui);
+        let family = &fonts::available_families()[0];
+        // The entry of the list of encodings that is 40 px above its picker.
+        let chosen = "GBK";
         for (list, below, message) in [
-            (editor_font, 40.0, "[Core(SetEditorFont("),
-            (ui_font, 40.0, "[Core(SetUiFont("),
-            (encoding, -40.0, "[Core(SetEncoding("),
-            (reopen, -40.0, "[Core(ReopenAs("),
+            (
+                editor_font,
+                40.0,
+                format!("[Core(SetEditorFont({family:?}))]"),
+            ),
+            (ui_font, 40.0, format!("[Core(SetUiFont({family:?}))]")),
+            (encoding, -40.0, format!("[Core(SetEncoding({chosen:?}))]")),
+            (reopen, -40.0, format!("[Core(ReopenAs({chosen:?}))]")),
         ] {
             let mut ui = simulator(shell.view());
             click_at(&mut ui, list);
             click_at(&mut ui, list + Vector::new(0.0, below));
-            let messages = format!("{:?}", sent(ui));
-            assert!(messages.starts_with(message), "{message}: {messages}");
+            assert_eq!(format!("{:?}", sent(ui)), message);
         }
 
         let _ = shell.update(Message::ToggleFind);

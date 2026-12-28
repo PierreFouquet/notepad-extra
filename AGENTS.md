@@ -219,9 +219,6 @@ crates/iced     notepad-iced    thin iced shell: renders State, executes Effects
   *describe* side effects. The shell executes them (file I/O, dialogs, window
   title, the file watch). Add behaviour to the core first as a `Message` →
   `State` change with a headless test; the shell only renders and wires it.
-- **The shell is thin.** `Shell::dispatch` maps widget messages onto core
-  messages, runs effects and keeps one `text_editor::Content` per tab. No
-  document logic lives there.
 - **Each part has its own file** ([`docs/design/code.md`](docs/design/code.md) rule 7, ADR-0280):
   each group of commands in the core and each part of the window, with its tests.
 - **The shell is thin.** `Shell::dispatch` maps widget messages onto core
@@ -386,7 +383,7 @@ Then add the invariant to the table above.
 
 | Change | Put it in | Test it with |
 | --- | --- | --- |
-| behaviour, state, a new `Message`/`Effect` | `crates/core/src/app.rs`; the pure algorithm in its own `crates/core/src/<topic>.rs` | unit tests + proptest in the module; `tests/stress.rs` for extremes |
+| behaviour, state, a new `Message`/`Effect` | `State`, `Message` and `Effect` in `crates/core/src/app.rs`; what a group of commands does in its own `crates/core/src/app/<group>.rs`, such as `find_bar.rs` (ADR-0280); the pure algorithm in its own `crates/core/src/<topic>.rs` | unit tests + proptest in the module; `app/test_support.rs` for helpers that several modules use; `tests/stress.rs` for extremes |
 | anything that reads or writes document text | a `Document` method in `crates/core/src/document.rs` | `assert_derived_data_matches_recount` in a proptest, plus `dirty()` against the test's own record of the saved text (the oracle cannot check it, #140) |
 | text algorithm (search, text ops, EOL, encoding) | its `crates/core/src/*.rs` module, pure functions over `&str` / owned buffers | proptest new == reference (keep the reference body in the test module); a fuzz target if it parses bytes |
 | anything drawn or measured in the editor | `crates/iced/src/text_editor.rs`; mark each hunk `// NOTEPAD-EXTRA(#NN)`, with the reason in that issue's row in `crates/iced/VENDORED.md` | widget tests in that file; never O(document) in `draw`/`layout` |

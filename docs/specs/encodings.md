@@ -199,7 +199,7 @@ keeps it when the file is saved, and never loses a letter by saving in one that 
   `tests::one_question_names_both_reasons_not_to_overwrite_a_file`,
   `tests::the_overwrite_question_says_what_is_true_of_its_own_file_and_not_of_the_active_tab`,
   `ui_tests::a_narrow_window_shows_every_answer_of_the_overwrite_question`,
-  `ui_tests::a_long_error_leaves_room_for_its_close_button`,
+  `status_bar::ui_tests::a_long_error_leaves_room_for_its_close_button`,
   `tests::a_reload_can_find_bytes_that_the_tab_could_not_have_before`. For an open question that goes
   away, see [changes from outside](changes-from-outside.md).
 - The list: `encoding::tests::options_match_table`.

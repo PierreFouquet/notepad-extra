@@ -1033,7 +1033,7 @@ fn apply(state: &mut State, message: Message) -> Vec<Effect> {
         // ---- Quitting with unsaved changes (#69) ----
         Message::QuitRequested => {
             // The question would be behind the About panel (#460).
-            state.about_open = false;
+            about::close(state);
             state.discarded.clear(); // an earlier answer no longer counts
             quit_or_ask(state)
         }
@@ -1196,7 +1196,7 @@ fn apply(state: &mut State, message: Message) -> Vec<Effect> {
         Message::AboutClosed => about::close(state),
         Message::OpenUrl(url) => about::open_url(url),
         Message::LicencesOpened(text) => {
-            state.about_open = false;
+            about::close(state);
             // The user has asked for a text, as for a file (#516).
             state.pending_quit = None;
             let open = state

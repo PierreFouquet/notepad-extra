@@ -228,7 +228,7 @@ impl<Message> Widget<Message, Theme, Renderer> for Pause<'_, Message> {
 mod tests {
     use super::PAUSE;
     use crate::keyboard::tests::{App, changed_on_disk, click_at, moved, opened, tap};
-    use crate::tests::{keep, read_as};
+    use crate::tests::{keep, overwrite_click, read_as};
     use crate::{CloseChoice, LARGE_FILE_LINE_BYTES, Message, OverwriteChoice, QuitChoice};
     use iced::{Event, Point, Vector, window};
     use iced_test::simulator::click;
@@ -330,9 +330,8 @@ mod tests {
         }
     }
 
-    fn overwrite(id: TabId) -> Message {
-        let choice = OverwriteChoice::Overwrite;
-        Message::OverwriteChoiceMade { id, choice }
+    fn overwrite(app: &App, id: TabId) -> Message {
+        overwrite_click(&app.shell, id, OverwriteChoice::Overwrite)
     }
 
     fn large(name: &str) -> Message {
@@ -447,7 +446,7 @@ mod tests {
                 }),
                 &|app| {
                     let first = app.shell.core.docs[0].id;
-                    app.send(overwrite(first));
+                    app.send(overwrite(app, first));
                     app.send(saved(app, first, "xtext"));
                 },
                 &["Overwrite", "Save As…", "Cancel"],
@@ -457,7 +456,7 @@ mod tests {
                 with_question(asks_to_overwrite),
                 &|app| {
                     let id = app.shell.core.active_doc().id;
-                    app.send(overwrite(id));
+                    app.send(overwrite(app, id));
                     app.send(held_back(app, id));
                 },
                 &["Overwrite", "Save As…", "Cancel"],
@@ -471,7 +470,7 @@ mod tests {
                 }),
                 &|app| {
                     let notes = app.shell.core.docs[0].id;
-                    app.send(overwrite(notes));
+                    app.send(overwrite(app, notes));
                     app.send(saved(app, notes, "xtext"));
                 },
                 &["Reload", "Keep mine", "Save As…"],
@@ -731,7 +730,7 @@ mod tests {
         let mut app = with_question(asks_to_overwrite);
         let id = app.shell.core.active_doc().id;
         let choice = OverwriteChoice::Cancel;
-        app.carry_out(vec![Message::OverwriteChoiceMade { id, choice }]);
+        app.carry_out(vec![overwrite_click(&app.shell, id, choice)]);
         app.carry_out(vec![Message::Core(core::Message::SaveRequested)]);
         app.draws();
         assert!(!app.answers("Overwrite"));

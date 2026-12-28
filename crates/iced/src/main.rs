@@ -530,6 +530,8 @@ enum Message {
     /// which need not be the active one.
     OverwriteChoiceMade {
         id: TabId,
+        /// The file that the question was about, which another one can have replaced since.
+        path: PathBuf,
         choice: OverwriteChoice,
     },
 
@@ -1547,10 +1549,14 @@ impl Shell {
             }
             // The stale-save bar. A cancel has to reach the core, as from the save
             // dialog, so that a close or a quit that waited for this save is called off
-            // (#207). A click may come after the bar has moved on to another file, and
-            // then it counts for nothing (ADR-0007).
-            Message::OverwriteChoiceMade { id, choice } => {
-                let Some(PendingOverwrite { look, .. }) = self.take_overwrite(id) else {
+            // (#207). A click may come after the bar has moved on to a question about another
+            // tab, or about another file of the same one (#609), and then it counts for
+            // nothing (ADR-0007).
+            Message::OverwriteChoiceMade { id, path, choice } => {
+                let asked = |q: &Question| matches!(q, Question::Overwrite(save) if save.id == id && save.path == path);
+                let Some(Question::Overwrite(PendingOverwrite { look, .. })) =
+                    self.take_question(asked)
+                else {
                     return Task::none();
                 };
                 let answer = match choice {
@@ -3332,7 +3338,12 @@ impl Shell {
             ),
             _ => format!("{name} changed on disk since you opened it. Overwrite it?"),
         };
-        let answer = move |choice| Message::OverwriteChoiceMade { id, choice };
+        let path = pending.path.clone();
+        let answer = move |choice| Message::OverwriteChoiceMade {
+            id,
+            path: path.clone(),
+            choice,
+        };
         let bar = container(
             row![
                 text(prompt).font(ui),
@@ -9934,7 +9945,18 @@ mod tests {
     /// Answers the overwrite question that is open now.
     fn answer_overwrite(shell: &mut Shell, choice: OverwriteChoice) -> Task<Message> {
         let id = overwrite_question(shell).expect("an open question");
-        shell.update(Message::OverwriteChoiceMade { id, choice })
+        shell.update(overwrite_click(shell, id, choice))
+    }
+
+    /// What a click on the question about overwriting for tab `id` sends. Without one, it is a
+    /// click that counts for nothing.
+    pub(crate) fn overwrite_click(shell: &Shell, id: TabId, choice: OverwriteChoice) -> Message {
+        let path = shell.questions.iter().find_map(|question| match question {
+            Question::Overwrite(save) if save.id == id => Some(save.path.clone()),
+            _ => None,
+        });
+        let path = path.unwrap_or_default();
+        Message::OverwriteChoiceMade { id, path, choice }
     }
 
     fn offers_reload(shell: &Shell) -> bool {
@@ -10137,6 +10159,7 @@ mod tests {
         assert_eq!(overwrite_question(&shell), Some(second));
         let task = shell.update(Message::OverwriteChoiceMade {
             id: first,
+            path: path_of(&shell, first),
             choice: OverwriteChoice::Overwrite,
         });
         assert_eq!(task.units(), 0, "nothing is written");
@@ -10945,6 +10968,42 @@ mod tests {
     }
 
     #[test]
+    fn a_click_on_the_question_about_another_file_of_the_tab_does_nothing() {
+        // Regression (#609): the answer named only the tab, so a click on the question about
+        // `b.txt` answered the one about `a.txt` that had just taken its place, and wrote over
+        // another program's text.
+        let (mut shell, a, dir) = open_a_real_file();
+        let b = dir.path().join("b.txt");
+        let _ = shell.update(Message::Edit(paste("mine ")));
+        let id = shell.core.active_doc().id;
+        let picked = Some(b.clone());
+        let mut running = finish(shell.update(Message::SavePicked { id, path: picked }));
+        let look = ask_behind_a_second_tab(&mut shell, 0, &b);
+        deliver(&mut shell, look);
+        // The "Save As" fails after all, and the question about b.txt stays.
+        for message in &mut running {
+            if let Message::Saved { result, .. } = message {
+                *result = Err(NotSaved::Failed("disk full".into()));
+            }
+        }
+        hear_all(&mut shell, running);
+        let click = overwrite_click(&shell, id, OverwriteChoice::Overwrite);
+        write_with_time(&a, "theirs", std::time::UNIX_EPOCH);
+        let _ = shell.update(Message::TabSelected(0));
+        // The save finds the other text, and the question about a.txt takes the old one's place.
+        let held_back = finish(shell.update(Message::Core(core::Message::SaveRequested)));
+        let mut late: Vec<_> = held_back
+            .into_iter()
+            .flat_map(|message| finish(shell.update(message)))
+            .collect();
+        assert_eq!(overwrite_question(&shell), Some(id));
+        late.extend(finish(shell.update(click)));
+        hear_all(&mut shell, late);
+        assert_eq!(std::fs::read_to_string(&a).expect("a.txt"), "theirs");
+        assert_eq!(overwrite_question(&shell), Some(id), "it is not answered");
+    }
+
+    #[test]
     fn overwrite_after_only_the_apps_own_saves_asks_once_for_a_tab_with_a_file() {
         // The tab has another file while its "Save As" is running (#609). A question about
         // that one did not learn what the app itself then wrote to the new file.
@@ -11594,8 +11653,8 @@ mod tests {
             assert_eq!(shell.error, None);
 
             let choice = OverwriteChoice::Overwrite;
-            let has_ended =
-                update_and_finish(&mut shell, Message::OverwriteChoiceMade { id, choice });
+            let click = overwrite_click(&shell, id, choice);
+            let has_ended = update_and_finish(&mut shell, click);
             assert_eq!(text_in(&path).as_deref(), Some("mine, hello"), "{act}");
             assert_eq!(has_ended, start == "Save all", "{act}");
             let is_open = shell.core.docs.iter().any(|doc| doc.id == id);
@@ -11609,7 +11668,11 @@ mod tests {
             let (mut shell, path, _dir) = open_a_real_file();
             let id = shell.core.active_doc().id;
             let choice = OverwriteChoice::Overwrite;
-            let overwrite = || Message::OverwriteChoiceMade { id, choice };
+            let overwrite = || Message::OverwriteChoiceMade {
+                id,
+                path: path.clone(),
+                choice,
+            };
             let _ = shell.update(Message::Edit(paste("mine, ")));
             // A log grows, and the app does not read it again for each new line (#309). After
             // "Keep mine", one question is enough all the same.
@@ -11781,7 +11844,8 @@ mod tests {
                 let _ = shell.update(Message::LoadCancelled(front_id(&shell)));
             }
             let (id, choice) = (first, OverwriteChoice::Overwrite);
-            update_and_finish(&mut shell, Message::OverwriteChoiceMade { id, choice });
+            let click = overwrite_click(&shell, id, choice);
+            update_and_finish(&mut shell, click);
             assert_eq!(overwrite_question(&shell), None);
             assert_eq!(text_in(&path).as_deref(), Some("hello"));
         }
@@ -11810,7 +11874,8 @@ mod tests {
             }
             let _ = shell.update(Message::LoadCancelled(front_id(&shell)));
             let choice = OverwriteChoice::Overwrite;
-            update_and_finish(&mut shell, Message::OverwriteChoiceMade { id, choice });
+            let click = overwrite_click(&shell, id, choice);
+            update_and_finish(&mut shell, click);
             let (question, text) = match changes_again {
                 true => (Some(id), "their newest text"),
                 false => (None, "mine, hello"),
@@ -11846,7 +11911,7 @@ mod tests {
             }
             assert_eq!(overwrite_question(&shell), Some(id));
             let choice = OverwriteChoice::Overwrite;
-            let overwrite = Message::OverwriteChoiceMade { id, choice };
+            let overwrite = overwrite_click(&shell, id, choice);
             assert!(!update_and_finish(&mut shell, overwrite.clone()));
             assert_eq!(text_in(&path).as_deref(), Some("their newer text"));
             assert_eq!(overwrite_question(&shell), Some(id), "a new version");
@@ -11889,7 +11954,8 @@ mod tests {
         deliver(&mut shell, slow);
         assert_eq!(text_in(&other).as_deref(), Some("another"));
         let choice = OverwriteChoice::Overwrite;
-        update_and_finish(&mut shell, Message::OverwriteChoiceMade { id, choice });
+        let click = overwrite_click(&shell, id, choice);
+        update_and_finish(&mut shell, click);
         assert_eq!(overwrite_question(&shell), None, "one answer is enough");
         assert_eq!(text_in(&path).as_deref(), Some("mine, hello"));
     }
@@ -12076,11 +12142,13 @@ mod tests {
                     15 if !is_loading => file.send(Message::Core(core::Message::SaveRequested), false),
                     16 if !is_loading && overwrite_question(&file.shell).is_some() => {
                         let choice = OverwriteChoice::Overwrite;
-                        file.send(Message::OverwriteChoiceMade { id, choice }, true);
+                        let click = overwrite_click(&file.shell, id, choice);
+                        file.send(click, true);
                     }
                     17 => {
                         let choice = OverwriteChoice::Cancel;
-                        file.send(Message::OverwriteChoiceMade { id, choice }, false);
+                        let click = overwrite_click(&file.shell, id, choice);
+                        file.send(click, false);
                     }
                     18 | 19 if !is_saving && file.on_disk().is_some() => {
                         file.send(Message::Core(core::Message::ReloadFromDisk { id }), false);
@@ -12557,6 +12625,7 @@ mod tests {
                 },
                 Question::Overwrite(save) => Message::OverwriteChoiceMade {
                     id: save.id,
+                    path: save.path.clone(),
                     choice: match answer {
                         Answer::Yes => OverwriteChoice::Overwrite,
                         Answer::No | Answer::Cancel => OverwriteChoice::Cancel,
@@ -12952,7 +13021,7 @@ mod tests {
                             QuitChoice::Cancel => self.quits = false,
                         }
                     }
-                    Message::OverwriteChoiceMade { id, choice } => {
+                    Message::OverwriteChoiceMade { id, choice, .. } => {
                         is_answer = true;
                         if let OverwriteChoice::Cancel = choice {
                             self.may_stay_open(*id);
@@ -13391,7 +13460,7 @@ mod tests {
                     | Message::Core(core::Message::QuitRequested)
                     | Message::Core(core::Message::SaveRequested)
                     | Message::SaveAs => self.discarded_all.clear(),
-                    Message::OverwriteChoiceMade { id, choice } => match choice {
+                    Message::OverwriteChoiceMade { id, choice, .. } => match choice {
                         OverwriteChoice::Overwrite => {
                             self.overwrites.insert(*id);
                             self.discarded_all.clear();
@@ -13532,8 +13601,9 @@ mod tests {
                     Step::Quit => Message::Core(core::Message::QuitRequested),
                     Step::Answer(button) => match self.shell.questions.front() {
                         Some(Question::Overwrite(save)) if button == 3 => {
-                            let (id, choice) = (save.id, OverwriteChoice::SaveAs);
-                            Message::OverwriteChoiceMade { id, choice }
+                            let (id, path) = (save.id, save.path.clone());
+                            let choice = OverwriteChoice::SaveAs;
+                            Message::OverwriteChoiceMade { id, path, choice }
                         }
                         Some(_) => {
                             let by = match button {
@@ -15251,6 +15321,7 @@ mod ui_tests {
                 [Message::OverwriteChoiceMade {
                     id: named,
                     choice: OverwriteChoice::SaveAs,
+                    ..
                 }] if named == id
             ),
             "not the message for the active tab, got {messages:?}"

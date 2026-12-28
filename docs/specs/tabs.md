@@ -163,4 +163,4 @@ belongs to its file, so switching away and back changes nothing.
 | #199 | A file whose name is not valid UTF-8 is shown with its name and a replacement character, and gets its language | accepted |
 | #529 | A click on the `×` of a tab names its document, so a double-click on the strip in a busy app no longer closes the next tab too | accepted |
 | #595 | The window works out its title from the active tab itself, and the core no longer sends it. The title says the same as before | accepted |
-| #616 | The row of tabs and the menu of those that do not fit are in a file of their own, `crates/iced/src/tab_bar.rs`, with their tests. The app does the same as before | accepted |
+| #616 | The row of tabs and the menu of those that do not fit are in a file of their own, `crates/iced/src/tab_bar.rs`, with their tests (ADR-0280). The app does the same as before. No new test: the tests move with the code | accepted |

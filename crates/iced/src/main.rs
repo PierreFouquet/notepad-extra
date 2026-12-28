@@ -13,7 +13,12 @@
 //! its caret and its scroll position.
 //!
 //! The shell never decides what happens, so [`Shell::apply_core`] and most of the rest
-//! can be tested below without a window.
+//! can be tested without a window.
+//!
+//! Each part of the window, such as the find bar or the questions, has a file of its own
+//! with its tests (ADR-0280). The modules below say what is in each. Here is what they
+//! share: starting the app, [`Shell`], [`Message`], [`Shell::dispatch`], carrying out the
+//! effects, and [`Shell::view`], which puts the parts together.
 #![forbid(unsafe_code)]
 // Without this, Windows opens a terminal next to the editor, and closing that terminal
 // ends the app without asking about unsaved changes (#185). Debug builds and the tests
@@ -89,6 +94,49 @@ mod shortcuts;
 // The pause before a question or another message with buttons can be answered (ADR-0273).
 mod pause;
 
+// Notices when another program changes an open file (#51). It watches the files with
+// `notify` and reports the changed ones as `Message::DiskEvent`. What a change means is
+// decided in `notepad_core` (ADR-0004).
+mod watch;
+
+// The toolbar: the row of buttons at the top of the window.
+mod toolbar;
+
+// The controls bar: the pickers for the fonts and the language.
+mod controls_bar;
+
+// The row of tabs, and the menu of those that do not fit (#70).
+mod tab_bar;
+
+// The bar for find, replace and go to line (#33).
+mod find_bar;
+use find_bar::FindField;
+
+// The row at the bottom of the window (#37).
+mod status_bar;
+
+// The menu that a right click on the text opens.
+mod context_menu;
+
+// The About panel and the links of the project (#40).
+mod about;
+
+// How files get into the app, and how they are read (#29, #42, #92).
+mod opening;
+use opening::pick_open;
+
+// The save dialog, writing a file and what comes after it.
+mod saving;
+use saving::pick_save;
+
+// What other programs do to the open files, and the bar about it (#51).
+mod outside_changes;
+
+// The questions of the app: how each is drawn, the list of those that are open, and what
+// the answers do (#616).
+mod questions;
+use questions::{PendingLoad, PendingOverwrite};
+
 // What build.rs embeds in the Windows exe (#193), included here for its tests.
 #[cfg(test)]
 #[path = "../windows_resource.rs"]
@@ -101,49 +149,6 @@ mod packaging;
 // What the tests of several parts of the window use (#616).
 #[cfg(test)]
 mod test_support;
-
-// Notices when another program changes an open file (#51). It watches the files with
-// `notify` and reports the changed ones as `Message::DiskEvent`. What a change means is
-// decided in `notepad_core` (ADR-0004).
-mod watch;
-
-// The row of tabs, and the menu of those that do not fit (#70).
-mod tab_bar;
-
-// The save dialog, writing a file and what comes after it.
-mod saving;
-use saving::pick_save;
-
-// The menu that a right click on the text opens.
-mod context_menu;
-
-// The controls bar: the pickers for the fonts and the language.
-mod controls_bar;
-
-// The toolbar: the row of buttons at the top of the window.
-mod toolbar;
-
-// The bar for find, replace and go to line (#33).
-mod find_bar;
-use find_bar::FindField;
-
-// The row at the bottom of the window (#37).
-mod status_bar;
-
-// The About panel and the links of the project (#40).
-mod about;
-
-// How files get into the app, and how they are read (#29, #42, #92).
-mod opening;
-use opening::pick_open;
-
-// What other programs do to the open files, and the bar about it (#51).
-mod outside_changes;
-
-// The questions of the app: how each is drawn, the list of those that are open, and what
-// the answers do (#616).
-mod questions;
-use questions::{PendingLoad, PendingOverwrite};
 
 /// The app's id on Linux: the Wayland app-id and the X11 `WM_CLASS` (ADR-0017). It has
 /// to be the name of `packaging/linux/io.github.PierreFouquet.NotepadExtra.desktop`
@@ -503,13 +508,13 @@ enum Message {
     GoToSubmit,
 
     // ---- Language selection (#32) ----
-    /// The language picker chose an entry. [`controls_bar::AUTO_DETECT_LABEL`] gives up the user's
-    /// own choice (`None` for the core). A group heading changes nothing. Anything else
+    /// The language picker chose an entry. `Auto-detect` gives up the user's own
+    /// choice (`None` for the core). A group heading changes nothing. Anything else
     /// sets the language of the active tab.
     SetLanguage(String),
 
     // ---- Line & text operations (#54) ----
-    /// The picker for line and text operations chose an entry. [`textop_from_label`]
+    /// The picker for line and text operations chose an entry. [`Shell::select_text_op`]
     /// turns it into a [`core::TextOp`]. A group heading or an unknown label does
     /// nothing. The operation changes the selection, or the whole document if there is
     /// none, and is one step to undo.

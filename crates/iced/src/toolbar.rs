@@ -1,7 +1,7 @@
 //! The toolbar, the row of buttons at the top of the window: the file and edit buttons, the
 //! list `Text ops…`, zoom, wrap, line numbers, theme and About (ADR-0056). What a button does
-//! is not here: most send the core's message, and Save As, Find and About have their arms in
-//! `dispatch`.
+//! is not here, except for `Text ops…`: most send the core's message, Save As has its arm in
+//! `dispatch`, Find is in `find_bar.rs` and About in `about.rs`.
 
 use super::{Chrome, Message, Shell, core, group_header, theme};
 use iced::widget::{Column, Row, Space, container, pick_list, row};

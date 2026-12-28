@@ -130,4 +130,4 @@ A change has every kind that applies to it (ADR-0103):
 | #636 | An ordinary test reaches the line for a failed save that nothing has asked for. Until now only random tests did (ADR-0105). The app does the same as before | accepted |
 | #600 | A second random test of the shell, next to the one about other programs, saves new tabs through a file picker that is answered late, also after its tab is closed, with saves that fail while the app asks about overwriting. No file picker opens in it. With the fix of #558 taken out, it fails | accepted |
 | #296 | The names of tests, the messages in their asserts and the output of `scripts/coverage.sh` are in clear words, so that a failed test or check can be understood without knowing the code. They check the same as before | accepted |
-| #616 | The helpers that the tests of several parts of the window use are in a file of their own, `crates/iced/src/test_support.rs`. The tests check the same as before | accepted |
+| #616 | The helpers that the tests of several parts of the window use are in a file of their own, `crates/iced/src/test_support.rs` (ADR-0280). The tests check the same as before | accepted |

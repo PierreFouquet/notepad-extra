@@ -385,6 +385,23 @@ fn a_workflow_that_runs_on_pull_requests_has_no_schedule() {
     assert!(scheduled > 0, "no weekly workflow was looked at");
 }
 
+/// The AppImage holds libfuse, so whoever downloads one from GitHub has to find its source
+/// there too (#572, ADR-0279).
+#[test]
+fn a_workflow_that_offers_the_appimage_offers_its_source() {
+    let mut offers = 0;
+    for file in std::fs::read_dir(repository().join(".github/workflows")).unwrap() {
+        let file = file.unwrap().path();
+        let yaml = without_comments(&std::fs::read_to_string(&file).unwrap());
+        if yaml.contains("target/appimage/*.AppImage") {
+            offers += 1;
+            let source = yaml.contains("target/appimage/source-of-appimage-");
+            assert!(source, "{}", file.display());
+        }
+    }
+    assert!(offers > 1, "a build of the AppImage was not looked at");
+}
+
 /// What users download has to come from the machines on which pull requests test the
 /// packages (#275, ADR-0182). For each system this compares every machine that the two
 /// build jobs name, and their time limits. No job of the two workflows may run on a Mac or a

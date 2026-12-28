@@ -10,6 +10,11 @@ CRASH='panicked at|^notepad-extra: '
 # 1.26 on.
 WAYLAND_LINES='^\[[ 0-9:]+\.[0-9]+\]'
 
+# What apt needs before each try of an install in a container: a new index, and the end of
+# what a stopped try left. dpkg alone cannot finish a package that lacks a part of what it
+# needs, so its error does not count, and `--fix-broken` fetches what is missing (#559).
+APT_READY='export DEBIAN_FRONTEND=noninteractive; dpkg --configure -a; apt-get update && apt-get install -y --no-install-recommends --fix-broken'
+
 # end_of_log < log: the lines of the Wayland protocol, which say how far the app got (#591),
 # and below them the last lines that the app wrote itself.
 end_of_log() {

@@ -490,6 +490,7 @@ pub fn picker_menu(t: Tokens) -> impl Fn(&iced::Theme) -> iced::widget::overlay:
 mod tests {
     use super::*;
     use notepad_syntax::ThemeMode;
+    use std::collections::BTreeSet;
 
     /// Cards and dropdown menus, which are everything that floats, must not get a
     /// blurred shadow (ADR-0057).
@@ -606,19 +607,18 @@ mod tests {
     }
 
     /// A selection stands out from the editor, and highlighted code has a contrast of at
-    /// least 3 to 1 on it (`docs/design/app.md`). A colour that has less than `enough` on
-    /// the editor itself is left out, because it is too faint for that (`Known problems` in
-    /// `docs/specs/themes.md`).
+    /// least 3 to 1 on it (`docs/design/app.md`). That a selection needs 1.2 is our own
+    /// limit, a little below what the two have today.
     ///
-    /// The light selection takes about a quarter of the contrast away, so a colour needs
-    /// 3.96 on the editor to keep 3. On the dark one every solid colour gains contrast, so
-    /// the limit there is 3 itself. That a selection needs 1.2 is our own limit, a little
-    /// below what the two have today.
+    /// The colours listed here have less, and no more than these may (ADR-0284): no
+    /// language gives one of them to a character that can be seen.
     #[test]
     fn a_selection_can_be_seen_and_code_on_it_can_be_read() {
-        for (mode, t, enough) in [
-            (ThemeMode::Light, LIGHT, 3.96),
-            (ThemeMode::Dark, DARK, 3.0),
+        for (mode, t, unseen) in [
+            // Blanks in a line such as `- - -` in Markdown.
+            (ThemeMode::Light, LIGHT, &[0xb3b3b3][..]),
+            // Scopes that no built-in language has.
+            (ThemeMode::Dark, DARK, &[0x565656, 0x636050, 0xb42a1d][..]),
         ] {
             let editor = editor(t)(&iced::Theme::Light, text_editor::Status::Active);
             let selection = over(editor.selection, t.app_bg);
@@ -626,18 +626,21 @@ mod tests {
                 selection.relative_contrast(t.app_bg) > 1.2,
                 "{mode:?}: the selection is too hard to see"
             );
-            for item in &notepad_syntax::highlight_theme(mode).scopes {
-                let Some(c) = item.style.foreground else {
-                    continue;
-                };
-                let text = Color::from_rgba8(c.r, c.g, c.b, f32::from(c.a) / 255.0);
-                let on = |fill| over(text, fill).relative_contrast(fill);
-                assert!(
-                    on(t.app_bg) < enough || on(selection) >= 3.0,
-                    "{mode:?}: {c:?} has only {:.2} to 1 while it is selected",
-                    on(selection)
-                );
-            }
+            let faint: BTreeSet<u32> = notepad_syntax::highlight_theme(mode)
+                .scopes
+                .iter()
+                .filter_map(|item| item.style.foreground)
+                .filter(|c| {
+                    let text = Color::from_rgba8(c.r, c.g, c.b, f32::from(c.a) / 255.0);
+                    over(text, selection).relative_contrast(selection) < 3.0
+                })
+                .map(|c| u32::from_be_bytes([0, c.r, c.g, c.b]))
+                .collect();
+            assert_eq!(
+                faint,
+                unseen.iter().copied().collect(),
+                "{mode:?}: the colours with less than 3 to 1 while selected"
+            );
         }
     }
 }

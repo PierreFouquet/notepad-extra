@@ -148,7 +148,8 @@ colour, which fits light and dark themes. Do not use it for text, which would be
 
 The core holds one `ThemeMode` for the whole app (#36). It is saved, and light is the default (ADR-0060).
 The shell takes two things from it: the colours of the interface (`theme.rs`, ADR-0233), and the colours
-for code. Those are InspiredGitHub in the light theme and Monokai Extended in the dark one (ADR-0153).
+for code. Those are InspiredGitHub in the light theme and Monokai Extended in the dark one, with a few
+faint colours made stronger (ADR-0284).
 
 When the theme changes, the widget sees that the highlighter's `Settings` are different and highlights
 the text again from the top.

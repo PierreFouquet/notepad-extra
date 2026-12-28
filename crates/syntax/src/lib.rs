@@ -18,7 +18,7 @@ use std::collections::HashMap;
 use std::sync::OnceLock;
 
 use serde::{Deserialize, Serialize};
-use syntect::highlighting::Theme;
+use syntect::highlighting::{Color, Theme};
 use syntect::parsing::SyntaxSet;
 use two_face::theme::{EmbeddedLazyThemeSet, EmbeddedThemeName};
 
@@ -58,16 +58,49 @@ fn embedded_themes() -> &'static EmbeddedLazyThemeSet {
     SET.get_or_init(two_face::theme::extra)
 }
 
-/// The syntect [`Theme`] for the code in the light or dark theme (#36, ADR-0153):
+/// The colours of InspiredGitHub that are too faint on selected text, each with the
+/// stronger one that takes its place (ADR-0284). They are written as `0xRRGGBBAA`.
+const LIGHT_STRONGER: &[(u32, u32)] = &[
+    (0x969896ff, 0x7e807eff),
+    (0x63a35cff, 0x558c4fff),
+    (0x62a35cff, 0x548c4fff),
+    (0x55a532ff, 0x4a8f2bff),
+    (0xed6a43ff, 0xe74616ff),
+];
+
+/// The same for Monokai Extended: white that lets more of the background through than
+/// it can afford.
+const DARK_STRONGER: &[(u32, u32)] = &[(0xffffff33, 0xffffff5e)];
+
+/// The syntect [`Theme`] for the code in the light or dark theme (#36, ADR-0284):
 ///
 /// * [`ThemeMode::Light`]: **InspiredGitHub**, the colours of GitHub's light theme.
 /// * [`ThemeMode::Dark`]: **Monokai Extended**.
+///
+/// A few faint colours are stronger than in the built-in theme. Each theme is made at
+/// the first call for it.
 pub fn highlight_theme(mode: ThemeMode) -> &'static Theme {
-    let name = match mode {
-        ThemeMode::Light => EmbeddedThemeName::InspiredGithub,
-        ThemeMode::Dark => EmbeddedThemeName::MonokaiExtended,
+    static LIGHT: OnceLock<Theme> = OnceLock::new();
+    static DARK: OnceLock<Theme> = OnceLock::new();
+    let (made, name, stronger) = match mode {
+        ThemeMode::Light => (&LIGHT, EmbeddedThemeName::InspiredGithub, LIGHT_STRONGER),
+        ThemeMode::Dark => (&DARK, EmbeddedThemeName::MonokaiExtended, DARK_STRONGER),
     };
-    embedded_themes().get(name)
+    made.get_or_init(|| {
+        let mut theme = embedded_themes().get(name).clone();
+        for colour in theme
+            .scopes
+            .iter_mut()
+            .filter_map(|item| item.style.foreground.as_mut())
+        {
+            let hex = u32::from_be_bytes([colour.r, colour.g, colour.b, colour.a]);
+            if let Some(&(_, new)) = stronger.iter().find(|&&(old, _)| old == hex) {
+                let [r, g, b, a] = new.to_be_bytes();
+                *colour = Color { r, g, b, a };
+            }
+        }
+        theme
+    })
 }
 
 /// File extensions that the set does not have, each with the **name** of its
@@ -395,6 +428,7 @@ mod tests {
     use super::*;
     use proptest::prelude::*;
     use std::collections::BTreeSet;
+    use syntect::highlighting::ThemeItem;
 
     #[test]
     fn bundled_syntaxes_load() {
@@ -439,6 +473,43 @@ mod tests {
             (dbg.r, dbg.g, dbg.b),
             "the two themes must not share a background"
         );
+    }
+
+    #[test]
+    fn every_stronger_colour_takes_the_place_of_one_in_the_theme() {
+        // An update of the themes that changes one of these colours would otherwise
+        // leave its entry unused (#362).
+        for (mode, name, stronger) in [
+            (
+                ThemeMode::Light,
+                EmbeddedThemeName::InspiredGithub,
+                LIGHT_STRONGER,
+            ),
+            (
+                ThemeMode::Dark,
+                EmbeddedThemeName::MonokaiExtended,
+                DARK_STRONGER,
+            ),
+        ] {
+            let hex = |item: &ThemeItem| {
+                let colour = item.style.foreground?;
+                Some(u32::from_be_bytes([colour.r, colour.g, colour.b, colour.a]))
+            };
+            let built_in = &embedded_themes().get(name).scopes;
+            let ours = &highlight_theme(mode).scopes;
+            for &(old, new) in stronger {
+                let mut uses = built_in
+                    .iter()
+                    .zip(ours)
+                    .filter(|(item, _)| hex(item) == Some(old))
+                    .peekable();
+                assert!(uses.peek().is_some(), "{mode:?}: {old:08x} is not used");
+                assert!(
+                    uses.all(|(_, item)| hex(item) == Some(new)),
+                    "{mode:?}: {old:08x} did not become {new:08x}"
+                );
+            }
+        }
     }
 
     #[test]

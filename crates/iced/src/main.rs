@@ -2640,7 +2640,7 @@ impl Shell {
                 highlight::Settings {
                     syntax: self.core.active_doc().language(),
                     // The colours of the code go with the theme of the interface (#36,
-                    // ADR-0153): GitHub-light in the light one, Monokai in the dark
+                    // ADR-0284): GitHub-light in the light one, Monokai in the dark
                     // one.
                     theme: self.core.preferences().theme,
                 },

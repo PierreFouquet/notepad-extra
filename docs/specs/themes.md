@@ -20,12 +20,6 @@ The app has a light and a dark look, and one button to change between them.
 - The theme is remembered and used at the next start.
 - A preferences file from before there were themes starts in the light one.
 
-### Known problems
-
-- #362: comments in highlighted code are faint, with a contrast of 2.9 to 1 in the light theme and 3.0 in
-  the dark one. In the light theme they are fainter still while they are selected, with 2.2, and so are
-  HTML tags and lists in Markdown, with 2.3 and 2.4. The rule for selected code is 3.
-
 ## Out of scope
 
 - Following the light or dark setting of the system (#87).
@@ -47,6 +41,8 @@ The app has a light and a dark look, and one button to change between them.
 - Code colours: `tests::theme_mode_defaults_to_light`,
   `tests::paired_highlight_themes_load_and_differ`, `tests::paired_themes_have_readable_contrast`,
   `highlight::tests::theme_mode_changes_the_palette`.
+- Faint code colours made stronger:
+  `tests::every_stronger_colour_takes_the_place_of_one_in_the_theme`.
 - No test: the wording of the button.
 - Text that can be read: `theme::tests::the_text_of_every_style_stands_out_from_its_background`, for
   the editor with its line numbers, buttons, fields, dropdowns, cards, pills and the status bar, and for

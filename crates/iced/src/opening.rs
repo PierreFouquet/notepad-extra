@@ -657,6 +657,20 @@ mod tests {
     }
 
     #[test]
+    fn a_file_is_read_only_after_the_window_has_gone_on() {
+        // The window stands still during `update`, so a slow drive would freeze it.
+        let dir = tempfile::tempdir().expect("tempdir");
+        let path = dir.path().join("a.txt");
+        std::fs::write(&path, "old").expect("seed the file");
+        let (mut shell, _) = Shell::new();
+        let work = shell.update(Message::FileDropped(path.clone()));
+        std::fs::write(&path, "new").expect("change the file");
+        let results = finish(work);
+        deliver(&mut shell, results);
+        assert_eq!(shell.core.active_doc().content(), "new");
+    }
+
+    #[test]
     fn opening_a_file_that_is_open_checks_it_on_the_disk() {
         // The watch does not see every change. Without this check the tab showed the old
         // text, and the next save wrote it over the newer one (#209).

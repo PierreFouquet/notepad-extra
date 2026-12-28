@@ -10,14 +10,11 @@ CRASH='panicked at|^notepad-extra: '
 # 1.26 on.
 WAYLAND_LINES='^\[[ 0-9:]+\.[0-9]+\]'
 
-# end_of_log < log: the last lines that are not of the Wayland protocol. If there are none,
-# all of the log, because the protocol then says how far the app got (#591).
+# end_of_log < log: the lines of the Wayland protocol, which say how far the app got (#591),
+# and below them the last lines that the app wrote itself.
 end_of_log() {
-  local log own
+  local log
   log="$(cat)"
-  if own="$(grep -vE "$WAYLAND_LINES|^$" <<<"$log")"; then
-    tail -n 20 <<<"$own"
-  else
-    echo "$log"
-  fi
+  grep -aE "$WAYLAND_LINES" <<<"$log" || true
+  grep -avE "$WAYLAND_LINES|^$" <<<"$log" | tail -n 20 || true
 }

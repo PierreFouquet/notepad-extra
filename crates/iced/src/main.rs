@@ -10254,9 +10254,8 @@ mod tests {
         }
     }
 
-    /// A failed package test on Linux prints the last lines that the app wrote itself. If it
-    /// wrote none, it prints the lines of the Wayland protocol, which say how far the app got
-    /// (#591).
+    /// A failed package test on Linux prints all lines of the Wayland protocol, which say how
+    /// far the app got (#591), and below them the last lines that the app wrote itself.
     #[cfg(unix)]
     #[test]
     fn a_failed_package_test_shows_how_far_the_app_got() {
@@ -10283,14 +10282,15 @@ mod tests {
         };
         // Both forms of the time that libwayland writes.
         let protocol = "[ 209545.766]  -> xdg_toplevel#15.set_app_id(\"a\")\n\
-                        [12:34:56.789012] wl_registry#2.global(1, \"wl_compositor\", 5)\n";
-        let own: String = (1..=30).map(|n| format!("line {n}\n")).collect();
-        let last_20: String = (11..=30).map(|n| format!("line {n}\n")).collect();
-        assert_eq!(end_of_log(&format!("{own}{protocol}")), last_20);
-        assert_eq!(end_of_log(protocol), protocol);
+                        [12:34:56.789012] wl_registry#2.global(1, \"wl_compositor\", 5)\n"
+            .repeat(20);
+        let lines = |numbers: std::ops::RangeInclusive<u32>| -> String {
+            numbers.map(|n| format!("line {n}\n")).collect()
+        };
+        assert_eq!(end_of_log(&protocol), protocol);
         assert_eq!(
-            end_of_log(&format!("\n{protocol}")),
-            format!("\n{protocol}")
+            end_of_log(&format!("{}\n{protocol}{}", lines(1..=25), lines(26..=30))),
+            protocol.clone() + &lines(11..=30)
         );
 
         for (script, text) in [

@@ -1,6 +1,6 @@
 # ADR-0240: In a package test, the image and the install are tried three times
 
-Status: accepted
+Status: superseded by ADR-0281
 Date: 2026-12-26
 Issue: #361
 Governs: packaging/try-again.sh, packaging/smoke-linux.sh, packaging/smoke-desktop.sh, .github/workflows/packaging.yml, AGENTS.md

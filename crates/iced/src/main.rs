@@ -3705,6 +3705,7 @@ mod tests {
     //! Tests of the shell without a window or a GPU: they send messages and check the
     //! state.
     use super::*;
+    use crate::keyboard::tests::{App, opened};
     use crate::large_file::tests::{long_line, many_lines};
     use crate::text_editor::Position;
 
@@ -5633,47 +5634,40 @@ mod tests {
         assert_eq!(shell.core.find.current.map(|m| m.start), Some(8));
     }
 
+    /// The first line of the active tab that is on the screen. The caret moves there.
+    fn first_line_in_view(app: &mut App) -> usize {
+        let editor = app.shell.active_editor_mut();
+        editor.perform(text_editor::Action::Click(Point::new(5.0, 5.0)));
+        editor.cursor().position.line
+    }
+
     /// `Next` scrolls back to a match that is still selected, if it is the only one (#284).
     #[test]
     fn find_next_scrolls_back_to_the_only_match() {
-        use iced_test::runtime::user_interface::{Cache, UserInterface};
-        let (mut shell, _) = Shell::new();
+        let mut app = App::start();
         let text = format!("needle\n{}", "short\n".repeat(200));
-        let _ = shell.update(Message::Edit(paste(&text)));
-        let _ = shell.update(Message::ToggleFind);
-        let _ = shell.update(Message::FindQueryChanged("needle".into()));
+        app.send(Message::Edit(paste(&text)));
+        app.send(Message::ToggleFind);
+        app.send(Message::FindQueryChanged("needle".into()));
+        app.send(Message::Edit(text_editor::Action::Scroll { lines: 100 }));
+        app.send(Message::FindNext);
+        assert_eq!(first_line_in_view(&mut app), 0);
+    }
 
-        // The state of the widgets is kept from one frame to the next, as in the app.
-        let mut cache = Cache::default();
-        let mut renderer = iced::Renderer::new(iced::Font::DEFAULT, iced::Pixels(16.0));
-        let mut next_frame = |shell: &Shell| {
-            let window = iced::Size::new(1024.0, 768.0);
-            let built = std::mem::take(&mut cache);
-            let mut ui = UserInterface::build(shell.view(), window, built, &mut renderer);
-            let now = std::time::Instant::now();
-            let _ = ui.update(
-                &[iced::Event::Window(iced::window::Event::RedrawRequested(
-                    now,
-                ))],
-                iced::mouse::Cursor::Unavailable,
-                &mut renderer,
-                &mut iced::advanced::clipboard::Null,
-                &mut Vec::new(),
-            );
-            cache = ui.into_cache();
-        };
-        next_frame(&shell);
-        let scroll = text_editor::Action::Scroll { lines: 100 };
-        let _ = shell.update(Message::Edit(scroll));
-        next_frame(&shell);
-        let _ = shell.update(Message::FindNext);
-        next_frame(&shell);
-
-        // A click at the top of the view puts the caret into the first line that is there.
-        shell
-            .active_editor_mut()
-            .perform(text_editor::Action::Click(Point::new(5.0, 5.0)));
-        assert_eq!(shell.active_editor().cursor().position.line, 0);
+    /// `Go` scrolls back to the line that the caret is in, whatever ends the lines (#605).
+    #[test]
+    fn go_to_line_scrolls_back_to_the_line_of_the_caret() {
+        for ending in ["\n", "\r"] {
+            let mut app = App::start();
+            app.send(opened(
+                "/tmp/lines.txt",
+                &format!("short{ending}").repeat(200),
+            ));
+            app.send(Message::Edit(text_editor::Action::Scroll { lines: 100 }));
+            app.send(Message::GoToInputChanged("1".into()));
+            app.send(Message::GoToSubmit);
+            assert_eq!(first_line_in_view(&mut app), 0, "{ending:?}");
+        }
     }
 
     /// A field of the find bar makes the same steps as the text (#426).
@@ -12788,17 +12782,7 @@ mod tests {
                             }
                             _ => false,
                         };
-                        // Left out, #608: it writes between a save and the news of that save. A
-                        // save that waits for the first one to a new file does not look at it,
-                        // and writes over what is there. This leaves out more than that, because
-                        // a tab that has the file already does look.
-                        let is_saved = |message: &Message| match message {
-                            Message::Saved { path: saved, .. } => *saved == path,
-                            _ => false,
-                        };
-                        if self.shell.questions.iter().any(is_unseen)
-                            || self.results.iter().any(is_saved)
-                        {
+                        if self.shell.questions.iter().any(is_unseen) {
                             return Ok(());
                         }
                         // A time of its own, however coarse the clock of the drive is.

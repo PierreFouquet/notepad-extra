@@ -7567,18 +7567,20 @@ mod tests {
             prop_assert_eq!(s.active_doc().content().to_string(), top);
         }
 
-        /// No message changes more than one setting (#632).
+        /// No message changes more than one setting, and only one that saves the
+        /// settings changes any (#632).
         #[test]
         fn a_message_changes_at_most_one_setting(seq in prop::collection::vec(arb_message(), 0..80)) {
             let settings = |s: &State| serde_json::to_value(s.preferences()).unwrap();
             let mut s = State::default();
             for m in seq {
                 let before = settings(&s);
-                update(&mut s, m.clone());
+                let fx = update(&mut s, m.clone());
                 let after = settings(&s);
                 let names = before.as_object().unwrap().keys();
                 let changed: Vec<_> = names.filter(|name| before[*name] != after[*name]).collect();
-                prop_assert!(changed.len() <= 1, "{m:?} changes {changed:?}");
+                let saves = fx.iter().any(|e| matches!(e, Effect::SavePreferences(_)));
+                prop_assert!(changed.len() <= usize::from(saves), "{m:?} changes {changed:?}");
             }
         }
 

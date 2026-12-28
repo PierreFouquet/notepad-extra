@@ -237,25 +237,21 @@ mod tests {
     }
 
     proptest! {
-        /// However zooming in, out and reset are mixed, the font size stays in its
-        /// range, and a reset always gives the default. The saved settings (#38)
-        /// rely on both.
+        /// However zooming in, out and reset are mixed, each step is one point, the font
+        /// size stays in its range, and a reset always gives the default. The saved
+        /// settings (#38) rely on the last two.
         #[test]
         fn zoom_stays_in_range_and_reset_is_exact(ops in prop::collection::vec(0u8..3, 0..300)) {
             let mut s = State::default();
             for op in ops {
-                let msg = match op {
-                    0 => Message::ZoomIn,
-                    1 => Message::ZoomOut,
-                    _ => Message::ZoomReset,
+                let size = s.preferences().font_size;
+                let (msg, want) = match op {
+                    0 => (Message::ZoomIn, State::MAX_FONT_SIZE.min(size + 1)),
+                    1 => (Message::ZoomOut, State::MIN_FONT_SIZE.max(size - 1)),
+                    _ => (Message::ZoomReset, State::DEFAULT_FONT_SIZE),
                 };
-                let is_reset = matches!(msg, Message::ZoomReset);
                 update(&mut s, msg);
-                prop_assert!(s.preferences().font_size >= State::MIN_FONT_SIZE);
-                prop_assert!(s.preferences().font_size <= State::MAX_FONT_SIZE);
-                if is_reset {
-                    prop_assert_eq!(s.preferences().font_size, State::DEFAULT_FONT_SIZE);
-                }
+                prop_assert_eq!(s.preferences().font_size, want);
             }
         }
     }
@@ -369,6 +365,7 @@ mod tests {
         update(&mut s, Message::SetEditorFont(String::new()));
         assert_eq!(s.preferences().editor_font, State::DEFAULT_EDITOR_FONT);
 
+        update(&mut s, Message::SetUiFont("Inter".into()));
         update(&mut s, Message::SetUiFont("   ".into()));
         assert_eq!(s.preferences().ui_font, State::DEFAULT_UI_FONT);
     }

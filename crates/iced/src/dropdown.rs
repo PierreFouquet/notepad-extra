@@ -1,26 +1,16 @@
-//! The dropdowns of the app. Every `pick_list` goes through [`dropdown`].
+//! What the dropdowns of the app do differently from a `pick_list` of iced. Each one comes
+//! from [`crate::chrome::Chrome::dropdown`], which gives it its look and calls [`guarded`].
 
-use crate::theme;
 use iced::advanced::widget::{Operation, Tree, tree};
 use iced::advanced::{Clipboard, Layout, Overlay, Shell, Widget};
 use iced::advanced::{layout, mouse, overlay, renderer};
-use iced::widget::PickList;
-use iced::{Element, Event, Font, Length, Rectangle, Renderer, Size, Theme, Vector};
-use std::borrow::Borrow;
+use iced::{Element, Event, Length, Rectangle, Renderer, Size, Theme, Vector};
 
-/// Give a dropdown the look of the app. While it is closed, the mouse wheel does nothing
-/// (#219). While its list is open, nothing beside the list reacts to the pointer, and a click
-/// there only closes the list (#292).
-pub fn dropdown<'a, Message: Clone + 'static>(
-    list: PickList<'a, String, &'a [String], impl Borrow<String> + 'a, Message>,
-    font: Font,
-    t: theme::Tokens,
+/// `list` as a widget that does nothing with the mouse wheel while it is closed (#219), and
+/// whose open list keeps the pointer and its clicks from what is beside it (#292).
+pub fn guarded<'a, Message: 'static>(
+    list: impl Widget<Message, Theme, Renderer> + 'a,
 ) -> Element<'a, Message> {
-    let list = list
-        .style(theme::picker(t))
-        .menu_style(theme::picker_menu(t))
-        .font(font)
-        .text_size(14);
     Element::new(Dropdown(list))
 }
 

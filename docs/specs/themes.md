@@ -52,7 +52,8 @@ The app has a light and a dark look, and one button to change between them.
   the editor with its line numbers, buttons, fields, dropdowns, cards, pills and the status bar, and for
   selected text in the editor and in fields. For selected code, and for the selection itself in the
   editor: `theme::tests::a_selection_can_be_seen_and_code_on_it_can_be_read`.
-- No test: every part of the window follows the theme.
+- No test: every part of the window follows the theme, and the controls from `chrome.rs` have its colours
+  (ADR-0108).
 - No test: a selection in a text field is easy to see.
 - No test: the names of tabs, the labels in the controls bar and the message for dropped files can be
   read.

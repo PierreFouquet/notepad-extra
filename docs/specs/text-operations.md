@@ -96,7 +96,7 @@ Fourteen ready-made changes to text, such as sorting lines or changing capitals,
 
 ## Acceptance
 
-- The list: `tests::every_text_operation_in_the_list_does_what_it_says_and_headers_do_nothing`.
+- The list: `toolbar::tests::every_text_operation_in_the_list_does_what_it_says_and_headers_do_nothing`.
 - What it changes: `textops::tests::selection_scopes_the_op_and_line_ops_widen_to_whole_lines`,
   `textops::tests::a_line_op_leaves_out_a_line_the_selection_ends_at_the_start_of`,
   `textops::tests::line_ops_change_exactly_the_lines_with_a_selected_character`,

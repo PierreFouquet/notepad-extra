@@ -80,16 +80,16 @@ the fonts and the language. There is no menu bar.
 ## Acceptance
 
 - Buttons: `ui_tests::each_button_and_list_sends_the_message_for_its_command`,
-  `ui_tests::clicking_new_opens_a_second_tab`,
+  `toolbar::ui_tests::clicking_new_opens_a_second_tab`,
   `ui_tests::find_button_reveals_the_find_bar`, `ui_tests::clicking_about_opens_the_centred_modal`,
   `tests::toggling_find_opens_and_closes_the_bar`, `tests::undo_with_nothing_to_undo_is_harmless`,
-  `tests::wrap_toggle_flips_core_state_without_touching_the_buffer`,
-  `tests::line_numbers_toggle_flips_core_state_and_the_view_still_builds`.
-- Text ops…: `tests::every_text_operation_in_the_list_does_what_it_says_and_headers_do_nothing`,
-  `tests::the_widest_textop_label_matches_the_options`.
-- Controls bar: `tests::font_pickers_change_the_core_fonts_independently`,
-  `tests::picker_shows_the_auto_detected_language`, `tests::selecting_a_group_header_does_nothing`,
-  `ui_tests::the_controls_bar_wraps_a_picker_instead_of_squeezing_it_off_the_edge`.
+  `toolbar::tests::wrap_toggle_flips_core_state_without_touching_the_buffer`,
+  `toolbar::tests::line_numbers_toggle_flips_core_state_and_the_view_still_builds`.
+- Text ops…: `toolbar::tests::every_text_operation_in_the_list_does_what_it_says_and_headers_do_nothing`,
+  `toolbar::tests::the_widest_textop_label_matches_the_options`.
+- Controls bar: `controls_bar::tests::font_pickers_change_the_core_fonts_independently`,
+  `controls_bar::tests::picker_shows_the_auto_detected_language`, `controls_bar::tests::selecting_a_group_header_does_nothing`,
+  `controls_bar::ui_tests::the_controls_bar_wraps_a_picker_instead_of_squeezing_it_off_the_edge`.
 - Every dropdown: `ui_tests::ctrl_and_the_wheel_only_ever_scroll`,
   `ui_tests::a_click_opens_a_dropdown_and_the_wheel_scrolls_its_list`,
   `ui_tests::a_click_beside_an_open_dropdown_only_closes_it`,
@@ -120,3 +120,6 @@ the fonts and the language. There is no menu bar.
 | #292 | A right-click beside an open dropdown closes it too, and does nothing else. While a dropdown is open, nothing beside it reacts to the pointer: no button lights up, and the wheel does not scroll the text | accepted |
 | #418 | The last row of the text is not drawn over the open list of a dropdown. The fix for #411 does this too | accepted |
 | #259 | A button, a list or a shortcut that only asks the core for something sends the core's own message, so the shell no longer names that command a second time. The app does the same as before | accepted |
+| #616 | The toolbar, with the list `Text ops…` and the zoom buttons, is in a file of its own, `crates/iced/src/toolbar.rs`, with its tests (ADR-0280). The app does the same as before. No new test: the tests move with the code | accepted |
+| #616 | The controls bar, with the pickers for the fonts and the language, is in a file of its own, `crates/iced/src/controls_bar.rs`, with its tests (ADR-0280). The app does the same as before. No new test: the tests move with the code | accepted |
+| #616 | The right-click menu of the text is in a file of its own, `crates/iced/src/context_menu.rs`, with its tests (ADR-0280). The app does the same as before. No new test: the tests move with the code | accepted |

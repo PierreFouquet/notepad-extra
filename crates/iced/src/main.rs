@@ -22,10 +22,9 @@
 
 use iced::widget::text::Wrapping;
 use iced::widget::{
-    Column, Row, Space, column, container, mouse_area, opaque, pick_list, row, scrollable, stack,
-    text_input,
+    Space, column, container, mouse_area, opaque, pick_list, row, stack, text_input,
 };
-use iced::{Element, Fill, Length, Point, Subscription, Task, Vector, border};
+use iced::{Element, Fill, Length, Point, Subscription, Task, Vector};
 use notepad_core as core;
 use notepad_core::io::NotSaved;
 use notepad_core::{DiskMeta, DiskStatus, Effect, FileToRead, FindOption, Look, TabId};
@@ -121,6 +120,15 @@ mod tab_bar;
 // The save dialog, writing a file and what comes after it.
 mod saving;
 use saving::pick_save;
+
+// The menu that a right click on the text opens.
+mod context_menu;
+
+// The controls bar: the pickers for the fonts and the language.
+mod controls_bar;
+
+// The toolbar: the row of buttons at the top of the window.
+mod toolbar;
 
 // The questions of the app: how each is drawn, the list of those that are open, and what
 // the answers do (#616).
@@ -544,7 +552,7 @@ enum Message {
     GoToSubmit,
 
     // ---- Language selection (#32) ----
-    /// The language picker chose an entry. [`AUTO_DETECT_LABEL`] gives up the user's
+    /// The language picker chose an entry. [`controls_bar::AUTO_DETECT_LABEL`] gives up the user's
     /// own choice (`None` for the core). A group heading changes nothing. Anything else
     /// sets the language of the active tab.
     SetLanguage(String),
@@ -1214,42 +1222,9 @@ impl Shell {
                 self.close_menus();
                 Task::none()
             }
-            // Copy the selection to the clipboard. If nothing is selected, only close
-            // the menu.
-            Message::ContextCopy => {
-                self.context_menu = None;
-                match self.active_editor().selection() {
-                    Some(sel) if !sel.is_empty() => iced::clipboard::write(sel),
-                    _ => Task::none(),
-                }
-            }
-            // Cut: copy the selection, then delete it as an ordinary edit. So this
-            // closes an error banner and can be undone, like deleting with the
-            // keyboard. If nothing is selected, only close the menu.
-            Message::ContextCut => {
-                self.context_menu = None;
-                match self.active_editor().selection() {
-                    Some(sel) if !sel.is_empty() => {
-                        let copy = iced::clipboard::write(sel);
-                        let delete = self.dispatch(Message::Edit(text_editor::Action::Edit(
-                            text_editor::Edit::Delete,
-                        )));
-                        Task::batch([copy, delete])
-                    }
-                    _ => Task::none(),
-                }
-            }
-            // Send the text the same way as Ctrl+V, so that it is one step to undo. If
-            // the clipboard is empty or cannot be read, there is nothing to paste.
-            Message::ContextPaste(text) => {
-                self.context_menu = None;
-                match text.filter(|text| !text.is_empty()) {
-                    Some(text) => self.dispatch(Message::Edit(text_editor::Action::Edit(
-                        text_editor::Edit::Paste(std::sync::Arc::new(text)),
-                    ))),
-                    None => Task::none(),
-                }
-            }
+            Message::ContextCopy => self.context_copy(),
+            Message::ContextCut => self.context_cut(),
+            Message::ContextPaste(text) => self.context_paste(text),
             // Select All only selects, it is no edit. The widget has an action for it.
             Message::ContextSelectAll => {
                 self.context_menu = None;
@@ -1341,26 +1316,9 @@ impl Shell {
                 Err(_) => Task::none(), // not a number: do nothing
             },
 
-            // The language picker (#32). "Auto-detect" gives up the user's own choice,
-            // a group heading does nothing, and any other label sets that language. It
-            // applies to this tab only, and the text stays the same.
-            Message::SetLanguage(label) => {
-                if is_group_header(&label) {
-                    Task::none()
-                } else {
-                    let choice = (label != AUTO_DETECT_LABEL).then_some(label);
-                    self.apply_core(core::Message::SetLanguage(choice))
-                }
-            }
+            Message::SetLanguage(label) => self.pick_language(label),
 
-            // Line and text operations (#54). A group heading or an unknown label does
-            // nothing. The core changes the selection, or the whole text if there is
-            // none. Its `ApplyEdit` makes the same change in the buffer (#137). Its
-            // `RevealRange` then selects the changed text, or only moves the caret (#344).
-            Message::SelectTextOp(label) => match textop_from_label(&label) {
-                Some(op) => self.text_operation(op),
-                None => Task::none(),
-            },
+            Message::SelectTextOp(label) => self.select_text_op(&label),
             // What is selected is looked up here and not when the key is pressed, because
             // the app may be busy, and an older key may still change it.
             Message::TabKeyPressed { shift: true } => self.text_operation(core::TextOp::Unindent {
@@ -1933,202 +1891,12 @@ impl Shell {
         Chrome::new(font, self.tokens())
     }
 
-    /// What the language picker shows as chosen (#32): the language the active tab
-    /// uses, whether it was detected or chosen by the user. So for a `.toml` file it
-    /// says "TOML". It is always one of the [`language_options`], so the `pick_list`
-    /// can show it.
-    fn language_picker_selection(&self) -> String {
-        self.core.active_doc().language().to_string()
-    }
-
-    /// The zoom control (`A− │ A │ A+`, #35): three [`theme::segment`] buttons side by
-    /// side within one rounded border ([`theme::segment_group`]). The middle one shows
-    /// the font size. A click on it sets the normal size again, like Ctrl+0 (#39).
-    fn zoom_group(&self, chrome: Chrome) -> Element<'_, Message> {
-        let t = chrome.tokens;
-        let seg = |label: String, msg: Message, corners: border::Radius| {
-            chrome
-                .button(label, theme::segment(t, corners))
-                .padding([4, 9])
-                .on_press(msg)
-        };
-        let size = format!("{} pt", self.core.preferences().font_size);
-        let left = border::left(theme::SEGMENT_CORNER);
-        let right = border::right(theme::SEGMENT_CORNER);
-        container(
-            row![
-                seg(
-                    "A\u{2212}".to_owned(),
-                    Message::Core(core::Message::ZoomOut),
-                    left
-                ),
-                seg(size, Message::Core(core::Message::ZoomReset), 0.into()),
-                seg("A+".to_owned(), Message::Core(core::Message::ZoomIn), right),
-            ]
-            .spacing(0),
-        )
-        .padding(1)
-        .style(theme::segment_group(t))
-        .clip(true)
-        .into()
-    }
-
     fn view(&self) -> Element<'_, Message> {
         // The interface font and the colours of the current theme (#61, #70). `Chrome` is
         // `Copy`, so it is passed around by value.
         let chrome = self.chrome();
         let t = chrome.tokens;
-        // The theme button (#36) names the theme it switches *to* (ADR-0167). Both
-        // symbols, moon and sun, are in the built-in DejaVu Sans Mono. The 🌙 emoji is
-        // not, so the moon is ☾.
-        let theme_label = if self.core.preferences().theme == core::ThemeMode::Dark {
-            "\u{2600} Light" // ☀, a click switches to light
-        } else {
-            "\u{263E} Dark" // ☾, a click switches to dark
-        };
-        // New, Open and Save are filled buttons, most others are plain ones (ghost).
-        // The toggles below have the accent colour while they are on.
-        let tb = |label: &'static str| chrome.button(label, theme::btn(t));
-        let gh = |label: &'static str| chrome.button(label, theme::ghost(t));
-        // A thin vertical line between groups of buttons.
-        let sep = || {
-            container(Space::new())
-                .width(Length::Fixed(1.0))
-                .height(Length::Fixed(20.0))
-                .style(theme::bar(t.divider))
-        };
-        // The toolbar has two groups: file and edit actions, and the view toggles. Each
-        // control comes with an estimate of its width, `GLYPH_W` for each character, as
-        // on the tab strip. If the window is wide enough, both groups are in one row,
-        // with the view group at the right end. If not, the controls go on in further
-        // rows (ADR-0056).
-        const GLYPH_W: f32 = 9.5;
-        const BTN_CHROME: f32 = 28.0;
-        const SEP_W: f32 = 13.0;
-        const ZOOM_W: f32 = 168.0; // the three-button "A− 16 pt A+" group
-        const PICKER_CHROME: f32 = 46.0; // pick_list padding + the arrow
-        const SPACING: f32 = 6.0;
-        let bw = |chars: usize| chars as f32 * GLYPH_W + BTN_CHROME;
-        // A pick_list is as wide as its widest option, even while it shows the
-        // placeholder.
-        let picker_w = textop_widest_label() as f32 * GLYPH_W + PICKER_CHROME;
-        let edit_items: Vec<(f32, Element<'_, Message>)> = vec![
-            (
-                bw(3),
-                tb("New")
-                    .on_press(Message::Core(core::Message::NewTab))
-                    .into(),
-            ),
-            (
-                bw(4),
-                tb("Open")
-                    .on_press(Message::Core(core::Message::OpenRequested))
-                    .into(),
-            ),
-            (
-                bw(4),
-                tb("Save")
-                    .on_press(Message::Core(core::Message::SaveRequested))
-                    .into(),
-            ),
-            (bw(7), gh("Save As").on_press(Message::SaveAs).into()),
-            (SEP_W, sep().into()),
-            (
-                bw(4),
-                tb("Undo")
-                    .on_press(Message::Core(core::Message::Undo))
-                    .into(),
-            ),
-            (
-                bw(4),
-                tb("Redo")
-                    .on_press(Message::Core(core::Message::Redo))
-                    .into(),
-            ),
-            (
-                // Find (#33), in the accent colour while the find bar is open.
-                bw(4),
-                chrome
-                    .button("Find", theme::toggle(t, self.core.find.open))
-                    .on_press(Message::ToggleFind)
-                    .into(),
-            ),
-            (
-                // Line and text operations (#54). Every entry is an action, so none is
-                // ever shown as chosen and the placeholder stays. The action changes
-                // the selection, or the whole document if nothing is selected.
-                picker_w,
-                chrome.dropdown(
-                    pick_list(textop_options(), None::<String>, Message::SelectTextOp)
-                        .placeholder(TEXT_OPS_PLACEHOLDER),
-                ),
-            ),
-        ];
-        let view_items: Vec<(f32, Element<'_, Message>)> = vec![
-            // Zoom (#35): smaller, back to the normal size, larger, as one control.
-            (ZOOM_W, self.zoom_group(chrome)),
-            (
-                // Word wrap (#34), in the accent colour while it is on.
-                bw(4),
-                chrome
-                    .button("Wrap", theme::toggle(t, self.core.preferences().word_wrap))
-                    .on_press(Message::Core(core::Message::ToggleWordWrap))
-                    .into(),
-            ),
-            (
-                // Line numbers (#41), in the accent colour while they show.
-                bw(1),
-                chrome
-                    .button(
-                        "#",
-                        theme::toggle(t, self.core.preferences().show_line_numbers),
-                    )
-                    .on_press(Message::Core(core::Message::ToggleLineNumbers))
-                    .into(),
-            ),
-            (
-                // The theme button (#36), named after the theme it switches *to*.
-                bw(theme_label.chars().count()),
-                gh(theme_label)
-                    .on_press(Message::Core(core::Message::ToggleTheme))
-                    .into(),
-            ),
-            (
-                // The About panel (#40), in the accent colour while it is open.
-                bw(5),
-                chrome
-                    .button("About", theme::toggle(t, self.core.about_open()))
-                    .on_press(Message::ToggleAbout)
-                    .into(),
-            ),
-        ];
-        // The width of a group in one row, with the gaps between its items.
-        let group_w = |items: &[(f32, Element<'_, Message>)]| -> f32 {
-            items.iter().map(|(w, _)| *w).sum::<f32>()
-                + SPACING * items.len().saturating_sub(1) as f32
-        };
-        // Do both fit in one row? With a little to spare, so that the bar wraps just
-        // before something would be cut off.
-        let one_row = group_w(&edit_items) + SPACING + group_w(&view_items) + 20.0
-            <= self.window_width.max(1.0);
-        let toolbar_rows: Element<'_, Message> = if one_row {
-            let edit = Row::with_children(edit_items.into_iter().map(|(_, e)| e))
-                .spacing(SPACING)
-                .align_y(iced::Alignment::Center);
-            let view = Row::with_children(view_items.into_iter().map(|(_, e)| e))
-                .spacing(SPACING)
-                .align_y(iced::Alignment::Center);
-            row![edit, Space::new().width(Fill), view]
-                .align_y(iced::Alignment::Center)
-                .into()
-        } else {
-            let mut all = edit_items;
-            all.extend(view_items);
-            wrap_items(all, self.window_width.max(1.0) - 20.0, SPACING)
-        };
-        let toolbar = container(container(toolbar_rows).padding([6, 8]).width(Fill))
-            .style(theme::bar(t.toolbar_bg))
-            .width(Fill);
+        let toolbar = self.toolbar(chrome);
 
         // The names of the tabs and which of them fit, worked out once per frame
         // (ADR-0162) for the strip, for the overflow menu and for the check below
@@ -2276,75 +2044,7 @@ impl Shell {
             }
         };
 
-        // The font pickers (#61), one for the editor and one for the interface. Each
-        // lists the built-in family and all installed ones. A choice shows at once, and
-        // the UI font also changes these pickers.
-        let families = fonts::available_families();
-        // The language picker (#32) shows the language *in use*, whether it was
-        // detected or chosen by the user. So for a `.toml` file it says "TOML".
-        // "Auto-detect" is in the list to give up a choice. `language()` only returns
-        // languages that are in `language_options()`, so the picker always has
-        // something to show.
-        let language_selection = self.language_picker_selection();
-        // The controls bar (#70) holds the pickers for the editor font, the UI font and
-        // the language. It lies *above* the tab strip (ADR-0054). A label and its
-        // picker are one unit, so they never end up in different rows. Unlike the
-        // toolbar, this bar wraps by the real widths of the units (`Row::wrap`), not by
-        // estimates (#169, ADR-0056).
-        let editor_font_unit = row![
-            chrome.text("Editor font:"),
-            chrome.dropdown(
-                pick_list(
-                    families,
-                    Some(self.core.preferences().editor_font.clone()),
-                    |family| Message::Core(core::Message::SetEditorFont(family)),
-                )
-                // A fixed width, so that a font with a long name does not make the
-                // picker wider and crowd the bar.
-                .width(Length::Fixed(200.0)),
-            ),
-        ]
-        .spacing(6)
-        .align_y(iced::Alignment::Center);
-        let ui_font_unit = row![
-            chrome.text("UI font:"),
-            chrome.dropdown(
-                pick_list(
-                    families,
-                    Some(self.core.preferences().ui_font.clone()),
-                    |family| Message::Core(core::Message::SetUiFont(family)),
-                )
-                .width(Length::Fixed(200.0)),
-            ),
-        ]
-        .spacing(6)
-        .align_y(iced::Alignment::Center);
-        let language_unit = row![
-            chrome.text("Language:"),
-            chrome.dropdown(pick_list(
-                language_options(),
-                Some(language_selection),
-                Message::SetLanguage,
-            )),
-        ]
-        .spacing(6)
-        .align_y(iced::Alignment::Center);
-        let controls_units = [editor_font_unit, ui_font_unit, language_unit]
-            .into_iter()
-            .zip(CONTROLS_UNIT_IDS)
-            .map(|(unit, id)| container(unit).id(id).into());
-        let controls = container(
-            container(
-                Row::with_children(controls_units)
-                    .spacing(6)
-                    .align_y(iced::Alignment::Center)
-                    .wrap(),
-            )
-            .padding([4, 8])
-            .width(Fill),
-        )
-        .style(theme::bar(t.toolbar_bg))
-        .width(Fill);
+        let controls = self.controls_bar(chrome);
 
         // A line of 1px between the bars above and the tab strip below (#70).
         let chrome_sep = container(Space::new())
@@ -2515,33 +2215,6 @@ impl Shell {
             .into()
     }
 
-    /// The right-click menu of the editor (#97 item 3, ADR-0161): a card with cut,
-    /// copy, paste and select all. `anchor` is where the click was, counted from the
-    /// editor's top left corner. Each button does its action and closes the menu.
-    fn context_menu_card(&self, chrome: Chrome, anchor: Point) -> Element<'_, Message> {
-        let t = chrome.tokens;
-        let item = |label: &'static str, msg: Message| {
-            chrome
-                .button(label, theme::ghost(t))
-                .width(Fill)
-                .on_press(msg)
-        };
-        // In a low window the card gets less room than it needs, and the entries scroll.
-        let card = container(scrollable(
-            column![
-                item("Cut", Message::ContextCut),
-                item("Copy", Message::ContextCopy),
-                item("Paste", Message::ContextPaste(None)),
-                item("Select All", Message::ContextSelectAll),
-            ]
-            .spacing(2),
-        ))
-        .padding(4)
-        .width(Length::Fixed(160.0))
-        .style(theme::card(t));
-        lifted(card, anchor - Point::ORIGIN)
-    }
-
     /// The About panel (#40): the name and version of the app, its licence, the licences
     /// of its libraries and the links of the project. The version is
     /// `NOTEPAD_EXTRA_VERSION`, which `build.rs` takes from `[workspace.package]`, so it
@@ -2701,10 +2374,6 @@ fn option_button<'a>(
 
 // ---- Language picker (#32) ------------------------------------------------
 
-/// The picker entry that gives up the user's own choice, so that the language is
-/// detected from the file name again. No syntax has this name.
-const AUTO_DETECT_LABEL: &str = "Auto-detect";
-
 /// The name of a group as a heading in the flat list of a picker. Choosing it does
 /// nothing (ADR-0168).
 fn group_header(name: &str) -> String {
@@ -2715,23 +2384,6 @@ fn group_header(name: &str) -> String {
 /// Headings begin with the `──` from [`group_header`], and no syntax name does.
 fn is_group_header(label: &str) -> bool {
     label.starts_with("──")
-}
-
-/// The entries of the language picker, built once: "Auto-detect", "Plain Text", then
-/// each group of the catalogue as a heading with its languages below it.
-fn language_options() -> &'static [String] {
-    static OPTS: OnceLock<Vec<String>> = OnceLock::new();
-    OPTS.get_or_init(|| {
-        let mut opts = vec![
-            AUTO_DETECT_LABEL.to_string(),
-            notepad_syntax::PLAIN_TEXT.to_string(),
-        ];
-        for group in notepad_syntax::catalog() {
-            opts.push(group_header(group.name));
-            opts.extend(group.languages.iter().map(|s| (*s).to_string()));
-        }
-        opts
-    })
 }
 
 /// The entries of the two encoding pickers (#50), built once from the core's list, so
@@ -2745,14 +2397,6 @@ fn encoding_options() -> &'static [String] {
             .collect()
     })
 }
-
-/// The widget ids of the three "label + picker" units on the controls bar, in their
-/// order (#169). Tests use them to find where each unit is.
-const CONTROLS_UNIT_IDS: [&str; 3] = [
-    "controls-editor-font",
-    "controls-ui-font",
-    "controls-language",
-];
 
 /// Move the card of a menu `by` so much, and lift it above the whole window. There it is
 /// drawn last and gets the clicks first, also before the layer in [`Shell::view`] that
@@ -2797,132 +2441,7 @@ fn float<'a>(under: Element<'a, Message>, over: Vec<Element<'a, Message>>) -> El
     }
 }
 
-/// Put the controls of the toolbar into as many rows as `available` makes necessary,
-/// each filled from the left (ADR-0056). Each item comes with an *estimate* of its
-/// width, a little on the wide side, so that a row ends just before something would be
-/// cut off. If everything fits, there is one row.
-fn wrap_items<'a>(
-    items: Vec<(f32, Element<'a, Message>)>,
-    available: f32,
-    spacing: f32,
-) -> Element<'a, Message> {
-    let mut rows: Vec<Element<'a, Message>> = Vec::new();
-    let mut current: Vec<Element<'a, Message>> = Vec::new();
-    let mut used = 0.0f32;
-    for (w, el) in items {
-        let extra = if current.is_empty() { w } else { spacing + w };
-        if !current.is_empty() && used + extra > available {
-            rows.push(
-                Row::with_children(std::mem::take(&mut current))
-                    .spacing(spacing)
-                    .align_y(iced::Alignment::Center)
-                    .into(),
-            );
-            used = w;
-            current.push(el);
-        } else {
-            used += extra;
-            current.push(el);
-        }
-    }
-    if !current.is_empty() {
-        rows.push(
-            Row::with_children(current)
-                .spacing(spacing)
-                .align_y(iced::Alignment::Center)
-                .into(),
-        );
-    }
-    Column::with_children(rows).spacing(spacing).into()
-}
-
 // ---- Line & text operations picker (#54) ----
-
-/// The placeholder of the picker for line and text operations. Every entry is an action
-/// and none stays chosen, so the picker looks like a menu and not like a setting.
-const TEXT_OPS_PLACEHOLDER: &str = "Text ops…";
-
-/// The entries of that picker: group headings, as in the language picker
-/// ([`group_header`]), and the labels that [`textop_from_label`] knows. Built once,
-/// because `pick_list` wants its own `String`s.
-fn textop_options() -> &'static [String] {
-    static OPTS: OnceLock<Vec<String>> = OnceLock::new();
-    OPTS.get_or_init(|| {
-        [
-            &group_header("Sort") as &str,
-            "Sort Lines A→Z",
-            "Sort Lines Z→A",
-            "Sort Lines A→Z (ignore case)",
-            "Sort Lines Z→A (ignore case)",
-            &group_header("Lines"),
-            "Reverse Lines",
-            "Remove Duplicate Lines",
-            "Remove Blank Lines",
-            &group_header("Case"),
-            "UPPERCASE",
-            "lowercase",
-            "Title Case",
-            "tOGGLE cASE",
-            &group_header("Whitespace"),
-            "Trim Trailing Whitespace",
-            "Tabs → Spaces",
-            "Spaces → Tabs",
-        ]
-        .iter()
-        .map(|s| s.to_string())
-        .collect()
-    })
-}
-
-/// The length of the longest [`textop_options`] label, in characters. The `pick_list`
-/// is as wide as that label. Counted once (ADR-0162).
-fn textop_widest_label() -> usize {
-    static WIDEST: OnceLock<usize> = OnceLock::new();
-    *WIDEST.get_or_init(|| {
-        textop_options()
-            .iter()
-            .map(|s| s.chars().count())
-            .max()
-            .unwrap_or(0)
-    })
-}
-
-/// The [`core::TextOp`] for a label of that picker. A group heading or an unknown label
-/// gives `None` and so does nothing. A new label has to be added here and in
-/// [`textop_options`].
-fn textop_from_label(label: &str) -> Option<core::TextOp> {
-    use core::TextOp::*;
-    let width = core::textops::DEFAULT_TAB_WIDTH;
-    Some(match label {
-        "Sort Lines A→Z" => SortLines {
-            descending: false,
-            case_insensitive: false,
-        },
-        "Sort Lines Z→A" => SortLines {
-            descending: true,
-            case_insensitive: false,
-        },
-        "Sort Lines A→Z (ignore case)" => SortLines {
-            descending: false,
-            case_insensitive: true,
-        },
-        "Sort Lines Z→A (ignore case)" => SortLines {
-            descending: true,
-            case_insensitive: true,
-        },
-        "Reverse Lines" => ReverseLines,
-        "Remove Duplicate Lines" => RemoveDuplicateLines,
-        "Remove Blank Lines" => RemoveBlankLines,
-        "UPPERCASE" => Uppercase,
-        "lowercase" => Lowercase,
-        "Title Case" => TitleCase,
-        "tOGGLE cASE" => ToggleCase,
-        "Trim Trailing Whitespace" => TrimTrailingWhitespace,
-        "Tabs → Spaces" => TabsToSpaces { width },
-        "Spaces → Tabs" => SpacesToTabs { width },
-        _ => return None,
-    })
-}
 
 /// The display name in the About panel (#40) and of the two iced themes.
 const APP_NAME: &str = "Notepad Extra";
@@ -2979,16 +2498,6 @@ mod tests {
     use crate::saving::write_document;
     use crate::test_support::*;
     use crate::text_editor::Position;
-
-    /// What `task` does with the clipboard first, without doing it.
-    fn clipboard_action(task: Task<Message>) -> Option<iced_test::runtime::clipboard::Action> {
-        use iced_test::futures::futures::executor::block_on_stream;
-        use iced_test::runtime::{Action, task::into_stream};
-        block_on_stream(into_stream(task)?).find_map(|action| match action {
-            Action::Clipboard(action) => Some(action),
-            _ => None,
-        })
-    }
 
     #[test]
     fn window_icon_decodes_from_the_embedded_png() {
@@ -3276,24 +2785,6 @@ mod tests {
     // ---- Tab-strip overflow (#70) ----
 
     #[test]
-    fn the_widest_textop_label_matches_the_options() {
-        // The toolbar works out the width of the text-ops picker from this number,
-        // which is only counted once (#126). It has to be the length of the picker's
-        // longest option.
-        let expected = textop_options()
-            .iter()
-            .map(|s| s.chars().count())
-            .max()
-            .expect("the picker has options");
-        assert_eq!(textop_widest_label(), expected);
-        assert_eq!(
-            textop_widest_label(),
-            "Sort Lines A\u{2192}Z (ignore case)".chars().count(),
-            "the widest entry today"
-        );
-    }
-
-    #[test]
     fn typing_marks_the_document_dirty() {
         let (mut shell, _) = Shell::new();
         assert!(!shell.core.active_doc().dirty());
@@ -3390,125 +2881,6 @@ mod tests {
     // is tested here: the edits in the buffer, and whether the menu is open. Reading
     // and writing the clipboard are `Task`s, which never run in these tests, so no real
     // clipboard is touched.
-
-    #[test]
-    fn right_click_opens_the_menu_and_every_action_closes_it() {
-        // A right-click opens the menu. Every action closes it, and so does a click
-        // somewhere else.
-        let (mut shell, _) = Shell::new();
-        assert!(shell.context_menu.is_none(), "the menu starts hidden");
-        for action in [
-            Message::MenusDismissed,
-            Message::ContextCopy,
-            Message::ContextCut,
-            Message::ContextPaste(None),
-            Message::ContextSelectAll,
-        ] {
-            let _ = shell.update(Message::ContextMenuOpened);
-            assert!(shell.context_menu.is_some(), "right-click shows the menu");
-            let _ = shell.update(action);
-            assert!(shell.context_menu.is_none(), "the action closes the menu");
-        }
-    }
-
-    #[test]
-    fn right_click_opens_the_menu_at_the_tracked_cursor() {
-        // The menu opens where the pointer is. That is the position from the last
-        // `EditorCursorMoved`, not a fixed corner (#97 item 3).
-        let (mut shell, _) = Shell::new();
-        let _ = shell.update(Message::EditorCursorMoved(Point::new(42.0, 17.0)));
-        let _ = shell.update(Message::ContextMenuOpened);
-        assert_eq!(shell.context_menu, Some(Point::new(42.0, 17.0)));
-
-        // While the menu is closed, the position goes on following the pointer. So the
-        // next time the menu opens at the newer place.
-        let _ = shell.update(Message::MenusDismissed);
-        let _ = shell.update(Message::EditorCursorMoved(Point::new(5.0, 90.0)));
-        let _ = shell.update(Message::ContextMenuOpened);
-        assert_eq!(shell.context_menu, Some(Point::new(5.0, 90.0)));
-    }
-
-    #[test]
-    fn context_select_all_selects_the_whole_buffer() {
-        // Select All in the menu uses the widget's own `SelectAll`, so the whole text
-        // has to be selected afterwards.
-        let (mut shell, _) = Shell::new();
-        let _ = shell.update(Message::Edit(paste("pick me")));
-        let _ = shell.update(Message::ContextMenuOpened);
-        let _ = shell.update(Message::ContextSelectAll);
-        assert_eq!(
-            shell.active_editor().selection().as_deref(),
-            Some("pick me")
-        );
-    }
-
-    #[test]
-    fn context_paste_inserts_the_clipboard_through_the_core_edit_path() {
-        // The text from the clipboard goes in as one ordinary edit: at the caret, *and*
-        // it reaches the core as `Edited`, so it can be undone like text that was
-        // typed. A clipboard that is empty or cannot be read changes nothing.
-        let (mut shell, _) = Shell::new();
-        let _ = shell.update(Message::Edit(paste("start ")));
-        let _ = shell.update(Message::ContextPaste(Some("END".to_string())));
-        assert_eq!(shell.active_editor().text().trim_end(), "start END");
-        // The core has the same text as the widget. Without that, the paste could not
-        // be undone.
-        assert_eq!(shell.core.active_doc().content().trim_end(), "start END");
-
-        // With all of it selected, an empty paste could take the selection away.
-        let _ = shell.update(Message::Edit(text_editor::Action::SelectAll));
-        let before = shell.active_editor().text();
-        let _ = shell.update(Message::ContextPaste(None));
-        let _ = shell.update(Message::ContextPaste(Some(String::new())));
-        assert_eq!(
-            shell.active_editor().text(),
-            before,
-            "an empty paste does nothing"
-        );
-    }
-
-    #[test]
-    fn context_cut_deletes_the_selection_while_copy_leaves_it() {
-        // Cut copies the selected text and deletes it. Copy leaves the text alone. If
-        // nothing is selected, Cut must do nothing. Above all it must not delete the
-        // character at the caret.
-        use iced_test::runtime::clipboard::Action::Write;
-        let copied = |task| match clipboard_action(task) {
-            Some(Write { contents, .. }) => contents,
-            other => panic!("nothing is copied: {other:?}"),
-        };
-        let (mut shell, _) = Shell::new();
-        let _ = shell.update(Message::Edit(paste("keepcut")));
-
-        // Nothing selected, and the caret is before the "k": Cut must not change the text.
-        let _ = shell.update(Message::Edit(text_editor::Action::Move(
-            text_editor::Motion::DocumentStart,
-        )));
-        let _ = shell.update(Message::ContextCut);
-        assert_eq!(
-            shell.active_editor().text().trim_end(),
-            "keepcut",
-            "cut does nothing if nothing is selected"
-        );
-
-        // With a selection, Copy leaves the text as it is.
-        let _ = shell.update(Message::Edit(text_editor::Action::SelectAll));
-        assert_eq!(copied(shell.update(Message::ContextCopy)), "keepcut");
-        assert_eq!(
-            shell.active_editor().text().trim_end(),
-            "keepcut",
-            "copy leaves the buffer"
-        );
-
-        // With a selection, Cut removes it. The clipboard then has the only copy.
-        let _ = shell.update(Message::Edit(text_editor::Action::SelectAll));
-        assert_eq!(copied(shell.update(Message::ContextCut)), "keepcut");
-        assert_eq!(
-            shell.active_editor().text().trim_end(),
-            "",
-            "cut deletes the selection"
-        );
-    }
 
     #[test]
     fn switching_tabs_swaps_the_editor_buffer() {
@@ -5259,58 +4631,6 @@ mod tests {
     // ---- Language selection (#32) ----
 
     #[test]
-    fn set_language_message_pins_then_reverts_and_status_follows() {
-        let (mut shell, _) = Shell::new();
-        let _ = shell.update(file_read("/tmp/x.rs", read_as("fn main() {}\n")));
-        assert_eq!(shell.status().language, "Rust"); // auto-detected
-
-        let _ = shell.update(Message::SetLanguage("Python".to_string()));
-        assert_eq!(shell.core.active_doc().language(), "Python");
-        assert_eq!(
-            shell.status().language,
-            "Python",
-            "status follows the override"
-        );
-        let _ = shell.view(); // the view with highlighting can still be built
-
-        // "Auto-detect" gives up the user's own choice, and the detected language is
-        // back.
-        let _ = shell.update(Message::SetLanguage(AUTO_DETECT_LABEL.to_string()));
-        assert_eq!(shell.core.active_doc().language(), "Rust");
-        assert_eq!(shell.core.active_doc().manual_lang, None);
-    }
-
-    #[test]
-    fn picker_shows_the_auto_detected_language() {
-        let (mut shell, _) = Shell::new();
-        // A new Untitled tab has no known language, so the picker says "Plain Text".
-        assert_eq!(shell.language_picker_selection(), "Plain Text");
-
-        // For a file that is opened, the picker shows the detected language without any
-        // choice by the user.
-        let _ = shell.update(file_read(
-            "/tmp/Cargo.toml",
-            read_as("[package]\nname = \"x\"\n"),
-        ));
-        assert_eq!(shell.core.active_doc().manual_lang, None, "still on auto");
-        assert_eq!(
-            shell.language_picker_selection(),
-            "TOML",
-            "the picker reflects the auto-detected language"
-        );
-        // A language that the user chose is shown too. It is always one of the picker's
-        // options.
-        let _ = shell.update(Message::SetLanguage("Python".to_string()));
-        assert_eq!(shell.language_picker_selection(), "Python");
-        assert!(
-            language_options()
-                .iter()
-                .any(|o| *o == shell.language_picker_selection()),
-            "the selection must be one of the picker's options"
-        );
-    }
-
-    #[test]
     fn messages_redraw_the_whole_window_but_a_pointer_movement_does_not() {
         // Every message counts up the nudge, which makes that frame redraw the whole
         // window. The exceptions are pointer movements and resizing (ADR-0072).
@@ -5386,135 +4706,7 @@ mod tests {
         }
     }
 
-    #[test]
-    fn plain_text_selection_disables_highlighting_label() {
-        let (mut shell, _) = Shell::new();
-        let _ = shell.update(file_read("/tmp/x.rs", read_as("fn main() {}\n")));
-        let _ = shell.update(Message::SetLanguage(notepad_syntax::PLAIN_TEXT.to_string()));
-        assert_eq!(shell.core.active_doc().language(), "Plain Text");
-    }
-
-    #[test]
-    fn selecting_a_group_header_does_nothing() {
-        let (mut shell, _) = Shell::new();
-        let _ = shell.update(file_read("/tmp/x.rs", read_as("code")));
-        let _ = shell.update(Message::SetLanguage("Python".into()));
-        let _ = shell.update(Message::SetLanguage(group_header("Popular")));
-        assert_eq!(
-            shell.core.active_doc().manual_lang,
-            Some("Python"),
-            "a group header must not change the language"
-        );
-    }
-
-    #[test]
-    fn language_options_lead_with_auto_and_plain_text_and_include_headers() {
-        let opts = language_options();
-        assert_eq!(opts[0], AUTO_DETECT_LABEL);
-        assert_eq!(opts[1], notepad_syntax::PLAIN_TEXT);
-        assert!(opts.iter().any(|o| is_group_header(o)), "has group headers");
-        assert!(opts.iter().any(|o| o == "Rust"), "lists real languages");
-        assert!(!is_group_header("Rust"), "a language is not a header");
-    }
-
-    #[test]
-    fn every_text_operation_in_the_list_does_what_it_says_and_headers_do_nothing() {
-        // Every entry of the picker does what it says.
-        let ops = [
-            ("Sort Lines A→Z", "b\nC\na", "C\na\nb"),
-            ("Sort Lines Z→A", "b\nC\na", "b\na\nC"),
-            ("Sort Lines A→Z (ignore case)", "b\nC\na", "a\nb\nC"),
-            ("Sort Lines Z→A (ignore case)", "b\nC\na", "C\nb\na"),
-            ("Reverse Lines", "b\nC\na", "a\nC\nb"),
-            ("Remove Duplicate Lines", "a\n\na", "a\n"),
-            ("Remove Blank Lines", "a\n\na", "a\na"),
-            ("UPPERCASE", "aBc d", "ABC D"),
-            ("lowercase", "aBc d", "abc d"),
-            ("Title Case", "aBc d", "Abc D"),
-            ("tOGGLE cASE", "aBc d", "AbC D"),
-            ("Trim Trailing Whitespace", " a ", " a"),
-            ("Tabs → Spaces", "\ta", "    a"),
-            ("Spaces → Tabs", "    a", "\ta"),
-        ];
-        let (headers, labels): (Vec<&str>, Vec<&str>) = textop_options()
-            .iter()
-            .map(String::as_str)
-            .partition(|label| is_group_header(label));
-        assert_eq!(labels, ops.map(|(label, ..)| label));
-        for (label, text, result) in ops {
-            let op = textop_from_label(label).expect(label);
-            assert_eq!(op.apply(text), result, "{label}");
-        }
-        // A heading and an unknown label do nothing.
-        for label in headers.into_iter().chain(["not a real op"]) {
-            assert_eq!(textop_from_label(label), None);
-        }
-    }
-
-    #[test]
-    fn zoom_messages_change_the_core_font_size_without_touching_the_buffer() {
-        // Zooming only changes the font size in the core (#35). The editor buffer must
-        // not be built again or emptied, so text that was typed is still there
-        // afterwards.
-        let (mut shell, _) = Shell::new();
-        let _ = shell.update(Message::Edit(paste("keep me")));
-        let base = shell.core.preferences().font_size;
-
-        let _ = shell.update(Message::Core(core::Message::ZoomIn));
-        assert_eq!(shell.core.preferences().font_size, base + 1);
-        let _ = shell.update(Message::Core(core::Message::ZoomReset));
-        assert_eq!(
-            shell.core.preferences().font_size,
-            core::State::DEFAULT_FONT_SIZE
-        );
-
-        // The text and the dirty flag are as before.
-        assert_text_and_caret_kept(&shell);
-        assert!(shell.core.active_doc().dirty());
-    }
-
-    #[test]
-    fn wrap_toggle_flips_core_state_without_touching_the_buffer() {
-        // The Wrap button only changes the setting in the core (#34). As with zooming,
-        // the text that was typed has to stay.
-        let (mut shell, _) = Shell::new();
-        let _ = shell.update(Message::Edit(paste("keep me")));
-        assert!(!shell.core.preferences().word_wrap, "starts off");
-
-        let _ = shell.update(Message::Core(core::Message::ToggleWordWrap));
-        assert!(shell.core.preferences().word_wrap);
-        let _ = shell.update(Message::Core(core::Message::ToggleWordWrap));
-        assert!(!shell.core.preferences().word_wrap);
-
-        // The text and the dirty flag are as before, and the view can be built with and
-        // without word wrap.
-        assert_text_and_caret_kept(&shell);
-        assert!(shell.core.active_doc().dirty());
-        let _ = shell.view();
-        let _ = shell.update(Message::Core(core::Message::ToggleWordWrap));
-        let _ = shell.view();
-    }
-
     // ---- Line numbers and brackets (#41) ----
-
-    #[test]
-    fn line_numbers_toggle_flips_core_state_and_the_view_still_builds() {
-        // The "#" button only changes the setting in the core, like Wrap, and the text
-        // has to stay. At the start the line numbers show.
-        let (mut shell, _) = Shell::new();
-        let _ = shell.update(Message::Edit(paste("keep me")));
-        assert!(shell.core.preferences().show_line_numbers, "starts on");
-
-        let _ = shell.update(Message::Core(core::Message::ToggleLineNumbers));
-        assert!(!shell.core.preferences().show_line_numbers);
-        let _ = shell.view(); // the view without line numbers can be built
-        let _ = shell.update(Message::Core(core::Message::ToggleLineNumbers));
-        assert!(shell.core.preferences().show_line_numbers);
-        let _ = shell.view(); // the view with line numbers can be built
-
-        assert_text_and_caret_kept(&shell);
-        assert!(shell.core.active_doc().dirty());
-    }
 
     // ---- Light / Dark theme (#36) ----
 
@@ -5895,33 +5087,6 @@ mod tests {
             session2.core.preferences().ui_font,
             "Inter",
             "UI font restored"
-        );
-    }
-
-    #[test]
-    fn font_pickers_change_the_core_fonts_independently() {
-        // Each picker changes its own setting and leaves the other alone. Both start
-        // with the built-in font.
-        let (mut shell, _) = Shell::new();
-        assert_eq!(shell.core.preferences().editor_font, fonts::BUNDLED_FAMILY);
-        assert_eq!(shell.core.preferences().ui_font, fonts::BUNDLED_FAMILY);
-
-        let _ = shell.update(Message::Core(core::Message::SetEditorFont(
-            "Iosevka".into(),
-        )));
-        assert_eq!(shell.core.preferences().editor_font, "Iosevka");
-        assert_eq!(
-            shell.core.preferences().ui_font,
-            fonts::BUNDLED_FAMILY,
-            "UI font untouched by the editor picker"
-        );
-
-        let _ = shell.update(Message::Core(core::Message::SetUiFont("Noto Sans".into())));
-        assert_eq!(shell.core.preferences().ui_font, "Noto Sans");
-        assert_eq!(
-            shell.core.preferences().editor_font,
-            "Iosevka",
-            "editor font untouched"
         );
     }
 
@@ -8668,18 +7833,6 @@ mod ui_tests {
     use iced_test::{Simulator, simulator};
     use std::time::Instant;
 
-    #[test]
-    fn clicking_new_opens_a_second_tab() {
-        let (mut shell, _) = Shell::new();
-        assert_eq!(shell.core.docs.len(), 1, "starts with one tab");
-
-        let mut ui = simulator(shell.view());
-        ui.click("New").expect("the New toolbar button");
-        send(ui.into_messages(), &mut shell);
-
-        assert_eq!(shell.core.docs.len(), 2, "New opened a second tab");
-    }
-
     /// The toolbar, the lists, the find bar and the About panel send the core's message for
     /// each command, and a list sends what was chosen (#259). The `×` of a tab in the list
     /// of tabs is held by `a_click_on_an_entry_of_an_open_menu_chooses_it`, and `Reload` by
@@ -9310,86 +8463,6 @@ mod ui_tests {
         );
     }
 
-    /// It begins at the pointer. If there is not enough room, it ends there, and if there is
-    /// not enough on that side either, it begins at the edge of the window (#230).
-    #[test]
-    fn the_right_click_menu_is_not_cut_off_at_the_edge_of_the_window() {
-        use iced::Size;
-
-        fn window(shell: &Shell, width: f32) -> Simulator<'_, Message> {
-            let size = Size::new(width, 768.0);
-            Simulator::with_size(iced::Settings::default(), size, shell.view())
-        }
-
-        let (mut shell, _) = Shell::new();
-        // The width of the window, the pointer in it, and where a menu of this size begins.
-        type Begins = fn(Size) -> (f32, f32);
-        let cases: [(f32, (f32, f32), Begins); 5] = [
-            (1024.0, (400.0, 300.0), |_| (400.0, 300.0)),
-            (1024.0, (1000.0, 300.0), |menu| (1000.0 - menu.width, 300.0)),
-            (1024.0, (400.0, 700.0), |menu| (400.0, 700.0 - menu.height)),
-            (1024.0, (1000.0, 700.0), |menu| {
-                (1000.0 - menu.width, 700.0 - menu.height)
-            }),
-            (300.0, (150.0, 600.0), |_| (0.0, 600.0)),
-        ];
-        for (width, pointer, begins) in cases {
-            let _ = shell.update(Message::WindowResized(width));
-            let text = window(&shell, width)
-                .find(iced_test::selector::id(keyboard::TEXT))
-                .expect("the text")
-                .bounds();
-            let in_the_text = Point::new(pointer.0 - text.x, pointer.1 - text.y);
-            let _ = shell.update(Message::EditorCursorMoved(in_the_text));
-            let _ = shell.update(Message::ContextMenuOpened);
-
-            // `find` says where the entries were before the menu was moved, in the corner of
-            // the text. The menu goes on below the last one as far as above the first one.
-            let [first, last] = ["Cut", "Select All"].map(|entry| {
-                let mut ui = window(&shell, width);
-                ui.find(entry).expect(entry).bounds()
-            });
-            let margin = first.y - text.y;
-            let menu = Size::new(160.0, last.y + last.height + margin - text.y);
-            let (x, y) = begins(menu);
-            let end = Point::new(x, y) + Vector::new(menu.width, menu.height);
-            // The entries end 4 px from the edge of the menu.
-            let corner = Vector::new(5.0, 5.0);
-            let messages = [Point::new(x, y) + corner, end - corner].map(|place| {
-                let mut ui = window(&shell, width);
-                click_at(&mut ui, place);
-                sent(ui)
-            });
-            assert!(
-                matches!(
-                    [&messages[0][..], &messages[1][..]],
-                    [[Message::ContextCut], [Message::ContextSelectAll]]
-                ),
-                "the pointer at {pointer:?} in a window {width} wide: {messages:?}"
-            );
-            let _ = shell.update(Message::MenusDismissed);
-        }
-    }
-
-    /// The menu is never higher than the text area (#230).
-    #[test]
-    fn the_right_click_menu_scrolls_in_a_low_window() {
-        let (mut shell, _) = Shell::new();
-        let _ = shell.update(Message::ContextMenuOpened);
-        // Room for about two of the four entries.
-        let low = iced::Size::new(1024.0, 300.0);
-        let mut ui = Simulator::with_size(iced::Settings::default(), low, shell.view());
-        let first = ui.find("Cut").expect("Cut").bounds().center();
-        move_to(&mut ui, first);
-        let _ = ui.simulate([wheel(-9.0)]);
-        click_at(&mut ui, first + Vector::new(0.0, 40.0));
-        let messages = sent(ui);
-        assert!(
-            matches!(messages[..], [Message::ContextSelectAll]),
-            "{messages:?}"
-        );
-    }
-
     /// Otherwise the menu would take the first click on an answer, lie on top of a file that
     /// was dropped, or be out of sight in a smaller window and still take a click.
     #[test]
@@ -9742,35 +8815,6 @@ mod ui_tests {
         }
     }
 
-    /// The zoom buttons start inside the outline around them, and the ones at its ends
-    /// follow its round corners. Otherwise they cover it (#253).
-    #[test]
-    fn the_zoom_buttons_leave_their_outline_visible() {
-        use iced::widget::button::Status;
-        use iced_test::selector::Candidate;
-
-        let t = theme::LIGHT;
-        let outline = theme::segment_group(t)(&iced::Theme::Light).border;
-
-        // Goes through all widgets and keeps the boxes: the outline is the first one, and
-        // the row of buttons in it the second.
-        let mut boxes = Vec::new();
-        let (shell, _) = Shell::new();
-        let _ = simulator(shell.zoom_group(shell.chrome())).find(|found: Candidate<'_>| {
-            if let Candidate::Container { bounds, .. } = found {
-                boxes.push(bounds);
-            }
-            None::<()>
-        });
-        let inset = boxes[1].position() - boxes[0].position();
-        assert_eq!(inset, iced::Vector::new(outline.width, outline.width));
-
-        let corners = border::left(theme::SEGMENT_CORNER);
-        let button = theme::segment(t, corners)(&iced::Theme::Light, Status::Active);
-        let inside = border::left(outline.radius.top_left - outline.width);
-        assert_eq!(button.border.radius, inside);
-    }
-
     #[test]
     fn a_long_error_leaves_room_for_its_close_button() {
         // The text used to take the place of the `×` (#214).
@@ -9791,63 +8835,5 @@ mod ui_tests {
             matches!(messages[..], [Message::DismissError]),
             "a click on the `×` closes the error, got {messages:?}"
         );
-    }
-
-    #[test]
-    fn the_controls_bar_wraps_a_picker_instead_of_squeezing_it_off_the_edge() {
-        // The controls bar used to wrap by estimated widths, which were too small
-        // (ADR-0056). In windows 542 to 626 px and 858 to 1038 px wide, its last unit
-        // was squeezed: at the default 1024 px, the Language unit got 391 of its 406 px
-        // (#169). In every window that has room for the widest unit, each unit has to
-        // be as wide as in a wide window, and must not reach into the padding of the
-        // bar.
-        use iced::{Rectangle, Size};
-        use iced_test::selector;
-
-        const BAR_PADDING_X: f32 = 8.0;
-        let units_at = |shell: &mut Shell, width: f32| {
-            let _ = shell.update(Message::WindowResized(width));
-            let mut ui = Simulator::with_size(
-                iced::Settings::default(),
-                Size::new(width, 768.0),
-                shell.view(),
-            );
-            CONTROLS_UNIT_IDS
-                .iter()
-                .map(|id| {
-                    ui.find(selector::id(*id))
-                        .unwrap_or_else(|e| panic!("{id}: {e:?}"))
-                        .bounds()
-                })
-                .collect::<Vec<Rectangle>>()
-        };
-
-        let (mut shell, _) = Shell::new();
-        let natural = units_at(&mut shell, 4000.0);
-        assert!(
-            natural.windows(2).all(|pair| pair[0].y == pair[1].y),
-            "a wide window holds the whole bar on one row: {natural:?}"
-        );
-        let widest = natural.iter().map(|unit| unit.width).fold(0.0, f32::max);
-        let narrowest_fit = (widest + 2.0 * BAR_PADDING_X).ceil() as u32;
-        // In steps of 4 px. The narrowest range of widths in which a unit was squeezed,
-        // 612 to 626 px (the UI font unit), is 15 px wide.
-        for width in (narrowest_fit..=1400).step_by(4) {
-            let width = width as f32;
-            let units = units_at(&mut shell, width);
-            for ((id, unit), wide) in CONTROLS_UNIT_IDS.iter().zip(&units).zip(&natural) {
-                assert!(
-                    (unit.width - wide.width).abs() < 0.5,
-                    "{id} on a {width} px window: squeezed to {} px of its {} px",
-                    unit.width,
-                    wide.width
-                );
-                assert!(
-                    unit.x + unit.width <= width - BAR_PADDING_X + 0.5,
-                    "{id} on a {width} px window: ends at {} px, past the bar's edge",
-                    unit.x + unit.width
-                );
-            }
-        }
     }
 }

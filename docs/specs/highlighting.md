@@ -89,8 +89,8 @@ name, and the user can choose another one.
 - The list: `tests::bundled_syntaxes_load`, `tests::catalog_covers_every_syntax_exactly_once`,
   `tests::popular_group_leads_and_contains_rust`,
   `tests::group_languages_are_sorted_case_insensitively`,
-  `tests::language_options_lead_with_auto_and_plain_text_and_include_headers`,
-  `tests::selecting_a_group_header_does_nothing`, `tests::picker_shows_the_auto_detected_language`.
+  `controls_bar::tests::language_options_lead_with_auto_and_plain_text_and_include_headers`,
+  `controls_bar::tests::selecting_a_group_header_does_nothing`, `controls_bar::tests::picker_shows_the_auto_detected_language`.
 - A choice by hand: `app::language_and_encoding::tests::set_language_overrides_detection_without_losing_it`,
   `app::language_and_encoding::tests::set_language_none_reverts_to_auto_detect`,
   `app::language_and_encoding::tests::plain_text_override_disables_highlighting`,
@@ -100,8 +100,8 @@ name, and the user can choose another one.
   `app::opening::tests::a_reloaded_file_replaces_the_text_and_its_line_ending`,
   `app::language_and_encoding::tests::unknown_language_leaves_the_current_choice_untouched`,
   `app::saving::tests::file_saved_clears_dirty_and_updates_language`,
-  `tests::set_language_message_pins_then_reverts_and_status_follows`,
-  `tests::plain_text_selection_disables_highlighting_label`.
+  `controls_bar::tests::set_language_message_pins_then_reverts_and_status_follows`,
+  `controls_bar::tests::plain_text_selection_disables_highlighting_label`.
 - Colours: `highlight::tests::rust_keyword_is_coloured_distinctly`,
   `highlight::tests::toml_highlights_with_multiple_colours`,
   `highlight::tests::plain_text_is_single_coloured`,

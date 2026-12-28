@@ -78,8 +78,7 @@ button to save them: a setting is changed where it is used, and kept from then o
   `tests::boot_with_no_files_keeps_the_single_untitled_tab`,
   `tests::preferences_persist_across_a_simulated_restart`,
   `keyboard::tests::the_window_goes_by_the_right_settings`.
-- The file: `prefs_file::tests::config_path_lands_in_a_per_user_notepad_extra_dir`,
-  `prefs_file::tests::the_settings_file_is_in_the_folder_that_this_system_has_for_them`,
+- The file: `prefs_file::tests::the_settings_file_is_in_the_folder_that_this_system_has_for_them`,
   `prefs_file::tests::a_missing_config_loads_defaults_like_first_run`,
   `io::tests::atomic_write_then_read_roundtrip_and_creates_dirs`.
 - Damaged or incomplete files: `prefs::tests::missing_fields_fall_back_per_field`,

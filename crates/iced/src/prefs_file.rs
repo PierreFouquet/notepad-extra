@@ -27,6 +27,11 @@ impl PrefsFile {
     /// The user's file: `notepad-extra/preferences.json` in the user's folder for settings,
     /// which is found through the environment (ADR-0169).
     pub fn of_user() -> Self {
+        // A test must not reach the settings of the person who runs it.
+        #[cfg(test)]
+        if std::env::var_os(crate::failure::tests::IN_CHILD).is_none() {
+            return Self::at(None);
+        }
         Self::at(config_path())
     }
 
@@ -273,44 +278,54 @@ mod tests {
     }
 
     #[test]
-    fn config_path_lands_in_a_per_user_notepad_extra_dir() {
-        // On every system the settings are in `.../notepad-extra/preferences.json`, in
-        // a folder of the user. (In CI there is always a HOME or an APPDATA.)
-        let path = config_path().expect("a config path in the test environment");
-        assert_eq!(path.file_name().unwrap(), "preferences.json");
-        assert_eq!(path.parent().unwrap().file_name().unwrap(), "notepad-extra");
+    fn a_test_gets_no_path_to_the_users_file() {
+        assert_eq!(PrefsFile::of_user().path, None);
     }
 
     /// The folders of ADR-0169, each set to another place, so that the path of another system
-    /// does not pass.
+    /// does not pass, and the variables that are missing or empty.
     #[test]
     fn the_settings_file_is_in_the_folder_that_this_system_has_for_them() {
         use crate::failure::tests::{IN_CHILD, run_in_child};
         const NAME: &str =
             "prefs_file::tests::the_settings_file_is_in_the_folder_that_this_system_has_for_them";
+        const EXPECTED: &str = "NOTEPAD_EXTRA_TEST_EXPECTED";
         if std::env::var_os(IN_CHILD).is_some() {
-            let var = |name| PathBuf::from(std::env::var_os(name).unwrap());
-            let folder = if cfg!(target_os = "windows") {
-                var("APPDATA")
-            } else if cfg!(target_os = "macos") {
-                var("HOME").join("Library/Application Support")
-            } else if var("XDG_CONFIG_HOME").is_absolute() {
-                var("XDG_CONFIG_HOME")
-            } else {
-                var("HOME").join(".config")
-            };
-            let file = folder.join("notepad-extra").join("preferences.json");
-            assert_eq!(config_path(), Some(file));
+            assert_eq!(config_path(), std::env::var_os(EXPECTED).map(PathBuf::from));
             return;
         }
         let root = tempfile::tempdir().unwrap();
-        // A relative `$XDG_CONFIG_HOME` does not count.
-        for xdg in [root.path().join("xdg"), PathBuf::from("relative")] {
+        let [home, appdata, xdg] = ["home", "appdata", "xdg"].map(|name| root.path().join(name));
+        // The folder without `$XDG_CONFIG_HOME`, and the one with it.
+        let own = if cfg!(target_os = "windows") {
+            appdata.clone()
+        } else if cfg!(target_os = "macos") {
+            home.join("Library/Application Support")
+        } else {
+            home.join(".config")
+        };
+        let on_linux = !cfg!(any(target_os = "windows", target_os = "macos"));
+        let with_xdg = if on_linux { xdg.clone() } else { own.clone() };
+        let (empty, relative) = (PathBuf::new(), PathBuf::from("relative"));
+        let set = Some([&home, &appdata]);
+        // `$HOME` and `%APPDATA%`, `$XDG_CONFIG_HOME`, and the folder. `None`: not there.
+        for (user, xdg, folder) in [
+            (set, Some(&xdg), Some(&with_xdg)),
+            // A relative `$XDG_CONFIG_HOME` does not count.
+            (set, Some(&relative), Some(&own)),
+            (set, None, Some(&own)),
+            (Some([&empty, &empty]), None, None),
+            (None, None, None),
+        ] {
             run_in_child(NAME, |child| {
-                child
-                    .env("HOME", root.path().join("home"))
-                    .env("APPDATA", root.path().join("appdata"))
-                    .env("XDG_CONFIG_HOME", &xdg);
+                for name in ["HOME", "APPDATA", "XDG_CONFIG_HOME", EXPECTED] {
+                    child.env_remove(name);
+                }
+                let user = user.into_iter().flatten();
+                child.envs(["HOME", "APPDATA"].into_iter().zip(user));
+                child.envs(xdg.map(|xdg| ("XDG_CONFIG_HOME", xdg)));
+                let file = folder.map(|f| f.join("notepad-extra").join("preferences.json"));
+                child.envs(file.map(|file| (EXPECTED, file)));
             });
         }
     }

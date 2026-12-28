@@ -4514,7 +4514,7 @@ mod tests {
     /// whether the app has ended. Like iced, it does nothing more after that.
     ///
     /// The files are really read and written. Do not use this for a message that opens
-    /// a file picker or a browser, or that saves the settings of the user.
+    /// a file picker or a browser.
     pub(super) fn update_and_finish(shell: &mut Shell, message: Message) -> bool {
         use iced_test::futures::futures::executor::block_on_stream;
         use iced_test::runtime::{Action, task, window};

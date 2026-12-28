@@ -160,7 +160,7 @@ mod tests {
     fn status_reports_the_selection_length() {
         let (mut shell, _) = Shell::new();
         let _ = shell.update(Message::Edit(paste("hello")));
-        // Nothing is selected, so the number is 0, and `view` leaves out "Sel" (its
+        // Nothing is selected, so the number is 0, and `status_bar` leaves out "Sel" (its
         // `if s.selection > 0`, #97 item 8, ADR-0059).
         assert_eq!(shell.status().selection, 0);
         let _ = shell.update(Message::Edit(text_editor::Action::SelectAll));

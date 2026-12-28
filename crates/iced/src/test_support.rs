@@ -262,12 +262,6 @@ pub(crate) fn caret_of(content: &text_editor::Content) -> ((usize, usize), Optio
     )
 }
 
-/// The line, the column and the number of lines in the status bar.
-pub(crate) fn line_numbers(shell: &Shell) -> (usize, usize, usize) {
-    let status = shell.status();
-    (status.line, status.column, status.lines)
-}
-
 /// The result of a reload (if `disk`) or a reopen for tab `id`, whose file is at
 /// `path`, as the reading in the background delivers it.
 pub(crate) fn reload_result(id: TabId, path: &str, bytes: &str, disk: bool) -> Message {

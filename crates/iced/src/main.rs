@@ -2020,6 +2020,12 @@ mod tests {
         let _ = shell.update(Message::GoToSubmit);
     }
 
+    /// The line, the column and the number of lines in the status bar.
+    fn line_numbers(shell: &Shell) -> (usize, usize, usize) {
+        let status = shell.status();
+        (status.line, status.column, status.lines)
+    }
+
     #[test]
     fn the_status_bar_and_go_to_line_count_the_editors_lines_in_text_with_a_cr() {
         // Regression (#155): both counted lines at `\n` only, so this file had one line,

@@ -8185,6 +8185,10 @@ mod tests {
             };
             let effects = update(s, message);
             self.by_dialog.extend(chosen);
+            // A later save of the same text, after that one has ended, looks again.
+            self.by_dialog.retain(|(_, path, revision)| {
+                (s.saves.iter()).any(|save| (&save.path, save.revision) == (path, *revision))
+            });
             // The shell drops the question if the core does not wait for it any more.
             if let Some(id) = written
                 && !s.docs.iter().any(|d| d.id == id && d.asks_to_overwrite)

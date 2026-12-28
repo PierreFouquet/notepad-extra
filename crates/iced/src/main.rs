@@ -7536,7 +7536,7 @@ mod tests {
     }
 
     #[test]
-    fn every_update_but_a_pointer_movement_redraws_the_whole_window() {
+    fn updates_redraw_the_whole_window_but_not_for_a_pointer_movement() {
         // Every message counts up the nudge, which makes that frame redraw the whole
         // window. The exceptions are pointer movements and resizing (ADR-0072).
         let (mut shell, _) = Shell::new();

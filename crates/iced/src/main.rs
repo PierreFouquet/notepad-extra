@@ -7907,6 +7907,93 @@ mod tests {
                 }
             }
         }
+
+        #[derive(Debug, Clone)]
+        enum TabOp {
+            /// The file of one tab is read again, after a change by another program if
+            /// `disk`, and as "Reopen as…" reads it otherwise.
+            Reload {
+                tab: usize,
+                text: String,
+                disk: bool,
+            },
+            Select(usize),
+            Close(usize),
+            InTheActiveTab(Op),
+        }
+
+        fn tab_op() -> impl Strategy<Value = TabOp> {
+            prop_oneof![
+                (0usize..4, "[ab \n\r]{0,8}", any::<bool>())
+                    .prop_map(|(tab, text, disk)| TabOp::Reload { tab, text, disk }),
+                (0usize..4).prop_map(TabOp::Select),
+                (0usize..4).prop_map(TabOp::Close),
+                op().prop_map(TabOp::InTheActiveTab),
+            ]
+        }
+
+        /// The caret of each tab's buffer.
+        fn carets(shell: &Shell) -> HashMap<TabId, Position> {
+            let buffers = shell.editors.iter();
+            buffers.map(|(id, c)| (*id, c.cursor().position)).collect()
+        }
+
+        proptest! {
+            #![proptest_config(ProptestConfig::with_cases(64))]
+            #[test]
+            fn every_tabs_buffer_holds_its_documents_text(
+                ops in prop::collection::vec(tab_op(), 1..16),
+            ) {
+                // A file may be read again while its tab is in the background (#143).
+                let (mut shell, _) = Shell::new();
+                for name in ["a", "b", "c"] {
+                    open_file(&mut shell, &format!("/tmp/{name}.txt"), "one\ntwo");
+                }
+                for op in ops {
+                    let shown = format!("{op:?}");
+                    let before = carets(&shell);
+                    let pick = |tab: usize| &shell.core.docs[tab % shell.core.docs.len()];
+                    // The one tab whose caret may move.
+                    let moved = match op {
+                        TabOp::Reload { tab, text, disk } => {
+                            let doc = pick(tab);
+                            let (id, path) = (doc.id, doc.path.clone());
+                            if let Some(path) = path {
+                                let path = path.to_str().expect("a path of this test");
+                                let _ = shell.update(reload_result(id, path, &text, disk));
+                            }
+                            Some(id)
+                        }
+                        TabOp::Select(tab) => {
+                            let _ = shell.update(Message::TabSelected(tab));
+                            None
+                        }
+                        TabOp::Close(tab) => {
+                            let id = pick(tab).id;
+                            let _ = shell.update(Message::TabClosed(id));
+                            let choice = CloseChoice::Discard;
+                            let _ = shell.update(Message::CloseChoiceMade { id, choice });
+                            None
+                        }
+                        TabOp::InTheActiveTab(op) => {
+                            let id = shell.core.active_doc().id;
+                            run(&mut shell, op);
+                            Some(id)
+                        }
+                    };
+                    prop_assert_eq!(shell.editors.len(), shell.core.docs.len(), "after {}", shown);
+                    for doc in &shell.core.docs {
+                        let buffer = &shell.editors[&doc.id];
+                        prop_assert_eq!(buffer.text(), doc.content(), "after {}", shown);
+                        if let Some(caret) = before.get(&doc.id)
+                            && moved != Some(doc.id)
+                        {
+                            prop_assert_eq!(buffer.cursor().position, *caret, "after {}", shown);
+                        }
+                    }
+                }
+            }
+        }
     }
 
     /// The result of a reload (if `disk`) or a reopen for tab `id`, whose file is at

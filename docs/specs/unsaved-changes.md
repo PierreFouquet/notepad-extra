@@ -171,7 +171,7 @@ The app shows which files have unsaved changes and asks before it throws any of 
 - The marker: `ui_tests::typing_in_the_editor_marks_the_document_dirty`,
   `tests::title_keeps_dirty_marker_and_app_name_across_updates`.
 - Closing a tab: `app::tests::closing_a_dirty_tab_asks_before_discarding`,
-  `tests::cancelling_the_close_keeps_the_tab_and_clears_the_prompt`,
+  `questions::tests::cancelling_the_close_keeps_the_tab_and_clears_the_prompt`,
   `app::tests::discarding_a_dirty_tab_closes_it`,
   `app::tests::discard_targets_the_document_by_id_not_index`,
   `app::tests::saving_a_titled_dirty_tab_before_close_writes_then_closes`,
@@ -181,28 +181,28 @@ The app shows which files have unsaved changes and asks before it throws any of 
   `app::tests::closing_and_quitting_ask_before_they_save_over_unreadable_bytes`,
   `app::tests::cancelling_the_overwrite_during_close_keeps_the_tab`,
   `app::tests::saving_a_changed_file_elsewhere_during_close_closes_the_tab_once_it_is_written`,
-  `tests::cancelling_the_overwrite_question_calls_off_the_close_that_waits_for_it`,
-  `tests::saving_the_file_that_is_being_asked_about_does_not_call_off_its_close`,
+  `questions::tests::cancelling_the_overwrite_question_calls_off_the_close_that_waits_for_it`,
+  `questions::tests::saving_the_file_that_is_being_asked_about_does_not_call_off_its_close`,
   `app::tests::closing_another_unsaved_tab_does_not_call_off_the_first_close`,
   `app::tests::each_tab_closed_with_save_waits_for_its_own_file`,
   `app::tests::closing_with_save_during_a_save_asks_nothing_more`,
-  `tests::an_answer_about_one_tab_leaves_the_question_about_another_open`,
-  `tests::the_question_about_a_tab_goes_away_when_nothing_is_left_to_save`,
-  `tests::the_question_about_closing_a_tab_has_the_name_that_the_tab_has_now`,
-  `tests::cancelling_the_save_picker_during_close_does_not_close_later`,
+  `questions::tests::an_answer_about_one_tab_leaves_the_question_about_another_open`,
+  `questions::tests::the_question_about_a_tab_goes_away_when_nothing_is_left_to_save`,
+  `questions::tests::the_question_about_closing_a_tab_has_the_name_that_the_tab_has_now`,
+  `questions::tests::cancelling_the_save_picker_during_close_does_not_close_later`,
   `tests::dialogs_writes_and_the_watcher_answer_for_their_own_tab`,
-  `tests::a_tab_closed_with_save_goes_once_the_file_is_written`.
+  `questions::tests::a_tab_closed_with_save_goes_once_the_file_is_written`.
 - Quitting: `app::tests::quitting_asks_exactly_when_something_is_unsaved`,
   `app::tests::quit_confirm_counts_only_the_dirty_documents`,
   `app::tests::discard_all_on_quit_exits`,
   `app::tests::discard_all_asks_again_about_a_document_that_the_question_had_not_counted`,
-  `ui_tests::discard_all_does_not_drop_what_the_question_had_not_counted`,
+  `questions::ui_tests::discard_all_does_not_drop_what_the_question_had_not_counted`,
   `keyboard::tests::discard_all_right_after_a_letter_in_another_tab_asks_again`,
   `keyboard::tests::discard_all_right_after_a_letter_in_the_same_tab_quits`,
   `keyboard::tests::discard_all_that_waits_twice_is_about_what_the_window_said_first`,
   `keyboard::tests::a_click_right_after_ctrl_q_does_not_discard_anything`,
-  `tests::the_question_about_quitting_counts_again_when_a_save_ends`,
-  `ui_tests::the_question_about_quitting_says_how_many_documents_are_unsaved_now`,
+  `questions::tests::the_question_about_quitting_counts_again_when_a_save_ends`,
+  `questions::ui_tests::the_question_about_quitting_says_how_many_documents_are_unsaved_now`,
   `app::tests::save_all_on_quit_writes_every_titled_doc_then_exits`,
   `app::tests::save_all_on_quit_picks_a_path_for_an_untitled_doc_then_exits`,
   `app::tests::save_all_fires_only_for_dirty_docs`,
@@ -214,8 +214,8 @@ The app shows which files have unsaved changes and asks before it throws any of 
   `app::tests::closing_the_tab_that_quitting_waits_for_goes_on_with_the_next_file`,
   `app::tests::closing_a_tab_does_not_quit_before_the_other_tabs_are_done`,
   `app::tests::a_file_that_is_opened_while_the_app_waits_to_close_keeps_it_open`,
-  `tests::a_file_that_is_dropped_or_agreed_to_while_the_app_waits_to_close_keeps_it_open`,
-  `tests::the_overwrite_question_goes_away_with_its_tab_and_quitting_goes_on`,
+  `questions::tests::a_file_that_is_dropped_or_agreed_to_while_the_app_waits_to_close_keeps_it_open`,
+  `questions::tests::the_overwrite_question_goes_away_with_its_tab_and_quitting_goes_on`,
   `app::tests::quitting_asks_again_about_what_was_typed_while_a_question_was_open`,
   `app::tests::asking_again_to_close_or_quit_starts_over`,
   `app::tests::cancelling_a_question_from_before_save_all_keeps_the_app_open_too`,
@@ -232,25 +232,25 @@ The app shows which files have unsaved changes and asks before it throws any of 
   `app::tests::a_save_that_has_waited_and_fails_calls_save_all_off`,
   `app::tests::a_save_that_fails_keeps_the_app_open_even_if_nothing_is_unsaved`,
   `app::tests::after_discard_all_was_called_off_by_a_failed_save_the_app_asks_as_before`,
-  `tests::an_answer_to_a_question_that_is_gone_does_nothing`,
+  `questions::tests::an_answer_to_a_question_that_is_gone_does_nothing`,
   `tests::closing_the_window_does_not_end_the_app_by_itself`,
   `tests::closing_the_window_and_ctrl_q_go_through_the_check_for_unsaved_changes`,
   `keyboard::tests::closing_the_window_asks_about_what_was_typed_right_before`,
-  `tests::cancelling_quit_keeps_the_app_and_clears_the_prompt`,
-  `tests::quitting_clean_exits_without_a_prompt`, `tests::discarding_all_on_quit_exits`,
-  `tests::saving_all_on_quit_writes_each_dirty_doc`,
-  `tests::cancelling_a_save_picker_during_quit_keeps_the_app`.
+  `questions::tests::cancelling_quit_keeps_the_app_and_clears_the_prompt`,
+  `questions::tests::quitting_clean_exits_without_a_prompt`, `questions::tests::discarding_all_on_quit_exits`,
+  `questions::tests::saving_all_on_quit_writes_each_dirty_doc`,
+  `questions::tests::cancelling_a_save_picker_during_quit_keeps_the_app`.
 - Saving new tabs, with late file pickers:
   `tests::pickers::no_text_is_lost_with_new_tabs_and_late_file_pickers` (random orders).
 - Several questions:
-  `tests::questions::what_the_user_asks_for_comes_first_and_the_open_question_comes_back`,
-  `tests::questions::a_question_that_comes_up_by_itself_waits_for_the_answer_to_the_open_one`,
-  `tests::questions::a_save_that_finds_a_changed_file_asks_at_once`,
-  `tests::questions::a_question_that_comes_up_again_by_itself_stays_where_it_is`,
-  `tests::questions::a_question_that_waits_goes_away_when_it_has_no_point_any_more`,
-  `tests::questions::a_question_that_gets_its_turn_closes_an_open_menu`,
-  `tests::questions::a_question_about_overwriting_hides_the_message_about_the_file_only_while_it_is_shown`,
-  `tests::questions::every_question_gets_its_turn` (random orders).
+  `questions::tests::what_the_user_asks_for_comes_first_and_the_open_question_comes_back`,
+  `questions::tests::a_question_that_comes_up_by_itself_waits_for_the_answer_to_the_open_one`,
+  `questions::tests::a_save_that_finds_a_changed_file_asks_at_once`,
+  `questions::tests::a_question_that_comes_up_again_by_itself_stays_where_it_is`,
+  `questions::tests::a_question_that_waits_goes_away_when_it_has_no_point_any_more`,
+  `questions::tests::a_question_that_gets_its_turn_closes_an_open_menu`,
+  `questions::tests::a_question_about_overwriting_hides_the_message_about_the_file_only_while_it_is_shown`,
+  `questions::tests::every_question_gets_its_turn` (random orders).
 - Half a second before an answer: `pause::tests::no_button_does_anything_before_the_pause_is_over`,
   `pause::tests::what_takes_the_place_of_a_question_has_a_pause_of_its_own`,
   `pause::tests::a_question_with_the_same_words_can_be_another_one`,
@@ -274,7 +274,7 @@ The app shows which files have unsaved changes and asks before it throws any of 
   `app::tests::save_as_waits_until_a_file_is_picked_or_not`,
   `app::tests::a_question_that_a_finished_save_has_taken_away_leaves_no_mark`,
   `app::tests::a_save_of_another_file_leaves_the_question_about_overwriting`,
-  `tests::a_save_of_another_file_that_ends_leaves_the_question_about_overwriting`,
+  `questions::tests::a_save_of_another_file_that_ends_leaves_the_question_about_overwriting`,
   `app::tests::an_older_save_leaves_the_question_while_another_tab_waits_to_write_the_file`,
   `app::tests::a_save_that_finds_a_changed_file_makes_the_loaded_text_unsaved`,
   `app::tests::overwrite_of_another_file_that_was_held_back_leaves_the_tab_unsaved`,
@@ -290,21 +290,21 @@ The app shows which files have unsaved changes and asks before it throws any of 
   `app::tests::reading_again_loses_nothing_while_the_file_has_what_was_read`,
   `tests::a_reload_can_find_bytes_that_the_tab_could_not_have_before`,
   `tests::the_message_about_a_changed_file_offers_save_as_while_the_app_asks_about_overwriting`,
-  `tests::questions::undo_takes_no_question_away_while_the_app_asks_about_overwriting`,
+  `questions::tests::undo_takes_no_question_away_while_the_app_asks_about_overwriting`,
   `tests::reopening_asks_while_the_app_asks_about_overwriting_the_file`,
-  `ui_tests::a_tab_does_not_close_while_the_window_asks_about_overwriting_its_file`.
+  `questions::ui_tests::a_tab_does_not_close_while_the_window_asks_about_overwriting_its_file`.
 - `Overwrite` after a failed `Save As…`: `app::tests::overwrite_after_the_save_as_has_failed_asks_for_a_place`,
   `app::tests::overwrite_after_discard_all_and_a_failed_save_as_does_not_quit_without_the_text`,
   `app::tests::overwrite_after_save_all_and_a_failed_save_as_saves_and_keeps_the_app_open`,
   `app::tests::no_mark_stays_behind_when_the_save_as_fails_while_the_app_asks_about_overwriting`,
   `app::tests::no_text_is_lost_when_overwrite_takes_back_discard_all_after_the_save_as_has_failed`.
 - A text that was kept with `Keep mine`: `app::tests::a_text_that_was_kept_is_unsaved`,
-  `tests::reopening_asks_before_it_loses_a_text_that_was_kept`.
+  `questions::tests::reopening_asks_before_it_loses_a_text_that_was_kept`.
 - The buttons of the two questions, clicked in the window:
-  `ui_tests::save_in_the_question_about_closing_writes_the_file_and_closes_the_tab`,
-  `ui_tests::cancel_in_the_question_about_closing_keeps_the_tab_and_its_text`,
-  `ui_tests::save_all_in_the_question_about_quitting_writes_the_file_and_quits`,
-  `ui_tests::cancel_in_the_question_about_quitting_keeps_the_app_and_the_text`.
+  `questions::ui_tests::save_in_the_question_about_closing_writes_the_file_and_closes_the_tab`,
+  `questions::ui_tests::cancel_in_the_question_about_closing_keeps_the_tab_and_its_text`,
+  `questions::ui_tests::save_all_in_the_question_about_quitting_writes_the_file_and_quits`,
+  `questions::ui_tests::cancel_in_the_question_about_quitting_keeps_the_app_and_the_text`.
 - No test: the wording of the question about closing a tab.
 - First contact: `evals/unsaved-changes.md`.
 

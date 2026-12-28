@@ -301,9 +301,9 @@ decision to the user.
   `tests::a_reload_that_lands_after_a_tab_switch_rebuilds_the_reloaded_tabs_buffer`,
   `tests::a_reload_for_a_tab_closed_meanwhile_touches_no_buffer`,
   `tests::a_file_that_arrives_after_its_tab_was_saved_under_another_name_is_ignored`,
-  `ui_tests::cancelling_the_reload_of_a_large_file_keeps_the_text_and_the_announcement`,
-  `ui_tests::the_question_about_another_tab_warns_about_its_edits_and_hides_no_announcement`,
-  `ui_tests::load_anyway_for_a_deleted_file_shows_the_error_and_the_announcement`,
+  `questions::ui_tests::cancelling_the_reload_of_a_large_file_keeps_the_text_and_the_announcement`,
+  `questions::ui_tests::the_question_about_another_tab_warns_about_its_edits_and_hides_no_announcement`,
+  `questions::ui_tests::load_anyway_for_a_deleted_file_shows_the_error_and_the_announcement`,
   `app::tests::after_keep_mine_nothing_is_announced_but_a_save_asks`,
   `app::tests::keep_mine_ends_when_the_file_and_the_text_are_the_same_again`,
   `app::tests::a_text_that_was_kept_is_unsaved`,
@@ -345,16 +345,16 @@ decision to the user.
   `tests::no_content_of_another_program_is_lost_in_any_order`.
 - Saving over a change: `app::tests::a_save_asks_before_it_overwrites_a_changed_file`,
   `app::tests::save_as_to_a_new_path_ignores_what_is_known_about_the_old_file`,
-  `tests::saving_over_a_changed_file_shows_the_overwrite_bar_and_cancel_closes_it`,
-  `tests::loading_a_tab_again_withdraws_the_question_about_overwriting_its_file`,
-  `ui_tests::overwrite_bar_cancel_button_abandons_the_write`,
-  `ui_tests::overwrite_bar_overwrite_button_writes_the_file`,
-  `ui_tests::overwrite_bar_save_as_button_is_about_the_file_it_names`,
-  `tests::save_as_in_the_overwrite_question_is_about_the_file_it_names`,
-  `tests::save_as_in_the_toolbar_takes_the_place_of_the_question_about_its_tab`,
-  `tests::questions::saving_another_changed_file_does_not_cancel_the_first_question`,
-  `tests::an_answer_to_a_question_that_is_gone_does_nothing`,
-  `tests::the_overwrite_question_goes_away_with_its_tab_and_quitting_goes_on`,
+  `questions::tests::saving_over_a_changed_file_shows_the_overwrite_bar_and_cancel_closes_it`,
+  `questions::tests::loading_a_tab_again_withdraws_the_question_about_overwriting_its_file`,
+  `questions::ui_tests::overwrite_bar_cancel_button_abandons_the_write`,
+  `questions::ui_tests::overwrite_bar_overwrite_button_writes_the_file`,
+  `questions::ui_tests::overwrite_bar_save_as_button_is_about_the_file_it_names`,
+  `questions::tests::save_as_in_the_overwrite_question_is_about_the_file_it_names`,
+  `questions::tests::save_as_in_the_toolbar_takes_the_place_of_the_question_about_its_tab`,
+  `questions::tests::saving_another_changed_file_does_not_cancel_the_first_question`,
+  `questions::tests::an_answer_to_a_question_that_is_gone_does_nothing`,
+  `questions::tests::the_overwrite_question_goes_away_with_its_tab_and_quitting_goes_on`,
   `app::tests::a_changed_file_is_never_overwritten_without_an_answer`,
   `app::tests::answers_to_a_disk_prompt_for_a_closed_tab_touch_nothing`.
 - The look right before a save: `tests::a_save_asks_about_a_change_that_the_watch_has_not_reported`,
@@ -372,23 +372,23 @@ decision to the user.
   `io::tests::a_change_while_a_save_reads_the_file_is_noticed`,
   `io::tests::replacing::a_pipe_is_written_to_and_stays`.
 - The app's own saves: `tests::the_apps_own_saves_are_no_reason_to_ask`,
-  `tests::a_tab_asks_once_about_the_save_of_another_tab`,
+  `questions::tests::a_tab_asks_once_about_the_save_of_another_tab`,
   `app::tests::a_save_that_has_waited_expects_what_the_one_before_has_written`,
   `io::tests::a_save_reads_the_file_only_if_a_look_shows_something_else`.
 - `Overwrite` is about one version of the file:
-  `tests::overwrite_is_about_the_file_as_it_was_when_the_question_came_up`,
-  `tests::a_question_that_waits_is_about_the_file_as_it_was_when_it_came_up`,
-  `tests::save_all_asks_again_if_the_file_changes_while_its_question_is_open`,
-  `tests::a_save_of_another_file_does_not_touch_an_open_question`.
+  `questions::tests::overwrite_is_about_the_file_as_it_was_when_the_question_came_up`,
+  `questions::tests::a_question_that_waits_is_about_the_file_as_it_was_when_it_came_up`,
+  `questions::tests::save_all_asks_again_if_the_file_changes_while_its_question_is_open`,
+  `questions::tests::a_save_of_another_file_does_not_touch_an_open_question`.
 - A question that goes away:
-  `tests::reading_a_file_again_takes_back_the_question_about_overwriting_it`,
-  `tests::reading_another_file_again_leaves_the_overwrite_question`,
-  `tests::a_refused_reopen_leaves_the_overwrite_question`,
-  `tests::a_finished_save_takes_back_the_question_of_a_second_save`,
-  `tests::a_finished_save_as_takes_back_the_question_about_the_old_file`,
-  `tests::a_close_or_quit_goes_on_when_a_finished_save_takes_back_its_question`.
+  `questions::tests::reading_a_file_again_takes_back_the_question_about_overwriting_it`,
+  `questions::tests::reading_another_file_again_leaves_the_overwrite_question`,
+  `questions::tests::a_refused_reopen_leaves_the_overwrite_question`,
+  `questions::tests::a_finished_save_takes_back_the_question_of_a_second_save`,
+  `questions::tests::a_finished_save_as_takes_back_the_question_about_the_old_file`,
+  `questions::tests::a_close_or_quit_goes_on_when_a_finished_save_takes_back_its_question`.
 - Saving over a change when closing or quitting: see [unsaved changes](unsaved-changes.md).
-- The question: `tests::one_question_names_both_reasons_not_to_overwrite_a_file`.
+- The question: `questions::tests::one_question_names_both_reasons_not_to_overwrite_a_file`.
 - Reading a file is no change: `watch::tests::reading_a_file_is_not_a_change`.
 - No test: the wording of most announcements.
 - No test: the look at all open files comes after the new watch has started, and not before. Otherwise a

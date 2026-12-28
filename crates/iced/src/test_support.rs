@@ -457,6 +457,11 @@ pub(crate) fn write_with_time(path: &Path, content: &str, modified: std::time::S
         .expect("set its time");
 }
 
+/// The text of the file at `path`, or nothing if it cannot be read.
+pub(crate) fn text_in(path: &Path) -> Option<String> {
+    std::fs::read_to_string(path).ok()
+}
+
 /// A tab with a file that holds `hello`. The file is deleted with the `TempDir`.
 pub(crate) fn open_a_real_file() -> (Shell, PathBuf, tempfile::TempDir) {
     let dir = tempfile::tempdir().expect("tempdir");
@@ -617,5 +622,20 @@ pub(crate) mod ui {
         let typed = text_editor::Edit::Insert('x');
         let _ = shell.update(Message::Edit(text_editor::Action::Edit(typed)));
         shell
+    }
+
+    /// A shell with a tab whose file, the one at `path`, has changed on disk, so that
+    /// `view` shows the disk-changed bar with real buttons.
+    pub(crate) fn shell_with_disk_change(path: &str) -> (Shell, TabId) {
+        let (mut shell, _) = Shell::new();
+        let _ = shell.update(file_read(path, read_as(b"hello")));
+        let changed = DiskMeta {
+            modified: None,
+            len: 9,
+            hash: 9,
+        };
+        let _ = shell.update(checked(&shell, Some(changed)));
+        let id = shell.core.active_doc().id;
+        (shell, id)
     }
 }

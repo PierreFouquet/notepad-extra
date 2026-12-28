@@ -25,9 +25,9 @@ pub(super) fn pick_file() -> Vec<Effect> {
 }
 
 /// [`Message::OpenPathChosen`].
-// The user has asked for the file, so neither the app (#516) nor its tab (#409) waits
-// to close any more.
 pub(super) fn open_path(state: &mut State, path: PathBuf) -> Vec<Effect> {
+    // The user has asked for the file, so neither the app (#516) nor its tab (#409) waits
+    // to close any more.
     closing::keep_app_open(state);
     match state.tab_of(&path) {
         Some(index) => go_to_tab(state, index),
@@ -88,11 +88,11 @@ pub(super) fn reloaded(
 }
 
 /// [`Message::ReopenAs`].
-// "Reopen as…": read the active file again and decode it strictly with the
-// chosen encoding, to correct a wrongly detected one. Bytes that are not
-// valid in it are refused. An unknown label is ignored, and so is an
-// untitled tab, because it has no file.
 pub(super) fn reopen_as(state: &mut State, label: String) -> Vec<Effect> {
+    // "Reopen as…": read the active file again and decode it strictly with the
+    // chosen encoding, to correct a wrongly detected one. Bytes that are not
+    // valid in it are refused. An unknown label is ignored, and so is an
+    // untitled tab, because it has no file.
     let Some(encoding) = FileEncoding::from_label(&label) else {
         return vec![];
     };
@@ -240,6 +240,79 @@ mod tests {
         let read = Effect::ReadFile(FileToRead::opening(c));
         assert_eq!(fx, vec![read], "this one is not open");
         assert_eq!(s.active, 0, "it has no tab before it is read");
+    }
+
+    #[test]
+    fn opening_a_file_whose_tab_waits_to_close_keeps_the_tab() {
+        let mut s = State::default();
+        load(&mut s, "/t/a.txt", "a");
+        update(&mut s, Message::Edited("mine".into()));
+        let id = s.active_doc().id;
+        load(&mut s, "/t/b.txt", "b");
+        close_tab(&mut s, 0);
+        update(&mut s, Message::TabCloseSave(id));
+
+        update(&mut s, Message::OpenPathChosen("/t/a.txt".into()));
+        assert_eq!(s.active_doc().id, id);
+        saved(&mut s, id, "/t/a.txt");
+        assert_eq!(s.docs.len(), 2, "the file was asked for, so it stays");
+        assert!(!s.active_doc().dirty());
+
+        // The answer is forgotten: the next save does not close the tab either.
+        update(&mut s, Message::Edited("more".into()));
+        saved(&mut s, id, "/t/a.txt");
+        assert_eq!(s.docs.len(), 2);
+    }
+
+    #[test]
+    fn a_click_on_a_tab_and_another_file_do_not_keep_a_tab_that_waits_to_close() {
+        let mut s = State::default();
+        load(&mut s, "/t/a.txt", "a");
+        update(&mut s, Message::Edited("mine".into()));
+        let id = s.active_doc().id;
+        load(&mut s, "/t/b.txt", "b");
+        close_tab(&mut s, 0);
+        update(&mut s, Message::TabCloseSave(id));
+
+        update(&mut s, Message::TabSelected(0));
+        update(&mut s, Message::OpenPathChosen("/t/b.txt".into()));
+        update(&mut s, Message::OpenPathChosen("/t/c.txt".into()));
+        saved(&mut s, id, "/t/a.txt");
+        assert_eq!(s.docs.len(), 1);
+        assert_eq!(s.active_doc().title(), "b.txt");
+    }
+
+    #[test]
+    fn a_file_that_is_opened_while_the_app_waits_to_close_keeps_it_open() {
+        // Regression (#516): the app closed as soon as the save was done.
+        let quits = |s: &State| {
+            let counted = s.unsaved();
+            [Message::QuitSaveAll, Message::QuitDiscardAll { counted }]
+        };
+        let file = |path: &str| Message::OpenPathChosen(path.into());
+        for way in 0..2 {
+            let mut s = State::default();
+            load(&mut s, "/t/a.txt", "a");
+            update(&mut s, Message::Edited("mine".into()));
+            let writes = update(&mut s, Message::SaveRequested);
+            let quit = quits(&s)[way].clone();
+            assert!(!has_quit(&update(&mut s, quit)), "it waits for the save");
+
+            // Without a file, it closes.
+            assert!(has_quit(&update(&mut s.clone(), write_done(&writes))));
+            // The save can end before the new file is read. Its own file needs no reading.
+            for path in ["/t/b.txt", "/t/a.txt"] {
+                let mut s = s.clone();
+                update(&mut s, file(path));
+                assert!(!has_quit(&update(&mut s, write_done(&writes))), "{path}");
+                assert!(s.docs.iter().all(|d| !d.dirty()));
+                // The next Ctrl+Q closes the app as always.
+                assert!(has_quit(&update(&mut s, Message::QuitRequested)));
+            }
+            // A large file opens when the user agrees, and was asked for before that.
+            load(&mut s, "/t/large.txt", "large");
+            assert!(!has_quit(&update(&mut s, write_done(&writes))));
+        }
     }
 
     #[test]

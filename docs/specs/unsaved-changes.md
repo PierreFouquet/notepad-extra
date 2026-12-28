@@ -213,7 +213,7 @@ The app shows which files have unsaved changes and asks before it throws any of 
   `app::closing::tests::quitting_leaves_out_a_waiting_file_that_was_closed_or_saved_in_the_meantime`,
   `app::closing::tests::closing_the_tab_that_quitting_waits_for_goes_on_with_the_next_file`,
   `app::closing::tests::closing_a_tab_does_not_quit_before_the_other_tabs_are_done`,
-  `app::tests::a_file_that_is_opened_while_the_app_waits_to_close_keeps_it_open`,
+  `app::opening::tests::a_file_that_is_opened_while_the_app_waits_to_close_keeps_it_open`,
   `tests::a_file_that_is_dropped_or_agreed_to_while_the_app_waits_to_close_keeps_it_open`,
   `tests::the_overwrite_question_goes_away_with_its_tab_and_quitting_goes_on`,
   `app::closing::tests::quitting_asks_again_about_what_was_typed_while_a_question_was_open`,

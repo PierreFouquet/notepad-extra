@@ -33,7 +33,9 @@ impl Match {
 pub struct SearchOptions {
     /// `true` tells upper and lower case apart. `false`, the default, does not.
     pub case_sensitive: bool,
-    /// Match whole words only, by putting `\b` on both sides of the pattern.
+    /// Match whole words only: a match has to begin and end at the edge of a word.
+    /// A word here is letters, digits and `_` in a row, not a word of
+    /// [`crate::Document::word_count`]: `don` is found in `don't`, `你` not in `你好`.
     pub whole_word: bool,
     /// Read the pattern as a regular expression. Otherwise it is plain text, and
     /// every character stands for itself.
@@ -143,9 +145,9 @@ impl Matcher {
 
     /// How many matches there are, and which of them starts at byte `start`, counted
     /// from 1 (`0` when `start` is `None` or no match starts there), for "3 of 10" in
-    /// the find bar. While the bar is open it needs both after every edit, so they
-    /// take one pass and not two (#126).
+    /// the find bar. It gives both in one pass over the text.
     pub fn count_and_ordinal(&self, text: &str, start: Option<usize>) -> (usize, usize) {
+        // The find bar needs both after every edit, so do not count twice (#126).
         let mut count = 0usize;
         let mut ordinal = 0usize;
         for m in self.re.find_iter(text) {
@@ -166,7 +168,7 @@ impl Matcher {
     /// If only a match or a part of one is selected, both do, so that nothing is
     /// selected any more (#281).
     ///
-    /// Works in one pass and writes straight into the new text (ADR-0136).
+    /// It takes one pass over the text (ADR-0136).
     pub fn replace_all(
         &self,
         text: &str,
@@ -276,9 +278,8 @@ pub fn resume_after(text: &str, m: Match) -> usize {
 /// line, and a `\n` at the end starts one more, empty line, because the caret can
 /// go there.
 ///
-/// The app itself reads the count from [`crate::Document::line_count`] (#126). This
-/// one counts from scratch: when a document is loaded, to reserve memory in
-/// `Remove Duplicate Lines`, and in the tests and fuzz targets.
+/// It costs O(length of the text). For a document,
+/// [`crate::Document::line_count`] has the number ready (#126).
 pub fn line_count(text: &str) -> usize {
     count_newlines(text.as_bytes()) + 1
 }
@@ -308,10 +309,9 @@ fn count_newlines(bytes: &[u8]) -> usize {
 /// line, and a number that is too large gives the last one. The offset is always on
 /// a character boundary.
 ///
-/// Whole blocks of [`NEWLINE_BLOCK`] bytes are only counted. Just the block with
-/// the right `\n` is searched byte by byte (ADR-0135).
-///
-/// The app itself uses [`crate::Document::line_start`].
+/// It reads the text up to that line. For a document,
+/// [`crate::Document::line_start`] has the offset ready, but counts the lines from 0
+/// (#126).
 pub fn goto_line_offset(text: &str, line: usize) -> usize {
     let line = line.max(1);
     if line == 1 {
@@ -323,6 +323,8 @@ pub fn goto_line_offset(text: &str, line: usize) -> usize {
     let mut pos = 0usize;
     // The last block with a `\n`, in case there are not enough lines.
     let mut last_with_newline: Option<(usize, &[u8])> = None;
+    // Whole blocks are only counted. Just the block with the right `\n` is searched
+    // byte by byte (ADR-0135).
     for block in bytes.chunks(NEWLINE_BLOCK) {
         let n = newlines_in_block(block);
         if seen + n >= want {
@@ -355,8 +357,10 @@ pub fn goto_line_offset(text: &str, line: usize) -> usize {
 }
 
 /// The 0-based line and byte column of `offset` in `text`. An offset past the end
-/// or inside a character is moved back to a valid one. The app itself uses
-/// [`crate::Document::line_col_of`].
+/// or inside a character is moved back to a valid one.
+///
+/// It costs O(length of the text). For a document,
+/// [`crate::Document::line_col_of`] is faster, O(log lines) (#126).
 pub fn line_col_of(text: &str, offset: usize) -> (usize, usize) {
     let offset = floor_boundary(text, offset);
     let prefix = &text[..offset];
@@ -369,8 +373,10 @@ pub fn line_col_of(text: &str, offset: usize) -> (usize, usize) {
 
 /// The byte offset of a 0-based `line` and byte `column`, the reverse of
 /// [`line_col_of`]. Any numbers are allowed: the result is always a valid offset,
-/// and the column never reaches into the next line. The app itself uses
-/// [`crate::Document::offset_at`].
+/// and the column never reaches into the next line.
+///
+/// It costs O(length of the text). For a document,
+/// [`crate::Document::offset_at`] is O(1) (#126).
 pub fn offset_at(text: &str, line: usize, column: usize) -> usize {
     let line_start = goto_line_offset(text, line.saturating_add(1));
     let line_end = text[line_start..]

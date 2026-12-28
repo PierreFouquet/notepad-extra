@@ -10,15 +10,16 @@ use crate::app::State;
 use notepad_syntax::ThemeMode;
 use serde::{Deserialize, Serialize};
 
-/// The version number written to the file. Raise it only when an existing field
-/// changes its meaning and [`Preferences::migrated`] has to convert it. A new field
-/// needs no new number, because an older file gets its first value (ADR-0050).
+/// The version number written to the file.
+// Raise it only when an existing field changes its meaning and
+// `Preferences::migrated` has to convert it. A new field needs no new number, because
+// an older file gets its first value (ADR-0050).
 pub const CURRENT_VERSION: u32 = 1;
 
-/// The settings, as [`State`] holds them and as they are saved in a JSON file. A new
-/// one is a field here and its first value in [`Preferences::default`]. If not every
-/// value makes sense, `make_valid` corrects it. A file that lacks a field gets its
-/// first value, and keeps all the others (ADR-0050).
+/// The settings, as [`State`] holds them and as they are saved in a JSON file. A field
+/// that the file lacks gets its first value, and all the others are kept (ADR-0050).
+// A new setting is a field here and its first value in `Preferences::default`. If not
+// every value makes sense, `make_valid` corrects it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Preferences {
@@ -63,8 +64,9 @@ impl Preferences {
     /// The settings as JSON, laid out so that people can read and edit the file
     /// (ADR-0157).
     ///
-    /// This cannot fail, because all fields are simple values.
+    /// It cannot fail.
     pub fn to_json(&self) -> String {
+        // All fields are simple values, so there is nothing that can fail.
         serde_json::to_string_pretty(self).unwrap_or_default()
     }
 

@@ -33,8 +33,8 @@ pub struct DiskMeta {
     /// The file's length in bytes, as the system gives it. For files such as
     /// `/proc/version` that is 0.
     pub len: u64,
-    /// A hash of the file's bytes ([`crate::io::hash_bytes`]). The shell has them in memory
-    /// anyway, so it needs no extra read. This decides whether the *content* is different.
+    /// A hash of the file's bytes ([`crate::io::hash_bytes`]). This decides whether the
+    /// *content* is different.
     pub hash: u64,
 }
 
@@ -137,19 +137,20 @@ pub use crate::document::Document;
 pub enum FindOption {
     /// Upper and lower case count as different (off by default).
     CaseSensitive,
-    /// Match only whole words (`\b…\b`).
+    /// Match whole words only (see [`SearchOptions::whole_word`]).
     WholeWord,
     /// The query is a regular expression (by default it is plain text).
     Regex,
 }
 
 /// The state of the find bar (#33), for find, replace and go to line. There is one
-/// for all tabs, and `current`, `count` and `ordinal` are always about the *active*
-/// document: its matches of `query` under `options`.
+/// for all tabs. While it is open, `current`, `count` and `ordinal` are about the
+/// *active* document: its matches of `query` under `options`.
 #[derive(Debug, Clone, Default)]
 pub struct FindState {
-    /// Whether the find bar is open. Only then are the matches counted again (see
-    /// [`refresh_find`]).
+    /// Whether the find bar is open. While it is closed, an edit or another tab does
+    /// not count the matches again, so `count` and `ordinal` can be old. Find next
+    /// and previous (F3) still search and count then.
     pub open: bool,
     /// The search pattern the user typed.
     pub query: String,
@@ -173,8 +174,7 @@ pub struct FindState {
 #[derive(Debug, Clone)]
 pub struct State {
     pub docs: Vec<Document>,
-    /// The index in `docs` of the active tab. `active < docs.len()` always holds; a
-    /// random test checks it.
+    /// The index in `docs` of the active tab. `active < docs.len()` always holds.
     pub active: usize,
     /// The state of the find bar (#33).
     pub find: FindState,
@@ -296,8 +296,9 @@ impl State {
     }
 
     /// Apply the settings that were loaded at the start (#38). The file may have
-    /// been edited by hand, so they are made valid. This does not ask for a save,
-    /// because nothing has changed.
+    /// been edited by hand, so a font size outside the zoom range is moved into it, and
+    /// an empty font name becomes the default. This does not ask for a save, because
+    /// nothing has changed.
     pub fn apply_preferences(&mut self, prefs: &Preferences) {
         self.preferences = prefs.clone();
         self.preferences.make_valid();
@@ -485,9 +486,9 @@ pub enum Message {
     /// The user chose not to save an unsaved tab: close it now (#31).
     TabCloseDiscard(TabId),
     /// The user chose to save an unsaved tab before closing it (#31). Its tab
-    /// closes when the file is written (see `pending_close`), unless the file is opened
-    /// again before that ([`Message::OpenPathChosen`]). If something was typed in the
-    /// meantime, [`Effect::ConfirmClose`] asks again instead (#163).
+    /// closes when the file is written, unless the file is opened again before that
+    /// ([`Message::OpenPathChosen`]). If something was typed in the meantime,
+    /// [`Effect::ConfirmClose`] asks again instead (#163).
     TabCloseSave(TabId),
 
     // ---- Quitting with unsaved changes (#69) ----

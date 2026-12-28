@@ -19,15 +19,11 @@ pub enum EndOfLine {
 }
 
 impl EndOfLine {
-    /// Tell the line ending and turn the text into `\n` only, in one step. The ending
-    /// is `Crlf` if the text contains any `\r\n`, and `Lf` otherwise (what that means
-    /// for a file with both: ADR-0131). It takes the text by value, so nothing is
-    /// copied (ADR-0123):
-    ///
-    /// * a text without `\r\n` is returned as it is, in the same memory;
-    /// * in any other text, each `\r\n` is shortened to `\n` in place. A lone `\r`
-    ///   stays. Taking out ASCII bytes cannot break UTF-8, so the check on the way
-    ///   back to a `String` always passes.
+    /// Tell the line ending of a text and turn its `\r\n` into `\n`. A lone `\r`
+    /// stays. The ending is `Crlf` if the text contains any `\r\n`, and `Lf`
+    /// otherwise (what that means for a file with both: ADR-0131). It takes the text
+    /// by value and never copies it (ADR-0123). A text without `\r\n` comes back as
+    /// it is, in the same memory.
     pub fn normalize(content: String) -> (Self, String) {
         if !content.contains("\r\n") {
             return (EndOfLine::Lf, content);

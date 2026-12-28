@@ -6,7 +6,6 @@ use super::{Chrome, Message, Shell, core, fonts, theme};
 use crate::chrome::{group_header, is_group_header};
 use iced::widget::{Row, container, pick_list, row};
 use iced::{Element, Fill, Length, Task};
-use std::borrow::Cow;
 use std::fmt;
 use std::sync::OnceLock;
 
@@ -85,7 +84,7 @@ impl Shell {
             pick_list(
                 language_options(),
                 Some(selection),
-                |entry: LanguageEntry| Message::SetLanguage(entry.name.into_owned()),
+                |entry: LanguageEntry| Message::SetLanguage(entry.name.to_string()),
             )
             .placeholder(shown),
         )
@@ -96,7 +95,7 @@ impl Shell {
     fn language_picker_selection(&self) -> LanguageEntry {
         let doc = self.core.active_doc();
         LanguageEntry {
-            name: Cow::Borrowed(doc.language()),
+            name: doc.language(),
             detected: doc.manual_lang.is_none(),
         }
     }
@@ -119,10 +118,10 @@ impl Shell {
 const AUTO_DETECT_LABEL: &str = "Auto-detect";
 
 /// An entry of the language picker, or what it shows while it is closed.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Copy)]
 struct LanguageEntry {
-    name: Cow<'static, str>,
-    /// The app told the language from the file name (#251). No entry of the list has this.
+    name: &'static str,
+    /// The user did not choose the language (#251). No entry of the list has this.
     detected: bool,
 }
 
@@ -139,7 +138,7 @@ impl fmt::Display for LanguageEntry {
         if self.detected {
             write!(f, "{} (detected)", self.name)
         } else {
-            f.write_str(&self.name)
+            f.write_str(self.name)
         }
     }
 }
@@ -153,13 +152,11 @@ fn language_options() -> &'static [LanguageEntry] {
             name,
             detected: false,
         };
-        let mut opts = vec![
-            entry(Cow::Borrowed(AUTO_DETECT_LABEL)),
-            entry(Cow::Borrowed(notepad_syntax::PLAIN_TEXT)),
-        ];
+        let mut opts = vec![entry(AUTO_DETECT_LABEL), entry(notepad_syntax::PLAIN_TEXT)];
         for group in notepad_syntax::catalog() {
-            opts.push(entry(Cow::Owned(group_header(group.name))));
-            opts.extend(group.languages.iter().map(|s| entry(Cow::Borrowed(*s))));
+            // Leaked, because the list is made once and stays until the app ends.
+            opts.push(entry(group_header(group.name).leak()));
+            opts.extend(group.languages.iter().copied().map(entry));
         }
         opts
     })
@@ -278,7 +275,7 @@ mod tests {
         assert_eq!(opts[0].name, AUTO_DETECT_LABEL);
         assert_eq!(opts[1].name, notepad_syntax::PLAIN_TEXT);
         assert!(
-            opts.iter().any(|o| is_group_header(&o.name)),
+            opts.iter().any(|o| is_group_header(o.name)),
             "has group headers"
         );
         assert!(

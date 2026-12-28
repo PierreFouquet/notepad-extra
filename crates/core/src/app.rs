@@ -358,6 +358,12 @@ struct Save {
     /// The line ending and the encoding that it has. The text comes back from the shell.
     eol: EndOfLine,
     encoding: FileEncoding,
+    /// Whether it looks at the file before it writes, if something is known about it. "Save As"
+    /// does not, because its dialog has asked (ADR-0271). Nor does a save that waited for a
+    /// "Save As" which failed, because nothing is known about the file.
+    looks: bool,
+    /// What it expects to find. The shell gets it with the write.
+    expected: Option<Expected>,
     /// The [`Effect::WriteFile`] for the shell, with the text of the moment when the user
     /// saved. `None` once the shell has it.
     waiting: Option<Effect>,
@@ -914,7 +920,7 @@ fn apply(state: &mut State, message: Message) -> Vec<Effect> {
             Vec::from_iter(if asks {
                 confirm_overwrite(state, id)
             } else {
-                write(state, id, path, None)
+                write(state, id, path, false, None)
             })
         }
 
@@ -939,10 +945,9 @@ fn apply(state: &mut State, message: Message) -> Vec<Effect> {
             let mut question = None;
             let saved = state.saves.remove(index).id;
             // What has waited for this save may write over it.
-            for save in state.saves.iter_mut().filter(|save| save.path == path) {
-                if let Some(Effect::WriteFile { expected, .. }) = &mut save.waiting {
-                    *expected = expected.and(disk).map(Expected::from);
-                }
+            let waiting = state.saves.iter_mut().filter(|save| save.path == path);
+            for save in waiting.filter(|save| save.looks) {
+                save.expected = disk.map(Expected::from);
             }
             if saved == Some(id) {
                 // The older saves went to a file that the tab leaves now.
@@ -1381,7 +1386,7 @@ fn apply(state: &mut State, message: Message) -> Vec<Effect> {
             let look = look.or(doc.last_look());
             let expected = doc.expected(&path).zip(look);
             let expected = expected.map(|(known, look)| Expected { look, ..known });
-            Vec::from_iter(write(state, id, path, expected))
+            Vec::from_iter(write(state, id, path, true, expected))
         }
 
         // ---- About panel and links (#40) ----
@@ -1471,7 +1476,7 @@ fn save(state: &mut State, id: TabId) -> Option<Effect> {
     match file_of(state, doc).cloned() {
         Some(path) => {
             let expected = doc.expected(&path);
-            write(state, id, path, expected)
+            write(state, id, path, true, expected)
         }
         None => Some(Effect::PickSavePath { id }),
     }
@@ -1566,14 +1571,15 @@ fn quit_or_ask(state: &mut State) -> Vec<Effect> {
 }
 
 /// Save document `id` to `path`, with the text, the line endings and the encoding that it
-/// has now, if the file there is the `expected` one ([`Effect::WriteFile`]). If the file is
-/// being written already, there is no effect yet, and the save waits for [`next_write`]. An
-/// older one of this document that still waits is dropped (#353). Why it keeps the text of this
-/// moment: ADR-0249.
+/// has now. One that `looks` writes only if the file there is the `expected` one
+/// ([`Effect::WriteFile`]). If the file is being written already, there is no effect yet, and
+/// the save waits for [`next_write`]. An older one of this document that still waits is
+/// dropped (#353). Why it keeps the text of this moment: ADR-0249.
 fn write(
     state: &mut State,
     id: TabId,
     path: PathBuf,
+    looks: bool,
     expected: Option<Expected>,
 ) -> Option<Effect> {
     state.discarded.clear();
@@ -1590,19 +1596,25 @@ fn write(
     state
         .saves
         .retain(|save| save.waiting.is_none() || save.path != path || save.id != Some(id));
+    // One that looks, but knows of no file, looks for the same one as the save that is
+    // running. That one can have waited for a new file, and then not get its text there (#608).
+    let running = state.saves.iter().find(|save| save.path == path);
+    let expected = expected.or_else(|| running.filter(|_| looks)?.expected);
     state.saves.push(Save {
         id: Some(id),
         path: path.clone(),
         revision: doc.revision,
         eol: doc.eol,
         encoding: doc.encoding,
+        looks,
+        expected,
         waiting: Some(Effect::WriteFile {
             id,
             path: path.clone(),
             content: doc.text_to_save(),
             eol: doc.eol,
             encoding: doc.encoding,
-            expected,
+            expected: None, // set by `next_write`
         }),
     });
     next_write(state, &path)
@@ -1612,7 +1624,11 @@ fn write(
 /// if there is none (#353).
 fn next_write(state: &mut State, path: &Path) -> Option<Effect> {
     let oldest = state.saves.iter_mut().find(|save| save.path == path)?;
-    oldest.waiting.take()
+    let mut write = oldest.waiting.take();
+    if let Some(Effect::WriteFile { expected, .. }) = &mut write {
+        *expected = oldest.expected;
+    }
+    write
 }
 
 /// Close the tab at `index`. If it has unsaved changes, it stays, and this returns the
@@ -6107,6 +6123,39 @@ mod tests {
         let fourth = update(&mut s, write_failed(&moved));
         assert_eq!(writes(&fourth), [("/t/new.txt", "one two three four")]);
         assert_eq!(expected(&fourth), None);
+        update(&mut s, write_done(&fourth));
+        // The tab does not know a new file yet, but "Save" looks there too (#608).
+        let moved = save_as(&mut s, id, "/t/fresh.txt");
+        assert_eq!(type_and_save(&mut s, "five"), []);
+        let fifth = update(&mut s, write_done_as(&moved, meta(5, 18)));
+        assert_eq!(expected(&fifth), Some(meta(5, 18).into()));
+        update(&mut s, write_done(&fifth));
+        // So does "Overwrite", here for a second tab that saves to that new file.
+        let first = save_as(&mut s, id, "/t/both.txt");
+        update(&mut s, Message::TabSelected(1));
+        let other = s.active_doc().id;
+        save_as(&mut s, other, "/t/both.txt");
+        update(&mut s, Message::TabSelected(0));
+        assert_eq!(asked(&update(&mut s, Message::SaveRequested)), [id]);
+        let look = None;
+        let fx = update(&mut s, Message::OverwriteConfirmed { id, look });
+        assert_eq!(writes(&fx), []);
+        let second = update(&mut s, write_done(&first));
+        assert_eq!(expected(&second), None, "\"Save As\" does not look");
+        let third = update(&mut s, write_done_as(&second, meta(6, 1)));
+        assert_eq!(expected(&third), Some(meta(6, 1).into()));
+        update(&mut s, write_done(&third));
+        // What is saved while a save is running that has waited for a new file knows of no file
+        // either. If that one finds another text, this one looks for the same.
+        let first = save_as(&mut s, id, "/t/late.txt");
+        update(&mut s, Message::TabSelected(1));
+        save_as(&mut s, other, "/t/late.txt");
+        type_and_save(&mut s, "six");
+        let second = update(&mut s, write_done_as(&first, meta(7, 1)));
+        type_and_save(&mut s, "seven");
+        let third = update(&mut s, held_back(&second, Ok(meta(8, 8))));
+        assert_eq!(writes(&third), [("/t/late.txt", "seven")]);
+        assert_eq!(expected(&third), Some(meta(7, 1).into()));
     }
 
     #[test]
@@ -8006,6 +8055,8 @@ mod tests {
         /// What the user knows to be in the file of a tab ([`World::learn`]). `None` if the file
         /// is gone. After the dialog of "Save As", which asks about any file, there is no entry.
         known: HashMap<(TabId, PathBuf), Vec<Option<String>>>,
+        /// The saves that "Save As" has asked for, by tab, path and revision. They do not look.
+        by_dialog: HashSet<(TabId, PathBuf, u64)>,
         /// The files that hold or have held something that no save has put there.
         strange: HashSet<PathBuf>,
         running: Vec<Running>,
@@ -8087,6 +8138,22 @@ mod tests {
             };
             let is_held_back = matches!(message, Message::SaveHeldBack { .. });
             let by_itself = matches!(message, Message::FileSaved { .. });
+            // The save that "Save As" asks for with this, unless the newest one of the file or
+            // of the tab is that one already.
+            let chosen = match &message {
+                Message::SavePathChosen { id, path } => {
+                    let doc = s.docs.iter().find(|d| d.id == *id);
+                    let newest =
+                        (s.saves.iter()).rfind(|save| save.path == *path || save.id == Some(*id));
+                    doc.map(|d| (*id, path.clone(), d.revision))
+                        .filter(|(id, path, revision)| {
+                            !newest.is_some_and(|save| {
+                                (save.id, &save.path, save.revision) == (Some(*id), path, *revision)
+                            })
+                        })
+                }
+                _ => None,
+            };
             for doc in &s.docs {
                 if saves == Some(doc.id) || matches!(message, Message::QuitSaveAll) {
                     let text = (doc.id, doc.content().to_string());
@@ -8116,6 +8183,11 @@ mod tests {
                 _ => None,
             };
             let effects = update(s, message);
+            self.by_dialog.extend(chosen);
+            // A later save of the same text, after that one has ended, looks again.
+            self.by_dialog.retain(|(_, path, revision)| {
+                (s.saves.iter()).any(|save| (&save.path, save.revision) == (path, *revision))
+            });
             // The shell drops the question if the core does not wait for it any more.
             if let Some(id) = written
                 && !s.docs.iter().any(|d| d.id == id && d.asks_to_overwrite)
@@ -8365,7 +8437,15 @@ mod tests {
             });
             let known = self.known.get(&(id, path.clone()));
             let is_known = known.map(|known| known.contains(&there));
-            prop_assert!(is_known != Some(false) || !is_expected, "nobody was asked");
+            // "Save As" writes over whatever is there, also if the tab has come to know the file
+            // from a save before it.
+            let oldest = s.saves.iter().find(|save| save.path == path);
+            let revision = oldest.expect("the save of this write").revision;
+            let by_dialog = self.by_dialog.contains(&(id, path.clone(), revision));
+            prop_assert!(
+                by_dialog || is_known != Some(false) || !is_expected,
+                "nobody was asked"
+            );
             let is_strange = self.strange.contains(&path);
             prop_assert!(is_expected || is_strange, "asked because of its own save");
             if is_expected {
@@ -8426,8 +8506,14 @@ mod tests {
                         asked_about.clone_from(&there);
                     }
                 }
+                // All that have waited but those of "Save As" look, so what they may write over
+                // is known, also where the tab knew nothing (#608).
                 for save in s.saves.iter().filter(|save| save.path == path) {
                     if let Some(Effect::WriteFile { id, .. }) = save.waiting {
+                        let key = (id, path.clone(), save.revision);
+                        if !self.by_dialog.contains(&key) {
+                            self.known.entry((id, path.clone())).or_default();
+                        }
                         self.learn(s, id, &path, there.clone());
                     }
                 }

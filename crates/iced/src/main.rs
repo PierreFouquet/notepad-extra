@@ -12820,17 +12820,7 @@ mod tests {
                             }
                             _ => false,
                         };
-                        // Left out, #608: it writes between a save and the news of that save. A
-                        // save that waits for the first one to a new file does not look at it,
-                        // and writes over what is there. This leaves out more than that, because
-                        // a tab that has the file already does look.
-                        let is_saved = |message: &Message| match message {
-                            Message::Saved { path: saved, .. } => *saved == path,
-                            _ => false,
-                        };
-                        if self.shell.questions.iter().any(is_unseen)
-                            || self.results.iter().any(is_saved)
-                        {
+                        if self.shell.questions.iter().any(is_unseen) {
                             return Ok(());
                         }
                         // A time of its own, however coarse the clock of the drive is.

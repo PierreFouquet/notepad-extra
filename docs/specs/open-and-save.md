@@ -286,6 +286,7 @@ How files are opened and saved. The app changes nothing in them that the user di
   `app::tests::after_save_as_the_tab_belongs_to_the_new_file_whichever_save_ends_last`,
   `app::tests::two_tabs_with_one_file_never_write_it_at_once`,
   `app::tests::what_was_saved_gets_to_the_file_even_if_the_tab_is_loaded_again`,
+  `app::tests::a_save_that_has_waited_expects_what_the_one_before_has_written`,
   `app::tests::a_save_that_has_waited_is_tried_even_if_the_one_before_fails`,
   `app::tests::overwrite_is_for_the_new_file_while_save_as_is_on_its_way`,
   `app::tests::a_file_does_not_open_in_a_blank_tab_that_is_being_saved`,
@@ -400,4 +401,5 @@ How files are opened and saved. The app changes nothing in them that the user di
 | #552 | On Linux, a save of a new file waits until its name is on the drive too, and the name of each folder above it. So a new file on a stick is no longer gone if the stick is pulled out right after the save (ADR-0264) | accepted |
 | #571 | On Linux, every save waits for all folders above the file, as the first save of a new file does. So a text is no longer lost if a folder above the file was made or moved a moment before (ADR-0264) | accepted |
 | #571 | These waits stop at the top folder of the drive that the file is on. So a save to a stick no longer says that it has failed because the computer's own disk has had an error (ADR-0264) | accepted |
+| #608 | A save that has waited for another one looks at the file before it writes, also if the tab did not know the file yet, as right after `Save As` of a new file. It expects what the other one has written, and asks if another program has changed that. Only `Save As` itself does not look (ADR-0271). A save that waited for a `Save As` which failed does not look either, because nothing is known about the file | accepted |
 | #500 | After a save, the tab remembers the time of the file that the save wrote, and not of the one that is at its path by then. So a version that another program writes right after it is noticed, if the clock for the times has moved on (ADR-0044) | accepted |

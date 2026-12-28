@@ -116,7 +116,10 @@ const MESSAGES: &[Make] = &[
     // Closing an unsaved tab (#31): discard, save and close, or give up saving.
     |u| Ok(Message::TabCloseDiscard(arb_id(u)?)),
     |u| Ok(Message::TabCloseSave(arb_id(u)?)),
-    |u| Ok(Message::SaveAbandoned { id: arb_id(u)? }),
+    |u| {
+        let (id, asks_still) = (arb_id(u)?, u.arbitrary()?);
+        Ok(Message::SaveAbandoned { id, asks_still })
+    },
     // Zoom (#35), mixed with everything else, so that the limits of the font
     // size are tested too.
     |_| Ok(Message::ZoomIn),

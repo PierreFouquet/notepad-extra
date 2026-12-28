@@ -212,9 +212,9 @@ open. While the About panel is open, only Escape works; see [About and links](ab
   `textops::tests::unindenting_takes_one_level_from_the_start_of_each_line`,
   `textops::tests::unindenting_takes_back_indenting`,
   `textops::tests::unindenting_in_one_line_leaves_the_caret_and_the_selection_at_the_same_text`,
-  `app::tests::indenting_and_unindenting_keep_the_lines_selected_and_are_one_undo_step_each`,
-  `app::tests::unindenting_the_line_of_the_caret_is_one_undo_step`,
-  `app::tests::indenting_twice_is_two_steps_even_if_only_one_line_gets_a_tab`.
+  `app::text_operations::tests::indenting_and_unindenting_keep_the_lines_selected_and_are_one_undo_step_each`,
+  `app::text_operations::tests::unindenting_the_line_of_the_caret_is_one_undo_step`,
+  `app::text_operations::tests::indenting_twice_is_two_steps_even_if_only_one_line_gets_a_tab`.
 - No test: while an input method puts a word together, it gets Tab first, like every other key.
 - Find bar: `tests::open_find_is_idempotent`,
   `ui_tests::find_bar_inputs_carry_the_ids_the_accelerators_focus`,

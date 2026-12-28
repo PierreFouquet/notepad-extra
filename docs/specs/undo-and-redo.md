@@ -78,7 +78,7 @@ Every change to the text can be taken back, one step at a time, and brought back
   `history::tests::typing_after_an_undo_or_a_redo_is_a_new_step`,
   `app::find_bar::tests::replace_all_replaces_everything_in_one_undo_step`,
   `app::find_bar::tests::a_replacement_joins_neither_the_typing_around_it_nor_another_replacement`,
-  `app::tests::text_operation_is_a_single_undo_step_that_restores_exactly`,
+  `app::text_operations::tests::text_operation_is_a_single_undo_step_that_restores_exactly`,
   `stress::million_line_paste_is_a_single_undo_step`.
 - What is kept: `history::tests::depth_cap_bounds_the_undo_stack`,
   `history::tests::a_new_edit_after_undo_clears_the_redo_future`,

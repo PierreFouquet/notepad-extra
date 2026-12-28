@@ -104,7 +104,7 @@ EOF
     { echo "self-test: FAIL: apt is not run through packaging/apt-install.sh" >&2; exit 1; }
 
   # A call without the limit fails only when it runs, which for release.yml is at a release.
-  ! grep -rnE 'try-again\.sh"? [0-9]+ ([^0-9]|$)' .github packaging ||
+  ! grep -rnE '(try-again\.sh|\$again)"? [0-9]+ ([^0-9]|$)' .github packaging ||
     { echo "self-test: FAIL: a call has no time limit" >&2; exit 1; }
 
   # Every image and every install goes through this script, with its limits. Without it a

@@ -2530,12 +2530,18 @@ mod tests {
     #[test]
     fn a_failed_save_that_nothing_has_asked_for_changes_nothing() {
         let mut s = State::default();
-        load(&mut s, "/t/a.txt", "old");
-        update(&mut s, Message::Edited("new".into()));
-        let save = update(&mut s, Message::QuitSaveAll);
+        load(&mut s, "/t/a.txt", "text");
+        let id = s.active_doc().id;
+        let save = update(&mut s, Message::SaveRequested);
+        // The tab and the app wait for that save. The tab has no unsaved changes, and a
+        // failed save would give it some.
+        update(&mut s, Message::TabClosed(id));
+        update(&mut s, Message::QuitRequested);
+        assert_eq!(s.pending_close, [id]);
+        assert!(!s.active_doc().dirty());
         let failed = Message::SaveFailed {
-            id: s.active_doc().id,
-            path: "/t/b.txt".into(),
+            id,
+            path: "/u/a.txt".into(),
             content: "other".into(),
         };
         let before = format!("{s:?}");

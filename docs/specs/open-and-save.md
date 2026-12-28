@@ -326,6 +326,7 @@ How files are opened and saved. The app changes nothing in them that the user di
 - Keys: `shortcuts::tests::each_shortcut_with_a_letter_sends_its_command`,
   `shortcuts::tests::shift_picks_the_second_command_of_a_key`.
 - A failed save: `app::tests::after_a_save_that_failed_no_text_counts_as_saved`,
+  `app::tests::a_failed_save_that_nothing_has_asked_for_changes_nothing`,
   `tests::a_write_that_panics_has_failed`.
 - A text that comes back:
   `app::tests::a_saved_text_that_no_tab_has_any_more_comes_back_as_an_unsaved_tab`,

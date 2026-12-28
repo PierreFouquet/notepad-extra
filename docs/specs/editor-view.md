@@ -310,3 +310,4 @@ The keys are in [Keyboard shortcuts](keyboard-shortcuts.md).
 | #230 | Near the right or the bottom edge of the window, the right-click menu opens to the other side of the pointer, so that it is not cut off | accepted |
 | #499 | After Home and Ctrl+End, Down leaves the caret at the end of the text. It no longer jumps to the start of the last line. In lines with Hebrew or Arabic words, Up and Down no longer go one letter too far | accepted |
 | #260 | One part of the issue: the editor buffers, one for each tab, are in a file of their own, `crates/iced/src/buffers.rs`, together with how a position in the editor is turned into a place in the text and back. `main.rs` no longer does that. The app does the same as before. The other parts of the issue come later | accepted |
+| #251 | A bracket without a partner also gets a solid line under it, in the colour for danger, so that colour is not the only sign. Brackets that match look as before | accepted |

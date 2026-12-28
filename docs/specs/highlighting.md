@@ -122,3 +122,4 @@ name, and the user can choose another one.
 | --- | --- | --- |
 | #157 | Written down as it is today | accepted |
 | #199 | A file whose name is not valid UTF-8 gets its language | accepted |
+| #251 | The `Language:` dropdown says `Rust (detected)` if the app told the language from the file name, and `Rust` if the user chose it; `Plain Text` the same way. The list keeps its names, and choosing the detected language turns it into a chosen one | accepted |

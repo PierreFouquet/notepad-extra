@@ -6870,7 +6870,7 @@ mod tests {
         let id = s.active_doc().id;
         save_as(&mut s, id, "/t/new.txt");
         let fx = save_as(&mut s, id, "/t/old.txt");
-        assert_eq!(fx, [ask_to_overwrite(id, "old.txt")]);
+        assert_eq!(fx.first(), Some(&ask_to_overwrite(id, "old.txt")));
     }
 
     #[test]

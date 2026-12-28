@@ -1,7 +1,7 @@
 # CI
 
 Status: accepted
-Issue: #157, #27, #45, #98, #129, #133, #142, #149, #177, #202, #203, #445, #301, #274, #273, #270, #275, #576
+Issue: #157, #27, #45, #98, #129, #133, #142, #149, #177, #202, #203, #445, #301, #274, #273, #270, #275, #576, #559, #617
 
 What GitHub checks automatically, and when. The [spec for tests](tests.md) says what the tests
 cover.
@@ -31,6 +31,8 @@ cover.
 - A check may read the repository and nothing else. Writing needs a right that the job names
   (ADR-0207).
 - Every job has a time limit.
+- An install with apt on a runner has three tries for what needs a server, each with a time limit
+  (ADR-0281).
 
 ### The checks on every PR
 
@@ -71,8 +73,9 @@ cover.
   if a newer run has taken its place. If its PR has a newer commit, no job starts to look at it,
   except for a PR from a fork.
 - The workflow gives up on a run after 20 restarts, or when GitHub does not answer for ten minutes.
-- If a package check still fails only because a server outside failed, no workflow starts it again.
-  AGENTS.md §2 rule 6 says when it may be started again by hand (ADR-0240).
+- If a package check still fails only because a server outside failed, or a job froze on a Mac, no
+  workflow starts it again. AGENTS.md §2 rule 6 says when it may be started again by hand
+  (ADR-0281).
 
 ## Out of scope
 
@@ -95,9 +98,11 @@ cover.
   `declared_os_floors_match_the_support_floors_file`.
 - Restarting: `scripts/restart-unstarted-jobs.sh --self-test`. It also compares the condition of the
   job in `restart-unstarted.yml` with the expected text.
-- No test: a package check is started again only when AGENTS.md allows it. If one was, the PR says so.
-- The same build machines and time limits in `release.yml` and `packaging.yml`:
-  `both_workflows_build_on_the_same_machines`.
+- No test: a job is started again only when AGENTS.md allows it. If one was, the PR says so.
+- A try that hangs is stopped, and no workflow asks a server with apt by itself:
+  `packaging/try-again.sh --self-test`.
+- The same build machines and time limits in `release.yml` and `packaging.yml`, and no job of theirs
+  on `macos-latest` or `windows-latest`: `both_workflows_build_on_the_same_machines`.
 - No schedule on PRs: `a_workflow_that_runs_on_pull_requests_has_no_schedule`.
 - Docs: `scripts/planning-docs.sh --self-test`, `scripts/planning-docs.sh --check`.
 - What GitHub does with the triggers, the rights, the cancelling of older runs and the tracking issue
@@ -116,3 +121,5 @@ cover.
 | #270 | The test of the supported systems reads only what has an effect in the workflows, not the wording of their comments | accepted |
 | #275 | A test compares the build machines and time limits of all three systems in `release.yml` and `packaging.yml`, not only the Linux machines | accepted |
 | #576 | A run in which a job got no machine is also restarted if GitHub's list of runs lacks it. That no longer counts as a newer run | accepted |
+| #559 | An `apt-get update` or download on a runner that gets no answer is stopped after a few minutes and tried again, up to three times. The same day the maintainer set the two long limits, for the download on a runner and the install in a container, to 20 minutes ("Perhaps 20 mins would work better?") | accepted |
+| #617 | A job that froze on a Mac may be started again without asking, once for a run, and the PR says so | accepted |
